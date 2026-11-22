@@ -2374,8 +2374,8 @@ así que sus 17,63 FPS en el salón no la miden: es el ruido entre corridas. El 
 `state::write_mask` lo quita cuando el destino no tiene; es la causa probable, sin comprobar. `=2` (sólo RGB) y `NVSW_COLA_KB=1024`
 quedaron sin medir: se cortó la red de la consola.
 
-**`NV_CELL_AHEAD_PRIORITY` (slaterain `6b0aa3fb0`, rama sin integrar; estudiado, no traído).** Con `NV_CELL_ENTRY_WAIT`, las celdas
+**`NV_CELL_AHEAD_PRIORITY` (slaterain `6b0aa3fb0`, rama sin integrar; en b228 por decisión del usuario, apagado, sin medir).** Con `NV_CELL_ENTRY_WAIT`, las celdas
 adelantadas se cargan con prioridad 3, detrás de las referencias lejanas; si al siguiente corrimiento de la grilla siguen en cola, el
 juego las cancela y las carga en el principal. El interruptor les pone un tope (1 a 3) para que lleguen antes. Un solo archivo del motor
 (`cell_entry_wait.rs`, igual en nuestro árbol) y apagado por defecto. `NV_BORDER_HAVOK` (`9cc998932`) toca 11 archivos, incluidos
-guardar y cargar: después. Traer cualquiera de los dos lo decide el usuario.
+guardar y cargar: después. Traer este segundo lo decide el usuario.
