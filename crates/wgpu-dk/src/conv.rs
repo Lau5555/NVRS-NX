@@ -1,8 +1,8 @@
+#![allow(dead_code)]
 //! wgpu ↔ deko3d enum and format conversions.
-use wgpu_hal as hal;
-use wgpu_types as wgt;
+use wgpu::wgt;
 
-use super::dk::*;
+use crate::dk::*;
 
 /// deko3d image format and whether it can be a color render target.
 pub fn texture_format(format: wgt::TextureFormat) -> Option<(u32, bool)> {
@@ -75,38 +75,6 @@ pub fn texture_format(format: wgt::TextureFormat) -> Option<(u32, bool)> {
     })
 }
 
-pub fn format_capabilities(format: wgt::TextureFormat) -> hal::TextureFormatCapabilities {
-    use hal::TextureFormatCapabilities as Cap;
-    let Some((dk_format, renderable)) = texture_format(format) else {
-        return Cap::empty();
-    };
-    let traits = FORMAT_TRAIT_FLAGS[dk_format as usize];
-    let multisample = Cap::MULTISAMPLE_X2 | Cap::MULTISAMPLE_X4 | Cap::MULTISAMPLE_X8;
-    let mut caps = Cap::SAMPLED | Cap::COPY_SRC | Cap::COPY_DST;
-    if format.is_depth_stencil_format() {
-        return caps | Cap::DEPTH_STENCIL_ATTACHMENT | multisample;
-    }
-    let float = matches!(format.sample_type(None, None), Some(wgt::TextureSampleType::Float { .. }));
-    if matches!(format.sample_type(None, None), Some(wgt::TextureSampleType::Float { filterable: true })) {
-        caps |= Cap::SAMPLED_LINEAR;
-    }
-    if renderable {
-        caps |= Cap::COLOR_ATTACHMENT | multisample;
-        if float {
-            caps |= Cap::COLOR_ATTACHMENT_BLEND;
-        }
-        // deko3d resolves on the 2D engine.
-        if traits & FormatTraitFlags_CanUse2DEngine != 0 && float {
-            caps |= Cap::MULTISAMPLE_RESOLVE;
-        }
-    }
-    if traits & FormatTraitFlags_CanLoadStore != 0 && !format.is_srgb() && !format.is_compressed() {
-        caps |= Cap::STORAGE_READ_ONLY | Cap::STORAGE_WRITE_ONLY | Cap::STORAGE_READ_WRITE;
-    }
-    caps
-}
-
-/// How deko3d reads a render pass clear value for this format.
 pub fn clear_bits(format: wgt::TextureFormat, color: wgt::Color) -> [u32; 4] {
     let c = [color.r, color.g, color.b, color.a];
     match format.sample_type(None, None) {

@@ -41,4 +41,4 @@ wgpu = { version = "=30.0.1", default-features = false, features = ["std", "park
 # (third_party/wgpu_deko3d), la API de GPU de la propia consola.
 [target.'cfg(target_os = "horizon")'.dependencies]
 wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
-wgpu_deko3d = { path = "../../third_party/wgpu_deko3d" }
+wgpu_deko3d = { package = "wgpu-dk", path = "../wgpu-dk" }

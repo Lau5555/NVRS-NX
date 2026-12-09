@@ -450,7 +450,7 @@ dependencies = [
  "raw-window-handle",
  "raw-window-metal",
  "wgpu",
- "wgpu_deko3d",
+ "wgpu-dk",
  "winit",
 ]
 
@@ -2842,6 +2842,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wgpu-dk"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "naga",
+ "raw-window-handle",
+ "wgpu",
+ "wgpu-types",
+]
+
+[[package]]
 name = "wgpu-hal"
 version = "30.0.1"
 dependencies = [
@@ -2910,18 +2921,6 @@ dependencies = [
  "raw-window-handle",
  "static_assertions",
  "web-sys",
-]
-
-[[package]]
-name = "wgpu_deko3d"
-version = "0.1.0"
-dependencies = [
- "log",
- "naga",
- "raw-window-handle",
- "wgpu",
- "wgpu-hal",
- "wgpu-types",
 ]
 
 [[package]]

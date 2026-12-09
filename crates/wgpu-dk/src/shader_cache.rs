@@ -13,15 +13,19 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::ffi;
+use crate::ffi;
 
 /// Where the cache lives; delete it to clear it. Each UAM build and [`FORMAT`] gets a directory,
 /// so a game built with another UAM neither reads nor evicts this one's programs.
-const ROOT: &str = "sdmc:/switch/nv-rs-switch/shader_cache_a";
+const ROOT: &str = "sdmc:/switch/nv-rs-switch/shader_cache_b";
 /// Bump when the file layout or what goes into a key changes.
 const FORMAT: u32 = 1;
 /// The `libuam.a` this crate links, hashed by build.rs.
-const UAM: &str = env!("WGPU_DEKO3D_UAM");
+const UAM: &str = match option_env!("WGPU_DEKO3D_UAM") {
+    Some(u) => u,
+    // En la PC no se enlaza libuam: no se compila nada.
+    None => "pc",
+};
 const MAGIC: [u8; 8] = *b"DKSHCACH";
 /// Magic, format, stage, key, GLSL length, compile time, DKSH length, DKSH checksum.
 const HEADER: usize = 64;
@@ -37,6 +41,7 @@ static DIR: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
         Ok(m) if m.is_dir() => Some(dir),
         _ => {
             log::warn!(target: LOG, "can't use {}: missing; every shader is compiled", dir.display());
+            crate::marca(&format!("[wgpu-dk] sin caché de shaders: falta {} (se compila todo)", dir.display()));
             None
         }
     }
@@ -84,7 +89,10 @@ pub fn get_or_compile(stage: i32, glsl: &str, compile: impl FnOnce() -> Result<A
     stats.compiling += took;
     let stored = path.as_ref().is_some_and(|path| {
         store(path, key, stage, glsl.len(), took, &dksh)
-            .inspect_err(|e| log::warn!(target: LOG, "storing {}: {e}", path.display()))
+            .inspect_err(|e| {
+                log::warn!(target: LOG, "storing {}: {e}", path.display());
+                crate::marca(&format!("[wgpu-dk] caché de shaders: no se pudo guardar {}: {e}", path.display()));
+            })
             .is_ok()
     });
     log::info!(target: LOG, "{name} {key:032x}: compiled {} bytes of GLSL in {:.0} ms{}; \
@@ -168,4 +176,11 @@ fn fnv64(bytes: &[u8]) -> u64 {
 
 fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1e3
+}
+
+/// Cuántos programas se leyeron de la SD y cuántos se compilaron en esta corrida, y los segundos
+/// compilando (para el log de la B).
+pub(crate) fn resumen() -> (u32, u32, f64) {
+    let s = STATS.lock().unwrap();
+    (s.read, s.compiled, s.compiling.as_secs_f64())
 }
