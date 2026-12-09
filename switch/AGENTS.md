@@ -1,0 +1,668 @@
+# AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
+
+Port nuevo, empezado el 7/12/2026. Camino gráfico: el juego → `d3d9-stream` → **`d3d9-deko3d`**
+(este repo) → deko3d. Sin wgpu, sin naga, sin el puente en C de wgpu.
+
+Objetivo: **30 FPS estables en exteriores con los relojes de fábrica**. LSFG y overclock, último
+recurso. El port anterior (`$PORT_ANTERIOR/nv-rs-deko3d`, ~11 FPS en la escena fija) y el intento de
+Freebuff (`nv-rs-directo`, bloque 49) son **sólo de lectura**: se copia lo que sirve.
+
+## Reglas
+
+- **Un bloque = un cambio, una medición, un commit.** Lo que no mejora se apaga o se revierte.
+  Este archivo guarda lo aprendido (bitácora al final).
+- **Una compilación por vez**, siempre por `~/fnv/build-un-solo.sh`, con `systemd-inhibit` en las
+  largas y `JOBS=1` (la PC tiene ~7 GB). Antes de compilar, `free -m`: con menos de 2,5 GB
+  disponibles, esperar.
+- **Subir un NRO sólo con el juego cerrado** (`applicationStatus` con `running=0`) y verificar el
+  SHA-256 bajando el archivo de la SD.
+- No correr escenas automáticas si el usuario juega o si otra persona usa la consola.
+- Sin sudo. No reinstalar sys-botbase. Nada a GitHub sin decisión del usuario.
+- **No tocar las partidas del usuario ni `Save1_Exterior.fos`** (sólo leer o copiar).
+- Los datos del juego viven en `sdmc:/switch/fnv-game-link/` y en la PC
+  (`~/Games/npnp/drive_c/GOG Games/Fallout New Vegas/`); nunca entran a git.
+- **Sin `create_dir_all` ni `mkdir` en el NRO**: las carpetas de la SD se crean desde la PC.
+- `stderr` deja de llegar a la SD a los pocos segundos: todo diagnóstico va a archivos propios.
+- El NRO **sólo escribe en `sdmc:/switch/nv-rs-switch/`**. Caché de shaders propia en
+  `sdmc:/switch/nv-rs-switch/shader_cache/`.
+- **Nunca `iTexMipMapSkip=1`** en los `.ini`.
+- La versión del NRO es `0.<bloque>` (`const PARCHE` en `nvhost.rs`): se ve en el hbmenu.
+- Freebuff está frenado en este proyecto hasta que el usuario diga otra cosa.
+
+## Dónde está cada cosa
+
+| Ruta | Qué es |
+|---|---|
+| `UPSTREAM.txt` | el pin de nv-rs (`main@a9596a2a`, 7/12) y el SHA-256 del tarball |
+| `overlay/` | archivos de nv-rs con los cambios del port (fusión de tres vías: port anterior sobre `11a1dfaa` → `a9596a2a`). Reemplazos completos |
+| `crates/nvswitch` | el host de Horizon (`nvhost.rs`, `compat.rs`, `build.rs`): el del port anterior, con todo lo aprendido |
+| `crates/d3d9-deko3d` | el backend. Se enchufa con el **nombre de crate `d3d9_wgpu`** (`package = "d3d9-deko3d"` en los `Cargo.toml` de engine-platform, host y nvswitch): el código de nv-rs no cambia |
+| `targets/aarch64-nintendo-horizon.json` | target con `panic-strategy: unwind` y `__eh_frame_start` en el linker script |
+| `scripts/prepare.sh` | extrae el pin en `work/nv-rs` y pone encima overlay, crates propios, target y `.cargo` |
+| `scripts/build.sh` | build en el contenedor `bevy-horizon-toolchain:local` y empaquetado (`build.sh check` = sólo `cargo check`) |
+| `scripts/consola.sh` | FTP a la SD (`subir`, `bajar`, `sha`) |
+| `deko3d/` | `libdeko3d_bh.a`, `libuam.a`, `deko3d.h`, `bin/uam` (receta en el AGENTS.md de `nv-rs-directo`) |
+| `work/`, `build/` | generados, fuera de git |
+
+## Consola y PC
+
+- Consola **192.168.0.10**: sys-agent `:6000` (`export SYSAGENT_HOST=192.168.0.10`), FTP `:6001`.
+  Herramientas: `$PORT_ANTERIOR/scripts/sysagent.py`, `$PORT_ANTERIOR/nv-rs-deko3d/scripts/corrida.py`
+  (abre por el forwarder, carga y cierra con `applicationTerminate`).
+- SD: `sdmc:/switch/nv-rs-switch/` (las 21 partidas ya copiadas en `own/game/Documents/My
+  Games/FalloutNV/Saves`). Backup de las versiones viejas en `~/fnv/backup-sd-nvrs-2026-12-07/`.
+- Hace falta un **forwarder nuevo** que apunte a `sdmc:/switch/nv-rs-switch/nvswitch.nro`, con 3 o
+  4 núcleos (lo hace el usuario con sphaira).
+
+## Lo aprendido que manda el diseño (medido en el port anterior)
+
+1. **Exteriores: el freno es el hilo principal del juego** (~88 ms de ~90). El backend no cambia
+   eso. Lo que sí: hilos del juego en paralelo (necesita el desenrollado, `unwind`) y el dibujo en
+   otro hilo con la lógica desfasada un frame (modelo NVForever). Más código nativo de nv-rs.
+2. **Diálogos: limitados por la GPU**, pero no por los shaders: `SLS2001` son 14 instrucciones.
+   El diálogo manda 3× dibujos (610 contra 209), 2× pasadas y 2× barreras completas (25 por frame),
+   y el envío espera 150 ms. → Barreras mínimas y por recurso desde el inicio; medir por pasada.
+3. **Constantes por dibujo** (`dkCmdBufPushConstants` o anillo por frame), nunca un buffer
+   compartido por el lote (el error que frenó a Freebuff en los bloques 33–49).
+4. **Shaders: bytecode D3D9 → GLSL directo → UAM en la PC**, para los 1.809 de los `.sdp`, con la
+   caché en la SD. Sin los controles de límites de naga (ahorran ~8 % en el diálogo).
+5. **Memoria:** pozos por uso y anillos por frame; nada de memblock por dibujo.
+6. **Medir desde el primer frame:** `perf.txt` cada 4 s, tiempos de GPU **por pasada** (por dibujo
+   infla: la suma daba 292 ms en un frame de 184).
+7. nv-rs dejó el **dibujo nativo apagado por defecto** (`NV_NATIVE_DRAW`, #1378): el backend recibe
+   los dos caminos (comandos del modelo D3D9 y `Cmd::Packets`). Se decide cuál con una medición.
+8. Lo que no se repite: `NV_PAR_RENDER` (10,6 contra 11,1), `NV_WAIT_SPIN_US`, `NV_PAR_BONES`,
+   `NV_PAR_TASKS`, saltear la espera de `00b63a90` (8,4 FPS y un pánico), PGO, overclock de GPU,
+   bajar resolución.
+
+## Plan por etapas
+
+| # | Etapa | Cierre |
+|---|---|---|
+| 1 | Toolchain, host y backend nulo compilando para Horizon; NRO que arranca | log en la SD, **prueba de desenrollado** con veredicto |
+| 2 | El juego llega al menú con el backend nulo | menú alcanzado (log), audio, mando, carga de una partida |
+| 3 | Backend básico: device, swapchain, texturas, constantes por dibujo, shaders traducidos | **menú principal visible y correcto** (contra `nv-rs-directo/build/console/pc/menu.png`) |
+| 4 | Mundo: Goodsprings exterior e interior | caminar y entrar a un interior sin errores visuales |
+| 5 | Los 1.809 shaders compilados en el build | cero compilaciones en la consola |
+| 6 | Funciones: guardar, DLC, diálogos, VATS, Pip-Boy, panel L+R+− | lista de verificación |
+| 7 | Rendimiento: escena fija contra los ~11 FPS del port anterior | `perf.txt` |
+| 8 | Paralelismo: hilos del juego y dibujo desfasado | 30 FPS en exteriores |
+| 9 | Testers | NRO, `.ini`, caché, `LEEME.txt` |
+
+## Bitácora
+
+### Bloque 0 — proyecto nuevo (7/12)
+
+- Pin `a9596a2a` (41 commits sobre `11a1dfaa`: pathfinding, magia, 348 de Havok, SpeedTree entero,
+  terreno lejano y árboles, JohnnyGuitar NVSE, arreglos de texturas y del hilo de render al salir;
+  dibujo nativo apagado por defecto).
+- `overlay/`: 47 archivos del port anterior; 34 sin cambios arriba, 9 fusionados solos y 4
+  conflictos resueltos a mano (`engine.rs` `new_mem`, `mem.rs` campos de prueba nuevos de
+  `Space`, `engine-platform/lib.rs` `stop_render_at_exit` + el log de salida del bloque 64,
+  `johnnyguitar` módulos nuevos + los `eprintln!` sin pánico). Rutas de la SD → `nv-rs-switch`.
+- SD limpia: se borraron `nv-rs-deko3d`, `nv-rs-directo` y `/.deko3d` (backup verificado en la PC).
+
+### Bloque 1 — primer NRO: desenrollado y menú (7/12)
+
+- NRO 0.1, 111.697.009 B, sha256 `5378fed96818f6aa…`, subido con `running=0` y SHA verificado.
+- `cargo check` pasó con 3 arreglos del backend: `WgpuBackend` (alias), `device()` (sin device
+  todavía), `sink`/`latido`/`nativo`/`panel::debug_*` (del port anterior). Los `--wrap` de
+  abort/exit/_exit/_stat_r van por `nvswitch/build.rs` (en el target recompilarían todo).
+- **El desenrollado funciona en la Switch**: `catch_unwind` y `resume_unwind` desde otro hilo,
+  con el `.eh_frame` registrado a mano. Abre la puerta a `ExitThread` con desenrollado (hoy el
+  bloque 124 todavía termina los hilos «sin desenrollar»).
+- **Menú a los 38 s** (`8r frame 1 … pantalla menu`), hilos reales en paralelo, 50.316 funciones
+  traducidas. Audio y mando: OK (usuario). Pantalla: el color de fondo, sin dibujos (esperado).
+- Pendiente de la etapa 2: cargar una partida con el backend nulo.
+- **Partida cargada con el backend nulo** (corrida 2): sin pánico ni cuelgue, CPU 1020 MHz,
+  GPU 460 MHz. **La lógica sola corre a ~11,4 frames/s** (11,5 y 11,4 entre las marcas de 600;
+  14,8 en el primer tramo, cargando). El port anterior, dibujando, daba ~11,3 en la escena fija.
+  O sea: **en el mundo, el render no es el freno; el techo es el hilo principal (~88 ms)**, también
+  con nv-rs `a9596a2a`. El backend directo no va a subir los FPS de exteriores por sí solo.
+- El dibujo nativo no abre secciones (`NV_NATIVE_DRAW` apagado por defecto desde #1378): el juego
+  va por el modelo D3D9. Los hilos todavía terminan «sin desenrollar» (bloque 124) aunque el
+  desenrollado ya anda: candidato a bloque propio.
+
+### Bloque 2 — perfil de la lógica con el backend nulo (7/12)
+
+- Corrida con `NVSW_PERFIL_HOST=1`, dos cortes (80 s y 260 s) restados: 180 s con la partida
+  quieta (`build/console/p2perfil/`, `perfil-D.txt`, `res-D.txt`).
+- **El hilo principal del juego es el 5** en esta versión (en el port anterior era el 4:
+  `NVSW_PERFIL_HILO`/`COMPLETO` tienen que decir 5). **Espera sólo 7,3 %: está ocupado el 93 %.**
+  El resto de los hilos esperan casi todo el tiempo (IA ~20 % ocupada, audio ~15 %): el juego es
+  de un solo hilo.
+- **Reparto del principal (inclusivo):** `render_pass`/`world_pass` (el código de dibujo del juego,
+  ya nativo en `engine_typed`) **34 %**, `world_draw`/`first_half` ~23 %, `run_main` 15 %. Sin
+  ninguna función propia por encima del 1 %. O sea: un tercio del frame es preparar el dibujo del
+  mundo aunque el backend no dibuje nada; si eso sale del hilo principal o se abarata, el techo
+  pasa de ~11,4 a ~17 frames/s.
+- Siguiente medición (corrida 3): `NV_NATIVE_DRAW=1` (apagado por defecto desde #1378 por una
+  duda de tirones nunca cerrada) con el perfil completo del hilo 5, para ver si el camino de
+  paquetes nativos es más barato que el modelo D3D9.
+
+### Bloque 3 — `NV_NATIVE_DRAW=1` con el backend nulo (7/12)
+
+- Misma partida, perfil completo del hilo 5, 180 s quietos (`build/console/p3nativo/`).
+- **Lógica: 10,7 / 13,5 / 12,6 frames/s** entre marcas de 600 (≈12,3 de media) contra ~11,4 con
+  el modelo D3D9. `render_pass` baja de 34 % a 30 % del hilo principal. Ganancia chica (~8 %),
+  cerca del ruido de la medición (±3 s por marca), pero en la dirección esperada.
+- **Decisión:** el backend de la etapa 3 consume primero los paquetes nativos (`Cmd::Packets`) y
+  el port enciende `NV_NATIVE_DRAW=1` por defecto; el camino del modelo D3D9 se mantiene para lo
+  que todavía no es nativo. La duda de tirones de #1378 se mide cuando haya imagen.
+- **Hallazgo nuevo: el audio en el hilo principal.** `bs_audio_manager_update`/`process` (y
+  `update_sound`, `fn_00ad7740`) suman **~8 % del hilo principal** (~7 ms por frame). El juego
+  tiene hilos de audio que esperan casi todo el tiempo: mover esa actualización fuera del
+  principal es un candidato barato.
+- Reparto del principal con dibujo nativo: dibujo del mundo 30 % (alfa 10 %), `run_main` 19 %
+  (`fn_0086ff70` 10,5 %, `fn_0086e650` 9,1 %), actualización del grafo de escena 10 %, audio 8 %.
+
+### Bloque 4 — `bMultiThreadAudio=1` (7/12): descartado
+
+- Opción del propio juego (`[Audio]`): con 1, `BSAudio::Init` arranca `BSAudioManagerThread` y
+  `BSAudioManager::Update` deja de correr `Process` en el hilo principal. nv-rs la soporta (TTW la
+  usa en PC; #1283/#1438 arreglaron el cuelgue al salir).
+- En la consola el hilo de audio arrancó (hilo 11, `Process` cada 1 ms), **pero la carga de la
+  partida congeló el hilo principal ~5 minutos** (el contador quedó en el frame 2399 durante unos
+  diez latidos de 30 s; en las corridas con 0 la carga no se nota) y **no hubo audio** hasta que
+  terminó. El hilo de audio pasa 6,5 % esperando el `KernelLock` de nv-rs
+  (`run_00aea770::fn_00aea8b0` → `locked_call`): sospecha de contención con la carga.
+- Revertido a `bMultiThreadAudio=0`. Sacar el audio del hilo principal queda pendiente, pero como
+  arreglo de verdad (por qué se traba la carga con el hilo de audio, en nv-rs y no sólo en la
+  Switch), no como opción del `.ini`.
+- **Salida desde el menú del juego con `bMultiThreadAudio=1`: normal** (sin el cuelgue de #1283).
+- **Lo que dice `cuelgue.txt` de la carga trabada** (`build/console/p4audio/`): el hilo principal
+  (invitado 1) lleva 5 s esperando la sección crítica `011d5a9c` (la del cargador de modelos,
+  `modelloader.rs`), cuyo dueño es el hilo 14 (`00c42da0`, el de tareas de carga); el hilo 15
+  espera `011f4380` (la del redibujo de la pantalla de carga, `loadingmenu.rs`), dueño el hilo 12
+  (un `BSThread` `00aa64d0`, «espera al render 2»); el hilo de audio (9) en su bucle de `Sleep(1)`.
+  O sea: contención de candados entre la carga, la pantalla de carga y el render, que el hilo de
+  audio agrava. Para retomarlo: reproducir con `bMultiThreadAudio=1` y el volcado de
+  `cuelgue.txt` cada 5 s, y ver qué espera el hilo 12 del render con el backend nulo.
+
+## Dos versiones (decidido el 7/12)
+
+- **A — «puente»** (`VARIANTE=a`): el `d3d9-wgpu` de nv-rs con el puente `wgpu_deko3d` del port
+  anterior (wgpu → wgpu-core → wgpu-hal → bridge.c → deko3d). `d3d9-wgpu` y `wgpu-hal` no
+  cambiaron entre `11a1dfaa` y `a9596a2a`: entran los del port anterior tal cual
+  (`overlay-a/`). Rutas de la SD dentro de `nv-rs-switch` (`deko3d.log`, `shader_cache_a/`, sin
+  crear carpetas). Arma `work/nv-rs-a` y deja `build/nvswitch-a.nro` («nv-rs switch A»).
+  Sirve para jugar y de referencia para medir la B.
+- **B — «directa»** (por defecto): la versión en la que se trabaja.
+
+### Diseño de la B (etapa 3)
+
+Lo que se aprendió al mirar el código: aun con `NV_NATIVE_DRAW=1`, los paquetes nativos entran al
+mismo `Device` de `d3d9-wgpu` (`device/native.rs` son 442 líneas sobre `device.rs`, 14.660), y
+las sombras, el agua, la primera persona, el post-proceso y la interfaz siguen llegando como
+comandos D3D9. Rehacer `device.rs` es reescribir la corrección D3D9 de nv-rs entera (shaders
+enlazados, registros, estados, formatos, consultas): semanas y deriva de upstream.
+
+**Decisión (corregida el mismo día): la B conserva `d3d9-wgpu` y el crate `wgpu` real, y le pone
+un backend propio.** wgpu 30 tiene la feature `custom` (`wgpu::custom`, `Instance::from_custom`):
+la API pública queda como una capa que despacha a ~30 traits (`InstanceInterface`,
+`DeviceInterface`, `QueueInterface`, `CommandEncoderInterface`, `RenderPassInterface`, …) y
+**sin ningún backend nativo activado no se compila wgpu-core ni wgpu-hal**. `crates/wgpu-dk`
+implementa esos traits sobre deko3d (reusando lo que sirva de `wgpu_deko3d`); `d3d9-wgpu` sólo
+cambia dónde crea la `Instance` en Horizon. Los tipos y descriptores siguen siendo los de
+`wgpu-types`. Lo que nv-rs no usa (raytracing, render bundles, texturas externas) queda sin
+implementar. La idea original (un crate con la forma de wgpu) queda descartada: duplicaba ~128
+tipos para nada.
+
+**(Idea original:) la B conserva `d3d9-wgpu` y le cambia la capa de abajo.** Un crate propio,
+`crates/wgpu-dk`, con la forma de la API de wgpu que `d3d9-wgpu` usa (~128 tipos y unas 60
+llamadas: buffers, texturas y vistas, samplers, bind groups, pipelines de render y unos pocos de
+cómputo, codificadores y pases, copias, lecturas mapeadas, consultas de tiempo, superficie)
+implementada **directo sobre deko3d**, y `d3d9-wgpu` lo toma con
+`wgpu = { package = "wgpu-dk", … }`. Se va: wgpu-core (validación, seguimiento de recursos,
+`Arc` por objeto, **barreras automáticas**: ~25 completas por frame en los diálogos), wgpu-hal y
+el puente en C. Se queda: toda la lógica D3D9 de nv-rs, que sigue llegando de upstream.
+
+Pasos (cada uno, un bloque medible):
+1. **Esqueleto**: `wgpu-dk` con todos los tipos y llamadas que usa `d3d9-wgpu`, vacíos, y
+   `cargo check` de la B en verde con `d3d9-wgpu` como backend.
+2. **Superficie y clear**: device, cola y swapchain de deko3d (de `present.c`/`bridge.c`); el
+   fondo del menú con el `Clear` del juego.
+3. **Memoria**: buffers y texturas (pozos por uso, anillos por frame, subidas por copia), vistas,
+   samplers, descriptores.
+4. **Shaders**: el WGSL de `d3d9-wgpu` → naga → GLSL (sin chequeos de límites salvo los que hagan
+   falta) → UAM en la consola, con caché en `shader_cache/`; más adelante, GLSL directo.
+5. **Pipelines y dibujos**: estados de deko3d, bind groups como handles, `draw`/`draw_indexed`.
+   Cierre: **el menú se ve como en PC**.
+6. **Barreras explícitas** (sólo donde una pasada lee lo que escribió otra) y medición por pasada.
+
+### B, paso 1 — esqueleto de `wgpu-dk` (7/12, sin compilar todavía)
+
+- `crates/wgpu-dk`: backend `custom` de wgpu 30 (`lib.rs`, `objetos.rs`, `grabacion.rs`, `tests.rs`).
+  Buffers con sus bytes en la CPU, texturas descritas, todo lo grabado en listas propias
+  (`Comando`, `Pasada`, `OrdenDePasada`) con `Arc` de los recursos; `submit` cuenta y descarta.
+- `prepare.sh`: `VARIANTE=a|b|nulo`. A y B comparten el `d3d9-wgpu` de `overlay-a`; la B le cambia
+  `wgpu_deko3d` por `wgpu-dk`. `build.sh`: la B deja `build/nvswitch-b.nro`, el nulo `nvswitch-nulo.nro`.
+- **Falta:** compilar (`cargo test -p wgpu-dk` en la PC y `check` para Horizon) cuando termine el
+  build de la A; seguramente haya errores de firmas para corregir.
+- **Scripts de consola:** `scripts/corrida.py`, `escena.sh` y `sysagent.py` adaptados a
+  `/switch/nv-rs-switch`; referencia del HOME nueva (forwarder «nv-rs switch» primero).
+- **Check de la B para Horizon: exit 0** (`build.sh check`, 49 s): motor + `d3d9-wgpu` sobre `wgpu-dk`.
+  Corrección del diseño: **wgpu-core y wgpu-hal se siguen compilando**, porque en plataformas
+  nativas wgpu 30 siempre los incluye (`build.rs`: «On native, wgpu_core is currently always
+  enabled, even if there's no backend enabled at all»). Pero quedan **sin ningún backend**, y
+  todos los objetos que crea la instancia `custom` son de `wgpu-dk`: en tiempo de ejecución
+  ninguna llamada pasa por wgpu-core (sólo el `match` del `Dispatch…`). Cuesta tamaño de binario,
+  no tiempo. `wgpu-dk`: 4 pruebas en verde en la PC.
+
+### Bloque 5 — versión A en la consola (7/12)
+
+- NRO `nvswitch-a.nro` (120.347.761 B, sha256 `195286c8…`), subido como `nvswitch.nro` (el nulo
+  quedó como `nvswitch-nulo.nro`), SHA verificado bajándolo. `shader_cache_a/` creada desde la PC.
+- **Menú principal: se ve correcto, 30 FPS** (23 draws). nv-rs `a9596a2a` pregunta «Continue from
+  your last saved game? Yes/No»: `corrida.py` ahora aprieta B dos veces. El forwarder nuevo es
+  `056D48DC072F2000` (`TITULO` en `corrida.py`).
+- **Mundo (Save1_Exterior, Goodsprings de noche, primera persona): ~11 FPS, ~90 ms por frame,
+  814 draws**, CPU 1020 MHz y GPU 460,8 MHz. La imagen sale bien (sin manchas en el cielo).
+  Igual que la lógica sola con el nulo (11,4–12,3): **en exteriores el render casi no suma**.
+- Después de ~2 minutos quieto **entra la cámara automática en tercera persona** y el frame
+  cambia (~400 draws, ~14 FPS): la escena fija hay que medirla antes de eso o apagarla.
+- 0 `abort()`, sin cuelgues; cierre por `applicationTerminate` y vuelta al HOME.
+- Evidencia: `build/console/p5a/` (menú) y `build/console/p5a-mundo/` (capturas `quieto-*.jpg`).
+
+### Cómo reparte el juego su frame entre hilos (fnv_decomp, 7/12)
+
+Leído en `fnv_decomp` (`src/fallout/misc/main.cpp`, `src/fallout/ai/ailineartaskthreadmanager.cpp`,
+`src/bsshader/mtrenderingsystem*.cpp`, `src/fallout_shared/renderer.cpp`):
+
+- **`iNumHWThreads:General`** (`011c3ea4`): `main` lo pone en `GetSystemInfo().dwNumberOfProcessors`
+  (mínimo 2) antes de leer el `.ini`, que lo pisa. nv-rs en la Switch informa 3 (bloque 157,
+  `NVSW_PROCESADORES`) y nuestro `.ini` dice 3.
+- Con **`iNumHWThreads > 1`**, `Main::OnIdle` (`0086e650`) larga los **hilos de tareas lineales de la IA**
+  antes del dibujo y los espera después de `Main::Swap`: corren **en paralelo con el dibujo del mundo**.
+  Con `> 2` son dos (`AIThread1TaskFunc`: interfaz, combate, animación de actores, magia, luz,
+  actores de la celda, `RunActorUpdates`; `AIThread2TaskFunc`: detección, movimiento de actores,
+  cielo, ragdolls, destructibles, animaciones de celda). Con 2, uno combinado.
+  Además pasan a paralelo los efectos temporales (`UpdateTempEffectsParallel`) y la animación del
+  grafo de escena (`ParallelUpdateAnimationScenegraph`).
+- **`bMTRendering:Display`** (`011c710c`, por omisión **0** en PC): enciende el `MTRenderingSystem`
+  del Xbox 360. `Main::DrawWorld_DrawScene` reparte los objetos visibles en **dos pasadas de culling**
+  y la segunda la hace el «Rendering Task Thread 2». No depende de nada más (`renderer.cpp`
+  lo copia a `011f94b4`). nv-rs lo tiene traducido (`engine-typed/src/shader/tasks.rs`,
+  `THREADS_ENABLED`). **Es justo la parte más cara del hilo principal medida (~30 %)**: el
+  experimento natural es `bMTRendering=1`, una sola variable.
+- Otros del Xbox, apagados en PC: `bUseThreadedAI`, `bUseThreadedParticleSystem`,
+  `bUseThreadedMorpher` (0); `bRunActorMovementDuringRendering` (1).
+- En la Switch nv-rs corre los hilos de verdad en paralelo (`NV_THREADS=real`, máscara de núcleos
+  0x7), pero `NV_WAIT_SPIN_US` queda en 0 porque `available_parallelism` da 1 en Horizon.
+
+### Bloque 6 — `bMTRendering=1` en la A (7/12)
+
+- Única variable: `bMTRendering=1` en `[Display]` (`build/Fallout-switch-mt.ini`), entorno base.
+- **Se cierra al cargar la partida, dos de dos** (`p6mt`, `p6mt2`), ~55 s después de Continue:
+  `game thread 11: read of unmapped memory at 0000003c` en `BSCullingProcess::Process` (`00c4f070`)
+  `< AccumulateSceneList (00b6bfc0) < MTRenderingSystem_TaskThreadCallback (00ba3190) <
+  RenderingTaskThread::RunLinearTasks (00ba2d30)`: el «Rendering Task Thread 2» cullea un nodo
+  que ya no está (o nunca llegó) mientras se carga la celda. No es la cámara automática: no se
+  manda ningún comando.
+- Sin datos de FPS del mundo (no llega). El `.ini` base quedó de vuelta en la SD.
+
+### Bloque 7 — `bMTRendering=1` arreglado: no se cae, pero no acelera (7/12)
+
+- **Causa del cierre del bloque 6** (pila nativa con `NVSW_FAULT_LOG` + `addr2line` sobre el ELF):
+  `fn_00ba3190` (tarea del «Rendering Task Thread 2») → `AccumulateSceneList` → `bs_process_scene` →
+  … → `register_object` → `batch::register_pass` lee `pGroups` del **batch renderer 1** del
+  acumulador del mundo. La tarea del mundo (`AddAccumTask(.., m_88, .., 0x15, 1)`) pone el índice 1
+  en el bloque del hilo (`+0x2bc`), pero el `.exe` de PC crea ese acumulador con **un** batch
+  renderer (`BSShaderAccumulator(99, 1, 759)` en `Main::Main`); el del Xbox 360 tenía dos.
+- **Arreglo** (`overlay/crates/engine-fallout-misc/src/units/fallout_misc/main.rs`): con
+  `bMTRendering` encendido, `Main::Main` crea `m_88` con 2. Con 0, idéntico al `.exe`. Las otras
+  tareas (sombras, agua, interfaz) usan el batch renderer 0 de acumuladores propios.
+- Descartado en el camino: la mezcla de etapas entre hilos (registro `NVSW_MT_LOG`: 23 avisos por
+  frame, siempre balanceados) y el dibujo nativo (`NV_NATIVE_DRAW=0` se caía igual). Queda en
+  `shader/tasks.rs` la regla de «un dueño por vez» (nunca se activó; inofensiva) y los diagnósticos
+  `NVSW_MT_LOG` y `NVSW_FAULT_LOG` (sólo con la variable).
+- **Medición** (`p7mte`, escena fija, A, 460 MHz de GPU): sin cierres, imagen correcta, **10,9 FPS,
+  92 ms, 814 dibujos** — lo mismo que sin `bMTRendering` (~11). Repartir el recorte de la escena no
+  mueve el frame: el costo del hilo principal no está en el recorrido de esa mitad.
+
+### Bloque 8 — perfil con y sin `bMTRendering=1` (7/12)
+
+- `p8perf-mt` y `p8perf-base`: A, escena fija, 90 s quieto en el mundo (dos cortes de
+  `NVSW_PERFIL_HOST` restados con `resta.py`, resueltos con `perfil_host.py` y `nvhost-a7d.elf`).
+- **El segundo hilo de dibujo (hilo 17, `fn_00ba3190`) trabaja ~3 % del tiempo** y espera el 97 %:
+  recortar su mitad de la escena es barato. Por eso `bMTRendering` no cambia el frame.
+- **Hilo principal (hilo 5):** `world_pass` 38,5 % (mt) / 33,8 % (base), y casi todo es
+  **dibujar**, no recortar: `batch::render_pass` → `render_standard` (~35 %), transparentes
+  (`draw_alpha_group` ~24 %), `accumulator_draw`/`accumulator_finish` (~19 %). Es el código del
+  juego armando cada uno de los 814 dibujos (shader, constantes, estados). Además `run_main` 16–22 %
+  y la actualización de la escena (`update_downward`) ~15 %.
+- Conclusión: la palanca no es el recorte en paralelo sino **el costo por dibujo en el hilo
+  principal**. En el port anterior el «hilo de dibujo» (`NV_DRAW_THREAD`) dio 8,4 FPS: el
+  principal lo esperaba ~56 ms en `00b63a90`.
+
+### Bloque 9 — perfil detallado del hilo principal (7/12, `p9perf`)
+
+- `NVSW_PERFIL_COMPLETO=5` (el principal es el hilo 5 en este port, no el 4) y 2.000 entradas
+  inclusivas. Tiempo propio sumado por función con `addr2line` (script en el scratchpad).
+- **Los transparentes no tienen un costo propio**: `render_next_alpha` sólo ordena atrás→adelante y
+  llama al mismo camino por dibujo que los opacos (`render_group` → `standard_set_up_and_draw`).
+  Su 18,5 % es ese camino aplicado a los grupos ordenados (incluye batch renderers enteros).
+- Camino por dibujo (inclusivo, compartido): `standard_set_up_and_draw` ~9 % por entrada,
+  `lighting30::setup_constants` 7,2 %, `setup_geometry_constants` 4,6 %, `render::stage::bind`
+  4,6 %; propios chicos: `set_render_state`/`set_stage_state`/`apply_*` ~1,5 %,
+  `texture_data` 0,65 %, `Recorder::emit`/`set_constants_with` ~0,7 %.
+- **Candado global**: `KernelLock::acquire` 4,1 % + `svcArbitrateLock` 3,5 % + espera de condvar
+  4,4 % ≈ 8–12 % del principal esperando a otros hilos (audio, IA).
+- Despacho del motor (`call`/`vcall`/`push_frame`/`Store::load`) ~6 %. El 5,5 % «propio» de
+  `with_stack` es el cierre inlinado de cada llamador, no costo del marco.
+- Resto: recorte 8 %, scripts/NVSE ~6 %, audio 6 %, actualización de la escena ~12 %.
+
+### Bloque 10 — el candado global medido (`NV_LOCK_STATS`, 7/12, `p10locks`)
+
+- Escena fija con `NV_LOCK_STATS=sdmc:/switch/nv-rs-switch/locks.tsv` (sin compilar): 11,1 FPS, 89 ms.
+- En los 1.665 frames de mundo el principal espera el candado del núcleo **1,43 % del tiempo**
+  (811 esperas en total, 220 frames con alguna, ~1,3 ms por frame de media); objetos 0,08 %,
+  `host_hold` 0,25 %, el candado del dispositivo 0.
+- **Corrección del bloque 9:** el «8–12 %» sumaba tres renglones de la misma cadena anidada
+  (`KernelLock::acquire` ⊃ `mutexLock`/`svcArbitrateLock` ⊃ espera del condvar). En el perfil la
+  cadena entera es ~4 %; según las estadísticas, ~1,5 %. Techo de la palanca: 1,5–3,5 ms por frame.
+- Lo que sí toma el candado: toda llamada a una importación de Windows que no sea reloj, D3DX o
+  sincronización, y todo método COM (DirectSound `cursors_at` aparece en el perfil). Los hilos de
+  IA esperan objetos ~11 veces por frame (`00b023f0`, 230 ms de mediana: duermen hasta el próximo
+  frame, no es costo del principal).
+- Decisión: el candado queda; se pasa al camino por dibujo (constantes de iluminación y geometría).
+
+### Bloque 11 — `NV_DRAW_ITEMS=1` (registros de dibujo de nv-rs) en la A (8/12, `p11items`, `p11items2`)
+
+- nv-rs ya trae la caché de preparación por dibujo: `NV_DRAW_ITEMS=1` (`engine-typed/src/draw/keep.rs`,
+  apagada por defecto). Guarda lo que hizo la preparación de cada geometría quieta del mundo y la
+  repite si no cambió nada; lo que sigue a la cámara (matrices, ojo, luces) se recalcula siempre.
+- Overlay: `keep.rs` también escribe sus cuentas en `NVSW_ITEMS_LOG` (cada 40.000 dibujos), porque
+  `stderr` no llega a la SD. NRO A bloque 11 = 120.368.241 B, sha256 `32c0c666f49267f1…`, ELF
+  `build/nvhost-a11.elf`.
+- Resultado: **peor**. 9,9 / 10,3 FPS (97–101 ms) contra 11,1 (89 ms), picos de 300–580 ms.
+  Imagen correcta, 0 errores.
+- Las cuentas (`p11items2/items.txt`): ~90 % de los dibujos se repiten (195.902 de 240.000); 7.501
+  armados, 33.491 dibujados «a mano» mientras descansa una clave que se rompió.
+  Microsegundos por dibujo: **armar 634, repetir 61, a mano 102** (50 en descanso). Del repetir,
+  las preparaciones de cámara se llevan 22,6, el dibujo 14, las llamadas a setters 12,8.
+- Lectura: repetir ahorra ~40 % por dibujo, pero los armados (634 µs), las claves en descanso y el
+  costo de tenerlo encendido en el resto del dibujo se comen la ganancia en la Switch. Queda apagado.
+
+### Bloque 12 — hilo de dibujo (`NV_DRAW_THREAD=1` + `NV_DRAW_THREAD_CHECK=1`) en la A (8/12)
+
+- Sin compilar, escena fija. `p12draw`: **8,4 FPS / 119 ms**; `p12draw-sinesp`
+  (`NVSW_GRUPOS_SIN_ESPERA=1`, del bloque 159 del port anterior): **8,2 FPS / 122 ms**. Base 11,1.
+  Las dos cerraron bien, imagen correcta; los números calcan los del port anterior.
+- `draw.txt`: el job del hilo de dibujo tarda **~56 ms por frame** (en main el mismo dibujo es ~31 ms:
+  leer todo por el paquete casi duplica el costo) y el principal lo espera enseguida, ~57 ms:
+  - con la espera de grupos, en `00b63a90` (600 de 600 uniones);
+  - sin ella, en `00875110` (el dibujo en primera persona, que viene justo después): misma espera.
+  No hay solapamiento: entre el corte y la primera unión el principal casi no tiene trabajo.
+- Techo aunque se solapara perfecto: principal ~58 ms + corte ~2 ms contra un job de 56 ms →
+  ~16–17 FPS. Para solaparlo, el primera persona y el resto de la cola del frame tienen que ir
+  también al hilo de dibujo (o no unirse hasta el próximo OnIdle), y el job tiene que costar lo
+  mismo que en main. Es trabajo del motor de nv-rs (el diseño es suyo, «experimental»).
+
+### Bloques 13–16 — perfil por línea y quién bloquea al hilo principal (8/12)
+
+- **13 — tabla de líneas**: `build.sh` pasa `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only` (variable `DEBUG_INFO`):
+  el ELF trae `.debug_line` y el perfil llega a archivo:línea; el NRO no cambia. Evidencia `build/console/p13perf/lineas.txt`.
+  Tiempo propio del hilo 5 en el mundo: `engine.rs` (with_stack/call/vcall/push_frame) 8,9 %, esperas del núcleo
+  (`svcArbitrateLock` + `svcWaitProcessWideKeyAtomic`) 7,6 %, `shader/state.rs` 4,3 %, `Store::load` 2,2 %,
+  `accumulator.rs` 1,9 %, `mem.rs` 1,8 %, `batch.rs` 1,7 %, `culling/bound.rs` 1,6 % (plane_distance con x87).
+  El resto, debajo del 1,3 % por archivo: **no hay un punto caliente**, el costo está repartido.
+- **14 — pilas de las esperas**: el perfilador guarda la pila entera de cada muestra del hilo `NVSW_PERFIL_HILO`
+  parada en `svcArbitrateLock`/`svcWaitProcessWideKeyAtomic`/`svcWaitSynchronization` (líneas `C n dir…`).
+  **Arreglo del perfilador**: recorría la pila de un hilo cuyo `sp` caía fuera de toda región; `svcQueryMemory`
+  contesta el hueco sin mapear que empieza en 0 y leía la dirección 0 (Data Abort en `perfil_host::bucle`,
+  `p14perf2`). Ahora sólo recorre regiones mapeadas y legibles. Es la causa probable de los cuelgues al cerrar con
+  el perfilador encendido (dos seguidos, con Atmosphère caído): con el arreglo, `p16mundo` cerró limpio.
+- **15 — `NV_RENDER_THREAD_FRAMES=2`**: 11,0–11,3 FPS, igual que la base (11,1). En toda la sesión el 80 % de las
+  esperas era `Present` → `submit` (el hilo de render), pero eso es del menú y la carga: en el mundo no pesa.
+- **16 — esperas del mundo** (`p16mundo/esperas.txt`, B − A): **8,2 %** del hilo 5. ~4 % es el candado del núcleo
+  tomado por el hilo de audio (los métodos de DirectSound corren bajo él por estar en el área de la plataforma:
+  `get_frequency` de JIP, `update_voices_together`), ~1,5 % el candado de `malloc` de newlib (scripts, partículas,
+  `strgtold12_l`), el resto migajas. Sacar DirectSound del candado exige auditar `dsound.rs` (8.920 líneas) y da
+  ≤3 ms. **Conclusión: el hilo principal está ~92 % calculando, repartido; ningún cambio chico llega a −5 ms.**
+
+### Bloques 17–18 (8/12) — parches de nv-rs-nx y base nueva de nv-rs
+
+- **17:** traídos de antoxa2584x/nv-rs-nx (rama switch-nro): caché de preparación (`NV_SETUP_CACHE`,
+  `setup_cache.rs`), registros guardados con dibujo nativo + `NV_SETUP_TIME`, y `FindFirstFileA` /
+  `GetFileAttributesA` preguntando al disco sin el candado del núcleo (adaptados a nuestras cachés
+  del 96/106). El hilo de cierre de comandos (155a9de8) no aplica: overlay-a ya tiene el suyo.
+- Escena fija (FPS): base 11,0; +SETUP_CACHE+SORT_DRAWS 11,0; +NV_PAR_TASKS=3 10,9;
+  +PAR_RENDER+PAR_BONES 10,5. INI: bUseThreadedAI=1 11,0; +partículas/sangre/caras 11,0;
+  bMultiThreadAudio=1 10,6. **Ningún interruptor mueve los FPS.** `NV_SETUP_TIME` no imprimió nada
+  en nuestra escena; el perfil por línea del 13 ya daba ~4 % para la caché de estados.
+- **18:** pin a nv-rs `fe101090` (8/12; resto del runtime de C, x87 y animación de Gamebryo nativos,
+  9.518 funciones). Un conflicto en `engine-core/src/engine.rs` (marcas de arranque + flag de
+  precisión), resuelto. Escena fija: **11,3** (base) y **11,1–11,2** (con caché): +3 %.
+- nv-rs-nx: sus 15–20 FPS en exteriores son con la CPU a 1785 MHz por defecto; a 1020 da lo nuestro.
+- Pendiente: audio fuera del candado (~3 ms), asignador con caché por hilo (~1 ms), LTO thin + PGO.
+- **19:** `dsound.rs`: `CommitDeferredSettings` (cada frame, desde el hilo de audio, bajo el candado
+  del núcleo) recalculaba el 3D de *todos* los buffers 3D; ahora sólo los que suenan, y `Play`
+  pone al día el buffer 3D que arranca. Escena fija: **11,4 y 11,5** (antes 11,2–11,3). Falta
+  escucharlo en una partida (posición de sonidos 3D al arrancar).
+
+### Opciones pendientes (8/12, de NVForever y OpenMW)
+- a) Medir si los tirones (diálogos, exteriores) coinciden con la primera reproducción de un sonido;
+  si sí, decodificar voz/sonidos fuera del hilo principal (NVForever #1428: 9–15 ms por sonido nuevo).
+- b) INI: límites de IA en escenas con mucha gente; `iNumHavokThreads` 2/3; menos precarga de celdas
+  (`bBackgroundCellLoads`, búfer de celdas exteriores) — OpenMW Switch llegó a 30 en Vivec con física
+  en hilo aparte, oclusión y precarga apagada.
+- c) Promedio: sólo más código nativo de nv-rs; al final OC/LSFG.
+- No sirve: repartir en hilos funciones chicas (NVForever midió que un solo hilo es más rápido;
+  coincide con NV_PAR_TASKS/PAR_RENDER/PAR_BONES sin ganancia).
+- Cuando haya RAM libre: repasar todo (repos, notas, perfiles) buscando ideas nuevas.
+- **20 (LTO thin):** `LTO=thin TARGET_SUB=target-lto` en build.sh (target propio). Escena fija 11,2 y 11,1
+  contra 11,4–11,5 del 19: sin ganancia (igual que el bloque 137 del port anterior). La SD vuelve al 19.
+  El enlazado LTO roza los 7 GB: el script lo mató la falta de RAM y el contenedor terminó solo.
+
+### Perfil por función del hilo principal, bloque 19 (p19perf, 8/12)
+Herramienta: `~/fnv/herramientas/perfil_funciones.py perfil-B.txt,perfil-A.txt nvhost.elf 5 [top]`
+(agrega el tiempo propio por función con `nm -S`; B menos A sin recorte). Resultado en
+`build/console/p19perf/funciones.txt` y `crudo.txt` (sin colapsar closures).
+- Código traducido "crudo" (fn_/run_): **1,8 %**. Lo caro ya es nativo de nv-rs (engine_typed, 56 %) más
+  su maquinaria (Engine::call/vcall/push_frame/Store::load/zero_raw, ~7 %) y marcos de pila emulados
+  (`with_stack`, 11 %: los cuerpos de funciones nativas que reservan pila en la memoria emulada).
+- Grupos: matemática de matrices (multiply 2,0, compose 1,3, invert 0,65, inverse_4x4 0,4, transpose
+  0,3, rotate 0,7, row 0,2, d3dx matrix 0,5) ~6-7 %; estados de render (set_render_state/stage/sampler/
+  texture/blend/alpha, apply_*) ~5 %; culling (plane_distance 1,6, read_children_ahead 0,9, do_culling,
+  bound_update, update_world_transform) ~4,5 %; grabación d3d9 (Recorder emit/set_constants, Bits::take)
+  ~2 %; hash SipHash de std (`RandomState::hash_one`) ~1 %; sin símbolo ~6 %.
+- Ninguna función pasa del 2 %: no hay un punto caliente. Reescribir los grupos de arriba para que
+  trabajen en registros (sin marco de pila emulado ni memoria emulada) podría dar ~10-15 % en total.
+- **21:** `dispatch/math.rs`: `multiply` (0043f8d0) y `compose` (0062c250) en registros (sin marco de
+  pila emulado ni copia), mismas lecturas antes de escribir, mismos pasos del slicer, sólo en release
+  sin call trace/bloques chequeados y con todas las llamadas directas. Escena fija **11,6 / 11,5**
+  (19: 11,4–11,5). Goodsprings se ve bien (`build/console/p21vista2/mundo.jpg`). El script de build se
+  cortó por RAM; el contenedor terminó solo y el NRO se armó a mano.
+- **22:** `transpose` (004768c0), `invert_non_uniform` (004b4880) e `inverse_4x4` (00c4c2d0, fixed=0) en
+  registros, mismas reglas que el 21 (más: el destino igual al origen o sin superponerse). Escena fija
+  **11,8 / 11,8** (21: 11,5–11,6). Goodsprings idéntico al 21 (`build/console/p22vista/mundo.jpg`).
+  Nota: para entrar al mundo a mano, `corrida.py --pasos lanzar,menu` y después `--pasos continuar`
+  en otra llamada (los clics sueltos se pierden).
+- **23:** `culling/update.rs` `update_world_transform` (00a68bf0): el producto padre×local con
+  `compose_registers` directo a `world` (sin local ni copia). Escena fija **12,2 / 12,3** (22: 11,8).
+  Goodsprings bien (`build/console/p23vista/mundo.jpg`). Con la swap de 8 GB el build no se cortó.
+  Para entrar al mundo a mano: tras `continuar`, a veces queda el «Yes/No»: un `click B` más.
+- **Perfil del 23 (p23perf):** los marcos de pila emulados casi desaparecieron (queda `render::stage::apply`
+  1,1 %). `esperas.py` (`~/fnv/herramientas/`) resuelve las pilas de espera, pero las líneas `C` son
+  ACUMULADAS desde el arranque (carga y menú incluidos): el 7,8 % «esperando al hilo de dibujo en
+  present» es de la carga; en el mundo `perf.txt` da `main espera: present 0,0-0,2 ms` y el render ocupado
+  13-14 ms de 80. `NV_RENDER_THREAD_FRAMES=2`: 12,1 (sin ganancia, descartado).
+- Lo que queda propio del hilo principal está repartido: Store::load 2 %, Engine::call/vcall 3,3 %,
+  estados de render ~5 % (ya livianos: `capture::own_at` + comparación), test de planos 1,6 % (emulación
+  x87 exacta, no se toca).
+- **Hilo de dibujo sobre el 23** (`NV_DRAW_THREAD=1` + `_CHECK=1`, p23draw-a/b): **8,7 FPS** contra 12,25.
+  Sigue igual que en el bloque 12; descartado.
+- **Repaso (8/12)**: MultithreadedPhysicsNV no aplica (física ~2,5 % del principal en el perfil
+  inclusivo). FNV-NX/F3NX (recompilación de la versión de 360) sin medición en Switch: camino a
+  largo plazo. Perfil inclusivo del 23: armado del dibujo (`world_pass`) ~36 %, culling (`bs_process`) ~28 %.
+- **24:** `render/stage.rs` `apply` sin su marco de 0x10 (`apply_registers`): `cached_stage_value` y
+  `texture_data_values` devuelven valores; mismo orden de llamadas y slice steps.
+  Escena fija **12,4 / 12,1** (23: 12,2/12,3): dentro del ruido, ~+0,5 % como mucho. Imagen igual
+  (`build/console/p24vista/mundo.jpg`). Se queda (correcto y no cuesta). El script de build fue cortado
+  por falta de memoria; el contenedor terminó solo y el NRO se armó a mano.
+- **Etiqueta de bloque:** desde el 18 el log decía «bloque 17» porque `build.sh` compila
+  `work/nv-rs-a/crates/nvswitch` y el PARCHE sólo se subía en `crates/nvswitch`. Era sólo la etiqueta
+  (diff de una línea). Ahora se copia `crates/nvswitch/src/bin/nvhost.rs` al árbol antes de compilar.
+
+### B, paso 2 — device, imágenes, cadena y pasadas con clear (8/12)
+
+- `wgpu-dk` usa `bridge.c` del puente anterior tal cual (copiados `native/bridge.c`, `build.rs`,
+  `dk.rs`, `ffi.rs`; `conv.rs` sin `format_capabilities`, que era de wgpu-hal).
+- `nativo.rs`: `dkp_open` al pedir el dispositivo, un fence por envío y **la basura**: sin wgpu-core
+  nadie espera a la GPU antes de soltar un recurso, así que los `Drop` (textura, vista, lista de
+  comandos) anotan el recurso con el último envío y `recoger()` (al principio de cada `submit`)
+  libera lo que el fence ya pasó.
+- Texturas y vistas con su imagen y vista de deko3d (`textura_nativa`, `vista_nativa`, como el puente).
+- Superficie: cadena real (2-3 imágenes RGBA8 con Render|Present|HwCompression), `dkp_acquire`,
+  `dkp_present`, el intervalo del panel; se rehace si falta.
+- `ejecutar.rs`: un `dkp_cmd` por envío; las pasadas abren sus adjuntos con sus clears
+  (`dkp_pass`/`dkp_end_pass`). Copias, cómputo y lo grabado dentro de las pasadas: pasos 3-5, se
+  cuentan (`[wgpu-dk] envío N: ... comandos todavía sin ejecutar`).
+- Pruebas de `wgpu-dk` en la PC: 4/4 (desde `work/nv-rs`, `--target x86_64-unknown-linux-gnu`: el
+  `raw-window-handle` parcheado sólo está en el árbol). `build.sh check` de la B para Horizon: exit 0.
+- Lo esperado en la consola: el menú sin dibujos (sólo los clears) y `primer frame presentado`.
+- **Prueba en la consola (8/12 20:28, NRO B 0.24, `ea02088e…`)**: arranca, `deko3d abierto`,
+  `cadena 1280x720 de 3 imágenes, 1 vblank(s)`, `envío 1: 1 pasadas ejecutadas, 1 clears`,
+  `primer frame presentado`. El usuario: **sonido y mando andan, imagen negra** (el clear del juego;
+  sin dibujos todavía). Sin cuelgues ni pánicos fuera de la prueba de desenrollado. Lo que pide el
+  juego y todavía no se ejecuta: clear de buffer y copia de buffer (paso 3), cómputo (paso 5).
+  Evidencia en `build/console/b2/`.
+- La B tiene ícono propio (`assets/icon-b.jpg`, invertido con una «B»); `build.sh` lo elige solo.
+
+### B, paso 3 — memoria: buffers reales, escrituras de la cola, copias y lecturas de vuelta (8/12)
+
+- Buffers con memoria de `bridge.c` (`dkp_buffer`; los `MAP_*` en el pozo sin caché de GPU). En cero
+  como promete wgpu: los mapeables o mapeados al crearse, desde la CPU; los demás, con un clear de
+  GPU al principio del próximo envío. Se liberan por la basura del fence (`dkp_buffer_free` supone
+  que nadie los usa más).
+- `memoria.rs`: `write_buffer`/`write_texture` quedan pendientes y van **al principio del próximo
+  envío**, desde **un** intermedio por envío (filas de textura reacomodadas a 256 B). Si lo
+  pendiente pasa de 32 MiB se envía solo.
+- `ejecutar.rs`: un envío = escrituras → barrera → listas. Copias y clears de buffer y textura
+  ejecutados; **barrera conservadora entre comando y comando** (`Image|Shader|L2Cache`) hasta el
+  paso 6.
+- `map_async` y `on_submitted_work_done` salen cuando el fence pasa el último envío (antes,
+  en el momento); `poll(Wait)` espera a la GPU.
+- Pruebas en la PC: 5/5 (nueva: el reacomodo de filas de `write_texture` con BC1, capas y mip 2x2).
+- **Consola (8/12 20:46, NRO B `789bfa30…`, lanzada por el forwarder con `scripts/perf/forwarder.sh b`
+  y devuelta a la A después)**: menú a los ~60 s (`pantalla menu`), estable; a los 1800 envíos:
+  3773 pasadas, 348 copias, 4368 escrituras de la cola (37 MiB). Lo único sin ejecutar: **cómputo**
+  (174, paso 5). Pantalla negra, como se esperaba. Evidencia en `build/console/b3/`.
+
+### B, paso 4 — shaders y pipelines nativos (8/12)
+
+- `shaders.rs`: el WGSL se parsea y valida con naga al crear el módulo; las ranuras por etapa salen
+  de la disposición del pipeline (misma regla que `create_pipeline_layout` del puente); GLSL 450 con
+  las mismas opciones del puente; DKSH con UAM en la consola y `shader_cache.rs` copiado
+  (`sdmc:/switch/nv-rs-switch/shader_cache_b`, carpeta creada desde la PC).
+- `pipelines.rs`: `ffi::PipelineDesc` + `dkp_pipeline` (y `dkp_compute_pipeline`) al crear el
+  pipeline de wgpu, como el puente. Lo que falla queda sin objeto y con su motivo en el log.
+  Disposición automática: nv-rs la usa sólo en los cables finos de las sombras (sin recursos), así
+  que va una vacía; con recursos sería un error.
+- **El GLSL sale igual que en la A**: `shader_cache_b` se sembró con los 111 programas de
+  `shader_cache_a` y la B no compiló ninguno.
+- Pruebas en la PC: 6/6 (nueva: WGSL → ranuras → GLSL con la textura combinada en su ranura).
+- **Consola (8/12 21:13, NRO B `6cb8e268…`)**: menú estable, **12 pipelines creados, 0 sin crear;
+  14 programas de la caché, 0 compilados**. Pantalla negra: los dibujos son el paso 5. Evidencia en
+  `build/console/b4b/`.
+
+### B, paso 5 — dibujos y cómputo: **el menú y el mundo se ven** (8/12)
+
+- `dibujo.rs` (sólo consola): el codificador del puente sobre lo grabado. Las ranuras de los grupos
+  se resuelven **al dibujar**, con la disposición del pipeline atado (lo grabado no la trae);
+  texturas combinadas con su muestreador (muestreadores con `dkp_sampler` ahora), inmediatos a un
+  uniform buffer (`dkp_upload`), índices sin repetir el mismo, despachos con barrera después.
+- **Consola (8/12 21:30, NRO B `3ec94606…`)**: menú **idéntico al de la PC** (fondos, textos,
+  selección, transiciones); «Continue» → **Goodsprings de noche correcto** con HUD, vegetación y
+  cables. A 6600 envíos: 1.019.774 dibujos, **0 salteados**, 0 comandos sin ejecutar, 82 pipelines
+  y 0 fallidos, 85 programas de la caché y 0 compilados.
+- **FPS en el mundo (misma partida que la escena fija): 11,0–12,4**, como la A (12,1–12,4): manda el
+  hilo principal (lógica ~80 ms). Render ocupado ~11–12 ms, cola ~6 ms (envío 5 ms, con la barrera
+  entre cada comando). Capturas y logs en `build/console/b5/`.
+- Forwarder devuelto a la A (`91f0046d…`).
+
+### B, paso 6 — barreras por riesgo y la primera medición A contra B (8/12)
+
+- `riesgos.rs`: cada comando declara qué lee y escribe (grupos, vértices, índices, adjuntos,
+  copias); la barrera va sólo con lectura tras escritura, escritura tras lectura o escrituras que no
+  sean de adjuntos de pasadas. Una fija al principio de cada envío. `NV_B_BARRERAS=todas` vuelve a
+  la del paso 3. Prueba nueva en la PC (7 en verde).
+- **Consola (NRO B `0332880a…`, `scripts/perf/pipboy-fps.sh`)**: 18.007 barreras en 4.200 envíos
+  (~4,3 por envío; antes ~1 + una por comando, ~6,6), 0 dibujos salteados; menú, mundo y Pip-Boy
+  correctos (`build/console/b6pip/`).
+
+| Escena (misma partida) | A (`91f0046d`) | B paso 6 |
+|---|---|---|
+| Mundo, quieto 40 s | 12,00 FPS | 12,28 FPS |
+| Pip-Boy abierto 40 s | 6,50 FPS | 6,50 FPS |
+
+- **Lectura**: en el Pip-Boy las dos esperan a la GPU ~150 ms por frame (A: `swap 151`; B: `cola
+  envío 142`, con 202 dibujos). No es costo del controlador ni de las barreras: es trabajo de GPU.
+  Lo siguiente es medir **tiempo de GPU por pasada** (timestamps de deko3d) en el Pip-Boy para ver
+  qué pasada se lleva los 150 ms.
+
+### B — tiempo de GPU por pasada (`NV_B_GPU_TIEMPOS=1`, 8/12, `build/console/b7gpu/`)
+
+- `tiempos.rs`: timestamps de deko3d antes y después de cada comando del envío; se leen al pasar el
+  fence y van al log cada 4 s sumados por pasada (etiqueta, medida, adjuntos). El reloj de la GPU
+  cuenta en marcas de 384/625 ns: la corrida (NRO `e251ad52…`) se hizo sin la conversión y los
+  números de abajo ya están **corregidos ×625/384** (con eso el total del Pip-Boy da 153 ms, justo
+  el frame medido). El código ya convierte.
+- **Mundo** (Goodsprings de noche, 12,15 FPS = 82 ms): GPU **~24 ms** por frame (3 pasadas 640x480
+  con z, 125 dibujos c/u, ~20 ms; sombra 256x256 ~2 ms). La GPU está ociosa 70 % del frame:
+  manda la CPU.
+- **Pip-Boy** (6,5–6,9 FPS = 154 ms): GPU **~153 ms** por frame, todo el frame:
+
+  | Pasada | Por frame | GPU por frame |
+  |---|---|---|
+  | 1280x960, 1 color, 50 dibujos | 2 | **72,8 ms** |
+  | 640x480 con z, 24 dibujos | 4 | **65,8 ms** |
+  | 256x256, 1 dibujo | 3 | 9,0 ms |
+  | 640x480, 1 dibujo | 1 | 4,3 ms |
+  | blit 1280x720 | 1 | 1,4 ms |
+
+- Lo siguiente: tiempo por dibujo (por pipeline) dentro de esas dos pasadas, para saber qué shader
+  se los lleva (sospecha: el desenfoque `fBlurRadiusPipboy=3.5` y las líneas de barrido).
+
+### B — tiempo de GPU por dibujo en el Pip-Boy (8/12, `build/console/b8gpu/`, NRO B `3e14f094…`)
+
+- `tiempos.rs`: además de por pasada, un timestamp después de cada dibujo; se suma por pipeline y
+  medida de la pasada, y el WGSL del fragmento de los más caros va a `gpu-shaders.txt`.
+- **Un solo dibujo se lleva 60,7 ms de los ~153 del Pip-Boy**: el fragmento `fs255346e1` a 1280x960,
+  1 por frame. Es el desenfoque de la pantalla del Pip-Boy: 9 lecturas de `t0` alrededor del píxel,
+  más `t1`, `t2` (líneas de barrido, coordenadas × `c0.w`) y `t3`, con `textureSampleBias`. Son ~15 M
+  lecturas por frame: tendría que costar unos pocos ms. Sospechas por revisar: el muestreador del
+  juego (anisotropía o filtro de `t0`), el formato/tamaño de `t0` o el sesgo de LOD. La A tiene el
+  mismo costo (6,5 FPS): es común a las dos.
+- Lo demás: `fsee7b8703` 640x480, 12 dibujos, 10,4 ms; `fse2b4026c` 1280x960, 99 dibujos, 9,8 ms;
+  `fs9bf41089` 8,8; `fs9f899e1a` 8,7; `fs8d7648c8` 256x256 7,4.
+- Queda para después: el usuario eligió ir primero al hilo de dibujo.
+
+### Hilo de dibujo — medición e1 (8/12, A `91f0046d`, `build/console/e1base`, `e1hilo`)
+
+- `scripts/perf/etapas-mundo.sh`: entorno base + `NV_STAGE_TIME`/`NV_FRAME_LOG` (+ extra), 60 s en el
+  mundo. `frames.tsv` sale **vacío**: el `BufWriter` se vacía al salir y la app se cierra con HOME.
+  Para la próxima: bajar las columnas por otro lado o vaciar cada N frames.
+- Mundo: base **12,0 FPS**; `NV_DRAW_THREAD=1` **7,8–9,1** (los 14,6/13,8 del final son V.A.T.S.:
+  un bighorner atacó y en V.A.T.S. el dibujo vuelve al principal; captura `e1hilo/mundo.jpg`).
+- `draw.txt` (600 frames): el trabajo del hilo de dibujo tarda **~50 ms** por frame (en el principal
+  ~29) y el principal lo espera **51 ms por frame en `00b63a90`** (la cuenta del grupo de refracción
+  del acumulador). Sin esa espera (`NVSW_GRUPOS_SIN_ESPERA=1`, bloque 159 del port anterior) la
+  espera se corre a `00875110` (el resto del dibujo del frame) y una corrida leyó la dirección 0.
+- Conclusión: tal como está en nv-rs, el hilo de dibujo no puede solaparse. Todo lo que sigue al
+  mundo en el mismo frame (normales de refracción, primera persona, agua, interfaz) usa el
+  acumulador. Para ganar hace falta que el resto del frame también vaya al otro hilo y que el
+  principal siga con el frame siguiente (modelo NVForever), y que el trabajo cueste en ese hilo lo
+  mismo que en el principal.
+
+### Pausa (8/12)
+
+El usuario pausó el port. Estado: A en el forwarder (`nvswitch-a24.nro`, `91f0046d…`), entorno base en
+la SD, consola cerrada. Opciones abiertas, sin decidir: render con un frame de desfase (techo ~18–20 FPS),
+candado propio de DirectSound + funciones en registros (~+5 %), desenfoque del Pip-Boy (`fs255346e1`,
+60,7 ms de GPU), pin a `0b057a66`. `etapas-mundo.sh` deja `frames.tsv` vacío: arreglarlo antes de usarlo.
+
+SD limpiada el 8/12 (pedido del usuario): se borraron `nvswitch-nulo.nro` y `nvswitch-a5.nro`. Quedan
+`nvswitch.nro` (el del forwarder, hoy la A 0.24) y `nvswitch-b.nro`. En sphaira, mientras la B está en el
+forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.

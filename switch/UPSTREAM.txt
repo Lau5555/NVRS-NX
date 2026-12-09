@@ -1,0 +1,9 @@
+nv-rs (upstream)
+================
+
+repo:        https://github.com/slaterain/nv-rs
+pin:         main @ fe101090  (fe101090, 8/12/2026; antes a9596a2a)
+tarball:     work/upstream/nv-rs-fe101090.tar.gz (git archive --prefix=nv-rs/)
+sha256:      6bc3fd96faac815edcf34fb685f54273313a6f38e7ba0c2490bcfcbc06227e6d
+base del overlay: 11a1dfaa (sha256 4e97c34e…), el pin del port anterior. overlay/ es la fusión de
+             tres vías (port anterior sobre 11a1dfaa) → a9596a2a.
