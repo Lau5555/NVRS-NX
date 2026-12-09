@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["viewer", "crates/engine", "crates/engine-core", "crates/nvse", "crates/jip", "crates/johnnyguitar", "crates/uio", "crates/engine-platform", "crates/engine-typed", "crates/engine-gamebryo", "crates/engine-bs", "crates/engine-havok", "crates/engine-speedtree", "crates/engine-fallout-facegen", "crates/engine-fallout-script", "crates/engine-fallout-pathfinding", "crates/engine-fallout-env", "crates/engine-fallout-cell", "crates/engine-fallout-forms", "crates/engine-fallout-magic", "crates/engine-fallout-interface", "crates/engine-fallout-ai", "crates/engine-fallout-unplaced-a", "crates/engine-fallout-unplaced-b", "crates/engine-fallout-misc", "crates/frame-model", "crates/d3d9-stream", "crates/qos", "crates/ds-mix", "crates/d3d9-wgpu", "crates/d3dx-tex", "crates/host", "crates/game-folders", "crates/fomod", "crates/mod-archive", "crates/mod-install", "crates/mod-chooser", "crates/game-profile", "crates/nv-launcher", "crates/play-patch", "crates/esm", "crates/bsa", "crates/mp3", "crates/vorbis", "crates/bink", "crates/nvinspect"]
+members = ["crates/d3d9-deko3d", "viewer", "crates/nvswitch", "crates/engine", "crates/engine-core", "crates/nvse", "crates/jip", "crates/johnnyguitar", "crates/uio", "crates/engine-platform", "crates/engine-typed", "crates/engine-gamebryo", "crates/engine-bs", "crates/engine-havok", "crates/engine-speedtree", "crates/engine-fallout-facegen", "crates/engine-fallout-script", "crates/engine-fallout-pathfinding", "crates/engine-fallout-env", "crates/engine-fallout-cell", "crates/engine-fallout-forms", "crates/engine-fallout-magic", "crates/engine-fallout-interface", "crates/engine-fallout-ai", "crates/engine-fallout-unplaced-a", "crates/engine-fallout-unplaced-b", "crates/engine-fallout-misc", "crates/frame-model", "crates/d3d9-stream", "crates/qos", "crates/ds-mix", "crates/d3d9-wgpu", "crates/d3dx-tex", "crates/host", "crates/game-folders", "crates/fomod", "crates/mod-archive", "crates/mod-install", "crates/mod-chooser", "crates/game-profile", "crates/nv-launcher", "crates/play-patch", "crates/esm", "crates/bsa", "crates/mp3", "crates/vorbis", "crates/bink", "crates/nvinspect"]
 # Vendored third-party crates (vendor/README.md): dependencies, not members, so the workspace's
 # fmt, clippy and tests leave their code as published.
 exclude = ["vendor"]
@@ -14,6 +14,9 @@ rust-version = "1.75"
 # 30.0.1 and use it in place of the crates.io copy.
 [patch.crates-io]
 wgpu-hal = { path = "vendor/wgpu-hal" }
+# nv-rs-deko3d: la versión 0.6.2 más `RawWindowHandle::Horizon`, que lleva el NWindow de libnx
+# hasta la superficie de deko3d.
+raw-window-handle = { path = "third_party/raw-window-handle" }
 
 # The play-build loop's nv-viewer (`cargo build --profile play`, exe in target/play/): the engine
 # crates and host at opt-level 1 (their time is almost all code generation: engine-fallout (one crate then) 370

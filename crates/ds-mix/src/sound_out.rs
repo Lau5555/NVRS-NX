@@ -218,9 +218,13 @@ fn ask_system() -> Mix {
     {
         unsafe { wasapi::mix_format() }
     }
-    #[cfg(not(windows))]
+    #[cfg(all(not(windows), not(target_os = "horizon")))]
     {
         device::mix()
+    }
+    #[cfg(target_os = "horizon")]
+    {
+        audout::mix()
     }
 }
 
@@ -792,9 +796,13 @@ pub fn start(source: Arc<Mutex<dyn Source>>, want: Option<Layout>) -> Result<Out
     {
         wasapi::start(source, want)
     }
-    #[cfg(not(windows))]
+    #[cfg(all(not(windows), not(target_os = "horizon")))]
     {
         device::start(source, want)
+    }
+    #[cfg(target_os = "horizon")]
+    {
+        audout::start(source, want)
     }
 }
 
@@ -822,7 +830,7 @@ pub fn float_format(rate: u32, layout: Layout) -> [u8; 40] {
 
 /// The default output device off Windows, through cpal ([`mix_of`], [`open_as`], [`refused`],
 /// [`period`], [`Watch`] and [`react`] decide; this only asks the system and hands over).
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "horizon")))]
 mod device {
     use super::*;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -1023,6 +1031,360 @@ mod device {
             thread: Some(thread),
             rate,
             layout,
+        })
+    }
+}
+
+/// The console's sound out: libnx's `audout` service (48 kHz, two channels, 16-bit samples), fed
+/// from the mixer on a thread of its own. It is the port's whole sound on the Switch: libnx opens
+/// the device in its own format, so there is no endpoint mix format to ask for ([`device_mix`]
+/// answers that format, and [`start`] takes the layout asked for as that one).
+#[cfg(target_os = "horizon")]
+pub mod audout {
+    use super::*;
+    use std::ffi::c_void;
+
+    /// Bloque 67: cuántos hilos del sonido corren y si el proceso está saliendo. `__appExit` de
+    /// libnx cierra el proceso sin correr el `Drop` de nuestros `Output`, y el hilo seguía
+    /// escribiendo en `audio.txt` con el `devoptab` ya ido (`_write_r` en 0x0+0x20): con estas dos
+    /// se le pide que salga y se espera a que se vaya, antes de que `__appExit` desmonte la SD.
+    ///
+    /// Un contador y una señal, no una lista de salidas: no hay entradas que sacar cuando un arroyo
+    /// se cierra (ni las de un `Output` que alguien suelta, ni las de uno que nadie suelta), no se
+    /// toma ningún candado mientras el proceso se está cerrando, y el hilo no necesita saber cuál
+    /// es su entrada.
+    static VIVOS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static SALIENDO: AtomicBool = AtomicBool::new(false);
+
+    /// Bloque 67: un hilo del sonido mientras corre: al irse, por donde sea, descuenta su lugar
+    /// (después de cerrar `audio.txt`, que es lo último que toca del sistema de archivos).
+    struct Vivo;
+
+    impl Drop for Vivo {
+        fn drop(&mut self) {
+            VIVOS.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Bloque 67: pide a los hilos del sonido que salgan y espera (hasta `wait`) a que se vayan. El
+    /// hilo mira la señal en el mismo lugar que su bandera, después de cada espera del dispositivo
+    /// (≤ 100 ms), así que con medio segundo alcanza. Si alguno no llega a salir, el proceso se
+    /// cierra igual: no hay más espera que ésa.
+    pub fn stop_for_exit(wait: std::time::Duration) {
+        SALIENDO.store(true, Ordering::Relaxed);
+        let hasta = std::time::Instant::now() + wait;
+        while VIVOS.load(Ordering::Relaxed) != 0 && std::time::Instant::now() < hasta {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// The device's rate and channels: libnx's own (`audoutGetSampleRate` and
+    /// `audoutGetChannelCount`: 48000 Hz, 2 channels, `PcmFormat_Int16`).
+    pub const SAMPLE_RATE: u32 = 48_000;
+    pub const CHANNELS: u16 = 2;
+    /// What one buffer holds: 0x1000 bytes, 1024 frames (21.3 ms) of stereo 16-bit, and the
+    /// alignment libnx asks of the samples' block.
+    const BUFFER_BYTES: usize = 0x1000;
+    /// How many buffers the device has: eight, 170 ms in flight, each refilled as it is released.
+    const BUFFERS: usize = 8;
+    /// How long a wait for released buffers lasts before the thread looks at its stop flag
+    /// (`audoutWaitPlayFinish`'s timeout; libnx's own longest is 1 s).
+    const WAIT_NS: u64 = 100_000_000;
+
+    /// libnx's `AudioOutBuffer` (`switch/services/audout.h`): a block of samples aligned to 0x1000,
+    /// its size, and how much of it is played.
+    #[repr(C)]
+    struct AudioOutBuffer {
+        next: *mut AudioOutBuffer,
+        buffer: *mut c_void,
+        buffer_size: u64,
+        data_size: u64,
+        data_offset: u64,
+    }
+
+    unsafe extern "C" {
+        /// libnx: opens the audio out service and its device.
+        fn audoutInitialize() -> u32;
+        /// libnx: starts the device.
+        fn audoutStartAudioOut() -> u32;
+        /// libnx: gives the device one buffer to play.
+        fn audoutAppendAudioOutBuffer(buffer: *mut AudioOutBuffer) -> u32;
+        /// libnx: waits for the buffers the device played (up to `timeout` ns).
+        fn audoutWaitPlayFinish(
+            released: *mut *mut AudioOutBuffer,
+            released_count: *mut u32,
+            timeout: u64,
+        ) -> u32;
+    }
+
+    /// Opens the console's sound out, once in the run (`audoutInitialize` then
+    /// `audoutStartAudioOut`): false, said on stderr, when libnx refused (the game's sound is then
+    /// not heard). The host's start calls it (`[start] 8h.1 audout iniciado`) and the first stream
+    /// too; whoever comes second gets the first's answer.
+    pub fn start_device() -> bool {
+        static OPENED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *OPENED.get_or_init(|| {
+            // SAFETY: libnx's audio out, opened once per process; 0 is success for both calls.
+            let init = unsafe { audoutInitialize() };
+            if init != 0 {
+                eprintln!(
+                    "sound: audoutInitialize failed (0x{init:08x}); the game's sound is not heard"
+                );
+                return false;
+            }
+            let started = unsafe { audoutStartAudioOut() };
+            if started != 0 {
+                eprintln!(
+                    "sound: audoutStartAudioOut failed (0x{started:08x}); the game's sound is not heard"
+                );
+                return false;
+            }
+            true
+        })
+    }
+
+    /// The device's mix format ([`super::device_mix`]): the rate and channels libnx opens.
+    pub fn mix() -> Option<(u32, Layout)> {
+        start_device().then_some((SAMPLE_RATE, Layout::STEREO))
+    }
+
+    /// One buffer and the block it reads from. The block is never freed: libnx keeps it while it
+    /// plays it, and the process ends with it ([`feed`] lets it go on the way out).
+    struct Slot {
+        buffer: AudioOutBuffer,
+        /// The 0x1000-aligned block `buffer` reads, alive for as long as the slot is.
+        _block: *mut u8,
+    }
+
+    impl Slot {
+        fn new() -> Slot {
+            let layout = std::alloc::Layout::from_size_align(BUFFER_BYTES, BUFFER_BYTES)
+                .expect("una constante con el tamaño de su alineación");
+            // SAFETY: a block of 0x1000 bytes aligned to 0x1000, what libnx asks of a buffer's
+            // samples; nothing frees it (it lives until the process ends).
+            let block = unsafe { std::alloc::alloc(layout) };
+            assert!(!block.is_null(), "sin memoria para el sonido");
+            Slot {
+                buffer: AudioOutBuffer {
+                    next: std::ptr::null_mut(),
+                    buffer: block.cast(),
+                    buffer_size: BUFFER_BYTES as u64,
+                    data_size: BUFFER_BYTES as u64,
+                    data_offset: 0,
+                },
+                _block: block,
+            }
+        }
+    }
+
+    /// One line in `audio.txt` on the SD from anywhere in the run (the platform's mixer calls it
+    /// for its own numbers): a handle of its own, opened once, appended and flushed. Nothing off the
+    /// console. Never panics: a diagnostic cannot stop the sound.
+    pub fn linea(texto: &str) {
+        #[cfg(target_os = "horizon")]
+        {
+            use std::io::Write;
+            static FILE: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
+            let mut f = match FILE.lock() {
+                Ok(f) => f,
+                Err(e) => e.into_inner(),
+            };
+            if f.is_none() {
+                *f = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open("sdmc:/switch/nv-rs-switch/audio.txt")
+                    .ok();
+            }
+            if let Some(file) = f.as_mut() {
+                let _ = writeln!(file, "{texto}");
+                let _ = file.flush();
+            }
+        }
+        #[cfg(not(target_os = "horizon"))]
+        let _ = texto;
+    }
+
+    /// One line in `audio.txt` on the SD, opened and closed per line: what the sound thread did,
+    /// readable while the game runs (`stderr.txt` writes with a buffer and shows up on the way out).
+    fn nota(texto: &str, archivo: &mut Option<std::fs::File>) {
+        use std::io::Write;
+        // El archivo se abre una vez por hilo: abrir y cerrar por línea cruza el registro de
+        // dispositivos de newlib con los demás hilos (el proceso se cayó dentro de `mkdir`).
+        if archivo.is_none() {
+            *archivo = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("sdmc:/switch/nv-rs-switch/audio.txt")
+                .ok();
+        }
+        if let Some(f) = archivo {
+            let _ = writeln!(f, "{texto}");
+            let _ = f.flush();
+        }
+    }
+
+    /// Whether the first render happened (the mark in [`give`]).
+    static FIRST_RENDER: AtomicBool = AtomicBool::new(false);
+    /// How many waits had no buffer to give back: a device left without sound ([`feed`]).
+    static WAITS_DRY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    /// Fills `buffer` with the next frames of `source` (silence while the device is muted) and
+    /// gives it back to the device.
+    fn give(source: &Mutex<dyn Source>, frames: &mut [f32], buffer: *mut AudioOutBuffer) {
+        let first = !FIRST_RENDER.swap(true, Ordering::Relaxed);
+        if first {
+            eprintln!("sound: audout: primer render del mix");
+        }
+        // El mezclador **suma** en `out` (`ds_mix::mixer::render_voice`: `frame[0] += ...`), así que
+        // el búfer tiene que salir de cero: es lo que hace `super::fill` en el camino ALSA/CoreAudio.
+        // Sin esto cada búfer se sumaba sobre lo que quedaba del anterior y el sonido se
+        // realimentaba: la música arranca limpia y a los dos segundos es un zumbido metálico.
+        super::fill(source, SAMPLE_RATE, CHANNELS, frames, MUTED.load(Ordering::Relaxed));
+        if first {
+            eprintln!("sound: audout: el mix llenó el primer búfer");
+        }
+        let muted = MUTED.load(Ordering::Relaxed);
+        // SAFETY: `buffer` is one of this thread's `AudioOutBuffer`s, its block is `BUFFER_BYTES`
+        // long, and the device does not read it until it is given back below.
+        unsafe {
+            let block = (*buffer).buffer.cast::<u8>();
+            let bytes = std::slice::from_raw_parts_mut(block, BUFFER_BYTES);
+            for (i, sample) in frames.iter().enumerate() {
+                let value = if muted {
+                    0
+                } else {
+                    (sample.clamp(-1.0, 1.0) * 32767.0) as i16
+                };
+                bytes[2 * i..2 * i + 2].copy_from_slice(&value.to_le_bytes());
+            }
+            (*buffer).data_size = BUFFER_BYTES as u64;
+            (*buffer).data_offset = 0;
+            (*buffer).next = std::ptr::null_mut();
+            let res = audoutAppendAudioOutBuffer(buffer);
+            if first {
+                eprintln!("sound: audout: primer búfer dado a audout (0x{res:08x})");
+            } else if res != 0 {
+                eprintln!("sound: audout: audoutAppendAudioOutBuffer falló (0x{res:08x})");
+            }
+        }
+    }
+
+    /// The feeder: fills the four buffers and gives them to the device, then refills each one the
+    /// device releases. `stop` ends it (the process is going away: the buffers go with it).
+    fn feed(source: Arc<Mutex<dyn Source>>, stop: Arc<AtomicBool>) {
+        // Bloque 67: el hilo cuenta su lugar mientras viva ([`Vivo`] lo descuenta al irse, después
+        // de cerrar `audio.txt`).
+        let _vivo = Vivo;
+        // Lo que el hilo hace va a `audio.txt` en la SD, abierto y cerrado por línea: `stderr.txt`
+        // escribe con buffer y no se puede leer mientras el juego vive.
+        let mut archivo = None;
+        nota("hilo del sonido arrancado", &mut archivo);
+        // Y por stderr, por si el archivo de la SD no se pudo abrir: una de las dos vías llega.
+        eprintln!("sound: audout: hilo del sonido arrancado");
+        let mut slots: Vec<Slot> = (0..BUFFERS).map(|_| Slot::new()).collect();
+        let mut frames = vec![0f32; (BUFFER_BYTES / 4) * usize::from(CHANNELS)];
+        for slot in &mut slots {
+            give(&*source, &mut frames, &mut slot.buffer);
+        }
+        nota(&format!("{BUFFERS} búferes dados"), &mut archivo);
+        let mut returned = 0u64;
+        let (mut mezcla_us, mut mezcla_max, mut espera_max) = (0u64, 0u64, 0u64);
+        // Lo que salió en el búfer anterior, y el pico de la tanda: un búfer repetido es un flujo
+        // parado, y un pico de 0 es un silencio que no debería estar.
+        let mut anterior = vec![0f32; frames.len()];
+        let (mut pico, mut repes) = (0f32, 0u64);
+        loop {
+            let mut released: *mut AudioOutBuffer = std::ptr::null_mut();
+            let mut count = 0u32;
+            // SAFETY: a wait for the buffers the device played; it does not touch their memory.
+            let antes = std::time::Instant::now();
+            let result = unsafe { audoutWaitPlayFinish(&mut released, &mut count, WAIT_NS) };
+            if result == 0 {
+                espera_max = espera_max.max(antes.elapsed().as_micros() as u64);
+            }
+            // Bloque 67: la salida del proceso cuenta como el corte de este arroyo.
+            if stop.load(Ordering::Relaxed) || SALIENDO.load(Ordering::Relaxed) {
+                // What the device has goes with the process: its blocks are not freed.
+                std::mem::forget(slots);
+                return;
+            }
+            if result != 0 || released.is_null() {
+                // A wait that ran out (0xea01) without buffers: wait again. A 100 ms wait with no
+                // buffer back, when one lasts 21 ms, is the device playing silence: counted.
+                let dry = WAITS_DRY.fetch_add(1, Ordering::Relaxed);
+                if dry < 5 || dry % 100 == 0 {
+                    eprintln!("sound: audout: nothing came back (0x{result:08x}), {dry} so far");
+                }
+                continue;
+            }
+            let mut buffer = released;
+            let mut given = 0u32;
+            while !buffer.is_null() && given < count.max(1) {
+                // SAFETY: the device released it; `next` links the rest of its list.
+                let next = unsafe { (*buffer).next };
+                let antes = std::time::Instant::now();
+                give(&*source, &mut frames, buffer);
+                let us = antes.elapsed().as_micros() as u64;
+                pico = frames.iter().fold(pico, |m, s| m.max(s.abs()));
+                if frames == anterior.as_slice() {
+                    repes += 1;
+                }
+                anterior.copy_from_slice(&frames);
+                mezcla_us += us;
+                mezcla_max = mezcla_max.max(us);
+                buffer = next;
+                given += 1;
+                returned += 1;
+                if returned % 200 == 0 {
+                    // Un búfer de 0x1000 es 21,3 ms de audio: si mezclarlo tarda más que eso, el
+                    // dispositivo se queda sin nada que tocar y el sonido sale cortado.
+                    nota(
+                        &format!(
+                            "{returned} búferes: mezcla media {} µs, máx {mezcla_max} µs, espera máx {espera_max} µs, pico {pico:.3}, repetidos {repes}",
+                            mezcla_us / 200
+                        ),
+                        &mut archivo,
+                    );
+                    mezcla_us = 0;
+                    mezcla_max = 0;
+                    espera_max = 0;
+                    pico = 0.0;
+                    repes = 0;
+                }
+            }
+        }
+    }
+
+    /// [`super::start`] on the console: the device opened and the feeder thread going, at the
+    /// device's own format ([`SAMPLE_RATE`], [`CHANNELS`]) whatever layout is asked for.
+    pub fn start(source: Arc<Mutex<dyn Source>>, _want: Option<Layout>) -> Result<Output, Refused> {
+        if !start_device() {
+            return Err(Refused::NoDevice);
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let lost = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        // Bloque 67: el hilo cuenta su lugar mientras viva; si no llega a arrancar, no queda contado.
+        VIVOS.fetch_add(1, Ordering::Relaxed);
+        // Un stack propio: el mezclador entra hondo y el hilo no puede quedarse sin pila.
+        let spawned = std::thread::Builder::new()
+            .name("nv audout".into())
+            .stack_size(1 << 20)
+            .spawn(move || feed(source, flag));
+        let thread = match spawned {
+            Ok(thread) => thread,
+            Err(_) => {
+                VIVOS.fetch_sub(1, Ordering::Relaxed);
+                return Err(Refused::NoDevice);
+            }
+        };
+        Ok(Output {
+            stop,
+            lost,
+            thread: Some(thread),
+            rate: SAMPLE_RATE,
+            layout: Layout::STEREO,
         })
     }
 }

@@ -109,6 +109,69 @@ fn bind_now(e: &mut Engine, this: Ptr<TextureStage>, force: u8) -> bool {
     true
 }
 
+/// [`apply`] without its 0x10-byte frame (Switch port): the two lookups answer in registers
+/// ([`state::cached_stage_value`], [`texture_data_values`]); the same calls, slice steps and order.
+/// Only when every callee that took a frame address is the typed one and the manager's lookup slot
+/// is [`texture_data`]; otherwise false and [`apply`] runs as written.
+#[inline]
+fn apply_registers(e: &mut Engine, this: Ptr<TextureStage>) -> bool {
+    if !crate::dispatch::math::registers_ok(e)
+        || !e.typed_direct(crate::shader::FAMILY, 0x00e8_9060)
+        || !e.typed_direct(FAMILY, 0x00e9_0b10)
+        || !e.typed_direct(FAMILY, 0x00e7_dc90)
+    {
+        return false;
+    }
+    if e.get(this, TextureStage::m_pkTexture) != 0 {
+        let renderer = e.global::<u32>(RENDERER);
+        let manager = e.mem.u32(renderer.wrapping_add(0x8c4));
+        if crate::slot_target(e, manager, SLOT_TEXTURE_LOOKUP) != TEXTURE_DATA {
+            return false;
+        }
+    }
+    let stage = e.get(this, TextureStage::m_uiStage);
+    if stage < e.global::<u32>(STAGE_COUNT) {
+        let cache = e.get(this, TextureStage::pStateCache);
+        e.typed_slice_step(0x00e8_9060);
+        let value = match state::cached_stage_value(e, cache, 0xb) {
+            Some((v, _)) => v,
+            None => e.get(this, TextureStage::m_uiStage),
+        };
+        let target = render_state(e);
+        let stage_now = e.get(this, TextureStage::m_uiStage);
+        state::cache_stage_state(e, target, stage_now, 0xb, value, 0);
+    }
+    let mut lookup = None;
+    let texture = e.get(this, TextureStage::m_pkTexture);
+    if texture != 0 {
+        let renderer = e.global::<u32>(RENDERER);
+        let manager = e.mem.u32(renderer.wrapping_add(0x8c4));
+        e.typed_slice_step(0x00e9_0b10);
+        lookup = Some(texture_data_values(e, Ptr::new(manager), texture));
+    }
+    let found = lookup.as_ref().map_or(0, |l| l.texture);
+    let target = render_state(e);
+    let stage_now = e.get(this, TextureStage::m_uiStage);
+    state::cache_texture(e, target, stage_now, found);
+    if let Some(l) = lookup.filter(|l| l.texture != 0) {
+        if !l.mipmapped {
+            let target = render_state(e);
+            let stage_now = e.get(this, TextureStage::m_uiStage);
+            state::cache_sampler_state(e, target, stage_now, 7, 0, 0);
+        }
+        e.typed_slice_step(0x00e7_dc90);
+        send_sampler_commands(e, this.cast(), u32::from(l.not_power_of_two));
+        typed_call!(FAMILY, 0x00e7_e940, send_transform(e, this));
+    }
+    if e.get(this, TextureStage::m_eFilterMode) == 6 {
+        let device = e.global::<u32>(DEVICE);
+        let stage_now = e.get(this, TextureStage::m_uiStage);
+        let value = capture::own_at::<u32>(e, MAX_ANISOTROPY);
+        engine_core::real_threads::device_set_sampler_state(e, device, stage_now, 10, value);
+    }
+    true
+}
+
 // Typed from 00e7ea00
 /// `thiscall(stage)`: for a stage below the stage count the render state cache gets the stage's
 /// texture coordinate index (state 0xb: the state cache's cached value, `00e89060`, else the stage
@@ -118,6 +181,9 @@ fn bind_now(e: &mut Engine, this: Ptr<TextureStage>, force: u8) -> bool {
 /// ([`send_sampler_commands`]) and the transform is sent ([`send_transform`]). An anisotropic stage
 /// (filter mode 6) also sets its maximum anisotropy on the device.
 pub fn apply(e: &mut Engine, this: Ptr<TextureStage>) {
+    if apply_registers(e, this) {
+        return;
+    }
     let stage = e.get(this, TextureStage::m_uiStage);
     // The frame's words the callees fill: a dword, two flag bytes and a dword.
     e.with_stack(0x10, |e, frame| {
@@ -278,7 +344,8 @@ pub fn send_sampler_commands(e: &mut Engine, this: Ptr, enable: u32) {
 /// The texture's renderer data (+0x24) under the renderer's lock; when there is none it is made from
 /// the texture's source (`00653290`, then `00e68ef0` with the manager's +0xc), and `made` is set; no
 /// source answers null.
-fn renderer_data(e: &mut Engine, this: Ptr, texture: u32, made: u32) -> u32 {
+fn renderer_data(e: &mut Engine, this: Ptr, texture: u32) -> (u32, bool) {
+    let mut made = false;
     let lock = e.global::<u32>(TEXTURE_RENDERER).wrapping_add(0x180);
     engine_core::sync_direct::enter_critical_section(e, lock);
     let mut data = e.mem.u32(texture.wrapping_add(0x24));
@@ -291,14 +358,14 @@ fn renderer_data(e: &mut Engine, this: Ptr, texture: u32, made: u32) -> u32 {
         .addr();
         if source == 0 {
             engine_core::sync_direct::leave_critical_section(e, lock);
-            return 0;
+            return (0, false);
         }
         let renderer = e.mem.u32(this.addr().wrapping_add(0xc));
         data = e.call(MAKE_RENDERER_DATA, &args![source, renderer]).u32();
-        e.mem.set_u8(made, 1);
+        made = true;
     }
     engine_core::sync_direct::leave_critical_section(e, lock);
-    data
+    (data, made)
 }
 
 /// A texture data's word-answering slot with no arguments: the getter the texture data classes hold
@@ -341,36 +408,62 @@ pub fn texture_data(
     e.mem.set_u8(made, 0);
     e.mem.set_u8(mipmapped, 0);
     e.mem.set_u8(not_power_of_two, 0);
+    let v = texture_data_values(e, this, texture);
+    e.mem.set_u8(made, u8::from(v.made));
+    e.mem.set_u8(mipmapped, u8::from(v.mipmapped));
+    e.mem.set_u8(not_power_of_two, u8::from(v.not_power_of_two));
+    v.texture
+}
+
+/// [`texture_data`]'s answer and its three flags as values.
+pub(crate) struct TextureLookup {
+    pub texture: u32,
+    pub made: bool,
+    pub mipmapped: bool,
+    pub not_power_of_two: bool,
+}
+
+/// [`texture_data`] with its flags as values: the same reads and calls in the same order.
+pub(crate) fn texture_data_values(e: &mut Engine, this: Ptr, texture: u32) -> TextureLookup {
+    let mut v = TextureLookup {
+        texture: 0,
+        made: false,
+        mipmapped: false,
+        not_power_of_two: false,
+    };
     if texture == 0 {
-        return 0;
+        return v;
     }
-    let data = renderer_data(e, this, texture, made);
+    let (data, made) = renderer_data(e, this, texture);
+    v.made = made;
     if data == 0 {
-        return 0;
+        return v;
     }
     let width = e.mem.u32(data.wrapping_add(0xc));
     let height = e.mem.u32(data.wrapping_add(0x10));
     let regular = power_of_two(width) && power_of_two(height);
-    e.mem.set_u8(not_power_of_two, u8::from(!regular));
+    v.not_power_of_two = !regular;
     let mut target = data_word(e, data, SLOT_TARGET_A);
     if target == 0 {
         target = data_word(e, data, SLOT_TARGET_B);
     }
     if target != 0 {
-        return data_word(e, target, SLOT_D3D_TEXTURE);
+        v.texture = data_word(e, target, SLOT_D3D_TEXTURE);
+        return v;
     }
     let other = data_word(e, data, SLOT_SOURCE_DATA);
     if other != 0 {
         if data_word(e, data, SLOT_D3D_TEXTURE) == 0 {
             e.vcall(other, SLOT_RELOAD, &[]);
-            e.mem.set_u8(made, 1);
+            v.made = true;
         } else if e.mem.u8(texture.wrapping_add(0x40)) == 0 {
             e.vcall(other, SLOT_RELOAD, &[]);
         }
     }
     let levels = data_word(e, data, SLOT_LEVELS);
-    e.mem.set_u8(mipmapped, u8::from(levels > 1));
-    data_word(e, data, SLOT_D3D_TEXTURE)
+    v.mipmapped = levels > 1;
+    v.texture = data_word(e, data, SLOT_D3D_TEXTURE);
+    v
 }
 
 // Typed from 00e68800

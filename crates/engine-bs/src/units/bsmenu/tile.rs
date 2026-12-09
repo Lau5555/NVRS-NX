@@ -1119,10 +1119,14 @@ const TEXT_TABLE_ENTRIES: &[(u32, i32)] = &[
     (0x0109_4778, 0x0),
     (0x0109_476c, -0x1),
     (0x0109_4758, 0x9),
-    (0x0109_474c, 0x9),
-    (0x0109_4740, 0xa),
-    (0x0109_4734, 0xb),
-    (0x0109_4728, 0xc),
+    // Bloque 82: las letras que piden los avisos con ícono. El valor es el que usa
+    // `button_xbox_hint.xml` para elegir `general_button_<letra>.dds` (`_xbox_button - &xbuttonA; + 1`)
+    // y el que recorta el atlas de los avisos flotantes: con A↔B y X↔Y el aviso muestra la letra de
+    // la Switch que está en esa posición del mando (bloque 78); la acción del botón no cambia.
+    (0x0109_474c, 0xa),
+    (0x0109_4740, 0x9),
+    (0x0109_4734, 0xc),
+    (0x0109_4728, 0xb),
     (0x0109_471c, 0xd),
     (0x0109_4710, 0xe),
     (0x0109_4704, 0xf),

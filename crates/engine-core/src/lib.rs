@@ -59,6 +59,25 @@
 // Tests build their expected call lists and buffers with `vec!`.
 #![cfg_attr(test, allow(clippy::useless_vec))]
 
+/// nvrs-01: `eprintln!`/`println!` sin pánico. El macro de std entra en pánico cuando la escritura
+/// falla, y en la consola `stdout`/`stderr` dejan de aceptar escrituras a los pocos segundos
+/// (`stderr.txt` se queda en ~2.010 B): con `panic = "abort"` eso cierra el proceso entero. Fue el
+/// cuelgue del hilo del sonido (`ds-mix`, bloque 86) y el del volcado de hilos (bloque 119). Igual
+/// que aquel arreglo: se escribe y se ignora el error. Definido antes de los módulos, vale para
+/// todo el crate.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
 pub mod abi;
 #[cfg(test)]
 pub(crate) mod alloc_count;
@@ -67,6 +86,7 @@ pub mod call_trace;
 pub mod census;
 pub mod cxx_exception;
 pub mod d3dx_direct;
+pub mod device_time;
 pub mod draw_items;
 pub mod draw_thread;
 pub mod editor_ids;
@@ -85,6 +105,13 @@ pub mod ptr;
 pub mod queue_check;
 pub mod race_census;
 pub mod real_threads;
+
+/// nv-rs-deko3d, bloque 105: segundos desde el arranque del proceso, para las marcas de `start.txt`
+/// (el reloj empieza en la primera llamada: `nvhost` la hace en la primera línea de `main`).
+pub fn reloj_de_arranque() -> f64 {
+    static INICIO: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    INICIO.get_or_init(std::time::Instant::now).elapsed().as_secs_f64()
+}
 pub mod save_picture;
 pub mod sse;
 pub mod stage_time;

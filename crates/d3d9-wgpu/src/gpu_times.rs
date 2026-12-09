@@ -36,13 +36,25 @@ use std::time::{Duration, Instant};
 
 /// Whether `NV_WGPU_GPU_TIMES` asks for the times (read as a device is made).
 pub(crate) fn enabled() -> bool {
-    std::env::var("NV_WGPU_GPU_TIMES").is_ok_and(|v| v.trim() == "1")
+    std::env::var("NV_WGPU_GPU_TIMES").is_ok_and(|v| matches!(v.trim(), "1" | "2"))
+}
+
+/// Bloque 158: `NV_WGPU_GPU_TIMES=2` también toma cada dibujo con un par de marcas dentro de su pasada
+/// y suma su tiempo por par de shaders ([`GpuTimes::span_draw`]); la línea de cada 5 s sigue con los
+/// más caros. Sólo para medir: cada dibujo suma dos escrituras de marca.
+pub(crate) fn per_draw() -> bool {
+    std::env::var("NV_WGPU_GPU_TIMES").is_ok_and(|v| v.trim() == "2")
 }
 
 /// The features the device asks for when the times are on (none when off).
 pub(crate) fn wanted_features() -> wgpu::Features {
     if enabled() {
-        wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
+        let f = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        if per_draw() {
+            f | wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES
+        } else {
+            f
+        }
     } else {
         wgpu::Features::empty()
     }
@@ -59,6 +71,8 @@ pub enum Kind {
     Hdr,
     SunShadows,
     Other,
+    /// Bloque 158: un dibujo dentro de una pasada (no se suma a los tipos: su pasada ya se mide).
+    Draw,
 }
 
 /// The kinds in the line's order, with their words.
@@ -93,6 +107,8 @@ struct Set {
     resolve: wgpu::Buffer,
     read: wgpu::Buffer,
     kinds: Vec<Kind>,
+    /// Bloque 158: la marca de cada par de dibujo (0 en los demás).
+    tags: Vec<u64>,
     state: Arc<AtomicU8>,
 }
 
@@ -133,6 +149,10 @@ pub(crate) struct GpuTimes {
     missed: bool,
     /// Whether the line has said this driver gives no times.
     told: bool,
+    /// Bloque 158: los dibujos por marca (ns, cuántos) desde la última línea, y qué es cada marca.
+    per_draw: bool,
+    draws: std::collections::HashMap<u64, (u64, u64)>,
+    names: std::collections::HashMap<u64, String>,
 }
 
 impl GpuTimes {
@@ -158,6 +178,9 @@ impl GpuTimes {
             since: Instant::now(),
             missed: false,
             told: false,
+            per_draw: per_draw() && features.contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES),
+            draws: std::collections::HashMap::new(),
+            names: std::collections::HashMap::new(),
         })
     }
 
@@ -193,6 +216,7 @@ impl GpuTimes {
                             mapped_at_creation: false,
                         }),
                         kinds: Vec::new(),
+                        tags: Vec::new(),
                         state: Arc::new(AtomicU8::new(0)),
                     }
                 }
@@ -216,6 +240,24 @@ impl GpuTimes {
             return None;
         }
         set.kinds.push(kind);
+        set.tags.push(0);
+        Some((set.query.clone(), i))
+    }
+
+    /// Bloque 158: un par de marcas para un dibujo con la marca `tag` (`describe` dice qué es, la
+    /// primera vez); ninguno sin `NV_WGPU_GPU_TIMES=2` o con el lote lleno.
+    pub(crate) fn span_draw(&mut self, tag: u64, describe: impl FnOnce() -> String) -> Option<(wgpu::QuerySet, u32)> {
+        if !self.per_draw {
+            return None;
+        }
+        self.names.entry(tag).or_insert_with(describe);
+        let set = self.set()?;
+        let i = set.kinds.len() as u32 * 2;
+        if i + 2 > QUERIES {
+            return None;
+        }
+        set.kinds.push(Kind::Draw);
+        set.tags.push(tag);
         Some((set.query.clone(), i))
     }
 
@@ -282,7 +324,22 @@ impl GpuTimes {
         let (t, s) = (self.totals, self.said);
         self.said = t;
         let frames = std::mem::take(&mut self.frames).max(1) as f64;
-        report(&mut self.told, t, s, frames, self.inside)
+        let mut line = report(&mut self.told, t, s, frames, self.inside)?;
+        if self.per_draw && !self.draws.is_empty() {
+            let mut v: Vec<(u64, (u64, u64))> = self.draws.drain().collect();
+            v.sort_by(|a, b| b.1 .0.cmp(&a.1 .0));
+            let total: u64 = v.iter().map(|x| x.1 .0).sum();
+            line.push_str(&format!("; dibujos {:.2} ms a frame, los más caros:", total as f64 / 1e6 / frames));
+            for (tag, (ns, n)) in v.iter().take(8) {
+                let name = self.names.get(tag).map_or("?", String::as_str);
+                line.push_str(&format!(
+                    " [{:.2} ms, {:.1} dibujos, {name}]",
+                    *ns as f64 / 1e6 / frames,
+                    *n as f64 / frames
+                ));
+            }
+        }
+        Some(line)
     }
 
     /// The flying sets whose values are in, added up and their sets freed.
@@ -299,6 +356,7 @@ impl GpuTimes {
                         set.read.unmap();
                     }
                     set.kinds.clear();
+                    set.tags.clear();
                     self.free.push(set);
                 }
             }
@@ -315,6 +373,13 @@ impl GpuTimes {
             .map(|v| u64::from_le_bytes(v.try_into().unwrap_or_default()))
             .collect();
         tally(&mut self.totals, self.period, &values, &set.kinds);
+        for ((pair, kind), tag) in values.chunks_exact(2).zip(&set.kinds).zip(&set.tags) {
+            if *kind == Kind::Draw && pair[0] != 0 && pair[1] >= pair[0] {
+                let d = self.draws.entry(*tag).or_insert((0, 0));
+                d.0 += ((pair[1] - pair[0]) as f64 * self.period) as u64;
+                d.1 += 1;
+            }
+        }
     }
 
     /// The times so far, the values in now added first (tests).
@@ -330,6 +395,9 @@ impl GpuTimes {
 /// out.
 fn tally(totals: &mut Totals, period: f64, values: &[u64], kinds: &[Kind]) {
     for (pair, kind) in values.chunks_exact(2).zip(kinds) {
+        if *kind == Kind::Draw {
+            continue;
+        }
         let (start, end) = (pair[0], pair[1]);
         if start == 0 || end == 0 {
             totals.zeros += 1;

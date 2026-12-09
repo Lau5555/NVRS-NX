@@ -1330,13 +1330,17 @@ fn set_info_inventory_action(
             )
             .u32() as u8;
         if controls {
+            // Bloque 83: la letra del aviso de acción es la de la posición del botón en el mando de
+            // la Switch, no la de Xbox: con el 78 la acción está en el botón de abajo (A de Xbox) y ese
+            // botón dice B; el de la derecha (B de Xbox, cancelar) dice A, y lo mismo X↔Y. Los ids de
+            // glifo son los de la tabla de textos del 82 y el 9 de `&default_accept;` no se toca.
             let glyph = match key {
                 8 => Some(0x11),
                 9 => Some(0x12),
-                10 => Some(9),
-                11 => Some(10),
-                12 => Some(11),
-                13 => Some(12),
+                10 => Some(10),
+                11 => Some(9),
+                12 => Some(12),
+                13 => Some(11),
                 14 => Some(0x10),
                 15 => Some(15),
                 16 => Some(13),

@@ -854,9 +854,12 @@ pub fn world_pass(
             let root_pointer = held(e, ROOT);
             let root_child = child(e, root_pointer);
             let accumulator = held(e, this.wrapping_add(MAIN_WORLD_ACCUM));
-            timed(Column::SunQueryInPass, || {
-                e.call(0x0064_26a0, &args![object, 1u32, accumulator, root_child])
-            });
+            // Bloque 153 (port de Switch): con el hilo de dibujo en marcha, diferida al OnIdle siguiente.
+            if !engine_core::draw_thread::diferir_sol(e, [object, 1, accumulator, root_child]) {
+                timed(Column::SunQueryInPass, || {
+                    e.call(0x0064_26a0, &args![object, 1u32, accumulator, root_child])
+                });
+            }
         }
         typed_call!(FAMILY, 0x0087_2dd0, set_fc3_fc4(e, 0, 0));
         let node = player_node(e, 1);

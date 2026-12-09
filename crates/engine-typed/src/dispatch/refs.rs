@@ -175,6 +175,15 @@ pub fn lock(e: &mut Engine, this: Ptr<LightLock>, _unused: u32) {
     ) != 0
     {
         attempts = attempts.wrapping_add(1);
+        // Bloque 120 (port a la Switch): unas 5.000 vueltas con Sleep(1), ~5 s: una línea con el dueño.
+        #[cfg(target_os = "horizon")]
+        if attempts == SPINS_BEFORE_SLEEPING + 5000 {
+            let duenio = e.mem.atomic_u32(this.addr()).map_or(0, |w| w.load(std::sync::atomic::Ordering::Relaxed));
+            engine_core::real_threads::aviso_espera(&format!(
+                "[engine-typed] bloque 120: hilo {thread} lleva ~5 s esperando el spinlock {:08x}; dueño hilo {duenio}",
+                this.addr()
+            ));
+        }
         let millis = u32::from(attempts > SPINS_BEFORE_SLEEPING);
         e.call(SLEEP, &args![millis]);
     }

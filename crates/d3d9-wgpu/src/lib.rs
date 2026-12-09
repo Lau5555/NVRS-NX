@@ -24,6 +24,17 @@
 //! - `ramp`: the game's brightness (its gamma ramp) on the frames shown in the window (port-added:
 //!   Direct3D 9 shows a ramp only in exclusive full screen).
 
+/// nvrs-01: `eprintln!` sin pánico en todo el crate: cada línea va a [`say`], que la deja en
+/// `aviso.txt` y en `log.txt` cuando hay escritor instalado (`nvhost`) y en `stderr` cuando no.
+/// El de std entra en pánico si la escritura falla, y en la consola `stderr` deja de aceptar
+/// escrituras a los pocos segundos: con `panic = "abort"` una línea del hilo de render o del de la
+/// cola cierra el proceso.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {
+        $crate::say(&format!($($arg)*))
+    };
+}
+
 mod ahead;
 mod answers;
 // Used off Windows only; its tests run everywhere.
@@ -49,6 +60,116 @@ pub mod sm;
 pub mod state;
 pub mod sun_shadow;
 mod window;
+
+/// A line the drawing side says about a frame the game does not get to see (a draw skipped, a pass
+/// wgpu refused, the window's swap chain): on `stderr`, and on the console also in a file of its
+/// own. There `stderr` stops reaching `stderr.txt` a few seconds after the start (the # 44 and the
+/// # 45 left it at the same 2,010 bytes, without one of the lines the backend writes every 600
+/// presents), and those lines are the only place a frozen screen with the game running says why.
+/// Opened and closed per line, and flushed: as the host's `log.txt`, which does arrive whole.
+pub(crate) fn say(line: &str) {
+    // Bloque 60: `eprintln!` sólo cuando no hay escritor instalado (escritorio, tests). En la
+    // consola lo hay desde la primera línea de `nvhost`, y escribir a `stderr` desde un hilo que no
+    // es el principal revienta dentro de libnx (`_write_r` con el `reent` nulo: data abort en
+    // 0x0 + 0x20). El hilo de `lighting_ahead` moría así con cada pipeline rechazado (p59), y con
+    // él el proceso entero.
+    if !sink::installed() {
+        // nvrs-01: el de std a propósito; este crate tiene `eprintln!` propio (abajo).
+        { use std::io::Write as _; let _ = writeln!(std::io::stderr(), "{line}"); }
+    }
+    sink::line(line);
+    #[cfg(target_os = "horizon")]
+    {
+        use std::io::Write;
+        // Sin `create_dir_all`: el directorio ya existe en la SD (lo hizo el host al arrancar).
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("sdmc:/switch/nv-rs-switch/aviso.txt")
+        {
+            let _ = writeln!(f, "{line}");
+            let _ = f.flush();
+        }
+    }
+}
+
+/// Bloque 81: un reemplazo de los bytes de un nivel de textura antes de subirlo (el host instala
+/// el de los íconos del mando): `Some` con los bytes que se usan en su lugar. Recibe el nivel tal
+/// como llega a `Device::upload_surface`, sin el encabezado del DDS.
+pub type CambioDeNivel = Box<dyn Fn(&[u8]) -> Option<Vec<u8>> + Send + Sync>;
+static CAMBIO_DE_NIVEL: std::sync::OnceLock<CambioDeNivel> = std::sync::OnceLock::new();
+
+/// Bloque 81: instala el reemplazo (el primero vale).
+pub fn cambiar_niveles(c: CambioDeNivel) {
+    let _ = CAMBIO_DE_NIVEL.set(c);
+}
+
+/// Bloque 81: los bytes que se suben en lugar de `data`, si el reemplazo instalado los da.
+pub(crate) fn nivel_cambiado(data: &[u8]) -> Option<Vec<u8>> {
+    CAMBIO_DE_NIVEL.get().and_then(|cambio| cambio(data))
+}
+
+/// El escritor que instala el binario (`nvhost`) para que lo que este backend dice de un frame
+/// que el juego no ve quede en `log.txt` y no sólo en `aviso.txt`, que se lee al cerrar.
+/// nv-rs-switch (variante A): los contadores nativos del puente con el nombre que lee nvhost.
+#[cfg(target_os = "horizon")]
+pub use wgpu_deko3d as nativo;
+
+pub mod sink {
+    use std::sync::OnceLock;
+
+    static SINK: OnceLock<fn(&str)> = OnceLock::new();
+
+    /// Instala el escritor; el primero vale (idempotente, como [`crate::device`] lo llama en cada
+    /// línea del arranque).
+    pub fn install(write: fn(&str)) {
+        let _ = SINK.set(write);
+    }
+
+    /// `text` al escritor, si hay uno instalado.
+    pub fn line(text: &str) {
+        if let Some(write) = SINK.get() {
+            write(text);
+        }
+    }
+
+    /// Si el binario ya instaló su escritor: en la consola sí (`nvhost` lo hace antes de crear el
+    /// dispositivo), en el escritorio y en los tests puede no haber ninguno.
+    pub fn installed() -> bool {
+        SINK.get().is_some()
+    }
+}
+
+/// El frame presentado y los FPS de `perf.txt`, para el latido de `nvhost`: corre en un hilo que no
+/// tiene el `Device` y hasta el 58 contaba los frames de `main`, que no son los de la pantalla.
+pub mod latido {
+    use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+    /// El `presents` del device: el mismo número que `perf.txt` llama «frame».
+    static PRESENTADOS: AtomicU64 = AtomicU64::new(0);
+    /// Los FPS medios de la última línea de `perf.txt`, en décimas (0 hasta la primera).
+    static FPS: AtomicU32 = AtomicU32::new(0);
+
+    /// Los frames presentados hasta ahora.
+    pub fn presentados() -> u64 {
+        PRESENTADOS.load(Ordering::Relaxed)
+    }
+
+    /// Los FPS medios de la última ventana de `perf.txt` (0,0 hasta la primera).
+    pub fn fps() -> f32 {
+        FPS.load(Ordering::Relaxed) as f32 / 10.0
+    }
+
+    /// El frame que `perf.txt` va a llamar así.
+    pub(crate) fn presentado(presents: u64) {
+        PRESENTADOS.store(presents, Ordering::Relaxed);
+    }
+
+    /// Los FPS medios que acaba de anotar `perf.txt`.
+    pub(crate) fn fps_medios(fps: f64) {
+        FPS.store((fps * 10.0).round() as u32, Ordering::Relaxed);
+    }
+}
 
 /// The driver's slow work done on the calling thread so far: pipelines, shader modules and
 /// textures made, counted where the device makes the game's (and the shaders' modules), and where

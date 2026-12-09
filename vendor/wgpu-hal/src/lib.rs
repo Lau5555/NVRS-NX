@@ -561,7 +561,9 @@ pub struct InstanceError {
 
 impl InstanceError {
     #[allow(dead_code, reason = "may be unused on some platforms")]
-    pub(crate) fn new(message: String) -> Self {
+    // nv-rs-deko3d: público para que wgpu_deko3d, un backend fuera del árbol, rechace una
+    // superficie con un mensaje.
+    pub fn new(message: String) -> Self {
         Self {
             message,
             source: None,
@@ -2400,6 +2402,10 @@ impl ShouldBeNonZeroExt for Option<NonZeroU64> {
 }
 
 impl<'a, B: DynBuffer + ?Sized> BufferBinding<'a, B> {
+    // nv-rs-deko3d: el buffer enlazado, que wgpu-hal deja privado a la crate.
+    pub fn buffer(&self) -> &'a B {
+        self.buffer
+    }
     /// Construct a `BufferBinding` with the given contents.
     ///
     /// When possible, use the `binding` method on a wgpu-core `Buffer` instead

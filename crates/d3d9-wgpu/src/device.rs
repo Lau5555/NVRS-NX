@@ -33,7 +33,7 @@ use crate::sun_shadow;
 use d3d9_stream::hitch;
 use d3d9_stream::{Handle, Rect};
 use packet::{DrawPacket, SunSources, VertexSources};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -68,6 +68,28 @@ pub(crate) struct Tex {
     /// Whether a draw sampling it before it was drawn into in that present was said (the log
     /// says each texture once).
     stale_said: AtomicBool,
+}
+
+impl Tex {
+    /// The video memory its levels take, as wgpu sizes them: what the report's numbers add up.
+    ///
+    /// `block_copy_size` son bytes por bloque, no por píxel: en BC1/BC2/BC3 el bloque cubre 4x4
+    /// píxeles, y multiplicarlo por la cuenta de píxeles contaba cada textura comprimida dieciséis
+    /// veces más. La corrida 55 dijo «2.156,9 MB en 768 texturas» cuando eran unos 135 MB, y el
+    /// diagnóstico del `rust_oom` se fue a buscar una memoria que no faltaba (el # 54 ya lo había
+    /// dicho mal: «217,6 MB en 172 texturas»).
+    fn bytes(&self) -> u64 {
+        let block = u64::from(self.format.wgpu.block_copy_size(None).unwrap_or(4));
+        let (bw, bh) = self.format.wgpu.block_dimensions();
+        let faces = if self.cube { 6u64 } else { 1 };
+        let mut total = 0;
+        for level in 0..self.levels {
+            let (width, height) = ((self.width >> level).max(1), (self.height >> level).max(1));
+            let blocks = u64::from(width.div_ceil(bw)) * u64::from(height.div_ceil(bh));
+            total += blocks * block * faces * u64::from(self.samples);
+        }
+        total
+    }
 }
 
 /// A surface: a level (and face) of a texture, or a standalone render target or depth surface
@@ -614,6 +636,86 @@ impl Made {
             self.work_over_20ms += 1;
         }
     }
+}
+
+/// La telemetría de `perf.txt`: FPS medios, milisegundos por frame (medio y peor), el reparto
+/// entre el juego y lo que el frame pasó en este backend (grabar y enviar), y los draws por
+/// frame. Una línea cada 120 frames de juego, abriendo y cerrando el archivo por línea: si el
+/// proceso sale de golpe, lo escrito ya está en la SD.
+struct Perf {
+    /// El arranque de la ventana que se está midiendo, el frame anterior, y cuántos van.
+    at: std::time::Instant,
+    last: std::time::Instant,
+    frames: u32,
+    /// El frame más largo de la ventana.
+    worst: std::time::Duration,
+    /// Lo que estos frames pasaron en `flush` ([`Device::flush`]: grabar y mandar a la cola), y
+    /// cuántos envíos fueron: un envío por frame no es lo mismo que treinta (cada uno termina el
+    /// encoder, que es donde wgpu grabó los draws: `wgpu_deko3d` los recorre en `finish`, y de ahí
+    /// los ~0,11 ms por draw del # 56, 86,9 ms con 668 draws).
+    send: std::time::Duration,
+    sends: u32,
+    /// Los draws con que empezó la ventana ([`Device::draws`] es acumulado).
+    draws: u64,
+    /// Lo que los frames de la ventana pasaron en este backend preparando la escena (`present`:
+    /// pipelines listados, luz, pases) y esperando al dispositivo.
+    escena: std::time::Duration,
+    espera: std::time::Duration,
+    /// Bloque 92: las cuentas de `d3d9_stream::hitch` al empezar la ventana (son acumuladas).
+    hitch: [u64; hitch::COUNTS],
+}
+
+impl Default for Perf {
+    fn default() -> Self {
+        let now = std::time::Instant::now();
+        Self {
+            at: now,
+            last: now,
+            frames: 0,
+            worst: std::time::Duration::ZERO,
+            send: std::time::Duration::ZERO,
+            sends: 0,
+            draws: 0,
+            escena: std::time::Duration::ZERO,
+            espera: std::time::Duration::ZERO,
+            // Bloque 92: las cuentas del hilo de render y de la cola, encendidas acá (nvhost no
+            // arma el hitch log, que es quien las enciende en PC).
+            hitch: {
+                hitch::set_on(true);
+                hitch::snapshot()
+            },
+        }
+    }
+}
+
+/// Dice, una vez por geometría, qué dibuja el frame: los primeros drawers con 2 draws por frame
+/// en el arranque no decían si eran quads de pantalla completa, texto de la pantalla de carga o
+/// algo del mundo.
+fn decir_draw(kind: u32, indexed: bool, base_vertex: i32, start: u32, n: u32) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Mutex;
+
+    /// Cuántas geometrías distintas se dicen (y ni una más: el mundo tiene miles).
+    const TOPE: u32 = 24;
+    static DICHAS: AtomicU32 = AtomicU32::new(0);
+    static VISTAS: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
+    if DICHAS.load(Ordering::Relaxed) >= TOPE {
+        return;
+    }
+    let firma = (kind, n);
+    {
+        let Ok(mut vistas) = VISTAS.lock() else {
+            return;
+        };
+        if vistas.contains(&firma) {
+            return;
+        }
+        vistas.push(firma);
+    }
+    let numero = DICHAS.fetch_add(1, Ordering::Relaxed) + 1;
+    crate::say(&format!(
+        "NV_D3D9 wgpu: draw nuevo #{numero}: primitiva {kind}, {n} vertices, indexado {indexed}, base {base_vertex}, desde {start}"
+    ));
 }
 
 /// The list of pipelines to make before play and what of it is done ([`prepare`]).
@@ -1533,6 +1635,12 @@ pub struct Device {
     /// game last gave them (`UploadSurface`) or `GetRenderTargetData` wrote them.
     keeps: Map<Handle, Vec<Handle>>,
     kept: Map<Handle, Vec<u8>>,
+    /// La telemetría de `perf.txt` ([`Perf`]): una línea cada 120 frames de juego.
+    perf: Perf,
+    /// Which texture or surface each kept level belongs to: a level's surface the game releases on
+    /// its own (the level it got from a texture) frees its bytes then, and not only when the
+    /// texture that owns it goes.
+    level_owner: Map<Handle, Handle>,
     /// The occlusion query counting now (its `D3DISSUE_BEGIN` until its `END`) and its slot.
     counting: Option<(Handle, u32)>,
     pass_count: Option<CountSegment>,
@@ -1542,9 +1650,11 @@ pub struct Device {
     reduce: Map<bool, (wgpu::ComputePipeline, wgpu::BindGroupLayout)>,
     /// The HDR watch ([`bright`]): the float targets read on one present in four, for the log.
     hdr_watch: bright::Watch,
-    /// The copies of textures a draw samples while drawing into them, by the texture's id
-    /// ([`Device::copy_for_sampling`]).
-    target_copies: Map<u64, Arc<Tex>>,
+    /// The copies of textures a draw samples while drawing into them, by the texture's id, each
+    /// with the present it was last needed in ([`Device::copy_for_sampling`]): one no draw has
+    /// needed for [`TARGET_COPY_IDLE`] presents is dropped, so a world of targets a pass samples
+    /// (a mirror, a camera's picture) does not keep a second copy of every one of them.
+    target_copies: Map<u64, (Arc<Tex>, u64)>,
     /// Textures and surfaces destroyed since the last `Present`, by id: the cached bind groups and
     /// depth stand-ins that hold them are dropped then ([`Device::purge_destroyed`]).
     destroyed: HashSet<u64>,
@@ -1560,9 +1670,17 @@ pub struct Device {
     fps_meter: Arc<std::sync::Mutex<frame_rate::Meter>>,
     fps_overlay: Option<frame_rate::Overlay>,
     fps_was_shown: bool,
+    /// El último present que el límite de frames dejó pasar ([`Device::pace`]): el # 57 lo pide
+    /// `frame_rate::panel`, en vivo.
+    paced: Option<std::time::Instant>,
     shots: Option<Shots>,
     warned: HashSet<String>,
     errors: Arc<AtomicU64>,
+    /// The out-of-memory errors wgpu reported, counted apart, and how many of them the log already
+    /// answered with what the objects held ([`Device::memory`]): a run that dies on a full heap
+    /// needs the numbers where it dies, not 600 presents later.
+    oom: Arc<AtomicU64>,
+    oom_said: u64,
     pub(crate) draws: u64,
     pub(crate) skipped: u64,
     /// Draws' samples of render-target textures not drawn into in their present (the periodic
@@ -2088,13 +2206,18 @@ impl Device {
         // The graphics APIs in [`apis`]'s order: Vulkan, then Direct3D 12 for a card without a
         // Vulkan driver, or whose Vulkan device or swap chain fails; `NV_WGPU_BACKEND` names one.
         let asked = std::env::var("NV_WGPU_BACKEND").ok();
+        #[cfg(not(target_os = "horizon"))]
         let (tries, software) = apis(asked.as_deref());
+        // En Horizon hay una sola API, deko3d: no hay lista de backends que recorrer.
+        #[cfg(target_os = "horizon")]
+        let (tries, software) = (vec![wgpu::Backends::empty()], false);
         let shots = Shots::from_env();
         let copies = shots.is_some();
         let mut opened = None;
         let mut software_one = None;
         let mut failed = Vec::new();
         for backends in tries {
+            #[cfg(not(target_os = "horizon"))]
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
                 backends,
                 flags: if std::env::var_os("NV_WGPU_DEBUG").is_some() {
@@ -2104,6 +2227,10 @@ impl Device {
                 },
                 ..wgpu::InstanceDescriptor::new_without_display_handle()
             });
+            // En Horizon no hay Vulkan/NVK ni DX12: wgpu_deko3d arma la instancia sobre
+            // deko3d y presenta en el NWindow que registre la capa de plataforma.
+            #[cfg(target_os = "horizon")]
+            let instance = wgpu_deko3d::instance();
             let surface = match output {
                 Output::Window if window != 0 => match surface_for(&instance, window) {
                     Ok(s) => Some(s),
@@ -2200,11 +2327,17 @@ impl Device {
             .map(|l| l.list.entries.iter().flat_map(|e| [e.vs, e.ps]).collect())
             .unwrap_or_default();
         let errors = Arc::new(AtomicU64::new(0));
+        let oom = Arc::new(AtomicU64::new(0));
         {
             let errors = errors.clone();
+            let oom = oom.clone();
             device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
+                // Counted apart: the present that meets one says what the objects held then.
+                if matches!(e, wgpu::Error::OutOfMemory { .. }) {
+                    oom.fetch_add(1, Ordering::Relaxed);
+                }
                 if errors.fetch_add(1, Ordering::Relaxed) < 20 {
-                    eprintln!("NV_D3D9 wgpu: {e}");
+                    crate::say(&format!("NV_D3D9 wgpu: {e}"));
                 }
             }));
         }
@@ -2253,11 +2386,11 @@ impl Device {
             mapped_at_creation: false,
         });
         // SAFETY: the hal device is only asked a capability it keeps (no Vulkan call).
-        #[cfg(not(target_vendor = "apple"))]
+        #[cfg(not(any(target_vendor = "apple", target_os = "horizon")))]
         let libraries = unsafe { device.as_hal::<wgpu::hal::api::Vulkan>() }
             .is_some_and(|hal| hal.uses_pipeline_libraries());
         // macOS: wgpu has no Vulkan backend there (Metal draws), so never a Vulkan device.
-        #[cfg(target_vendor = "apple")]
+        #[cfg(any(target_vendor = "apple", target_os = "horizon"))]
         let libraries = false;
         let finisher = if NO_QUEUE_THREADS_FOR_TESTS.load(Ordering::Relaxed) {
             None
@@ -2394,6 +2527,8 @@ impl Device {
             header_atoc: false,
             keeps: Map::default(),
             kept: Map::default(),
+            perf: Perf::default(),
+            level_owner: Map::default(),
             counting: None,
             pass_count: None,
             count_targets: Map::default(),
@@ -2410,9 +2545,12 @@ impl Device {
             fps_meter: Arc::default(),
             fps_overlay: None,
             fps_was_shown: false,
+            paced: None,
             shots,
             warned: HashSet::new(),
             errors,
+            oom,
+            oom_said: 0,
             draws: 0,
             skipped: 0,
             stale_samples: 0,
@@ -2463,6 +2601,11 @@ impl Device {
         // While the player can switch the new lighting: the lighting thread, which makes the
         // ambient occlusion's pipelines and the thin casters' now ([`lighting_ahead`]).
         if d.lighting_switch {
+            // The ambient occlusion's pipelines read the scene's depth, which a backend that writes
+            // GLSL cannot load ([`scene_light::possible`], asked once here): there they are never
+            // made, so no frame is refused for them.
+            let depth_reads =
+                scene_light::possible(&d.device, d.pipeline_cache.as_ref().map(|c| &c.cache));
             d.lighting_worker = lighting_ahead::Worker::start(
                 d.device.clone(),
                 d.queue.clone(),
@@ -2470,7 +2613,9 @@ impl Device {
             );
             if let Some(w) = &mut d.lighting_worker {
                 w.ask(lighting_ahead::Job::Thin);
-                w.ask(lighting_ahead::Job::Ao(scene_light::Need::Base));
+                if depth_reads {
+                    w.ask(lighting_ahead::Job::Ao(scene_light::Need::Base));
+                }
             }
         }
         d.surface = shown_in;
@@ -2540,11 +2685,13 @@ impl Device {
         self.warn(what);
     }
 
-    /// Prints a message once.
+    /// Prints a message once: por `stderr` y a `aviso.txt` en la consola ([`crate::say`]). El motivo
+    /// de un dibujo descartado se dice una sola vez en toda la corrida y es lo único que explica
+    /// una pantalla que no cambia con el juego andando.
     fn warn(&mut self, what: impl Into<String>) {
         let what = what.into();
         if self.warned.insert(what.clone()) {
-            eprintln!("NV_D3D9 wgpu: {what}");
+            crate::say(&format!("NV_D3D9 wgpu: {what}"));
         }
     }
 
@@ -2809,6 +2956,7 @@ impl Device {
         }
         for &h in levels {
             self.kept.insert(h, Vec::new());
+            self.level_owner.insert(h, owner);
         }
         self.keeps.insert(owner, levels.to_vec());
     }
@@ -2825,8 +2973,10 @@ impl Device {
         cube: bool,
         pool: u32,
     ) {
+        // The handle may be one the game freed, or one a texture it let go had: what the device
+        // kept for it goes before the new levels take it.
+        self.soltar_objeto(texture);
         self.keep_levels(texture, levels, pool);
-        self.forget(texture);
         let count = if cube {
             levels.len() as u32 / 6
         } else {
@@ -2868,6 +3018,7 @@ impl Device {
                 "{asked}x multisampling is not supported here for every format the game draws multisampled: {samples}x"
             ));
         }
+        self.soltar_objeto(surface);
         if let Some(s) = self.new_surface(width, height, format, depth, samples) {
             self.objects.insert(surface, Obj::Surface(s));
         } else if format != d3dfmt::NULL {
@@ -2890,12 +3041,14 @@ impl Device {
         } else {
             pool
         };
-        self.keep_levels(surface, &[surface], pool);
+        // [`Device::create_surface`] drops what the handle kept before making it, so the bytes are
+        // registered after it: they are the ones `ReadSurface` answers with.
         self.create_surface(surface, false, width, height, format, 0);
+        self.keep_levels(surface, &[surface], pool);
     }
 
     pub(crate) fn create_buffer(&mut self, buffer: Handle, index: bool, length: u32, format: u32) {
-        self.forget(buffer);
+        self.soltar_objeto(buffer);
         let size = u64::from(length.max(4).div_ceil(4) * 4);
         let wgpu_buffer = hitch::timed(hitch::Call::CreateBuffer, || {
             self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -3050,24 +3203,43 @@ impl Device {
     }
 
     pub(crate) fn destroy(&mut self, object: Handle) {
-        self.forget(object);
-        if let Some(levels) = self.keeps.remove(&object) {
-            for h in levels {
-                self.kept.remove(&h);
-            }
-        }
         if self.counting.is_some_and(|(q, _)| q == object) {
             self.end_pass();
             self.counting = None;
         }
-        match self.objects.remove(&object) {
+        self.soltar_objeto(object);
+    }
+
+    /// Everything the device keeps for the object `handle` dropped, the object itself last: the
+    /// bytes kept for its levels to read back (and the level→owner entries), the level surfaces of
+    /// a texture (whose own handles go with it), and a buffer's let go. Made when the game
+    /// destroys an object, and before another object takes its handle: the game makes textures and
+    /// buffers where it freed others, and the old ones' views and bytes would stay otherwise.
+    ///
+    /// nv-rs-deko3d (bloque 48, base nueva): se llamaba `forget`; `main` agregó su propio
+    /// `Device::forget`, que suelta los enlaces de los dos bloques de estado, y éste lo llama primero.
+    fn soltar_objeto(&mut self, handle: Handle) {
+        self.forget(handle);
+        if let Some(levels) = self.keeps.remove(&handle) {
+            for h in levels {
+                self.kept.remove(&h);
+                self.level_owner.remove(&h);
+            }
+        }
+        // The handle itself may be one level's surface: the game releases those on their own too,
+        // and the bytes kept for them go with them.
+        self.kept.remove(&handle);
+        self.level_owner.remove(&handle);
+        match self.objects.remove(&handle) {
             Some(Obj::Texture(t, surfaces)) => {
-                if let Some(c) = self.target_copies.remove(&t.id) {
+                if let Some((c, _)) = self.target_copies.remove(&t.id) {
                     self.destroyed.insert(c.id);
                 }
                 self.destroyed.insert(t.id);
                 for s in surfaces {
                     self.objects.remove(&s);
+                    self.kept.remove(&s);
+                    self.level_owner.remove(&s);
                 }
             }
             Some(Obj::Surface(s)) => {
@@ -3144,6 +3316,7 @@ impl Device {
     /// already went to a finishing thread keeps its timestamps in the open set, resolved with a
     /// later batch's: the times add no command buffer of their own.
     fn flush(&mut self) {
+        let clock = std::time::Instant::now();
         self.end_pass();
         let read = match self.gpu_times.take() {
             Some(mut t) => {
@@ -3164,6 +3337,9 @@ impl Device {
         if let Some((buffer, state)) = read {
             self.on_queue(move |_| gpu_times::map(buffer, state));
         }
+        // Lo que este frame pasó acá, para `perf.txt`.
+        self.perf.send += clock.elapsed();
+        self.perf.sends += 1;
     }
 
     /// [`Device::flush`]'s batch handed over (or submitted here).
@@ -3290,6 +3466,14 @@ impl Device {
     }
 
     pub(crate) fn upload_surface(&mut self, surface: Handle, data: &[u8]) {
+        // Bloque 81: los íconos del mando, cambiados por los de la letra de la Switch en esa
+        // posición (el host instala el cambio al arrancar; el nivel llega sin el encabezado del
+        // DDS). Antes de `kept` y del formato: se sube y se guarda el nivel ya cambiado.
+        let cambiado = crate::nivel_cambiado(data);
+        let data = match &cambiado {
+            Some(otros) => otros.as_slice(),
+            None => data,
+        };
         // The stream carries whole levels (`UploadSurface`, checked when read); one shorter all
         // the same changes only the bytes it carries, so the rest still reads back.
         if self.kept.contains_key(&surface) {
@@ -4131,8 +4315,13 @@ impl Device {
     /// next pass loads the targets again. One scratch texture is kept for each such texture.
     fn copy_for_sampling(&mut self, t: &Arc<Tex>) -> Option<Arc<Tex>> {
         self.end_pass();
-        let copy = match self.target_copies.get(&t.id) {
-            Some(c) => c.clone(),
+        let copy = match self.target_copies.get(&t.id).map(|(c, _)| c.clone()) {
+            Some(c) => {
+                if let Some((_, used)) = self.target_copies.get_mut(&t.id) {
+                    *used = self.presents;
+                }
+                c
+            }
             None => {
                 let c = self.new_texture(
                     t.width,
@@ -4143,7 +4332,7 @@ impl Device {
                     false,
                     t.samples,
                 )?;
-                self.target_copies.insert(t.id, c.clone());
+                self.target_copies.insert(t.id, (c.clone(), self.presents));
                 c
             }
         };
@@ -5495,13 +5684,21 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 ))
             });
         }
+        // Bloque 158: con NV_WGPU_GPU_TIMES=2, cada lote agrupado con la marca 1 (todos juntos).
+        let held_spans: Vec<Option<(wgpu::QuerySet, u32)>> = match self.gpu_times.as_mut() {
+            Some(t) if self.pass.is_some() => (0..held.len() + after.len())
+                .map(|_| t.span_draw(1, || "lotes agrupados (instanciados)".to_string()))
+                .collect(),
+            _ => Vec::new(),
+        };
         // Held only with a pass open and the registers from storage.
         let (Some(pass), Some(s)) = (self.pass.as_mut(), self.storage_regs_gpu.as_ref()) else {
             return;
         };
         let b = &mut self.binds;
-        for h in held.iter().chain(&after) {
+        for (hi, h) in held.iter().chain(&after).enumerate() {
             let k = &h.key;
+            let held_span = held_spans.get(hi).and_then(Option::as_ref);
             if b.pipeline.as_ref() != Some(&k.pipeline) {
                 pass.set_pipeline(&k.pipeline);
                 b.pipeline = Some(k.pipeline.clone());
@@ -5588,9 +5785,15 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             self.held_drawn.0 += 1;
             self.held_drawn.1 += h.members.len() as u64;
             let vertices = geo.start..geo.start + geo.n;
+            if let Some((q, i)) = held_span {
+                pass.write_timestamp(q, *i);
+            }
             match &geo.index {
                 Some(_) => pass.draw_indexed(vertices, geo.base_vertex, instances),
                 None => pass.draw(vertices, instances),
+            }
+            if let Some((q, i)) = held_span {
+                pass.write_timestamp(q, *i + 1);
             }
             self.encoder_draws += 1;
         }
@@ -6615,8 +6818,31 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             };
             (Some(at), None)
         } else {
+            // Bloque 158: con NV_WGPU_GPU_TIMES=2, el tiempo de GPU de este dibujo por su par de shaders.
+            let draw_span = match self.gpu_times.as_mut() {
+                Some(t) => {
+                    // Bloque 160: también el tamaño del viewport y de la profundidad, y las muestras.
+                    let (vw, vh) = (p.viewport[2], p.viewport[3]);
+                    let prof = depth.map_or((0, 0, 0), |d| (d.3, d.4, d.2));
+                    let tag = ps.stable
+                        ^ vs.stable.rotate_left(17)
+                        ^ (u64::from(vw) << 40 | u64::from(vh) << 20 | u64::from(prof.0)).rotate_left(5);
+                    let (pss, vss, face, nn) = (ps.stable, vs.stable, ps.face, p.n);
+                    t.span_draw(tag, move || {
+                        format!(
+                            "ps {pss:016x} vs {vss:016x}{} {nn} índices, vista {vw}x{vh}, prof {}x{} m{}",
+                            if face { " cara" } else { "" },
+                            prof.0, prof.1, prof.2
+                        )
+                    })
+                }
+                None => None,
+            };
             let b = &mut self.binds;
             let pass = self.pass.as_mut().expect("a pass is open");
+            if let Some((q, i)) = &draw_span {
+                pass.write_timestamp(q, *i);
+            }
             let pipeline = &self
                 .last_pipeline
                 .as_ref()
@@ -6705,6 +6931,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     pass.draw_indexed(start..start + n, base_vertex, instance..instance + 1);
                 }
                 None => pass.draw(start..start + n, instance..instance + 1),
+            }
+            if let Some((q, i)) = &draw_span {
+                pass.write_timestamp(q, *i + 1);
             }
             (None, Some(instance))
         };
@@ -6828,6 +7057,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 n,
             );
         }
+        // Qué dibuja el frame, una vez por geometría: con 2 draws por frame nadie sabía qué eran.
+        decir_draw(kind, indexed, base_vertex, start, n);
         self.draws += 1;
         // Every [`SPLIT_DRAWS`] draws the open encoder goes to a finishing thread: wgpu does its
         // checking and the driver's recording when an encoder is finished, and those of different
@@ -8658,6 +8889,15 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
     /// is the ambient occlusion's and already there; nothing without the thread (a device where
     /// the player cannot switch the new lighting).
     fn ask_lighting(&mut self, job: lighting_ahead::Job) {
+        // The ambient occlusion's pipelines read the scene's depth: where the backend's shaders
+        // cannot load one the step draws nothing, so none of them is asked for
+        // ([`scene_light::possible`]).
+        if matches!(&job, lighting_ahead::Job::Ao(_))
+            && !scene_light::possible(&self.device, self.pipeline_cache.as_ref().map(|c| &c.cache))
+        {
+            self.lighting_refused.insert(job);
+            return;
+        }
         let Some(w) = &mut self.lighting_worker else {
             return;
         };
@@ -11495,6 +11735,12 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         if let Some(n) = q.result {
             return Some((0, n));
         }
+        // A lost device has no buffer to read a count into, and every ask of it answers with a
+        // validation error (run 51: 934 of them, one a frame, from these read-backs alone): the
+        // count stays unready, as Direct3D 9 answers a device that draws nothing.
+        if DEVICE_LOST.load(Ordering::Relaxed) {
+            return Some((S_FALSE, 0));
+        }
         let Some(slot) = q.slot else {
             // Ended without a begin: nothing was counted.
             return Some((0, 0));
@@ -11898,6 +12144,34 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         self.fps_overlay = Some(overlay);
     }
 
+    /// El panel de ajustes ([`frame_rate::panel`]) en el frame de la ventana, como el contador
+    /// ([`Device::draw_frame_rate`]): su dibujo se hace con el contador o solo si él se ve.
+    fn draw_settings_panel(
+        &mut self,
+        view: &wgpu::TextureView,
+        (format, width, height): (wgpu::TextureFormat, u32, u32),
+    ) {
+        self.end_pass();
+        let text = frame_rate::panel::text();
+        let cache = self.pipeline_cache.as_ref().map(|c| c.cache.clone());
+        let mut overlay = match self.fps_overlay.take() {
+            Some(o) if o.format == format => o,
+            _ => frame_rate::Overlay::new(&self.device, format, cache.as_ref()),
+        };
+        let (device, queue) = (self.device.clone(), self.queue.clone());
+        let span = self.span_begin(Kind::Other);
+        overlay.draw_panel(
+            &device,
+            &queue,
+            self.encoder(),
+            view,
+            (width, height),
+            &text,
+        );
+        self.span_end(span);
+        self.fps_overlay = Some(overlay);
+    }
+
     /// Whether the notes a switch shows are made for the window's frame (`format`, `height`
     /// pixels high): made ahead on the lighting thread with the counter's drawing, asked for here
     /// (each present while the player can switch the new lighting) when they are not, so a note
@@ -11970,13 +12244,49 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         );
     }
 
+    /// El límite de frames del panel (`frame_rate::panel::frame_limit`) aplicado aquí, en vivo:
+    /// el juego sigue dibujando y este hilo espera lo que falta del frame. Cero (o el panel sin
+    /// límite) no espera nada y olvida el último present, para que abrir el límite no cobre de
+    /// golpe la pausa entera.
+    fn pace(&mut self) {
+        let limit = frame_rate::panel::frame_limit();
+        if limit == 0 {
+            self.paced = None;
+            return;
+        }
+        let step = std::time::Duration::from_secs_f64(1.0 / f64::from(limit));
+        let now = std::time::Instant::now();
+        if let Some(last) = self.paced {
+            let spent = now.saturating_duration_since(last);
+            if spent < step {
+                std::thread::sleep(step - spent);
+            }
+        }
+        self.paced = Some(std::time::Instant::now());
+    }
+
     /// `Present` of the stream's `frame` (numbered as the forwarding layer's captures are).
     pub(crate) fn present(&mut self, frame: u32) {
+        self.pace();
         let now = std::time::Instant::now();
         if let Some(t) = self.last_present {
             self.made.longest_frame = self.made.longest_frame.max(now - t);
         }
         self.last_present = Some(now);
+        // Desde acá hasta que el frame presenta: lo que este backend pasa preparándolo.
+        let arranque = now;
+        // The device wgpu lost: the reason, once, with what the game's objects hold (run 51 kept
+        // the whole game running with the loading screen frozen, and nothing said why).
+        if DEVICE_LOST.load(Ordering::Relaxed) {
+            if let Ok(mut why) = DEVICE_LOST_WHY.lock() {
+                if let Some(why) = why.take() {
+                    crate::say(&format!(
+                        "NV_D3D9 wgpu: the device was lost ({why}): the game runs on with nothing drawn: memoria: {}",
+                        self.memory()
+                    ));
+                }
+            }
+        }
         // A brightness held back from the log, once it has settled ([`crate::ramp::Said`]).
         if let Some(line) = self.said.present(now) {
             eprintln!("NV_D3D9 wgpu: {line}");
@@ -11989,6 +12299,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         // What the lighting thread made by now: the parts draw with it from the next frame.
         self.collect_lighting(false);
         self.presents += 1;
+        // El frame que `perf.txt` llama así, para el latido de `nvhost`.
+        crate::latido::presentado(self.presents);
+        let escena = arranque.elapsed();
         if let Some(line) = self.gpu_times.as_mut().and_then(GpuTimes::frame) {
             eprintln!("{line}");
         }
@@ -12003,11 +12316,102 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         }
         self.made.end_present(self.presents);
         self.collect_modules();
+        // `perf.txt`: la telemetría del pase 3D, una línea cada 120 frames de juego (con la
+        // pantalla de carga del arranque todavía puesta no se mide: no es un frame de juego).
+        if self.start.is_none() {
+            let frame = now.saturating_duration_since(self.perf.last);
+            self.perf.last = now;
+            self.perf.worst = self.perf.worst.max(frame);
+            self.perf.frames += 1;
+            self.perf.escena += escena;
+            if self.perf.frames >= 120 {
+                let span = now.saturating_duration_since(self.perf.at);
+                let frames = f64::from(self.perf.frames);
+                let ms = span.as_secs_f64() * 1000.0;
+                let send = std::mem::take(&mut self.perf.send).as_secs_f64() * 1000.0;
+                let draws = self.draws.saturating_sub(self.perf.draws);
+                let sends = f64::from(std::mem::take(&mut self.perf.sends)) / frames;
+                let escena_ms = self.perf.escena.as_secs_f64() * 1000.0 / frames;
+                let espera_ms = self.perf.espera.as_secs_f64() * 1000.0 / frames;
+                let logica_ms = ((ms - send).max(0.0) / frames - escena_ms - espera_ms).max(0.0);
+                let reparto = format!(
+                    "escena {escena_ms:.1} + espera {espera_ms:.1} + logica {logica_ms:.1}"
+                );
+                crate::latido::fps_medios(frames / ms.max(1.0) * 1000.0);
+                let line = format!(
+                    "frame {}: {:.1} FPS medios, {:.1} ms por frame (peor {:.1} ms), juego {:.1} ms ({reparto}), grabacion y envio wgpu_deko3d {:.1} ms en {:.2} envios ({:.1} ms por envio de {:.0} draws), {:.1} draws por frame\n",
+                    self.presents,
+                    frames / ms.max(1.0) * 1000.0,
+                    ms / frames,
+                    self.perf.worst.as_secs_f64() * 1000.0,
+                    (ms - send).max(0.0) / frames,
+                    send / frames,
+                    sends,
+                    send / frames / sends.max(1e-9),
+                    (draws as f64 / frames) / sends.max(1e-9),
+                    draws as f64 / frames,
+                );
+                // Bloque 92: el reparto del hilo de render, de la cola y de las esperas de main.
+                let ahora = hitch::snapshot();
+                let previo = std::mem::replace(&mut self.perf.hitch, ahora);
+                let ms = |c: hitch::Count| {
+                    ahora[c as usize].saturating_sub(previo[c as usize]) as f64 / 1e6 / frames
+                };
+                use hitch::Count as C;
+                let line = format!(
+                    "{line}  render (ms por frame): ocupado {:.1} [envio {:.1} subidas {:.1} crear {:.1} poll {:.1} espera GPU {:.1} espera hilos {:.1} finish {:.1}] espera de corte {:.1} ocioso {:.1}; present: sync {:.1} adquirir {:.1} swap {:.1}; cola: ocupado {:.1} [envio {:.1} subidas {:.1} crear {:.1} espera GPU {:.1} espera hilos {:.1} finish {:.1}]; main espera: present {:.1} respuestas {:.1} cola llena {:.1}; pipelines {} ({:.1} ms)\n",
+                    ms(C::RenderBusyNs),
+                    ms(C::RenderSubmitNs),
+                    ms(C::RenderUploadNs),
+                    ms(C::RenderCreateNs),
+                    ms(C::RenderPollNs),
+                    ms(C::RenderGpuWaitNs),
+                    ms(C::RenderThreadWaitNs),
+                    ms(C::RenderFinishNs),
+                    ms(C::SlotWaitNs),
+                    ms(C::RenderIdleNs),
+                    ms(C::RenderSyncNs),
+                    ms(C::AcquireNs),
+                    ms(C::SwapNs),
+                    ms(C::QueueBusyNs),
+                    ms(C::QueueSubmitNs),
+                    ms(C::QueueUploadNs),
+                    ms(C::QueueCreateNs),
+                    ms(C::QueueGpuWaitNs),
+                    ms(C::QueueThreadWaitNs),
+                    ms(C::QueueFinishNs),
+                    ms(C::PresentWaitNs),
+                    ms(C::ReplyWaitNs),
+                    ms(C::QueueFullNs),
+                    ahora[C::Pipelines as usize].saturating_sub(previo[C::Pipelines as usize]),
+                    ms(C::PipelineNs),
+                );
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open("sdmc:/switch/nv-rs-switch/perf.txt")
+                {
+                    let _ = std::io::Write::write_all(&mut f, line.as_bytes());
+                    let _ = std::io::Write::flush(&mut f);
+                }
+                self.perf.at = now;
+                self.perf.frames = 0;
+                self.perf.worst = std::time::Duration::ZERO;
+                self.perf.draws = self.draws;
+                self.perf.escena = std::time::Duration::ZERO;
+                self.perf.espera = std::time::Duration::ZERO;
+            }
+        }
         // The HDR watch's reads that are back ([`bright`]): never waited for.
-        if self.hdr_watch.waiting() {
+        let espera = if self.hdr_watch.waiting() {
+            let antes = std::time::Instant::now();
             let _ = hitch::timed(hitch::Call::Poll, || self.device.poll(wgpu::PollType::Poll));
             self.hdr_watch.collect();
-        }
+            antes.elapsed()
+        } else {
+            std::time::Duration::ZERO
+        };
+        self.perf.espera += espera;
         // The start is over once the game has shown a picture (the GPU's gate already stopped
         // the screen), or at the backstop.
         if let Some(why) = self
@@ -12171,6 +12575,11 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             if fps {
                 self.draw_frame_rate(&view, (format, cw, ch));
             }
+            // El panel de ajustes ([`frame_rate::panel`]), encima de todo y con las mismas
+            // reglas: en el frame de la ventana, nunca en una captura ni en el back buffer.
+            if frame_rate::panel::open() {
+                self.draw_settings_panel(&view, (format, cw, ch));
+            }
             // The new lighting's switch said for a few seconds, the same way: under the counter.
             // Its drawing is made ahead for this frame's format and size ([`Device::notes_ready`]).
             if let Some((note, until)) = self.lighting_note {
@@ -12269,9 +12678,35 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 }
             }
         }
-        // Bind groups of textures destroyed this frame dropped; depth stand-ins idle a while too.
+        // Bind groups of textures destroyed this frame dropped; depth stand-ins and sampling
+        // copies idle a while too.
         self.purge_destroyed();
         sweep_idle(&mut self.depth_parts, self.presents, DEPTH_PART_IDLE);
+        let now = self.presents;
+        self.target_copies
+            .retain(|_, (_, used)| now.saturating_sub(*used) <= TARGET_COPY_IDLE);
+        // Un hueco de diez segundos entre presents es una carga: la línea de memoria dice qué tiene
+        // el heap mientras crece (la corrida 49 murió de una asignación de 512 KiB 50 s dentro de
+        // una, sin ningún número en el medio).
+        let ms = stall_ms();
+        let last = LAST_PRESENT_MS.swap(ms, Ordering::Relaxed);
+        if last != 0 && ms.saturating_sub(last) > 10_000 {
+            crate::say(&format!(
+                "NV_D3D9 wgpu: {} s sin present: memoria: {}",
+                ms.saturating_sub(last) / 1000,
+                self.memory()
+            ));
+        }
+        // wgpu ran out of memory since the last present: what the game's objects held then, said
+        // as it happens (the report's numbers come 600 presents later, past the failure).
+        let oom = self.oom.load(Ordering::Relaxed);
+        if oom > self.oom_said {
+            self.oom_said = oom;
+            crate::say(&format!(
+                "NV_D3D9 wgpu: wgpu ran out of memory: {}",
+                self.memory()
+            ));
+        }
         // The counts the GPU has now posted for the game's threads.
         self.post_answers();
         if let Some(c) = &mut self.pipeline_cache {
@@ -12286,7 +12721,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         if self.presents % 600 == 1 {
             // The bytes kept for read-backs (`ReadSurface`), printed for their memory cost.
             let kept: usize = self.kept.values().map(Vec::len).sum();
-            eprintln!(
+            crate::say(&format!(
                 "NV_D3D9 wgpu: present {frame}: {} draws, {} skipped, {} pipelines, {} bind groups, {} wgpu errors, {:.1} MB kept for read-backs ({} levels){}",
                 self.draws,
                 self.skipped,
@@ -12299,7 +12734,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     ", the window's swap chain configured {} times ({} refused)",
                     w.configures, w.refused
                 ))
-            );
+            ));
+            crate::say(&format!("NV_D3D9 wgpu: memoria: {}", self.memory()));
             if let Some(line) = self.hdr_watch.report() {
                 eprintln!("{line}");
             }
@@ -12311,6 +12747,74 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             }
             self.report_made();
         }
+    }
+
+    /// What the game's objects hold, for the log: the video memory of its textures (every level,
+    /// face and sample, as wgpu sizes them), its buffers and the copies of their bytes, the copies
+    /// made to sample a render target a pass draws into, and the bytes kept for read-backs. Said
+    /// with the report, and once in the present wgpu answers `Out of Memory` in — the numbers a run
+    /// that dies on a full heap needs to tell where the heap went.
+    fn memory(&self) -> String {
+        let mut seen = HashSet::new();
+        let (mut textures, mut texture_bytes) = (0u64, 0u64);
+        let (mut buffers, mut buffer_bytes, mut shadows) = (0u64, 0u64, 0u64);
+        // La memoria por tamaño de textura: la corrida 53 murió con 2.156,9 MB en 768 texturas y sin
+        // esto no se sabe qué tamaño pesa. Una 1024x1024 de cuatro bytes por píxel son 4 MB cada
+        // una; de DXT1, medio.
+        let mut by_size: HashMap<(u32, u32), (u64, u64)> = HashMap::new();
+        for obj in self.objects.all.values() {
+            match obj {
+                Obj::Texture(..) | Obj::Surface(_) => {
+                    let tex = match obj {
+                        Obj::Texture(t, _) => Some(t),
+                        Obj::Surface(s) => s.tex.as_ref(),
+                        _ => None,
+                    };
+                    let Some(t) = tex else { continue };
+                    if !seen.insert(t.id) {
+                        continue;
+                    }
+                    textures += 1;
+                    let bytes = t.bytes();
+                    texture_bytes += bytes;
+                    let slot = by_size.entry((t.width, t.height)).or_insert((0, 0));
+                    slot.0 += 1;
+                    slot.1 += bytes;
+                }
+                Obj::Buffer(b, shadow) => {
+                    buffers += 1;
+                    buffer_bytes += b.buffer.size();
+                    shadows += shadow.len() as u64;
+                }
+                _ => {}
+            }
+        }
+        let copies: u64 = self.target_copies.values().map(|(c, _)| c.bytes()).sum();
+        let kept: u64 = self.kept.values().map(|k| k.len() as u64).sum();
+        let mb = |bytes: u64| bytes as f64 / 1_048_576.0;
+        let mut sizes: Vec<((u32, u32), u64, u64)> = by_size
+            .into_iter()
+            .map(|(size, (count, bytes))| (size, count, bytes))
+            .collect();
+        sizes.sort_by(|a, b| b.2.cmp(&a.2));
+        let sizes: Vec<String> = sizes
+            .into_iter()
+            .take(4)
+            .map(|((width, height), count, bytes)| {
+                format!("{width}x{height} {:.1} MB en {count}", mb(bytes))
+            })
+            .collect();
+        let sizes = if sizes.is_empty() { String::from("nada") } else { sizes.join(", ") };
+        format!(
+            "{:.1} MB en {textures} texturas ({sizes}), {:.1} MB en {copy_count} copias para muestrear, {:.1} MB en {buffers} búferes (+{:.1} MB de copias), {:.1} MB en {levels} espejos de lectura",
+            mb(texture_bytes),
+            mb(copies),
+            mb(buffer_bytes),
+            mb(shadows),
+            mb(kept),
+            copy_count = self.target_copies.len(),
+            levels = self.kept.values().filter(|k| !k.is_empty()).count(),
+        )
     }
 
     /// The pipeline report (with the present counters, and once more when the device goes): the
@@ -12351,13 +12855,13 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
     /// libraries, or `NV_WGPU_LIBRARIES=off`).
     pub fn pipeline_library_report(&self) -> Option<String> {
         // SAFETY: the hal device is only read (its counters), on the device's own thread.
-        #[cfg(not(target_vendor = "apple"))]
+        #[cfg(not(any(target_vendor = "apple", target_os = "horizon")))]
         {
             unsafe { self.device.as_hal::<wgpu::hal::api::Vulkan>() }
                 .and_then(|hal| hal.pipeline_library_report())
         }
         // macOS: no Vulkan backend there (Metal draws).
-        #[cfg(target_vendor = "apple")]
+        #[cfg(any(target_vendor = "apple", target_os = "horizon"))]
         {
             None
         }
@@ -12367,13 +12871,13 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
     /// ([`Device::pipeline_library_report`]).
     pub fn uses_pipeline_libraries(&self) -> bool {
         // SAFETY: as in `pipeline_library_report`: a capability read on the device's own thread.
-        #[cfg(not(target_vendor = "apple"))]
+        #[cfg(not(any(target_vendor = "apple", target_os = "horizon")))]
         {
             unsafe { self.device.as_hal::<wgpu::hal::api::Vulkan>() }
                 .is_some_and(|hal| hal.uses_pipeline_libraries())
         }
         // macOS: no Vulkan backend there (Metal draws).
-        #[cfg(target_vendor = "apple")]
+        #[cfg(any(target_vendor = "apple", target_os = "horizon"))]
         {
             false
         }
@@ -12970,9 +13474,22 @@ fn open(
     // the window's configuration reads as taken. The device's lost callback says it (wgpu calls
     // it inside that configuration, or at the poll below for an earlier loss).
     let lost = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // A device just made starts without a loss to tell.
+    DEVICE_LOST.store(false, Ordering::Release);
+    if let Ok(mut why) = DEVICE_LOST_WHY.lock() {
+        *why = None;
+    }
     {
         let lost = lost.clone();
-        device.set_device_lost_callback(move |_, _| lost.store(true, Ordering::Release));
+        device.set_device_lost_callback(move |reason, message| {
+            lost.store(true, Ordering::Release);
+            DEVICE_LOST.store(true, Ordering::Release);
+            if let Ok(mut why) = DEVICE_LOST_WHY.lock() {
+                if why.is_none() {
+                    *why = Some(format!("{reason:?}: {message}"));
+                }
+            }
+        });
     }
     if FAIL_FOR_TESTS.load(Ordering::Relaxed) & LOST_FOR_TESTS != 0 {
         device.destroy();
@@ -14048,7 +14565,33 @@ const SPLIT_USES: u32 = SUBMIT_USES;
 /// about five seconds at 60 frames a second, so a size drawn every frame or every few frames (a
 /// mod's live picture of the interface or of a camera, the game's own smaller targets) keeps its
 /// stand-in, and one drawn once (each new `ProjectUITile` size) lets it go.
-const DEPTH_PART_IDLE: u64 = 300;
+const DEPTH_PART_IDLE: u64 = 120;
+
+/// How many presents a copy made to sample a render target while drawing into it is kept after the
+/// last draw needed it: the game's own targets are asked for every frame (the copy is there), a
+/// cell's target drawn once gives its video memory back this many presents later.
+///
+/// Both went down from 300 and 120: run 49 died of a 512 KiB allocation 50 s into the exterior's
+/// load, so the room a load gets is what these caches give back (about two seconds of stands-ins
+/// and half a second of sampling copies instead of five and two).
+const TARGET_COPY_IDLE: u64 = 30;
+
+/// Milliseconds since the process started, for [`LAST_PRESENT_MS`].
+fn stall_ms() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+
+/// When the last present happened ([`stall_ms`]): a gap of ten seconds is a load.
+static LAST_PRESENT_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Whether wgpu lost this device (its callback), and why, once: a lost device keeps the game, the
+/// audio and the pads alive with nothing drawn (run 51 stopped on the loading screen with 934
+/// errors that only said every resource was invalid), and the callback's reason is the one thing
+/// that says what killed it. Said by [`Device::present`], not by the callback: that one runs inside
+/// wgpu with its own locks held.
+static DEVICE_LOST: AtomicBool = AtomicBool::new(false);
+static DEVICE_LOST_WHY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// The entries of `map` last used (the present in each value) more than `idle` presents before
 /// `now`, let go.
@@ -14186,6 +14729,10 @@ impl Finisher {
     /// none below (the encoders are then finished at the submit, as before).
     fn for_this_machine() -> Option<Finisher> {
         let n = std::thread::available_parallelism().map_or(1, |n| n.get());
+        // Bloque 94: en la Switch `available_parallelism` da 1 y la aplicación tiene 3 núcleos: se
+        // cuentan 4, o sea un hilo de finishing (y con él el de la cola).
+        #[cfg(target_os = "horizon")]
+        let n = n.max(4);
         let threads = match n {
             6.. => 2,
             4..=5 => 1,

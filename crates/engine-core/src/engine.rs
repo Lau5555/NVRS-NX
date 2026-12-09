@@ -1,3 +1,23 @@
+
+/// Una marca del arranque, para ver hasta dónde llega en la consola: al archivo en la SD, y a
+/// stderr donde hay stderr (el equipo, los tests).
+pub(crate) fn start_mark(line: &str) {
+    #[cfg(target_os = "horizon")]
+    {
+        use std::io::Write;
+        // Bloque 105: sin `create_dir_all` (la carpeta ya existe; un `mkdir` por marca se cruzaba con
+        // el registro de dispositivos de newlib) y con los segundos desde el arranque.
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("sdmc:/switch/nv-rs-switch/start.txt")
+        {
+            let _ = writeln!(f, "[+{:.1} s] {line}", crate::reloj_de_arranque());
+        }
+    }
+    #[cfg(not(target_os = "horizon"))]
+    eprintln!("{line}");
+}
 use crate::abi::{AbiFn, Arg, Ret, RetVal};
 use crate::mem::Mem;
 use crate::ptr::{Field, Layout, Ptr, Scalar};
@@ -513,12 +533,15 @@ impl Engine {
     /// The function table of every translation: this crate's units' and those of the engine crates
     /// the program assembles ([`crate::assemble!`]).
     fn translations() -> AddrMap<u32, Callable> {
+        start_mark("[start] 5a2a units::funcs");
         let mut list = Vec::new();
         crate::units::funcs(&mut list);
+        start_mark("[start] 5a2b tabla de funciones");
         // SAFETY: `nv_engine_assembled_funcs` is the plain Rust function that
         // `assemble!` defines in the crate assembling the engine; it only
         // appends to `list`.
         unsafe { nv_engine_assembled_funcs(&mut list) };
+        start_mark("[start] 5a2c funciones ensambladas");
         let mut funcs = AddrMap::with_capacity_and_hasher(list.len(), Default::default());
         for (addr, f) in list {
             if funcs.insert(addr, Callable::Abi(f)).is_some() {
@@ -535,13 +558,19 @@ impl Engine {
         // until set, and the FPU register the x87 helpers read starts there
         // too (a test that ran earlier on this host thread may have left
         // another word in it), with the status word's precision flag clear.
+        start_mark("[start] 5a2d mapa de direcciones");
         crate::x87::set_control_word(crate::x87::DEFAULT_CONTROL_WORD);
         crate::x87::x87_set_precision_flag(false);
+        start_mark("[start] 5a2e x87");
         // `NV_PROFILE` (a diagnostic): read once, before any call.
         crate::profile::init_from_env();
+        start_mark("[start] 5a2f profile");
         // `NV_CALL_COUNT=1` (not a diagnostic: typed direct calls stay direct): read once.
         crate::call_count::init_from_env();
+        start_mark("[start] 5a2g call_count");
+        start_mark("[start] 5a2 Mem::new (el bloque del huésped)");
         let mut mem = new_mem();
+        start_mark("[start] 5a3 Mem::new listo");
         // `NV_BLOCK_CHECK=free|store[,freed][,log]` (a diagnostic): guards after every heap block
         // and stack local, checked when the block is freed or at every store
         // ([`Mem::enable_block_check`]); `freed` also holds freed blocks back and reports stores
@@ -639,19 +668,43 @@ impl Engine {
     /// [`Engine::new`] with the data sections of the player's FalloutNV.exe
     /// mapped ([`crate::exe::map_data_sections`]).
     pub fn with_exe(exe: &Path) -> Result<Self, String> {
+        start_mark("[start] 5a Engine::new");
         let mut e = Self::new();
+        start_mark("[start] 5b Engine::new listo");
         crate::exe::map_data_sections(&mut e.mem, exe)?;
+        start_mark("[start] 5c secciones del exe");
         let file = std::fs::read(exe).map_err(|err| format!("{}: {err}", exe.display()))?;
         e.register_imports(&crate::exe::imports(&file)?);
+        start_mark("[start] 5d imports");
         // The process starts in the executable's folder (where Steam starts
         // the game): `GetCurrentDirectoryA` reports it.
         // Off Windows, as the game names this system's folders: on drive Z:.
         if let Some(folder) = exe.parent() {
             #[cfg(windows)]
             let folder = folder.to_string_lossy().replace('/', "\\");
+            // The console's own paths already name a drive: `sdmc:` is a stream, not a name a
+            // Windows path can hold. So it goes to drive Z: as it is, without asking the real
+            // folder first (`current_dir()` is `/` in the console) and without the refusal.
+            #[cfg(target_os = "horizon")]
+            let folder = {
+                let path = folder.to_string_lossy();
+                match path.strip_prefix("/sdmc:").or_else(|| path.strip_prefix("sdmc:")) {
+                    Some(rest) => crate::exe::game_view(rest),
+                    None => {
+                        let host = std::env::current_dir()
+                            .map_err(|err| format!("{}: {err}", folder.display()))?
+                            .join(folder);
+                        let host = host.to_string_lossy();
+                        if let Some(why) = crate::exe::game_view_refused(&host) {
+                            return Err(why);
+                        }
+                        crate::exe::game_view(&host)
+                    }
+                }
+            };
             // Made absolute first: drive Z:'s names all start at `/`. A folder whose names a
             // Windows path cannot hold is refused (`exe::game_view_refused`).
-            #[cfg(not(windows))]
+            #[cfg(all(not(windows), not(target_os = "horizon")))]
             let folder = {
                 let host = std::env::current_dir()
                     .map_err(|err| format!("{}: {err}", folder.display()))?
@@ -1628,6 +1681,13 @@ impl Engine {
 }
 
 impl Engine {
+    /// Bloque 63: cuántos hilos invitados creó el juego, con qué pila (KiB) y cuántos hubo que
+    /// hacer con la pila reducida por falta de memoria ([`crate::thread_host::corrutinas`]):
+    /// `nvhost` las escribe en `log.txt`.
+    pub fn corrutinas(&self) -> (u32, u32, u32) {
+        crate::thread_host::corrutinas()
+    }
+
     /// A block of `size` zeroed bytes for the duration of `f`: a local the
     /// game keeps on its stack and passes by address (a scope guard, a
     /// `NiPointer` temporary, an out parameter). Given back when `f` returns.
@@ -1875,11 +1935,16 @@ fn host_tick_count() -> u32 {
     const CLOCK: i32 = 7; // CLOCK_BOOTTIME
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     const CLOCK: i32 = 6; // CLOCK_MONOTONIC
+    // Horizon: newlib's `CLOCK_MONOTONIC` (4), which libnx answers with the console's own
+    // tick (`__syscall_clock_gettime`): the time since it started.
+    #[cfg(target_os = "horizon")]
+    const CLOCK: i32 = 4; // CLOCK_MONOTONIC
     #[cfg(not(any(
         target_os = "linux",
         target_os = "android",
         target_os = "macos",
-        target_os = "ios"
+        target_os = "ios",
+        target_os = "horizon"
     )))]
     compile_error!("the game's clock: the uptime clock of this system is not known here");
     let mut now = Timespec { sec: 0, nsec: 0 };

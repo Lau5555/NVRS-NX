@@ -70,8 +70,14 @@ pub(crate) const RENDERER_GLOBALS: [u32; 2] = [0x011f_4748, 0x011f_9508];
 pub(crate) const RENDERER_BLOCKS: [(u32, u32); 4] =
     [(0xc, 0x14), (0x634, 0x674), (0x684, 0x68c), (0x940, 0xa80)];
 
+/// The camera the draw last started with (`011f917c`, [`super::packet::note_camera`]): the leaves' camera rows
+/// (`00bb1a90`) read it. Bloque 156 (Switch): main's own draws after the post (first person, reflections) write it
+/// too while the drawing side draws, so the drawing side's SpeedTree leaves turned to main's camera for a frame (the
+/// vegetation flicker of 2026-12-04): each side keeps its own.
+pub(crate) const LAST_CAMERA: (u32, u32) = (0x011f_917c, 0x011f_9180);
+
 /// The global blocks, in one list (what [`take`] owns besides the render-state cache and the camera).
-pub const GLOBAL_BLOCKS: [(u32, u32); 11] = [
+pub const GLOBAL_BLOCKS: [(u32, u32); 12] = [
     RENDERING_PASS,
     ACCUMULATORS,
     SHADER_STATICS,
@@ -83,6 +89,7 @@ pub const GLOBAL_BLOCKS: [(u32, u32); 11] = [
     SHADER_MODE,
     MODE_FUNCTIONS,
     CAMERA_EYE,
+    LAST_CAMERA,
 ];
 
 /// Whether `addr` lies in one of the own blocks of globals (for the checks).

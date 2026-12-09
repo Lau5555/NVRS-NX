@@ -744,6 +744,18 @@ pub(crate) fn forget_adopted() {
     ADOPTED.with(|a| a.set(false));
 }
 
+/// Bloque 152 (port de Switch): por qué el corte para el hilo de dibujo no dio paquete. Cuenta cada causa y la
+/// anota en stderr las primeras veces y cada 600 (1 modo apagado, 2 sin cámara o renderer, 3 no abrió el paquete,
+/// 4 una pasada no limpia (con su motivo), 5 modo de render distinto de 0 (con el modo)).
+fn sin_corte(causa: usize, dato: u32) {
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    static CUENTAS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+    let n = CUENTAS[causa].fetch_add(1, Relaxed) + 1;
+    if n <= 3 || n % 600 == 0 {
+        engine_core::draw_thread::decir(&format!("NV_DRAW_THREAD: bloque 152: sin corte, causa {causa} (dato {dato:#x}), {n} veces"));
+    }
+}
+
 // Export E1.
 /// Main, at the post: the cut for the drawing thread. Any open packet is closed, a new one opened and filled
 /// ([`fill`], the own state taken when the passes allow it), not scribbled, and moved off main's thread. `None` with
@@ -759,18 +771,22 @@ pub fn cut_for_thread(
 ) -> Option<capture::Detached> {
     let mode = capture::mode();
     if mode == capture::Mode::Off || (mode == capture::Mode::Poison && !stepped) {
+        sin_corte(1, 0);
         return None;
     }
     if camera == 0 || packet::scene_renderer(e) == 0 {
+        sin_corte(2, 0);
         return None;
     }
     join(e);
     if !capture::begin(e) {
+        sin_corte(3, 0);
         return None;
     }
     // A pass whose shader class is not listed clean (`statics::CLASSES`) keeps the own state in guest memory, where
     // both threads would write it at once: the packet is closed and the frame draws on main (the reason counted).
-    if fill_reason(e, camera, acc).is_some() {
+    if let Some(why) = fill_reason(e, camera, acc) {
+        sin_corte(4, why);
         let _ = capture::end(e);
         return None;
     }
@@ -778,6 +794,7 @@ pub fn cut_for_thread(
     // guest memory holds a fresh frame's zeros meanwhile. Only render mode 0's draw is typed through the list
     // accessors; another mode's draw is a translation reading the lists in place, so such a frame draws on main.
     if packet::render_mode(e, acc) != 0 {
+        sin_corte(5, packet::render_mode(e, acc) as u32);
         let _ = capture::end(e);
         return None;
     }

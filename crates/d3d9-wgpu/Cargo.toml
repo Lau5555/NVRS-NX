@@ -15,8 +15,6 @@ esm = { path = "../esm" }
 # The converter's WGSL is checked with naga's reader and validator: the version wgpu 30.0.1 uses,
 # pinned (ADR-0007).
 naga = { version = "=30.0.1", features = ["wgsl-in"] }
-# Pinned (ADR-0007): Direct3D 12 and Vulkan here, Metal on macOS; no WebGPU or WebGL.
-wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "vulkan", "metal"] }
 # The game's window as a wgpu surface (the version wgpu 30 takes).
 # Note: gpu-allocator's `windows` dependency (">=0.53, <=0.62") is locked to 0.62.2, wgpu-hal's;
 # the resolver would otherwise pick the workspace's 0.58 and wgpu-hal would not build.
@@ -34,3 +32,13 @@ winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
 name = "metal_surface"
 path = "tests/metal_surface.rs"
 harness = false
+
+# Pinned (ADR-0007): Direct3D 12 and Vulkan here, Metal on macOS; no WebGPU or WebGL.
+[target.'cfg(not(target_os = "horizon"))'.dependencies]
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "vulkan", "metal"] }
+
+# En Horizon no hay Vulkan ni DX12: el dispositivo y la swapchain son de deko3d
+# (third_party/wgpu_deko3d), la API de GPU de la propia consola.
+[target.'cfg(target_os = "horizon")'.dependencies]
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
+wgpu_deko3d = { path = "../../third_party/wgpu_deko3d" }

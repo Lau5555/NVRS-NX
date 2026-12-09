@@ -368,9 +368,16 @@ pub(crate) struct Overlay {
     count: u32,
     /// Times drawn (tests).
     pub(crate) drawn: u64,
+    /// El panel de ajustes ([`panel`]): sus quads y la imagen de su texto, con el hash que la hizo
+    /// (el texto solo se rasteriza cuando cambia: elegir o cambiar un valor).
+    panel_quads: wgpu::Buffer,
+    panel_image: Option<(u64, (u32, u32), wgpu::BindGroup)>,
     /// The notes, made ahead ([`Overlay::prepare_notes`]).
     notes: Option<Notes>,
 }
+
+/// Los quads del panel ([`panel`]): el velo de toda la ventana, su recuadro y su texto.
+const PANEL_QUADS: usize = 3;
 
 /// How long a note shows after it is given ([`Overlay::draw_note`]: the new lighting's switch).
 pub const NOTE_TIME: Duration = Duration::from_secs(3);
@@ -530,6 +537,13 @@ impl Overlay {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // El panel tiene sus propios quads: el contador y él pueden verse en el mismo frame.
+        let panel_quads = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("settings panel"),
+            size: (PANEL_QUADS * QUAD_BYTES) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         Overlay {
             pipeline,
             format,
@@ -541,8 +555,117 @@ impl Overlay {
             made_for: None,
             count: 0,
             drawn: 0,
+            panel_quads,
+            panel_image: None,
             notes: None,
         }
+    }
+
+    /// El panel de ajustes ([`panel`]) sobre el frame que ya tiene el juego (y el contador, si se
+    /// ve): un velo oscuro en toda la ventana, su recuadro y su texto, centrados. La imagen del
+    /// texto se hace de nuevo sólo cuando el texto cambia (el jugador elige o cambia un valor), no
+    /// por frame: un panel abierto cuesta tres quads.
+    pub(crate) fn draw_panel(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        (width, height): (u32, u32),
+        text: &str,
+    ) {
+        if text.is_empty() {
+            return;
+        }
+        /// La altura de una línea del panel, en píxeles (el mapa de bits la redondea a dos
+        /// cellas de 8: 16 píxeles, 12 por carácter).
+        const GLYPH: u32 = 18;
+        let hash = text_hash(text);
+        if !matches!(&self.panel_image, Some((h, _, _)) if *h == hash) {
+            if let Some((w, h, px)) = crate::loading::text_image(text, GLYPH, ("Consolas", 700)) {
+                crate::made_here::texture();
+                let view = crate::loading::texture(device, queue, (w, h, &px));
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("settings panel"),
+                    layout: &self.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: self.panel_quads.as_entire_binding(),
+                        },
+                    ],
+                });
+                self.panel_image = Some((hash, (w, h), group));
+            }
+        }
+        let Some((_, (tw, th), group)) = self.panel_image.as_ref() else {
+            return;
+        };
+        let (tw, th) = (*tw, *th);
+        let (fw, fh) = (width.max(1) as f32, height.max(1) as f32);
+        let pad = 18.0f32.min(fh / 24.0);
+        let x = ((fw - tw as f32) / 2.0).max(0.0);
+        let y = ((fh - th as f32) / 2.0).max(0.0);
+        let clip = |[x, y, w, h]: [f32; 4]| {
+            [
+                x / fw * 2.0 - 1.0,
+                1.0 - (y + h) / fh * 2.0,
+                w / fw * 2.0,
+                h / fh * 2.0,
+            ]
+        };
+        // El velo de toda la ventana, el recuadro del panel y su texto.
+        let quads: [[[f32; 4]; 3]; PANEL_QUADS] = [
+            [clip([0.0, 0.0, fw, fh]), [-1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.72]],
+            [
+                clip([x - pad, y - pad, tw as f32 + 2.0 * pad, th as f32 + 2.0 * pad]),
+                [-1.0, 0.0, 0.0, 0.0],
+                [0.03, 0.04, 0.06, 0.96],
+            ],
+            [
+                clip([x, y, tw as f32, th as f32]),
+                [0.0, 0.0, 1.0, 1.0],
+                [1.0, 1.0, 0.92, 1.0],
+            ],
+        ];
+        let mut bytes = [0u8; PANEL_QUADS * QUAD_BYTES];
+        for (chunk, quad) in bytes.chunks_exact_mut(QUAD_BYTES).zip(quads.iter()) {
+            let (rect, uv, colour) = (&quad[0], &quad[1], &quad[2]);
+            for (at, value) in chunk.chunks_exact_mut(4).zip(rect.iter().chain(uv).chain(colour)) {
+                at.copy_from_slice(&value.to_le_bytes());
+            }
+        }
+        d3d9_stream::hitch::timed(d3d9_stream::hitch::Call::WriteBuffer, || {
+            queue.write_buffer(&self.panel_quads, 0, &bytes)
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("settings panel"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, group, &[]);
+        pass.draw(0..4, 0..PANEL_QUADS as u32);
+        self.drawn += 1;
     }
 
     /// Makes the notes `texts` ahead for a window whose glyphs are `glyph` pixels high
@@ -760,6 +883,1044 @@ impl Overlay {
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..4, 0..self.count);
         self.drawn += 1;
+    }
+}
+
+/// Un hash de `text` para saber si la imagen del panel que hay es la suya (FNV-1a de 64 bits; un
+/// texto de panel son unos cientos de bytes, una vez).
+fn text_hash(text: &str) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in text.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100_0000_01b3);
+    }
+    hash
+}
+
+/// El panel de ajustes del launcher y de los gráficos: `L + R + -` lo abre y lo cierra en el menú
+/// principal y en partida, y mientras está abierto el mando es suyo (el juego no ve ni un botón).
+/// Arriba/Abajo eligen el parámetro, Izquierda/Derecha cambian el valor (y lo aplican en vivo
+/// donde se puede), A aplica y guarda en disco, B o - cierran.
+///
+/// Lee y escribe los tres INI que el juego y el host leen:
+///
+/// - `settings.ini`, junto al NRO: las elecciones pendientes del launcher (`host::fixes`), que el
+///   primer arranque del juego mueve a `Fallout.ini`.
+/// - `Fallout.ini` y `FalloutPrefs.ini`, en el perfil del juego
+///   (`own/game/Documents/My Games/FalloutNV`): donde el juego los lee de verdad.
+///
+/// La corrida 56 arrancó sin ninguno de los dos (`stderr.txt`: «Preset vanilla: no fix on;
+/// threads stepped»), o sea con el juego original entero y sus hilos de uno en uno: ése es el
+/// grueso de los 149-316 ms por frame del exterior en `perf.txt`, no el dibujo (backend 0,6 ms
+/// con 20 draws; 86,9 ms con 668). Por eso `PARCHE` escribe el perfil por defecto ([`ensure_defaults`])
+/// cuando no hay ninguno, y el perfil `30 FPS Stock Clocks` deja `sPreset=fixes` y
+/// `bSteppedThreads=0`.
+pub mod panel {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    /// Las filas, en el orden en que se ven.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    enum Row {
+        Profile,
+        Preset,
+        Resolution,
+        FrameLimit,
+        FpsCounter,
+        Textures,
+        Multisample,
+        Anisotropy,
+        Ambient,
+        SunShadows,
+        Water,
+        Distances,
+    }
+
+    const ROWS: [Row; 12] = [
+        Row::Profile,
+        Row::Preset,
+        Row::Resolution,
+        Row::FrameLimit,
+        Row::FpsCounter,
+        Row::Textures,
+        Row::Multisample,
+        Row::Anisotropy,
+        Row::Ambient,
+        Row::SunShadows,
+        Row::Water,
+        Row::Distances,
+    ];
+
+    /// Los valores de cada fila, como se ven. Sin acentos: la fuente del overlay es ASCII.
+    const PROFILE: [&str; 4] = ["30 FPS Stock Clocks", "Alto", "Medio", "Bajo"];
+    const PRESET: [&str; 2] = ["fixes", "vanilla"];
+    const RESOLUTION: [&str; 4] = ["1280x720", "960x544", "1600x900", "1920x1080"];
+    const LIMITS: [&str; 4] = ["30", "40", "60", "0 (sin limite)"];
+    /// Los mismos límites en número, para el pacer del backend.
+    const LIMIT_VALUES: [u32; 4] = [30, 40, 60, 0];
+    const ONOFF: [&str; 2] = ["OFF", "ON"];
+    const TEXTURES: [&str; 3] = ["Alta", "Media", "Baja"];
+    const MULTISAMPLE: [&str; 3] = ["OFF", "2x", "4x"];
+    const ANISO: [&str; 4] = ["OFF", "2x", "4x", "8x"];
+    const AMBIENT: [&str; 4] = ["OFF", "0.5", "0.7", "1.0"];
+    const SHADOWS: [&str; 3] = ["OFF", "Solo entorno", "Entorno + Personajes"];
+    const DISTANCES: [&str; 3] = ["Cerca", "Media", "Alta"];
+
+    /// La resolución de cada valor, en píxeles.
+    const SIZES: [(u32, u32); 4] = [(1280, 720), (960, 544), (1600, 900), (1920, 1080)];
+
+    fn values(row: Row) -> &'static [&'static str] {
+        match row {
+            Row::Profile => &PROFILE,
+            Row::Preset => &PRESET,
+            Row::Resolution => &RESOLUTION,
+            Row::FrameLimit => &LIMITS,
+            Row::FpsCounter => &ONOFF,
+            Row::Textures => &TEXTURES,
+            Row::Multisample => &MULTISAMPLE,
+            Row::Anisotropy => &ANISO,
+            Row::Ambient => &AMBIENT,
+            Row::SunShadows => &SHADOWS,
+            Row::Water => &ONOFF,
+            Row::Distances => &DISTANCES,
+        }
+    }
+
+    fn title(row: Row) -> &'static str {
+        match row {
+            Row::Profile => "Perfil rapido",
+            Row::Preset => "Modo de motor (sPreset)",
+            Row::Resolution => "Resolucion (iSize W x H)",
+            Row::FrameLimit => "Limite de FPS (iFrameLimit)",
+            Row::FpsCounter => "Contador de FPS",
+            Row::Textures => "Calidad de texturas",
+            Row::Multisample => "Antialiasing (iMultiSample)",
+            Row::Anisotropy => "Filtrado anisotropico",
+            Row::Ambient => "Oclusion ambiental nv-rs",
+            Row::SunShadows => "Sombras solares nv-rs",
+            Row::Water => "Reflejos de agua",
+            Row::Distances => "Distancias de vision",
+        }
+    }
+
+    /// Si la fila sólo se aplica al reiniciar el juego (el motor lee su INI al arrancar).
+    fn restarts(row: Row) -> bool {
+        matches!(
+            row,
+            Row::Resolution | Row::Textures | Row::Multisample | Row::Anisotropy | Row::Water | Row::Distances
+        )
+    }
+
+    /// Lo que el panel tiene elegido (el índice de cada fila) y en qué fila está el cursor.
+    struct Chosen {
+        values: [usize; 12],
+        row: usize,
+    }
+
+    static CHOSEN: Mutex<Option<Chosen>> = Mutex::new(None);
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    /// Los botones en la lectura anterior (0 arriba, 1 abajo, 2 izquierda, 3 derecha, 4 A, 5 B,
+    /// 6 L, 7 R, 8 ZL, 9 ZR y 10 el acorde): el panel anda por flancos, una pulsación cada vez.
+    static HELD: Mutex<[bool; 11]> = Mutex::new([false; 11]);
+    /// La última línea de estado (lo que dijo el disco al guardar).
+    static SAID: Mutex<Option<String>> = Mutex::new(None);
+    /// La pestaña que se ve: 0 la de ajustes del lanzador, 1 la de mods (`.esm` / `.esp`). Se
+    /// cambia con L y R mientras el panel está abierto.
+    static TAB: AtomicUsize = AtomicUsize::new(0);
+    /// Bloque 154 (port de Switch): las pestañas (ajustes, mods, depuración).
+    const TABS: usize = 3;
+
+    /// Bloque 154: una entrada de la pestaña de depuración (`debug.txt`: `Etiqueta | comando`).
+    struct DebugEntry {
+        label: String,
+        command: String,
+    }
+
+    struct Debug {
+        list: Vec<DebugEntry>,
+        cursor: usize,
+        top: usize,
+    }
+
+    static DEBUG: Mutex<Option<Debug>> = Mutex::new(None);
+    /// Las líneas de consola que pidió la pestaña de depuración, para el host (que las corre en el hilo
+    /// principal del juego).
+    static DEBUG_PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// La lista por defecto: viajes con `coc` (celdas de `FalloutNV.esm` y los DLC) y los comandos de
+    /// desarrollador más usados. El jugador la cambia editando `debug.txt` en la SD.
+    const DEBUG_DEFAULT: &str = "\
+# Pestaña Debug del panel L+R+- : una linea por accion, \"Etiqueta | comando de consola\".
+# Los comandos corren en la consola del juego (coc, tgm, tcl, player.additem...).
+# Las lineas que empiezan con # se ignoran. Varios comandos en una linea: separalos con ;
+Viaje: Goodsprings | coc Goodsprings
+Viaje: Primm | coc Primm
+Viaje: Novac | coc Novac
+Viaje: Camp McCarran | coc CampMcCarranGate
+Viaje: Freeside (puerta norte) | coc FreesideNorthGate
+Viaje: The Strip (puerta) | coc StripFSGate
+Viaje: Strip - Lucky 38 | coc StripLucky38
+Viaje: Lucky 38 casino | coc Lucky38CasinoFloor01
+Viaje: Presa Hoover | coc HooverDamExt
+Viaje: Black Mountain | coc BlackMountain
+Viaje: HELIOS One | coc HELIOSOneTower
+DLC Dead Money: lobby Sierra Madre (puede romper misiones) | coc NVDLC01Lobby
+DLC Honest Hearts: campamento Zion (puede romper misiones) | coc NVDLC02SecSFCamp
+DLC Old World Blues: X-8 (puede romper misiones) | coc NVDLC03X8Main
+Modo dios on/off | tgm
+Atravesar paredes on/off | tcl
+IA on/off | tai
+Camara libre on/off | tfc
+Ocultar interfaz on/off | tm
+Hora: mediodia | set gamehour to 12
+Hora: medianoche | set gamehour to 0
+Tiempo normal (timescale 30) | set timescale to 30
+Tiempo lento (timescale 5) | set timescale to 5
++1000 chapas | player.additem f 1000
++1000 XP | rewardxp 1000
+Llenar salud | player.resethealth
+Matar enemigos cercanos | killall
+";
+
+    fn debug_path() -> PathBuf {
+        root().join("debug.txt")
+    }
+
+    fn load_debug() -> Debug {
+        let path = debug_path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(_) => {
+                let _ = write(&path, DEBUG_DEFAULT);
+                DEBUG_DEFAULT.to_string()
+            }
+        };
+        let list = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .filter_map(|l| {
+                let (label, command) = l.split_once('|')?;
+                let (label, command) = (label.trim(), command.trim());
+                (!command.is_empty()).then(|| DebugEntry {
+                    label: label.to_string(),
+                    command: command.to_string(),
+                })
+            })
+            .collect();
+        Debug { list, cursor: 0, top: 0 }
+    }
+
+    /// Bloque 154: las líneas de consola que pidió la pestaña de depuración desde la última llamada.
+    pub fn debug_take() -> Vec<String> {
+        std::mem::take(&mut *DEBUG_PENDING.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Bloque 154: el resultado de una línea de la pestaña de depuración, en la línea de estado.
+    pub fn debug_said(line: String) {
+        *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(line);
+    }
+
+    /// Un paso del mando en la pestaña de depuración: Arriba/Abajo eligen, ZL/ZR saltan una página,
+    /// A corre la acción (sus comandos, separados por `;`) y el panel queda abierto.
+    fn pad_debug(pressed: &[bool; 11]) -> bool {
+        let mut guard = DEBUG.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(load_debug());
+        }
+        let Some(debug) = guard.as_mut() else {
+            return false;
+        };
+        if debug.list.is_empty() {
+            return false;
+        }
+        let last = debug.list.len() - 1;
+        if pressed[0] {
+            debug.cursor = if debug.cursor == 0 { last } else { debug.cursor - 1 };
+        }
+        if pressed[1] {
+            debug.cursor = if debug.cursor == last { 0 } else { debug.cursor + 1 };
+        }
+        if pressed[8] {
+            debug.cursor = debug.cursor.saturating_sub(MOD_ROWS);
+        }
+        if pressed[9] {
+            debug.cursor = (debug.cursor + MOD_ROWS).min(last);
+        }
+        if pressed[4] {
+            let entry = &debug.list[debug.cursor];
+            let mut pending = DEBUG_PENDING.lock().unwrap_or_else(|e| e.into_inner());
+            for c in entry.command.split(';').map(str::trim).filter(|c| !c.is_empty()) {
+                pending.push(c.to_string());
+            }
+            *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("pedido: {}", entry.label));
+        }
+        if debug.cursor < debug.top {
+            debug.top = debug.cursor;
+        }
+        if debug.cursor >= debug.top + MOD_ROWS {
+            debug.top = debug.cursor + 1 - MOD_ROWS;
+        }
+        false
+    }
+
+    /// El texto de la pestaña de depuración.
+    fn debug_text() -> String {
+        let mut guard = DEBUG.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(load_debug());
+        }
+        let Some(debug) = guard.as_ref() else {
+            return String::new();
+        };
+        let mut out = String::new();
+        out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 3/3 Debug\n");
+        out.push_str(" L/R: pestana anterior/siguiente (Settings, Mods, Debug)   L+R+- cerrar\n");
+        out.push_str(" Arriba/Abajo elegir   ZL/ZR pagina   A ejecutar   B cerrar\n");
+        out.push_str(" Lista editable en la SD: switch/nv-rs-deko3d/debug.txt\n");
+        if debug.list.is_empty() {
+            out.push_str(" debug.txt no tiene acciones\n");
+        }
+        let end = (debug.top + MOD_ROWS).min(debug.list.len());
+        for i in debug.top..end {
+            let e = &debug.list[i];
+            let cursor = if i == debug.cursor { '>' } else { ' ' };
+            let label: String = e.label.chars().take(60).collect();
+            out.push_str(&format!("{cursor} {label}\n"));
+        }
+        if debug.list.len() > MOD_ROWS {
+            out.push_str(&format!(" {}-{} de {}\n", debug.top + 1, end, debug.list.len()));
+        }
+        let said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(line) = said.as_ref() {
+            out.push_str(&format!(" {line}\n"));
+        }
+        out
+    }
+
+    /// La raíz del port en la SD, o `NV_SETTINGS_DIR` (una prueba, una copia).
+    fn root() -> PathBuf {
+        match std::env::var_os("NV_SETTINGS_DIR") {
+            Some(dir) => PathBuf::from(dir),
+            None => PathBuf::from("sdmc:/switch/nv-rs-switch"),
+        }
+    }
+
+    fn settings_path() -> PathBuf {
+        root().join("settings.ini")
+    }
+
+    fn profile_dir() -> PathBuf {
+        root().join("own/game/Documents/My Games/FalloutNV")
+    }
+
+    fn fallout_path() -> PathBuf {
+        profile_dir().join("Fallout.ini")
+    }
+
+    fn prefs_path() -> PathBuf {
+        profile_dir().join("FalloutPrefs.ini")
+    }
+
+    /// El directorio de plugins del juego: de aquí salen los `.esm` y los `.esp`.
+    fn data_dir() -> PathBuf {
+        root().join("own/game/Data")
+    }
+
+    /// Lo que el juego lee para saber qué plugins carga y en qué orden.
+    fn plugins_path() -> PathBuf {
+        profile_dir().join("Plugins.txt")
+    }
+
+    /// El orden de carga, si el jugador ya lo tenía (el juego lo reescribe él; se mantiene al día
+    /// mientras exista).
+    fn loadorder_path() -> PathBuf {
+        profile_dir().join("loadorder.txt")
+    }
+
+    /// Un plugin del directorio `Data`, en el orden en que `Plugins.txt` lo pone.
+    struct Mod {
+        name: String,
+        esm: bool,
+        active: bool,
+    }
+
+    /// La lista de plugins y en qué fila está el cursor (`top` es la primera que se ve: la lista no
+    /// cabe en el panel y se corre con el cursor).
+    struct Mods {
+        list: Vec<Mod>,
+        cursor: usize,
+        top: usize,
+    }
+
+    static MODS: Mutex<Option<Mods>> = Mutex::new(None);
+    /// Cuántos plugins caben a la vez en el panel.
+    const MOD_ROWS: usize = 15;
+    /// El maestro sin el que el juego no arranca: no se puede apagar.
+    const MASTER: &str = "FalloutNV.esm";
+
+    /// Si `name` es un plugin, y si es un maestro (`.esm`) o no (`.esp`).
+    fn plugin(name: &str) -> Option<bool> {
+        let lower = name.to_ascii_lowercase();
+        if lower.ends_with(".esm") {
+            Some(true)
+        } else if lower.ends_with(".esp") {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    /// Los plugins del directorio `Data`, con los activos que dice `Plugins.txt` y en su orden. No
+    /// crea nada: si `Data` no se puede leer la lista sale vacía y el panel lo dice.
+    fn load_mods() -> Mods {
+        let mut found: Vec<(String, bool)> = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(data_dir()) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if let Some(esm) = plugin(&name) {
+                    found.push((name, esm));
+                }
+            }
+        }
+        found.sort_by_key(|(name, _)| name.to_ascii_lowercase());
+        // El orden de `Plugins.txt` manda (con `*` delante del activo); lo que no está ahí va
+        // después, los `.esm` antes que los `.esp`, que es como el juego los necesita.
+        let text = read(&plugins_path());
+        let mut active: Vec<String> = Vec::new();
+        let mut list: Vec<Mod> = Vec::new();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let (on, name) = match line.strip_prefix('*') {
+                Some(rest) => (true, rest.trim()),
+                None => (false, line),
+            };
+            if on {
+                active.push(name.to_ascii_lowercase());
+            }
+            if let Some((found_name, esm)) = found.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+                list.push(Mod { name: found_name.clone(), esm: *esm, active: false });
+            }
+        }
+        for m in &mut list {
+            m.active = m.name.eq_ignore_ascii_case(MASTER)
+                || active.iter().any(|on| on == &m.name.to_ascii_lowercase());
+        }
+        for (name, esm) in found {
+            if !list.iter().any(|m| m.name.eq_ignore_ascii_case(&name)) {
+                list.push(Mod { name, esm, active: false });
+            }
+        }
+        // Los maestros primero: un `.esp` delante de un `.esm` no lo carga el juego. El orden se
+        // conserva dentro de cada grupo (la ordenacion es estable).
+        list.sort_by_key(|m| !m.esm);
+        Mods { list, cursor: 0, top: 0 }
+    }
+
+    /// Escribe el orden y los activos en `Plugins.txt` (`*` delante del activo) y, si existe, el
+    /// orden en `loadorder.txt` (sin `*`): es lo que el juego lee al arrancar.
+    fn save_mods(mods: &Mods) -> Result<(), String> {
+        let mut plugins = String::new();
+        let mut order = String::new();
+        for m in &mods.list {
+            if m.active {
+                plugins.push('*');
+            }
+            plugins.push_str(&m.name);
+            plugins.push_str("\r\n");
+            order.push_str(&m.name);
+            order.push_str("\r\n");
+        }
+        let mut first: Option<String> = None;
+        if let Err(e) = write(&plugins_path(), &plugins) {
+            first.get_or_insert(e);
+        }
+        let order_path = loadorder_path();
+        if order_path.exists() {
+            if let Err(e) = write(&order_path, &order) {
+                first.get_or_insert(e);
+            }
+        }
+        let said = match &first {
+            Some(e) => format!("no guardo los mods: {e}"),
+            None => "mods guardados: Plugins.txt (aplica al reiniciar)".to_string(),
+        };
+        *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(said);
+        match first {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// La pestaña que se ve (0 ajustes, 1 mods).
+    pub fn tab() -> usize {
+        TAB.load(Ordering::Relaxed)
+    }
+
+    /// Los vblanks por frame que pide cada límite: a 30 FPS la cadena espera dos (el present deja
+    /// de pelear con el juego por el mismo vblank, que es lo que costó el # 55) y en 40, 60 o sin
+    /// límite uno, porque un vblank de menos no cambia nada a 30 y duplica el trabajo a 60.
+    pub fn frame_limit_vblanks(limit: u32) -> u32 {
+        if limit == 30 {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn read(path: &std::path::Path) -> String {
+        std::fs::read(path)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .unwrap_or_default()
+    }
+
+    /// El valor de `key` en `section` (sin mayúsculas, sin comillas), como el juego lo lee.
+    fn get(text: &str, section: &str, key: &str) -> Option<String> {
+        let mut inside = false;
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with(';') {
+                continue;
+            }
+            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                inside = name.trim().eq_ignore_ascii_case(section);
+                continue;
+            }
+            if !inside {
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=') {
+                if k.trim().eq_ignore_ascii_case(key) {
+                    return Some(v.trim().trim_matches('"').to_string());
+                }
+            }
+        }
+        None
+    }
+
+    /// `text` con `key=value` en `section`: el valor que ya estaba, o la línea nueva detrás de la
+    /// última clave de su sección, o la sección entera al final. CRLF, como los INI del juego.
+    fn set(text: &str, section: &str, key: &str, value: &str) -> String {
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let mut inside = false;
+        let mut last = None;
+        for (i, raw) in lines.iter().enumerate() {
+            let line = raw.trim();
+            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                inside = name.trim().eq_ignore_ascii_case(section);
+                if inside {
+                    last = Some(i);
+                }
+                continue;
+            }
+            if !inside || line.is_empty() || line.starts_with(';') {
+                continue;
+            }
+            if let Some((k, _)) = line.split_once('=') {
+                if k.trim().eq_ignore_ascii_case(key) {
+                    lines[i] = format!("{key}={value}");
+                    return join(&lines);
+                }
+                last = Some(i);
+            }
+        }
+        match last {
+            Some(i) => lines.insert(i + 1, format!("{key}={value}")),
+            None => {
+                lines.push(format!("[{section}]"));
+                lines.push(format!("{key}={value}"));
+            }
+        }
+        join(&lines)
+    }
+
+    fn join(lines: &[String]) -> String {
+        let mut text = lines.join("\r\n");
+        text.push_str("\r\n");
+        text
+    }
+
+    fn write(path: &std::path::Path, text: &str) -> Result<(), String> {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        file.write_all(text.as_bytes())
+            .and_then(|()| file.flush())
+            .map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Las elecciones de cada perfil rápido, en el orden de [`ROWS`]: el perfil `30 FPS Stock
+    /// Clocks` es el que el juego no puede pasar sin: `sPreset=fixes` (con `bShaderWarm`, que
+    /// compila los shaders en los menús en vez de en mitad del exterior) y `bSteppedThreads=0`
+    /// (los hilos del juego en paralelo: la corrida 56 los tuvo de uno en uno).
+    fn profile_values(index: usize) -> [usize; 12] {
+        match index {
+            // Perfil, sPreset, resolución, límite, contador, texturas, AA, aniso, AO, sombras,
+            // agua, distancias.
+            0 => [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1],
+            1 => [1, 0, 0, 2, 1, 0, 1, 3, 2, 2, 1, 2],
+            2 => [2, 0, 0, 2, 0, 1, 2, 2, 1, 1, 1, 1],
+            _ => [3, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0],
+        }
+    }
+
+    /// Lo que el perfil rápido pone en las líneas que no son del panel (hierba y AI).
+    fn profile_extras(index: usize) -> (&'static str, &'static str) {
+        match index {
+            0 => ("80", "4"),
+            1 => ("20", "6"),
+            2 => ("40", "4"),
+            _ => ("120", "3"),
+        }
+    }
+
+    /// Aplica en vivo lo que el backend puede cambiar sin reiniciar: el contador de frames y las
+    /// dos partes de la iluminación nueva.
+    fn apply(chosen: &Chosen) {
+        crate::frame_rate::show(chosen.values[4] == 1);
+        let parts = crate::scene_light::Parts {
+            ambient_occlusion: chosen.values[8] > 0,
+            sun_shadows: chosen.values[9] > 0,
+        };
+        crate::scene_light::allow_switch(parts);
+        // El límite de frames es también el intervalo de vblanks de la swapchain de deko3d: la
+        // cadena en marcha lo aprende en la próxima imagen (`wgpu_deko3d::surface::acquire_slot`).
+        #[cfg(target_os = "horizon")]
+        wgpu_deko3d::set_present_interval(frame_limit_vblanks(LIMIT_VALUES[chosen.values[3]]));
+    }
+
+    /// Guarda las tres copias de las elecciones: `settings.ini` (lo que el host lee), `Fallout.ini`
+    /// y `FalloutPrefs.ini` (lo que lee el juego).
+    fn save(chosen: &Chosen) -> Result<(), String> {
+        let v = chosen.values;
+        let (grass, threads) = profile_extras(v[0]);
+        let mut settings = read(&settings_path());
+        let mut fallout = read(&fallout_path());
+        let mut prefs = read(&prefs_path());
+        let ours = [
+            ("nv-rs General", "sProfile", PROFILE[v[0]].to_string()),
+            ("nv-rs General", "sPreset", PRESET[v[1]].to_string()),
+            ("nv-rs Display", "iFrameLimit", LIMIT_VALUES[v[3]].to_string()),
+            ("nv-rs Display", "bShowFrameRate", u8::from(v[4] == 1).to_string()),
+            ("nv-rs Display", "bAmbientOcclusion", u8::from(v[8] > 0).to_string()),
+            (
+                "nv-rs Display",
+                "fAmbientOcclusionStrength",
+                AMBIENT[v[8].max(1)].to_string(),
+            ),
+            ("nv-rs Display", "bSunShadows", u8::from(v[9] > 0).to_string()),
+            (
+                "nv-rs Display",
+                "bSunShadowsCharacters",
+                u8::from(v[9] > 1).to_string(),
+            ),
+            ("nv-rs Threads", "bSteppedThreads", "0".to_string()),
+        ];
+        for (section, key, value) in &ours {
+            settings = set(&settings, section, key, value);
+            fallout = set(&fallout, section, key, value);
+        }
+        fallout = set(&fallout, "General", "bUseThreadedAI", "1");
+        fallout = set(&fallout, "General", "iNumHWThreads", threads);
+        fallout = set(&fallout, "Grass", "iMinGrassSize", grass);
+        let (width, height) = SIZES[v[2]];
+        let graphical = [
+            ("Display", "iSize W", width.to_string()),
+            ("Display", "iSize H", height.to_string()),
+            ("Display", "iTexMipMapSkip", v[5].to_string()),
+            ("Display", "iMultiSample", [0, 2, 4][v[6]].to_string()),
+            ("Display", "iMaxAnisotropy", [1, 2, 4, 8][v[7]].to_string()),
+            ("Water", "bUseWaterReflections", u8::from(v[10] == 1).to_string()),
+            ("Display", "fLODFadeOutMultActors", ["6.0", "9.0", "15.0"][v[11]].to_string()),
+            ("Display", "fLODFadeOutMultObjects", ["4.0", "6.0", "10.0"][v[11]].to_string()),
+            ("Display", "fLODFadeOutMultItems", ["4.0", "6.0", "10.0"][v[11]].to_string()),
+            (
+                "Display",
+                "fGrassStartFadeDistance",
+                ["3000", "5000", "7000"][v[11]].to_string(),
+            ),
+        ];
+        for (section, key, value) in &graphical {
+            prefs = set(&prefs, section, key, value);
+        }
+        // El juego también lee las gráficas de `Fallout.ini` cuando el `FalloutPrefs.ini` es
+        // nuevo: las dos copias dicen lo mismo.
+        for (section, key, value) in &graphical {
+            fallout = set(&fallout, section, key, value);
+        }
+        let mut first: Option<String> = None;
+        for (path, text) in [
+            (settings_path(), settings),
+            (fallout_path(), fallout),
+            (prefs_path(), prefs),
+        ] {
+            if let Err(e) = write(&path, &text) {
+                first.get_or_insert(e);
+            }
+        }
+        match first {
+            Some(e) => {
+                *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("no guardo: {e}"));
+                Err(e)
+            }
+            None => {
+                *SAID.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some("guardado: settings.ini, Fallout.ini y FalloutPrefs.ini".into());
+                Ok(())
+            }
+        }
+    }
+
+    /// Lo elegido, leído de los INI la primera vez.
+    fn load() -> Chosen {
+        let settings = read(&settings_path());
+        let fallout = read(&fallout_path());
+        let prefs = read(&prefs_path());
+        let pick = |section: &str, key: &str, list: &[&str], from: &str| {
+            get(from, section, key)
+                .and_then(|value| {
+                    list.iter()
+                        .position(|candidate| candidate.eq_ignore_ascii_case(&value))
+                })
+                .unwrap_or(0)
+        };
+        let num = |section: &str, key: &str, list: &[u32], from: &str| {
+            get(from, section, key)
+                .and_then(|value| value.parse::<u32>().ok())
+                .and_then(|value| list.iter().position(|&candidate| candidate == value))
+                .unwrap_or(0)
+        };
+        // `settings.ini` manda (es lo que el jugador guardó); si no tiene la línea, el juego.
+        let from = |section: &str, key: &str| {
+            if get(&settings, section, key).is_some() {
+                settings.as_str()
+            } else {
+                fallout.as_str()
+            }
+        };
+        let mut values = profile_values(0);
+        values[1] = pick("nv-rs General", "sPreset", &PRESET, from("nv-rs General", "sPreset"));
+        values[0] = pick("nv-rs General", "sProfile", &PROFILE, from("nv-rs General", "sProfile"));
+        values[3] = num("nv-rs Display", "iFrameLimit", &LIMIT_VALUES, from("nv-rs Display", "iFrameLimit"));
+        values[4] = num("nv-rs Display", "bShowFrameRate", &[0, 1], from("nv-rs Display", "bShowFrameRate"));
+        values[8] = if get(&fallout, "nv-rs Display", "bAmbientOcclusion").as_deref() == Some("1") {
+            match get(&fallout, "nv-rs Display", "fAmbientOcclusionStrength").as_deref() {
+                Some("0.5") => 1,
+                Some("1.0") | Some("1") => 3,
+                _ => 2,
+            }
+        } else {
+            0
+        };
+        values[9] = match get(&fallout, "nv-rs Display", "bSunShadows").as_deref() {
+            Some("1") => {
+                if get(&fallout, "nv-rs Display", "bSunShadowsCharacters").as_deref() == Some("1") {
+                    2
+                } else {
+                    1
+                }
+            }
+            _ => 0,
+        };
+        values[2] = SIZES
+            .iter()
+            .position(|&(w, h)| {
+                get(&prefs, "Display", "iSize W") == Some(w.to_string())
+                    && get(&prefs, "Display", "iSize H") == Some(h.to_string())
+            })
+            .unwrap_or(0);
+        values[5] = num("Display", "iTexMipMapSkip", &[0, 1, 2], &prefs);
+        values[6] = num("Display", "iMultiSample", &[0, 2, 4], &prefs);
+        values[7] = num("Display", "iMaxAnisotropy", &[1, 2, 4, 8], &prefs);
+        values[10] = num("Water", "bUseWaterReflections", &[0, 1], &prefs);
+        values[11] = 1;
+        Chosen { values, row: 0 }
+    }
+
+    /// Escribe el perfil por defecto cuando no hay ninguno: la corrida 56 arrancó sin
+    /// `settings.ini` ni `Fallout.ini` y el juego corrió con `sPreset=vanilla` y
+    /// `bSteppedThreads=1` (un hilo por vez), que es lo que `perf.txt` mide como 149-316 ms de
+    /// juego por frame. No toca nada si el jugador ya tiene sus archivos.
+    pub fn ensure_defaults() {
+        if settings_path().exists() || fallout_path().exists() {
+            // Los del jugador: se leen ya, para que el límite de frames y el contador valgan
+            // desde el primer frame y no desde que el panel se abra.
+            drop(state_guard());
+            return;
+        }
+        let chosen = Chosen {
+            values: profile_values(0),
+            row: 0,
+        };
+        let made = save(&chosen);
+        *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(match made {
+            Ok(()) => "perfil por defecto escrito (30 FPS Stock Clocks)".into(),
+            Err(e) => format!("perfil por defecto: no se pudo escribir: {e}"),
+        });
+        *CHOSEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(chosen);
+    }
+
+    /// Si el panel está abierto (el juego no debe ver ningún botón).
+    pub fn open() -> bool {
+        OPEN.load(Ordering::Relaxed)
+    }
+
+    /// `L + R + -` mantenido: abre el panel o lo cierra, una vez por pulsación, y devuelve `true`
+    /// mientras el acorde sea suyo: el que lo llamó no manda al juego ni un botón de ese paso (el
+    /// `-` que lo abre no puede, además, contar como «cerrar» en el mismo paso).
+    pub fn chord(held: bool) -> bool {
+        let mut state = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        let was = state[10];
+        state[10] = held;
+        if !held || was {
+            return held;
+        }
+        let now = !OPEN.load(Ordering::Relaxed);
+        OPEN.store(now, Ordering::Relaxed);
+        if now {
+            let guard = state_guard();
+            if let Some(chosen) = guard.as_ref() {
+                apply(chosen);
+            }
+        }
+        true
+    }
+
+    /// Un paso del panel con el mando (`held` de cada botón). Devuelve `true` cuando este paso lo
+    /// cerró, para que el que lo llamó no deje pasar la misma pulsación al juego.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pad(
+        up: bool,
+        down: bool,
+        left: bool,
+        right: bool,
+        a: bool,
+        b: bool,
+        l: bool,
+        r: bool,
+        zl: bool,
+        zr: bool,
+    ) -> bool {
+        let mut state = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        let held = [up, down, left, right, a, b, l, r, zl, zr];
+        let mut pressed = [false; 11];
+        for (i, &now) in held.iter().enumerate() {
+            pressed[i] = now && !state[i];
+            state[i] = now;
+        }
+        if pressed[5] {
+            OPEN.store(false, Ordering::Relaxed);
+            return true;
+        }
+        // L y R cambian de pestaña (bloque 154: tres, la última la de depuración).
+        if pressed[6] {
+            TAB.store((TAB.load(Ordering::Relaxed) + TABS - 1) % TABS, Ordering::Relaxed);
+        }
+        if pressed[7] {
+            TAB.store((TAB.load(Ordering::Relaxed) + 1) % TABS, Ordering::Relaxed);
+        }
+        if TAB.load(Ordering::Relaxed) == 1 {
+            return pad_mods(&pressed);
+        }
+        if TAB.load(Ordering::Relaxed) == 2 {
+            return pad_debug(&pressed);
+        }
+        let mut guard = state_guard();
+        let Some(chosen) = guard.as_mut() else {
+            return false;
+        };
+        if pressed[0] {
+            chosen.row = (chosen.row + ROWS.len() - 1) % ROWS.len();
+        }
+        if pressed[1] {
+            chosen.row = (chosen.row + 1) % ROWS.len();
+        }
+        if pressed[2] || pressed[3] {
+            let row = ROWS[chosen.row];
+            let count = values(row).len();
+            let at = chosen.values[chosen.row];
+            let next = if pressed[2] {
+                (at + count - 1) % count
+            } else {
+                (at + 1) % count
+            };
+            chosen.values[chosen.row] = next;
+            if row == Row::Profile {
+                chosen.values = profile_values(next);
+            }
+            apply(chosen);
+        }
+        if pressed[4] {
+            let _ = save(chosen);
+        }
+        false
+    }
+
+    /// Un paso del mando en la pestaña de mods: Arriba/Abajo eligen, A activa o desactiva, ZL/ZR
+    /// suben y bajan la prioridad en el orden de carga. Cada cambio se guarda en `Plugins.txt` al
+    /// momento (y en `loadorder.txt` si existe): el juego los lee al arrancar.
+    fn pad_mods(pressed: &[bool; 11]) -> bool {
+        let mut guard = MODS.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(load_mods());
+        }
+        let Some(mods) = guard.as_mut() else {
+            return false;
+        };
+        if mods.list.is_empty() {
+            return false;
+        }
+        let last = mods.list.len() - 1;
+        if pressed[0] {
+            mods.cursor = if mods.cursor == 0 { last } else { mods.cursor - 1 };
+        }
+        if pressed[1] {
+            mods.cursor = if mods.cursor == last { 0 } else { mods.cursor + 1 };
+        }
+        // ZL/ZR: el plugin cambia de sitio en el orden de carga, sin cruzar la frontera de los
+        // maestros (el juego lee un `.esp` por delante de un `.esm` como si no estuviera).
+        if pressed[8] || pressed[9] {
+            let at = mods.cursor;
+            let to = if pressed[8] {
+                at.checked_sub(1)
+            } else {
+                (at + 1 <= last).then_some(at + 1)
+            };
+            if let Some(to) = to.filter(|&to| mods.list[at].esm == mods.list[to].esm) {
+                mods.list.swap(at, to);
+                mods.cursor = to;
+                let _ = save_mods(mods);
+            }
+        }
+        if pressed[4] {
+            if mods.list[mods.cursor].name.eq_ignore_ascii_case(MASTER) {
+                *SAID.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some("FalloutNV.esm se queda activo: el juego no arranca sin el".into());
+            } else {
+                mods.list[mods.cursor].active = !mods.list[mods.cursor].active;
+                let _ = save_mods(mods);
+            }
+        }
+        // El cursor se queda a la vista.
+        if mods.cursor < mods.top {
+            mods.top = mods.cursor;
+        }
+        if mods.cursor >= mods.top + MOD_ROWS {
+            mods.top = mods.cursor + 1 - MOD_ROWS;
+        }
+        false
+    }
+
+    fn state_guard() -> std::sync::MutexGuard<'static, Option<Chosen>> {
+        let mut guard = CHOSEN.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(load());
+        }
+        guard
+    }
+
+    /// El límite de frames pedido, en vivo (0: sin límite).
+    pub fn frame_limit() -> u32 {
+        let guard = CHOSEN.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .map_or(0, |chosen| LIMIT_VALUES[chosen.values[3]])
+    }
+
+    /// El texto del panel: la cabecera, las dos secciones y una línea por parámetro, con `>` en
+    /// la fila elegida y `*` en las que se aplican al reiniciar.
+    pub fn text() -> String {
+        if TAB.load(Ordering::Relaxed) == 1 {
+            return mods_text();
+        }
+        if TAB.load(Ordering::Relaxed) == 2 {
+            return debug_text();
+        }
+        let guard = state_guard();
+        let Some(chosen) = guard.as_ref() else {
+            return String::new();
+        };
+        let mut out = String::new();
+        out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 1/3 Settings\n");
+        out.push_str(" L/R: pestana anterior/siguiente (Settings, Mods, Debug)   L+R+- cerrar\n");
+        out.push_str(" Arriba/Abajo elegir   Izq/Der cambiar   A guardar   B cerrar\n");
+        out.push_str(" * se aplica al reiniciar el juego\n");
+        for (i, &row) in ROWS.iter().enumerate() {
+            if i == 0 {
+                out.push_str(" LANZADOR\n");
+            }
+            if row == Row::FrameLimit {
+                out.push_str(" GRAFICOS Y RENDIMIENTO\n");
+            }
+            let cursor = if i == chosen.row { '>' } else { ' ' };
+            let star = if restarts(row) { '*' } else { ' ' };
+            out.push_str(&format!(
+                "{cursor} {:<29}{:>18}{star}\n",
+                title(row),
+                values(row)[chosen.values[i]]
+            ));
+        }
+        let said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(line) = said.as_ref() {
+            out.push_str(&format!(" {line}\n"));
+        }
+        out
+    }
+
+    /// El texto de la pestaña de mods: la cabecera, los plugins que caben (con `[X]` el activo y
+    /// `>` el elegido), cuántos hay de cada clase y el aviso de que se aplica al reiniciar.
+    fn mods_text() -> String {
+        let mut guard = MODS.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(load_mods());
+        }
+        let Some(mods) = guard.as_ref() else {
+            return String::new();
+        };
+        let mut out = String::new();
+        out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 2/3 Mods\n");
+        out.push_str(" L/R: pestana anterior/siguiente (Settings, Mods, Debug)   L+R+- cerrar\n");
+        out.push_str(" Arriba/Abajo elegir   A activar/desactivar   ZL/ZR prioridad   B cerrar\n");
+        let masters = mods.list.iter().filter(|m| m.esm).count();
+        let plugins = mods.list.len() - masters;
+        let active = mods.list.iter().filter(|m| m.active).count();
+        out.push_str(&format!(
+            " MODS: {masters} .esm, {plugins} .esp, {active} activos\n"
+        ));
+        if mods.list.is_empty() {
+            out.push_str(" No hay .esm ni .esp en own/game/Data\n");
+        }
+        let end = (mods.top + MOD_ROWS).min(mods.list.len());
+        for i in mods.top..end {
+            let m = &mods.list[i];
+            let cursor = if i == mods.cursor { '>' } else { ' ' };
+            let check = if m.active { 'X' } else { ' ' };
+            // La fuente del overlay es ASCII y el panel es ancho: lo que no entra se corta.
+            let name: String = m.name.chars().take(44).collect();
+            out.push_str(&format!("{cursor} [{check}] {name}\n"));
+        }
+        if mods.list.len() > MOD_ROWS {
+            out.push_str(&format!(
+                " {}-{} de {}\n",
+                mods.top + 1,
+                end,
+                mods.list.len()
+            ));
+        }
+        out.push_str(" Los cambios se aplican al reiniciar el juego\n");
+        let said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(line) = said.as_ref() {
+            out.push_str(&format!(" {line}\n"));
+        }
+        out
     }
 }
 

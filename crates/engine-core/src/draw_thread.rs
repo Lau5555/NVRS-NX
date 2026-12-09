@@ -27,6 +27,32 @@
 //! draw family cuts nothing. A frame whose post is refused after the cut draws on main in the serial order with
 //! the packet it cut ([`first_half`]).
 
+/// Bloque 152 (port de Switch): en la consola `stderr` deja de llegar a `stderr.txt` segundos después del arranque
+/// (d3d9-wgpu `say`), así que las líneas de este módulo van también a `sdmc:/switch/nv-rs-switch/draw.txt`, abierto
+/// y cerrado por línea. `eprintln!` del módulo pasa por acá.
+pub fn decir(line: &str) {
+    #[cfg(not(target_os = "horizon"))]
+    {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), "{line}");
+    }
+    #[cfg(target_os = "horizon")]
+    {
+        use std::io::Write as _;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("sdmc:/switch/nv-rs-switch/draw.txt")
+        {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+}
+
+macro_rules! eprintln {
+    ($($t:tt)*) => { decir(&format!($($t)*)) };
+}
+
 use crate::real_threads;
 use crate::stage_time::{self, Column};
 use crate::{args, Engine};
@@ -159,6 +185,8 @@ struct Run {
     noted: Vec<&'static str>,
     /// What happened, for the tests: posts, frames drawn on main with a handed-off packet, joins.
     counts: Counts,
+    /// Bloque 153 (port de Switch): la consulta del sol del pase que envió el job, corrida en el OnIdle siguiente.
+    sol_diferido: Option<[u32; 4]>,
 }
 
 /// A run's counts ([`counts`]).
@@ -235,6 +263,7 @@ pub fn turn_on(e: &Engine, hooks: Hooks) {
         closes: Times::default(),
         noted: Vec::new(),
         counts: Counts::default(),
+        sol_diferido: None,
     });
     ON.fetch_add(1, Relaxed);
 }
@@ -337,7 +366,47 @@ pub fn idle(e: &mut Engine) {
         return;
     }
     finish_at(e, ON_IDLE);
-    with_run(e.kernel.id(), |r| r.save_or_load = false);
+    let sol = with_run(e.kernel.id(), |r| {
+        r.save_or_load = false;
+        r.sol_diferido.take()
+    })
+    .flatten();
+    if let Some([object, flag, accumulator, root_child]) = sol {
+        e.call(SUN_QUERY, &args![object, flag, accumulator, root_child]);
+    }
+}
+
+/// La consulta de oclusión del sol (`006426a0`) al final del pase del mundo.
+pub const SUN_QUERY: u32 = 0x0064_26a0;
+
+/// Bloque 153 (port de Switch): con un job del hilo de dibujo pendiente, la consulta del sol del final del pase
+/// del mundo (`006426a0`, que entra como punto de unión y hacía esperar a main ahí mismo, sin solapar nada) se
+/// guarda y se corre en el OnIdle siguiente, después de unir el job. `true`: quedó guardada (main no la llama).
+/// `NVSW_SOL_DIFERIDO=0` la deja como antes.
+pub fn diferir_sol(e: &mut Engine, args4: [u32; 4]) -> bool {
+    use std::sync::atomic::AtomicU8;
+    static PEDIDO: AtomicU8 = AtomicU8::new(2);
+    if ON.load(Relaxed) == 0 {
+        return false;
+    }
+    let mut pedido = PEDIDO.load(Relaxed);
+    if pedido == 2 {
+        pedido = u8::from(std::env::var("NVSW_SOL_DIFERIDO").map_or(true, |v| v.trim() != "0"));
+        PEDIDO.store(pedido, Relaxed);
+        eprintln!("NV_DRAW_THREAD: bloque 153: consulta del sol diferida al OnIdle: {}", pedido == 1);
+    }
+    if pedido == 0 {
+        return false;
+    }
+    with_run(e.kernel.id(), |r| {
+        if r.pending.is_some() {
+            r.sol_diferido = Some(args4);
+            true
+        } else {
+            false
+        }
+    })
+    .unwrap_or(false)
 }
 
 /// A save's or a load's entry (`at`): [`finish`], and the world pass draws on main until the next OnIdle (a save's
@@ -513,6 +582,13 @@ fn serial(
 ) {
     with_run(id, |r| {
         r.counts.serial += 1;
+        // Bloque 152 (port de Switch): el reparto cada 600 frames en serie, también sin motivo anotado.
+        if r.counts.serial % 600 == 1 {
+            eprintln!(
+                "NV_DRAW_THREAD: bloque 152: posted {}, drawn on main {}, serial {}",
+                r.counts.posted, r.counts.on_main, r.counts.serial
+            );
+        }
         if let Some(reason) = reason {
             if !r.noted.contains(&reason) {
                 r.noted.push(reason);
@@ -530,6 +606,14 @@ fn serial(
 fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, overlay: u8) {
     let id = e.kernel.id();
     let Some((hooks, save_or_load)) = with_run(id, |r| (r.hooks, r.save_or_load)) else {
+        {
+            use std::sync::atomic::AtomicU64;
+            static SIN_RUN: AtomicU64 = AtomicU64::new(0);
+            let n = SIN_RUN.fetch_add(1, Relaxed) + 1;
+            if n <= 3 || n % 600 == 0 {
+                eprintln!("NV_DRAW_THREAD: bloque 152: el hilo {id} no tiene corrida registrada ({n} veces)");
+            }
+        }
         call_first(e, camera, accumulator, third);
         return;
     };
@@ -659,6 +743,13 @@ fn draw_on_main(
     with_run(id, |r| {
         r.second_taken = true;
         r.counts.on_main += 1;
+        // Bloque 152 (port de Switch): cortes dibujados en main (el corte del device o el envío rechazado).
+        if r.counts.on_main % 600 == 1 {
+            eprintln!(
+                "NV_DRAW_THREAD: bloque 152: drawn on main {}, posted {}, serial {}",
+                r.counts.on_main, r.counts.posted, r.counts.serial
+            );
+        }
     });
 }
 

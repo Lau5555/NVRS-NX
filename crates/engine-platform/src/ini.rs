@@ -35,10 +35,11 @@ fn profile_path(e: &mut Engine, name: &[u8]) -> Vec<u8> {
 /// The text of the profile file `file` names ([`profile_path`]): the file as the game made it
 /// in this run when it did (`files`), else the player's file, read only. `None` when there is
 /// none.
-fn profile_text(e: &mut Engine, file: Ptr) -> Option<Vec<u8>> {
+fn profile_text(e: &mut Engine, file: Ptr) -> Option<std::sync::Arc<Vec<u8>>> {
     let name = e.mem.cstr(file.addr());
     let path = profile_path(e, &name);
-    files::read_whole(e, &path)
+    // Bloque 106: el archivo se lee una vez y se guarda mientras el juego no escriba nada.
+    files::read_profile_cached(e, &path)
 }
 
 // Platform: replaces KERNEL32.DLL GetPrivateProfileIntA (import)

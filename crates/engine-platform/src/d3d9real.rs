@@ -60,14 +60,81 @@ use windows::Win32::Graphics::Direct3D9::*;
 mod win32;
 #[cfg(windows)]
 use win32 as window_layer;
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "horizon")))]
 mod winit_window;
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "horizon")))]
 use winit_window as window_layer;
+// Horizon: la ventana de la consola, el NWindow de libnx (no hay sistema de ventanas).
+#[cfg(target_os = "horizon")]
+mod horizon_window;
+#[cfg(target_os = "horizon")]
+use horizon_window as window_layer;
 // The keyboard and mouse of a window layer other than Win32's, into [`Input`].
 mod input;
 use window_layer::window_thread;
 pub use window_layer::{window_moved, window_titled};
+// Horizon: si el juego está en partida activa, que el host dice en cada frame (el mando del
+// bloque 31: el stick izquierdo anda sólo en partida y en los menús lleva el cursor).
+#[cfg(target_os = "horizon")]
+pub use horizon_window::{in_play, set_in_play};
+
+/// Bloque 61: un cambio del mando que el juego tiene que ver además como mensaje de ventana
+/// (`WM_KEYDOWN`/`WM_KEYUP`, `WM_LBUTTONDOWN`/`WM_LBUTTONUP`), no sólo como estado de teclado y de
+/// ratón de DirectInput: es lo que mira su procedimiento de ventana (`0086a0a0`).
+pub enum PadAviso {
+    /// Una tecla por su código `DIK_*` (la scan code), pulsada (`true`) o soltada.
+    Tecla(u8, bool),
+    /// El clic izquierdo del ratón, pulsado (`true`) o soltado.
+    Clic(bool),
+}
+
+/// Lo que el mando cambió desde la última llamada, en orden.
+#[cfg(target_os = "horizon")]
+pub fn take_pad_avisos() -> Vec<PadAviso> {
+    horizon_window::take_pad_avisos()
+}
+
+/// Lo que el mando cambió desde la última llamada: en un backend sin mando, nada.
+#[cfg(not(target_os = "horizon"))]
+pub fn take_pad_avisos() -> Vec<PadAviso> {
+    Vec::new()
+}
+
+/// Bloque 62: el mando del puerto como el juego lo lee por XInput, ya con las máscaras y las
+/// posiciones de un mando Xbox 360 (`XINPUT_GAMEPAD`), que es el que Fallout: New Vegas espera para
+/// pasar a su interfaz de consola.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MandoSwitch {
+    /// `wButtons` (`XINPUT_GAMEPAD_*`).
+    pub buttons: u16,
+    /// `bLeftTrigger`, 0 o 255.
+    pub left_trigger: u8,
+    /// `bRightTrigger`, 0 o 255.
+    pub right_trigger: u8,
+    /// `sThumbLX`, `sThumbLY`, `sThumbRX`, `sThumbRY` (-32768 a 32767; arriba y a la derecha
+    /// positivos).
+    pub sticks: [i16; 4],
+}
+
+/// El último estado del mando de la consola (`None` en un backend sin mando).
+#[cfg(target_os = "horizon")]
+pub fn mando_actual() -> Option<MandoSwitch> {
+    horizon_window::mando_actual()
+}
+
+#[cfg(not(target_os = "horizon"))]
+pub fn mando_actual() -> Option<MandoSwitch> {
+    None
+}
+
+/// La primera vez que el juego pregunta por el mando: en Horizon una línea en `log.txt`.
+#[cfg(target_os = "horizon")]
+pub fn marcar_consulta_xinput(botones: u16) {
+    horizon_window::marcar_consulta_xinput(botones)
+}
+
+#[cfg(not(target_os = "horizon"))]
+pub fn marcar_consulta_xinput(_botones: u16) {}
 
 /// A window layer's thread that makes the real windows: where [`Request`]s go.
 type WindowThread = fn() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<Request>>;

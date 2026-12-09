@@ -189,7 +189,10 @@ pub fn thread_started() {
                 .name()
                 .unwrap_or("unnamed")
                 .to_string();
-            eprintln!(
+            // nvrs-01: sin pánico si `stderr` ya no acepta escrituras (la consola).
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
                 "Not background: Windows refused it for the thread \"{name}\" (error {code})"
             );
         }

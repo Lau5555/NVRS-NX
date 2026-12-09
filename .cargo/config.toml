@@ -1,0 +1,11 @@
+# Se copia como work/nv-rs/.cargo/config.toml (scripts/prepare.sh).
+[env]
+CC_aarch64_nintendo_horizon = "aarch64-none-elf-gcc"
+CFLAGS_aarch64_nintendo_horizon = "-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE"
+
+# std se construye desde fuente (-Z build-std) como su propio workspace, que no ve el [patch] del
+# Cargo.toml; un [patch] en un archivo de config sí llega, std incluido. Su Cargo.lock fija el libc
+# de crates.io, así que scripts/build.sh hace `cargo update -p libc` en el workspace de std primero.
+# El libc de third_party/libc describe newlib/libnx de aarch64, no el de 3DS.
+[patch.crates-io]
+libc = { path = "third_party/libc" }

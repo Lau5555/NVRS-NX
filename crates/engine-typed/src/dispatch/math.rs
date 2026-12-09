@@ -52,6 +52,10 @@ pub fn compose(
     out: Ptr<NiTransform>,
     other: Ptr<NiTransform>,
 ) -> Ptr<NiTransform> {
+    if registers_ok(e) && compose_direct(e) {
+        compose_registers(e, this, out, other);
+        return out;
+    }
     e.with_stack(0x80, |e, frame| {
         let at = |offset: u32| frame.addr() + 0x80 - offset;
         let product = Ptr::<NiTransform>::new(at(0x34));
@@ -88,11 +92,198 @@ pub fn compose(
     out
 }
 
+// Switch (bloque 21): `multiply` and `compose` in registers. The same arithmetic, the same reads before
+// any write (the exe builds both in a local and copies it, so `out` may be `this` or `other`), the
+// same words stored and the same steps of the thread slicer, without a frame of guest stack, its
+// stores and the copy back. Taken only in a release run with no call trace or checked blocks, and
+// only while every function they stand in for is called directly (no override or mod on any).
+#[inline(always)]
+pub(crate) fn registers_ok(e: &Engine) -> bool {
+    !cfg!(debug_assertions) && e.call_trace().is_none() && !e.mem.block_check_on()
+}
+
+/// The nine words of a matrix, read before anything is written.
+#[inline(always)]
+fn nine(e: &Engine, m: Ptr<NiMatrix3>) -> [u32; 9] {
+    std::array::from_fn(|i| entry(e, m, i as u32))
+}
+
+/// `this * other` as [`multiply`] stores it, word by word.
+#[inline(always)]
+pub(crate) fn product_bits(e: &Engine, this: Ptr<NiMatrix3>, other: Ptr<NiMatrix3>) -> [u32; 9] {
+    let a = nine(e, this);
+    let b = nine(e, other);
+    let mut r = [0u32; 9];
+    for column in 0..3 {
+        for row in 0..3 {
+            let ar = [a[3 * row], a[3 * row + 1], a[3 * row + 2]];
+            let bc = [b[column], b[3 + column], b[6 + column]];
+            r[3 * row + column] = dot3(ar, bc).to_bits();
+        }
+    }
+    r
+}
+
+/// Whether every function [`compose`] calls is called directly.
+#[inline(always)]
+pub(crate) fn compose_direct(e: &Engine) -> bool {
+    e.typed_direct(FAMILY, 0x0047_6a80)
+        && e.typed_direct(FAMILY, 0x0043_f8d0)
+        && e.typed_direct(FAMILY, 0x004b_4500)
+        && e.typed_direct(pathing::FAMILY, 0x004a_3760)
+        && e.typed_direct(pathing::FAMILY, 0x0043_9e90)
+        && e.typed_direct(leaf::FAMILY, MATRIX_NEW)
+        && e.typed_direct(leaf::FAMILY, 0x0041_6870)
+}
+
+/// A float as `point3_new` stores it (a signalling NaN made quiet), read back.
+#[inline(always)]
+fn stored(v: f32) -> f32 {
+    f32::from_bits(engine_core::x87::x87_quiet_bits(v.to_bits()))
+}
+
+/// [`compose`]'s body in registers (module note above).
+pub(crate) fn compose_registers(
+    e: &mut Engine,
+    this: Ptr<NiTransform>,
+    out: Ptr<NiTransform>,
+    other: Ptr<NiTransform>,
+) {
+    // The slicer's steps, in the order the calls make them.
+    for addr in [0x0047_6a80, MATRIX_NEW, MATRIX_NEW, 0x0043_f8d0, MATRIX_NEW] {
+        e.typed_slice_step(addr);
+    }
+    let scale = e.get(this, NiTransform::m_fScale) * e.get(other, NiTransform::m_fScale);
+    let rotation = product_bits(e, this.cast(), other.cast());
+    // `rotate(this, translate of other)`: z, y, x, stored by `point3_new`.
+    e.typed_slice_step(0x004b_4500);
+    let translate = other.byte_add(0x24).cast::<NiPoint3>();
+    let v = [axis(e, translate, 0), axis(e, translate, 1), axis(e, translate, 2)];
+    let m = nine(e, this.cast());
+    let z = dot3([m[6], m[7], m[8]], v);
+    let y = dot3([m[3], m[4], m[5]], v);
+    let x = dot3([m[0], m[1], m[2]], v);
+    e.typed_slice_step(0x0041_6870);
+    let rotated = [stored(x), stored(y), stored(z)];
+    // `scaled(factor, rotated)`.
+    e.typed_slice_step(0x004a_3760);
+    let factor = e.get(this, NiTransform::m_fScale);
+    let scaled = rotated.map(|a| factor * a);
+    e.typed_slice_step(0x0041_6870);
+    let scaled = scaled.map(stored);
+    // `add(own, scaled)`.
+    e.typed_slice_step(0x0043_9e90);
+    let own = this.byte_add(0x24).cast::<NiPoint3>();
+    let own = [
+        e.get(own, NiPoint3::x),
+        e.get(own, NiPoint3::y),
+        e.get(own, NiPoint3::z),
+    ];
+    e.typed_slice_step(0x0041_6870);
+    let moved = [0, 1, 2].map(|i| stored(own[i] + scaled[i]));
+    // The local's 13 words to `out`, in order.
+    for (i, w) in rotation.iter().enumerate() {
+        e.mem.set_u32(out.addr().wrapping_add(4 * i as u32), *w);
+    }
+    for (i, v) in moved.iter().enumerate() {
+        e.mem.set_u32(out.addr().wrapping_add(0x24 + 4 * i as u32), v.to_bits());
+    }
+    e.mem.set_u32(out.addr().wrapping_add(0x30), scale.to_bits());
+}
+
+/// Words to guest memory from `at`, in order.
+#[inline(always)]
+fn store_words(e: &Engine, at: u32, words: &[u32]) {
+    for (i, w) in words.iter().enumerate() {
+        e.mem.set_u32(at.wrapping_add(4 * i as u32), *w);
+    }
+}
+
+/// Whether two blocks of `len` bytes are the same or do not overlap (the register versions read
+/// everything first, which equals the exe's order only then).
+#[inline(always)]
+fn apart_or_same(a: u32, b: u32, len: u32) -> bool {
+    a == b || a.wrapping_sub(b) >= len && b.wrapping_sub(a) >= len
+}
+
+/// Whether every function [`transpose`] calls is called directly.
+#[inline(always)]
+fn transpose_direct(e: &Engine) -> bool {
+    e.typed_direct(FAMILY, 0x0040_1050)
+        && e.typed_direct(FAMILY, 0x0047_6930)
+        && e.typed_direct(FAMILY, 0x0047_6980)
+        && e.typed_direct(FAMILY, 0x0047_69c0)
+        && e.typed_direct(leaf::FAMILY, MATRIX_NEW)
+}
+
+/// The slicer's steps of [`transpose`]'s calls, in their order.
+#[inline(always)]
+fn transpose_steps(e: &mut Engine) {
+    for addr in [
+        0x0040_1050, MATRIX_NEW, MATRIX_NEW, MATRIX_NEW, 0x0047_6930, 0x0047_6930, 0x0047_6930,
+        0x0047_6980, 0x0047_69c0, 0x0047_69c0, 0x0047_69c0,
+    ] {
+        e.typed_slice_step(addr);
+    }
+}
+
+/// `this` transposed, word for word.
+#[inline(always)]
+fn transposed_bits(e: &Engine, this: Ptr<NiMatrix3>) -> [u32; 9] {
+    let m = nine(e, this);
+    std::array::from_fn(|i| m[3 * (i % 3) + i / 3])
+}
+
+/// Whether every function [`invert_non_uniform`] calls is called directly.
+#[inline(always)]
+fn invert_direct(e: &Engine) -> bool {
+    e.typed_direct(FAMILY, 0x0047_68c0)
+        && transpose_direct(e)
+        && e.typed_direct(pathing::FAMILY, 0x004a_0bd0)
+        && e.typed_direct(FAMILY, 0x004b_4500)
+        && e.typed_direct(pathing::FAMILY, 0x004a_3760)
+        && e.typed_direct(leaf::FAMILY, 0x0041_6870)
+}
+
+/// The 13 words [`invert_non_uniform`] stores (rotation, translation, scale), with the slicer's
+/// steps after `transpose`'s own (the caller steps `0047_68c0`).
+fn inverse_words(e: &mut Engine, this: Ptr<NiTransform>) -> [u32; 13] {
+    transpose_steps(e);
+    let rot = transposed_bits(e, this.cast());
+    let inverse = 1.0 / e.get(this, NiTransform::m_fScale);
+    e.typed_slice_step(0x004a_0bd0);
+    let translate = this.byte_add(0x24).cast::<NiPoint3>();
+    let negated = [NiPoint3::x, NiPoint3::y, NiPoint3::z].map(|f| -e.get(translate, f));
+    e.typed_slice_step(0x0041_6870);
+    let v = negated.map(|n| stored(n).to_bits());
+    e.typed_slice_step(0x004b_4500);
+    let z = dot3([rot[6], rot[7], rot[8]], v);
+    let y = dot3([rot[3], rot[4], rot[5]], v);
+    let x = dot3([rot[0], rot[1], rot[2]], v);
+    e.typed_slice_step(0x0041_6870);
+    let rotated = [stored(x), stored(y), stored(z)];
+    e.typed_slice_step(0x004a_3760);
+    let scaled = rotated.map(|a| inverse * a);
+    e.typed_slice_step(0x0041_6870);
+    let t = scaled.map(|a| stored(a).to_bits());
+    let mut w = [0u32; 13];
+    w[..9].copy_from_slice(&rot);
+    w[9..12].copy_from_slice(&t);
+    w[12] = inverse.to_bits();
+    w
+}
+
 // Typed from 004b4880
 /// `NiTransform::InvertNonUniform` (`thiscall(this, result)`): the transposed rotation (`004768c0`),
 /// `1 / scale`, and the translation `scale' * (R' * -t)` (`004a0bd0`, `004b4500`,
 /// `004a3760`), with the translation's frame of locals.
 pub fn invert_non_uniform(e: &mut Engine, this: Ptr<NiTransform>, result: Ptr<NiTransform>) {
+    if registers_ok(e) && invert_direct(e) && apart_or_same(this.addr(), result.addr(), 0x34) {
+        e.typed_slice_step(0x0047_68c0);
+        let w = inverse_words(e, this);
+        store_words(e, result.addr(), &w);
+        return;
+    }
     e.with_stack(0x80, |e, frame| {
         let transposed = typed_call!(FAMILY, 0x0047_68c0, transpose(e, this.cast(), frame.cast()));
         copy_words(e, transposed.addr(), result.addr(), 9);
@@ -153,6 +344,14 @@ pub fn multiply(
     out: Ptr<NiMatrix3>,
     other: Ptr<NiMatrix3>,
 ) -> Ptr<NiMatrix3> {
+    if registers_ok(e) && e.typed_direct(leaf::FAMILY, MATRIX_NEW) {
+        e.typed_slice_step(MATRIX_NEW);
+        let r = product_bits(e, this, other);
+        for (i, v) in r.iter().enumerate() {
+            e.mem.set_u32(out.addr().wrapping_add(4 * i as u32), *v);
+        }
+        return out;
+    }
     e.with_stack(36, |e, result| {
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, result));
         for column in 0..3 {
@@ -204,6 +403,12 @@ pub fn construct_array(e: &mut Engine, array: u32, size: u32, count: i32, constr
 /// local array (constructed with `00401050` and `006815c0`), set as the columns of `result`
 /// (`00476980`).
 pub fn transpose(e: &mut Engine, this: Ptr<NiMatrix3>, result: Ptr<NiMatrix3>) -> Ptr<NiMatrix3> {
+    if registers_ok(e) && transpose_direct(e) {
+        transpose_steps(e);
+        let t = transposed_bits(e, this);
+        store_words(e, result.addr(), &t);
+        return result;
+    }
     e.with_stack(0x24, |e, rows| {
         let at = |i: u32| Ptr::<NiPoint3>::new(rows.addr() + 12 * i);
         typed_call!(
@@ -364,6 +569,24 @@ fn scaled(value: u32, scale: u32) -> u32 {
 /// `D3DXMatrixInverse` of the identity with the translation at `011f474c`.
 pub fn inverse_4x4(e: &mut Engine, transform: Ptr<NiTransform>, fixed: u32, out: Ptr) {
     let out = out.addr();
+    if fixed == 0 && registers_ok(e) && e.typed_direct(FAMILY, 0x004b_4880) && invert_direct(e) {
+        e.typed_slice_step(0x004b_4880);
+        e.typed_slice_step(0x0047_68c0);
+        let w = inverse_words(e, transform);
+        let scale = w[12];
+        for column in 0..3u32 {
+            for row in 0..3u32 {
+                let element = w[(row * 3 + column) as usize];
+                e.mem.set_u32(out.wrapping_add(column * 16 + row * 4), scaled(element, scale));
+            }
+            e.mem.set_f32(out.wrapping_add(column * 16 + 12), 0.0);
+        }
+        for k in 0..3u32 {
+            e.mem.set_u32(out.wrapping_add(0x30 + 4 * k), w[9 + k as usize]);
+        }
+        e.mem.set_f32(out.wrapping_add(0x3c), 1.0);
+        return;
+    }
     if fixed == 0 {
         e.with_stack(0x34, |e, inverse| {
             typed_call!(

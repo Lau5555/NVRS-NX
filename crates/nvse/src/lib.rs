@@ -60,6 +60,25 @@
 //! [`install`] runs once per engine, after the fix rows (`host::Host::start_with`); the engine
 //! crates' own tests never install it, so they run the exe as it is.
 
+/// nvrs-01: `eprintln!`/`println!` sin pánico. El macro de std entra en pánico cuando la escritura
+/// falla, y en la consola `stdout`/`stderr` dejan de aceptar escrituras a los pocos segundos
+/// (`stderr.txt` se queda en ~2.010 B): con `panic = "abort"` eso cierra el proceso entero. Fue el
+/// cuelgue del hilo del sonido (`ds-mix`, bloque 86) y el del volcado de hilos (bloque 119). Igual
+/// que aquel arreglo: se escribe y se ignora el error. Definido antes de los módulos, vale para
+/// todo el crate.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
 pub mod args;
 pub mod call_sites;
 pub mod cnum;

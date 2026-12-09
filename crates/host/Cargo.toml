@@ -7,6 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Bloque 80: los íconos del mando se leen del BSA de la consola al arrancar (`cambiar_iconos_del_mando`).
+bsa = { path = "../bsa" }
 # The profile files' sections and lines (first_profile.rs; Play.exe's own code), on every system for
 # its tests; only Linux and macOS write with it.
 game-profile = { path = "../game-profile" }
@@ -44,5 +46,5 @@ game-folders = { path = "../game-folders" }
 [dev-dependencies]
 # Tests that apply the typed families themselves (`Engine::new_untyped_for_test`, the drawing thread's row).
 engine-core = { path = "../engine-core", features = ["test-support"] }
-# The BSA reader the host inflate's comparison with the exe's zlib reads the archives with.
-bsa = { path = "../bsa" }
+# The BSA reader the host inflate's comparison with the exe's zlib reads the archives with: a normal
+# dependency since bloque 80 (see [dependencies]).

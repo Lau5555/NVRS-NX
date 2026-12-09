@@ -182,6 +182,117 @@ pub fn compare(e: &mut Engine, a: u32, b: u32, by_priority: u8) -> bool {
     typed_call!(FAMILY, 0x0040_4dc0, stricmp(e, name_a, name_b)) > 0
 }
 
+/// nv-rs-deko3d, bloque 107: dónde va un tema en la lista ordenada, como lo decide el recorrido de
+/// `0061a380`, nodo por nodo y con las mismas lecturas, pero en un lazo nativo: sin un `typed_call!`
+/// por cada nombre, prioridad y comparación (unos 21.000 temas en una lista de hasta 21.000: la
+/// mayor parte del arranque en la consola). Un nodo cuyo tema no es `TESTopic` (otra entrada 0x130)
+/// o un `_stricmp` con el locale cambiado o un nombre nulo pasan por [`compare`] tal cual.
+pub enum Lugar {
+    /// El recorrido termina sin insertar: un nodo vacío o el tema ya está.
+    Nada,
+    /// Antes de este nodo (`NODE_INSERT`).
+    Antes(u32),
+    /// Después de este nodo, el último (`NODE_APPEND`).
+    Despues(u32),
+}
+
+/// [`Lugar`] del tema `topic` en la lista `list` (no vacía), o `None` cuando el camino nativo no
+/// aplica: la familia o las hojas apagadas (`NV_TYPED`) o un gancho de rodajas de hilos (cada
+/// `typed_call!` cuenta un paso allí). Nada se escribe en la memoria del juego.
+pub fn buscar_lugar(e: &mut Engine, topic: u32, list: u32, by_priority: u8) -> Option<Lugar> {
+    if e.slice_hook.is_some()
+        || !e.typed_direct(FAMILY, 0x0061_a450)
+        || !e.typed_direct(leaf::FAMILY, 0x0082_56d0)
+    {
+        return None;
+    }
+    let nombre_rapido = |e: &mut Engine, form: u32| -> Option<u32> {
+        let vtable = e.mem.u32(form);
+        if e.mem.u32(vtable.wrapping_add(0x130)) != EDITOR_ID {
+            return None;
+        }
+        let texto = e.mem.u32(form.wrapping_add(0x40));
+        Some(if texto == 0 { EMPTY_STRING } else { texto })
+    };
+    let nombre_tema = if topic != 0 { nombre_rapido(e, topic) } else { None };
+    let locale = e.mem.u32(LOCALE_CHANGED);
+    let mut node = list;
+    loop {
+        if node == 0 {
+            return Some(Lugar::Nada);
+        }
+        // `leaf::both_words_zero`: +4 y +0.
+        if e.mem.u32(node.wrapping_add(4)) == 0 && e.mem.u32(node) == 0 {
+            return Some(Lugar::Nada);
+        }
+        let current = e.mem.u32(node);
+        if current == topic {
+            return Some(Lugar::Nada);
+        }
+        let antes = match (current, nombre_tema) {
+            (c, Some(nb)) if c != 0 && locale == 0 => match nombre_rapido(e, c) {
+                Some(na) => 'decide: {
+                    // Bloque 107: con prioridad, lo mismo que `compare`: la diferencia `b - a` (x87,
+                    // guardada como `float`) sobre el límite da true; si la comprobación de floats
+                    // no la llama igual, false; igual: deciden los nombres.
+                    if by_priority != 0 {
+                        let priority_b = f64::from(priority(e, topic));
+                        let priority_a = f64::from(priority(e, c));
+                        let difference = x87_store32(x87_sub(priority_b, priority_a));
+                        let limit: f64 = e.global(PRIORITY_LIMIT);
+                        if x87_load32(difference) > limit {
+                            break 'decide true;
+                        }
+                        let epsilon = x87_quiet_bits(e.global::<u32>(PRIORITY_EPSILON));
+                        if !approx_equal(
+                            e,
+                            f32::from_bits(difference),
+                            f32::from_bits(0),
+                            f32::from_bits(epsilon),
+                        ) {
+                            break 'decide false;
+                        }
+                    }
+                    let first_a = i32::from(e.mem.i8(na));
+                    let first_b = i32::from(e.mem.i8(nb));
+                    if first_a < first_b {
+                        break 'decide true;
+                    }
+                    {
+                        // `stricmp` sin el CRT: el locale sin cambiar y los dos nombres presentes.
+                        let (mut a, mut b) = (na, nb);
+                        loop {
+                            let mut x = u32::from(e.mem.u8(a));
+                            a = a.wrapping_add(1);
+                            if x.wrapping_sub(0x41) <= 0x19 {
+                                x += 0x20;
+                            }
+                            let mut y = u32::from(e.mem.u8(b));
+                            b = b.wrapping_add(1);
+                            if y.wrapping_sub(0x41) <= 0x19 {
+                                y += 0x20;
+                            }
+                            if x == 0 || x != y {
+                                break i32::from_ne_bytes(x.wrapping_sub(y).to_ne_bytes()) > 0;
+                            }
+                        }
+                    }
+                }
+                None => typed_call!(FAMILY, 0x0061_a450, compare(e, current, topic, by_priority)),
+            },
+            _ => typed_call!(FAMILY, 0x0061_a450, compare(e, current, topic, by_priority)),
+        };
+        if antes {
+            return Some(Lugar::Antes(node));
+        }
+        let next = e.mem.u32(node.wrapping_add(4));
+        if next == 0 {
+            return Some(Lugar::Despues(node));
+        }
+        node = next;
+    }
+}
+
 /// The family's functions at their exe addresses.
 fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
@@ -275,6 +386,73 @@ mod tests {
         e.mem.set_u32(t + 0x40, text);
         e.mem.set_f32(t + 0x28, priority);
         t
+    }
+
+    /// nv-rs-deko3d, bloque 107: `buscar_lugar` da el mismo lugar que el recorrido de `0061a380`
+    /// con `compare` nodo por nodo, en listas al azar: nombres repetidos, sin nombre, con mayúsculas,
+    /// el tema ya presente, un nodo vacío en el medio, con y sin prioridad, el locale cambiado.
+    #[test]
+    fn buscar_lugar_como_el_recorrido() {
+        let mut semilla: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut azar = |n: u64| {
+            semilla = semilla.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (semilla >> 33) % n
+        };
+        let mut casos = 0;
+        for ronda in 0..400 {
+            let mut e = Engine::new();
+            globals(&mut e, 0);
+            let prioridades = [50.0f32, 50.0, 10.0, 90.0, 50.00001];
+            let largo = 1 + azar(30) as usize;
+            let mut temas = Vec::new();
+            for _ in 0..largo {
+                let t = topic(&mut e, azar(13) as usize, prioridades[azar(5) as usize]);
+                temas.push(t);
+            }
+            let nodos: Vec<u32> = (0..largo).map(|_| e.mem.alloc(8)).collect();
+            let vacio = if azar(5) == 0 { Some(azar(largo as u64) as usize) } else { None };
+            for (i, &n) in nodos.iter().enumerate() {
+                let item = if vacio == Some(i) { 0 } else { temas[i] };
+                let next = if vacio == Some(i) { 0 } else { nodos.get(i + 1).copied().unwrap_or(0) };
+                e.mem.set_u32(n, item);
+                e.mem.set_u32(n + 4, next);
+            }
+            for _ in 0..8 {
+                let nuevo = if azar(4) == 0 {
+                    temas[azar(largo as u64) as usize]
+                } else {
+                    topic(&mut e, azar(13) as usize, prioridades[azar(5) as usize])
+                };
+                let por_prioridad = azar(2) as u8;
+                // El recorrido de `0061a380`, con `compare` por cada nodo.
+                let mut esperado = None;
+                let mut node = nodos[0];
+                while node != 0 && !(e.mem.u32(node + 4) == 0 && e.mem.u32(node) == 0) {
+                    let actual = e.mem.u32(node);
+                    if actual == nuevo {
+                        break;
+                    }
+                    if compare(&mut e, actual, nuevo, por_prioridad) {
+                        esperado = Some((1, node));
+                        break;
+                    }
+                    if e.mem.u32(node + 4) == 0 {
+                        esperado = Some((2, node));
+                        break;
+                    }
+                    node = e.mem.u32(node + 4);
+                }
+                let dado = match buscar_lugar(&mut e, nuevo, nodos[0], por_prioridad) {
+                    Some(Lugar::Nada) => None,
+                    Some(Lugar::Antes(n)) => Some((1, n)),
+                    Some(Lugar::Despues(n)) => Some((2, n)),
+                    None => panic!("el camino nativo no aplicó"),
+                };
+                assert_eq!(dado, esperado, "ronda {ronda}");
+                casos += 1;
+            }
+        }
+        assert_eq!(casos, 3200);
     }
 
     #[test]

@@ -168,6 +168,9 @@ pub enum NoFrame {
     Lost,
     NotConfigured,
     Refused,
+    /// The frame's ask itself raised an error (a lost device, an out-of-memory one): wgpu's error
+    /// handler has it; the swap chain is made again and the ask repeated.
+    Validation,
 }
 
 impl NoFrame {
@@ -182,6 +185,7 @@ impl NoFrame {
             NoFrame::Lost => "the window's surface is lost and could not be made again",
             NoFrame::NotConfigured => "wgpu refused the swap chain's configuration",
             NoFrame::Refused => "wgpu refused the frame",
+            NoFrame::Validation => "the window's frame ask keeps raising an error",
         }
     }
 }
@@ -369,22 +373,22 @@ impl Window {
                 self.rest.shown();
                 self.paced = None;
                 if self.skipped > 0 {
-                    eprintln!(
+                    crate::say(&format!(
                         "NV_D3D9 wgpu: frames shown again in the window ({} not shown; the last because {})",
                         self.skipped,
                         self.last_why.map_or("", NoFrame::says)
-                    );
+                    ));
                     self.skipped = 0;
                 }
                 Some(t)
             }
             Err(why) => {
                 if self.skipped == 0 {
-                    eprintln!(
+                    crate::say(&format!(
                         "NV_D3D9 wgpu: frames not shown from the window's frame {}: {} (the game goes on)",
                         self.asked,
                         why.says()
-                    );
+                    ));
                     self.first_why = Some(why);
                 }
                 self.skipped += 1;
@@ -428,9 +432,14 @@ impl Window {
             Err(why) => return Err(self.rested(why)),
         }
         // An outdated swap chain is made again at the window's size and asked once more; a lost
-        // surface is made anew on the same window.
+        // surface is made anew on the same window. Twice refused, this frame is not shown and the
+        // reason is said, but the chain is configured again before the next frame: run 51's screen
+        // stayed frozen from the frame this loop gave up on for good, while wgpu counted 79
+        // configures and deko3d never made a swap chain (the surface now makes its own on the
+        // frame that finds none). Both sides try every frame until one shows.
+        let mut why = NoFrame::Outdated;
         for _ in 0..2 {
-            let why = match self.surface.get_current_texture() {
+            match self.surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(t) => return Ok(t),
                 wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
                     let size = (self.config.width, self.config.height);
@@ -440,22 +449,38 @@ impl Window {
                     }
                     return Ok(t);
                 }
-                wgpu::CurrentSurfaceTexture::Outdated => match self.fit(device, true) {
-                    Ok(()) => continue,
-                    Err(why) => why,
-                },
-                wgpu::CurrentSurfaceTexture::Lost => match self.make_again(device) {
-                    Ok(()) => continue,
-                    Err(why) => why,
-                },
-                wgpu::CurrentSurfaceTexture::Timeout => NoFrame::TimedOut,
-                wgpu::CurrentSurfaceTexture::Occluded => NoFrame::Occluded,
-                wgpu::CurrentSurfaceTexture::Validation => NoFrame::Refused,
-            };
-            return Err(self.rested(why));
+                wgpu::CurrentSurfaceTexture::Outdated => {
+                    why = self.fit(device, true).err().unwrap_or(NoFrame::Outdated);
+                }
+                wgpu::CurrentSurfaceTexture::Lost => {
+                    why = self.make_again(device).err().unwrap_or(NoFrame::Lost);
+                }
+                wgpu::CurrentSurfaceTexture::Timeout => {
+                    return Err(self.rested(NoFrame::TimedOut));
+                }
+                wgpu::CurrentSurfaceTexture::Occluded => {
+                    return Err(self.rested(NoFrame::Occluded));
+                }
+                // The frame's ask itself raised an error (wgpu's `Validation`: the device's
+                // handler saw it; an out-of-memory one in run 46, a lost device in run 51). wgpu
+                // asks of it "attend to it and try again", and resting with the same swap chain is
+                // what left the screen frozen with the game running: the chain is made again here,
+                // once, and the frame asked of it, as an outdated one is.
+                wgpu::CurrentSurfaceTexture::Validation => {
+                    if self.skipped == 0 {
+                        crate::say(
+                            "NV_D3D9 wgpu: the window's frame ask raised an error: the swap chain made again",
+                        );
+                    }
+                    why = self.fit(device, true).err().unwrap_or(NoFrame::Validation);
+                }
+            }
+            // A frame not shown: the next one configures the chain again (and deko3d makes it if
+            // wgpu's count and the backend's disagree), so it cannot stay stale for good.
+            self.stale = true;
+            self.suboptimal_at = None;
         }
-        // Out of date twice in a row: made again at the window's size, still out of date.
-        Err(self.rested(NoFrame::Outdated))
+        Err(self.rested(why))
     }
 
     /// `why` no frame was had: none is asked for a while ([`Backoff`]).
@@ -479,10 +504,10 @@ impl Window {
             self.config.height = height;
             if let Err(e) = self.configure(device) {
                 if self.refused == 1 {
-                    eprintln!(
+                    crate::say(&format!(
                         "NV_D3D9 wgpu: the window's swap chain ({}x{}, {:?}) was refused: {e}",
                         self.config.width, self.config.height, self.config.present_mode
-                    );
+                    ));
                 }
                 return Err(NoFrame::NotConfigured);
             }

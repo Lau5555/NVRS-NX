@@ -16,6 +16,25 @@
 //! thread). What it is connected to: docs/ENGINE_CRATE.md
 //! ("In the running game").
 
+/// nvrs-01: `eprintln!`/`println!` sin pánico. El macro de std entra en pánico cuando la escritura
+/// falla, y en la consola `stdout`/`stderr` dejan de aceptar escrituras a los pocos segundos
+/// (`stderr.txt` se queda en ~2.010 B): con `panic = "abort"` eso cierra el proceso entero. Fue el
+/// cuelgue del hilo del sonido (`ds-mix`, bloque 86) y el del volcado de hilos (bloque 119). Igual
+/// que aquel arreglo: se escribe y se ignora el error. Definido antes de los módulos, vale para
+/// todo el crate.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
 pub mod cell_entry_wait;
 pub mod cell_offsets;
 pub mod crash_fixes;
@@ -49,6 +68,67 @@ pub mod scene_light;
 mod start_up_tests;
 pub mod topic_index;
 pub mod uncap;
+
+/// Bloque 67: el corte del sonido antes de que libnx desmonte la SD en su `__appExit`; `nvhost` lo
+/// registra en `compat::STOP_SOUND`, que `userAppExit` llama con el sistema de archivos montado.
+#[cfg(target_os = "horizon")]
+pub use engine_platform::stop_sound_for_exit;
+
+/// Bloque 80: los íconos de los botones con las letras de la Switch. Los botones van por posición
+/// (abajo = A de Xbox, derecha = B, izquierda = X, arriba = Y), así que en la posición de la «A»
+/// de Xbox está la B de la Switch: los íconos A↔B y X↔Y (y sus `glow_`) se intercambian al crear
+/// la textura. Se leen de `Fallout - Textures2.bsa` del `data` (sólo lectura). `decir` recibe una
+/// línea por cambio (las primeras 40). Devuelve cuántos pares quedaron instalados.
+pub fn cambiar_iconos_del_mando(data: &std::path::Path, decir: fn(&str)) -> Result<usize, String> {
+    let ruta = data.join("Fallout - Textures2.bsa");
+    let archivo = bsa::Archive::open(&ruta).map_err(|e| format!("{}: {e}", ruta.display()))?;
+    let leer = |nombre: &str| -> Result<Vec<u8>, String> {
+        let camino = format!("textures/interface/shared/button/{nombre}.dds");
+        let entrada = archivo
+            .find(&camino)
+            .ok_or_else(|| format!("{camino}: no está en el BSA"))?;
+        archivo.read(entrada).map_err(|e| format!("{camino}: {e}"))
+    };
+    let mut pares: Vec<(String, Vec<u8>, Vec<u8>)> = Vec::new();
+    for prefijo in ["general_button_", "glow_general_button_"] {
+        for (de, a) in [("a", "b"), ("b", "a"), ("x", "y"), ("y", "x")] {
+            let origen = leer(&format!("{prefijo}{de}"))?;
+            let destino = leer(&format!("{prefijo}{a}"))?;
+            pares.push((format!("{prefijo}{de} -> {prefijo}{a}"), origen, destino));
+        }
+    }
+    let cuantos = pares.len();
+    // Bloque 81: los mismos pares con el nivel solo (sin los 128 B de encabezado del DDS: los ocho
+    // íconos son 64x64 DXT5 sin mips, 4.224 B = 128 + 4.096), que es lo que recibe `upload_surface`
+    // cuando el juego sube la textura con `LockRect`.
+    let niveles: Vec<(String, Vec<u8>, Vec<u8>)> = pares
+        .iter()
+        .filter_map(|(nombre, origen, destino)| {
+            let nivel = origen.get(128..)?;
+            let otro = destino.get(128..)?;
+            Some((nombre.clone(), nivel.to_vec(), otro.to_vec()))
+        })
+        .collect();
+    let dichos_niveles = std::sync::atomic::AtomicU32::new(0);
+    d3d9_wgpu::cambiar_niveles(Box::new(move |bytes: &[u8]| {
+        let (nombre, _, destino) = niveles
+            .iter()
+            .find(|(_, origen, _)| origen.as_slice() == bytes)?;
+        if dichos_niveles.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 40 {
+            decir(&format!("[nvhost] bloque 81: ícono {nombre}"));
+        }
+        Some(destino.clone())
+    }));
+    let dichos = std::sync::atomic::AtomicU32::new(0);
+    engine_platform::d3dx::cambiar_texturas(Box::new(move |bytes: &[u8]| {
+        let (nombre, _, destino) = pares.iter().find(|(_, origen, _)| origen.as_slice() == bytes)?;
+        if dichos.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 40 {
+            decir(&format!("[nvhost] bloque 80: ícono {nombre}"));
+        }
+        Some(destino.clone())
+    }));
+    Ok(cuantos)
+}
 
 use engine::Engine;
 use std::path::{Path, PathBuf};
@@ -159,6 +239,10 @@ impl Host {
     /// [`Host::start`] with the [`fixes::Choice`] the player's settings give, bound before the
     /// game's first frame.
     pub fn start_with(data: &Path, choice: &fixes::Choice) -> Result<Host, String> {
+        // Horizon: todo lo que la capa de plataforma dice de un device, una superficie o un
+        // `Present` va por `stderr`, que en el NRO no llega a ningún lado.
+        #[cfg(target_os = "horizon")]
+        capture_stderr_to_sd();
         let exe = game_exe(data);
         if !exe.is_file() {
             return Err(format!(
@@ -172,18 +256,23 @@ impl Host {
         // asked) and not as the expected stop (review of #631, round 5).
         #[cfg(not(windows))]
         stop_off_windows(&exe, &engine::exe::verify)?;
+        start_mark("[start] 2 el exe es el de 1.4.0.525");
         // Linux and macOS: the game's code page, chosen before anything turns a name or a text
         // (the exe's own path, the save guard, the mod files, the INIs the extenders read, the
         // machine table's `GetACP`), so the whole run has one page.
         #[cfg(not(windows))]
         choose_code_page()?;
+        start_mark("[start] 3 code page elegida");
         // Off Windows, where the start goes on: what this build is, in the log (and on screen).
         #[cfg(not(windows))]
         eprintln!("{}", first_starts(cfg!(target_arch = "x86_64")));
         // Off Windows the save guard's look at the player's folders starts now, off the frames
         // (nothing on Windows).
+        start_mark("[start] 4 save_out::prepare");
         save_out::prepare(data);
+        start_mark("[start] 5 Engine::with_exe");
         let mut engine = Box::new(Engine::with_exe(&exe)?);
+        start_mark("[start] 6 engine listo");
         // Mods' own files (JIP's INI and file commands) kept beside the saves, never
         // in the game's folder (`mod_files`).
         engine_platform::mod_files::set_folder(&mut engine, mod_files::folder(data));
@@ -192,7 +281,13 @@ impl Host {
         for (address, function) in play_patch::funcs() {
             engine.register(address, function);
         }
+        start_mark("[start] 7 rows y extenders");
         install_rows_and_extenders(&mut engine, choice);
+        install_panic_mark();
+        start_mark("[start] 8 arranque del juego, de acá en adelante");
+        // Lo primero que se pregunta el arranque en la consola: cuánta memoria da libnx sigue
+        // quedando. El juego pide sus bloques justo después, y ya no hay marcas hasta el final.
+        start_mark(&format!("[start] 8a memoria del proceso: {}", memory_line()));
         eprintln!("{}", choice.describe());
         let jip_state = {
             let jip = engine.ext::<jip::Jip>();
@@ -201,6 +296,7 @@ impl Host {
         for line in jip_start_lines(jip_state.0, jip_state.1) {
             eprintln!("{line}");
         }
+        start_mark("[start] 8b jip y sus líneas");
         if let Some(note) = &choice.ini_note {
             eprintln!("{note}");
         }
@@ -216,6 +312,7 @@ impl Host {
             "{}",
             qos::apply_at_start(choice.not_background, choice.not_background_by)
         );
+        start_mark("[start] 8c qos aplicado");
         // The game's clock (`GetTickCount`, `timeGetTime`, `QueryPerformanceCounter`) runs with
         // the real time from here on, `Sleep` moving it on too (`Engine::clock_now_ms`).
         // `NV_REPEATABLE=FRAMES` (a test mode, [`repeatable_frames`]): a virtual clock instead, the
@@ -230,6 +327,7 @@ impl Host {
         } else {
             engine.start_real_clock();
         }
+        start_mark("[start] 8d reloj del juego andando");
         // The system's own pads behind the game's XInput (`engine_platform::xinput`), one line
         // saying which, before the game's start asks for them; none in a repeatable run, which a
         // pad plugged into the machine must not change. The game's Controls settings ("360
@@ -251,6 +349,7 @@ impl Host {
         ) {
             eprintln!("{line}");
         }
+        start_mark("[start] 8e pads y puntero listos");
         // How the game's threads run (`engine::thread_host::Scheme`), in `NV_THREADS`'s words
         // (`fixes::Choice::threads`: a test without `NV_THREADS` always runs them stepped). In
         // play by default real, side by side (started before the C runtime, below).
@@ -288,6 +387,7 @@ impl Host {
         if slice != 0 {
             engine::thread_host::start_slicing(&mut engine, slice);
         }
+        start_mark("[start] 8f esquema de hilos y rodajas");
         // The real Direct3D 9 calls (`NV_D3D9=real`) on a render thread of their own, play's
         // default (`fixes::Choice::render_thread`: a test without `NV_RENDER_THREAD` runs
         // without it); `NV_RENDER_THREAD=0` makes them on the game's threads.
@@ -315,6 +415,25 @@ impl Host {
                 fixes::Renderer::D3d9 => Backends::Real,
             });
         }
+        // En Horizon no hay Play.exe ni `NV_SETTINGS`, y `nvhost` no pone `NV_D3D9`: sin elección
+        // el run creía no dibujar (`d3d9real::wanted()` falso), así que la tabla de la máquina
+        // salía sin monitores (sólo `d3d9-card.tsv`) y el hilo del main moría en el primer
+        // `IDirect3D9::GetAdapterModeCount` (`engine-platform/src/d3d9.rs:366`). La consola dibuja
+        // con deko3d: wgpu, el único backend que el port tiene allí.
+        #[cfg(target_os = "horizon")]
+        if choice.renderer.is_none() && std::env::var_os("NV_D3D9").is_none() {
+            engine_platform::d3d9real::want_backend(engine_platform::d3d9real::Backends::Wgpu);
+            start_mark(
+                "[start] 8g.1 renderer de la consola: wgpu (deko3d), sin NV_D3D9 y sin Play.exe",
+            );
+        }
+        // Horizon: al crear el `IDirect3D9` del juego (`d3d9real`'s `direct3d_created`) se pregunta
+        // `d3d9_wgpu::hardware_adapter()`, que arma una `wgpu::Instance` normal y en la consola hace
+        // panic (`wgpu`'s `instance.rs:65`: ningún backend para el target). Con
+        // `NV_WGPU_BACKEND=software` esa función contesta antes de tocar wgpu; el device de la
+        // consola no la lee (`Device::new` usa `wgpu_deko3d::instance()` y su propia lista de APIs).
+        #[cfg(target_os = "horizon")]
+        std::env::set_var("NV_WGPU_BACKEND", "software");
         // From here the run's renderer is chosen: the display part of the machine table may be
         // made ([`display_table_text`] refuses before).
         RENDERER_CHOSEN.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -329,6 +448,7 @@ impl Host {
                 choice.draw_items
             );
         }
+        start_mark("[start] 8g backend y opciones de d3d9 elegidos");
         // `NV_SOUND=out`: the game's sound on the player's default device, from when the game
         // makes its DirectSound device on; `NV_SOUND_RECORD=FILE.wav` also records what goes
         // to the device, with a log of what started when (`FILE.log`). Off by default.
@@ -353,7 +473,25 @@ impl Host {
                     );
                     engine_platform::sound_out::mute_device();
                 }
+                // La consola: audout toca a su ritmo fijo (48 kHz) y el reloj del juego se adelanta
+                // a saltos cuando un frame tarda (`Sleep`), así que seguirlo tira trozos de sonido
+                // (`Pace`, más de 100 ms de desfase) y se oye cortado: en el Switch manda el reloj
+                // del dispositivo.
+                #[cfg(target_os = "horizon")]
+                let device_paced = true;
                 engine_platform::dsound::want_output(&mut engine, record, device_paced);
+            }
+        }
+        start_mark("[start] 8h sonido elegido");
+        // El sonido de la consola: libnx `audout` (48 kHz, dos canales, 16 bits), abierto acá y no
+        // en el primer sonido del juego; la marca lo dice, para que `start.txt` distinga «no abrió»
+        // de «el juego no pidió sonido».
+        #[cfg(target_os = "horizon")]
+        {
+            if engine_platform::sound_out::audout::start_device() {
+                start_mark("[start] 8h.1 audout iniciado");
+            } else {
+                start_mark("[start] 8h.1 audout no arrancó");
             }
         }
         let mut movement = player_move::PlayerMovement::default();
@@ -390,14 +528,21 @@ impl Host {
         if engine.real.is_none() {
             eprintln!("threads: stepped (NV_THREADS=real runs them side by side)");
         }
+        start_mark("[start] 8i hilos del juego: esquema aplicado");
+        zero_bss(&mut engine);
         start_crt_heap(&mut engine, &mut movement);
+        start_mark("[start] 8j CRT heap");
         start_crt_threads(&mut engine, &mut movement);
+        start_mark("[start] 8k CRT threads");
         start_crt_io(&mut engine, &mut movement);
+        start_mark("[start] 8l CRT io");
         // The machine table before the C initializers: `__get_sse2_info` (`00ed1927`, from
         // the initializer `00ed454f`) asks the processor, which the table answers.
         load_adapter_table(&mut engine, data)?;
         start_cinit_float(&mut engine, &mut movement);
-        let static_init = engine::static_init::run(&mut engine, &STAND_INS);
+        start_mark("[start] 8m tabla de adaptador y cinit float");
+        let static_init = static_init_stepwise(&mut engine, &STAND_INS);
+        start_mark("[start] 8n inicializadores estáticos");
         // A skipped initializer leaves its global (a setting among them) unbuilt, silently
         // null for the code that reads it later: a strict run names each one on stderr.
         if !movement.probe {
@@ -405,6 +550,7 @@ impl Host {
                 eprintln!("static initializer skipped: {line}");
             }
         }
+        start_mark("[start] 8o main del juego (o NiInit)");
         let ni_init = if engine.is_translated(WIN_MAIN) {
             // The game's own `main` (`WinMain`, after the CRT start-up above) as its main
             // thread: `NiInit`, the INI files, the window, `Main`, the renderer, the scene
@@ -418,11 +564,13 @@ impl Host {
             movement.start_up(&mut engine, start_renderer_fpu);
             ni_init
         };
+        start_mark("[start] 8p NiInit, renderer, escena y TES");
         // `TES::TES` makes the save/load game singleton (`011ddf38`); when it stopped before
         // that, the host makes it as before ([`start_game_objects`]), for the forms.
         if engine.mem.u32(SAVE_LOAD_GAME) == 0 {
             start_game_objects(&mut engine);
         }
+        start_mark("[start] 8q Host listo: vuelve host::start");
         Ok(Host {
             engine,
             exe,
@@ -495,6 +643,370 @@ impl Host {
     }
 }
 
+
+/// nv-rs-deko3d, bloque 110: una línea de la consola del juego, compilada bajo el nombre "Console"
+/// en un script temporal y corrida una vez (como el `Console "texto"` de JIP); si compiló.
+pub fn ejecutar_linea_de_consola(engine: &mut Engine, texto: &str) -> bool {
+    // Bloque 154: primero con el compilador de la consola del juego (`Script::CompileAndRun` con el
+    // compilador 1, como la consola de verdad: `coc`, `tgm`, `tcl`... compilan ahí y no como script);
+    // si no compila, como script temporal (lo que hacía el 110, que acepta los editor IDs de las
+    // funciones de script).
+    // Bloque 155: `CompileAndRun` devuelve falso aunque el comando corra (`coc` cargó la celda en
+    // la corrida del 154), y correrlo otra vez como script deshacía `tgm`/`tcl` (dos cambios). Con
+    // la consola del juego hecha, el comando corre una sola vez ahí; el script sólo si no hay consola.
+    let mut linea = texto.as_bytes().to_vec();
+    linea.push(0);
+    let consola = engine.call(0x0071_b160, &engine_core::args![1u32]).u32();
+    if consola != 0 {
+        nvse::compile_script::run_script_line2(engine, &linea, 0, false);
+        return true;
+    }
+    jip::script_runner::run_script_source(engine, texto.as_bytes(), b"Console", false)
+}
+
+/// Bloque 140: los comandos pendientes y lo que dieron (texto, compiló), para el hilo del host.
+static CONSOLA_PENDIENTES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static CONSOLA_HECHOS: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
+
+/// Bloque 140: programa `texto` para que corra en el hilo principal del juego, en la próxima vuelta
+/// de su bucle (dentro del tick de NVSE), no en el hilo que llama.
+pub fn programar_linea_de_consola(texto: &str) {
+    let _ = nvse::tick::GANCHO_HOST.set(correr_pendientes);
+    CONSOLA_PENDIENTES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(texto.to_string());
+}
+
+/// Bloque 140: lo que corrió desde la última llamada (texto, si compiló).
+pub fn lineas_de_consola_hechas() -> Vec<(String, bool)> {
+    std::mem::take(&mut *CONSOLA_HECHOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+}
+
+fn correr_pendientes(engine: &mut Engine) {
+    let lote = {
+        let mut p = CONSOLA_PENDIENTES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if p.is_empty() {
+            return;
+        }
+        std::mem::take(&mut *p)
+    };
+    for c in lote {
+        let ok = ejecutar_linea_de_consola(engine, &c);
+        CONSOLA_HECHOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((c, ok));
+    }
+}
+
+/// Una marca del arranque, para ver hasta dónde llega en la consola: al archivo en la SD, y a
+/// stderr donde hay stderr (el equipo, los tests).
+pub(crate) fn start_mark(line: &str) {
+    #[cfg(target_os = "horizon")]
+    {
+        use std::io::Write;
+        // Sin `create_dir_all`: el directorio ya existe (lo hace `log` al arrancar) y un `mkdir`
+        // por marca, desde varios hilos, se cruzaba con el registro de dispositivos de newlib.
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("sdmc:/switch/nv-rs-switch/start.txt")
+        {
+            // Bloque 105: con los segundos desde el arranque.
+            let _ = writeln!(f, "[+{:.1} s] {line}", engine_core::reloj_de_arranque());
+            // Volcado en el acto: el proceso puede morir en el subpaso siguiente.
+            let _ = f.flush();
+        }
+    }
+    #[cfg(not(target_os = "horizon"))]
+    eprintln!("{line}");
+}
+
+/// Redirige `stderr` (el descriptor 2) a `sdmc:/switch/nv-rs-switch/stderr.txt`: un NRO lanzado
+/// desde el hbmenu no tiene stdout ni stderr, y con eso se pierde lo que la capa de plataforma
+/// dice de por qué no salió un device, una superficie o un `Present`. Se llama al principio del
+/// run: lo escrito antes no llega al archivo.
+#[cfg(target_os = "horizon")]
+fn capture_stderr_to_sd() {
+    // Sin `create_dir_all`: el directorio ya está en la SD (y `mkdir` en newlib cae si la lista de
+    // dispositivos cambia en ese instante).
+    // El encabezado, con un archivo que se abre y se cierra: en fsdev el directorio no toma tamaño
+    // ni fecha mientras el archivo sigue abierto, y una corrida que deja el descriptor 2 abierto
+    // toda la vida mostraba un `stderr.txt` de 0 bytes y mtime 0 que no se podía ni leer.
+    // Sin truncar: fsdev sólo publica el archivo al cerrarlo, así que se abre y se cierra (y así
+    // se puede leer con el juego en marcha si algo lo cierra), pero lo que dejó un arranque
+    // anterior sigue ahí: cerrar y relanzar varias veces seguidas no borra la corrida que importa.
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("sdmc:/switch/nv-rs-switch/stderr.txt")
+    {
+        use std::io::Write;
+        let _ = writeln!(file, "--- arranque del host ---");
+    }
+    let Ok(file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("sdmc:/switch/nv-rs-switch/stderr.txt")
+    else {
+        return;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        unsafe extern "C" {
+            fn dup2(old: i32, new: i32) -> i32;
+        }
+        let fd = file.as_raw_fd();
+        // SAFETY: `dup2` sobre el descriptor 2 del propio proceso; después el descriptor propio se
+        // cierra y el 2 sigue con el mismo archivo abierto.
+        unsafe {
+            dup2(fd, 2);
+        }
+        drop(file);
+    }
+}
+
+/// Fuerza a la SD lo que se escribió por `stderr`: fsdev puede tenerlo en su caché hasta que
+/// alguien sincroniza. Se llama donde el host ya escribe sus marcas.
+#[cfg(target_os = "horizon")]
+pub(crate) fn flush_stderr() {
+    #[cfg(unix)]
+    {
+        unsafe extern "C" {
+            fn fsync(fd: i32) -> i32;
+        }
+        // SAFETY: sincroniza el descriptor 2, abierto por [`capture_stderr_to_sd`].
+        unsafe {
+            fsync(2);
+        }
+    }
+}
+
+/// Un panic, al mismo archivo del arranque: en la consola stderr no llega a la SD, y un panic
+/// deja el proceso (o su hilo) sin decir por qué. Macro y no función porque el tipo que describe
+/// el panic cambió de nombre entre versiones de Rust.
+pub(crate) static PANICS_SEEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+macro_rules! panic_mark {
+    ($info:expr) => {{
+        // Un panic por frame repetiría la línea hasta llenar la SD: se anotan los primeros.
+        if $crate::PANICS_SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 400 {
+            let info = $info;
+            let msg = info
+                .payload()
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_string())
+                .or_else(|| info.payload().downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "(mensaje no textual)".to_string());
+            let at = match info.location() {
+                Some(l) => format!("{}:{}", l.file(), l.line()),
+                None => "?".to_string(),
+            };
+            let thread = std::thread::current();
+            $crate::start_mark(&format!(
+                "[panic] {} en {}: {}",
+                thread.name().unwrap_or("(sin nombre)"),
+                at,
+                msg
+            ));
+        }
+    }};
+}
+pub(crate) use panic_mark;
+
+/// Que todo panic deje esa marca. Se instala antes que cualquier otro hook, y los que el motor
+/// pone después lo encadenan (`player_move::quiet_game_panics`): sin esto, un panic en la consola
+/// termina el proceso con un `User Break` de Atmosphere y nada más.
+fn install_panic_mark() {
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            panic_mark!(info);
+            before(info);
+        }));
+    });
+}
+
+/// La memoria del proceso según libnx (la consola): usada y total, en bytes.
+#[cfg(target_os = "horizon")]
+fn host_memory() -> Option<(u64, u64)> {
+    // libnx's kernel/svc.h: `svcGetSystemInfo(out, InfoType, handle, id)`, with
+    // `InfoType_TotalMemorySize` 6 and `InfoType_UsedMemorySize` 7. The handle is not used.
+    unsafe extern "C" {
+        fn svcGetSystemInfo(out: *mut u64, which: u64, handle: u32, id: u64) -> u32;
+    }
+    let mut used = 0u64;
+    let mut total = 0u64;
+    let used_ok = unsafe { svcGetSystemInfo(&mut used, 7, 0, 0) } == 0;
+    let total_ok = unsafe { svcGetSystemInfo(&mut total, 6, 0, 0) } == 0;
+    (used_ok && total_ok).then_some((used, total))
+}
+
+/// Lo que dice `[start] 8a`: los números de libnx en la consola, `n/a` en el equipo.
+fn memory_line() -> String {
+    #[cfg(target_os = "horizon")]
+    {
+        match host_memory() {
+            Some((used, total)) => format!(
+                "usada {} MiB de {} MiB (libre {} MiB)",
+                used >> 20,
+                total >> 20,
+                total.saturating_sub(used) >> 20
+            ),
+            None => "libnx no la informa".to_string(),
+        }
+    }
+    #[cfg(not(target_os = "horizon"))]
+    {
+        "n/a en el equipo".to_string()
+    }
+}
+
+/// El arranque de los inicializadores estáticos, uno por uno. En la consola el proceso puede
+/// terminar en silencio dentro de uno de ellos: el que lo paró queda dicho por la marca
+/// `[start] 8m parado` (índice y dirección), y no hay una línea por inicializador en la SD (17.736
+/// aperturas, escrituras y sincronizaciones eran casi todo el arranque: 2,5 minutos). Repite lo que hace
+/// [`engine::static_init::run`] —las dos tablas, las filas de la tabla, las traducciones a mano,
+/// los sustitutos de plataforma y los saltos—, porque su recorrido no deja ver el paso.
+fn static_init_stepwise(
+    e: &mut Engine,
+    stand_ins: &[engine::static_init::StandIn],
+) -> engine::static_init::Report {
+    use engine::static_init::{entries, skips, C_TABLE, CPP_TABLE, Report, Skip};
+    let rows = engine::static_init::table();
+    // Lo que la corrida va a saltar, resuelto antes como `skips` lo resuelve: entrada → callee
+    // abierto, o `None` cuando la entrada misma no está traducida.
+    let mut skipped: std::collections::HashMap<u32, Option<u32>> = std::collections::HashMap::new();
+    for skip in skips(e, &rows, stand_ins) {
+        match skip {
+            Skip::Open(at) => {
+                skipped.insert(at, None);
+            }
+            Skip::Callee(at, callee) => {
+                skipped.insert(at, Some(callee));
+            }
+        }
+    }
+    let mut report = Report::default();
+    let mut index = 0usize;
+    // Como `run`: el gancho de pánico se calla mientras corren los inicializadores (un fallo en
+    // una función no traducida se anota en el informe) y se devuelve después.
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut c_failed = false;
+    for entry in entries(e, C_TABLE) {
+        if let Some(answer) =
+            static_init_entry(e, &rows, &skipped, stand_ins, entry, &mut report, &mut index)
+        {
+            if answer != 0 {
+                // `_initterm_e`: una respuesta distinta de cero para el arranque.
+                report.c_failed = Some((entry, answer));
+                c_failed = true;
+                break;
+            }
+        }
+    }
+    if !c_failed {
+        for entry in entries(e, CPP_TABLE) {
+            static_init_entry(e, &rows, &skipped, stand_ins, entry, &mut report, &mut index);
+        }
+    }
+    std::panic::set_hook(hook);
+    start_mark(&format!(
+        "[start] 8m fin: {index} inicializadores ejecutados ({} de la tabla, {} por direccion, {} de plataforma), {} saltados",
+        report.rows,
+        report.translated,
+        report.platform,
+        report.skipped()
+    ));
+    report
+}
+
+/// Una entrada de una tabla de inicializadores, con su marca en el log antes de ejecutarla: la
+/// misma carrera que `static_init::run_entry` hace sobre una entrada.
+fn static_init_entry(
+    e: &mut Engine,
+    rows: &std::collections::HashMap<u32, engine::static_init::Row>,
+    skipped: &std::collections::HashMap<u32, Option<u32>>,
+    stand_ins: &[engine::static_init::StandIn],
+    entry: u32,
+    report: &mut engine::static_init::Report,
+    index: &mut usize,
+) -> Option<u32> {
+    use engine::static_init::Row;
+    if let Some(callee) = skipped.get(&entry) {
+        match *callee {
+            None => report.open.push(entry),
+            Some(callee) => report.callee_open.push((entry, callee)),
+        }
+        return None;
+    }
+    /// Lo que corre una entrada.
+    #[derive(Clone, Copy)]
+    enum Work<'a> {
+        Stand(fn(&mut Engine)),
+        Row(&'a Row),
+        Address,
+    }
+    let work = if let Some((_, f)) = stand_ins.iter().find(|(at, _)| *at == entry) {
+        Work::Stand(*f)
+    } else if let Some(row) = rows.get(&entry) {
+        Work::Row(row)
+    } else {
+        Work::Address
+    };
+    *index += 1;
+    // Sin una marca por inicializador: cada una abría, escribía y sincronizaba `start.txt` en la
+    // SD, y 17.736 de ellas se llevaban casi todo el arranque (2,5 minutos). El inicializador que
+    // para el proceso queda dicho por la marca `8m parado`, que se escribe sólo cuando falla.
+    let mark = e.guest_stack_mark();
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match work {
+        Work::Stand(f) => {
+            f(e);
+            Some(0)
+        }
+        Work::Row(Row::Reg { function, global }) => {
+            engine::static_init::run_reg(e, *function, *global);
+            Some(0)
+        }
+        Work::Row(Row::Object {
+            constructor,
+            this,
+            destructor,
+            args,
+        }) => {
+            engine::static_init::run_object(e, *constructor, *this, *destructor, args);
+            Some(0)
+        }
+        Work::Row(Row::Const(ops)) => {
+            engine::static_init::run_const(e, ops);
+            Some(0)
+        }
+        Work::Address => Some(e.call(entry, &[]).u32()),
+    }));
+    match out {
+        Ok(answer) => {
+            match work {
+                Work::Stand(_) => report.platform += 1,
+                Work::Row(_) => report.rows += 1,
+                Work::Address => report.translated += 1,
+            }
+            answer
+        }
+        Err(payload) => {
+            // La pila del huésped vuelve a donde estaba: el siguiente inicializador corre en ella.
+            e.guest_stack_restore(mark);
+            let text = payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default();
+            let text = text.lines().next().unwrap_or("").to_string();
+            start_mark(&format!(
+                "[start] 8m parado en el inicializador {index} (0x{entry:08x}): {text}"
+            ));
+            report.stopped.push((entry, text));
+            None
+        }
+    }
+}
 /// The process status `nv-viewer` ends with for [`not_provided_here`]'s stop (sysexits'
 /// EX_UNAVAILABLE): the game was found but does not run on this system yet. Expected in the
 /// Linux and macOS previews, so play.sh says it needs no report (`NOT_PROVIDED_STATUS` there).
@@ -589,6 +1101,8 @@ fn stop_off_windows(
 fn not_provided_on(arch: &str, os: &str) -> Result<(), String> {
     match (arch, os) {
         ("x86_64", _) | ("aarch64", "macos") => Ok(()),
+        // Horizon: el juego arranca en la consola (nvhost).
+        ("aarch64", "horizon") => Ok(()),
         (arch, os) => Err(format!(
             "{REFUSAL_START}nothing has been built or tested for this processor on this system \
              ({arch}, {os}) yet: x86-64, and Apple silicon on macOS, are"
@@ -708,6 +1222,15 @@ pub fn adapter_table_text() -> Option<String> {
         let own = own_folder();
         if let Ok(own) = &own {
             for folder in engine_platform::machine_table::game_folders(own) {
+                // En la consola `own` es `/switch/nv-rs-switch/own`, sin `sdmc:` (la tabla lo nombra
+                // en `Z:`). newlib **no** rechaza una ruta sin dispositivo: `FindDevice` devuelve -1,
+                // `mkdir` no lo comprueba y el proceso cae leyendo `devoptab_list[-1]`. Para el
+                // sistema de archivos la carpeta va con `sdmc:`, que es la misma.
+                let folder = if cfg!(target_os = "horizon") {
+                    std::path::PathBuf::from(format!("sdmc:{}", folder.display()))
+                } else {
+                    folder
+                };
                 if let Err(why) = std::fs::create_dir_all(&folder) {
                     eprintln!("machine table: {}: {why}", folder.display());
                 }
@@ -728,6 +1251,13 @@ pub fn adapter_table_text() -> Option<String> {
 /// takes this place when it is merged.
 #[cfg(not(windows))]
 pub fn own_folder() -> Result<PathBuf, String> {
+    // Horizon no tiene `HOME`: se usa la carpeta de la SD. `machine_table::folder_lines` la nombra
+    // en `Z:` y exige una ruta absoluta, de ahí `/switch/...` sin `sdmc:`: sin ella la tabla sale
+    // sin ninguna línea `SHGetFolderPathA` y el juego muere en el primer `CSIDL_LOCAL_APPDATA`
+    // (`crates/engine-platform/src/files.rs:1171`: «not captured in the adapter table»).
+    if cfg!(target_os = "horizon") {
+        return Ok(PathBuf::from("/switch/nv-rs-switch/own"));
+    }
     let full = |name: &str| {
         std::env::var_os(name)
             .map(PathBuf::from)
@@ -853,6 +1383,13 @@ pub fn display_table_text() -> Result<Option<String>, String> {
     if std::env::var_os("NV_D3D9_ADAPTER").is_some() {
         return Ok(None);
     }
+    // Horizon: `this_display(true)` pregunta a wgpu (`d3d9-wgpu`'s `card_facts`), y en la consola
+    // eso arma una `wgpu::Instance` normal, que hace panic (`wgpu`'s `instance.rs:65`: «No wgpu
+    // backend feature that is implemented for the target platform was enabled»). La parte de la
+    // consola se arma aquí abajo, sin wgpu.
+    #[cfg(target_os = "horizon")]
+    let (text, problems, refusal) = horizon_display();
+    #[cfg(not(target_os = "horizon"))]
     let (text, problems, refusal) =
         engine_platform::machine_table::this_display(engine_platform::d3d9real::wanted());
     for line in problems {
@@ -862,6 +1399,74 @@ pub fn display_table_text() -> Result<Option<String>, String> {
         Some(why) => Err(format!("nv-rs cannot draw the game here: {why}")),
         None => Ok(Some(text)),
     }
+}
+
+/// El nombre de la GPU de la consola, en su tarjeta y en sus monitores.
+#[cfg(target_os = "horizon")]
+const CARD_NAME: &str = "NVIDIA Tegra X1 GPU";
+
+/// La tarjeta de la consola: la GPU de Tegra X1 (Maxwell), la que deko3d dibuja. `d3d9-wgpu`'s
+/// `card_facts` no la enumera en Horizon, así que `display_part` sólo pondría los `GetDeviceCaps`
+/// de `data/machine/d3d9-card.tsv`, sin ninguna línea `GetAdapterIdentifier` — la primera que
+/// pide el renderer (`crates/engine-platform/src/d3d9.rs:366`).
+#[cfg(target_os = "horizon")]
+fn horizon_card() -> engine_platform::machine_table::Card {
+    engine_platform::machine_table::Card {
+        name: CARD_NAME.to_string(),
+        vendor: 0x10de,
+        device: 0x0f00,
+        driver: "deko3d".to_string(),
+        driver_info: "Nintendo Switch".to_string(),
+        // Maxwell: 4x de muestras como máximo, y DXT sí (deko3d da `TEXTURE_COMPRESSION_BC`).
+        sample_counts: vec![1, 2, 4],
+        bc: true,
+        float32_blendable: false,
+    }
+}
+
+/// La parte de la tabla que la consola no puede preguntarle a wgpu: `this_display(false)` (los
+/// `GetDeviceCaps`, chequeos y `Check*` de `data/machine/d3d9-card.tsv`) y, a mano, los monitores
+/// (`GetSystemMetrics`, `GetAdapterDisplayMode`, un `GetAdapterModeCount` por formato de
+/// `MODE_FORMATS` y `EnumAdapterModes`, desde la pantalla de 1280x720 a 60 Hz) y la tarjeta.
+#[cfg(target_os = "horizon")]
+fn horizon_display() -> (String, Vec<String>, Option<String>) {
+    let (mut text, mut problems, refusal) = engine_platform::machine_table::this_display(false);
+    let monitors = engine_platform::d3d9real::monitors();
+    let count = match &monitors {
+        Ok(list) => {
+            match engine_platform::machine_table::display::display_lines(list, CARD_NAME) {
+                Ok(lines) => text.push_str(&lines),
+                Err(why) => problems.push(format!("machine table: no display: {why}")),
+            }
+            list.len()
+        }
+        Err(why) => {
+            problems.push(format!("machine table: no display: {why}"));
+            0
+        }
+    };
+    let card = horizon_card();
+    text.push_str(&engine_platform::machine_table::display::card_lines(&card));
+    start_mark(&format!(
+        "[start] 8m.0 tabla de la consola: {count} monitores, tarjeta {CARD_NAME} (deko3d), \
+         GetAdapterIdentifier con flags 0 y 2",
+    ));
+    // La tabla entera a la SD y un resumen de sus claves en `start.txt`: con eso se ve sin otra
+    // corrida qué consultas contesta el juego y cuál falta (cada «not captured» nombra una clave).
+    let mut keys: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for line in text.lines() {
+        *keys.entry(line.split('\t').next().unwrap_or("")).or_default() += 1;
+    }
+    let summary: Vec<String> = keys.iter().map(|(k, n)| format!("{k}={n}")).collect();
+    // Sin `create_dir_all`: un `mkdir` en newlib no comprueba el índice de dispositivo y cae si
+    // fsdev cambia su lista justo en ese momento; el directorio ya existe.
+    let written = std::fs::write("sdmc:/switch/nv-rs-switch/table.txt", &text).is_ok();
+    start_mark(&format!(
+        "[start] 8m.0a tabla de {} bytes a la SD: {written}; claves: {}",
+        text.len(),
+        summary.join(" ")
+    ));
+    (text, problems, refusal)
 }
 
 /// `NiInit` (`00aa20b0`), which `main` calls with 0 at `0086a9f8`, after the
@@ -987,6 +1592,153 @@ pub fn start_game_objects(e: &mut Engine) {
     e.call(0x0084_7480, &[]);
 }
 
+/// `__initstdio` (`00ecdf4a`, LIBCMT `_file.c`), la tercera entrada C que `_initterm_e` corre
+/// (el motor la traduce en `units/crt/startup.rs`), con una marca por subpaso: en la consola el
+/// proceso terminaba dentro de ella sin decir dónde. Hace lo mismo que la original: `_nstream`
+/// (`01271a80`) a 512 cuando es 0 (20 como mínimo), `__calloc_crt(_nstream, 4)` para `__piob`
+/// (`01270a70`), los 20 `_iob` (`011c1a08..011c1c88`) enlazados en él y los streams sin handle de
+/// `_ioinfo` (`01270960`) a -2. Antes de leer la tabla de handles se mira que cada puntero caiga
+/// en una de las dos ventanas del huésped: uno nulo o de fuera deja los 20 streams sin handle en
+/// vez de desreferenciarlo.
+pub fn start_initstdio(e: &mut Engine) {
+    const NSTREAM: u32 = 0x0127_1a80;
+    const PIOB: u32 = 0x0127_0a70;
+    const PIOINFO: u32 = 0x0127_0960;
+    const NHANDLE: u32 = 0x0127_094c;
+    const IOB: u32 = 0x011c_1a08;
+    const IOB_END: u32 = 0x011c_1c88;
+    /// `__calloc_crt` (cdecl: count, size), de la misma LIBCMT.
+    const CALLOC_CRT: u32 = 0x00ed_0d24;
+
+    /// Si `len` bytes desde `a` caben en alguna de las dos ventanas del huésped.
+    fn in_guest(a: u32, len: u32) -> bool {
+        match a.checked_add(len) {
+            Some(end) => (a < 0x4000_0000 && end <= 0x4000_0000)
+                || (0x7e00_0000 <= a && end <= 0x8000_0000),
+            None => false,
+        }
+    }
+
+    let mut count = e.mem.u32(NSTREAM);
+    start_mark(&format!("[start] 8m.3a _nstream = 0x{count:08x}"));
+    // En Windows aquí vale 0 (`.bss`): 512 streams. Un valor fuera de rango es memoria sin
+    // inicializar —la consola leyó 0x14fc2484 y pidió 1,41 GB—: se registra y se usa 0.
+    if count != 0 && !(0x14..=0x1_0000).contains(&count) {
+        start_mark(&format!(
+            "[start] 8m.3a _nstream = 0x{count:08x} fuera de 0x14..=0x10000: basura, se usa 0 (512 streams)"
+        ));
+        count = 0;
+    }
+    if count == 0 {
+        count = 0x200;
+        e.mem.set_u32(NSTREAM, count);
+    } else if (count as i32) < 0x14 {
+        count = 0x14;
+        e.mem.set_u32(NSTREAM, count);
+    }
+    start_mark(&format!("[start] 8m.3a _nstream queda en 0x{count:08x}"));
+
+    start_mark(&format!(
+        "[start] 8m.3b llamando __calloc_crt(0x{count:08x}, 4)"
+    ));
+    let mut table = e.call(CALLOC_CRT, &[count, 4]).u32();
+    e.mem.set_u32(PIOB, table);
+    start_mark(&format!("[start] 8m.3b __piob = 0x{table:08x}"));
+    if table == 0 {
+        // Como la original: 20 streams y, si tampoco hay memoria, la respuesta 0x1a.
+        count = 0x14;
+        table = e.call(CALLOC_CRT, &[count, 4]).u32();
+        e.mem.set_u32(PIOB, table);
+        start_mark(&format!(
+            "[start] 8m.3b sin memoria para 512 streams: __piob = 0x{table:08x}"
+        ));
+    }
+    if table == 0 {
+        start_mark("[start] 8m.3b fallo: no hay __piob (la original contesta 0x1a)");
+        return;
+    }
+
+    let mut stream = IOB;
+    let mut offset = 0u32;
+    while stream < IOB_END {
+        e.mem.set_u32(table.wrapping_add(offset), stream);
+        stream += 0x20;
+        offset += 4;
+    }
+    start_mark(&format!(
+        "[start] 8m.3c {} _iob enlazados en __piob (0x{offset:x} bytes)",
+        offset / 4
+    ));
+
+    let block = e.mem.u32(PIOINFO);
+    start_mark(&format!(
+        "[start] 8m.3d _ioinfo = 0x{block:08x}, _nhandle = 0x{:08x}",
+        e.mem.u32(NHANDLE)
+    ));
+    if block == 0 || !in_guest(block, 0x500) {
+        start_mark(&format!(
+            "[start] 8m.3d _ioinfo fuera del huésped (0x{block:08x}): los 20 streams quedan sin handle (-2)"
+        ));
+        let mut file = IOB + 0x10;
+        while file < IOB + 0x70 {
+            e.mem.set_u32(file, 0xffff_fffe);
+            file += 0x20;
+        }
+        start_mark("[start] 8m.3d streams marcados -2 sin leer la tabla");
+        return;
+    }
+    let mut index = 0u32;
+    let mut file = IOB + 0x10;
+    while file < IOB + 0x70 {
+        let slot = e
+            .mem
+            .u32(PIOINFO.wrapping_add(4 * (((index as i32) >> 5) as u32)));
+        let handle = if slot != 0 && in_guest(slot, 0x40) {
+            e.mem.u32(slot.wrapping_add((index & 0x1f) << 6))
+        } else {
+            start_mark(&format!(
+                "[start] 8m.3d bloque {} de _ioinfo nulo o fuera del huésped (0x{slot:08x})",
+                index >> 5
+            ));
+            0xffff_ffff
+        };
+        if handle == 0xffff_ffff || handle == 0xffff_fffe || handle == 0 {
+            e.mem.set_u32(file, 0xffff_fffe);
+        }
+        start_mark(&format!(
+            "[start] 8m.3d stream {index}: handle 0x{handle:08x}"
+        ));
+        file += 0x20;
+        index += 1;
+    }
+    start_mark(&format!("[start] 8m.3d {index} streams revisados"));
+}
+
+/// El `.bss` de FalloutNV.exe 1.4.0.525, a cero antes de que corra ningún inicializador: en
+/// `.data` (va `01183000`, vsize `0xeea9c`) los bytes del archivo llegan hasta `011c3200`, y de
+/// ahí a `01271a9c` el juego espera ceros. El motor mapea las secciones pero no pone a cero ese
+/// tramo: en la consola `_nstream` (`01271a80`, el último dword del `.bss`) se leyó como
+/// `0x14fc2484` y `__initstdio` pidió `__calloc_crt(0x14fc2484, 4)` —1,41 GB— y el proceso murió
+/// allí. Recordatorio para cuando se vuelva a tocar `engine-core`: poner a cero la ventana baja
+/// entera al mapearla (`mem.rs`, `0..0x40000000`); esto sólo cubre el `.bss` de las secciones del
+/// ejecutable.
+fn zero_bss(e: &mut Engine) {
+    const BSS: (u32, u32) = (0x011c_3200, 0x0127_1a9c);
+    let zeros = [0u8; 0x1000];
+    let mut at = BSS.0;
+    while at < BSS.1 {
+        let n = (BSS.1 - at).min(zeros.len() as u32) as usize;
+        e.mem.write(at, &zeros[..n]);
+        at += n as u32;
+    }
+    start_mark(&format!(
+        "[start] 8i2 .bss del exe a cero: 0x{:08x}..0x{:08x} ({} KiB)",
+        BSS.0,
+        BSS.1,
+        (BSS.1 - BSS.0) >> 10
+    ));
+}
+
 /// The static initializers nv-rs runs its own code for. Entry `00fb66a0`
 /// constructs the `MemoryManager` (Xbox PDB) singleton at `011f6238`
 /// (`00aa3880`): its fields, a memory check, `MemoryManager::Initialize`,
@@ -994,7 +1746,14 @@ pub fn start_game_objects(e: &mut Engine) {
 /// platform (the engine's heap, `Mem`), so in its place, at the same point of
 /// the table, runs the allocator set-up of `00866690` ([`start_allocator`]),
 /// which the settings' maps need (`00aa1070` allocates through `011f6080`).
-pub const STAND_INS: [engine::static_init::StandIn; 1] = [(0x00fb_66a0, start_allocator)];
+///
+/// Entry `00ecdf4a` (`__initstdio`) runs [`start_initstdio`], the same work with a mark per
+/// sub-step and the handle table checked before it is read: the console's start ended inside
+/// it without saying where (`[start] 8m.3`).
+pub const STAND_INS: [engine::static_init::StandIn; 2] = [
+    (0x00fb_66a0, start_allocator),
+    (0x00ec_df4a, start_initstdio),
+];
 
 /// The Ni allocator set-up of `00866690` (called by the memory manager's
 /// constructor, `00aa3880`), as the engine's probes and the opt-in
@@ -1044,9 +1803,19 @@ enum SoundChoice {
 /// window, which is always a test's (the maintainer heard a hidden test's menu music, 2026-11-11):
 /// there it is off, or with a recording muted (the mix still made and written to the file).
 fn sound_choice(sound: Option<&str>, record: bool, hidden: bool) -> SoundChoice {
+    // Un archivo en la SD apaga el sonido sin recompilar (`sdmc:/switch/nv-rs-switch/sin-sonido.txt`):
+    // separa un cierre del sonido de uno del resto del port.
+    #[cfg(target_os = "horizon")]
+    if std::path::Path::new("sdmc:/switch/nv-rs-switch/sin-sonido.txt").exists() {
+        return SoundChoice::None;
+    }
     let device_paced = match sound {
         Some("out") => false,
         Some("device") => true,
+        // En la consola el sonido va por audout desde el arranque: no hay `NV_SOUND` que poner
+        // (un NRO lanzado del hbmenu no tiene variables), así que suena como `out`.
+        #[cfg(target_os = "horizon")]
+        None => false,
         _ => return SoundChoice::None,
     };
     if hidden && !record {

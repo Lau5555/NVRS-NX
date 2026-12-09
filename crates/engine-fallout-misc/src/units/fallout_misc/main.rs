@@ -1490,6 +1490,9 @@ const OBJECT_TABLES: [(u32, u32); 9] = [
 ];
 /// The "processor count" setting (a setting object whose value [`SETTING_INT_PTR`] points at).
 const PROCESSOR_COUNT_SETTING: u32 = 0x011c_3ea4;
+/// `bMTRendering:Display`: the Xbox 360's rendering task thread (port: the world accumulator's
+/// second batch renderer, in `Main::Main`).
+const B_MT_RENDERING: u32 = 0x011c_710c;
 
 /// Allocates `size` bytes with `allocator` (cdecl) and, when that worked, constructs the object
 /// there with `construct(block)`, which returns the object. Returns 0 when the allocation
@@ -1618,7 +1621,25 @@ pub fn main_main(e: &mut Engine, this: Ptr, window: u32, instance: u32) -> Ptr {
             e.call(0x00b6_60d0, &args![block, kind, 1u32, third]).u32()
         })
     };
-    let object = accumulator(e, 0x63, 0x2f7);
+    // Port (not exe behaviour): with `bMTRendering:Display` on, the world accumulator gets the
+    // second batch renderer the Xbox 360 build gave it. The world pass's task for the rendering task
+    // thread (`Main::DrawWorld_DrawScene`, `AddAccumTask(.., m_88, .., 0x15, 1)`) culls into batch
+    // renderer 1 (the thread block's +0x2bc) while the main thread culls into 0; the PC exe builds
+    // this accumulator with one (`BSShaderAccumulator(99, 1, 759)`), so batch renderer 1 is not
+    // there and the task thread's first registration read address 0x3c. The other tasks (shadows,
+    // water, interface) use batch renderer 0 of accumulators of their own.
+    let batch_renderers = {
+        let flag = e.call(0x0040_8d60, &args![B_MT_RENDERING]).u32();
+        if e.mem.u8(flag) != 0 {
+            2u32
+        } else {
+            1
+        }
+    };
+    let object = allocate_and_construct(e, ALLOCATE_SCENE_OBJECT, 0x280, |e, block| {
+        e.call(0x00b6_60d0, &args![block, 0x63u32, batch_renderers, 0x2f7u32])
+            .u32()
+    });
     pointer_set(e, base + 0x88, object);
 
     let object = accumulator(e, 0x63, 0x2f7);

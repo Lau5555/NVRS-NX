@@ -1725,10 +1725,28 @@ fn difference_kind(old: &[Op], new: &[Op]) -> String {
 /// The counters, every [`REPORT_EVERY`] draws seen. The inputs that broke records are counted per line: the table
 /// starts empty again after each, so it stays small however long the run (review of #1108).
 fn report_now(k: &mut Keep) {
-    if k.stats.seen % REPORT_EVERY != 0 {
+    // Port (Switch): with `NVSW_ITEMS_LOG` the counters come every 40,000 draws (about 5 s of world).
+    static EVERY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let every = *EVERY.get_or_init(|| {
+        if std::env::var_os("NVSW_ITEMS_LOG").is_some() {
+            40_000
+        } else {
+            REPORT_EVERY
+        }
+    });
+    if k.stats.seen % every != 0 {
         return;
     }
-    eprintln!("{}", summary(&k.stats, k.records.len()));
+    let line = summary(&k.stats, k.records.len());
+    // Port (Switch): stderr stops reaching the SD after a few seconds, so the counters can also go to the file
+    // named by `NVSW_ITEMS_LOG`.
+    if let Some(path) = std::env::var_os("NVSW_ITEMS_LOG") {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+    eprintln!("{line}");
     k.stats.broke_at.clear();
 }
 

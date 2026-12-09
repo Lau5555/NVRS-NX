@@ -671,6 +671,19 @@ pub fn fn_0061a380(e: &mut Engine, topic: u32, list: u32, by_priority: u8) {
             e.call(NODE_INSERT, &args![list, topic_at]);
             return;
         }
+        // nv-rs-deko3d, bloque 107: el mismo recorrido en un lazo nativo (`topic_order::buscar_lugar`).
+        if let Some(lugar) = crate::topic_order::buscar_lugar(e, topic, list, by_priority) {
+            match lugar {
+                crate::topic_order::Lugar::Nada => {}
+                crate::topic_order::Lugar::Antes(node) => {
+                    e.call(NODE_INSERT, &args![node, topic_at]);
+                }
+                crate::topic_order::Lugar::Despues(node) => {
+                    e.call(NODE_APPEND, &args![node, topic_at]);
+                }
+            }
+            return;
+        }
         let mut node = list;
         while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
             let current = item_of(e, node);

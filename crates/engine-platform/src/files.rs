@@ -376,7 +376,7 @@ fn real_path(path: &[u8]) -> std::path::PathBuf {
 #[cfg(not(windows))]
 fn real_path(path: &[u8]) -> std::path::PathBuf {
     super::host_paths::host_path(&chosen_text(path, &|text| {
-        std::fs::symlink_metadata(super::host_paths::host_path(text)).is_ok()
+        super::host_paths::there(super::host_paths::host_path(text))
     }))
 }
 
@@ -425,7 +425,7 @@ pub fn host_path_in(folder: &std::path::Path, rel: &[u8]) -> std::path::PathBuf 
         super::host_paths::host_path_under(folder, &super::host_paths::host_path(text))
     };
     under(&chosen_text(rel, &|text| {
-        std::fs::symlink_metadata(under(text)).is_ok()
+        super::host_paths::there(under(text))
     }))
 }
 
@@ -455,7 +455,7 @@ fn game_text(path: &[u8]) -> String {
 #[cfg(not(windows))]
 fn real_folders(path: &[u8]) -> Vec<std::path::PathBuf> {
     super::host_paths::host_folders(&chosen_text(path, &|text| {
-        std::fs::symlink_metadata(super::host_paths::host_path(text)).is_ok()
+        super::host_paths::there(super::host_paths::host_path(text))
     }))
 }
 
@@ -856,7 +856,7 @@ pub fn host_folders_in(folder: &std::path::Path, rel: &[u8]) -> Vec<std::path::P
     let under = |text: &str| {
         super::host_paths::host_path_under(folder, &super::host_paths::host_path(text))
     };
-    let text = chosen_text(rel, &|text| std::fs::symlink_metadata(under(text)).is_ok());
+    let text = chosen_text(rel, &|text| super::host_paths::there(under(text)));
     super::host_paths::host_folders_under(folder, &super::host_paths::host_path(&text))
 }
 
@@ -946,23 +946,53 @@ fn host_error(err: &std::io::Error) -> u32 {
 /// made in this run, else the player's (`FILE_ATTRIBUTE_*` as the file system keeps them);
 /// `None` when there is none.
 pub fn attributes(e: &Engine, path: &[u8]) -> Option<u32> {
+    run_attributes(e, path).unwrap_or_else(|| host_attributes(path))
+}
+
+/// [`attributes`]' answer where this run decides it (a file or directory the game made, a file
+/// it deleted); `None` where the player's disk does ([`host_attributes`]).
+fn run_attributes(e: &Engine, path: &[u8]) -> Option<Option<u32>> {
     let k = key(path);
     let trimmed = key(path.strip_suffix(b"\\").unwrap_or(path));
     if state_ref!(e).disk.files.contains_key(&k) {
-        return Some(
+        return Some(Some(
             state_ref!(e)
                 .disk
                 .entries
                 .get(&k)
                 .map_or(FILE_ATTRIBUTE_ARCHIVE, |entry| entry.attributes),
-        );
+        ));
     }
     if state_ref!(e).disk.directories.contains(&trimmed) {
-        return Some(FILE_ATTRIBUTE_DIRECTORY);
+        return Some(Some(FILE_ATTRIBUTE_DIRECTORY));
     }
     if state_ref!(e).disk.deleted.contains(&k) {
-        return None;
+        return Some(None);
     }
+    None
+}
+
+/// [`attributes`]' answer from the player's disk: the host only, no platform state and no game
+/// memory (nv-rs-nx be196aaf: asked with the kernel lock given back).
+fn host_attributes(path: &[u8]) -> Option<u32> {
+    // Bloque 106: lo que el disco del jugador contesta para esta ruta ya se preguntó. El juego
+    // nunca escribe en ese disco (todo lo suyo queda en `disk`, que se mira antes), así que la
+    // respuesta no cambia durante la corrida.
+    #[cfg(not(windows))]
+    {
+        let k = key(path);
+        if let Some(guardada) = atributo_cacheado(&k) {
+            contar_106(false, true);
+            return guardada;
+        }
+        let respuesta = std::fs::metadata(real_path(path)).ok().map(|meta| {
+            if meta.is_dir() { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_ARCHIVE }
+        });
+        recordar_atributo(&k, respuesta);
+        contar_106(false, false);
+        return respuesta;
+    }
+    #[allow(unreachable_code)]
     let meta = std::fs::metadata(real_path(path)).ok()?;
     #[cfg(windows)]
     {
@@ -984,7 +1014,15 @@ pub fn attributes(e: &Engine, path: &[u8]) -> Option<u32> {
 /// `INVALID_FILE_ATTRIBUTES` with `ERROR_FILE_NOT_FOUND`.
 pub fn get_file_attributes_a(e: &mut Engine, name: Ptr) -> u32 {
     let path = full_path(e, &e.mem.cstr(name.addr()));
-    match attributes(e, &path) {
+    // The player's disk asked with the kernel lock given back: on the Switch's SD card the sound
+    // thread's questions held main's platform calls up to 17 ms a frame outdoors.
+    let found = match run_attributes(e, &path) {
+        Some(found) => found,
+        None => engine_core::real_threads::without_kernel_lock_if_outermost(e, || {
+            host_attributes(&path)
+        }),
+    };
+    match found {
         Some(a) => a,
         None => {
             e.kernel.last_error = ERROR_FILE_NOT_FOUND;
@@ -1434,6 +1472,61 @@ fn ask_host(name: &[u8], folder: bool) -> HostOpen {
 /// as a search of its folder lists it (`findfile-changed/findfile-2026-11-03.txt`): the save
 /// list reads a new save's last-write time this way (`00846a20`).
 pub fn find_first_file_a(e: &mut Engine, name: Ptr, data: Ptr) -> u32 {
+    // Bloque 96: cada llamada medida, por variante (con o sin comodín).
+    let antes = std::time::Instant::now();
+    let comodin = e.mem.cstr(name.addr()).iter().any(|&b| b == b'*' || b == b'?');
+    let respuesta = find_first_file_a_sin_medir(e, name, data);
+    medir_busqueda(comodin, antes.elapsed());
+    respuesta
+}
+
+/// Bloque 96: llamadas y nanosegundos de FindFirstFileA, sin y con comodín, y aciertos de la caché
+/// de listados.
+static MEDIDAS: [std::sync::atomic::AtomicU64; 5] = [
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+];
+
+fn medir_busqueda(comodin: bool, tardo: std::time::Duration) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (cuantas, ns) = if comodin { (2, 3) } else { (0, 1) };
+    MEDIDAS[cuantas].fetch_add(1, Relaxed);
+    MEDIDAS[ns].fetch_add(tardo.as_nanos() as u64, Relaxed);
+    let total = MEDIDAS[0].load(Relaxed) + MEDIDAS[2].load(Relaxed);
+    #[cfg(target_os = "horizon")]
+    if total % 200 == 0 {
+        let ms = |i: usize| MEDIDAS[i].load(Relaxed) as f64 / 1e6;
+        let linea = format!(
+            "[engine-platform] bloque 96: FindFirstFileA sin comodín {} ({:.1} ms en total, {} del «no está» guardado), con comodín {} ({:.1} ms en total, {} del listado guardado)\n",
+            MEDIDAS[0].load(Relaxed),
+            ms(1),
+            BUSQUEDAS_CACHE.load(Relaxed),
+            MEDIDAS[2].load(Relaxed),
+            ms(3),
+            MEDIDAS[4].load(Relaxed),
+        );
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("sdmc:/switch/nv-rs-switch/log.txt")
+        {
+            let _ = std::io::Write::write_all(&mut f, linea.as_bytes());
+        }
+    }
+    #[cfg(not(target_os = "horizon"))]
+    let _ = total;
+}
+
+/// Bloque 96: los listados de la SD de las búsquedas con comodín, por (carpeta, patrón), con el
+/// `disk.changes` con que se hicieron.
+#[allow(clippy::type_complexity)]
+static LISTADOS: std::sync::Mutex<Option<(u64, std::collections::HashMap<(Vec<u8>, Vec<u8>), Result<Vec<Found>, u32>>)>> =
+    std::sync::Mutex::new(None);
+
+fn find_first_file_a_sin_medir(e: &mut Engine, name: Ptr, data: Ptr) -> u32 {
     let text = e.mem.cstr(name.addr());
     if text.iter().any(|&b| b == b'*' || b == b'?') {
         return find_first_wild(e, &text, data);
@@ -1463,6 +1556,13 @@ pub fn find_first_file_a(e: &mut Engine, name: Ptr, data: Ptr) -> u32 {
     if state!(e).disk.deleted.contains(&k) {
         return fail(e, ERROR_FILE_NOT_FOUND);
     }
+    // Bloque 95: un «no está» ya respondido con el disco del juego igual que ahora.
+    let cambios = state_ref!(e).disk.changes;
+    let por_cache = ausente_cacheado(&k, cambios);
+    contar_busqueda(false, por_cache.is_some());
+    if let Some(code) = por_cache {
+        return fail(e, code);
+    }
     let real = real_path(&path);
     let trailing = path.ends_with(b"\\") || path.ends_with(b"/");
     // The entry's own metadata: a link whose target is gone is still an entry of its folder.
@@ -1479,14 +1579,14 @@ pub fn find_first_file_a(e: &mut Engine, name: Ptr, data: Ptr) -> u32 {
         Err(_) if own.is_ok() => {}
         Err(_) => {
             let parent_exists = real.parent().is_some_and(|p| p.is_dir());
-            return fail(
-                e,
-                if parent_exists {
-                    ERROR_FILE_NOT_FOUND
-                } else {
-                    ERROR_PATH_NOT_FOUND
-                },
-            );
+            let code = if parent_exists {
+                ERROR_FILE_NOT_FOUND
+            } else {
+                ERROR_PATH_NOT_FOUND
+            };
+            // Bloque 95: se guarda para la próxima pregunta igual.
+            recordar_ausente(&k, cambios, code);
+            return fail(e, code);
         }
     }
     // On Windows the host's own search of the name describes the entry itself (a link with its
@@ -1513,6 +1613,7 @@ pub fn find_first_file_a(e: &mut Engine, name: Ptr, data: Ptr) -> u32 {
         Err(err) => (Err(err), false),
     };
     let Ok(meta) = own else {
+        recordar_ausente(&k, cambios, ERROR_FILE_NOT_FOUND);
         return fail(e, ERROR_FILE_NOT_FOUND);
     };
     let wanted = real.file_name().map(host_name_text).unwrap_or_default();
@@ -2258,7 +2359,156 @@ fn search_finds_with_short_names(pattern: &[u8], name: &str, shown: &str) -> boo
 /// run stops): `.` of a directory the game changed, `..` of one whose parent it changed (their
 /// times move with the changes, 7), the entry of a subdirectory whose contents it changed (not
 /// measured), a directory the game made in this run, a file of the run without an [`Entry`].
+/// Bloque 95: los «no está» de FindFirstFileA sin comodín, por ruta normalizada, con el
+/// `disk.changes` con que se respondieron. Si el juego escribió algo desde entonces, se descarta todo.
+static AUSENTES: std::sync::Mutex<Option<(u64, std::collections::HashMap<Vec<u8>, u32>)>> =
+    std::sync::Mutex::new(None);
+/// Bloque 95: búsquedas sin comodín, cuántas salieron de la caché, y con comodín.
+static BUSQUEDAS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static BUSQUEDAS_CACHE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static BUSQUEDAS_COMODIN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn ausente_cacheado(k: &[u8], cambios: u64) -> Option<u32> {
+    let guardados = AUSENTES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    match &*guardados {
+        Some((de, mapa)) if *de == cambios => mapa.get(k).copied(),
+        _ => None,
+    }
+}
+
+fn recordar_ausente(k: &[u8], cambios: u64, code: u32) {
+    let mut guardados = AUSENTES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let rehacer = match &*guardados {
+        Some((de, mapa)) => *de != cambios || mapa.len() >= 16_384,
+        None => true,
+    };
+    if rehacer {
+        *guardados = Some((cambios, std::collections::HashMap::new()));
+    }
+    if let Some((_, mapa)) = guardados.as_mut() {
+        mapa.insert(k.to_vec(), code);
+    }
+}
+
+/// Bloque 106: lo que contestó el disco del jugador por ruta normalizada (`None`: no está).
+static ATRIBUTOS: std::sync::Mutex<Option<std::collections::HashMap<Vec<u8>, Option<u32>>>> =
+    std::sync::Mutex::new(None);
+
+#[allow(dead_code)]
+fn atributo_cacheado(k: &[u8]) -> Option<Option<u32>> {
+    let g = ATRIBUTOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    g.as_ref().and_then(|m| m.get(k).copied())
+}
+
+#[allow(dead_code)]
+fn recordar_atributo(k: &[u8], respuesta: Option<u32>) {
+    let mut g = ATRIBUTOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let m = g.get_or_insert_with(std::collections::HashMap::new);
+    if m.len() >= 32_768 {
+        m.clear();
+    }
+    m.insert(k.to_vec(), respuesta);
+}
+
+/// Bloque 106: el texto de los archivos de perfil (`.ini`) por ruta, con el `disk.changes` con
+/// que se leyó: si el juego escribió algo desde entonces (también `WritePrivateProfileStringA`),
+/// se vuelve a leer.
+static PERFILES: std::sync::Mutex<Option<(u64, std::collections::HashMap<Vec<u8>, Option<std::sync::Arc<Vec<u8>>>>)>> =
+    std::sync::Mutex::new(None);
+
+/// Bloque 106: [`read_whole`] para los archivos de perfil, guardado mientras el juego no escriba.
+pub fn read_profile_cached(e: &Engine, path: &[u8]) -> Option<std::sync::Arc<Vec<u8>>> {
+    let k = key(path);
+    let cambios = state_ref!(e).disk.changes;
+    {
+        let g = PERFILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((de, m)) = &*g {
+            if *de == cambios {
+                if let Some(t) = m.get(&k) {
+                    contar_106(true, true);
+                    return t.clone();
+                }
+            }
+        }
+    }
+    let texto = read_whole(e, path).map(std::sync::Arc::new);
+    let mut g = PERFILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !matches!(&*g, Some((de, _)) if *de == cambios) {
+        *g = Some((cambios, std::collections::HashMap::new()));
+    }
+    if let Some((_, m)) = g.as_mut() {
+        m.insert(k, texto.clone());
+    }
+    contar_106(true, false);
+    texto
+}
+
+static ATRIB_N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ATRIB_CACHE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PERFIL_N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PERFIL_CACHE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Bloque 106: cuenta lecturas de perfil y atributos del disco; cada 2.000 de cualquiera de las
+/// dos, una línea en log.txt (un `append` que ignora el error).
+fn contar_106(perfil: bool, de_cache: bool) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (n, c) = if perfil { (&PERFIL_N, &PERFIL_CACHE) } else { (&ATRIB_N, &ATRIB_CACHE) };
+    if de_cache {
+        c.fetch_add(1, Relaxed);
+    }
+    let total = n.fetch_add(1, Relaxed) + 1;
+    #[cfg(target_os = "horizon")]
+    if total % 2000 == 0 {
+        let linea = format!(
+            "[engine-platform] bloque 106: lecturas de .ini {} ({} desde la caché), atributos del disco {} ({} desde la caché)\n",
+            PERFIL_N.load(Relaxed), PERFIL_CACHE.load(Relaxed), ATRIB_N.load(Relaxed), ATRIB_CACHE.load(Relaxed)
+        );
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("sdmc:/switch/nv-rs-switch/log.txt")
+        {
+            let _ = std::io::Write::write_all(&mut f, linea.as_bytes());
+        }
+    }
+    #[cfg(not(target_os = "horizon"))]
+    let _ = total;
+}
+
+/// Bloque 95: cuenta una búsqueda y, cada 2.000 sin comodín, deja una línea en log.txt (sin `std`
+/// que pueda entrar en pánico: un `append` que ignora el error, como `perf.txt`).
+fn contar_busqueda(comodin: bool, de_cache: bool) {
+    use std::sync::atomic::Ordering::Relaxed;
+    if comodin {
+        BUSQUEDAS_COMODIN.fetch_add(1, Relaxed);
+        return;
+    }
+    if de_cache {
+        BUSQUEDAS_CACHE.fetch_add(1, Relaxed);
+    }
+    let n = BUSQUEDAS.fetch_add(1, Relaxed) + 1;
+    #[cfg(target_os = "horizon")]
+    if n % 2000 == 0 {
+        let linea = format!(
+            "[engine-platform] bloque 95: FindFirstFileA sin comodín {n} ({} desde la caché de «no está»), con comodín {}\n",
+            BUSQUEDAS_CACHE.load(Relaxed),
+            BUSQUEDAS_COMODIN.load(Relaxed)
+        );
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("sdmc:/switch/nv-rs-switch/log.txt")
+        {
+            let _ = std::io::Write::write_all(&mut f, linea.as_bytes());
+        }
+    }
+    #[cfg(not(target_os = "horizon"))]
+    let _ = n;
+}
+
 fn find_first_wild(e: &mut Engine, text: &[u8], data: Ptr) -> u32 {
+    // Bloque 95: cuenta las búsquedas con comodín (para comparar con las otras).
+    contar_busqueda(true, false);
     let path = full_path(e, text);
     let shown = String::from_utf8_lossy(&path).into_owned();
     let cut = last_separator(&path)
@@ -2276,8 +2526,45 @@ fn find_first_wild(e: &mut Engine, text: &[u8], data: Ptr) -> u32 {
     #[cfg(windows)]
     let listed = listing(&real, pattern, &shown);
     // Off Windows every folder the game's folder is here (names that differ only in case).
+    // Bloque 96: el listado de la SD de esta carpeta y este patrón, si ya se hizo con el disco del
+    // juego igual que ahora.
     #[cfg(not(windows))]
-    let listed = listing_of(&real_folders(directory), pattern, &shown);
+    let listed = {
+        let cambios = state_ref!(e).disk.changes;
+        let clave = (folder.clone(), pattern.to_ascii_lowercase());
+        let guardado = {
+            let listados = LISTADOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            match &*listados {
+                Some((de, mapa)) if *de == cambios => mapa.get(&clave).cloned(),
+                _ => None,
+            }
+        };
+        match guardado {
+            Some(listado) => {
+                MEDIDAS[4].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                listado
+            }
+            None => {
+                // nv-rs-nx 7277e258: listed with the kernel lock given back (the SD card is slow
+                // and the sound thread's searches held main's platform calls 15-20 ms a frame).
+                let listado = engine_core::real_threads::without_kernel_lock_if_outermost(e, || {
+                    listing_of(&real_folders(directory), pattern, &shown)
+                });
+                let mut listados = LISTADOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let rehacer = match &*listados {
+                    Some((de, mapa)) => *de != cambios || mapa.len() >= 4_096,
+                    None => true,
+                };
+                if rehacer {
+                    *listados = Some((cambios, std::collections::HashMap::new()));
+                }
+                if let Some((_, mapa)) = listados.as_mut() {
+                    mapa.insert(clave, listado.clone());
+                }
+                listado
+            }
+        }
+    };
     let players = match listed {
         Ok(found) => found,
         Err(_) if made_here => vec![],

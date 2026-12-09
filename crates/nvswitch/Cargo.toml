@@ -1,0 +1,28 @@
+[package]
+name = "nvswitch"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "nv-rs en la Switch: el host de Horizon con el backend deko3d directo"
+
+[dependencies]
+# El backend deko3d directo, con el nombre de crate de d3d9-wgpu: el código de nv-rs no cambia.
+d3d9-wgpu = { path = "../d3d9-wgpu" }
+d3d9-stream = { path = "../d3d9-stream" }
+# El asa Horizon (NWindow) con la que se arma la superficie de deko3d.
+raw-window-handle = "=0.6.2"
+# El host del juego (crates/host): frames de main, arranque, arreglos. Lo usa nvhost.
+host = { path = "../host" }
+# Bloque 102: el latido lee si el dibujo nativo abrió alguna sección (`native_draw::ever`).
+engine-core = { path = "../engine-core" }
+
+[[bin]]
+name = "nvswitch"
+path = "src/main.rs"
+
+# El juego por el host, no sólo el camino de dibujo: `NV_DATA` elige el Data.
+[[bin]]
+name = "nvhost"
+path = "src/bin/nvhost.rs"

@@ -45,6 +45,7 @@
 
 use crate::{Engine, Ptr};
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use vorbis::{Precision, VorbisFile};
 
@@ -113,8 +114,127 @@ fn decode_ahead(e: &Engine) -> bool {
 }
 
 /// How far the worker decodes ahead of the reads (bytes not yet taken): a bound on the memory a
-/// stream read slowly holds, far above a whole voice file.
-const AHEAD_LIMIT: usize = 16 << 20;
+/// stream read slowly holds, far above a whole voice file, and eleven seconds of 16-bit stereo at
+/// 44.1 kHz (the game reads a stream a few KB a frame).
+const AHEAD_LIMIT: usize = 2 << 20;
+/// The decoder worker's stack: it decodes one `ov_read` at a time and its recursion is shallow (the
+/// game threads' 64 MiB is for translated code, not for this). The two megabytes the host gives by
+/// default came out of a heap the exterior's sounds, opened all at once, leave small: the open
+/// answered `ENOMEM` and the `expect` below killed the run.
+const DECODER_STACK: usize = 256 << 10;
+/// How many decoder workers may run at once. Each holds its stack and up to [`AHEAD_LIMIT`] of
+/// decoded bytes, and the exterior opens many sounds together (the weapon, the footsteps, the
+/// ambience, the radio). Past this many, a sound decodes inside its `ov_read`, as without the real
+/// clock, instead of taking another host thread.
+const WORKERS_MAX: usize = 4;
+/// The live decoder workers ([`WORKERS_MAX`]).
+static WORKERS: AtomicUsize = AtomicUsize::new(0);
+
+/// Bloque 136 (port a la Switch): los sonidos cortos ya decodificados, por contenido. En combate
+/// el juego vuelve a abrir y decodificar el mismo disparo o impacto cada vez (el perfil del 134:
+/// ~60 hilos `nv-vorbis-ahead` en 220 s, 25-40% de su tiempo en el candado de `malloc`). Un
+/// acierto sirve las mismas porciones que el decodificador dio la primera vez —las que
+/// [`Ahead::read`] corta—, así que `ov_read` contesta los mismos bytes y los mismos valores, sin
+/// hilo ni decodificación. La clave es el archivo entero y la precisión del x87 (la salida
+/// depende de las dos). Sólo con el reloj real (el juego corriendo), sólo archivos que terminan
+/// en 0 y de hasta [`cache::ITEM_MAX`] decodificados; descarta lo menos usado pasado el tope.
+/// `NV_SOUND_CACHE_MB` lo fija (0 lo apaga; por defecto 24).
+mod cache {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    /// Lo más grande que se guarda (decodificado): unos 6 s de 16 bits estéreo a 44,1 kHz.
+    pub(super) const ITEM_MAX: usize = 1 << 20;
+
+    struct Entry {
+        chunks: Arc<Vec<Vec<u8>>>,
+        bytes: usize,
+        used: u64,
+    }
+
+    #[derive(Default)]
+    struct State {
+        map: HashMap<u64, Entry>,
+        bytes: usize,
+        clock: u64,
+        hits: u64,
+        misses: u64,
+    }
+
+    static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+    pub(super) fn limit() -> usize {
+        static L: OnceLock<usize> = OnceLock::new();
+        *L.get_or_init(|| {
+            std::env::var("NV_SOUND_CACHE_MB").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(24) << 20
+        })
+    }
+
+    /// La clave: el largo, la precisión y el contenido (de a 8 bytes, mezcla tipo FNV).
+    pub(super) fn key(data: &[u8], precision: u8) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ (data.len() as u64).rotate_left(17) ^ u64::from(precision);
+        let mut words = data.chunks_exact(8);
+        for w in &mut words {
+            h = (h ^ u64::from_le_bytes(w.try_into().unwrap())).wrapping_mul(0x0000_0100_0000_01b3).rotate_left(23);
+        }
+        for &b in words.remainder() {
+            h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h ^ (h >> 29)
+    }
+
+    pub(super) fn get(key: u64) -> Option<Arc<Vec<Vec<u8>>>> {
+        let mut g = STATE.lock().unwrap_or_else(|p| p.into_inner());
+        let st = g.get_or_insert_with(State::default);
+        st.clock += 1;
+        let now = st.clock;
+        let found = st.map.get_mut(&key).map(|e| {
+            e.used = now;
+            Arc::clone(&e.chunks)
+        });
+        if found.is_some() { st.hits += 1 } else { st.misses += 1 }
+        let n = st.hits + st.misses;
+        if n <= 20 || n % 50 == 0 {
+            let line = format!("sonido: bloque 136: caché {} aciertos, {} fallos, {} sonidos, {:.1} MB",
+                st.hits, st.misses, st.map.len(), st.bytes as f64 / 1048576.0);
+            drop(g);
+            crate::sound_out::audout::linea(&line);
+        }
+        found
+    }
+
+    pub(super) fn put(key: u64, chunks: Vec<Vec<u8>>) {
+        let bytes: usize = chunks.iter().map(Vec::len).sum();
+        let limit = limit();
+        if bytes == 0 || bytes > ITEM_MAX || bytes > limit {
+            return;
+        }
+        let mut g = STATE.lock().unwrap_or_else(|p| p.into_inner());
+        let st = g.get_or_insert_with(State::default);
+        if st.map.contains_key(&key) {
+            return;
+        }
+        while st.bytes + bytes > limit {
+            let Some((&old, _)) = st.map.iter().min_by_key(|(_, e)| e.used) else { break };
+            if let Some(e) = st.map.remove(&old) {
+                st.bytes -= e.bytes;
+            }
+        }
+        st.clock += 1;
+        let used = st.clock;
+        st.bytes += bytes;
+        st.map.insert(key, Entry { chunks: Arc::new(chunks), bytes, used });
+    }
+}
+
+/// Bloque 136: el decodificador de un sonido servido de la caché, ya en su final.
+struct Ended;
+
+impl Pcm for Ended {
+    fn read(&mut self, _buffer: &mut [u8]) -> i64 {
+        0
+    }
+}
 /// A game thread that found nothing decoded goes on once this much is (or the stream ended), so
 /// a whole-file decode takes a few turns, not one per block.
 const AHEAD_BATCH: usize = 256 << 10;
@@ -175,6 +295,8 @@ pub(crate) struct Ahead {
     at: usize,
     /// Bytes per sample frame (2 x channels).
     frame: usize,
+    /// Bloque 136: false cuando se sirve de la caché (no hay hilo que descontar).
+    worker: bool,
 }
 
 /// What [`Ahead::read`] answers.
@@ -188,30 +310,89 @@ enum Read {
 }
 
 impl Ahead {
-    /// Starts the worker on `pcm` (`frame` bytes per sample frame). With `hold`, the worker
-    /// starts decoding only once it receives (the tests' way to catch a read waiting).
+    /// Starts the worker on `pcm` (`frame` bytes per sample frame); `Err` gives the decoder back
+    /// when there is no thread to be had (already [`WORKERS_MAX`] of them, or the host refused one).
+    /// With `hold`, the worker starts decoding only once it receives (the tests' way to catch a read
+    /// waiting).
+    fn try_start(
+        pcm: Box<dyn Pcm>,
+        frame: usize,
+        hold: Option<std::sync::mpsc::Receiver<()>>,
+    ) -> Result<Ahead, Box<dyn Pcm>> {
+        Self::try_start_keyed(pcm, frame, hold, None)
+    }
+
+    /// [`Ahead::try_start`], guardando lo decodificado en la caché del bloque 136 bajo `key`.
+    fn try_start_keyed(
+        pcm: Box<dyn Pcm>,
+        frame: usize,
+        hold: Option<std::sync::mpsc::Receiver<()>>,
+        key: Option<u64>,
+    ) -> Result<Ahead, Box<dyn Pcm>> {
+        if WORKERS.load(Ordering::Relaxed) >= WORKERS_MAX {
+            return Err(pcm);
+        }
+        let shared: Shared = Arc::default();
+        let worker = Arc::clone(&shared);
+        // El decodificador espera en la mano hasta que el hilo arranca: si el anfitrión no da el
+        // hilo, vuelve entero y la lectura decodifica adentro, sin matar la corrida.
+        let hand: Arc<Mutex<Option<Box<dyn Pcm>>>> = Arc::new(Mutex::new(Some(pcm)));
+        let giving = Arc::clone(&hand);
+        let spawned = std::thread::Builder::new()
+            .name("nv-vorbis-ahead".into())
+            .stack_size(DECODER_STACK)
+            .spawn(move || {
+                qos::thread_started();
+                let pcm = match giving.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                    Some(pcm) => pcm,
+                    None => return,
+                };
+                if let Some(hold) = hold {
+                    let _ = hold.recv();
+                }
+                decode(pcm, frame, worker, key)
+            });
+        if spawned.is_err() {
+            // El hilo no llegó a arrancar: nadie tomó la mano, así que el decodificador está ahí.
+            let pcm = hand.lock().unwrap_or_else(|p| p.into_inner()).take();
+            let pcm = pcm.expect("the decoder waited in the hand of a thread that never started");
+            return Err(pcm);
+        }
+        WORKERS.fetch_add(1, Ordering::Relaxed);
+        Ok(Ahead {
+            shared,
+            chunk: Vec::new(),
+            at: 0,
+            frame,
+            worker: true,
+        })
+    }
+
+    /// Bloque 136: un sonido de la caché: las porciones que el decodificador dio, y su final.
+    fn cached(chunks: &[Vec<u8>], frame: usize) -> Ahead {
+        let shared: Shared = Arc::default();
+        {
+            let mut q = lock(&shared);
+            for c in chunks {
+                q.queued += c.len();
+                q.events.push_back(Event::Chunk(c.clone()));
+            }
+            q.events.push_back(Event::End(0, Box::new(Ended)));
+            q.ended = true;
+        }
+        Ahead { shared, chunk: Vec::new(), at: 0, frame, worker: false }
+    }
+
+    /// [`Ahead::try_start`] for the tests, where a thread is expected.
+    #[cfg(test)]
     fn start(
         pcm: Box<dyn Pcm>,
         frame: usize,
         hold: Option<std::sync::mpsc::Receiver<()>>,
     ) -> Ahead {
-        let shared: Shared = Arc::default();
-        let worker = Arc::clone(&shared);
-        std::thread::Builder::new()
-            .name("nv-vorbis-ahead".into())
-            .spawn(move || {
-                qos::thread_started();
-                if let Some(hold) = hold {
-                    let _ = hold.recv();
-                }
-                decode(pcm, frame, worker)
-            })
-            .expect("a host thread for the sound decoder");
-        Ahead {
-            shared,
-            chunk: Vec::new(),
-            at: 0,
-            frame,
+        match Ahead::try_start(pcm, frame, hold) {
+            Ok(ahead) => ahead,
+            Err(_) => panic!("a host thread for the sound decoder"),
         }
     }
 
@@ -278,6 +459,10 @@ fn batch_ready(shared: &Shared) -> bool {
 
 impl Drop for Ahead {
     fn drop(&mut self) {
+        if !self.worker {
+            return;
+        }
+        WORKERS.fetch_sub(1, Ordering::Relaxed);
         lock(&self.shared).cancelled = true;
         self.shared.1.notify_all();
     }
@@ -285,9 +470,11 @@ impl Drop for Ahead {
 
 /// The worker: reads with room for everything ready, queueing each answer, until the end, an
 /// error, or the reads are gone; at most [`AHEAD_LIMIT`] bytes ahead of the reads.
-fn decode(mut pcm: Box<dyn Pcm>, frame: usize, shared: Shared) {
+fn decode(mut pcm: Box<dyn Pcm>, frame: usize, shared: Shared, key: Option<u64>) {
     let _gone = WorkerGone(Arc::clone(&shared));
     let mut buffer = vec![0u8; AHEAD_SAMPLES * frame];
+    // Bloque 136: copia de lo decodificado para la caché, mientras quepa.
+    let mut kept: Option<(Vec<Vec<u8>>, usize)> = key.map(|_| (Vec::new(), 0));
     loop {
         {
             let mut q = lock(&shared);
@@ -303,6 +490,14 @@ fn decode(mut pcm: Box<dyn Pcm>, frame: usize, shared: Shared) {
             n < buffer.len() as i64,
             "the sound decoder gave {n} bytes at once: more than a block can hold"
         );
+        if let Some((chunks, bytes)) = &mut kept {
+            if n > 0 && *bytes + n as usize <= cache::ITEM_MAX {
+                chunks.push(buffer[..n as usize].to_vec());
+                *bytes += n as usize;
+            } else if n > 0 {
+                kept = None;
+            }
+        }
         let mut q = lock(&shared);
         if n > 0 {
             q.queued += n as usize;
@@ -313,6 +508,9 @@ fn decode(mut pcm: Box<dyn Pcm>, frame: usize, shared: Shared) {
             q.events.push_back(Event::End(n as i32, pcm));
             drop(q);
             shared.1.notify_all();
+            if let (0, Some(key), Some((chunks, _))) = (n, key, kept) {
+                cache::put(key, chunks);
+            }
             return;
         }
         drop(q);
@@ -377,6 +575,9 @@ pub fn ov_open_callbacks(
             data.extend_from_slice(&e.mem.bytes(buffer, n));
         }
         e.mem.free(buffer);
+        // Bloque 136: la clave del contenido, antes de que el decodificador se quede con los bytes.
+        let key = (decode_ahead(e) && cache::limit() > 0)
+            .then(|| cache::key(&data, if p == Precision::Bits24 { 24 } else { 53 }));
         VorbisFile::open(data, p).map(|file| {
             let i = file.info();
             let words = [
@@ -392,8 +593,25 @@ pub fn ov_open_callbacks(
             let seekable = file.seekable();
             let total = [file.pcm_total(0), file.pcm_total(1)];
             let frame = 2 * words[1].max(1) as usize;
-            let decoder = if decode_ahead(e) {
-                Decoder::Ahead(Ahead::start(Box::new(file), frame, None))
+            let hit = key.and_then(cache::get);
+            let decoder = if let Some(chunks) = hit {
+                drop(file);
+                Decoder::Ahead(Ahead::cached(&chunks, frame))
+            } else if decode_ahead(e) {
+                match Ahead::try_start_keyed(Box::new(file), frame, None, key) {
+                    Ok(ahead) => Decoder::Ahead(ahead),
+                    Err(pcm) => {
+                        // Ya hay [`WORKERS_MAX`] decodificadores adelantados, o el anfitrión no
+                        // dio otro hilo: este archivo se decodifica dentro de `ov_read`, como sin
+                        // el reloj real, y el juego sigue. Antes el `expect` lo mataba al entrar
+                        // al exterior, que abre muchos sonidos a la vez.
+                        crate::sound_out::audout::linea(&format!(
+                            "sonido: {} decodificadores adelantados; éste va en línea",
+                            WORKERS.load(Ordering::Relaxed)
+                        ));
+                        Decoder::Inline(pcm)
+                    }
+                }
             } else {
                 Decoder::Inline(Box::new(file))
             };

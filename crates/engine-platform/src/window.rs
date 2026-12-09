@@ -123,6 +123,12 @@ pub fn message_box_a(e: &mut Engine, _owner: u32, text: Ptr, caption: Ptr, _kind
 // Platform: replaces KERNEL32.DLL ExitProcess (import)
 /// `ExitProcess(code)`: the game ending its process: the run stops.
 pub fn exit_process(_e: &mut Engine, code: u32) {
+    // Bloque 64: el juego pide terminar el proceso: queda en `log.txt` el hilo que lo pide y el
+    // estado, antes del pánico de abajo.
+    crate::log_mark(&format!(
+        "[nvhost] bloque 64: el juego pide ExitProcess({code}) (hilo 0x{:x})",
+        crate::horizon_thread_id()
+    ));
     panic!("ExitProcess({code}): the game ended its process (not provided)")
 }
 
@@ -921,8 +927,103 @@ fn take_message(e: &mut Engine, msg: Ptr, remove: u32) -> bool {
     true
 }
 
-/// `WM_MOUSEMOVE`.
+/// `WM_MOUSEMOVE`, `WM_KEYDOWN`, `WM_KEYUP`, `WM_LBUTTONDOWN`, `WM_LBUTTONUP`.
 pub const WM_MOUSEMOVE: u32 = 0x200;
+pub const WM_KEYDOWN: u32 = 0x100;
+pub const WM_KEYUP: u32 = 0x101;
+pub const WM_LBUTTONDOWN: u32 = 0x201;
+pub const WM_LBUTTONUP: u32 = 0x202;
+
+/// The virtual key of a DirectInput key code (`DIK_*`, the scan code) for the keys the pad sends
+/// ([`super::d3d9real::horizon_window`]'s `PAD_KEYS`); `None` for another one. Windows' translation
+/// of a `WM_KEYDOWN`'s `lParam` scan code gives the same `DIK_*`, so a key the game sees as a
+/// message and as keyboard state is the same key.
+fn virtual_key(dik: u8) -> Option<u32> {
+    Some(match dik {
+        0x01 => 0x1b, // `VK_ESCAPE`
+        0x02 => 0x31, // 1
+        0x03 => 0x32, // 2
+        0x04 => 0x33, // 3
+        0x05 => 0x34, // 4
+        0x0f => 0x09, // `VK_TAB`
+        0x10 => u32::from(b'Q'),
+        0x11 => u32::from(b'W'),
+        0x12 => u32::from(b'E'),
+        0x13 => u32::from(b'R'),
+        0x14 => u32::from(b'T'),
+        0x1c => 0x0d, // `VK_RETURN`
+        0x1d => 0x11, // `VK_CONTROL`
+        0x1e => u32::from(b'A'),
+        0x1f => u32::from(b'S'),
+        0x20 => u32::from(b'D'),
+        0x21 => u32::from(b'F'),
+        0x2f => u32::from(b'V'),
+        0x39 => 0x20, // `VK_SPACE`
+        0xc8 => 0x26, // `VK_UP`
+        0xcb => 0x25, // `VK_LEFT`
+        0xcd => 0x27, // `VK_RIGHT`
+        0xd0 => 0x28, // `VK_DOWN`
+        _ => return None,
+    })
+}
+
+/// A key message's `lParam`: repeat count 1, the scan code in bits 16–23 (bit 24 for an extended
+/// key), and the previous/transition bits set on a release, as Windows makes them.
+fn key_lparam(dik: u8, down: bool) -> u32 {
+    let extended = dik & 0x80 != 0;
+    let scan = u32::from(dik & 0x7f) | if extended { 0x100 } else { 0 };
+    let mut lparam = 1 | (scan << 16);
+    if extended {
+        lparam |= 1 << 24;
+    }
+    if !down {
+        lparam |= (1 << 30) | (1 << 31);
+    }
+    lparam
+}
+
+/// A key of the port's pad that went down or up (`dik`, a DirectInput code), posted to the game's
+/// queue as the `WM_KEYDOWN`/`WM_KEYUP` Windows would send its window (bloque 61): the game's
+/// procedure (`0086a0a0`) tells its menus and its console with them. The pad's key also reaches the
+/// game as DirectInput keyboard state (`dinput::key`), which is what its controls poll.
+pub fn post_key(e: &mut Engine, dik: u8, down: bool) {
+    let window = e.kernel.main_window;
+    if window == 0 {
+        return;
+    }
+    let Some(virtual_key) = virtual_key(dik) else {
+        return;
+    };
+    let message = [
+        window,
+        if down { WM_KEYDOWN } else { WM_KEYUP },
+        virtual_key,
+        key_lparam(dik, down),
+        0,
+        0,
+        0,
+    ];
+    state!(e).windows.queue.push_back(message);
+}
+
+/// The left mouse button of the port's pad going down or up, posted to the game's queue as
+/// `WM_LBUTTONDOWN`/`WM_LBUTTONUP` (bloque 61). The button also reaches the game as DirectInput
+/// mouse state (`dinput::mouse_button`); the game's menus read the click from there.
+pub fn post_mouse_button(e: &mut Engine, down: bool) {
+    let Some((window, _, _)) = mouse_window(e) else {
+        return;
+    };
+    let message = [
+        window,
+        if down { WM_LBUTTONDOWN } else { WM_LBUTTONUP },
+        if down { 1 } else { 0 },
+        0,
+        0,
+        0,
+        0,
+    ];
+    state!(e).windows.queue.push_back(message);
+}
 /// The `MK_*` bits of a mouse message's `wParam`, by DirectInput's button order (left, right,
 /// middle, X1, X2).
 const MK_BUTTONS: [u32; 5] = [0x1, 0x2, 0x10, 0x20, 0x40];
@@ -1043,7 +1144,9 @@ pub fn post_activate(e: &mut Engine, wparam: u32) {
 /// Another stops the run (none other reaches the game's procedure: the module documentation).
 pub fn def_window_proc_a(_e: &mut Engine, _window: u32, message: u32, _w: u32, _l: u32) -> u32 {
     match message {
-        WM_MOUSEMOVE => 0,
+        // `WM_MOUSEMOVE` and the pad's own messages (`post_key`, `post_mouse_button`): the default
+        // does nothing with them and answers 0, and so does this layer (bloque 61).
+        WM_MOUSEMOVE | WM_KEYDOWN | WM_KEYUP | WM_LBUTTONDOWN | WM_LBUTTONUP => 0,
         _ => panic!("DefWindowProcA of message {message:#x} is not provided"),
     }
 }
@@ -1053,10 +1156,12 @@ pub fn def_window_proc_a(_e: &mut Engine, _window: u32, message: u32, _w: u32, _
 /// queue holds no key messages: the game reads the keyboard through DirectInput).
 pub fn translate_message(e: &mut Engine, msg: Ptr) -> u32 {
     let message = e.mem.u32(msg.addr() + 4);
-    assert!(
-        !(0x100..=0x109).contains(&message),
-        "TranslateMessage of a key message is not provided"
-    );
+    // Bloque 61: the pad posts key messages (`post_key`). Windows' translation would make a
+    // `WM_CHAR` out of them, which the game's menus do not read (they go by the key state and the
+    // key messages); it answers "no character" for them instead of stopping the run.
+    if (0x100..=0x109).contains(&message) {
+        return 0;
+    }
     0
 }
 

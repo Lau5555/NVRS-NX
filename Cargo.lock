@@ -424,6 +424,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "d3d9-deko3d"
+version = "0.0.0"
+dependencies = [
+ "d3d9-stream",
+ "raw-window-handle",
+]
+
+[[package]]
 name = "d3d9-stream"
 version = "0.1.0"
 dependencies = [
@@ -442,6 +450,7 @@ dependencies = [
  "raw-window-handle",
  "raw-window-metal",
  "wgpu",
+ "wgpu_deko3d",
  "winit",
 ]
 
@@ -1240,9 +1249,7 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.191"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+version = "0.2.190"
 
 [[package]]
 name = "libloading"
@@ -1530,6 +1537,17 @@ version = "0.1.0"
 dependencies = [
  "engine-core",
  "esm",
+]
+
+[[package]]
+name = "nvswitch"
+version = "0.0.0"
+dependencies = [
+ "d3d9-stream",
+ "d3d9-wgpu",
+ "engine-core",
+ "host",
+ "raw-window-handle",
 ]
 
 [[package]]
@@ -2109,8 +2127,6 @@ checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 [[package]]
 name = "raw-window-handle"
 version = "0.6.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
 name = "raw-window-metal"
@@ -2894,6 +2910,18 @@ dependencies = [
  "raw-window-handle",
  "static_assertions",
  "web-sys",
+]
+
+[[package]]
+name = "wgpu_deko3d"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "naga",
+ "raw-window-handle",
+ "wgpu",
+ "wgpu-hal",
+ "wgpu-types",
 ]
 
 [[package]]

@@ -76,7 +76,9 @@
 use crate::abi::{AbiFn, Ret};
 use crate::engine::AddrMap;
 use crate::ptr::Ptr;
-use crate::thread_host::{RunState, Signalled, ThreadHost, MAIN_THREAD_ID};
+use crate::thread_host::{
+    anotar_pila, RunState, Signalled, ThreadHost, MAIN_THREAD_ID, STACK_KIB,
+};
 use crate::Engine;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -123,8 +125,10 @@ fn unlocked_import(name: &str) -> bool {
         || name.starts_with("D3DXPlane")
 }
 
-/// The bytes of a real game thread's OS stack, as the stepped host's coroutines have.
-const THREAD_STACK: usize = 64 << 20;
+/// The bytes of a real game thread's OS stack, as the stepped host's coroutines have (bloque 63:
+/// 64 MiB before; the Switch's split heap did not always give that, see
+/// [`crate::thread_host::STACK_KIB`]).
+const THREAD_STACK: usize = 1 << 20;
 
 fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -1512,15 +1516,37 @@ pub(crate) fn start_thread(e: &mut Engine, i: usize) {
     let t = &mut e.kernel.threads.list[i];
     t.state = RunState::Running;
     let (id, start, parameter) = (t.id, t.start, t.parameter);
-    let engine = SendEngine(Box::new(world.context(id, i)));
-    std::thread::Builder::new()
-        .name(format!("game thread {id}"))
-        .stack_size(THREAD_STACK)
-        .spawn(move || {
-            qos::thread_started();
-            run_thread(engine, world, i, start, parameter)
-        })
-        .expect("a real game thread");
+    // Bloque 63: la pila baja de 64 MiB a 1 MiB y, si el sistema no la da, se prueba con la mitad
+    // antes de rendirse, como la corrutina del host cooperativo: el `OutOfMemory` del 62 al crear
+    // una pila de 64 MiB mataba la corrida entera. El contexto del hilo se rehace en cada intento
+    // porque viaja dentro del cierre.
+    let mut intento = 0;
+    loop {
+        let kib = STACK_KIB[intento.min(STACK_KIB.len() - 1)];
+        let engine = SendEngine(Box::new(world.context(id, i)));
+        let spawned = std::thread::Builder::new()
+            .name(format!("game thread {id}"))
+            .stack_size(kib << 10)
+            .spawn(move || {
+                qos::thread_started();
+                run_thread(engine, world, i, start, parameter)
+            });
+        match spawned {
+            Ok(_) => {
+                anotar_pila(intento, kib);
+                break;
+            }
+            Err(e) => {
+                intento += 1;
+                if intento == STACK_KIB.len() {
+                    panic!(
+                        "a real game thread: {e} (ni con {} KiB)",
+                        STACK_KIB[STACK_KIB.len() - 1]
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// `ExitThread`'s unwind (no panic message: [`std::panic::resume_unwind`]).
@@ -2432,6 +2458,8 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
     // section, which then never comes free): the stop wakes the section's waiters.
     let mut stop = None;
     let mut woken = false;
+    #[cfg(target_os = "horizon")]
+    let (desde, mut avisado, mut avisado2) = (std::time::Instant::now(), false, false);
     loop {
         if ctx(e).suspend.load(Ordering::Relaxed) {
             // Suspended meanwhile: it parks without taking the section.
@@ -2456,6 +2484,28 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
             break;
         }
         if !parker.woken.load(Ordering::SeqCst) {
+            // Bloque 120 (port a la Switch): con tope de 1 s, para avisar una espera larga; el bucle
+            // vuelve a probar el dueño en cada vuelta, como tras un despertar espurio.
+            #[cfg(target_os = "horizon")]
+            {
+                std::thread::park_timeout(Duration::from_secs(1));
+                let ya = desde.elapsed().as_secs();
+                if ya >= 15 && avisado && !avisado2 {
+                    avisado2 = true;
+                    aviso_espera(&format!("[engine-core] bloque 129: segundo volcado, hilo {me} lleva {ya} s"));
+                    volcar_hilos(e, w);
+                }
+                if ya >= 5 && !avisado {
+                    avisado = true;
+                    let duenio = owner.load(Ordering::Relaxed);
+                    aviso_espera(&format!(
+                        "[engine-core] bloque 120: hilo {me} lleva {ya} s esperando la sección crítica {a:08x}; dueño hilo {duenio} (en [{}])",
+                        call_words(w, crate::thread_cpu::call_of(w.run, duenio))
+                    ));
+                    volcar_hilos(e, w);
+                }
+            }
+            #[cfg(not(target_os = "horizon"))]
             std::thread::park();
         }
     }
@@ -2504,6 +2554,126 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
     note_state(e, String::new);
     if let Some(why) = stop {
         panic!("{why}");
+    }
+}
+
+/// Bloque 120 (port a la Switch): una línea en log.txt de la SD (stderr no sirve en la consola).
+#[cfg(target_os = "horizon")]
+/// nv-rs-deko3d, bloques 126–127: qué hace cada hilo del juego que espera un objeto o duerme en
+/// racha (`Sleep` seguido, como el de un spinlock del juego traducido), con desde cuándo y su pila.
+/// El 126 lo anotaba con un texto y un candado global en cada espera, y eso cambió los tiempos lo
+/// bastante para esconder el cuelgue (0 de 14 cargas). El 127 anota sólo números, cada hilo en su
+/// casilla (atómicos `Relaxed`, sin candado ni memoria nueva); [`volcar_estados`] arma el texto
+/// recién cuando el bloque 120 ve una espera larga.
+/// Casilla: [0] tipo (0 nada, 1 objetos sin plazo, 2 objetos con plazo, 3 racha de Sleep),
+/// [1] primer handle o ms del Sleep, [2] desde (ms del proceso), [3] última vez, [4..12] pila.
+#[cfg(target_os = "horizon")]
+const CASILLAS: usize = 64;
+#[cfg(target_os = "horizon")]
+static ESTADOS: [[std::sync::atomic::AtomicU32; 12]; CASILLAS] =
+    [const { [const { std::sync::atomic::AtomicU32::new(0) }; 12] }; CASILLAS];
+#[cfg(target_os = "horizon")]
+static INICIO: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "horizon")]
+fn ms_ahora() -> u32 {
+    INICIO.get_or_init(std::time::Instant::now).elapsed().as_millis() as u32
+}
+
+/// Bloque 127: el estado del hilo `id` (sin candado; sólo lo escribe ese hilo).
+#[cfg(target_os = "horizon")]
+fn estado_pon(e: &Engine, id: u32, tipo: u32, dato: u32, desde: u32) {
+    let Some(c) = ESTADOS.get(id as usize) else { return };
+    let r = std::sync::atomic::Ordering::Relaxed;
+    c[1].store(dato, r);
+    c[2].store(desde, r);
+    c[3].store(ms_ahora(), r);
+    let n = e.call_stack.len();
+    for (k, slot) in c[4..12].iter().enumerate() {
+        let at = (n + k).checked_sub(8);
+        slot.store(at.and_then(|i| e.call_stack.get(i)).copied().unwrap_or(0), r);
+    }
+    c[0].store(tipo, r);
+}
+
+#[cfg(target_os = "horizon")]
+fn estado_quita(id: u32) {
+    if let Some(c) = ESTADOS.get(id as usize) {
+        c[0].store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Bloques 127–129: los estados anotados, la llamada y la espera al render de cada hilo registrado
+/// (128) y el estado de cada hilo según el kernel (129: corriendo, esperando, terminado...).
+#[cfg(target_os = "horizon")]
+fn volcar_hilos(e: &Engine, w: &World) {
+    volcar_estados();
+    for (t, inicio, llamada, render) in crate::thread_cpu::todos(w.run) {
+        aviso_espera(&format!(
+            "[engine-core] bloque 128: hilo {t}: inicio {inicio:08x}, en [{}], espera al render {render}",
+            call_words(w, llamada)
+        ));
+    }
+    w.kernel.lock(w);
+    let lineas: Vec<String> = e
+        .kernel
+        .threads
+        .list
+        .iter()
+        .map(|t| {
+            let mut estado = format!("{:?}", t.state);
+            estado.truncate(120);
+            format!(
+                "[engine-core] bloque 129: hilo {} (handle {:x}, inicio {:08x}): {estado}, suspendido {}",
+                t.id, t.handle, t.start, t.suspend_count
+            )
+        })
+        .collect();
+    w.kernel.unlock();
+    for l in lineas {
+        aviso_espera(&l);
+    }
+}
+
+/// Bloques 126–127: todos los estados anotados, al log.
+#[cfg(target_os = "horizon")]
+pub fn volcar_estados() {
+    let r = std::sync::atomic::Ordering::Relaxed;
+    let ahora = ms_ahora();
+    let mut lineas = Vec::new();
+    for (id, c) in ESTADOS.iter().enumerate() {
+        let tipo = c[0].load(r);
+        if tipo == 0 {
+            continue;
+        }
+        let que = match tipo {
+            1 => format!("espera objetos sin plazo (primero {:x})", c[1].load(r)),
+            2 => format!("espera objetos con plazo (primero {:x})", c[1].load(r)),
+            _ => format!("racha de Sleep({})", c[1].load(r)),
+        };
+        let pila: Vec<String> = c[4..12].iter().map(|a| a.load(r)).filter(|a| *a != 0).map(|a| format!("{a:08x}")).collect();
+        lineas.push(format!(
+            "[engine-core] bloque 127: hilo {id}: {que}, hace {} ms, última vez hace {} ms, pila [{}]",
+            ahora.wrapping_sub(c[2].load(r)),
+            ahora.wrapping_sub(c[3].load(r)),
+            pila.join(" ")
+        ));
+    }
+    aviso_espera(&format!("[engine-core] bloque 127: {} hilos anotados", lineas.len()));
+    for l in lineas {
+        aviso_espera(&l);
+    }
+}
+
+pub fn aviso_espera(linea: &str) {
+    // Bloque 129: de a uno (dos hilos que agregaban a la vez se pisaban en la SD: el volcado del
+    // 128 perdió los hilos 10–15) y además en cuelgue.txt, que no escribe nadie más.
+    static UNO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _g = UNO.lock().unwrap_or_else(|p| p.into_inner());
+    for ruta in ["sdmc:/switch/nv-rs-switch/log.txt", "sdmc:/switch/nv-rs-switch/cuelgue.txt"] {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(ruta) {
+            let _ = std::io::Write::write_all(&mut f, format!("{linea}\n").as_bytes());
+        }
     }
 }
 
@@ -2655,6 +2825,21 @@ fn try_enter_section_in_table(e: &mut Engine, section: Ptr) -> i32 {
 // Real threads: replaces KERNEL32.DLL Sleep (import)
 /// Sleeps for real (`Sleep(0)` gives the rest of the time slice up); a safe point.
 fn sleep(e: &mut Engine, ms: u32) {
+    // Bloques 126–127: una racha de `Sleep` (cada uno a menos de 20 ms del anterior), anotada en
+    // la casilla del hilo cuando pasa de 1 s (sólo números).
+    #[cfg(target_os = "horizon")]
+    {
+        thread_local! {
+            static RACHA: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) };
+        }
+        let ahora = ms_ahora();
+        let (inicio, ultimo) = RACHA.with(|r| r.get());
+        let desde = if inicio != 0 && ahora.wrapping_sub(ultimo) < 20 { inicio } else { ahora.max(1) };
+        RACHA.with(|r| r.set((desde, ahora)));
+        if ahora.wrapping_sub(desde) >= 1000 {
+            estado_pon(e, ctx(e).id, 3, ms, desde);
+        }
+    }
     let started = timed_wait().then(std::time::Instant::now);
     keeping_table_last_error(e, |e| real_sleep(ctx(e).world, ms));
     if let Some(t) = started {
@@ -2875,7 +3060,17 @@ impl ThreadHost for Real {
                 }
             }
             let me = waiter.as_ref().expect("listed above");
+            #[cfg(target_os = "horizon")]
+            estado_pon(
+                e,
+                ctx(e).id,
+                if timeout.is_some() { 2 } else { 1 },
+                handles.first().copied().unwrap_or(0),
+                ms_ahora(),
+            );
             keeping_table_last_error(e, |_| w.wait_for_objects(me, timeout));
+            #[cfg(target_os = "horizon")]
+            estado_quita(ctx(e).id);
         };
         if let Some(me) = waiter {
             guard(&w.waiters).retain(|o| !std::sync::Arc::ptr_eq(o, &me));
@@ -2916,7 +3111,52 @@ impl ThreadHost for Real {
             !crate::thread_host::on_main(e),
             "ExitThread on the main thread ends the process (not provided)"
         );
+        // nv-rs-deko3d, bloque 103: en la Switch el target es `panic-strategy: abort`, y
+        // `resume_unwind` cierra el proceso (bloque 63: el pipeline #10 moría así). El hilo
+        // termina sin desenrollar, como `Cooperative::exit`.
+        #[cfg(target_os = "horizon")]
+        salir_sin_desenrollar(e, code);
+        #[cfg(not(target_os = "horizon"))]
         std::panic::resume_unwind(Box::new(ThreadExit(code)));
+    }
+}
+
+/// nv-rs-deko3d, bloque 103: cuántos hilos del juego terminaron por [`salir_sin_desenrollar`].
+pub static SALIDAS_SIN_DESENROLLAR: AtomicU64 = AtomicU64::new(0);
+
+/// nv-rs-deko3d, bloque 103: `ExitThread` de un hilo real sin desenrollar. Hace lo que hace el final
+/// de [`run_thread`] cuando el `catch_unwind` atrapa el [`ThreadExit`] (el hilo queda `Finished` con
+/// su código, se avisa a quien lo espera y su handle queda señalado), pero desde adentro de la
+/// llamada: antes devuelve todos los tomados del lock del dispositivo y del kernel que tenía este
+/// hilo (los guardas de [`locked_call`] y [`device_call`] no van a correr su `Drop`) y sale del
+/// huésped. Después el hilo duerme para siempre: su pila no se libera, como en `Cooperative::exit`.
+#[cfg(target_os = "horizon")]
+fn salir_sin_desenrollar(e: &mut Engine, code: u32) -> ! {
+    let world = ctx(e).world;
+    let i = e.thread_index();
+    // Bloque 124: qué hilo termina así y en qué llamada estaba. El deadlock de la carga (p123-off)
+    // terminó en un spinlock cuyo dueño no esperaba nada: si es un hilo que salió por acá con el
+    // spinlock tomado (un LightLock del juego, que este camino no suelta), lo dice esta línea.
+    {
+        let me = ctx(e).id;
+        aviso_espera(&format!(
+            "[engine-core] bloque 124: hilo {me} termina sin desenrollar (código {code}) en [{}]",
+            call_words(world, crate::thread_cpu::call_of(world.run, me))
+        ));
+    }
+    world.device.release_all();
+    world.kernel.release_all();
+    world.leave_guest();
+    world.kernel.lock(world);
+    let t = &mut e.kernel.threads.list[i];
+    t.state = RunState::Finished { code };
+    let handle = t.handle;
+    crate::thread_host::signal(e);
+    object_signalled(e, handle);
+    world.kernel.unlock();
+    SALIDAS_SIN_DESENROLLAR.fetch_add(1, Ordering::Relaxed);
+    loop {
+        std::thread::park();
     }
 }
 
@@ -2967,7 +3207,10 @@ fn hang_secs(value: Option<&str>) -> Option<u64> {
 /// Whether `still` seconds without a new frame print a dump ([`watch_for_hangs`]): `secs` and `2 * secs` after the
 /// last frame, and only once main has begun a first one (the start-up before it can be long).
 fn hang_dump_due(frames: u64, still: u64, secs: u64) -> bool {
-    frames > 0 && (still == secs || still == 2 * secs)
+    // Bloque 119 (port a la Switch): pasado el arranque (más de 100 frames), que con los registros
+    // del volcado tarda más que cualquier umbral razonable y gastaba el tope de tres volcados.
+    let pasado_el_arranque = if cfg!(target_os = "horizon") { frames > 100 } else { frames > 0 };
+    pasado_el_arranque && (still == secs || still == 2 * secs)
 }
 
 /// `NV_HANG_DUMP`'s watchdog: a thread of its own that looks at main's frame count once a second and, when it has
@@ -3167,6 +3410,19 @@ pub(crate) fn dump_threads(w: &World, why: &str) {
             hex(&calls)
         ));
     }
+    // Bloque 119 (port a la Switch): stderr deja de aceptar escrituras a los pocos segundos y
+    // `eprint!` entra entonces en pánico (abort): el volcado va a su propio archivo de la SD.
+    #[cfg(target_os = "horizon")]
+    {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("sdmc:/switch/nv-rs-switch/hang-dump.txt")
+        {
+            let _ = std::io::Write::write_all(&mut f, out.as_bytes());
+        }
+    }
+    #[cfg(not(target_os = "horizon"))]
     eprint!("{out}");
 }
 
@@ -6961,6 +7217,7 @@ fn device_words(
     args: &[u32],
     direct: impl FnOnce(&mut Engine, &'static crate::native_draw::Direct) -> bool,
 ) -> Ret {
+    let _timed = crate::device_time::Timer::start();
     if crate::native_draw::ever() {
         if let Some((addr, r)) = native_ready(e, this, slot) {
             if let Some(h) = r.hooks {
@@ -7046,6 +7303,7 @@ fn device_typed(
     typed: impl FnOnce(&mut Engine, &'static DeviceWriter) -> u32,
     direct: impl FnOnce(&mut Engine, &'static crate::native_draw::Direct) -> bool,
 ) -> Ret {
+    let _timed = crate::device_time::Timer::start();
     if crate::native_draw::ever() {
         if let Some((addr, r)) = native_ready(e, this, slot) {
             if let (Some(w), Some(h)) = (r.writer, r.hooks) {

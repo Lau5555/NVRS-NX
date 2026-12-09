@@ -152,9 +152,41 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 
 /// The main thread's id (`GetCurrentThreadId` on the main thread).
 pub const MAIN_THREAD_ID: u32 = 1;
-/// The stack an OS thread gets as a game thread's coroutine (the game's code
-/// nests deeply in debug builds).
-const COROUTINE_STACK: usize = 64 << 20;
+/// The stacks a game thread's coroutine is made with, largest first (KiB). Up to the 62 the
+/// reservation was one block of 64 MiB (`COROUTINE_STACK`); on the Switch that whole block is
+/// asked from a heap the renderer and the game have already split, and the 62's intermediate run
+/// died there with `OutOfMemory` creating a coroutine (`thread_host.rs:1057`). Gamebryo's worker
+/// threads keep their frames small (a few hundred KiB at most), so 1 MiB is enough; if the system
+/// cannot give it, half of it is tried before giving up.
+pub(crate) const STACK_KIB: [usize; 3] = [1024, 512, 256];
+
+/// The stack of the game main thread's coroutine (the first of [`STACK_KIB`]).
+const MAIN_STACK: usize = STACK_KIB[0] << 10;
+
+/// Coroutines of the game's threads made so far, the KiB of the last one and how many had to be
+/// made smaller for want of memory (bloque 63: `nvhost` says them in `log.txt`).
+static CREADAS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static ULTIMA_KIB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static REDUCIDAS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Notes one coroutine made: its stack's KiB and whether it took a smaller try than the first.
+pub(crate) fn anotar_pila(intento: usize, kib: usize) {
+    CREADAS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    ULTIMA_KIB.store(kib as u32, std::sync::atomic::Ordering::Relaxed);
+    if intento > 0 {
+        REDUCIDAS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// (coroutines made, KiB of the last one, made smaller for want of memory): the game's threads, as
+/// `nvhost` writes them to `log.txt` (bloque 63).
+pub fn corrutinas() -> (u32, u32, u32) {
+    (
+        CREADAS.load(std::sync::atomic::Ordering::Relaxed),
+        ULTIMA_KIB.load(std::sync::atomic::Ordering::Relaxed),
+        REDUCIDAS.load(std::sync::atomic::Ordering::Relaxed),
+    )
+}
 
 /// What a game thread is doing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1014,47 +1046,69 @@ fn swap_context_back(e: &mut Engine, from: usize) {
 /// Makes thread `id`'s coroutine: an OS thread that waits for the baton,
 /// runs `start(parameter)` on the engine and hands back how it ended.
 fn spawn(id: u32, start: u32, parameter: u32) -> Link {
-    let (resume, resumed) = channel::<Baton>();
-    let (yields, yielded) = channel::<Yield>();
-    std::thread::Builder::new()
-        .name(format!("game thread {id}"))
-        .stack_size(COROUTINE_STACK)
-        .spawn(move || {
-            qos::thread_started();
-            let Ok(Baton(engine)) = resumed.recv() else {
-                return;
-            };
-            COROUTINE.with(|c| *c.borrow_mut() = Some((resumed, yields.clone())));
-            // SAFETY: see `Baton`.
-            let e = unsafe { &mut *engine };
-            crate::profile::holding(id);
-            load_fpu(e);
-            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                e.call(start, &[parameter]).eax
-            }));
-            let reply = match out {
-                Ok(code) => Yield::Finished(code),
-                Err(payload) => {
-                    // The functions the thread was in when it stopped, innermost first, as
-                    // for the main thread below.
-                    let path: Vec<String> = e
-                        .call_stack
-                        .iter()
-                        .rev()
-                        .take(6)
-                        .map(|a| format!("{a:08x}"))
-                        .collect();
-                    let first = panic_line(payload);
-                    if path.is_empty() {
-                        Yield::Stopped(first)
-                    } else {
-                        Yield::Stopped(format!("{first} (in {})", path.join(" < ")))
+    // Bloque 63: la pila baja de 64 MiB a 1 MiB y, si el sistema no la da, se prueba con la mitad
+    // antes de rendirse (ver [`STACK_KIB`]): un `OutOfMemory` al crear la corrutina mataba la
+    // corrida entera (el 62 lo vio una vez en `thread_host.rs:1057`). Los canales se rehacen en
+    // cada intento porque van dentro del cierre que se mueve al hilo.
+    let mut intento = 0;
+    let (resume, yielded) = loop {
+        let (resume, resumed) = channel::<Baton>();
+        let (yields, yielded) = channel::<Yield>();
+        let kib = STACK_KIB[intento.min(STACK_KIB.len() - 1)];
+        let spawned = std::thread::Builder::new()
+            .name(format!("game thread {id}"))
+            .stack_size(kib << 10)
+            .spawn(move || {
+                qos::thread_started();
+                let Ok(Baton(engine)) = resumed.recv() else {
+                    return;
+                };
+                COROUTINE.with(|c| *c.borrow_mut() = Some((resumed, yields.clone())));
+                // SAFETY: see `Baton`.
+                let e = unsafe { &mut *engine };
+                crate::profile::holding(id);
+                load_fpu(e);
+                let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    e.call(start, &[parameter]).eax
+                }));
+                let reply = match out {
+                    Ok(code) => Yield::Finished(code),
+                    Err(payload) => {
+                        // The functions the thread was in when it stopped, innermost first, as
+                        // for the main thread below.
+                        let path: Vec<String> = e
+                            .call_stack
+                            .iter()
+                            .rev()
+                            .take(6)
+                            .map(|a| format!("{a:08x}"))
+                            .collect();
+                        let first = panic_line(payload);
+                        if path.is_empty() {
+                            Yield::Stopped(first)
+                        } else {
+                            Yield::Stopped(format!("{first} (in {})", path.join(" < ")))
+                        }
                     }
+                };
+                let _ = yields.send(reply);
+            });
+        match spawned {
+            Ok(_) => {
+                anotar_pila(intento, kib);
+                break (resume, yielded);
+            }
+            Err(e) => {
+                intento += 1;
+                if intento == STACK_KIB.len() {
+                    panic!(
+                        "a game thread's coroutine: {e} (ni con {} KiB)",
+                        STACK_KIB[STACK_KIB.len() - 1]
+                    );
                 }
-            };
-            let _ = yields.send(reply);
-        })
-        .expect("a game thread's coroutine");
+            }
+        }
+    };
     Link { resume, yielded }
 }
 
@@ -1267,7 +1321,7 @@ pub fn start_main_thread(start: u32, words: Vec<u32>) -> MainThread {
     let (yields, yielded) = channel::<Yield>();
     std::thread::Builder::new()
         .name("game main thread".into())
-        .stack_size(COROUTINE_STACK)
+        .stack_size(MAIN_STACK)
         .spawn(move || {
             qos::thread_started();
             let Ok(Baton(engine)) = resumed.recv() else {

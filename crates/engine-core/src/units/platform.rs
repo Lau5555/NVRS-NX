@@ -2472,6 +2472,15 @@ fn get_system_info(e: &mut Engine, out: Ptr) {
         .map(|n| n.get())
         .unwrap_or(1)
         .min(32) as u32;
+    // Bloque 157 (Switch): `available_parallelism` da 1 en Horizon y la aplicación tiene 3 núcleos
+    // (4 con el forwarder de sphaira en «CPU Cores: 4»): el juego se cuenta 2 (sube el 1) y Havok
+    // armaba su reparto para uno. `NVSW_PROCESADORES` lo cambia (1 a 4); sin él, 3.
+    #[cfg(target_os = "horizon")]
+    let processors = std::env::var("NVSW_PROCESADORES")
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .map_or(3, |n| n.clamp(1, 4))
+        .max(processors);
     let p = out.addr();
     e.mem.set_u32(p, 0); // wProcessorArchitecture, wReserved
     e.mem.set_u32(p + 0x04, PAGE_BYTES);

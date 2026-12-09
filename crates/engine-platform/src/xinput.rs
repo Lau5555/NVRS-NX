@@ -177,10 +177,80 @@ pub fn use_system_pads(e: &mut Engine) -> String {
          own Controls settings turn the pad and its vibration off)"
             .to_string()
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    // Bloque 62: la consola tiene un mando (el de la Switch) y el juego lo lee por XInput: con esa
+    // fuente pasa a su interfaz de consola —menú, Pip-Boy e inventario con la cruceta y los
+    // sticks, sin cursor de ratón—, que es lo que el modo PC (ratón exclusivo) no dejaba hacer.
+    #[cfg(target_os = "horizon")]
+    {
+        install_system(
+            e,
+            Some((MandoConsola::default(), "el mando de la consola (XInput)")),
+            Vec::new(),
+        )
+    }
+    #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "horizon")))]
     {
         set_source(e, None);
         "nv-rs: game pads: not read on this system yet (keyboard and mouse)".to_string()
+    }
+}
+
+/// Bloque 62: el mando de la consola como un mando Xbox 360, que es el que Fallout: New Vegas lee
+/// (`XInputGetState`, import ordinal 2) para pasar a su interfaz de consola. El estado sale del
+/// mando de la Switch (`d3d9real::mando_actual`, que lo lee `d3d9real/horizon_window.rs`), ya con
+/// las máscaras y las posiciones de `XINPUT_GAMEPAD`; un solo mando, el usuario 0.
+#[derive(Default)]
+pub struct MandoConsola {
+    /// El último estado contestado y su `dwPacketNumber`, que cambia con el estado como en XInput.
+    ultimo: Option<(PadState, u32)>,
+}
+
+impl PadSource for MandoConsola {
+    fn get_state(&mut self, user: u32, state: &mut [u8; 16]) -> u32 {
+        let Some(mando) = crate::d3d9real::mando_actual().filter(|_| user == 0) else {
+            return ERROR_DEVICE_NOT_CONNECTED;
+        };
+        let leido = PadState {
+            packet: 0,
+            buttons: mando.buttons,
+            left_trigger: mando.left_trigger,
+            right_trigger: mando.right_trigger,
+            thumb_lx: mando.sticks[0],
+            thumb_ly: mando.sticks[1],
+            thumb_rx: mando.sticks[2],
+            thumb_ry: mando.sticks[3],
+        };
+        let (siguiente, packet) = match self.ultimo {
+            Some((ultimo, packet)) if ultimo.buttons == leido.buttons
+                && ultimo.left_trigger == leido.left_trigger
+                && ultimo.right_trigger == leido.right_trigger
+                && ultimo.thumb_lx == leido.thumb_lx
+                && ultimo.thumb_ly == leido.thumb_ly
+                && ultimo.thumb_rx == leido.thumb_rx
+                && ultimo.thumb_ry == leido.thumb_ry =>
+            {
+                (ultimo, packet)
+            }
+            Some((_, packet)) => (leido, packet.wrapping_add(1)),
+            None => (leido, 1),
+        };
+        let pad = PadState {
+            packet,
+            ..siguiente
+        };
+        self.ultimo = Some((pad, packet));
+        state.copy_from_slice(&pad.to_bytes());
+        crate::d3d9real::marcar_consulta_xinput(pad.buttons);
+        ERROR_SUCCESS
+    }
+
+    fn set_state(&mut self, user: u32, _vibration: &[u8; 4]) -> u32 {
+        // La vibración del mando de la consola no se mueve: el juego cree que el mando la aceptó.
+        if user == 0 {
+            ERROR_SUCCESS
+        } else {
+            ERROR_DEVICE_NOT_CONNECTED
+        }
     }
 }
 
@@ -342,6 +412,34 @@ pub fn xinput_get_state(e: &mut Engine, user: u32, state: Ptr) -> u32 {
         e.mem.write(state.addr(), &bytes);
     }
     result
+}
+
+// Platform: replaces XINPUT1_3.DLL XInputGetCapabilities (ordinal 1)
+/// `XInputGetCapabilities(user, flags, caps)`: the console's pad is a gamepad
+/// (`Type = XINPUT_DEVTYPE_GAMEPAD` 1, `SubType = XINPUT_DEVSUBTYPE_GAMEPAD` 1), with every
+/// standard button and both sticks and no force feedback, for user 0; another user is
+/// `ERROR_DEVICE_NOT_CONNECTED` and a bad argument `ERROR_BAD_ARGUMENTS`. FalloutNV.exe 1.4.0.525
+/// imports only ordinals 2 and 3 (`lib.rs`), so nothing calls this today (bloque 62): it is here
+/// for the game's own `XInputGetCapabilities` path and for a build that imports it.
+pub fn xinput_get_capabilities(e: &mut Engine, user: u32, caps: Ptr) -> u32 {
+    if user >= USERS || caps.addr() == 0 {
+        return ERROR_BAD_ARGUMENTS;
+    }
+    if user != 0 || crate::d3d9real::mando_actual().is_none() {
+        return ERROR_DEVICE_NOT_CONNECTED;
+    }
+    // `XINPUT_CAPABILITIES`: Type and SubType (a byte each), Flags (u16), then `XINPUT_GAMEPAD`
+    // (12 bytes) and `XINPUT_VIBRATION` (4): 20 bytes in all.
+    let mut bytes = [0u8; 20];
+    bytes[0] = 1; // XINPUT_DEVTYPE_GAMEPAD
+    bytes[1] = 1; // XINPUT_DEVSUBTYPE_GAMEPAD
+    let gamepad = PadState {
+        buttons: 0xf3ff,
+        ..PadState::default()
+    };
+    bytes[4..16].copy_from_slice(&gamepad.to_bytes()[4..16]);
+    e.mem.write(caps.addr(), &bytes);
+    ERROR_SUCCESS
 }
 
 // Platform: replaces XINPUT1_3.DLL XInputSetState (import by ordinal 3, slot `00fdf398`; the

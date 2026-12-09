@@ -92,6 +92,153 @@ fn threads_on(e: &Engine) -> bool {
     e.mem.u8(THREADS_ENABLED) != 0
 }
 
+// ---- One user of the rendering task threads at a time (`bMTRendering=1`) ----------------------
+//
+// The exe's rendering system (`004ea970`, one object) pairs each of its user's stages with the task
+// thread's by counting semaphore signals: `StartThreads` (`00ba2f30`) resets both counters, each
+// `SetThreadStage(0, ..)` hands the task thread one stage, each `WaitOnThreadStage(1, n)` waits until
+// it has finished `n`. That only holds with one user. With real threads two use it at once: the
+// main thread's frame (`Main::Render`, the world pass's `AddAccumTask` 0x15) and the loading menu's
+// redraw from the loading thread (`LoadingMenu::ShowChanges` `0078d080`, stages 1 to 22, under its
+// own locks but none of the main frame's). Their signals mix, the main thread's wait for stage 0x15
+// returns early, it empties its lists (`004ed900`) and the task thread walks freed nodes
+// (`AccumulateSceneList` `00b6bfc0` → `BSCullingProcess::Process` `00c4f070`, a read near 0).
+//
+// So the system has an owner: the thread whose `StartThreads` found it free, until its matching
+// `WaitForThreads` (nested pairs counted). Another thread meanwhile uses it as with the threads
+// off: its `AddAccumTask` accumulates at once on its own stack, its stage calls and its start and
+// wait do nothing. The task thread's own waits (on stage set 0) are never redirected.
+// `NVSW_MT_LOG=FILE` appends one line per refused start (a diagnostic).
+
+/// The owning thread's index + 1 (0: free) and how many starts it nests.
+static MT_OWNER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static MT_DEPTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static MT_REFUSED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn me(e: &Engine) -> usize {
+    e.thread_index() + 1
+}
+
+/// The threads are on and this thread may use them (nobody owns them, or it does).
+#[inline(always)]
+fn threads_mine(e: &Engine) -> bool {
+    if !threads_on(e) {
+        return false;
+    }
+    let owner = MT_OWNER.load(std::sync::atomic::Ordering::Acquire);
+    owner == 0 || owner == me(e)
+}
+
+/// `StartThreads`' claim: true when this thread now owns the system (first or nested start).
+fn claim(e: &Engine) -> bool {
+    use std::sync::atomic::Ordering::*;
+    let me = me(e);
+    match MT_OWNER.compare_exchange(0, me, AcqRel, Acquire) {
+        Ok(_) => {
+            MT_DEPTH.store(1, Release);
+            true
+        }
+        Err(owner) if owner == me => {
+            MT_DEPTH.fetch_add(1, AcqRel);
+            true
+        }
+        Err(owner) => {
+            let n = MT_REFUSED.fetch_add(1, Relaxed) + 1;
+            mt_log(&format!(
+                "MTRenderingSystem: game thread {} starts while thread {} owns it (refusal {n}); it renders as with bMTRendering=0",
+                me - 1,
+                owner - 1
+            ));
+            false
+        }
+    }
+}
+
+/// `WaitForThreads`' release: true when this thread owned the system (it ran the threads).
+fn release_claim(e: &Engine) -> bool {
+    use std::sync::atomic::Ordering::*;
+    if MT_OWNER.load(Acquire) != me(e) {
+        return false;
+    }
+    if MT_DEPTH.fetch_sub(1, AcqRel) <= 1 {
+        MT_DEPTH.store(0, Release);
+        MT_OWNER.store(0, Release);
+    }
+    true
+}
+
+/// How many starts were refused because another thread owned the system.
+pub fn mt_refused() -> u32 {
+    MT_REFUSED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `NVSW_MT_LOG`: each thread's stage calls between its `StartThreads` and `WaitForThreads` (`s n`
+/// a `SetThreadStage(0, n)`, `w n` a wait for the task thread's stage n, `a n` an `AddAccumTask` into
+/// task n), logged for the first frames and for any frame whose `SetThreadStage` count is not 23.
+fn trace(e: &Engine, what: &str) {
+    if std::env::var_os("NVSW_MT_LOG").is_none() {
+        return;
+    }
+    use std::collections::HashMap;
+    static SEQ: std::sync::Mutex<Option<HashMap<usize, (Vec<String>, u32)>>> =
+        std::sync::Mutex::new(None);
+    static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let me = me(e) - 1;
+    let Ok(mut g) = SEQ.lock() else { return };
+    let map = g.get_or_insert_with(HashMap::new);
+    let entry = map.entry(me).or_insert_with(|| (Vec::new(), 0));
+    if what == "start" {
+        entry.0.clear();
+        entry.1 = 0;
+        return;
+    }
+    if what == "end" {
+        let n = FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n < 40 || entry.1 != 23 {
+            let line = format!(
+                "frame {n} hilo {me}: {} avisos; {}",
+                entry.1,
+                entry.0.join(" ")
+            );
+            drop(g);
+            mt_log(&line);
+        }
+        return;
+    }
+    let owned = MT_OWNER.load(std::sync::atomic::Ordering::Acquire) == me + 1;
+    if !owned {
+        static OUTSIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if OUTSIDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 60 {
+            drop(g);
+            mt_log(&format!("hilo {me}: {what} fuera de StartThreads/WaitForThreads"));
+        }
+        return;
+    }
+    if what.starts_with("s ") {
+        entry.1 += 1;
+    }
+    if entry.0.len() < 200 {
+        entry.0.push(what.to_string());
+    }
+}
+
+fn mt_log(line: &str) {
+    use std::io::Write;
+    static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> =
+        std::sync::OnceLock::new();
+    let file = FILE.get_or_init(|| {
+        let path = std::env::var_os("NVSW_MT_LOG")?;
+        let f = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
+        Some(std::sync::Mutex::new(f))
+    });
+    if let Some(f) = file {
+        if let Ok(mut f) = f.lock() {
+            let _ = writeln!(f, "{line}");
+            let _ = f.flush();
+        }
+    }
+}
+
 /// A counted reference released: its count (+4) lowered, and at 0 its `DeleteThis` (slot 4).
 fn release(e: &mut Engine, object: u32) {
     if object != 0 && e.call(DECREMENT, &args![object + 4]).u32() == 0 {
@@ -118,9 +265,10 @@ fn assign(e: &mut Engine, slot: u32, object: u32) {
 /// each thread object (+0, +4) that exists gets its semaphore (+0x34) released once and counted
 /// (+0x30).
 pub fn start_threads(e: &mut Engine, this: Ptr) {
-    if !threads_on(e) {
+    if !threads_on(e) || !claim(e) {
         return;
     }
+    trace(e, "start");
     let t = this.addr();
     e.mem.set_u32(t + 0xc, 0);
     e.mem.set_u32(t + 0x10, 0);
@@ -138,9 +286,10 @@ pub fn start_threads(e: &mut Engine, this: Ptr) {
 /// `thiscall(system)`: with the threads on, each thread object that exists is waited for (its handle
 /// +0x40, no time-out) and counted down (+0x3c).
 pub fn wait_threads(e: &mut Engine, this: Ptr) {
-    if !threads_on(e) {
+    if !threads_on(e) || MT_OWNER.load(std::sync::atomic::Ordering::Acquire) != me(e) {
         return;
     }
+    // The threads are waited for while still owned; the claim goes after (below).
     for k in 0..2 {
         let thread = word(e, this.addr() + 4 * k);
         if thread != 0 {
@@ -149,6 +298,8 @@ pub fn wait_threads(e: &mut Engine, this: Ptr) {
             e.call(DECREMENT, &args![thread + 0x3c]);
         }
     }
+    trace(e, "end");
+    release_claim(e);
 }
 
 // Typed from 00ba3030
@@ -181,8 +332,13 @@ fn stage_holder(this: u32, thread: i32) -> u32 {
 /// threads on and `thread` below 2 (signed), that thread's stage semaphore released once and counted.
 /// The stage is not read.
 pub fn set_thread_stage(e: &mut Engine, this: Ptr, thread: i32, _stage: u32) {
-    if !threads_on(e) || thread >= 2 {
+    if !threads_mine(e) || thread >= 2 {
         return;
+    }
+    if thread == 0 {
+        trace(e, &format!("s {_stage}"));
+    } else {
+        trace(e, &format!("S{thread} {_stage}"));
     }
     let holder = stage_holder(this.addr(), thread);
     let semaphore = word(e, holder + 4);
@@ -195,8 +351,12 @@ pub fn set_thread_stage(e: &mut Engine, this: Ptr, thread: i32, _stage: u32) {
 /// 0xc + 4 * thread`, signed) reaches `stage`, wait on its stage semaphore (no time-out), count it
 /// down and the counter up.
 pub fn wait_thread_stage(e: &mut Engine, this: Ptr, thread: i32, stage: i32) {
-    if !threads_on(e) {
+    // Stage set 0 is the task thread's own wait: never redirected.
+    if !threads_on(e) || (thread != 0 && !threads_mine(e)) {
         return;
+    }
+    if thread != 0 {
+        trace(e, &format!("w {stage}"));
     }
     let counter = this.addr().wrapping_add((thread as u32).wrapping_mul(4)) + 0xc;
     let holder = stage_holder(this.addr(), thread);
@@ -231,7 +391,8 @@ pub fn add_accum_task(
     index: u32,
     last: u32,
 ) {
-    if threads_on(e) {
+    if threads_mine(e) {
+        trace(e, &format!("a {index}"));
         let task = this.addr().wrapping_add(index << 5);
         assign(e, task + 0x3c, camera);
         let frustum_slot = task + 0x40;
@@ -412,7 +573,55 @@ pub fn clear_passes(e: &mut Engine, this: Ptr) {
 /// summed. The exe adds them two at a time from a signed count of at least 2, then the odd one; a
 /// count that is negative as a signed word gives renderer 0's alone.
 pub fn group_items(e: &mut Engine, this: Ptr) -> u32 {
+    // Bloque 159 (Switch): con el dibujo en el otro hilo, esta cuenta (los ítems del grupo de
+    // refracción, +0x54) se lee sin esperarlo: el dibujo del mundo no toca ese grupo (lo dibuja
+    // después `refraction_normals`, en main). Antes, main esperaba aquí ~54 ms cada frame y el hilo
+    // de dibujo no se solapaba con nada. Apagado por defecto (NVSW_GRUPOS_SIN_ESPERA=1 lo enciende): sin esperar, el principal sólo llega a la
+    // siguiente unión (00875110, el primera persona) y una corrida leyó la dirección 0;
+    // NVSW_GRUPOS_VERIFICAR=1 espera igual y compara la cuenta de antes con la de después.
+    if engine_core::draw_thread::posted(e) && sin_espera() {
+        let antes = group_items_now(e, this);
+        if !verificar() {
+            return antes;
+        }
+        engine_core::draw_thread::finish_at(e, 0x00b6_3a90);
+        let despues = group_items_now(e, this);
+        contar_verificacion(antes, despues);
+        return despues;
+    }
     engine_core::draw_thread::finish_at(e, 0x00b6_3a90);
+    group_items_now(e, this)
+}
+
+fn sin_espera() -> bool {
+    use std::sync::OnceLock;
+    static V: OnceLock<bool> = OnceLock::new();
+    *V.get_or_init(|| std::env::var("NVSW_GRUPOS_SIN_ESPERA").is_ok_and(|v| v.trim() == "1"))
+}
+
+fn verificar() -> bool {
+    use std::sync::OnceLock;
+    static V: OnceLock<bool> = OnceLock::new();
+    *V.get_or_init(|| std::env::var("NVSW_GRUPOS_VERIFICAR").is_ok_and(|v| v.trim() == "1"))
+}
+
+fn contar_verificacion(antes: u32, despues: u32) {
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    static VECES: AtomicU64 = AtomicU64::new(0);
+    static DISTINTAS: AtomicU64 = AtomicU64::new(0);
+    let n = VECES.fetch_add(1, Relaxed) + 1;
+    let d = DISTINTAS.load(Relaxed) + u64::from(antes != despues);
+    if antes != despues {
+        DISTINTAS.store(d, Relaxed);
+    }
+    if (antes != despues && d <= 5) || n % 600 == 0 {
+        engine_core::draw_thread::decir(&format!(
+            "NV_DRAW_THREAD: bloque 159: cuenta de refracción sin esperar: {n} veces, {d} distintas (última {antes} -> {despues})"
+        ));
+    }
+}
+
+fn group_items_now(e: &mut Engine, this: Ptr) -> u32 {
     let t = this.addr();
     let count = word(e, t + BATCH_COUNT);
     let group_count = |e: &Engine, i: u32| {

@@ -919,6 +919,27 @@ pub fn fn_004aae50(e: &mut Engine, this: Ptr<BipedAnim>) {
 /// lock (`004afb80` on the loader's first object) and the part lock held,
 /// removes every slot and every buffered slot, clearing their forms.
 pub fn biped_anim_remove_all_parts(e: &mut Engine, this: Ptr<BipedAnim>) {
+    // nv-rs-deko3d, bloque 131: en la Switch, el candado de las partes antes que el del cargador.
+    // El exe toma cargador → partes; `LoadFaceGenModel` toma partes → facegen y el armado de una
+    // cabeza (`QueuedHead::Run`) facegen → cargador: con hilos reales los tres caminos cierran un
+    // círculo (p130-on-a: hilo 1 con las partes esperando facegen, hilo 14 con facegen esperando el
+    // cargador, hilo 15 con el cargador esperando las partes). Con partes → cargador todos siguen un
+    // mismo orden (partes, facegen, cargador). El cuerpo corre con los mismos dos candados tomados.
+    // `NV_ORDEN_BIPED=exe` vuelve al orden del exe.
+    #[cfg(target_os = "horizon")]
+    if !orden_del_exe() {
+        e.call(LOCK_ENTER, &args![PART_LOCK, 0u32]);
+        let loader = e.global::<u32>(MODEL_LOADER);
+        fn_004aaef0(e, Ptr::new(loader));
+        for slot in 0..SLOT_COUNT {
+            fn_004aaff0(e, this, slot, 1, Ptr::NULL);
+            fn_004ab020(e, this, buffered(this, slot), 1, Ptr::NULL);
+        }
+        let loader = e.global::<u32>(MODEL_LOADER);
+        fn_004aaf10(e, Ptr::new(loader));
+        e.call(LOCK_LEAVE, &args![PART_LOCK]);
+        return;
+    }
     let loader = e.global::<u32>(MODEL_LOADER);
     fn_004aaef0(e, Ptr::new(loader));
     e.call(LOCK_ENTER, &args![PART_LOCK, 0u32]);
@@ -929,6 +950,13 @@ pub fn biped_anim_remove_all_parts(e: &mut Engine, this: Ptr<BipedAnim>) {
     e.call(LOCK_LEAVE, &args![PART_LOCK]);
     let loader = e.global::<u32>(MODEL_LOADER);
     fn_004aaf10(e, Ptr::new(loader));
+}
+
+/// Bloque 131: `NV_ORDEN_BIPED=exe` deja el orden de candados del exe en `RemoveAllParts`.
+#[cfg(target_os = "horizon")]
+fn orden_del_exe() -> bool {
+    static EXE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *EXE.get_or_init(|| std::env::var("NV_ORDEN_BIPED").is_ok_and(|v| v.trim() == "exe"))
 }
 
 // Translated from 004aaef0 (decompiled, FalloutNV.exe 1.4.0.525)
