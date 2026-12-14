@@ -10,17 +10,36 @@
 //! height of an actor, D3DX's inverse, the arrays' element destructors and set-ups, the square root)
 //! and the imports (interlocked operations, the thread id, `Sleep`). Everything else runs translated.
 
+#[path = "typed_lifecycle/allocator.rs"]
+mod allocator;
+#[path = "typed_dispatch/forward.rs"]
+mod forward;
+/// The word the snapshot steps by.
+const WORD: u32 = 4;
+#[path = "typed_lifecycle/snapshot.rs"]
+mod snapshot;
+
+#[allow(dead_code)]
+#[path = "speedtree/crt_fixture.rs"]
+mod crt_fixture;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, Value};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::culling;
-use engine_typed::dispatch::{self, math, refs, scene};
+use engine_typed::dispatch::{self, math, misc_018, refs, scene};
+use engine_typed::main_unit;
 use engine_typed::particles;
 use engine_typed::scene::passes;
 
 // Batch 11 of the scene lane: the set-up's, the culling walk's and the scene update's small by-address
 // callees.
+// Batch unplaced-a-002: the small form functions and the string map at the start of the exe.
+#[path = "typed_dispatch/clone_pool.rs"]
+mod clone_pool;
+#[path = "typed_dispatch/form_words.rs"]
+mod form_words;
+
 #[path = "typed_dispatch/scene_frame.rs"]
 mod scene_frame;
 // Batch 10 of the scene lane: the maths, the shared helpers, `GetExtraData` and SpeedTree's leaves.
@@ -92,21 +111,7 @@ fn block(e: &mut Engine, size: u32, w: &[u32]) -> u32 {
     a
 }
 
-/// `__getptd_noexit` (`00ed1165`, in the crt family) finding `block` in the FLS slot: the getter in
-/// the TLS slot (`TlsGetValue`, which `___set_flsgetvalue`, the crt family's, reads) hands it back,
-/// and `GetLastError` and `SetLastError` keep the last error. Without a block, `__calloc_crt`
-/// (`00ed0d24`) has no memory for a new one, so the thread has no data (0).
-fn thread_data(e: &mut Engine, block: u32) {
-    const FLS_GETTER: u32 = 0x0e7f_0000;
-    e.map(0x011c_1000, 0x1000);
-    e.register(0x00fd_f094, |_, _| ret(0));
-    e.register(0x00fd_f1dc, |_, _| ret(0));
-    e.register(0x00fd_f044, |_, _| ret(FLS_GETTER));
-    e.register_double(FLS_GETTER, move |_, _| ret(block));
-    if block == 0 {
-        e.register(0x00ed_0d24, |_, _| ret(0));
-    }
-}
+use crt_fixture::thread_data;
 
 /// The exe's data these functions read, and the stand-ins.
 fn stand_ins(e: &mut Engine) {
@@ -172,7 +177,7 @@ fn stand_ins(e: &mut Engine) {
     for slot in (0..0x20).step_by(4) {
         e.mem.set_u32(0x0106_b1a4 + slot, VT_FN + slot);
     }
-    e.register(0x0040_fca0, |e, a| {
+    e.register(0x00fd_f104, |e, a| {
         // The other owner gives the lock back after a sleep; with `LOG + 0x3ff4` set, only after a
         // `Sleep(1)`, which comes after 10,000 tries (the calls compare in the harness's own log).
         if e.mem.u32(LOG + 0x3ff4) == 0 || a[0] == 1 {
@@ -412,32 +417,6 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0043_b560, &[0x0043_b5b0, 0x0043_b5f0, 0x0043_b5d0]),
     (0x0043_b5b0, &[0x0043_b5d0]),
     (0x0043_b5f0, &[0x0043_b5d0]),
-    (0x004e_ff50, &[0x004f_0000]),
-    // The scene family: what reaches the controllers or `NiNode`'s pass.
-    (0x00a5_9f90, &[0x004f_0000]),
-    (0x00b4_ded0, &[0x004f_0000]),
-    (0x00c1_ad90, &[0x004f_0000]),
-    (0x00a5_9c60, &[0x004f_0000]),
-    (0x00a5_dd70, &[0x004f_0000]),
-    (0x00a5_ded0, &[0x004f_0000]),
-    (0x00a5_9fd0, &[0x004f_0000]),
-    (0x00a5_e1f0, &[0x004f_0000]),
-    (0x00a5_e280, &[0x004f_0000]),
-    (0x00a5_a030, &[0x004f_0000]),
-    (0x00a7_da80, &[0x004f_0000]),
-    (0x00a7_dae0, &[0x004f_0000]),
-    (0x00a7_dab0, &[0x004f_0000]),
-    (0x00b4_ea20, &[0x004f_0000]),
-    (0x00a5_9cc0, &[0x004f_0000]),
-    // BSMasterParticleSystem's three passes reach `NiNode`'s.
-    (0x00c5_e350, &[0x004f_0000]),
-    (0x00c5_e3d0, &[0x004f_0000]),
-    (0x00c5_e450, &[0x004f_0000]),
-    (0x00c1_af20, &[0x004f_0000]),
-    (0x00c3_a5b0, &[0x004f_0000]),
-    (0x00c4_4e40, &[0x004f_0000]),
-    (0x00c4_4e70, &[0x004f_0000]),
-    (0x00c4_4ea0, &[0x004f_0000]),
     (0x004b_5fc0, &[0x004b_5ff0, 0x004b_6100]),
     (0x004b_5ff0, &[0x004b_6100]),
     (0x004c_8f30, &[0x004b_ffb0, 0x004b_fba0]),
@@ -1633,6 +1612,8 @@ fn in_frustum() {
         scene::in_frustum(Ptr<_>, Ptr<_>) -> bool
     ))
     .common(0x004b_5ff0)
+    .goes_by_address(&[0x0045_c620])
+    .goes_by_address(&[0x00a7_55d0])
     .inputs(&inputs(&[&FRUSTUM, &[Input::Flag]]))
     .setup(|e, case| {
         stand_ins(e);
@@ -1654,6 +1635,8 @@ fn bound_in_frustum() {
         scene::bound_in_frustum(Ptr<_>, Ptr<_>) -> bool
     ))
     .common(0x004b_5fc0)
+    .goes_by_address(&[0x0045_c620])
+    .goes_by_address(&[0x00a7_55d0])
     .inputs(&inputs(&[&FRUSTUM, &[Input::Flag]]))
     .setup(|e, case| {
         stand_ins(e);
@@ -2031,6 +2014,7 @@ fn item_count() {
             stand_ins(e);
             vec![inventory(e, case), case.word(0)]
         })
+        .goes_by_address(&[0x0048_2a90])
         .run()
         .assert_same();
 }
@@ -2115,6 +2099,7 @@ fn location_on_reference() {
     .inputs(&ACTOR)
     .max_cases(128)
     .setup(location_words)
+    .goes_by_address(&[0x0057_b0a0])
     .run()
     .assert_same();
     // Under the main thread's, as play has the floats ([`play`]): the ceiling and the rise are a
@@ -2130,6 +2115,7 @@ fn location_on_reference() {
     .inputs(&ACTOR)
     .max_cases(128)
     .setup(|e, case| location_words(e, &folded(case, play)))
+    .goes_by_address(&[0x0057_b0a0])
     .run();
     println!("location_on_reference on the main thread: {report}");
     report.assert_same();
@@ -2294,6 +2280,7 @@ fn word_cc() {
 fn array_clear() {
     Diff::new(entry!(0x0084_54f0, refs::array_clear(Ptr<_>, u8)))
         .common(0x0084_54f0)
+        .goes_by_address(&[0x0072_ba80])
         .inputs(&[Input::Of(&[0x40, 0]), Input::Of(&[1, 0, 0x100])])
         .setup(|e, case| {
             stand_ins(e);
@@ -2323,6 +2310,7 @@ fn order_array_new() {
 fn info_array_drop() {
     Diff::new(entry!(0x0069_af10, refs::info_array_drop(Ptr<_>) -> Ptr<_>))
         .common(0x0069_af10)
+        .goes_by_address(&[0x0072_ba80])
         .inputs(&[Input::Of(&[0x40, 0])])
         .setup(|e, case| {
             stand_ins(e);
@@ -2348,9 +2336,10 @@ fn extra_kind() {
 // both share would pass them. These check the three sums the batch's translation fixes are about
 // against values worked out by hand from the x87's rules: under 24-bit precision each `FADD` and `FMUL`
 // rounds to 24 bits (ties to even) before the next, under 53-bit to 53 bits, and `FSTP` to a float.
-// The typed versions are native maths (`f64` locals rounded where the exe stores a float): they give
-// the 53-bit results under both control words, one ulp from the exe's on the main thread here, where
-// the float rule accepts it (ADR-0014). The engine has the translations only
+// `rotate` keeps the active precision for each product and sum (`FMUL` and `FADDP` from 004b450c to
+// 004b4591), so it gives the exe's results under both control words. `multiply` is native maths
+// (`f64` locals rounded where the exe stores a float): it gives the 53-bit results under both, one
+// ulp from the exe's on the main thread here, where the float rule accepts it (ADR-0014). The engine has the translations only
 // ([`Engine::new_untyped_for_test`]): with the family on, as it is by default, a call by address would
 // reach the typed version.
 
@@ -2417,7 +2406,7 @@ fn rotate_at_24_bits_rounds_each_sum() {
             math::rotate(e, Ptr::new(m), Ptr::new(out), Ptr::new(v));
             e.mem.u32(out)
         });
-        assert_eq!(got, ONE + 1, "typed, control word {word:04x}");
+        assert_eq!(got, expected, "typed, control word {word:04x}");
     }
 }
 
@@ -2510,7 +2499,7 @@ fn lock_sleeps_a_millisecond_after_ten_thousand_tries() {
         let mut e = Engine::new_untyped_for_test();
         stand_ins(&mut e);
         // `Sleep`: counts by its argument; the owner lets go at a `Sleep(1)`.
-        e.register(0x0040_fca0, |e, a| {
+        e.register(0x00fd_f104, |e, a| {
             let at = LOG + 0x3f00 + 4 * a[0].min(1);
             e.mem.set_u32(at, e.mem.u32(at) + 1);
             if a[0] == 1 {
@@ -3119,17 +3108,6 @@ fn queue_world(e: &mut Engine) {
         log(e, 0x1f00, a[0]);
         ret(a[0])
     });
-    e.register(0x004e_e8a0, |e, a| {
-        log(e, 0xe8a0, e.mem.u32(a[0]));
-        let next = e.mem.u32(a[0] + 4);
-        if next != 0 {
-            let (item, after) = (e.mem.u32(next), e.mem.u32(next + 4));
-            words(e, a[0], &[item, after]);
-        } else {
-            e.mem.set_u32(a[0], 0);
-        }
-        ret(0)
-    });
     e.register(0x0054_a070, |e, a| {
         log(e, 0xa070, a[1]);
         ret(0)
@@ -3181,6 +3159,8 @@ fn scene_run_queued() {
     .common(0x0055_2570)
     // `FindReferenceFor3D`'s step to a node's parent: the AI family's getter, by address.
     .goes_by_address(&[0x0096_11e0])
+    // `RemoveHead`'s translation calls these two plainly; its native version types them.
+    .goes_by_address(&[0x0040_1030, 0x006e_5cc0])
     .inputs(&[
         Input::Of(&[0, 1, 2]),
         Input::Of(&[0, 1, 2]),
@@ -4717,11 +4697,13 @@ fn master_walk_world(e: &mut Engine, case: &Case) -> Vec<u32> {
 /// family: the child block's free, the property list's `RemoveAll`, `NiObjectNET`'s body, and
 /// `NiNode`'s vtable.
 fn master_frees(e: &mut Engine) {
-    e.register(0x00aa_1070, |e, a| {
-        log(e, 0x1070, a[0]);
-        ret(e.mem.alloc(a[0].max(4)))
+    allocator::install(e, |e, a| {
+        let size = allocator::size(e, a);
+        log(e, 0x1070, size);
+        ret(e.mem.alloc(size.max(4)))
     });
-    e.register(0x00aa_10f0, logged_free::<0x10f0>);
+    ni_allocator::install(e);
+    e.register(ni_allocator::FREE, |e, a| logged_free::<0x10f0>(e, &a[1..]));
     e.register(0x00aa_4060, logged_free::<0x4060>);
     e.register(0x00aa_1460, logged_free::<0x1460>);
     e.register(0x004b_0220, logged_free::<0x0220>);
@@ -4802,8 +4784,10 @@ fn master_destructors() {
         engine_typed::scene::master::destruct(Ptr<_>)
     ))
     .master(0x00c5_db90)
+    .goes_by_address(&[0x004b_0220])
     .inputs(&CHILDREN[..1])
     .setup(move |e, case| vec![world(e, case)])
+    .goes_by_address(&[0x004a_4650])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -4811,9 +4795,736 @@ fn master_destructors() {
         engine_typed::scene::master::delete(Ptr<_>, u32) -> Ptr<_>
     ))
     .master(0x00c5_eb20)
+    .goes_by_address(&[0x004b_0220])
     .inputs(&[CHILDREN[0], Input::Of(&[0, 1, 3])])
     .setup(move |e, case| vec![world(e, case), case.word(1)])
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x004a_4650])
     .run()
     .assert_same();
 }
+
+// ---- misc-018: the array adds, the calendar, the game settings and a folded identity ----
+
+/// The array `Add`s read the 16-bit count at `+0xa` and pass it to their instance's set-at-grow.
+#[test]
+fn misc_018_array_adds() {
+    let add = |callee: u32| {
+        move |e: &mut Engine, case: &Case| {
+            e.register_double(callee, |_, a| ret(a[1]));
+            let this = e.mem.alloc(0x10);
+            e.mem.set_u16(this + 0xa, case.word(0) as u16);
+            vec![this, case.word(1)]
+        }
+    };
+    Diff::new(entry!(
+        0x0086_93c0,
+        misc_018::fn_008693c0(Ptr<_>, u32) -> u32
+    ))
+    .family(&dispatch::DISPATCH)
+    .goes_by_address(&[0x0086_9640])
+    .inputs(&[Input::Word, Input::Word])
+    .max_cases(16)
+    .setup(add(0x0086_9640))
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x0086_93f0,
+        misc_018::fn_008693f0(Ptr<_>, u32) -> u32
+    ))
+    .family(&dispatch::DISPATCH)
+    .goes_by_address(&[0x0086_9680])
+    .inputs(&[Input::Word, Input::Word])
+    .max_cases(16)
+    .setup(add(0x0086_9680))
+    .run()
+    .assert_same();
+}
+
+/// The calendar's getters: a days-passed global (or none), the two double constants, the floor
+/// helper, the weekday table and the setting string.
+#[test]
+fn misc_018_calendar() {
+    let world = |e: &mut Engine, case: &Case| {
+        let global = e.mem.alloc(0x28);
+        e.mem.set_f32(global + 0x24, case.f32(0));
+        let calendar = e.mem.alloc(0x20);
+        if case.word(1) & 1 != 0 {
+            e.mem.set_u32(calendar + 0x10, global);
+        }
+        e.register_double(0x0052_6ac0, |e, a| e.mem.f32(a[0] + 0x24).into_ret());
+        e.map(0x0103_56d8, 8);
+        e.mem.set_f64(0x0103_56d8, 24.0);
+        e.map(0x0101_2638, 8);
+        e.mem.set_f64(0x0101_2638, 60.0);
+        e.register_double(0x0040_6cc0, |_, a| f32::from_bits(a[0]).floor().into_ret());
+        e.map(0x0118_95b8, 28);
+        for day in 0..7u32 {
+            e.mem.set_u32(0x0118_95b8 + 4 * day, 0x0900_0000 + day);
+        }
+        e.register_double(0x0040_3df0, |_, a| ret(a[0] + 0x100));
+        vec![calendar]
+    };
+    let inputs = &[Input::F32, Input::Flag];
+    Diff::new(entry!(0x0086_7de0, misc_018::fn_00867de0(Ptr<_>) -> u32))
+        .family(&dispatch::DISPATCH)
+        .inputs(inputs)
+        .max_cases(16)
+        .setup(world)
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0086_7e30, misc_018::fn_00867e30(Ptr<_>) -> u32))
+        .family(&dispatch::DISPATCH)
+        .other_threads()
+        .goes_by_address(&[0x0040_6cc0])
+        .inputs(inputs)
+        .max_cases(16)
+        .setup(world)
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0086_7ea0, misc_018::fn_00867ea0(Ptr<_>) -> f32))
+        .family(&dispatch::DISPATCH)
+        .other_threads()
+        .inputs(inputs)
+        .max_cases(16)
+        .setup(world)
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0086_7ef0, misc_018::fn_00867ef0(Ptr<_>) -> u32))
+        .family(&dispatch::DISPATCH)
+        .inputs(inputs)
+        .max_cases(16)
+        .setup(world)
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0086_7f10, misc_018::fn_00867f10(Ptr<_>) -> u32))
+        .family(&dispatch::DISPATCH)
+        .goes_by_address(&[0x0040_3df0])
+        .inputs(inputs)
+        .max_cases(16)
+        .setup(world)
+        .run()
+        .assert_same();
+}
+
+/// The `NiTArray` set-at-grow: it grows only past the size, with the growth step.
+#[test]
+fn misc_018_set_at_grow() {
+    Diff::new(entry!(
+        0x0047_0000,
+        misc_018::ni_t_array_set_at_grow(Ptr<_>, u32, u32) -> u32
+    ))
+    .family(&dispatch::DISPATCH)
+    .goes_by_address(&[0x0096_ae90])
+    .inputs(&[Input::Word, Input::Word])
+    .max_cases(16)
+    .setup(|e, case| {
+        e.register_double(0x0096_ad30, |_, _| Ret::default());
+        e.register_double(0x0096_ae90, |_, _| Ret::default());
+        let this = e.mem.alloc(0x10);
+        e.mem.set_u16(this + 8, (case.word(0) & 7) as u16);
+        e.mem.set_u16(this + 0xe, (case.word(1) & 3) as u16);
+        vec![this, case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The setting collection's file word: kept, cleared, tested, reset.
+#[test]
+fn misc_018_setting_file_word() {
+    Diff::new(entry!(0x004f_8a60, misc_018::fn_004f8a60(Ptr<_>, u32)))
+        .family(&dispatch::DISPATCH)
+        .inputs(&[Input::Word])
+        .max_cases(16)
+        .setup(|e, case| {
+            e.register_double(0x004f_8ac0, |_, _| Ret::default());
+            vec![e.mem.alloc(0x110), case.word(0)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x004f_89a0,
+        misc_018::game_setting_collection_close(Ptr<_>) -> bool
+    ))
+    .family(&dispatch::DISPATCH)
+    .inputs(&[Input::Word])
+    .max_cases(8)
+    .setup(|e, case| {
+        let this = e.mem.alloc(0x110);
+        e.mem.set_u32(this + 0x108, case.word(0));
+        vec![this]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x004f_8980,
+        misc_018::fn_004f8980(Ptr<_>, u32) -> bool
+    ))
+    .family(&dispatch::DISPATCH)
+    .inputs(&[Input::Word, Input::Word])
+    .max_cases(16)
+    .setup(|e, case| {
+        let this = e.mem.alloc(0x110);
+        e.mem.set_u32(this + 0x108, case.word(0));
+        vec![this, case.word(1)]
+    })
+    .run()
+    .assert_same();
+    // 00c33090 runs: it maps the name's first letter (`MOVSX` at 00c330a6, less 0x53, bound 0x22 at
+    // 00c330b5) through its jump table at 00c330c5; a null name answers 9 and any other letter 9.
+    const NAMES: usize = SETTING_TYPE_LETTERS.len() + 1;
+    let indexes: Vec<u32> = (0..NAMES as u32).collect();
+    let indexes: &'static [u32] = indexes.leak();
+    Diff::new(entry!(0x004f_8940, misc_018::fn_004f8940(Ptr<_>) -> u32))
+        .family(&dispatch::DISPATCH)
+        .inputs(&[Input::Of(indexes)])
+        .setup(|e, case| {
+            let this = e.mem.alloc(0x10);
+            let name = SETTING_TYPE_LETTERS
+                .get(case.word(0) as usize)
+                .map_or(0, |&letter| setting_name(e, letter));
+            e.mem.set_u32(this + 8, name);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+/// First letters of setting names, one per answer of 00c33090: 's' and 'S' (6), 'a' (8), 'b' (0),
+/// 'c' (1), 'f' (5), 'h' (2), 'i' (3), 'r' (7), 'u' (4); the default (9) through the table ('e',
+/// 'Z'), below its range (' ') and above it ('v').
+const SETTING_TYPE_LETTERS: &[u8] = b"SsabcfhirueZ v";
+/// Names that reach each `ReadSetting` type branch: 'i' (3) and 'f' (5) read the chunk data, 's' (6)
+/// reads a string, 'b' (0) reads nothing.
+const READ_SETTING_LETTERS: &[u8] = b"ifsb";
+
+/// A setting name in memory: its first letter, then the terminator.
+fn setting_name(e: &mut Engine, letter: u8) -> u32 {
+    let name = e.mem.alloc(2);
+    e.mem.set_u8(name, letter);
+    e.mem.set_u8(name + 1, 0);
+    name
+}
+
+/// `ReadSetting`: a file or none, the `DATA` chunk or another, each setting type.
+#[test]
+fn misc_018_read_setting() {
+    let world = |e: &mut Engine, case: &Case| {
+        let chunk = case.word(1);
+        let kind = case.word(2);
+        e.register_double(0x0047_26f0, |_, _| Ret::default());
+        e.register_double(0x0047_26b0, move |_, _| {
+            if chunk & 1 != 0 {
+                0x4154_4144u32
+            } else {
+                0x4c4c_554eu32
+            }
+            .into_ret()
+        });
+        e.register_double(0x0047_27f0, |_, _| 1u32.into_ret());
+        e.register_double(0x0040_1660, |_, _| 0x20u32.into_ret());
+        e.register_double(0x0047_2890, |e, a| {
+            e.mem.set_cstr(a[1], b"text");
+            1u32.into_ret()
+        });
+        // The setting's string set (`00c33170`, native) takes its block from the memory manager.
+        e.register_double(0x00aa_3e40, |e, a| e.mem.alloc(a[1].max(4)).into_ret());
+        let this = e.mem.alloc(0x110);
+        if case.word(0) & 1 != 0 {
+            e.mem.set_u32(this + 0x108, 0x5000);
+        }
+        let setting = e.mem.alloc(0xc);
+        let name = setting_name(e, READ_SETTING_LETTERS[kind as usize]);
+        e.mem.set_u32(setting + 8, name);
+        vec![this, setting]
+    };
+    Diff::new(entry!(
+        0x004f_8860,
+        misc_018::game_setting_collection_read_setting(Ptr<_>, Ptr<_>) -> u8
+    ))
+    .family(&dispatch::DISPATCH)
+    .goes_by_address(&[0x0040_1660, 0x0047_26b0, 0x0047_26f0])
+    .inputs(&[Input::Flag, Input::Flag, Input::Of(&[0, 1, 2, 3])])
+    .setup(world)
+    .goes_by_address(&[0x00ec_6130, 0x00ec_6370, 0x00ec_65a6])
+    .run()
+    .assert_same();
+}
+
+/// `ReadSetting_ov2`: a found setting is read through the vtable, then the done slot runs.
+#[test]
+fn misc_018_read_setting_ov2() {
+    Diff::new(entry!(
+        0x004f_89c0,
+        misc_018::game_setting_collection_read_setting_ov2(Ptr<_>, u32, u32) -> u8
+    ))
+    .family(&dispatch::DISPATCH)
+    .goes_by_address(&[0x0046_4f30])
+    .inputs(&[Input::Word, Input::Word])
+    .max_cases(16)
+    .setup(|e, case| {
+        e.register_double(0x004f_8ac0, |_, _| Ret::default());
+        e.register_double(0x0046_4f30, |_, a| a[0].into_ret());
+        e.register_double(0x004f_8a30, move |_, a| {
+            if a[1] & 1 != 0 { 0x4440u32 } else { 0 }.into_ret()
+        });
+        let vtable = e.mem.alloc(0x20);
+        e.mem.set_u32(vtable + 0x14, 0x0123_9000);
+        e.mem.set_u32(vtable + 0x1c, 0x0123_9010);
+        e.register_double(0x0123_9000, |_, _| 1u32.into_ret());
+        e.register_double(0x0123_9010, |_, _| Ret::default());
+        let this = e.mem.alloc(0x110);
+        e.mem.set_u32(this, vtable);
+        vec![this, case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `GetViewerStrings`: the title and the total, each added through its stack word.
+#[test]
+fn misc_018_get_viewer_strings() {
+    Diff::new(entry!(
+        0x004f_8800,
+        misc_018::game_setting_collection_get_viewer_strings(Ptr<_>, u32) -> u32
+    ))
+    .family(&dispatch::DISPATCH)
+    .goes_by_address(&[0x0096_a610])
+    .inputs(&[Input::Word])
+    .max_cases(8)
+    .setup(|e, _| {
+        e.register_double(0x00a7_d330, |_, a| (a[0] + 1).into_ret());
+        e.register_double(0x00a7_d510, |_, a| (a[0] + a[1]).into_ret());
+        e.register_double(0x0040_4fd0, |_, _| 0x30u32.into_ret());
+        e.register_double(0x0096_a610, |e, a| {
+            let string = e.mem.u32(a[1]);
+            let n = e.mem.u32(a[0]);
+            e.mem.set_u32(a[0] + 4 + n * 4, string);
+            e.mem.set_u32(a[0], n + 1);
+            Ret::default()
+        });
+        vec![e.mem.alloc(0x110), e.mem.alloc(0x10)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The folded identity body answers its word.
+#[test]
+fn misc_018_folded_identity() {
+    Diff::new(entry!(
+        0x00dc_1660,
+        misc_018::fn_00dc1660(Ptr<_>, u32) -> u32
+    ))
+    .family(&dispatch::DISPATCH)
+    .inputs(&[Input::Word, Input::Word])
+    .max_cases(16)
+    .setup(|e, case| vec![e.mem.alloc(4), case.word(0)])
+    .run()
+    .assert_same();
+}
+
+// ---- misc-018: the scene graph's constructor, RTTI, destructors and far distance ----
+
+/// The scene graph: the base constructor, the RTTI, the deleting destructor and the destructor.
+#[test]
+fn misc_018_scene_graph() {
+    Diff::new(entry!(
+        0x0087_8610,
+        misc_018::scene_graph_construct(Ptr<_>, u32, u8, u32) -> Ptr<_>
+    ))
+    .family(&dispatch::DISPATCH)
+    .inputs(&[Input::Word, Input::Word, Input::Word])
+    .max_cases(16)
+    .setup(|e, c| {
+        e.register_double(0x00c5_17b0, |_, _| Ret::default());
+        vec![e.mem.alloc(0xc0), c.word(0), c.word(1), c.word(2)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x0087_8640,
+        misc_018::scene_graph_get_rtti(Ptr<_>) -> u32
+    ))
+    .family(&dispatch::DISPATCH)
+    .inputs(&[Input::Word])
+    .setup(|e, _| vec![e.mem.alloc(0xc0)])
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x0087_8650,
+        misc_018::scene_graph_scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .family(&dispatch::DISPATCH)
+    .goes_by_address(&[0x00aa_1460])
+    .inputs(&[Input::Word, Input::Word])
+    .max_cases(16)
+    .setup(|e, c| {
+        e.register_double(0x00c5_1df0, |_, _| Ret::default());
+        e.register_double(0x00aa_1460, |_, _| Ret::default());
+        vec![e.mem.alloc(0xc0), c.word(0)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(0x0087_8690, misc_018::fn_00878690(Ptr<_>)))
+        .family(&dispatch::DISPATCH)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            e.register_double(0x00c5_1df0, |_, _| Ret::default());
+            vec![e.mem.alloc(0xc0)]
+        })
+        .run()
+        .assert_same();
+}
+
+// ---- misc-018: the seen bits and the interior seen-data sections ----
+
+/// The seen-data globals: square size 256, 256 bits, FLT_MAX, the page of 60.
+fn m18_seen_world(e: &mut Engine) {
+    e.map(0x011a_3000, 0x1000);
+    e.set_global(0x011a_31e8, 256.0f32);
+    e.set_global(0x011a_31ec, 0x100u32);
+    e.map(0x0101_6000, 0x1000);
+    e.set_global(0x0101_6970, f32::MAX);
+}
+
+/// The bit indices the seen-bits tests try: within the 0x20 bytes of bits.
+const M18_BITS: Input = Input::Of(&[0, 1, 31, 32, 33, 34, 35, 0xff, 0x100]);
+
+/// The seen bits' word and bit: read, set and cleared.
+#[test]
+fn misc_018_seen_bits() {
+    Diff::new(entry!(0x0087_99c0, misc_018::seen_data_is_seen_bit_true(Ptr, u32, u32) -> bool))
+        .family(&dispatch::DISPATCH)
+        .inputs(&[Input::Word, M18_BITS, M18_BITS])
+        .max_cases(16)
+        .setup(|e, c| {
+            let this = e.mem.alloc(0x24);
+            e.mem.set_u32(this + 4, c.word(0));
+            e.mem.set_u32(this + 8, c.word(1));
+            vec![this, c.word(1), c.word(2)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0087_99f0, misc_018::seen_data_is_seen_bit_true_ov2(Ptr, u32) -> bool))
+        .family(&dispatch::DISPATCH)
+        .inputs(&[Input::Word, M18_BITS])
+        .max_cases(16)
+        .setup(|e, c| {
+            let this = e.mem.alloc(0x24);
+            e.mem.set_u32(this + 4, c.word(0));
+            vec![this, c.word(1)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0087_9a40, misc_018::fn_00879a40(Ptr, u32, u8) -> bool))
+        .family(&dispatch::DISPATCH)
+        .inputs(&[Input::Word, M18_BITS, Input::Flag])
+        .max_cases(16)
+        .setup(|e, c| {
+            let this = e.mem.alloc(0x24);
+            e.mem.set_u32(this + 4, c.word(0));
+            vec![this, c.word(1), c.word(2)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x0087_9970,
+        misc_018::seen_data_scalar_deleting_destructor(Ptr, u32) -> Ptr<_>
+    ))
+    .family(&dispatch::DISPATCH)
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Word, Input::Word])
+    .max_cases(8)
+    .setup(|e, c| {
+        e.register_double(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x24), c.word(0)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(0x0087_99a0, misc_018::fn_008799a0(Ptr)))
+        .family(&dispatch::DISPATCH)
+        .inputs(&[Input::Word])
+        .setup(|e, _| vec![e.mem.alloc(0x24)])
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0087_a030, misc_018::fn_0087a030(Ptr, u32) -> u16))
+        .family(&dispatch::DISPATCH)
+        .inputs(&[Input::Word, Input::Word])
+        .setup(|e, _| vec![e.mem.alloc(0x2c), 0])
+        .run()
+        .assert_same();
+}
+
+/// The near-piece marking loop, the square size and the bit point.
+#[test]
+fn misc_018_seen_geometry() {
+    Diff::new(entry!(0x0087_9bb0, misc_018::fn_00879bb0() -> f32))
+        .family(&dispatch::DISPATCH)
+        .inputs(&[])
+        .setup(|e, _| {
+            m18_seen_world(e);
+            let value = e.mem.alloc(4);
+            e.mem.set_f32(value, 512.0);
+            e.register_double(0x0040_3e20, move |_, _| ret(value));
+            vec![]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0087_9bd0, misc_018::fn_00879bd0(u32, u32)))
+        .family(&dispatch::DISPATCH)
+        .family(&leaf::LEAVES)
+        .inputs(&[Input::Word])
+        .max_cases(16)
+        .setup(|e, c| {
+            m18_seen_world(e);
+            vec![c.word(0), e.mem.alloc(0xc)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0087_9d90, misc_018::fn_00879d90() -> f32))
+        .family(&dispatch::DISPATCH)
+        .inputs(&[])
+        .setup(|e, _| {
+            m18_seen_world(e);
+            vec![]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0087_9ad0, misc_018::fn_00879ad0(Ptr, u32, u32) -> bool))
+        .family(&dispatch::DISPATCH)
+        .family(&leaf::LEAVES)
+        .goes_by_address(&[0x0043_9ef0, 0x0043_d4d0, 0x0045_7990, 0x0063_c8a0])
+        .inputs(&[Input::Word, Input::Word, Input::Word])
+        .max_cases(16)
+        .setup(|e, c| {
+            m18_seen_world(e);
+            let this = e.mem.alloc(0x24);
+            e.mem.set_u32(this + 4, c.word(0));
+            let distance = e.mem.alloc(4);
+            e.mem.set_f32(distance, 300.0);
+            let needed = e.mem.alloc(4);
+            e.mem.set_u32(needed, 3);
+            e.register_double(0x0040_3e20, move |_, _| ret(distance));
+            e.register_double(0x0043_d4d0, move |_, _| ret(needed));
+            e.register_double(0x0063_c8a0, |_, _| Ret::default());
+            e.register_double(0x0043_9ef0, |e, a| {
+                let x = e.mem.u32(a[0]);
+                e.mem.set_u32(a[1], x);
+                ret(a[1])
+            });
+            e.register_double(0x0045_7990, |e, a| f64::from(e.mem.f32(a[0])).into_ret());
+            vec![this, c.word(1), c.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The point snapping and the section square of a point.
+#[test]
+fn misc_018_seen_snapping() {
+    Diff::new(entry!(0x0087_9ca0, misc_018::fn_00879ca0(u32)))
+        .family(&dispatch::DISPATCH)
+        .goes_by_address(&[0x0040_6d90, 0x00ec_62c0])
+        .inputs(&[Input::Word, Input::Word, Input::Word])
+        .max_cases(16)
+        .setup(|e, c| {
+            m18_snap_world(e);
+            let point = e.mem.alloc(0xc);
+            e.mem.set_f32(point, f32::from_bits(c.word(0)));
+            e.mem.set_f32(point + 4, f32::from_bits(c.word(1)));
+            e.mem.set_u32(point + 8, c.word(2));
+            vec![point]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x0087_9da0,
+        misc_018::fn_00879da0(u32, u8, u32, u32)
+    ))
+    .family(&dispatch::DISPATCH)
+    .goes_by_address(&[0x0040_6d90, 0x00ec_62c0])
+    .inputs(&[Input::Flag])
+    .max_cases(4)
+    .setup(|e, c| {
+        m18_snap_world(e);
+        let point = e.mem.alloc(0xc);
+        e.mem.set_f32(point, 5000.0);
+        e.mem.set_f32(point + 4, -1000.0);
+        let out = e.mem.alloc(8);
+        vec![point, c.word(0), out, out + 4]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The float-to-int helpers and the square size for the snapping test.
+fn m18_snap_world(e: &mut Engine) {
+    e.map(0x011a_3000, 0x1000);
+    e.set_global(0x011a_31e8, 256.0f32);
+    e.register_double(0x0040_6d90, |_, a| (f32::from_bits(a[0]) as i32).into_ret());
+    e.register_double(0x00ec_62c0, |_, a| {
+        let value = f64::from_bits(u64::from(a[0]) | u64::from(a[1]) << 32);
+        (value as i32).into_ret()
+    });
+}
+
+/// Drawing the seen data: a node draws a rectangle per seen bit.
+#[test]
+fn misc_018_seen_draw() {
+    Diff::new(entry!(
+        0x0087_9f20,
+        misc_018::seen_data_draw_seen_data(Ptr, u32, u32, u32)
+    ))
+    .family(&dispatch::DISPATCH)
+    .family(&leaf::LEAVES)
+    .goes_by_address(&[0x0041_4430, 0x0063_c8a0])
+    .inputs(&[Input::Word, Input::Flag])
+    .max_cases(8)
+    .setup(|e, c| {
+        e.map(0x011a_3000, 0x1000);
+        e.set_global(0x011a_31e8, 256.0f32);
+        e.set_global(0x011a_31ec, 0x100u32);
+        e.map(0x0101_1000, 0x1000);
+        e.set_global(0x0101_1590, 2.0f64);
+        e.register_double(0x0041_4430, |_, _| Ret::default());
+        e.register_double(0x004b_3b90, |_, _| 0x7700u32.into_ret());
+        e.register_double(0x004b_c1f0, |_, _| Ret::default());
+        e.register_double(0x0063_c8a0, |_, _| Ret::default());
+        let this = e.mem.alloc(0x24);
+        // Bit 17: column 1, row 1.
+        e.mem.set_u32(this + 4, 1 << 17);
+        let node = if c.word(1) & 1 != 0 {
+            e.put_vtable(0x0150_0000, &[0; 0x38]);
+            e.mem.set_u32(0x0150_0000 + 0xdc, 0x0150_10dc);
+            e.register_double(0x0150_10dc, |_, _| Ret::default());
+            let node = e.mem.alloc(4);
+            e.mem.set_u32(node, 0x0150_0000);
+            node
+        } else {
+            0
+        };
+        vec![this, node, e.mem.alloc(0x10), c.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// An `IntSeenData` section of 0x2c bytes with its vtable, bytes and next section.
+fn m18_section(e: &mut Engine, x: u8, y: u8, next: u32) -> u32 {
+    let s = e.mem.alloc(0x2c);
+    e.mem.set_u32(s, 0x0108_3fe4);
+    e.mem.set_u8(s + 0x24, x);
+    e.mem.set_u8(s + 0x25, y);
+    e.mem.set_u32(s + 0x28, next);
+    s
+}
+
+/// The interior section: constructor, deleting destructor, destructor body and draw.
+#[test]
+fn misc_018_int_seen_sections() {
+    Diff::new(entry!(
+        0x0087_a100,
+        misc_018::fn_0087a100(Ptr<_>, u8, u8) -> Ptr<_>
+    ))
+    .family(&dispatch::DISPATCH)
+    .family(&main_unit::MAIN)
+    .goes_by_address(&[0x0040_3d30])
+    .inputs(&[Input::Word, Input::Word])
+    .max_cases(8)
+    .setup(|e, c| {
+        let this = e.mem.alloc(0x2c);
+        e.mem.set_u32(this + 0x28, 0x1234);
+        vec![this, c.word(0), c.word(1)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x0087_a140,
+        misc_018::int_seen_data_scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .family(&dispatch::DISPATCH)
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Word, Input::Flag])
+    .max_cases(8)
+    .setup(|e, c| {
+        let this = e.mem.alloc(0x2c);
+        let next = e.mem.alloc(0x2c);
+        e.put_vtable(0x0300_0000, &[0x0300_1000]);
+        e.mem.set_u32(next, 0x0300_0000);
+        e.mem
+            .set_u32(this + 0x28, if c.word(1) & 1 != 0 { next } else { 0 });
+        e.register_double(0x0300_1000, |_, a| ret(a[0]));
+        e.register_double(0x0040_1030, |_, _| Ret::default());
+        vec![this, c.word(0)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(0x0087_a170, misc_018::fn_0087a170(Ptr<_>)))
+        .family(&dispatch::DISPATCH)
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            let this = e.mem.alloc(0x2c);
+            let next = e.mem.alloc(0x2c);
+            e.put_vtable(0x0300_0000, &[0x0300_1000]);
+            e.mem.set_u32(next, 0x0300_0000);
+            e.mem
+                .set_u32(this + 0x28, if c.word(0) & 1 != 0 { next } else { 0 });
+            e.register_double(0x0300_1000, |_, a| ret(a[0]));
+            vec![this]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x0087_a200,
+        misc_018::int_seen_data_draw_seen_data(Ptr<_>, u32, u32, u8)
+    ))
+    .family(&dispatch::DISPATCH)
+    .family(&leaf::LEAVES)
+    .goes_by_address(&[0x0041_4430])
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        e.map(0x011a_3000, 0x1000);
+        e.set_global(0x011a_31e8, 256.0f32);
+        e.set_global(0x011a_31ec, 0x100u32);
+        e.map(0x0101_1000, 0x1000);
+        e.map(0x0101_6000, 0x1000);
+        e.set_global(0x0101_1590, 2.0f64);
+        e.set_global(0x0101_6970, f32::MAX);
+        let point = e.mem.alloc(0xc);
+        e.mem.set_f32(point + 8, 7.0);
+        let second = m18_section(e, 0xff, 2, 0);
+        e.put_vtable(0x0300_0000, &[0, 0]);
+        e.mem.set_u32(second, 0x0300_0000);
+        e.mem.set_u32(0x0300_0000 + 4, 0x0300_1004);
+        e.register_double(0x0300_1004, |_, _| Ret::default());
+        let first = m18_section(e, 1, 0, second);
+        // A node: the section's own draw runs too.
+        let node = if c.word(0) & 1 != 0 {
+            e.put_vtable(0x0150_0000, &[0; 0x38]);
+            e.mem.set_u32(0x0150_0000 + 0xdc, 0x0150_10dc);
+            e.register_double(0x0150_10dc, |_, _| Ret::default());
+            e.register_double(0x0041_4430, |_, _| Ret::default());
+            e.register_double(0x004b_3b90, |_, _| 0x7700u32.into_ret());
+            e.register_double(0x004b_c1f0, |_, _| Ret::default());
+            e.register_double(0x0063_c8a0, |_, _| Ret::default());
+            let node = e.mem.alloc(4);
+            e.mem.set_u32(node, 0x0150_0000);
+            node
+        } else {
+            0
+        };
+        vec![first, node, point, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[path = "typed_dispatch/object_callbacks.rs"]
+mod object_callbacks;
+#[path = "typed_dispatch/runtime_objects.rs"]
+mod runtime_objects;
+
+#[path = "typed_dispatch/ni_allocator.rs"]
+mod ni_allocator;

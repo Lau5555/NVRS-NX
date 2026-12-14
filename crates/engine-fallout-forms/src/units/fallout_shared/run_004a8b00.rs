@@ -284,7 +284,7 @@ pub fn fn_004a8bb0(
     e.mem.set_f32(total_count.addr(), 0.0);
     report_reads_budgets(e);
     let texture_map = Ptr::new(e.mem.alloc(TEXTURE_USE_MAP_SIZE));
-    fn_004a8f50(e, texture_map);
+    e.call(0x004a_8f50, &engine_core::args![texture_map]);
     e.with_stack(LIST_HEAD_SIZE, |e, list| {
         e.call(LIST_CONSTRUCT, &args![list]);
         let owner = e.global::<u32>(CELL_OWNER);
@@ -295,9 +295,13 @@ pub fn fn_004a8bb0(
         } else {
             let grid = e.call(WORD_AT_FOUR_ADDRESS, &args![GRID_SETTING]).u32();
             let half = e.mem.u32(grid) >> 1;
-            let reach = fn_004a8f20(e, half as i32, 2);
+            let reach = e
+                .call(0x004a_8f20, &engine_core::args![half as i32, 2i32])
+                .i32();
             let first = half.wrapping_sub(reach as u32);
-            let reach = fn_004a8f20(e, half as i32, 2);
+            let reach = e
+                .call(0x004a_8f20, &engine_core::args![half as i32, 2i32])
+                .i32();
             let last = (reach as u32).wrapping_add(half);
             let mut outer = first;
             while outer <= last {
@@ -328,7 +332,10 @@ pub fn fn_004a8bb0(
                     .mem
                     .u8(COUNTER_TABLE + index as u32 * COUNTER_ENTRY_SIZE + ENTRY_SKIP_FLAG);
                 if skip == 0 {
-                    let part = fn_004a8f70(e, Ptr::new(scene_info), index);
+                    let part = e
+                        .inline_helper()
+                        .call(0x004a_8f70, &args![scene_info, index])
+                        .f32();
                     let sum = part as f64 + e.mem.f32(total_size.addr()) as f64;
                     e.mem.set_f32(total_size.addr(), sum as f32);
                 }

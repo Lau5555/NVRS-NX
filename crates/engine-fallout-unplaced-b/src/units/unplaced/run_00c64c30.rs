@@ -285,8 +285,8 @@ pub fn attach_point_pair_ctor(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr
     e.mem.set_u32(this.addr(), empty);
     let empty = e.global::<u32>(FIXED_STRING_EMPTY);
     e.mem.set_u32(this.addr() + 4, empty);
-    attach_point_pair_set_first(e, this, first);
-    attach_point_pair_set_second(e, this, second);
+    e.call(0x00c6_4da0, &engine_core::args![this, first]);
+    e.call(0x00c6_4dc0, &engine_core::args![this, second]);
     this
 }
 
@@ -316,7 +316,10 @@ pub fn bs_attach_points_ctor(e: &mut Engine, this: Ptr) -> Ptr {
     e.call(EXTRA_DATA_CTOR, &args![this, name]);
     e.mem.set_u32(this.addr(), ATTACH_POINTS_VTABLE);
     let array = this.addr() + ATTACH_POINTS_ARRAY;
-    attach_point_array_ctor(e, Ptr::new(array), 0, 1);
+    e.call(
+        0x00c6_5760,
+        &engine_core::args![Ptr::<()>::new(array), 0u16, 1u16],
+    );
     e.mem.set_u32(array, ARRAY_VTABLE);
     this
 }
@@ -337,7 +340,7 @@ pub fn bs_attach_points_dtor(e: &mut Engine, this: Ptr) {
     for index in 0..count {
         let pair = array_element(e, array, index);
         if pair != 0 {
-            attach_point_pair_dtor(e, Ptr::new(pair));
+            e.call(0x00c6_56b0, &engine_core::args![Ptr::<()>::new(pair)]);
             if std::hint::black_box(1u32) & 1 != 0 {
                 e.call(DEALLOCATE, &args![MEMORY_MANAGER, pair]);
             }
@@ -374,12 +377,8 @@ pub fn bs_attach_points_copy_members(e: &mut Engine, this: Ptr, destination: Ptr
     let count = u32::from(e.mem.u16(this.addr() + 0x18));
     for index in 0..count {
         let pair = array_element(e, this.addr() + ATTACH_POINTS_ARRAY, index);
-        bs_attach_points_add_pair(
-            e,
-            destination,
-            Ptr::new(pair),
-            Ptr::new(pair.wrapping_add(4)),
-        );
+        e.inline_helper()
+            .call(0x00c6_5490, &args![destination, pair, pair.wrapping_add(4)]);
     }
 }
 
@@ -412,7 +411,8 @@ pub fn bs_attach_points_load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
             e.mem.set_u32(second, empty);
             e.call(STREAM_LOAD_FIXED_STRING, &args![stream, first]);
             e.call(STREAM_LOAD_FIXED_STRING, &args![stream, second]);
-            bs_attach_points_add_pair(e, this, Ptr::new(first), Ptr::new(second));
+            e.inline_helper()
+                .call(0x00c6_5490, &args![this, first, second]);
             let handle = e.mem.u32(second);
             release_fixed_string(e, handle);
             let handle = e.mem.u32(first);
@@ -482,7 +482,8 @@ pub fn bs_attach_points_is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
 pub fn bs_attach_points_create_object(e: &mut Engine) -> Ptr {
     let block = e.call(OBJECT_ALLOCATE, &args![0x1cu32]).u32();
     let object = if block != 0 {
-        bs_attach_points_ctor(e, Ptr::new(block)).addr()
+        e.call(0x00c6_4de0, &engine_core::args![Ptr::<()>::new(block)])
+            .u32()
     } else {
         0
     };
@@ -530,7 +531,11 @@ pub fn bs_attach_points_get_viewer_strings(e: &mut Engine, this: Ptr, list: Ptr)
 pub fn bs_attach_points_add_pair(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr) {
     let block = e.call(ALLOCATE, &args![MEMORY_MANAGER, 8u32]).u32();
     let pair = if block != 0 {
-        attach_point_pair_ctor(e, Ptr::new(block), first, second).addr()
+        e.call(
+            0x00c6_4d10,
+            &engine_core::args![Ptr::<()>::new(block), first, second],
+        )
+        .u32()
     } else {
         0
     };
@@ -544,7 +549,7 @@ pub fn bs_attach_points_add_pair(e: &mut Engine, this: Ptr, first: Ptr, second: 
 /// `BSAttachPoints`'s deleting destructor (unnamed in the engine map): the destructor
 /// (`00c64e70`), then with bit 0 of `flags` its 0x1c bytes freed (`00aa1460`). Returns `this`.
 pub fn bs_attach_points_deleting_dtor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    bs_attach_points_dtor(e, this);
+    e.call(0x00c6_4e70, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OBJECT_DEALLOCATE, &args![this, 0x1cu32]);
     }

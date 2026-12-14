@@ -63,9 +63,7 @@ const STRING_NPOS: u32 = 0x0101_73f0;
 /// float vector's tidy (`0065f240`) and its proxy's free (`0065d6e0`), all `thiscall`. The matrix
 /// destructor (`00449680`) is typed: `matrix::matrix_drop`.
 const VECTOR_CONSTRUCT: u32 = 0x0044_9fd0;
-const VECTOR_RESIZE_WITH: u32 = 0x0060_b410;
 const CONTROL_MATRIX_INIT: u32 = 0x0044_a0a0;
-const MATRIX_CLEAR: u32 = 0x0060_b3b0;
 const FLOAT_VECTOR_TIDY: u32 = 0x0065_f240;
 const VECTOR_FREE_PROXY: u32 = 0x0065_d6e0;
 /// `run_006586c0`'s matrix helpers: the element-wise `+=` (`006586c0`: the other), the transpose
@@ -154,7 +152,16 @@ fn file_read(e: &mut Engine, file: Ptr, buffer: u32, size: u32, count: u32) -> b
 fn shape_matrix(e: &mut Engine, matrix: u32, rows: u32, columns: u32, count: u32) {
     e.mem.set_u32(matrix + MATRIX_ROWS, rows);
     e.mem.set_u32(matrix + MATRIX_COLUMNS, columns);
-    e.call(VECTOR_RESIZE_WITH, &args![matrix, count, x87_store32(0.0)]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0060_b410,
+        crate::forms::actor_forms::tesnpc_update_vector_size(
+            e,
+            crate::word_as(matrix),
+            crate::word_as(count),
+            crate::word_as(x87_store32(0.0))
+        )
+    );
 }
 
 /// Frees a temporary matrix: its floats (`0065f240`) and its proxy (the memory manager).
@@ -846,11 +853,24 @@ pub fn set_table_value(
             .mem
             .u32(projection + MATRIX_COLUMNS)
             .wrapping_mul(e.mem.u32(projection + MATRIX_ROWS));
-        e.call(
-            VECTOR_RESIZE_WITH,
-            &args![projection, count, x87_store32(0.0)],
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0060_b410,
+            crate::forms::actor_forms::tesnpc_update_vector_size(
+                e,
+                crate::word_as(projection),
+                crate::word_as(count),
+                crate::word_as(x87_store32(0.0))
+            )
         );
-        e.call(MATRIX_CLEAR, &args![projection]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0060_b3b0,
+            crate::forms::methods::tesnpc_invoke_vector_element_address(
+                e,
+                crate::word_as(projection)
+            )
+        );
         for index in 0..2u32 {
             let direction = basis(this.addr(), group, first, index);
             let result = product(e, direction, made, rest);
@@ -1100,9 +1120,15 @@ fn for_each_shaped(
             let rows = e.mem.u32(from.wrapping_add(MATRIX_ROWS));
             e.mem.set_u32(to.wrapping_add(MATRIX_ROWS), rows);
             e.mem.set_u32(to.wrapping_add(MATRIX_COLUMNS), columns);
-            e.call(
-                VECTOR_RESIZE_WITH,
-                &args![to, rows.wrapping_mul(columns), x87_store32(0.0)],
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0060_b410,
+                crate::forms::actor_forms::tesnpc_update_vector_size(
+                    e,
+                    crate::word_as(to),
+                    crate::word_as(rows.wrapping_mul(columns)),
+                    crate::word_as(x87_store32(0.0))
+                )
             );
             let mut row = 0u32;
             while row < e.mem.u32(from.wrapping_add(MATRIX_ROWS)) {

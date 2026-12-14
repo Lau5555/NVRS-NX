@@ -156,7 +156,7 @@ fn for_each_entry(e: &mut Engine, map: Ptr, mut visit: impl FnMut(&mut Engine, u
 /// The destructor body of `BGSTextureUseMap`: removes every entry (deleting
 /// the `TEX_USER_DATA`s), then runs the map's destructor body.
 pub fn fn_004aa340(e: &mut Engine, this: Ptr<BGSTextureUseMap>) {
-    fn_004aa5d0(e, this);
+    e.call(0x004a_a5d0, &engine_core::args![this]);
     let map = this.at(BGSTextureUseMap::UserMap);
     e.call(MAP_DESTRUCT, &args![map]);
 }
@@ -172,7 +172,7 @@ pub fn fn_004aa3a0(
     flag: u8,
 ) {
     e.set(this, BGSTextureUseMap::pDefaultUser, default_user);
-    fn_004aa3d0(e, this, node, flag);
+    e.call(0x004a_a3d0, &engine_core::args![this, node, flag]);
 }
 
 // Translated from 004aa3d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -284,7 +284,10 @@ pub fn fn_004aa5d0(e: &mut Engine, this: Ptr<BGSTextureUseMap>) {
     let map = this.at(BGSTextureUseMap::UserMap);
     for_each_entry(e, map.cast(), |e, _, value| {
         if value != 0 {
-            fn_004aa650(e, Ptr::new(value), 1);
+            e.call(
+                0x004a_a650,
+                &engine_core::args![Ptr::<()>::new(value), 1u32],
+            );
         }
     });
     e.call(MAP_REMOVE_ALL, &args![map]);
@@ -294,7 +297,7 @@ pub fn fn_004aa5d0(e: &mut Engine, this: Ptr<BGSTextureUseMap>) {
 /// The scalar deleting destructor of `TEX_USER_DATA`: the destructor body,
 /// then the block is freed when bit 0 of `flags` is set.
 pub fn fn_004aa650(e: &mut Engine, this: Ptr<TEX_USER_DATA>, flags: u32) -> Ptr<TEX_USER_DATA> {
-    fn_004aa680(e, this);
+    e.call(0x004a_a680, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -322,7 +325,7 @@ pub fn fn_004aa6f0(e: &mut Engine, texture: Ptr, size: u32, param: Ptr<TexUseCBP
         return;
     }
     let form = e.get(param, TexUseCBParam::pForm);
-    fn_004aa720(e, map, texture, size, form);
+    e.call(0x004a_a720, &engine_core::args![map, texture, size, form]);
 }
 
 // Translated from 004aa720 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -354,7 +357,7 @@ pub fn fn_004aa720(
         data = if block.is_null() {
             Ptr::NULL
         } else {
-            fn_004aa830(e, block)
+            e.call(0x004a_a830, &engine_core::args![block]).ptr()
         };
         e.call(MAP_SET_AT, &args![map, texture, data]);
         e.call(NI_POINTER_ASSIGN, &args![data, texture]);
@@ -598,6 +601,7 @@ mod tests {
         assert_eq!(
             order,
             vec![
+                (0x004a_a680, data),
                 (LIST_REMOVE_ALL, data + 8),
                 (LIST_DESTRUCT, data + 8),
                 (NI_POINTER_DESTRUCT, data)

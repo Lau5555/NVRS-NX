@@ -455,7 +455,10 @@ fn text_manager(e: &Engine, this: u32) -> Ptr {
 /// the text and the visibility, and the index.
 fn add_text(e: &mut Engine, this: u32, text: u32, value: u32, visible: u32, index: i32) {
     let manager = text_manager(e, this);
-    computers_menu_animating_text_manager_add_item(e, manager, text, value, visible, index);
+    e.inline_helper().call(
+        0x0075_9da0,
+        &engine_core::args![manager, text, value, visible, index],
+    );
 }
 
 // Translated from 007577f0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -471,7 +474,10 @@ pub fn computers_menu_computers_menu(e: &mut Engine, this: Ptr) -> Ptr {
     let this = this.addr();
     e.call(MENU_CONSTRUCTOR, &args![this]);
     set_word(e, this, 0, COMPUTERS_MENU_VTABLE);
-    fn_00759f90(e, Ptr::new(this.wrapping_add(0x68)));
+    e.call(
+        0x0075_9f90,
+        &engine_core::args![Ptr::<()>::new(this.wrapping_add(0x68))],
+    );
     e.call(SIMPLE_LIST_CONSTRUCTOR, &args![this.wrapping_add(0x98)]);
     e.call(STRING_CONSTRUCT, &args![this.wrapping_add(0xb4)]);
     e.call(
@@ -485,7 +491,7 @@ pub fn computers_menu_computers_menu(e: &mut Engine, this: Ptr) -> Ptr {
         ],
     );
     e.call(MEMSET, &args![this.wrapping_add(0x28), 0u32, 0x40u32]);
-    let manager = computers_menu_animating_text_manager_get_instance(e);
+    let manager = e.call(0x0075_96d0, &[]).u32();
     set_word(e, this, 0xe8, manager);
     set_word(e, this, 0xec, 0x0075_9030);
     set_word(e, this, 0xf0, 0x0075_90c0);
@@ -526,7 +532,7 @@ pub fn computers_menu_get_class(_e: &mut Engine, _this: Ptr) -> u32 {
 /// destructor (`00757a50`), then `operator delete` when bit 0 of `flags` is set. Returns
 /// `this`.
 pub fn computers_menu_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00757a50(e, this);
+    e.call(0x0075_7a50, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -543,7 +549,7 @@ pub fn fn_00757a50(e: &mut Engine, this: Ptr) {
     let this = this.addr();
     set_word(e, this, 0, COMPUTERS_MENU_VTABLE);
     e.set_global(MENU_SINGLETON, 0u32);
-    fn_00759780(e);
+    e.call(0x0075_9780, &[]);
     e.call(LIST_REMOVE_ALL_00470470, &args![this.wrapping_add(0x98)]);
     for i in 0..3u32 {
         let handle = this.wrapping_add(i * 0xc).wrapping_add(0xc4);
@@ -564,7 +570,10 @@ pub fn fn_00757a50(e: &mut Engine, this: Ptr) {
     );
     e.call(STRING_DESTROY_004037D0, &args![this.wrapping_add(0xb4)]);
     e.call(LIST_DESTROY_0046FFB0, &args![this.wrapping_add(0x98)]);
-    fn_0075a060(e, Ptr::new(this.wrapping_add(0x68)));
+    e.call(
+        0x0075_a060,
+        &engine_core::args![Ptr::<()>::new(this.wrapping_add(0x68))],
+    );
     e.call(MENU_DESTRUCTOR, &args![this]);
 }
 
@@ -581,7 +590,7 @@ pub fn fn_00757a50(e: &mut Engine, this: Ptr) {
 /// (`FinishIntro`) for an unlocked terminal, prepares the menu and returns the file's tile.
 /// A file whose menu is of another class is deleted when its menu has a tile; 0 is returned.
 pub fn computers_menu_create(e: &mut Engine, reference: u32) -> u32 {
-    let class = fn_00757e20(e);
+    let class = e.call(0x0075_7e20, &[]).u32();
     let old = e.call(TILE_GET_MENU_BY_CLASS, &args![class]).u32();
     if old != 0 {
         e.vcall(old, 0, &args![1u32]);
@@ -589,7 +598,9 @@ pub fn computers_menu_create(e: &mut Engine, reference: u32) -> u32 {
     let colors = e.call(COLOR_MANAGER, &args![]).u32();
     e.call(COLOR_GET, &args![colors, 3u32, SAVE_COLOR]);
     let terminal = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
-    if fn_00757e80(e, Ptr::new(terminal)) {
+    if e.call(0x0075_7e80, &engine_core::args![Ptr::<()>::new(terminal)])
+        .bool()
+    {
         e.with_stack(0x10, |e, color| {
             let one = 1.0f32.to_bits();
             let made = e
@@ -608,7 +619,7 @@ pub fn computers_menu_create(e: &mut Engine, reference: u32) -> u32 {
     let reader = e.call(TILE_READER, &args![interface]).u32();
     let tile = e.call(TILE_READ_FILE, &args![reader, MENU_FILE]).u32();
     let menu = e.call(TILE_GET_MENU, &args![tile]).u32();
-    if menu != 0 && e.vcall(menu, 0x34, &args![]).u32() == fn_00757e20(e) {
+    if menu != 0 && e.vcall(menu, 0x34, &args![]).u32() == e.call(0x0075_7e20, &[]).u32() {
         e.call(MENU_SET_MENU_TILE, &args![menu, tile, 0u32]);
         e.set_global(MENU_SINGLETON, menu);
         let missing = e.with_stack(4, |e, index| {
@@ -634,7 +645,7 @@ pub fn computers_menu_create(e: &mut Engine, reference: u32) -> u32 {
         if set_depth {
             e.call(TILE_SET_FLOAT, &args![tile, TRAIT_DEPTH, depth, 1u32]);
         }
-        let class = fn_00757e20(e);
+        let class = e.call(0x0075_7e20, &[]).u32();
         let interface = e.call(INTERFACE_MANAGER, &args![]).u32();
         let shown = e
             .call(
@@ -817,16 +828,16 @@ pub fn computers_menu_do_click(e: &mut Engine, this: Ptr, id: i32, tile: u32) {
             .call(LIST_BOX_ITEM_OF, &args![this.wrapping_add(0x68), tile])
             .u32();
         if item == 0 {
-            computers_menu_display_previous_terminal(e, Ptr::new(this));
+            e.call(0x0075_8a80, &engine_core::args![Ptr::<()>::new(this)]);
         } else if word(e, item, 0x70) != 0 {
-            fn_007583b0(e, Ptr::new(item), 1);
+            e.call(0x0075_83b0, &engine_core::args![Ptr::<()>::new(item), 1u8]);
             let reference = word(e, this, 0xac);
             e.call(RUN_RESULT_SCRIPT, &args![item, reference]);
             let sub_menu = word(e, item, 0x70);
             set_word(e, this, 0xa8, sub_menu);
             fn_007586e0(e, Ptr::new(this), 1);
         } else {
-            fn_007583b0(e, Ptr::new(item), 1);
+            e.call(0x0075_83b0, &engine_core::args![Ptr::<()>::new(item), 1u8]);
             let reference = word(e, this, 0xac);
             e.call(RUN_RESULT_SCRIPT, &args![item, reference]);
             if first_word(e, item.wrapping_add(8)) != 0 {
@@ -844,7 +855,9 @@ pub fn computers_menu_do_click(e: &mut Engine, this: Ptr, id: i32, tile: u32) {
                 set_word(e, this, 0xa0, time.wrapping_add(seconds.wrapping_mul(1000)));
             }
             if word(e, item, 0x6c) != 0 {
-                if fn_00758350(e, Ptr::new(item)) {
+                if e.call(0x0075_8350, &engine_core::args![Ptr::<()>::new(item)])
+                    .bool()
+                {
                     let note = word(e, item, 0x6c);
                     let player = e.global::<u32>(PLAYER);
                     if !e.call(PLAYER_HAS_NOTE, &args![player, note]).bool() {
@@ -876,10 +889,15 @@ pub fn computers_menu_do_click(e: &mut Engine, this: Ptr, id: i32, tile: u32) {
                     let function = word(e, this, kind.wrapping_mul(4).wrapping_add(0xec));
                     e.call(function, &args![this, note]);
                 }
-                let shows = fn_00758390(e, Ptr::new(item));
+                let shows = e
+                    .call(0x0075_8390, &engine_core::args![Ptr::<()>::new(item)])
+                    .bool();
                 e.set_global(NOTE_SHOWN_011D93C0, u8::from(shows));
                 note_shown = true;
-            } else if fn_00758390(e, Ptr::new(item)) {
+            } else if e
+                .call(0x0075_8390, &engine_core::args![Ptr::<()>::new(item)])
+                .bool()
+            {
                 fn_007586e0(e, Ptr::new(this), 0);
             }
         }
@@ -930,7 +948,7 @@ pub fn computers_menu_do_gamepad_up_event(
         set_word(e, this.addr(), 0xbc, 0);
         e.vcall(this.addr(), 0xc, &args![2u32, 0u32]);
     } else {
-        computers_menu_display_previous_terminal(e, this);
+        e.call(0x0075_8a80, &engine_core::args![this]);
     }
     true
 }
@@ -958,8 +976,12 @@ pub fn computers_menu_do_idle(e: &mut Engine, this: Ptr) {
     if word(e, this, 0x24) == 2 {
         return;
     }
-    computers_menu_animating_text_manager_update(e, text_manager(e, this));
-    fn_007585a0(e, Ptr::new(this));
+    {
+        let words = engine_core::args![text_manager(e, this)];
+        e.inline_helper().call(0x0075_98d0, &words)
+    };
+    e.inline_helper()
+        .call(0x0075_85a0, &engine_core::args![Ptr::<()>::new(this)]);
     let manager = text_manager(e, this);
     if e.call(TEXT_LIST_COUNT, &args![manager]).u32() == 0 {
         let mode = word(e, this, 0xb0) as i32;
@@ -969,7 +991,8 @@ pub fn computers_menu_do_idle(e: &mut Engine, this: Ptr) {
                 e.set_global(INTRO_END_TIME_011D93C4, time);
                 set_word(e, this, 0xb0, 1);
             } else if mode == 1 && now(e) > e.global::<u32>(INTRO_END_TIME_011D93C4) {
-                computers_menu_finish_intro(e, Ptr::new(this));
+                e.inline_helper()
+                    .call(0x0075_8d30, &engine_core::args![Ptr::<()>::new(this)]);
             }
         } else if e.mem.u8(this.wrapping_add(0xc1)) != 0 {
             e.call(
@@ -1105,12 +1128,26 @@ pub fn fn_007586e0(e: &mut Engine, this: Ptr, push: u8) {
             {
                 let slot = node_item(e, node);
                 let item = e.mem.u32(slot);
-                let tile = fn_0075a110(e, Ptr::new(this.wrapping_add(0x68)), item, 0, 0, 0);
+                let tile = e
+                    .inline_helper()
+                    .call(
+                        0x0075_a110,
+                        &args![
+                            Ptr::<()>::new(this.wrapping_add(0x68)),
+                            item,
+                            0u32,
+                            0u32,
+                            0u32
+                        ],
+                    )
+                    .u32();
                 let enabled = add_user_trait(e, ENABLED_TEXT);
                 set_int(e, tile, enabled, 0);
                 let slot = node_item(e, node);
                 let item = e.mem.u32(slot);
-                let visited = fn_00758a60(e, Ptr::new(item));
+                let visited = e
+                    .call(0x0075_8a60, &engine_core::args![Ptr::<()>::new(item)])
+                    .bool();
                 set_int(e, tile, TRAIT_0XFD6, u32::from(visited) + 1);
                 let slot = node_item(e, node);
                 let item = e.mem.u32(slot);
@@ -1126,11 +1163,23 @@ pub fn fn_007586e0(e: &mut Engine, this: Ptr, push: u8) {
             }
             let slot = node_item(e, node);
             let item = e.mem.u32(slot);
-            fn_007583b0(e, Ptr::new(item), 0);
+            e.call(0x0075_83b0, &engine_core::args![Ptr::<()>::new(item), 0u8]);
             node = word_at_four(e, node);
         }
         if word_at_four(e, this.wrapping_add(0x98)) != 0 {
-            let tile = fn_0075a110(e, Ptr::new(this.wrapping_add(0x68)), 0, 0, 0, 0);
+            let tile = e
+                .inline_helper()
+                .call(
+                    0x0075_a110,
+                    &args![
+                        Ptr::<()>::new(this.wrapping_add(0x68)),
+                        0u32,
+                        0u32,
+                        0u32,
+                        0u32
+                    ],
+                )
+                .u32();
             let enabled = add_user_trait(e, ENABLED_TEXT);
             set_int(e, tile, enabled, 0);
             let back = e.call(SETTING_STRING, &args![SETTING_BACK]).u32();
@@ -1165,9 +1214,9 @@ pub fn computers_menu_display_previous_terminal(e: &mut Engine, this: Ptr) {
     let terminal = e.mem.u32(slot);
     set_word(e, this, 0xa8, terminal);
     if word(e, this, 0xa8) != 0 {
-        fn_007586e0(e, Ptr::new(this), 0);
+        e.call(0x0075_86e0, &engine_core::args![Ptr::<()>::new(this), 0u8]);
     } else {
-        computers_menu_close(e);
+        e.call(0x0075_7ea0, &[]);
     }
 }
 
@@ -1276,11 +1325,16 @@ pub fn computers_menu_finish_intro(e: &mut Engine, this: Ptr) {
     let tile = word(e, this, 0x28);
     let value = get_value(e, tile, TRAIT_STRING);
     let terminal = word(e, this, 0xa8);
-    let text = fn_00758fe0(e, Ptr::new(terminal));
+    let text = e
+        .inline_helper()
+        .call(0x0075_8fe0, &engine_core::args![Ptr::<()>::new(terminal)])
+        .u32();
     add_text(e, this, text, value, visible, 2);
     centre_tile(e, this, 0x28, |e| {
         let terminal = word(e, this, 0xa8);
-        fn_00758fe0(e, Ptr::new(terminal))
+        e.inline_helper()
+            .call(0x0075_8fe0, &engine_core::args![Ptr::<()>::new(terminal)])
+            .u32()
     });
     let tile = word(e, this, 0x48);
     let visible = get_value_q(e, tile, TRAIT_VISIBLE);
@@ -1360,7 +1414,10 @@ pub fn fn_007590c0(e: &mut Engine, this: Ptr, note: u32) {
     let font_index = e.call(FTOL, &args![font_number]).u32().wrapping_sub(1);
     let fonts = e.call(FONT_MANAGER, &args![]).u32();
     let font = e.call(FONT_MANAGER_FONT, &args![fonts, font_index]).u32();
-    let line_height = f64::from(fn_00759450(e, Ptr::new(font)));
+    let line_height = f64::from(
+        e.call(0x0075_9450, &engine_core::args![Ptr::<()>::new(font)])
+            .f32(),
+    );
     // `FDIVR` then `FSUBR`, both on doubles the code stored: `available - extent / height`.
     let lines = x87_sub(available, x87_div(extent, line_height));
     let lines = e.call(FTOL, &args![lines]).u32().wrapping_add(1);
@@ -1394,7 +1451,7 @@ pub fn fn_007590c0(e: &mut Engine, this: Ptr, note: u32) {
         if e.mem.u8(next) == 0 {
             set_word(e, this, 0xbc, 0);
         }
-        font_text_data_destructor(e, text_data);
+        e.call(0x0075_93e0, &engine_core::args![text_data]);
     });
 }
 
@@ -1405,7 +1462,7 @@ pub fn fn_007590c0(e: &mut Engine, this: Ptr, note: u32) {
 /// image (0xfcc) to the name of the note's object (`005e9160`).
 pub fn fn_00759470(e: &mut Engine, this: Ptr, note: u32) {
     let this = this.addr();
-    computers_menu_animating_text_manager_force_finish(e, text_manager(e, this));
+    e.call(0x0075_9f50, &engine_core::args![text_manager(e, this)]);
     let tile = word(e, this, 0x2c);
     set_int(e, tile, TRAIT_VISIBLE, 0);
     let tile = word(e, this, 0x30);
@@ -1415,7 +1472,9 @@ pub fn fn_00759470(e: &mut Engine, this: Ptr, note: u32) {
     let tile = word(e, this, 0x60);
     set_int(e, tile, TRAIT_VISIBLE, 0);
     let terminal = word(e, this, 0xa8);
-    if fn_00759540(e, Ptr::new(terminal)) {
+    if e.call(0x0075_9540, &engine_core::args![Ptr::<()>::new(terminal)])
+        .bool()
+    {
         let tile = word(e, this, 0x44);
         set_int(e, tile, TRAIT_VISIBLE, 0);
         let tile = word(e, this, 0x64);
@@ -1456,9 +1515,11 @@ pub fn computers_menu_redisplay(e: &mut Engine, tile: u32, item: u32) {
             )
             .bool()
         {
-            if fn_00758a60(e, Ptr::new(item)) {
+            if e.call(0x0075_8a60, &engine_core::args![Ptr::<()>::new(item)])
+                .bool()
+            {
                 state = 2;
-                fn_007583b0(e, Ptr::new(item), 0);
+                e.call(0x0075_83b0, &engine_core::args![Ptr::<()>::new(item), 0u8]);
             }
             let text = first_word(e, item);
             e.call(STRING_ASSIGN, &args![line, text]);
@@ -1473,14 +1534,10 @@ pub fn computers_menu_redisplay(e: &mut Engine, tile: u32, item: u32) {
             let visible = get_value(e, tile, TRAIT_VISIBLE);
             let value = get_value(e, tile, TRAIT_0X1004);
             let text = first_word(e, line.addr());
-            let manager = computers_menu_animating_text_manager_get_instance(e);
-            computers_menu_animating_text_manager_add_item(
-                e,
-                Ptr::new(manager),
-                text,
-                value,
-                visible,
-                -1,
+            let manager = e.call(0x0075_96d0, &[]).u32();
+            e.inline_helper().call(
+                0x0075_9da0,
+                &engine_core::args![Ptr::<()>::new(manager), text, value, visible, -1i32],
             );
         }
         e.call(STRING_DESTROY_004037D0, &args![line]);
@@ -1505,7 +1562,8 @@ pub fn computers_menu_animating_text_manager_get_instance(e: &mut Engine) -> u32
     if e.global::<u32>(TEXT_MANAGER_SINGLETON) == 0 {
         let block = e.call(ALLOCATE, &args![0xcu32]).u32();
         let manager = if block != 0 {
-            fn_00759760(e, Ptr::new(block)).addr()
+            e.call(0x0075_9760, &engine_core::args![Ptr::<()>::new(block)])
+                .u32()
         } else {
             0
         };
@@ -1528,7 +1586,10 @@ pub fn fn_00759760(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn fn_00759780(e: &mut Engine) {
     let manager = e.global::<u32>(TEXT_MANAGER_SINGLETON);
     if manager != 0 {
-        fn_007597c0(e, Ptr::new(manager), 1);
+        e.call(
+            0x0075_97c0,
+            &engine_core::args![Ptr::<()>::new(manager), 1u32],
+        );
     }
     e.set_global(TEXT_MANAGER_SINGLETON, 0u32);
 }
@@ -1538,7 +1599,7 @@ pub fn fn_00759780(e: &mut Engine) {
 /// `RET 4`): the destructor (`007597f0`), then `operator delete` when bit 0 of `flags` is set.
 /// Returns `this`.
 pub fn fn_007597c0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_007597f0(e, this);
+    e.call(0x0075_97f0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1550,7 +1611,7 @@ pub fn fn_007597c0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// body; `thiscall`): deletes its items (`00759850`), then destroys its list (`004a1a30`).
 // Translation incomplete: 007597f0 - the C++ exception frame (FS:[0]) is not translated.
 pub fn fn_007597f0(e: &mut Engine, this: Ptr) {
-    fn_00759850(e, this);
+    e.call(0x0075_9850, &engine_core::args![this]);
     e.call(TEXT_LIST_DESTRUCT, &args![this]);
 }
 
@@ -1561,7 +1622,7 @@ pub fn fn_00759850(e: &mut Engine, this: Ptr) {
     while !e.call(TEXT_LIST_IS_EMPTY, &args![this]).bool() {
         let item = e.call(TEXT_LIST_REMOVE_HEAD, &args![this]).u32();
         if item != 0 {
-            fn_007598a0(e, Ptr::new(item), 1);
+            e.call(0x0075_98a0, &engine_core::args![Ptr::<()>::new(item), 1u32]);
         }
     }
 }
@@ -1611,7 +1672,10 @@ pub fn computers_menu_animating_text_manager_update(e: &mut Engine, this: Ptr) {
         && now(e) > e.global::<u32>(NEXT_ITEM_TIME_011D93D4)
     {
         let item = head_item(e, this);
-        if fn_00759d80(e, Ptr::new(item)) == 0 {
+        if e.call(0x0075_9d80, &engine_core::args![Ptr::<()>::new(item)])
+            .u8()
+            == 0
+        {
             reached_item = true;
             break;
         }
@@ -1634,7 +1698,10 @@ pub fn computers_menu_animating_text_manager_update(e: &mut Engine, this: Ptr) {
             }
         }
         if removed != 0 {
-            fn_007598a0(e, Ptr::new(removed), 1);
+            e.call(
+                0x0075_98a0,
+                &engine_core::args![Ptr::<()>::new(removed), 1u32],
+            );
         }
     }
     if reached_item {
@@ -1829,7 +1896,10 @@ pub fn fn_00759f90(e: &mut Engine, this: Ptr) -> Ptr {
 // Translation incomplete: 0075a060 - the C++ exception frame (FS:[0]) is not translated.
 pub fn fn_0075a060(e: &mut Engine, this: Ptr) {
     set_word(e, this.addr(), 0, LIST_BOX_VTABLE);
-    list_box_terminal_menu_item_remove_all(e, Ptr::new(this.addr()));
+    e.call(
+        0x0075_a3b0,
+        &engine_core::args![Ptr::<()>::new(this.addr())],
+    );
     e.call(LIST_BOX_UNREGISTER, &args![this]);
     e.call(LIST_DESTROY_0046FFB0, &args![this.addr().wrapping_add(4)]);
 }
@@ -1891,7 +1961,7 @@ pub fn fn_0075a110(
             };
             e.call(LIST_INSERT_AFTER, &args![list, item, after]);
             if e.call(LIST_BOX_FLAG, &args![this, 0u32]).bool() {
-                list_box_terminal_menu_item_synchronize(e, this);
+                e.inline_helper().call(0x0075_aa50, &args![this]);
             }
         } else {
             let block = e.call(ALLOCATE, &args![0xcu32]).u32();
@@ -1907,7 +1977,7 @@ pub fn fn_0075a110(
             });
             if e.call(LIST_BOX_FLAG, &args![this, 0u32]).bool() {
                 e.call(LIST_BOX_INIT_TILE_POSITION, &args![this, tile]);
-                list_box_terminal_menu_item_set_total_list_height(e, this);
+                e.inline_helper().call(0x0075_aef0, &args![this]);
             }
             let index = u32::from(e.get(this, ListBox::usNextIndex));
             let next = e.get(this, ListBox::usNextIndex).wrapping_add(1);
@@ -2004,9 +2074,9 @@ pub fn list_box_terminal_menu_item_remove_all(e: &mut Engine, this: Ptr<ListBox>
             &args![container, id, 0.0f32.to_bits(), 1u32],
         );
     }
-    list_box_terminal_menu_item_set_total_list_height(e, this);
+    e.inline_helper().call(0x0075_aef0, &args![this]);
     e.set(this, ListBox::pHighlightedItem, Ptr::NULL);
-    list_box_terminal_menu_item_update_highlight_box_pos(e, this);
+    e.inline_helper().call(0x0075_abd0, &args![this]);
 }
 
 // Translated from 0075a5e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2014,7 +2084,7 @@ pub fn list_box_terminal_menu_item_remove_all(e: &mut Engine, this: Ptr<ListBox>
 /// sorts the list (`0083fd60`) and synchronizes.
 pub fn list_box_terminal_menu_item_sort(e: &mut Engine, this: Ptr<ListBox>, compare: u32) {
     e.call(LIST_SORT, &args![this.addr().wrapping_add(4), compare]);
-    list_box_terminal_menu_item_synchronize(e, this);
+    e.call(0x0075_aa50, &engine_core::args![this]);
 }
 
 /// Whether a tile is enabled (`_enabled` through `Tile::IsTrue`).
@@ -2032,7 +2102,7 @@ pub fn list_box_terminal_menu_item_highlight(
     this: Ptr<ListBox>,
     tile: u32,
 ) -> bool {
-    if !list_box_terminal_menu_item_is_enabled(e, this) {
+    if !e.call(0x0075_ab20, &engine_core::args![this]).bool() {
         return false;
     }
     if tile != 0 && !(e.call(LIST_BOX_HAS_TILE, &args![this, tile]).bool() && tile_enabled(e, tile))
@@ -2040,7 +2110,7 @@ pub fn list_box_terminal_menu_item_highlight(
         return false;
     }
     e.set(this, ListBox::pHighlightedItem, Ptr::new(tile));
-    list_box_terminal_menu_item_update_highlight_box_pos(e, this);
+    e.call(0x0075_abd0, &engine_core::args![this]);
     true
 }
 
@@ -2082,7 +2152,7 @@ pub fn list_box_terminal_menu_item_get_highlight_target(
         _ => 0,
     };
     let mut target = 0u32;
-    if list_box_terminal_menu_item_is_enabled(e, this)
+    if e.call(0x0075_ab20, &engine_core::args![this]).bool()
         && step != 0
         && e.get(this, ListBox::usNextIndex) != 0
     {
@@ -2177,7 +2247,7 @@ pub fn list_box_terminal_menu_item_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_0075a060(e, this);
+    e.call(0x0075_a060, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -2215,8 +2285,8 @@ pub fn list_box_terminal_menu_item_synchronize(e: &mut Engine, this: Ptr<ListBox
         }
         node = word_at_four(e, node);
     }
-    list_box_terminal_menu_item_set_total_list_height(e, this);
-    list_box_terminal_menu_item_update_highlight_box_pos(e, this);
+    e.inline_helper().call(0x0075_aef0, &args![this]);
+    e.inline_helper().call(0x0075_abd0, &args![this]);
 }
 
 // Translated from 0075ab20 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2344,7 +2414,7 @@ pub fn list_box_terminal_menu_item_set_total_list_height(e: &mut Engine, this: P
         let total = e.get(this, ListBox::fTotalListHeight).to_bits();
         // `FCOMPP; TEST AH,5; JP`: on only when `height < total`.
         if x87_m32(height) < x87_m32(total) {
-            let unfiltered = list_box_terminal_menu_item_num_unfiltered(e, this);
+            let unfiltered = e.inline_helper().call(0x0075_b020, &args![this]).i32();
             let count = f64::from(unfiltered as u32);
             let total = e.get(this, ListBox::fTotalListHeight).to_bits();
             let difference = x87_sub(x87_m32(total), x87_m32(height));

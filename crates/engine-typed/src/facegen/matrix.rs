@@ -237,16 +237,7 @@ pub fn matrix_drop(e: &mut Engine, this: u32) {
 /// The vector's constructor (`00449fd0`), its resize (`0060b3f0`: the count) and its resize with a
 /// value (`0060b410`: the count, the float), all `thiscall`.
 const VECTOR_CONSTRUCT: u32 = 0x0044_9fd0;
-const VECTOR_RESIZE: u32 = 0x0060_b3f0;
-const VECTOR_RESIZE_WITH: u32 = 0x0060_b410;
-/// The float vector's capacity (`0060b860`), its construct at the end (`0060b8a0`: where, count,
-/// the value's address; answers the new end), its insert of a count (`0060b4d0`: where's two words,
-/// count, the value's address) and the iterator moved by an offset (`0060b820`, `thiscall` on the
-/// iterator: the result, the offset).
-const VECTOR_CAPACITY: u32 = 0x0060_b860;
 const VECTOR_CONSTRUCT_AT: u32 = 0x0060_b8a0;
-const VECTOR_INSERT_N: u32 = 0x0060_b4d0;
-const ITERATOR_MOVED: u32 = 0x0060_b820;
 /// The iterators: begin (`0044a170`, `thiscall`: out iterator; answers it), end (`0065f550`), the
 /// const begin and end (`0065fd10`, `0065fd40`), made from a pointer and a container (`0065da80`,
 /// `thiscall` on the iterator: pointer, container), compared (`0065dfd0`, `thiscall`: the other;
@@ -261,9 +252,7 @@ const MAKE_ITERATOR: u32 = 0x0065_da80;
 const ITERATORS_DIFFER: u32 = 0x0065_dfd0;
 const DEREFERENCE: u32 = 0x0064_dbd0;
 const DEREFERENCE_CONST: u32 = 0x0064_dda0;
-const ITERATOR_HAS_CONTAINER: u32 = 0x005c_a4f0;
 const ITERATORS_COMPATIBLE: u32 = 0x004b_0460;
-const ITERATOR_CONTAINER: u32 = 0x0060_b980;
 /// `00401460` (`cdecl`: destination, source, bytes), `memcpy` (`00ec44d0`) and `memcmp`
 /// (`00ec4835`).
 const MEMORY_COPY: u32 = 0x0040_1460;
@@ -304,7 +293,11 @@ pub fn float_at(e: &mut Engine, this: Ptr, index: u32) -> u32 {
 pub fn push_back(e: &mut Engine, this: Ptr, value: Ptr) {
     let base = this.addr();
     let size = typed_call!(super::FAMILY, 0x0066_2820, float_count(e, this)) as u32;
-    let capacity = e.call(VECTOR_CAPACITY, &args![this]).u32();
+    let capacity = typed_call!(
+        crate::forms::FAMILY,
+        0x0060_b860,
+        crate::forms::methods::tesnpc_get_first(e, crate::word_as(this))
+    );
     if size < capacity {
         let end = e.mem.u32(base.wrapping_add(LAST));
         let end = e
@@ -358,12 +351,29 @@ pub fn insert(
         };
         let where_first = e.mem.u32(place);
         let where_second = e.mem.u32(place + 4);
-        e.call(
-            VECTOR_INSERT_N,
-            &args![this, where_first, where_second, 1u32, value],
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0060_b4d0,
+            crate::forms::actor_forms::tesnpc_update_vector_size_2(
+                e,
+                crate::word_as(this),
+                crate::word_as(where_first),
+                crate::word_as(where_second),
+                crate::word_as(1u32),
+                crate::word_as(value)
+            )
         );
         let begin = e.call(BEGIN, &args![this, second_begin]).u32();
-        e.call(ITERATOR_MOVED, &args![begin, result, offset]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0060_b820,
+            crate::forms::actor_forms::tesnpc_initialize(
+                e,
+                crate::word_as(begin),
+                crate::word_as(result),
+                crate::word_as(offset)
+            )
+        );
     });
     result
 }
@@ -373,8 +383,11 @@ pub fn insert(
 /// pointers' (+4) difference shifted right by 2 (signed), after `_invalid_parameter_noinfo` when
 /// this one has no container (`005ca4f0`) or the two are not compatible (`004b0460`).
 pub fn iterator_distance(e: &mut Engine, this: Ptr, other: Ptr) -> i32 {
-    if !e.call(ITERATOR_HAS_CONTAINER, &args![this]).bool()
-        || !e.call(ITERATORS_COMPATIBLE, &args![this, other]).bool()
+    if !typed_call!(
+        crate::scripts::FAMILY,
+        0x005c_a4f0,
+        crate::scripts::commands::a::fn_005ca4f0(e, crate::word_as(this))
+    ) || !e.call(ITERATORS_COMPATIBLE, &args![this, other]).bool()
     {
         e.call(INVALID_PARAMETER, &args![]);
     }
@@ -435,7 +448,11 @@ pub fn assign(e: &mut Engine, this: Ptr, source: Ptr) -> Ptr {
         .mem
         .u32(base.wrapping_add(ROWS))
         .wrapping_mul(e.mem.u32(base.wrapping_add(COLUMNS)));
-    e.call(VECTOR_RESIZE, &args![this, count]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0060_b3f0,
+        crate::forms::operations::tesnpc_invoke(e, crate::word_as(this), crate::word_as(count))
+    );
     let bytes = e
         .mem
         .u32(base.wrapping_add(ROWS))
@@ -614,7 +631,11 @@ pub fn copy_construct(e: &mut Engine, this: Ptr, source: Ptr) -> Ptr {
         .mem
         .u32(base.wrapping_add(ROWS))
         .wrapping_mul(e.mem.u32(base.wrapping_add(COLUMNS)));
-    e.call(VECTOR_RESIZE, &args![this, count]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0060_b3f0,
+        crate::forms::operations::tesnpc_invoke(e, crate::word_as(this), crate::word_as(count))
+    );
     if typed_call!(super::FAMILY, 0x0066_2820, float_count(e, this)) != 0
         && typed_call!(super::FAMILY, 0x0066_2820, float_count(e, source)) != 0
     {
@@ -643,7 +664,11 @@ pub fn construct(e: &mut Engine, this: Ptr, rows: u32, columns: u32) -> Ptr {
         .mem
         .u32(base.wrapping_add(COLUMNS))
         .wrapping_mul(e.mem.u32(base.wrapping_add(ROWS)));
-    e.call(VECTOR_RESIZE, &args![this, count]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0060_b3f0,
+        crate::forms::operations::tesnpc_invoke(e, crate::word_as(this), crate::word_as(count))
+    );
     this
 }
 
@@ -710,10 +735,19 @@ pub fn pre_increment_returning(e: &mut Engine, this: Ptr) -> Ptr {
 /// `0060b980`); a failed check calls `_invalid_parameter_noinfo` and goes on. The pointer moves by
 /// 4. Answers `this`.
 pub fn pre_increment(e: &mut Engine, this: Ptr) -> Ptr {
-    if e.call(ITERATOR_HAS_CONTAINER, &args![this]).u8() == 0 {
+    if u8::from(typed_call!(
+        crate::scripts::FAMILY,
+        0x005c_a4f0,
+        crate::scripts::commands::a::fn_005ca4f0(e, crate::word_as(this))
+    )) == 0
+    {
         e.call(INVALID_PARAMETER, &args![]);
     }
-    let container = e.call(ITERATOR_CONTAINER, &args![this]).u32();
+    let container = typed_call!(
+        crate::forms::FAMILY,
+        0x0060_b980,
+        crate::forms::methods::tesnpc_get(e, crate::word_as(this))
+    );
     if e.mem.u32(this.addr().wrapping_add(4)) >= e.mem.u32(container.wrapping_add(LAST)) {
         e.call(INVALID_PARAMETER, &args![]);
     }
@@ -775,9 +809,15 @@ pub fn subtract(e: &mut Engine, this: Ptr, result: u32, other: Ptr) -> u32 {
             .mem
             .u32(temporary + COLUMNS)
             .wrapping_mul(e.mem.u32(temporary + ROWS));
-        e.call(
-            VECTOR_RESIZE_WITH,
-            &args![temporary, count, x87_store32(0.0)],
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0060_b410,
+            crate::forms::actor_forms::tesnpc_update_vector_size(
+                e,
+                crate::word_as(temporary),
+                crate::word_as(count),
+                crate::word_as(x87_store32(0.0))
+            )
         );
         let first = e.mem.u32(temporary + FIRST);
         e.call(MAKE_ITERATOR, &args![at_out, first, temporary]);
@@ -905,9 +945,15 @@ pub fn block(
         e.call(VECTOR_CONSTRUCT, &args![part]);
         e.mem.set_u32(part + ROWS, rows);
         e.mem.set_u32(part + COLUMNS, columns);
-        e.call(
-            VECTOR_RESIZE_WITH,
-            &args![part, columns.wrapping_mul(rows), x87_store32(0.0)],
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0060_b410,
+            crate::forms::actor_forms::tesnpc_update_vector_size(
+                e,
+                crate::word_as(part),
+                crate::word_as(columns.wrapping_mul(rows)),
+                crate::word_as(x87_store32(0.0))
+            )
         );
         if rows > 0 && columns > 0 {
             let mut index = 0u32;
@@ -952,7 +998,16 @@ pub fn stack(e: &mut Engine, result: u32, top: u32, bottom: u32) -> u32 {
             .mem
             .u32(result.wrapping_add(COLUMNS))
             .wrapping_mul(e.mem.u32(result.wrapping_add(ROWS)));
-        e.call(VECTOR_RESIZE_WITH, &args![result, count, x87_store32(0.0)]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0060_b410,
+            crate::forms::actor_forms::tesnpc_update_vector_size(
+                e,
+                crate::word_as(result),
+                crate::word_as(count),
+                crate::word_as(x87_store32(0.0))
+            )
+        );
         return result;
     }
     if top_empty || bottom_empty {
@@ -982,7 +1037,16 @@ pub fn stack(e: &mut Engine, result: u32, top: u32, bottom: u32) -> u32 {
             .mem
             .u32(stacked + COLUMNS)
             .wrapping_mul(e.mem.u32(stacked + ROWS));
-        e.call(VECTOR_RESIZE_WITH, &args![stacked, count, x87_store32(0.0)]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0060_b410,
+            crate::forms::actor_forms::tesnpc_update_vector_size(
+                e,
+                crate::word_as(stacked),
+                crate::word_as(count),
+                crate::word_as(x87_store32(0.0))
+            )
+        );
         let rows = e.mem.u32(top.wrapping_add(ROWS));
         let width = e.mem.u32(top.wrapping_add(COLUMNS));
         let source = typed_call!(super::FAMILY, 0x0065_78b0, float_at(e, Ptr::new(top), 0u32));

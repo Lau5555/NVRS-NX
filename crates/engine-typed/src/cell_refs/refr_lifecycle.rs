@@ -64,34 +64,9 @@ pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
 
 /// A form's type byte (`00401170`).
 const FORM_TYPE: u32 = 4;
-/// `NiControllerManager`'s `DeactivateAll(time)`, `ActivateSequence` and the save buffer's
-/// variable sized value (start, end), its string save, and the load buffer's count and string.
-const MANAGER_DEACTIVATE_ALL: u32 = 0x0048_fef0;
-const MANAGER_ACTIVATE: u32 = 0x0047_aab0;
-const SAVE_START_SIZED: u32 = 0x0086_5f20;
-const SAVE_END_SIZED: u32 = 0x0086_5ff0;
-const SAVE_STRING: u32 = 0x0086_5e70;
-const LOAD_START_SIZED: u32 = 0x0086_4a60;
-const LOAD_STRING: u32 = 0x0086_49a0;
-/// A sequence's name's text (`0043b1b0` of its name holder), its offset time and the other limit
-/// (`ST0`), its duration (`ST0`), its offset setter and its save and load through a buffer.
-const NAME_TEXT: u32 = 0x0043_b1b0;
-const SEQUENCE_OFFSET_TIME: u32 = 0x0075_9450;
-const SEQUENCE_LIMIT_TIME: u32 = 0x0050_8100;
-const SEQUENCE_DURATION: u32 = 0x0063_9aa0;
-const SEQUENCE_SET_OFFSET: u32 = 0x0098_adb0;
-const SEQUENCE_SAVE: u32 = 0x004e_fc90;
-const SEQUENCE_LOAD: u32 = 0x004e_fd10;
-/// A `BSAnimGroupSequence` on the stack that takes an entry without a sequence: constructor,
-/// destructor and size.
-const SEQUENCE_CONSTRUCT: u32 = 0x0049_baa0;
-const SEQUENCE_DESTRUCT: u32 = 0x004e_eb00;
 const SEQUENCE_SIZE: u32 = 0x84;
 /// The load's buffer of a name (`0x104` bytes).
 const NAME_SIZE: u32 = 0x104;
-/// The exe's string compare (cdecl, 0 when equal), `bhkNiCollisionObject::ResetSim(node, 1)`, the
-/// actor 3D test (cdecl) and the 3D's add of an update record.
-const STRING_COMPARE: u32 = 0x0040_8b20;
 const RESET_SIM: u32 = 0x00c6_bd00;
 const IS_ACTOR_3D: u32 = 0x004b_5c80;
 const ADD_3D_UPDATE: u32 = 0x00a5_9c90;
@@ -127,12 +102,10 @@ const KIND_69: i32 = 0x69;
 const FORM_TYPE_NPC: u8 = 0x2a;
 const FORM_TYPE_CREATURE: u8 = 0x2b;
 const FORM_TYPE_PROJECTILE: u8 = 0x33;
-const PROJECTILE_KIND: u32 = 0x004f_d4f0;
 /// `SetDelete`'s globals and callees: the data handler, the game loader, the loader's note of the
 /// reference.
 const DATA_HANDLER_POINTER: u32 = 0x011c_3f2c;
 const GAME_LOADER_POINTER: u32 = 0x011d_df38;
-const LOADER_NOTE: u32 = 0x0084_a7c0;
 /// The form flags: persistent (0x200), 0x100, 0x100000 and targeted (`0x40000`), and the base form
 /// types each accessor admits or refuses.
 const FLAG_PERSISTENT: u32 = 0x200;
@@ -149,9 +122,6 @@ const SHADOW_SCENE_NODE_INDEX: u32 = 0;
 const SLOT_BASE_A8: u32 = 0xa8;
 const SLOT_BASE_B0: u32 = 0xb0;
 const SLOT_IS_ACTOR: u32 = 0x100;
-/// The extra data list's lookup by type (`00527080`, the type a byte) and the type 0x92, whose
-/// word at +0xc has the flag 4.
-const EXTRA_BY_TYPE: u32 = 0x0052_7080;
 const EXTRA_TYPE_92: u32 = 0x92;
 const EXTRA_92_FLAG: u32 = 4;
 
@@ -195,7 +165,11 @@ fn sequence_name(e: &mut Engine, sequence: u32) -> u32 {
         0x0041_3f40,
         extra_data::records::plane_center(e, sequence)
     );
-    e.call(NAME_TEXT, &args![holder]).u32()
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0043_b1b0,
+        crate::dispatch::forward::modelloader_forward(e, crate::word_as(holder))
+    )
 }
 
 fn sequence_count(e: &mut Engine, manager: u32) -> u32 {
@@ -225,10 +199,7 @@ fn is_generic(e: &mut Engine, sequence: u32) -> bool {
 /// `ActivateSequence(sequence, 0, 0, 1.0, 0.0, 0)` of a sequence that is not a generic location's.
 fn activate_unless_generic(e: &mut Engine, manager: u32, sequence: u32) {
     if !is_generic(e, sequence) {
-        e.call(
-            MANAGER_ACTIVATE,
-            &args![manager, sequence, 0u32, 0u32, 1.0f32, 0.0f32, 0u32],
-        );
+        typed_call!(crate::forms::FAMILY, 0x0047_aab0, crate::forms::components::bgsopencloseform_invoke_sequence_activate(e, crate::word_as(manager), crate::word_as(sequence), 0u8, 0u8, 1.0f32, 0.0f32, 0u32); words manager, sequence, 0u32, 0u32, 1.0f32, 0.0f32, 0u32);
     }
 }
 
@@ -289,20 +260,56 @@ pub fn restart_sequence(e: &mut Engine, this: u32, manager: u32, name: u32, time
         if typed_call!(crt::FAMILY, 0x00ec_6da0, crt::string::strcmp(e, text, name)) != 0 {
             continue;
         }
-        e.call(MANAGER_DEACTIVATE_ALL, &args![manager, 0.0f32]);
+        typed_call!(
+            crate::animation::FAMILY,
+            0x0048_fef0,
+            crate::animation::anim_object::deactivate_all(e, crate::word_as(manager), 0.0f32)
+        );
         set_active(e, manager, 1);
         activate_unless_generic(e, manager, sequence);
         // `FLD dword`/`FSTP dword` copies (00563e4f-00563e58): a signalling NaN arrives quiet.
         let mut record_time = x87_quiet(time);
         let mut offset = x87_quiet(time);
-        if f64::from(time) < e.call(SEQUENCE_OFFSET_TIME, &args![sequence]).f64() {
-            record_time = to_float(e.call(SEQUENCE_OFFSET_TIME, &args![sequence]).f64());
+        if f64::from(time)
+            < f64::from(typed_call!(
+                crate::interface::FAMILY,
+                0x0075_9450,
+                crate::interface::fields::computersmenu_read_f32_at_2c(e, crate::word_as(sequence))
+            ))
+        {
+            record_time = to_float(f64::from(typed_call!(
+                crate::interface::FAMILY,
+                0x0075_9450,
+                crate::interface::fields::computersmenu_read_f32_at_2c(e, crate::word_as(sequence))
+            )));
             offset = -e.global::<f32>(FLOAT_MAX);
-        } else if f64::from(time) > e.call(SEQUENCE_LIMIT_TIME, &args![sequence]).f64() {
-            record_time = to_float(e.call(SEQUENCE_LIMIT_TIME, &args![sequence]).f64());
-            offset = to_float(e.call(SEQUENCE_LIMIT_TIME, &args![sequence]).f64());
+        } else if f64::from(time)
+            > f64::from(typed_call!(
+                crate::forms::FAMILY,
+                0x0050_8100,
+                crate::forms::fields::read_f32_at_30(e, crate::word_as(sequence))
+            ))
+        {
+            record_time = to_float(f64::from(typed_call!(
+                crate::forms::FAMILY,
+                0x0050_8100,
+                crate::forms::fields::read_f32_at_30(e, crate::word_as(sequence))
+            )));
+            offset = to_float(f64::from(typed_call!(
+                crate::forms::FAMILY,
+                0x0050_8100,
+                crate::forms::fields::read_f32_at_30(e, crate::word_as(sequence))
+            )));
         }
-        e.call(SEQUENCE_SET_OFFSET, &args![sequence, offset]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0098_adb0,
+            crate::ai::fields::combatgroup_write_f32_at_48(
+                e,
+                crate::word_as(sequence),
+                crate::word_as(offset)
+            )
+        );
         reset_sim(e, node);
         update_3d(e, node, record_time);
         typed_call!(
@@ -330,7 +337,11 @@ pub fn save_controller_manager(e: &mut Engine, manager: u32, buffer: u32, blend:
     // signalling NaN arrives quiet.
     let blend = x87_quiet(resolve_blend(e, blend));
     let mut saved = 0u32;
-    let start = e.call(SAVE_START_SIZED, &args![buffer]).u32();
+    let start = typed_call!(
+        crate::save::FAMILY,
+        0x0086_5f20,
+        crate::save::savegame_buffer::start_variable_value(e, crate::word_as(buffer))
+    );
     if manager != 0
         && typed_call!(
             animation::FAMILY,
@@ -344,14 +355,41 @@ pub fn save_controller_manager(e: &mut Engine, manager: u32, buffer: u32, blend:
             let sequence = sequence_at(e, manager, index);
             if sequence != 0 && is_generic(e, sequence) {
                 let name = sequence_name(e, sequence);
-                e.call(SAVE_STRING, &args![buffer, name, 0u32]);
-                e.call(SEQUENCE_SAVE, &args![sequence, buffer, blend]);
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0086_5e70,
+                    crate::save::savegame_buffer::save_string(
+                        e,
+                        crate::word_as(buffer),
+                        crate::word_as(name),
+                        0u32
+                    )
+                );
+                typed_call!(
+                    crate::animation::FAMILY,
+                    0x004e_fc90,
+                    crate::animation::anim_group_sequence::save_game(
+                        e,
+                        crate::word_as(sequence),
+                        crate::word_as(buffer),
+                        crate::word_as(blend)
+                    )
+                );
                 saved = saved.wrapping_add(1);
             }
             index = index.wrapping_add(1);
         }
     }
-    e.call(SAVE_END_SIZED, &args![buffer, saved, start]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5ff0,
+        crate::save::savegame_buffer::finish_variable_value(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(saved),
+            crate::word_as(start)
+        )
+    );
 }
 
 // Typed from 00564010
@@ -364,9 +402,17 @@ pub fn load_controller_manager(e: &mut Engine, manager: u32, buffer: u32, blend:
     // Every use of `blend` is an `FLD dword`/`FSTP dword` copy or x87 arithmetic: a
     // signalling NaN arrives quiet.
     let blend = x87_quiet(resolve_blend(e, blend));
-    let count = e.call(LOAD_START_SIZED, &args![buffer]).u32();
+    let count = typed_call!(
+        crate::save::FAMILY,
+        0x0086_4a60,
+        crate::save::load_game_buffer::load_variable(e, crate::word_as(buffer))
+    );
     if manager != 0 {
-        e.call(MANAGER_DEACTIVATE_ALL, &args![manager, 0.0f32]);
+        typed_call!(
+            crate::animation::FAMILY,
+            0x0048_fef0,
+            crate::animation::anim_object::deactivate_all(e, crate::word_as(manager), 0.0f32)
+        );
         if count != 0 {
             set_active(e, manager, 1);
         }
@@ -387,7 +433,15 @@ pub fn load_controller_manager(e: &mut Engine, manager: u32, buffer: u32, blend:
         let text = text.addr();
         let mut entry = 0u32;
         while entry < count {
-            e.call(LOAD_STRING, &args![buffer, text]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0086_49a0,
+                crate::save::load_game_buffer::bgs_load_game_buffer_load_string(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(text)
+                )
+            );
             let mut found = false;
             if manager != 0 {
                 let sequences = sequence_count(e, manager);
@@ -399,11 +453,31 @@ pub fn load_controller_manager(e: &mut Engine, manager: u32, buffer: u32, blend:
                         continue;
                     }
                     let name = sequence_name(e, sequence);
-                    if e.call(STRING_COMPARE, &args![name, text]).u32() != 0 {
+                    if engine_core::abi::RetVal::into_ret(typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x0040_8b20,
+                        crate::dispatch::forward::forward_strcmp(
+                            e,
+                            crate::word_as(name),
+                            crate::word_as(text)
+                        )
+                    ))
+                    .u32()
+                        != 0
+                    {
                         continue;
                     }
                     activate_unless_generic(e, manager, sequence);
-                    e.call(SEQUENCE_LOAD, &args![sequence, buffer, blend]);
+                    typed_call!(
+                        crate::animation::FAMILY,
+                        0x004e_fd10,
+                        crate::animation::anim_group_sequence::load_from_buffer(
+                            e,
+                            crate::word_as(sequence),
+                            crate::word_as(buffer),
+                            crate::word_as(blend)
+                        )
+                    );
                     if node != 0 && e.call(IS_ACTOR_3D, &args![node]).bool() {
                         if float_precision() {
                             update_run::<f32>(e, node, sequence, blend);
@@ -419,9 +493,29 @@ pub fn load_controller_manager(e: &mut Engine, manager: u32, buffer: u32, blend:
             if !found {
                 e.with_stack(SEQUENCE_SIZE, |e, temporary| {
                     let temporary = temporary.addr();
-                    e.call(SEQUENCE_CONSTRUCT, &args![temporary]);
-                    e.call(SEQUENCE_LOAD, &args![temporary, buffer, blend]);
-                    e.call(SEQUENCE_DESTRUCT, &args![temporary]);
+                    typed_call!(
+                        crate::animation::FAMILY,
+                        0x0049_baa0,
+                        animation::bs_group::fn_0049baa0(e, Ptr::new(temporary))
+                    );
+                    typed_call!(
+                        crate::animation::FAMILY,
+                        0x004e_fd10,
+                        crate::animation::anim_group_sequence::load_from_buffer(
+                            e,
+                            crate::word_as(temporary),
+                            crate::word_as(buffer),
+                            crate::word_as(blend)
+                        )
+                    );
+                    typed_call!(
+                        crate::animation::FAMILY,
+                        0x004e_eb00,
+                        crate::animation::anim_group_sequence::destructor(
+                            e,
+                            crate::word_as(temporary)
+                        )
+                    );
                 });
             }
             entry = entry.wrapping_add(1);
@@ -437,7 +531,11 @@ pub fn load_controller_manager(e: &mut Engine, manager: u32, buffer: u32, blend:
 /// `blend`, by `total / 20` (at least `0.0166666`), `total` the sequence's duration plus `blend`.
 fn update_run<R: Real>(e: &mut Engine, node: u32, sequence: u32, blend: f32) {
     let blend_bits = blend.to_bits();
-    let duration = R::narrow(e.call(SEQUENCE_DURATION, &args![sequence]).f64());
+    let duration = R::narrow(f64::from(typed_call!(
+        crate::sky::FAMILY,
+        0x0063_9aa0,
+        crate::sky::precipitation::float_at_48(e, crate::word_as(sequence))
+    )));
     let total = (duration + R::load(blend_bits)).store();
     let mut start = (R::load(blend_bits) - R::load(total)).store();
     if R::load(start).wide() < e.global::<f64>(ZERO_DOUBLE) {
@@ -545,7 +643,13 @@ pub fn reference_kind(e: &mut Engine, this: u32) -> u32 {
         Some(FORM_TYPE_CREATURE) => KIND_CREATURE,
         Some(FORM_TYPE_PROJECTILE) => {
             let base = base_form(e, this);
-            match e.call(PROJECTILE_KIND, &args![base]).i32() {
+            match engine_core::abi::RetVal::into_ret(typed_call!(
+                crate::forms::FAMILY,
+                0x004f_d4f0,
+                crate::forms::fields::read_u32_at_60_1(e, crate::word_as(base))
+            ))
+            .i32()
+            {
                 0x1_0000 => 0x3d,
                 0x2_0000 => 0x3e,
                 0x4_0000 => 0x3f,
@@ -584,7 +688,15 @@ pub fn set_delete(e: &mut Engine, this: u32, deleted: u8) {
         ) && !loader_flag_2(e)
         {
             let loader = e.global::<u32>(GAME_LOADER_POINTER);
-            e.call(LOADER_NOTE, &args![loader, this]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0084_a7c0,
+                crate::save::game::bgssaveloadgame_remove_changes(
+                    e,
+                    crate::word_as(loader),
+                    crate::word_as(this)
+                )
+            );
         }
     }
     typed_call!(
@@ -751,7 +863,15 @@ pub fn set_targeted(e: &mut Engine, this: u32, targeted: u8) {
 /// `thiscall(reference)`: whether its extra data of type 0x92 (`00527080`) has flag 4 in its word
 /// at +0xc; false without one.
 pub fn extra_92_flag_4(e: &mut Engine, this: u32) -> bool {
-    let extra = e.call(EXTRA_BY_TYPE, &args![this, EXTRA_TYPE_92]).u32();
+    let extra = typed_call!(
+        crate::dispatch::FAMILY,
+        0x0052_7080,
+        crate::dispatch::loaded_refs::extra_data_lookup(
+            e,
+            crate::word_as(this),
+            crate::word_as(EXTRA_TYPE_92)
+        )
+    );
     extra != 0
         && typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, extra)) & EXTRA_92_FLAG != 0
 }

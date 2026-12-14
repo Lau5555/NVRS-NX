@@ -21,7 +21,10 @@ const COLLECTION_ADD_SLOT: u32 = 0x4;
 /// the game-setting collection (`00404a70`, its vtable slot +4). Returns
 /// `this`. The exception-unwinding frame is not translated.
 pub fn fn_0040e0b0(e: &mut Engine, this: Ptr, name: u32, value: u32) -> Ptr {
-    fn_0040e130(e, this, name, x87_quiet_bits(value));
+    e.call(
+        0x0040_e130,
+        &engine_core::args![this, name, x87_quiet_bits(value)],
+    );
     e.mem.set_u32(this.addr(), GAME_SETTING_VTABLE);
     let collection = e.call(GAME_SETTINGS, &[]).u32();
     e.vcall(collection, COLLECTION_ADD_SLOT, &args![this]);
@@ -213,8 +216,9 @@ mod tests {
         e.call_log = Some(vec![]);
         assert_eq!(e.call(0x0040e0b0, &[s, 0x55, 0x3f80_0000]).u32(), s);
         let log = e.call_log.take().unwrap();
-        assert_eq!(log[1].0, GAME_SETTINGS);
-        assert_eq!(log[2], (0x0090_1000, vec![collection, s]));
+        assert_eq!(log[1], (0x0040_e130, vec![s, 0x55, 0x3f80_0000]));
+        assert_eq!(log[2].0, GAME_SETTINGS);
+        assert_eq!(log[3], (0x0090_1000, vec![collection, s]));
         assert_eq!(e.mem.u32(s + 8), 0x55);
     }
 

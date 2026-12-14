@@ -428,14 +428,16 @@ pub fn model_loader_queue_creature_parts(
             e.mem.set_u8(separator + 1, 0);
         }
         let entries = e.call(MODEL_ENTRIES, &args![part]).u32();
-        fn_004463b0(
-            e,
-            this,
-            Ptr::new(list),
-            Ptr::new(entries),
-            key,
-            parent,
-            directory.addr(),
+        e.inline_helper().call(
+            0x0044_63b0,
+            &engine_core::args![
+                this,
+                Ptr::<()>::new(list),
+                Ptr::<()>::new(entries),
+                key,
+                parent,
+                directory.addr()
+            ],
         );
         if actor.is_null() {
             return;
@@ -454,7 +456,10 @@ pub fn model_loader_queue_creature_parts(
                 MODEL_LOADER_QUEUE_PARTS,
                 &args![this, queued, key, parent, actor],
             );
-            fn_004459e0(e, Ptr::new(first), 1);
+            e.call(
+                0x0044_59e0,
+                &engine_core::args![Ptr::<()>::new(first), 1u32],
+            );
         }
         let second = e
             .call(INVENTORY_FIND_SECOND, &args![changes, creature, 0u32])
@@ -465,7 +470,10 @@ pub fn model_loader_queue_creature_parts(
                 MODEL_LOADER_QUEUE_PARTS,
                 &args![this, queued, key, parent, actor],
             );
-            fn_004459e0(e, Ptr::new(second), 1);
+            e.call(
+                0x0044_59e0,
+                &engine_core::args![Ptr::<()>::new(second), 1u32],
+            );
         }
     });
 }
@@ -579,12 +587,17 @@ fn queue_skeleton_animations(
         let file_part = e.call(STRRCHR, &args![full, BACKSLASH]).u32();
         let room = PATH_BUFFER_SIZE.wrapping_sub(file_part.wrapping_sub(full.addr()));
         e.call(STRING_COPY, &args![file_part, room, MTIDLE_FILE]);
-        let list = model_loader_build_file_list(e, this, full.addr(), model_path.addr(), 0);
+        let list = e
+            .call(
+                0x0044_7300,
+                &engine_core::args![this, full.addr(), model_path.addr(), 0u32],
+            )
+            .u32();
         queue_and_delete_list(e, this, list, key, parent);
         let armed = e.vcall(actor.addr(), 0x100, &args![]).bool();
         if armed && e.call(ACTOR_GET_CURRENT_WEAPON, &args![actor]).u32() != 0 {
             let weapon = e.call(ACTOR_GET_CURRENT_WEAPON, &args![actor]).ptr::<()>();
-            let weapon_type = fn_00446390(e, weapon);
+            let weapon_type = e.call(0x0044_6390, &engine_core::args![weapon]).i32();
             let index = e
                 .mem
                 .u32(HOLSTER_INDEX_TABLE.wrapping_add((weapon_type as u32) << 2));
@@ -592,14 +605,23 @@ fn queue_skeleton_animations(
             if prefix != 0 && e.mem.i8(prefix) != 0 {
                 for format in [HOLSTER_FORMAT, POWER_ARMOR_HOLSTER_FORMAT] {
                     e.call(SPRINTF, &args![file_part, format, prefix]);
-                    let list =
-                        model_loader_build_file_list(e, this, full.addr(), model_path.addr(), 0);
+                    let list = e
+                        .call(
+                            0x0044_7300,
+                            &engine_core::args![this, full.addr(), model_path.addr(), 0u32],
+                        )
+                        .u32();
                     queue_and_delete_list(e, this, list, key, parent);
                 }
             }
         }
         e.call(STRING_COPY, &args![file_part, room, DEATH_FILE]);
-        let list = model_loader_build_file_list(e, this, full.addr(), model_path.addr(), 0);
+        let list = e
+            .call(
+                0x0044_7300,
+                &engine_core::args![this, full.addr(), model_path.addr(), 0u32],
+            )
+            .u32();
         queue_and_delete_list(e, this, list, key, parent);
     });
 }
@@ -725,7 +747,10 @@ pub fn fn_004463b0(
                         &args![this, name, key, parent, 0u32, 1u32, 0u32, 0u32],
                     );
                 } else {
-                    let entry = fn_004464c0(e, entries, index);
+                    let entry = e
+                        .inline_helper()
+                        .call(0x0044_64c0, &args![entries, index])
+                        .u32();
                     e.call(
                         MODEL_LOADER_QUEUE_MODEL_WITH_ENTRY,
                         &args![this, name, entry, key, parent, 0u32, 1u32, 0u32, 0u32],
@@ -838,7 +863,11 @@ pub fn fn_004465f0(
                             .call(MEMORY_ALLOC, &args![QUEUED_REPLACEMENT_KF_LIST_SIZE])
                             .u32();
                         let created = if block != 0 {
-                            fn_004469c0(e, Ptr::new(block), animation, key).addr()
+                            e.call(
+                                0x0044_69c0,
+                                &engine_core::args![Ptr::<()>::new(block), animation, key],
+                            )
+                            .u32()
                         } else {
                             0
                         };
@@ -875,7 +904,11 @@ pub fn fn_004465f0(
                 e.call(LIST_REMOVE_HEAD, &args![node]);
             }
             let queued = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, queued_list));
-            if queued == 0 || fn_00446990(e, Ptr::new(queued)) == 0 {
+            if queued == 0
+                || e.call(0x0044_6990, &engine_core::args![Ptr::<()>::new(queued)])
+                    .u32()
+                    == 0
+            {
                 e.call(QUEUED_FILE_POINTER_ASSIGN, &args![queued_list, 0u32]);
             } else {
                 let queued =
@@ -1071,14 +1104,16 @@ pub fn fn_00446c90(e: &mut Engine, this: Ptr) -> u32 {
 /// cleared and the text `011a2fe8` is set on the window at +8 of the object
 /// at `011dea0c` (`SetWindowTextA`).
 pub fn fn_00446cb0(e: &mut Engine, this: Ptr) {
-    if fn_00446e10(e) != 0 {
+    if e.call(0x0044_6e10, &[]).u8() != 0 {
         return;
     }
-    let references = fn_00446c90(e, this);
-    let cloning = fn_00446dc0(e, this);
+    let references = e.call(0x0044_6c90, &engine_core::args![this]).u32();
+    let cloning = e.call(0x0044_6dc0, &engine_core::args![this]).u32();
     let manager = e.global::<u32>(TASK_MANAGER);
     let tasks = e.call(TASK_MANAGER_TASK_COUNT, &args![manager]).u32();
-    let post_processing = fn_00446da0(e, Ptr::new(manager));
+    let post_processing = e
+        .call(0x0044_6da0, &engine_core::args![Ptr::<()>::new(manager)])
+        .u32();
     if tasks != 0 || cloning != 0 || references != 0 || post_processing != 0 {
         e.with_stack(PATH_BUFFER_SIZE, |e, buffer| {
             e.call(
@@ -1117,7 +1152,8 @@ pub fn fn_00446da0(e: &mut Engine, this: Ptr) -> u32 {
 /// `pBackgroundCloneThread`, at `this + 0x28`).
 pub fn fn_00446dc0(e: &mut Engine, this: Ptr) -> u32 {
     let thread = e.mem.u32(this.addr() + 0x28);
-    fn_00446de0(e, Ptr::new(thread))
+    e.call(0x0044_6de0, &engine_core::args![Ptr::<()>::new(thread)])
+        .u32()
 }
 
 // Translated from 00446de0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1142,7 +1178,7 @@ pub fn fn_00446e10(e: &mut Engine) -> u8 {
 /// [`fn_00446cb0`] on the loader at `011c3b3c`.
 pub fn fn_00446e30(e: &mut Engine) {
     let loader = e.global::<u32>(LOADER);
-    fn_00446cb0(e, Ptr::new(loader));
+    e.call(0x0044_6cb0, &engine_core::args![Ptr::<()>::new(loader)]);
 }
 
 // Translated from 00446e40 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1160,7 +1196,7 @@ pub fn fn_00446e40(e: &mut Engine) -> bool {
 /// when `0047c850` of the object at `011de45c` is true (the game tests it
 /// twice), `00861ea0` on it.
 pub fn fn_00446ea0(e: &mut Engine) {
-    let object = fn_00446ef0(e);
+    let object = e.call(0x0044_6ef0, &[]).u32();
     e.call(REFRESH_FIRST, &args![object, 0u32]);
     e.call(REFRESH_SECOND, &args![]);
     let main_loop = e.global::<u32>(MAIN_LOOP_OBJECT);
@@ -1183,21 +1219,22 @@ pub fn fn_00446ef0(_e: &mut Engine) -> u32 {
 /// [`fn_00446dc0`] on the loader at `011c3b3c`.
 pub fn fn_00446f00(e: &mut Engine) -> u32 {
     let loader = e.global::<u32>(LOADER);
-    fn_00446dc0(e, Ptr::new(loader))
+    e.call(0x0044_6dc0, &engine_core::args![Ptr::<()>::new(loader)])
+        .u32()
 }
 
 // Translated from 00446f10 (decompiled, FalloutNV.exe 1.4.0.525)
 /// [`fn_00446f20`] on the loader at `011c3b3c`.
 pub fn fn_00446f10(e: &mut Engine) {
     let loader = e.global::<u32>(LOADER);
-    fn_00446f20(e, Ptr::new(loader));
+    e.call(0x0044_6f20, &engine_core::args![Ptr::<()>::new(loader)]);
 }
 
 // Translated from 00446f20 (decompiled, FalloutNV.exe 1.4.0.525)
 /// [`fn_00446f40`] on `pBackgroundCloneThread` (`this + 0x28`).
 pub fn fn_00446f20(e: &mut Engine, this: Ptr) {
     let thread = e.mem.u32(this.addr() + 0x28);
-    fn_00446f40(e, Ptr::new(thread));
+    e.call(0x0044_6f40, &engine_core::args![Ptr::<()>::new(thread)]);
 }
 
 // Translated from 00446f40 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1207,7 +1244,8 @@ pub fn fn_00446f20(e: &mut Engine, this: Ptr) {
 pub fn fn_00446f40(e: &mut Engine, this: Ptr) {
     let thread_id = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, this));
     if thread_id != e.call(CURRENT_THREAD_ID, &args![]).u32() {
-        fn_00446f70(e, this);
+        e.inline_helper()
+            .call(0x0044_6f70, &engine_core::args![this]);
     }
 }
 
@@ -1223,14 +1261,14 @@ pub fn fn_00446f70(e: &mut Engine, this: Ptr) {
 /// [`fn_00446fa0`] on the loader at `011c3b3c`.
 pub fn fn_00446f90(e: &mut Engine) {
     let loader = e.global::<u32>(LOADER);
-    fn_00446fa0(e, Ptr::new(loader));
+    e.call(0x0044_6fa0, &engine_core::args![Ptr::<()>::new(loader)]);
 }
 
 // Translated from 00446fa0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// [`fn_00446fc0`] on `pBackgroundCloneThread` (`this + 0x28`).
 pub fn fn_00446fa0(e: &mut Engine, this: Ptr) {
     let thread = e.mem.u32(this.addr() + 0x28);
-    fn_00446fc0(e, Ptr::new(thread));
+    e.call(0x0044_6fc0, &engine_core::args![Ptr::<()>::new(thread)]);
 }
 
 // Translated from 00446fc0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1240,7 +1278,7 @@ pub fn fn_00446fa0(e: &mut Engine, this: Ptr) {
 pub fn fn_00446fc0(e: &mut Engine, this: Ptr) {
     let thread_id = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, this));
     if thread_id != e.call(CURRENT_THREAD_ID, &args![]).u32() {
-        fn_00446ff0(e, this);
+        e.call(0x0044_6ff0, &engine_core::args![this]);
     }
 }
 
@@ -1310,7 +1348,7 @@ pub fn model_loader_load_file(
                 &args![task, name, 0u32, lod_fade_mult, first_flag, 0u8],
             );
             e.call(QUEUED_MODEL_SET_FLAG_20, &args![task, override_flag]);
-            fn_00447190(e, task.cast(), 1);
+            e.call(0x0044_7190, &engine_core::args![task.cast::<()>(), 1u8]);
             e.call(QUEUED_MODEL_RUN, &args![task]);
             e.call(QUEUED_MODEL_FINISH, &args![task]);
             let loaded = typed_call!(
@@ -1649,25 +1687,38 @@ pub fn model_loader_build_kf_file_list(
                         .call(GET_ROOT_FILENAME_LIST, &args![manager, path, index])
                         .u32();
                     if list == 0 {
-                        list = model_loader_copy_filename_list(e, this, source, 0);
+                        list = e
+                            .inline_helper()
+                            .call(0x0044_7850, &engine_core::args![this, source, 0u32])
+                            .u32();
                     } else {
-                        model_loader_copy_filename_list(e, this, source, list);
+                        e.inline_helper()
+                            .call(0x0044_7850, &engine_core::args![this, source, list])
+                            .u32();
                     }
                 }
             } else if creature != 0 && append_creature != 0 {
                 let source = e
                     .call(GET_ROOT_FILENAME_LIST, &args![manager, path, 0u32])
                     .u32();
-                list = model_loader_copy_filename_list(e, this, source, 0);
+                list = e
+                    .inline_helper()
+                    .call(0x0044_7850, &engine_core::args![this, source, 0u32])
+                    .u32();
                 let source = e
                     .call(GET_ROOT_FILENAME_LIST, &args![manager, path, creature])
                     .u32();
-                model_loader_copy_filename_list(e, this, source, list);
+                e.inline_helper()
+                    .call(0x0044_7850, &engine_core::args![this, source, list])
+                    .u32();
             } else {
                 let source = e
                     .call(GET_ROOT_FILENAME_LIST, &args![manager, path, creature])
                     .u32();
-                list = model_loader_copy_filename_list(e, this, source, 0);
+                list = e
+                    .inline_helper()
+                    .call(0x0044_7850, &engine_core::args![this, source, 0u32])
+                    .u32();
             }
             list
         } else {
@@ -1693,7 +1744,12 @@ fn build_kf_file_list_from_disk(e: &mut Engine, this: Ptr, path: u32, locomotion
         }
         let room = PATH_BUFFER_SIZE - (separator - pattern.addr());
         e.call(STRING_COPY, &args![separator, room, KF_WILDCARD]);
-        let mut list = model_loader_build_file_list(e, this, pattern.addr(), path, 0);
+        let mut list = e
+            .call(
+                0x0044_7300,
+                &engine_core::args![this, pattern.addr(), path, 0u32],
+            )
+            .u32();
         if locomotion && e.call(STRLEN, &args![path]).u32() != 0 {
             e.with_stack(PATH_BUFFER_SIZE, |e, directory| {
                 e.call(STRING_COPY, &args![directory, PATH_BUFFER_SIZE, path]);
@@ -1709,10 +1765,17 @@ fn build_kf_file_list_from_disk(e: &mut Engine, this: Ptr, path: u32, locomotion
                 );
                 e.call(STRING_COPY, &args![separator, room, LOCOMOTION_KF_WILDCARD]);
                 if list == 0 {
-                    list =
-                        model_loader_build_file_list(e, this, pattern.addr(), directory.addr(), 0);
+                    list = e
+                        .call(
+                            0x0044_7300,
+                            &engine_core::args![this, pattern.addr(), directory.addr(), 0u32],
+                        )
+                        .u32();
                 } else {
-                    model_loader_build_file_list(e, this, pattern.addr(), directory.addr(), list);
+                    e.call(
+                        0x0044_7300,
+                        &engine_core::args![this, pattern.addr(), directory.addr(), list],
+                    );
                 }
                 e.call(STRING_CONCAT, &args![name_end, name_room, HURT_DIRECTORY]);
                 e.call(STRING_CONCAT, &args![name_end, name_room, IDLE_ANIMS_WORD]);
@@ -1720,8 +1783,12 @@ fn build_kf_file_list_from_disk(e: &mut Engine, this: Ptr, path: u32, locomotion
                     STRING_COPY,
                     &args![separator, room, LOCOMOTION_HURT_KF_WILDCARD],
                 );
-                let hurt =
-                    model_loader_build_file_list(e, this, pattern.addr(), directory.addr(), 0);
+                let hurt = e
+                    .call(
+                        0x0044_7300,
+                        &engine_core::args![this, pattern.addr(), directory.addr(), 0u32],
+                    )
+                    .u32();
                 if hurt != 0 {
                     let manager = e.global::<u32>(IDLE_MANAGER);
                     e.call(ADD_ROOT_IDLE_ARRAY, &args![manager, directory, hurt, 1u32]);
@@ -2234,11 +2301,15 @@ pub fn model_loader_load_addon_nodes(e: &mut Engine, this: Ptr, object: Ptr, nod
     if node == 0 {
         return;
     }
-    let name = fn_00448a80(e);
+    let name = e.call(0x0044_8a80, &[]).u32();
     let extra = e.call(OBJECT_GET_EXTRA_DATA, &args![node, name]).u32();
-    if extra != 0 && !object.is_null() && fn_00448a40(e, Ptr::new(extra)) && !fn_00448a20(e, object)
+    if extra != 0
+        && !object.is_null()
+        && e.call(0x0044_8a40, &engine_core::args![Ptr::<()>::new(extra)])
+            .bool()
+        && !e.call(0x0044_8a20, &engine_core::args![object]).bool()
     {
-        model_loader_load_addons(e, this, node);
+        e.call(0x0044_8a90, &engine_core::args![this, node]);
     }
 }
 
@@ -2251,7 +2322,9 @@ pub fn fn_00448a20(e: &mut Engine, this: Ptr) -> bool {
 // Translated from 00448a40 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Whether bit 0x10 of the dword at +0xC is set ([`fn_00448a60`] with 0x10).
 pub fn fn_00448a40(e: &mut Engine, this: Ptr) -> bool {
-    fn_00448a60(e, this, 0x10) != 0
+    e.call(0x0044_8a60, &engine_core::args![this, 0x10u32])
+        .u32()
+        != 0
 }
 
 // Translated from 00448a60 (decompiled, FalloutNV.exe 1.4.0.525)

@@ -92,10 +92,12 @@ pub fn fn_004fbfe0(e: &mut Engine, this: Ptr, other: Ptr) {
         SET_SOUND_LOOP,
         &args![this.addr().wrapping_sub(FORM_PART_OFFSET), sound_loop],
     );
-    fn_004fc060(
-        e,
-        Ptr::new(this.addr() + DATA_OFFSET_IN_FORM_PART),
-        Ptr::new(source.addr() + DATA_OFFSET),
+    e.call(
+        0x004f_c060,
+        &engine_core::args![
+            Ptr::<()>::new(this.addr() + DATA_OFFSET_IN_FORM_PART),
+            Ptr::<()>::new(source.addr() + DATA_OFFSET)
+        ],
     );
     e.call(COPY_ALL_COMPONENTS, &args![this, form_part(source)]);
 }
@@ -123,11 +125,15 @@ pub fn fn_004fc080(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
     {
         return true;
     }
-    if fn_004fc130(
-        e,
-        Ptr::new(this.addr() + DATA_OFFSET_IN_FORM_PART),
-        Ptr::new(source.addr() + DATA_OFFSET),
-    ) {
+    if e.call(
+        0x004f_c130,
+        &engine_core::args![
+            Ptr::<()>::new(this.addr() + DATA_OFFSET_IN_FORM_PART),
+            Ptr::<()>::new(source.addr() + DATA_OFFSET)
+        ],
+    )
+    .bool()
+    {
         return true;
     }
     let mine = e
@@ -152,11 +158,14 @@ pub fn fn_004fc130(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
 /// 0x14 from `this` and continues in [`fn_004fc170`] with the same delete
 /// flag. Returns the adjusted pointer, as that function does.
 pub fn fn_004fc160(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_004fc170(
-        e,
-        Ptr::new(this.addr().wrapping_sub(FORM_PART_OFFSET)),
-        flags,
+    e.call(
+        0x004f_c170,
+        &engine_core::args![
+            Ptr::<()>::new(this.addr().wrapping_sub(FORM_PART_OFFSET)),
+            flags
+        ],
     )
+    .ptr()
 }
 
 // Translated from 004fc170 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -176,11 +185,14 @@ pub fn fn_004fc170(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// subtracts 0x44 from `this` and continues in [`fn_004fc170`] with the same
 /// delete flag. Returns the adjusted pointer, as that function does.
 pub fn fn_004fc1a0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_004fc170(
-        e,
-        Ptr::new(this.addr().wrapping_sub(MODEL_PART_OFFSET)),
-        flags,
+    e.call(
+        0x004f_c170,
+        &engine_core::args![
+            Ptr::<()>::new(this.addr().wrapping_sub(MODEL_PART_OFFSET)),
+            flags
+        ],
     )
+    .ptr()
 }
 
 /// Destructor body of `BGSMovableStatic` (`004fbac0`, in `run_004fb970`).

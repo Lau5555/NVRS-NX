@@ -3,8 +3,7 @@
 
 use super::{
     cell_frame, form_type, grid_side, grid_slot, grids_to_load, node_item, node_next, ref_3d,
-    CELL_LOADED, CELL_LOADED_DATA, CELL_REFERENCES, CELL_STATE, FAMILY, TES_GRID,
-    TES_INTERIOR_CELL,
+    CELL_LOADED, CELL_LOADED_DATA, CELL_REFERENCES, FAMILY, TES_GRID, TES_INTERIOR_CELL,
 };
 use crate::{cell_refs, dispatch, multibound, pathing};
 use engine_core::ptr::Ptr;
@@ -34,19 +33,11 @@ const FORM_TYPE_SKIPPED: u32 = 0x25;
 /// The form flags word (+8) and its flag 0x800.
 const FORM_FLAGS: u32 = 8;
 const FORM_FLAG_800: u32 = 0x800;
-/// The sound pass's callees: the destroyed test, the chance test (`cdecl(float)`), the form's sound
-/// name, the distance (`thiscall(source, reference, 0, 0)`) from the player, the chance's divisor
-/// (a double), the audio, the sound handle's make, follow, position, priority and play, the sound
-/// lookup (`thiscall(holder, out)`, nine words copied into `out`) and the handle's empty call
-/// (`00483710`, the dispatch family's).
-const REFERENCE_IS_DESTROYED: u32 = 0x0047_7ba0;
 const SOUND_CHANCE_TEST: u32 = 0x004d_ff00;
-const FORM_SOUND_NAME: u32 = 0x0051_1840;
 const REFERENCE_DISTANCE: u32 = 0x0057_23b0;
 const PLAYER: u32 = 0x011d_ea3c;
 const SOUND_CHANCE_DIVISOR: u32 = 0x0101_79e0;
 const AUDIO_GET: u32 = 0x0045_3a70;
-const AUDIO_GET_SOUND_HANDLE: u32 = 0x00ad_73b0;
 const SOUND_HANDLE_FOLLOW: u32 = 0x00ad_8f20;
 const SOUND_HANDLE_SET_POSITION: u32 = 0x00ad_8b60;
 const SOUND_HANDLE_SET_PRIORITY: u32 = 0x00ad_9030;
@@ -54,7 +45,6 @@ const SOUND_HANDLE_PLAY: u32 = 0x00ad_8830;
 const SOUND_HANDLE_SIZE: u32 = 12;
 const SOUND_FLAGS: u32 = 0x2102;
 const SOUND_PRIORITY: u32 = 0xc0;
-const SOUND_LOOKUP: u32 = 0x004e_75d0;
 const SOUND_LOOKUP_SIZE: u32 = 0x24;
 /// A form's sound flags (+0x48, bit 1: a chance), chance (+0x68, signed), range in hundreds
 /// (+0x45) and id (+0xc); the sound holder of a reference (+0x1c).
@@ -70,7 +60,6 @@ const BORDER_TOGGLE_B: u32 = 0x011c_642d;
 /// animated node's owner (`009611e0`).
 const UPDATE_RECORD_CONSTRUCT: u32 = 0x0043_d410;
 const UPDATE_RECORD_SIZE: u32 = 12;
-const CELL_NODE: u32 = 0x0054_97a0;
 const ANIMATED_NODE_OWNER: u32 = 0x0096_11e0;
 /// `TESObjectCELL::spExteriorWorld`'s word (`00559450` reads it).
 const EXTERIOR_WORLD: u32 = 0x011c_a0d8;
@@ -79,7 +68,6 @@ const EXTERIOR_WORLD: u32 = 0x011c_a0d8;
 const CENTRE_ONLY: u32 = 0x011c_3c0c;
 const QUADRANT_FLAGS_FIRST: u32 = 0x0101_7830;
 const QUADRANT_FLAGS_SECOND: u32 = 0x0101_784c;
-const MARKING_CONTEXT: u32 = 0x0043_8220;
 const MARK: u32 = 0x0044_1130;
 const OPERATION_FIRST: u32 = 0x2e;
 const OPERATION_SECOND: u32 = 0x34;
@@ -254,7 +242,11 @@ pub fn cell_update_ref_sounds(e: &mut Engine, this: u32) {
 /// following the reference's 3D when it has one, at its position, priority 0xc0, played.
 fn reference_sound(e: &mut Engine, reference: u32) {
     if e.mem.u32(reference.wrapping_add(FORM_FLAGS)) & FORM_FLAG_800 != 0
-        || e.call(REFERENCE_IS_DESTROYED, &args![reference]).bool()
+        || typed_call!(
+            crate::forms::FAMILY,
+            0x0047_7ba0,
+            crate::forms::fields::test_bit_23_at_8(e, crate::word_as(reference))
+        )
         || !typed_call!(FAMILY, 0x0055_3bb0, sound_record_flag(e, reference))
     {
         return;
@@ -281,7 +273,11 @@ fn reference_sound(e: &mut Engine, reference: u32) {
     if !e.call(SOUND_CHANCE_TEST, &args![chance]).bool() {
         return;
     }
-    let name = e.call(FORM_SOUND_NAME, &args![form]).u32();
+    let name = typed_call!(
+        crate::dispatch::FAMILY,
+        0x0051_1840,
+        crate::dispatch::forward::forward_to_member_get_location_name(e, crate::word_as(form))
+    );
     if e.mem.u8(name) == 0 {
         return;
     }
@@ -297,9 +293,16 @@ fn reference_sound(e: &mut Engine, reference: u32) {
     e.with_stack(SOUND_HANDLE_SIZE, |e, handle| {
         let audio = e.call(AUDIO_GET, &args![]).u32();
         let form_id = e.mem.u32(form.wrapping_add(FORM_ID));
-        e.call(
-            AUDIO_GET_SOUND_HANDLE,
-            &args![audio, handle, form_id, SOUND_FLAGS],
+        typed_call!(
+            crate::audio::FAMILY,
+            0x00ad_73b0,
+            crate::audio::bsaudio::bs_audio_get_sound_handle_by_numeric_id(
+                e,
+                crate::word_as(audio),
+                crate::word_as(handle),
+                crate::word_as(form_id),
+                crate::word_as(SOUND_FLAGS)
+            )
         );
         if ref_3d(e, reference) != 0 {
             let follow = ref_3d(e, reference);
@@ -349,7 +352,15 @@ pub fn sound_record_flag(e: &mut Engine, this: u32) -> bool {
         return false;
     }
     e.with_stack(SOUND_LOOKUP_SIZE, |e, out| {
-        let record = e.call(SOUND_LOOKUP, &args![holder, out]).u32();
+        let record = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004e_75d0,
+            crate::cell_refs::reference_updates::copy_water_matrix(
+                e,
+                crate::word_as(holder),
+                crate::word_as(out)
+            )
+        );
         e.mem.u32(record.wrapping_add(4)) & 2 != 0
     })
 }
@@ -430,7 +441,12 @@ pub fn grid_node_updates(e: &mut Engine, this: u32) {
 pub fn cell_node_update(e: &mut Engine, this: u32) {
     e.with_stack(UPDATE_RECORD_SIZE, |e, record| {
         e.call(UPDATE_RECORD_CONSTRUCT, &args![record, 0.0f32, 0u32, 0u32]);
-        let own = e.call(CELL_NODE, &args![this]).u32();
+        let own = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_97a0,
+            crate::cell_refs::components::tesobjectcell_query_argument(e, crate::word_as(this))
+        )
+        .addr();
         if own != 0 {
             e.vcall(own, SLOT_NODE_UPDATE, &args![record]);
         }
@@ -525,7 +541,11 @@ fn mark_cell(e: &mut Engine, this: u32, x: u32, y: u32, operation: u32, flag: u3
             0
         };
         if object != 0 {
-            let context = e.call(MARKING_CONTEXT, &args![]).u32();
+            let context = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_8220,
+                crate::cell_refs::fields::extradataobjects_return_constant(e)
+            );
             let target = typed_call!(
                 cell_refs::FAMILY,
                 0x00a5_9d30,
@@ -573,7 +593,7 @@ pub fn mark_cell_second(e: &mut Engine, this: u32, x: u32, y: u32, flag: u8) {
 // Typed from 00450ff0
 /// Whether a cell is loaded: its load state (+0x26) is 6 (`thiscall(cell)`).
 pub fn cell_is_loaded(e: &mut Engine, this: u32) -> bool {
-    e.mem.u8(this.wrapping_add(CELL_STATE)) == CELL_LOADED
+    cell_refs::cell_state(e, this) == CELL_LOADED
 }
 
 // Typed from 00541ac0

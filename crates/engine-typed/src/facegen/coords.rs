@@ -46,11 +46,8 @@ use engine_core::{args, entry, typed_call, AbiFn, Engine};
 /// (`thiscall`: rows, columns).
 const MATRIX_ROWS: u32 = 0x0096_11e0;
 const MATRIX_COLUMNS: u32 = 0x0044_1110;
-const MATRIX_RESIZE: u32 = 0x0060_b340;
 /// `FR2MatrixVTC<float>::operator=` (`thiscall`: the source), which the copy calls by address.
 const MATRIX_ASSIGN: u32 = 0x0065_81e0;
-/// The storage's resize in the assignment (`thiscall`: the count) and `memcpy` (cdecl).
-const STORAGE_RESIZE: u32 = 0x0060_b3f0;
 const MEMCPY: u32 = 0x0040_1460;
 /// The float vector's clear (`thiscall`).
 const VECTOR_CLEAR: u32 = 0x0044_a0a0;
@@ -118,10 +115,28 @@ pub fn sum_coordinates(
             let rows = e.call(MATRIX_ROWS, &args![from]).u32();
             let columns = e.call(MATRIX_COLUMNS, &args![from]).u32();
             if rows == 0 || columns == 0 {
-                e.call(MATRIX_RESIZE, &args![to, 0u32, 0u32]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0060_b340,
+                    crate::forms::operations::tesnpc_update_nrows(
+                        e,
+                        crate::word_as(to),
+                        0u32,
+                        0u32
+                    )
+                );
                 continue;
             }
-            e.call(MATRIX_RESIZE, &args![to, rows, columns]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0060_b340,
+                crate::forms::operations::tesnpc_update_nrows(
+                    e,
+                    crate::word_as(to),
+                    crate::word_as(rows),
+                    crate::word_as(columns)
+                )
+            );
             if row == 1 && copy_row_1 != 0 {
                 assign(e, to, from);
                 limit_matrix(e, to, rows, limit);
@@ -155,12 +170,30 @@ pub fn copy_coordinates(e: &mut Engine, source: u32, destination: u32, first: u8
             {
                 let columns = e.call(MATRIX_COLUMNS, &args![from]).u32();
                 let rows = e.call(MATRIX_ROWS, &args![from]).u32();
-                e.call(MATRIX_RESIZE, &args![to, rows, columns]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0060_b340,
+                    crate::forms::operations::tesnpc_update_nrows(
+                        e,
+                        crate::word_as(to),
+                        crate::word_as(rows),
+                        crate::word_as(columns)
+                    )
+                );
                 if (first != 0 && row == 0) || (second != 0 && row == 1) || first == second {
                     e.call(MATRIX_ASSIGN, &args![to, from]);
                 }
             } else {
-                e.call(MATRIX_RESIZE, &args![to, 0u32, 0u32]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0060_b340,
+                    crate::forms::operations::tesnpc_update_nrows(
+                        e,
+                        crate::word_as(to),
+                        0u32,
+                        0u32
+                    )
+                );
             }
         }
     }
@@ -182,7 +215,11 @@ fn assign(e: &mut Engine, this: u32, source: u32) {
         .mem
         .u32(this.wrapping_add(ROWS))
         .wrapping_mul(e.mem.u32(this.wrapping_add(COLUMNS)));
-    e.call(STORAGE_RESIZE, &args![this, count]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0060_b3f0,
+        crate::forms::operations::tesnpc_invoke(e, crate::word_as(this), crate::word_as(count))
+    );
     let bytes = e
         .mem
         .u32(this.wrapping_add(ROWS))
@@ -393,17 +430,9 @@ const VECTOR_APPEND: u32 = 0x0065_78e0;
 /// destructor) and its destructor iterator (stdcall: block, size, count, destructor).
 const ARRAY_CONSTRUCT: u32 = 0x00ec_782f;
 const ARRAY_DESTRUCT: u32 = 0x00ec_5fce;
-/// The sweep: `TESNPC::GetFaceCoord` (`thiscall`: the block), the list's count and item
-/// (`thiscall`), the owner of a model (cdecl), the form's face block (`thiscall`), its sex
-/// (`thiscall`), the race's coordinates for a sex (`thiscall`: the sex); the index (`011d59f0`)
-/// and direction byte (`011d59e1`); the `double`s 0.1, 10.0, -10.0 and 1.0.
-const FACE_COORD: u32 = 0x0060_3ad0;
 const LIST_COUNT: u32 = 0x0043_b480;
 const LIST_ITEM: u32 = 0x0043_b4a0;
-const OBJECT_OF: u32 = 0x0060_7310;
-const FORM_FACE: u32 = 0x0060_1800;
 const FORM_SEX: u32 = 0x005f_0cc0;
-const RACE_COORDINATES: u32 = 0x005d_9fb0;
 const SWEEP_INDEX: u32 = 0x011d_59f0;
 const SWEEP_DOWN: u32 = 0x011d_59e1;
 const SWEEP_STEP: u32 = 0x0101_ffa0;
@@ -462,14 +491,30 @@ pub fn init_coordinates(e: &mut Engine, block: u32) {
     if block == 0 {
         return;
     }
-    e.call(MATRIX_RESIZE, &args![block, 0x32u32, 1u32]);
-    e.call(
-        MATRIX_RESIZE,
-        &args![block.wrapping_add(0x20), 0x1eu32, 1u32],
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0060_b340,
+        crate::forms::operations::tesnpc_update_nrows(e, crate::word_as(block), 0x32u32, 1u32)
     );
-    e.call(
-        MATRIX_RESIZE,
-        &args![block.wrapping_add(0x40), 0x32u32, 1u32],
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0060_b340,
+        crate::forms::operations::tesnpc_update_nrows(
+            e,
+            crate::word_as(block.wrapping_add(0x20)),
+            0x1eu32,
+            1u32
+        )
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0060_b340,
+        crate::forms::operations::tesnpc_update_nrows(
+            e,
+            crate::word_as(block.wrapping_add(0x40)),
+            0x32u32,
+            1u32
+        )
     );
 }
 
@@ -601,8 +646,24 @@ pub fn debug_sweep(e: &mut Engine, actor: u32) {
                 &args![block, 0x20u32, 4u32, MATRIX_CONSTRUCT, MATRIX_DESTRUCT],
             );
         }
-        e.call(FACE_COORD, &args![form, first]);
-        e.call(FACE_COORD, &args![form, second]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0060_3ad0,
+            crate::forms::methods::tesnpc_get_face_coord(
+                e,
+                crate::word_as(form),
+                crate::word_as(first)
+            )
+        );
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0060_3ad0,
+            crate::forms::methods::tesnpc_get_face_coord(
+                e,
+                crate::word_as(form),
+                crate::word_as(second)
+            )
+        );
         let index = e.global::<u32>(SWEEP_INDEX);
         let mut value = typed_call!(
             super::FAMILY,
@@ -646,7 +707,11 @@ pub fn debug_sweep(e: &mut Engine, actor: u32) {
                 if model == 0 {
                     continue;
                 }
-                let owner = e.call(OBJECT_OF, &args![model]).u32();
+                let owner = typed_call!(
+                    crate::forms::FAMILY,
+                    0x0060_7310,
+                    crate::forms::methods::tesnpc_get_extra_data(e, crate::word_as(model))
+                );
                 let target = if owner == 0 {
                     0
                 } else {
@@ -662,14 +727,30 @@ pub fn debug_sweep(e: &mut Engine, actor: u32) {
             }
             list = e.vcall(actor, 0x1b0, &args![0u32]).u32();
         }
-        let face = e.call(FORM_FACE, &args![form]).u32();
+        let face = typed_call!(
+            crate::forms::FAMILY,
+            0x0060_1800,
+            crate::forms::methods::race_face_offset_coord_get_p_alternate_face_offset_coord(
+                e,
+                crate::word_as(form)
+            )
+        )
+        .addr();
         let sex = e.call(FORM_SEX, &args![form]).u32();
         let holder = typed_call!(
             leaf::FAMILY,
             0x0072_6070,
             leaf::word_at_4(e, form.wrapping_add(0x10c))
         );
-        let source = e.call(RACE_COORDINATES, &args![holder, sex]).u32();
+        let source = typed_call!(
+            crate::scripts::FAMILY,
+            0x005d_9fb0,
+            crate::scripts::methods::tesscriptfunctions_get_offset_4(
+                e,
+                crate::word_as(holder),
+                crate::word_as(sex)
+            )
+        );
         typed_call!(
             super::FAMILY,
             0x0065_2e00,
@@ -725,10 +806,28 @@ pub fn difference(e: &mut Engine, first: u32, second: u32, result: u32, flag: u8
             let rows = e.call(MATRIX_ROWS, &args![a]).u32();
             let columns = e.call(MATRIX_COLUMNS, &args![a]).u32();
             if rows == 0 || columns == 0 {
-                e.call(MATRIX_RESIZE, &args![out, 0u32, 0u32]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0060_b340,
+                    crate::forms::operations::tesnpc_update_nrows(
+                        e,
+                        crate::word_as(out),
+                        0u32,
+                        0u32
+                    )
+                );
                 continue;
             }
-            e.call(MATRIX_RESIZE, &args![out, rows, columns]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0060_b340,
+                crate::forms::operations::tesnpc_update_nrows(
+                    e,
+                    crate::word_as(out),
+                    crate::word_as(rows),
+                    crate::word_as(columns)
+                )
+            );
             if row == 1 && flag != 0 {
                 e.call(MATRIX_ASSIGN, &args![out, a]);
                 continue;

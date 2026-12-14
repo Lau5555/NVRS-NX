@@ -388,7 +388,7 @@ pub fn bhk_world_shutdown(e: &mut Engine) {
     let tls = e.tls();
     let saved_tls = e.mem.u32(tls + 0x2b4);
     e.mem.set_u32(tls + 0x2b4, 0x10);
-    bhk_on_startup_callback_invoke(e);
+    e.inline_helper().call(0x00c6_6570, &args![]);
     e.call(0x00c6_d340, &[]);
     e.call(0x00c6_d3c0, &[]);
     let collision_filter = e.global::<Ptr>(0x0126_77a8);
@@ -1540,7 +1540,7 @@ pub fn fn_00c67f20(e: &mut Engine, this: Ptr) {
             e.mem.set_u32(node + 4, 0);
             let node = e.mem.u32(this.addr() + 4);
             if node != 0 {
-                fn_00c68ae0(e, Ptr::new(node));
+                e.call(0x00c6_8ae0, &engine_core::args![Ptr::<()>::new(node)]);
                 e.call(HEAP_FREE, &args![HEAP_SINGLETON, node]);
             }
             e.mem.set_u32(this.addr() + 4, next);
@@ -1651,7 +1651,10 @@ pub fn fn_00c68150(e: &mut Engine, this: Ptr) {
 /// `bhkOnStartupCallback::operator()` (Xbox PDB): runs `CreateThreadMemory`
 /// on the global thread-state table at `01267830`.
 pub fn bhk_on_startup_callback_operator(e: &mut Engine) {
-    bhk_tasklet_manager_callback_bhk_thread_state_create_thread_memory(e, Ptr::new(0x0126_7830));
+    e.call(
+        0x00c6_8050,
+        &engine_core::args![Ptr::<()>::new(0x0126_7830)],
+    );
 }
 
 // Translated from 00c681c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1822,7 +1825,7 @@ pub fn fn_00c68750(e: &mut Engine, this: Ptr<BhkWorld>, input: Ptr) {
         e.mem.set_f32(vector.addr() + 4, y);
         e.mem.set_f32(vector.addr() + 8, z);
         e.mem.set_f32(vector.addr() + 12, 0.0);
-        bhk_world_shift_broad_phase(e, this, vector);
+        e.inline_helper().call(0x00c6_6c00, &args![this, vector]);
     });
 }
 
@@ -1915,7 +1918,7 @@ pub fn fn_00c68900(e: &mut Engine, object: Ptr, request: Ptr, callback: u32) {
             while index < e.mem.u16(node + 0xa6) as u32 {
                 let children = e.mem.u32(node + 0xa0);
                 let child = e.mem.u32(children + index * 4);
-                fn_00c68900(e, Ptr::new(child), request, callback);
+                e.call(0x00c6_8900, &engine_core::args![child, request, callback]);
                 index += 1;
             }
         }
@@ -1927,19 +1930,19 @@ pub fn fn_00c68900(e: &mut Engine, object: Ptr, request: Ptr, callback: u32) {
 /// phantoms, then entities (the partial flush when `partial` is non-zero,
 /// the full one otherwise).
 pub fn fn_00c68a00(e: &mut Engine, this: Ptr<BhkWorld>, partial: u8) {
-    fn_00c67df0(e, this);
-    fn_00c67cd0(e, this);
-    fn_00c67bc0(e, this);
+    e.call(0x00c6_7df0, &engine_core::args![this]);
+    e.call(0x00c6_7cd0, &engine_core::args![this]);
+    e.call(0x00c6_7bc0, &engine_core::args![this]);
     if partial != 0 {
-        bhk_world_remove_batched_entities_partial(e, this);
+        e.call(0x00c6_7aa0, &engine_core::args![this]);
     } else {
-        fn_00c679a0(e, this);
+        e.call(0x00c6_79a0, &engine_core::args![this]);
     }
 }
 
 /// The four flushes callers run when a removal batch is full.
 fn flush_full_removal_batches(e: &mut Engine, this: Ptr<BhkWorld>) {
-    fn_00c68a00(e, this, 1);
+    e.call(0x00c6_8a00, &engine_core::args![this, 1u8]);
 }
 
 // Translated from 00c68a40 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1966,7 +1969,7 @@ pub fn fn_00c68a40(e: &mut Engine, this: Ptr<BhkWorld>) {
 /// releases the head item if the list still holds one.
 // Translation incomplete: 00c68ae0 - SEH exception unwinding is unsupported.
 pub fn fn_00c68ae0(e: &mut Engine, this: Ptr) {
-    fn_00c67f20(e, this);
+    e.call(0x00c6_7f20, &engine_core::args![this]);
     let head = e.mem.u32(this.addr());
     if head != 0 {
         let count = e.call(INTERLOCKED_DECREMENT, &args![head + 4]).i32();
@@ -2154,7 +2157,7 @@ pub fn bhk_world_update_debugger(e: &mut Engine, this: Ptr<BhkWorld>) {
             e.vcall(monitor, 0x24, &[]);
         }
     }
-    bhk_world_update_debug_color(e, this);
+    e.call(0x00c6_88b0, &engine_core::args![this]);
 }
 
 // Translated from 00c68e30 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2194,7 +2197,8 @@ pub fn fn_00c68e90(e: &mut Engine, object: Ptr, request: Ptr) {
     let kind = e.mem.u32(request.addr() + 8);
     let callback = e.mem.u32(kind.wrapping_mul(4).wrapping_add(0x011a_fe88));
     if callback != 0 {
-        fn_00c68900(e, object, request, callback);
+        e.inline_helper()
+            .call(0x00c6_8900, &args![object, request, callback]);
     }
 }
 
@@ -2210,7 +2214,7 @@ pub fn fn_00c68ec0(e: &mut Engine, object: Ptr, request: Ptr, callback: u32) -> 
     if record == 0 || e.mem.u32(record + 0xc) & 2 == 0 {
         return false;
     }
-    fn_00c68900(e, object, request, callback);
+    e.call(0x00c6_8900, &engine_core::args![object, request, callback]);
     true
 }
 
@@ -2225,10 +2229,10 @@ pub fn fn_00c68f00(e: &mut Engine, this: Ptr<BhkWorld>, partial: u8) {
     if level != 0 {
         e.set(this, BhkWorld::iBatchRemove, level - 1);
         if level - 1 == 0 {
-            fn_00c68a00(e, this, partial);
+            e.call(0x00c6_8a00, &engine_core::args![this, partial]);
         }
     } else if e.get(this, BhkWorld::iEntityRemoveBatchCount) != 0 && partial == 0 {
-        fn_00c679a0(e, this);
+        e.inline_helper().call(0x00c6_79a0, &args![this]);
     }
 }
 
@@ -2258,7 +2262,7 @@ pub fn bs_simple_list_ni_pointer_bhk_action_remove(e: &mut Engine, this: Ptr, it
                     e.mem.set_u32(this.addr() + 4, after);
                     e.call(0x00c6_63d0, &args![this, second]);
                     e.mem.set_u32(second + 4, 0);
-                    fn_00c68ae0(e, Ptr::new(second));
+                    e.call(0x00c6_8ae0, &engine_core::args![Ptr::<()>::new(second)]);
                     e.call(HEAP_FREE, &args![HEAP_SINGLETON, second]);
                 } else {
                     let head = e.mem.u32(this.addr());
@@ -2274,7 +2278,7 @@ pub fn bs_simple_list_ni_pointer_bhk_action_remove(e: &mut Engine, this: Ptr, it
                 let after = e.mem.u32(node + 4);
                 e.mem.set_u32(previous + 4, after);
                 e.mem.set_u32(node + 4, 0);
-                fn_00c68ae0(e, Ptr::new(node));
+                e.call(0x00c6_8ae0, &engine_core::args![Ptr::<()>::new(node)]);
                 e.call(HEAP_FREE, &args![HEAP_SINGLETON, node]);
             }
             return;
@@ -2335,12 +2339,13 @@ pub fn fn_00c69010(e: &mut Engine, this: Ptr<BhkWorld>, cinfo: Ptr) -> Ptr<BhkWo
     let tau_ratio = e.global::<f32>(0x0126_7b38);
     e.set_global(0x0126_7b38, if tau_ratio < 1.0 { tau_ratio } else { 1.0 });
     fn_00c67f20(e, Ptr::new(base + 0x90));
-    let cinfo_base = if cinfo.is_null() {
+    let cinfo_base: Ptr = if cinfo.is_null() {
         Ptr::NULL
     } else {
         Ptr::new(cinfo.addr() + 0xf0)
     };
-    bhk_world_init(e, this, cinfo_base);
+    e.inline_helper()
+        .call(0x00c6_6c90, &args![this, cinfo_base]);
     let world = hk_world(e, this.cast());
     let tau = e.mem.f32(world + 0x1e4);
     e.set(this, BhkWorld::fOriginalTau, tau);
@@ -2722,7 +2727,7 @@ fn send_object_request(
         e.mem.set_u32(base + 0x10, word_10);
         let callback = e.mem.u32(REQUEST_CALLBACK_TABLE + kind * 4);
         if callback != 0 {
-            fn_00c68900(e, object, request, callback);
+            e.call(0x00c6_8900, &engine_core::args![object, request, callback]);
         }
         e.mem.u32(base + 0xc)
     }))
@@ -2938,7 +2943,7 @@ pub fn bhk_world_add_objects_and_move_controller(
             e.mem.set_u8(base + 4, 1);
             if e.global::<u8>(GLOBAL_ADD_PRELUDE_FLAG) != 0 {
                 e.mem.set_u32(base + 8, 0xa);
-                fn_00c68e90(e, other, request);
+                e.inline_helper().call(0x00c6_8e90, &args![other, request]);
             }
             e.mem.set_u32(base + 8, 0);
             e.mem.set_u32(base + 0xc, found);
@@ -2947,7 +2952,7 @@ pub fn bhk_world_add_objects_and_move_controller(
             e.mem.set_u32(base + 0x18, 1);
             let callback = e.mem.u32(REQUEST_CALLBACK_TABLE);
             if callback != 0 {
-                fn_00c68900(e, other, request, callback);
+                e.call(0x00c6_8900, &engine_core::args![other, request, callback]);
             }
         });
     }
@@ -2985,7 +2990,8 @@ pub fn bhk_world_add_objects(
             e.mem.set_u32(base + 8, 0xa);
             let callback = e.mem.u32(REQUEST_CALLBACK_TABLE + 0xa * 4);
             if callback != 0 {
-                fn_00c68900(e, object, request, callback);
+                e.inline_helper()
+                    .call(0x00c6_8900, &args![object, request, callback]);
             }
         }
         let attach = flag_b != 0 && e.mem.u32(object.addr() + 0x1c) != 0;
@@ -2996,7 +3002,8 @@ pub fn bhk_world_add_objects(
         e.mem.set_u32(base + 0x18, 1);
         let callback = e.mem.u32(REQUEST_CALLBACK_TABLE);
         if callback != 0 {
-            fn_00c68900(e, object, request, callback);
+            e.inline_helper()
+                .call(0x00c6_8900, &args![object, request, callback]);
         }
     });
     true
@@ -3058,7 +3065,16 @@ pub fn fn_00c6a0b0(e: &mut Engine, object: Ptr, value: u8, flag: u8, skip_check:
 /// in the word at `+0xC`; `cdecl` without `this`, true when it was sent. The
 /// executable's name for it is unknown.
 pub fn fn_00c6a120(e: &mut Engine, object: Ptr, value: f32, flag: u8, skip_check: u8) -> bool {
-    send_object_request(e, object, skip_check, 0xf, flag, value.to_bits(), 0).is_some()
+    send_object_request(
+        e,
+        object,
+        skip_check,
+        0xf,
+        flag,
+        x87_quiet_bits(value.to_bits()),
+        0,
+    )
+    .is_some()
 }
 
 // Translated from 00c6a190 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3066,7 +3082,16 @@ pub fn fn_00c6a120(e: &mut Engine, object: Ptr, value: f32, flag: u8, skip_check
 /// `value` in the word at `+0xC`; `cdecl` without `this`, true when it was
 /// sent. The executable's name for it is unknown.
 pub fn fn_00c6a190(e: &mut Engine, object: Ptr, value: f32, flag: u8, skip_check: u8) -> bool {
-    send_object_request(e, object, skip_check, 0x10, flag, value.to_bits(), 0).is_some()
+    send_object_request(
+        e,
+        object,
+        skip_check,
+        0x10,
+        flag,
+        x87_quiet_bits(value.to_bits()),
+        0,
+    )
+    .is_some()
 }
 
 // Translated from 00c6a200 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3291,7 +3316,8 @@ pub fn bhk_world_set_debug_display(e: &mut Engine, this: Ptr<BhkWorld>, object: 
             e.mem.set_u32(base + 0xc, flag as u32);
             let callback = e.mem.u32(REQUEST_CALLBACK_TABLE + 6 * 4);
             if callback != 0 {
-                fn_00c68900(e, object, request, callback);
+                e.inline_helper()
+                    .call(0x00c6_8900, &args![object, request, callback]);
             }
         });
     }
@@ -3486,7 +3512,10 @@ pub fn fn_00c6aca0(e: &mut Engine, this: Ptr<BhkWorld>) {
     e.set(this, BhkWorld::entityListenerCount, 0);
     fn_00c67f20(e, Ptr::new(base + 0x90));
     leave_scope(e, scope);
-    fn_00c68ae0(e, Ptr::new(base + 0x90));
+    e.call(
+        0x00c6_8ae0,
+        &engine_core::args![Ptr::<()>::new(base + 0x90)],
+    );
     let router = e.call(MEMORY_ROUTER, &[]).u32();
     let allocator = e.mem.u32(router + 0x10);
     e.set(this, BhkWorld::debugColorCount, 0);
@@ -3588,7 +3617,7 @@ pub fn bhk_world_update(e: &mut Engine, this: Ptr<BhkWorld>) -> bool {
         }
         let length = e.global::<f32>(GLOBAL_STEP_LENGTH);
         bhk_world_set_solver_value(e, this, length);
-        bhk_world_update_debugger(e, this);
+        e.call(0x00c6_8de0, &engine_core::args![this]);
         stepped = true;
     }
     if e.get(this, BhkWorld::iEntityRemoveBatchCount) != 0 {
@@ -3611,7 +3640,7 @@ pub fn bhk_world_scalar_deleting_destructor(
     this: Ptr<BhkWorld>,
     flags: u8,
 ) -> Ptr<BhkWorld> {
-    fn_00c6aca0(e, this);
+    e.inline_helper().call(0x00c6_aca0, &args![this]);
     if flags & 1 != 0 && !this.is_null() {
         let padding = e.mem.u8(this.addr() - 1) as u32;
         e.call(
@@ -4842,6 +4871,7 @@ mod tests {
             .collect();
         let expected = [
             0x00c6_6670,
+            0x00c6_6570,
             0x0400_0108,
             0x00c6_d340,
             0x00c6_d3c0,
@@ -6971,7 +7001,8 @@ mod tests {
                 0x0400_900c,
                 TLS_GET_VALUE,
                 0x00cb_0da0,
-                0x0400_9124
+                0x0400_9124,
+                0x00c6_88b0,
             ]
         );
         assert_eq!(calls_to(&seen, 0x00cb_0da0), [[0x0abc_0000]]);

@@ -41,12 +41,12 @@ pub fn fn_0044fae0(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn fn_0044f950(e: &mut Engine, this: Ptr) -> u8 {
     let mut result = e.call(OBJECT_CHECK, &args![this]).u8();
     if result != 0 {
-        let mut node = fn_0044faa0(e, this);
+        let mut node = e.call(0x0044_faa0, &engine_core::args![this]).u32();
         while node != 0 {
             let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
             let element = e.mem.u32(slot);
             result &= e.vcall(this.addr(), 0x10, &args![element]).u8();
-            node = fn_0044fac0(e, this, node);
+            node = e.call(0x0044_fac0, &engine_core::args![this, node]).u32();
         }
     }
     result
@@ -65,7 +65,7 @@ pub fn fn_0044f9c0(e: &mut Engine, this: Ptr) -> u8 {
         );
         let mut result = e.call(OBJECT_CHECK, &args![this]).u8();
         if result != 0 {
-            let mut node = fn_0044faa0(e, this);
+            let mut node = e.call(0x0044_faa0, &engine_core::args![this]).u32();
             while node != 0 {
                 let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
                 if e.mem.u32(slot) != 0 {
@@ -73,7 +73,7 @@ pub fn fn_0044f9c0(e: &mut Engine, this: Ptr) -> u8 {
                     let element = e.mem.u32(slot);
                     result &= e.vcall(this.addr(), 0x14, &args![element]).u8();
                 }
-                node = fn_0044fac0(e, this, node);
+                node = e.call(0x0044_fac0, &engine_core::args![this, node]).u32();
             }
         }
         e.call(CONTEXT_GUARD_LEAVE, &args![guard]);

@@ -198,7 +198,7 @@ const SETTING_POINTER: u32 = 0x0040_3e20;
 pub(crate) fn health_percentage(e: &mut Engine, health: f32, max: u32) -> u8 {
     let hundred: f64 = e.global(HUNDRED);
     let ratio = (health as f64 * hundred / max as f64) as f32;
-    let rounded = fn_00476b20(e, ratio);
+    let rounded = e.inline_helper().call(0x0047_6b20, &args![ratio]).f32();
     fistp_chop(rounded as f64) as u8
 }
 
@@ -260,11 +260,12 @@ pub fn fn_004753a0(
 /// `BGSDestructibleObjectForm::IsDestructible` (Xbox PDB), cdecl: whether
 /// the form has a destruction component with at least one valid stage.
 pub fn bgs_destructible_object_form_is_destructible(e: &mut Engine, form: Ptr) -> bool {
-    let component = bgs_destructible_object_form_get_destruction_form(e, form);
+    let component: Ptr = e.call(0x0047_5400, &engine_core::args![form]).ptr();
     if component.is_null() {
         return false;
     }
-    bgs_destructible_object_form_has_valid_stages(e, component.cast())
+    e.call(0x0047_5a00, &engine_core::args![component.cast::<()>()])
+        .bool()
 }
 
 // Translated from 00475400 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -321,7 +322,7 @@ pub fn bgs_destructible_object_form_get_model_swap_index(
     form: Ptr,
     model: u32,
 ) -> u32 {
-    let component = bgs_destructible_object_form_get_destruction_form(e, form);
+    let component: Ptr = e.inline_helper().call(0x0047_5400, &args![form]).ptr();
     if component.is_null() {
         return u32::MAX;
     }
@@ -351,7 +352,7 @@ pub fn bgs_destructible_object_form_get_model_swap_index(
 /// stage. (The index is compared as a signed number: another negative
 /// index reads outside the array, as in the game.)
 pub fn fn_004759a0(e: &mut Engine, form: Ptr, index: i32) -> u32 {
-    let component = bgs_destructible_object_form_get_destruction_form(e, form);
+    let component: Ptr = e.call(0x0047_5400, &engine_core::args![form]).ptr();
     if component.is_null() || index == -1 {
         return 0;
     }
@@ -392,7 +393,7 @@ pub fn bgs_destructible_object_form_has_valid_stages(
                 .is_null()
                 || !e.get(stage, DestructibleObjectStage::pExplosion).is_null()
                 || !e.get(stage, DestructibleObjectStage::pDebris).is_null()
-                || fn_00475a90(e, stage))
+                || e.call(0x0047_5a90, &engine_core::args![stage]).bool())
         {
             return true;
         }
@@ -529,13 +530,13 @@ pub fn fn_00476a80(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn fn_00476ab0(e: &mut Engine, this: Ptr) {
     e.mem.set_f32(this.addr() + 0xb8, 1.0);
     e.mem.set_f32(this.addr() + 0xb4, 1.0);
-    fn_00476ae0(e, this, 1);
+    e.call(0x0047_6ae0, &engine_core::args![this, 1u8]);
 }
 
 // Translated from 00476ae0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Forwards its byte argument to `00476b00`.
 pub fn fn_00476ae0(e: &mut Engine, this: Ptr, flag: u8) {
-    fn_00476b00(e, this, flag);
+    e.call(0x0047_6b00, &engine_core::args![this, flag]);
 }
 
 // Translated from 00476b00 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -567,8 +568,9 @@ pub fn fn_00476b20(e: &mut Engine, value: f32) -> f32 {
 /// `RandomFloat` (Xbox PDB), cdecl: a random `float` in `[min, max]` drawn
 /// from the static generator (`00476c00`).
 pub fn random_float(e: &mut Engine, min: f32, max: f32) -> f32 {
-    let generator = fn_00476c00(e);
-    fn_00476b90(e, generator, min, max)
+    let generator: Ptr = e.call(0x0047_6c00, &[]).ptr();
+    e.call(0x0047_6b90, &engine_core::args![generator, min, max])
+        .f32()
 }
 
 // Translated from 00476b90 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -576,7 +578,7 @@ pub fn random_float(e: &mut Engine, min: f32, max: f32) -> f32 {
 /// generator `this`, computed in extended precision and stored as a
 /// `float`.
 pub fn fn_00476b90(e: &mut Engine, this: Ptr, min: f32, max: f32) -> f32 {
-    let word = fn_00476be0(e, this);
+    let word = e.call(0x0047_6be0, &engine_core::args![this]).u32();
     let divisor: f64 = e.global(TWO_POW_32);
     let span = max as f64 - min as f64;
     ((span * word as f64) / divisor + min as f64) as f32
@@ -773,7 +775,7 @@ pub fn bgs_destructible_object_form_update_current_damage_stage(
         let percentage = health_percentage(e, health, max);
         let mut index = 0u32;
         while index < e.get(data, DestructibleObjectData::cNumStages) as u32 {
-            let stage = fn_00476a40(e, this, index);
+            let stage = e.call(0x0047_6a40, &engine_core::args![this, index]).ptr();
             if e.get(stage, DestructibleObjectStage::cHealthPercentage) < percentage {
                 break;
             }
@@ -788,7 +790,8 @@ pub fn bgs_destructible_object_form_update_current_damage_stage(
         return false;
     }
     let node = e.vcall(reference.addr(), 0x1d0, &args![]).ptr::<()>();
-    bgs_destructible_object_form_update_damage_stage_nodes(e, node, damage_stage as u8);
+    e.inline_helper()
+        .call(0x0047_6ec0, &args![node, damage_stage as u8]);
     true
 }
 
@@ -844,7 +847,8 @@ pub fn fn_00477090(e: &mut Engine, this: Ptr<BGSDestructibleObjectForm>, referen
             let list = e.call(GET_EXTRA_LIST, &args![reference]).u32();
             e.call(0x0042_e150, &args![list, model, form]);
         }
-        bgs_destructible_object_form_update_current_damage_stage(e, this, reference, false);
+        e.inline_helper()
+            .call(0x0047_6f50, &args![this, reference, false]);
     }
 }
 
@@ -865,7 +869,7 @@ pub fn fn_00477230(e: &mut Engine, this: Ptr<BGSDestructibleObjectForm>, node: P
     }
     let lookup = e.call(0x0041_3f40, &args![children]).u32();
     if e.call(0x0043_b1b0, &args![lookup]).u32() != 0 {
-        let filter = fn_004772e0(e);
+        let filter = e.call(0x0047_72e0, &[]).u32();
         let lookup = e.call(0x0041_3f40, &args![children]).u32();
         if e.call(0x009a_3830, &args![lookup, filter]).bool() {
             let slot = e.mem.alloc(4);
@@ -953,7 +957,7 @@ pub fn fn_00477430(e: &mut Engine, reference: Ptr) -> u32 {
         return u32::MAX;
     }
     let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
-    let component = bgs_destructible_object_form_get_destruction_form(e, Ptr::new(form));
+    let component: Ptr = e.inline_helper().call(0x0047_5400, &args![form]).ptr();
     let data: Ptr<DestructibleObjectData> = if component.is_null() {
         Ptr::NULL
     } else {
@@ -970,7 +974,10 @@ pub fn fn_00477430(e: &mut Engine, reference: Ptr) -> u32 {
     if health as f64 == no_health {
         return u32::MAX;
     }
-    let max = fn_00475ab0(e, component.cast(), reference);
+    let max = e
+        .inline_helper()
+        .call(0x0047_5ab0, &args![component, reference])
+        .u32();
     let percentage = health_percentage(e, health, max);
     let count = e.get(data, DestructibleObjectData::cNumStages) as u32;
     for index in 0..count {
@@ -1169,7 +1176,7 @@ pub fn fn_00475b20(
 
     let mut index = 0u32;
     while index < e.get(data, DestructibleObjectData::cNumStages) as u32 {
-        let stage = fn_00476a40(e, this, index);
+        let stage = e.call(0x0047_6a40, &engine_core::args![this, index]).ptr();
         let stage_percentage = e.get(stage, DestructibleObjectStage::cHealthPercentage);
         if stage_percentage < old_percentage && stage_percentage >= new_percentage {
             let model_stage = e.get(stage, DestructibleObjectStage::cModelDamageStage);
@@ -1182,7 +1189,7 @@ pub fn fn_00475b20(
             }
             crossed_rate = e.get(stage, DestructibleObjectStage::iSelfDamagePerSecond);
             crossed_end = index + 1;
-            if fn_00475a90(e, stage) {
+            if e.call(0x0047_5a90, &engine_core::args![stage]).bool() {
                 if e.vcall(reference.addr(), 0x224, &args![]).bool() {
                     e.call(0x009b_c8f0, &args![reference]);
                 } else {
@@ -1190,10 +1197,10 @@ pub fn fn_00475b20(
                     e.call(0x0048_4530, &args![reference, 1u32]);
                 }
             }
-            if fn_00476a20(e, stage) {
+            if e.call(0x0047_6a20, &engine_core::args![stage]).bool() {
                 e.call(0x0048_4650, &args![reference, 1u32]);
             }
-            if fn_00476a00(e, stage) {
+            if e.call(0x0047_6a00, &engine_core::args![stage]).bool() {
                 let product = stage_percentage as u32 * max_health;
                 new_health = (product as f64 / hundred) as f32;
                 new_percentage = stage_percentage;
@@ -1245,7 +1252,9 @@ pub fn fn_00475b20(
     // Effects of the crossed stages: debris and explosions.
     let mut crossed = earlier_end;
     while crossed < crossed_end {
-        let stage = fn_00476a40(e, this, crossed);
+        let stage = e
+            .call(0x0047_6a40, &engine_core::args![this, crossed])
+            .ptr();
         let list = e.call(GET_EXTRA_LIST, &args![reference]).u32();
         e.call(0x005a_c750, &args![reference, list, 0x0020_0000u32]);
         let selector_word = if crossed_damage_stage != 0 {
@@ -1429,7 +1438,7 @@ fn swap_in_replacement_model(
             0
         };
         if collision != 0 {
-            fn_00476ab0(e, Ptr::new(collision));
+            e.call(0x0047_6ab0, &engine_core::args![Ptr::<()>::new(collision)]);
         }
         if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, nodes)) != 0 {
             let new_nodes = e.mem.alloc(0x10);
@@ -1522,11 +1531,17 @@ fn create_explosion_near_bound(e: &mut Engine, reference: Ptr, holder: u32, expl
     let vector = e.mem.alloc(12);
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, vector));
     let minus_one: f32 = e.global(MINUS_ONE);
-    let x = random_float(e, minus_one, 1.0);
+    let x = e
+        .call(0x0047_6b70, &engine_core::args![minus_one, 1.0f32])
+        .f32();
     e.mem.set_f32(vector, x);
-    let y = random_float(e, minus_one, 1.0);
+    let y = e
+        .call(0x0047_6b70, &engine_core::args![minus_one, 1.0f32])
+        .f32();
     e.mem.set_f32(vector + 4, y);
-    let z = random_float(e, minus_one, 0.0);
+    let z = e
+        .call(0x0047_6b70, &engine_core::args![minus_one, 0.0f32])
+        .f32();
     e.mem.set_f32(vector + 8, z);
     let radius = e.call(0x0084_d030, &args![bound]).f32();
     e.call(0x0043_9180, &args![vector, radius]);
@@ -1562,7 +1577,10 @@ fn create_explosion_near_bound(e: &mut Engine, reference: Ptr, holder: u32, expl
     let created = e.call(CREATE_EXPLOSION, &words).u32();
     if is_projectile_like && created != 0 && e.call(0x0047_6c90, &args![reference]).u32() != 0 {
         let value = e.call(0x0047_6c90, &args![reference]).u32();
-        fn_00476c70(e, Ptr::new(created), value);
+        e.call(
+            0x0047_6c70,
+            &engine_core::args![Ptr::<()>::new(created), value],
+        );
     }
     for block in [orientation, bound, vector, position] {
         e.mem.free(block);
@@ -1632,7 +1650,8 @@ pub fn bgs_destructible_object_form_preload_replacement_models(
         e.call(QUEUED_FILE_ASSIGN, &args![current, file]);
         let current = holder(e);
         let held = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, current));
-        bgs_destructible_object_form_queue_files(e, this, queue_arg, 5, held);
+        e.inline_helper()
+            .call(0x0047_7640, &args![this, queue_arg, 5u32, held]);
         let current = holder(e);
         let held = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, current));
         if e.call(0x0044_6990, &args![held]).u32() == 0 {
@@ -1712,7 +1731,7 @@ pub fn fn_00477970(
         let stage_percentage = e.get(stage, DestructibleObjectStage::cHealthPercentage);
         let explosion = e.get(stage, DestructibleObjectStage::pExplosion);
         if stage_percentage < percentage && !explosion.is_null() {
-            let radius = bgs_explosion_get_radius_bs_units(e, explosion) as f64;
+            let radius = e.inline_helper().call(0x0047_7900, &args![explosion]).f32() as f64;
             if radius_limit as f64 <= radius {
                 let other = e.call(0x006a_78f0, &args![explosion]).f32() as f64;
                 if other_limit as f64 <= other {
@@ -1772,7 +1791,7 @@ pub fn fn_00477a50(
             threshold = here;
             let explosion = e.get(stage, DestructibleObjectStage::pExplosion);
             if !explosion.is_null() {
-                let radius = bgs_explosion_get_radius_bs_units(e, explosion) as f64;
+                let radius = e.inline_helper().call(0x0047_7900, &args![explosion]).f32() as f64;
                 if radius_limit as f64 <= radius {
                     let other = e.call(0x006a_78f0, &args![explosion]).f32() as f64;
                     if other_limit as f64 <= other {
@@ -1829,7 +1848,7 @@ pub fn fn_00477d10(e: &mut Engine, reference: Ptr) {
     }
     let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
     // The component is looked up and never used (debug build).
-    let _component = bgs_destructible_object_form_get_destruction_form(e, Ptr::new(form));
+    let _component = e.inline_helper().call(0x0047_5400, &args![form]).u32();
     let list = e.call(GET_EXTRA_LIST, &args![reference]).u32();
     let health = e.call(GET_OBJECT_HEALTH, &args![list]).f32();
     let no_health: f64 = e.global(NO_HEALTH);
@@ -1870,7 +1889,7 @@ pub fn fn_00477d10(e: &mut Engine, reference: Ptr) {
                     0
                 };
                 if collision != 0 {
-                    fn_00476ab0(e, Ptr::new(collision));
+                    e.call(0x0047_6ab0, &engine_core::args![Ptr::<()>::new(collision)]);
                 }
                 e.call(0x00c6_a270, &args![root, 1u32, 1u32, 0u32]);
             }
@@ -1879,7 +1898,7 @@ pub fn fn_00477d10(e: &mut Engine, reference: Ptr) {
         // 00477ec2-00477ecd: the 0 pushed first is `00476ec0`'s stage; the
         // getter `0043fcd0` is thiscall with no arguments (plain RET).
         let node = e.call(0x0043_fcd0, &args![reference]).u32();
-        bgs_destructible_object_form_update_damage_stage_nodes(e, Ptr::new(node), 0);
+        e.inline_helper().call(0x0047_6ec0, &args![node, 0u32]);
     }
     if typed_call!(leaf::FAMILY, 0x0044_0da0, leaf::form_flag_800(e, reference))
         .into_ret()
@@ -1910,7 +1929,7 @@ pub fn bgs_destructible_object_form_save(e: &mut Engine, this: Ptr<BGSDestructib
         return;
     }
     let header = e.mem.alloc(8);
-    fn_004781b0(e, Ptr::new(header));
+    e.call(0x0047_81b0, &engine_core::args![Ptr::<()>::new(header)]);
     let data = e.get(this, BGSDestructibleObjectForm::pData);
     let health = e.get(data, DestructibleObjectData::iHealth);
     e.mem.set_u32(header, health);
@@ -1972,11 +1991,13 @@ pub fn bgs_destructible_object_form_save(e: &mut Engine, this: Ptr<BGSDestructib
             e.mem.set_u32(record + 0xc, id);
         }
         if e.call(IS_SWAPPED_BYTE_ORDER, &args![]).u8() != 0 {
-            fn_00478130(e, Ptr::new(record));
+            e.inline_helper()
+                .call(0x0047_8130, &engine_core::args![record]);
         }
         e.call(0x0048_5990, &args![CHUNK_DSTD, record, 0x14u32]);
         if e.call(IS_SWAPPED_BYTE_ORDER, &args![]).u8() != 0 {
-            fn_00478130(e, Ptr::new(record));
+            e.inline_helper()
+                .call(0x0047_8130, &engine_core::args![record]);
         }
         let stage = current(e);
         let model = e.get(stage, DestructibleObjectStage::pReplacementModel);
@@ -2043,7 +2064,7 @@ pub fn bgs_destructible_object_form_load_chunk(
         return;
     }
     let chunk = e.call(0x0047_26b0, &args![file]).u32();
-    fn_00478600(e, this);
+    e.call(0x0047_8600, &engine_core::args![this]);
     let data: Ptr<DestructibleObjectData> = Ptr::new(typed_call!(
         leaf::FAMILY,
         0x0072_6070,
@@ -2053,7 +2074,7 @@ pub fn bgs_destructible_object_form_load_chunk(
         load_stage_chunk(e, file, data);
     } else if chunk == CHUNK_DEST {
         let header = e.mem.alloc(8);
-        fn_004781b0(e, Ptr::new(header));
+        e.call(0x0047_81b0, &engine_core::args![Ptr::<()>::new(header)]);
         let size = e.call(0x0040_1660, &args![file]).u32();
         if size == 8 {
             e.call(0x0047_2890, &args![file, header, 0u32]);
@@ -2080,7 +2101,7 @@ pub fn bgs_destructible_object_form_load_chunk(
             let name = e.vcall(form, 0x130, &args![]).u32();
             let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, form));
             e.call(LOG_MESSAGE, &args![0x0101_a6c8u32, id, name]);
-            fn_00478690(e, this);
+            e.call(0x0047_8690, &engine_core::args![this]);
         }
         e.mem.free(header);
     }
@@ -2092,7 +2113,8 @@ fn load_stage_chunk(e: &mut Engine, file: Ptr, data: Ptr<DestructibleObjectData>
     e.call(MEMSET, &args![record, 0u32, 0x14u32]);
     e.call(0x0047_2890, &args![file, record, 0x14u32]);
     if e.call(IS_SWAPPED_BYTE_ORDER_FILE, &args![file]).u8() != 0 {
-        fn_00478130(e, Ptr::new(record));
+        e.inline_helper()
+            .call(0x0047_8130, &engine_core::args![record]);
     }
     let index = e.mem.u8(record + 1);
     if (index as u32) < e.get(data, DestructibleObjectData::cNumStages) as u32 {
@@ -2134,7 +2156,7 @@ fn load_stage_chunk(e: &mut Engine, file: Ptr, data: Ptr<DestructibleObjectData>
             match chunk {
                 CHUNK_DSTF => break,
                 CHUNK_DMDL => {
-                    fn_00478570(e, stage);
+                    e.call(0x0047_8570, &engine_core::args![stage]);
                     let size = e.call(0x0040_1660, &args![file]).u32();
                     let buffer = e.mem.alloc(size);
                     buffers.push(buffer);
@@ -2144,13 +2166,13 @@ fn load_stage_chunk(e: &mut Engine, file: Ptr, data: Ptr<DestructibleObjectData>
                     e.vcall(model.addr(), 0x18, &args![buffer]);
                 }
                 CHUNK_DMDT => {
-                    fn_00478570(e, stage);
+                    e.call(0x0047_8570, &engine_core::args![stage]);
                     let stage = stage_at(e, data, index as u32);
                     let model = e.get(stage, DestructibleObjectStage::pReplacementModel);
                     e.call(0x0048_93e0, &args![model, file]);
                 }
                 CHUNK_DMDS => {
-                    fn_00478570(e, stage);
+                    e.call(0x0047_8570, &engine_core::args![stage]);
                     let size = e.call(0x0040_1660, &args![file]).u32();
                     let buffer = e.mem.alloc(size);
                     buffers.push(buffer);
@@ -2205,7 +2227,8 @@ pub fn fn_00478600(e: &mut Engine, this: Ptr<BGSDestructibleObjectForm>) {
     }
     let block = e.call(OPERATOR_NEW, &args![0x14u32]).u32();
     let data = if block != 0 {
-        fn_004751d0(e, Ptr::new(block))
+        e.call(0x0047_51d0, &engine_core::args![Ptr::<()>::new(block)])
+            .ptr()
     } else {
         Ptr::NULL
     };
@@ -2218,7 +2241,7 @@ pub fn fn_00478600(e: &mut Engine, this: Ptr<BGSDestructibleObjectForm>) {
 pub fn fn_00478690(e: &mut Engine, this: Ptr<BGSDestructibleObjectForm>) {
     let data = e.get(this, BGSDestructibleObjectForm::pData);
     if !data.is_null() {
-        fn_004753a0(e, data, 1);
+        e.call(0x0047_53a0, &engine_core::args![data, 1u32]);
     }
     e.set(this, BGSDestructibleObjectForm::pData, Ptr::NULL);
 }
@@ -2249,13 +2272,14 @@ pub fn fn_004786e0(e: &mut Engine, this: Ptr<BGSDestructibleObjectForm>, other: 
         leaf::word_at_4(e, cast)
     ));
     if source.is_null() {
-        fn_00478690(e, this);
+        e.call(0x0047_8690, &engine_core::args![this]);
         return;
     }
     if e.get(this, BGSDestructibleObjectForm::pData).is_null() {
         let block = e.call(OPERATOR_NEW, &args![0x14u32]).u32();
         let data = if block != 0 {
-            fn_004751d0(e, Ptr::new(block))
+            e.call(0x0047_51d0, &engine_core::args![Ptr::<()>::new(block)])
+                .ptr()
         } else {
             Ptr::NULL
         };
@@ -2508,7 +2532,8 @@ pub fn fn_00478e90(e: &mut Engine, _this: Ptr<BGSDestructibleObjectForm>, count:
     for index in 0..count as u32 {
         let block = e.call(OPERATOR_NEW, &args![0x18u32]).u32();
         let stage = if block != 0 {
-            fn_00478f70(e, Ptr::new(block)).addr()
+            e.call(0x0047_8f70, &engine_core::args![Ptr::<()>::new(block)])
+                .u32()
         } else {
             0
         };
@@ -2618,7 +2643,7 @@ pub fn bs_simple_array_ni_node_p_1024_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00479140(e, this);
+    e.call(0x0047_9140, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -2631,7 +2656,7 @@ pub fn bs_simple_array_ni_node_p_1024_scalar_deleting_destructor(
 /// (the number of buckets) and sets the vtable to `0101a8fc`. Returns
 /// `this`.
 pub fn fn_00479190(e: &mut Engine, this: Ptr, size: u32) -> Ptr {
-    fn_004791f0(e, this, size);
+    e.call(0x0047_91f0, &engine_core::args![this, size]);
     e.mem.set_u32(this.addr(), 0x0101_a8fc);
     this
 }
@@ -2645,7 +2670,7 @@ pub fn ni_t_map_tes_object_refr_p_unsigned_int_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00479260(e, this);
+    e.call(0x0047_9260, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -2676,7 +2701,7 @@ pub fn fn_004791f0(e: &mut Engine, this: Ptr, size: u32) -> Ptr {
 pub fn fn_00479260(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0101_a8fc);
     e.call(0x0043_8af0, &args![this]);
-    fn_004792c0(e, this);
+    e.call(0x0047_92c0, &engine_core::args![this]);
 }
 
 // Translated from 004792c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2699,7 +2724,7 @@ pub fn ni_t_map_base_tes_object_refr_p_unsigned_int_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_004792c0(e, this);
+    e.call(0x0047_92c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }

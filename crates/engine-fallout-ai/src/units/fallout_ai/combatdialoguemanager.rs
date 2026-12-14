@@ -153,16 +153,11 @@ pub fn combat_dialogue_manager_start_dialogue(
 ) -> bool {
     let word = e.call(CONTROLLER_WORD, &args![controller]).u32();
     let actor = e.call(CONTROLLER_ACTOR, &args![controller]).u32();
-    fn_009839b0(
-        e,
-        this,
-        actor,
-        word,
-        dialogue_type,
-        subtype,
-        flag,
-        controller,
+    e.call(
+        0x0098_39b0,
+        &engine_core::args![this, actor, word, dialogue_type, subtype, flag, controller],
     )
+    .bool()
 }
 
 // Translated from 009839b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -259,7 +254,12 @@ fn start_dialogue(
                 _ => {}
             }
         } else if dialogue_type == 4 {
-            timer = fn_00984210(e, Ptr::new(group), subtype);
+            timer = e
+                .call(
+                    0x0098_4210,
+                    &engine_core::args![Ptr::<()>::new(group), subtype],
+                )
+                .u32();
         } else {
             e.call(DEBUG_PRINT, &args![UNKNOWN_TYPE_FORMAT, dialogue_type]);
         }
@@ -299,7 +299,10 @@ fn start_dialogue(
         }
         if actor == player {
             let player: u32 = e.global(PLAYER);
-            if fn_00984270(e, Ptr::new(player)) != 0 {
+            if e.call(0x0098_4270, &engine_core::args![Ptr::<()>::new(player)])
+                .u8()
+                != 0
+            {
                 return false;
             }
         }

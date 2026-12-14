@@ -3,7 +3,9 @@
 
 use super::{filter, keyframe, maths, FAMILY};
 use crate::multibound::GridCellArray;
-use crate::{cell_refs, collision, dispatch, extra_data, game_update, image, multibound, scene};
+use crate::{
+    ai, cell_refs, collision, dispatch, extra_data, game_update, image, multibound, scene,
+};
 use engine_core::ptr::Ptr;
 use engine_core::sse::{maxps, minps, mulps};
 use engine_core::typed::leaf;
@@ -14,63 +16,20 @@ use engine_core::{args, typed_call, Engine};
 
 /// `hkSimdReal`'s value in all four lanes (`00561240`, `thiscall(this, out)`; answers `out`), and its
 /// constructor from a float.
-const SPLAT: u32 = 0x0056_1240;
 const SIMD_REAL_CONSTRUCT: u32 = 0x005d_bf20;
 /// `hkVector4::set`, `setAll` and its copy; `hkAabb`'s constructor.
 const VECTOR_SET: u32 = 0x004b_4d50;
-const VECTOR_SET_ALL: u32 = 0x0045_89c0;
 const VECTOR_COPY: u32 = 0x004a_3f10;
-const AABB_CONSTRUCT: u32 = 0x0043_7c10;
-/// `hkArray<hkpRigidBody *>`: constructor, append, reserve, element, destructor, `indexOf`.
-const ARRAY_CONSTRUCT: u32 = 0x0062_99a0;
-const ARRAY_PUSH_BACK: u32 = 0x0062_99c0;
-const ARRAY_RESERVE: u32 = 0x0062_9a20;
-const ARRAY_ELEMENT: u32 = 0x0062_9ab0;
-const ARRAY_DESTRUCT: u32 = 0x0062_9b40;
-const ARRAY_INDEX_OF: u32 = 0x0062_9f10;
-/// `NiTMap<bhkRigidBody *, unsigned short>`.
-const MAP_CONSTRUCT: u32 = 0x0062_99f0;
-const MAP_SET: u32 = 0x0062_9c10;
-const MAP_GET: u32 = 0x0062_9cf0;
-const MAP_NEXT: u32 = 0x0062_9d70;
-const MAP_DESTRUCT: u32 = 0x0062_9e50;
-const MAP_REMOVE: u32 = 0x0040_5430;
-/// `BSSimpleArray<bhkRigidBody *>`.
-const SIMPLE_ARRAY_CONSTRUCT: u32 = 0x0062_9fd0;
-const SIMPLE_ARRAY_ADD: u32 = 0x007c_b2e0;
-const SIMPLE_ARRAY_DESTRUCT: u32 = 0x0062_a000;
-/// `bhkAabbPhantom`: its construction info's constructor and destructor, its size and constructor.
-const INFO_CONSTRUCT: u32 = 0x0056_e4e0;
-const INFO_DESTRUCT: u32 = 0x0056_d730;
 const PHANTOM_SIZE: u32 = 0x18;
-const PHANTOM_CONSTRUCT: u32 = 0x0056_e550;
-/// The collision filter's next system group, and a filter word's constructor (layer, group, flags).
-const NEXT_SYSTEM_GROUP: u32 = 0x005d_be10;
-const FILTER_CONSTRUCT: u32 = 0x0062_2290;
-/// `bhkWorld`'s `hkpWorld`, an island's bodies and a world's broad phase.
-const WORLD_HAVOK: u32 = 0x0054_1c80;
 const ISLAND_BODIES: u32 = 0x0062_4700;
-const WORLD_BROAD_PHASE: u32 = 0x0062_86d0;
-/// A cell's `CellMopp`, a `bhkRigidBody`'s `bhkShape` and an `hkTransform`'s constructor.
-const CELL_MOPP: u32 = 0x0053_7b30;
 const TRANSFORM_CONSTRUCT: u32 = 0x0056_ded0;
-/// A phantom's overlapped collidables, whether there are none (an `hkBool`), and an `hkBool`'s value.
-const PHANTOM_OVERLAPS: u32 = 0x0045_c650;
 const ARRAY_IS_EMPTY: u32 = 0x0062_e120;
-const BOOL_VALUE: u32 = 0x0056_09f0;
-/// A collidable's rigid body, its phantom (both `cdecl`, null when it is the other), and a body's
-/// `bhkRigidBody`.
-const COLLIDABLE_BODY: u32 = 0x004b_59f0;
-const COLLIDABLE_PHANTOM: u32 = 0x004b_5950;
-const BODY_WRAPPER: u32 = 0x004b_5a80;
 /// `TESHavokUtilities::FindCollidableRef` and a body's motion type.
 const FIND_COLLIDABLE_REF: u32 = 0x0062_b4e0;
-const MOTION_TYPE: u32 = 0x0051_7670;
 /// `LoadedAreaBound`'s members outside this module.
 const AREA_ADD_WALLS: u32 = 0x0062_86f0;
 const AREA_REMOVE_WALLS: u32 = 0x0062_8da0;
 const AREA_MOVE_BODY: u32 = 0x0062_8f90;
-const WARP_ACTOR: u32 = 0x0062_95e0;
 
 /// The floats the box's maximum and minimum start at, and the doubles that say neither moved.
 const MAXIMUM_START: u32 = 0x0104_e148;
@@ -143,7 +102,12 @@ fn size(e: &mut Engine, array: u32) -> i32 {
 
 /// The word in an `hkArray`'s element.
 fn element(e: &mut Engine, array: u32, index: i32) -> u32 {
-    let at = e.call(ARRAY_ELEMENT, &args![array, index]).u32();
+    let at = typed_call!(
+        crate::env::FAMILY,
+        0x0062_9ab0,
+        crate::env::loadedareabound::fn_00629ab0(e, crate::word_as(array), crate::word_as(index))
+    )
+    .addr();
     e.mem.u32(at)
 }
 
@@ -233,7 +197,11 @@ pub fn update(e: &mut Engine, this: Ptr<LoadedAreaBound>, cell: u32, grid: Ptr<G
         let frame = frame.addr();
         if cell != e.get(this, LoadedAreaBound::pCurrentCell) && cell != 0 {
             let bounds = Ptr::new(frame + local::BOUNDS);
-            e.call(AABB_CONSTRUCT, &args![bounds]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_7c10,
+                crate::cell_refs::methods::extradataobjects_construct_2(e, crate::word_as(bounds))
+            );
             if !typed_call!(
                 FAMILY,
                 0x0062_81d0,
@@ -251,20 +219,41 @@ pub fn update(e: &mut Engine, this: Ptr<LoadedAreaBound>, cell: u32, grid: Ptr<G
             return;
         }
 
-        e.call(MAP_CONSTRUCT, &args![frame + local::HITS, 0x25u32]);
+        typed_call!(
+            crate::env::FAMILY,
+            0x0062_99f0,
+            crate::env::loadedareabound::fn_006299f0(
+                e,
+                crate::word_as(frame + local::HITS),
+                0x25u32
+            )
+        );
         for wall in 0..WALLS {
             let current = e.get(this, LoadedAreaBound::pCurrentCell);
             let moves = is_interior(e, current) || wall == FLOOR;
             let phantom = e.mem.u32(wall_pointer(this, wall));
             let phantom = wrapped(e, phantom);
-            let overlaps = e.call(PHANTOM_OVERLAPS, &args![phantom]).u32();
+            let overlaps = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0045_c650,
+                crate::cell_refs::tes_p2::fn_0045c650(e, crate::word_as(phantom))
+            )
+            .addr();
             let empty = e.call(ARRAY_IS_EMPTY, &args![overlaps, frame + local::EMPTY]);
-            if !e.call(BOOL_VALUE, &args![empty.u32()]).bool() {
+            if !typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_09f0,
+                crate::cell_refs::fields::tesobjectrefr_read_i8(e, crate::word_as(empty.u32()))
+            ) {
                 touch_wall(e, this, wall, moves, overlaps, frame);
             }
         }
         keep_hits(e, this, frame);
-        e.call(MAP_DESTRUCT, &args![frame + local::HITS]);
+        typed_call!(
+            crate::env::FAMILY,
+            0x0062_9e50,
+            crate::env::loadedareabound::fn_00629e50(e, crate::word_as(frame + local::HITS))
+        );
     });
 }
 
@@ -282,25 +271,65 @@ fn touch_wall(
     let moved = frame + local::MOVED;
 
     let count = size(e, overlaps);
-    e.call(ARRAY_CONSTRUCT, &args![phantoms]);
-    e.call(ARRAY_CONSTRUCT, &args![bodies]);
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_99a0,
+        crate::env::loadedareabound::fn_006299a0(e, crate::word_as(phantoms))
+    );
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_99a0,
+        crate::env::loadedareabound::fn_006299a0(e, crate::word_as(bodies))
+    );
     let reserve = size(e, overlaps);
-    e.call(ARRAY_RESERVE, &args![bodies, reserve]);
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_9a20,
+        crate::env::loadedareabound::fn_00629a20(
+            e,
+            crate::word_as(bodies),
+            crate::word_as(reserve)
+        )
+    );
     for index in 0..count {
         let overlapped = element(e, overlaps, index);
-        let body = e.call(COLLIDABLE_BODY, &args![overlapped]).u32();
+        let body = typed_call!(
+            crate::forms::FAMILY,
+            0x004b_59f0,
+            crate::forms::operations::globalfunc_query_in_order(e, crate::word_as(overlapped))
+        );
         let at = frame + local::OVERLAPPED_BODY;
         e.mem.set_u32(at, body);
         if body != 0 {
-            e.call(ARRAY_PUSH_BACK, &args![bodies, at]);
+            typed_call!(
+                crate::env::FAMILY,
+                0x0062_99c0,
+                crate::env::loadedareabound::fn_006299c0(
+                    e,
+                    crate::word_as(bodies),
+                    crate::word_as(at)
+                )
+            );
             continue;
         }
         let overlapped = element(e, overlaps, index);
-        let phantom = e.call(COLLIDABLE_PHANTOM, &args![overlapped]).u32();
+        let phantom = typed_call!(
+            crate::forms::FAMILY,
+            0x004b_5950,
+            crate::forms::operations::globalfunc_query_limit(e, crate::word_as(overlapped))
+        );
         let at = frame + local::OVERLAPPED_PHANTOM;
         e.mem.set_u32(at, phantom);
         if phantom != 0 {
-            e.call(ARRAY_PUSH_BACK, &args![phantoms, at]);
+            typed_call!(
+                crate::env::FAMILY,
+                0x0062_99c0,
+                crate::env::loadedareabound::fn_006299c0(
+                    e,
+                    crate::word_as(phantoms),
+                    crate::word_as(at)
+                )
+            );
         }
     }
 
@@ -312,15 +341,29 @@ fn touch_wall(
         index += 1;
     }
 
-    e.call(ARRAY_CONSTRUCT, &args![moved]);
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_99a0,
+        crate::env::loadedareabound::fn_006299a0(e, crate::word_as(moved))
+    );
     let at = frame + local::BODY;
     let mut index = 0;
     while index < size(e, bodies) {
         let body = element(e, bodies, index);
         e.mem.set_u32(at, body);
         index += 1;
-        let seen = e.call(ARRAY_INDEX_OF, &args![moved, at, 0u32, -1i32]);
-        if seen.i32() != -1 {
+        let seen = typed_call!(
+            crate::env::FAMILY,
+            0x0062_9f10,
+            crate::env::loadedareabound::fn_00629f10(
+                e,
+                crate::word_as(moved),
+                crate::word_as(at),
+                crate::word_as(0u32),
+                crate::word_as(-1i32)
+            )
+        );
+        if seen != -1 {
             continue;
         }
         let body = e.mem.u32(at);
@@ -328,22 +371,42 @@ fn touch_wall(
         let of = collidable(e, body);
         e.call(FIND_COLLIDABLE_REF, &args![of]);
         if body == 0
-            || MOTIONS_LEFT_ALONE
-                .into_iter()
-                .any(|motion| e.call(MOTION_TYPE, &args![body]).u32() == motion)
+            || MOTIONS_LEFT_ALONE.into_iter().any(|motion| {
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0051_7670,
+                    crate::forms::operations::query_plus_e0(e, crate::word_as(body))
+                ) == motion
+            })
         {
             continue;
         }
-        let body = e.call(BODY_WRAPPER, &args![body]).u32();
+        let body = typed_call!(
+            crate::forms::FAMILY,
+            0x004b_5a80,
+            crate::forms::operations::globalfunc_query_3(e, crate::word_as(body))
+        );
         if moves {
             move_body(e, this, body, frame);
         } else {
             turn_back(e, this, wall, body, frame);
         }
     }
-    e.call(ARRAY_DESTRUCT, &args![moved]);
-    e.call(ARRAY_DESTRUCT, &args![bodies]);
-    e.call(ARRAY_DESTRUCT, &args![phantoms]);
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_9b40,
+        crate::env::loadedareabound::fn_00629b40(e, crate::word_as(moved))
+    );
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_9b40,
+        crate::env::loadedareabound::fn_00629b40(e, crate::word_as(bodies))
+    );
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_9b40,
+        crate::env::loadedareabound::fn_00629b40(e, crate::word_as(phantoms))
+    );
 }
 
 /// Warps the actor whose character controller is the phantom at `index`.
@@ -367,30 +430,72 @@ fn warp_character(e: &mut Engine, this: Ptr<LoadedAreaBound>, index: i32, frame:
     let actor = e.call(FIND_COLLIDABLE_REF, &args![of]).u32();
     let layer = typed_call!(FAMILY, 0x0043_b4d0, filter::layer_of(e, filter_word));
     if layer == LAYER_CHARACTER && actor != 0 && e.vcall(actor, SLOT_IS_ACTOR, &args![]).bool() {
-        e.call(WARP_ACTOR, &args![this, actor]);
+        typed_call!(
+            crate::env::FAMILY,
+            0x0062_95e0,
+            crate::env::loadedareabound::loaded_area_bound_warp_actor(
+                e,
+                crate::word_as(this),
+                crate::word_as(actor)
+            )
+        );
     }
 }
 
 /// Moves `body` and what it is attached to.
 fn move_body(e: &mut Engine, this: Ptr<LoadedAreaBound>, body: u32, frame: u32) {
     let group = frame + local::GROUP;
-    e.call(ARRAY_CONSTRUCT, &args![group]);
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_99a0,
+        crate::env::loadedareabound::fn_006299a0(e, crate::word_as(group))
+    );
     e.call(AREA_MOVE_BODY, &args![this, body, group]);
     let mut index = 0;
     while index < size(e, group) {
-        let item = e.call(ARRAY_ELEMENT, &args![group, index]).u32();
-        e.call(ARRAY_PUSH_BACK, &args![frame + local::MOVED, item]);
+        let item = typed_call!(
+            crate::env::FAMILY,
+            0x0062_9ab0,
+            crate::env::loadedareabound::fn_00629ab0(
+                e,
+                crate::word_as(group),
+                crate::word_as(index)
+            )
+        )
+        .addr();
+        typed_call!(
+            crate::env::FAMILY,
+            0x0062_99c0,
+            crate::env::loadedareabound::fn_006299c0(
+                e,
+                crate::word_as(frame + local::MOVED),
+                crate::word_as(item)
+            )
+        );
         index += 1;
     }
-    e.call(ARRAY_DESTRUCT, &args![group]);
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_9b40,
+        crate::env::loadedareabound::fn_00629b40(e, crate::word_as(group))
+    );
 }
 
 /// Turns `body` back unless it touched the wall at the last update already, and marks the wall.
 fn turn_back(e: &mut Engine, this: Ptr<LoadedAreaBound>, wall: u32, body: u32, frame: u32) {
     let mask = 1u16 << wall;
     let before = frame + local::WALLS_BEFORE;
-    let known = e.call(MAP_GET, &args![hit_map(this), body, before]);
-    if !(known.bool() && e.mem.u16(before) & mask != 0) {
+    let known = typed_call!(
+        crate::env::FAMILY,
+        0x0062_9cf0,
+        crate::env::loadedareabound::fn_00629cf0(
+            e,
+            crate::word_as(hit_map(this)),
+            crate::word_as(body),
+            crate::word_as(before)
+        )
+    );
+    if !(known && e.mem.u16(before) & mask != 0) {
         let velocity = Ptr::new(frame + local::VELOCITY);
         let scale = Ptr::new(frame + local::SCALE);
         let from = typed_call!(
@@ -423,12 +528,30 @@ fn turn_back(e: &mut Engine, this: Ptr<LoadedAreaBound>, wall: u32, body: u32, f
     let hits = frame + local::HITS;
     let now = frame + local::WALLS_NOW;
     e.mem.set_u16(now, mask);
-    if e.call(MAP_GET, &args![hits, body, now]).bool() {
+    if typed_call!(
+        crate::env::FAMILY,
+        0x0062_9cf0,
+        crate::env::loadedareabound::fn_00629cf0(
+            e,
+            crate::word_as(hits),
+            crate::word_as(body),
+            crate::word_as(now)
+        )
+    ) {
         let walls = e.mem.u16(now) | mask;
         e.mem.set_u16(now, walls);
     }
     let walls = u32::from(e.mem.u16(now));
-    e.call(MAP_SET, &args![hits, body, walls]);
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_9c10,
+        crate::env::loadedareabound::fn_00629c10(
+            e,
+            crate::word_as(hits),
+            crate::word_as(body),
+            crate::word_as(walls)
+        )
+    );
 }
 
 /// Writes the walls touched now into the area's map and takes out the bodies that touch none.
@@ -443,19 +566,69 @@ fn keep_hits(e: &mut Engine, this: Ptr<LoadedAreaBound>, frame: u32) {
     let first = map_first(e, hits);
     e.mem.set_u32(iterator, first);
     while e.mem.u32(iterator) != 0 {
-        e.call(MAP_NEXT, &args![hits, iterator, body, walls]);
+        typed_call!(
+            crate::env::FAMILY,
+            0x0062_9d70,
+            crate::env::loadedareabound::fn_00629d70(
+                e,
+                crate::word_as(hits),
+                crate::word_as(iterator),
+                crate::word_as(body),
+                crate::word_as(walls)
+            )
+        );
         let (key, value) = (e.mem.u32(body), u32::from(e.mem.u16(walls)));
-        e.call(MAP_SET, &args![map, key, value]);
+        typed_call!(
+            crate::env::FAMILY,
+            0x0062_9c10,
+            crate::env::loadedareabound::fn_00629c10(
+                e,
+                crate::word_as(map),
+                crate::word_as(key),
+                crate::word_as(value)
+            )
+        );
     }
 
-    e.call(SIMPLE_ARRAY_CONSTRUCT, &args![gone]);
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_9fd0,
+        crate::env::loadedareabound::fn_00629fd0(e, crate::word_as(gone))
+    );
     let first = map_first(e, map);
     e.mem.set_u32(iterator, first);
     while e.mem.u32(iterator) != 0 {
-        e.call(MAP_NEXT, &args![map, iterator, body, walls]);
+        typed_call!(
+            crate::env::FAMILY,
+            0x0062_9d70,
+            crate::env::loadedareabound::fn_00629d70(
+                e,
+                crate::word_as(map),
+                crate::word_as(iterator),
+                crate::word_as(body),
+                crate::word_as(walls)
+            )
+        );
         let key = e.mem.u32(body);
-        if !e.call(MAP_GET, &args![hits, key, walls]).bool() {
-            e.call(SIMPLE_ARRAY_ADD, &args![gone, body]);
+        if !typed_call!(
+            crate::env::FAMILY,
+            0x0062_9cf0,
+            crate::env::loadedareabound::fn_00629cf0(
+                e,
+                crate::word_as(hits),
+                crate::word_as(key),
+                crate::word_as(walls)
+            )
+        ) {
+            typed_call!(
+                crate::ai::FAMILY,
+                0x007c_b2e0,
+                crate::ai::components::hitdata_update_array_reserve_slot(
+                    e,
+                    crate::word_as(gone),
+                    crate::word_as(body)
+                )
+            );
         }
     }
     let mut index = 0;
@@ -466,10 +639,18 @@ fn keep_hits(e: &mut Engine, this: Ptr<LoadedAreaBound>, frame: u32) {
             leaf::array_element(e, gone, index)
         );
         let key = e.mem.u32(at);
-        e.call(MAP_REMOVE, &args![map, key]);
+        typed_call!(
+            ai::FAMILY,
+            0x0040_5430,
+            ai::combat_threat_map::remove_at(e, Ptr::new(map), key)
+        );
         index += 1;
     }
-    e.call(SIMPLE_ARRAY_DESTRUCT, &args![gone]);
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_a000,
+        crate::env::loadedareabound::fn_0062a000(e, crate::word_as(gone))
+    );
 }
 
 // Typed from 00627920
@@ -477,7 +658,16 @@ fn keep_hits(e: &mut Engine, this: Ptr<LoadedAreaBound>, frame: u32) {
 pub fn scale_by(e: &mut Engine, this: Ptr, factor: Ptr) {
     let value = maths::load(e, this.addr());
     e.with_stack(0x10, |e, lanes| {
-        let lanes = e.call(SPLAT, &args![factor, lanes]).u32();
+        let lanes = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_1240,
+            crate::cell_refs::reference_lifecycle::splat_first_lane(
+                e,
+                crate::word_as(factor),
+                crate::word_as(lanes)
+            )
+        )
+        .addr();
         let product = mulps(maths::load(e, lanes), value);
         maths::store(e, this.addr(), product);
     });
@@ -578,8 +768,16 @@ pub fn build_walls(e: &mut Engine, this: Ptr<LoadedAreaBound>, cell: u32, bounds
         for (wall, edges) in (0u32..).zip(CORNERS) {
             let pointer = wall_pointer(this, wall);
             assign(e, pointer, 0);
-            e.call(INFO_CONSTRUCT, &args![info]);
-            e.call(AABB_CONSTRUCT, &args![aabb]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_e4e0,
+                crate::cell_refs::operations::tesobjectrefr_construct_3(e, crate::word_as(info))
+            );
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_7c10,
+                crate::cell_refs::methods::extradataobjects_construct_2(e, crate::word_as(aabb))
+            );
             let height = if is_interior(e, cell) {
                 0
             } else {
@@ -601,9 +799,23 @@ pub fn build_walls(e: &mut Engine, this: Ptr<LoadedAreaBound>, cell: u32, bounds
                 0x0062_81a0,
                 copy_box(e, Ptr::new(info + 0x20), Ptr::new(aabb))
             );
-            let group = e.call(NEXT_SYSTEM_GROUP, &args![]).u32();
-            let word = e.call(FILTER_CONSTRUCT, &args![filter_word, 0u32, group, 0u32]);
-            let word = e.mem.u32(word.u32());
+            let group = typed_call!(
+                crate::scripts::FAMILY,
+                0x005d_be10,
+                crate::scripts::methods::tesscriptfunctions_initialize_globals_counter(e)
+            );
+            let word = typed_call!(
+                crate::havok::FAMILY,
+                0x0062_2290,
+                crate::havok::cell_mopp::pack3(
+                    e,
+                    crate::word_as(filter_word),
+                    0u32,
+                    crate::word_as(group),
+                    0u32
+                )
+            );
+            let word = e.mem.u32(word.addr());
             e.mem.set_u32(info, word);
             let memory = typed_call!(
                 crate::crt::FAMILY,
@@ -613,7 +825,16 @@ pub fn build_walls(e: &mut Engine, this: Ptr<LoadedAreaBound>, cell: u32, bounds
             let phantom = if memory == 0 {
                 0
             } else {
-                e.call(PHANTOM_CONSTRUCT, &args![memory, info]).u32()
+                typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0056_e550,
+                    crate::cell_refs::components::bhk_aabb_phantom_new(
+                        e,
+                        crate::word_as(memory),
+                        crate::word_as(info)
+                    )
+                )
+                .addr()
             };
             assign(e, pointer, phantom);
             let phantom = e.mem.u32(pointer);
@@ -622,7 +843,11 @@ pub fn build_walls(e: &mut Engine, this: Ptr<LoadedAreaBound>, cell: u32, bounds
                 0x0056_d2c0,
                 cell_refs::havok_members::world_add(e, Ptr::new(world), Ptr::new(phantom))
             );
-            e.call(INFO_DESTRUCT, &args![info]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_d730,
+                crate::cell_refs::operations::tesobjectrefr_invoke(e, crate::word_as(info))
+            );
         }
     });
 }
@@ -673,7 +898,11 @@ pub fn loaded_bounds(
 ) -> bool {
     let world = match cell_world(e, cell) {
         0 => 0,
-        world => e.call(WORLD_HAVOK, &args![world]).u32(),
+        world => typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_1c80,
+            crate::cell_refs::operations::tesobjectcell_query(e, crate::word_as(world))
+        ),
     };
     if world == 0 {
         return false;
@@ -686,11 +915,34 @@ pub fn loaded_bounds(
             transform: frame.addr() + 0x40,
         };
         let (minimum, maximum) = (boxes.minimum, boxes.maximum);
-        e.call(AABB_CONSTRUCT, &args![boxes.object]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_7c10,
+            crate::cell_refs::methods::extradataobjects_construct_2(
+                e,
+                crate::word_as(boxes.object)
+            )
+        );
         let start = x87_quiet_bits(e.mem.u32(MAXIMUM_START));
-        e.call(VECTOR_SET_ALL, &args![maximum, start]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_89c0,
+            crate::cell_refs::tes_p2::fn_004589c0(
+                e,
+                crate::word_as(maximum),
+                crate::word_as(start)
+            )
+        );
         let start = x87_quiet_bits(e.mem.u32(MINIMUM_START));
-        e.call(VECTOR_SET_ALL, &args![minimum, start]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_89c0,
+            crate::cell_refs::tes_p2::fn_004589c0(
+                e,
+                crate::word_as(minimum),
+                crate::word_as(start)
+            )
+        );
 
         if is_interior(e, cell) {
             let island = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, world));
@@ -736,7 +988,11 @@ pub fn loaded_bounds(
 
 /// The boxes of the bodies of a grid cell's `CellMopp`.
 fn mopp_boxes(e: &mut Engine, world: u32, cell: u32, boxes: Boxes) {
-    let mopp = e.call(CELL_MOPP, &args![cell]).u32();
+    let mopp = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0053_7b30,
+        crate::cell_refs::tesland::fn_00537b30(e, crate::word_as(cell))
+    );
     let bodies = typed_call!(
         extra_data::FAMILY,
         0x0041_3f40,
@@ -801,7 +1057,12 @@ fn mopp_boxes(e: &mut Engine, world: u32, cell: u32, boxes: Boxes) {
 
 /// The box the world's broad phase has for a collidable.
 fn collidable_box(e: &mut Engine, world: u32, collidable: Ptr, boxes: Boxes) {
-    let broad_phase = e.call(WORLD_BROAD_PHASE, &args![world]).u32();
+    let broad_phase = engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::ai::FAMILY,
+        0x0062_86d0,
+        crate::ai::methods::low_process_get_number_of_items_activated(e, crate::word_as(world))
+    ))
+    .u32();
     let handle = typed_call!(
         scene::FAMILY,
         0x007d_6bb0,

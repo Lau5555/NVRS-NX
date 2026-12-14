@@ -30,15 +30,9 @@ const EXE_QUATERNION: [u32; 4] = [0, 0, 0, 0x3f80_0000];
 /// The callees that stand in.
 const TLS_GET_VALUE: u32 = 0x00fd_f044;
 const COPY_VECTOR4: u32 = 0x004a_3f10;
-const STORE_BYTE: u32 = 0x0054_07b0;
+
 const WORLD_OBJECT_BASE_NEW: u32 = 0x004b_5120;
-const RIGID_BODY_MEMBER_NEW: u32 = 0x004e_e810;
 const RIGID_BODY_INIT: u32 = 0x00c8_d650;
-const COLLISION_OBJECT_BASE_NEW: u32 = 0x00c6_b950;
-const WORLD_OBJECT_DESTRUCT: u32 = 0x00c8_5790;
-const ENTITY_DESTRUCT: u32 = 0x00c9_d620;
-const RIGID_BODY_DESTRUCT: u32 = 0x00c8_e9c0;
-const NI_COLLISION_OBJECT_DESTRUCT: u32 = 0x00c6_c290;
 const FREE_SIZED: u32 = 0x00aa_1460;
 /// Where the stand-in slots are registered: `SLOT_FN + slot`.
 const SLOT_FN: u32 = 0x00ff_8000;
@@ -75,9 +69,22 @@ fn marks<const MARK: u32>(e: &mut Engine, a: &[u32]) -> Ret {
 /// The world of a seed: the stand-ins, the counters (the last seed at `u32::MAX`, so they wrap) and
 /// the identity quaternion (the exe's words on seed 0, distinct ones on the others).
 fn world(e: &mut Engine, seed: u32) {
+    crate::locks::install(e);
+    const OBJECT_COUNT: u32 = 0x011f_4400;
+    e.map(OBJECT_COUNT, 4);
+    e.set_global(OBJECT_COUNT, 7u32);
+    super::collision_count(e, seed);
+    const WORLD_OBJECT: u32 = 0x0103_0394;
+    crate::serializable::install(e, WORLD_OBJECT);
+    const ENTITY: u32 = 0x0103_02bc;
+    crate::serializable::install(e, ENTITY);
+    const RIGID_BODY: u32 = 0x0103_01b4;
+    crate::serializable::install(e, RIGID_BODY);
+    e.register(0x00c9_05b0, nothing);
     e.map(0x0126_8000, 0x1000);
     e.map(0x010c_7000, 0x1000);
     e.map(ROUTER, 0x1000);
+    crate::serializable::destructor_calls(e);
     for (counter, step) in [
         (WORLD_OBJECT_COUNT, 0),
         (ENTITY_COUNT, 1),
@@ -98,30 +105,16 @@ fn world(e: &mut Engine, seed: u32) {
         };
         e.mem.set_u32(IDENTITY_QUATERNION + i, value);
     }
-    for addr in [
-        RIGID_BODY_INIT,
-        WORLD_OBJECT_DESTRUCT,
-        ENTITY_DESTRUCT,
-        RIGID_BODY_DESTRUCT,
-        NI_COLLISION_OBJECT_DESTRUCT,
-        FREE_SIZED,
-    ] {
+    for addr in [RIGID_BODY_INIT, FREE_SIZED] {
         e.register(addr, nothing);
     }
     e.register(WORLD_OBJECT_BASE_NEW, marks::<0x004b_5120>);
-    e.register(COLLISION_OBJECT_BASE_NEW, marks::<0x00c6_b950>);
-    // The member at +0x14: its own word set.
-    e.register(RIGID_BODY_MEMBER_NEW, marks::<0x004e_e810>);
     e.register(COPY_VECTOR4, |e, a| {
         for i in (0..16).step_by(4) {
             let word = e.mem.u32(a[1] + i);
             e.mem.set_u32(a[0] + i, word);
         }
         ret(a[0])
-    });
-    e.register(STORE_BYTE, |e, a| {
-        e.mem.set_u8(a[0], a[1].to_le_bytes()[0]);
-        Ret::default()
     });
     e.register(SLOT_FN + SLOT_ADD_TO_WORLD, |e, a| {
         ret(e.mem.u32(a[0] + ANSWER))
@@ -310,6 +303,8 @@ fn havok_rigid_body_new() {
         havok_members::rigid_body_new(Ptr, Ptr) -> Ptr
     ))
     .family(&CELL_REFS)
+    .goes_by_address(&[0x004e_e810])
+    .goes_by_address(&[0x004b_5120])
     .inputs(&[Input::Of(SEEDS)])
     .setup(|e, case| {
         world(e, case.word(0));
@@ -323,6 +318,7 @@ fn havok_rigid_body_new() {
 fn havok_entity_new() {
     Diff::new(entry!(0x0056_d410, havok_members::entity_new(Ptr) -> Ptr))
         .family(&CELL_REFS)
+        .goes_by_address(&[0x004b_5120])
         .inputs(&[Input::Of(SEEDS)])
         .setup(|e, case| {
             world(e, case.word(0));
@@ -339,6 +335,7 @@ fn havok_world_object_new() {
         havok_members::world_object_new(Ptr) -> Ptr
     ))
     .family(&CELL_REFS)
+    .goes_by_address(&[0x004b_5120])
     .inputs(&[Input::Of(SEEDS)])
     .setup(|e, case| {
         world(e, case.word(0));
@@ -355,13 +352,36 @@ fn havok_collision_object_new() {
         havok_members::collision_object_new(Ptr, Ptr) -> Ptr
     ))
     .family(&CELL_REFS)
+    .goes_by_address(&[0x00c6_b950])
     .inputs(&[Input::Of(SEEDS), Input::Of(&[0, 0x0712_3450])])
     .setup(|e, case| {
         world(e, case.word(0));
-        vec![patterned(e, 0x14), case.word(1)]
+        let this = patterned(e, 0x14);
+        const COLLISION_OBJECT: u32 = 0x1c;
+        let scene = if case.word(1) == 0 {
+            0
+        } else {
+            let object = patterned(e, COLLISION_OBJECT + 4);
+            e.mem.set_u32(object + COLLISION_OBJECT, this);
+            object
+        };
+        vec![this, scene]
     })
     .run()
     .assert_same();
+}
+
+fn deleting_object(e: &mut Engine) -> u32 {
+    const HK_OBJECT: u32 = 8;
+    const WORLD_OBJECT: u32 = 0x10;
+    const ACTIONS: u32 = 0x14;
+    const NEXT: u32 = 4;
+    let this = patterned(e, 0x1c);
+    e.mem.set_u32(this + HK_OBJECT, 0);
+    e.mem.set_u32(this + WORLD_OBJECT, 0);
+    e.mem.set_u32(this + ACTIONS, 0);
+    e.mem.set_u32(this + ACTIONS + NEXT, 0);
+    this
 }
 
 /// A scalar deleting destructor's Diff: an object of junk and every flag.
@@ -375,7 +395,16 @@ impl Deleted for Diff {
             .inputs(&[Input::Of(SEEDS), Input::Of(FLAGS)])
             .setup(|e, case| {
                 world(e, case.word(0));
-                vec![patterned(e, 0x1c), case.word(1)]
+                let this = deleting_object(e);
+                const OBJECT: u32 = 8;
+                const FRAME: u32 = 0x210;
+                let other = if case.word(0) & 1 == 0 {
+                    0
+                } else {
+                    patterned(e, FRAME + 4)
+                };
+                e.mem.set_u32(this + OBJECT, other);
+                vec![this, case.word(1)]
             })
     }
 }
@@ -388,6 +417,7 @@ fn havok_world_object_delete() {
     ))
     .deleted()
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00c8_5790])
     .run()
     .assert_same();
 }
@@ -400,6 +430,7 @@ fn havok_entity_delete() {
     ))
     .deleted()
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00c9_d620])
     .run()
     .assert_same();
 }
@@ -412,6 +443,7 @@ fn havok_rigid_body_delete() {
     ))
     .deleted()
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00c8_e9c0])
     .run()
     .assert_same();
 }
@@ -425,6 +457,7 @@ fn havok_collision_object_delete() {
     .deleted()
     .family(&scene::SCENE)
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00c6_c290])
     .run()
     .assert_same();
 }
@@ -507,7 +540,7 @@ fn the_havok_seeds_reach_every_branch() {
         for &flags in FLAGS {
             let mut e = Engine::new_untyped_for_test();
             world(&mut e, seed);
-            let this = patterned(&mut e, 0x1c);
+            let this = deleting_object(&mut e);
             e.call_log = Some(Vec::new());
             e.call(0x0056_d550, &args![this, flags]);
             let log = e.call_log.take().unwrap_or_default();

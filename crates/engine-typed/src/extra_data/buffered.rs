@@ -32,19 +32,6 @@ use engine_core::{args, typed_call, Engine, Ptr};
 const SAVE_KIND_TABLE: u32 = 0x0118_3d30;
 /// A mask's bit for a type saved only for a reference that is a created form.
 const CREATED_ONLY: u32 = 0x4000_0000;
-/// The save buffer's methods (`thiscall(buffer, ...)`).
-const SAVE_BYTES: u32 = 0x0086_5e50;
-const SAVE_STRING: u32 = 0x0086_5e70;
-const START_SIZED_VALUE: u32 = 0x0086_5f20;
-const SAVE_SIZED_VALUE_AT: u32 = 0x0086_5ff0;
-const SAVE_SIZED_VALUE: u32 = 0x0086_5f60;
-/// The load buffer's methods.
-const LOAD_BYTES: u32 = 0x0086_4980;
-const LOAD_FORM_ID: u32 = 0x0086_48a0;
-const LOAD_FORM_ID_AT: u32 = 0x0086_48e0;
-const LOAD_SIZED_VALUE: u32 = 0x0086_4a60;
-const LOAD_STRING: u32 = 0x0086_49a0;
-const SET_BUFFER_FLAGS: u32 = 0x0086_cf00;
 /// The warning both formats give for a type they do not know (`cdecl(format, type)`).
 const WARNING: u32 = 0x0084_5cc0;
 const SAVE_UNKNOWN_TYPE: u32 = 0x0101_57b0;
@@ -80,59 +67,18 @@ const PLAYER: u32 = 0x011d_ea3c;
 const OBJECT_MANAGER: u32 = 0x011d_df38;
 const PAIR_LOOKUP_OBJECT: u32 = 0x011e_0e80;
 /// Other units: arrays, lists, savers and loaders, constructors.
-const ARRAY_RESIZE_OTHER: u32 = 0x006f_2290;
-const ARRAY_REMOVE_AT: u32 = 0x009a_4320;
 const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
-const LIST_REMOVE_AFTER: u32 = 0x0090_5330;
-const LIST_REMOVE_HEAD: u32 = 0x0063_f7b0;
-const TIME_STAMP_SAVE: u32 = 0x009a_5f90;
-const TIME_STAMP_LOAD: u32 = 0x009a_5ff0;
 const REMOVE_OLD_HITS: u32 = 0x0043_5e40;
-const SCRIPT_LOCALS_SAVE: u32 = 0x005a_9db0;
-const SCRIPT_LOCALS_LOAD: u32 = 0x005a_9f20;
-const SCRIPT_LOCALS_NEW: u32 = 0x005a_8b80;
-const SCRIPT_LOCALS_DROP: u32 = 0x005a_8bc0;
-const SCRIPT_CREATE_LOCALS: u32 = 0x005a_bf60;
-const SCRIPT_LOCALS_FINISH: u32 = 0x005a_a090;
-const MODEL_SWAP_INDEX: u32 = 0x0047_5920;
-const MODEL_SWAP_OF_INDEX: u32 = 0x0047_59a0;
-const MAGIC_ITEM_ID: u32 = 0x0040_a1e0;
-const MAGIC_ITEM_OF: u32 = 0x0040_a250;
-const EFFECTS_SAVE: u32 = 0x0080_6a10;
-const EFFECTS_LOAD: u32 = 0x0080_6a90;
-const EFFECTS_RESOLVE: u32 = 0x0080_6b00;
-const EFFECTS_FINISH: u32 = 0x0080_6b50;
-const TOPIC_SAVE: u32 = 0x0083_fb10;
-const TOPIC_LOAD: u32 = 0x0083_fbe0;
-const TELEPORT_SAVE: u32 = 0x0043_aa40;
-const TELEPORT_LOAD: u32 = 0x0043_aaa0;
 const TELEPORT_NEW: u32 = 0x0043_a160;
-const TELEPORT_FINISH: u32 = 0x0083_5fe0;
-const STRING_DROP: u32 = 0x0040_37d0;
-const SET_FIRST_STRING: u32 = 0x0043_8260;
-const SET_SECOND_STRING: u32 = 0x0043_8280;
 const SELF_DAMAGE_STAGE: u32 = 0x0047_7bc0;
-const SET_SELF_DAMAGE: u32 = 0x0047_7ce0;
 const PAIR_LOOKUP: u32 = 0x0097_24e0;
 const OBJECT_OF_KIND: u32 = 0x008c_6ca0;
 const PACKAGE_NEW: u32 = 0x0067_0b90;
 const REGISTER_OBJECT: u32 = 0x0084_aa30;
-const HANDLE_OF_ID: u32 = 0x0066_e330;
-const RECORD_8B_NEW: u32 = 0x0043_7c10;
-const OWNER_CHANGE_BEGIN: u32 = 0x008b_6820;
-const OWNER_CHANGE_END: u32 = 0x008b_6ae0;
-const OWNER_REFRESH: u32 = 0x008a_dc50;
-const OWNER_SET_BASE: u32 = 0x0057_5690;
 const CREATURE_ACTOR_NEW: u32 = 0x0060_1170;
 const CREATURE_NEW: u32 = 0x005f_7230;
-const INVENTORY_CHANGES: u32 = 0x004b_f220;
-const CHANGES_FIX_A: u32 = 0x004d_1440;
-const CHANGES_FIX_B: u32 = 0x004d_1610;
-const CHANGES_FIX_C: u32 = 0x004d_1960;
 const PROCEDURE_TYPE: u32 = 0x0096_11e0;
 const CALCULATE_PROCEDURE_TYPE: u32 = 0x0067_77b0;
-const CRIME_ITEM_FIX: u32 = 0x009e_b9c0;
-const SAY_TO_CALL_BACK: u32 = 0x0093_6a20;
 
 /// The load's constructors of the types it builds when the list has none: `(type, size,
 /// constructor)`. The ones of this family and the cell references' are typed calls ([`construct`]).
@@ -255,7 +201,17 @@ fn extra_list_of(reference: u32) -> u32 {
 
 /// `size` bytes at `at` saved into the buffer.
 fn buffer_save(e: &mut Engine, buffer: u32, at: u32, size: u32) {
-    e.call(SAVE_BYTES, &args![buffer, at, size, 0u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(at),
+            crate::word_as(size),
+            0u32
+        )
+    );
 }
 
 /// The low `size` bytes of `value` saved from a local.
@@ -286,9 +242,22 @@ fn save_id(e: &mut Engine, buffer: u32, id: u32) {
 
 /// A counted value: its start, `each` (which answers how many it saved), its count saved there.
 fn save_counted(e: &mut Engine, buffer: u32, each: impl FnOnce(&mut Engine) -> u32) {
-    let start = e.call(START_SIZED_VALUE, &args![buffer]).u32();
+    let start = typed_call!(
+        crate::save::FAMILY,
+        0x0086_5f20,
+        crate::save::savegame_buffer::start_variable_value(e, crate::word_as(buffer))
+    );
     let count = each(e);
-    e.call(SAVE_SIZED_VALUE_AT, &args![buffer, count, start]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5ff0,
+        crate::save::savegame_buffer::finish_variable_value(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(count),
+            crate::word_as(start)
+        )
+    );
 }
 
 /// The items of a simple list from `node` on (null items too), as the buffered saver walks them.
@@ -302,7 +271,16 @@ fn each_node_item(e: &mut Engine, mut node: u32, mut f: impl FnMut(&mut Engine, 
 
 /// `size` bytes of the buffer loaded to `at`.
 fn load(e: &mut Engine, buffer: u32, at: u32, size: u32) {
-    e.call(LOAD_BYTES, &args![buffer, at, size]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(at),
+            crate::word_as(size)
+        )
+    );
 }
 
 /// `size` bytes loaded into a local that starts as `initial`, answered.
@@ -318,17 +296,33 @@ fn load_value(e: &mut Engine, buffer: u32, size: u32, initial: Option<u32>) -> u
 
 /// The next form id of the buffer (`LoadFormID`).
 fn load_id(e: &mut Engine, buffer: u32) -> u32 {
-    e.call(LOAD_FORM_ID, &args![buffer]).u32()
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_48a0,
+        crate::save::load_game_buffer::load_form_id(e, crate::word_as(buffer))
+    )
 }
 
 /// A form loaded to `at` (`LoadFormID_ov2`).
 fn load_form_to(e: &mut Engine, buffer: u32, at: u32) {
-    e.call(LOAD_FORM_ID_AT, &args![buffer, at]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_48e0,
+        crate::save::load_game_buffer::load_form_id_into(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(at)
+        )
+    );
 }
 
 /// A counted value's count.
 fn load_count(e: &mut Engine, buffer: u32) -> u32 {
-    e.call(LOAD_SIZED_VALUE, &args![buffer]).u32()
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4a60,
+        crate::save::load_game_buffer::load_variable(e, crate::word_as(buffer))
+    )
 }
 
 /// The buffer's version byte (its slot 0).
@@ -384,7 +378,11 @@ fn add_head(e: &mut Engine, list: u32, item: u32) {
 /// is a created form; type 0x89 only when the buffer's slot 8 answers non-zero): its type byte and
 /// payload.
 pub fn save_game_buffered(e: &mut Engine, this: u32, buffer: u32) {
-    let start = e.call(START_SIZED_VALUE, &args![buffer]).u32();
+    let start = typed_call!(
+        crate::save::FAMILY,
+        0x0086_5f20,
+        crate::save::savegame_buffer::start_variable_value(e, crate::word_as(buffer))
+    );
     let reference = e.vcall(buffer, 4, &args![]).u32();
     let flag = e.vcall(buffer, 8, &args![]).u32();
     let created = reference != 0 && is_created(id_of(e, reference));
@@ -404,7 +402,16 @@ pub fn save_game_buffered(e: &mut Engine, this: u32, buffer: u32) {
         }
         extra = next_of(e, extra);
     }
-    e.call(SAVE_SIZED_VALUE_AT, &args![buffer, count, start]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5ff0,
+        crate::save::savegame_buffer::finish_variable_value(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(count),
+            crate::word_as(start)
+        )
+    );
 }
 
 /// One extra data's payload in [`save_game_buffered`] (the address table at `00427ef0`, indexed by
@@ -426,10 +433,26 @@ fn save_payload(e: &mut Engine, buffer: u32, extra: u32, kind: u8, flag: u32) {
             e.call(REMOVE_OLD_HITS, &args![extra]);
             let array = at(0x0c);
             let n = array_count(e, array);
-            e.call(SAVE_SIZED_VALUE, &args![buffer, n]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0086_5f60,
+                crate::save::savegame_buffer::save_variable_sized_value(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(n)
+                )
+            );
             for index in 0..n {
                 let hit = element(e, array, index);
-                e.call(TIME_STAMP_SAVE, &args![hit, buffer]);
+                engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x009a_5f90,
+                    crate::ai::combat_procedures::combat_time_stamp_save_game(
+                        e,
+                        crate::word_as(hit),
+                        crate::word_as(buffer)
+                    )
+                );
             }
         }
         // The dismembered limbs: fields, a form and the counted records, each with its forms.
@@ -442,7 +465,15 @@ fn save_payload(e: &mut Engine, buffer: u32, extra: u32, kind: u8, flag: u32) {
             save_form(e, buffer, form);
             let array = at(0x20);
             let n = array_count(e, array);
-            e.call(SAVE_SIZED_VALUE, &args![buffer, n]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0086_5f60,
+                crate::save::savegame_buffer::save_variable_sized_value(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(n)
+                )
+            );
             for index in 0..n {
                 let entry = e.mem.u32(element(e, array, index));
                 for offset in 0..4 {
@@ -450,7 +481,15 @@ fn save_payload(e: &mut Engine, buffer: u32, extra: u32, kind: u8, flag: u32) {
                 }
                 let inner = entry.wrapping_add(4);
                 let inner_n = array_count(e, inner);
-                e.call(SAVE_SIZED_VALUE, &args![buffer, inner_n]);
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0086_5f60,
+                    crate::save::savegame_buffer::save_variable_sized_value(
+                        e,
+                        crate::word_as(buffer),
+                        crate::word_as(inner_n)
+                    )
+                );
                 for inner_index in 0..inner_n {
                     let form = e.mem.u32(element(e, inner, inner_index));
                     save_form(e, buffer, form);
@@ -470,14 +509,30 @@ fn save_payload(e: &mut Engine, buffer: u32, extra: u32, kind: u8, flag: u32) {
             let form = word_at(e, extra, 0x0c);
             save_form(e, buffer, form);
             let locals = word_at(e, extra, 0x10);
-            e.call(SCRIPT_LOCALS_SAVE, &args![locals, buffer]);
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005a_9db0,
+                crate::scripts::tesscript::script_locals_save_game(
+                    e,
+                    crate::word_as(locals),
+                    crate::word_as(buffer)
+                )
+            );
         }
         // The model swap: the form, then the swap's index in it.
         0x5b => {
             let form = word_at(e, extra, 0x10);
             save_form(e, buffer, form);
             let swap = word_at(e, extra, 0x0c);
-            let index = e.call(MODEL_SWAP_INDEX, &args![form, swap]).u32();
+            let index = engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0047_5920,
+                crate::forms::inventory_updates::bgs_destructible_object_form_get_model_swap_index(
+                    e,
+                    crate::word_as(form),
+                    crate::word_as(swap)
+                )
+            );
             save_value(e, buffer, index, 4);
         }
         // The package: its form and target, a word and three bytes.
@@ -591,7 +646,15 @@ fn save_payload(e: &mut Engine, buffer: u32, extra: u32, kind: u8, flag: u32) {
         0x7c => {
             let array = at(0x0c);
             let n = array_count(e, array);
-            e.call(SAVE_SIZED_VALUE, &args![buffer, n]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0086_5f60,
+                crate::save::savegame_buffer::save_variable_sized_value(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(n)
+                )
+            );
             for index in 0..n {
                 let id = e.mem.u32(element(e, array, index));
                 save_id(e, buffer, id);
@@ -628,7 +691,14 @@ fn save_payload(e: &mut Engine, buffer: u32, extra: u32, kind: u8, flag: u32) {
         0x32 => {
             let caster = word_at(e, extra, 0x18);
             let caster_id = if caster != 0 {
-                e.call(MAGIC_ITEM_ID, &args![caster]).u32()
+                engine_core::typed_call!(
+                    crate::magic::FAMILY,
+                    0x0040_a1e0,
+                    crate::magic::effect_processing::magic_item_get_magic_item_form_id(
+                        e,
+                        crate::word_as(caster)
+                    )
+                )
             } else {
                 0
             };
@@ -651,13 +721,28 @@ fn save_payload(e: &mut Engine, buffer: u32, extra: u32, kind: u8, flag: u32) {
         0x33 => {
             let form = word_at(e, extra, 0x1c);
             save_form(e, buffer, form);
-            e.call(EFFECTS_SAVE, &args![buffer, at(0x20)]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0080_6a10,
+                crate::magic::active_effect::active_effect_save_active_effect_list(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(at(0x20))
+                )
+            );
         }
         // The poison: the id of the form's magic item (+0x30).
         0x3f => {
             let form = word_at(e, extra, 0x0c);
             let id = if form != 0 {
-                e.call(MAGIC_ITEM_ID, &args![form.wrapping_add(0x30)]).u32()
+                engine_core::typed_call!(
+                    crate::magic::FAMILY,
+                    0x0040_a1e0,
+                    crate::magic::effect_processing::magic_item_get_magic_item_form_id(
+                        e,
+                        crate::word_as(form.wrapping_add(0x30))
+                    )
+                )
             } else {
                 0
             };
@@ -665,11 +750,27 @@ fn save_payload(e: &mut Engine, buffer: u32, extra: u32, kind: u8, flag: u32) {
         }
         0x4d => {
             let topic = word_at(e, extra, 0x0c);
-            e.call(TOPIC_SAVE, &args![topic, buffer]);
+            typed_call!(
+                crate::interface::FAMILY,
+                0x0083_fb10,
+                crate::interface::menutopic::menu_topic_save_game(
+                    e,
+                    crate::word_as(topic),
+                    crate::word_as(buffer)
+                )
+            );
         }
         0x2b => {
             let data = word_at(e, extra, 0x0c);
-            e.call(TELEPORT_SAVE, &args![data, buffer]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_aa40,
+                crate::cell_refs::lifecycle::door_teleport_data_save_game_ov2(
+                    e,
+                    crate::word_as(data),
+                    crate::word_as(buffer)
+                )
+            );
         }
         // The actor cause: its handle's object's word at +0x14 (`00825c00`), -1 for none.
         0x60 => {
@@ -744,8 +845,21 @@ fn save_payload(e: &mut Engine, buffer: u32, extra: u32, kind: u8, flag: u32) {
                         )
                     };
                     let characters = read_word(e, copy);
-                    e.call(SAVE_STRING, &args![buffer, characters, 0u32]);
-                    e.call(STRING_DROP, &args![text]);
+                    typed_call!(
+                        crate::save::FAMILY,
+                        0x0086_5e70,
+                        crate::save::savegame_buffer::save_string(
+                            e,
+                            crate::word_as(buffer),
+                            crate::word_as(characters),
+                            0u32
+                        )
+                    );
+                    typed_call!(
+                        crate::magic::FAMILY,
+                        0x0040_37d0,
+                        crate::magic::lifecycle::destruct(e, crate::word_as(text))
+                    );
                 });
             }
         }
@@ -990,7 +1104,15 @@ fn load_payload(
             let health = f32::from_bits(x87_quiet_bits(word_at(e, extra, 0x0c)));
             let stage = e.call(SELF_DAMAGE_STAGE, &args![reference, health]).u32();
             if stage != 0 {
-                e.call(SET_SELF_DAMAGE, &args![reference, stage]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0047_7ce0,
+                    crate::forms::methods::bgs_destructible_object_form_set_self_damage(
+                        e,
+                        crate::word_as(reference),
+                        crate::word_as(stage)
+                    )
+                );
             }
         }
         0x0d => load_script(e, this, buffer, reference, marks),
@@ -1003,7 +1125,15 @@ fn load_payload(
             e.mem.set_u32(extra.wrapping_add(0x10), form);
             let index = load_value(e, buffer, 4, Some(u32::MAX));
             if form != 0 {
-                let swap = e.call(MODEL_SWAP_OF_INDEX, &args![form, index]).u32();
+                let swap = typed_call!(
+                    crate::forms::FAMILY,
+                    0x0047_59a0,
+                    crate::forms::components::bgsdestructibleobjectform_query_c_num_stages(
+                        e,
+                        crate::word_as(form),
+                        crate::word_as(index)
+                    )
+                );
                 e.mem.set_u32(extra.wrapping_add(0x0c), swap);
             }
             if word_at(e, extra, 0x10) != 0 && word_at(e, extra, 0x0c) != 0 {
@@ -1095,7 +1225,15 @@ fn load_payload(
             typed_call!(FAMILY, 0x0042_f5f0, arrays::set_size(e, array, n, 1));
             for index in 0..n {
                 let hit = element(e, array, index);
-                e.call(TIME_STAMP_LOAD, &args![hit, buffer]);
+                engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x009a_5ff0,
+                    crate::ai::combat_procedures::combat_time_stamp_load_game(
+                        e,
+                        crate::word_as(hit),
+                        crate::word_as(buffer)
+                    )
+                );
             }
             if array_count(e, array) == 0 {
                 typed_call!(FAMILY, 0x0042_2670, followers::remove_friend_hits(e, this));
@@ -1137,7 +1275,7 @@ fn load_payload(
             let extra = marked_or_new(e, this, marks, kind);
             let array = extra.wrapping_add(0x0c);
             let n = load_count(e, buffer);
-            e.call(ARRAY_RESIZE_OTHER, &args![array, n, 1u32]);
+            engine_core::typed_call!(crate::ai::FAMILY, 0x006f_2290, crate::ai::process_tasks::bs_simple_array_tes_object_weap_set_size(e, crate::word_as(array), crate::word_as(n), 1u8); words array, n, 1u32);
             for index in 0..n {
                 let slot = element(e, array, index);
                 load_form_to(e, buffer, slot);
@@ -1197,14 +1335,29 @@ fn load_payload(
         0x33 => {
             let extra = marked_or_new(e, this, marks, kind);
             load_form_to(e, buffer, extra.wrapping_add(0x1c));
-            e.call(EFFECTS_LOAD, &args![buffer, extra.wrapping_add(0x20)]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0080_6a90,
+                crate::magic::active_effect::active_effect_load_active_effect_list(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(extra.wrapping_add(0x20))
+                )
+            );
         }
         // The poison: the form, then its magic item cast to the poison's class.
         0x3f => {
             let extra = marked_or_new(e, this, marks, kind);
             load_form_to(e, buffer, extra.wrapping_add(0x0c));
             let form = word_at(e, extra, 0x0c);
-            let source = e.call(MAGIC_ITEM_OF, &args![form]).u32();
+            let source = engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0040_a250,
+                crate::magic::effect_processing::magic_item_get_magic_item_by_numeric_id(
+                    e,
+                    crate::word_as(form)
+                )
+            );
             let poison = e
                 .call(
                     RT_DYNAMIC_CAST,
@@ -1216,7 +1369,15 @@ fn load_payload(
         0x4d => {
             let extra = marked_or_new(e, this, marks, kind);
             let topic = word_at(e, extra, 0x0c);
-            e.call(TOPIC_LOAD, &args![topic, buffer]);
+            typed_call!(
+                crate::interface::FAMILY,
+                0x0083_fbe0,
+                crate::interface::menutopic::menu_topic_load_game_ov2(
+                    e,
+                    crate::word_as(topic),
+                    crate::word_as(buffer)
+                )
+            );
         }
         // The teleport: its data built when there is none, then loaded.
         0x2b => {
@@ -1228,13 +1389,25 @@ fn load_payload(
                 e.mem.set_u32(extra.wrapping_add(0x0c), data);
             }
             let data = word_at(e, extra, 0x0c);
-            e.call(TELEPORT_LOAD, &args![data, buffer]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_aaa0,
+                crate::cell_refs::lifecycle::door_teleport_data_load_game_ov2(
+                    e,
+                    crate::word_as(data),
+                    crate::word_as(buffer)
+                )
+            );
         }
         // The actor cause: a 4-byte id turned into a handle; removed when it names nothing.
         0x60 => {
             let extra = marked_or_new(e, this, marks, kind);
             let id = load_value(e, buffer, 4, Some(u32::MAX));
-            let handle = e.call(HANDLE_OF_ID, &args![id]).u32();
+            let handle = typed_call!(
+                crate::forms::FAMILY,
+                0x0066_e330,
+                crate::forms::actorcause::actor_cause_get_actor_cause_by_id(e, crate::word_as(id))
+            );
             typed_call!(
                 FAMILY,
                 0x0042_f780,
@@ -1263,10 +1436,42 @@ fn load_payload(
         0x8f => {
             let extra = marked_or_new(e, this, marks, kind);
             e.with_stack(0x100, |e, text| {
-                e.call(LOAD_STRING, &args![buffer, text]);
-                e.call(SET_FIRST_STRING, &args![extra, text]);
-                e.call(LOAD_STRING, &args![buffer, text]);
-                e.call(SET_SECOND_STRING, &args![extra, text]);
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0086_49a0,
+                    crate::save::load_game_buffer::bgs_load_game_buffer_load_string(
+                        e,
+                        crate::word_as(buffer),
+                        crate::word_as(text)
+                    )
+                );
+                typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x0043_8260,
+                    crate::dispatch::forward::extra_securitron_face_set_personality(
+                        e,
+                        crate::word_as(extra),
+                        crate::word_as(text)
+                    )
+                );
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0086_49a0,
+                    crate::save::load_game_buffer::bgs_load_game_buffer_load_string(
+                        e,
+                        crate::word_as(buffer),
+                        crate::word_as(text)
+                    )
+                );
+                typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x0043_8280,
+                    crate::dispatch::forward::extra_securitron_face_set_mood(
+                        e,
+                        crate::word_as(extra),
+                        crate::word_as(text)
+                    )
+                );
             });
         }
         // The special render flags: the word (`0041fd00`, in place) and 4 bytes at +0x10.
@@ -1295,7 +1500,12 @@ fn load_script(e: &mut Engine, this: u32, buffer: u32, reference: u32, marks: &[
     e.mem.set_u32(extra.wrapping_add(0x0c), script);
     if word_at(e, extra, 0x10) == 0 {
         let locals = if script != 0 {
-            e.call(SCRIPT_CREATE_LOCALS, &args![script]).u32()
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005a_bf60,
+                crate::scripts::tesscript::fn_005abf60(e, crate::word_as(script))
+            )
+            .addr()
         } else {
             0
         };
@@ -1308,12 +1518,36 @@ fn load_script(e: &mut Engine, this: u32, buffer: u32, reference: u32, marks: &[
     let locals = word_at(e, extra, 0x10);
     if locals == 0 {
         e.with_stack(0x14, |e, temporary| {
-            e.call(SCRIPT_LOCALS_NEW, &args![temporary]);
-            e.call(SCRIPT_LOCALS_LOAD, &args![temporary, buffer]);
-            e.call(SCRIPT_LOCALS_DROP, &args![temporary]);
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005a_8b80,
+                crate::scripts::tesscript::script_locals_construct(e, crate::word_as(temporary))
+            );
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005a_9f20,
+                crate::scripts::tesscript::script_locals_load_game(
+                    e,
+                    crate::word_as(temporary),
+                    crate::word_as(buffer)
+                )
+            );
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005a_8bc0,
+                crate::scripts::tesscript::fn_005a8bc0(e, crate::word_as(temporary))
+            );
         });
     } else {
-        e.call(SCRIPT_LOCALS_LOAD, &args![locals, buffer]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x005a_9f20,
+            crate::scripts::tesscript::script_locals_load_game(
+                e,
+                crate::word_as(locals),
+                crate::word_as(buffer)
+            )
+        );
     }
     if reference == 0 {
         e.mem.set_u32(buffer.wrapping_add(0x24), 0);
@@ -1387,10 +1621,22 @@ fn load_form_byte_records(e: &mut Engine, this: u32, buffer: u32, marks: &[u8; 0
             previous = node;
             node = word_at(e, node, 4);
         } else if previous != 0 {
-            e.call(LIST_REMOVE_AFTER, &args![previous, node]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0090_5330,
+                crate::ai::combat_behavior::remove_list_item_by_pointer(
+                    e,
+                    crate::word_as(previous),
+                    crate::word_as(node)
+                )
+            );
             node = word_at(e, previous, 4);
         } else {
-            e.call(LIST_REMOVE_HEAD, &args![node]);
+            typed_call!(
+                crate::sky::FAMILY,
+                0x0063_f7b0,
+                crate::sky::runs::pop_first_node(e, crate::word_as(node))
+            );
         }
     }
 }
@@ -1405,7 +1651,12 @@ fn load_records_8b(e: &mut Engine, this: u32, buffer: u32, marks: &[u8; 0x93]) {
     let n = load_count(e, buffer);
     for _ in 0..n {
         let item = new_object(e, 0x24, |e, block| {
-            e.call(RECORD_8B_NEW, &args![block]).u32()
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_7c10,
+                crate::cell_refs::methods::extradataobjects_construct_2(e, crate::word_as(block))
+            )
+            .addr()
         });
         load(e, buffer, item, 0x0c);
         load_form_or_id(e, buffer, item.wrapping_add(0x0c));
@@ -1436,7 +1687,11 @@ fn load_limbs(e: &mut Engine, this: u32, buffer: u32, owner: u32, marks: &[u8; 0
     if existing != 0 {
         list_remove(e, this, existing, false);
     } else if flags_allow(e, buffer, 0x2_0000) && e.vcall(owner, 0x1d0, &args![]).u32() != 0 {
-        e.call(OWNER_CHANGE_BEGIN, &args![owner]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x008b_6820,
+            crate::ai::actor_limbs::clear_dismembered_limbs(e, crate::word_as(owner))
+        );
     }
     let extra = new_object(e, 0x30, |e, block| {
         typed_call!(FAMILY, 0x0043_0200, super::objects::limbs_new(e, block))
@@ -1448,7 +1703,7 @@ fn load_limbs(e: &mut Engine, this: u32, buffer: u32, owner: u32, marks: &[u8; 0
     load_form_to(e, buffer, extra.wrapping_add(0x14));
     let records = extra.wrapping_add(0x20);
     let n = load_count(e, buffer);
-    e.call(ARRAY_RESIZE_OTHER, &args![records, n, 1u32]);
+    engine_core::typed_call!(crate::ai::FAMILY, 0x006f_2290, crate::ai::process_tasks::bs_simple_array_tes_object_weap_set_size(e, crate::word_as(records), crate::word_as(n), 1u8); words records, n, 1u32);
     for index in 0..n {
         let slot = element(e, records, index);
         let entry = new_object(e, 0x14, |e, block| {
@@ -1463,7 +1718,7 @@ fn load_limbs(e: &mut Engine, this: u32, buffer: u32, owner: u32, marks: &[u8; 0
         }
         let inner = entry.wrapping_add(4);
         let inner_n = load_count(e, buffer);
-        e.call(ARRAY_RESIZE_OTHER, &args![inner, inner_n, 1u32]);
+        engine_core::typed_call!(crate::ai::FAMILY, 0x006f_2290, crate::ai::process_tasks::bs_simple_array_tes_object_weap_set_size(e, crate::word_as(inner), crate::word_as(inner_n), 1u8); words inner, inner_n, 1u32);
         for inner_index in 0..inner_n {
             let inner_slot = element(e, inner, inner_index);
             load_form_to(e, buffer, inner_slot);
@@ -1476,7 +1731,16 @@ fn load_limbs(e: &mut Engine, this: u32, buffer: u32, owner: u32, marks: &[u8; 0
             let form = form_or_null(e, id, RTTI_DISMEMBERED_FORM);
             e.mem.set_u32(inner_slot, form);
             if form == 0 {
-                e.call(ARRAY_REMOVE_AT, &args![inner, index, 1u32]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x009a_4320,
+                    crate::ai::methods::bs_simple_array_body_part_move_items(
+                        e,
+                        crate::word_as(inner),
+                        crate::word_as(index),
+                        1u32
+                    )
+                );
                 remaining -= 1;
             } else {
                 index += 1;
@@ -1492,13 +1756,21 @@ fn load_limbs(e: &mut Engine, this: u32, buffer: u32, owner: u32, marks: &[u8; 0
         ) {
             same = true;
         } else {
-            e.call(OWNER_CHANGE_BEGIN, &args![owner]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x008b_6820,
+                crate::ai::actor_limbs::clear_dismembered_limbs(e, crate::word_as(owner))
+            );
         }
         e.vcall(existing, 0, &args![1u32]);
     }
     list_add(e, this, extra);
     if !same {
-        e.call(OWNER_CHANGE_END, &args![owner]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x008b_6ae0,
+            crate::ai::actor_limbs::create_dismembered_limbs(e, crate::word_as(owner))
+        );
     }
 }
 
@@ -1541,7 +1813,11 @@ fn load_leveled_creature(e: &mut Engine, this: u32, buffer: u32, owner: u32, mar
             0x0041_aeb0,
             setters::remove_container_changes(e, extra_list_of(owner))
         );
-        e.call(OWNER_REFRESH, &args![owner]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x008a_dc50,
+            crate::ai::actor_life_state::process_slots_160_168(e, crate::word_as(owner))
+        );
     }
     let base = word_at(e, extra, 0x0c);
     let template = word_at(e, extra, 0x10);
@@ -1564,7 +1840,15 @@ fn load_leveled_creature(e: &mut Engine, this: u32, buffer: u32, owner: u32, mar
         if is_created(id_of(e, actor_base)) && actor_base != 0 {
             e.vcall(actor_base, 0x10, &args![1u32]);
         }
-        e.call(OWNER_SET_BASE, &args![owner, creature]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_5690,
+            crate::cell_refs::operations::tes_object_refr_set_object_reference(
+                e,
+                crate::word_as(owner),
+                crate::word_as(creature)
+            )
+        );
     } else if old_base != 0 && old_template != 0 {
         e.mem.set_u32(extra.wrapping_add(0x0c), old_base);
         e.mem.set_u32(extra.wrapping_add(0x10), old_template);
@@ -1572,10 +1856,29 @@ fn load_leveled_creature(e: &mut Engine, this: u32, buffer: u32, owner: u32, mar
         remove(e, this, 0x2e);
     }
     if not_allowed {
-        let changes = e.call(INVENTORY_CHANGES, &args![owner]).u32();
-        e.call(CHANGES_FIX_A, &args![changes]);
-        e.call(CHANGES_FIX_B, &args![changes]);
-        e.call(CHANGES_FIX_C, &args![changes]);
+        let changes = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_f220,
+            crate::forms::component_queries::inventory_changes_get_inventory_changes(
+                e,
+                crate::word_as(owner)
+            )
+        );
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004d_1440,
+            crate::forms::inventory_stacks::collect_leveled_objects(e, crate::word_as(changes))
+        );
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004d_1610,
+            crate::forms::inventory_stacks::convert_container_objects(e, crate::word_as(changes))
+        );
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004d_1960,
+            crate::forms::inventory_stacks::collect_scripted_stacks(e, crate::word_as(changes))
+        );
         if typed_call!(FAMILY, 0x0042_cde0, classes::list_at_is_empty(e, changes)) {
             typed_call!(
                 FAMILY,
@@ -1603,7 +1906,11 @@ fn load_leveled_creature(e: &mut Engine, this: u32, buffer: u32, owner: u32, mar
     let flag_at = buffer.wrapping_add(0x28);
     let saved_bit = e.mem.u32(flag_at) & 8;
     e.mem.set_u32(kind_at, marker);
-    e.call(SET_BUFFER_FLAGS, &args![buffer, 0u32]);
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x0086_cf00,
+        crate::main_unit::unit::fn_0086cf00(e, crate::word_as(buffer), 0u32)
+    );
     let word = e.mem.u32(flag_at);
     e.mem.set_u32(flag_at, word & !8);
     e.vcall(creature, 0x5c, &args![buffer]);
@@ -1613,7 +1920,11 @@ fn load_leveled_creature(e: &mut Engine, this: u32, buffer: u32, owner: u32, mar
         forms::actor_base_data::set_change_flags(e, creature.wrapping_add(0x30), marker)
     );
     e.mem.set_u32(kind_at, saved_kind);
-    e.call(SET_BUFFER_FLAGS, &args![buffer, saved_flags]);
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x0086_cf00,
+        crate::main_unit::unit::fn_0086cf00(e, crate::word_as(buffer), crate::word_as(saved_flags))
+    );
     let word = e.mem.u32(flag_at);
     e.mem.set_u32(flag_at, (word & !8) | saved_bit);
     if built && creature != 0 {
@@ -1693,7 +2004,14 @@ pub fn fix_up_loaded(e: &mut Engine, this: u32, buffer: u32, form: u32) {
         let item = if id == 0 {
             0
         } else {
-            e.call(MAGIC_ITEM_OF, &args![id]).u32()
+            engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0040_a250,
+                crate::magic::effect_processing::magic_item_get_magic_item_by_numeric_id(
+                    e,
+                    crate::word_as(id)
+                )
+            )
         };
         e.mem.set_u32(extra.wrapping_add(0x18), item);
         let id = word_at(e, extra, 0x1c);
@@ -1712,7 +2030,15 @@ pub fn fix_up_loaded(e: &mut Engine, this: u32, buffer: u32, form: u32) {
     let extra = allowed_extra(e, this, buffer, 0x33);
     if extra != 0 {
         resolve(e, extra, 0x1c, RTTI_TES_OBJECT_REFR);
-        e.call(EFFECTS_RESOLVE, &args![buffer, extra.wrapping_add(0x20)]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0080_6b00,
+            crate::magic::active_effect::fn_00806b00(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(extra.wrapping_add(0x20))
+            )
+        );
     }
     let extra = allowed_extra(e, this, buffer, 0x39);
     if extra != 0 {
@@ -1735,7 +2061,11 @@ pub fn fix_up_loaded(e: &mut Engine, this: u32, buffer: u32, form: u32) {
         let extra = allowed_extra(e, this, buffer, 0x2b);
         if extra != 0 {
             let data = word_at(e, extra, 0x0c);
-            e.call(TELEPORT_FINISH, &args![data, buffer]);
+            typed_call!(
+                crate::audio::FAMILY,
+                0x0083_5fe0,
+                crate::audio::radio::fn_00835fe0(e, crate::word_as(data), crate::word_as(buffer))
+            );
         }
         return;
     }
@@ -1807,7 +2137,15 @@ pub fn fix_up_loaded(e: &mut Engine, this: u32, buffer: u32, form: u32) {
         let first = word_at(e, extra, 0x0c);
         each_node_item(e, first, |e, item| {
             if item != 0 {
-                e.call(CRIME_ITEM_FIX, &args![item, owner]);
+                engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x009e_b9c0,
+                    crate::ai::combat_groups::alarmpackage_update_list_contains(
+                        e,
+                        crate::word_as(item),
+                        crate::word_as(owner)
+                    )
+                );
             }
         });
     }
@@ -1827,9 +2165,21 @@ fn fix_followers(e: &mut Engine, extra: u32) {
             previous = node;
             node = word_at(e, node, 4);
         } else if previous == 0 {
-            e.call(LIST_REMOVE_HEAD, &args![node]);
+            typed_call!(
+                crate::sky::FAMILY,
+                0x0063_f7b0,
+                crate::sky::runs::pop_first_node(e, crate::word_as(node))
+            );
         } else {
-            e.call(LIST_REMOVE_AFTER, &args![previous, node]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0090_5330,
+                crate::ai::combat_behavior::remove_list_item_by_pointer(
+                    e,
+                    crate::word_as(previous),
+                    crate::word_as(node)
+                )
+            );
             node = word_at(e, previous, 4);
         }
     }
@@ -1850,13 +2200,29 @@ pub fn finish_load_game(e: &mut Engine, this: u32, buffer: u32) {
         } else {
             let handle = id_of(e, reference);
             let both = word_at(e, extra, 0x10) != 0 && word_at(e, extra, 0x0c) != 0;
-            e.call(SAY_TO_CALL_BACK, &args![handle, u32::from(both)]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0093_6a20,
+                crate::ai::mobile_object_dialogue::say_to_call_back(
+                    e,
+                    crate::word_as(handle),
+                    crate::word_as(u32::from(both))
+                )
+            );
         }
     }
     if reference != 0 {
         let extra = allowed_extra(e, this, buffer, 0x33);
         if extra != 0 {
-            e.call(EFFECTS_FINISH, &args![buffer, extra.wrapping_add(0x20)]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0080_6b50,
+                crate::magic::active_effect::active_effect_finish_load_active_effect_list(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(extra.wrapping_add(0x20))
+                )
+            );
         }
     }
 }
@@ -1877,7 +2243,15 @@ pub fn clean_up_loaded(e: &mut Engine, this: u32, buffer: u32) {
             e.vcall(reference, 0x1cc, &args![0u32, 1u32]);
         }
         if first_of_kind(e, this, 0x56) != 0 {
-            e.call(SET_SELF_DAMAGE, &args![reference, 0u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0047_7ce0,
+                crate::forms::methods::bgs_destructible_object_form_set_self_damage(
+                    e,
+                    crate::word_as(reference),
+                    0u32
+                )
+            );
         }
         let dropper = typed_call!(FAMILY, 0x0041_de00, links::item_dropper(e, this));
         if dropper != 0 {
@@ -1900,7 +2274,15 @@ pub fn clean_up_loaded(e: &mut Engine, this: u32, buffer: u32) {
         }
         let locals = typed_call!(FAMILY, 0x0041_8830, access::script_locals(e, this));
         if locals != 0 {
-            e.call(SCRIPT_LOCALS_FINISH, &args![locals, buffer]);
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005a_a090,
+                crate::scripts::tesscript::fn_005aa090(
+                    e,
+                    crate::word_as(locals),
+                    crate::word_as(buffer)
+                )
+            );
         }
     }
     let created = reference != 0 && is_created(id_of(e, reference));

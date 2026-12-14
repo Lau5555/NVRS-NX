@@ -150,7 +150,7 @@ pub fn grid_cell_array_scalar_deleting_destructor(
     this: Ptr<GridCellArray>,
     flags: u32,
 ) -> Ptr<GridCellArray> {
-    fn_004ba400(e, this);
+    e.call(0x004b_a400, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -165,8 +165,8 @@ pub fn grid_cell_array_scalar_deleting_destructor(
 /// runs the `GridArray` destructor body.
 pub fn fn_004ba400(e: &mut Engine, this: Ptr<GridCellArray>) {
     e.set(this, GridCellArray::vfptr, GRID_CELL_ARRAY_VTABLE);
-    grid_cell_array_kill_all(e, this);
-    grid_cell_array_clear_canopy_shadow_mask_texture(e, this);
+    e.call(0x004b_a600, &engine_core::args![this]);
+    e.call(0x004b_aec0, &engine_core::args![this]);
     let slots = e.get(this, GridCellArray::pGridCellA);
     e.call(MEMORY_FREE, &args![slots]);
     e.call(SMART_POINTER_DESTRUCTOR, &args![this.byte_add(0x24)]);
@@ -186,6 +186,10 @@ pub fn grid_cell_array_get(e: &mut Engine, this: Ptr<GridCellArray>, x: u32, y: 
     } else {
         Ptr::NULL
     }
+}
+
+fn get_slot(e: &mut Engine, this: Ptr<GridCellArray>, x: u32, y: u32) -> Ptr {
+    e.call(0x004b_a490, &args![this, x, y]).ptr()
 }
 
 // Translated from 004ba4e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -216,7 +220,7 @@ pub fn grid_cell_array_set(e: &mut Engine, this: Ptr<GridCellArray>, x: u32, y: 
     if cell.is_null() {
         e.vcall(this.addr(), SLOT_CLEAR_ITEM, &args![x, y]);
     } else {
-        let slot = grid_cell_array_get(e, this, x, y);
+        let slot = get_slot(e, this, x, y);
         e.mem.set_u32(slot.addr(), cell.addr());
     }
 }
@@ -231,7 +235,7 @@ pub fn grid_cell_array_get_attached(
     x: u32,
     y: u32,
 ) -> bool {
-    let slot = grid_cell_array_get(e, this, x, y);
+    let slot = get_slot(e, this, x, y);
     let cell = cell_in(e, slot);
     if cell.is_null() {
         false
@@ -293,7 +297,7 @@ pub fn grid_cell_array_set_center(
 /// attach never ran, and xNVSE's OnCellDetach would come without its OnCellAttach.
 pub fn grid_cell_array_detach(e: &mut Engine, this: Ptr<GridCellArray>, x: u32, y: u32) {
     crate::units::fallout_shared::tes::grid_steps_finish(e);
-    let slot = grid_cell_array_get(e, this, x, y);
+    let slot = get_slot(e, this, x, y);
     let cell = cell_in(e, slot);
     if !cell.is_null() {
         e.call(CELL_DETACH, &args![cell, 1u32]);
@@ -305,7 +309,7 @@ pub fn grid_cell_array_detach(e: &mut Engine, this: Ptr<GridCellArray>, x: u32, 
 /// `GridCellArray::ClearItem` (Xbox PDB): empties slot `(x, y)` and clears
 /// `bLandAttached`.
 pub fn grid_cell_array_clear_item(e: &mut Engine, this: Ptr<GridCellArray>, x: u32, y: u32) {
-    let slot = grid_cell_array_get(e, this, x, y);
+    let slot = get_slot(e, this, x, y);
     e.mem.set_u32(slot.addr(), 0);
     e.set(this, GridCellArray::bLandAttached, false);
 }
@@ -323,8 +327,8 @@ pub fn grid_cell_array_move_item(
     to_x: u32,
     to_y: u32,
 ) {
-    let source = grid_cell_array_get(e, this, from_x, from_y);
-    fn_004ba4e0(e, this, to_x, to_y, source);
+    let source = get_slot(e, this, from_x, from_y);
+    e.call(0x004b_a4e0, &engine_core::args![this, to_x, to_y, source]);
 }
 
 // Translated from 004ba770 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -338,13 +342,13 @@ pub fn grid_cell_array_swap_item(
     x2: u32,
     y2: u32,
 ) {
-    let first = grid_cell_array_get(e, this, x1, y1);
+    let first = get_slot(e, this, x1, y1);
     let saved = e.mem.u32(first.addr());
-    let second = grid_cell_array_get(e, this, x2, y2);
-    fn_004ba4e0(e, this, x1, y1, second);
+    let second = get_slot(e, this, x2, y2);
+    e.call(0x004b_a4e0, &engine_core::args![this, x1, y1, second]);
     e.with_stack(4, |e, local| {
         e.mem.set_u32(local.addr(), saved);
-        fn_004ba4e0(e, this, x2, y2, local);
+        e.call(0x004b_a4e0, &engine_core::args![this, x2, y2, local]);
     });
 }
 
@@ -367,7 +371,7 @@ pub fn fn_004ba7d0(e: &mut Engine, this: Ptr<GridCellArray>) {
     let limit = dimension(e, this);
     for x in 0..limit {
         for y in 0..limit {
-            let slot = grid_cell_array_get(e, this, x, y);
+            let slot = get_slot(e, this, x, y);
             if !slot.is_null() {
                 let cell = cell_in(e, slot);
                 if !cell.is_null() {
@@ -390,7 +394,7 @@ pub fn fn_004ba8d0(e: &mut Engine, this: Ptr<GridCellArray>) {
     let limit = dimension(e, this);
     for x in 0..limit {
         for y in 0..limit {
-            let slot = grid_cell_array_get(e, this, x, y);
+            let slot = get_slot(e, this, x, y);
             if !slot.is_null() {
                 let cell = cell_in(e, slot);
                 if !cell.is_null() {
@@ -412,7 +416,7 @@ pub fn grid_cell_array_attach_to_world(
     x: u32,
     y: u32,
 ) {
-    let slot = grid_cell_array_get(e, this, x, y);
+    let slot = get_slot(e, this, x, y);
     let cell = cell_in(e, slot);
     if !cell.is_null() {
         e.call(CELL_ATTACH_TO_WORLD, &args![cell, root]);
@@ -454,7 +458,7 @@ pub fn fn_004ba9a0(e: &mut Engine, this: Ptr<GridCellArray>, value: f32) {
     for x in 0..limit {
         for y in 0..limit {
             let selected = border_pattern(x, y, last, toggle != 0);
-            let slot = grid_cell_array_get(e, this, x, y);
+            let slot = get_slot(e, this, x, y);
             let cell = cell_in(e, slot);
             if !cell.is_null() {
                 e.call(
@@ -479,7 +483,7 @@ pub fn fn_004baab0(e: &mut Engine, this: Ptr<GridCellArray>) {
     for x in 0..limit {
         for y in 0..limit {
             if border_pattern(x, y, last, toggle != 0) {
-                let slot = grid_cell_array_get(e, this, x, y);
+                let slot = get_slot(e, this, x, y);
                 let cell = cell_in(e, slot);
                 if !cell.is_null() {
                     e.call(CELL_FUNCTION_552840, &args![cell]);
@@ -497,7 +501,7 @@ pub fn fn_004baba0(e: &mut Engine, this: Ptr<GridCellArray>) {
     while x < dimension(e, this) {
         let mut y = 0;
         while y < dimension(e, this) {
-            let slot = grid_cell_array_get(e, this, x, y);
+            let slot = get_slot(e, this, x, y);
             let cell = cell_in(e, slot);
             if !cell.is_null() {
                 e.call(CELL_FUNCTION_553820, &args![cell]);
@@ -516,7 +520,7 @@ pub fn fn_004bac20(e: &mut Engine, this: Ptr<GridCellArray>) {
     while x < dimension(e, this) {
         let mut y = 0;
         while y < dimension(e, this) {
-            let slot = grid_cell_array_get(e, this, x, y);
+            let slot = get_slot(e, this, x, y);
             if !slot.is_null() {
                 let cell = cell_in(e, slot);
                 if !cell.is_null() {
@@ -538,7 +542,7 @@ pub fn fn_004baca0(e: &mut Engine, this: Ptr<GridCellArray>, flag: u8) {
     while x < dimension(e, this) {
         let mut y = 0;
         while y < dimension(e, this) {
-            let slot = grid_cell_array_get(e, this, x, y);
+            let slot = get_slot(e, this, x, y);
             let cell = cell_in(e, slot);
             if !cell.is_null() && e.call(CELL_IS_TYPE_6, &args![cell]).bool() {
                 let land = e.call(CELL_GET_LAND, &args![cell]).u32();
@@ -562,13 +566,15 @@ pub fn fn_004bad40(e: &mut Engine, this: Ptr<GridCellArray>) {
     if object == 0 {
         return;
     }
-    let flag = fn_004bae00(e, Ptr::new(object));
+    let flag = e
+        .call(0x004b_ae00, &engine_core::args![Ptr::<()>::new(object)])
+        .u8();
     let argument = u32::from(flag == 0);
     let mut x = 0;
     while x < dimension(e, this) {
         let mut y = 0;
         while y < dimension(e, this) {
-            let slot = grid_cell_array_get(e, this, x, y);
+            let slot = get_slot(e, this, x, y);
             let cell = cell_in(e, slot);
             if !cell.is_null() && e.call(CELL_IS_TYPE_6, &args![cell]).bool() {
                 e.call(CELL_FUNCTION_554960, &args![cell, argument]);
@@ -598,7 +604,7 @@ pub fn fn_004bae20(e: &mut Engine, this: Ptr<GridCellArray>, flag: u8) {
     while x < dimension(e, this) {
         let mut y = 0;
         while y < dimension(e, this) {
-            let slot = grid_cell_array_get(e, this, x, y);
+            let slot = get_slot(e, this, x, y);
             let cell = cell_in(e, slot);
             if !cell.is_null() && e.call(CELL_IS_TYPE_6, &args![cell]).bool() {
                 e.call(CELL_FUNCTION_5549D0, &args![cell, flag as u32]);
@@ -815,16 +821,21 @@ mod tests {
             addresses(&log),
             vec![
                 0x004b_a400,
+                0x004b_a600,
                 GRID_ARRAY_DETACH_ALL_CALL,
                 READ_FLAG_61D,
+                0x004b_aec0,
                 POINTER_VALUE,
                 MEMORY_FREE,
                 SMART_POINTER_DESTRUCTOR,
                 GRID_ARRAY_DESTRUCTOR_BODY,
             ]
         );
-        assert_eq!(log[4].1, vec![slots.addr()]);
-        assert_eq!(log[5].1, vec![this.addr() + 0x24]);
+        assert_eq!(calls_to(&log, MEMORY_FREE), vec![vec![slots.addr()]]);
+        assert_eq!(
+            calls_to(&log, SMART_POINTER_DESTRUCTOR),
+            vec![vec![this.addr() + 0x24]]
+        );
     }
 
     #[test]
@@ -980,7 +991,7 @@ mod tests {
         let log = e.call_log.take().unwrap();
         assert_eq!(
             addresses(&log),
-            vec![0x004b_a6b0, CELL_DETACH, CLEAR_ITEM_DOUBLE]
+            vec![0x004b_a6b0, 0x004b_a490, CELL_DETACH, CLEAR_ITEM_DOUBLE]
         );
         assert_eq!(calls_to(&log, CELL_DETACH), vec![vec![cell, 1]]);
         assert_eq!(
@@ -990,7 +1001,10 @@ mod tests {
         // An empty slot does nothing.
         e.call_log = Some(vec![]);
         e.call(0x004b_a6b0, &args![this, 0u32, 0u32]);
-        assert_eq!(addresses(&e.call_log.take().unwrap()), vec![0x004b_a6b0]);
+        assert_eq!(
+            addresses(&e.call_log.take().unwrap()),
+            vec![0x004b_a6b0, 0x004b_a490]
+        );
     }
 
     #[test]
@@ -1064,9 +1078,13 @@ mod tests {
             vec![
                 0x004b_a7d0,
                 SCOPE_TIMER_CONSTRUCT,
+                0x004b_a490,
+                0x004b_a490,
+                0x004b_a490,
                 CELL_GET_LAND,
                 LAND_FUNCTION_5374F0,
                 CELL_FUNCTION_5535F0,
+                0x004b_a490,
                 SCOPE_TIMER_DESTROY,
             ]
         );

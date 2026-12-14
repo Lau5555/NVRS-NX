@@ -63,7 +63,7 @@
 //! [`order_check`], not compared. Its first 200 differences are printed in detail.
 
 use crate::culling::layout::NiNode;
-use crate::{collision, culling, dispatch, scene, slot_target};
+use crate::{animation, collision, culling, dispatch, scene, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -83,13 +83,6 @@ const ARRAY_OBJECT: u32 = 0x0096_8670;
 /// (`bTaskletActorSceneGraphUpdates:General`).
 const SETTING_VALUE: u32 = 0x0040_8d60;
 const TASKLET_SETTING: u32 = 0x011f_1260;
-/// The scrap array of animations: constructor, destructor, push (`BSSimpleArray::AddUninitialized`).
-const SCRAP_CONSTRUCT: u32 = 0x0097_89e0;
-const SCRAP_DESTRUCT: u32 = 0x0097_8a80;
-const SCRAP_PUSH: u32 = 0x007c_b2e0;
-/// The task's build (`0087cf10`), the parallel task manager (global `01202df4`), its run of a split
-/// task (`00c44c90`) and the task body (`0096cb20`).
-const TASK_BUILD: u32 = 0x0087_cf10;
 const TASK_MANAGER: u32 = 0x0120_2df4;
 const TASK_RUN: u32 = 0x00c4_4c90;
 const TASK_BODY: u32 = 0x0096_cb20;
@@ -120,7 +113,6 @@ const NI_POINTER_RELEASE: u32 = 0x0045_cec0;
 /// the actor's flag store (`00496960(actor, 0)`).
 const SHADOW_SCENE: u32 = 0x0045_0b80;
 const OBJECT_LIGHTING: u32 = 0x00b5_d9f0;
-const LIGHTING_DONE: u32 = 0x0049_6960;
 /// The world camera the face morphing measures from (`011d59ec`).
 const FACE_CAMERA: u32 = 0x011d_59ec;
 /// The thread block's update state word the collision objects read (`TLS + 0x2c0`).
@@ -398,7 +390,11 @@ fn update_object_lighting(e: &mut Engine, actor: u32) {
     let node = e.vcall(actor, SLOT_GET_NODE, &args![]).u32();
     let shadow_scene = e.call(SHADOW_SCENE, &args![0u32]).u32();
     e.call(OBJECT_LIGHTING, &args![shadow_scene, node, 0u32]);
-    e.call(LIGHTING_DONE, &args![actor, 0u32]);
+    typed_call!(
+        crate::animation::FAMILY,
+        0x0049_6960,
+        animation::helpers::actor_add_on_flag(e, Ptr::new(actor), 0u8)
+    );
 }
 
 /// The end of one actor of the serial loop: the lighting when the actor asks for it and the update
@@ -430,17 +426,38 @@ pub fn parallel_update_animation_scenegraph(e: &mut Engine, this: Ptr) {
         let scrap = frame.addr();
         let slot = scrap + 0x14;
         let task = scrap + 0x20;
-        e.call(SCRAP_CONSTRUCT, &args![scrap]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0097_89e0,
+            crate::ai::process_lists::bs_scrap_array_animation_constructor(
+                e,
+                crate::word_as(scrap)
+            )
+        );
         if tasklets || mode() == 1 || !parallel(e, array, first, last) {
             serial_loop(e, array, first, last, tasklets, scrap, slot);
         }
         if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, scrap)) != 0 {
             let queued = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, scrap));
-            e.call(TASK_BUILD, &args![task, TASK_BODY, scrap, queued]);
+            typed_call!(
+                crate::task_queue::FAMILY,
+                0x0087_cf10,
+                crate::task_queue::interface::fn_0087cf10(
+                    e,
+                    crate::word_as(task),
+                    crate::word_as(TASK_BODY),
+                    crate::word_as(scrap),
+                    crate::word_as(queued)
+                )
+            );
             let manager: u32 = e.global(TASK_MANAGER);
             e.call(TASK_RUN, &args![manager, task]);
         }
-        e.call(SCRAP_DESTRUCT, &args![scrap]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0097_8a80,
+            crate::ai::process_lists::fn_00978a80(e, crate::word_as(scrap))
+        );
     });
 }
 
@@ -463,11 +480,26 @@ fn serial_loop(
                 let mut updated = true;
                 if tasklets {
                     e.mem.set_u32(slot, animation);
-                    e.call(SCRAP_PUSH, &args![scrap, slot]);
+                    typed_call!(
+                        crate::ai::FAMILY,
+                        0x007c_b2e0,
+                        crate::ai::components::hitdata_update_array_reserve_slot(
+                            e,
+                            crate::word_as(scrap),
+                            crate::word_as(slot)
+                        )
+                    );
                 } else {
                     updated = e.call(QUEUED_SCENEGRAPH, &args![animation]).bool();
                 }
-                lighting_if_asked(e, actor, updated);
+                let lighting = typed_call!(
+                    crate::ai::FAMILY,
+                    0x0096_c950,
+                    crate::ai::process_lists::b_update_lighting(e, Ptr::new(actor))
+                );
+                if lighting != 0 && updated {
+                    update_object_lighting(e, actor);
+                }
             }
         }
         index = index.wrapping_add(1);

@@ -483,10 +483,10 @@ pub fn fn_00552570(e: &mut Engine) {
             let head = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, PENDING_LIST));
             e.call(SLOT_COPY, &args![slot, head]);
             e.call(PENDING_LIST_REMOVE_HEAD, &args![PENDING_LIST]);
-            let node = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot))
+            let node: Ptr = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot))
                 .into_ret()
-                .ptr();
-            fn_005526f0(e, node);
+                .ptr::<()>();
+            e.call(0x0055_26f0, &args![node]);
             if !typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot))
                 .into_ret()
                 .ptr::<()>()
@@ -498,8 +498,8 @@ pub fn fn_00552570(e: &mut Engine) {
                 if e.vcall(node.addr(), 0x10, &[]).u32() != 0 {
                     let node = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot))
                         .into_ret()
-                        .ptr();
-                    if fn_005526b0(e, node) {
+                        .ptr::<()>();
+                    if e.call(0x0055_26b0, &args![node]).bool() {
                         let node = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot))
                             .into_ret()
                             .ptr::<()>();
@@ -515,8 +515,8 @@ pub fn fn_00552570(e: &mut Engine) {
                             let node =
                                 typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot))
                                     .into_ret()
-                                    .ptr();
-                            fn_005526d0(e, node, false);
+                                    .ptr::<()>();
+                            e.call(0x0055_26d0, &args![node, false]);
                         }
                     }
                 }
@@ -556,8 +556,8 @@ pub fn fn_005526f0(e: &mut Engine, node: Ptr) {
     if !children.is_null() {
         let count = e.call(NODE_CHILD_COUNT, &args![children]).u32();
         for index in 0..count {
-            let child = e.call(NODE_CHILD_AT, &args![children, index]).ptr();
-            fn_005526f0(e, child);
+            let child: Ptr = e.call(NODE_CHILD_AT, &args![children, index]).ptr();
+            e.call(0x0055_26f0, &args![child]);
         }
     } else {
         let controller = e.vcall(node.addr(), 0x30, &[]).ptr::<()>();
@@ -659,7 +659,7 @@ pub fn tes_object_cell_attach_to_world(e: &mut Engine, this: Ptr<TESObjectCELL>,
         let world = e.call(CELL_HAVOK_WORLD, &args![this]).ptr::<()>();
         if !world.is_null() {
             if !e.call(CELL_IS_INTERIOR, &args![this]).bool() {
-                fn_005535f0(e, this);
+                e.inline_helper().call(0x0055_35f0, &args![this]);
             }
             let suppressed = e.call(VISUAL_DEBUGGER_SUPPRESSED, &[]).bool();
             e.call(
@@ -672,9 +672,12 @@ pub fn tes_object_cell_attach_to_world(e: &mut Engine, this: Ptr<TESObjectCELL>,
         e.call(CELL_SET_LIGHTS_ATTACHED, &args![this, 1u32]);
         e.call(CELL_SET_ADDON_NODES_ATTACHED, &args![this, 1u32]);
         e.call(CELL_SET_ATTACHED_FLAG, &args![this, 1u32]);
-        let render = fn_00552ba0(e);
-        if fn_00552bb0(e, Ptr::new(render)) != 0 {
-            let render = fn_00552ba0(e);
+        let render = e.call(0x0055_2ba0, &[]).u32();
+        if e.call(0x0055_2bb0, &engine_core::args![Ptr::<()>::new(render)])
+            .u8()
+            != 0
+        {
+            let render = e.call(0x0055_2ba0, &[]).u32();
             e.call(NAV_MESH_RENDER_ADD, &args![render, this, 1u32]);
         }
         e.call(CELL_AFTER_ATTACH_A, &args![this]);
@@ -749,7 +752,8 @@ pub fn tes_object_cell_detach(e: &mut Engine, this: Ptr<TESObjectCELL>, detach_h
             e.call(SCENE_ATTACH_EXTERIOR, &args![scene, this]);
         }
         if detach_havok {
-            fn_00553700(e, this);
+            e.inline_helper()
+                .call(0x0055_3700, &engine_core::args![this]);
         }
         e.call(CELL_SET_ADDON_NODES_ATTACHED, &args![this, 0u32]);
         let node = e.call(CELL_LOAD_3D, &args![this]).u32();
@@ -763,12 +767,18 @@ pub fn tes_object_cell_detach(e: &mut Engine, this: Ptr<TESObjectCELL>, detach_h
         e.call(CELL_SET_STATE, &args![this, 3u32]);
         e.set(this, TESObjectCELL::bCellDetached, true);
         let state_object: u32 = e.global(STATE_OBJECT_SINGLETON);
-        if fn_00552da0(e, Ptr::new(state_object)) == 0 {
+        if e.call(
+            0x0055_2da0,
+            &engine_core::args![Ptr::<()>::new(state_object)],
+        )
+        .u8()
+            == 0
+        {
             e.call(CELL_SET_TERRAIN_UPDATE, &args![this, 1u32]);
         }
         e.call(CELL_CLEAR_LOADED_STATE, &args![this]);
         e.call(CELL_SET_ATTACHED_FLAG, &args![this, 0u32]);
-        let render = fn_00552ba0(e);
+        let render = e.call(0x0055_2ba0, &[]).u32();
         e.call(NAV_MESH_RENDER_REMOVE, &args![render, this]);
         let form_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this));
         let loader_state: u32 = e.global(LOADER_STATE_SINGLETON);
@@ -823,27 +833,30 @@ pub fn fn_00552dc0(e: &mut Engine, this: Ptr<TESObjectCELL>) {
                 let size: f32 = e.global(BROAD_PHASE_SIZE);
                 e.call(CINFO_SET_BROAD_PHASE_SIZE, &args![cinfo, size]);
                 e.mem.set_f32(cinfo.addr() + 0x54, 1.0);
-                let raw = fn_00553300(e, 0xa0);
+                let raw = e.call(0x0055_3300, &engine_core::args![0xa0u32]).u32();
                 let world = if raw == 0 {
                     Ptr::NULL
                 } else {
-                    e.call(WORLD_CONSTRUCT, &args![raw, cinfo]).ptr()
+                    e.call(WORLD_CONSTRUCT, &args![raw, cinfo]).ptr::<()>()
                 };
-                fn_005533c0(e, world);
+                e.call(0x0055_33c0, &engine_core::args![world]);
                 let block = e.call(OPERATOR_NEW, &args![0x24u32]).u32();
                 let broad_phase = if block == 0 {
                     0
                 } else {
                     e.call(BROAD_PHASE_CONSTRUCT, &args![block]).u32()
                 };
-                fn_00553480(e, world, if broad_phase == 0 { 0 } else { broad_phase + 8 });
+                e.call(
+                    0x0055_3480,
+                    &engine_core::args![world, if broad_phase == 0 { 0 } else { broad_phase + 8 }],
+                );
                 let block = e.call(OPERATOR_NEW, &args![0x28u32]).u32();
                 let filter = if block == 0 {
                     0
                 } else {
                     e.call(FILTER_CONSTRUCT, &args![block]).u32()
                 };
-                fn_005534f0(e, world, filter);
+                e.call(0x0055_34f0, &engine_core::args![world, filter]);
                 if e.call(HAS_WATER_TEST, &args![this]).bool() {
                     let block = e.call(OPERATOR_NEW, &args![0x40u32]).u32();
                     let water = if block == 0 {
@@ -855,14 +868,14 @@ pub fn fn_00552dc0(e: &mut Engine, this: Ptr<TESObjectCELL>) {
                     e.call(WORLD_SET_GRAVITY_SCALE, &args![world, water]);
                 }
                 let setting = e.call(SCENE_HAVOK_SETTING, &[]).u32();
-                fn_00553440(e, world, setting);
+                e.call(0x0055_3440, &engine_core::args![world, setting]);
                 let block = e.call(OPERATOR_NEW, &args![0x14u32]).u32();
                 let listener = if block == 0 {
                     0
                 } else {
                     e.call(LISTENER_OBJECT_CONSTRUCT, &args![block]).u32()
                 };
-                fn_005533f0(e, world, listener);
+                e.inline_helper().call(0x0055_33f0, &args![world, listener]);
                 if e.global::<u32>(LISTENER_SINGLETON) == 0 {
                     let block = e.call(OPERATOR_NEW, &args![8u32]).u32();
                     let singleton = if block == 0 {
@@ -886,14 +899,14 @@ pub fn fn_00552dc0(e: &mut Engine, this: Ptr<TESObjectCELL>) {
                     EXTRA_LIST_SET_HAVOK_WORLD,
                     &args![this.byte_add(EXTRA_LIST_OFFSET), world],
                 );
-                fn_005533c0(e, world);
+                e.call(0x0055_33c0, &engine_core::args![world]);
                 e.vcall(world.addr(), 0xc4, &[]);
                 let suppressed = e.call(VISUAL_DEBUGGER_SUPPRESSED, &[]).bool();
                 e.call(
                     WORLD_SET_VISUAL_DEBUGGER_ENABLED,
                     &args![world, !suppressed],
                 );
-                fn_00553520(e, cinfo);
+                e.call(0x0055_3520, &engine_core::args![cinfo]);
             });
         });
     }
@@ -926,7 +939,7 @@ pub fn fn_005532a0(e: &mut Engine, this: Ptr, x: f32, y: f32, z: f32, w: f32) ->
 // Translated from 00553300 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Allocates `size` bytes aligned to 16 (cdecl): `fn_00553320(16, size)`.
 pub fn fn_00553300(e: &mut Engine, size: u32) -> u32 {
-    fn_00553320(e, 0x10, size)
+    e.call(0x0055_3320, &engine_core::args![0x10u8, size]).u32()
 }
 
 // Translated from 00553320 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -980,9 +993,9 @@ pub fn fn_005533c0(e: &mut Engine, this: Ptr) {
 pub fn fn_005533f0(e: &mut Engine, this: Ptr, value: u32) {
     let world = e.call(HOLDER_GET_WORLD, &args![this]).u32();
     if world != 0 {
-        fn_005533c0(e, this);
+        e.call(0x0055_33c0, &engine_core::args![this]);
         e.call(WORLD_SET_GRAVITY_VECTOR, &args![world, value]);
-        fn_005533c0(e, this);
+        e.call(0x0055_33c0, &engine_core::args![this]);
     }
     // A null world jumps straight to the `006299c0` call (00553408 JZ
     // 0x00553426), so the address is queued either way.
@@ -998,9 +1011,9 @@ pub fn fn_005533f0(e: &mut Engine, this: Ptr, value: u32) {
 pub fn fn_00553440(e: &mut Engine, this: Ptr, value: u32) {
     let world = e.call(HOLDER_GET_WORLD, &args![this]).u32();
     if world != 0 {
-        fn_005533c0(e, this);
+        e.call(0x0055_33c0, &engine_core::args![this]);
         e.call(WORLD_SET_FIELD_A, &args![world, value]);
-        fn_005533c0(e, this);
+        e.call(0x0055_33c0, &engine_core::args![this]);
     }
 }
 
@@ -1009,13 +1022,13 @@ pub fn fn_00553440(e: &mut Engine, this: Ptr, value: u32) {
 /// object, sets `00c93860(world, value + 0x14)` (0 for a null `value`)
 /// between two calls of `fn_005533c0`; stores `value` at `+0x20`.
 pub fn fn_00553480(e: &mut Engine, this: Ptr, value: u32) {
-    fn_005533f0(e, this, value);
+    e.call(0x0055_33f0, &engine_core::args![this, value]);
     let world = e.call(HOLDER_GET_WORLD, &args![this]).u32();
     if world != 0 {
-        fn_005533c0(e, this);
+        e.call(0x0055_33c0, &engine_core::args![this]);
         let inner = if value == 0 { 0 } else { value + 0x14 };
         e.call(WORLD_SET_FIELD_B, &args![world, inner]);
-        fn_005533c0(e, this);
+        e.call(0x0055_33c0, &engine_core::args![this]);
     }
     e.mem.set_u32(this.addr() + 0x20, value);
 }
@@ -1024,14 +1037,14 @@ pub fn fn_00553480(e: &mut Engine, this: Ptr, value: u32) {
 /// Havok world wrapper: runs `fn_005533f0(this, value)` and stores `value` at
 /// `+0x28`.
 pub fn fn_005534f0(e: &mut Engine, this: Ptr, value: u32) {
-    fn_005533f0(e, this, value);
+    e.call(0x0055_33f0, &engine_core::args![this, value]);
     e.mem.set_u32(this.addr() + 0x28, value);
 }
 
 // Translated from 00553520 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Calls the destructor [`hkp_world_cinfo_destructor`] of the world cinfo.
 pub fn fn_00553520(e: &mut Engine, this: Ptr) {
-    hkp_world_cinfo_destructor(e, this);
+    e.call(0x0055_3540, &engine_core::args![this]);
 }
 
 // Translated from 00553540 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1051,7 +1064,7 @@ pub fn hkp_world_cinfo_destructor(e: &mut Engine, this: Ptr) {
 /// destructor, then frees the block (`00538eb0`) when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn hkp_world_cinfo_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    hkp_world_cinfo_destructor(e, this);
+    e.call(0x0055_3540, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(CINFO_FREE, &args![this]);
     }
@@ -1137,7 +1150,13 @@ pub fn fn_00553700(e: &mut Engine, this: Ptr<TESObjectCELL>) {
         e.call(COLLISION_OBJECT_RELEASE, &args![object, 0u32]);
     }
     let state_object: u32 = e.global(STATE_OBJECT_SINGLETON);
-    if fn_00552da0(e, Ptr::new(state_object)) != 0 {
+    if e.call(
+        0x0055_2da0,
+        &engine_core::args![Ptr::<()>::new(state_object)],
+    )
+    .u8()
+        != 0
+    {
         e.call(WORLD_UPDATE_RENDERER, &args![world, 0u32]);
     }
     e.call(CELL_LOCK_LEAVE, &args![this]);
@@ -1874,7 +1893,7 @@ pub fn fn_00554010(e: &mut Engine, centre: Ptr) -> Ptr {
                     e.mem.set_f32(component, scaled);
                 }
             }
-            let raw = fn_00553300(e, 0xd0);
+            let raw = e.call(0x0055_3300, &engine_core::args![0xd0u32]).u32();
             let world: Ptr = if raw == 0 {
                 Ptr::NULL
             } else {
@@ -1887,16 +1906,21 @@ pub fn fn_00554010(e: &mut Engine, centre: Ptr) -> Ptr {
             let wind_listener = if block == 0 {
                 0
             } else {
-                fn_00554590(e, Ptr::new(block)).addr()
+                e.call(0x0055_4590, &engine_core::args![Ptr::<()>::new(block)])
+                    .u32()
             };
-            fn_005533f0(e, world, wind_listener);
+            e.inline_helper()
+                .call(0x0055_33f0, &args![world, wind_listener]);
             let block = e.call(OPERATOR_NEW, &args![0x24u32]).u32();
             let broad_phase = if block == 0 {
                 0
             } else {
                 e.call(BROAD_PHASE_CONSTRUCT, &args![block]).u32()
             };
-            fn_00553480(e, world, if broad_phase == 0 { 0 } else { broad_phase + 8 });
+            e.call(
+                0x0055_3480,
+                &engine_core::args![world, if broad_phase == 0 { 0 } else { broad_phase + 8 }],
+            );
             let water_listener = e.call(WATER_LISTENER_GET, &[]).u32();
             e.call(WORLD_SET_GRAVITY_SCALE, &args![world, water_listener]);
             let block = e.call(OPERATOR_NEW, &args![0x28u32]).u32();
@@ -1905,16 +1929,16 @@ pub fn fn_00554010(e: &mut Engine, centre: Ptr) -> Ptr {
             } else {
                 e.call(FILTER_CONSTRUCT, &args![block]).u32()
             };
-            fn_005534f0(e, world, filter);
+            e.call(0x0055_34f0, &engine_core::args![world, filter]);
             let setting = e.call(SCENE_HAVOK_SETTING, &[]).u32();
-            fn_00553440(e, world, setting);
+            e.call(0x0055_3440, &engine_core::args![world, setting]);
             let block = e.call(OPERATOR_NEW, &args![0x14u32]).u32();
             let listener = if block == 0 {
                 0
             } else {
                 e.call(LISTENER_OBJECT_CONSTRUCT, &args![block]).u32()
             };
-            fn_005533f0(e, world, listener);
+            e.inline_helper().call(0x0055_33f0, &args![world, listener]);
             if e.global::<u32>(LISTENER_SINGLETON) == 0 {
                 let block = e.call(OPERATOR_NEW, &args![8u32]).u32();
                 let singleton = if block == 0 {
@@ -1937,7 +1961,7 @@ pub fn fn_00554010(e: &mut Engine, centre: Ptr) -> Ptr {
                 &args![world, !suppressed],
             );
             e.call(WORLD_SET_VISUAL_DEBUGGER, &args![world, 0u32]);
-            fn_00553520(e, cinfo);
+            e.call(0x0055_3520, &engine_core::args![cinfo]);
             world
         })
     })
@@ -1956,13 +1980,13 @@ pub fn fn_00554590(e: &mut Engine, this: Ptr) -> Ptr {
 // Translated from 005545b0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Calls `fn_005545d0`.
 pub fn fn_005545b0(e: &mut Engine, this: Ptr) {
-    fn_005545d0(e, this);
+    e.call(0x0055_45d0, &engine_core::args![this]);
 }
 
 // Translated from 005545d0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Calls `fn_005545f0`.
 pub fn fn_005545d0(e: &mut Engine, this: Ptr) {
-    fn_005545f0(e, this);
+    e.call(0x0055_45f0, &engine_core::args![this]);
 }
 
 // Translated from 005545f0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1972,7 +1996,7 @@ pub fn fn_005545d0(e: &mut Engine, this: Ptr) {
 /// exception frame is not translated.
 pub fn fn_005545f0(e: &mut Engine, this: Ptr) {
     e.call(LISTENER_MEMBER_DESTRUCT, &args![this.byte_add(0x0c)]);
-    fn_00554650(e, this);
+    e.call(0x0055_4650, &engine_core::args![this]);
 }
 
 // Translated from 00554650 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1987,7 +2011,7 @@ pub fn fn_00554650(e: &mut Engine, this: Ptr) {
 /// vtable and, when bit 0 of `flags` is set, frees the block with the memory
 /// manager's `Deallocate` (`00401030`). Returns `this`.
 pub fn fn_00554670(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00554650(e, this);
+    e.call(0x0055_4650, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE_BLOCK, &args![this]);
     }
@@ -2006,7 +2030,8 @@ pub fn tes_object_cell_move_exterior_world(e: &mut Engine, shift: Ptr) {
             0x0055_9450,
             leaf::word_at_0(e, EXTERIOR_WORLD_SLOT)
         );
-        fn_00554720(e, Ptr::new(world), shift);
+        e.inline_helper()
+            .call(0x0055_4720, &args![Ptr::<()>::new(world), shift]);
     });
 }
 
@@ -2078,14 +2103,14 @@ pub fn tes_object_cell_is_form_cell_child(e: &mut Engine, form: Ptr) -> u8 {
         u8::from(kind == 6 || (kind > 7 && kind <= 9))
     } else {
         let kind = e.call(FORM_TYPE_FROM_STRING, &args![first]).u32();
-        u8::from(fn_005548a0(e, kind as u8))
+        u8::from(e.call(0x0055_48a0, &engine_core::args![kind as u8]).bool())
     }
 }
 
 // Translated from 00554880 (decompiled, FalloutNV.exe 1.4.0.525)
 /// thiscall wrapper that ignores `this` and answers `fn_005548a0(kind)`.
 pub fn fn_00554880(e: &mut Engine, _unused_0: Ptr, kind: u8) -> bool {
-    fn_005548a0(e, kind)
+    e.call(0x0055_48a0, &engine_core::args![kind]).bool()
 }
 
 // Translated from 005548a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2106,7 +2131,7 @@ pub fn fn_00554910(e: &mut Engine, this: Ptr<TESObjectCELL>) -> u8 {
         return 0;
     }
     let flag = u8::from(e.call(WORLD_BYTE_16, &args![world]).u8() == 0);
-    fn_00554960(e, this, flag);
+    e.call(0x0055_4960, &engine_core::args![this, flag]);
     flag
 }
 
@@ -2119,7 +2144,7 @@ pub fn fn_00554960(e: &mut Engine, this: Ptr<TESObjectCELL>, flag: u8) {
     let node = e.call(CELL_NODE_OF_CELL, &args![this]).u32();
     if world != 0 && node != 0 {
         e.vcall(world, WORLD_PREPARE_SLOT, &args![node, flag]);
-        fn_00554a20(e, this, flag);
+        e.call(0x0055_4a20, &engine_core::args![this, flag]);
         e.call(PREPARE_WITHOUT_LIGHTING, &args![node]);
     }
 }
@@ -2128,7 +2153,7 @@ pub fn fn_00554960(e: &mut Engine, this: Ptr<TESObjectCELL>, flag: u8) {
 /// Walks the list at `+0xac` of the cell; stops at the first node without an
 /// item and calls `00577390(item, flag)` on every item before it.
 pub fn fn_005549d0(e: &mut Engine, this: Ptr<TESObjectCELL>, flag: u8) {
-    let mut node = this.addr() + CELL_LIST_AC;
+    let mut node = this.addr().wrapping_add(CELL_LIST_AC);
     while node != 0 {
         let item = node_item(e, Ptr::new(node));
         if item.is_null() {
@@ -2585,7 +2610,10 @@ pub fn tes_object_cell_adjust_coord_for_north_rotation(
     } else {
         1.0
     };
-    let rotation = fn_00555ad0(e, this);
+    let rotation = e
+        .inline_helper()
+        .call(0x0055_5ad0, &engine_core::args![this])
+        .f32();
     let angle = (rotation as f64 * sign as f64) as f32;
     let epsilon: f64 = e.global(ROTATION_EPSILON);
     if angle as f64 == epsilon {
@@ -2716,7 +2744,9 @@ fn seen_bit_index(e: &mut Engine, position: Ptr, interior: u32) -> (u32, u32) {
 
 /// Helper: `GetIntSeenSection(x, y, 0)` of an interior cell.
 fn interior_section(e: &mut Engine, cell: Ptr<TESObjectCELL>, x: i32, y: i32) -> u32 {
-    tes_object_cell_get_int_seen_section(e, cell, x, y, 0).addr()
+    e.inline_helper()
+        .call(0x0055_6ef0, &engine_core::args![cell, x, y, 0u32])
+        .u32()
 }
 
 /// Helper: the exterior half of [`tes_object_cell_get_seen_value`].
@@ -2852,7 +2882,8 @@ pub fn tes_object_cell_get_int_seen_section(
 // Translated from 00557090 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `fn_005570b0` on the object at `this + 0x80`.
 pub fn fn_00557090(e: &mut Engine, this: Ptr) -> bool {
-    fn_005570b0(e, this.byte_add(0x80))
+    e.call(0x0055_70b0, &engine_core::args![this.byte_add(0x80)])
+        .bool()
 }
 
 // Translated from 005570b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3500,7 +3531,7 @@ pub fn fn_00557be0(e: &mut Engine, _this: Ptr) {
     while index < e.call(SCENE_CELL_COUNT, &args![scene]).u32() {
         let cell = e.call(SCENE_CELL_AT, &args![scene, index]).u32();
         if cell != 0 {
-            fn_00557ae0(e, Ptr::new(cell));
+            e.inline_helper().call(0x0055_7ae0, &args![cell]);
         }
         index += 1;
     }
@@ -3567,7 +3598,7 @@ pub fn fn_00557d50(e: &mut Engine, this: Ptr) -> Ptr {
 /// the report callback `fn_005586c0` at `+0x18` and `0` at `+0x1c`.
 /// Returns `this`. The map has no name for it.
 pub fn fn_00557da0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_00557d50(e, this);
+    e.call(0x0055_7d50, &engine_core::args![this]);
     e.mem.set_u32(this.addr() + 0x18, RENDER_FAILURE_CALLBACK);
     e.mem.set_u32(this.addr() + 0x1c, 0);
     this
@@ -3704,7 +3735,7 @@ pub fn fn_00558430(e: &mut Engine, cell: Ptr, position: Ptr, rotation: Ptr, conf
         let frame_object: u32 = e.global(RENDER_FRAME_OBJECT);
         e.call(RENDER_FRAME_STEP, &args![frame_object]);
         e.mem.set_u32(shared_word.addr(), 0);
-        fn_00558690(e, record);
+        e.call(0x0055_8690, &engine_core::args![record]);
         let finished = e.call(TICK_COUNT, &[]).u32();
         e.mem
             .set_u32(record.addr() + 0x10, finished.wrapping_sub(started));
@@ -3779,7 +3810,7 @@ pub fn fn_00558600(e: &mut Engine, _this: Ptr, targets: [Ptr; 11]) {
 /// (`fn_00557d50`), then `006815c0` (a function that returns its `this`) on
 /// `+0x1c` and `+0x28`. Returns `this`. The map has no name for it.
 pub fn fn_00558690(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_00557d50(e, this);
+    e.call(0x0055_7d50, &engine_core::args![this]);
     typed_call!(
         leaf::FAMILY,
         0x0068_15c0,
@@ -3797,7 +3828,7 @@ pub fn fn_00558690(e: &mut Engine, this: Ptr) -> Ptr {
 /// cdecl `(record)`: the report callback of the default configuration,
 /// `SaveRenderFailureData(record)`.
 pub fn fn_005586c0(e: &mut Engine, record: Ptr) {
-    tes_object_cell_save_render_failure_data(e, record);
+    e.call(0x0055_86e0, &engine_core::args![record]);
 }
 
 // Translated from 00557dd0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3829,7 +3860,7 @@ pub fn tes_object_cell_render_test_cell(e: &mut Engine, cell: Ptr, config: Ptr, 
         let centre = frame.byte_add(0x60);
         let position = frame.byte_add(0x6c);
         let mut passed = true;
-        fn_00557da0(e, default_config);
+        e.call(0x0055_7da0, &engine_core::args![default_config]);
         let config = if config.is_null() {
             default_config.cast()
         } else {
@@ -4119,14 +4150,14 @@ pub fn fn_00558ba0(e: &mut Engine, this: Ptr, key: u32) {
             break;
         }
         let item = node_item(e, Ptr::new(node));
-        if fn_00558c30(e, item) == key {
-            fn_00558c60(e, item, 0);
+        if e.call(0x0055_8c30, &engine_core::args![item]).u32() == key {
+            e.call(0x0055_8c60, &engine_core::args![item, 0u32]);
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
-    let player = Ptr::new(e.global::<u32>(DISTANCE_SOURCE_SINGLETON));
-    if fn_00558c30(e, player) == key {
-        fn_00558c60(e, player, 0);
+    let player: Ptr = Ptr::new(e.global::<u32>(DISTANCE_SOURCE_SINGLETON));
+    if e.call(0x0055_8c30, &engine_core::args![player]).u32() == key {
+        e.call(0x0055_8c60, &engine_core::args![player, 0u32]);
     }
 }
 
@@ -5081,9 +5112,11 @@ mod tests {
             CELL_DETACH_STEP_A,
             CELL_DETACH_STEP_B,
             CELL_SET_STATE,
+            0x0055_2da0,
             CELL_SET_TERRAIN_UPDATE,
             CELL_CLEAR_LOADED_STATE,
             CELL_SET_ATTACHED_FLAG,
+            0x0055_2ba0,
             NAV_MESH_RENDER_REMOVE,
             FORM_ID,
             FORM_HAS_CHANGES,
@@ -5293,9 +5326,11 @@ mod tests {
             addresses(&log),
             vec![
                 HOLDER_GET_WORLD,
+                0x0055_33c0,
                 HOLDER_GET_WORLD,
                 EMPTY_FUNCTION,
                 WORLD_SET_GRAVITY_VECTOR,
+                0x0055_33c0,
                 HOLDER_GET_WORLD,
                 EMPTY_FUNCTION,
                 HOLDER_FIELD_70_ADD
@@ -5322,9 +5357,11 @@ mod tests {
             addresses(&log),
             vec![
                 HOLDER_GET_WORLD,
+                0x0055_33c0,
                 HOLDER_GET_WORLD,
                 EMPTY_FUNCTION,
                 WORLD_SET_FIELD_A,
+                0x0055_33c0,
                 HOLDER_GET_WORLD,
                 EMPTY_FUNCTION
             ]
@@ -5398,7 +5435,8 @@ mod tests {
         // The 00553520 wrapper runs the same destructor.
         start_log(&mut e);
         e.call(0x0055_3520, &args![cinfo]);
-        assert_eq!(calls(&e).len(), 4);
+        assert_eq!(calls(&e)[0], (0x0055_3540, vec![cinfo]));
+        assert_eq!(&calls(&e)[1..], log);
     }
 
     #[test]
@@ -6552,7 +6590,17 @@ mod tests {
             e.mem.set_u32(at, 0xdead);
             start_log(&mut e);
             e.call(entry, &args![at]);
-            assert_eq!(calls(&e), vec![(LISTENER_MEMBER_DESTRUCT, vec![at + 0x0c])]);
+            let mut expected = vec![
+                (LISTENER_MEMBER_DESTRUCT, vec![at + 0x0c]),
+                (0x0055_4650, vec![at]),
+            ];
+            if entry != 0x0055_45f0 {
+                expected.insert(0, (0x0055_45f0, vec![at]));
+            }
+            if entry == 0x0055_45b0 {
+                expected.insert(0, (0x0055_45d0, vec![at]));
+            }
+            assert_eq!(calls(&e), expected);
             assert_eq!(e.mem.u32(at), ENTITY_LISTENER_VTABLE);
         }
     }
@@ -6567,11 +6615,14 @@ mod tests {
         e.mem.set_u32(at, 0);
         start_log(&mut e);
         assert_eq!(e.call(0x0055_4670, &args![at, 0u32]).u32(), at);
-        assert!(calls(&e).is_empty());
+        assert_eq!(calls(&e), vec![(0x0055_4650, vec![at])]);
         assert_eq!(e.mem.u32(at), ENTITY_LISTENER_VTABLE);
         start_log(&mut e);
         assert_eq!(e.call(0x0055_4670, &args![at, 3u32]).u32(), at);
-        assert_eq!(calls(&e), vec![(DEALLOCATE_BLOCK, vec![at])]);
+        assert_eq!(
+            calls(&e),
+            vec![(0x0055_4650, vec![at]), (DEALLOCATE_BLOCK, vec![at])]
+        );
     }
 
     #[test]
@@ -6594,6 +6645,7 @@ mod tests {
             vec![
                 SCOPE_GUARD_CONSTRUCT,
                 SLOT_GET_POINTER,
+                0x0055_4720,
                 LIST_NODE_ITEM_ADDRESS,
                 SCALE_VECTOR,
                 WORLD_APPLY_VECTOR,
@@ -9141,6 +9193,8 @@ mod tests {
                 CONTROLLER_UPDATE,
                 TICK_COUNT,
                 RENDER_FRAME_STEP,
+                0x0055_8690,
+                0x0055_7d50,
                 LIST_NODE_ITEM_ADDRESS,
                 LIST_NODE_ITEM_ADDRESS,
                 TICK_COUNT,
@@ -9471,6 +9525,7 @@ mod tests {
                 .map(|(address, words)| (*address, words[0] - at))
                 .collect::<Vec<_>>(),
             vec![
+                (0x0055_7d50, 0),
                 (LIST_NODE_ITEM_ADDRESS, 0x1c),
                 (LIST_NODE_ITEM_ADDRESS, 0x28)
             ]
@@ -9486,7 +9541,7 @@ mod tests {
         start_log(&mut e);
         e.call(0x0055_86c0, &args![0u32]);
         assert_eq!(e.global::<u32>(LAST_RENDER_FAILURE_CELL), 0);
-        assert_eq!(calls(&e), vec![]);
+        assert_eq!(calls(&e), vec![(0x0055_86e0, vec![0])]);
     }
 
     /// The record of a render failure and the doubles `SaveRenderFailureData`

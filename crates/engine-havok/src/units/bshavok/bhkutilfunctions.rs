@@ -460,7 +460,7 @@ pub fn fn_00c7fc60(e: &mut Engine, this: Ptr) -> u32 {
         } else {
             capacity.wrapping_mul(2)
         };
-        fn_00c7f970(e, this, bigger, count);
+        e.call(0x00c7_f970, &engine_core::args![this, bigger, count]);
         e.mem.set_u32(me + 0xc, bigger);
     }
     let used = e.mem.u32(me + 8);
@@ -671,7 +671,7 @@ pub fn fn_00c7ffd0(e: &mut Engine, object: Ptr) -> u32 {
 /// that code inline) and, when there is one, answers its virtual slot `+0xE0` called with the
 /// object's `+4`; 0x24 without an owner.
 pub fn fn_00c80020(e: &mut Engine, object: Ptr) -> u32 {
-    let owner = fn_00c7ffd0(e, object);
+    let owner = e.call(0x00c7_ffd0, &engine_core::args![object]).u32();
     if owner == 0 {
         return 0x24;
     }
@@ -1049,7 +1049,8 @@ pub fn bs_simple_array_av_level_scalar_deleting_destructor(
 pub fn fn_00c806b0(e: &mut Engine, node: Ptr, ray: u32, flag: u32) -> u32 {
     e.with_stack(0x3c, |e, best| {
         e.mem.set_u32(best.addr(), 0);
-        fn_00c7fcc0(e, node, ray, best, flag);
+        e.inline_helper()
+            .call(0x00c7_fcc0, &args![node, ray, best, flag]);
         e.mem.u32(best.addr())
     })
 }
@@ -1231,7 +1232,7 @@ fn push_word(e: &mut Engine, array: u32, value: u32) {
 /// No map name, cdecl stack `(node, array)`: appends the answer of `00c7fb50` for the node to
 /// the pointer array the way [`bhk_util_functions_gather_rigid_bodies`] does.
 pub fn fn_00c809e0(e: &mut Engine, node: Ptr, array: Ptr) {
-    let found = fn_00c7fb50(e, node);
+    let found = e.inline_helper().call(0x00c7_fb50, &args![node]).u32();
     push_word(e, array.addr(), found);
 }
 
@@ -1314,7 +1315,7 @@ pub fn fn_00c80b20(e: &mut Engine, this: Ptr, index: u32, element: Ptr) {
     let source = element.addr();
     let count = e.mem.u32(me + 8);
     if index == count {
-        let at = fn_00c7fc60(e, this);
+        let at = e.call(0x00c7_fc60, &engine_core::args![this]).u32();
         let data = e.mem.u32(me + 4);
         let low = e.mem.u32(source);
         let high = e.mem.u32(source + 4);
@@ -1391,7 +1392,8 @@ pub fn fn_00c80c00(e: &mut Engine, node: Ptr, array: Ptr, max_depth: u32, depth:
                     e.with_stack(8, |e, pair| {
                         e.mem.set_u32(pair.addr(), child);
                         e.mem.set_u32(pair.addr() + 4, depth + 1);
-                        fn_00c80b20(e, array, 0, pair);
+                        e.inline_helper()
+                            .call(0x00c8_0b20, &args![array, 0u32, pair]);
                     });
                 }
                 index += 1;
@@ -1551,7 +1553,11 @@ fn replace_one(e: &mut Engine, cell: u32, item: u32, frame: u32) {
     }
     let block = e.call(ALLOCATE, &args![0x10u32]).u32();
     let created = if block != 0 {
-        fn_00c7f9e0(e, Ptr::new(block), cinfo)
+        e.call(
+            0x00c7_f9e0,
+            &engine_core::args![Ptr::<()>::new(block), cinfo],
+        )
+        .u32()
     } else {
         0
     };

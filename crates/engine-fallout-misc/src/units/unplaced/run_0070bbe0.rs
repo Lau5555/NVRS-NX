@@ -149,12 +149,16 @@ pub fn fn_0070bc20(e: &mut Engine, this: Ptr<InterfaceManager>) {
         }
 
         if e.global::<u32>(USE_CAMERA_POSITION) != 0 {
-            let camera = fn_0070c3f0(e, Ptr::new(player)).addr();
+            let camera = e
+                .call(0x0070_c3f0, &engine_core::args![Ptr::<()>::new(player)])
+                .u32();
             copy_words(e, camera, position, 3);
         } else {
             let eye = e.vcall(player, 0x1f4, &args![]).u32();
             copy_words(e, eye, position, 3);
-            let eye_height = fn_0070c3b0(e, Ptr::new(player)) as f64;
+            let eye_height = e
+                .call(0x0070_c3b0, &engine_core::args![Ptr::<()>::new(player)])
+                .f32() as f64;
             let scale = e.call(0x0056_7400, &args![player]).f64();
             let z = e.mem.f32(position + 8) as f64;
             e.mem.set_f32(position + 8, (scale * eye_height + z) as f32);
@@ -319,7 +323,11 @@ pub fn fn_0070bc20(e: &mut Engine, this: Ptr<InterfaceManager>) {
         if reference == 0 {
             activate_ref = 0;
             telekinesis_ref = 0;
-        } else if fn_0070c3d0(e, Ptr::new(player)) != 0 {
+        } else if e
+            .call(0x0070_c3d0, &engine_core::args![Ptr::<()>::new(player)])
+            .u8()
+            != 0
+        {
             telekinesis_ref = reference;
             if distance as f64 <= pick_distance as f64 {
                 activate_ref = reference;

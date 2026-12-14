@@ -26,15 +26,8 @@ const RANDOM_POINT_BASE: u32 = 0x011f_426c;
 const EDGE_INFO_OTHER_MESH: u32 = 0x04;
 
 /// Callees.
-/// Resets a word array to a size (`this`, size, keep buffer) and reserves room (`this`, count),
-/// and appends a dword read through a pointer (`this`, pointer).
-const ARRAY_SET_SIZE: u32 = 0x006f_2290;
-const ARRAY_SET_RESERVED_SIZE: u32 = 0x0084_b5c0;
-const ARRAY_ADD_DWORD: u32 = 0x007c_b2e0;
 /// `NiPoint3::operator%` (`this`, out, other), not native anywhere.
 const POINT3_CROSS: u32 = 0x004b_3800;
-/// `RandomFloat(min, max)` (cdecl).
-const RANDOM_FLOAT: u32 = 0x0047_6b70;
 
 /// `BSSimpleArray::iSize` (`0044ddc0`).
 #[inline(always)]
@@ -290,8 +283,16 @@ pub fn nav_mesh_find_portal_triangles(
     info: Ptr,
     result: Ptr,
 ) -> bool {
-    e.call(ARRAY_SET_SIZE, &args![result, 0u32, 1u32]);
-    e.call(ARRAY_SET_RESERVED_SIZE, &args![result, 100u32]);
+    engine_core::typed_call!(crate::ai::FAMILY, 0x006f_2290, crate::ai::process_tasks::bs_simple_array_tes_object_weap_set_size(e, crate::word_as(result), 0u32, 1u8); words result, 0u32, 1u32);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0084_b5c0,
+        crate::ai::process_tasks::bs_simple_array_set_reserved_size(
+            e,
+            crate::word_as(result),
+            100u32
+        )
+    );
     let mut triangle = 0u32;
     while triangle < array_size(e, this.at(NavMesh::triangles).cast()) {
         let tri = typed_call!(
@@ -316,7 +317,15 @@ pub fn nav_mesh_find_portal_triangles(
                     if e.mem.u32(edge_info + EDGE_INFO_OTHER_MESH) == info.addr() {
                         e.with_stack(4, |e, entry| {
                             e.mem.set_u32(entry.addr(), triangle);
-                            e.call(ARRAY_ADD_DWORD, &args![result, entry]);
+                            typed_call!(
+                                crate::ai::FAMILY,
+                                0x007c_b2e0,
+                                crate::ai::components::hitdata_update_array_reserve_slot(
+                                    e,
+                                    crate::word_as(result),
+                                    crate::word_as(entry)
+                                )
+                            );
                         });
                         break;
                     }
@@ -550,7 +559,15 @@ pub fn fn_00697c10(
         let mut found = false;
         let mut attempt = 0u32;
         while attempt < 8 && !found {
-            let x = e.call(RANDOM_FLOAT, &args![-radius, radius]).f32();
+            let x = typed_call!(
+                crate::forms::FAMILY,
+                0x0047_6b70,
+                crate::forms::operations::random_float(
+                    e,
+                    crate::word_as(-radius),
+                    crate::word_as(radius)
+                )
+            );
             // `FLD radius; FMUL; FLD x; FMUL; FSUB; FSTP`: a difference of products, stored, so at
             // the running thread's precision.
             let remaining = if float_precision() {
@@ -559,7 +576,15 @@ pub fn fn_00697c10(
                 to_float(f64::from(radius) * f64::from(radius) - f64::from(x) * f64::from(x))
             };
             let half_chord = typed_call!(FAMILY, 0x0040_19b0, super::point::root(e, remaining));
-            let y = e.call(RANDOM_FLOAT, &args![-half_chord, half_chord]).f32();
+            let y = typed_call!(
+                crate::forms::FAMILY,
+                0x0047_6b70,
+                crate::forms::operations::random_float(
+                    e,
+                    crate::word_as(-half_chord),
+                    crate::word_as(half_chord)
+                )
+            );
             e.mem.set_f32(offset.addr(), x);
             e.mem.set_f32(offset.addr() + 4, y);
             let candidate = typed_call!(

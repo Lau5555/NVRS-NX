@@ -7,14 +7,15 @@
 use super::tree_init::new_model;
 use super::tree_model::{
     assign, copy_pointer, hold, new_object, new_pointer_array, operator_delete, release_pointer,
-    BSTreeModel, ALPHA_CONSTRUCT, ALPHA_SET_BLENDING, ALPHA_SET_TESTING, ALPHA_SET_TEST_MODE,
-    ALPHA_SET_TEST_REFERENCE, CREATE_TEXTURE_IMAGE, GET_MODEL, TES, TEST_GREATER, TREE_MODEL,
-    TREE_TEST_REFERENCE,
+    BSTreeModel, ALPHA_CONSTRUCT, ALPHA_SET_TEST_MODE, CREATE_TEXTURE_IMAGE, GET_MODEL, TES,
+    TEST_GREATER, TREE_MODEL,
 };
 use super::trees::pointer;
 use super::{helpers, maths, tree_init, tree_model, tree_wind, trees, FAMILY};
+use crate::forms;
 use crate::{
-    ai_queries, crt, dispatch, game_update, image, lockfree, multibound, pathing, save, speedtree,
+    ai, ai_queries, crt, dispatch, game_update, image, lockfree, multibound, pathing, save,
+    speedtree,
 };
 use engine_core::ptr::{Layout, Ptr};
 use engine_core::typed::leaf;
@@ -38,32 +39,17 @@ const CANOPY_SHADOW_SCALE: u32 = 0x011d_5d98;
 const MATERIAL_CONSTRUCT: u32 = 0x00a7_5650;
 const FLAGS_CONSTRUCT: u32 = 0x00c4_2ff0;
 pub(super) const SET_EMITTANCE: u32 = 0x004b_c450;
-/// The setters of the canopy shadow mask (the `NiPointer` at `011f95e8`) and of the byte that has it
-/// made again (`01189184`), and the function that empties the `NiPointer`s at `011c7f0c` and
-/// `011c7ef8`.
-const SET_CANOPY_SHADOW_MASK: u32 = 0x0045_1570;
-const SET_RECREATE_CANOPY_SHADOW_MASK: u32 = 0x0045_1520;
-const EMPTY_STATIC_POINTERS: u32 = 0x004f_3310;
 
 /// The shader's copy of the canopy shadow texture, an `NiPointer<NiTexture>`.
 const SHADER_CANOPY_SHADOW: u32 = 0x011f_95e4;
 /// The path of the canopy shadow's texture, and the name of the white texture made without it.
 const CANOPY_SHADOW_PATH: u32 = 0x0106_63fc;
 const CANOPY_SHADOW_NAME: u32 = 0x0106_63e8;
-/// `TES::RemoveTextureImage`.
-const REMOVE_TEXTURE_IMAGE: u32 = 0x0045_6800;
-/// `NiPixelData`'s constructor, pixels and `MarkAsChanged`, and the RGB24 `NiPixelFormat`.
-const PIXEL_DATA_CONSTRUCT: u32 = 0x00a7_c190;
 const PIXEL_DATA_PIXELS: u32 = 0x0064_dac0;
-const PIXEL_DATA_CHANGED: u32 = 0x004f_31b0;
 const PIXEL_FORMAT_RGB24: u32 = 0x011a_a2e8;
 /// `NiSourceTexture::Create` from pixel data, and the default `FormatPrefs`.
 const SOURCE_TEXTURE_CREATE: u32 = 0x00a5_ff10;
 const FORMAT_PREFERENCES: u32 = 0x011a_9598;
-/// `NiFixedString` from a C string, its C string and its destructor.
-const FIXED_STRING_CONSTRUCT: u32 = 0x0043_8170;
-const FIXED_STRING_TEXT: u32 = 0x0043_b1b0;
-const FIXED_STRING_DESTRUCT: u32 = 0x0043_81b0;
 /// `NiObjectNET::SetName`.
 const SET_NAME: u32 = 0x00a5_b950;
 
@@ -74,8 +60,6 @@ const MODEL_MAP_BASE_VTABLE: u32 = 0x0106_64c4;
 const BUCKETS: u32 = 0x25;
 /// `NiTMapBase::RemoveAll` and `RemoveAt`, and the Ni allocator the bucket table comes from.
 const MAP_REMOVE_ALL: u32 = 0x0043_8af0;
-const MAP_REMOVE_AT: u32 = 0x0040_5430;
-const NI_MALLOC: u32 = 0x00aa_1070;
 
 /// A `LockFreeMap`'s slots.
 const SLOT_FIND: u32 = 0x08;
@@ -84,7 +68,6 @@ const SLOT_REMOVE: u32 = 0x14;
 /// `BSTreeModel::CreateArt`'s slot.
 const SLOT_CREATE_ART: u32 = 0x0c;
 /// Whether a tree form's `TESModel` has a model, and a reference's tree seed and scale.
-const MODEL_PRESENT: u32 = 0x0048_cee0;
 const REFERENCE_TREE_SEED: u32 = 0x0056_92d0;
 /// Deletes a tree node a loader thread made.
 const RELEASE_TREE: u32 = 0x00c4_5830;
@@ -272,15 +255,14 @@ pub fn construct(e: &mut Engine, this: Ptr<BSTreeManager>) -> Ptr<BSTreeManager>
     let alpha = new_object(e, 0x1c, |e, at| e.call(ALPHA_CONSTRUCT, &args![at]).u32());
     let held = member(BSTreeManager::spDistantAlphaProp.off);
     assign(e, held, alpha);
-    for (setter, value) in [
-        (ALPHA_SET_TESTING, 1),
-        (ALPHA_SET_TEST_MODE, TEST_GREATER),
-        (ALPHA_SET_TEST_REFERENCE, TREE_TEST_REFERENCE),
-        (ALPHA_SET_BLENDING, 0),
-    ] {
-        let alpha = pointer(e, held);
-        e.call(setter, &args![alpha, value]);
-    }
+    let alpha = pointer(e, held);
+    tree_model::set_alpha_testing(e, alpha, 1);
+    let alpha = pointer(e, held);
+    e.call(ALPHA_SET_TEST_MODE, &args![alpha, TEST_GREATER]);
+    let alpha = pointer(e, held);
+    tree_model::set_test_reference(e, alpha);
+    let alpha = pointer(e, held);
+    tree_model::set_alpha_blending(e, alpha, 0);
 
     let flags = new_object(e, 0x10, |e, at| {
         e.call(FLAGS_CONSTRUCT, &args![at, 3u32]).u32()
@@ -338,9 +320,21 @@ pub(super) fn set_material_colour(e: &mut Engine, index: u32, material: u32, col
 pub fn destruct(e: &mut Engine, this: Ptr<BSTreeManager>) {
     typed_call!(FAMILY, 0x0066_4cd0, clear_models(e, 0));
     typed_call!(FAMILY, 0x0066_4820, set_shader_canopy_shadow(e, 0));
-    e.call(SET_CANOPY_SHADOW_MASK, &args![0u32]);
-    e.call(SET_RECREATE_CANOPY_SHADOW_MASK, &args![1u32]);
-    e.call(EMPTY_STATIC_POINTERS, &args![]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0045_1570,
+        crate::dispatch::forward::tes_forward(e, 0u32)
+    );
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_1520,
+        crate::cell_refs::fields::tes_write_grid_flag_1(e, 1u8)
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_3310,
+        crate::forms::region::clear_masks(e)
+    );
     let map = e.get(this, BSTreeManager::pBackgroundLoadedTreeMap);
     if !map.is_null() {
         e.vcall(map.addr(), 0, &args![1u32]);
@@ -554,7 +548,11 @@ pub fn clear_models(e: &mut Engine, only_unreferenced: u8) {
                 e.mem.set_u32(value.addr(), 0);
                 let form = e.mem.u32(key.addr());
                 let map = model_map(e);
-                e.call(MAP_REMOVE_AT, &args![map, form]);
+                typed_call!(
+                    ai::FAMILY,
+                    0x0040_5430,
+                    ai::combat_threat_map::remove_at(e, map, form)
+                );
                 // The removal leaves the iterator's item invalid.
                 let first = first_item(e);
                 e.mem.set_u32(iterator.addr(), first);
@@ -614,7 +612,11 @@ fn tree_for(
     }
     let form_model = form + TREE_MODEL;
     if e.vcall(form_model, GET_MODEL, &args![]).u32() == 0
-        || e.call(MODEL_PRESENT, &args![form_model]).u32() == 0
+        || typed_call!(
+            forms::FAMILY,
+            0x0048_cee0,
+            forms::component_parts::string_part_length(e, form_model)
+        ) == 0
     {
         return None;
     }
@@ -652,9 +654,22 @@ fn tree_for(
     if tree != 0 {
         let path = e.vcall(form_model, GET_MODEL, &args![]).u32();
         e.with_stack(4, |e, name| {
-            let name_at = e.call(FIXED_STRING_CONSTRUCT, &args![name, path]).u32();
+            let name_at = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_8170,
+                crate::cell_refs::methods::fixed_string_construct(
+                    e,
+                    crate::word_as(name),
+                    crate::word_as(path)
+                )
+            )
+            .addr();
             e.call(SET_NAME, &args![tree, name_at]);
-            e.call(FIXED_STRING_DESTRUCT, &args![name]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_81b0,
+                crate::cell_refs::operations::fixed_string_destruct(e, crate::word_as(name))
+            );
         });
     }
     typed_call!(
@@ -738,20 +753,44 @@ fn share_canopy_shadow(e: &mut Engine) {
 fn make_white_canopy_shadow(e: &mut Engine) {
     const SIDE: u32 = 0x10;
     let data = new_object(e, 0x74, |e, at| {
-        e.call(
-            PIXEL_DATA_CONSTRUCT,
-            &args![at, SIDE, SIDE, PIXEL_FORMAT_RGB24, 1u32, 1u32],
+        typed_call!(
+            crate::nimain::FAMILY,
+            0x00a7_c190,
+            crate::nimain::pixel_data::sized_constructor(
+                e,
+                crate::word_as(at),
+                crate::word_as(SIDE),
+                crate::word_as(SIDE),
+                crate::word_as(PIXEL_FORMAT_RGB24),
+                1u32,
+                1u32
+            )
         )
-        .u32()
+        .addr()
     });
     let pixels = e.call(PIXEL_DATA_PIXELS, &args![data, 0u32, 0u32]).u32();
     e.mem.write(pixels, &[0xff; (SIDE * SIDE * 3) as usize]);
-    e.call(PIXEL_DATA_CHANGED, &args![data]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_31b0,
+        crate::forms::region::bump_pixel_revision(e, Ptr::new(data))
+    );
     e.with_stack(4, |e, name| {
-        let name_at = e
-            .call(FIXED_STRING_CONSTRUCT, &args![name, CANOPY_SHADOW_NAME])
-            .u32();
-        let text = e.call(FIXED_STRING_TEXT, &args![name_at]).u32();
+        let name_at = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_8170,
+            crate::cell_refs::methods::fixed_string_construct(
+                e,
+                crate::word_as(name),
+                crate::word_as(CANOPY_SHADOW_NAME)
+            )
+        )
+        .addr();
+        let text = typed_call!(
+            crate::dispatch::FAMILY,
+            0x0043_b1b0,
+            crate::dispatch::forward::modelloader_forward(e, crate::word_as(name_at))
+        );
         let texture = e
             .call(
                 SOURCE_TEXTURE_CREATE,
@@ -760,7 +799,11 @@ fn make_white_canopy_shadow(e: &mut Engine) {
             .u32();
         let slot = canopy_shadow_slot(e);
         assign(e, slot, texture);
-        e.call(FIXED_STRING_DESTRUCT, &args![name]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_81b0,
+            crate::cell_refs::operations::fixed_string_destruct(e, crate::word_as(name))
+        );
     });
 }
 
@@ -772,7 +815,16 @@ pub fn clear_canopy_shadow(e: &mut Engine) {
         assign(e, slot, 0);
         typed_call!(FAMILY, 0x0066_4820, set_shader_canopy_shadow(e, 0));
         let tes = e.global::<u32>(TES);
-        e.call(REMOVE_TEXTURE_IMAGE, &args![tes, CANOPY_SHADOW_PATH, 0u32]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_6800,
+            crate::cell_refs::tes::tes_remove_texture_image(
+                e,
+                crate::word_as(tes),
+                crate::word_as(CANOPY_SHADOW_PATH),
+                0u32
+            )
+        );
     }
 }
 
@@ -856,7 +908,12 @@ pub fn construct_model_map_base(
     e.set(this, ModelMap::vtable, MODEL_MAP_BASE_VTABLE);
     e.set(this, ModelMap::m_uiHashSize, buckets);
     e.set(this, ModelMap::m_uiCount, 0);
-    let table = e.call(NI_MALLOC, &args![buckets << 2]).ptr();
+    let table = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(buckets << 2))
+    ))
+    .ptr();
     e.set(this, ModelMap::m_ppkHashTable, table);
     let size = e.get(this, ModelMap::m_uiHashSize) << 2;
     typed_call!(

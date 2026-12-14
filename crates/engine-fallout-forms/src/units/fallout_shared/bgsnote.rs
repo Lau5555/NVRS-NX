@@ -94,7 +94,7 @@ pub fn fn_005e8d40(e: &mut Engine, this: Ptr<BGSNote>) -> i32 {
 /// The note data when the type is `note_type`, else null (the shape of
 /// `005e9100`, `005e9160`, `005e91d0` and `005e9240`).
 fn data_if_type(e: &mut Engine, this: Ptr<BGSNote>, note_type: i32) -> u32 {
-    if fn_005e8d40(e, this) == note_type {
+    if e.call(0x005e_8d40, &engine_core::args![this]).i32() == note_type {
         e.get(this, BGSNote::pNoteData)
     } else {
         0
@@ -131,7 +131,7 @@ pub fn fn_005e9240(e: &mut Engine, this: Ptr<BGSNote>) -> u32 {
 /// `BGSNote::GetNoteSpeaker` (engine map name): `pSpeaker` of a type-3 note,
 /// else null.
 pub fn bgs_note_get_note_speaker(e: &mut Engine, this: Ptr<BGSNote>) -> u32 {
-    if fn_005e8d40(e, this) == 3 {
+    if e.call(0x005e_8d40, &engine_core::args![this]).i32() == 3 {
         e.get(this, BGSNote::pSpeaker)
     } else {
         0
@@ -142,7 +142,7 @@ pub fn bgs_note_get_note_speaker(e: &mut Engine, this: Ptr<BGSNote>) -> u32 {
 /// Unnamed in the engine map (`RET 4`): on a type-3 note, sets the note data
 /// (its topic); otherwise nothing.
 pub fn fn_005e9270(e: &mut Engine, this: Ptr<BGSNote>, topic: u32) {
-    if fn_005e8d40(e, this) == 3 {
+    if e.call(0x005e_8d40, &engine_core::args![this]).i32() == 3 {
         e.set(this, BGSNote::pNoteData, topic);
     }
 }
@@ -151,7 +151,7 @@ pub fn fn_005e9270(e: &mut Engine, this: Ptr<BGSNote>, topic: u32) {
 /// Unnamed in the engine map (`RET 4`): on a type-3 note, sets `pSpeaker`;
 /// otherwise nothing.
 pub fn fn_005e92d0(e: &mut Engine, this: Ptr<BGSNote>, speaker: u32) {
-    if fn_005e8d40(e, this) == 3 {
+    if e.call(0x005e_8d40, &engine_core::args![this]).i32() == 3 {
         e.set(this, BGSNote::pSpeaker, speaker);
     }
 }
@@ -264,26 +264,26 @@ pub fn bgs_note_init_item(e: &mut Engine, this: Ptr<BGSNote>) {
             }
         }
     }
-    if fn_005e9100(e, this) != 0 {
-        let id = fn_005e9100(e, this);
+    if e.call(0x005e_9100, &engine_core::args![this]).u32() != 0 {
+        let id = e.call(0x005e_9100, &engine_core::args![this]).u32();
         let (sound, id) = resolve(e, this, id, CAST_SOUND_TYPE);
         e.call(NOTE_SET_SOUND, &args![this, sound]);
         if sound == 0 {
             warn_missing(e, this, MISSING_SOUND_FORMAT, id);
         }
     }
-    if fn_005e9240(e, this) != 0 {
-        let id = fn_005e9240(e, this);
+    if e.call(0x005e_9240, &engine_core::args![this]).u32() != 0 {
+        let id = e.call(0x005e_9240, &engine_core::args![this]).u32();
         let (topic, id) = resolve(e, this, id, CAST_TOPIC_TYPE);
-        fn_005e9270(e, this, topic);
+        e.call(0x005e_9270, &engine_core::args![this, topic]);
         if topic == 0 {
             warn_missing(e, this, MISSING_TOPIC_FORMAT, id);
         }
     }
-    if bgs_note_get_note_speaker(e, this) != 0 {
-        let id = bgs_note_get_note_speaker(e, this);
+    if e.call(0x005e_92a0, &engine_core::args![this]).u32() != 0 {
+        let id = e.call(0x005e_92a0, &engine_core::args![this]).u32();
         let (speaker, id) = resolve(e, this, id, CAST_ACTOR_BASE_TYPE);
-        fn_005e92d0(e, this, speaker);
+        e.call(0x005e_92d0, &engine_core::args![this, speaker]);
         if speaker == 0 {
             warn_missing(e, this, MISSING_ACTOR_BASE_FORMAT, id);
         }
@@ -325,26 +325,27 @@ pub fn fn_005e8c00(e: &mut Engine, this: Ptr<BGSNote>, source: u32) {
     }
     let other: Ptr<BGSNote> = Ptr::new(cast);
     e.call(0x0048_51b0, &args![this, source]);
-    let note_type = fn_005e8d40(e, other);
-    fn_005e8f90(e, this, note_type as u32);
-    let speaker = bgs_note_get_note_speaker(e, other);
-    fn_005e92d0(e, this, speaker);
-    match fn_005e8d40(e, this) {
+    let note_type = e.call(0x005e_8d40, &engine_core::args![other]).i32();
+    e.inline_helper()
+        .call(0x005e_8f90, &args![this, note_type as u32]);
+    let speaker = e.call(0x005e_92a0, &engine_core::args![other]).u32();
+    e.call(0x005e_92d0, &engine_core::args![this, speaker]);
+    match e.call(0x005e_8d40, &engine_core::args![this]).i32() {
         0 => {
-            let data = fn_005e9100(e, other);
-            fn_005e9130(e, this, data);
+            let data = e.call(0x005e_9100, &engine_core::args![other]).u32();
+            e.call(0x005e_9130, &engine_core::args![this, data]);
         }
         1 => {
-            let data = fn_005e91d0(e, other);
-            fn_005e9200(e, this, data);
+            let data = e.call(0x005e_91d0, &engine_core::args![other]).u32();
+            e.call(0x005e_9200, &engine_core::args![this, data]);
         }
         2 => {
-            let data = fn_005e9160(e, other);
-            fn_005e9190(e, this, data);
+            let data = e.call(0x005e_9160, &engine_core::args![other]).u32();
+            e.call(0x005e_9190, &engine_core::args![this, data]);
         }
         3 => {
-            let data = fn_005e9240(e, other);
-            fn_005e9270(e, this, data);
+            let data = e.call(0x005e_9240, &engine_core::args![other]).u32();
+            e.call(0x005e_9270, &engine_core::args![this, data]);
         }
         _ => {}
     }
@@ -388,7 +389,9 @@ pub fn fn_005e8d60(e: &mut Engine, this: Ptr<BGSNote>, other: u32) -> bool {
     }
     match my_type {
         0 => {
-            if fn_005e9100(e, this) != fn_005e9100(e, theirs) {
+            if e.call(0x005e_9100, &engine_core::args![this]).u32()
+                != e.call(0x005e_9100, &engine_core::args![theirs]).u32()
+            {
                 return true;
             }
         }
@@ -409,10 +412,14 @@ pub fn fn_005e8d60(e: &mut Engine, this: Ptr<BGSNote>, other: u32) -> bool {
             }
         }
         3 => {
-            if fn_005e9240(e, this) != fn_005e9240(e, theirs) {
+            if e.call(0x005e_9240, &engine_core::args![this]).u32()
+                != e.call(0x005e_9240, &engine_core::args![theirs]).u32()
+            {
                 return true;
             }
-            if bgs_note_get_note_speaker(e, this) != bgs_note_get_note_speaker(e, theirs) {
+            if e.call(0x005e_92a0, &engine_core::args![this]).u32()
+                != e.call(0x005e_92a0, &engine_core::args![theirs]).u32()
+            {
                 return true;
             }
         }
@@ -445,7 +452,7 @@ pub fn fn_005e8d60(e: &mut Engine, this: Ptr<BGSNote>, other: u32) -> bool {
 /// Unnamed in the engine map (`RET 4`): on a type-0 note, sets the note
 /// data (its sound); otherwise nothing.
 pub fn fn_005e9130(e: &mut Engine, this: Ptr<BGSNote>, sound: u32) {
-    if fn_005e8d40(e, this) == 0 {
+    if e.call(0x005e_8d40, &engine_core::args![this]).i32() == 0 {
         e.set(this, BGSNote::pNoteData, sound);
     }
 }
@@ -454,7 +461,7 @@ pub fn fn_005e9130(e: &mut Engine, this: Ptr<BGSNote>, sound: u32) {
 /// Unnamed in the engine map (`RET 4`): on a type-2 note, passes `value`
 /// to the note data's slot 2 (+0x8).
 pub fn fn_005e9190(e: &mut Engine, this: Ptr<BGSNote>, value: u32) {
-    if fn_005e8d40(e, this) == 2 {
+    if e.call(0x005e_8d40, &engine_core::args![this]).i32() == 2 {
         let data = e.get(this, BGSNote::pNoteData);
         e.vcall(data, 0x8, &args![value]);
     }
@@ -464,7 +471,7 @@ pub fn fn_005e9190(e: &mut Engine, this: Ptr<BGSNote>, value: u32) {
 /// Unnamed in the engine map (`RET 4`): on a type-1 note, passes `value`
 /// to the note data's slot 2 (+0x8).
 pub fn fn_005e9200(e: &mut Engine, this: Ptr<BGSNote>, value: u32) {
-    if fn_005e8d40(e, this) == 1 {
+    if e.call(0x005e_8d40, &engine_core::args![this]).i32() == 1 {
         let data = e.get(this, BGSNote::pNoteData);
         e.vcall(data, 0x8, &args![value]);
     }

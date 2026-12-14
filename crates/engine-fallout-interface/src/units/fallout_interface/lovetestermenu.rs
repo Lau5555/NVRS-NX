@@ -303,7 +303,7 @@ pub fn love_tester_menu_create(e: &mut Engine, points: u32) {
     let object = e.call(OBJECT_00586150, &args![object]).u32();
     let tile = e.call(TILE_READ_FILE, &args![object, MENU_FILE]).u32();
     let found = e.call(TILE_GET_MENU, &args![tile]).u32();
-    if found != 0 && e.vcall(found, 0x34, &args![]).u32() == fn_00791740(e) {
+    if found != 0 && e.vcall(found, 0x34, &args![]).u32() == e.call(0x0079_1740, &[]).u32() {
         e.call(MENU_SET_MENU_TILE, &args![found, tile, 0u32]);
         e.mem.set_u32(MENU_INSTANCE, found);
         let (complete, missing) = e.with_stack(4, |e, index| {
@@ -364,7 +364,10 @@ fn free_page(e: &mut Engine, buttons: u32, texts: u32) {
     while i < array_size(e, buttons) {
         let button = element(e, buttons, i);
         if button != 0 {
-            fn_00791a80(e, Ptr::new(button), 1);
+            e.call(
+                0x0079_1a80,
+                &engine_core::args![Ptr::<()>::new(button), 1u32],
+            );
         }
         i += 1;
     }
@@ -386,7 +389,7 @@ fn free_page(e: &mut Engine, buttons: u32, texts: u32) {
 /// items freed, the bulbs and glows cleared, and, while the instance exists, the tile gets
 /// `00700320(0x1772, 1)` and the menu fades out (`Menu::StartFadeOut`).
 pub fn fn_007917a0(e: &mut Engine) {
-    let id = fn_00791740(e);
+    let id = e.call(0x0079_1740, &[]).u32();
     let tile = e.call(TILE_GET_MENU_BY_CLASS, &args![id]).u32();
     if tile == 0 {
         return;
@@ -428,7 +431,7 @@ pub fn fn_007917a0(e: &mut Engine) {
 /// `thiscall`, `RET 4`: the flags): runs [`fn_00795dc0`] and frees the button
 /// (`00401030`) when bit 0 of the flags is set. Returns `this`.
 pub fn fn_00791a80(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00795dc0(e, this);
+    e.call(0x0079_5dc0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -531,7 +534,10 @@ fn change_value(e: &mut Engine, this: u32, id: u32, index: u32) -> (i32, i32) {
             let value = e
                 .call(MIN_004A8F20, &args![before.wrapping_add(1), 10u32])
                 .u32();
-            let index = fn_00794d30(e, Ptr::new(this)) as u32;
+            let index = e
+                .inline_helper()
+                .call(0x0079_4d30, &engine_core::args![Ptr::<()>::new(this)])
+                .i32() as u32;
             let player = e.mem.u32(PLAYER);
             e.call(SET_ACTOR_BASE_VALUE, &args![player, index, value]);
         }
@@ -539,11 +545,17 @@ fn change_value(e: &mut Engine, this: u32, id: u32, index: u32) -> (i32, i32) {
         let value = e
             .call(MAX_00647B70, &args![before.wrapping_sub(1), 1u32])
             .u32();
-        let index = fn_00794d30(e, Ptr::new(this)) as u32;
+        let index = e
+            .inline_helper()
+            .call(0x0079_4d30, &engine_core::args![Ptr::<()>::new(this)])
+            .i32() as u32;
         let player = e.mem.u32(PLAYER);
         e.call(SET_ACTOR_BASE_VALUE, &args![player, index, value]);
     }
-    let index = fn_00794d30(e, Ptr::new(this)) as u32;
+    let index = e
+        .inline_helper()
+        .call(0x0079_4d30, &engine_core::args![Ptr::<()>::new(this)])
+        .i32() as u32;
     let player = e.mem.u32(PLAYER);
     let after = e.vcall(player.wrapping_add(0xa4), 0, &args![index]).i32();
     (before, after)
@@ -574,7 +586,7 @@ fn pick_buttons(e: &mut Engine, buttons: impl Fn(&Engine) -> u32, x: i32, y: i32
             let object = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, button + 8));
             e.call(PICK_SET_TARGET_00705FC0, &args![pick, object]);
             e.call(PICK_SET_006ECD40, &args![pick, 0u32]);
-            fn_00792780(e, Ptr::new(pick), 1);
+            e.call(0x0079_2780, &engine_core::args![Ptr::<()>::new(pick), 1u8]);
             let camera = typed_call!(
                 leaf::FAMILY,
                 0x0055_9450,
@@ -637,8 +649,15 @@ pub fn love_tester_menu_do_click(e: &mut Engine, this: Ptr, id: u32, _unused_2: 
         }
         2 | 3 => {
             let mut values = (0i32, 0i32);
-            if fn_00794d30(e, this) != -1 {
-                let index = fn_00794d30(e, this) as u32;
+            if e.inline_helper()
+                .call(0x0079_4d30, &engine_core::args![this])
+                .i32()
+                != -1
+            {
+                let index = e
+                    .inline_helper()
+                    .call(0x0079_4d30, &engine_core::args![this])
+                    .i32() as u32;
                 values = change_value(e, base, id, index);
             } else if e.call(HARDCORE_004B71D0, &args![]).u8() != 0 && e.mem.i32(base + 0x48) == 8 {
                 let index = e.mem.u32(base + 0x4c).wrapping_add(4);
@@ -669,7 +688,10 @@ pub fn love_tester_menu_do_click(e: &mut Engine, this: Ptr, id: u32, _unused_2: 
             let cursor = e.call(CURSOR_OBJECT_004B7210, &args![]).u32();
             let x = e.call(CURSOR_X_009A9350, &args![cursor]).f64();
             let x = e.call(FTOL, &args![x]).i32();
-            let y = fn_00792760(e, Ptr::new(cursor));
+            let y = e
+                .inline_helper()
+                .call(0x0079_2760, &engine_core::args![Ptr::<()>::new(cursor)])
+                .f64();
             let mut y = e.call(FTOL, &args![y]).i32();
             if e.mem.u8(WIDESCREEN_011F9426) != 0 {
                 let object = e.call(OBJECT_0043C4B0, &args![]).u32();
@@ -1266,7 +1288,10 @@ pub fn fn_00795b30(e: &mut Engine) {
         return;
     }
     let instance = menu(e);
-    let index = fn_00794d30(e, Ptr::new(instance));
+    let index = e
+        .inline_helper()
+        .call(0x0079_4d30, &engine_core::args![Ptr::<()>::new(instance)])
+        .i32();
     if index != -1 {
         let value = player_value(e, index as u32);
         if value < 10 {
@@ -1283,7 +1308,8 @@ pub fn fn_00795b30(e: &mut Engine) {
         }
     }
     let instance = menu(e);
-    love_tester_menu_refresh_page(e, Ptr::new(instance));
+    e.inline_helper()
+        .call(0x0079_5e20, &args![Ptr::<()>::new(instance)]);
 }
 
 // Translated from 00795c60 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1294,9 +1320,12 @@ pub fn love_tester_menu_next_page(e: &mut Engine) {
     if instance == 0 || e.mem.u8(instance + 0x54) == 0 {
         return;
     }
-    love_tester_menu_turn_page(e, Ptr::new(instance), true);
+    e.call(
+        0x0079_49f0,
+        &engine_core::args![Ptr::<()>::new(instance), true],
+    );
     let instance = menu(e);
-    love_tester_menu_refresh_page(e, Ptr::new(instance));
+    e.call(0x0079_5e20, &engine_core::args![Ptr::<()>::new(instance)]);
 }
 
 // Translated from 00795dc0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1343,9 +1372,16 @@ pub fn love_tester_menu_refresh_page(e: &mut Engine, this: Ptr) {
     if menu(e) != 0 {
         let instance = menu(e);
         let mut value = 0i32;
-        if fn_00794d30(e, Ptr::new(instance)) != -1 {
+        if e.inline_helper()
+            .call(0x0079_4d30, &engine_core::args![Ptr::<()>::new(instance)])
+            .i32()
+            != -1
+        {
             let instance = menu(e);
-            let index = fn_00794d30(e, Ptr::new(instance)) as u32;
+            let index = e
+                .inline_helper()
+                .call(0x0079_4d30, &engine_core::args![Ptr::<()>::new(instance)])
+                .i32() as u32;
             value = player_value(e, index);
         }
         let mut i = 0u32;
@@ -1608,7 +1644,13 @@ fn new_button(e: &mut Engine, click: u32, refresh: u32, name: u32) -> u32 {
     if block == 0 {
         return 0;
     }
-    fn_00794e70(e, Ptr::new(block), click, refresh, name).addr()
+    e.inline_helper()
+        .call(
+            0x0079_4e70,
+            &args![Ptr::<()>::new(block), click, refresh, name],
+        )
+        .ptr::<()>()
+        .addr()
 }
 
 /// An actor value button ([`love_tester_menu_actor_value_button`] with `words` after the
@@ -2011,7 +2053,7 @@ pub fn love_tester_menu_init_machine(e: &mut Engine, this: Ptr) {
         love_tester_menu_load_button_and_text_images(e, Ptr::new(this));
         let instance = menu(e);
         love_tester_menu_refresh_page(e, Ptr::new(instance));
-        love_tester_menu_next_page(e);
+        e.call(0x0079_5c60, &[]);
     });
 }
 
@@ -2020,7 +2062,7 @@ pub fn love_tester_menu_init_machine(e: &mut Engine, this: Ptr) {
 /// points ([`love_tester_menu_create`], `Create_ov2`). Named by address
 /// because the overload it calls has the plain name.
 pub fn fn_007915e0(e: &mut Engine) {
-    love_tester_menu_create(e, 0x23);
+    e.call(0x0079_15f0, &engine_core::args![0x23u32]);
 }
 
 /// [`love_tester_menu_do_gamepad`]'s and [`love_tester_menu_do_key`]'s raise:
@@ -2068,7 +2110,10 @@ pub fn love_tester_menu_do_gamepad(e: &mut Engine, this: Ptr, button: u32, _unus
     if !e.call(IS_TOP_MENU_ID, &args![MENU_ID]).bool() {
         return 0;
     }
-    let index = fn_00794d30(e, this);
+    let index = e
+        .inline_helper()
+        .call(0x0079_4d30, &engine_core::args![this])
+        .i32();
     match button {
         1 | 3 => {
             if button == 3 && e.mem.u32(base + 0x48) != 8 {
@@ -2117,11 +2162,17 @@ pub fn love_tester_menu_do_key(e: &mut Engine, this: Ptr, key: u32) -> u8 {
             1
         }
         0x8000_0003 | 0x2b | 0x3d => {
-            let index = fn_00794d30(e, this);
+            let index = e
+                .inline_helper()
+                .call(0x0079_4d30, &engine_core::args![this])
+                .i32();
             u8::from(raise_page_value(e, base, index))
         }
         0x8000_0004 | 0x2d | 0x5f => {
-            let index = fn_00794d30(e, this);
+            let index = e
+                .inline_helper()
+                .call(0x0079_4d30, &engine_core::args![this])
+                .i32();
             u8::from(lower_page_value(e, base, index))
         }
         _ => 0,
@@ -2145,7 +2196,8 @@ fn lower_and_refresh(e: &mut Engine, index: i32) {
         e.call(SET_ACTOR_BASE_VALUE, &args![player, index, lowered]);
     }
     let instance = menu(e);
-    love_tester_menu_refresh_page(e, Ptr::new(instance));
+    e.inline_helper()
+        .call(0x0079_5e20, &args![Ptr::<()>::new(instance)]);
 }
 
 // Translated from 007957c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2171,7 +2223,10 @@ pub fn fn_007958e0(e: &mut Engine, _unused_0: u32) {
         return;
     }
     let instance = menu(e);
-    let index = fn_00794d30(e, Ptr::new(instance));
+    let index = e
+        .inline_helper()
+        .call(0x0079_4d30, &engine_core::args![Ptr::<()>::new(instance)])
+        .i32();
     lower_and_refresh(e, index);
 }
 
@@ -2203,7 +2258,8 @@ pub fn fn_00795a00(e: &mut Engine, button: u32) {
         }
     }
     let instance = menu(e);
-    love_tester_menu_refresh_page(e, Ptr::new(instance));
+    e.inline_helper()
+        .call(0x0079_5e20, &args![Ptr::<()>::new(instance)]);
 }
 
 // Translated from 00795ca0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2215,9 +2271,12 @@ pub fn love_tester_menu_previous_page(e: &mut Engine, _unused_0: u32) {
     if instance == 0 || e.mem.u8(instance + 0x54) == 0 {
         return;
     }
-    love_tester_menu_turn_page(e, Ptr::new(instance), false);
+    e.call(
+        0x0079_49f0,
+        &engine_core::args![Ptr::<()>::new(instance), false],
+    );
     let instance = menu(e);
-    love_tester_menu_refresh_page(e, Ptr::new(instance));
+    e.call(0x0079_5e20, &engine_core::args![Ptr::<()>::new(instance)]);
 }
 
 // Translated from 00795ce0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2233,7 +2292,7 @@ pub fn love_tester_menu_close_callback(e: &mut Engine, _unused_0: u32) {
         let used = e.call(GET_TOTAL_POINTS_USED, &args![instance]).i32();
         if used == e.mem.i32(menu(e) + 0x58) {
             play_sound(e, SOUND_FINISH);
-            fn_007917a0(e);
+            e.inline_helper().call(0x0079_17a0, &args![]);
             return;
         }
     }

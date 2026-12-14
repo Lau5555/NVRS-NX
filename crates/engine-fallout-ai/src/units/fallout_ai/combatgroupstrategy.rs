@@ -187,10 +187,6 @@ fn pushed_float(e: &Engine, addr: u32) -> u32 {
     x87_quiet_bits(e.global::<u32>(addr))
 }
 
-/// A strategy subclass constructor (`this`, type).
-type StrategyConstructor =
-    fn(&mut Engine, Ptr<CombatGroupStrategy>, u32) -> Ptr<CombatGroupStrategy>;
-
 // Translated from 0098fdf0 (decompiled, FalloutNV.exe 1.4.0.525)
 // Translation incomplete: 0098fdf0 - the compiler's exception-unwinding frame (FS:[0]) is not translated
 /// Mapped to `CombatGroupStrategy::InitGroupStrategies` (Xbox PDB name of
@@ -200,11 +196,11 @@ type StrategyConstructor =
 /// `"COMBAT: Could not create combat group strategy of type %i"` and
 /// returns null.
 pub fn fn_0098fdf0(e: &mut Engine, strategy_type: u32) -> Ptr<CombatGroupStrategy> {
-    let construct: StrategyConstructor = match strategy_type {
-        0 => fn_0098ffe0,
-        1 => fn_00990040,
-        2 => fn_0098ff80,
-        3 => fn_00990010,
+    let construct: u32 = match strategy_type {
+        0 => 0x0098_ffe0,
+        1 => 0x0099_0040,
+        2 => 0x0098_ff80,
+        3 => 0x0099_0010,
         _ => {
             e.call(PRINT_MESSAGE, &args![CREATE_FAILED_FORMAT, strategy_type]);
             return Ptr::NULL;
@@ -214,7 +210,7 @@ pub fn fn_0098fdf0(e: &mut Engine, strategy_type: u32) -> Ptr<CombatGroupStrateg
     if block.is_null() {
         return Ptr::NULL;
     }
-    construct(e, block, strategy_type)
+    e.call(construct, &args![block, strategy_type]).ptr()
 }
 
 // Translated from 0098ff80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -225,7 +221,7 @@ pub fn fn_0098ff80(
     this: Ptr<CombatGroupStrategy>,
     strategy_type: u32,
 ) -> Ptr<CombatGroupStrategy> {
-    fn_0098ffb0(e, this, strategy_type);
+    e.call(0x0098_ffb0, &engine_core::args![this, strategy_type]);
     e.mem.set_u32(this.addr(), VTABLE_FLANK);
     this
 }
@@ -249,7 +245,7 @@ pub fn fn_0098ffe0(
     this: Ptr<CombatGroupStrategy>,
     strategy_type: u32,
 ) -> Ptr<CombatGroupStrategy> {
-    fn_0098ffb0(e, this, strategy_type);
+    e.call(0x0098_ffb0, &engine_core::args![this, strategy_type]);
     e.mem.set_u32(this.addr(), VTABLE_FALL_BACK);
     this
 }
@@ -261,7 +257,7 @@ pub fn fn_00990010(
     this: Ptr<CombatGroupStrategy>,
     strategy_type: u32,
 ) -> Ptr<CombatGroupStrategy> {
-    fn_0098ffb0(e, this, strategy_type);
+    e.call(0x0098_ffb0, &engine_core::args![this, strategy_type]);
     e.mem.set_u32(this.addr(), VTABLE_AMBUSH);
     this
 }
@@ -273,7 +269,7 @@ pub fn fn_00990040(
     this: Ptr<CombatGroupStrategy>,
     strategy_type: u32,
 ) -> Ptr<CombatGroupStrategy> {
-    fn_0098ffb0(e, this, strategy_type);
+    e.call(0x0098_ffb0, &engine_core::args![this, strategy_type]);
     e.mem.set_u32(this.addr(), VTABLE_ADVANCE);
     this
 }
@@ -283,8 +279,8 @@ pub fn fn_00990040(
 /// strategy table.
 pub fn fn_00990070(e: &mut Engine) {
     for index in 0..4u32 {
-        let strategy = fn_0098fdf0(e, index);
-        e.set_global(STRATEGIES + index * 4, strategy.addr());
+        let strategy = e.inline_helper().call(0x0098_fdf0, &args![index]).u32();
+        e.set_global(STRATEGIES + index * 4, strategy);
     }
 }
 
@@ -316,7 +312,7 @@ pub fn fn_009900f0(e: &mut Engine, group: Ptr<CombatGroup>) -> Ptr<CombatGroupSt
     }
     e.with_stack(CombatGroupData::SIZE, |e, block| {
         let data = block.cast::<CombatGroupData>();
-        fn_00990320(e, data, group);
+        e.inline_helper().call(0x0099_0320, &args![data, group]);
         let current = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, group));
         let result = if typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, data))
             .into_ret()
@@ -398,9 +394,17 @@ pub fn fn_00990320(
     e.mem.set_u32(base + DATA_MIN_DETECTION, i32::MAX as u32);
     e.mem.set_u32(base + DATA_MAX_DETECTION, i32::MIN as u32);
     e.set(this, CombatGroupData::fMemberHealthPercentage, 0.0);
-    fn_00990ef0(e, this.byte_add(DATA_RANGED_MEMBERS));
-    fn_00990ef0(e, this.byte_add(DATA_MELEE_MEMBERS));
-    let count = fn_00990890(e, group.cast());
+    e.call(
+        0x0099_0ef0,
+        &engine_core::args![this.byte_add(DATA_RANGED_MEMBERS)],
+    );
+    e.call(
+        0x0099_0ef0,
+        &engine_core::args![this.byte_add(DATA_MELEE_MEMBERS)],
+    );
+    let count = e
+        .call(0x0099_0890, &engine_core::args![group.cast::<()>()])
+        .u32();
     for index in 0..count {
         let actor = e.call(GROUP_MEMBER_ACTOR, &args![group, index]).u32();
         let combat = e.vcall(actor, ACTOR_SLOT_COMBAT, &[]).u32();
@@ -411,7 +415,7 @@ pub fn fn_00990320(
         let members = e.mem.u32(base + DATA_MEMBER_COUNT);
         e.mem
             .set_u32(base + DATA_MEMBER_COUNT, members.wrapping_add(1));
-        let array = if fn_00990480(e, Ptr::new(object)) {
+        let array = if e.inline_helper().call(0x0099_0480, &args![object]).bool() {
             DATA_MELEE_MEMBERS
         } else {
             DATA_RANGED_MEMBERS
@@ -460,7 +464,7 @@ pub fn combat_group_data_get_members_targets_intersecting(
 /// `i32::MAX`.
 pub fn fn_00990540(e: &mut Engine, this: Ptr<CombatGroupData>) -> i32 {
     if e.mem.u32(this.addr() + DATA_MIN_DETECTION) == i32::MAX as u32 {
-        fn_009905a0(e, this);
+        e.call(0x0099_05a0, &engine_core::args![this]);
     }
     e.mem.u32(this.addr() + DATA_MIN_DETECTION) as i32
 }
@@ -471,7 +475,7 @@ pub fn fn_00990540(e: &mut Engine, this: Ptr<CombatGroupData>) -> i32 {
 /// still `i32::MIN`.
 pub fn fn_00990570(e: &mut Engine, this: Ptr<CombatGroupData>) -> i32 {
     if e.mem.u32(this.addr() + DATA_MAX_DETECTION) == i32::MIN as u32 {
-        fn_009905a0(e, this);
+        e.call(0x0099_05a0, &engine_core::args![this]);
     }
     e.mem.u32(this.addr() + DATA_MAX_DETECTION) as i32
 }
@@ -484,7 +488,9 @@ pub fn fn_00990570(e: &mut Engine, this: Ptr<CombatGroupData>) -> i32 {
 pub fn fn_009905a0(e: &mut Engine, this: Ptr<CombatGroupData>) {
     let base = this.addr();
     let group = e.get(this, CombatGroupData::pCombatGroup);
-    let count = fn_00990890(e, group.cast());
+    let count = e
+        .call(0x0099_0890, &engine_core::args![group.cast::<()>()])
+        .u32();
     for index in 0..count {
         let actor = e.call(GROUP_MEMBER_ACTOR, &args![group, index]).u32();
         let combat = e.vcall(actor, ACTOR_SLOT_COMBAT, &[]).u32();
@@ -517,7 +523,9 @@ const SORT_FIXED_FRAME: u32 = 0x6c;
 /// callers never do that.
 pub fn combat_group_data_sort_ranged_members(e: &mut Engine, this: Ptr<CombatGroupData>) {
     let ranged = this.addr() + DATA_RANGED_MEMBERS;
-    let count = fn_00990890(e, this.cast());
+    let count = e
+        .call(0x0099_0890, &engine_core::args![this.cast::<()>()])
+        .u32();
     // The exe's frame: `EBP` is the top of one block holding the fixed locals
     // (`SUB ESP,0x64` and two pushes: `ESP = EBP-0x6c` before the first
     // `_alloca16`), both tables and both alignment pads.
@@ -619,7 +627,11 @@ pub fn combat_group_strategy_flank_can_execute(
     {
         return false;
     }
-    if (fn_00990890(e, data.cast()) as i32) < 1 {
+    if (e
+        .call(0x0099_0890, &engine_core::args![data.cast::<()>()])
+        .u32() as i32)
+        < 1
+    {
         return false;
     }
     let time = pushed_float(e, TIME_FLANK_FALL_BACK);
@@ -629,10 +641,10 @@ pub fn combat_group_strategy_flank_can_execute(
     {
         return false;
     }
-    if fn_00990570(e, data) <= 0 {
+    if e.call(0x0099_0570, &engine_core::args![data]).i32() <= 0 {
         return false;
     }
-    !combat_group_data_get_members_targets_intersecting(e, data)
+    !e.call(0x0099_04c0, &engine_core::args![data]).bool()
 }
 
 // Translated from 00990930 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -646,13 +658,15 @@ pub fn combat_group_strategy_flank_execute(
     group: Ptr<CombatGroup>,
     data: Ptr<CombatGroupData>,
 ) {
-    let melee = fn_00990a60(e, data);
+    let melee = e.call(0x0099_0a60, &engine_core::args![data]).u32();
     for index in 0..melee {
-        let entry = fn_00990a80(e, data, index).addr();
+        let entry = e.call(0x0099_0a80, &engine_core::args![data, index]).u32();
         let member = e.mem.u32(entry + 4);
         e.call(GROUP_SET_ASSIGNMENT, &args![group, member, 1u32]);
     }
-    let ranged = fn_00990890(e, data.cast());
+    let ranged = e
+        .call(0x0099_0890, &engine_core::args![data.cast::<()>()])
+        .u32();
     let total = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, data));
     let share = (ranged as f64 / total as f64) as f32;
     let limit: f64 = e.global(FLANK_RANGED_SHARE);
@@ -664,7 +678,7 @@ pub fn combat_group_strategy_flank_execute(
         combat_group_data_sort_ranged_members(e, data);
         let mut index = ranged.wrapping_sub(flankers);
         while index < ranged {
-            let entry = fn_00990aa0(e, data, index).addr();
+            let entry = e.call(0x0099_0aa0, &engine_core::args![data, index]).u32();
             let member = e.mem.u32(entry + 4);
             e.call(GROUP_SET_ASSIGNMENT, &args![group, member, 1u32]);
             index += 1;
@@ -713,7 +727,9 @@ pub fn combat_group_strategy_flank_update(
     group: Ptr<CombatGroup>,
 ) -> bool {
     let mut still_flanking = false;
-    let count = fn_00990890(e, group.cast());
+    let count = e
+        .call(0x0099_0890, &engine_core::args![group.cast::<()>()])
+        .u32();
     for index in 0..count {
         if e.call(GROUP_MEMBER_ASSIGNMENT, &args![group, index]).u32() != 1 {
             continue;
@@ -777,7 +793,10 @@ pub fn combat_group_strategy_fall_back_execute(
     _data: Ptr<CombatGroupData>,
 ) {
     let mut index = 0u32;
-    while index < fn_00990890(e, group.cast()) {
+    while index
+        < e.call(0x0099_0890, &engine_core::args![group.cast::<()>()])
+            .u32()
+    {
         e.call(GROUP_SET_ASSIGNMENT, &args![group, index, 2u32]);
         index += 1;
     }
@@ -818,10 +837,10 @@ pub fn combat_group_strategy_ambush_can_execute(
     {
         return false;
     }
-    if fn_00990570(e, data) <= 0 {
+    if e.call(0x0099_0570, &engine_core::args![data]).i32() <= 0 {
         return false;
     }
-    !combat_group_data_get_members_targets_intersecting(e, data)
+    !e.call(0x0099_04c0, &engine_core::args![data]).bool()
 }
 
 // Translated from 00990cb0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -834,12 +853,18 @@ pub fn combat_group_strategy_ambush_execute(
     group: Ptr<CombatGroup>,
     _data: Ptr<CombatGroupData>,
 ) {
-    let half = fn_00990890(e, group.cast()) >> 1;
+    let half = e
+        .call(0x0099_0890, &engine_core::args![group.cast::<()>()])
+        .u32()
+        >> 1;
     for index in 0..half {
         e.call(GROUP_SET_ASSIGNMENT, &args![group, index, 2u32]);
     }
     let mut index = half;
-    while index < fn_00990890(e, group.cast()) {
+    while index
+        < e.call(0x0099_0890, &engine_core::args![group.cast::<()>()])
+            .u32()
+    {
         e.call(GROUP_SET_ASSIGNMENT, &args![group, index, 3u32]);
         index += 1;
     }
@@ -868,7 +893,11 @@ pub fn combat_group_strategy_advance_can_execute(
     group: Ptr<CombatGroup>,
     data: Ptr<CombatGroupData>,
 ) -> bool {
-    if (fn_00990890(e, data.cast()) as i32) < 2 {
+    if (e
+        .call(0x0099_0890, &engine_core::args![data.cast::<()>()])
+        .u32() as i32)
+        < 2
+    {
         return false;
     }
     let time = pushed_float(e, TIME_AMBUSH_ADVANCE);
@@ -878,12 +907,14 @@ pub fn combat_group_strategy_advance_can_execute(
     {
         return false;
     }
-    if fn_00990540(e, data) <= 0 {
+    if e.call(0x0099_0540, &engine_core::args![data]).i32() <= 0 {
         return false;
     }
-    let count = fn_00990890(e, data.cast());
+    let count = e
+        .call(0x0099_0890, &engine_core::args![data.cast::<()>()])
+        .u32();
     for index in 0..count {
-        let entry = fn_00990aa0(e, data, index).addr();
+        let entry = e.call(0x0099_0aa0, &engine_core::args![data, index]).u32();
         let actor = e.mem.u32(entry);
         let combat = e.vcall(actor, ACTOR_SLOT_COMBAT, &[]).u32();
         let target = e.call(COMBAT_TARGET_OF, &args![combat]).u32();
@@ -919,8 +950,13 @@ pub fn combat_group_strategy_advance_execute(
     data: Ptr<CombatGroupData>,
 ) {
     let mut index = 0i32;
-    while index < fn_00990890(e, data.cast()) as i32 {
-        let entry = fn_00990aa0(e, data, index as u32).addr();
+    while index
+        < e.call(0x0099_0890, &engine_core::args![data.cast::<()>()])
+            .u32() as i32
+    {
+        let entry = e
+            .call(0x0099_0aa0, &engine_core::args![data, index as u32])
+            .u32();
         let member = e.mem.u32(entry + 4);
         e.call(GROUP_SET_ASSIGNMENT, &args![group, member, 4u32]);
         index += 1;
@@ -1314,37 +1350,41 @@ mod tests {
         assert!(fn_0098fdf0(&mut e, 2).is_null());
     }
 
-    fn check_constructor(construct: StrategyConstructor, vtable: u32) {
+    fn check_constructor(construct: u32, vtable: u32) {
         let mut e = engine();
         let s = e.new_object::<CombatGroupStrategy>();
-        assert_eq!(construct(&mut e, s, 9), s);
+        assert_eq!(
+            e.call(construct, &args![s, 9u32])
+                .ptr::<CombatGroupStrategy>(),
+            s
+        );
         assert_eq!(e.mem.u32(s.addr()), vtable);
         assert_eq!(e.get(s, CombatGroupStrategy::eType), 9);
     }
 
     #[test]
     fn flank_constructor() {
-        check_constructor(fn_0098ff80, VTABLE_FLANK);
+        check_constructor(0x0098_ff80, VTABLE_FLANK);
     }
 
     #[test]
     fn base_constructor() {
-        check_constructor(fn_0098ffb0, VTABLE_STRATEGY);
+        check_constructor(0x0098_ffb0, VTABLE_STRATEGY);
     }
 
     #[test]
     fn fall_back_constructor() {
-        check_constructor(fn_0098ffe0, VTABLE_FALL_BACK);
+        check_constructor(0x0098_ffe0, VTABLE_FALL_BACK);
     }
 
     #[test]
     fn ambush_constructor() {
-        check_constructor(fn_00990010, VTABLE_AMBUSH);
+        check_constructor(0x0099_0010, VTABLE_AMBUSH);
     }
 
     #[test]
     fn advance_constructor() {
-        check_constructor(fn_00990040, VTABLE_ADVANCE);
+        check_constructor(0x0099_0040, VTABLE_ADVANCE);
     }
 
     #[test]

@@ -8,14 +8,10 @@ use crate::scene;
 use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
 
-/// Callees.
-const ARRAY_BASE_DESTRUCTOR: u32 = 0x005e_0540;
 const SCRAP_BASE_DESTRUCTOR: u32 = 0x0069_b1d0;
 const FLOAT_ARRAY_CONSTRUCT: u32 = 0x006d_c2f0;
 const MEMORY_MANAGER_OF: u32 = 0x0040_1020;
 const GET_THREAD_SCRAP_HEAP: u32 = 0x00aa_42e0;
-const NEW_INDEX: u32 = 0x0097_8bc0;
-const NEXT_INDEX: u32 = 0x0084_5460;
 const CONSTRUCT_ELEMENTS: u32 = 0x006d_c3a0;
 const RESIZE_SIZE_18: u32 = 0x006d_01d0;
 const ELEMENT_AT_SIZE_18: u32 = 0x006c_ee10;
@@ -39,7 +35,11 @@ const SCRAP_HEAP: u32 = 0x10;
 /// buffer (`008454f0` with 1), then runs the base destructor `005e0540`.
 pub fn array_drop_with_base(e: &mut Engine, this: Ptr<SimpleArray>) {
     destroy_array(e, this, ARRAY_WITH_BASE_VTABLE);
-    e.call(ARRAY_BASE_DESTRUCTOR, &args![this]);
+    typed_call!(
+        crate::scripts::FAMILY,
+        0x005e_0540,
+        crate::scripts::operations::bs_simple_array_destruct_2(e, crate::word_as(this))
+    );
 }
 
 // Typed from 006cf610
@@ -120,7 +120,11 @@ pub fn scrap_float_array_drop(e: &mut Engine, this: Ptr<SimpleArray>) {
 /// constructed ([`search::construct_12s`]) and the three words of `value` copied in. Returns the
 /// index.
 pub fn append_12(e: &mut Engine, this: Ptr<SimpleArray>, value: Ptr) -> u32 {
-    let index = e.call(NEW_INDEX, &args![this]).u32();
+    let index = typed_call!(
+        crate::ai::FAMILY,
+        0x0097_8bc0,
+        crate::ai::process_lists::fn_00978bc0(e, crate::word_as(this))
+    );
     let element = e
         .get(this, SimpleArray::data)
         .wrapping_add(index.wrapping_mul(0xc));
@@ -143,7 +147,11 @@ pub fn append_12(e: &mut Engine, this: Ptr<SimpleArray>, value: Ptr) -> u32 {
 /// Appends an 8-byte element (`thiscall(array, value)`): the index from `00845460`, the element
 /// constructed (`006dc3a0`) and the two words of `value` copied in. Returns the index.
 pub fn append_8(e: &mut Engine, this: Ptr<SimpleArray>, value: Ptr) -> u32 {
-    let index = e.call(NEXT_INDEX, &args![this]).u32();
+    let index = typed_call!(
+        crate::save::FAMILY,
+        0x0084_5460,
+        crate::save::run_00845230::fn_00845460(e, crate::word_as(this))
+    );
     let at = e
         .get(this, SimpleArray::data)
         .wrapping_add(index.wrapping_mul(8));
@@ -162,7 +170,11 @@ pub fn append_8(e: &mut Engine, this: Ptr<SimpleArray>, value: Ptr) -> u32 {
 /// Appends to an array of 8-byte slots (`thiscall(array, value)`): the index from `00845460`, the
 /// slot constructed (`006dc3a0`) and given `value` ([`pov::triangle_ref_copy`]). Returns the index.
 pub fn append_triangle_ref(e: &mut Engine, this: Ptr<SimpleArray>, value: u32) -> u32 {
-    let index = e.call(NEXT_INDEX, &args![this]).u32();
+    let index = typed_call!(
+        crate::save::FAMILY,
+        0x0084_5460,
+        crate::save::run_00845230::fn_00845460(e, crate::word_as(this))
+    );
     let slot = e
         .get(this, SimpleArray::data)
         .wrapping_add(index.wrapping_mul(8));

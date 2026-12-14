@@ -227,7 +227,7 @@ pub fn tes_furniture_init_item(e: &mut Engine, this: Ptr<TESFurniture>) {
         return;
     }
     e.call(DESTRUCTIBLE_INIT_ITEM, &args![this.addr() + 0x68, this]);
-    tes_furniture_verify_markers(e, this);
+    e.call(0x0050_9350, &engine_core::args![this]);
     e.call(SET_FORM_FLAG_CHANGED, &args![this, 1u32]);
 }
 
@@ -343,7 +343,7 @@ pub fn tes_furniture_copy(e: &mut Engine, this: Ptr<TESFurniture>, source: Ptr) 
     e.call(COPY_ALL_COMPONENTS, &args![this, source]);
     let flags = e.mem.u32(furniture + 0x90);
     e.set(this, TESFurniture::iFurnFlags, flags);
-    tes_furniture_verify_markers(e, this);
+    e.inline_helper().call(0x0050_9350, &args![this]);
 }
 
 // Translated from 00509350 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -511,7 +511,10 @@ pub fn tes_furniture_activate(
         != 0
     {
         e.call(FORCE_TEMP_THIRD_PERSON, &args![player_character, 1u32]);
-        fn_005098c0(e, Ptr::new(player_character));
+        e.call(
+            0x0050_98c0,
+            &engine_core::args![Ptr::<()>::new(player_character)],
+        );
         e.vcall(player_character, SLOT_PLAYER_GET_UP, &args![]);
         return true;
     }
@@ -519,7 +522,10 @@ pub fn tes_furniture_activate(
     let description = e.mem.alloc(0x10);
     let found_marker = e.mem.alloc(4);
     e.mem.set_u32(found_marker, 0);
-    fn_00509890(e, Ptr::new(description), 0xff);
+    e.call(
+        0x0050_9890,
+        &engine_core::args![Ptr::<()>::new(description), 0xffu8],
+    );
     let marker_source = e
         .vcall(activator.addr(), SLOT_ACTIVATOR_MARKER_SOURCE, &args![])
         .u32();
@@ -537,15 +543,23 @@ pub fn tes_furniture_activate(
             ],
         )
         .bool();
-    let marker_type = fn_005094b0(e, Ptr::new(description)) as u32;
+    let marker_type = e
+        .call(
+            0x0050_94b0,
+            &engine_core::args![Ptr::<()>::new(description)],
+        )
+        .u8() as u32;
     e.mem.free(description);
     e.mem.free(found_marker);
     if !found {
         return false;
     }
-    if !tes_furniture_is_sleep_marker(e, marker_type) {
+    if !e.call(0x0050_94f0, &engine_core::args![marker_type]).bool() {
         e.call(FORCE_TEMP_THIRD_PERSON, &args![player_character, 1u32]);
-        fn_005098c0(e, Ptr::new(player_character));
+        e.call(
+            0x0050_98c0,
+            &engine_core::args![Ptr::<()>::new(player_character)],
+        );
         e.call(INITIATE_SIT_SLEEP_PACKAGE, &args![player_character, target]);
         return true;
     }
@@ -587,7 +601,12 @@ pub fn tes_furniture_activate(
         show_sad_message(e, MESSAGE_AREA_BLOCKED);
         return true;
     }
-    if fn_005098e0(e, Ptr::new(SLEEP_STATE)) {
+    if e.call(
+        0x0050_98e0,
+        &engine_core::args![Ptr::<()>::new(SLEEP_STATE)],
+    )
+    .bool()
+    {
         show_sad_message(e, MESSAGE_SLEEP_UNAVAILABLE);
         return true;
     }
@@ -629,8 +648,8 @@ pub fn fn_005098e0(e: &mut Engine, this: Ptr) -> bool {
 /// `TESFurniture::GetMarkerTargetOffset` (Xbox PDB): writes the offset (three
 /// `float`s) into `result` and returns it. The default is the three words at
 /// `011f426c`. For a marker type `1..=0x28` x and y come from the settings
-/// that the type's 16-byte table entry (`01189fa0`) points to, and z is
-/// `(scale - 1.0)` times the third setting. `this` is unused.
+/// that the type's 16-byte table entry (`01189fa0`) points to (through `FLD`/`FSTP`, which
+/// quiets a signalling NaN), and z is `(scale - 1.0)` times the third setting. `this` is unused.
 pub fn tes_furniture_get_marker_target_offset(
     e: &mut Engine,
     _this: Ptr<TESFurniture>,
@@ -645,16 +664,20 @@ pub fn tes_furniture_get_marker_target_offset(
         let entry = MARKER_OFFSET_TABLE + (marker_type - 1) * 16;
         let setting_x = e.mem.u32(entry);
         let address_x = setting_float_address(e, setting_x);
-        x = e.mem.u32(address_x);
+        x = x87_quiet_bits(e.mem.u32(address_x));
         let setting_y = e.mem.u32(entry + 4);
         let address_y = setting_float_address(e, setting_y);
-        y = e.mem.u32(address_y);
+        y = x87_quiet_bits(e.mem.u32(address_y));
         let setting_z = e.mem.u32(entry + 8);
         let address_z = setting_float_address(e, setting_z);
-        let third = e.mem.f32(address_z);
+        let third = e.mem.u32(address_z);
         let one: f64 = e.global(ONE);
-        // FLD float, FSUB double, FMUL float, FSTP float: computed in f64.
-        z = ((((scale as f64) - one) * third as f64) as f32).to_bits();
+        // 00509995..005099a0: FLD dword, FSUB qword, FMUL dword, FSTP dword, each rounded to the
+        // thread's precision.
+        z = x87_store32(x87_mul(
+            x87_sub(x87_load32(scale.to_bits()), one),
+            x87_m32(third),
+        ));
     }
     e.mem.set_u32(result.addr(), x);
     e.mem.set_u32(result.addr() + 4, y);
@@ -774,6 +797,7 @@ mod tests {
                 0x0050_8f90,
                 FORM_FLAG_TEST_BIT_3,
                 DESTRUCTIBLE_INIT_ITEM,
+                0x0050_9350,
                 FORM_FLAG_TEST_BIT_14,
                 SET_FORM_FLAG_CHANGED
             ]
@@ -1001,6 +1025,7 @@ mod tests {
                 0x0050_92f0,
                 RT_DYNAMIC_CAST,
                 COPY_ALL_COMPONENTS,
+                0x0050_9350,
                 FORM_FLAG_TEST_BIT_14
             ]
         );
@@ -1260,6 +1285,50 @@ mod tests {
         assert_eq!(e.mem.f32(out.addr() + 8), 0.0);
     }
 
+    #[test]
+    fn marker_target_offset_rounds_at_the_threads_precision_and_quiets_nans() {
+        // z = (scale - 1) * height, scale 1.5 * 2^24 and height 1 + 2^-23. At 24 bits (main) the
+        // difference is a tie that rounds up to 1.5 * 2^24 and the product, 1.5 * 2^24 + 3, a tie
+        // that rounds up again; at 53 bits the difference is kept and the product, just below
+        // 1.5 * 2^24 + 2, is stored as that. FLD and FSTP quiet the signalling NaN in x.
+        const SIGNALLING_NAN: u32 = 0x7f80_0001;
+        const QUIET_NAN: u32 = 0x7fc0_0001;
+        let scale = 1.5 * 2f32.powi(24);
+        let height = 1.0 + 2f32.powi(-23);
+        for (word, z) in [
+            (0x007f, scale + 4.0),
+            (engine_core::x87::DEFAULT_CONTROL_WORD, scale + 2.0),
+        ] {
+            let mut e = Engine::new();
+            for page in [0x011f_4000, 0x0118_9000, 0x0101_2000] {
+                e.map(page, 0x1000);
+            }
+            e.set_global(ONE, 1.0f64);
+            let setting = |e: &mut Engine, bits: u32| {
+                let setting = e.mem.alloc(8);
+                e.mem.set_u32(setting + 4, bits);
+                setting
+            };
+            let x = setting(&mut e, SIGNALLING_NAN);
+            let y = setting(&mut e, 2.0f32.to_bits());
+            let z_setting = setting(&mut e, height.to_bits());
+            e.mem.set_u32(MARKER_OFFSET_TABLE, x);
+            e.mem.set_u32(MARKER_OFFSET_TABLE + 4, y);
+            e.mem.set_u32(MARKER_OFFSET_TABLE + 8, z_setting);
+            e.register_double(SETTING_FLOAT, |_, a| Ret {
+                eax: a[0] + 4,
+                ..Ret::default()
+            });
+            let f = furniture(&mut e, 0);
+            let out = e.mem.alloc(12);
+            engine_core::x87::set_control_word(word);
+            e.call(0x0050_9920, &args![f, out, 1u32, scale]);
+            engine_core::x87::set_control_word(engine_core::x87::DEFAULT_CONTROL_WORD);
+            assert_eq!(e.mem.u32(out), QUIET_NAN, "{word:04x}");
+            assert_eq!(e.mem.f32(out + 8), z, "{word:04x}");
+        }
+    }
+
     /// What the `Activate` test world answers.
     #[derive(Clone, Copy)]
     struct Scene {
@@ -1391,6 +1460,7 @@ mod tests {
                 RT_DYNAMIC_CAST,
                 0x7300_0214,
                 FORCE_TEMP_THIRD_PERSON,
+                0x0050_98c0,
                 0x7300_0418
             ]
         );

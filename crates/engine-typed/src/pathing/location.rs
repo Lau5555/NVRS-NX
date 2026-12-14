@@ -15,12 +15,9 @@ const CELL_AT: u32 = 0x0058_7630;
 const INTERIOR_CELL: u32 = 0x006b_77b0;
 /// `TESObjectREFR` helpers: the parent cell (`008d6f30`) and `GetWorldSpace` (`00575d70`).
 const REFERENCE_CELL: u32 = 0x008d_6f30;
-const REFERENCE_WORLD_SPACE: u32 = 0x0057_5d70;
 /// `TES` helpers: `005f36f0` returns the interior cell, `004fd3e0` is `TES::GetWorldSpace`.
 const TES_INTERIOR_CELL: u32 = 0x005f_36f0;
 const TES_WORLD_SPACE: u32 = 0x004f_d3e0;
-/// `BGSWorldLocation::GetCellOrWorld(&cell, &worldspace)`.
-const WORLD_LOCATION_CELL_OR_WORLD: u32 = 0x0052_7990;
 /// `TESWorldSpace::GetKeyForWorldCoord(position)` (cdecl) and `GetCellFromWorldCoord(position)`.
 const WORLD_SPACE_KEY_FOR_COORD: u32 = 0x0058_7440;
 const WORLD_SPACE_CELL_FROM_COORD: u32 = 0x0058_7550;
@@ -29,31 +26,20 @@ const WORLD_SPACE_CELL_FROM_COORD: u32 = 0x0058_7550;
 const CELL_TEST: u32 = 0x0042_5fd0;
 const CELL_DATA_X: u32 = 0x0054_4c30;
 const CELL_DATA_Y: u32 = 0x0054_4c60;
-const CELL_KEY_FROM_GRID: u32 = 0x0058_7410;
 /// `00450ff0`: a cell test the resolving functions ask for.
 const CELL_IS_KIND: u32 = 0x0045_0ff0;
 /// `NavMeshInfo` helpers: `0068f320` (flag `0x10`), `006286d0` (the bounds pointer).
 const INFO_IS_DISABLED: u32 = 0x0068_f320;
-const INFO_BOUNDS: u32 = 0x0062_86d0;
 /// `NavMeshBounds` helpers: `0069bea0(position)` and `0069c070(out, position)`.
 const BOUNDS_CONTAIN: u32 = 0x0069_bea0;
 const BOUNDS_OFFSET_TO: u32 = 0x0069_c070;
 /// `NavMesh::FindInterectingEdge2` (`00698160`) and the `NiPointer` mesh test (`00458b50`).
 const NAV_MESH_FIND_INTERSECTING_EDGE: u32 = 0x0069_8160;
-const NI_POINTER_HAS_MESH: u32 = 0x0045_8b50;
 /// `NiPoint3::operator*` by a scale (`0045bb20`, `thiscall(point, out, scale)`).
 const POINT_SCALE: u32 = 0x0045_bb20;
-/// `BSSimpleArray`s: add a value by address (`007cb2e0`), copy into another array (`006e5330`),
-/// remove `count` items at an index (`009a4320`), empty the array (`008454f0(array, free)`),
-/// find with a comparison (`00719b20(array, &value, start, compare)`), construct/destroy a plain
-/// array (`005e0510`, `005e0540`); `009a3830` is the comparison given to the find.
-const ARRAY_ADD: u32 = 0x007c_b2e0;
 const ARRAY_COPY_TO: u32 = 0x006e_5330;
-const ARRAY_REMOVE: u32 = 0x009a_4320;
 const ARRAY_EMPTY: u32 = 0x0084_54f0;
 const ARRAY_FIND: u32 = 0x0071_9b20;
-const ARRAY_CONSTRUCT: u32 = 0x005e_0510;
-const ARRAY_DESTROY: u32 = 0x005e_0540;
 const POINTER_EQUAL: u32 = 0x009a_3830;
 /// `0076b610(list)`: a test of the candidate list that rules the connectivity check out.
 const LIST_TEST: u32 = 0x0076_b610;
@@ -68,17 +54,8 @@ const CHECK_LINE_OF_SIGHT: u32 = 0x006d_7490;
 const GET_POSITION: u32 = 0x005c_3420;
 /// `sprintf_s(buffer, size, format, ...)`.
 const FORMAT_TEXT: u32 = 0x0040_6d00;
-/// Save and load: `SaveGame(buffer, data, size, 0)` (`00865e50`), `SaveFormID(id, 0)`
-/// (`00865db0`), `SaveFormID_ov2(form, 0)` (`00865df0`); `LoadGame(buffer, data, size)`
-/// (`00864980`), `LoadFormID_ov2(buffer, &id)` (`008648e0`), `LoadFormID(buffer)` (`008648a0`).
-const SAVE_BYTES: u32 = 0x0086_5e50;
 const SAVE_FORM_ID: u32 = 0x0086_5db0;
 const SAVE_FORM: u32 = 0x0086_5df0;
-const LOAD_BYTES: u32 = 0x0086_4980;
-const LOAD_FORM_ID: u32 = 0x0086_48e0;
-const LOAD_FORM: u32 = 0x0086_48a0;
-/// `TES::GetNavMeshInfoMap` (`0045af00`), `TESForm` lookup (`004839c0`), `__RTDynamicCast`.
-const TES_NAV_MESH_INFO_MAP: u32 = 0x0045_af00;
 const LOOK_UP_FORM: u32 = 0x0048_39c0;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 /// The run-time type descriptors of the load's dynamic casts.
@@ -460,7 +437,15 @@ fn find_pointer(e: &mut Engine, array: u32, value: u32) -> u32 {
 fn add_pointer(e: &mut Engine, array: u32, value: u32) {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), value);
-        e.call(ARRAY_ADD, &args![array, slot.addr()]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x007c_b2e0,
+            crate::ai::components::hitdata_update_array_reserve_slot(
+                e,
+                crate::word_as(array),
+                crate::word_as(slot.addr())
+            )
+        );
     })
 }
 
@@ -510,7 +495,14 @@ pub fn new_from_reference(
 ) -> Ptr<PathingLocation> {
     construct_base(e, this);
     let mut cell = e.call(REFERENCE_CELL, &args![reference]).u32();
-    let mut world_space = e.call(REFERENCE_WORLD_SPACE, &args![reference]).u32();
+    let mut world_space = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_5d70,
+        crate::cell_refs::reference_streams::tes_object_refr_get_world_space(
+            e,
+            crate::word_as(reference)
+        )
+    );
     if cell == 0 && world_space == 0 && reference.addr() == e.global::<u32>(PLAYER_CHARACTER) {
         let tes: u32 = e.global(TES_SINGLETON);
         cell = e.call(TES_INTERIOR_CELL, &args![tes]).u32();
@@ -533,7 +525,14 @@ pub fn new_at_reference(
     reference: Ptr,
 ) -> Ptr<PathingLocation> {
     construct_base(e, this);
-    let world_space = e.call(REFERENCE_WORLD_SPACE, &args![reference]).u32();
+    let world_space = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_5d70,
+        crate::cell_refs::reference_streams::tes_object_refr_get_world_space(
+            e,
+            crate::word_as(reference)
+        )
+    );
     let cell = e.call(REFERENCE_CELL, &args![reference]).u32();
     e.call(0x006d_d280, &args![this, point, cell, world_space]);
     this
@@ -649,9 +648,15 @@ pub fn new_from_world_location(
 ) -> Ptr<PathingLocation> {
     construct_base(e, this);
     e.with_stack(8, |e, out| {
-        e.call(
-            WORLD_LOCATION_CELL_OR_WORLD,
-            &args![world_location, out.addr(), out.addr() + 4],
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0052_7990,
+            crate::forms::inventory_updates::bgs_world_location_get_cell_or_world(
+                e,
+                crate::word_as(world_location),
+                crate::word_as(out.addr()),
+                crate::word_as(out.addr() + 4)
+            )
         );
         let cell = e.mem.u32(out.addr());
         let world_space = e.mem.u32(out.addr() + 4);
@@ -706,7 +711,7 @@ pub fn setup_data(
             e.set(this, PathingLocation::world_space, cell_world_space);
             let grid_y = e.call(CELL_DATA_Y, &args![cell]).u32();
             let grid_x = e.call(CELL_DATA_X, &args![cell]).u32();
-            let key = e.call(CELL_KEY_FROM_GRID, &args![grid_x, grid_y]).u32();
+            let key = typed_call!(crate::cell_refs::FAMILY, 0x0058_7410, crate::cell_refs::methods::tesworldspace_get_shift(e, crate::word_as(grid_x), crate::word_as(grid_y)); words grid_x, grid_y);
             e.set(this, PathingLocation::cell_key, key);
             e.set(this, PathingLocation::cell, 0);
         } else {
@@ -791,9 +796,14 @@ pub fn chosen_by_position(e: &mut Engine, this: Ptr<PathingLocation>) -> u32 {
 /// there is neither.
 pub fn nav_mesh_infos(e: &mut Engine, this: Ptr<PathingLocation>, out: u32) -> bool {
     if e.get(this, PathingLocation::info) != 0 {
-        e.call(
-            ARRAY_ADD,
-            &args![out, this.byte_add(PathingLocation::info.off)],
+        typed_call!(
+            crate::ai::FAMILY,
+            0x007c_b2e0,
+            crate::ai::components::hitdata_update_array_reserve_slot(
+                e,
+                crate::word_as(out),
+                crate::word_as(this.byte_add(PathingLocation::info.off))
+            )
         );
         return true;
     }
@@ -905,7 +915,15 @@ pub fn resolve_info(e: &mut Engine, this: Ptr<PathingLocation>, arg: u32) -> boo
         if e.call(INFO_IS_DISABLED, &args![candidate]).bool() {
             continue;
         }
-        let bounds = e.call(INFO_BOUNDS, &args![candidate]).u32();
+        let bounds = engine_core::abi::RetVal::into_ret(typed_call!(
+            crate::ai::FAMILY,
+            0x0062_86d0,
+            crate::ai::methods::low_process_get_number_of_items_activated(
+                e,
+                crate::word_as(candidate)
+            )
+        ))
+        .u32();
         if bounds != 0
             && e.call(BOUNDS_CONTAIN, &args![bounds, position(this)])
                 .bool()
@@ -937,7 +955,15 @@ pub fn resolve_info(e: &mut Engine, this: Ptr<PathingLocation>, arg: u32) -> boo
         if e.call(INFO_IS_DISABLED, &args![candidate]).bool() {
             continue;
         }
-        let bounds = e.call(INFO_BOUNDS, &args![candidate]).u32();
+        let bounds = engine_core::abi::RetVal::into_ret(typed_call!(
+            crate::ai::FAMILY,
+            0x0062_86d0,
+            crate::ai::methods::low_process_get_number_of_items_activated(
+                e,
+                crate::word_as(candidate)
+            )
+        ))
+        .u32();
         if bounds == 0 {
             without_bounds = index;
         } else {
@@ -1163,7 +1189,12 @@ pub fn resolve_closest(e: &mut Engine, this: Ptr<PathingLocation>) -> bool {
                 e.set(this, PathingLocation::triangle, triangle);
                 return Some(true);
             }
-            if e.call(NI_POINTER_HAS_MESH, &args![slot]).u32() == 0 {
+            if typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0045_8b50,
+                crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(slot))
+            ) == 0
+            {
                 return Some(false);
             }
             let (distance, height_difference) = e.with_stack(0x30, |e, temp| {
@@ -1260,12 +1291,24 @@ pub fn resolve_by_position(e: &mut Engine, this: Ptr<PathingLocation>) -> bool {
     }
     e.with_stack(0x10, |e, copy| {
         let copy = copy.addr();
-        e.call(ARRAY_CONSTRUCT, &args![copy]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x005e_0510,
+            crate::scripts::operations::tesscriptfunctions_construct_7(e, crate::word_as(copy))
+        );
         e.call(ARRAY_COPY_TO, &args![list, copy]);
         let mut index: u32 = 0;
         while index < array_count(e, copy) {
             let candidate = stack_array_pointer(e, copy, index);
-            let bounds = e.call(INFO_BOUNDS, &args![candidate]).u32();
+            let bounds = engine_core::abi::RetVal::into_ret(typed_call!(
+                crate::ai::FAMILY,
+                0x0062_86d0,
+                crate::ai::methods::low_process_get_number_of_items_activated(
+                    e,
+                    crate::word_as(candidate)
+                )
+            ))
+            .u32();
             if bounds != 0 {
                 if e.call(BOUNDS_CONTAIN, &args![bounds, position(this)])
                     .bool()
@@ -1274,7 +1317,16 @@ pub fn resolve_by_position(e: &mut Engine, this: Ptr<PathingLocation>) -> bool {
                     add_pointer(e, copy, candidate);
                     break;
                 }
-                e.call(ARRAY_REMOVE, &args![copy, index, 1u32]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x009a_4320,
+                    crate::ai::methods::bs_simple_array_body_part_move_items(
+                        e,
+                        crate::word_as(copy),
+                        crate::word_as(index),
+                        1u32
+                    )
+                );
                 index = index.wrapping_sub(1);
             } else {
                 let drop = with_mesh_pointer(e, |e, slot| {
@@ -1290,7 +1342,16 @@ pub fn resolve_by_position(e: &mut Engine, this: Ptr<PathingLocation>) -> bool {
                     }
                 });
                 if drop {
-                    e.call(ARRAY_REMOVE, &args![copy, index, 1u32]);
+                    typed_call!(
+                        crate::ai::FAMILY,
+                        0x009a_4320,
+                        crate::ai::methods::bs_simple_array_body_part_move_items(
+                            e,
+                            crate::word_as(copy),
+                            crate::word_as(index),
+                            1u32
+                        )
+                    );
                     index = index.wrapping_sub(1);
                 }
             }
@@ -1312,7 +1373,11 @@ pub fn resolve_by_position(e: &mut Engine, this: Ptr<PathingLocation>) -> bool {
             e.call(0x006d_cfe0, &args![this, u32::from(reaches_all)]);
             e.call(0x006d_d5a0, &args![this]).u32() != 0
         };
-        e.call(ARRAY_DESTROY, &args![copy]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x005e_0540,
+            crate::scripts::operations::bs_simple_array_destruct_2(e, crate::word_as(copy))
+        );
         result
     })
 }
@@ -1340,7 +1405,15 @@ pub fn neighbours_reach_all(e: &mut Engine, this: Ptr<PathingLocation>) -> bool 
             0x006a_7ad0,
             super::search::element(e, Ptr::new(list), 0)
         );
-        e.call(ARRAY_ADD, &args![reached, first_element]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x007c_b2e0,
+            crate::ai::components::hitdata_update_array_reserve_slot(
+                e,
+                crate::word_as(reached),
+                crate::word_as(first_element)
+            )
+        );
         let first = array_pointer(e, list, 0);
         let adjacent = array_count(e, first + 0x24);
         let preferred = array_count(e, first + 0x34);
@@ -1567,7 +1640,17 @@ pub fn within(
 /// (0 if none), the cell and worldspace as form ids, the key (4 bytes), the triangle (2), the
 /// flags (1) and a byte that says whether a candidate list is held.
 pub fn save_game(e: &mut Engine, this: Ptr<PathingLocation>, buffer: u32) {
-    e.call(SAVE_BYTES, &args![buffer, position(this), 0x0cu32, 0u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(position(this)),
+            0x0cu32,
+            0u32
+        )
+    );
     let info = e.get(this, PathingLocation::info);
     let id = if info != 0 {
         // `NavMeshInfo::NavMeshID` (Xbox PDB) +0x00, read by `00559450`.
@@ -1580,37 +1663,53 @@ pub fn save_game(e: &mut Engine, this: Ptr<PathingLocation>, buffer: u32) {
     e.call(SAVE_FORM, &args![buffer, cell, 0u32]);
     let world_space = e.get(this, PathingLocation::world_space);
     e.call(SAVE_FORM, &args![buffer, world_space, 0u32]);
-    e.call(
-        SAVE_BYTES,
-        &args![
-            buffer,
-            this.byte_add(PathingLocation::cell_key.off),
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this.byte_add(PathingLocation::cell_key.off)),
             4u32,
             0u32
-        ],
+        )
     );
-    e.call(
-        SAVE_BYTES,
-        &args![
-            buffer,
-            this.byte_add(PathingLocation::triangle.off),
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this.byte_add(PathingLocation::triangle.off)),
             2u32,
             0u32
-        ],
+        )
     );
-    e.call(
-        SAVE_BYTES,
-        &args![
-            buffer,
-            this.byte_add(PathingLocation::flags.off),
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this.byte_add(PathingLocation::flags.off)),
             1u32,
             0u32
-        ],
+        )
     );
     let has_list = e.get(this, PathingLocation::unknown_14) != 0;
     e.with_stack(4, |e, flag| {
         e.mem.set_u8(flag.addr(), has_list as u8);
-        e.call(SAVE_BYTES, &args![buffer, flag, 1u32, 0u32]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5e50,
+            crate::save::savegame_buffer::save_bytes(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(flag),
+                1u32,
+                0u32
+            )
+        );
     });
 }
 
@@ -1621,13 +1720,35 @@ pub fn save_game(e: &mut Engine, this: Ptr<PathingLocation>, buffer: u32) {
 /// set, the candidate list is recomputed from the worldspace and key, or from the cell if there is
 /// one.
 pub fn load_game(e: &mut Engine, this: Ptr<PathingLocation>, buffer: u32) {
-    e.call(LOAD_BYTES, &args![buffer, position(this), 0x0cu32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(position(this)),
+            0x0cu32
+        )
+    );
     let id = e.with_stack(4, |e, out| {
-        e.call(LOAD_FORM_ID, &args![buffer, out]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_48e0,
+            crate::save::load_game_buffer::load_form_id_into(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(out)
+            )
+        );
         e.mem.u32(out.addr())
     });
     let tes: u32 = e.global(TES_SINGLETON);
-    let map = e.call(TES_NAV_MESH_INFO_MAP, &args![tes]).u32();
+    let map = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_af00,
+        crate::cell_refs::tes_p2::tes_get_nav_mesh_info_map(e, crate::word_as(tes))
+    )
+    .addr();
     let info = typed_call!(
         FAMILY,
         0x0069_3d70,
@@ -1638,7 +1759,11 @@ pub fn load_game(e: &mut Engine, this: Ptr<PathingLocation>, buffer: u32) {
         (PathingLocation::cell, TYPE_CELL),
         (PathingLocation::world_space, TYPE_WORLD_SPACE),
     ] {
-        let form_id = e.call(LOAD_FORM, &args![buffer]).u32();
+        let form_id = typed_call!(
+            crate::save::FAMILY,
+            0x0086_48a0,
+            crate::save::load_game_buffer::load_form_id(e, crate::word_as(buffer))
+        );
         let form = e.call(LOOK_UP_FORM, &args![form_id]).u32();
         let cast = e
             .call(
@@ -1648,21 +1773,48 @@ pub fn load_game(e: &mut Engine, this: Ptr<PathingLocation>, buffer: u32) {
             .u32();
         e.set(this, field, cast);
     }
-    e.call(
-        LOAD_BYTES,
-        &args![buffer, this.byte_add(PathingLocation::cell_key.off), 4u32],
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this.byte_add(PathingLocation::cell_key.off)),
+            4u32
+        )
     );
-    e.call(
-        LOAD_BYTES,
-        &args![buffer, this.byte_add(PathingLocation::triangle.off), 2u32],
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this.byte_add(PathingLocation::triangle.off)),
+            2u32
+        )
     );
     e.set(this, PathingLocation::triangle, NO_TRIANGLE);
-    e.call(
-        LOAD_BYTES,
-        &args![buffer, this.byte_add(PathingLocation::flags.off), 1u32],
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this.byte_add(PathingLocation::flags.off)),
+            1u32
+        )
     );
     let has_list = e.with_stack(4, |e, flag| {
-        e.call(LOAD_BYTES, &args![buffer, flag, 1u32]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_4980,
+            crate::save::load_game_buffer::load_raw(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(flag),
+                1u32
+            )
+        );
         e.mem.u8(flag.addr()) != 0
     });
     if has_list {
@@ -1692,7 +1844,11 @@ pub fn load_game(e: &mut Engine, this: Ptr<PathingLocation>, buffer: u32) {
 /// (`MemoryManager::GetThreadScrapHeap`) at +0x10 and the set-up call `006b3eb0(0, 0)`. Returns
 /// `this`.
 pub fn scrap_array_new(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(ARRAY_CONSTRUCT, &args![this]);
+    typed_call!(
+        crate::scripts::FAMILY,
+        0x005e_0510,
+        crate::scripts::operations::tesscriptfunctions_construct_7(e, crate::word_as(this))
+    );
     e.mem.set_u32(this.addr(), SCRAP_ARRAY_VTABLE);
     let manager = e.call(MEMORY_MANAGER, &args![]).u32();
     let heap = e.call(THREAD_SCRAP_HEAP, &args![manager]).u32();

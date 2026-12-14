@@ -33,9 +33,12 @@
 //! exe's x87 steps at the running thread's precision (`engine_core::x87`), as are their
 //! translations.
 
-use super::{actor_frame, FAMILY};
+use super::{
+    actor_alert, actor_ammo, actor_frame, actor_life_state, actor_magic, actor_p2_equip, actor_p3,
+    actor_p6, actor_reactions, word_as, FAMILY,
+};
 use crate::native::to_float;
-use crate::{cell_refs, dispatch, extra_data, game_update, multibound};
+use crate::{animation, cell_refs, dispatch, extra_data, game_update, multibound};
 use crate::{pathing, scene, scene_node, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{
@@ -81,7 +84,7 @@ fn process_of(e: &Engine, actor: u32) -> u32 {
 }
 
 /// A float field loaded with `FLD` (a signalling NaN quieted).
-fn float_at(e: &Engine, at: u32) -> f32 {
+pub(super) fn float_at(e: &Engine, at: u32) -> f32 {
     f32::from_bits(x87_quiet_bits(e.mem.u32(at)))
 }
 
@@ -271,59 +274,19 @@ fn set_fire_flag(e: &mut Engine, process: u32, value: u8) {
 
 // ---- The actor's pending actions -------------------------------------------------------------
 
-/// `Actor::GetAnimGroup` (`00897910`, four words, the group in `AX`), `Animation::PlayGroup`
-/// (`00494740`, four words), `Actor::StartAttack` (`00893a40`), `Animation::SpecialIdleWorking`
-/// (`00498f80`), the handlers of the pending flags 0x1000, 0x400 and 0x8000 (`008b0ac0`,
-/// `008a7a90`, `00894940`), `PlayerCharacter::GetAnimation` (`00950a60`, one word), the animation
-/// object's step and kind (`0048f7f0`, `005f2420`) and the kind table (`011977e4`, 0x24 bytes an
-/// entry), `ItemChange::HasModEffectActive` (`004bda70`), `TESObjectWEAP::GetFormClipRounds`
-/// (`004fe160`), `InventoryChanges::GetInventoryChanges` (`004bf220`, cdecl),
-/// `Actor::QueueEquipObject` (`0088c650`), `TESAnimGroup::AnimGroup` (`005f2370`, cdecl, `AX`),
-/// `Animation::PickBestAnimation` (`00495740`), the weapon form's animation type (`0051e2a0`),
-/// `TESAnimGroup::GetType` (`005f2440`, cdecl), `Actor::SetAnimAction` (`008a73e0`), an
-/// animation's slot (`00491040`), `Actor::GetOutofFurnitureQuick` (`0088d640`),
-/// `TESIdleForm::GetIdleAnimGroupSection` (`005ff160`), the idle's play (`00497f20`), the idle
-/// pointer's constructor (`00633c90`) and `AnimIdle::Loaded` (`00496cd0`),
-/// `Actor::GetCurrentWeapon` (`008a1710`) and the weapon's animation type (`0051f610`),
-/// `Actor::SetHavokWeapon` (`008a5eb0`), `TESObjectWEAP::ExpelShellCasing` (`00524db0`),
-/// `Actor::SetIronSights` (`008bb650`), the weapon form's test, preparation and state (`004c0c30`,
-/// `00523150`, `00525620`) with the actor's state update (`008bc240`), the attack's hit
-/// (`00899200`) and the form's action flag set (`005ac750`, overridable: by address).
-const GET_ANIM_GROUP: u32 = 0x0089_7910;
-const PLAY_GROUP: u32 = 0x0049_4740;
-const START_ATTACK: u32 = 0x0089_3a40;
-const SPECIAL_IDLE_WORKING: u32 = 0x0049_8f80;
-const HANDLE_FLAG_1000: u32 = 0x008b_0ac0;
-const HANDLE_FLAG_400: u32 = 0x008a_7a90;
-const HANDLE_FLAG_8000: u32 = 0x0089_4940;
 const PLAYER_GET_ANIMATION: u32 = 0x0095_0a60;
-const ANIMATION_STEP: u32 = 0x0048_f7f0;
 const ANIMATION_KIND: u32 = 0x005f_2420;
 const ANIMATION_KIND_TABLE: u32 = 0x0119_77e4;
 const HAS_MOD_EFFECT_ACTIVE: u32 = 0x004b_da70;
 const GET_FORM_CLIP_ROUNDS: u32 = 0x004f_e160;
-const GET_INVENTORY_CHANGES: u32 = 0x004b_f220;
-const QUEUE_EQUIP_OBJECT: u32 = 0x0088_c650;
 const PACK_ANIM_GROUP: u32 = 0x005f_2370;
 const PICK_BEST_ANIMATION: u32 = 0x0049_5740;
-const WEAPON_ANIM_TYPE: u32 = 0x0051_e2a0;
 const ANIM_GROUP_GET_TYPE: u32 = 0x005f_2440;
-const SET_ANIM_ACTION: u32 = 0x008a_73e0;
-const ANIMATION_SLOT: u32 = 0x0049_1040;
-const GET_OUT_OF_FURNITURE_QUICK: u32 = 0x0088_d640;
-const IDLE_ANIM_GROUP_SECTION: u32 = 0x005f_f160;
-const PLAY_IDLE_SECTION: u32 = 0x0049_7f20;
 const IDLE_POINTER_CONSTRUCTOR: u32 = 0x0063_3c90;
-const ANIM_IDLE_LOADED: u32 = 0x0049_6cd0;
 const CURRENT_WEAPON_ANIM_TYPE: u32 = 0x0051_f610;
-const SET_HAVOK_WEAPON: u32 = 0x008a_5eb0;
 const EXPEL_SHELL_CASING: u32 = 0x0052_4db0;
-const SET_IRON_SIGHTS: u32 = 0x008b_b650;
-const WEAPON_FORM_TEST: u32 = 0x004c_0c30;
 const WEAPON_FORM_PREPARE: u32 = 0x0052_3150;
 const WEAPON_FORM_STATE: u32 = 0x0052_5620;
-const APPLY_WEAPON_STATE: u32 = 0x008b_c240;
-const ATTACK_HIT: u32 = 0x0089_9200;
 const SET_ACTION_FLAG: u32 = 0x005a_c750;
 
 /// The form of an inventory entry (`0044ddc0`: its word at +8).
@@ -334,15 +297,35 @@ fn entry_form(e: &Engine, entry: u32) -> u32 {
 /// `Actor::GetAnimGroup` with its four words: the group number in `AX`.
 fn anim_group(e: &mut Engine, actor: u32, words: [u32; 4]) -> u32 {
     let [kind, entry, flag, animation] = words;
-    let group = e
-        .call(GET_ANIM_GROUP, &args![actor, kind, entry, flag, animation])
-        .u16();
+    let group = typed_call!(
+        FAMILY,
+        0x0089_7910,
+        actor_p3::actor_get_anim_group(
+            e,
+            Ptr::new(actor),
+            word_as(kind),
+            entry,
+            word_as(flag),
+            word_as(animation)
+        )
+    );
     u32::from(group)
 }
 
 /// `Animation::PlayGroup(group, 1, first, second)`.
 fn play_group(e: &mut Engine, animation: u32, group: u32, first: u32, second: u32) {
-    e.call(PLAY_GROUP, &args![animation, group, 1u32, first, second]);
+    typed_call!(
+        crate::animation::FAMILY,
+        0x0049_4740,
+        crate::animation::anim_object::play_group(
+            e,
+            crate::word_as(animation),
+            crate::word_as(group),
+            crate::word_as(1u32),
+            crate::word_as(first),
+            crate::word_as(second)
+        )
+    );
 }
 
 // Typed from 008ba3e0
@@ -401,7 +384,11 @@ pub fn pending_actions(e: &mut Engine, this: Ptr) {
         return;
     }
     if flags & 0x1000 != 0 {
-        e.call(HANDLE_FLAG_1000, &args![actor]);
+        typed_call!(
+            FAMILY,
+            0x008b_0ac0,
+            actor_reactions::reload_queued_targets(e, Ptr::new(actor))
+        );
     }
     let process = process_of(e, actor);
     let equipped = weapon_entry(e, process);
@@ -412,7 +399,11 @@ pub fn pending_actions(e: &mut Engine, this: Ptr) {
     };
     let queued = e.mem.u32(actor.wrapping_add(QUEUED_ATTACK));
     if queued != 0xff {
-        e.call(START_ATTACK, &args![actor, queued]);
+        typed_call!(
+            FAMILY,
+            0x0089_3a40,
+            actor_p3::actor_start_attack(e, Ptr::new(actor), queued)
+        );
         let process = process_of(e, actor);
         // `FCOMP` with 0.0, `TEST AH, 0x44`, `JP`: only an equal delay (not a NaN) is over.
         let over = !automatic_fire_slot(e, process) || {
@@ -428,7 +419,11 @@ pub fn pending_actions(e: &mut Engine, this: Ptr) {
     if flags & 0x800 != 0 {
         if process_of(e, actor) == 0
             || animation == 0
-            || e.call(SPECIAL_IDLE_WORKING, &args![animation]).bool()
+            || typed_call!(
+                crate::animation::FAMILY,
+                0x0049_8f80,
+                animation::special::special_idle_working_ov3(e, Ptr::new(animation))
+            )
         {
             let process = process_of(e, actor);
             e.vcall(process, 0x614, &args![0x800u32]);
@@ -438,10 +433,18 @@ pub fn pending_actions(e: &mut Engine, this: Ptr) {
         }
     }
     if flags & 0x400 != 0 {
-        e.call(HANDLE_FLAG_400, &args![actor]);
+        typed_call!(
+            FAMILY,
+            0x008a_7a90,
+            actor_ammo::reset_animation_groups(e, Ptr::new(actor))
+        );
     }
     if flags & 0x8000 != 0 {
-        e.call(HANDLE_FLAG_8000, &args![actor]);
+        typed_call!(
+            FAMILY,
+            0x0089_4940,
+            actor_p3::fn_00894940(e, Ptr::new(actor))
+        );
     }
     if flags & 0x40000 != 0 {
         equip_or_reload(e, actor, animation, equipped_form);
@@ -455,7 +458,11 @@ pub fn pending_actions(e: &mut Engine, this: Ptr) {
     if flags & 0x4 != 0 {
         let process = process_of(e, actor);
         if e.vcall(process, 0x4d0, &[]).u32() > 0xc8 {
-            e.call(GET_OUT_OF_FURNITURE_QUICK, &args![actor]);
+            typed_call!(
+                FAMILY,
+                0x0088_d640,
+                actor_p2_equip::get_out_of_furniture_quick(e, Ptr::new(actor))
+            );
         } else {
             let process = process_of(e, actor);
             if !e.vcall(process, 0x2b0, &args![actor]).bool() {
@@ -474,18 +481,37 @@ pub fn pending_actions(e: &mut Engine, this: Ptr) {
         flags &= !0x10;
     }
     if flags & 0x200 != 0 {
-        e.call(GET_OUT_OF_FURNITURE_QUICK, &args![actor]);
+        typed_call!(
+            FAMILY,
+            0x0088_d640,
+            actor_p2_equip::get_out_of_furniture_quick(e, Ptr::new(actor))
+        );
     }
     if flags & 0x80 != 0 {
         let process = process_of(e, actor);
         let idle = e.vcall(process, 0x718, &[]).u32();
         if idle != 0 {
-            let section = e.call(IDLE_ANIM_GROUP_SECTION, &args![idle]).u32();
+            let section = typed_call!(
+                crate::forms::FAMILY,
+                0x005f_f160,
+                crate::forms::methods::tes_idle_form_get_idle_anim_group_section(
+                    e,
+                    crate::word_as(idle)
+                )
+            );
             // 008bb1d5: the pushed 3 is the last word of `00497f20` (`RET 0x10`); `005ff160`
             // takes no stack word.
-            e.call(
-                PLAY_IDLE_SECTION,
-                &args![animation, idle, actor, section, 3u32],
+            typed_call!(
+                crate::animation::FAMILY,
+                0x0049_7f20,
+                animation::special::idle_queue_for_process(
+                    e,
+                    Ptr::new(animation),
+                    Ptr::new(idle),
+                    Ptr::new(actor),
+                    section as i32,
+                    3u32,
+                )
             );
         }
     }
@@ -523,7 +549,11 @@ pub fn pending_actions(e: &mut Engine, this: Ptr) {
         play_group(e, animation, group, u32::MAX, u32::MAX);
     }
     if flags & 0x4000 != 0 {
-        e.call(SET_HAVOK_WEAPON, &args![actor]);
+        typed_call!(
+            FAMILY,
+            0x008a_5eb0,
+            actor_alert::set_havok_weapon(e, Ptr::new(actor))
+        );
     }
     if flags & 0x20000 != 0 {
         let process = process_of(e, actor);
@@ -542,9 +572,10 @@ pub fn pending_actions(e: &mut Engine, this: Ptr) {
     if flags & 0x10000 != 0 {
         let process = process_of(e, actor);
         let sights = e.vcall(process, 0x404, &[]).u8();
-        e.call(
-            SET_IRON_SIGHTS,
-            &args![actor, u32::from(sights), 1u32, 0u32],
+        typed_call!(
+            FAMILY,
+            0x008b_b650,
+            actor_p6::set_iron_sights(e, Ptr::new(actor), word_as(u32::from(sights)), 1u8, 0u8)
         );
     }
 }
@@ -567,7 +598,11 @@ fn loaded_idles(e: &mut Engine, actor: u32) {
             let idle = e.vcall(process, 0x728, &[]).u32();
             let held = e.mem.u32(local.addr());
             if held != 0 && idle != 0 {
-                e.call(ANIM_IDLE_LOADED, &args![held, idle]);
+                typed_call!(
+                    crate::animation::FAMILY,
+                    0x0049_6cd0,
+                    animation::idle::anim_idle_loaded(e, Ptr::new(held), Ptr::new(idle))
+                );
             }
             let process = process_of(e, actor);
             e.vcall(process, 0x720, &args![0u32, 0u32]);
@@ -600,7 +635,12 @@ fn equip_or_reload(e: &mut Engine, actor: u32, animation: u32, equipped_form: u3
     let ammo = e.vcall(process, 0x14c, &[]).u32();
     let process = process_of(e, actor);
     let object = e.vcall(process, 0x3e8, &[]).u32();
-    let stepped = e.call(ANIMATION_STEP, &args![object]).u32();
+    let stepped = typed_call!(
+        crate::animation::FAMILY,
+        0x0048_f7f0,
+        crate::animation::anim_object::sequence_group(e, crate::word_as(object))
+    )
+    .addr();
     let kind = e.call(ANIMATION_KIND, &args![stepped]).u32();
     // The kind's entry is read (as the exe reads it) and not used.
     let _ = e
@@ -640,7 +680,14 @@ fn equip_or_reload(e: &mut Engine, actor: u32, animation: u32, equipped_form: u3
             )
             .i32();
     }
-    let inventory = e.call(GET_INVENTORY_CHANGES, &args![actor]).u32();
+    let inventory = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_f220,
+        crate::forms::component_queries::inventory_changes_get_inventory_changes(
+            e,
+            crate::word_as(actor)
+        )
+    );
     let mut count = 0i32;
     if inventory != 0 && ammo != 0 {
         let form = entry_form(e, ammo);
@@ -657,26 +704,51 @@ fn equip_or_reload(e: &mut Engine, actor: u32, animation: u32, equipped_form: u3
     }
     if ammo != 0 && index <= count {
         let form = entry_form(e, ammo);
-        e.call(
-            QUEUE_EQUIP_OBJECT,
-            &args![
-                actor,
-                form,
-                u32::from_le_bytes(index.to_le_bytes()),
-                0u32,
-                1u32,
-                0u32,
-                0u32
-            ],
+        typed_call!(
+            FAMILY,
+            0x0088_c650,
+            actor_p2_equip::queue_equip_object(
+                e,
+                Ptr::new(actor),
+                Ptr::new(form),
+                index,
+                Ptr::new(0),
+                1,
+                0,
+                0
+            )
         );
     }
     if index < clip && count != index && count != 0 {
         // A reload: the group of the weapon's own animation type.
         let form = entry_form(e, weapon);
-        let kind = e.call(WEAPON_ANIM_TYPE, &args![form, 0u32]).u32();
+        let kind = engine_core::abi::RetVal::into_ret(typed_call!(
+            crate::forms::FAMILY,
+            0x0051_e2a0,
+            crate::forms::fallout_shared::weapon_byte_plus_b1(e, crate::word_as(form), 0u8)
+        ))
+        .u32();
         let group = anim_group(e, actor, [kind, weapon, 0, current]);
-        let slot = e.call(ANIMATION_SLOT, &args![current, 4u32]).u32();
-        e.call(SET_ANIM_ACTION, &args![actor, 0x11u32, slot]);
+        let slot = typed_call!(
+            crate::animation::FAMILY,
+            0x0049_1040,
+            crate::animation::anim_object::current_sequence_of_group(
+                e,
+                crate::word_as(current),
+                4u32
+            )
+        )
+        .addr();
+        typed_call!(
+            FAMILY,
+            0x008a_73e0,
+            super::actor_packages::set_anim_action(
+                e,
+                crate::word_as(actor),
+                crate::word_as(0x11u32),
+                crate::word_as(slot)
+            )
+        );
         play_group(e, current, group, 1, 4);
         if actor == player {
             e.vcall(player, 0x4b0, &args![group, 1u32]);
@@ -702,19 +774,55 @@ fn equip_or_reload(e: &mut Engine, actor: u32, animation: u32, equipped_form: u3
     let picked = u32::from(picked);
     play_group(e, current, picked, 1, 4);
     if actor != player {
-        let kind = e.call(WEAPON_ANIM_TYPE, &args![equipped_form, 0u32]).u32();
+        let kind = engine_core::abi::RetVal::into_ret(typed_call!(
+            crate::forms::FAMILY,
+            0x0051_e2a0,
+            crate::forms::fallout_shared::weapon_byte_plus_b1(
+                e,
+                crate::word_as(equipped_form),
+                0u8
+            )
+        ))
+        .u32();
         let group = anim_group(e, actor, [kind, 0, 0, 0]);
         let group_type = e.call(ANIM_GROUP_GET_TYPE, &args![group]).u32();
         if group_type == kind && animation != 0 {
             play_group(e, animation, group, u32::MAX, u32::MAX);
             e.vcall(actor, 0x4b0, &args![group, 1u32]);
-            let slot = e.call(ANIMATION_SLOT, &args![animation, 4u32]).u32();
-            e.call(SET_ANIM_ACTION, &args![actor, 9u32, slot]);
+            let slot = typed_call!(
+                crate::animation::FAMILY,
+                0x0049_1040,
+                crate::animation::anim_object::current_sequence_of_group(
+                    e,
+                    crate::word_as(animation),
+                    4u32
+                )
+            )
+            .addr();
+            typed_call!(
+                FAMILY,
+                0x008a_73e0,
+                super::actor_packages::set_anim_action(
+                    e,
+                    crate::word_as(actor),
+                    crate::word_as(9u32),
+                    crate::word_as(slot)
+                )
+            );
         }
     }
     if actor == player {
         e.vcall(player, 0x4b0, &args![picked, 0u32]);
-        e.call(SET_ANIM_ACTION, &args![player, u32::MAX, 0u32]);
+        typed_call!(
+            FAMILY,
+            0x008a_73e0,
+            super::actor_packages::set_anim_action(
+                e,
+                crate::word_as(player),
+                crate::word_as(u32::MAX),
+                0u32
+            )
+        );
     }
 }
 
@@ -737,7 +845,11 @@ fn weapon_form_setup(e: &mut Engine, actor: u32) {
     if form == 0 {
         return;
     }
-    if e.call(WEAPON_FORM_TEST, &args![form]).bool() {
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004c_0c30,
+        crate::forms::component_queries::inventorychanges_get_weapon_type(e, crate::word_as(form))
+    ) {
         e.call(WEAPON_FORM_PREPARE, &args![form, actor]);
         let process = process_of(e, actor);
         let entry = weapon_entry(e, process);
@@ -754,7 +866,11 @@ fn weapon_form_setup(e: &mut Engine, actor: u32) {
                 &args![form, u32::from(first), u32::from(second)],
             )
             .u32();
-        e.call(APPLY_WEAPON_STATE, &args![actor, state]);
+        typed_call!(
+            FAMILY,
+            0x008b_c240,
+            actor_p6::set_action_value(e, Ptr::new(actor), state)
+        );
     } else {
         let player = e.mem.u32(PLAYER);
         // `00493bb0`: the actor's combat byte at +0x104.
@@ -766,7 +882,11 @@ fn weapon_form_setup(e: &mut Engine, actor: u32) {
             let object = e.vcall(process, 0x27c, &[]).u32();
             u32::from(object != 0 && matches!(package_type(e, object), 8 | 0x10))
         };
-        e.call(ATTACK_HIT, &args![actor, 0u32, flag]);
+        typed_call!(
+            FAMILY,
+            0x0089_9200,
+            actor_p3::fn_00899200(e, Ptr::new(actor), 0u8, word_as(flag))
+        );
     }
     let attached = e.mem.u32(form.wrapping_add(0x6c));
     if attached == 0 {
@@ -804,8 +924,28 @@ fn package_type(e: &Engine, package: u32) -> i32 {
 fn equip_weapon(e: &mut Engine, actor: u32, animation: u32, equipped: u32, form: u32) {
     let mut generic = true;
     for slot in [0u32, 1, 4] {
-        if e.call(ANIMATION_SLOT, &args![animation, slot]).u32() != 0 {
-            let entry = e.call(ANIMATION_SLOT, &args![animation, slot]).u32();
+        if typed_call!(
+            crate::animation::FAMILY,
+            0x0049_1040,
+            crate::animation::anim_object::current_sequence_of_group(
+                e,
+                crate::word_as(animation),
+                crate::word_as(slot)
+            )
+        )
+        .addr()
+            != 0
+        {
+            let entry = typed_call!(
+                crate::animation::FAMILY,
+                0x0049_1040,
+                crate::animation::anim_object::current_sequence_of_group(
+                    e,
+                    crate::word_as(animation),
+                    crate::word_as(slot)
+                )
+            )
+            .addr();
             // `LowProcess::GetGenericLocation` (`008041a0`): the entry's word at +0x44.
             let location = e.mem.u32(entry.wrapping_add(0x44));
             if location != 1 {
@@ -825,32 +965,11 @@ fn equip_weapon(e: &mut Engine, actor: u32, animation: u32, equipped: u32, form:
 
 // ---- The 3D model update and the target notice ----------------------------------------------
 
-/// The 3D update's callees by address: the animation's data and its owner's palette
-/// (`00496940`, `00537bd0`), the palette's removal of an object (`00a6e8e0`), the base form's
-/// `ClearHead` (`005dd560`), the actor's face (`005d9f90`), the head's two words and its rebuild
-/// (`00607370`, `00607420`), `TESRace::KillEGTData` (`00613fd0`), the 3D's reload (`005710c0`, with
-/// the byte `011c5cb4` set around it), the face data (`008adcb0`), the save form's update
-/// (`006056f0`), the refraction test pair (`005b9b00`, `008c51c0`), `Actor::UpdateAlpha`
-/// (`008c4640`), the player's first person test (`004eaf60`), `InitLightingPropertyPtr`
-/// (`008b0bd0`) and the pair `00598040`/`00567490`.
-const ANIMATION_DATA: u32 = 0x0049_6940;
-const OWNER_PALETTE: u32 = 0x0053_7bd0;
 const PALETTE_REMOVE: u32 = 0x00a6_e8e0;
-const CLEAR_HEAD: u32 = 0x005d_d560;
-const ACTOR_FACE: u32 = 0x005d_9f90;
-const HEAD_WORDS: u32 = 0x0060_7370;
-const INIT_HEAD: u32 = 0x0060_7420;
 const KILL_EGT_DATA: u32 = 0x0061_3fd0;
-const RELOAD_3D: u32 = 0x0057_10c0;
 const RELOAD_GUARD: u32 = 0x011c_5cb4;
-const FACE_DATA: u32 = 0x008a_dcb0;
 const SAVE_FORM_UPDATE: u32 = 0x0060_56f0;
-const REFRACTION_ON: u32 = 0x005b_9b00;
-const REFRACTIVE: u32 = 0x008c_51c0;
-const UPDATE_ALPHA: u32 = 0x008c_4640;
 const FIRST_PERSON: u32 = 0x004e_af60;
-const INIT_LIGHTING: u32 = 0x008b_0bd0;
-const SCALE_VALUE: u32 = 0x0059_8040;
 const SET_SCALE_VALUE: u32 = 0x0056_7490;
 
 /// The process's 3D update flags (slot 0x478): the byte at +0x18c for `008d87e0`, false for
@@ -914,7 +1033,11 @@ pub fn update_3d_model(e: &mut Engine, this: Ptr, actor: Ptr) {
         }
     }
     if flags & 0x10 != 0 {
-        let value = e.call(SCALE_VALUE, &args![actor]).f32();
+        let value = typed_call!(
+            crate::forms::FAMILY,
+            0x0059_8040,
+            crate::forms::media::level_float(e, crate::word_as(actor))
+        );
         e.call(SET_SCALE_VALUE, &args![actor, value]);
     }
     clear_update_flags_slot(e, process);
@@ -939,9 +1062,23 @@ fn rebuild_head(e: &mut Engine, process: u32, actor: u32, flags: u8, node: u32) 
             e.vcall(process, 0x1b8, &[]).u32()
         };
         let mut palette = 0;
-        if animation != 0 && e.call(ANIMATION_DATA, &args![animation]).u32() != 0 {
-            let owner = e.call(ANIMATION_DATA, &args![animation]).u32();
-            palette = e.call(OWNER_PALETTE, &args![owner]).u32();
+        if animation != 0
+            && typed_call!(
+                crate::animation::FAMILY,
+                0x0049_6940,
+                animation::helpers::manager_of(e, Ptr::new(animation))
+            ) != 0
+        {
+            let owner = typed_call!(
+                crate::animation::FAMILY,
+                0x0049_6940,
+                animation::helpers::manager_of(e, Ptr::new(animation))
+            );
+            palette = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0053_7bd0,
+                crate::cell_refs::tesland::fn_00537bd0(e, crate::word_as(owner))
+            );
         }
         let head = e.vcall(actor, 0x1b0, &args![0u32]).u32();
         if head != 0 && parent_of(e, head) != 0 {
@@ -965,18 +1102,46 @@ fn rebuild_head(e: &mut Engine, process: u32, actor: u32, flags: u8, node: u32) 
         extra_data::access::save_form(e, actor)
     );
     if flags & 4 != 0 {
-        e.call(CLEAR_HEAD, &args![base]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x005d_d560,
+            crate::scripts::lifecycle::tes_npc_clear_head(e, crate::word_as(base))
+        );
     }
     e.vcall(process, 0x58, &[]);
-    let face = e.call(ACTOR_FACE, &args![actor]).u32();
+    let face = typed_call!(
+        crate::scripts::FAMILY,
+        0x005d_9f90,
+        crate::scripts::fields::tesscriptfunctions_read_u32_at_1b4(e, crate::word_as(actor))
+    );
     let (first, second) = e.with_stack(8, |e, out| {
         let at = out.addr();
         e.mem.set_u32(at, 0);
         e.mem.set_u32(at.wrapping_add(4), 0);
-        e.call(HEAD_WORDS, &args![base, at, at.wrapping_add(4)]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0060_7370,
+            crate::forms::methods::tesnpc_init_head(
+                e,
+                crate::word_as(base),
+                crate::word_as(at),
+                crate::word_as(at.wrapping_add(4))
+            )
+        );
         (e.mem.u32(at), e.mem.u32(at.wrapping_add(4)))
     });
-    e.call(INIT_HEAD, &args![base, actor, face, first, second]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0060_7420,
+        crate::forms::component_queries::tesnpc_invoke_log_message(
+            e,
+            crate::word_as(base),
+            crate::word_as(actor),
+            crate::word_as(face),
+            crate::word_as(first),
+            crate::word_as(second)
+        )
+    );
     // `0084e3a0`: the form's word at +0xc; the race's (+0x10c) word at +4.
     if e.mem.u32(base.wrapping_add(0xc)) == 7 {
         let race = e.mem.u32(base.wrapping_add(0x110));
@@ -1006,7 +1171,11 @@ fn reload_3d(e: &mut Engine, process: u32, actor: u32, flags: u8, player: u32) {
     if guard {
         e.mem.set_u8(RELOAD_GUARD, 1);
     }
-    e.call(RELOAD_3D, &args![actor]);
+    typed_call!(
+        crate::refr_3d::FAMILY,
+        0x0057_10c0,
+        crate::refr_3d::set_3d::fn_005710c0(e, crate::word_as(actor))
+    );
     if guard {
         e.mem.set_u8(RELOAD_GUARD, 0);
     }
@@ -1023,7 +1192,11 @@ fn reload_3d(e: &mut Engine, process: u32, actor: u32, flags: u8, player: u32) {
     } else {
         0
     };
-    let face_data = e.call(FACE_DATA, &args![actor]).u32();
+    let face_data = typed_call!(
+        FAMILY,
+        0x008a_dcb0,
+        actor_life_state::face_animation_data(e, Ptr::new(actor))
+    );
     if face_data != 0 {
         // 008f6d02: slot 0x22c takes one word (0); the pushed 1 is the second word of the call
         // through +0xd8.
@@ -1034,7 +1207,15 @@ fn reload_3d(e: &mut Engine, process: u32, actor: u32, flags: u8, player: u32) {
         e.call(SAVE_FORM_UPDATE, &args![save_form, actor]);
     }
     e.vcall(process, 0x580, &args![1u32, 1u32, 0u32]);
-    if e.call(REFRACTION_ON, &[]).bool() && e.call(REFRACTIVE, &args![actor]).bool() {
+    if typed_call!(
+        crate::scripts::FAMILY,
+        0x005b_9b00,
+        crate::scripts::methods::tesscriptfunctions_test_limit(e)
+    ) && typed_call!(
+        FAMILY,
+        0x008c_51c0,
+        actor_magic::is_refractive(e, Ptr::new(actor))
+    ) {
         // `005d43c0`: the extra data list at +0x44; the power loaded with `FLD` and pushed.
         let extra = typed_call!(
             extra_data::FAMILY,
@@ -1044,7 +1225,11 @@ fn reload_3d(e: &mut Engine, process: u32, actor: u32, flags: u8, player: u32) {
         let power = x87_quiet_bits(e.mem.u32(extra.wrapping_add(0xc)));
         e.vcall(actor, 0x384, &args![1u32, power]);
     } else {
-        e.call(UPDATE_ALPHA, &args![actor]);
+        typed_call!(
+            FAMILY,
+            0x008c_4640,
+            actor_magic::update_alpha(e, Ptr::new(actor))
+        );
     }
     if actor == player
         && typed_call!(
@@ -1063,7 +1248,11 @@ fn reload_3d(e: &mut Engine, process: u32, actor: u32, flags: u8, player: u32) {
             multibound::getters::node_child(e, Ptr::new(lit), 0)
         );
     }
-    e.call(INIT_LIGHTING, &args![actor, lit]);
+    typed_call!(
+        FAMILY,
+        0x008b_0bd0,
+        actor_reactions::init_lighting_property(e, Ptr::new(actor), word_as(lit))
+    );
     if actor != player {
         // `0084e3a0`: the form id, the word at +0xc.
         let id = e.mem.u32(actor.wrapping_add(0xc));
@@ -1079,7 +1268,6 @@ fn reload_3d(e: &mut Engine, process: u32, actor: u32, flags: u8, player: u32) {
 /// The global whose position the target notice measures from (the player), the limit setting
 /// (`011cd2f4`, its float at +4) and the distance to a point (`00572380`, a float).
 const NOTICE_LIMIT: u32 = 0x011c_d2f4;
-const DISTANCE_TO: u32 = 0x0057_2380;
 
 // Typed from 00936ef0
 /// Whether `this` is within the notice limit of the player (`thiscall(reference)`): its distance
@@ -1088,7 +1276,11 @@ const DISTANCE_TO: u32 = 0x0057_2380;
 pub fn within_notice_limit(e: &mut Engine, this: u32) -> bool {
     let player = e.mem.u32(PLAYER);
     let position = actor_frame::position_of(e, player);
-    let distance = e.call(DISTANCE_TO, &args![this, position]).f32();
+    let distance = typed_call!(
+        crate::refr_3d::FAMILY,
+        0x0057_2380,
+        crate::refr_3d::queries::fn_00572380(e, crate::word_as(this), crate::word_as(position))
+    );
     let limit = setting_float(e, NOTICE_LIMIT);
     f64::from(distance) <= f64::from(limit)
 }
@@ -1116,7 +1308,6 @@ pub fn notice_target(e: &mut Engine, this: u32, force: u8) {
 /// `pActorsGeneratedDetectionEvent` (+0x3dc), its time stamp's age (`00435e00` on its +0x10, a
 /// float), the setting for its life (`011ce558`) and `operator delete` (`00401030`).
 const DETECTION_EVENT: u32 = 0x3dc;
-const STAMP_AGE: u32 = 0x0043_5e00;
 const DETECTION_EVENT_LIFE: u32 = 0x011c_e558;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
 
@@ -1130,7 +1321,14 @@ pub fn check_expired_detection_event(e: &mut Engine, this: Ptr) {
     if event == 0 {
         return;
     }
-    let age = e.call(STAMP_AGE, &args![event.wrapping_add(0x10)]).f32();
+    let age = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_5e00,
+        crate::cell_refs::reference_updates::extradataobjects_query(
+            e,
+            crate::word_as(event.wrapping_add(0x10))
+        )
+    );
     let life = setting_float(e, DETECTION_EVENT_LIFE);
     if life < age {
         let event = e.mem.u32(at);
@@ -1158,9 +1356,6 @@ const POINTER_LOCAL: u32 = 0x0063_3c90;
 const FIRST_LIGHT: u32 = 0x00b7_0490;
 const NEXT_LIGHT: u32 = 0x00e9_3000;
 const EXTRA_LIGHT_DATA: u32 = 0x0057_25f0;
-const SCENE_NODE_OF: u32 = 0x009b_0900;
-const NODE_PAIR: u32 = 0x004e_6540;
-const PAIR_POINT: u32 = 0x0063_77e0;
 
 /// A double constant of the exe.
 fn double_at(e: &Engine, at: u32) -> f64 {
@@ -1293,7 +1488,11 @@ fn light_sum(e: &mut Engine, process: u32, actor: u32, extra: bool) -> f32 {
                 dispatch::scene::reference_3d(e, Ptr::new(actor))
             )
             .addr();
-            e.call(INIT_LIGHTING, &args![actor, node]);
+            typed_call!(
+                FAMILY,
+                0x008b_0bd0,
+                actor_reactions::init_lighting_property(e, Ptr::new(actor), Ptr::new(node))
+            );
             0.0f32
         } else {
             lit_scene(
@@ -1332,7 +1531,12 @@ fn lit_scene(
 ) -> f32 {
     let [counter, second_sum, out_value, state, top_buffer, bottom_buffer] = locals;
     let player = e.mem.u32(PLAYER);
-    let node = e.call(SCENE_NODE_OF, &args![scene]).u32();
+    let node = typed_call!(
+        FAMILY,
+        0x009b_0900,
+        super::fields::explosion_read_u32_at_e0(e, crate::word_as(scene))
+    )
+    .addr();
     e.mem.set_u32(counter, 0);
     let at = actor_frame::position_of(e, actor);
     let x = e.mem.u32(at);
@@ -1384,10 +1588,23 @@ fn lit_scene(
             e.mem.set_u32(counter, seen.wrapping_add(1));
         }
         if node != 0 {
-            let pair = e.call(NODE_PAIR, &args![node]).u32();
-            let point = e.call(PAIR_POINT, &args![pair]).u32();
+            let pair = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004e_6540,
+                crate::cell_refs::methods::teswater_get_offset(e, crate::word_as(node))
+            );
+            let point = typed_call!(
+                crate::sky::FAMILY,
+                0x0063_77e0,
+                crate::sky::precipitation::member_at_c8(e, crate::word_as(pair))
+            )
+            .addr();
             let first_length = point_length(e, point);
-            let pair = e.call(NODE_PAIR, &args![node]).u32();
+            let pair = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004e_6540,
+                crate::cell_refs::methods::teswater_get_offset(e, crate::word_as(node))
+            );
             let point = typed_call!(FAMILY, 0x0092_3000, member_at_d4(e, pair));
             let second_length = point_length(e, point);
             let sum = to_float(f64::from(first_length) + f64::from(second_length));
@@ -1436,22 +1653,10 @@ fn point_length(e: &mut Engine, point: u32) -> f32 {
 
 // ---- The weapon's reparent -------------------------------------------------------------------
 
-/// The reparent's callees: the weapon form's group index and the table it indexes (`00446390`,
-/// `0118a838`), the animation's test and data (`00493830`, `00496940`), the group pack (`005f2370`,
-/// cdecl), the group's loaded test (`00494710`), the model loader (`011c3b3c`) with the model
-/// (`005715d0`) and its KF file list (`00447330`) added to the animation (`00490400`), the dead
-/// test (`005722c0`), `TESObjectREFR::RemoveWeapon` (`00571b50`) and
-/// `MiddleHighProcess::ReparentWeapon` (`00923960`).
-const OBJECT_GROUP_INDEX: u32 = 0x0044_6390;
 const OBJECT_GROUP_TABLE: u32 = 0x0118_a838;
-const ANIMATION_BUSY: u32 = 0x0049_3830;
 const GROUP_LOADED: u32 = 0x0049_4710;
 const MODEL_LOADER: u32 = 0x011c_3b3c;
-const REFERENCE_MODEL: u32 = 0x0057_15d0;
 const KF_FILE_LIST: u32 = 0x0044_7330;
-const ADD_FROM_LIST: u32 = 0x0049_0400;
-const REFERENCE_IS_DEAD: u32 = 0x0057_22c0;
-const REMOVE_WEAPON: u32 = 0x0057_1b50;
 const REPARENT_WEAPON: u32 = 0x0092_3960;
 
 // Typed from 00923020
@@ -1472,14 +1677,28 @@ pub fn update_reparent_weapon(e: &mut Engine, this: Ptr, actor: u32) {
     let change = e.mem.u32(process.wrapping_add(0x114));
     if animation != 0 && change != 0 {
         let form = entry_form(e, change);
-        let index = e.call(OBJECT_GROUP_INDEX, &args![form]).u32();
+        let index = engine_core::abi::RetVal::into_ret(typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0044_6390,
+            crate::cell_refs::methods::modelloader_get_current_weapon(e, crate::word_as(form))
+        ))
+        .u32();
         let kind = e
             .mem
             .u32(OBJECT_GROUP_TABLE.wrapping_add(index.wrapping_mul(4)));
         let animation = e.mem.u32(process.wrapping_add(0x1c0));
-        if !e.call(ANIMATION_BUSY, &args![animation]).bool() {
+        if !typed_call!(
+            crate::forms::FAMILY,
+            0x0049_3830,
+            crate::forms::methods::get_offset_2(e, crate::word_as(animation))
+        ) {
             let animation = e.mem.u32(process.wrapping_add(0x1c0));
-            if e.call(ANIMATION_DATA, &args![animation]).u32() != 0 {
+            if typed_call!(
+                crate::animation::FAMILY,
+                0x0049_6940,
+                animation::helpers::manager_of(e, Ptr::new(animation))
+            ) != 0
+            {
                 let group = e
                     .call(PACK_ANIM_GROUP, &args![0u32, kind, 0x18u32, 0u32])
                     .u16();
@@ -1490,22 +1709,48 @@ pub fn update_reparent_weapon(e: &mut Engine, this: Ptr, actor: u32) {
                     && !actor_frame::in_state(e, actor, true)
                 {
                     let loader = e.mem.u32(MODEL_LOADER);
-                    let model = e.call(REFERENCE_MODEL, &args![actor]).u32();
+                    let model = typed_call!(
+                        crate::refr_3d::FAMILY,
+                        0x0057_15d0,
+                        crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(actor))
+                    );
                     let list = e
                         .call(KF_FILE_LIST, &args![loader, model, 1u32, 0u32, kind])
                         .u32();
                     let animation = e.mem.u32(process.wrapping_add(0x1c0));
-                    e.call(ADD_FROM_LIST, &args![animation, list]);
+                    typed_call!(
+                        crate::animation::FAMILY,
+                        0x0049_0400,
+                        crate::animation::anim_object::add_animations_from_list(
+                            e,
+                            crate::word_as(animation),
+                            crate::word_as(list)
+                        )
+                    );
                 }
             }
         }
     }
     let animation = e.mem.u32(process.wrapping_add(0x1c0));
-    if animation != 0 && e.call(ANIMATION_BUSY, &args![animation]).bool() {
+    if animation != 0
+        && typed_call!(
+            crate::forms::FAMILY,
+            0x0049_3830,
+            crate::forms::methods::get_offset_2(e, crate::word_as(animation))
+        )
+    {
         return;
     }
-    if e.call(REFERENCE_IS_DEAD, &args![actor, 0u32]).bool() {
-        e.call(REMOVE_WEAPON, &args![actor]);
+    if typed_call!(
+        crate::refr_3d::FAMILY,
+        0x0057_22c0,
+        crate::refr_3d::queries::tes_object_refr_is_dead(e, crate::word_as(actor), 0u32)
+    ) {
+        typed_call!(
+            crate::refr_3d::FAMILY,
+            0x0057_1b50,
+            crate::refr_3d::equip::tes_object_refr_remove_weapon(e, crate::word_as(actor))
+        );
     } else {
         let animation = actor_frame::animation_of(e, actor);
         let bones = e.vcall(actor, 0x1e8, &[]).u32();
@@ -1544,7 +1789,6 @@ const REMOVE_ADDON_NODES: u32 = 0x0057_8170;
 const UPDATE_LIGHT: u32 = 0x009b_b8a0;
 const VATS_STATE: u32 = 0x011f_2250;
 const TIMER_RATE: u32 = 0x011a_c3a0;
-const FLASH_DURATION_OF: u32 = 0x0050_7e10;
 const ENABLE_TIMER_RESET: u32 = 0x0101_e2bc;
 /// The actor slot 0x100 bodies: true (`008d0360`) and false (`0047c850`).
 const ANSWERS_TRUE: u32 = 0x008d_0360;
@@ -1634,7 +1878,11 @@ pub fn flash_update(e: &mut Engine, this: Ptr, elapsed: f32, reference: Ptr) {
     // `FCOMP` with 0.0, `TEST AH, 0x41`, `JP`: at most 0.0, not a NaN.
     if f64::from(f32::from_bits(e.mem.u32(at))) <= double_at(e, ZERO) {
         let projectile = e.mem.u32(flash.wrapping_add(FLASH_PROJECTILE));
-        let reload = to_float(e.call(FLASH_DURATION_OF, &args![projectile]).f64());
+        let reload = to_float(f64::from(typed_call!(
+            crate::forms::FAMILY,
+            0x0050_7e10,
+            crate::forms::fields::read_f32_at_8c(e, crate::word_as(projectile))
+        )));
         e.mem.set_u32(at, reload.to_bits());
         let reset = x87_quiet_bits(e.mem.u32(ENABLE_TIMER_RESET));
         e.mem.set_u32(flash.wrapping_add(FLASH_ENABLE_TIMER), reset);
@@ -1643,19 +1891,8 @@ pub fn flash_update(e: &mut Engine, this: Ptr, elapsed: f32, reference: Ptr) {
     }
 }
 
-/// `Position3D`'s callees: the player's first person flag and node (`00524d10`, `00950bb0`), the
-/// player's animation and its time (`00950a60`, `00453700`), the cell's node (`005497a0`), the
-/// thread test (`008c7aa0`: off the main thread), the task queue interface and its attach
-/// (`004537b0`, `0087ac00`), the recursive fade alpha (`00b6bb30`), the node's scale (`00440490`),
-/// a weapon's fire node (`00525700`) and the warning once off the main thread (`005b5e40`, the text
-/// `01090010`, the flag `011a59bc`).
-const PLAYER_FIRST_PERSON: u32 = 0x0052_4d10;
-const ANIMATION_TIME: u32 = 0x0045_3700;
-const CELL_NODE: u32 = 0x0054_97a0;
-const QUEUE_ATTACH: u32 = 0x0087_ac00;
 const SET_FADE_ALPHA: u32 = 0x00b6_bb30;
 const SET_SCALE: u32 = 0x0044_0490;
-const WEAPON_FIRE_NODE: u32 = 0x0052_5700;
 const PRINT_WARNING: u32 = 0x005b_5e40;
 const WARNING_TEXT: u32 = 0x0109_0010;
 const WARNING_ONCE: u32 = 0x011a_59bc;
@@ -1710,7 +1947,16 @@ pub fn flash_position_3d(e: &mut Engine, this: Ptr, reference: Ptr) {
     } else if e.mem.u32(flash.wrapping_add(FLASH_WEAPON)) != 0 {
         let root = actor_frame::reference_3d(e, reference);
         let weapon = e.mem.u32(flash.wrapping_add(FLASH_WEAPON));
-        e.call(WEAPON_FIRE_NODE, &args![weapon, root]).u32()
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0052_5700,
+            crate::forms::components::tes_object_weap_get_fire_node(
+                e,
+                crate::word_as(weapon),
+                crate::word_as(root)
+            )
+        )
+        .addr()
     } else {
         0
     };
@@ -1737,7 +1983,12 @@ fn position_in_frame(
     transform_new(e, local);
     let player = e.mem.u32(PLAYER);
     let parent = if reference == player {
-        let parent = if e.call(PLAYER_FIRST_PERSON, &args![player]).bool() {
+        let parent = if (typed_call!(
+            crate::forms::FAMILY,
+            0x0052_4d10,
+            crate::forms::fields::tesobjectweap_read_u8_at_64b(e, crate::word_as(player))
+        ) != 0)
+        {
             actor_frame::reference_3d(e, player)
         } else {
             typed_call!(
@@ -1796,7 +2047,11 @@ fn position_in_frame(
         copy_words(e, local, product.addr(), 13);
         player_update = true;
         // One first-person test (009bb44e), then the animation asked for twice on its branch.
-        let first_person = e.call(PLAYER_FIRST_PERSON, &args![player]).bool();
+        let first_person = (typed_call!(
+            crate::forms::FAMILY,
+            0x0052_4d10,
+            crate::forms::fields::tesobjectweap_read_u8_at_64b(e, crate::word_as(player))
+        ) != 0);
         let player_animation = |e: &mut Engine| {
             if first_person {
                 actor_frame::animation_of(e, player)
@@ -1806,13 +2061,22 @@ fn position_in_frame(
         };
         if player_animation(e) != 0 {
             let animation = player_animation(e);
-            time = to_float(e.call(ANIMATION_TIME, &args![animation]).f64());
+            time = to_float(f64::from(typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0045_3700,
+                crate::cell_refs::tes::fn_00453700(e, crate::word_as(animation))
+            )));
         }
         parent
     } else {
         copy_words(e, local, world_transform(fire_node), 13);
         let cell = e.mem.u32(reference.wrapping_add(0x40));
-        e.call(CELL_NODE, &args![cell]).u32()
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_97a0,
+            crate::cell_refs::components::tesobjectcell_query_argument(e, crate::word_as(cell))
+        )
+        .addr()
     };
     if parent != 0 {
         let node = flash_node(e, flash);
@@ -1825,7 +2089,18 @@ fn position_in_frame(
             ) {
                 let queue =
                     typed_call!(FAMILY, 0x0045_37b0, super::actor_update::current_object(e));
-                e.call(QUEUE_ATTACH, &args![queue, node, parent, 1u32, 0u32]);
+                typed_call!(
+                    crate::task_queue::FAMILY,
+                    0x0087_ac00,
+                    crate::task_queue::interface::task_queue_interface_queue_node_attach(
+                        e,
+                        crate::word_as(queue),
+                        crate::word_as(node),
+                        crate::word_as(parent),
+                        1u8,
+                        0u8
+                    )
+                );
             } else {
                 e.vcall(parent, 0xdc, &args![node, 1u32]);
             }
@@ -1873,7 +2148,7 @@ fn position_in_frame(
 }
 
 /// A new transform at `at` (`NiTransform`'s constructor, `00476a80`).
-fn transform_new(e: &mut Engine, at: u32) {
+pub(super) fn transform_new(e: &mut Engine, at: u32) {
     typed_call!(
         dispatch::FAMILY,
         0x0047_6a80,
@@ -1894,7 +2169,11 @@ pub fn flash_fire(e: &mut Engine, this: Ptr) {
     e.mem.set_u8(flash.wrapping_add(FLASH_ENABLED), 1);
     e.mem.set_u8(flash.wrapping_add(FLASH_UPDATE_LIGHT), 1);
     let projectile = e.mem.u32(flash.wrapping_add(FLASH_PROJECTILE));
-    let duration = to_float(e.call(FLASH_DURATION_OF, &args![projectile]).f64());
+    let duration = to_float(f64::from(typed_call!(
+        crate::forms::FAMILY,
+        0x0050_7e10,
+        crate::forms::fields::read_f32_at_8c(e, crate::word_as(projectile))
+    )));
     e.mem
         .set_u32(flash.wrapping_add(FLASH_DURATION), duration.to_bits());
 }
@@ -1903,8 +2182,6 @@ pub fn flash_fire(e: &mut Engine, this: Ptr) {
 /// before its update) and parent reference (`00441110`: +0x1c), the list's removal of a value
 /// (`00905330`, the value's address) and the flash's deleting destructor (`008d9f70`).
 const LISTS_FLASHES: u32 = 0x68;
-const LIST_REMOVE: u32 = 0x0090_5330;
-const FLASH_DELETE: u32 = 0x008d_9f70;
 
 // Typed from 00978890
 /// The process lists' own muzzle flashes updated (`thiscall(lists, delta)`, `RET 4`): each flash
@@ -1938,9 +2215,25 @@ pub fn update_flashes(e: &mut Engine, this: Ptr, delta: f32) {
             if remove {
                 e.with_stack(4, |e, local| {
                     e.mem.set_u32(local.addr(), item);
-                    e.call(LIST_REMOVE, &args![list, local]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0090_5330,
+                        crate::ai::combat_behavior::remove_list_item_by_pointer(
+                            e,
+                            crate::word_as(list),
+                            crate::word_as(local)
+                        )
+                    );
                 });
-                e.call(FLASH_DELETE, &args![item, 1u32]);
+                typed_call!(
+                    FAMILY,
+                    0x008d_9f70,
+                    super::destroy::muzzle_flash_scalar_deleting_destructor(
+                        e,
+                        crate::word_as(item),
+                        1u32
+                    )
+                );
             }
         }
         if !remove && first {
@@ -1950,11 +2243,6 @@ pub fn update_flashes(e: &mut Engine, this: Ptr, delta: f32) {
     }
 }
 
-/// `Actor::GetFireNode`'s callees: the player's current 3D (`00950be0`), `Actor::GetCurrentWeapon`
-/// (`008a1710`), the weapon's fire node (`00525700`) and the node found by name (`004aae30`) with
-/// the name "ProjectileNode" (`0102cb10`).
-const PLAYER_CURRENT_3D: u32 = 0x0095_0be0;
-const FIND_NODE_BY_NAME: u32 = 0x004a_ae30;
 const PROJECTILE_NODE_NAME: u32 = 0x0102_cb10;
 
 // Typed from 008be0a0
@@ -1978,7 +2266,11 @@ pub fn actor_fire_node(e: &mut Engine, this: Ptr) -> u32 {
     }
     let player = e.mem.u32(PLAYER);
     let scene = if actor == player {
-        e.call(PLAYER_CURRENT_3D, &args![player]).u32()
+        typed_call!(
+            FAMILY,
+            0x0095_0be0,
+            super::operations::player_character_get_current_3d(e, crate::word_as(player))
+        )
     } else {
         actor_frame::reference_3d(e, actor)
     };
@@ -1991,10 +2283,27 @@ pub fn actor_fire_node(e: &mut Engine, this: Ptr) -> u32 {
         super::actor_update::current_weapon(e, Ptr::new(actor))
     );
     let node = if weapon != 0 {
-        e.call(WEAPON_FIRE_NODE, &args![weapon, scene]).u32()
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0052_5700,
+            crate::forms::components::tes_object_weap_get_fire_node(
+                e,
+                crate::word_as(weapon),
+                crate::word_as(scene)
+            )
+        )
+        .addr()
     } else {
-        e.call(FIND_NODE_BY_NAME, &args![scene, PROJECTILE_NODE_NAME])
-            .u32()
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x004a_ae30,
+            crate::dispatch::forward::bipedanim_forward_find_object_by_name(
+                e,
+                crate::word_as(scene),
+                crate::word_as(PROJECTILE_NODE_NAME)
+            )
+        )
+        .addr()
     };
     let process = process_of(e, actor);
     match slot_target(e, process, 0x188) {
@@ -2011,8 +2320,7 @@ pub fn actor_fire_node(e: &mut Engine, this: Ptr) -> u32 {
 
 /// `HighProcess`' fade: its state (+0x3e8), alpha (+0x3ec), the reference to activate (+0x3f0)
 /// and the move's block (+0x3f4); the fade time settings of the player and of other actors
-/// (`011cd7c8`, `011cdab8`), `Actor::UpdateAlpha` (`008c4640`), `Script::MoveToFunctionBase`
-/// (`005ccb20`), `TESObjectREFR::Activate` (`00573170`), the desired process level (`009334b0`,
+/// (`011cd7c8`, `011cdab8`), `Script::MoveToFunctionBase` (`005ccb20`), `TESObjectREFR::Activate` (`00573170`), the desired process level (`009334b0`,
 /// overridable: by address), `HighProcess::FadeIn` (`008fe8f0`), the actor's slot 0xc4 and
 /// `TESObjectREFR::Disable` (`00574400`).
 const FADE_STATE: u32 = 0x3e8;
@@ -2021,10 +2329,8 @@ const FADE_REFERENCE: u32 = 0x3f0;
 const FADE_MOVE: u32 = 0x3f4;
 const FADE_PLAYER_SETTING: u32 = 0x011c_d7c8;
 const FADE_ACTOR_SETTING: u32 = 0x011c_dab8;
-const SCRIPT_MOVE_TO: u32 = 0x005c_cb20;
 const REFERENCE_ACTIVATE: u32 = 0x0057_3170;
 const DESIRED_PROCESS_LEVEL: u32 = 0x0093_34b0;
-const FADE_IN: u32 = 0x008f_e8f0;
 const REFERENCE_DISABLE: u32 = 0x0057_4400;
 
 /// The fade's alpha (as a float field) and its store.
@@ -2082,7 +2388,11 @@ pub fn fade_update(e: &mut Engine, this: Ptr, actor: u32) -> bool {
             return false;
         }
         set_alpha(e, process, 1.0);
-        e.call(UPDATE_ALPHA, &args![actor]);
+        typed_call!(
+            FAMILY,
+            0x008c_4640,
+            actor_magic::update_alpha(e, Ptr::new(actor))
+        );
         return false;
     }
     let player = e.mem.u32(PLAYER);
@@ -2128,7 +2438,18 @@ pub fn fade_update(e: &mut Engine, this: Ptr, actor: u32) -> bool {
                         let [cell, x, y, z] =
                             [0u32, 4, 8, 12].map(|at| e.mem.u32(block.wrapping_add(at)));
                         let [x, y, z] = [x, y, z].map(x87_quiet_bits);
-                        e.call(SCRIPT_MOVE_TO, &args![actor, cell, x, y, z]);
+                        typed_call!(
+                            crate::scripts::FAMILY,
+                            0x005c_cb20,
+                            crate::scripts::commands::c::script_move_to_function_base(
+                                e,
+                                crate::word_as(actor),
+                                crate::word_as(cell),
+                                crate::word_as(x),
+                                crate::word_as(y),
+                                crate::word_as(z)
+                            )
+                        );
                         let block = e.mem.u32(process.wrapping_add(FADE_MOVE));
                         e.call(OPERATOR_DELETE, &args![block]);
                     }
@@ -2150,7 +2471,16 @@ pub fn fade_update(e: &mut Engine, this: Ptr, actor: u32) -> bool {
                 set_alpha(e, process, 0.0);
                 activate_reference(e, process, actor);
                 if actor == player || e.call(DESIRED_PROCESS_LEVEL, &args![actor]).u32() == 0 {
-                    e.call(FADE_IN, &args![process, actor, 1u32]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x008f_e8f0,
+                        crate::ai::process_actions::high_process_fade_in(
+                            e,
+                            crate::word_as(process),
+                            crate::word_as(actor),
+                            1u8
+                        )
+                    );
                 } else {
                     e.mem.set_u32(process.wrapping_add(FADE_STATE), 0);
                     return true;
@@ -2175,7 +2505,11 @@ pub fn fade_update(e: &mut Engine, this: Ptr, actor: u32) -> bool {
         }
         _ => {}
     }
-    e.call(UPDATE_ALPHA, &args![actor]);
+    typed_call!(
+        FAMILY,
+        0x008c_4640,
+        actor_magic::update_alpha(e, Ptr::new(actor))
+    );
     typed_call!(FAMILY, 0x008f_f080, fading_out(e, this))
 }
 

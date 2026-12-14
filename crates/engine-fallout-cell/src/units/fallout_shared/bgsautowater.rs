@@ -80,9 +80,9 @@ pub fn bg_auto_water_generate_placeable_water_for_cell(e: &mut Engine, cell: Ptr
             if water_list != 0 {
                 e.call(0x004e_d900, &args![water_list]);
             }
-            bg_auto_water_gather_line_segments(e, cell);
-            bg_auto_water_generate_polygons(e, cell);
-            bg_auto_water_generate_placeable_water(e, cell);
+            e.inline_helper().call(0x0049_c930, &args![cell]);
+            e.inline_helper().call(0x0049_db60, &args![cell]);
+            e.inline_helper().call(0x0049_e410, &args![cell]);
         }
         e.call(0x0040_4ee0, &args![timer]);
     });
@@ -118,7 +118,8 @@ pub fn bg_auto_water_generate_polygons(e: &mut Engine, cell: Ptr) {
                 e.call(0x0049_f210, &args![chain, point]);
             }
             let points = e.mem.u32(0x011c_57ac);
-            fn_0049f3c0(e, Ptr::new(points), 0, 2, 1);
+            e.inline_helper()
+                .call(0x0049_f3c0, &args![points, 0u32, 2u32, 1u8]);
             let mut extended = true;
             let mut closed = false;
             while extended {
@@ -169,10 +170,12 @@ pub fn bg_auto_water_generate_polygons(e: &mut Engine, cell: Ptr) {
                         if end == 0x006c_ed90 {
                             e.call(0x0049_f210, &args![chain, candidate]);
                         } else {
-                            ni_point3_array_insert(e, Ptr::new(chain), 0, candidate);
+                            e.inline_helper()
+                                .call(0x0049_f270, &args![chain, 0u32, candidate]);
                         }
                         let points = e.mem.u32(0x011c_57ac);
-                        fn_0049f3c0(e, Ptr::new(points), index as u32, 2, 1);
+                        e.inline_helper()
+                            .call(0x0049_f3c0, &args![points, index as u32, 2u32, 1u8]);
                         extended = true;
                         break;
                     }
@@ -246,7 +249,10 @@ pub fn bg_auto_water_generate_polygons(e: &mut Engine, cell: Ptr) {
                     {
                         e.mem.set_u32(cursor.addr(), outer);
                         let list = e.mem.u32(0x011c_57b0);
-                        fn_0049f590(e, Ptr::new(list), cursor);
+                        e.call(
+                            0x0049_f590,
+                            &engine_core::args![Ptr::<()>::new(list), cursor],
+                        );
                         break;
                     }
                     inner = next_inner;
@@ -332,10 +338,11 @@ pub fn bg_auto_water_gather_line_segments(e: &mut Engine, cell: Ptr) {
         let normal: Ptr = Ptr::new(scratch.addr() + 80);
         let plane: Ptr = Ptr::new(scratch.addr() + 92);
         let intersection: Ptr = Ptr::new(scratch.addr() + 108);
-        fn_0049f640(e, boundaries);
+        e.call(0x0049_f640, &engine_core::args![boundaries]);
         for side in 0..4 {
             e.call(0x0049_f1c0, &args![temporary]);
-            fn_0049f690(e, boundaries, side, temporary.addr());
+            e.inline_helper()
+                .call(0x0049_f690, &args![boundaries, side, temporary]);
             e.call(0x0049_f1f0, &args![temporary]);
         }
         let mut adjust_height = false;
@@ -343,11 +350,15 @@ pub fn bg_auto_water_gather_line_segments(e: &mut Engine, cell: Ptr) {
         if e.call(0x0054_ddd0, &args![cell]).u32() != 0 {
             let world = e.call(0x0054_ddd0, &args![cell]).u32();
             if e.call(0x0058_6300, &args![world]).bool() {
-                land_height = fn_0049db00(e, Ptr::new(land));
+                land_height = e
+                    .call(0x0049_db00, &engine_core::args![Ptr::<()>::new(land)])
+                    .f32();
                 adjust_height = true;
             }
         }
-        let vertex_blocks = fn_0049db30(e, Ptr::new(land)).addr();
+        let vertex_blocks = e
+            .call(0x0049_db30, &engine_core::args![Ptr::<()>::new(land)])
+            .u32();
         for block in 0..4 {
             for triangle in 0..0x3fb {
                 for (vertex, index_offset) in vertices.into_iter().zip([0, 2, 4]) {
@@ -444,7 +455,7 @@ pub fn bg_auto_water_gather_line_segments(e: &mut Engine, cell: Ptr) {
                         if edge_index != 0 {
                             for _ in 0..count {
                                 let points = e.mem.u32(0x011c_57ac);
-                                fn_0049f510(e, Ptr::new(points));
+                                e.call(0x0049_f510, &engine_core::args![Ptr::<()>::new(points)]);
                             }
                         }
                         for vertex in [vertices[a], vertices[b]] {
@@ -461,7 +472,7 @@ pub fn bg_auto_water_gather_line_segments(e: &mut Engine, cell: Ptr) {
                 if count != 2 {
                     for _ in 0..count {
                         let points = e.mem.u32(0x011c_57ac);
-                        fn_0049f510(e, Ptr::new(points));
+                        e.call(0x0049_f510, &engine_core::args![Ptr::<()>::new(points)]);
                     }
                 }
                 for (vertex, bits) in vertices.into_iter().zip(edge_bits) {
@@ -478,7 +489,13 @@ pub fn bg_auto_water_gather_line_segments(e: &mut Engine, cell: Ptr) {
                     e.mem.set_f32(vertex.addr() + 8, height);
                     for side in sides {
                         let array = e.call(0x0055_8dd0, &args![boundaries, side]).u32();
-                        if !fn_0049f190(e, Ptr::new(array), vertex.addr()) {
+                        if !e
+                            .call(
+                                0x0049_f190,
+                                &engine_core::args![Ptr::<()>::new(array), vertex.addr()],
+                            )
+                            .bool()
+                        {
                             let array = e.call(0x0055_8dd0, &args![boundaries, side]).u32();
                             e.call(0x0049_f210, &args![array, vertex]);
                         }
@@ -491,10 +508,12 @@ pub fn bg_auto_water_gather_line_segments(e: &mut Engine, cell: Ptr) {
         }
         for side in 0..4 {
             let array = e.call(0x0055_8dd0, &args![boundaries, side]).u32();
-            fn_0049f560(
-                e,
-                Ptr::new(array),
-                if side < 2 { 0x0049_c800 } else { 0x0049_c7b0 },
+            e.call(
+                0x0049_f560,
+                &engine_core::args![
+                    Ptr::<()>::new(array),
+                    if side < 2 { 0x0049_c800 } else { 0x0049_c7b0 }
+                ],
             );
             let mut index = 0i32;
             loop {
@@ -516,7 +535,7 @@ pub fn bg_auto_water_gather_line_segments(e: &mut Engine, cell: Ptr) {
                 index = index.wrapping_add(2);
             }
         }
-        fn_0049f670(e, boundaries);
+        e.call(0x0049_f670, &engine_core::args![boundaries]);
     });
 }
 
@@ -576,12 +595,13 @@ pub fn bg_auto_water_generate_placeable_water(e: &mut Engine, cell: Ptr) {
                     let object = e.call(0x0056_c7f0, &args![polygon]).u32();
                     e.call(0x00b5_7e30, &args![object, 0, 0]);
                     let allocation = e.call(0x00aa_13e0, &args![0x24]).u32();
-                    let stencil = if allocation == 0 {
+                    let stencil: Ptr = if allocation == 0 {
                         Ptr::new(0)
                     } else {
-                        fn_0049ec80(e, Ptr::new(allocation))
+                        e.call(0x0049_ec80, &engine_core::args![Ptr::<()>::new(allocation)])
+                            .ptr()
                     };
-                    fn_0049ee30(e, stencil, 3);
+                    e.call(0x0049_ee30, &engine_core::args![stencil, 3u16]);
                     let mesh = e.call(0x004a_8a90, &args![polygon]).u32();
                     e.call(0x0043_9410, &args![mesh, stencil]);
                     let water_type = e.call(0x0054_7770, &args![cell]).u32();
@@ -593,10 +613,11 @@ pub fn bg_auto_water_generate_placeable_water(e: &mut Engine, cell: Ptr) {
                     } else {
                         e.call(0x00b4_e150, &args![allocation]).u32()
                     };
-                    fn_0049ee60(e, Ptr::new(fade), 1);
+                    e.call(0x0049_ee60, &engine_core::args![Ptr::<()>::new(fade), 1u8]);
                     e.vcall(reference, 0x1cc, &args![fade, 1]);
                     e.call(0x0044_0460, &args![fade, offset]);
-                    fn_0049eea0(e, Ptr::new(reference), offset);
+                    e.inline_helper()
+                        .call(0x0049_eea0, &args![Ptr::<()>::new(reference), offset]);
                     let allocation = e.call(0x00aa_13e0, &args![0x24]).u32();
                     let bounds = if allocation == 0 {
                         0
@@ -606,7 +627,9 @@ pub fn bg_auto_water_generate_placeable_water(e: &mut Engine, cell: Ptr) {
                     let mut minimum = [0.0f32; 3];
                     let mut maximum = [0.0f32; 3];
                     let mesh = e.call(0x004a_8a90, &args![polygon]).u32();
-                    let buffer = fn_0049ec60(e, Ptr::new(mesh));
+                    let buffer = e
+                        .call(0x0049_ec60, &engine_core::args![Ptr::<()>::new(mesh)])
+                        .u32();
                     let mut index = 0i32;
                     loop {
                         let count = e.call(0x0045_6650, &args![mesh]).u32() & 0xffff;
@@ -692,7 +715,10 @@ pub fn bg_auto_water_generate_placeable_water(e: &mut Engine, cell: Ptr) {
                     }
                     e.mem.set_u32(cursor.addr(), node);
                     let list = e.mem.u32(0x011c_57b0);
-                    fn_0049f590(e, Ptr::new(list), cursor);
+                    e.call(
+                        0x0049_f590,
+                        &engine_core::args![Ptr::<()>::new(list), cursor],
+                    );
                 }
                 node = next;
             }
@@ -715,7 +741,7 @@ pub fn ni_stencil_property_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    ni_stencil_property_destroy(e, this);
+    e.call(0x0049_ed70, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this, 0x24]);
     }
@@ -751,7 +777,7 @@ pub fn fn_0049ee30(e: &mut Engine, this: Ptr, value: u16) {
 // Translated from 0049ee60 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Forwards the 8-bit property flag to the sibling setter.
 pub fn fn_0049ee60(e: &mut Engine, this: Ptr, value: u8) {
-    fn_0049ee80(e, this, value);
+    e.call(0x0049_ee80, &engine_core::args![this, value]);
 }
 
 // Translated from 0049ee80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -835,12 +861,12 @@ pub fn fn_0049ec80(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u16(this.addr().wrapping_add(0x18), 0);
     e.mem.set_u32(this.addr().wrapping_add(0x1c), 0);
     e.mem.set_u32(this.addr().wrapping_add(0x20), u32::MAX);
-    fn_0049ed90(e, this, 0);
-    fn_0049edb0(e, this, 4);
+    e.call(0x0049_ed90, &engine_core::args![this, 0u8]);
+    e.call(0x0049_edb0, &engine_core::args![this, 4u16]);
     e.call(0x0053_3fb0, &args![this, 0]);
-    fn_0049ee10(e, this, 0);
-    fn_0049ede0(e, this, 3);
-    fn_0049ee30(e, this, 0);
+    e.call(0x0049_ee10, &engine_core::args![this, 0u16]);
+    e.call(0x0049_ede0, &engine_core::args![this, 3u16]);
+    e.call(0x0049_ee30, &engine_core::args![this, 0u16]);
     this
 }
 
@@ -848,7 +874,12 @@ pub fn fn_0049ec80(e: &mut Engine, this: Ptr) -> Ptr {
 /// `BGSAutoWater` point-array membership check using the unit's exact
 /// three-component point comparator and the search function at 0049f7d0.
 pub fn fn_0049f190(e: &mut Engine, array: Ptr, comparison_value: u32) -> bool {
-    let index = fn_0049f7d0(e, array, comparison_value, 0, 0x0049_f830);
+    let index = e
+        .call(
+            0x0049_f7d0,
+            &engine_core::args![array, comparison_value, 0u32, 0x0049_f830u32],
+        )
+        .u32();
     index != u32::MAX
 }
 
@@ -1010,7 +1041,7 @@ pub fn fn_0049f590(e: &mut Engine, this: Ptr, cursor: Ptr) -> u32 {
 pub fn fn_0049f690(e: &mut Engine, this: Ptr, index: u32, value: u32) {
     let size = e.mem.u32(this.addr().wrapping_add(8));
     if index == size {
-        fn_0049faa0(e, this, value);
+        e.call(0x0049_faa0, &engine_core::args![this, value]);
         return;
     }
 
@@ -1098,7 +1129,7 @@ pub fn fn_0049f560(e: &mut Engine, this: Ptr, compare: u32) {
 /// Constructs the nested point array, installing its vtable and empty state.
 pub fn fn_0049f640(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), 0x0101_e128);
-    fn_0049fbf0(e, this, 0, 0);
+    e.call(0x0049_fbf0, &engine_core::args![this, 0u32, 0u32]);
     this
 }
 
@@ -1235,7 +1266,7 @@ pub fn nested_point3_array_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_0049f670(e, this);
+    e.call(0x0049_f670, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(ARRAY_FREE, &args![this]);
     }
@@ -2284,7 +2315,7 @@ mod tests {
         assert_eq!(calls[1], (0x0045_18e0, vec![0x1000]));
         assert_eq!(calls[2], (0x0084_54f0, vec![0x2000, 1]));
         assert_eq!(calls[3], (0x004e_d900, vec![0x3000]));
-        assert_eq!(calls[4], (0x0054_6fb0, vec![0x1000]));
+        assert_eq!(calls[4], (0x0049_c930, vec![0x1000]));
         let guard_lines: Vec<_> = calls
             .iter()
             .filter(|(address, _)| *address == 0x0040_4eb0)
@@ -2340,6 +2371,10 @@ mod tests {
         );
         assert_eq!(
             e.call_log.as_ref().unwrap()[3],
+            (0x0049_ee80, vec![0x1000, 0x78])
+        );
+        assert_eq!(
+            e.call_log.as_ref().unwrap()[4],
             (0x0043_b370, vec![0x1000, 0x78, 0x8000])
         );
     }
@@ -2502,11 +2537,16 @@ mod tests {
             e.call_log.as_ref().unwrap(),
             &[
                 (0x0043_9260, vec![0x1000]),
+                (0x0049_ed90, vec![0x1000, 0]),
                 (0x0063_3ba0, vec![0x1000, 0, 1]),
+                (0x0049_edb0, vec![0x1000, 4]),
                 (0x0043_9360, vec![0x1000, 4, 0xf000, 12]),
                 (0x0053_3fb0, vec![0x1000, 0]),
+                (0x0049_ee10, vec![0x1000, 0]),
                 (0x0043_9360, vec![0x1000, 0, 0x70, 4]),
+                (0x0049_ede0, vec![0x1000, 3]),
                 (0x0043_9360, vec![0x1000, 3, 0x380, 7]),
+                (0x0049_ee30, vec![0x1000, 0]),
                 (0x0043_9360, vec![0x1000, 0, 0xc00, 10]),
             ]
         );
@@ -2626,10 +2666,13 @@ mod tests {
         double(&mut e, FREE);
         ni_stencil_property_scalar_deleting_destructor(&mut e, Ptr::new(0x1000), 0);
         assert_eq!(e.mem.u32(0x1000), 0x0101_e07c);
-        assert_eq!(e.call_log.as_ref().unwrap(), &[(0x0043_92c0, vec![0x1000])]);
+        assert_eq!(
+            e.call_log.as_ref().unwrap(),
+            &[(0x0049_ed70, vec![0x1000]), (0x0043_92c0, vec![0x1000])]
+        );
         e.call_log = Some(vec![]);
         ni_stencil_property_scalar_deleting_destructor(&mut e, Ptr::new(0x1000), 1);
-        assert_eq!(e.call_log.as_ref().unwrap()[1], (FREE, vec![0x1000, 0x24]));
+        assert_eq!(e.call_log.as_ref().unwrap()[2], (FREE, vec![0x1000, 0x24]));
     }
 
     macro_rules! setter_test {
@@ -2667,13 +2710,19 @@ mod tests {
         0x55u16,
         vec![0xc00, 10]
     );
-    setter_test!(
-        byte_property_forwards_through_sibling,
-        fn_0049ee60,
-        0x0043_b370,
-        0x5au8,
-        vec![0x8000]
-    );
+    #[test]
+    fn byte_property_forwards_through_sibling() {
+        let mut e = Engine::new();
+        double(&mut e, 0x0043_b370);
+        fn_0049ee60(&mut e, Ptr::new(0x1000), 0x5a);
+        assert_eq!(
+            e.call_log.unwrap(),
+            [
+                (0x0049_ee80, vec![0x1000, 0x5a]),
+                (0x0043_b370, vec![0x1000, 0x5a, 0x8000])
+            ]
+        );
+    }
     setter_test!(
         byte_property_uses_fixed_mask,
         fn_0049ee80,
@@ -3092,7 +3141,14 @@ mod tests {
         double(&mut e, 0x0049_faf0);
         double(&mut e, ARRAY_FREE);
         nested_point3_array_scalar_deleting_destructor(&mut e, Ptr::new(0x1000), 1);
-        assert_eq!(e.call_log.as_ref().unwrap()[1], (ARRAY_FREE, vec![0x1000]));
+        assert_eq!(
+            e.call_log.unwrap(),
+            [
+                (0x0049_f670, vec![0x1000]),
+                (0x0049_faf0, vec![0x1000, 1]),
+                (ARRAY_FREE, vec![0x1000])
+            ]
+        );
     }
 
     #[test]

@@ -7,9 +7,8 @@ use engine_core::x87::{x87_quiet, x87_quiet_bits};
 use engine_core::{args, entry, typed_call, AbiFn, Engine, Layout, Ptr};
 
 use super::calls::{
-    ADDITIONAL_DATA_CONSTRUCT, ADDITIONAL_DATA_SET_BLOCK, ADDITIONAL_DATA_SET_BLOCK_COUNT,
-    ADDITIONAL_DATA_SET_STREAM, ALPHA_SET_BLENDING, ALPHA_SET_TESTING, ALPHA_SET_TEST_FUNCTION,
-    ALPHA_SET_THRESHOLD, ARRAY_APPEND_WORD, BOUND_CONSTRUCT, BS_FILE_READ,
+    ADDITIONAL_DATA_SET_BLOCK, ADDITIONAL_DATA_SET_BLOCK_COUNT, ADDITIONAL_DATA_SET_STREAM,
+    ALPHA_SET_TEST_FUNCTION, ARRAY_APPEND_WORD, BOUND_CONSTRUCT, BS_FILE_READ,
     CLEAR_TREES_QUEUED_TO_HIDE, DESTROY_ELEMENTS, DISTANT_TREE_CONSTRUCT, FILE_FINDER_GET_FILE,
     FILE_FINDER_GET_FILE_OV2, GEOMETRY_DATA_SET_SHARED, LOD_TREES_OBJECT, MAP_REMOVE_ALL,
     NI_ALPHA_PROPERTY_CONSTRUCT, NI_AV_OBJECT_ATTACH_PROPERTY, NI_TRI_SHAPE_DATA_CONSTRUCT,
@@ -17,8 +16,7 @@ use super::calls::{
     QUEUED_FILE_ENTRY_CONSTRUCT, QUEUED_FILE_ENTRY_DESTRUCT, QUEUED_FILE_ENTRY_FIND_FILE_ENTRY,
     QUEUED_FILE_ENTRY_SET_FILE_NAME, RESIZABLE_TRI_SHAPE_CONSTRUCT, SAME_WORD,
     SECURITY_CHECK_COOKIE, SET_DATA_STREAM_COUNT, SET_TREE_SHADER_INSTANCE,
-    SHADER_MANAGER_PREPARE_OBJECT, SHADER_PROPERTY_TYPE, SPRINTF_S, TES_CREATE_TEXTURE_IMAGE,
-    TWO_SIDED_PROPERTY_CONSTRUCT, TWO_SIDED_SET_MODE,
+    SHADER_MANAGER_PREPARE_OBJECT, SHADER_PROPERTY_TYPE, SPRINTF_S, TWO_SIDED_PROPERTY_CONSTRUCT,
 };
 use super::layout::*;
 use super::FAMILY;
@@ -1164,8 +1162,15 @@ pub fn allocate_static_data_for_tree_type(e: &mut Engine, tree_type: Ptr<TreeTyp
             let additional = if block == 0 {
                 0
             } else {
-                e.call(ADDITIONAL_DATA_CONSTRUCT, &args![block, vertex_count])
-                    .u32()
+                typed_call!(
+                    cell_refs::FAMILY,
+                    0x0053_7bf0,
+                    cell_refs::tesland::ni_additional_geometry_data_ni_additional_geometry_data(
+                        e,
+                        block,
+                        crate::word_as(vertex_count)
+                    )
+                )
             };
             e.call(ADDITIONAL_DATA_SET_BLOCK_COUNT, &args![additional, 1u32]);
             e.call(SET_DATA_STREAM_COUNT, &args![additional, 1u32]);
@@ -1252,6 +1257,18 @@ pub fn append_and_allocate_tree_type(e: &mut Engine, tree_type: Ptr<TreeType>) {
     );
 }
 
+pub(super) fn set_lod_threshold(e: &mut Engine, property: u32) {
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0094_db80,
+        crate::ai::fields::playercharacter_write_u8_at_1a(
+            e,
+            Ptr::new(property),
+            crate::word_as(LOD_ALPHA_THRESHOLD)
+        )
+    );
+}
+
 // Typed from 006f77a0
 pub fn allocate_static_data(e: &mut Engine, world: u32) {
     let cookie = e.global::<u32>(SECURITY_COOKIE);
@@ -1289,9 +1306,17 @@ pub fn allocate_static_data(e: &mut Engine, world: u32) {
             &args![atlas, MAX_PATH, TREE_ATLAS_PATH_FORMAT, name],
         );
         let tes = e.global::<u32>(TES);
-        e.call(
-            TES_CREATE_TEXTURE_IMAGE,
-            &args![tes, atlas, TREE_ATLAS_TEXTURE, 1u32, 1u32],
+        typed_call!(
+            cell_refs::FAMILY,
+            0x0045_68c0,
+            cell_refs::tes::tes_create_texture_image(
+                e,
+                Ptr::new(tes),
+                Ptr::new(atlas),
+                Ptr::new(TREE_ATLAS_TEXTURE),
+                1u8,
+                1u8
+            )
         );
     });
     let atlas = Ptr::new(TREE_ATLAS_TEXTURE);
@@ -1314,7 +1339,11 @@ pub fn allocate_static_data(e: &mut Engine, world: u32) {
     };
     assign_scene_pointer(e, stencil, object);
     let object = held(e, stencil);
-    e.call(TWO_SIDED_SET_MODE, &args![object, 3u32]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0049_ee30,
+        crate::dispatch::forward::bgsautowater_forward_5(e, Ptr::new(object), 3u16)
+    );
     let alpha = Ptr::new(TREE_SHARED_ALPHA);
     let block = typed_call!(
         crate::crt::FAMILY,
@@ -1327,15 +1356,17 @@ pub fn allocate_static_data(e: &mut Engine, world: u32) {
         0
     };
     assign_scene_pointer(e, alpha, object);
-    for (callee, value) in [
-        (ALPHA_SET_TESTING, 1u32),
-        (ALPHA_SET_BLENDING, 0),
-        (ALPHA_SET_THRESHOLD, LOD_ALPHA_THRESHOLD),
-        (ALPHA_SET_TEST_FUNCTION, LOD_ALPHA_TEST_FUNCTION),
-    ] {
-        let object = held(e, alpha);
-        e.call(callee, &args![object, value]);
-    }
+    let object = held(e, alpha);
+    crate::scene::tree_model::set_alpha_testing(e, object, 1);
+    let object = held(e, alpha);
+    crate::scene::tree_model::set_alpha_blending(e, object, 0);
+    let object = held(e, alpha);
+    set_lod_threshold(e, object);
+    let object = held(e, alpha);
+    e.call(
+        ALPHA_SET_TEST_FUNCTION,
+        &args![object, LOD_ALPHA_TEST_FUNCTION],
+    );
     e.call(SECURITY_CHECK_COOKIE, &args![cookie]);
 }
 

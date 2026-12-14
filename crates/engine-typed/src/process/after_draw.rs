@@ -42,12 +42,9 @@ const TEMP_WHO_DETECTS_ME_LIST: u32 = 0x26c;
 /// the list's append (`005ae3d0`, `(list, &item)`) and clear (`00470470`).
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
-const DETECTION_STATE_CONSTRUCTOR: u32 = 0x0066_e590;
-const DETECTION_STATE_COPY: u32 = 0x008d_6fc0;
 const LIST_APPEND: u32 = 0x005a_e3d0;
 /// The actor's slot of its package of type 0x12 (+0x428) and the package's flag store (`008f6630`).
 const SLOT_PACKAGE_0X12: u32 = 0x428;
-const PACKAGE_FLAG: u32 = 0x008f_6630;
 
 /// The process array (the lists' +4), a level's head and tail and the object at an index.
 fn array_at(this: Ptr) -> Ptr {
@@ -164,7 +161,12 @@ fn new_detection_state(e: &mut Engine) -> u32 {
     if block == 0 {
         0
     } else {
-        e.call(DETECTION_STATE_CONSTRUCTOR, &args![block]).u32()
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0066_e590,
+            crate::forms::actorcause::fn_0066e590(e, crate::word_as(block))
+        )
+        .addr()
     }
 }
 
@@ -194,7 +196,15 @@ fn merge_list(e: &mut Engine, this: Ptr, from: u32, into: u32, which: u32) -> bo
             let list = e.mem.u32(this.addr() + into);
             list_append(e, list, target);
         }
-        e.call(DETECTION_STATE_COPY, &args![target, source]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x008d_6fc0,
+            crate::ai::process_actions::highprocess_update_time_stamp_value(
+                e,
+                crate::word_as(target),
+                crate::word_as(source)
+            )
+        );
         merged = true;
         e.call(OPERATOR_DELETE, &args![source]);
         node = list_next(e, node);
@@ -219,7 +229,11 @@ pub fn merge_detection_lists(e: &mut Engine, this: Ptr, owner: Ptr) {
     if merged {
         let package = e.vcall(owner.addr(), SLOT_PACKAGE_0X12, &args![]).u32();
         if package != 0 {
-            e.call(PACKAGE_FLAG, &args![package, 1u32]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x008f_6630,
+                crate::ai::fields::highprocess_write_u8_at_c5(e, crate::word_as(package), 1u8)
+            );
         }
     }
     merge_list(e, this, TEMP_WHO_DETECTS_ME_LIST, WHO_DETECTS_ME_LIST, 1);
@@ -312,7 +326,11 @@ fn actor_step(e: &mut Engine, actor: u32, delta: f32) {
     {
         e.with_stack(0x10, |e, buffer| {
             let source = e.call(0x0093_1ed0, &args![actor, buffer.addr()]).u32();
-            let value = e.call(0x004a_3a20, &args![source]).u32();
+            let value = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004a_3a20,
+                crate::cell_refs::methods::bgsdecalmanager_get_shift(e, crate::word_as(source))
+            );
             let node = e.vcall(actor, SLOT_GET_NODE, &args![]).u32();
             let ragdoll = e.mem.u32(actor + 0xb0);
             e.call(0x00ca_2ad0, &args![ragdoll, node, value]);

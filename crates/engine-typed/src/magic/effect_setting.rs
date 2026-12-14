@@ -14,7 +14,7 @@
 
 use super::{effect_item_list, FAMILY};
 use crate::scene;
-use crate::{animation, crt, forms, image, multibound};
+use crate::{animation, crt, forms, game_update, image, multibound, pathing};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::{x87_load32, x87_quiet_bits, x87_store32};
@@ -97,31 +97,9 @@ const FLAGS_WITHOUT_ITEM: u32 = 0x0018_0000;
 const FLAG_PAIR_HIGH: u32 = 0x0200_0000;
 const FLAG_PAIR_LOW: u32 = 0x0400_0000;
 
-/// Component savers and loaders (`TESFullName`, `TESDescription`, `TESTexture`, `TESModel`).
-const FULL_NAME_SAVE: u32 = 0x0048_7010;
-const DESCRIPTION_SAVE: u32 = 0x0048_2cb0;
-const TEXTURE_SAVE: u32 = 0x0048_e370;
-const MODEL_SAVE: u32 = 0x0048_91d0;
-const FULL_NAME_LOAD: u32 = 0x0048_7050;
-const DESCRIPTION_LOAD: u32 = 0x0048_2d50;
 const TEXTURE_LOAD: u32 = 0x0048_e3d0;
 const MODEL_LOAD: u32 = 0x0048_92d0;
-/// `TESFile`: the form's type (`GetTESForm`), the chunk's signature (`GetTESChunk`), four bytes of
-/// chunk data (`GetChunkData`), sized chunk data (`GetChunkData_ov3`), the next chunk (bool), the
-/// chunk's size and whether the file needs an endian swap.
-const GET_TES_FORM: u32 = 0x0047_2660;
-const GET_TES_CHUNK: u32 = 0x0047_26b0;
-const GET_CHUNK_DATA: u32 = 0x0047_27f0;
 const GET_CHUNK_DATA_SIZED: u32 = 0x0047_2890;
-const NEXT_CHUNK: u32 = 0x0047_26f0;
-const CHUNK_SIZE: u32 = 0x0040_1660;
-const FILE_NEEDS_SWAP: u32 = 0x0040_1680;
-/// Whether saving needs an endian swap (no argument).
-const SAVE_NEEDS_SWAP: u32 = 0x0040_1500;
-/// The 32-bit swap in place, `cdecl(pointer, bool)`.
-const SWAP_U32: u32 = 0x0040_1080;
-/// The 16-bit swap of a value, `cdecl(value)`, the result in `AX`.
-const SWAP_U16_VALUE: u32 = 0x00ec_3bda;
 /// `__RTDynamicCast(object, vfdelta, source, target, isReference)` and the type descriptors of
 /// `TESForm`, `EffectSetting`, `TESObjectLIGH`, `TESSound` and `TESEffectShader`.
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
@@ -135,15 +113,8 @@ const WARNING: u32 = 0x005b_5e40;
 /// `BSSimpleList`: adding an item (by its address) and counting the items.
 pub(super) const LIST_ADD: u32 = 0x005a_e3d0;
 const LIST_COUNT: u32 = 0x005a_e380;
-/// `InitItem`'s first test (`thiscall`, bool: true skips it all).
-const INIT_ITEM_SKIPPED: u32 = 0x0040_13e0;
 /// Whether any bit of `mask` is set in `data.iFlags` (+0x58): `0058cba0(effect, mask)`.
 pub(super) const TEST_DATA_FLAGS: u32 = 0x0058_cba0;
-/// The full name copied into a string (`004046b0(form, out)`), the string's destructor, the string
-/// setter, and the two comparisons `StrCmp` picks from (`cdecl(text, other)`).
-const GET_FULL_NAME_COPY: u32 = 0x0040_46b0;
-const STRING_DESTROY: u32 = 0x0040_37d0;
-const SET_STRING: u32 = 0x0048_9100;
 const COMPARE_NO_CASE: u32 = 0x0040_4dc0;
 const COMPARE_CASE_SENSITIVE: u32 = 0x0040_8b20;
 /// The effect flag test `00403e60(effect, mask)` and the archetype getter.
@@ -268,7 +239,12 @@ fn reference(e: &mut Engine, getter: u32, this: Ptr<EffectSetting>) -> u32 {
 
 /// The swap of the `DATA` record when saving needs one (`00401500`).
 fn swap_data_for_save(e: &mut Engine, data: Ptr) {
-    if e.call(SAVE_NEEDS_SWAP, &[]).bool() {
+    if (typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1500,
+        crate::forms::fields::read_byte_order_flag(e)
+    ) != 0)
+    {
         typed_call!(FAMILY, 0x0040_78c0, swap_data(e, data));
     }
 }
@@ -286,10 +262,38 @@ pub fn save(e: &mut Engine, this: Ptr<EffectSetting>) {
         0x0048_55a0,
         forms::tesform::start_form(e, this.addr())
     );
-    e.call(FULL_NAME_SAVE, &args![this.byte_add(FULL_NAME)]);
-    e.call(DESCRIPTION_SAVE, &args![this.byte_add(DESCRIPTION)]);
-    e.call(TEXTURE_SAVE, &args![this.byte_add(ICON), SIG_ICON]);
-    e.call(MODEL_SAVE, &args![this.byte_add(MODEL), SIG_MODL, SIG_MODT]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0048_7010,
+        crate::forms::methods::tes_full_name_save(e, crate::word_as(this.byte_add(FULL_NAME)))
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0048_2cb0,
+        crate::forms::operations::tes_description_save(
+            e,
+            crate::word_as(this.byte_add(DESCRIPTION))
+        )
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0048_e370,
+        crate::forms::methods::tes_texture_save(
+            e,
+            crate::word_as(this.byte_add(ICON)),
+            crate::word_as(SIG_ICON)
+        )
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0048_91d0,
+        crate::forms::components::tes_model_save(
+            e,
+            crate::word_as(this.byte_add(MODEL)),
+            crate::word_as(SIG_MODL),
+            crate::word_as(SIG_MODT)
+        )
+    );
     let fields = [
         EffectSetting::pCastSound,
         EffectSetting::pBoltSound,
@@ -341,7 +345,11 @@ pub fn save(e: &mut Engine, this: Ptr<EffectSetting>) {
 
 /// The 32-bit swap of the word at `at` (`00401080` with false).
 fn swap_word(e: &mut Engine, at: Ptr) {
-    e.call(SWAP_U32, &args![at, false]);
+    typed_call!(
+        crt::FAMILY,
+        0x0040_1080,
+        crt::game_wrappers::swap_word_in_place(e, at, 0u32)
+    );
 }
 
 // Typed from 004078c0
@@ -363,7 +371,12 @@ pub fn swap_data(e: &mut Engine, this: Ptr) {
 /// stored back. The second word (a `bool`) is not read.
 pub fn swap_half(e: &mut Engine, value: Ptr, _unused: u32) {
     let old = e.mem.u16(value.addr());
-    let swapped = e.call(SWAP_U16_VALUE, &args![u32::from(old)]).u16();
+    let swapped = engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_3bda,
+        crate::dispatch::methods::get_shift_2(e, u32::from(old))
+    ))
+    .u16();
     e.mem.set_u16(value.addr(), swapped);
 }
 
@@ -372,8 +385,21 @@ fn load_counter_effect(e: &mut Engine, this: Ptr<EffectSetting>, file: Ptr) {
     e.with_stack(8, |e, locals| {
         let id_at = locals;
         let effect_at = locals.byte_add(4);
-        e.call(GET_CHUNK_DATA, &args![file, id_at]);
-        if e.call(FILE_NEEDS_SWAP, &args![file]).bool() {
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0047_27f0,
+            crate::forms::operations::tes_file_get_chunk_data(
+                e,
+                crate::word_as(file),
+                crate::word_as(id_at)
+            )
+        );
+        if (typed_call!(
+            crate::forms::FAMILY,
+            0x0040_1680,
+            crate::forms::lifecycle::tes_file_get_b_must_endian_convert(e, crate::word_as(file))
+        ) != 0)
+        {
             swap_word(e, id_at);
         }
         add_compile_index(e, id_at.addr(), file.addr());
@@ -408,7 +434,12 @@ fn load_counter_effect(e: &mut Engine, this: Ptr<EffectSetting>, file: Ptr) {
 /// needs it, flag 0x200000 cleared), `DESC`, `OBND` (slot 0xe0), `ICON`, `MODL` or `MODT`, and
 /// `FULL` (the components' loaders, each given the component or null). True.
 pub fn load(e: &mut Engine, this: Ptr<EffectSetting>, file: Ptr) -> bool {
-    if e.call(GET_TES_FORM, &args![file]).u32() != FORM_TYPE {
+    if typed_call!(
+        crate::forms::FAMILY,
+        0x0047_2660,
+        crate::forms::operations::tes_file_get_tes_form(e, crate::word_as(file))
+    ) != FORM_TYPE
+    {
         return false;
     }
     typed_call!(
@@ -417,14 +448,25 @@ pub fn load(e: &mut Engine, this: Ptr<EffectSetting>, file: Ptr) -> bool {
         forms::tesform::load_form(e, this.addr(), file.addr())
     );
     loop {
-        let chunk = e.call(GET_TES_CHUNK, &args![file]).u32();
+        let chunk = typed_call!(
+            crate::forms::FAMILY,
+            0x0047_26b0,
+            crate::forms::operations::tes_file_get_tes_chunk(e, crate::word_as(file))
+        );
         if chunk == 0 {
             break;
         }
         match chunk {
             SIG_ESCE => load_counter_effect(e, this, file),
             SIG_EDID => {
-                let size = e.call(CHUNK_SIZE, &args![file]).u32();
+                let size = typed_call!(
+                    crate::forms::FAMILY,
+                    0x0040_1660,
+                    crate::forms::records::get_tes_file_m_actual_chunk_size(
+                        e,
+                        crate::word_as(file)
+                    )
+                );
                 e.with_stack(size, |e, buffer| {
                     e.call(GET_CHUNK_DATA_SIZED, &args![file, buffer, 0x200u32]);
                     e.vcall(this.addr(), SLOT_SET_EDITOR_ID, &args![buffer]);
@@ -439,7 +481,15 @@ pub fn load(e: &mut Engine, this: Ptr<EffectSetting>, file: Ptr) -> bool {
                 );
                 e.set(this, EffectSetting::fSpeed, 1.0);
                 e.call(GET_CHUNK_DATA_SIZED, &args![file, data, DATA_SIZE]);
-                if e.call(FILE_NEEDS_SWAP, &args![file]).bool() {
+                if (typed_call!(
+                    crate::forms::FAMILY,
+                    0x0040_1680,
+                    crate::forms::lifecycle::tes_file_get_b_must_endian_convert(
+                        e,
+                        crate::word_as(file)
+                    )
+                ) != 0)
+                {
                     typed_call!(FAMILY, 0x0040_78c0, swap_data(e, data));
                 }
                 typed_call!(
@@ -449,7 +499,15 @@ pub fn load(e: &mut Engine, this: Ptr<EffectSetting>, file: Ptr) -> bool {
                 );
             }
             SIG_DESC => {
-                e.call(DESCRIPTION_LOAD, &args![component(this, DESCRIPTION), file]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0048_2d50,
+                    crate::forms::methods::tes_description_load_description_data(
+                        e,
+                        crate::word_as(component(this, DESCRIPTION)),
+                        crate::word_as(file)
+                    )
+                );
             }
             SIG_OBND => {
                 e.vcall(this.addr(), SLOT_LOAD_BOUNDS, &args![file]);
@@ -461,11 +519,23 @@ pub fn load(e: &mut Engine, this: Ptr<EffectSetting>, file: Ptr) -> bool {
                 e.call(MODEL_LOAD, &args![component(this, MODEL), file]);
             }
             SIG_FULL => {
-                e.call(FULL_NAME_LOAD, &args![component(this, FULL_NAME), file]);
+                typed_call!(
+                    forms::FAMILY,
+                    0x0048_7050,
+                    forms::form_components::load_full_name(
+                        e,
+                        component(this, FULL_NAME).addr(),
+                        file.addr()
+                    )
+                );
             }
             _ => {}
         }
-        if !e.call(NEXT_CHUNK, &args![file]).bool() {
+        if !typed_call!(
+            crate::forms::FAMILY,
+            0x0047_26f0,
+            crate::forms::components::tes_file_next_chunk(e, crate::word_as(file))
+        ) {
             break;
         }
     }
@@ -525,7 +595,11 @@ fn resolve_reference(
 /// none); then the light, the cast, bolt, hit and area sounds and the effect and enchant shaders
 /// (each looked up, cast and set, with its warning); then `00484ab0(effect, true)`.
 pub fn init_item(e: &mut Engine, this: Ptr<EffectSetting>) {
-    if e.call(INIT_ITEM_SKIPPED, &args![this]).bool() {
+    if typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_13e0,
+        crate::dispatch::form_words::flag_8(e, this.cast())
+    ) {
         return;
     }
     if !typed_call!(
@@ -700,13 +774,36 @@ pub fn counter_effect_count(e: &mut Engine, this: Ptr<EffectSetting>) -> i32 {
 /// (`004037d0`), and when they differ the name set on the `TESFullName` component (`00489100`).
 pub fn set_full_name(e: &mut Engine, this: Ptr<EffectSetting>, name: Ptr) {
     let differs = e.with_stack(8, |e, copy| {
-        let returned = Ptr::new(e.call(GET_FULL_NAME_COPY, &args![this, copy]).u32());
+        let returned = Ptr::new(
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0040_46b0,
+                crate::magic::operations::effectitem_query_offset(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(copy)
+                )
+            )
+            .addr(),
+        );
         let result = typed_call!(FAMILY, 0x0040_8a80, str_cmp(e, returned, name, true));
-        e.call(STRING_DESTROY, &args![copy]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_37d0,
+            crate::magic::lifecycle::destruct(e, crate::word_as(copy))
+        );
         result
     });
     if differs != 0 {
-        e.call(SET_STRING, &args![this.byte_add(FULL_NAME), name]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0048_9100,
+            crate::forms::lifecycle::tessoundfile_set_sound_file(
+                e,
+                crate::word_as(this.byte_add(FULL_NAME)),
+                crate::word_as(name)
+            )
+        );
     }
 }
 
@@ -923,7 +1020,11 @@ pub fn is_effect_queued(e: &mut Engine, this: Ptr<EffectSetting>) -> bool {
 /// The name of the effect's archetype (`thiscall(effect)`): the archetype (`00810fd0`), then
 /// [`archetype_name_of`].
 pub fn archetype_name(e: &mut Engine, this: Ptr<EffectSetting>) -> Ptr {
-    let archetype = e.call(GET_ARCHETYPE, &args![this]).u32();
+    let archetype = typed_call!(
+        crate::magic::FAMILY,
+        0x0081_0fd0,
+        crate::magic::magic_ball_projectile::fn_00810fd0(e, crate::word_as(this))
+    );
     typed_call!(FAMILY, 0x0040_8a60, archetype_name_of(e, archetype))
 }
 
@@ -964,10 +1065,233 @@ pub fn str_cmp(e: &mut Engine, this: Ptr, other: Ptr, flag: bool) -> i32 {
     }
 }
 
+/// `__RTDynamicCast`'s type descriptors `.?AVTESForm@@` and `.?AVEffectSetting@@`.
+const TYPE_TES_FORM: u32 = 0x0118_3028;
+const TYPE_EFFECT_SETTING: u32 = 0x0118_37c4;
+/// The `TESDataHandler` singleton's pointer and `TESDataHandler::GetNextID` (Xbox PDB, `thiscall`,
+/// no stack word).
+const DATA_HANDLER: u32 = 0x011c_3f2c;
+/// The form's vtable slot that takes the new id and a flag (`thiscall(id, flag)`), and the flag.
+const SLOT_SET_ID: u32 = 0x128;
+const SET_ID_FLAG: u32 = 1;
+/// The fields of `data_90`: two floats and a word.
+const FLOAT_90: u32 = 0x90;
+const FLOAT_94: u32 = 0x94;
+const WORD_98: u32 = 0x98;
+
+/// `thiscall` getter on `source` (its word in `EAX`) handed to the setter on `this`, both by
+/// address.
+fn copy_word(e: &mut Engine, this: Ptr<EffectSetting>, source: u32, getter: u32, setter: u32) {
+    let word = e.call(getter, &args![source]).u32();
+    e.call(setter, &args![this, word]);
+}
+
+/// `thiscall` getter on `source` (its float in `ST0`), stored as a float stack word (`FSTP dword
+/// [ESP]`), as its bits.
+fn float_of(e: &mut Engine, source: u32, getter: u32) -> u32 {
+    let value = e.call(getter, &args![source]).f64();
+    x87_store32(value)
+}
+
+// Typed from 00407600
+/// `EffectSetting`'s `Copy` slot (+0x108 of its vtable `01012834`; `thiscall`, `RET 4`): when
+/// `source` casts from `TESForm` to `EffectSetting`, `TESForm::CopyAllComponents` from `source`,
+/// then each field through a getter on the cast source and a setter on `this`, in the exe's order;
+/// last, when `this` is not temporary (`004077c0`) and its id (`0084e3a0`) is 0, a new id from the
+/// data handler through `this`'s slot +0x128 with the flag 1.
+pub fn copy_from(e: &mut Engine, this: Ptr<EffectSetting>, source: Ptr) {
+    let setting = typed_call!(
+        crt::FAMILY,
+        0x00ec_43fb,
+        crt::rtti::rt_dyn_cast(e, source.addr(), 0, TYPE_TES_FORM, TYPE_EFFECT_SETTING, 0)
+    );
+    if setting == 0 {
+        return;
+    }
+    typed_call!(
+        forms::FAMILY,
+        0x0048_51b0,
+        forms::tesform::copy_all_components(e, this.addr(), source.addr())
+    );
+    copy_word(e, this, setting, 0x0062_86d0, 0x005a_8060);
+    let value = float_of(e, setting, 0x0063_9b20);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x004e_e4b0,
+        crate::dispatch::decal_node::set_property_float(
+            e,
+            crate::word_as(this),
+            crate::word_as(value)
+        )
+    );
+    copy_word(e, this, setting, 0x0058_6150, 0x0081_0570);
+    let word = typed_call!(
+        multibound::FAMILY,
+        0x0070_ec90,
+        multibound::getters::word_at_64(e, Ptr::new(setting))
+    );
+    typed_call!(
+        crate::ai::FAMILY,
+        0x008d_8500,
+        crate::ai::fields::middle_high_process_set_acquire_object(
+            e,
+            crate::word_as(this),
+            crate::word_as(word)
+        )
+    );
+    let word = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, setting));
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0040_7800,
+        crate::ai::fields::middle_high_process_set_saved_acquire_object(
+            e,
+            crate::word_as(this),
+            crate::word_as(word)
+        )
+    );
+    let heading = typed_call!(
+        pathing::FAMILY,
+        0x006c_a4e0,
+        pathing::builder_accessors::initial_heading(e, setting)
+    );
+    let value = f32::from_bits(x87_store32(f64::from(heading)));
+    typed_call!(FAMILY, 0x0040_7860, set_float_90(e, this, value));
+    let value = f32::from_bits(float_of(e, setting, 0x0064_4930));
+    typed_call!(FAMILY, 0x0040_7880, set_float_94(e, this, value));
+    let value = f32::from_bits(float_of(e, setting, 0x009b_0bd0));
+    typed_call!(
+        pathing::FAMILY,
+        0x006d_3b00,
+        pathing::pathfind_request_fields::set_target_radius(e, Ptr::new(this.addr()), value)
+    );
+    let word = typed_call!(
+        crate::magic::FAMILY,
+        0x0081_0fd0,
+        crate::magic::magic_ball_projectile::fn_00810fd0(e, crate::word_as(setting))
+    );
+    typed_call!(FAMILY, 0x0040_78a0, set_word_98(e, this, word));
+    copy_word(e, this, setting, 0x005f_5f80, 0x009e_3360);
+    copy_word(e, this, setting, 0x004f_d380, 0x0057_bd60);
+    let word = typed_call!(FAMILY, 0x0040_7820, effect_shader(e, Ptr::new(setting)));
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0044_2a80,
+        crate::cell_refs::fields::modelloader_write_u32_at_78(
+            e,
+            crate::word_as(this),
+            crate::word_as(word)
+        )
+    );
+    let word = typed_call!(FAMILY, 0x0040_7840, enchant_effect(e, Ptr::new(setting)));
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_ebd0,
+        crate::forms::fields::bgstalkingactivator_write_u32_at_7c(
+            e,
+            crate::word_as(this),
+            crate::word_as(word)
+        )
+    );
+    copy_word(e, this, setting, 0x004f_b070, 0x008a_c890);
+    copy_word(e, this, setting, 0x004f_d3c0, 0x004f_b090);
+    let word = typed_call!(
+        multibound::FAMILY,
+        0x004f_d3e0,
+        multibound::getters::world_space(e, Ptr::new(setting))
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0085_7230,
+        crate::forms::records::set_tes_save_load_game_m_p_currently_saving_form_header(
+            e,
+            crate::word_as(this),
+            crate::word_as(word)
+        )
+    );
+    copy_word(e, this, setting, 0x008c_e390, 0x008c_c6d0);
+    let counter_effects = typed_call!(
+        FAMILY,
+        0x0040_77e0,
+        counter_effects_of(e, Ptr::new(setting))
+    );
+    typed_call!(
+        FAMILY,
+        0x0040_8600,
+        set_counter_effects(e, this, counter_effects)
+    );
+    if typed_call!(
+        game_update::FAMILY,
+        0x0040_77c0,
+        game_update::changes::form_temporary(e, this.addr())
+    ) {
+        return;
+    }
+    if typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this.addr())) != 0 {
+        return;
+    }
+    let handler = e.mem.u32(DATA_HANDLER);
+    let id = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0046_9800,
+        crate::forms::file_records::tes_data_handler_get_next_id(e, crate::word_as(handler))
+    );
+    e.vcall(this.addr(), SLOT_SET_ID, &args![id, SET_ID_FLAG]);
+}
+
+// Typed from 004077e0
+/// `thiscall`: the address of the counter effects' list (+0xa0).
+pub fn counter_effects_of(_e: &mut Engine, this: Ptr<EffectSetting>) -> Ptr {
+    Ptr::new(this.addr().wrapping_add(COUNTER_EFFECTS))
+}
+
+// Typed from 00407820
+/// `thiscall`: the effect shader's word (+0x78).
+pub fn effect_shader(e: &mut Engine, this: Ptr<EffectSetting>) -> u32 {
+    e.get(this, EffectSetting::pEffectShader)
+}
+
+// Typed from 00407840
+/// `thiscall`: the enchant effect's word (+0x7c).
+pub fn enchant_effect(e: &mut Engine, this: Ptr<EffectSetting>) -> u32 {
+    e.get(this, EffectSetting::pEnchantEffect)
+}
+
+// Typed from 00407860
+/// `thiscall(value)`: the float at +0x90, copied through the x87 stack (a signalling NaN is stored
+/// quiet).
+pub fn set_float_90(e: &mut Engine, this: Ptr<EffectSetting>, value: f32) {
+    e.mem.set_u32(
+        this.addr().wrapping_add(FLOAT_90),
+        x87_quiet_bits(value.to_bits()),
+    );
+}
+
+// Typed from 00407880
+/// `thiscall(value)`: the float at +0x94, copied through the x87 stack.
+pub fn set_float_94(e: &mut Engine, this: Ptr<EffectSetting>, value: f32) {
+    e.mem.set_u32(
+        this.addr().wrapping_add(FLOAT_94),
+        x87_quiet_bits(value.to_bits()),
+    );
+}
+
+// Typed from 004078a0
+/// `thiscall(word)`: the word at +0x98.
+pub fn set_word_98(e: &mut Engine, this: Ptr<EffectSetting>, word: u32) {
+    e.mem.set_u32(this.addr().wrapping_add(WORD_98), word);
+}
+
 /// The unit's functions, by exe address.
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x0040_7300, save(Ptr<EffectSetting>)),
+        entry!(0x0040_7600, copy_from(Ptr<EffectSetting>, Ptr)),
+        entry!(0x0040_77e0, counter_effects_of(Ptr<EffectSetting>) -> Ptr),
+        entry!(0x0040_7820, effect_shader(Ptr<EffectSetting>) -> u32),
+        entry!(0x0040_7840, enchant_effect(Ptr<EffectSetting>) -> u32),
+        entry!(0x0040_7860, set_float_90(Ptr<EffectSetting>, f32)),
+        entry!(0x0040_7880, set_float_94(Ptr<EffectSetting>, f32)),
+        entry!(0x0040_78a0, set_word_98(Ptr<EffectSetting>, u32)),
         entry!(0x0040_78c0, swap_data(Ptr)),
         entry!(0x0040_7a90, swap_half(Ptr, u32)),
         entry!(0x0040_7ac0, load(Ptr<EffectSetting>, Ptr) -> bool),

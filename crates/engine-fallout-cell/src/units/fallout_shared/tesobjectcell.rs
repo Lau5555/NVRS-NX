@@ -693,7 +693,7 @@ pub fn tes_object_cell_tes_object_cell(
 /// `fn_00541810`, then frees the cell when bit 0 of `flags` is set.
 /// Returns `this`.
 pub fn fn_005417e0(e: &mut Engine, this: Ptr<TESObjectCELL>, flags: u32) -> Ptr<TESObjectCELL> {
-    fn_00541810(e, this);
+    e.call(0x0054_1810, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }
@@ -723,7 +723,7 @@ pub fn fn_00541810(e: &mut Engine, this: Ptr<TESObjectCELL>) {
         }
         let nav_meshes = e.get(this, TESObjectCELL::pNavMeshes);
         if !nav_meshes.is_null() {
-            fn_00541a30(e, nav_meshes, 1);
+            e.call(0x0054_1a30, &engine_core::args![nav_meshes, 1u32]);
             e.set(this, TESObjectCELL::pNavMeshes, Ptr::NULL);
         }
         let region_list: Ptr = e
@@ -746,7 +746,7 @@ pub fn fn_00541810(e: &mut Engine, this: Ptr<TESObjectCELL>) {
     }
     e.call(CELL_CLEAR_REFERENCES, &args![this]);
     e.call(CELL_ERASE, &args![this]);
-    fn_00541b00(e, this);
+    e.call(0x0054_1b00, &engine_core::args![this]);
     // Members are destroyed in the reverse order of the constructor.
     for slot in [
         TESObjectCELL::spPortalGraph,
@@ -777,7 +777,7 @@ pub fn fn_00541810(e: &mut Engine, this: Ptr<TESObjectCELL>) {
 /// `fn_00541a60`, then frees the array when bit 0 of `flags` is set.
 /// Returns `this`.
 pub fn fn_00541a30(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00541a60(e, this);
+    e.call(0x0054_1a60, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }
@@ -867,7 +867,7 @@ pub fn fn_00541c00(e: &mut Engine) {
     let object = e.global::<u32>(STATIC_OBJECT);
     if object != 0 {
         let pointer = slot_get(e, Ptr::new(STATIC_POINTER_SLOT));
-        let value = fn_00541c80(e, pointer);
+        let value = e.call(0x0054_1c80, &engine_core::args![pointer]).u32();
         e.call(
             STATIC_RELEASE_HELPER,
             &args![e.global::<u32>(STATIC_OBJECT), value],
@@ -881,7 +881,7 @@ pub fn fn_00541c00(e: &mut Engine) {
         e.set_global(STATIC_OBJECT, 0u32);
     }
     slot_assign(e, Ptr::new(STATIC_POINTER_SLOT), Ptr::NULL);
-    fn_00541cd0(e);
+    e.call(0x0054_1cd0, &[]);
 }
 
 // Translated from 00541c80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -890,7 +890,7 @@ pub fn fn_00541c80(e: &mut Engine, object: Ptr) -> u32 {
     if object.is_null() {
         0
     } else {
-        fn_00541cb0(e, object)
+        e.call(0x0054_1cb0, &engine_core::args![object]).u32()
     }
 }
 
@@ -1043,7 +1043,7 @@ pub fn tes_object_cell_save_edit(e: &mut Engine, this: Ptr<TESObjectCELL>, file:
     e.vcall(this.addr(), 0x2c, &[]);
     e.call(FILE_ADD_FORM, &args![file, this]);
     start_cell_group(e, this, file);
-    tes_object_cell_save_references(e, this, file);
+    e.inline_helper().call(0x0054_2040, &args![this, file]);
     true
 }
 
@@ -1308,7 +1308,10 @@ pub(crate) fn load_cell_flags(
         e.call(CELL_SET_WATER_HEIGHT, &args![this, height]);
     }
     let loader = e.global::<u32>(LOADER_STATE_POINTER);
-    if fn_00542d20(e, Ptr::new(loader)) == 0 {
+    if e.call(0x0054_2d20, &engine_core::args![Ptr::<()>::new(loader)])
+        .u8()
+        == 0
+    {
         let flags = e.get(this, TESObjectCELL::cCellFlags);
         e.set(this, TESObjectCELL::cCellFlags, flags & 0xbf);
     }
@@ -1840,7 +1843,9 @@ pub fn tes_object_cell_copy(e: &mut Engine, this: Ptr<TESObjectCELL>, source: Pt
     let data = e.get(this, TESObjectCELL::pCellData);
     e.call(DEALLOCATE, &args![data]);
     e.set(this, TESObjectCELL::pCellData, Ptr::NULL);
-    let flags = fn_00543c30(e, source_cell.cast());
+    let flags = e
+        .call(0x0054_3c30, &engine_core::args![source_cell.cast::<()>()])
+        .u8();
     e.call(CELL_SET_CELL_FLAGS, &args![this, flags as u32]);
     let height = e
         .mem
@@ -1903,7 +1908,10 @@ pub fn fn_00543c50(e: &mut Engine, this: Ptr<TESObjectCELL>, other: Ptr) -> bool
     {
         return true;
     }
-    if fn_00543c30(e, this) as i8 != fn_00543c30(e, other_cell.cast()) as i8 {
+    if e.call(0x0054_3c30, &engine_core::args![this]).u8() as i8
+        != e.call(0x0054_3c30, &engine_core::args![other_cell.cast::<()>()])
+            .u8() as i8
+    {
         return true;
     }
     let other_inheritance = e.call(CELL_GET_INHERITANCE_FLAGS, &args![other_cell]).u32();
@@ -2001,8 +2009,21 @@ pub fn fn_00543df0(
                 && e.call(FORM_ID_IN_WORLD_SPACE, &args![world, label]).bool()
                 && (with_children != 0 || persistent_flag(e, cell))
         }
-        2 | 4 => !persistent_flag(e, cell) && with_children != 0 && label == fn_005441b0(e, this),
-        3 | 5 => !persistent_flag(e, cell) && label == fn_00544210(e, this),
+        2 | 4 => {
+            !persistent_flag(e, cell)
+                && with_children != 0
+                && label
+                    == e.inline_helper()
+                        .call(0x0054_41b0, &engine_core::args![this])
+                        .u32()
+        }
+        3 | 5 => {
+            !persistent_flag(e, cell)
+                && label
+                    == e.inline_helper()
+                        .call(0x0054_4210, &engine_core::args![this])
+                        .u32()
+        }
         _ => false,
     }
 }
@@ -2158,7 +2179,8 @@ pub fn tes_object_cell_set_temp_public(e: &mut Engine, this: Ptr<TESObjectCELL>,
 /// Whether cell flag 0x20 (`00502180`) or cell flag 0x40 (`fn_00544420`) is
 /// set.
 pub fn fn_005443e0(e: &mut Engine, this: Ptr<TESObjectCELL>) -> bool {
-    e.call(CELL_FLAG_20, &args![this]).bool() || fn_00544420(e, this)
+    e.call(CELL_FLAG_20, &args![this]).bool()
+        || e.call(0x0054_4420, &engine_core::args![this]).bool()
 }
 
 // Translated from 00544420 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2523,7 +2545,10 @@ pub(crate) fn interior_word(
     field: Field<InteriorData, u32>,
     template_accessor: u32,
 ) -> u32 {
-    let data: Ptr<InteriorData> = fn_00544600(e, this).cast();
+    let data: Ptr<InteriorData> = e
+        .call(0x0054_4600, &engine_core::args![this])
+        .ptr::<()>()
+        .cast();
     if data.is_null() {
         return 0;
     }
@@ -2543,7 +2568,10 @@ pub(crate) fn interior_float(
     template_accessor: u32,
     missing: f32,
 ) -> f32 {
-    let data: Ptr<InteriorData> = fn_00544600(e, this).cast();
+    let data: Ptr<InteriorData> = e
+        .call(0x0054_4600, &engine_core::args![this])
+        .ptr::<()>()
+        .cast();
     if data.is_null() {
         return missing;
     }
@@ -2905,7 +2933,7 @@ pub fn fn_00545030(e: &mut Engine, this: Ptr<TESObjectCELL>) {
     }
     let loaded = loaded_data(e, this);
     if !loaded.is_null() {
-        fn_005451d0(e, loaded, 1);
+        e.call(0x0054_51d0, &engine_core::args![loaded, 1u32]);
     }
     e.set(this, TESObjectCELL::pLoadedData, Ptr::NULL);
 }
@@ -2915,7 +2943,7 @@ pub fn fn_00545030(e: &mut Engine, this: Ptr<TESObjectCELL>) {
 /// (`fn_00545200`) and frees the block when bit 0 of `flags` is set.
 /// Returns `this`.
 pub fn fn_005451d0(e: &mut Engine, this: Ptr<LoadedCellData>, flags: u32) -> Ptr<LoadedCellData> {
-    fn_00545200(e, this);
+    e.call(0x0054_5200, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }
@@ -3050,8 +3078,8 @@ pub fn fn_005453b0(e: &mut Engine, this: Ptr<TESObjectCELL>, reference: Ptr<TESO
         .call(REFERENCE_EMITTANCE_SOURCE, &args![reference])
         .ptr::<()>();
     if source.is_null() {
-        let owner = Ptr::new(e.global::<u32>(EMITTANCE_FALLBACK_OWNER_POINTER));
-        source = fn_005454d0(e, owner);
+        let owner: Ptr = Ptr::new(e.global::<u32>(EMITTANCE_FALLBACK_OWNER_POINTER));
+        source = e.call(0x0054_54d0, &engine_core::args![owner]).ptr();
     }
     if source.is_null() {
         return;
@@ -3498,8 +3526,8 @@ pub(crate) fn attach_child(e: &mut Engine, parent: Ptr, child: Ptr) {
 /// What `Load3D` does to a new node before it gets its flag: the two flag
 /// setters, in this order.
 pub(crate) fn prepare_node(e: &mut Engine, node: Ptr) {
-    fn_00546780(e, node, 1);
-    fn_005467c0(e, node, true);
+    e.inline_helper().call(0x0054_6780, &args![node, 1u8]);
+    e.call(0x0054_67c0, &engine_core::args![node, true]);
 }
 
 // Translated from 00545a30 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3635,8 +3663,8 @@ pub fn tes_object_cell_load_3d(e: &mut Engine, this: Ptr<TESObjectCELL>) -> Ptr 
         root = new_ni_node(e);
         e.call(NODE_SET_TRANSLATION, &args![root, ZERO_VECTOR]);
         e.call(NODE_SET_ROTATION, &args![root, IDENTITY_MATRIX]);
-        fn_005467c0(e, root, true);
-        fn_00546780(e, root, 1);
+        e.call(0x0054_67c0, &engine_core::args![root, true]);
+        e.inline_helper().call(0x0054_6780, &args![root, 1u8]);
         // Child 0.
         let node = new_ni_node(e);
         prepare_node(e, node);
@@ -3646,7 +3674,7 @@ pub fn tes_object_cell_load_3d(e: &mut Engine, this: Ptr<TESObjectCELL>) -> Ptr 
         // Child 1, the parent of the two markers.
         let parent = new_ni_node(e);
         prepare_node(e, parent);
-        fn_005468b0(e, parent, true);
+        e.call(0x0054_68b0, &engine_core::args![parent, true]);
         let flag = fn_005468f0(e, 1);
         e.call(NODE_SET_FLAG, &args![parent, flag]);
         attach_child(e, root, parent);
@@ -3676,7 +3704,7 @@ pub fn tes_object_cell_load_3d(e: &mut Engine, this: Ptr<TESObjectCELL>) -> Ptr 
                 e.call(MULTI_BOUND_NODE_CONSTRUCT, &args![block])
                     .ptr::<()>()
             };
-            fn_005468d0(e, node, 1);
+            e.call(0x0054_68d0, &engine_core::args![node, 1u32]);
             let block = e.call(NODE_ALLOCATE, &args![0x10u32]).ptr::<()>();
             let bound = if block.is_null() {
                 Ptr::NULL
@@ -3727,15 +3755,21 @@ pub fn tes_object_cell_load_3d(e: &mut Engine, this: Ptr<TESObjectCELL>) -> Ptr 
         if !e.call(LOADER_FLAG_244_2, &args![loader]).bool() {
             let previous = e.call(GAME_LOADER_FLAG_SETTER, &args![loader, 0u32]).u8();
             e.call(SAVE_LOAD_CELL, &args![loader, this]);
-            if !fn_00546950(e, Ptr::new(loader)) {
+            if !e
+                .call(0x0054_6950, &engine_core::args![Ptr::<()>::new(loader)])
+                .bool()
+            {
                 e.call(LOADER_AFTER_LOAD, &args![loader, 0u32]);
             }
             e.call(GAME_LOADER_FLAG_SETTER, &args![loader, previous]);
         }
         e.call(CELL_SET_STATE, &args![this, 3u32]);
     }
-    let graph = fn_00545b30(e, this);
-    if fn_00546930(e, graph).is_null() {
+    let graph: Ptr = e.call(0x0054_5b30, &engine_core::args![this]).ptr();
+    if e.call(0x0054_6930, &engine_core::args![graph])
+        .ptr::<()>()
+        .is_null()
+    {
         let geometry = new_ni_node(e);
         e.with_stack(4, |e, name| {
             let name = e
@@ -3744,7 +3778,7 @@ pub fn tes_object_cell_load_3d(e: &mut Engine, this: Ptr<TESObjectCELL>) -> Ptr 
             e.call(NODE_SET_NAME, &args![geometry, name]);
             e.call(FIXED_STRING_DESTRUCT, &args![name]);
         });
-        fn_00546910(e, graph, geometry);
+        e.call(0x0054_6910, &engine_core::args![graph, geometry]);
     }
     e.call(SCOPE_LEAVE, &args![scope]);
     e.mem.free(scope.addr());
@@ -3854,14 +3888,14 @@ pub fn fn_00546970(e: &mut Engine, this: Ptr<TESObjectCELL>) {
     let extra = e.call(EXTRA_LIST_GET_TYPE_1, &args![list]).ptr::<()>();
     let object: u32 = e.global(STATIC_OBJECT);
     if !extra.is_null() && object != 0 {
-        let value = fn_00541c80(e, extra);
+        let value = e.call(0x0054_1c80, &engine_core::args![extra]).u32();
         e.call(STATIC_RELEASE_HELPER, &args![object, value]);
     }
     e.call(CELL_SET_STATE, &args![this, 1u32]);
-    fn_00545030(e, this);
+    e.inline_helper().call(0x0054_5030, &args![this]);
     e.call(EXTRA_LIST_RESET_TYPE_1, &args![list, 0u32]);
-    fn_00546a00(e, this);
-    fn_00546a20(e, this);
+    e.call(0x0054_6a00, &engine_core::args![this]);
+    e.call(0x0054_6a20, &engine_core::args![this]);
     e.call(CELL_SET_STATE, &args![this, 0u32]);
     e.set(this, TESObjectCELL::bCellDetached, false);
 }
@@ -3886,8 +3920,8 @@ pub fn tes_object_cell_get_owner(e: &mut Engine, this: Ptr<TESObjectCELL>) -> u3
     let list = e.call(CELL_EXTRA_DATA_LIST, &args![this]).ptr::<()>();
     let mut owner = e.call(EXTRA_LIST_GET_OWNER, &args![list]).u32();
     if owner == 0 {
-        let candidate = fn_00546c20(e, this);
-        if candidate != 0 && candidate != fn_00546a90(e) {
+        let candidate = e.call(0x0054_6c20, &engine_core::args![this]).u32();
+        if candidate != 0 && candidate != e.call(0x0054_6a90, &[]).u32() {
             owner = e.call(WORD_AT_18, &args![candidate]).u32();
         }
     }
@@ -3989,7 +4023,7 @@ pub fn fn_00546c70(e: &mut Engine, this: Ptr<TESObjectCELL>) {
     let time = e
         .call(DETACH_TIME_SOURCE, &args![DETACH_TIME_SOURCE_OBJECT])
         .u32();
-    fn_00546b10(e, this, time, false);
+    e.call(0x0054_6b10, &engine_core::args![this, time, false]);
 }
 
 // Translated from 00546ca0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4001,7 +4035,7 @@ pub fn fn_00546c70(e: &mut Engine, this: Ptr<TESObjectCELL>) {
 /// at `+0x30`, with the flag "actor is the singleton at `011dea3c`") to be at
 /// least the cell's ownership rank.
 pub fn fn_00546ca0(e: &mut Engine, this: Ptr<TESObjectCELL>, actor: Ptr) -> bool {
-    let owner = Ptr::new(tes_object_cell_get_owner(e, this));
+    let owner = Ptr::new(e.call(0x0054_6a40, &engine_core::args![this]).u32());
     if owner.is_null() {
         return false;
     }
@@ -4017,7 +4051,7 @@ pub fn fn_00546ca0(e: &mut Engine, this: Ptr<TESObjectCELL>, actor: Ptr) -> bool
     if faction.is_null() {
         return false;
     }
-    let rank = tes_object_cell_get_ownership_rank(e, this);
+    let rank = e.call(0x0054_6ac0, &engine_core::args![this]).i32();
     let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, actor))
         .into_ret()
         .ptr::<()>();
@@ -4043,11 +4077,11 @@ pub fn fn_00546da0(e: &mut Engine, this: Ptr<TESObjectCELL>, actor: Ptr) -> bool
     if e.vcall(actor.addr(), 0x304, &[]).bool() {
         return false;
     }
-    let owner = Ptr::new(tes_object_cell_get_owner(e, this));
-    if owner.is_null() || fn_005443e0(e, this) {
+    let owner = Ptr::new(e.call(0x0054_6a40, &engine_core::args![this]).u32());
+    if owner.is_null() || e.call(0x0054_43e0, &engine_core::args![this]).bool() {
         return false;
     }
-    if tes_object_cell_get_ownership_global(e, this) != 0
+    if e.call(0x0054_6aa0, &engine_core::args![this]).u32() != 0
         || !e.vcall(actor.addr(), 0x218, &[]).bool()
     {
         return false;
@@ -4061,7 +4095,7 @@ pub fn fn_00546da0(e: &mut Engine, this: Ptr<TESObjectCELL>, actor: Ptr) -> bool
     if faction.is_null() {
         return false;
     }
-    let rank = tes_object_cell_get_ownership_rank(e, this);
+    let rank = e.call(0x0054_6ac0, &engine_core::args![this]).i32();
     let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, actor))
         .into_ret()
         .ptr::<()>();
@@ -4082,7 +4116,7 @@ pub fn fn_00546da0(e: &mut Engine, this: Ptr<TESObjectCELL>, actor: Ptr) -> bool
 /// `011846e8` to the character base) to have a faction rank (flag false) at
 /// least the cell's ownership rank, and false when the cast fails.
 pub fn fn_00546ee0(e: &mut Engine, this: Ptr<TESObjectCELL>, form: Ptr) -> bool {
-    let owner = Ptr::new(tes_object_cell_get_owner(e, this));
+    let owner = Ptr::new(e.call(0x0054_6a40, &engine_core::args![this]).u32());
     if owner.is_null() {
         return false;
     }
@@ -4094,7 +4128,7 @@ pub fn fn_00546ee0(e: &mut Engine, this: Ptr<TESObjectCELL>, form: Ptr) -> bool 
     if faction.is_null() {
         return false;
     }
-    let rank = tes_object_cell_get_ownership_rank(e, this);
+    let rank = e.call(0x0054_6ac0, &engine_core::args![this]).i32();
     let base = cast_from(e, form, RTTI_OWNER_SOURCE_ARGUMENT, RTTI_OWNER_CHARACTER);
     if base.is_null() {
         return false;
@@ -4230,7 +4264,10 @@ pub fn fn_00547250(e: &mut Engine, this: Ptr<TESObjectCELL>, position: Ptr, heig
         e.mem.set_f32(height.addr(), lowest);
         return false;
     }
-    let water = tes_object_cell_get_water_height(e, this);
+    let water = e
+        .inline_helper()
+        .call(0x0054_71e0, &engine_core::args![this])
+        .f32();
     e.mem.set_f32(height.addr(), water);
     // Locals: the position (3 floats), two 12-byte buffers, and the copy of
     // the reference's rotation the function never reads.
@@ -5256,6 +5293,8 @@ mod tests {
                 CELL_RELEASE_STATE,
                 fake(0x10), // the land's deleting destructor
                 // the nav mesh array's deleting destructor, then the free
+                0x0054_1a30,
+                0x0054_1a60,
                 NAV_MESH_ARRAY_CLEAR,
                 NAV_MESH_ARRAY_BASE_DESTRUCT,
                 DEALLOCATE,
@@ -5267,6 +5306,7 @@ mod tests {
                 WORLD_SPACE_RELEASE_CELL,
                 CELL_CLEAR_REFERENCES,
                 CELL_ERASE,
+                0x0054_1b00,
                 EXTRA_LIST_REMOVE_NON_PERSISTENT,
                 CELL_IS_INTERIOR,
                 DEALLOCATE, // pCellData
@@ -5374,7 +5414,11 @@ mod tests {
         );
         assert_eq!(
             sequence(&e.call_log.take().unwrap()),
-            vec![NAV_MESH_ARRAY_CLEAR, NAV_MESH_ARRAY_BASE_DESTRUCT]
+            vec![
+                0x0054_1a60,
+                NAV_MESH_ARRAY_CLEAR,
+                NAV_MESH_ARRAY_BASE_DESTRUCT
+            ]
         );
         assert!(e.mem.block_size(array).is_some());
         e.call(0x0054_1a30, &args![Ptr::<()>::new(array), 1u32]);

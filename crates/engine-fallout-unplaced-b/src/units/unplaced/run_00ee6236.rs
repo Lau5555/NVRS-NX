@@ -421,7 +421,8 @@ pub fn mbsnbicoll_l(e: &mut Engine, first: Ptr, second: Ptr, count: u32, locale:
 /// `__mbsnbicoll` (Ghidra library match; cdecl, three words):
 /// `__mbsnbicoll_l(first, second, count, NULL)`.
 pub fn mbsnbicoll(e: &mut Engine, first: Ptr, second: Ptr, count: u32) -> i32 {
-    mbsnbicoll_l(e, first, second, count, 0)
+    e.call(0x00ee_62bb, &engine_core::args![first, second, count, 0u32])
+        .i32()
 }
 
 // Translated from 00ee682a (decompiled, FalloutNV.exe 1.4.0.525)
@@ -647,12 +648,18 @@ pub fn crt_compare_string_a_stat(
     let mut count1 = count1;
     let mut count2 = count2;
     if count1 > 0 {
-        count1 = strncnt(e, Ptr::new(string1), count1);
+        count1 = e
+            .inline_helper()
+            .call(0x00ee_645a, &args![Ptr::<()>::new(string1), count1])
+            .i32();
     } else if count1 < -1 {
         return 0;
     }
     if count2 > 0 {
-        count2 = strncnt(e, Ptr::new(string2), count2);
+        count2 = e
+            .inline_helper()
+            .call(0x00ee_645a, &args![Ptr::<()>::new(string2), count2])
+            .i32();
     } else if count2 < -1 {
         return 0;
     }
@@ -876,7 +883,13 @@ pub fn findenv(e: &mut Engine, length: u32, name: Ptr) -> i32 {
             let start = e.mem.u32(ENVIRON);
             return ((slot.wrapping_sub(start) as i32) >> 2).wrapping_neg();
         }
-        if mbsnbicoll(e, name, Ptr::new(entry), length) == 0 {
+        if e.call(
+            0x00ee_63a9,
+            &engine_core::args![name, Ptr::<()>::new(entry), length],
+        )
+        .i32()
+            == 0
+        {
             let next = e.mem.u8(length.wrapping_add(e.mem.u32(slot)));
             if next == b'=' || next == 0 {
                 let start = e.mem.u32(ENVIRON);
@@ -920,7 +933,9 @@ pub fn copy_environ(e: &mut Engine, environment: Ptr) -> Ptr {
         if entry == 0 {
             break;
         }
-        let duplicate = strdup(e, Ptr::new(entry)).addr();
+        let duplicate = e
+            .call(0x00ee_6c1b, &engine_core::args![Ptr::<()>::new(entry)])
+            .u32();
         e.mem.set_u32(target, duplicate);
         target = target.wrapping_add(4);
         source = source.wrapping_add(4);
@@ -1012,7 +1027,12 @@ pub fn crtsetenv(e: &mut Engine, option: Ptr, primary: u32) -> i32 {
     if string == 0 {
         return setenv_invalid(e);
     }
-    let equal = mbschr(e, Ptr::new(string), u32::from(b'=')).addr();
+    let equal = e
+        .call(
+            0x00ee_6d2c,
+            &engine_core::args![Ptr::<()>::new(string), u32::from(b'=')],
+        )
+        .u32();
     if equal == 0 || string == equal {
         return setenv_invalid(e);
     }
@@ -1210,7 +1230,8 @@ pub fn mbschr_l(e: &mut Engine, string: Ptr, character: u32, locale: u32) -> Ptr
 /// `__mbschr` (Ghidra library match; cdecl, two words): `__mbschr_l(string, character,
 /// NULL)`.
 pub fn mbschr(e: &mut Engine, string: Ptr, character: u32) -> Ptr {
-    mbschr_l(e, string, character, 0)
+    e.call(0x00ee_6c70, &engine_core::args![string, character, 0u32])
+        .ptr()
 }
 
 /// This unit's translated functions, by exe address.

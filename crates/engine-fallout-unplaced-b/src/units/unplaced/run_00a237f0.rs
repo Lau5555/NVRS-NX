@@ -223,7 +223,8 @@ pub fn controls_clear_keystrokes(e: &mut Engine, this: Ptr<Controls>) -> u32 {
 /// was a key going down. `out` receives the event's key code whatever the
 /// kind of event.
 pub fn fn_00a237f0(e: &mut Engine, this: Ptr<Controls>, out: Ptr) -> bool {
-    e.get(this, Controls::keyboard_device) != Ptr::NULL && fn_00a23820(e, this, out) == 1
+    e.get(this, Controls::keyboard_device) != Ptr::NULL
+        && e.call(0x00a2_3820, &engine_core::args![this, out]).u32() == 1
 }
 
 // Translated from 00a23820 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -954,7 +955,7 @@ pub fn fn_00a251e0(e: &mut Engine, this: Ptr<Controls>, slot: i32) -> bool {
         e.set(this, Controls::rebinding_slot, slot);
     }
     let key = e.with_stack(4, |e, out| {
-        fn_00a237f0(e, this, out);
+        e.call(0x00a2_37f0, &engine_core::args![this, out]);
         e.mem.u32(out.addr())
     });
     if key != 0 {

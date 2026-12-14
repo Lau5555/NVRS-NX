@@ -47,7 +47,7 @@ pub fn fn_0096a930(e: &mut Engine, this: Ptr) {
 /// passes only `ECX` on. `0096a930` is a function of this unit and returns nothing (see its
 /// own doc).
 pub fn fn_0096a950(e: &mut Engine, this: Ptr) {
-    fn_0096a930(e, this);
+    e.call(0x0096_a930, &engine_core::args![this]);
 }
 
 /// This unit's translated functions, by exe address.
@@ -89,8 +89,7 @@ mod thunk_tests {
         e.call_log = Some(vec![]);
         e.call(0x0096_a950, &args![0x0000_5000u32]);
         assert_eq!(calls_to(&e, 0x0096_ad00), vec![vec![0x5000]]);
-        // The call to the unit's own function is direct, not through the table.
-        assert!(calls_to(&e, 0x0096_a930).is_empty());
+        assert_eq!(calls_to(&e, 0x0096_a930), [vec![0x5000]]);
     }
 }
 

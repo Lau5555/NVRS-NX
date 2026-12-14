@@ -20,12 +20,7 @@ const QUERY_PERFORMANCE_FREQUENCY: u32 = 0x00fd_f0a4;
 const QUERY_PERFORMANCE_COUNTER: u32 = 0x00fd_f0a0;
 /// Whether the interface's debug text is shown (the profiler runs then).
 const DEBUG_TEXT_SHOWN: u32 = 0x0070_2fc0;
-/// The script's compiled-data flag test, the locals made for a run, the locals' delete, the
-/// profiler timer's add.
-const FORM_FLAG_BIT_3: u32 = 0x0040_13e0;
-const NEW_LOCALS: u32 = 0x005a_bf60;
 const DELETE_LOCALS: u32 = 0x0041_af70;
-const ADD_PROFILER_TIME: u32 = 0x005e_1140;
 const ALLOCATE: u32 = 0x0040_1000;
 /// `CExpression`'s destructor.
 const EXPRESSION_DESTRUCT: u32 = 0x0048_3710;
@@ -36,8 +31,6 @@ const EVALUATE_LINE: u32 = 0x005e_1550;
 /// parser and the operand reader (`overridable.tsv`).
 const SCRIPT_LOG: u32 = 0x005b_5e40;
 const CONSOLE_PRINT: u32 = 0x0070_3c00;
-const REPORT_ERROR: u32 = 0x005e_2410;
-const SET_ERROR_CODE: u32 = 0x005e_24b0;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const PARSE_PARAMETERS: u32 = 0x005a_ccb0;
 const READ_OPERAND: u32 = 0x005a_c7a0;
@@ -69,21 +62,13 @@ const CONDITION_ERROR: u32 = 0x0103_d664;
 const COMMAND_UNKNOWN: u32 = 0x0103_d618;
 const COMMAND_NEEDS_REFERENCE: u32 = 0x0103_d5d0;
 const COMMAND_FAILED: u32 = 0x0103_d588;
-/// The global's set, a variable's name, the reference's changed test and its
-/// process.
-const SET_GLOBAL: u32 = 0x0046_dce0;
-const VARIABLE_NAME: u32 = 0x005a_bed0;
 const REFERENCE_SCRIPT_VARIABLES: u32 = 0x0056_73e0;
-const QUEST_SCRIPT_LOCALS: u32 = 0x0059_e300;
 const IS_DELETED: u32 = 0x0040_77c0;
 const PROCESS_OF: u32 = 0x008d_6f30;
 const PROCESS_KEEPS: u32 = 0x0045_0ff0;
 const FLOAT_TO_LONG: u32 = 0x00ec_62c0;
 /// The temporary string of a report: its constructor, printf, text and destructor.
-const STRING_CONSTRUCT: u32 = 0x0040_37b0;
 const STRING_PRINTF: u32 = 0x0040_6f60;
-const STRING_TEXT: u32 = 0x0046_4f30;
-const STRING_DESTRUCT: u32 = 0x0040_37d0;
 const PARSE_COUNTED_COMMAND: i32 = 0x1059;
 
 /// `ScriptLocals::SetVariable` (the scripts family's) on the locals at `locals`.
@@ -194,7 +179,13 @@ pub fn run_lines(
             e.call(QUERY_PERFORMANCE_COUNTER, &args![start]);
         }
         e.mem.set_u8(me + 0xa1, 0);
-        if script.is_null() || !e.call(FORM_FLAG_BIT_3, &args![script]).bool() {
+        if script.is_null()
+            || !typed_call!(
+                crate::dispatch::FAMILY,
+                0x0040_13e0,
+                crate::dispatch::form_words::flag_8(e, script.cast())
+            )
+        {
             return e.mem.u8(me + 0xa1) != 0;
         }
         let running = e.mem.u32(me + RUNNING);
@@ -233,7 +224,12 @@ pub fn run_lines(
                 };
                 e.mem.set_u32(me + 4, form);
                 if locals.is_null() {
-                    created_locals = e.call(NEW_LOCALS, &args![script]).u32();
+                    created_locals = typed_call!(
+                        crate::scripts::FAMILY,
+                        0x005a_bf60,
+                        crate::scripts::tesscript::fn_005abf60(e, crate::word_as(script))
+                    )
+                    .addr();
                     e.mem.set_u32(me + 8, created_locals);
                 } else {
                     e.mem.set_u32(me + 8, locals.addr());
@@ -336,7 +332,15 @@ pub fn run_lines(
                         (e.mem.u64(now.addr()) as i64).wrapping_sub(e.mem.u64(start.addr()) as i64);
                     let frequency = e.mem.u64(PROFILER_FREQUENCY) as i64;
                     let seconds = seconds_of(ticks, frequency);
-                    e.call(ADD_PROFILER_TIME, &args![script, seconds]);
+                    typed_call!(
+                        crate::scripts::FAMILY,
+                        0x005e_1140,
+                        crate::scripts::run_manager::profiler_add_seconds(
+                            e,
+                            crate::word_as(script),
+                            crate::word_as(seconds)
+                        )
+                    );
                 });
             }
             let changed = e.mem.u8(me + 0xa1);
@@ -364,7 +368,13 @@ pub fn build_action_list(
     locals: Ptr,
 ) -> bool {
     let me = this.addr();
-    if script.is_null() || !e.call(FORM_FLAG_BIT_3, &args![script]).bool() {
+    if script.is_null()
+        || !typed_call!(
+            crate::dispatch::FAMILY,
+            0x0040_13e0,
+            crate::dispatch::form_words::flag_8(e, script.cast())
+        )
+    {
         return false;
     }
     // The running script's word is read once: the exe reads it again for the log line's name, and
@@ -521,20 +531,22 @@ pub fn read_line(
             let script_name = name_of(e, script.addr());
             if descriptor != 0 {
                 let command_name = e.mem.u32(descriptor);
-                e.call(
-                    REPORT_ERROR,
-                    &args![
-                        this,
-                        script,
-                        REFERENCE_COMMAND_UNKNOWN,
-                        command_name,
-                        script_name
-                    ],
+                typed_call!(
+                    crate::scripts::FAMILY,
+                    0x005e_2410,
+                    crate::scripts::run_manager::report_error(
+                        e, this.cast(), script.cast(), REFERENCE_COMMAND_UNKNOWN,
+                        crate::scripts::run_manager::VarArgs(vec![command_name, script_name])
+                    ); words this, script, REFERENCE_COMMAND_UNKNOWN, command_name, script_name
                 );
             } else {
-                e.call(
-                    REPORT_ERROR,
-                    &args![this, script, REFERENCE_UNKNOWN, script_name],
+                typed_call!(
+                    crate::scripts::FAMILY,
+                    0x005e_2410,
+                    crate::scripts::run_manager::report_error(
+                        e, this.cast(), script.cast(), REFERENCE_UNKNOWN,
+                        crate::scripts::run_manager::VarArgs(vec![script_name])
+                    ); words this, script, REFERENCE_UNKNOWN, script_name
                 );
             }
             return false;
@@ -853,7 +865,11 @@ fn evaluate_set(e: &mut Engine, at: &Line) -> bool {
                     )
                     .u32();
                 if as_quest != 0 {
-                    target_locals = e.call(QUEST_SCRIPT_LOCALS, &args![as_quest]).u32();
+                    target_locals = typed_call!(
+                        crate::scripts::FAMILY,
+                        0x0059_e300,
+                        crate::scripts::conditions::fn_0059e300(e, crate::word_as(as_quest))
+                    );
                 }
             }
             if target_locals == 0 {
@@ -897,7 +913,15 @@ fn evaluate_set(e: &mut Engine, at: &Line) -> bool {
             }
             let single = to_float(value);
             let global = e.mem.u32(object + 8);
-            e.call(SET_GLOBAL, &args![global, single]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0046_dce0,
+                crate::forms::fields::tesdatahandler_write_f32_at_24(
+                    e,
+                    crate::word_as(global),
+                    crate::word_as(single)
+                )
+            );
             if console_echo(e) {
                 e.call(CONSOLE_PRINT, &args![SET_GLOBAL_ECHO, f64::from(single)]);
             }
@@ -914,7 +938,15 @@ fn evaluate_set(e: &mut Engine, at: &Line) -> bool {
                 set_variable(e, target_locals, index, stored);
                 if console_echo(e) {
                     let master = e.mem.u32(target_locals);
-                    let name = e.call(VARIABLE_NAME, &args![master, index]).u32();
+                    let name = typed_call!(
+                        crate::scripts::FAMILY,
+                        0x005a_bed0,
+                        crate::scripts::tesscript::script_get_variable_name(
+                            e,
+                            crate::word_as(master),
+                            crate::word_as(index)
+                        )
+                    );
                     e.call(CONSOLE_PRINT, &args![SET_FLOAT_ECHO, name, stored]);
                 }
             }
@@ -924,7 +956,15 @@ fn evaluate_set(e: &mut Engine, at: &Line) -> bool {
                 if console_echo(e) {
                     let integer = truncated(e, value);
                     let master = e.mem.u32(target_locals);
-                    let name = e.call(VARIABLE_NAME, &args![master, index]).u32();
+                    let name = typed_call!(
+                        crate::scripts::FAMILY,
+                        0x005a_bed0,
+                        crate::scripts::tesscript::script_get_variable_name(
+                            e,
+                            crate::word_as(master),
+                            crate::word_as(index)
+                        )
+                    );
                     e.call(CONSOLE_PRINT, &args![SET_INTEGER_ECHO, name, integer]);
                 }
             }
@@ -1011,7 +1051,16 @@ fn evaluate_condition(e: &mut Engine, at: &Line) -> bool {
         }
         let succeeded =
             if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, expression)) != 0 {
-                e.call(SET_ERROR_CODE, &args![this, at.script, 6u32]);
+                typed_call!(
+                    crate::scripts::FAMILY,
+                    0x005e_24b0,
+                    crate::scripts::run_manager::set_error_code(
+                        e,
+                        crate::word_as(this),
+                        crate::word_as(at.script),
+                        6u32
+                    )
+                );
                 let name = name_of(e, at.script.addr());
                 e.call(SCRIPT_LOG, &args![CONDITION_ERROR, name, at.line]);
                 // 005e1f0b: JIP LN NVSE's O7 seam jumps past the clear.
@@ -1034,7 +1083,7 @@ fn evaluate_condition(e: &mut Engine, at: &Line) -> bool {
 /// runs, or logs it, then frees the string.
 fn report_through_string(e: &mut Engine, words: &[u32]) {
     e.with_stack(8, |e, string| {
-        e.call(STRING_CONSTRUCT, &args![string]);
+        typed_call!(crate::magic::FAMILY, 0x0040_37b0, crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(string)));
         let mut all = vec![string.addr()];
         all.extend_from_slice(words);
         e.call(STRING_PRINTF, &all);
@@ -1044,9 +1093,9 @@ fn report_through_string(e: &mut Engine, words: &[u32]) {
             SCRIPT_LOG
         };
         let characters = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, string));
-        let text = e.call(STRING_TEXT, &args![characters, 0u32]).u32();
+        let text = typed_call!(crate::forms::FAMILY, 0x0046_4f30, crate::forms::fields::tesdatahandler_return_self(e, crate::word_as(characters)); words characters; unused 0u32);
         e.call(printer, &args![text]);
-        e.call(STRING_DESTRUCT, &args![string]);
+        typed_call!(crate::magic::FAMILY, 0x0040_37d0, crate::magic::lifecycle::destruct(e, crate::word_as(string)));
     });
 }
 

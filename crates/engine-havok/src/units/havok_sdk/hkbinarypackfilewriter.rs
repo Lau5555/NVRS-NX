@@ -234,7 +234,7 @@ pub fn fill_section_tags(e: &mut Engine, this: Ptr, context: u32) {
         }
     }
     e.mem.set_u32(array + 4, wanted as u32);
-    let bytes = section_array_bytes_00dbd720(e, array);
+    let bytes = e.call(0x00db_d720, &engine_core::args![array]).u32();
     let data = e.mem.u32(array);
     e.call(MEM_SET, &args![data, 0xffff_ffffu32, bytes]);
     let mut i = 0i32;
@@ -595,7 +595,8 @@ pub fn write_all_objects(e: &mut Engine, this: Ptr, context: u32) {
             let name = e.call(CLASS_GET_NAME, &args![class]).u32();
             e.call(STRING_MAP_INSERT, &args![names, name, 1u32]);
             let base = e.mem.u32(section0 + 0x14);
-            write_class_name(e, t, context, class, base);
+            e.inline_helper()
+                .call(0x00db_c6f0, &args![t, context, class, base]);
         }
         if e.mem.i32(t + 0xc) > 0 {
             let mut j = 0i32;
@@ -614,7 +615,8 @@ pub fn write_all_objects(e: &mut Engine, this: Ptr, context: u32) {
                     let pending = e.mem.u32(t + 8);
                     let base = e.mem.u32(section0 + 0x14);
                     let class = e.mem.u32(pending.wrapping_add(offset) + 4);
-                    write_class_name(e, t, context, class, base);
+                    e.inline_helper()
+                        .call(0x00db_c6f0, &args![t, context, class, base]);
                 }
                 j += 1;
                 offset = offset.wrapping_add(0x18);
@@ -981,7 +983,8 @@ pub fn save(e: &mut Engine, this: Ptr, stream: u32, options: u32) -> u32 {
         let f = frame.addr();
         let sub = f + 0xc;
         let context = f + 0x1c;
-        save_context_save_context(e, Ptr::new(context), options);
+        e.inline_helper()
+            .call(0x00db_d8a0, &args![context, options]);
         e.mem.set_u16(sub + 6, 1);
         e.mem.set_u32(sub, SUB_STREAM_VTABLE);
         e.mem.set_u32(sub + 8, stream);
@@ -992,7 +995,7 @@ pub fn save(e: &mut Engine, this: Ptr, stream: u32, options: u32) -> u32 {
         let section_count = e.mem.u32(context + 8);
         save_file_header(e, options, context + 0x20, sub, section_count);
         let after_header = e.vcall(sub, 0x20, &args![]).u32();
-        let bytes = section_array_bytes_00dbd720(e, context + 4);
+        let bytes = e.call(0x00db_d720, &engine_core::args![context + 4]).u32();
         e.vcall(sub, 0x1c, &args![bytes, 1u32]);
         write_all_objects(e, this, context);
         let end = e.vcall(sub, 0x20, &args![]).u32();

@@ -54,27 +54,20 @@ const ENTITY_MOTION: u32 = 0xe0;
 const ENTITY_SWEPT_TRANSFORM: u32 = 0xf0;
 
 // Callees, by exe address.
-const SET_CACHED_SHAPE_DATA: u32 = 0x00c9_c040;
-const SET_TIME_INFORMATION: u32 = 0x00cf_1480;
+
 const ADD_REFERENCE: u32 = 0x00c9_0510;
 const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
 const ADD_ENTITY_SI: u32 = 0x00cb_4640;
 const ADD_ENTITY_BP: u32 = 0x00cb_59f0;
-const FIRE_WORLD_ENTITY_ADDED: u32 = 0x00d0_0500;
-const FIRE_ENTITY_ADDED: u32 = 0x00cf_fa00;
 const ENQUEUE_OPERATION: u32 = 0x00c9_1160;
 const UPDATE_MOTION_FILTER: u32 = 0x00c9_0ed0;
 const FLUSH_PENDING: u32 = 0x00c9_1120;
 const FLUSH_BODY_PENDING: u32 = 0x00c9_1140;
 const PHANTOM_SET_AABB: u32 = 0x00d0_7950;
-const FIRE_PHANTOM_ADDED: u32 = 0x00d0_0780;
 const PHANTOM_AFTER_ADD: u32 = 0x00d0_7b90;
-const ADD_PAIRS: u32 = 0x00cf_7080;
 const REMOVE_PHANTOM: u32 = 0x00c9_2c70;
 const REMOVE_ENTITY: u32 = 0x00c9_1620;
-const REMOVE_ISLAND_FROM_DIRTY_LIST: u32 = 0x00cb_3fd0;
-const FIRE_WORLD_REMOVE_ALL: u32 = 0x00d0_0f30;
-const AABB_TREE_QUERY: u32 = 0x00d1_d4a0;
+
 const KD_TREE_QUERY: u32 = 0x00d1_b850;
 const DELETING_DESTRUCTOR: u32 = 0x00c9_82e0;
 const TLS_GET_VALUE: u32 = 0x00fd_f044;
@@ -180,11 +173,16 @@ fn phantom_operations_locked(e: &Engine, this: u32) -> bool {
 }
 
 /// Builds an operation record on a 0x20-byte stack frame and hands it to the pending queue.
-fn queue_operation(e: &mut Engine, this: u32, kind: u8, fill: impl FnOnce(&mut Engine, u32)) {
+fn queue_operation(
+    e: &mut Engine,
+    this: u32,
+    kind: u8,
+    store_fields: impl FnOnce(&mut Engine, u32),
+) {
     e.with_stack(0x20, |e, operation| {
         let operation = operation.addr();
         e.mem.set_u8(operation, kind);
-        fill(e, operation);
+        store_fields(e, operation);
         e.call(ENQUEUE_OPERATION, &args![this, operation]);
     });
 }
@@ -220,15 +218,30 @@ pub fn add_entity(e: &mut Engine, this: Ptr, entity: Ptr, second: u32) -> Ptr {
         return Ptr::NULL;
     }
     let shape = e.mem.u32(at.wrapping_add(ENTITY_SHAPE));
-    e.call(SET_CACHED_SHAPE_DATA, &args![at, world, shape]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00c9_c040,
+        crate::havok::entity_simulation::hkp_entity_set_cached_shape_data(
+            e,
+            crate::word_as(at),
+            crate::word_as(world),
+            crate::word_as(shape)
+        )
+    );
     if e.mem.u32(at.wrapping_add(ENTITY_COLLIDABLE_MOTION)) == 0 {
         let motion = e.vcall(at, 0x10, &args![]).u32();
         e.mem
             .set_u32(at.wrapping_add(ENTITY_COLLIDABLE_MOTION), motion);
     }
-    e.call(
-        SET_TIME_INFORMATION,
-        &args![0.0f32, 0.0f32, at.wrapping_add(ENTITY_SWEPT_TRANSFORM)],
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00cf_1480,
+        crate::havok::methods::hk_swept_transform_util_set_time_information(
+            e,
+            0.0f32,
+            0.0f32,
+            crate::word_as(at.wrapping_add(ENTITY_SWEPT_TRANSFORM))
+        )
     );
     e.mem.set_u16(at.wrapping_add(ENTITY_WORD_EA), 0);
     e.mem.set_u16(at.wrapping_add(ENTITY_WORD_EC), 0);
@@ -256,8 +269,16 @@ pub fn add_entity(e: &mut Engine, this: Ptr, entity: Ptr, second: u32) -> Ptr {
     );
     e.mem.set_u8(world.wrapping_add(WORLD_CRITICAL_ALLOWED), 1);
     e.call(ADD_ENTITY_BP, &args![world, at]);
-    e.call(FIRE_WORLD_ENTITY_ADDED, &args![world, at]);
-    e.call(FIRE_ENTITY_ADDED, &args![at]);
+    typed_call!(
+        FAMILY,
+        0x00d0_0500,
+        super::listeners::world_entity_added(e, Ptr::new(world), at)
+    );
+    typed_call!(
+        FAMILY,
+        0x00cf_fa00,
+        super::listeners::entity_added(e, Ptr::new(at))
+    );
     let lock = e
         .mem
         .i32(world.wrapping_add(WORLD_CRITICAL_LOCK))
@@ -324,7 +345,11 @@ pub fn add_phantom_batch(e: &mut Engine, this: Ptr, phantoms: u32, count: i32) {
             e.call(PHANTOM_SET_AABB, &args![phantom, slot]);
             e.call(ADD_REFERENCE, &args![phantom]);
             array_push_word(e, world.wrapping_add(WORLD_PHANTOMS), phantom);
-            e.call(FIRE_PHANTOM_ADDED, &args![world, phantom]);
+            typed_call!(
+                FAMILY,
+                0x00d0_0780,
+                super::listeners::world_phantom_added(e, Ptr::new(world), phantom)
+            );
             e.call(PHANTOM_AFTER_ADD, &args![phantom]);
             index += 1;
         }
@@ -336,7 +361,17 @@ pub fn add_phantom_batch(e: &mut Engine, this: Ptr, phantoms: u32, count: i32) {
         let data = e.mem.u32(found);
         let size = e.mem.u32(found.wrapping_add(4));
         let base = filter_base(e, world);
-        e.call(ADD_PAIRS, &args![dispatcher, data, size, base]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00cf_7080,
+            crate::havok::inertia_vectors::hkp_typed_broad_phase_dispatcher_add_pairs(
+                e,
+                crate::word_as(dispatcher),
+                crate::word_as(data),
+                crate::word_as(size),
+                crate::word_as(base)
+            )
+        );
         end_critical_section(e, world);
         bump_array_release(e, found, saved, 8);
         bump_array_release(e, bounds, saved_bounds, 0x20);
@@ -403,7 +438,15 @@ pub fn remove_all(e: &mut Engine, this: Ptr) {
             e.mem.u32(t.wrapping_add(WORLD_ACTIVE_ISLANDS)),
             e.mem.i32(t.wrapping_add(WORLD_ACTIVE_SIZE)).wrapping_sub(1),
         );
-        e.call(REMOVE_ISLAND_FROM_DIRTY_LIST, &args![t, last]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00cb_3fd0,
+            crate::havok::entity_simulation::hkp_world_operation_util_remove_island_from_dirty_list(
+                e,
+                crate::word_as(t),
+                crate::word_as(last)
+            )
+        );
         let last = array_entry(
             e,
             e.mem.u32(t.wrapping_add(WORLD_ACTIVE_ISLANDS)),
@@ -415,7 +458,11 @@ pub fn remove_all(e: &mut Engine, this: Ptr) {
         let count = e.mem.i32(t.wrapping_add(WORLD_ACTIVE_SIZE)).wrapping_sub(1);
         e.mem.set_i32(t.wrapping_add(WORLD_ACTIVE_SIZE), count);
     }
-    e.call(FIRE_WORLD_REMOVE_ALL, &args![t]);
+    typed_call!(
+        FAMILY,
+        0x00d0_0f30,
+        super::listeners::world_remove_all(e, Ptr::new(t))
+    );
 }
 
 /// The shape query tolerance: `query+8`'s float less half the collision input's float at +8,
@@ -539,7 +586,16 @@ pub fn get_closest_points(e: &mut Engine, this: Ptr, collidable: u32, query: u32
                 e.mem.set_u32(array, f.wrapping_add(0x60));
                 e.mem.set_u32(array.wrapping_add(4), 0);
                 e.mem.set_u32(array.wrapping_add(8), 0x8000_0080);
-                e.call(AABB_TREE_QUERY, &args![aabb_tree, bounds, array]);
+                typed_call!(
+                    crate::havok::FAMILY,
+                    0x00d1_d4a0,
+                    crate::havok::operations::hkaabbtreequeryutils_query(
+                        e,
+                        crate::word_as(aabb_tree),
+                        crate::word_as(bounds),
+                        crate::word_as(array)
+                    )
+                );
                 profile_record(e, PROFILE_CLOSEST_AABB_TREE_NARROW);
                 let first_type = e.mem.u32(e.mem.u32(collidable).wrapping_add(0xc));
                 closest_points_over_array(

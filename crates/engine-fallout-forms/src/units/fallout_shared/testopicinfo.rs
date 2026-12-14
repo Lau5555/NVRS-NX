@@ -124,7 +124,10 @@ pub fn fn_0061cad0(e: &mut Engine, this: Ptr) {
     while response != 0 {
         let next = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, response));
         if response != 0 {
-            fn_0061cb30(e, Ptr::new(response), 1);
+            e.call(
+                0x0061_cb30,
+                &engine_core::args![Ptr::<()>::new(response), 1u32],
+            );
         }
         response = next;
     }
@@ -166,9 +169,12 @@ pub fn fn_0061cb60(e: &mut Engine, this: Ptr, first: u32) {
         };
         e.call(RESPONSE_COPY, &args![copy, source]);
         if previous != 0 {
-            fn_0061cc40(e, Ptr::new(previous), copy);
+            e.call(
+                0x0061_cc40,
+                &engine_core::args![Ptr::<()>::new(previous), copy],
+            );
         } else {
-            fn_0061cc60(e, this, copy);
+            e.call(0x0061_cc60, &engine_core::args![this, copy]);
         }
         previous = copy;
         source = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, source));
@@ -192,7 +198,10 @@ pub fn fn_0061cc60(e: &mut Engine, this: Ptr, response: u32) {
     if first == 0 {
         e.mem.set_u32(this.addr(), response);
     } else {
-        fn_0061cc90(e, Ptr::new(first), response);
+        e.call(
+            0x0061_cc90,
+            &engine_core::args![Ptr::<()>::new(first), response],
+        );
     }
 }
 
@@ -212,7 +221,10 @@ pub fn fn_0061cc90(e: &mut Engine, this: Ptr<TesResponse>, response: u32) {
 /// Clears the shared response list (`0061cad0` on `011cc07c`); `ECX` (an
 /// info) is not read. The engine map gives it no name.
 pub fn fn_0061d230(e: &mut Engine, _this: Ptr) {
-    fn_0061cad0(e, Ptr::new(SHARED_RESPONSES));
+    e.call(
+        0x0061_cad0,
+        &engine_core::args![Ptr::<()>::new(SHARED_RESPONSES)],
+    );
 }
 
 // Translated from 0061e2b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -290,7 +302,7 @@ pub fn tes_topic_info_get_response_list(e: &mut Engine, this: Ptr, list: Ptr) ->
     }
     if list.is_null() {
         e.mem.set_u32(SHARED_RESPONSES_INFO, this.addr());
-        fn_0061d230(e, this);
+        e.call(0x0061_d230, &engine_core::args![this]);
     }
     let file = e.call(GET_FILE, &args![this, ANY_FILE]).u32();
     if file == 0 || e.mem.u32(this.addr() + INFO_FILE_OFFSET) == 0 {
@@ -320,13 +332,16 @@ pub fn tes_topic_info_get_response_list(e: &mut Engine, this: Ptr, list: Ptr) ->
                 };
                 e.call(RESPONSE_LOAD, &args![response, file]);
                 e.call(RESPONSE_INIT_ITEM, &args![response, this]);
-                fn_0061cc60(e, target, response);
+                e.call(0x0061_cc60, &engine_core::args![target, response]);
             }
             CHUNK_NAM1 if response != 0 => {
                 let size = e.call(CHUNK_SIZE, &args![file]).u32();
                 e.with_stack(size, |e, buffer| {
                     e.call(GET_CHUNK_DATA, &args![file, buffer, size]);
-                    fn_0061eb40(e, Ptr::new(response), buffer);
+                    e.call(
+                        0x0061_eb40,
+                        &engine_core::args![Ptr::<()>::new(response), buffer],
+                    );
                 });
             }
             CHUNK_SNAM | CHUNK_LNAM if response != 0 => {
@@ -839,12 +854,13 @@ pub fn fn_0061ccd0(e: &mut Engine, this: Ptr, kind: u32) -> Ptr {
     e.call(CONDITIONS_CONSTRUCT, &args![base + 0x18]);
     e.call(STRING_CONSTRUCT, &args![base + 0x28]);
     e.call(LIST_CONSTRUCT, &args![base + 0x30]);
-    fn_0061cf40(e, this);
+    e.call(0x0061_cf40, &engine_core::args![this]);
     e.mem.set_u8(base + 0x23, kind as u8);
     if kind == 1 {
         let block = e.call(OPERATOR_NEW, &args![CONVERSATION_SIZE]).u32();
         let data = if block != 0 {
-            fn_0061ce40(e, Ptr::new(block)).addr()
+            e.call(0x0061_ce40, &engine_core::args![Ptr::<()>::new(block)])
+                .u32()
         } else {
             0
         };
@@ -859,7 +875,7 @@ pub fn fn_0061ccd0(e: &mut Engine, this: Ptr, kind: u32) -> Ptr {
 /// `this` freed (`00401030`) when bit 0 of the flags is set; `RET 4`.
 /// Returns `this`. The engine map gives it no name.
 pub fn fn_0061ce10(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0061ceb0(e, this);
+    e.call(0x0061_ceb0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -916,7 +932,7 @@ pub fn fn_0061cf40(e: &mut Engine, this: Ptr) {
     e.call(SET_FORM_TYPE, &args![this, 0x46u32]);
     e.mem.set_u32(base + 0x38, 0);
     e.mem.set_u32(base + 0x48, 0);
-    fn_0061cfd0(e, this, EMPTY_STRING);
+    e.call(0x0061_cfd0, &engine_core::args![this, EMPTY_STRING]);
     e.call(INFO_SET_00409480, &args![this, 0u32]);
     e.call(INFO_SET_0087CE80, &args![this, 0u32]);
     e.call(INFO_SET_0087CE80, &args![this, 0u32]);
@@ -962,7 +978,7 @@ pub fn tes_topic_info_clear_data(e: &mut Engine, this: Ptr) {
         }
         let conditions = e.call(AT_0X18, &args![this]).u32();
         e.call(CONDITIONS_CLEAR, &args![conditions]);
-        fn_0061d230(e, this);
+        e.call(0x0061_d230, &engine_core::args![this]);
         fn_0061d250(e, this);
         e.with_stack(STACK_SCRIPT_SIZE, |e, script| {
             e.call(SCRIPT_CONSTRUCT, &args![script]);
@@ -978,7 +994,7 @@ pub fn tes_topic_info_clear_data(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(RESULT_SCRIPTS_INFO, 0);
     let data = e.mem.u32(this.addr() + 0x38);
     if data != 0 {
-        fn_0061d110(e, Ptr::new(data), 1);
+        e.call(0x0061_d110, &engine_core::args![Ptr::<()>::new(data), 1u32]);
     }
 }
 
@@ -987,7 +1003,7 @@ pub fn tes_topic_info_clear_data(e: &mut Engine, this: Ptr) {
 /// then `this` freed (`00401030`) when bit 0 of the flags is set; `RET 4`.
 /// Returns `this`. The engine map gives it no name.
 pub fn fn_0061d110(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0061c190(e, this);
+    e.call(0x0061_c190, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1262,7 +1278,7 @@ pub fn tes_topic_info_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
                 CHUNK_RNAM => {
                     e.with_stack(0x100, |e, buffer| {
                         e.call(GET_CHUNK_DATA, &args![file, buffer, 0x100u32]);
-                        fn_0061cfd0(e, this, buffer.addr());
+                        e.call(0x0061_cfd0, &engine_core::args![this, buffer.addr()]);
                     });
                 }
                 CHUNK_KNAM => {
@@ -1335,7 +1351,8 @@ pub fn fn_0061e180(e: &mut Engine, this: Ptr, value: u32) {
     let make = |e: &mut Engine| {
         let block = e.call(OPERATOR_NEW, &args![CONVERSATION_SIZE]).u32();
         let data = if block != 0 {
-            fn_0061ce40(e, Ptr::new(block)).addr()
+            e.call(0x0061_ce40, &engine_core::args![Ptr::<()>::new(block)])
+                .u32()
         } else {
             0
         };
@@ -1352,7 +1369,7 @@ pub fn fn_0061e180(e: &mut Engine, this: Ptr, value: u32) {
     if e.mem.u32(base + 0x38) != 0 {
         let data = e.mem.u32(base + 0x38);
         if data != 0 {
-            fn_0061d110(e, Ptr::new(data), 1);
+            e.call(0x0061_d110, &engine_core::args![Ptr::<()>::new(data), 1u32]);
         }
         e.mem.set_u32(base + 0x38, 0);
     }
@@ -1385,7 +1402,7 @@ pub fn fn_0061e600(
     if e.call(INFO_00619B20, &args![this]).bool() && e.call(INFO_00619B40, &args![this]).bool() {
         return 0;
     }
-    let kind = fn_0061e720(e, this);
+    let kind = e.call(0x0061_e720, &engine_core::args![this]).u32();
     let mut actor = 0u32;
     if !speaker.is_null() && e.vcall(speaker.addr(), 0x100, &[]).bool() {
         actor = speaker.addr();
@@ -2019,7 +2036,9 @@ pub fn fn_0061e330(e: &mut Engine, this: Ptr, form: u32) {
         return;
     }
     e.call(COPY_ALL_COMPONENTS, &args![this, form]);
-    let at = fn_0061e5e0(e, Ptr::new(source)).addr();
+    let at = e
+        .call(0x0061_e5e0, &engine_core::args![Ptr::<()>::new(source)])
+        .u32();
     let word = e.mem.u32(at);
     e.mem.set_u32(base.wrapping_add(0x23), word);
     fn_0061d250(e, this);
@@ -2032,7 +2051,7 @@ pub fn fn_0061e330(e: &mut Engine, this: Ptr, form: u32) {
             slot.addr(),
         );
     });
-    fn_0061d230(e, this);
+    e.call(0x0061_d230, &engine_core::args![this]);
     let list = tes_topic_info_get_response_list(e, Ptr::new(source), Ptr::NULL).addr();
     let mut response = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, list));
     while response != 0 {
@@ -2044,12 +2063,12 @@ pub fn fn_0061e330(e: &mut Engine, this: Ptr, form: u32) {
         };
         e.call(RESPONSE_COPY, &args![copy, response]);
         let list = tes_topic_info_get_response_list(e, this, Ptr::NULL).addr();
-        fn_0061cc60(e, Ptr::new(list), copy);
+        e.call(0x0061_cc60, &engine_core::args![Ptr::<()>::new(list), copy]);
         response = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, response));
     }
     let holder = e.call(INFO_TEXT_HOLDER, &args![source]).u32();
     let text = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder));
-    fn_0061cfd0(e, this, text);
+    e.call(0x0061_cfd0, &engine_core::args![this, text]);
     let other = e.mem.u32(source.wrapping_add(0x40));
     if other == 0 {
         e.call(INFO_SET_0087CE80, &args![this, 0u32]);
@@ -2716,6 +2735,7 @@ mod b027_tests {
         assert_eq!(
             tail,
             vec![
+                (0x0061_ceb0, vec![info]),
                 (LIST_DESTRUCT, vec![info + 0x30]),
                 (STRING_DESTRUCT, vec![info + 0x28]),
                 (CONDITIONS_DESTRUCT, vec![info + 0x18]),

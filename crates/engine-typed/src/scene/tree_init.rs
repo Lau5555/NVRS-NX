@@ -29,8 +29,6 @@ const INSTANCE_LOCK: u32 = 0x011d_5df8;
 /// `NiCloningProcess`, its constructor (with the scale) and destructor, and `NiObject::Clone` with one
 /// and without.
 const CLONING_PROCESS_SIZE: u32 = 0x34;
-const CLONING_PROCESS_CONSTRUCT: u32 = 0x004a_d050;
-const CLONING_PROCESS_DESTRUCT: u32 = 0x004a_d270;
 const CLONE_WITH: u32 = 0x00a5_d2c0;
 const CLONE: u32 = 0x00a5_d680;
 /// The byte that is set while a billboard is cloned.
@@ -43,7 +41,6 @@ const WARN: u32 = 0x005b_5e40;
 /// `CSpeedTreeRT`'s constructor, and the setter of its `m_eLeafLodMethod`, which shares its code with
 /// the combat goals' type setter.
 const SPEED_TREE_CONSTRUCT: u32 = 0x00b0_2ef0;
-const SET_LEAF_LOD_METHOD: u32 = 0x0098_4f60;
 /// Up to this many leaf maps the leaves rock in two groups, and more than this many bring the warning.
 const TWO_GROUPS_LEAF_MAPS: u32 = 3;
 const MAX_LEAF_MAPS: u32 = 6;
@@ -203,11 +200,23 @@ fn clone_rigid_body(e: &mut Engine, to: u32, from: u32) {
         return;
     }
     e.with_stack(CLONING_PROCESS_SIZE, |e, process| {
-        e.call(CLONING_PROCESS_CONSTRUCT, &args![process, 1.0f32]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_d050,
+            crate::cell_refs::operations::bipedanim_query_argument(
+                e,
+                crate::word_as(process),
+                1.0f32
+            )
+        );
         let body = pointer(e, from);
         let clone = e.call(CLONE_WITH, &args![body, process]).u32();
         assign(e, to, clone);
-        e.call(CLONING_PROCESS_DESTRUCT, &args![process]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_d270,
+            crate::cell_refs::operations::ni_cloning_process_destructor(e, crate::word_as(process))
+        );
     });
 }
 
@@ -345,7 +354,11 @@ fn set_up_speed_tree(e: &mut Engine, tree: Ptr<CSpeedTreeRT>, form: Ptr) {
             0x00b0_8050,
             speedtreert::set_local_matrices(e, tree, 0, 4)
         );
-        e.call(SET_LEAF_LOD_METHOD, &args![tree, 1u32]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0098_4f60,
+            crate::ai::fields::write_u32_at_18(e, crate::word_as(tree), 1u32)
+        );
         typed_call!(
             speedtree::FAMILY,
             0x00b0_76e0,

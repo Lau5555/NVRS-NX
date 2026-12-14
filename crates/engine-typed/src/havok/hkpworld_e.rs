@@ -27,8 +27,7 @@ use engine_core::{args, typed_call, Engine};
 /// `hkReferencedObject`'s reference count changes.
 const ADD_REFERENCE: u32 = 0x00c9_0510;
 const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
-/// The watch dog's heap check and the simulation's finish.
-const WATCH_HEAP_MEMORY: u32 = 0x00d0_1d20;
+/// The simulation's finish.
 const SIMULATION_FINISH_MT_STEP: u32 = 0x00d0_3290;
 /// The kd-tree manager's two calls the world makes around a step.
 const KD_TREE_NOTIFY_TWO: u32 = 0x00c9_1270;
@@ -38,25 +37,13 @@ const WORLD_LOCK: u32 = 0x00c9_1180;
 const WORLD_UNLOCK: u32 = 0x00c9_1190;
 /// The queue's job processing.
 const PROCESS_ALL_JOBS: u32 = 0x00d0_51b0;
-/// The job queue's add and the semaphore's acquire.
-const JOB_QUEUE_ADD_JOB: u32 = 0x00d0_4b90;
-const SEMAPHORE_ACQUIRE: u32 = 0x00d0_4380;
-/// The physics system's constructor and its adders.
-const PHYSICS_SYSTEM_CONSTRUCT: u32 = 0x00d0_65e0;
-const PHYSICS_SYSTEM_ADD_RIGID_BODY: u32 = 0x00d0_64a0;
-const PHYSICS_SYSTEM_ADD_CONSTRAINT: u32 = 0x00d0_6540;
-const PHYSICS_SYSTEM_ADD_PHANTOM: u32 = 0x00d0_64f0;
-/// `memcpy` and body activation.
-const MEM_COPY: u32 = 0x00cb_1260;
+
 const ACTIVATE_BODY: u32 = 0x00c9_c1d0;
 /// The constraint instance's constructor and the world's constraint adder.
 const CONSTRAINT_INSTANCE_CONSTRUCT: u32 = 0x00cf_3ea0;
 const ADD_CONSTRAINT: u32 = 0x00c9_7d30;
-/// The island action bookkeeping.
-const ACTION_LIST_GROW: u32 = 0x00d0_6cb0;
+
 const ISLAND_REMOVE_ACTION: u32 = 0x00d0_7130;
-const ISLAND_ADD_ACTION: u32 = 0x00d0_7470;
-const MERGE_ISLANDS: u32 = 0x00cb_5570;
 
 /// `hkpWorld`'s fields this module reads.
 const SIMULATION: u32 = 0x08;
@@ -110,7 +97,15 @@ fn add_island_bodies(e: &mut Engine, island: u32, system: u32) {
     while index < e.mem.i32(island + 0x4c) {
         let data = e.mem.u32(island + 0x48);
         let body = array_entry(e, data, index);
-        e.call(PHYSICS_SYSTEM_ADD_RIGID_BODY, &args![system, body]);
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00d0_64a0,
+            crate::havok::components::physics_system_add_rigid_body(
+                e,
+                crate::word_as(system),
+                crate::word_as(body)
+            )
+        );
         index += 1;
     }
 }
@@ -155,7 +150,16 @@ fn add_batched_jobs(e: &mut Engine, queue: u32, batching: &JobBatching) {
         );
         count = count.wrapping_sub(batching.batch);
         e.mem.set_i32(job + batching.count_offset, count);
-        e.call(JOB_QUEUE_ADD_JOB, &args![queue, copy, 1u32]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00d0_4b90,
+            crate::havok::entity_simulation::hk_job_queue_add_job_ov2(
+                e,
+                crate::word_as(queue),
+                crate::word_as(copy),
+                crate::word_as(1u32)
+            )
+        );
         if count <= 0 {
             break;
         }
@@ -167,7 +171,11 @@ fn add_batched_jobs(e: &mut Engine, queue: u32, batching: &JobBatching) {
 fn finish_job_dispatch(e: &mut Engine, queue: u32, notifier: u32, semaphore: u32, block: u32) {
     e.vcall(notifier, 0xc, &args![queue, 0xbu32]);
     e.vcall(notifier, 0x10, &args![]);
-    e.call(SEMAPHORE_ACQUIRE, &args![semaphore]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00d0_4380,
+        crate::havok::lifecycle::hk_semaphore_acquire(e, crate::word_as(semaphore))
+    );
     router_free(e, block, 0x10);
 }
 
@@ -176,7 +184,12 @@ fn finish_job_dispatch(e: &mut Engine, queue: u32, notifier: u32, semaphore: u32
 fn new_physics_system(e: &mut Engine) -> u32 {
     let block = router_alloc(e, 0x44);
     e.mem.set_u16(block + 4, 0x44);
-    e.call(PHYSICS_SYSTEM_CONSTRUCT, &args![block]).u32()
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00d0_65e0,
+        crate::havok::lifecycle::physics_system_construct(e, crate::word_as(block))
+    )
+    .addr()
 }
 
 // Typed from 00c90e40
@@ -238,7 +251,11 @@ pub fn queue_simulation_operation(e: &mut Engine, this: Ptr, first: u32, second:
 pub fn step_delta_time(e: &mut Engine, this: Ptr, delta_time: f32) -> u32 {
     engine_core::hitch::one(engine_core::hitch::Count::HavokSteps);
     e.call(WORLD_LOCK, &args![this]);
-    e.call(WATCH_HEAP_MEMORY, &args![this]);
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x00d0_1d20,
+        super::simulation_operations::hkp_world_memory_util_watch_heap_memory(e, this)
+    );
     let simulation = e.mem.u32(this.addr() + SIMULATION);
     let result = e
         .vcall(simulation, 0xc, &args![x87_quiet(delta_time)])
@@ -347,7 +364,15 @@ pub fn add_inactive_island_bodies(e: &mut Engine, out: Ptr, world: Ptr, system: 
             let body = array_entry(e, data, index);
             let first_body = e.mem.u32(data);
             if index != 0 || e.mem.u32(first_body + 0x10) != 0 {
-                e.call(PHYSICS_SYSTEM_ADD_RIGID_BODY, &args![system, body]);
+                typed_call!(
+                    crate::havok::FAMILY,
+                    0x00d0_64a0,
+                    crate::havok::components::physics_system_add_rigid_body(
+                        e,
+                        crate::word_as(system),
+                        crate::word_as(body)
+                    )
+                );
             }
             index += 1;
         }
@@ -391,7 +416,15 @@ pub fn add_island_constraints(e: &mut Engine, island: Ptr, system: Ptr) {
             }
             if e.mem.u16(chain) != 0x16 {
                 let first = e.mem.u32(entry);
-                e.call(PHYSICS_SYSTEM_ADD_CONSTRAINT, &args![system, first]);
+                typed_call!(
+                    crate::havok::FAMILY,
+                    0x00d0_6540,
+                    crate::havok::components::physics_system_add_constraint(
+                        e,
+                        crate::word_as(system),
+                        crate::word_as(first)
+                    )
+                );
             }
             constraint += 1;
         }
@@ -470,7 +503,15 @@ pub fn mem_usage_for_integration(e: &mut Engine, this: Ptr, usage: u32) {
 pub fn add_entity_action(e: &mut Engine, this: Ptr, action: u32, entity: u32) {
     let list = entity + 0x208;
     if e.mem.u16(list + 4) == e.mem.u16(list + 6) & 0x3fff {
-        e.call(ACTION_LIST_GROW, &args![list, 4u32]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00d0_6cb0,
+            crate::havok::entity_simulation::update_offset(
+                e,
+                crate::word_as(list),
+                crate::word_as(4u32)
+            )
+        );
     }
     let size = e.mem.u16(list + 4);
     let data = e.mem.u32(list);
@@ -481,12 +522,29 @@ pub fn add_entity_action(e: &mut Engine, this: Ptr, action: u32, entity: u32) {
     if e.mem.u16(island + 0x20) == 0xffff && e.mem.u8(entity + 0xe8) != 5 {
         e.call(ISLAND_REMOVE_ACTION, &args![island, action]);
         let entity_island = e.mem.u32(entity + 0xcc);
-        e.call(ISLAND_ADD_ACTION, &args![entity_island, action]);
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00d0_7470,
+            crate::havok::components::hkp_simulation_island_add_action(
+                e,
+                crate::word_as(entity_island),
+                crate::word_as(action)
+            )
+        );
         return;
     }
     if e.mem.u32(entity + 0xcc) != island && e.mem.u8(entity + 0xe8) != 5 {
         let first = e.mem.u32(e.mem.u32(island + 0x48));
-        e.call(MERGE_ISLANDS, &args![this, entity, first]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00cb_5570,
+            crate::havok::entity_simulation::hkp_world_operation_util_merge_islands(
+                e,
+                crate::word_as(this),
+                crate::word_as(entity),
+                crate::word_as(first)
+            )
+        );
     }
 }
 
@@ -539,17 +597,53 @@ pub fn build_physics_systems(e: &mut Engine, this: Ptr, systems: u32) {
     }
     array_push_word(e, systems, system);
     e.with_stack(4, |e, flag| {
-        e.call(0x00c9_2760, &args![flag, this, system]);
+        typed_call!(
+            FAMILY,
+            0x00c9_2760,
+            super::hkpworld_d::active_island_bodies(e, flag, this, Ptr::new(system))
+        );
     });
-    add_island_phantoms(e, this.addr(), system);
-    add_all_island_constraints(e, this.addr(), system);
-    e.call(0x00c9_28c0, &args![this, system]);
+    collect_system_members(e, this, Ptr::new(system));
 }
 
-/// The work of `00c92860` (not registered: it takes the world in a register), done in place:
-/// every island of the world's active and inactive arrays has its constraints added
-/// (`00c927f0`).
-fn add_all_island_constraints(e: &mut Engine, world: u32, system: u32) {
+pub(super) fn collect_system_members(e: &mut Engine, world: Ptr, system: Ptr) {
+    typed_call!(FAMILY, 0x00c9_2950, add_island_phantoms(e, world, system));
+    typed_call!(
+        FAMILY,
+        0x00c9_2860,
+        add_all_island_constraints(e, world, system)
+    );
+    typed_call!(
+        FAMILY,
+        0x00c9_28c0,
+        super::hkpworld_d::all_island_actions(e, world, system)
+    );
+}
+
+// Typed from 00c927c0
+pub fn collect_system_bodies(e: &mut Engine, system: Ptr, world: Ptr) {
+    const FLAG_SPACE: u32 = 8;
+    const ACTIVE: u32 = 0x40;
+    e.with_stack(FLAG_SPACE, |e, flag| {
+        typed_call!(
+            FAMILY,
+            0x00c9_26a0,
+            add_inactive_island_bodies(e, flag, world, system)
+        );
+        let result = typed_call!(
+            FAMILY,
+            0x00c9_2760,
+            super::hkpworld_d::active_island_bodies(e, flag, world, system)
+        );
+        e.mem
+            .set_u8(system.addr() + ACTIVE, e.mem.u8(result.addr()));
+    });
+}
+
+// Typed from 00c92860
+pub fn add_all_island_constraints(e: &mut Engine, world: Ptr, system: Ptr) {
+    const POINTER_BYTES: u32 = 4;
+    let world = world.addr();
     for (islands, size) in [
         (ACTIVE_ISLANDS, ACTIVE_ISLANDS_SIZE),
         (INACTIVE_ISLANDS, INACTIVE_ISLANDS_SIZE),
@@ -558,29 +652,47 @@ fn add_all_island_constraints(e: &mut Engine, world: u32, system: u32) {
         loop {
             let data = e.mem.u32(world + islands);
             let count = e.mem.i32(world + size);
-            if cursor == data.wrapping_add((count as u32).wrapping_mul(4)) {
+            if cursor == data.wrapping_add((count as u32).wrapping_mul(POINTER_BYTES)) {
                 break;
             }
             let island = e.mem.u32(cursor);
-            e.call(0x00c9_27f0, &args![island, system]);
-            cursor = cursor.wrapping_add(4);
+            typed_call!(
+                FAMILY,
+                0x00c9_27f0,
+                add_island_constraints(e, Ptr::new(island), system)
+            );
+            cursor = cursor.wrapping_add(POINTER_BYTES);
         }
     }
 }
 
-/// The work of `00c92950` (not registered: it takes the world in a register), done in place:
-/// asks the broad-phase border (`00c91110`) and adds every phantom of the world (+0x110, size
-/// +0x114) to the system unless the border lists it in its six entries at +0x18.
-fn add_island_phantoms(e: &mut Engine, world: u32, system: u32) {
-    let border = e.call(0x00c9_1110, &args![world]).u32();
+// Typed from 00c92950
+pub fn add_island_phantoms(e: &mut Engine, world: Ptr, system: Ptr) {
+    const BORDER_PHANTOMS: u32 = 0x18;
+    const BORDER_COUNT: u32 = 6;
+    const POINTER_BYTES: u32 = 4;
+    let border = typed_call!(
+        FAMILY,
+        0x00c9_1110,
+        super::hkpworld_a::broad_phase_border(e, world)
+    );
+    let world = world.addr();
     let mut index = 0i32;
     while index < e.mem.i32(world + PHANTOMS_SIZE) {
         let data = e.mem.u32(world + PHANTOMS);
         let phantom = array_entry(e, data, index);
-        let skipped =
-            border != 0 && (0..6).any(|slot| e.mem.u32(border + 0x18 + 4 * slot) == phantom);
+        let skipped = !border.is_null()
+            && (0..BORDER_COUNT).any(|slot| {
+                e.mem
+                    .u32(border.addr() + BORDER_PHANTOMS + POINTER_BYTES * slot)
+                    == phantom
+            });
         if !skipped {
-            e.call(PHYSICS_SYSTEM_ADD_PHANTOM, &args![system, phantom]);
+            typed_call!(
+                crate::havok::FAMILY,
+                0x00d0_64f0,
+                crate::havok::components::physics_system_add_phantom(e, system, phantom)
+            );
         }
         index += 1;
     }
@@ -595,7 +707,16 @@ fn add_island_phantoms(e: &mut Engine, world: u32, system: u32) {
 pub fn activate_region(e: &mut Engine, this: Ptr, aabb: u32) {
     if e.mem.i32(this.addr() + CRITICAL_OPERATIONS_LOCK_COUNT) != 0 {
         let copy = router_alloc(e, 0x20);
-        e.call(MEM_COPY, &args![copy, aabb, 0x20u32]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00cb_1260,
+            crate::dispatch::forward::hk_string_mem_cpy(
+                e,
+                crate::word_as(copy),
+                crate::word_as(aabb),
+                0x20u32
+            )
+        );
         e.with_stack(0x20, |e, operation| {
             let op = operation.addr();
             e.mem.set_u8(op, 0x20);

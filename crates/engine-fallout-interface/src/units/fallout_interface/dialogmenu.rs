@@ -523,7 +523,7 @@ pub fn fn_007642f0(e: &mut Engine, this: Ptr<ListBox>) -> Ptr<ListBox> {
 /// list box handed to `007211c0`, then the embedded list destroyed (`0046ffb0`).
 pub fn fn_007643c0(e: &mut Engine, this: Ptr<ListBox>) {
     e.mem.set_u32(this.addr(), INT_LIST_BOX_VTABLE);
-    list_box_int_remove_all(e, this);
+    e.call(0x0076_46d0, &engine_core::args![this]);
     e.call(LIST_BOX_UNREGISTER, &args![this]);
     e.call(LIST_DESTRUCT, &args![this.addr() + 4]);
 }
@@ -736,7 +736,7 @@ pub fn list_box_int_synchronize(e: &mut Engine, this: Ptr<ListBox>) {
 /// is one of its items (`007242f0`) and `"_enabled"`, makes it `pHighlightedItem`, moves
 /// the highlight box and returns true; otherwise false.
 pub fn list_box_int_highlight(e: &mut Engine, this: Ptr<ListBox>, tile: u32) -> bool {
-    if !list_box_int_is_enabled(e, this) {
+    if !e.call(0x0076_4e40, &engine_core::args![this]).bool() {
         return false;
     }
     if tile != 0 {
@@ -751,7 +751,7 @@ pub fn list_box_int_highlight(e: &mut Engine, this: Ptr<ListBox>, tile: u32) -> 
         }
     }
     e.set(this, ListBox::pHighlightedItem, Ptr::new(tile));
-    list_box_int_update_highlight_box_pos(e, this);
+    e.call(0x0076_4ef0, &engine_core::args![this]);
     true
 }
 
@@ -1015,7 +1015,7 @@ pub fn dialog_menu_scalar_deleting_destructor(
     this: Ptr<DialogMenu>,
     flags: u32,
 ) -> Ptr<DialogMenu> {
-    fn_00761960(e, this);
+    e.call(0x0076_1960, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -1041,7 +1041,10 @@ pub fn fn_00761960(e: &mut Engine, this: Ptr<DialogMenu>) {
     e.call(TOPICS_RELEASE_0083E510, &args![]);
     e.set_global(OPEN_MENU_011D9510, 0u32);
     e.call(SOUND_HANDLE_DESTROY, &args![this.addr() + 0x74]);
-    fn_007643c0(e, Ptr::new(this.addr() + 0x40));
+    e.call(
+        0x0076_43c0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x40)],
+    );
     e.call(MENU_DESTROY, &args![this]);
 }
 
@@ -1104,7 +1107,7 @@ pub fn dialog_menu_create(e: &mut Engine, speaker: u32, passed: u32, target: u32
         return fail(e);
     }
     let class = e.vcall(menu, 0x34, &args![]).u32();
-    if class != fn_007620e0(e) {
+    if class != e.call(0x0076_20e0, &[]).u32() {
         return fail(e);
     }
     let menu = open_menu(e);
@@ -1132,7 +1135,10 @@ pub fn dialog_menu_create(e: &mut Engine, speaker: u32, passed: u32, target: u32
     for slot in [0x1acu32, 0x1b0] {
         if e.vcall(speaker, slot, &args![0u32]).u32() != 0 {
             let object = e.vcall(speaker, slot, &args![0u32]).u32();
-            fn_00762130(e, Ptr::new(object), 1);
+            e.call(
+                0x0076_2130,
+                &engine_core::args![Ptr::<()>::new(object), 1u8],
+            );
         }
     }
     let package = e.call(MOBILE_GET_CURRENT_PACKAGE, &args![speaker]).u32();
@@ -1173,7 +1179,10 @@ pub fn dialog_menu_create(e: &mut Engine, speaker: u32, passed: u32, target: u32
             .call(TOPICS_GET_GREETING, &args![e.mem.u32(menu + 0x70)])
             .u32();
         let menu = open_menu(e);
-        dialog_menu_set_goodbye_state(e, Ptr::new(menu), greeting);
+        e.call(
+            0x0076_2860,
+            &engine_core::args![Ptr::<()>::new(menu), greeting],
+        );
     }
     let menu = open_menu(e);
     if e.call(TOPICS_GET_GREETING, &args![e.mem.u32(menu + 0x70)])
@@ -1296,7 +1305,7 @@ pub fn dialog_menu_create(e: &mut Engine, speaker: u32, passed: u32, target: u32
     }
     let menu = open_menu(e);
     e.call(MENU_PREP_FOR_VISIBILITY, &args![menu, 0u32]);
-    fn_00762150(e);
+    e.call(0x0076_2150, &[]);
     let audio = e.call(BS_AUDIO_INSTANCE, &args![]).u32();
     e.call(BS_AUDIO_ENTER_DIALOGUE, &args![audio]);
     e.vcall(speaker, 0xd0, &args![1u32]);
@@ -1362,7 +1371,10 @@ pub fn dialog_menu_close(e: &mut Engine) {
         for slot in [0x1acu32, 0x1b0] {
             if e.vcall(speaker, slot, &args![0u32]).u32() != 0 {
                 let object = e.vcall(speaker, slot, &args![0u32]).u32();
-                fn_00762130(e, Ptr::new(object), 0);
+                e.call(
+                    0x0076_2130,
+                    &engine_core::args![Ptr::<()>::new(object), 0u8],
+                );
             }
         }
         e.call(MOBILE_STOP_CURRENT_DIALOGUE, &args![speaker]);
@@ -1421,7 +1433,7 @@ pub fn dialog_menu_close(e: &mut Engine) {
     }
     let audio = e.call(BS_AUDIO_INSTANCE, &args![]).u32();
     e.call(BS_AUDIO_EXIT_DIALOGUE, &args![audio]);
-    fn_007624c0(e);
+    e.call(0x0076_24c0, &[]);
 }
 
 // Translated from 007624c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1484,7 +1496,9 @@ pub fn dialog_menu_do_click(e: &mut Engine, this: Ptr<DialogMenu>, id: i32, tile
             let said = e.mem.u8(topic + 0x25);
             e.mem.set_u8(topic + 0x25, 0);
             let info = e.call(WORD_AT_18_009611E0, &args![topic]).u32();
-            if fn_007627c0(e, Ptr::new(info)) {
+            if e.call(0x0076_27c0, &engine_core::args![Ptr::<()>::new(info)])
+                .bool()
+            {
                 challenged = 1;
                 let topics = e.get(this, DialogMenu::pTopicManager);
                 if e.call(TOPICS_DO_SPEECH_CHALLENGE_CHECK, &args![topics, topic])
@@ -1510,15 +1524,21 @@ pub fn dialog_menu_do_click(e: &mut Engine, this: Ptr<DialogMenu>, id: i32, tile
                 }
             } else {
                 let info = e.call(WORD_AT_18_009611E0, &args![topic]).u32();
-                let prompt = fn_007627e0(e, Ptr::new(info)) != 0 || {
-                    let info = e.call(WORD_AT_18_009611E0, &args![topic]).u32();
-                    fn_00762820(e, Ptr::new(info)) != 0
-                };
+                let prompt = e
+                    .call(0x0076_27e0, &engine_core::args![Ptr::<()>::new(info)])
+                    .u32()
+                    != 0
+                    || {
+                        let info = e.call(WORD_AT_18_009611E0, &args![topic]).u32();
+                        e.call(0x0076_2820, &engine_core::args![Ptr::<()>::new(info)])
+                            .u32()
+                            != 0
+                    };
                 if prompt {
                     skill_check(e, topic, said != 0);
                 }
             }
-            dialog_menu_set_goodbye_state(e, this, topic);
+            e.call(0x0076_2860, &engine_core::args![this, topic]);
             let topics = e.get(this, DialogMenu::pTopicManager);
             e.call(TOPICS_PROCESS_CURRENT_TOPIC, &args![topics]);
             e.set(this, DialogMenu::bResponseShown, 0);
@@ -1687,7 +1707,7 @@ pub fn dialog_menu_do_idle(e: &mut Engine, this: Ptr<DialogMenu>) {
                 let value = setting_float_bits(e, SETTING_011D3EE0);
                 let whole = x87_fistp64_chop(X87Ext::load32(value)) as i32;
                 let id = whole.wrapping_mul(0x578);
-                let class = fn_007620e0(e);
+                let class = e.call(0x0076_20e0, &[]).u32();
                 let interface = e.call(INTERFACE_MANAGER_004B7210, &args![]).u32();
                 let shown = e
                     .call(
@@ -1942,7 +1962,8 @@ pub fn dialog_menu_load_next_screen(e: &mut Engine, this: Ptr<DialogMenu>, chall
         let topic_slot = buffer + 0x214;
         if response != 0 {
             e.set(this, DialogMenu::bResponseShown, 1);
-            fn_0083e110(e, Ptr::new(topic));
+            e.inline_helper()
+                .call(0x0083_e110, &engine_core::args![Ptr::<()>::new(topic)]);
             let speaker = e.get(this, DialogMenu::pSpeaker);
             e.vcall(speaker, 0x264, &args![0.0f32.to_bits(), response, 1u32]);
             let process = typed_call!(
@@ -2053,7 +2074,9 @@ pub fn dialog_menu_load_next_screen(e: &mut Engine, this: Ptr<DialogMenu>, chall
                     e.call(TOPICS_FIRST_TOPIC, &args![topics_of(e), 1u32]);
                     let current = e.mem.u32(topic_slot);
                     let info = e.call(WORD_AT_18_009611E0, &args![current]).u32();
-                    if fn_007627c0(e, Ptr::new(info)) {
+                    if e.call(0x0076_27c0, &engine_core::args![Ptr::<()>::new(info)])
+                        .bool()
+                    {
                         let current = e.mem.u32(topic_slot);
                         if e.call(
                             TOPICS_DO_SPEECH_CHALLENGE_CHECK,
@@ -2075,16 +2098,22 @@ pub fn dialog_menu_load_next_screen(e: &mut Engine, this: Ptr<DialogMenu>, chall
                     } else {
                         let current = e.mem.u32(topic_slot);
                         let info = e.call(WORD_AT_18_009611E0, &args![current]).u32();
-                        let prompt = fn_007627e0(e, Ptr::new(info)) != 0 || {
-                            let info = e.call(WORD_AT_18_009611E0, &args![current]).u32();
-                            fn_00762820(e, Ptr::new(info)) != 0
-                        };
+                        let prompt = e
+                            .call(0x0076_27e0, &engine_core::args![Ptr::<()>::new(info)])
+                            .u32()
+                            != 0
+                            || {
+                                let info = e.call(WORD_AT_18_009611E0, &args![current]).u32();
+                                e.call(0x0076_2820, &engine_core::args![Ptr::<()>::new(info)])
+                                    .u32()
+                                    != 0
+                            };
                         if prompt {
                             skill_check(e, current, true);
                         }
                     }
                     let current = e.mem.u32(topic_slot);
-                    dialog_menu_set_goodbye_state(e, this, current);
+                    e.call(0x0076_2860, &engine_core::args![this, current]);
                     e.call(TOPICS_PROCESS_CURRENT_TOPIC, &args![topics_of(e)]);
                     e.set(this, DialogMenu::bResponseShown, 0);
                     let current = e.mem.u32(topic_slot);
@@ -2161,9 +2190,15 @@ pub fn dialog_menu_load_topics_list(e: &mut Engine, this: Ptr<DialogMenu>) {
             let topic = e.call(TOPICS_GET_CURRENT_TOPIC, &args![topics_of(e)]).u32();
             let mut marked = false;
             let info = e.call(WORD_AT_18_009611E0, &args![topic]).u32();
-            let prompt = if fn_007627e0(e, Ptr::new(info)) != 0 {
+            let prompt = if e
+                .call(0x0076_27e0, &engine_core::args![Ptr::<()>::new(info)])
+                .u32()
+                != 0
+            {
                 let info = e.call(WORD_AT_18_009611E0, &args![topic]).u32();
-                let form = fn_007627e0(e, Ptr::new(info));
+                let form = e
+                    .call(0x0076_27e0, &engine_core::args![Ptr::<()>::new(info)])
+                    .u32();
                 if form != 0 {
                     form + 0x18
                 } else {
@@ -2171,7 +2206,9 @@ pub fn dialog_menu_load_topics_list(e: &mut Engine, this: Ptr<DialogMenu>) {
                 }
             } else {
                 let info = e.call(WORD_AT_18_009611E0, &args![topic]).u32();
-                let form = fn_00762820(e, Ptr::new(info));
+                let form = e
+                    .call(0x0076_2820, &engine_core::args![Ptr::<()>::new(info)])
+                    .u32();
                 if form != 0 {
                     form + 0x18
                 } else {
@@ -2189,7 +2226,9 @@ pub fn dialog_menu_load_topics_list(e: &mut Engine, this: Ptr<DialogMenu>) {
                     &args![buffer, 0x200u32, PROMPT_FORMAT, text],
                 );
                 let info = e.call(WORD_AT_18_009611E0, &args![topic]).u32();
-                if fn_007627c0(e, Ptr::new(info)) {
+                if e.call(0x0076_27c0, &engine_core::args![Ptr::<()>::new(info)])
+                    .bool()
+                {
                     let speaker = e.get(this, DialogMenu::pSpeaker);
                     // The object the code works out here is not used afterwards.
                     if !e.vcall(speaker, 0x100, &args![]).bool()
@@ -2294,7 +2333,8 @@ pub fn dialog_menu_load_topics_list(e: &mut Engine, this: Ptr<DialogMenu>) {
             set_int(e, tile, 0xfac, index as u32);
             let bright = e.mem.u8(topic + 0x25) != 0 && {
                 let info = e.call(WORD_AT_18_009611E0, &args![topic]).u32();
-                !fn_00763fd0(e, Ptr::new(info))
+                !e.call(0x0076_3fd0, &engine_core::args![Ptr::<()>::new(info)])
+                    .bool()
             };
             let alpha = if bright { 0xffu32 } else { 0x80 };
             let line_alpha = e.call(TEXT_TO_TRAIT, &args![LINE_ALPHA_TEXT]).u32();
@@ -2422,7 +2462,8 @@ pub fn dialog_menu_service_end(e: &mut Engine, topic: u32) {
         } else {
             0
         };
-        fn_0083e0c0(e, Ptr::new(menu_topic));
+        e.inline_helper()
+            .call(0x0083_e0c0, &engine_core::args![Ptr::<()>::new(menu_topic)]);
         let response = e.call(TOPIC_GET_CURRENT_RESPONSE, &args![menu_topic]).u32();
         let speaker = open_menu_speaker(e);
         e.vcall(speaker, 0x264, &args![0.0f32, response, 0u32]);
@@ -2548,7 +2589,7 @@ const SCROLL_ROUND_004BD510: u32 = 0x004b_d510;
 /// `compare` (`0083fd60`), then the list box synchronized.
 pub fn list_box_int_sort(e: &mut Engine, this: Ptr<ListBox>, compare: u32) {
     e.call(LIST_SORT_0083FD60, &args![this.addr() + 4, compare]);
-    list_box_int_synchronize(e, this);
+    e.call(0x0076_4930, &engine_core::args![this]);
 }
 
 /// [`list_box_int_get_highlight_target`]'s page step: 0 without a container; otherwise its
@@ -2699,7 +2740,7 @@ pub fn list_box_int_scalar_deleting_destructor(
     this: Ptr<ListBox>,
     flags: u32,
 ) -> Ptr<ListBox> {
-    fn_007643c0(e, this);
+    e.call(0x0076_43c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }

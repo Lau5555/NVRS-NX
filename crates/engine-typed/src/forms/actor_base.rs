@@ -34,6 +34,7 @@
 //! loaded exactly and stored as an `f32`; the karma read as an actor value is made an integer by
 //! `_ftol2`, the C runtime family's.
 
+use super::actor_data_factions;
 use super::{actor_base_data, ai_form, attributes, debug_string, tesform, FAMILY};
 use crate::crt;
 use engine_core::typed::leaf;
@@ -82,8 +83,6 @@ const BGS_SAVE_LOAD_GAME: u32 = 0x011d_df38;
 const SAVE_LOAD_GAME: u32 = 0x011d_e45c;
 const CREATED_IDS: u32 = 0xff00_0000;
 const SAVE_LOAD_IS_CHANGED: u32 = 0x0084_a620;
-const SAVE_LOAD_IS_FORM_CHANGED: u32 = 0x0084_a740;
-const SAVE_LOAD_GET_CHANGE: u32 = 0x0084_a6d0;
 /// `BGSSaveLoadGame`'s flags (+0x244) and its bit 2.
 const SAVE_LOAD_FLAGS: u32 = 0x244;
 /// `TESSaveLoadGame`: its buffer position, current save and load entries and version byte.
@@ -91,9 +90,6 @@ const SAVE_LOAD_POSITION: u32 = 0x14;
 const SAVE_LOAD_SAVE_ENTRY: u32 = 0x88;
 const SAVE_LOAD_LOAD_ENTRY: u32 = 0x84;
 const SAVE_LOAD_VERSION: u32 = 0x80;
-const USE_SAVE_GAME_BLOCKS: u32 = 0x0086_2110;
-const SAVE_BYTES: u32 = 0x0085_79b0;
-const LOAD_BYTES: u32 = 0x0085_79e0;
 /// The save version from which the form's own flags are saved.
 const FORM_FLAGS_VERSION: u8 = 0x6d;
 /// The boolean setting that turns on the save size reports (its value at +4).
@@ -116,31 +112,19 @@ const TEXT_UNDERRUN_FORM: u32 = 0x0101_5500;
 const TEXT_OVERRUN_PLAIN: u32 = 0x0101_54a0;
 const TEXT_UNDERRUN_PLAIN: u32 = 0x0101_5440;
 const EMPTY_STRING: u32 = 0x0101_1584;
-const SET_NAME: u32 = 0x0048_9100;
-const SAVE_STRING: u32 = 0x0086_5e70;
-const LOAD_STRING: u32 = 0x0086_49a0;
 const NAME_BUFFER_SIZE: u32 = 0x104;
 /// The components' save functions the actor base's call by address.
-const DATA_SAVE_TO_BUFFER: u32 = 0x0047_ea30;
-const DATA_LOAD_FROM_BUFFER: u32 = 0x0047_ea70;
 const SPELLS_SAVE_TO_BUFFER: u32 = 0x0048_e040;
-const SPELLS_LOAD_FROM_BUFFER: u32 = 0x0048_e140;
 const SPELLS_SAVE_SIZE: u32 = 0x0048_d8f0;
 const SPELLS_SAVE_GAME: u32 = 0x0048_da20;
 const SPELLS_LOAD_GAME: u32 = 0x0048_dca0;
-/// `GetDesirability`'s casts and callees.
-const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const TYPE_TES_FORM: u32 = 0x0118_3028;
 const TYPE_TES_AMMO: u32 = 0x0118_40c4;
 const TYPE_TES_OBJECT_WEAP: u32 = 0x0118_3998;
 const TYPE_TES_OBJECT_CLOT: u32 = 0x0118_6fcc;
 const TYPE_TES_OBJECT_ARMO: u32 = 0x0118_3a34;
-const GET_FORM_HEALTH: u32 = 0x0048_73d0;
 const CALC_WEAPON_DAMAGE: u32 = 0x0064_4ce0;
-const CLOTHING_RATING: u32 = 0x0064_7cf0;
 const CALC_ARMOR_RATING: u32 = 0x0064_6360;
-const ARMOR_BASE_RATING: u32 = 0x004b_e060;
-const ARMOR_EXTRA_RATING: u32 = 0x004b_e180;
 const KEY_DESIRABILITY: u32 = 0x0101_6410;
 /// The value the global picks over the default for the player (`005f0f80`).
 const PLAYER_VALUE: u32 = 0x011c_aff0;
@@ -225,7 +209,16 @@ fn buffer_has_name(e: &mut Engine, buffer: u32) -> bool {
 
 /// Whether the save uses blocks (`TESSaveLoadGame::UseSaveGameBlocks`).
 fn uses_blocks(e: &mut Engine, save_load: u32) -> bool {
-    e.call(USE_SAVE_GAME_BLOCKS, &args![save_load]).u8() != 0
+    engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0086_2110,
+        crate::forms::record_streams::tes_save_load_game_use_save_game_blocks(
+            e,
+            crate::word_as(save_load)
+        )
+    ))
+    .u8()
+        != 0
 }
 
 /// The form a save entry names (by its id at +0) and that form's name (slot 0x130).
@@ -451,9 +444,11 @@ pub fn remove_change(e: &mut Engine, this: u32, flags: u32) {
     let id = e.mem.u32(at(this, 0xc));
     if id >= CREATED_IDS {
         let save_load = e.mem.u32(BGS_SAVE_LOAD_GAME);
-        if e.call(SAVE_LOAD_IS_FORM_CHANGED, &args![save_load, this])
-            .bool()
-        {
+        if typed_call!(
+            crate::save::FAMILY,
+            0x0084_a740,
+            crate::save::game::fn_0084a740(e, crate::word_as(save_load), crate::word_as(this))
+        ) {
             let change = at(this, ACTOR_BASE_DATA + DATA_CHANGE_FLAGS);
             let value = e.mem.u32(change);
             e.mem.set_u32(change, !flags & value);
@@ -559,12 +554,12 @@ pub fn set_actor_value(e: &mut Engine, this: u32, code: u32, value: u32) {
 }
 
 /// `form` as `target` (the RTTI cast from `TESForm`), or 0.
-fn cast_form(e: &mut Engine, form: u32, target: u32) -> u32 {
-    e.call(
-        DYNAMIC_CAST,
-        &args![form, 0u32, TYPE_TES_FORM, target, 0u32],
+pub(super) fn cast_form(e: &mut Engine, form: u32, target: u32) -> u32 {
+    engine_core::typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_43fb,
+        crate::crt::rtti::rt_dyn_cast(e, form, 0, TYPE_TES_FORM, target, 0)
     )
-    .u32()
 }
 
 /// A double result stored as the `f32` the exe stores.
@@ -591,7 +586,16 @@ pub fn get_desirability(e: &mut Engine, this: u32, form: u32) -> f32 {
         }
         0x28 => {
             let weapon = cast_form(e, form, TYPE_TES_OBJECT_WEAP);
-            if weapon != 0 && e.call(GET_FORM_HEALTH, &args![weapon]).u32() != 0 {
+            if weapon != 0
+                && typed_call!(
+                    crate::forms::FAMILY,
+                    0x0048_73d0,
+                    crate::forms::methods::tes_health_form_get_form_health(
+                        e,
+                        crate::word_as(weapon)
+                    )
+                ) != 0
+            {
                 let owner = if this == 0 {
                     0
                 } else {
@@ -611,18 +615,38 @@ pub fn get_desirability(e: &mut Engine, this: u32, form: u32) -> f32 {
             let clothing = cast_form(e, form, TYPE_TES_OBJECT_CLOT);
             if clothing != 0 {
                 let value = e.mem.u32(at(clothing, 0x5c));
-                return stored(e.call(CLOTHING_RATING, &args![value]).f64());
+                return stored(engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0064_7cf0,
+                    crate::forms::entry_conditions::object_get(e, crate::word_as(value))
+                ));
             }
         }
         0x18 => {
             let armor = cast_form(e, form, TYPE_TES_OBJECT_ARMO);
-            if armor != 0 && e.call(GET_FORM_HEALTH, &args![armor]).u32() != 0 {
-                let base = e.call(ARMOR_BASE_RATING, &args![armor]).f64();
+            if armor != 0
+                && typed_call!(
+                    crate::forms::FAMILY,
+                    0x0048_73d0,
+                    crate::forms::methods::tes_health_form_get_form_health(
+                        e,
+                        crate::word_as(armor)
+                    )
+                ) != 0
+            {
+                let base = typed_call!(crate::forms::FAMILY, 0x004b_e060, crate::forms::operations::inventorychanges_query(e, crate::word_as(armor)); registers armor).f64();
                 let truncated = u32::from_ne_bytes(fistp_chop(base).to_ne_bytes()) & 0xffff;
                 let rating = e
                     .call(CALC_ARMOR_RATING, &args![truncated, 1.0f32.to_bits()])
                     .f64();
-                let extra = e.call(ARMOR_EXTRA_RATING, &args![armor]).f64();
+                let extra = f64::from(typed_call!(
+                    crate::forms::FAMILY,
+                    0x004b_e180,
+                    crate::forms::fields::inventorychanges_read_f32_at_17c(
+                        e,
+                        crate::word_as(armor)
+                    )
+                ));
                 return stored(x87_add(extra, rating));
             }
         }
@@ -655,8 +679,16 @@ pub fn should_run_init_default_worn(e: &mut Engine, _this: u32, reference: u32) 
         return true;
     };
     let save_load = e.mem.u32(BGS_SAVE_LOAD_GAME);
-    !e.call(SAVE_LOAD_GET_CHANGE, &args![save_load, reference, flags])
-        .bool()
+    !typed_call!(
+        crate::save::FAMILY,
+        0x0084_a6d0,
+        crate::save::game::bgssaveloadgame_get_change(
+            e,
+            crate::word_as(save_load),
+            crate::word_as(reference),
+            crate::word_as(flags)
+        )
+    )
 }
 
 // Typed from 005f1f30
@@ -665,9 +697,10 @@ pub fn should_run_init_default_worn(e: &mut Engine, _this: u32, reference: u32) 
 /// text (`SaveString`).
 pub fn save_to_buffer(e: &mut Engine, this: u32, buffer: u32) {
     typed_call!(FAMILY, 0x0048_4d60, tesform::write_flags(e, this, buffer));
-    e.call(
-        DATA_SAVE_TO_BUFFER,
-        &args![at(this, ACTOR_BASE_DATA), buffer],
+    typed_call!(
+        FAMILY,
+        0x0047_ea30,
+        actor_data_factions::save_to_buffer(e, at(this, ACTOR_BASE_DATA), buffer)
     );
     e.call(SPELLS_SAVE_TO_BUFFER, &args![at(this, SPELL_LIST), buffer]);
     typed_call!(
@@ -682,7 +715,16 @@ pub fn save_to_buffer(e: &mut Engine, this: u32, buffer: u32) {
     );
     if buffer_has_name(e, buffer) {
         let text = name_text(e, this);
-        e.call(SAVE_STRING, &args![buffer, text, 0u32]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5e70,
+            crate::save::savegame_buffer::save_string(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(text),
+                0u32
+            )
+        );
     }
 }
 
@@ -788,9 +830,27 @@ pub fn save_game(e: &mut Engine, this: u32, flags: u32) {
         let start = e.mem.u32(at(save_load, SAVE_LOAD_POSITION));
         if uses_blocks(e, save_load) {
             e.mem.set_u32(tag_slot, TAG_KOLB);
-            e.call(SAVE_BYTES, &args![save_load, tag_slot, 4u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79b0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy(
+                    e,
+                    crate::word_as(save_load),
+                    crate::word_as(tag_slot),
+                    4u32
+                )
+            );
             placeholder = e.mem.u32(at(save_load, SAVE_LOAD_POSITION));
-            e.call(SAVE_BYTES, &args![save_load, size_slot, 2u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79b0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy(
+                    e,
+                    crate::word_as(save_load),
+                    crate::word_as(size_slot),
+                    2u32
+                )
+            );
         }
         if e.mem.u8(at(save_load, SAVE_LOAD_VERSION)) >= FORM_FLAGS_VERSION {
             typed_call!(FAMILY, 0x0048_4c20, tesform::save_flags(e, this, flags));
@@ -915,14 +975,32 @@ pub fn load_game(e: &mut Engine, this: u32, flags: u32, second: u32) {
         e.mem.set_u16(size_slot, 0);
         let mut block_start = 0u32;
         if uses_blocks(e, save_load) {
-            e.call(LOAD_BYTES, &args![save_load, tag_slot, 4u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79e0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+                    e,
+                    crate::word_as(save_load),
+                    crate::word_as(tag_slot),
+                    4u32
+                )
+            );
             if e.mem.u32(tag_slot) != TAG_KOLB {
                 let (entry, form) = load_entry_form(e, save_load);
                 let texts = (TEXT_TAG_FORM, TEXT_TAG_PLAIN);
                 warn_load(e, save_load, entry, form, texts, None, 0x254);
             }
             block_start = e.mem.u32(at(save_load, SAVE_LOAD_POSITION));
-            e.call(LOAD_BYTES, &args![save_load, size_slot, 2u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79e0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+                    e,
+                    crate::word_as(save_load),
+                    crate::word_as(size_slot),
+                    2u32
+                )
+            );
         }
         if e.mem.u8(at(save_load, SAVE_LOAD_VERSION)) >= FORM_FLAGS_VERSION {
             typed_call!(
@@ -969,7 +1047,15 @@ pub fn load_game(e: &mut Engine, this: u32, flags: u32, second: u32) {
                     tesform::load_game_data_old(e, this, name_buffer, length)
                 );
             }
-            e.call(SET_NAME, &args![at(this, FULL_NAME), name_buffer]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0048_9100,
+                crate::forms::lifecycle::tessoundfile_set_sound_file(
+                    e,
+                    crate::word_as(at(this, FULL_NAME)),
+                    crate::word_as(name_buffer)
+                )
+            );
         }
         if !uses_blocks(e, save_load) {
             return;
@@ -1014,13 +1100,19 @@ fn load_entry_form(e: &mut Engine, save_load: u32) -> (u32, u32) {
 /// into a stack buffer (`LoadString`) and set as the full name.
 pub fn load_from_buffer(e: &mut Engine, this: u32, buffer: u32) {
     typed_call!(FAMILY, 0x0048_4da0, tesform::read_flags(e, this, buffer));
-    e.call(
-        DATA_LOAD_FROM_BUFFER,
-        &args![at(this, ACTOR_BASE_DATA), buffer],
+    typed_call!(
+        FAMILY,
+        0x0047_ea70,
+        actor_data_factions::load_from_buffer(e, at(this, ACTOR_BASE_DATA), buffer)
     );
-    e.call(
-        SPELLS_LOAD_FROM_BUFFER,
-        &args![at(this, SPELL_LIST), buffer],
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_e140,
+        crate::forms::inventory_updates::tes_spell_list_load_game_ov2(
+            e,
+            crate::word_as(at(this, SPELL_LIST)),
+            crate::word_as(buffer)
+        )
     );
     typed_call!(
         FAMILY,
@@ -1036,8 +1128,24 @@ pub fn load_from_buffer(e: &mut Engine, this: u32, buffer: u32) {
     e.with_stack(0x118, |e, frame| {
         if buffer_has_name(e, buffer) {
             let name = frame.addr() + 8;
-            e.call(LOAD_STRING, &args![buffer, name]);
-            e.call(SET_NAME, &args![at(this, FULL_NAME), name]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0086_49a0,
+                crate::save::load_game_buffer::bgs_load_game_buffer_load_string(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(name)
+                )
+            );
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0048_9100,
+                crate::forms::lifecycle::tessoundfile_set_sound_file(
+                    e,
+                    crate::word_as(at(this, FULL_NAME)),
+                    crate::word_as(name)
+                )
+            );
         }
     });
 }

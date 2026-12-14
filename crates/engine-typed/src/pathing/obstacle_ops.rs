@@ -6,7 +6,7 @@ use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
 
 use super::FAMILY;
-use crate::distant_terrain;
+use crate::{ai, distant_terrain};
 
 /// Callees.
 const NI_POINTER_INIT: u32 = 0x0063_3c90;
@@ -16,13 +16,8 @@ const NI_POINTER_SET: u32 = 0x0066_b0d0;
 const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
 const LIST_ADD_TAIL: u32 = 0x0090_5820;
 const LIST_REMOVE: u32 = 0x0090_5330;
-const LIST_CONTAINS: u32 = 0x005f_65d0;
 const ARRAY_ADD: u32 = 0x007c_b2e0;
 const ARRAY_CLEAR: u32 = 0x0084_54f0;
-const MAP_REMOVE: u32 = 0x0040_5430;
-const OBSTACLE_ARRAY_EMPTY: u32 = 0x006c_6200;
-const FORM_TYPE: u32 = 0x0040_1170;
-const IS_SLIDING_DOOR: u32 = 0x0051_8080;
 const FORM_LOOKUP_BY_ID: u32 = 0x0048_39c0;
 const SETTING_VALUE_ADDRESS: u32 = 0x0040_8d60;
 /// The obstacle setting at `011d73e4` (a byte); the queues do nothing while it is zero.
@@ -134,7 +129,12 @@ fn obstacle_is_active(e: &mut Engine, slot: u32) -> bool {
 fn list_contains(e: &mut Engine, list: u32, value: u32) -> bool {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), value);
-        e.call(LIST_CONTAINS, &args![list, slot]).bool()
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x005f_65d0,
+            crate::forms::record_values::get_offset(e, crate::word_as(list), crate::word_as(slot))
+        ))
+        .bool()
     })
 }
 
@@ -230,8 +230,17 @@ fn queue_recorded_navmeshes(e: &mut Engine, this: Ptr, obstacle: u32, operation:
 /// that is not a sliding door (the form type is `0x1c` and `IsSlidingDoor` is false).
 fn is_ordinary_door(e: &mut Engine, reference: u32) -> Option<bool> {
     let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
-    if e.call(FORM_TYPE, &args![form]).u32() == DOOR_FORM_TYPE {
-        return Some(!e.call(IS_SLIDING_DOOR, &args![form]).bool());
+    if u32::from(typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_1170,
+        crate::dispatch::form_words::byte_at_4(e, Ptr::new(form))
+    )) == DOOR_FORM_TYPE
+    {
+        return Some(!typed_call!(
+            crate::forms::FAMILY,
+            0x0051_8080,
+            crate::forms::operations::tes_object_door_is_sliding_door(e, crate::word_as(form))
+        ));
     }
     Some(false)
 }
@@ -362,9 +371,14 @@ pub fn replace_reference_obstacles(e: &mut Engine, this: Ptr, form_id: u32, othe
                 super::obstacle_listeners::unregister_listeners(e, this, rigid_body)
             );
             let rigid_body = rigid_body_of(e, obstacle);
-            e.call(
-                MAP_REMOVE,
-                &args![base + RIGID_BODY_TO_OBSTACLE_MAP, rigid_body],
+            typed_call!(
+                ai::FAMILY,
+                0x0040_5430,
+                ai::combat_threat_map::remove_at(
+                    e,
+                    Ptr::new(base + RIGID_BODY_TO_OBSTACLE_MAP),
+                    rigid_body,
+                )
             );
             typed_call!(
                 FAMILY,
@@ -684,7 +698,7 @@ pub fn fill_reference_obstacles(e: &mut Engine, reference: u32, array: u32) -> b
 /// tree with `006c2210`. False when it has none.
 pub fn rebuild_reference_obstacles(e: &mut Engine, reference: u32, array: u32) -> bool {
     let data = pointer_get(e, array);
-    e.call(OBSTACLE_ARRAY_EMPTY, &args![data + OBSTACLES, 1u32]);
+    typed_call!(crate::magic::FAMILY, 0x006c_6200, crate::magic::methods::magicshaderhiteffect_update_array_destruct_items(e, crate::word_as(data + OBSTACLES), 1u8); words data + OBSTACLES, 1u32);
     if e.vcall(reference, REFERENCE_NODE_SLOT, &args![]).u32() == 0 {
         return false;
     }

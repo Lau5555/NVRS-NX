@@ -345,9 +345,15 @@ pub fn fn_00801a60(e: &mut Engine, this: Ptr, first: u32, texture: u32, third: u
         return;
     }
     if e.mem.u8(at + 0x2b4) != 0 {
-        fn_00801ad0(e, this, first, texture, third, flag);
+        e.call(
+            0x0080_1ad0,
+            &engine_core::args![this, first, texture, third, flag],
+        );
     } else {
-        fn_00801bb0(e, this, first, texture, third, flag);
+        e.call(
+            0x0080_1bb0,
+            &engine_core::args![this, first, texture, third, flag],
+        );
     }
 }
 
@@ -556,14 +562,20 @@ pub fn fn_00801da0(e: &mut Engine, this: Ptr) {
         let mut part = 0i32;
         while part < 0xf {
             let selected = part as u32 == e.mem.u32(at + 0x23c);
-            fn_00802220(e, this, instance, part as u32, u8::from(selected));
+            e.call(
+                0x0080_2220,
+                &engine_core::args![this, instance, part as u32, u8::from(selected)],
+            );
             let mut k = 0i32;
             while k < e.mem.i32(at + 0x240) {
                 if part as u32
                     == e.mem
                         .u32(at.wrapping_add((k as u32).wrapping_mul(4)) + 0x244)
                 {
-                    fn_00802220(e, this, instance, part as u32, 1);
+                    e.call(
+                        0x0080_2220,
+                        &engine_core::args![this, instance, part as u32, 1u8],
+                    );
                 }
                 k += 1;
             }
@@ -585,16 +597,16 @@ pub fn fn_00801da0(e: &mut Engine, this: Ptr) {
     }
     let index = e.mem.u32(at + 0x23c);
     if index != 3 && e.mem.u32(at + 0x23c) != 4 {
-        fn_00802260(e, this, actor, 3, 0);
+        e.call(0x0080_2260, &engine_core::args![this, actor, 3u32, 0u8]);
     }
     if e.mem.u32(at + 0x23c) != 5 && e.mem.u32(at + 0x23c) != 6 {
-        fn_00802260(e, this, actor, 4, 0);
+        e.call(0x0080_2260, &engine_core::args![this, actor, 4u32, 0u8]);
     }
     if e.mem.u32(at + 0x23c) == 1 || e.mem.u32(at + 0x23c) == 2 {
         return;
     }
     for slot in [0xau32, 0xb, 0xc, 0xd, 9, 0xe, 0xf, 0x10, 1, 0] {
-        fn_00802260(e, this, actor, slot, 0);
+        e.call(0x0080_2260, &engine_core::args![this, actor, slot, 0u8]);
     }
 }
 
@@ -647,7 +659,7 @@ pub fn fn_008022c0(e: &mut Engine, this: Ptr) {
     }
     let actor = e.mem.u32(at + 4);
     for slot in [3u32, 4, 0xa, 0xb, 0xc, 0xd, 9, 0xe, 0xf, 0x10, 1, 0] {
-        fn_00802260(e, this, actor, slot, 1);
+        e.call(0x0080_2260, &engine_core::args![this, actor, slot, 1u8]);
     }
     let root = e.vcall(e.mem.u32(at + 4), 0x1d0, &[]).u32();
     walk_skins(e, root, 0, |e, instance| {
@@ -717,7 +729,10 @@ const EFFECT_DELETE: u32 = 0x004a_4410;
 pub fn fn_008027d0(e: &mut Engine, this: Ptr) -> Ptr {
     let at = this.addr();
     e.mem.set_u32(at, 1);
-    fn_00802b20(e, Ptr::new(at + 4), 0x25);
+    e.call(
+        0x0080_2b20,
+        &engine_core::args![Ptr::<()>::new(at + 4), 0x25u32],
+    );
     e.mem.set_u32(at + 0x14, 0);
     e.mem.set_u32(at + 0x18, 0);
     e.mem.set_u32(at + 0x1c, 0);
@@ -772,7 +787,7 @@ pub fn fn_00802880(e: &mut Engine, this: Ptr, callback: u32) {
 /// Unnamed in the engine map (`thiscall`, two words): selects the entry named `name`
 /// ([`fn_00802a20`]): +0x18 = its index and +0x1C = `value`. Returns whether it was found.
 pub fn fn_008029c0(e: &mut Engine, this: Ptr, name: u32, value: u32) -> bool {
-    let index = fn_00802a20(e, this, name);
+    let index = e.call(0x0080_2a20, &engine_core::args![this, name]).i32();
     if index != -1 {
         e.mem.set_u32(this.addr() + 0x18, index as u32);
         e.mem.set_u32(this.addr() + 0x1c, value);
@@ -816,7 +831,8 @@ pub fn fn_00802a90(e: &mut Engine) {
     }
     let block = e.call(OPERATOR_NEW, &args![0x1120u32]).u32();
     let table = if block != 0 {
-        fn_008027d0(e, Ptr::new(block)).addr()
+        e.call(0x0080_27d0, &engine_core::args![Ptr::<()>::new(block)])
+            .u32()
     } else {
         0
     };

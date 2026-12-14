@@ -25,11 +25,6 @@ const SAVE_LOAD_GAME: u32 = 0x011d_e45c;
 const POSITION: u32 = 0x14;
 const VERSION: u32 = 0x80;
 const LOADING_RECORD: u32 = 0x84;
-/// The stream's write and read of bytes, and its numeric ids (`thiscall(save, at, 4)`).
-const STREAM_WRITE: u32 = 0x0085_79b0;
-const STREAM_READ: u32 = 0x0085_79e0;
-const SAVE_NUMERIC_ID: u32 = 0x0085_7a10;
-const LOAD_NUMERIC_ID: u32 = 0x0085_7aa0;
 /// The debug switches setting, whose value byte (+4) turns the size messages on.
 const DEBUG_SWITCH: u32 = 0x011d_e4e8 + 4;
 /// The save block's tag (`KOLB` as the stream holds it).
@@ -40,6 +35,9 @@ const RTTI_BS_EXTRA_DATA: u32 = 0x0118_3b2c;
 const RTTI_TES_FORM: u32 = 0x0118_3028;
 const RTTI_TES_OBJECT_REFR: u32 = 0x0118_41cc;
 const RTTI_ACTOR: u32 = 0x0118_46d4;
+/// The `TESDataHandler` singleton and a package extra data's target (+0x14).
+const DATA_HANDLER: u32 = 0x011c_3f2c;
+const PACKAGE_TARGET: u32 = 0x14;
 const RTTI_TES_WORLD_SPACE: u32 = 0x0118_3fd0;
 const RTTI_TES_OBJECT_CELL: u32 = 0x0118_3fb4;
 const RTTI_TES_PACKAGE: u32 = 0x0118_46a0;
@@ -77,21 +75,13 @@ const NAME_SLOT: u32 = 0x130;
 /// loaders and constructors, the cell's and world space's calls, the reference's.
 const LIST_COUNT: u32 = 0x005a_e380;
 const TELEPORT_SAVE_SIZE: u32 = 0x0043_a8f0;
-const TELEPORT_SAVE: u32 = 0x0043_a930;
-const TELEPORT_LOAD: u32 = 0x0043_a9a0;
 const TELEPORT_NEW: u32 = 0x0043_a160;
-const TOPIC_SAVE_SIZE: u32 = 0x0083_f280;
-const TOPIC_SAVE: u32 = 0x0083_f3e0;
-const TOPIC_NEW: u32 = 0x0083_da50;
-const TOPIC_LOAD: u32 = 0x0083_f680;
 const TOPIC_CHECK: u32 = 0x0096_11e0;
-const TOPIC_DELETE: u32 = 0x0042_5ff0;
 const CELL_REMOVE_REFERENCE: u32 = 0x0054_ca90;
 const CELL_ADD_REFERENCE: u32 = 0x0054_8230;
 const CELL_IS_INTERIOR: u32 = 0x0042_5fd0;
 const WORLD_PERSISTENT_CELL: u32 = 0x005f_36f0;
 const REFERENCE_SET_SCALE: u32 = 0x0056_7490;
-const LOAD_PACKAGE: u32 = 0x0085_a240;
 /// The sequence names of save versions 0x15 and 0x16 (0x24 bytes each, 0xf5 of them).
 const SEQUENCE_NAMES: u32 = 0x0119_77d8;
 /// The local the last finished sequence's name is read into.
@@ -150,7 +140,16 @@ fn node_empty(e: &Engine, node: u32) -> bool {
 /// `size` bytes at `at` written to the stream.
 fn write(e: &mut Engine, at: u32, size: u32) {
     let save = save_load(e);
-    e.call(STREAM_WRITE, &args![save, at, size]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0085_79b0,
+        crate::forms::operations::tessaveloadgame_invoke_memcpy(
+            e,
+            crate::word_as(save),
+            crate::word_as(at),
+            crate::word_as(size)
+        )
+    );
 }
 
 /// The low `size` bytes of `value` written from a local.
@@ -166,14 +165,32 @@ fn write_id(e: &mut Engine, id: u32) {
     e.with_stack(4, |e, local| {
         e.mem.set_u32(local.addr(), id);
         let save = save_load(e);
-        e.call(SAVE_NUMERIC_ID, &args![save, local, 4u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0085_7a10,
+            crate::forms::record_streams::tes_save_load_game_save_numeric_id(
+                e,
+                crate::word_as(save),
+                crate::word_as(local),
+                crate::word_as(4u32)
+            )
+        );
     });
 }
 
 /// `size` bytes of the stream read to `at`.
 fn read(e: &mut Engine, at: u32, size: u32) {
     let save = save_load(e);
-    e.call(STREAM_READ, &args![save, at, size]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0085_79e0,
+        crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+            e,
+            crate::word_as(save),
+            crate::word_as(at),
+            crate::word_as(size)
+        )
+    );
 }
 
 /// `size` bytes of the stream read into a local and answered.
@@ -188,7 +205,16 @@ fn read_value(e: &mut Engine, size: u32) -> u32 {
 fn read_id(e: &mut Engine) -> u32 {
     e.with_stack(4, |e, local| {
         let save = save_load(e);
-        e.call(LOAD_NUMERIC_ID, &args![save, local, 4u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0085_7aa0,
+            crate::forms::actor_forms::tes_save_load_game_load_numeric_id(
+                e,
+                crate::word_as(save),
+                crate::word_as(local),
+                crate::word_as(4u32)
+            )
+        );
         e.mem.u32(local.addr())
     })
 }
@@ -361,7 +387,11 @@ pub fn save_size(e: &mut Engine, this: u32, flags: u32, reference: u32) -> u16 {
                 let topic = cast_extra(e, extra, RTTI_EXTRA_INFO_GENERAL_TOPIC);
                 let data = word_at(e, topic, EXTRA_PAYLOAD);
                 if data != 0 {
-                    e.call(TOPIC_SAVE_SIZE, &args![data]).u16()
+                    typed_call!(
+                        crate::interface::FAMILY,
+                        0x0083_f280,
+                        crate::interface::menutopic::fn_0083f280(e, crate::word_as(data))
+                    )
                 } else {
                     0
                 }
@@ -518,7 +548,14 @@ pub fn save_game(e: &mut Engine, this: u32, flags: u32, reference: u32) {
                 write_value(e, type_byte, 1);
                 let teleport = cast_extra(e, extra, RTTI_EXTRA_TELEPORT);
                 let data = word_at(e, teleport, EXTRA_PAYLOAD);
-                e.call(TELEPORT_SAVE, &args![data]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0043_a930,
+                    crate::cell_refs::reference_lifecycle::door_teleport_data_save_game(
+                        e,
+                        crate::word_as(data)
+                    )
+                );
             }
             // The item dropper and the head track target: the form's id (0 for none).
             0x39 | 0x46 => {
@@ -552,7 +589,11 @@ pub fn save_game(e: &mut Engine, this: u32, flags: u32, reference: u32) {
                 let data = word_at(e, topic, EXTRA_PAYLOAD);
                 if data != 0 {
                     write_value(e, type_byte, 1);
-                    e.call(TOPIC_SAVE, &args![data]);
+                    typed_call!(
+                        crate::interface::FAMILY,
+                        0x0083_f3e0,
+                        crate::interface::menutopic::fn_0083f3e0(e, crate::word_as(data))
+                    );
                 }
             }
             // No rumors: its byte.
@@ -655,7 +696,7 @@ pub fn load_game(e: &mut Engine, this: u32, flags: u32, _unused: u32, reference:
                 if version(e) >= 0x40 && is_created(id) {
                     let package_type = read_value(e, 1);
                     let save = save_load(e);
-                    package = e.call(LOAD_PACKAGE, &args![save, id, package_type]).u32();
+                    package = typed_call!(crate::forms::FAMILY, 0x0085_a240, crate::forms::operations::tessaveloadgame_query_create_form_of_type(e, crate::word_as(save), crate::word_as(id), crate::word_as(package_type)); words save, id, package_type).addr();
                     e.vcall(package, 0x154, &args![]);
                 }
                 if package == 0 {
@@ -734,7 +775,14 @@ pub fn load_game(e: &mut Engine, this: u32, flags: u32, _unused: u32, reference:
                 let data = new_object(e, 0x20, |e, block| {
                     e.call(TELEPORT_NEW, &args![block]).u32()
                 });
-                e.call(TELEPORT_LOAD, &args![data]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0043_a9a0,
+                    crate::cell_refs::reference_lifecycle::door_teleport_data_load_game(
+                        e,
+                        crate::word_as(data)
+                    )
+                );
                 typed_call!(FAMILY, 0x0041_9120, access::set_teleport(e, this, data));
             }
             // The scale: a float saved before version 0x43 under change flag 0x10.
@@ -782,8 +830,23 @@ pub fn load_game(e: &mut Engine, this: u32, flags: u32, _unused: u32, reference:
             // The info general topic: new topic data loaded for the reference, set when it checks
             // out, else deleted.
             0x4d => {
-                let topic = new_object(e, 0x2c, |e, block| e.call(TOPIC_NEW, &args![block]).u32());
-                e.call(TOPIC_LOAD, &args![topic, reference]);
+                let topic = new_object(e, 0x2c, |e, block| {
+                    typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x0083_da50,
+                        crate::dispatch::lifecycle::menu_topic_construct(e, crate::word_as(block))
+                    )
+                    .addr()
+                });
+                typed_call!(
+                    crate::interface::FAMILY,
+                    0x0083_f680,
+                    crate::interface::menutopic::menu_topic_load_game(
+                        e,
+                        crate::word_as(topic),
+                        crate::word_as(reference)
+                    )
+                );
                 if e.call(TOPIC_CHECK, &args![topic]).u32() != 0 {
                     typed_call!(
                         FAMILY,
@@ -791,7 +854,11 @@ pub fn load_game(e: &mut Engine, this: u32, flags: u32, _unused: u32, reference:
                         more_setters::set_info_general_topic(e, this, topic)
                     );
                 } else if topic != 0 {
-                    e.call(TOPIC_DELETE, &args![topic, 1u32]);
+                    typed_call!(
+                        crate::interface::FAMILY,
+                        0x0042_5ff0,
+                        crate::interface::menutopic::fn_00425ff0(e, crate::word_as(topic), 1u32)
+                    );
                 }
             }
             // No rumors: its byte.
@@ -931,6 +998,233 @@ fn load_sequence(e: &mut Engine, this: u32) {
             );
         });
     }
+}
+
+/// The extra data types [`init_loaded`] fixes up: the package.
+const KIND_PACKAGE: u8 = 0x19;
+/// The flag of `flags` that fixes up the teleport extra data.
+const FIX_TELEPORT: u32 = 0x0002_0000;
+/// The first save version whose item dropper is saved as a reference of its own.
+const ITEM_DROPPER_VERSION: u8 = 0x46;
+/// A reference's slot that answers whether it is an actor's, and an object's slot run on it.
+const SLOT_IS_ACTOR: u32 = 0x100;
+const SLOT_158: u32 = 0x158;
+/// A reference's extra list (+0x44).
+const REFERENCE_EXTRA_LIST: u32 = 0x44;
+
+/// A list node's item and next, in place (`006815c0`, `00726070`).
+fn node_item(e: &Engine, node: u32) -> u32 {
+    word_at(e, node, 0)
+}
+
+fn node_next(e: &Engine, node: u32) -> u32 {
+    word_at(e, node, 4)
+}
+
+/// A node's item set from the word at `source` when that is not null (`00726c60`).
+fn node_store(e: &mut Engine, node: u32, source: u32) {
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0072_6c60,
+        crate::interface::small_units::fn_00726c60(e, Ptr::new(node), source)
+    );
+}
+
+/// The save's version byte (`008df040`, by address on the global save-load object).
+fn save_version(e: &mut Engine) -> u8 {
+    let save = save_load(e);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x008d_f040,
+        crate::ai::fields::highprocess_read_u8_at_80(e, crate::word_as(save))
+    )
+}
+
+// Typed from 00426020
+/// The fix-up of a list loaded from a save (four words, the second and fourth unread): the form ids
+/// its extra data hold turned into their forms. For an actor's reference (its slot 0x100), the
+/// package extra data's object (its slot 0x158 when the id is a created form's) and target, and the
+/// followers resolved to actors, an unresolved one removed in place; else with `flags & 0x20000`
+/// the teleport data's fix-up. Saves before version 0x46 resolve the dropped item list (a failed
+/// first item removed until the head holds one, a later one through the node before it); later
+/// saves the item dropper. Last, the head-track target. Six blocks the compiler guarded with
+/// `flags & 0` never run and are left out.
+pub fn init_loaded(
+    e: &mut Engine,
+    this: u32,
+    flags: u32,
+    _unused: u32,
+    reference: u32,
+    _extra: u32,
+) {
+    let is_actor = reference != 0 && e.vcall(reference, SLOT_IS_ACTOR, &args![]).u8() != 0;
+    if is_actor {
+        fix_package(e, this);
+        fix_followers_loaded(e, this);
+    } else if flags & FIX_TELEPORT != 0 {
+        let teleport = typed_call!(FAMILY, 0x0041_8460, access::teleport(e, this));
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_a9f0,
+            crate::cell_refs::methods::teleportdata_update_lookup_form(e, crate::word_as(teleport))
+        );
+    }
+    if save_version(e) < ITEM_DROPPER_VERSION {
+        fix_dropped_items(e, this, reference);
+    }
+    if save_version(e) >= ITEM_DROPPER_VERSION {
+        let dropper = typed_call!(FAMILY, 0x0041_de00, links::item_dropper(e, this));
+        if dropper != 0 {
+            let form = form_as(e, dropper, RTTI_TES_OBJECT_REFR);
+            typed_call!(FAMILY, 0x0041_de40, links::add_dropped_item(e, this, form));
+            if form != 0 {
+                let list = reference_extra_list(form);
+                typed_call!(
+                    FAMILY,
+                    0x0041_e000,
+                    links::add_to_dropped_items(e, list, reference)
+                );
+            }
+        }
+    }
+    let target = typed_call!(
+        crate::dispatch::FAMILY,
+        0x0041_9ea0,
+        crate::dispatch::extra::head_track_target(e, Ptr::new(this))
+    );
+    if target != 0 {
+        let form = form_as(e, target, RTTI_TES_OBJECT_REFR);
+        typed_call!(FAMILY, 0x0041_9dc0, access::set_item_dropper(e, this, form));
+    }
+}
+
+/// A reference's extra list, in place (`005d43c0`'s `LEA EAX,[ECX+0x44]`).
+fn reference_extra_list(reference: u32) -> u32 {
+    reference.wrapping_add(REFERENCE_EXTRA_LIST)
+}
+
+/// [`init_loaded`]'s package extra data (type 0x19).
+fn fix_package(e: &mut Engine, this: u32) {
+    let package = typed_call!(
+        crate::dispatch::FAMILY,
+        0x0041_0220,
+        crate::dispatch::extra::get_extra_data(e, Ptr::new(this), KIND_PACKAGE)
+    )
+    .addr();
+    if package == 0 {
+        return;
+    }
+    let object = word_at(e, package, EXTRA_PAYLOAD);
+    let id = id_of(e, object);
+    let handler = e.mem.u32(DATA_HANDLER);
+    if typed_call!(
+        crate::save::FAMILY,
+        0x0046_9860,
+        crate::save::refs::is_created_id(e, Ptr::new(handler), id)
+    ) {
+        let object = word_at(e, package, EXTRA_PAYLOAD);
+        e.vcall(object, SLOT_158, &args![]);
+    }
+    let target = word_at(e, package, PACKAGE_TARGET);
+    if target != 0 {
+        let form = form_as(e, target, RTTI_TES_OBJECT_REFR);
+        e.mem.set_u32(package.wrapping_add(PACKAGE_TARGET), form);
+    }
+    let target = word_at(e, package, PACKAGE_TARGET);
+    let object = word_at(e, package, EXTRA_PAYLOAD);
+    typed_call!(
+        forms::FAMILY,
+        0x0067_77b0,
+        forms::package_place::calculate_procedure_type(e, object, target)
+    );
+}
+
+/// [`init_loaded`]'s followers: each resolved to an actor through a local, or removed (the walk
+/// stays on the node, which now holds the next item).
+fn fix_followers_loaded(e: &mut Engine, this: u32) {
+    let holder = typed_call!(
+        crate::dispatch::FAMILY,
+        0x0042_2700,
+        crate::dispatch::extra::followers(e, Ptr::new(this))
+    )
+    .addr();
+    if holder == 0 {
+        return;
+    }
+    let mut node = word_at(e, holder, EXTRA_PAYLOAD);
+    e.with_stack(4, |e, cast| {
+        let cast = cast.addr();
+        while node != 0 && !node_empty(e, node) {
+            e.mem.set_u32(cast, 0);
+            let item = node_item(e, node);
+            if item != 0 {
+                let actor = form_as(e, item, RTTI_ACTOR);
+                e.mem.set_u32(cast, actor);
+            }
+            if e.mem.u32(cast) == 0 {
+                typed_call!(
+                    crate::sky::FAMILY,
+                    0x0063_f7b0,
+                    crate::sky::runs::pop_first_node(e, crate::word_as(node))
+                );
+            } else {
+                node_store(e, node, cast);
+                node = node_next(e, node);
+            }
+        }
+    });
+}
+
+/// [`init_loaded`]'s dropped items of an old save: each resolved to a reference through a local and
+/// told about `reference`, or removed.
+fn fix_dropped_items(e: &mut Engine, this: u32, reference: u32) {
+    let mut node = typed_call!(FAMILY, 0x0041_df90, links::dropped_item_list(e, this));
+    let mut previous = 0u32;
+    e.with_stack(8, |e, locals| {
+        let cast = locals.addr();
+        let removed = cast.wrapping_add(4);
+        while node != 0 && !node_empty(e, node) {
+            let item = node_item(e, node);
+            e.mem.set_u32(cast, item);
+            if item != 0 {
+                let form = form_as(e, item, RTTI_TES_OBJECT_REFR);
+                e.mem.set_u32(cast, form);
+            }
+            if e.mem.u32(cast) != 0 {
+                node_store(e, node, cast);
+                let form = e.mem.u32(cast);
+                let list = reference_extra_list(form);
+                typed_call!(
+                    FAMILY,
+                    0x0041_de40,
+                    links::add_dropped_item(e, list, reference)
+                );
+                previous = node;
+                node = node_next(e, node);
+            } else if previous == 0 {
+                typed_call!(
+                    crate::sky::FAMILY,
+                    0x0063_f7b0,
+                    crate::sky::runs::pop_first_node(e, crate::word_as(node))
+                );
+                if node_empty(e, node) {
+                    node = 0;
+                }
+            } else {
+                e.mem.set_u32(removed, item);
+                engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x0090_5330,
+                    crate::ai::combat_behavior::remove_list_item_by_pointer(
+                        e,
+                        crate::word_as(previous),
+                        crate::word_as(removed)
+                    )
+                );
+                node = node_next(e, previous);
+            }
+        }
+    });
 }
 
 #[cfg(test)]

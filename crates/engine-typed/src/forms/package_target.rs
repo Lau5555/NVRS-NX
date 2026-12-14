@@ -52,15 +52,6 @@ const TEXTS_OBJECT: [u32; 3] = [0x0106_90a0, 0x0106_9050, 0x0106_9000];
 /// The old save object (a global pointer) and its byte and numeric id writers and readers
 /// (`this`; data, size).
 const SAVE_OBJECT: u32 = 0x011d_e45c;
-const SAVE_BYTES: u32 = 0x0085_79b0;
-const LOAD_BYTES: u32 = 0x0085_79e0;
-const SAVE_NUMERIC_ID: u32 = 0x0085_7a10;
-const LOAD_NUMERIC_ID: u32 = 0x0085_7aa0;
-/// The save buffer's writer (`this`; data, size, 0), the load buffer's reader (`this`; out, size)
-/// and form id reader (`this`; out).
-const BUFFER_WRITE: u32 = 0x0086_5e50;
-const BUFFER_READ: u32 = 0x0086_4980;
-const BUFFER_READ_FORM_ID: u32 = 0x0086_48e0;
 
 fn at(this: u32, offset: u32) -> u32 {
     this.wrapping_add(offset)
@@ -345,7 +336,16 @@ fn save_object(e: &Engine) -> u32 {
 pub fn save_old(e: &mut Engine, this: u32) {
     for (offset, size) in [(TYPE, 1u32), (VALUE, 4), (RADIUS, 4)] {
         let object = save_object(e);
-        e.call(SAVE_BYTES, &args![object, at(this, offset), size]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0085_79b0,
+            crate::forms::operations::tessaveloadgame_invoke_memcpy(
+                e,
+                crate::word_as(object),
+                crate::word_as(at(this, offset)),
+                crate::word_as(size)
+            )
+        );
     }
     match kind(e, this) {
         0 | 1 => {
@@ -353,12 +353,30 @@ pub fn save_old(e: &mut Engine, this: u32) {
             e.with_stack(4, |e, slot| {
                 e.mem.set_u32(slot.addr(), id);
                 let object = save_object(e);
-                e.call(SAVE_NUMERIC_ID, &args![object, slot, 4u32]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0085_7a10,
+                    crate::forms::record_streams::tes_save_load_game_save_numeric_id(
+                        e,
+                        crate::word_as(object),
+                        crate::word_as(slot),
+                        crate::word_as(4u32)
+                    )
+                );
             });
         }
         2 => {
             let object = save_object(e);
-            e.call(SAVE_BYTES, &args![object, at(this, HELD), 4u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79b0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy(
+                    e,
+                    crate::word_as(object),
+                    crate::word_as(at(this, HELD)),
+                    4u32
+                )
+            );
         }
         _ => {}
     }
@@ -370,20 +388,47 @@ pub fn save_old(e: &mut Engine, this: u32) {
 pub fn load_old(e: &mut Engine, this: u32) {
     for (offset, size) in [(TYPE, 1u32), (VALUE, 4), (RADIUS, 4)] {
         let object = save_object(e);
-        e.call(LOAD_BYTES, &args![object, at(this, offset), size]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0085_79e0,
+            crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+                e,
+                crate::word_as(object),
+                crate::word_as(at(this, offset)),
+                crate::word_as(size)
+            )
+        );
     }
     match kind(e, this) {
         0 | 1 => {
             let id = e.with_stack(4, |e, slot| {
                 let object = save_object(e);
-                e.call(LOAD_NUMERIC_ID, &args![object, slot, 4u32]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0085_7aa0,
+                    crate::forms::actor_forms::tes_save_load_game_load_numeric_id(
+                        e,
+                        crate::word_as(object),
+                        crate::word_as(slot),
+                        crate::word_as(4u32)
+                    )
+                );
                 e.mem.u32(slot.addr())
             });
             e.mem.set_u32(at(this, HELD), id);
         }
         2 => {
             let object = save_object(e);
-            e.call(LOAD_BYTES, &args![object, at(this, HELD), 4u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79e0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+                    e,
+                    crate::word_as(object),
+                    crate::word_as(at(this, HELD)),
+                    4u32
+                )
+            );
         }
         _ => {}
     }
@@ -405,7 +450,17 @@ pub fn after_load(e: &mut Engine, this: u32) {
 /// then the form (types 0 and 1, the save family's form id) or the object type's word (type 2).
 pub fn save_game(e: &mut Engine, this: u32, buffer: u32) {
     for (offset, size) in [(TYPE, 1u32), (VALUE, 4), (RADIUS, 4)] {
-        e.call(BUFFER_WRITE, &args![buffer, at(this, offset), size, 0u32]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5e50,
+            crate::save::savegame_buffer::save_bytes(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(at(this, offset)),
+                crate::word_as(size),
+                0u32
+            )
+        );
     }
     match kind(e, this) {
         0 | 1 => {
@@ -417,7 +472,17 @@ pub fn save_game(e: &mut Engine, this: u32, buffer: u32) {
             );
         }
         2 => {
-            e.call(BUFFER_WRITE, &args![buffer, at(this, HELD), 4u32, 0u32]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0086_5e50,
+                crate::save::savegame_buffer::save_bytes(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(at(this, HELD)),
+                    4u32,
+                    0u32
+                )
+            );
         }
         _ => {}
     }
@@ -428,14 +493,40 @@ pub fn save_game(e: &mut Engine, this: u32, buffer: u32) {
 /// then the form id into the word at +4 (types 0 and 1) or the object type's word (type 2).
 pub fn load_game(e: &mut Engine, this: u32, buffer: u32) {
     for (offset, size) in [(TYPE, 1u32), (VALUE, 4), (RADIUS, 4)] {
-        e.call(BUFFER_READ, &args![buffer, at(this, offset), size]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_4980,
+            crate::save::load_game_buffer::load_raw(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(at(this, offset)),
+                crate::word_as(size)
+            )
+        );
     }
     match kind(e, this) {
         0 | 1 => {
-            e.call(BUFFER_READ_FORM_ID, &args![buffer, at(this, HELD)]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0086_48e0,
+                crate::save::load_game_buffer::load_form_id_into(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(at(this, HELD))
+                )
+            );
         }
         2 => {
-            e.call(BUFFER_READ, &args![buffer, at(this, HELD), 4u32]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0086_4980,
+                crate::save::load_game_buffer::load_raw(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(at(this, HELD)),
+                    4u32
+                )
+            );
         }
         _ => {}
     }

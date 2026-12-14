@@ -22,11 +22,11 @@ const TRUNK_WIDTH: u32 = 0x4c;
 
 const TRI_STRIPS_CONSTRUCT: u32 = 0x00a7_1cc0;
 const TRI_SHAPE_CONSTRUCT: u32 = 0x00a7_4480;
-const MODEL_DATA: u32 = 0x0054_95f0;
+const MODEL_DATA: u32 = 0xb8;
 const FREE_RENDER_PASSES: u32 = 0x00ba_a000;
 const LOAD_TEXTURE_SET: u32 = 0x00b6_6ad0;
 const PREPARE_OBJECT: u32 = 0x00b5_7e30;
-const SET_ADDITIONAL_DATA: u32 = 0x0053_9ef0;
+const SET_SHARED_DATA: u32 = 0x00a6_7260;
 const CREATE_TREE_BODY: u32 = 0x00c8_1380;
 const UPDATE: u32 = 0x00a5_9c90;
 const PRECACHE_GEOMETRY: u32 = 0x00ff_5200;
@@ -81,8 +81,9 @@ fn levels(word: u32) -> &'static [(bool, bool)] {
     }
 }
 
-/// Whether the exe goes on with a null pointer: without a node, where it sets the shader of a geometry
-/// it could not allocate, and where a base model's branches have no shader property to pack them.
+/// Whether the exe goes on with a null pointer: without a node, where it reads geometry data
+/// or sets the test reference of a missing alpha property, and where a base model's
+/// branches have no shader property to pack them.
 fn art_stops(case: &Case) -> bool {
     let with_data = |word: u32| {
         let made = !matches!(word, NO_DATA | NO_PROPERTIES);
@@ -92,14 +93,12 @@ fn art_stops(case: &Case) -> bool {
             .count()
     };
     let branches = with_data(case.word(1));
-    let set_shader = if case.word(0) == 2 { branches } else { 0 };
     let geometries = branches + with_data(case.word(2));
-    let without_shader = branches - set_shader;
     let unpacked = case.word(0) != 2 && case.word(1) == 1;
     case.word(0) != 3
         && match case.word(4) {
             1 => true,
-            2 => unpacked || (without_shader + 1..=geometries).contains(&2),
+            2 | 3 => unpacked || geometries >= 2,
             _ => unpacked,
         }
 }
@@ -119,6 +118,8 @@ fn pointers(e: &mut Engine, objects: &[u32]) -> u32 {
 fn property(e: &mut Engine) -> u32 {
     let vtable = e.mem.alloc(0xd8);
     e.mem.set_u32(vtable + 0xd4, PACK_GEOMETRY);
+    // Its type (slot 0x8c), which `00439410` asks before it attaches it (`00439440`): below 7.
+    slot(e, (vtable, 0x8c), 0, |_, _| Ret::default());
     let property = dirty(e, 0x10);
     e.mem.set_u32(property, vtable);
     property
@@ -189,6 +190,12 @@ fn node_slots(e: &mut Engine) {
     slot(e, (NODE_VTABLE, 0xb0), 2, |_, _| Ret::default());
     slot(e, (NI_NODE_VTABLE, 0xdc), 3, |_, _| Ret::default());
     slot(e, (NI_NODE_VTABLE, 0xe8), 2, |_, _| Ret::default());
+    // The billboard node's vtable holds NiNode's functions in both slots (00a5ed10, 00a5d8f0).
+    for at in [0xdc, 0xe8] {
+        e.map(BILLBOARD_NODE_VTABLE + at, 4);
+        let body = e.mem.u32(NI_NODE_VTABLE + at);
+        e.mem.set_u32(BILLBOARD_NODE_VTABLE + at, body);
+    }
 }
 
 fn art_world(e: &mut Engine, case: &Case) {
@@ -197,41 +204,24 @@ fn art_world(e: &mut Engine, case: &Case) {
     leaves_world(e);
     art_allocators(e, failing_size(case.word(4)));
     node_slots(e);
+    crate::node_pool(e);
+    // `NiAlphaProperty`'s type, as the exe's vtable holds it (`01016368`: `00acbb70`, which
+    // answers 0): `00439410` asks it before it attaches the alpha property.
+    const ALPHA_PROPERTY_VTABLE: u32 = 0x0101_62dc;
+    const PROPERTY_TYPE_SLOT: u32 = 0x8c;
+    e.mem
+        .set_u32(ALPHA_PROPERTY_VTABLE + PROPERTY_TYPE_SLOT, 0x00ac_bb70);
     logging(
         e,
         &[
-            (0x0043_9410, 2),
-            (0x0043_93c0, 2),
-            (0x0049_ed90, 2),
-            (0x0043_93e0, 2),
-            (0x0094_db80, 2),
             (0x00aa_4060, 2),
-            (SET_ADDITIONAL_DATA, 2),
+            (SET_SHARED_DATA, 2),
             (PRECACHE_GEOMETRY, 5),
         ],
     );
-    // `GetCurrentThreadId` and `InterlockedCompareExchange`, for the lock of the property update.
-    stand_in(e, 0x00fd_f1d0, 0, |_, _| 0x1234u32.into_ret());
-    stand_in(e, 0x00fd_f1bc, 3, |e, a| {
-        let old = e.mem.u32(a[0]);
-        if old == a[2] {
-            e.mem.set_u32(a[0], a[1]);
-        }
-        old.into_ret()
-    });
+    crate::lock_imports(e);
     e.map(0x011f_5000, 0x1000);
-    stand_in(e, 0x0043_91c0, 1, |_, a| (a[0] + 8).into_ret());
-    stand_in(e, 0x00c6_b910, 1, |_, a| a[0].into_ret());
     slot(e, (0x0103_046c, 0x8c), 2, |_, _| Ret::default());
-    for construct in [TRI_STRIPS_CONSTRUCT, TRI_SHAPE_CONSTRUCT] {
-        stand_in(e, construct, 2, |e, a| {
-            let geometry = a[0] + 0x10;
-            e.mem.set_u32(geometry + 4, 0);
-            geometry.into_ret()
-        });
-    }
-    stand_in(e, 0x00b5_5560, 1, |_, a| (a[0] + 0x1000).into_ret());
-    stand_in(e, PACK_GEOMETRY, 2, |_, a| (a[0] ^ a[1]).into_ret());
     // A geometry's data: whether it has its additional data (+0x30) and its buffers (+0x34).
     let data = dirty(e, 0x40);
     for (bit, at) in [(1, 0x30), (2, 0x34)] {
@@ -242,7 +232,21 @@ fn art_world(e: &mut Engine, case: &Case) {
         };
         e.mem.set_u32(data + at, word);
     }
-    stand_in(e, MODEL_DATA, 1, move |_, _| data.into_ret());
+    for construct in [TRI_STRIPS_CONSTRUCT, TRI_SHAPE_CONSTRUCT] {
+        stand_in(e, construct, 2, move |e, a| {
+            let geometry = a[0] + 0x10;
+            e.mem.set_u32(geometry + MODEL_DATA, data);
+            e.mem.set_u32(geometry + 4, 0);
+            // An empty property list (head, tail and count at +0x24), as the constructors leave
+            // it: `00439410` adds the geometry's properties to it (`0049fa2a` to `0049fa6d`).
+            for at in [0x24, 0x28, 0x2c] {
+                e.mem.set_u32(geometry + at, 0);
+            }
+            geometry.into_ret()
+        });
+    }
+    stand_in(e, 0x00b5_5560, 1, |_, a| (a[0] + 0x1000).into_ret());
+    stand_in(e, PACK_GEOMETRY, 2, |_, a| (a[0] ^ a[1]).into_ret());
     stand_in(e, CREATE_TREE_BODY, 2, |e, _| counted(e, 1).into_ret());
     stand_in(e, UPDATE, 1, |e, a| {
         log_words(e, UPDATE, a[1], 2);
@@ -254,7 +258,8 @@ fn art_world(e: &mut Engine, case: &Case) {
     let vtable = e.mem.alloc(0xf0);
     e.mem.set_u32(vtable + 0xec, PRECACHE_GEOMETRY);
     e.mem.set_u32(renderer, vtable);
-    stand_in(e, 0x0043_c4b0, 0, move |_, _| renderer.into_ret());
+    const RENDERER: u32 = 0x011f_4748;
+    e.mem.set_u32(RENDERER, renderer);
 }
 
 fn art_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
@@ -328,9 +333,11 @@ fn art_create() {
         0x0066_9fd0,
         tree_art::create_art(Ptr<_>, f32) -> Ptr
     ))
-    .nodes()
+    .constructs_node()
     .locals(ART_LOCALS)
     .locals(LEAVES_LOCALS)
+    .goes_by_address(&[0x0062_99a0, 0x00a8_0fa0])
+    .goes_by_address(&[0x0056_ea40])
     .inputs(ART)
     .float_sweep(FLOAT_SWEEP)
     .setup(art_setup)
@@ -366,7 +373,7 @@ fn art_create_reaches_every_branch() {
                 logged(e, PREPARE_OBJECT).len() == 6
             }),
             ("branches packed twice", |e| {
-                logged(e, SET_ADDITIONAL_DATA).len() == 8
+                logged(e, SET_SHARED_DATA).len() == 8
             }),
             ("branches of an instance", |e| {
                 !logged(e, TRI_STRIPS_CONSTRUCT).is_empty() && logged(e, PREPARE_OBJECT).is_empty()
@@ -375,8 +382,14 @@ fn art_create_reaches_every_branch() {
                 !logged(e, PRECACHE_GEOMETRY).is_empty()
                     && logged(e, TRI_SHAPE_CONSTRUCT).is_empty()
             }),
-            ("a missing alpha property", |e| {
-                logged(e, 0x0049_ed90).contains(&0)
+            ("a second alpha property", |e| {
+                e.call_log
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .filter(|(at, _)| *at == 0x0043_91c0)
+                    .count()
+                    >= 2
             }),
         ],
     );
@@ -404,9 +417,11 @@ fn art_create_rounding() {
         0x0066_9fd0,
         tree_art::create_art(Ptr<_>, f32) -> Ptr
     ))
-    .nodes()
+    .constructs_node()
     .locals(ART_LOCALS)
     .locals(LEAVES_LOCALS)
+    .goes_by_address(&[0x0062_99a0, 0x00a8_0fa0])
+    .goes_by_address(&[0x0056_ea40])
     .control_words(&ROUNDING_BY_THREAD)
     .inputs(ROUNDING)
     .float_sweep(FLOAT_SWEEP)

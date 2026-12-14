@@ -32,7 +32,9 @@ use super::base_process::{
     self, buffer_position, current_version, form_name, loading_record, low_half, record_words,
     runtime_cast, save_load_game, save_log_enabled, saving_record, use_save_game_blocks,
 };
-use super::{low_process, movement, FAMILY};
+use super::{
+    actor_core_packages, actor_pathing, actor_save_load, low_process, movement, word_as, FAMILY,
+};
 use crate::native::{float_precision, to_float, Real};
 use crate::{ai_queries, crt, forms, interface, slot_target};
 use engine_core::ptr::Ptr;
@@ -68,20 +70,11 @@ const MODIFIERS_CHANGED: u32 = 0x0010_0000;
 /// yet).
 const LOW_CHECK_FOR_NEW_PACKAGE: u32 = 0x0090_a1a0;
 /// `ModifierList`'s functions on the modifier lists.
-const MODIFIER_GET: u32 = 0x0093_7730;
-const MODIFIER_ADJUST: u32 = 0x0093_7480;
 const MODIFIER_SAVE_GAME_BUFFER: u32 = 0x0093_7b50;
 const MODIFIER_COPY: u32 = 0x0093_7160;
-const MODIFIER_DESTRUCTOR: u32 = 0x0093_7030;
 const MODIFIER_GET_SAVE_SIZE: u32 = 0x0093_7ab0;
 const MODIFIER_SAVE_GAME: u32 = 0x0093_78d0;
 const MODIFIER_LOAD_GAME: u32 = 0x0093_79c0;
-const MODIFIER_LOAD_GAME_BUFFER: u32 = 0x0093_7c60;
-const MODIFIER_REVERT: u32 = 0x0093_7b30;
-const MODIFIER_REVERT_BUFFER: u32 = 0x0093_7d50;
-/// The save buffer's byte writer (with a last 0) and the load buffer's byte reader.
-const BUFFER_WRITE: u32 = 0x0086_5e50;
-const BUFFER_READ: u32 = 0x0086_4980;
 /// `ActorValue::CheckClampDamageModifier` (`cdecl`: owner, value, float; ST0).
 const CHECK_CLAMP_DAMAGE_MODIFIER: u32 = 0x0066_eea0;
 /// The free.
@@ -189,9 +182,16 @@ pub fn get_actor_float_value(e: &mut Engine, this: Ptr, actor: u32, code: u32, e
     if skips {
         return base;
     }
-    let modifier = e
-        .call(MODIFIER_GET, &args![temporary_modifiers(this), code & 0xff])
-        .st0;
+    let modifiers = temporary_modifiers(this);
+    let modifier = engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0093_7730,
+        crate::ai::process_actions::modifier_list_get_modifier(
+            e,
+            crate::word_as(modifiers),
+            crate::word_as(code)
+        )
+    );
     // `FADD qword` of the stored base, then `FSTP dword`: one rounding to a float on either thread.
     f64::from(to_float(modifier + base))
 }
@@ -209,9 +209,16 @@ pub fn get_actor_value(e: &mut Engine, this: Ptr, actor: u32, code: u32, extra: 
     if skips {
         return base;
     }
-    let modifier = e
-        .call(MODIFIER_GET, &args![temporary_modifiers(this), code & 0xff])
-        .st0;
+    let modifiers = temporary_modifiers(this);
+    let modifier = engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0093_7730,
+        crate::ai::process_actions::modifier_list_get_modifier(
+            e,
+            crate::word_as(modifiers),
+            crate::word_as(code)
+        )
+    );
     let whole = i32::from_ne_bytes(truncate(e, modifier).to_ne_bytes());
     whole.wrapping_add(base)
 }
@@ -225,21 +232,19 @@ pub fn temp_mod_actor_value_float(e: &mut Engine, this: Ptr, _unused: u32, code:
         return;
     }
     let amount = x87_quiet_bits(amount.to_bits());
-    e.call(
-        MODIFIER_ADJUST,
-        &args![temporary_modifiers(this), code & 0xff, amount, 2u32],
-    );
+    engine_core::typed_call!(crate::ai::FAMILY, 0x0093_7480, crate::ai::actor_state::modifier_list_adjust_modifier(e, crate::word_as(temporary_modifiers(this)), crate::word_as(code & 0xff), crate::word_as(amount), crate::word_as(2u32)); words temporary_modifiers(this), code & 0xff, amount, 2u32);
 }
 
 // Typed from 0092cf10
 /// `MiddleLowProcess::GetTemporaryModifier` (Xbox PDB): the temporary modifiers'
 /// `ModifierList::GetModifier`; its ST0.
 pub fn get_temporary_modifier(e: &mut Engine, this: Ptr, code: u8) -> f64 {
-    e.call(
-        MODIFIER_GET,
-        &args![temporary_modifiers(this), u32::from(code)],
+    let modifiers = temporary_modifiers(this);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0093_7730,
+        crate::ai::process_actions::modifier_list_get_modifier(e, crate::word_as(modifiers), code)
     )
-    .st0
 }
 
 // Typed from 0092ea30
@@ -253,7 +258,17 @@ pub fn save_game_buffer(e: &mut Engine, this: Ptr, buffer: Ptr) {
         low_process::save_game_buffer(e, this, buffer)
     );
     let hour = this.addr().wrapping_add(LAST_PACKAGE_HOUR);
-    e.call(BUFFER_WRITE, &args![buffer, hour, 4u32, 0u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(hour),
+            4u32,
+            0u32
+        )
+    );
     if e.mem.u32(buffer.addr().wrapping_add(0x17)) & MODIFIERS_CHANGED != 0 {
         e.call(
             MODIFIER_SAVE_GAME_BUFFER,
@@ -280,7 +295,11 @@ pub fn copy(e: &mut Engine, this: Ptr, other: Ptr) {
 /// (`00937030`), then `LowProcess`'s destructor (`00906fe0`).
 pub fn destructor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), MIDDLE_LOW_PROCESS_VTABLE);
-    e.call(MODIFIER_DESTRUCTOR, &args![temporary_modifiers(this)]);
+    typed_call!(
+        FAMILY,
+        0x0093_7030,
+        super::lifecycle::destruct_2(e, crate::word_as(temporary_modifiers(this)))
+    );
     typed_call!(FAMILY, 0x0090_6fe0, low_process::destructor(e, this));
 }
 
@@ -356,10 +375,7 @@ pub fn temp_mod_actor_value(e: &mut Engine, this: Ptr, _unused: u32, code: u32, 
         return;
     }
     let amount = int_to_float(amount).to_bits();
-    e.call(
-        MODIFIER_ADJUST,
-        &args![temporary_modifiers(this), code & 0xff, amount, 2u32],
-    );
+    engine_core::typed_call!(crate::ai::FAMILY, 0x0093_7480, crate::ai::actor_state::modifier_list_adjust_modifier(e, crate::word_as(temporary_modifiers(this)), crate::word_as(code & 0xff), crate::word_as(amount), crate::word_as(2u32)); words temporary_modifiers(this), code & 0xff, amount, 2u32);
 }
 
 // Typed from 0092cf30
@@ -384,10 +400,7 @@ pub fn damage_mod_actor_value_ov2(e: &mut Engine, this: Ptr, actor: u32, code: u
     let clamped = to_float(clamped).to_bits();
     let kind = u32::from(value_has_flag(e, code, DAMAGE_KIND_FLAG));
     let modifiers = this.addr().wrapping_add(DAMAGE_MODIFIERS);
-    e.call(
-        MODIFIER_ADJUST,
-        &args![modifiers, code & 0xff, clamped, kind],
-    );
+    engine_core::typed_call!(crate::ai::FAMILY, 0x0093_7480, crate::ai::actor_state::modifier_list_adjust_modifier(e, crate::word_as(modifiers), crate::word_as(code & 0xff), crate::word_as(clamped), crate::word_as(kind)); words modifiers, code & 0xff, clamped, kind);
 }
 
 /// The combat rounds: the rounds setting's float (`FLD`) combined by `combine`, truncated.
@@ -410,7 +423,7 @@ fn actor_slot_22c(e: &mut Engine, actor: u32) -> bool {
 
 /// An actor's process (its word at +0x68; `008d8520` in the exe).
 #[inline]
-fn actor_process(e: &Engine, actor: u32) -> u32 {
+pub(super) fn actor_process(e: &Engine, actor: u32) -> u32 {
     e.mem.u32(actor.wrapping_add(0x68))
 }
 
@@ -439,7 +452,11 @@ pub fn process_combat(e: &mut Engine, this: Ptr, actor: u32) {
         || actor_slot_22c(e, target);
     if stops {
         e.vcall(actor, 0x434, &args![0u32]);
-        e.call(0x0088_1680, &args![actor, 0u32]);
+        typed_call!(
+            FAMILY,
+            0x0088_1680,
+            actor_core_packages::end_interrupt_package(e, Ptr::new(actor), false)
+        );
         return;
     }
     let engaged = target != 0 && {
@@ -753,7 +770,14 @@ pub fn revert(e: &mut Engine, this: Ptr, flags: u32, argument: u32) {
         low_process::revert(e, this, flags, argument)
     );
     if flags & MODIFIERS_CHANGED != 0 {
-        e.call(MODIFIER_REVERT, &args![temporary_modifiers(this)]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x0093_7b30,
+            crate::dispatch::forward::modifierlist_forward(
+                e,
+                crate::word_as(temporary_modifiers(this))
+            )
+        );
     }
 }
 
@@ -768,11 +792,25 @@ pub fn load_game_buffer(e: &mut Engine, this: Ptr, buffer: u32) {
         low_process::load_game_buffer(e, this, buffer)
     );
     let hour = this.addr().wrapping_add(LAST_PACKAGE_HOUR);
-    e.call(BUFFER_READ, &args![buffer, hour, 4u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(hour),
+            4u32
+        )
+    );
     if e.mem.u32(buffer.wrapping_add(0x17)) & MODIFIERS_CHANGED != 0 {
-        e.call(
-            MODIFIER_LOAD_GAME_BUFFER,
-            &args![temporary_modifiers(this), buffer],
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0093_7c60,
+            crate::ai::process_tasks::modifier_list_load_game_ov2(
+                e,
+                crate::word_as(temporary_modifiers(this)),
+                crate::word_as(buffer)
+            )
         );
     }
 }
@@ -788,9 +826,14 @@ pub fn revert_buffer(e: &mut Engine, this: Ptr, buffer: u32) {
         low_process::revert_buffer(e, this, buffer)
     );
     if e.mem.u32(buffer.wrapping_add(0x2c)) & MODIFIERS_CHANGED != 0 {
-        e.call(
-            MODIFIER_REVERT_BUFFER,
-            &args![temporary_modifiers(this), buffer],
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x0093_7d50,
+            crate::dispatch::forward::forward_18(
+                e,
+                crate::word_as(temporary_modifiers(this)),
+                crate::word_as(buffer)
+            )
         );
     }
 }
@@ -864,14 +907,7 @@ pub(super) fn process_flag(e: &mut Engine, process: u32, slot: u32, body: u32, f
 
 /// A process slot holding one of `LowProcess`'s flag setters (`body`, of `flag`): the store in
 /// place, or the call through the slot.
-pub(super) fn set_process_flag(
-    e: &mut Engine,
-    process: u32,
-    slot: u32,
-    body: u32,
-    flag: u8,
-    on: u8,
-) {
+pub(super) fn set_slot_flag(e: &mut Engine, process: u32, slot: u32, body: u32, flag: u8, on: u8) {
     if slot_target(e, process, slot) == body {
         let at = process.wrapping_add(PROCESS_FLAGS);
         let flags = e.mem.u8(at);
@@ -929,18 +965,20 @@ fn enum_close_references(e: &mut Engine, actor: u32, callback: u32) {
     let second = e.vcall(actor, 0x1f4, &[]).u32();
     let cell = e.mem.u32(actor.wrapping_add(0x40));
     let handler = e.mem.u32(0x011c_3f2c);
-    e.call(
+    typed_call!(
+        crate::forms::FAMILY,
         0x0046_f280,
-        &args![
-            handler,
-            cell,
-            second,
-            radius_again,
-            first,
-            radius,
-            callback,
-            actor
-        ],
+        crate::forms::components::tes_data_handler_enum_references_close_to_point(
+            e,
+            crate::word_as(handler),
+            crate::word_as(cell),
+            crate::word_as(second),
+            crate::word_as(radius_again),
+            crate::word_as(first),
+            crate::word_as(radius),
+            crate::word_as(callback),
+            crate::word_as(actor)
+        )
     );
 }
 
@@ -986,7 +1024,14 @@ fn update_travel(e: &mut Engine, process: u32, actor: u32, location: u32) {
             target = low_process::process_slot_514(e, own);
         }
     }
-    if !package_test_13c(e, process, actor) && e.call(0x008b_3bb0, &args![actor]).bool() {
+    if !package_test_13c(e, process, actor)
+        && (typed_call!(
+            FAMILY,
+            0x008b_3bb0,
+            actor_pathing::is_pathing_complete(e, Ptr::new(actor))
+        ) & 0xff
+            != 0)
+    {
         // The exe works out how many seconds the hours since the process's hour take, and never
         // reads them: left out.
         let package = current_package(e, process);
@@ -1003,7 +1048,19 @@ fn update_travel(e: &mut Engine, process: u32, actor: u32, location: u32) {
         e.with_stack(0xc, |e, point| {
             let package = current_package(e, process);
             let coord = e.call(0x0067_5de0, &args![package, point, actor]).u32();
-            e.call(0x008b_3690, &args![actor, coord, cell, world, radius, 0u32]);
+            typed_call!(
+                FAMILY,
+                0x008b_3690,
+                actor_pathing::set_pathfinding_goal_ov2(
+                    e,
+                    Ptr::new(actor),
+                    coord,
+                    cell,
+                    world,
+                    word_as(radius),
+                    0u32
+                )
+            );
         });
     }
     if process_level(e, actor_process(e, actor)) != 2 {
@@ -1017,7 +1074,7 @@ fn update_travel(e: &mut Engine, process: u32, actor: u32, location: u32) {
         if package_flag(e, package, 0x20) {
             enum_close_references(e, actor, 0x0090_d480);
         }
-        set_process_flag(e, process, 0x1c0, 0x008d_8080, 0x80, 1);
+        set_slot_flag(e, process, 0x1c0, 0x008d_8080, 0x80, 1);
     }
     let package = current_package(e, process);
     if package_flag(e, package, 0x100) {
@@ -1125,7 +1182,18 @@ fn update_reach_object(e: &mut Engine, process: u32, actor: u32, package: u32) {
         let reach = e.mem.i32(data.wrapping_add(8));
         let reach = int_to_float(reach);
         let object = e.mem.u32(process.wrapping_add(TARGET));
-        let distance = e.call(0x0057_23b0, &args![actor, object, 0u32, 0u32]).st0;
+        let distance = engine_core::abi::RetVal::into_ret(typed_call!(
+            crate::refr_3d::FAMILY,
+            0x0057_23b0,
+            crate::refr_3d::queries::tes_object_refr_get_distance_from_reference(
+                e,
+                crate::word_as(actor),
+                crate::word_as(object),
+                0u8,
+                0u8
+            )
+        ))
+        .st0;
         // `FCOMPP`: no call when the reach is below the distance or they are unordered.
         if distance <= f64::from(reach) {
             procedure_done(e, process, actor);
@@ -1148,7 +1216,18 @@ fn update_reach_object(e: &mut Engine, process: u32, actor: u32, package: u32) {
         }
     }
     let object = e.mem.u32(process.wrapping_add(TARGET));
-    let distance = e.call(0x0057_23b0, &args![actor, object, 0u32, 0u32]).st0;
+    let distance = engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::refr_3d::FAMILY,
+        0x0057_23b0,
+        crate::refr_3d::queries::tes_object_refr_get_distance_from_reference(
+            e,
+            crate::word_as(actor),
+            crate::word_as(object),
+            0u8,
+            0u8
+        )
+    ))
+    .st0;
     let two = e.mem.f64(0x0101_1590);
     // `FDIV qword` at the thread's precision.
     let half = if float_precision() {
@@ -1208,7 +1287,11 @@ fn update_action(
         8 => one(e, 0x7c4),
         0xa => one(e, 0x2a0),
         0xc => {
-            e.call(0x0088_1680, &args![actor, 0u32]);
+            typed_call!(
+                FAMILY,
+                0x0088_1680,
+                actor_core_packages::end_interrupt_package(e, Ptr::new(actor), false)
+            );
         }
         0xd => update_reach_object(e, process, actor, package),
         0xe => {
@@ -1246,9 +1329,9 @@ fn update_finish_package(e: &mut Engine, process: u32, actor: u32, package: &mut
         e.call(0x005a_c750, &args![current, extra, 0x400u32]);
         let current = current_package(e, process);
         low_process::package_done_slot(e, process, actor, current);
-        set_process_flag(e, process, 0x5a8, 0x008d_8020, 0x20, 1);
+        set_slot_flag(e, process, 0x5a8, 0x008d_8020, 0x20, 1);
     }
-    set_process_flag(e, process, 0x1c8, 0x008d_7ee0, 0x04, 0);
+    set_slot_flag(e, process, 0x1c8, 0x008d_7ee0, 0x04, 0);
     if current_package(e, process) != 0 {
         let current = current_package(e, process);
         if package_kind(e, current) == 0 && !package_test_13c(e, process, actor) {
@@ -1267,13 +1350,21 @@ fn update_finish_package(e: &mut Engine, process: u32, actor: u32, package: &mut
     if current_package(e, process) != 0 {
         let current = current_package(e, process);
         if package_flag(e, current, 0x800) {
-            e.call(0x0088_1680, &args![actor, 0u32]);
+            typed_call!(
+                FAMILY,
+                0x0088_1680,
+                actor_core_packages::end_interrupt_package(e, Ptr::new(actor), false)
+            );
         }
     }
     show_procedure_text(e, process, actor, 0x0108_8f00);
     let created = e.mem.u32(process.wrapping_add(CREATED_OBJECT));
     if created != 0 {
-        e.call(0x007b_3fa0, &args![created, 1u32]);
+        typed_call!(
+            crate::interface::FAMILY,
+            0x007b_3fa0,
+            crate::interface::methods::racesexmenu_destruct_2(e, crate::word_as(created), 1u32)
+        );
     }
     e.mem.set_u32(process.wrapping_add(CREATED_OBJECT), 0);
     let list = process.wrapping_add(MADE_OBJECTS);
@@ -1282,9 +1373,25 @@ fn update_finish_package(e: &mut Engine, process: u32, actor: u32, package: &mut
         e.with_stack(4, |e, slot| {
             e.mem.set_u32(slot.addr(), item);
             if item != 0 {
-                e.call(0x007b_3fa0, &args![item, 1u32]);
+                typed_call!(
+                    crate::interface::FAMILY,
+                    0x007b_3fa0,
+                    crate::interface::methods::racesexmenu_destruct_2(
+                        e,
+                        crate::word_as(item),
+                        1u32
+                    )
+                );
             }
-            e.call(0x0090_5330, &args![list, slot]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0090_5330,
+                crate::ai::combat_behavior::remove_list_item_by_pointer(
+                    e,
+                    crate::word_as(list),
+                    crate::word_as(slot)
+                )
+            );
         });
     }
     if current_package(e, process) != 0 {
@@ -1321,7 +1428,11 @@ pub fn update(e: &mut Engine, this: Ptr, actor: u32) {
     }
     if check_for_new_package(e, process, actor, 0) {
         e.vcall(process, 0x524, &args![actor]);
-        e.call(0x008a_8f60, &args![actor]);
+        typed_call!(
+            FAMILY,
+            0x008a_8f60,
+            actor_save_load::reset_followers_procedure(e, Ptr::new(actor))
+        );
         e.vcall(process, 0x90, &args![actor, 0u32]);
     }
     let mut package = current_package(e, process);
@@ -1357,7 +1468,12 @@ pub fn update(e: &mut Engine, this: Ptr, actor: u32) {
             return;
         }
     }
-    if !e.call(0x008b_3bf0, &args![actor]).bool() {
+    if !(typed_call!(
+        FAMILY,
+        0x008b_3bf0,
+        actor_pathing::is_waiting_on_path(e, Ptr::new(actor))
+    ) != 0)
+    {
         update_actor_process(e, actor);
     }
 }

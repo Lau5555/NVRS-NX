@@ -75,7 +75,7 @@ pub fn fn_00aa98f0(e: &mut Engine, this: Ptr, data: Ptr) {
         .wrapping_sub(size.wrapping_add(8));
     e.mem.set_u32(heap + HEAP_BLOCK_MEM_ALLOCATED, allocated);
     e.call(FREE_LIST_ADD, &args![this, block]);
-    fn_00aa9bd0(e, this, Ptr::new(block));
+    e.inline_helper().call(0x00aa_9bd0, &args![this, block]);
     e.call(LEAVE_CRITICAL_SECTION, &args![heap + HEAP_CRITICAL_SECTION]);
 }
 
@@ -211,7 +211,7 @@ pub fn fn_00aa9bd0(e: &mut Engine, this: Ptr, block: Ptr) {
             fn_00aa9970(e, this, Ptr::new(block), Ptr::new(next));
         }
     }
-    fn_00aa9a70(e, this);
+    e.inline_helper().call(0x00aa_9a70, &args![this]);
 }
 
 /// This unit's translated functions, by exe address.

@@ -27,21 +27,12 @@
 use super::{crt_a, glue, low_byte, mem, signed, string, threads, unsigned, FAMILY};
 use engine_core::{args, entry, typed_call, AbiFn, Engine};
 
-/// `_CxxThrowException` (`00ec7894`, stdcall: the object, the throw information).
-const CXX_THROW_EXCEPTION: u32 = 0x00ec_7894;
 /// `__CreateFrameInfo` (`00ec3f87`), `__FindAndUnlinkFrame` (`00ec3fda`),
 /// `__IsExceptionObjectToBeDestroyed` (`00ec3fb3`) and `_CallCatchBlock2` (`00ec402c`).
 const CREATE_FRAME_INFO: u32 = 0x00ec_3f87;
-const FIND_AND_UNLINK_FRAME: u32 = 0x00ec_3fda;
-const IS_EXCEPTION_OBJECT_TO_BE_DESTROYED: u32 = 0x00ec_3fb3;
 const CALL_CATCH_BLOCK2: u32 = 0x00ec_402c;
 /// `_CallMemberFunction1` / `2` (`00ec3cd8`).
 const CALL_MEMBER_FUNCTION: u32 = 0x00ec_3cd8;
-/// `_UnwindNestedFrames` (`00ec3cdf`), `_JumpToContinuation` (`00ec3ca6`), `_CallSETranslator`
-/// (`00ec3d9c`) and `_GetRangeOfTrysToCheck` (`00ec3f12`).
-const UNWIND_NESTED_FRAMES: u32 = 0x00ec_3cdf;
-const JUMP_TO_CONTINUATION: u32 = 0x00ec_3ca6;
-const CALL_SE_TRANSLATOR: u32 = 0x00ec_3d9c;
 const GET_RANGE_OF_TRYS_TO_CHECK: u32 = 0x00ec_3f12;
 /// Where `CallCatchBlock`'s `__except` block calls `__SEH_epilog4` from: the address its `CALL`
 /// pushes.
@@ -218,7 +209,15 @@ pub fn call_unexpected_catch(e: &mut Engine, ebp: u32) {
     let data = ptd(e);
     let spec = e.mem.u32(ebp.wrapping_add(8));
     e.mem.set_u32(data.wrapping_add(PTD_CUR_EXC_SPEC), spec);
-    e.call(CXX_THROW_EXCEPTION, &args![0u32, 0u32]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_7894,
+        crate::dispatch::runtime_objects::cxx_throw_exception(
+            e,
+            crate::word_as(0u32),
+            crate::word_as(0u32)
+        )
+    );
     panic!("00ece62d: _CxxThrowException returned");
 }
 
@@ -378,7 +377,11 @@ pub fn call_catch_block_finally(
     abnormal: u32,
 ) {
     e.mem.set_u32(node.wrapping_sub(4), saved);
-    e.call(FIND_AND_UNLINK_FRAME, &args![frame_info]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_3fda,
+        crate::dispatch::object_callbacks::find_and_unlink_frame(e, crate::word_as(frame_info))
+    );
     let data = ptd(e);
     e.mem
         .set_u32(data.wrapping_add(PTD_CUR_EXCEPTION), old_exception);
@@ -389,9 +392,14 @@ pub fn call_catch_block_finally(
         return;
     }
     let object = e.mem.u32(record.wrapping_add(0x18));
-    if e.call(IS_EXCEPTION_OBJECT_TO_BE_DESTROYED, &args![object])
-        .u32()
-        != 0
+    if engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_3fb3,
+        crate::dispatch::object_callbacks::is_exception_object_to_be_destroyed(
+            e,
+            crate::word_as(object)
+        )
+    ) != 0
     {
         typed_call!(
             FAMILY,
@@ -559,7 +567,15 @@ pub fn catch_it(
         );
     }
     let frame = if marker != 0 { marker } else { node };
-    e.call(UNWIND_NESTED_FRAMES, &args![frame, record]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_3cdf,
+        crate::dispatch::methods::unwind_nested_frames(
+            e,
+            crate::word_as(frame),
+            crate::word_as(record)
+        )
+    );
     let low = signed(e.mem.u32(try_block));
     typed_call!(
         FAMILY,
@@ -575,7 +591,15 @@ pub fn catch_it(
         call_catch_block(e, address, record, node, context, info, depth, 0x100u32)
     );
     if continuation != 0 {
-        e.call(JUMP_TO_CONTINUATION, &args![continuation, node]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_3ca6,
+            crate::dispatch::object_callbacks::jump_to_continuation(
+                e,
+                crate::word_as(continuation),
+                crate::word_as(node)
+            )
+        );
     }
 }
 
@@ -609,12 +633,20 @@ pub fn find_handler_for_foreign_exception(
         let null = typed_call!(FAMILY, 0x00ed_0f89, crt_a::encoded_null(e));
         if e.mem.u32(slot) != null
             && e.mem.u32(record) != COMPLUS_EXCEPTION
-            && e.call(
-                CALL_SE_TRANSLATOR,
-                &args![record, node, context, dispatcher, info, depth, marker],
-            )
-            .u32()
-                != 0
+            && engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_3d9c,
+                crate::dispatch::object_callbacks::call_se_translator(
+                    e,
+                    crate::word_as(record),
+                    crate::word_as(node),
+                    crate::word_as(context),
+                    crate::word_as(dispatcher),
+                    crate::word_as(info),
+                    crate::word_as(depth),
+                    crate::word_as(marker)
+                )
+            ) != 0
         {
             return;
         }
@@ -844,7 +876,15 @@ pub fn find_handler(
                     let data = ptd(e);
                     e.mem.set_u32(data.wrapping_add(PTD_CUR_CONTEXT), context);
                     let frame = if marker != 0 { marker } else { node };
-                    e.call(UNWIND_NESTED_FRAMES, &args![frame, record]);
+                    typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x00ec_3cdf,
+                        crate::dispatch::methods::unwind_nested_frames(
+                            e,
+                            crate::word_as(frame),
+                            crate::word_as(record)
+                        )
+                    );
                     typed_call!(
                         FAMILY,
                         0x00ec_e3ca,
@@ -889,9 +929,14 @@ fn throw_bad_exception(e: &mut Engine, record: u32, exception: u32) {
         0x00ec_e2d2,
         super::misc4::bad_exception_from_text(e, exception, BAD_EXCEPTION_TEXT)
     );
-    e.call(
-        CXX_THROW_EXCEPTION,
-        &args![exception, BAD_EXCEPTION_THROW_INFO],
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_7894,
+        crate::dispatch::runtime_objects::cxx_throw_exception(
+            e,
+            crate::word_as(exception),
+            crate::word_as(BAD_EXCEPTION_THROW_INFO)
+        )
     );
     panic!("00eceb54: _CxxThrowException returned (std::bad_exception)");
 }

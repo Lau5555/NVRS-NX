@@ -30,7 +30,7 @@
 //! once (its slot 0x20, `QueueMe`, which hands its files to the background loaders). The order of
 //! work is the exe's: the find, the build, the add, the start, then the cell's counts.
 //!
-//! **Native.** The game loader's two flags (`0042ce10`, `00444d20`), the base form's type
+//! **Native.** The base form's type
 //! (`00401170`), the reference's flag word (`00444d00`), the task's priority (`0043cc60`: byte 2 of
 //! its key at +0x10), the task pointer's set-up with no task (`00528cb0`) and the task it holds
 //! (`00559450`) are done in place. The task pointer's assignment (`006f74f0`,
@@ -51,13 +51,8 @@ use engine_core::{args, typed_call, Engine};
 
 /// The game loader (a global) and its word of flags: `0042ce10` tests bit 1, `00444d20` bit 3.
 const GAME_LOADER_POINTER: u32 = 0x011d_df38;
-const GAME_LOADER_FLAGS: u32 = 0x244;
-const LOADER_FLAG_2: u32 = 2;
-const LOADER_FLAG_8: u32 = 8;
 /// The base form type whose references are never queued.
 const FORM_TYPE_NOT_QUEUED: u8 = 0xd;
-/// The reference's word that `00444d00` tests, and the bit it tests here.
-const REFERENCE_FLAGS_C8: u32 = 0xc8;
 const REFERENCE_FLAG_2: u32 = 2;
 /// The loader's two maps: the queued references and the references to queue later.
 const QUEUED_MAP: u32 = 8;
@@ -98,11 +93,6 @@ const LINE_CREATURE: u32 = 0xc72;
 /// a creature (0x2b, `TESCreature`) and `QueuedReference` (the vtables they install: `01016d7c`,
 /// `01016c5c`, `01016cec`, `01016d34`, `01016ba4`).
 const PLAYER_POINTER: u32 = 0x011d_ea3c;
-const TASK_PLAYER: u32 = 0x0044_1b20;
-const TASK_TREE: u32 = 0x0044_0e50;
-const TASK_CHARACTER: u32 = 0x0044_1440;
-const TASK_CREATURE: u32 = 0x0044_1920;
-const TASK_DEFAULT: u32 = 0x0043_fd40;
 const FORM_TYPE_TREE: u8 = 0x25;
 const FORM_TYPE_NPC: u8 = 0x2a;
 const FORM_TYPE_CREATURE: u8 = 0x2b;
@@ -115,11 +105,21 @@ const IN_MENU_MODE: u32 = 0x0070_2360;
 const CELL_QUEUED_COUNT: u32 = 0xa4;
 const CELL_CRITICAL_COUNT: u32 = 0xa0;
 
-/// The game loader's word of flags, read where the exe reads it (once per test).
-#[inline]
-fn game_loader_flags(e: &mut Engine) -> u32 {
+fn blocks_queue(e: &mut Engine) -> bool {
     let loader = e.global::<u32>(GAME_LOADER_POINTER);
-    e.mem.u32(loader.wrapping_add(GAME_LOADER_FLAGS))
+    if !typed_call!(
+        crate::extra_data::FAMILY,
+        0x0042_ce10,
+        crate::extra_data::classes::flag_2_of_244(e, loader)
+    ) {
+        return false;
+    }
+    let loader = e.global::<u32>(GAME_LOADER_POINTER);
+    !typed_call!(
+        FAMILY,
+        0x0044_4d20,
+        super::fields::modelloader_test_bit_3_at_244(e, Ptr::new(loader))
+    )
 }
 
 /// The map's find (slot 8): the lock-free family's [`lockfree::map::find`] when the slot holds it.
@@ -228,15 +228,40 @@ pub fn is_3d_critical(e: &mut Engine, this: u32) -> bool {
 /// `body` inside the memory context `context` (named by the model loader's source file and `line`),
 /// its scope a 4-byte local.
 #[inline]
-pub(super) fn in_context(e: &mut Engine, context: u32, line: u32, body: impl FnOnce(&mut Engine)) {
+pub(super) fn in_context<R>(
+    e: &mut Engine,
+    context: u32,
+    line: u32,
+    body: impl FnOnce(&mut Engine) -> R,
+) -> R {
     e.with_stack(4, |e, scope| {
         e.call(
             SCOPE_BEGIN,
             &args![scope, context, SCOPE_MODE, MODEL_LOADER_SOURCE, line],
         );
-        body(e);
+        let result = body(e);
         e.call(SCOPE_END, &args![scope]);
-    });
+        result
+    })
+}
+
+/// `body` with a task pointer (`NiPointer`, a 4-byte local) holding `task`: constructed by
+/// `00528cb0` before it and released by `0044cbf0` after it.
+pub(super) fn with_task_pointer<R>(
+    e: &mut Engine,
+    task: u32,
+    body: impl FnOnce(&mut Engine, Ptr) -> R,
+) -> R {
+    e.with_stack(4, |e, holder| {
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0052_8cb0,
+            crate::forms::fallout_shared::store_counted(e, holder.addr(), task)
+        );
+        let result = body(e, holder);
+        typed_call!(FAMILY, 0x0044_cbf0, task_pointer_release(e, holder.addr()));
+        result
+    })
 }
 
 /// A task of `size` bytes from the memory manager, built by `make` (the constructor by address,
@@ -252,7 +277,16 @@ fn build_task(e: &mut Engine, holder: u32, reference: u32, priority: u32) {
     if reference == e.global::<u32>(PLAYER_POINTER) {
         in_context(e, CONTEXT_PLAYER, LINE_PLAYER, |e| {
             build(e, holder, SIZE_LARGE, |e, block| {
-                e.call(TASK_PLAYER, &args![block, priority]).u32()
+                typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0044_1b20,
+                    crate::cell_refs::operations::modelloader_construct_12(
+                        e,
+                        crate::word_as(block),
+                        crate::word_as(priority)
+                    )
+                )
+                .addr()
             });
         });
         return;
@@ -260,23 +294,60 @@ fn build_task(e: &mut Engine, holder: u32, reference: u32, priority: u32) {
     let base = base_form(e, reference);
     match e.mem.u8(base.wrapping_add(4)) {
         FORM_TYPE_TREE => build(e, holder, SIZE_SMALL, |e, block| {
-            e.call(TASK_TREE, &args![block, reference, priority]).u32()
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0044_0e50,
+                crate::cell_refs::operations::modelloader_construct_8(
+                    e,
+                    crate::word_as(block),
+                    crate::word_as(reference),
+                    crate::word_as(priority)
+                )
+            )
+            .addr()
         }),
         FORM_TYPE_NPC => in_context(e, CONTEXT_ACTOR, LINE_NPC, |e| {
             build(e, holder, SIZE_LARGE, |e, block| {
-                e.call(TASK_CHARACTER, &args![block, reference, priority])
-                    .u32()
+                typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0044_1440,
+                    crate::cell_refs::operations::modelloader_construct_10(
+                        e,
+                        crate::word_as(block),
+                        crate::word_as(reference),
+                        crate::word_as(priority)
+                    )
+                )
+                .addr()
             });
         }),
         FORM_TYPE_CREATURE => in_context(e, CONTEXT_ACTOR, LINE_CREATURE, |e| {
             build(e, holder, SIZE_SMALL, |e, block| {
-                e.call(TASK_CREATURE, &args![block, reference, priority])
-                    .u32()
+                typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0044_1920,
+                    crate::cell_refs::operations::modelloader_construct_11(
+                        e,
+                        crate::word_as(block),
+                        crate::word_as(reference),
+                        crate::word_as(priority)
+                    )
+                )
+                .addr()
             });
         }),
         _ => build(e, holder, SIZE_SMALL, |e, block| {
-            e.call(TASK_DEFAULT, &args![block, reference, priority])
-                .u32()
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_fd40,
+                crate::cell_refs::methods::modelloader_construct(
+                    e,
+                    crate::word_as(block),
+                    crate::word_as(reference),
+                    crate::word_as(priority)
+                )
+            )
+            .addr()
         }),
     }
 }
@@ -304,7 +375,7 @@ pub(super) fn parent_cell(e: &mut Engine, reference: u32) -> u32 {
 /// the reference's cell, if any, counts it, and counts it as critical too when the reference is not
 /// an actor by its slot 0x100.
 pub fn queue_reference(e: &mut Engine, this: u32, reference: u32, priority: u32, later: u8) {
-    if game_loader_flags(e) & LOADER_FLAG_2 != 0 && game_loader_flags(e) & LOADER_FLAG_8 == 0 {
+    if blocks_queue(e) {
         return;
     }
     let base = base_form(e, reference);
@@ -312,7 +383,15 @@ pub fn queue_reference(e: &mut Engine, this: u32, reference: u32, priority: u32,
         return;
     }
     if kind_test(e, reference)
-        && e.mem.u32(reference.wrapping_add(REFERENCE_FLAGS_C8)) & REFERENCE_FLAG_2 != 0
+        && typed_call!(
+            FAMILY,
+            0x0044_4d00,
+            super::methods::modelloader_get_offset_2(
+                e,
+                engine_core::Ptr::new(reference),
+                REFERENCE_FLAG_2
+            )
+        )
     {
         return;
     }
@@ -371,4 +450,64 @@ pub fn queue_reference(e: &mut Engine, this: u32, reference: u32, priority: u32,
         }
         typed_call!(FAMILY, 0x0044_cbf0, task_pointer_release(e, holder));
     });
+}
+
+/// The counted semaphore's wait (`004424e0`) and release (`00442550`), each `thiscall(semaphore)`
+/// and replaced by the platform's: by address.
+const SEMAPHORE_WAIT: u32 = 0x0044_24e0;
+const SEMAPHORE_RELEASE: u32 = 0x0044_2550;
+/// The semaphores held at +0xc and +0x18, and the two flag bytes at +0x38 and +0x39.
+const FIRST_SEMAPHORE: u32 = 0x0c;
+const SECOND_SEMAPHORE: u32 = 0x18;
+const FLAG_BYTE_38: u32 = 0x38;
+const FLAG_BYTE_39: u32 = 0x39;
+
+// Typed from 004410d0
+/// The byte at +0x38 set (`thiscall(this, byte)`).
+pub fn set_byte_38(e: &mut Engine, this: u32, value: u8) {
+    e.mem.set_u8(this.wrapping_add(FLAG_BYTE_38), value);
+}
+
+// Typed from 004410f0
+/// The byte at +0x39 set (`thiscall(this, byte)`).
+pub fn set_byte_39(e: &mut Engine, this: u32, value: u8) {
+    e.mem.set_u8(this.wrapping_add(FLAG_BYTE_39), value);
+}
+
+// Typed from 004424c0
+/// A wait on the semaphore at +0xc (`thiscall(this)`); the wait's `EAX` is left as its own.
+pub fn wait_first(e: &mut Engine, this: u32) -> u32 {
+    e.call(SEMAPHORE_WAIT, &args![this.wrapping_add(FIRST_SEMAPHORE)])
+        .u32()
+}
+
+// Typed from 00442510
+/// A wait on the semaphore at +0x18 (`thiscall(this)`), its `EAX`.
+pub fn wait_second(e: &mut Engine, this: u32) -> u32 {
+    e.call(SEMAPHORE_WAIT, &args![this.wrapping_add(SECOND_SEMAPHORE)])
+        .u32()
+}
+
+// Typed from 00442530
+/// A release of the semaphore at +0x18 (`thiscall(this)`), its `EAX`.
+pub fn release_second(e: &mut Engine, this: u32) -> u32 {
+    e.call(
+        SEMAPHORE_RELEASE,
+        &args![this.wrapping_add(SECOND_SEMAPHORE)],
+    )
+    .u32()
+}
+
+// Typed from 00442600
+/// The semaphore at +0xc released when its word at +0 (`00559450`) is 0 (`thiscall(this)`).
+pub fn release_first_when_clear(e: &mut Engine, this: u32) {
+    let semaphore = this.wrapping_add(FIRST_SEMAPHORE);
+    if typed_call!(
+        engine_core::typed::leaf::FAMILY,
+        0x0055_9450,
+        engine_core::typed::leaf::word_at_0(e, semaphore)
+    ) == 0
+    {
+        e.call(SEMAPHORE_RELEASE, &args![semaphore]);
+    }
 }

@@ -33,8 +33,6 @@ const NAME_COMPARE_LIST_FOR_CONTAINER: u32 = 0x0101_455c;
 const NAME_COMPARE_LIST: u32 = 0x0101_4588;
 /// The thread's word at +0x294 of the TLS block whose bit 2 `RemoveNonPersistentCellData` tests.
 const THREAD_FLAGS: u32 = 0x294;
-/// `Script`'s compiled result (`thiscall(script)`).
-const SCRIPT_GET_RESULT: u32 = 0x005a_bf60;
 /// JIP LN NVSE's keyed data (`ExtraJIP`), whose arm JIP writes into the jump table.
 const JIP_KEYED_DATA_TYPE: u8 = 0x27;
 
@@ -416,7 +414,13 @@ fn add_extra_copy_from(e: &mut Engine, list: u32, extra: u32, caller: u32, calle
         });
         // The audio buoy marker's copy is the dispatch family's empty body (`004534f0`, `RET 8`),
         // done in place: nothing.
-        if copy != NOTHING_2 {
+        if copy == 0x0058_9770 {
+            typed_call!(
+                super::FAMILY,
+                0x0058_9770,
+                super::audio_marker::copy(e, object, word)
+            );
+        } else if copy != NOTHING_2 {
             e.call(copy, &args![object, word]);
         }
         set_new_object(e, list, kind, object);
@@ -605,7 +609,16 @@ fn copy_by_arm(e: &mut Engine, list: u32, extra: u32, kind: u8) {
         }
         0x4c => {
             let existing = get_or_add(e, list, 0x4c, 0x30, |e, block| {
-                e.call(0x0043_5fa0, &args![block, 0u32]).u32()
+                typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0043_5fa0,
+                    crate::cell_refs::reference_updates::extradataobjects_construct(
+                        e,
+                        crate::word_as(block),
+                        engine_core::Ptr::new(0)
+                    )
+                )
+                .addr()
             });
             // The payload from +0xc to +0x2f (nine words) copied whole.
             copy_words(e, extra, existing, 0x0c, 0x30);
@@ -656,8 +669,26 @@ fn copy_by_arm(e: &mut Engine, list: u32, extra: u32, kind: u8) {
             let source = word_at(e, extra, 0x0c);
             let mut object = 0;
             if source != 0 {
-                object = new_object(e, 0xc, |e, block| e.call(0x0043_8f50, &args![block]).u32());
-                e.call(0x0043_9120, &args![object, source]);
+                object = new_object(e, 0xc, |e, block| {
+                    engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0043_8f50,
+                        crate::cell_refs::reference_lifecycle::multi_bound_marker_data_construct(
+                            e,
+                            crate::word_as(block)
+                        )
+                    )
+                    .addr()
+                });
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0043_9120,
+                    crate::cell_refs::reference_lifecycle::multi_bound_marker_data_copy(
+                        e,
+                        crate::word_as(object),
+                        crate::word_as(source)
+                    )
+                );
             }
             typed_call!(
                 FAMILY,
@@ -695,7 +726,14 @@ fn copy_by_arm(e: &mut Engine, list: u32, extra: u32, kind: u8) {
         }
         0x6b => {
             let word = word_at(e, extra, 0x0c);
-            let converted = e.call(0x004a_4d40, &args![word]).u32();
+            let converted = engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004a_4d40,
+                crate::cell_refs::reference_streams::bgsprimitive_query_get_size_413_fc0(
+                    e,
+                    crate::word_as(word)
+                )
+            );
             typed_call!(
                 FAMILY,
                 0x0041_fa60,
@@ -720,7 +758,7 @@ fn copy_by_arm(e: &mut Engine, list: u32, extra: u32, kind: u8) {
                 )
             });
             let read = read_word(e, word);
-            e.call(0x0053_7e90, &args![object, read]);
+            typed_call!(crate::save::FAMILY, 0x0053_7e90, crate::save::unloaded_form_buffer::bgs_unloaded_form_buffer_bgs_unloaded_form_buffer(e, crate::word_as(object), crate::word_as(read)));
             typed_call!(
                 FAMILY,
                 0x0042_0fd0,
@@ -835,7 +873,15 @@ fn copy_by_arm(e: &mut Engine, list: u32, extra: u32, kind: u8) {
             let mut node = extra.wrapping_add(0x20);
             while node != 0 {
                 if e.mem.u32(node) != 0 {
-                    e.call(0x0090_5820, &args![into, node]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0090_5820,
+                        crate::ai::actor_state::highprocess_update_operator_new(
+                            e,
+                            crate::word_as(into),
+                            crate::word_as(node)
+                        )
+                    );
                 }
                 node = next_node(e, node);
             }
@@ -1119,7 +1165,12 @@ pub fn copy_list_for_reference(e: &mut Engine, this: u32, source: u32, moved: bo
                 };
                 super::list_add(e, this, created);
                 let script = typed_call!(FAMILY, 0x0041_8800, access::script(e, source));
-                let compiled = e.call(SCRIPT_GET_RESULT, &args![script]).u32();
+                let compiled = typed_call!(
+                    crate::scripts::FAMILY,
+                    0x005a_bf60,
+                    crate::scripts::tesscript::fn_005abf60(e, crate::word_as(script))
+                )
+                .addr();
                 typed_call!(
                     FAMILY,
                     0x0041_9f80,

@@ -86,7 +86,7 @@ pub fn bs_temp_effect_debris_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    bs_temp_effect_debris_destructor(e, this);
+    e.call(0x0068_2f40, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x00aa_1460, &args![this, 0x24u32]);
     }
@@ -225,7 +225,8 @@ pub fn fn_00682d10(
     );
     let node = debris_node(e, this);
     e.call(0x00b5_5360, &args![node, 5u32]);
-    fn_00683190(e, this, for_00683190);
+    e.inline_helper()
+        .call(0x0068_3190, &args![this, for_00683190]);
     let node = debris_node(e, this);
     e.call(0x00a5_a040, &args![node]);
     e.with_stack(0xc, |e, point| {
@@ -240,8 +241,8 @@ pub fn fn_00682d10(
     e.call(0x0062_ba80, &args![node, for_0062ba80, 1u32]);
     e.call(0x0097_3fd0, &args![0x011e_0e80u32, base]);
     if e.mem.u8(base + 0x20) != 0 {
-        fn_00683310(e, base);
-        fn_006833b0(e);
+        e.inline_helper().call(0x0068_3310, &args![base]);
+        e.inline_helper().call(0x0068_33b0, &args![]);
     }
 }
 
@@ -272,7 +273,12 @@ pub fn bs_temp_effect_debris_destructor(e: &mut Engine, this: Ptr) {
             e.vcall(owner, 0xe8, &args![node]);
         }
     }
-    if fn_00683480(e, Ptr::new(0x011c_3ea4), 1) {
+    if e.call(
+        0x0068_3480,
+        &engine_core::args![Ptr::<()>::new(0x011c_3ea4), 1u32],
+    )
+    .bool()
+    {
         let node = debris_node(e, this);
         e.call(0x00c6_a270, &args![node, 1u32, 1u32, 0u32]);
         let node = debris_node(e, this);
@@ -283,7 +289,7 @@ pub fn bs_temp_effect_debris_destructor(e: &mut Engine, this: Ptr) {
         e.call(0x0087_b140, &args![queue, node]);
     }
     if e.mem.u8(base + 0x20) != 0 {
-        fn_00683330(e, base);
+        e.call(0x0068_3330, &engine_core::args![base]);
     }
     e.call(POINTER_SET_0066B0D0, &args![base + 0x18, 0u32]);
     e.call(0x0045_cec0, &args![base + 0x18]);
@@ -413,7 +419,10 @@ pub fn fn_00683310(e: &mut Engine, debris: u32) {
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), debris);
-        fn_006834e0(e, Ptr::new(DEBRIS_LIST_011D6A74), slot);
+        e.call(
+            0x0068_34e0,
+            &engine_core::args![Ptr::<()>::new(DEBRIS_LIST_011D6A74), slot],
+        );
     });
 }
 
@@ -432,7 +441,7 @@ pub fn fn_00683330(e: &mut Engine, debris: u32) {
     {
         return;
     }
-    let list = Ptr::new(DEBRIS_LIST_011D6A74);
+    let list: Ptr = Ptr::new(DEBRIS_LIST_011D6A74);
     e.with_stack(4, |e, node| {
         let mut done = false;
         let first = typed_call!(
@@ -447,10 +456,10 @@ pub fn fn_00683330(e: &mut Engine, debris: u32) {
                 .call(NODE_ITEM_006317A0, &args![DEBRIS_LIST_011D6A74, current])
                 .u32();
             if e.mem.u32(item) == debris {
-                fn_00683550(e, list, node);
+                e.call(0x0068_3550, &engine_core::args![list, node]);
                 done = true;
             } else {
-                fn_00683520(e, list, node);
+                e.call(0x0068_3520, &engine_core::args![list, node]);
             }
         }
     });
@@ -522,7 +531,7 @@ pub fn fn_006834e0(e: &mut Engine, this: Ptr, item: Ptr) {
     let node = e.vcall(this.addr(), 4, &args![]).u32();
     let value = e.mem.u32(item.addr());
     e.mem.set_u32(node + 8, value);
-    fn_00683610(e, this, node);
+    e.call(0x0068_3610, &engine_core::args![this, node]);
 }
 
 // Translated from 00683520 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -553,7 +562,7 @@ pub fn fn_00683550(e: &mut Engine, this: Ptr, position: Ptr) -> u32 {
     }
     if node == e.mem.u32(base + 8) {
         e.mem.set_u32(position.addr(), 0);
-        return fn_00683670(e, this);
+        return e.call(0x0068_3670, &engine_core::args![this]).u32();
     }
     let previous = e.mem.u32(node + 4);
     let next = e.mem.u32(node);
@@ -616,7 +625,7 @@ pub fn fn_00683670(e: &mut Engine, this: Ptr) -> u32 {
 // Translated from 00683740 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed: a forwarder (thiscall) to the list destructor [`fn_006837f0`].
 pub fn fn_00683740(e: &mut Engine, this: Ptr) {
-    fn_006837f0(e, this);
+    e.call(0x0068_37f0, &engine_core::args![this]);
 }
 
 // Translated from 00683760 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -624,7 +633,7 @@ pub fn fn_00683740(e: &mut Engine, this: Ptr) {
 /// thiscall): the base constructor [`fn_006837b0`], then the vtable `01069958`. Returns
 /// `this`.
 pub fn fn_00683760(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_006837b0(e, this);
+    e.call(0x0068_37b0, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), VTABLE_POINTER_LIST_01069958);
     this
 }
@@ -649,7 +658,7 @@ pub fn fn_006837b0(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn fn_006837f0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), VTABLE_POINTER_LIST_01069958);
     e.call(0x0062_e290, &args![this]);
-    fn_00683850(e, this);
+    e.call(0x0068_3850, &engine_core::args![this]);
 }
 
 // Translated from 00683850 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -764,7 +773,7 @@ pub fn fn_00683460(e: &mut Engine, this: Ptr, force_delete: u32) {
 /// [`fn_00683740`], then frees `this` (`00401030`) when bit 0 of `flags`
 /// is set. Returns `this`.
 pub fn fn_00683710(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00683740(e, this);
+    e.call(0x0068_3740, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }
@@ -776,7 +785,7 @@ pub fn fn_00683710(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// destructor (thiscall, `RET 4`): [`fn_006837f0`], then frees `this`
 /// (`00401030`) when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_00683780(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_006837f0(e, this);
+    e.call(0x0068_37f0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }
@@ -788,7 +797,7 @@ pub fn fn_00683780(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// map; thiscall, `RET 4`): [`fn_00683850`], then frees `this`
 /// (`00401030`) when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_00683870(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00683850(e, this);
+    e.call(0x0068_3850, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }

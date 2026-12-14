@@ -53,9 +53,6 @@ const MESH_REFERENCES: u32 = 0x20;
 const TEXTURE_EGT_DATA: u32 = 8;
 
 /// `BSStringT<char>`: constructor, destructor and set (text, length word) (`thiscall`).
-const STRING_CONSTRUCT: u32 = 0x0040_37b0;
-const STRING_DESTRUCT: u32 = 0x0040_37d0;
-const STRING_SET: u32 = 0x0040_37f0;
 /// `NiPointer`: from a raw pointer, assignment (one word) and destructor (`thiscall`).
 const NI_POINTER_FROM_RAW: u32 = 0x0063_3c90;
 const NI_POINTER_ASSIGN: u32 = 0x0066_b0d0;
@@ -72,8 +69,6 @@ const REF_OBJECT_DESTRUCT: u32 = 0x0049_6910;
 const TIMER_SCOPE_CONSTRUCT: u32 = 0x0040_4eb0;
 const TIMER_SCOPE_DESTROY: u32 = 0x0040_4ee0;
 const SOURCE_FILE: u32 = 0x0106_5b00;
-/// The byte setting that says whether face generation is on (`cdecl`).
-const FACE_GEN_ENABLED: u32 = 0x0043_faf0;
 
 /// The EGM and EGT data: `_eh_vector_constructor_iterator_` (block, size, count, constructor,
 /// destructor) and `_eh_vector_destructor_iterator_` (block, size, count, destructor); the file
@@ -101,8 +96,6 @@ const MODEL_LOADER: u32 = 0x011c_3b3c;
 const MODEL_LOADER_LOAD_FILE: u32 = 0x0044_7080;
 const TES: u32 = 0x011d_ea10;
 const CREATE_DEEP_COPY_SAME_TEXTURES: u32 = 0x0045_7ba0;
-const CLONING_PROCESS_CONSTRUCT: u32 = 0x004a_d050;
-const CLONING_PROCESS_DESTRUCT: u32 = 0x004a_d270;
 const LOAD_FAILED_MESSAGE: u32 = 0x0106_5b50;
 const PRINT_MESSAGE: u32 = 0x005b_5e40;
 /// A node's child count and child; an object's name and its text; the text comparison (`cdecl`,
@@ -110,7 +103,6 @@ const PRINT_MESSAGE: u32 = 0x005b_5e40;
 const NODE_CHILD_COUNT: u32 = 0x0043_b480;
 const NODE_CHILD: u32 = 0x0043_b4a0;
 const OBJECT_NAME: u32 = 0x0041_3f40;
-const FIXED_STRING_TEXT: u32 = 0x0043_b1b0;
 const COMPARE_TEXT: u32 = 0x0040_4dc0;
 const MESH_NAMES: u32 = 0x0119_b734;
 /// A child's slot that answers it as a geometry.
@@ -121,12 +113,8 @@ const SLOT_AS_GEOMETRY: u32 = 0x1c;
 /// `NiAVObject::UpdateProperties`, the update data's constructor (0xc bytes: a `float`, two words)
 /// and the update.
 const REMOVE_PROPERTY: u32 = 0x00a5_b230;
-const PROPERTY_TYPE: u32 = 0x004a_f340;
 const REMOVE_ALL_CONTROLLERS: u32 = 0x00a5_c050;
 const REMOVE_ALL_EXTRA_DATA: u32 = 0x00a5_bfa0;
-const SKIN_INSTANCE: u32 = 0x0043_fad0;
-const SKIN_SET_ROOT: u32 = 0x0043_7730;
-const NODE_SET_FLAG: u32 = 0x0049_02f0;
 const UPDATE_PROPERTIES: u32 = 0x00a5_a040;
 const UPDATE_DATA_CONSTRUCT: u32 = 0x0043_d410;
 const UPDATE: u32 = 0x00a5_9c60;
@@ -139,7 +127,6 @@ const READ_TRI_FILE: u32 = 0x00ab_5ec0;
 const TRI_DATA_SIZE: u32 = 0xf0;
 /// A geometry's vertex count (a `u16`) and its data.
 const GEOMETRY_VERTEX_COUNT: u32 = 0x0045_6650;
-const GEOMETRY_DATA: u32 = 0x0054_95f0;
 /// The hair and head morph data's constructors (0xc and 0x18 bytes; one word: the tri data).
 const MORPH_DATA_HAIR_CONSTRUCT: u32 = 0x0066_21d0;
 const MORPH_DATA_HEAD_CONSTRUCT: u32 = 0x0066_0ba0;
@@ -190,9 +177,6 @@ const MESH_TIMER: (u32, u32) = (0x38, 0x11e);
 /// `0065a840`: the mesh's name (`006505d0`, `thiscall` on the model), `strcpy_s`, `strrchr`,
 /// `strcat_s` (`cdecl`), `".egt"`, the buffer's size and `0065c2c0` (`thiscall` on the model).
 const MESH_NAME: u32 = 0x0065_05d0;
-const STRCPY_S: u32 = 0x0040_6d30;
-const STRRCHR: u32 = 0x0040_ab30;
-const STRCAT_S: u32 = 0x0040_6d50;
 const EGT_EXTENSION: u32 = 0x0106_5b90;
 const NAME_BUFFER: u32 = 0x104;
 const LOAD_EGT_DATA: u32 = 0x0065_c2c0;
@@ -204,14 +188,12 @@ const CLONE: u32 = 0x00a5_d680;
 const CREATE_DEEP_COPY: u32 = 0x00a5_d510;
 const SLOT_SET_DATA: u32 = 0xe4;
 const SKIN_DATA: u32 = 0x0043_b230;
-const SKIN_SET_DATA: u32 = 0x004a_ddc0;
 const MORPH_EXTRA_DATA_CONSTRUCT: u32 = 0x0066_24c0;
 const ADD_EXTRA_DATA: u32 = 0x00a5_bca0;
 /// `BSFaceGenModelExtraData` (0x10 bytes): `NiExtraData`'s constructor (one word: the name), the
 /// name `00607340` answers, the vtable and `spModel` (+0xc).
 const EXTRA_DATA_SIZE: u32 = 0x10;
 const EXTRA_DATA_CONSTRUCT: u32 = 0x00a7_b440;
-const EXTRA_DATA_NAME: u32 = 0x0060_7340;
 const MODEL_EXTRA_DATA_VTABLE: u32 = 0x0106_5bf4;
 const EXTRA_DATA_MODEL: u32 = 0xc;
 
@@ -367,7 +349,11 @@ pub fn egt_data_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// pointers assigned 0, no additional vertices, reference count 0. Answers `this`.
 pub fn mesh_data_new(e: &mut Engine, this: Ptr) -> Ptr {
     let base = this.addr();
-    e.call(STRING_CONSTRUCT, &args![base]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37b0,
+        crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(base))
+    );
     for offset in [MESH_ROOT, MESH_MODEL, MESH_MORPH] {
         e.call(NI_POINTER_FROM_RAW, &args![base.wrapping_add(offset), 0u32]);
     }
@@ -402,14 +388,22 @@ pub fn mesh_data_drop(e: &mut Engine, this: Ptr) {
     for offset in [MESH_MORPH, MESH_MODEL, MESH_ROOT] {
         e.call(NI_POINTER_DESTRUCT, &args![base.wrapping_add(offset)]);
     }
-    e.call(STRING_DESTRUCT, &args![base]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37d0,
+        crate::magic::lifecycle::destruct(e, crate::word_as(base))
+    );
 }
 
 // Typed from 00659a00
 /// `BSFaceGenModelTextureData`'s constructor (unnamed in the engine map; `thiscall`): the EGT file
 /// name, no EGT data. Answers `this`.
 pub fn texture_data_new(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(STRING_CONSTRUCT, &args![this]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37b0,
+        crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(this))
+    );
     e.mem.set_u32(this.addr().wrapping_add(TEXTURE_EGT_DATA), 0);
     this
 }
@@ -422,7 +416,11 @@ pub fn texture_data_drop(e: &mut Engine, this: Ptr) {
     if egt != 0 {
         typed_call!(FAMILY, 0x0065_9ab0, egt_data_delete(e, Ptr::new(egt), 1));
     }
-    e.call(STRING_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37d0,
+        crate::magic::lifecycle::destruct(e, crate::word_as(this))
+    );
 }
 
 // Typed from 00659ae0
@@ -505,7 +503,12 @@ pub fn load(
     kind: i32,
     keep_properties: u8,
 ) -> bool {
-    if e.call(FACE_GEN_ENABLED, &args![]).u8() == 0 {
+    if typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_faf0,
+        crate::cell_refs::methods::modelloader_query_setting_byte_pointer(e)
+    ) == 0
+    {
         return false;
     }
     let mesh = typed_call!(
@@ -569,7 +572,16 @@ fn load_model_mesh_timed(
     let slot = this.addr().wrapping_add(MODEL_MESH_DATA);
     e.mem.set_u32(slot, mesh);
     let mesh = e.mem.u32(slot);
-    e.call(STRING_SET, &args![mesh, egm, 0u32]);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37f0,
+        crate::magic::effect_processing::bs_string_set(
+            e,
+            crate::word_as(mesh),
+            crate::word_as(egm),
+            crate::word_as(0u32)
+        )
+    );
     if model != 0 {
         let loader = e.mem.u32(MODEL_LOADER);
         let root = e
@@ -602,7 +614,11 @@ fn wanted_child(e: &mut Engine, child: u32, kind: i32, count: u32) -> bool {
         0 if count == 1 => true,
         0 | 1 => {
             let name = e.call(OBJECT_NAME, &args![child]).u32();
-            let text = e.call(FIXED_STRING_TEXT, &args![name]).u32();
+            let text = typed_call!(
+                crate::dispatch::FAMILY,
+                0x0043_b1b0,
+                crate::dispatch::forward::modelloader_forward(e, crate::word_as(name))
+            );
             let index = u32::from_ne_bytes(kind.to_ne_bytes());
             let wanted = e.mem.u32(MESH_NAMES.wrapping_add(index.wrapping_mul(4)));
             e.call(COMPARE_TEXT, &args![text, wanted]).u32() == 0
@@ -618,7 +634,15 @@ fn wanted_child(e: &mut Engine, child: u32, kind: i32, count: u32) -> bool {
 /// loaded model updates its properties and itself (time 0).
 fn load_model(e: &mut Engine, this: Ptr, root: u32, kind: i32, keep_properties: u8) {
     let process = e.mem.alloc(0x20);
-    e.call(CLONING_PROCESS_CONSTRUCT, &args![process, 1.0f32.to_bits()]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_d050,
+        crate::cell_refs::operations::bipedanim_query_argument(
+            e,
+            crate::word_as(process),
+            crate::word_as(1.0f32.to_bits())
+        )
+    );
     let tes = e.mem.u32(TES);
     let copy = e
         .call(CREATE_DEEP_COPY_SAME_TEXTURES, &args![tes, root, process])
@@ -657,7 +681,11 @@ fn load_model(e: &mut Engine, this: Ptr, root: u32, kind: i32, keep_properties: 
             e.call(UPDATE, &args![root, update]);
         });
     }
-    e.call(CLONING_PROCESS_DESTRUCT, &args![process]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_d270,
+        crate::cell_refs::operations::ni_cloning_process_destructor(e, crate::word_as(process))
+    );
     e.mem.free(process);
 }
 
@@ -665,7 +693,11 @@ fn load_model(e: &mut Engine, this: Ptr, root: u32, kind: i32, keep_properties: 
 /// each call, as the exe does.
 fn strip_geometry(e: &mut Engine, this: Ptr, keep_properties: u8) {
     if keep_properties == 0 {
-        let property = e.call(PROPERTY_TYPE, &args![]).u32();
+        let property = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_f340,
+            crate::cell_refs::fields::bipedanim_return_constant_1(e)
+        );
         let geometry = model_geometry(e, this);
         e.call(REMOVE_PROPERTY, &args![geometry, property]);
     }
@@ -674,14 +706,38 @@ fn strip_geometry(e: &mut Engine, this: Ptr, keep_properties: u8) {
     let geometry = model_geometry(e, this);
     e.call(REMOVE_ALL_EXTRA_DATA, &args![geometry]);
     let geometry = model_geometry(e, this);
-    if e.call(SKIN_INSTANCE, &args![geometry]).u32() != 0 {
+    if typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_fad0,
+        crate::cell_refs::operations::ni_pointer_address_of_offset(e, crate::word_as(geometry))
+    )
+    .addr()
+        != 0
+    {
         let geometry = model_geometry(e, this);
         let skinned = model_geometry(e, this);
-        let skin = e.call(SKIN_INSTANCE, &args![skinned]).u32();
-        e.call(SKIN_SET_ROOT, &args![skin, geometry]);
+        let skin = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_fad0,
+            crate::cell_refs::operations::ni_pointer_address_of_offset(e, crate::word_as(skinned))
+        )
+        .addr();
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_7730,
+            crate::cell_refs::records::set_extra_say_to_topic_info_p_topic(
+                e,
+                crate::word_as(skin),
+                crate::word_as(geometry)
+            )
+        );
     }
     let geometry = model_geometry(e, this);
-    e.call(NODE_SET_FLAG, &args![geometry, 1u32]);
+    typed_call!(
+        crate::animation::FAMILY,
+        0x0049_02f0,
+        crate::animation::anim_object::node_set_flag(e, crate::word_as(geometry), 1u8)
+    );
 }
 
 /// `LoadModelMesh`'s tri part: new tri data (0xf0 bytes, [`tri_data_new`]) read from the file
@@ -911,7 +967,16 @@ pub fn load_texture_data(e: &mut Engine, this: Ptr, egt: u32) -> bool {
     };
     e.mem.set_u32(slot, texture);
     let texture = e.mem.u32(slot);
-    e.call(STRING_SET, &args![texture, egt, 0u32]);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37f0,
+        crate::magic::effect_processing::bs_string_set(
+            e,
+            crate::word_as(texture),
+            crate::word_as(egt),
+            crate::word_as(0u32)
+        )
+    );
     e.call(TIMER_SCOPE_DESTROY, &args![timer]);
     e.mem.free(timer);
     true
@@ -932,11 +997,33 @@ pub fn texture_from_mesh_name(e: &mut Engine, this: Ptr) {
     }
     e.with_stack(NAME_BUFFER, |e, buffer| {
         let buffer = buffer.addr();
-        e.call(STRCPY_S, &args![buffer, NAME_BUFFER, name]);
-        let dot = e.call(STRRCHR, &args![buffer, u32::from(b'.')]).u32();
+        typed_call!(
+            crate::crt::FAMILY,
+            0x0040_6d30,
+            crate::crt::game_wrappers::strcpy_s(e, Ptr::new(buffer), NAME_BUFFER, Ptr::new(name))
+        );
+        let dot = typed_call!(
+            crate::dispatch::FAMILY,
+            0x0040_ab30,
+            crate::dispatch::forward::magicitem_forward_crt_strrchr(
+                e,
+                crate::word_as(buffer),
+                u32::from(b'.')
+            )
+        )
+        .addr();
         if dot != 0 {
             e.mem.set_u8(dot, 0);
-            e.call(STRCAT_S, &args![buffer, NAME_BUFFER, EGT_EXTENSION]);
+            typed_call!(
+                crate::crt::FAMILY,
+                0x0040_6d50,
+                crate::crt::game_wrappers::strcat_s(
+                    e,
+                    Ptr::new(buffer),
+                    NAME_BUFFER,
+                    Ptr::new(EGT_EXTENSION)
+                )
+            );
             typed_call!(FAMILY, 0x0065_a760, load_texture_data(e, this, buffer));
             e.call(LOAD_EGT_DATA, &args![this]);
         }
@@ -1008,7 +1095,13 @@ pub fn create_new_mesh(e: &mut Engine, this: Ptr, mesh: u32) -> bool {
     pointer_assign(e, mesh, 0);
     let usable = mesh_data(e, this) != 0 && model_geometry(e, this) != 0 && {
         let model = model_geometry(e, this);
-        e.call(GEOMETRY_DATA, &args![model]).u32() != 0
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_95f0,
+            crate::cell_refs::methods::tesobjectcell_address_of_offset_2(e, crate::word_as(model))
+        )
+        .addr()
+            != 0
     };
     if !usable {
         e.call(NI_POINTER_DESTRUCT, &args![skin_copy]);
@@ -1021,7 +1114,12 @@ pub fn create_new_mesh(e: &mut Engine, this: Ptr, mesh: u32) -> bool {
     pointer_assign(e, mesh, clone);
     e.call(NI_POINTER_FROM_RAW, &args![deep_data, 0u32]);
     let model = model_geometry(e, this);
-    let data = e.call(GEOMETRY_DATA, &args![model]).u32();
+    let data = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0054_95f0,
+        crate::cell_refs::methods::tesobjectcell_address_of_offset_2(e, crate::word_as(model))
+    )
+    .addr();
     e.call(CREATE_DEEP_COPY, &args![data, deep_data]);
     let copied = pointer_get(e, deep_data);
     pointer_assign(e, data_copy, copied);
@@ -1029,7 +1127,12 @@ pub fn create_new_mesh(e: &mut Engine, this: Ptr, mesh: u32) -> bool {
     let copied = pointer_get(e, data_copy);
     e.vcall(target, SLOT_SET_DATA, &args![copied]);
     let target = pointer_get(e, mesh);
-    let skin = e.call(SKIN_INSTANCE, &args![target]).u32();
+    let skin = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_fad0,
+        crate::cell_refs::operations::ni_pointer_address_of_offset(e, crate::word_as(target))
+    )
+    .addr();
     if skin != 0 && e.call(SKIN_DATA, &args![skin]).u32() != 0 {
         e.call(NI_POINTER_FROM_RAW, &args![deep_skin, 0u32]);
         let skin_data = e.call(SKIN_DATA, &args![skin]).u32();
@@ -1037,7 +1140,15 @@ pub fn create_new_mesh(e: &mut Engine, this: Ptr, mesh: u32) -> bool {
         let copied = pointer_get(e, deep_skin);
         pointer_assign(e, skin_copy, copied);
         let copied = pointer_get(e, skin_copy);
-        e.call(SKIN_SET_DATA, &args![skin, copied]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_ddc0,
+            crate::cell_refs::components::ni_pointer_call_member_offset(
+                e,
+                crate::word_as(skin),
+                crate::word_as(copied)
+            )
+        );
         e.call(NI_POINTER_DESTRUCT, &args![deep_skin]);
     }
     let block = e.call(NI_ALLOCATE, &args![0x18u32]).u32();
@@ -1085,7 +1196,11 @@ pub fn create_new_mesh(e: &mut Engine, this: Ptr, mesh: u32) -> bool {
 /// from 0 and assigned the model. Answers `this`.
 pub fn extra_data_new(e: &mut Engine, this: Ptr, model: u32) -> Ptr {
     let base = this.addr();
-    let name = e.call(EXTRA_DATA_NAME, &args![]).u32();
+    let name = typed_call!(
+        crate::forms::FAMILY,
+        0x0060_7340,
+        crate::forms::fields::tesnpc_read_global_u32_2(e)
+    );
     e.call(EXTRA_DATA_CONSTRUCT, &args![base, name]);
     e.mem.set_u32(base, MODEL_EXTRA_DATA_VTABLE);
     let slot = base.wrapping_add(EXTRA_DATA_MODEL);

@@ -37,14 +37,16 @@ pub fn fn_0047b4d0(e: &mut Engine, this: Ptr, mask: u16) -> bool {
 /// Unnamed in the engine map: whether flag 0x40 of the 16-bit flags at
 /// +0xC is set (`0047b4d0(0x40)`).
 pub fn fn_0047b4b0(e: &mut Engine, this: Ptr) -> bool {
-    fn_0047b4d0(e, this, 0x40)
+    e.call(0x0047_b4d0, &engine_core::args![this, 0x40u16])
+        .bool()
 }
 
 // Translated from 0047b470 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map: true when flag 0x20 of the 16-bit flags at
 /// +0xC is set and flag 0x40 (`0047b4b0`) is not.
 pub fn fn_0047b470(e: &mut Engine, this: Ptr) -> bool {
-    e.mem.u16(this.addr().wrapping_add(0xc)) & 0x20 != 0 && !fn_0047b4b0(e, this)
+    e.mem.u16(this.addr().wrapping_add(0xc)) & 0x20 != 0
+        && !e.call(0x0047_b4b0, &engine_core::args![this]).bool()
 }
 
 // Translated from 0047b520 (decompiled, FalloutNV.exe 1.4.0.525)

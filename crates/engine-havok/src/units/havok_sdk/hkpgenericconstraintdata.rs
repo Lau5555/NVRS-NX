@@ -205,7 +205,7 @@ pub fn fn_00d50450(e: &mut Engine, base: Ptr, index: u32) -> f64 {
 // Translated from 00d504f0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `hkpGenericConstraintData::getScheme` (Xbox PDB): the scheme, `this + 0x18`.
 pub fn get_scheme(_e: &mut Engine, this: Ptr) -> Ptr {
-    Ptr::new(this.addr() + 0x18)
+    Ptr::new(this.addr().wrapping_add(0x18))
 }
 
 // Translated from 00d50500 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -409,6 +409,19 @@ pub fn hatch_scheme(e: &mut Engine, _this: Ptr, schema: Ptr, info: Ptr, extra: u
                     let moved = e.mem.u32(f + 0x18).wrapping_add(4);
                     e.mem.set_u32(f + 0x18, moved);
                 }
+                // Routines 19 and 20 are native, reached by address: 00d509c5 call 0xd51060,
+                // 00d50a55 call 0xd51390.
+                0x13 | 0x14 => {
+                    let routine = if code == 0x13 {
+                        0x00d5_1060
+                    } else {
+                        0x00d5_1390
+                    };
+                    e.inline_helper().call(
+                        routine,
+                        &args![f + 0x14, f + 0x10, schema, f + 0x20, f + 0xe0, extra],
+                    );
+                }
                 _ => {
                     if let Some(step) = scheme_step(code) {
                         step(
@@ -432,16 +445,24 @@ pub fn hatch_scheme(e: &mut Engine, _this: Ptr, schema: Ptr, info: Ptr, extra: u
 fn scheme_step(code: u32) -> Option<SchemeStep> {
     let step: SchemeStep = match code {
         6 => fn_00d50d00,
-        7 => fn_00d503c0,
+        7 => |e, cursor, floats, schema, data, info, extra| {
+            e.inline_helper().call(
+                0x00d5_03c0,
+                &args![cursor, floats, schema, data, info, extra],
+            );
+        },
         0xc => fn_00d50d60,
-        0xd => fn_00d50e10,
+        0xd => |e, cursor, floats, schema, data, info, extra| {
+            e.inline_helper().call(
+                0x00d5_0e10,
+                &args![cursor, floats, schema, data, info, extra],
+            );
+        },
         0xe => set_angular_motor_w,
         0xf => set_linear_motor_w,
         0x10 => set_linear_limit_w,
         0x11 => fn_00d51170,
         0x12 => fn_00d50ec0,
-        0x13 => fn_00d51060,
-        0x14 => set_angular_friction_w,
         0x15 => set_linear_friction_w,
         _ => return None,
     };
@@ -455,7 +476,10 @@ fn scheme_step(code: u32) -> Option<SchemeStep> {
 pub fn build_jacobian(e: &mut Engine, this: Ptr, info: Ptr, extra: u32) {
     let table = e.mem.u32(info.addr() + 0x64);
     e.call(PREPARE_ROWS, &args![info, extra, table, 8u32]);
-    hatch_scheme(e, this, Ptr::new(this.addr() + 0x18), info, extra);
+    e.call(
+        0x00d5_0640,
+        &engine_core::args![this, Ptr::<()>::new(this.addr() + 0x18), info, extra],
+    );
 }
 
 // Translated from 00d50c00 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -493,7 +517,7 @@ pub fn fn_00d50c50(e: &mut Engine, this: Ptr) {
         e.call(RELEASE_OBJECT, &args![object]);
         index += 1;
     }
-    fn_00d51620(e, Ptr::new(t + 0x18));
+    e.inline_helper().call(0x00d5_1620, &args![t + 0x18]);
     e.mem.set_u32(t, BASE_VTABLE);
 }
 

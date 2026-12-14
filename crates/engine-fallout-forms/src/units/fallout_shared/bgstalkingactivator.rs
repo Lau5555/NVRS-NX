@@ -313,15 +313,15 @@ pub fn fn_004fe890(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
             }
             CHUNK_SNAM => {
                 let value = chunk_word(e, file);
-                fn_004febb0(e, this, value);
+                e.call(0x004f_ebb0, &engine_core::args![this, value]);
             }
             CHUNK_INAM => {
                 let value = chunk_word(e, file);
-                fn_004febd0(e, this, value);
+                e.call(0x004f_ebd0, &engine_core::args![this, value]);
             }
             CHUNK_VNAM => {
                 let value = chunk_word(e, file);
-                fn_004febf0(e, this, value);
+                e.call(0x004f_ebf0, &engine_core::args![this, value]);
             }
             _ => {}
         }
@@ -366,7 +366,7 @@ pub fn bgs_talking_activator_is_radio_station(e: &mut Engine, form: Ptr) -> bool
     if e.call(FORM_TYPE, &args![form]).u32() != TALKING_ACTIVATOR_TYPE {
         return false;
     }
-    fn_004fedc0(e, form) as u8 != 0
+    e.call(0x004f_edc0, &engine_core::args![form]).u32() as u8 != 0
 }
 
 // Translated from 004ff150 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -381,7 +381,7 @@ pub fn fn_004ff150(e: &mut Engine, reference: Ptr) {
     let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference))
         .into_ret()
         .ptr::<()>();
-    if bgs_talking_activator_is_radio_station(e, form) {
+    if e.call(0x004f_ede0, &engine_core::args![form]).bool() {
         e.with_stack(4, |e, item| {
             e.mem.set_u32(item.addr(), reference.addr());
             e.call(LIST_ADD, &args![RADIO_STATION_LIST, item]);
@@ -806,7 +806,7 @@ pub fn fn_004fecf0(e: &mut Engine, this: Ptr, other: Ptr) {
     }
     e.call(ACTIVATOR_COPY, &args![this, other]);
     let voice = e.call(GET_VOICE_TYPE, &args![source]).u32();
-    fn_004febf0(e, this, voice);
+    e.call(0x004f_ebf0, &engine_core::args![this, voice]);
 }
 
 // Translated from 004fed50 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -828,7 +828,8 @@ pub fn fn_004fed50(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
 // Translated from 004fee20 (decompiled, FalloutNV.exe 1.4.0.525)
 /// True when both `004fedc0` (its low byte) and `005113d0` say yes.
 pub fn fn_004fee20(e: &mut Engine, this: Ptr) -> bool {
-    fn_004fedc0(e, this) as u8 != 0 && e.call(ACTIVATOR_TEST_5113D0, &args![this]).bool()
+    e.call(0x004f_edc0, &engine_core::args![this]).u32() as u8 != 0
+        && e.call(ACTIVATOR_TEST_5113D0, &args![this]).bool()
 }
 
 // Translated from 004fee60 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -838,7 +839,8 @@ pub fn fn_004fee60(e: &mut Engine, form: Ptr) -> bool {
     if form.is_null() || e.call(FORM_TYPE, &args![form]).u32() != TALKING_ACTIVATOR_TYPE {
         return false;
     }
-    fn_004fedc0(e, form) as u8 != 0 && fn_004fee20(e, form)
+    e.call(0x004f_edc0, &engine_core::args![form]).u32() as u8 != 0
+        && e.call(0x004f_ee20, &engine_core::args![form]).bool()
 }
 
 // Translated from 004feeb0 (decompiled, FalloutNV.exe 1.4.0.525)

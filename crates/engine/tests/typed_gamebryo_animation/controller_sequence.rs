@@ -411,6 +411,7 @@ fn controller_sequence_tag_construct() {
             tag, sources[0], sources[1], sources[2], sources[3], sources[4],
         ]
     })
+    .goes_by_address(&[0x00a3_0640])
     .run()
     .assert_same();
 }
@@ -474,6 +475,7 @@ fn controller_sequence_item_array_destructor() {
         }
         vec![elements, case.word(0)]
     })
+    .goes_by_address(&[0x00a3_0700])
     .run()
     .assert_same();
 }
@@ -509,6 +511,7 @@ fn controller_sequence_tag_array_destructor() {
         }
         vec![elements, case.word(0)]
     })
+    .goes_by_address(&[0x00a3_0750])
     .run()
     .assert_same();
 }
@@ -570,6 +573,7 @@ fn controller_sequence_take_interpolator_out() {
         }
         vec![this, 1, destination]
     })
+    .goes_by_address(&[0x00a3_0640])
     .run()
     .assert_same();
 }
@@ -634,6 +638,7 @@ fn controller_sequence_create_object() {
         vec![]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a3_16a0])
     .run()
     .assert_same();
 }
@@ -738,6 +743,7 @@ fn controller_sequence_take_out_and_release() {
         }
         vec![this, 1]
     })
+    .goes_by_address(&[0x00a3_0640])
     .run()
     .assert_same();
 }
@@ -1354,6 +1360,7 @@ fn controller_sequence_copy_over() {
         }
         vec![this, dest, 0x1111]
     })
+    .goes_by_address(&[0x00a3_0640])
     .run()
     .assert_same();
 }
@@ -1388,6 +1395,7 @@ fn controller_sequence_create_clone() {
         vec![this, 0x1111]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a3_16a0])
     .run()
     .assert_same();
 }
@@ -1525,6 +1533,7 @@ fn controller_sequence_process_clone() {
         controller_sequence::ni_controller_sequence_process_clone(Ptr<_>, Ptr<_>)
     ))
     .family(&animation::ANIMATION)
+    .goes_by_address(&[0x00a5_f860])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -2006,6 +2015,7 @@ fn controller_sequence_copy_pose_interpolators() {
         e.mem.set_u32(destination.wrapping_add(0x10), 1);
         vec![this, destination, 0, 0, case.word(0)]
     })
+    .goes_by_address(&[0x00a3_0640, 0x00a3_0750])
     .run()
     .assert_same();
 }
@@ -2101,6 +2111,7 @@ fn controller_sequence_add_controller_interpolators() {
         };
         vec![this, text, controller]
     })
+    .goes_by_address(&[0x00a3_0640])
     .run()
     .assert_same();
 }
@@ -2348,6 +2359,7 @@ fn controller_sequence_post_link_object() {
         }
         vec![this, stream]
     })
+    .goes_by_address(&[0x00a3_0640, 0x00aa_1070, 0x00aa_10f0])
     .run()
     .assert_same();
 }

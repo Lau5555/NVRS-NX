@@ -103,7 +103,7 @@ fn proc_address(e: &mut Engine, a: &[u32]) -> Ret {
     })
 }
 
-fn interlocked(e: &mut Engine, a: &[u32], tag: u32, step: u32) -> Ret {
+pub(super) fn interlocked(e: &mut Engine, a: &[u32], tag: u32, step: u32) -> Ret {
     log(e, tag, a[0]);
     let count = e.mem.u32(a[0]).wrapping_add(step);
     e.mem.set_u32(a[0], count);
@@ -475,6 +475,7 @@ fn encoded_null() {
 fn init_pointers() {
     Diff::new(entry!(0x00ec_cf0f, thread_data::init_pointers()))
         .part()
+        .goes_by_address(&[0x00ec_7af9])
         .inputs(&POINTER_STATE)
         .setup(|e, case| {
             pointer_state(e, case);

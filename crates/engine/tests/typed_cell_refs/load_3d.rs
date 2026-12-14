@@ -24,6 +24,19 @@ use std::collections::BTreeMap;
 
 /// Where the virtual slots' stand-ins are registered: `SLOT_FN + slot`.
 const SLOT_FN: u32 = 0x00ff_d000;
+const IS_NODE: u32 = 0xc;
+const IS_FADE_NODE: u32 = 0x10;
+/// `SetAnimation`'s (`00572e50`) actor test, which answers no for every object: it takes the extra
+/// list's path.
+const IS_ACTOR: u32 = 0xfc;
+/// The data handler, whose byte at +0x61f `SetAnimation` reads (`00572fa0`).
+const DATA_HANDLER: u32 = 0x011c_3f2c;
+/// The model loader, whose first word's lock (+0x20) `RemoveAllParts` (`004aae70`) takes
+/// (004aaefa, 004afb8c).
+const MODEL_LOADER: u32 = 0x011c_3b3c;
+/// A biped's size: its 20 slots at +0x2c and +0x16c, 16 bytes each.
+const BIPED_SIZE: u32 = 0x2b4;
+const NODE_STEP: u32 = 0x00c6_bd00;
 /// The answers of the callees that stand in, one word each in [`CALLEES`]' order.
 const ANSWERS: u32 = 0x0350_0000;
 
@@ -34,15 +47,49 @@ const SLOT_ANSWERS: u32 = 0x200;
 /// An object's answers to the callees that answer for the object they are handed: its light's
 /// `NiPointer` (`005725f0`), its light record (`004e8030`) and the record's owner (`004030b0`).
 const LIGHT_ANSWER: u32 = 0x5f0;
-const RECORD_ANSWER: u32 = 0x5f4;
+const CHILDREN: u32 = 0xa0;
 const OWNER_ANSWER: u32 = 0x5f8;
 const PATTERN: u32 = 0x6b6b_6b6b;
 
 /// The slots the load and `InitAnimation` call on their objects.
-const SLOTS: [u32; 35] = [
-    4, 8, 0xc, 0x10, 0x14, 0x48, 0x58, 0x8c, 0xa4, 0xac, 0xb8, 0xbc, 0xd8, 0x100, 0x130, 0x148,
-    0x150, 0x15c, 0x160, 0x178, 0x18c, 0x1a0, 0x1b8, 0x1cc, 0x1d0, 0x1d4, 0x1e4, 0x1e8, 0x218,
-    0x21c, 0x22c, 0x388, 0x38c, 0x458, 0x474,
+const SCREEN: u32 = 0x9c;
+const SLOTS: [u32; 36] = [
+    4,
+    8,
+    IS_NODE,
+    IS_FADE_NODE,
+    0x14,
+    0x48,
+    0x58,
+    0x8c,
+    SCREEN,
+    0xa4,
+    0xac,
+    0xb8,
+    0xbc,
+    0xd8,
+    0x100,
+    0x130,
+    0x148,
+    0x150,
+    0x15c,
+    0x160,
+    0x178,
+    0x18c,
+    0x1a0,
+    0x1b8,
+    0x1cc,
+    0x1d0,
+    0x1d4,
+    0x1e4,
+    0x1e8,
+    0x218,
+    0x21c,
+    0x22c,
+    0x388,
+    0x38c,
+    0x458,
+    0x474,
 ];
 
 /// The globals: the game loader and `TES`, the base forms compared with the reference's, and the
@@ -53,6 +100,11 @@ const BASE_FORM_NOT_CULLED: u32 = 0x011c_a240;
 const BASE_FORM_CULLED: [u32; 2] = [0x011c_a220, 0x011c_a250];
 const HEALTH_LEFT_ALONE: u32 = 0x0101_2060;
 const RANDOM_DIVISOR: u32 = 0x0101_7a40;
+const PLAYER: u32 = 0x011d_ea3c;
+const PLAYER_REGIONS: u32 = 0x764;
+const REGION_DATA: u32 = 0x18;
+const IMPOSTER_LIST: u32 = 8;
+const DATA_TYPE_FN: u32 = SLOT_FN + 0x1000;
 
 /// What a seed picks for a callee's answer.
 #[derive(Clone, Copy)]
@@ -64,9 +116,30 @@ enum Pick {
 
 use Pick::{Object, Word};
 
+/// Natives of other families this file's typed code reaches with `typed_call!`; their own
+/// differential tests run them.
+const BATCH_NATIVES: &[u32] = &[
+    0x008b_0bd0,
+    0x008a_6970,
+    0x008a_16d0,
+    0x008a_1760,
+    0x0040_1170,
+    0x0040_6d30,
+    0x0040_6d50,
+    0x0045_2440,
+    0x005f_bdd0,
+];
+
 /// The game update family's functions these tests reach through `typed_call!`: their own tests run
 /// them, so here they go by address.
-const NATIVES_BY_ADDRESS: &[u32] = &[0x0045_ce40];
+const NATIVES_BY_ADDRESS: &[u32] = &[
+    0x0045_ce40,
+    0x0057_0f70,
+    0x0057_10c0,
+    0x0057_15d0,
+    0x0057_1630,
+    0x0057_22c0,
+];
 
 /// The answers of a test: false, true, and two words whose low byte decides (`AL`).
 const BOOL: &[Pick] = &[Word(0), Word(1), Word(0x100), Word(0xab01)];
@@ -119,16 +192,8 @@ const CALLEES: &[(u32, bool, &[Pick])] = &[
     (0x0056_c7f0, false, MAYBE_OBJECT),                // the primitive's node
     (0x004b_9930, false, BOOL),
     (0x0057_0f70, false, NONE),
-    (0x0044_1780, false, NONE),
-    (0x0044_17c0, false, NONE),
     (0x0040_f6e0, false, NONE),
-    (
-        0x0057_84b0,
-        false,
-        &[Word(0), Word(1), Word(0x100), Word(0x2ff)],
-    ),
     (0x0047_6ab0, false, NONE),
-    (0x0045_2370, false, MOSTLY), // destructible
     (0x0041_b6b0, true, HEALTHS),
     (0x0047_5400, false, AN_OBJECT),
     (0x0047_7780, false, NONE),
@@ -136,13 +201,11 @@ const CALLEES: &[(u32, bool, &[Pick])] = &[
     (0x0047_7560, false, BOOL),
     (0x0042_2c20, false, NONE),
     (0x0047_6f50, false, BOOL),
-    (0x0057_a3c0, false, NONE),
     (0x0057_1630, false, AN_OBJECT),    // the model
     (0x00ec_43fb, false, MAYBE_OBJECT), // its cast to the texture swap
     (0x0048_afe0, false, NONE),
     (0x004b_7660, false, NONE),
     (0x008d_4ab0, false, &[Word(0), Word(1), Word(0x1ff)]),
-    (0x0044_8a20, false, BOOL),
     (0x0057_7e20, false, NONE),
     (0x0057_8300, false, NONE),
     (0x0048_7f50, false, RANDOMS),
@@ -150,14 +213,12 @@ const CALLEES: &[(u32, bool, &[Pick])] = &[
     (0x004b_5b20, false, NONE),
     (0x00ba_9120, false, NONE),
     (0x0044_0460, false, NONE),
-    (0x0043_fa80, false, NONE),
     (0x00c6_a040, false, NONE),
     (0x00a5_9c60, false, NONE),
-    (0x00c6_bd00, false, NONE),
+    (NODE_STEP, false, NONE),
     (0x00b5_5b80, false, NONE),
     (0x0045_0f90, false, NONE),
-    (0x0056_8e50, false, MAYBE_OBJECT), // the door's teleport
-    (0x0043_a2b0, false, MAYBE_OBJECT),
+    (0x0041_8460, false, MAYBE_OBJECT), // the door's teleport
     (0x0044_0490, false, NONE),
     (0x0060_56f0, false, NONE),
     (0x00a5_a040, false, NONE),
@@ -172,14 +233,13 @@ const CALLEES: &[(u32, bool, &[Pick])] = &[
     (0x0098_adb0, false, NONE),
     (0x0049_1180, false, NONE),
     (0x0049_3900, false, NONE),
-    (0x0057_22c0, false, SELDOM), // dead
+    (0x0057_22c0, false, BOOL), // dead
     (0x0048_f7f0, false, AN_OBJECT),
     (0x005f_3780, true, FLOATS),
     (0x004a_0c90, false, NONE),
     (0x00c7_c150, false, NONE),
     (0x00c9_b670, false, NONE),
     (0x0062_c3c0, false, BOOL),
-    (0x0057_7330, false, NONE),
     (0x0042_2a40, false, BOOL),
     (0x0056_a4a0, false, NONE),
     (0x0057_6d50, false, NONE),
@@ -187,8 +247,6 @@ const CALLEES: &[(u32, bool, &[Pick])] = &[
     (0x006c_0c30, false, NONE),
     (0x00ba_91a0, false, NONE),
     (0x0056_4f00, false, BOOL),
-    (0x004f_2640, false, BOOL),
-    (0x004f_24e0, false, NONE),
     (0x00ad_8ce0, false, BOOL),
     (0x00ad_8f20, false, NONE),
     (0x0040_77c0, false, SELDOM), // temporary
@@ -200,19 +258,16 @@ const CALLEES: &[(u32, bool, &[Pick])] = &[
     (0x0048_3710, false, NONE),
     (0x0042_0810, false, SELDOM), // the room's master
     (0x0042_08b0, false, MAYBE_OBJECT),
-    (0x0056_9920, false, AN_OBJECT), // the multibound
-    (0x0056_99b0, false, AN_OBJECT), // the room
-    (0x0045_c650, false, AN_OBJECT),
+    (0x0042_2020, false, AN_OBJECT), // the multibound
+    (0x0042_0ed0, false, AN_OBJECT), // the room
     (0x0057_c6a0, false, &[Word(0), Word(1), Word(0x100)]),
-    (0x0057_c590, false, NONE),
+    (0x0055_9a70, false, NONE),
     (0x0045_2440, false, SELDOM),
     (0x0057_bd80, false, &[Word(0), Word(1), Word(0x100)]),
     (0x005b_5e40, false, NONE),
     (0x0052_7080, false, MAYBE_OBJECT), // the face
     (0x0041_f810, false, NONE),         // the lit-water and water-light lists, set by the world
     (0x0041_f7e0, false, NONE),
-    (0x0043_7f90, false, NONE),
-    (0x0055_d6d0, false, NONE),
 ];
 
 /// The reference's scale and a creature base form's (`GetScale` reads both), and `TESNPC`'s scale.
@@ -226,10 +281,16 @@ const BASE_MODEL: u32 = 0xdc;
 /// load calls it) decides the reference's scale, its form flag 0x100000 and the extra data 0x92
 /// that [`EXTRA_BY_TYPE`] answers.
 const MEMBERS: &[(u32, u32, &[Pick])] = &[
-    (0x0056_4cd0, 0x0043_fa80, BOOL), // the bound's step: its form flag 0x100000
+    (0x0044_1780, 0x0057_0f70, NONE),
+    (0x0044_17c0, 0x0057_0f70, NONE),
+    (0x0043_7f90, 0x0041_f7e0, NONE),
+    (0x0045_2370, 0x0047_6ab0, MOSTLY), // destructible
+    (0x0044_8a20, 0x008d_4ab0, BOOL),   // addon
+    (0x0056_4cd0, 0x0044_0460, BOOL),   // the bound's step: its form flag 0x100000
     (0x0056_7400, 0x0043_a2b0, FLOATS), // the scale: the reference's and its base form's
-    (0x0056_59f0, 0x0044_0490, NONE), // InitAnimation
-    (0x0056_5050, 0x00ba_91a0, BOOL), // the extra data 0x92's flag 4
+    (0x0056_59f0, 0x0044_0490, NONE),   // InitAnimation
+    (0x0056_5050, 0x00ba_91a0, BOOL),   // the extra data 0x92's flag 4
+    (0x004f_2640, 0x0056_4f00, BOOL),
 ];
 /// The extra data list's lookup by type: the face (type 0x8f) its drawn answer, the extra data 0x92
 /// the object kept at the answer word of `00565050`.
@@ -261,24 +322,28 @@ const INIT_ANIMATION_TYPED: &[u32] = &[
     0x005f_0cc0,
     0x00ec_7ec0,
     0x0040_1000,
+    // The extra list's animation, which `SetAnimation` (`00572e50`, run as itself) compares with
+    // none: no animation is set or removed.
+    0x0041_8220,
+    // The part lock's entry and exit and the model loader's recursive lock, which
+    // `RemoveAllParts` (`004aae70`, run as itself) takes.
+    0x0045_38a0,
+    0x0045_38c0,
+    0x0040_fbf0,
+    0x0040_fba0,
 ];
 const INIT_ANIMATION_CALLEES: &[u32] = &[
-    0x0057_2e50,
     0x0057_15d0,
     0x00ec_6e30,
     0x008a_1760,
     0x004c_0bf0,
     0x0057_26e0,
     0x0047_a490,
-    0x0056_1d90,
     0x0084_a6d0,
     0x0047_aec0,
-    0x0043_8170,
-    0x0043_81b0,
     0x0047_a520,
     0x0048_fef0,
     0x0047_aab0,
-    0x004a_ae70,
     0x0048_f810,
     0x0057_10c0,
     0x0048_ffd0,
@@ -301,14 +366,12 @@ const INIT_ANIMATION_CALLEES: &[u32] = &[
     0x008a_16d0,
     0x004b_f220,
     0x004c_8c10,
-    0x0044_6390,
     0x0044_7330,
     0x0044_7300,
-    0x0044_7850,
     0x0060_0700,
 ];
 /// Those that answer a float in `ST0` (0.0).
-const INIT_ANIMATION_FLOATS: &[u32] = &[0x0075_9450, 0x0056_8ad0];
+const INIT_ANIMATION_FLOATS: &[u32] = &[0x0075_9450];
 /// The `.rdata` and `.data` words `InitAnimation` reads: `-1.0`, `FLT_MAX`, and the pages of the type
 /// names, the weapon tables, the idle names, the model loader and the idle manager.
 const MINUS_ONE_FLOAT: u32 = 0x0101_2054;
@@ -339,6 +402,9 @@ fn object(e: &mut Engine, vtable: u32) -> u32 {
         e.mem.set_u32(o + at, PATTERN);
     }
     e.mem.set_u32(o, vtable);
+    const GET_RTTI: u32 = 8;
+    e.mem.set_u32(o + SLOT_ANSWERS + GET_RTTI, 0);
+    e.mem.set_u32(o + SLOT_ANSWERS + SCREEN, 0);
     o
 }
 
@@ -348,7 +414,27 @@ fn answer(e: &mut Engine, object: u32, slot: u32, value: u32) {
 
 /// The stand-ins: the answering callees, the virtual slots, and those that do what the load relies
 /// on.
+const ADDON_KEY: u32 = 0x0102_0304;
+const ADDON_NODE_NAME: u32 = 0x0120_2ddc;
+
+pub(super) fn addon_node_name(e: &mut Engine) {
+    const EMPTY_NAME: u32 = 0x0109_b220;
+    e.map(EMPTY_NAME, 4);
+    e.map(ADDON_NODE_NAME, 4);
+    let name = e.mem.alloc(4);
+
+    e.mem.set_u32(ADDON_NODE_NAME, name);
+}
+
 fn load_stand_ins(e: &mut Engine) {
+    addon_node_name(e);
+    e.register(0x00fd_f05c, |_, _| Ret::default());
+    e.register(0x00fd_f100, |_, _| Ret::default());
+    e.register(0x00a5_b690, |_, a| {
+        const SCREEN_NAME: u32 = 0x0101_5fac;
+        ret(if a[0] == SCREEN_NAME { 0 } else { a[0] })
+    });
+    super::joined_nodes(e);
     for &(addr, float, _) in CALLEES {
         let at = answer_at(addr);
         if float {
@@ -362,6 +448,7 @@ fn load_stand_ins(e: &mut Engine) {
             ret(e.mem.u32(a[0] + SLOT_ANSWERS + slot))
         });
     }
+    e.register(SLOT_FN + IS_ACTOR, |_, _| ret(0));
     // `TESObjectREFR::Get3D`: the object's slot 0x1d0 answer, so either class answers alike.
     e.register(0x0043_fcd0, |e, a| {
         ret(e.mem.u32(a[0] + SLOT_ANSWERS + 0x1d0))
@@ -382,8 +469,13 @@ fn load_stand_ins(e: &mut Engine) {
         ret(e.mem.u32(answer_at(member)))
     });
     e.register(0x0057_25f0, |e, a| ret(e.mem.u32(a[0] + LIGHT_ANSWER)));
-    e.register(0x004e_8030, |e, a| ret(e.mem.u32(a[1] + RECORD_ANSWER)));
-    e.register(0x0040_30b0, |e, a| ret(e.mem.u32(a[0] + OWNER_ANSWER)));
+    e.register(0x0040_30b0, |e, a| {
+        ret(if a[0] == 0 {
+            0
+        } else {
+            e.mem.u32(a[0] + OWNER_ANSWER)
+        })
+    });
     // The `NiPointer` constructor and assignment store their object; the release marks the slot.
     for addr in [0x0063_3c90, 0x0066_b0d0] {
         e.register(addr, |e, a| {
@@ -421,8 +513,21 @@ fn load_stand_ins(e: &mut Engine) {
         ret(a[1])
     });
     // The door cell's extra data lookup (`00410220`, under `SetLowestProcessToMiddleLow`, which
-    // runs as itself): an entry of the pattern, whose count it raises.
-    e.register(0x0041_0220, |e, _| ret(object(e, 0)));
+    // runs as itself): an entry of the pattern, whose count it raises. The ragdoll data's entry
+    // (type 0x14) holds a record whose first byte, the active flag, is clear: all that `004d9910`
+    // reads of an inactive one.
+    e.register(0x0041_0220, |e, a| {
+        const EXTRA_RAG_DOLL_DATA: u8 = 0x14;
+        const EXTRA_PAYLOAD: u32 = 0xc;
+        const ACTIVE_FLAG_SIZE: u32 = 1;
+        let extra = object(e, 0);
+        if a[1] as u8 == EXTRA_RAG_DOLL_DATA {
+            let record = e.mem.alloc(ACTIVE_FLAG_SIZE);
+            e.mem.set_u8(record, 0);
+            e.mem.set_u32(extra + EXTRA_PAYLOAD, record);
+        }
+        ret(extra)
+    });
     // The rotation built for the reference (`0056fa00`): its block, a word in it.
     e.register(0x0056_fa00, |e, a| {
         e.mem.set_u32(a[1], a[0]);
@@ -466,6 +571,7 @@ fn vtable(e: &mut Engine, own: &[(u32, u32)]) -> u32 {
     for slot in SLOTS {
         e.mem.set_u32(vt + slot, SLOT_FN + slot);
     }
+    e.mem.set_u32(vt + IS_ACTOR, SLOT_FN + IS_ACTOR);
     for &(slot, body) in own {
         e.mem.set_u32(vt + slot, body);
     }
@@ -475,8 +581,31 @@ fn vtable(e: &mut Engine, own: &[(u32, u32)]) -> u32 {
 /// A node: its `IsNode` answers itself or 0, its `IsFadeNode` the seed's.
 fn node(e: &mut Engine, d: &mut Draw, vt: u32) -> u32 {
     let n = object(e, vt);
-    answer(e, n, 0xc, if d.next(5) == 0 { 0 } else { n });
-    answer(e, n, 0x10, [0, 1, 0x100][d.next(3) as usize]);
+    let children = e.mem.alloc(4);
+    e.mem.set_u32(n + CHILDREN, children);
+    const CHILD_COUNT: u32 = 0xa6;
+    e.mem.set_u16(n + CHILD_COUNT, 0);
+    const EXTRA_DATA: u32 = 0x10;
+    const EXTRA_COUNT: u32 = 0x14;
+    const EXTRA_NAME: u32 = 8;
+    const FLAGS: u32 = 0xc;
+    const ADDONS: u32 = 0x10;
+    let entry = e.mem.alloc(FLAGS + 4);
+    let list = e.mem.alloc(4);
+    e.mem.set_u32(entry + EXTRA_NAME, ADDON_KEY);
+    e.mem
+        .set_u32(entry + FLAGS, if d.next(2) == 0 { 0 } else { ADDONS });
+    e.mem.set_u32(list, entry);
+    e.mem.set_u32(n + EXTRA_DATA, list);
+    e.mem.set_u16(n + EXTRA_COUNT, d.next(2) as u16);
+    let can_be_null = e.mem.u32(e.mem.u32(ADDON_NODE_NAME)) == 0;
+    answer(
+        e,
+        n,
+        IS_NODE,
+        if d.next(5) == 0 && can_be_null { 0 } else { n },
+    );
+    answer(e, n, IS_FADE_NODE, if d.next(3) == 0 { 0 } else { n });
     n
 }
 
@@ -529,6 +658,22 @@ fn light_record(e: &mut Engine, d: &mut Draw, vt: u32) -> u32 {
     record
 }
 
+fn attach_light_record(e: &mut Engine, r: u32, record: u32, vt: u32) {
+    const GET_3D: u32 = 0x1d0;
+    let model = e.mem.u32(r + SLOT_ANSWERS + GET_3D);
+    if model == 0 {
+        return;
+    }
+    let child = object(e, vt);
+    answer(e, child, IS_NODE, child);
+    let list = e.mem.alloc(4);
+    e.mem.set_u32(child + CHILDREN, list);
+    e.mem.set_u32(list, record);
+    let children = e.mem.u32(model + CHILDREN);
+    e.mem.set_u32(children, child);
+    answer(e, record, IS_NODE, 0);
+}
+
 /// A list of none to three nodes of light or water references (a null item now and then), each
 /// with a 3D or none, a light and a light record.
 fn reference_list(e: &mut Engine, d: &mut Draw, vt: u32) -> u32 {
@@ -539,11 +684,13 @@ fn reference_list(e: &mut Engine, d: &mut Draw, vt: u32) -> u32 {
         } else {
             let r = object(e, vt);
             let n = node(e, d, vt);
+            const BASE_FORM: u32 = 0x20;
+            e.mem.set_u32(r + BASE_FORM, 0);
             answer(e, r, 0x1d0, if d.next(4) == 0 { 0 } else { n });
             let l = light(e, d, vt);
             e.mem.set_u32(r + LIGHT_ANSWER, l);
             let record = light_record(e, d, vt);
-            e.mem.set_u32(r + RECORD_ANSWER, record);
+            attach_light_record(e, r, record, vt);
             r
         };
         let list_node = e.mem.alloc(8);
@@ -570,9 +717,17 @@ fn load_world(e: &mut Engine, seed: u32) -> u32 {
     for page in INIT_ANIMATION_PAGES {
         e.map(page, 0x1000);
     }
+    let handler = e.mem.alloc(0x620);
+    e.set_global(DATA_HANDLER, handler);
+    let loader = e.mem.alloc(0x40);
+    e.mem.set_u32(loader, loader + 0x10);
+    e.set_global(MODEL_LOADER, loader);
     e.set_global(MINUS_ONE_FLOAT, -1.0f32);
     e.set_global(FLOAT_MAX, f32::MAX);
     load_stand_ins(e);
+    let name = e.mem.u32(ADDON_NODE_NAME);
+    e.mem
+        .set_u32(name, if seed & 1 == 1 { ADDON_KEY } else { 0 });
     let vt = vtable(e, &[]);
     let members = |after| MEMBERS.iter().filter(move |m| m.1 == after);
     let picks = CALLEES.iter().flat_map(|&(addr, _, picks)| {
@@ -585,6 +740,14 @@ fn load_world(e: &mut Engine, seed: u32) -> u32 {
             Object => object(e, vt),
         };
         e.mem.set_u32(answer_at(addr), value);
+        const GET_TELEPORT: u32 = 0x0041_8460;
+        const CELL: u32 = 0x40;
+        if addr == GET_TELEPORT && value != 0 {
+            let door = object(e, vt);
+            let cell = if d.next(2) == 0 { 0 } else { object(e, vt) };
+            e.mem.set_u32(door + CELL, cell);
+            e.mem.set_u32(value, door);
+        }
     }
     e.set_global(HEALTH_LEFT_ALONE, 0.0f64);
     e.set_global(RANDOM_DIVISOR, 100.0f64);
@@ -602,15 +765,26 @@ fn load_world(e: &mut Engine, seed: u32) -> u32 {
         _ => vtable(e, &[(0x100, 0x008d_0360), (0x1d0, 0x0043_fcd0)]),
     };
     let r = object(e, class);
+    const ACTOR_VALUES: u32 = 0xa4;
+    const VALUE_SLOT: u32 = 8;
+    e.mem.set_u32(r + ACTOR_VALUES, vt);
+    answer(e, r + ACTOR_VALUES, VALUE_SLOT, 0);
     // `GetScale` reads the reference's scale (+0x3c) and its base form's.
     let scale = e.mem.u32(answer_at(0x0056_7400));
     e.mem.set_u32(r + REF_SCALE, scale);
-    let flags = match d.next(12) {
+    let mut flags = match d.next(12) {
         0 => 0x800,
         1 => 0x20,
         n => 0x0400 | if n % 2 == 0 { 0x0800_0000 } else { 0 },
     };
     let bound = e.mem.u32(answer_at(0x0056_4cd0)) & 0xff != 0;
+    const ADDON: u32 = 0x80;
+    const DESTRUCTIBLE: u32 = 0x0100_0000;
+    for (getter, mask) in [(0x0044_8a20, ADDON), (0x0045_2370, DESTRUCTIBLE)] {
+        if e.mem.u8(answer_at(getter)) != 0 {
+            flags |= mask;
+        }
+    }
     e.mem
         .set_u32(r + 8, flags | if bound { 0x0010_0000 } else { 0 });
     e.mem.set_u32(r + 0xc, 0x0012_3400 + seed);
@@ -645,6 +819,8 @@ fn load_world(e: &mut Engine, seed: u32) -> u32 {
         b
     };
     e.mem.set_u32(r + 0x20, base);
+    const MULTI_BOUND_MARKER: u32 = 0x011c_a230;
+    e.set_global(MULTI_BOUND_MARKER, base);
     for (global, on) in [
         (BASE_FORM_NOT_CULLED, d.next(3) == 0),
         (BASE_FORM_CULLED[0], d.next(5) == 0),
@@ -687,6 +863,10 @@ fn load_world(e: &mut Engine, seed: u32) -> u32 {
         n => {
             let o = object(e, vt);
             e.mem.set_u32(o + 0x28, if n == 1 { 0 } else { o });
+            // As a process, no equipped weapon (slot 0x148), which `InitAnimation`'s KF file list
+            // (`00566970`) asks a level 0 one for.
+            const EQUIPPED_WEAPON: u32 = 0x148;
+            answer(e, o, EQUIPPED_WEAPON, 0);
             o
         }
     };
@@ -708,16 +888,44 @@ fn load_world(e: &mut Engine, seed: u32) -> u32 {
     answer(e, r, 0x1b8, package);
     let animation = if d.next(4) == 0 { 0 } else { object(e, vt) };
     answer(e, r, 0x1e4, animation);
+    // Its biped, whose parts an NPC's `InitAnimation` removes (`004aae70`): every slot's part none
+    // (+8, which 004ab02a tests).
+    let biped = e.mem.alloc(BIPED_SIZE);
+    answer(e, r, 0x1e8, biped);
     answer(e, r, 0x130, 0x0600_0000 + seed);
     // Its light, its light record and the two lists.
     let l = light(e, &mut d, vt);
     e.mem.set_u32(r + LIGHT_ANSWER, l);
     let record = light_record(e, &mut d, vt);
-    e.mem.set_u32(r + RECORD_ANSWER, record);
+    attach_light_record(e, r, record, vt);
     let lit = reference_list(e, &mut d, vt);
     e.mem.set_u32(answer_at(0x0041_f810), lit);
     let water = reference_list(e, &mut d, vt);
     e.mem.set_u32(answer_at(0x0041_f7e0), water);
+    const REGION_LIST_SIZE: u32 = 12;
+    let player = e.mem.alloc(PLAYER_REGIONS + REGION_LIST_SIZE);
+    let regions = player + PLAYER_REGIONS;
+    let region = e.mem.alloc(REGION_DATA + 4);
+    let data_node = e.mem.alloc(8);
+    const NODE_SIZE: u32 = 8;
+    let data = e.mem.alloc(IMPOSTER_LIST + NODE_SIZE);
+    let form_node = data + IMPOSTER_LIST;
+    let data_vtable = e.mem.alloc(0x14);
+    e.mem.set_u32(data_vtable + 0x10, DATA_TYPE_FN);
+    e.register(DATA_TYPE_FN, |_, _| ret(8));
+    e.mem.set_u32(data, data_vtable);
+    e.mem.set_u32(
+        form_node,
+        if e.mem.u32(answer_at(0x004f_2640)) & 0xff != 0 {
+            r
+        } else {
+            tes
+        },
+    );
+    e.mem.set_u32(data_node, data);
+    e.mem.set_u32(region + REGION_DATA, data_node);
+    e.mem.set_u32(regions + 4, region);
+    e.set_global(PLAYER, player);
     r
 }
 
@@ -726,6 +934,8 @@ const LOAD_SEEDS: std::ops::Range<u32> = 0..512;
 /// The functions the load reaches by `typed_call!` that run in other tests: they stand in here.
 const BY_ADDRESS: &[u32] = &[
     0x0041_0220,
+    // The form type (`dispatch`).
+    0x0040_1170,
     0x0042_ce10,
     0x0041_fbe0,
     0x0041_3f90,
@@ -771,6 +981,9 @@ const BY_ADDRESS: &[u32] = &[
     0x008d_6f30,
     0x00b5_eed0,
     0x0047_c850,
+    0x0048_7f50,
+    0x0049_fa80,
+    0x006e_5cc0,
 ];
 
 /// `TESObjectREFR::Load3D` against its translation, over the seeds' worlds and `flag` 0, 1 and a
@@ -779,10 +992,35 @@ const BY_ADDRESS: &[u32] = &[
 fn tes_object_refr_load_3d() {
     let seeds: Vec<u32> = LOAD_SEEDS.collect();
     Diff::new(entry!(0x0056_b2d0, cell_refs::load_3d::load_3d(u32, u8) -> u32))
+        .goes_by_address(&[0x00ec_43fb, 0x0047_fd90, 0x004b_f220])
+        .goes_by_address(BATCH_NATIVES)
+        .goes_by_address(&[0x0041_8460, 0x0042_2020, 0x0042_0ed0, 0x004f_8960])
         .family(&CELL_REFS)
         .family(&leaf::LEAVES)
+        .goes_by_address(&[0x004f_2640, 0x004f_24e0])
         .goes_by_address(BY_ADDRESS)
         .goes_by_address(INIT_ANIMATION_TYPED)
+        .goes_by_address(&[
+            0x0048_f7f0,
+            0x0049_1040,
+            0x0049_1180,
+            0x0049_3900,
+            0x0049_55c0,
+            0x0056_4f00,
+            0x00c9_b670,
+        ])
+        .goes_by_address(&[0x0052_7080])
+        .goes_by_address(&[0x0041_d6d0])
+        .goes_by_address(&[0x0050_8100, 0x0050_8d70, 0x005d_43c0, 0x0098_adb0])
+        .goes_by_address(&[0x0040_ab30, 0x0044_7300, 0x0093_7090, 0x0094_4300])
+        .goes_by_address(&[0x0056_5090, 0x0070_58c0, 0x0070_5b10, 0x00a5_bdd0])
+        .goes_by_address(&[
+            0x0043_b4a0,
+            0x0045_23e0,
+            0x0047_6ab0,
+            0x0047_6ae0,
+            0x004c_0bf0,
+        ])
         .inputs(&[
             Input::Of(Box::leak(seeds.into_boxed_slice())),
             Input::Of(&[0, 1, 0x100]),
@@ -790,6 +1028,7 @@ fn tes_object_refr_load_3d() {
         .max_cases(LOAD_SEEDS.len() * 3)
         .setup(|e, case| vec![load_world(e, case.word(0)), case.word(1)])
         .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0047_7780, 0x008d_a1a0, 0x00c6_a040, 0x0047_6f50])
         .run()
         .assert_same();
 }
@@ -955,10 +1194,7 @@ fn the_load_seeds_reach_every_branch() {
             hit("type 0x28", calls(0x004b_5b20) == 1);
             hit("the bound", calls(0x0043_9ef0) == 1);
             hit("a fade node", calls(0x0056_c7d0) == 1);
-            hit(
-                "no node for the fade test",
-                calls(0x0056_fa00) == 1 && calls(SLOT_FN + 0x10) == 0,
-            );
+            hit("no node for the fade test", skips_fade_test(&e, &log));
             hit(
                 "culled by its base form",
                 calls(0x0056_fa00) == 1 && calls(0x0045_0f90) >= 1 && calls(0x0056_c7f0) == 0,
@@ -1061,6 +1297,19 @@ fn the_load_seeds_reach_every_branch() {
         .filter(|name| !reached.contains_key(**name))
         .collect();
     assert!(missing.is_empty(), "no seed reaches {missing:?}");
+}
+
+/// Other node operations also use slot 0x10. Only the IsNode after the node step
+/// guards this IsFadeNode call.
+fn skips_fade_test(e: &Engine, log: &[(u32, Vec<u32>)]) -> bool {
+    let mut after_step = log.iter().skip_while(|(addr, _)| *addr != NODE_STEP);
+    let Some((_, args)) = after_step.find(|(addr, _)| *addr == SLOT_FN + IS_NODE) else {
+        return false;
+    };
+    e.mem.u32(args[0] + SLOT_ANSWERS + IS_NODE) == 0
+        && after_step
+            .next()
+            .is_some_and(|(addr, _)| *addr != SLOT_FN + IS_FADE_NODE)
 }
 
 /// Whether the list ends with a null item among the first `steps + 1` nodes.

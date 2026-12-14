@@ -70,7 +70,7 @@ pub fn fn_004ffba0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(base + 0x68, 0x0102_58b0);
     e.mem.set_u32(base + 0x70, 0x0102_58a0);
     e.mem.set_u32(base + 0x90, 0x0102_5888);
-    fn_004ffc90(e, this);
+    e.call(0x004f_fc90, &engine_core::args![this]);
     e.call(0x0046_ffb0, &args![base + 0x98]);
     e.call(0x0051_0640, &args![this]);
 }
@@ -162,6 +162,7 @@ mod b023_tests {
         assert_eq!(
             calls(&mut e, 0x004f_fba0),
             vec![
+                (0x004f_fc90, vec![this]),
                 (0x0048_3710, vec![this]),
                 (0x0050_1050, vec![this]),
                 (0x0046_ffb0, vec![this + 0x98]),

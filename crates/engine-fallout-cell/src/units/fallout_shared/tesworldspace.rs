@@ -977,7 +977,7 @@ pub fn fn_00583560(e: &mut Engine, this: Ptr<TESWorldSpace>, file: Ptr) -> bool 
     // An empty cell map (and a world space that keeps cells) is replaced.
     let map = e.get(this, TESWorldSpace::pCellMap);
     let count = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, map));
-    if count == 0 && !fn_005861b0(e, this) {
+    if count == 0 && !e.call(0x0058_61b0, &engine_core::args![this]).bool() {
         let map = e.get(this, TESWorldSpace::pCellMap);
         if !map.is_null() {
             e.vcall(map.addr(), 0, &args![1u32]);
@@ -1025,7 +1025,7 @@ fn load_chunk(e: &mut Engine, this: Ptr<TESWorldSpace>, file: Ptr, chunk: u32) {
         }
         CHUNK_LOD_WATER_HEIGHT => {
             let bits = read_chunk_word(e, file);
-            fn_00584150(e, this, f32::from_bits(bits));
+            e.call(0x0058_4150, &engine_core::args![this, f32::from_bits(bits)]);
         }
         CHUNK_IMPACT_FIRST | CHUNK_IMPACT_SECOND => {
             if e.get(this, TESWorldSpace::pImpactSwap).is_null() {
@@ -1085,7 +1085,7 @@ fn load_chunk(e: &mut Engine, this: Ptr<TESWorldSpace>, file: Ptr, chunk: u32) {
             let at = this.addr() + 0x80;
             e.call(FILE_READ_CHUNK, &args![file, at, 0x10u32]);
             if e.call(FILE_NEEDS_SWAP, &args![file]).bool() {
-                fn_005840b0(e, Ptr::new(at));
+                e.call(0x0058_40b0, &engine_core::args![Ptr::<()>::new(at)]);
             }
         }
         CHUNK_CANOPY_TEXTURE => load_texture_name(e, this.addr() + 0xD4, file),
@@ -1288,14 +1288,20 @@ pub fn fn_00584170(e: &mut Engine, this: Ptr<TESWorldSpace>) {
     if !fn_00586340(e, this, 2) {
         e.call(TEXTURE_SAVE, &args![this.addr() + 0x24, CHUNK_ICON]);
         if e.call(SAVING_SWAPPED, &args![]).bool() {
-            fn_005840b0(e, Ptr::new(this.addr() + 0x80));
+            e.call(
+                0x0058_40b0,
+                &engine_core::args![Ptr::<()>::new(this.addr() + 0x80)],
+            );
         }
         e.call(
             ADD_CHUNK_DATA,
             &args![CHUNK_MAP_DATA, this.addr() + 0x80, 0x10u32],
         );
         if e.call(SAVING_SWAPPED, &args![]).bool() {
-            fn_005840b0(e, Ptr::new(this.addr() + 0x80));
+            e.call(
+                0x0058_40b0,
+                &engine_core::args![Ptr::<()>::new(this.addr() + 0x80)],
+            );
         }
     }
     // The map offset block is written whatever the parent flags say.
@@ -1327,8 +1333,12 @@ pub fn fn_00584170(e: &mut Engine, this: Ptr<TESWorldSpace>) {
         ADD_CHUNK_ARRAY,
         &args![CHUNK_MAX_COORDS, this.addr() + 0xA8, 2u32],
     );
-    if !fn_00586150(e, this).is_null() {
-        let music = fn_00586150(e, this);
+    if !e
+        .call(0x0058_6150, &engine_core::args![this])
+        .ptr::<()>()
+        .is_null()
+    {
+        let music: Ptr = e.call(0x0058_6150, &engine_core::args![this]).ptr();
         let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, music));
         e.call(ADD_CHUNK_U32, &args![CHUNK_MUSIC_TYPE, id]);
     }
@@ -1415,7 +1425,7 @@ pub fn tes_world_space_init_item(e: &mut Engine, this: Ptr<TESWorldSpace>) {
                 MSG_ENCOUNTER_ZONE_NAMED,
                 MSG_ENCOUNTER_ZONE_ID,
             );
-            fn_00584bc0(e, this, Ptr::new(form));
+            e.call(0x0058_4bc0, &engine_core::args![this, Ptr::<()>::new(form)]);
         }
         let water = e.get(this, TESWorldSpace::pWorldWater).addr();
         if water != 0 {
@@ -1677,7 +1687,7 @@ pub fn fn_00584fa0(e: &mut Engine, this: Ptr<TESWorldSpace>, source: Ptr) {
     let lod_water = fn_005860c0(e, source);
     e.call(SET_LOD_WATER, &args![this, lod_water]);
     let height = e.call(GET_LOD_WATER_HEIGHT, &args![source]).f32();
-    fn_00584150(e, this, height);
+    e.call(0x0058_4150, &engine_core::args![this, height]);
     let land = e.get(source, TESWorldSpace::fDefaultLandHeight);
     e.set(this, TESWorldSpace::fDefaultLandHeight, land);
     let water_height = e.get(source, TESWorldSpace::fDefaultWaterHeight);
@@ -1690,7 +1700,7 @@ pub fn fn_00584fa0(e: &mut Engine, this: Ptr<TESWorldSpace>, source: Ptr) {
         MEMCPY,
         &args![this.addr() + 0x90, source.addr() + 0x90, 0xCu32],
     );
-    let music = fn_00586150(e, source);
+    let music: Ptr = e.call(0x0058_6150, &engine_core::args![source]).ptr();
     e.call(SET_MUSIC_TYPE, &args![this, music]);
     let own_map = e.get(this, TESWorldSpace::pCellMap);
     e.call(MAP_REMOVE_ALL, &args![own_map]);
@@ -1789,7 +1799,9 @@ pub fn fn_00585250(e: &mut Engine, this: Ptr<TESWorldSpace>, other: Ptr) -> bool
     {
         return true;
     }
-    if fn_00586150(e, this) != fn_00586150(e, other) {
+    if e.call(0x0058_6150, &engine_core::args![this]).ptr::<()>()
+        != e.call(0x0058_6150, &engine_core::args![other]).ptr()
+    {
         return true;
     }
     if e.vcall(this.addr() + 0xD4, 0xC, &args![other.addr() + 0xD4])
@@ -2442,7 +2454,8 @@ fn cell_coordinate(e: &mut Engine, value: f32) -> i32 {
 fn cell_key(e: &mut Engine, cell: u32) -> u32 {
     let y = e.call(CELL_GET_DATA_Y, &args![cell]).u32();
     let x = e.call(CELL_GET_DATA_X, &args![cell]).u32();
-    fn_00587410(e, x as i16, y as i16)
+    e.call(0x0058_7410, &engine_core::args![x as i16, y as i16])
+        .u32()
 }
 
 // Translated from 00586390 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2511,10 +2524,10 @@ pub fn fn_00586480(e: &mut Engine, this: Ptr<TESWorldSpace>) {
     e.call(SET_CLIMATE, &args![this, 0u32]);
     e.call(SET_WATER, &args![this, 0u32]);
     e.call(SET_LOD_WATER, &args![this, 0u32]);
-    fn_00584150(e, this, 0.0);
+    e.call(0x0058_4150, &engine_core::args![this, 0.0f32]);
     let land_height = e.global::<f32>(RESET_LAND_HEIGHT);
-    fn_00586110(e, this, land_height);
-    fn_00586130(e, this, 0.0);
+    e.call(0x0058_6110, &engine_core::args![this, land_height]);
+    e.call(0x0058_6130, &engine_core::args![this, 0.0f32]);
     e.call(TEXTURE_SET_NAME, &args![this.addr() + 0x24, 0u32]);
     e.call(MEMSET, &args![this.addr() + 0x80, 0u32, 0x10u32]);
 }
@@ -2628,7 +2641,7 @@ fn location_name(
         e.call(BSSTRING_SET, &args![out, name, 0u32]);
     }
     if e.call(BSSTRING_LENGTH, &args![out]).u32() == 0 {
-        let text = fn_00586980(e).addr();
+        let text = e.call(0x0058_6980, &[]).u32();
         e.call(BSSTRING_SET, &args![out, text, 0u32]);
     }
     let cached = typed_call!(
@@ -2949,7 +2962,11 @@ pub fn tes_world_space_get_key_for_world_coord(e: &mut Engine, coords: Ptr) -> u
     }
     let cell_x = cell_coordinate(e, x);
     let cell_y = cell_coordinate(e, y);
-    fn_00587410(e, cell_x as i16, cell_y as i16)
+    e.call(
+        0x0058_7410,
+        &engine_core::args![cell_x as i16, cell_y as i16],
+    )
+    .u32()
 }
 
 // Translated from 00587520 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2972,7 +2989,8 @@ pub fn tes_world_space_get_cell_from_world_coord(
     let cell_x = cell_coordinate(e, x);
     let y = e.mem.f32(coords.addr() + 4);
     let cell_y = cell_coordinate(e, y);
-    tes_world_space_get_cell_from_cell_coord(e, this, cell_x, cell_y)
+    e.call(0x0058_75a0, &engine_core::args![this, cell_x, cell_y])
+        .ptr()
 }
 
 // Translated from 005875a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2989,7 +3007,9 @@ pub fn tes_world_space_get_cell_from_cell_coord(
         e.call(LOG, &args![MSG_INVALID_CELL_COORD, -0x8000i32, 0x7fffu32]);
         return Ptr::new(0);
     }
-    let key = fn_00587410(e, x as i16, y as i16);
+    let key = e
+        .call(0x0058_7410, &engine_core::args![x as i16, y as i16])
+        .u32();
     let map = e.get(this, TESWorldSpace::pCellMap).addr();
     let (found, cell) = map_get(e, map, key);
     if found {
@@ -3035,7 +3055,9 @@ pub fn tes_world_space_add_cell(e: &mut Engine, this: Ptr<TESWorldSpace>, cell: 
     } else {
         let y = e.call(CELL_GET_DATA_Y, &args![cell]).u32();
         let x = e.call(CELL_GET_DATA_X, &args![cell]).u32();
-        let key = fn_00587410(e, x as i16, y as i16);
+        let key = e
+            .call(0x0058_7410, &engine_core::args![x as i16, y as i16])
+            .u32();
         let map = e.get(this, TESWorldSpace::pCellMap).addr();
         let (found, existing) = map_get(e, map, key);
         if found {
@@ -3162,7 +3184,9 @@ pub fn tes_world_space_add_multi_bound_ref(
                     e.set(this, TESWorldSpace::pOverlappedMultiboundMap, Ptr::new(map));
                 }
                 let map = e.get(this, TESWorldSpace::pOverlappedMultiboundMap).addr();
-                let key = fn_00587410(e, x as i16, y as i16);
+                let key = e
+                    .call(0x0058_7410, &engine_core::args![x as i16, y as i16])
+                    .u32();
                 let (_, mut list) = map_get(e, map, key);
                 if list == 0 {
                     list = new_list(e);
@@ -3240,7 +3264,10 @@ pub fn tes_world_space_add_to_persistent_ref_data(
         list_add(e, list, reference.addr());
     } else {
         let position = e.vcall(reference.addr(), SLOT_POSITION, &args![]).u32();
-        let key = tes_world_space_get_key_for_world_coord(e, Ptr::new(position));
+        let key = e
+            .inline_helper()
+            .call(0x0058_7440, &engine_core::args![Ptr::<()>::new(position)])
+            .u32();
         let map = this.at(TESWorldSpace::FixedPersistentRefMap).addr();
         let (_, mut list) = map_get(e, map, key);
         if list == 0 {
@@ -3270,7 +3297,10 @@ pub fn tes_world_space_remove_from_persistent_ref_data(
         list_remove(e, list, reference.addr());
     } else {
         let position = e.vcall(reference.addr(), SLOT_POSITION, &args![]).u32();
-        let key = tes_world_space_get_key_for_world_coord(e, Ptr::new(position));
+        let key = e
+            .inline_helper()
+            .call(0x0058_7440, &engine_core::args![Ptr::<()>::new(position)])
+            .u32();
         let map = this.at(TESWorldSpace::FixedPersistentRefMap).addr();
         let (_, list) = map_get(e, map, key);
         if list != 0 {
@@ -3318,7 +3348,7 @@ pub fn tes_world_space_add_persistent_ref(
     if reference.is_null() || e.call(FORM_FLAG_4000, &args![reference]).bool() {
         return;
     }
-    let cell = tes_world_space_create_persistent_cell(e, this);
+    let cell: Ptr = e.call(0x0058_8070, &engine_core::args![this]).ptr();
     e.call(CELL_ADD_REFERENCE, &args![cell, reference, 0u32]);
 }
 
@@ -3425,7 +3455,7 @@ fn build_world_list(
     this: Ptr<TESWorldSpace>,
     all: u8,
     recurse: fn(&mut Engine, Ptr<TESWorldSpace>, u8) -> Ptr,
-    fill: fn(&mut Engine, Ptr<TESWorldSpace>, Ptr),
+    fill: u32,
 ) -> Ptr {
     if !e
         .call(PARENT_FOR, &args![this, 2u32])
@@ -3439,14 +3469,14 @@ fn build_world_list(
         return recurse(e, parent.cast(), 0);
     }
     let list = Ptr::new(new_list(e));
-    fill(e, this, list);
+    e.call(fill, &args![this, list]);
     if all == 0 {
         let handler = e.global::<u32>(DATA_HANDLER_POINTER);
         let mut node = e.call(DATA_HANDLER_WORLD_LIST, &args![handler]).u32();
         while node != 0 {
             let world = list_item(e, node);
             if world != 0 && e.call(PARENT_FOR, &args![world, 2u32]).u32() == this.addr() {
-                fill(e, Ptr::new(world), list);
+                e.call(fill, &args![world, list]);
             }
             node = list_next(e, node);
         }
@@ -3470,7 +3500,7 @@ pub fn tes_world_space_build_map_marker_list(
         this,
         all,
         tes_world_space_build_map_marker_list,
-        fn_005884e0,
+        0x0058_84e0,
     )
 }
 
@@ -3478,7 +3508,7 @@ pub fn tes_world_space_build_map_marker_list(
 /// The same as `BuildMapMarkerList` with the other list filler
 /// (`fn_00588520`).
 pub fn fn_005883c0(e: &mut Engine, this: Ptr<TESWorldSpace>, all: u8) -> Ptr {
-    build_world_list(e, this, all, fn_005883c0, fn_00588520)
+    build_world_list(e, this, all, fn_005883c0, 0x0058_8520)
 }
 
 // Translated from 005884e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3661,7 +3691,7 @@ fn within_limit(
 // Translated from 00588a40 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `00588a60` for a record type byte (the `this` is not used).
 pub fn fn_00588a40(e: &mut Engine, _this: Ptr<TESWorldSpace>, record_type: u8) -> bool {
-    fn_00588a60(e, record_type)
+    e.call(0x0058_8a60, &engine_core::args![record_type]).bool()
 }
 
 // Translated from 00588a60 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3782,7 +3812,7 @@ pub fn fn_00588c80(e: &mut Engine, this: Ptr<TESWorldSpace>) {
 /// flag at all, else true when some region entry of this world space has a
 /// region in its list that contains the point.
 pub fn fn_00588d10(e: &mut Engine, this: Ptr<TESWorldSpace>, point: Ptr) -> bool {
-    if !tes_world_space_get_has_border_region(e, this) {
+    if !e.call(0x0058_6260, &engine_core::args![this]).bool() {
         return true;
     }
     let x = e.mem.u32(point.addr());
@@ -3922,7 +3952,7 @@ pub fn fn_005892c0(e: &mut Engine, this: Ptr<NiTPointerMap>, buckets: u32) -> Pt
 /// BSSimpleList<TESObjectREFR *> *>` with its bucket count: the base
 /// constructor, then the derived vtable.
 pub fn fn_00588fa0(e: &mut Engine, this: Ptr<NiTPointerMap>, buckets: u32) -> Ptr {
-    fn_005890c0(e, this, buckets);
+    e.call(0x0058_90c0, &engine_core::args![this, buckets]);
     e.mem.set_u32(this.addr(), LIST_MAP_VTABLE);
     this.cast()
 }
@@ -3931,7 +3961,7 @@ pub fn fn_00588fa0(e: &mut Engine, this: Ptr<NiTPointerMap>, buckets: u32) -> Pt
 /// The constructor of the `NiTMap<TESFile *, TESWorldSpace::OFFSET_DATA *>`
 /// with its bucket count.
 pub fn fn_00588fd0(e: &mut Engine, this: Ptr<NiTPointerMap>, buckets: u32) -> Ptr {
-    fn_005891c0(e, this, buckets);
+    e.call(0x0058_91c0, &engine_core::args![this, buckets]);
     e.mem.set_u32(this.addr(), OFFSET_MAP_VTABLE);
     this.cast()
 }
@@ -3940,7 +3970,7 @@ pub fn fn_00588fd0(e: &mut Engine, this: Ptr<NiTPointerMap>, buckets: u32) -> Pt
 /// The constructor of the `NiTPointerMap<int, TESObjectCELL *>` with its
 /// bucket count.
 pub fn fn_00589000(e: &mut Engine, this: Ptr<NiTPointerMap>, buckets: u32) -> Ptr {
-    fn_005892c0(e, this, buckets);
+    e.call(0x0058_92c0, &engine_core::args![this, buckets]);
     e.mem.set_u32(this.addr(), CELL_MAP_VTABLE);
     this.cast()
 }
@@ -3991,7 +4021,7 @@ pub fn fn_00589390(e: &mut Engine, this: Ptr<NiTPointerMap>) {
 pub fn fn_00589130(e: &mut Engine, this: Ptr<NiTPointerMap>) {
     e.mem.set_u32(this.addr(), LIST_MAP_VTABLE);
     e.call(MAP_REMOVE_ALL, &args![this]);
-    fn_00589190(e, this);
+    e.call(0x0058_9190, &engine_core::args![this]);
 }
 
 // Translated from 00589230 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4000,7 +4030,7 @@ pub fn fn_00589130(e: &mut Engine, this: Ptr<NiTPointerMap>) {
 pub fn fn_00589230(e: &mut Engine, this: Ptr<NiTPointerMap>) {
     e.mem.set_u32(this.addr(), OFFSET_MAP_VTABLE);
     e.call(MAP_REMOVE_ALL, &args![this]);
-    fn_00589290(e, this);
+    e.call(0x0058_9290, &engine_core::args![this]);
 }
 
 // Translated from 00589330 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4009,7 +4039,7 @@ pub fn fn_00589230(e: &mut Engine, this: Ptr<NiTPointerMap>) {
 pub fn fn_00589330(e: &mut Engine, this: Ptr<NiTPointerMap>) {
     e.mem.set_u32(this.addr(), CELL_MAP_VTABLE);
     e.call(MAP_REMOVE_ALL, &args![this]);
-    fn_00589390(e, this);
+    e.call(0x0058_9390, &engine_core::args![this]);
 }
 
 // Translated from 00589030 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4017,7 +4047,7 @@ pub fn fn_00589330(e: &mut Engine, this: Ptr<NiTPointerMap>) {
 /// scalar deleting destructor` (Xbox PDB): the destructor, then the free
 /// when bit 0 of `flags` is set.
 pub fn fn_00589030(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr {
-    fn_00589130(e, this);
+    e.call(0x0058_9130, &engine_core::args![this]);
     delete_if_asked(e, this, flags)
 }
 
@@ -4025,7 +4055,7 @@ pub fn fn_00589030(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr 
 /// `NiTMap<TESFile *, TESWorldSpace::OFFSET_DATA *>::scalar deleting
 /// destructor` (Xbox PDB); see [`fn_00589030`].
 pub fn fn_00589060(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr {
-    fn_00589230(e, this);
+    e.call(0x0058_9230, &engine_core::args![this]);
     delete_if_asked(e, this, flags)
 }
 
@@ -4033,7 +4063,7 @@ pub fn fn_00589060(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr 
 /// `NiTPointerMap<int, TESObjectCELL *>::scalar deleting destructor` (Xbox
 /// PDB); see [`fn_00589030`].
 pub fn fn_00589090(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr {
-    fn_00589330(e, this);
+    e.call(0x0058_9330, &engine_core::args![this]);
     delete_if_asked(e, this, flags)
 }
 
@@ -4042,7 +4072,7 @@ pub fn fn_00589090(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr 
 /// BSSimpleList<TESObjectREFR *> *>::scalar deleting destructor` (Xbox
 /// PDB): the base destructor, then the free when bit 0 of `flags` is set.
 pub fn fn_005893c0(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr {
-    fn_00589190(e, this);
+    e.call(0x0058_9190, &engine_core::args![this]);
     delete_if_asked(e, this, flags)
 }
 
@@ -4051,7 +4081,7 @@ pub fn fn_005893c0(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr 
 /// OFFSET_DATA *>::scalar deleting destructor` (Xbox PDB); see
 /// [`fn_005893c0`].
 pub fn fn_005893f0(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr {
-    fn_00589290(e, this);
+    e.call(0x0058_9290, &engine_core::args![this]);
     delete_if_asked(e, this, flags)
 }
 
@@ -4059,7 +4089,7 @@ pub fn fn_005893f0(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr 
 /// `NiTMapBase<NiTPointerAllocator<unsigned int>, int, TESObjectCELL *>::
 /// scalar deleting destructor` (Xbox PDB); see [`fn_005893c0`].
 pub fn fn_00589420(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr {
-    fn_00589390(e, this);
+    e.call(0x0058_9390, &engine_core::args![this]);
     delete_if_asked(e, this, flags)
 }
 

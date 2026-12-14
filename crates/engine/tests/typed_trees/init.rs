@@ -21,7 +21,6 @@ const FILE_FINDER: u32 = 0x00af_df20;
 const WARN: u32 = 0x005b_5e40;
 const TEXTURES_CONSTRUCT: u32 = 0x00b0_2e20;
 const TEXTURES_DESTRUCT: u32 = 0x00b0_2e80;
-const SET_LEAF_LOD_METHOD: u32 = 0x0098_4f60;
 const STRING_COPY: u32 = 0x0040_6d30;
 const STRING_APPEND: u32 = 0x0040_6d50;
 
@@ -91,6 +90,9 @@ impl SpeedTrees for Diff {
             .local_at(CLONE_WITH, 1, 0x34)
             .local_at(STRING_COPY, 0, 0x104)
             .local_at(STRING_APPEND, 0, 0x104)
+            // The runtime's `strcpy_s` and `strcat_s` under the wrappers, which run native.
+            .local_at(0x00ec_65a6, 0, 0x104)
+            .local_at(0x00ec_6bd2, 0, 0x104)
             .local_at(TEXTURES_CONSTRUCT, 0, 0x1c)
             .local_at(TEXTURES_DESTRUCT, 0, 0x1c)
             .local_at(0x00b0_5420, 1, 0x104)
@@ -291,6 +293,8 @@ fn init_as_instance() {
     ))
     .manager()
     .speed_trees()
+    .goes_by_address(&[0x0082_f1f0])
+    .goes_by_address(&[0x004a_d050, 0x004a_d270])
     .inputs(&[
         Input::Of(&[5, 0, 1, 2, 3, 4]),
         Input::Of(&[3, 0, 1]),
@@ -475,26 +479,10 @@ pub(super) fn tree_files(e: &mut Engine, loading: Loading, leaf_maps: u32, sizes
         e.mem.write(a[1], &bytes);
         a[2].into_ret()
     });
-    stand_in(e, STRING_COPY, 3, |e, a| {
-        let text = e.mem.cstr(a[2]);
-        e.mem.set_cstr(a[0], &text);
-        Ret::default()
-    });
-    stand_in(e, STRING_APPEND, 3, |e, a| {
-        let text = [e.mem.cstr(a[0]), e.mem.cstr(a[2])].concat();
-        e.mem.set_cstr(a[0], &text);
-        Ret::default()
-    });
     e.mem.set_cstr(0x0106_68a0, b"trees\\");
-    stand_in(e, TEXTURES_CONSTRUCT, 1, |e, a| {
-        e.mem.write(a[0], &[0x3c; 0x1c]);
-        a[0].into_ret()
-    });
     stand_ins(
         e,
         &[
-            (TEXTURES_DESTRUCT, 1),
-            (SET_LEAF_LOD_METHOD, 2),
             (WARN, 2),
             (SPEED_TREE_DESTRUCT, 1),
             (0x00fd_f05c, 1),
@@ -540,6 +528,7 @@ fn init_from_base() {
     ))
     .manager()
     .speed_trees()
+    .goes_by_address(&[0x0043_b1d0])
     .inputs(&[
         Input::Of(&[7, 0, 1, 2, 3, 4, 5, 6]),
         Input::Of(&[2, 3, 4, 6, 7]),

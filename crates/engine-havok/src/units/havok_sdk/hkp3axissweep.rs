@@ -974,7 +974,10 @@ pub fn fn_00d11960(e: &mut Engine, array: u32, first: u32, second: u32) {
 pub fn get_aabb(e: &mut Engine, this: Ptr<Hkp3AxisSweep>, index: u32, out: u32) {
     let nodes = e.get(this, Hkp3AxisSweep::nodes);
     let node = nodes.wrapping_add(e.mem.u32(index) << 4);
-    get_aabb_from_node(e, this, Ptr::new(node), out);
+    e.call(
+        0x00d1_1650,
+        &engine_core::args![this, Ptr::<()>::new(node), out],
+    );
 }
 
 // Translated from 00d119e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1156,9 +1159,13 @@ fn overlaps_other_axes(e: &Engine, axis: usize, moving: u32, other: u32) -> bool
 /// marker), the others append the handle pair (`00d11bc0`).
 fn notify_enter(e: &mut Engine, c: &EndpointMove, other: u32) {
     if c.axis == 0 {
-        fn_00d11c60(e, c.markers, c.node, c.node_id as u16, other, c.enter_pairs);
+        e.inline_helper().call(
+            0x00d1_1c60,
+            &args![c.markers, c.node, c.node_id as u16, other, c.enter_pairs],
+        );
     } else {
-        fn_00d11bc0(e, c.node, other, c.enter_pairs);
+        e.inline_helper()
+            .call(0x00d1_1bc0, &args![c.node, other, c.enter_pairs]);
     }
 }
 
@@ -1167,7 +1174,8 @@ fn notify_exit(e: &mut Engine, c: &EndpointMove, other: u32) {
     if c.axis == 0 {
         fn_00d11d00(e, c.markers, c.node, c.node_id as u16, other, c.exit_pairs);
     } else {
-        fn_00d11c10(e, c.node, other, c.exit_pairs);
+        e.inline_helper()
+            .call(0x00d1_1c10, &args![c.node, other, c.exit_pairs]);
     }
 }
 
@@ -1571,7 +1579,8 @@ pub fn get_all_aabbs(e: &mut Engine, this: Ptr<Hkp3AxisSweep>, out: u32) {
         let node = e.get(this, Hkp3AxisSweep::nodes).wrapping_add(offset);
         if e.mem.u8(node + 0xc) & 1 == 0 {
             let target = e.mem.u32(out).wrapping_add(written);
-            get_aabb_from_node(e, this, Ptr::new(node), target);
+            e.inline_helper()
+                .call(0x00d1_1650, &args![this, Ptr::<()>::new(node), target]);
             written = written.wrapping_add(0x20);
         }
         index += 1;
@@ -2928,7 +2937,11 @@ pub fn fn_00d182a0(
     let heap = e.mem.u32(router + 0x10);
     let object = e.vcall(heap, 4, &args![0xe0u32]).u32();
     e.mem.set_u16(object + 4, 0xe0);
-    hkp_3_axis_sweep(e, Ptr::new(object), world_min, world_max, marker_request)
+    e.call(
+        0x00d1_3bd0,
+        &engine_core::args![Ptr::<()>::new(object), world_min, world_max, marker_request],
+    )
+    .ptr()
 }
 
 /// Empties an `hkArray` and gives its memory back to the heap allocator `heap` through
@@ -2989,7 +3002,7 @@ pub fn hkp_3_axis_sweep_scalar_deleting_destructor(
     this: Ptr<Hkp3AxisSweep>,
     flags: u32,
 ) -> Ptr<Hkp3AxisSweep> {
-    hkp_3_axis_sweep_destructor(e, this);
+    e.call(0x00d1_82e0, &engine_core::args![this]);
     if flags & 1 != 0 {
         let router = e.call(MEMORY_ROUTER, &args![]).u32();
         let size = e.mem.u16(this.addr() + 4) as u32;

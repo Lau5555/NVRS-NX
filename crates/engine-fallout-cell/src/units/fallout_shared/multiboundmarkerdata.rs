@@ -81,7 +81,7 @@ pub fn multi_bound_marker_data_construct(
 /// Saves the `MultiBoundMarkerData` chunk (`XMBO`, 12 bytes) only when the
 /// values differ from the default marker extents.
 pub fn multi_bound_marker_data_save(e: &mut Engine, this: Ptr<MultiBoundMarkerData>) {
-    if !multi_bound_marker_data_is_default(e, this) {
+    if !e.call(0x0043_9150, &engine_core::args![this]).bool() {
         e.call(MULTI_BOUND_SAVE_CHUNK, &args![0x4f42_4d58u32, this, 3u32]);
     }
 }
@@ -115,7 +115,7 @@ pub fn multi_bound_marker_data_compare(
     this: Ptr<MultiBoundMarkerData>,
     other: Ptr<MultiBoundMarkerData>,
 ) -> bool {
-    other.is_null() || !multi_bound_marker_data_extents_equal(e, this, other)
+    other.is_null() || !e.call(0x0043_90c0, &engine_core::args![this, other]).bool()
 }
 
 // Translated from 00439090 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -125,7 +125,7 @@ pub fn multi_bound_marker_data_differs(
     this: Ptr<MultiBoundMarkerData>,
     other: Ptr<MultiBoundMarkerData>,
 ) -> bool {
-    !multi_bound_marker_data_extents_equal(e, this, other)
+    !e.call(0x0043_90c0, &engine_core::args![this, other]).bool()
 }
 
 // Translated from 004390c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -159,7 +159,11 @@ pub fn multi_bound_marker_data_copy(
 // Translated from 00439150 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Returns whether this record equals the default marker half extents.
 pub fn multi_bound_marker_data_is_default(e: &mut Engine, this: Ptr<MultiBoundMarkerData>) -> bool {
-    !multi_bound_marker_data_differs(e, this, Ptr::new(DEFAULT_HALF_EXTENTS))
+    !e.call(
+        0x0043_9090,
+        &engine_core::args![this, Ptr::<()>::new(DEFAULT_HALF_EXTENTS)],
+    )
+    .bool()
 }
 
 // Translated from 00439180 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -188,14 +192,14 @@ pub fn ni_alpha_property_construct(
     e: &mut Engine,
     this: Ptr<NiAlphaProperty>,
 ) -> Ptr<NiAlphaProperty> {
-    ni_property_construct(e, this.cast());
+    e.call(0x0043_9260, &engine_core::args![this.cast::<()>()]);
     e.mem.set_u32(this.addr(), 0x0101_62dc);
     e.mem.set_u16(this.addr() + 0x18, 0);
     e.call(0x0049_ed90, &args![this, 0u32]);
-    ni_alpha_property_set_field_1(e, this, 6);
-    ni_alpha_property_set_field_5(e, this, 7);
-    ni_alpha_property_set_flag_9(e, this, 0);
-    ni_alpha_property_set_field_10(e, this, 0);
+    e.call(0x0043_9340, &engine_core::args![this, 6u16]);
+    e.call(0x0043_9390, &engine_core::args![this, 7u16]);
+    e.call(0x0043_93c0, &engine_core::args![this, 0u8]);
+    e.call(0x0043_93e0, &engine_core::args![this, 0u16]);
     e.call(0x0094_db80, &args![this, 0u32]);
     this
 }
@@ -222,7 +226,7 @@ pub fn ni_property_scalar_deleting_destructor(
     this: Ptr<NiProperty>,
     flags: u32,
 ) -> Ptr<NiProperty> {
-    ni_property_destruct(e, this);
+    e.call(0x0043_92c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this, 0x18u32]);
     }
@@ -249,7 +253,7 @@ pub fn ni_alpha_property_scalar_deleting_destructor(
     this: Ptr<NiAlphaProperty>,
     flags: u32,
 ) -> Ptr<NiAlphaProperty> {
-    ni_alpha_property_destruct(e, this);
+    e.call(0x0043_9320, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this, 0x1cu32]);
     }
@@ -259,13 +263,16 @@ pub fn ni_alpha_property_scalar_deleting_destructor(
 // Translated from 00439320 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Runs the `NiAlphaProperty` base destructor chain.
 pub fn ni_alpha_property_destruct(e: &mut Engine, this: Ptr<NiAlphaProperty>) {
-    ni_property_destruct(e, this.cast());
+    e.call(0x0043_92c0, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 00439340 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Sets the alpha property's four-bit field at bits 1–4.
 pub fn ni_alpha_property_set_field_1(e: &mut Engine, this: Ptr<NiAlphaProperty>, value: u16) {
-    ni_alpha_property_update_flags(e, this, value, 0x001e, 1);
+    e.call(
+        0x0043_9360,
+        &engine_core::args![this, value, 0x001eu16, 1u32],
+    );
 }
 
 // Translated from 00439360 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -287,7 +294,10 @@ pub fn ni_alpha_property_update_flags(
 // Translated from 00439390 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Sets the alpha property's four-bit field at bits 5–8.
 pub fn ni_alpha_property_set_field_5(e: &mut Engine, this: Ptr<NiAlphaProperty>, value: u16) {
-    ni_alpha_property_update_flags(e, this, value, 0x01e0, 5);
+    e.call(
+        0x0043_9360,
+        &engine_core::args![this, value, 0x01e0u16, 5u32],
+    );
 }
 
 // Translated from 004393c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -299,7 +309,10 @@ pub fn ni_alpha_property_set_flag_9(e: &mut Engine, this: Ptr<NiAlphaProperty>, 
 // Translated from 004393e0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Sets the alpha property's three-bit field at bits 10–12.
 pub fn ni_alpha_property_set_field_10(e: &mut Engine, this: Ptr<NiAlphaProperty>, value: u16) {
-    ni_alpha_property_update_flags(e, this, value, 0x1c00, 10);
+    e.call(
+        0x0043_9360,
+        &engine_core::args![this, value, 0x1c00u16, 10u32],
+    );
 }
 
 // open: C++ exception unwinding for the temporary NiPointer is omitted.
@@ -312,10 +325,12 @@ pub fn ni_av_object_attach_property(e: &mut Engine, this: Ptr<()>, property: Ptr
     if e.vcall(property.addr(), 0x8c, &[]).i32() < 7 {
         e.with_stack(4, |e, local_pointer| {
             e.call(NI_POINTER_CONSTRUCT, &args![local_pointer, property]);
-            ni_property_pointer_list_add_head(
-                e,
-                Ptr::new(this.addr() + 0x24),
-                local_pointer.cast(),
+            e.call(
+                0x0043_9fd0,
+                &engine_core::args![
+                    Ptr::<()>::new(this.addr() + 0x24),
+                    local_pointer.cast::<()>()
+                ],
             );
             e.call(NI_POINTER_DESTRUCT, &args![local_pointer]);
         });
@@ -393,7 +408,7 @@ pub fn multi_bound_marker_data_intersects_cell(
     cell_x: i32,
     cell_y: i32,
 ) -> bool {
-    if reference.is_null() || !multi_bound_marker_data_is_marker_form(e, reference) {
+    if reference.is_null() || !e.call(0x0043_9f90, &engine_core::args![reference]).bool() {
         return false;
     }
 
@@ -450,7 +465,10 @@ pub fn multi_bound_marker_data_intersects_cell(
                                 Ptr::new(point_temporaries.addr() + 0x18),
                             ];
                             for i in 0..3 {
-                                multibound_matrix_get_axis(e, orientation, i as u32, axes[i]);
+                                e.inline_helper().call(
+                                    0x0043_9f50,
+                                    &engine_core::args![orientation, i as u32, axes[i]],
+                                );
                                 multi_bound_marker_data_scale(e, axes[i].cast(), scales[i]);
                             }
                             let buffers = [scratch, Ptr::new(scratch.addr() + 0x0c)];

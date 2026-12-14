@@ -70,9 +70,6 @@ const FIRST_SKILL: u32 = 0x20;
 const MOOD_COUNT: u8 = 8;
 const CONFIDENCE_COUNT: u8 = 5;
 
-/// `BGSEquipType::GetEquipType` (cdecl: a form).
-const GET_EQUIP_TYPE: u32 = 0x0047_9430;
-
 /// The five copied settings: once (the guard byte), each setting's float into its copy.
 const SETTINGS_COPIED: u32 = 0x011c_52c0;
 const COPIED_SETTINGS: [(u32, u32); 5] = [
@@ -90,13 +87,9 @@ const SETTING_VALUE: u32 = 4;
 
 /// The save/load game and its byte write and read (`ECX` = it; data, size).
 const SAVE_LOAD_GAME: u32 = 0x011d_e45c;
-const SAVE_LOAD_WRITE: u32 = 0x0085_79b0;
-const SAVE_LOAD_READ: u32 = 0x0085_79e0;
 /// A save buffer's change flags (+0x17, `00428110`), its write (data, size, 0) and a load
 /// buffer's read (data, size).
 const BUFFER_CHANGE_FLAGS: u32 = 0x17;
-const SAVE_BUFFER_WRITE: u32 = 0x0086_5e50;
-const LOAD_BUFFER_READ: u32 = 0x0086_4980;
 
 fn at(this: u32, offset: u32) -> u32 {
     this.wrapping_add(offset)
@@ -529,7 +522,11 @@ pub fn sells_buys_item(e: &mut Engine, this: u32, item: u32) -> bool {
         0x19 => 8,
         0x1f | 0x32 | 0x67 => 0x400,
         0x28 | 0x29 => 1,
-        0x2f => match e.call(GET_EQUIP_TYPE, &args![item]).u32() {
+        0x2f => match typed_call!(
+            crate::forms::FAMILY,
+            0x0047_9430,
+            crate::forms::bgs_equip_type::get_equip_type(e, crate::word_as(item))
+        ) {
             0xa => 0x20,
             0xb => 0x40,
             0xc => 0x10,
@@ -538,7 +535,11 @@ pub fn sells_buys_item(e: &mut Engine, this: u32, item: u32) -> bool {
         },
         _ => return false,
     };
-    has_service(e, this, flag)
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0047_efe0,
+        has_service(e, this, flag)
+    )
 }
 
 // Typed from 0047f7e0
@@ -561,7 +562,16 @@ pub fn save_game(e: &mut Engine, this: u32, flags: u32) {
     }
     for offset in AGGRESSION..=MOOD {
         let game = e.mem.u32(SAVE_LOAD_GAME);
-        e.call(SAVE_LOAD_WRITE, &args![game, at(this, offset), 1u32]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0085_79b0,
+            crate::forms::operations::tessaveloadgame_invoke_memcpy(
+                e,
+                crate::word_as(game),
+                crate::word_as(at(this, offset)),
+                1u32
+            )
+        );
     }
 }
 
@@ -574,7 +584,16 @@ pub fn load_game(e: &mut Engine, this: u32, flags: u32, _unused: u32) {
     }
     for offset in AGGRESSION..=MOOD {
         let game = e.mem.u32(SAVE_LOAD_GAME);
-        e.call(SAVE_LOAD_READ, &args![game, at(this, offset), 1u32]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0085_79e0,
+            crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+                e,
+                crate::word_as(game),
+                crate::word_as(at(this, offset)),
+                1u32
+            )
+        );
     }
 }
 
@@ -588,9 +607,16 @@ fn buffer_has_ai_data(e: &mut Engine, buffer: u32) -> bool {
 /// from +4 written.
 pub fn save_to_buffer(e: &mut Engine, this: u32, buffer: u32) {
     if buffer_has_ai_data(e, buffer) {
-        e.call(
-            SAVE_BUFFER_WRITE,
-            &args![buffer, at(this, AI_DATA), AI_DATA_SIZE, 0u32],
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5e50,
+            crate::save::savegame_buffer::save_bytes(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(at(this, AI_DATA)),
+                crate::word_as(AI_DATA_SIZE),
+                0u32
+            )
         );
     }
 }
@@ -600,9 +626,15 @@ pub fn save_to_buffer(e: &mut Engine, this: u32, buffer: u32) {
 /// from +4 read.
 pub fn load_from_buffer(e: &mut Engine, this: u32, buffer: u32) {
     if buffer_has_ai_data(e, buffer) {
-        e.call(
-            LOAD_BUFFER_READ,
-            &args![buffer, at(this, AI_DATA), AI_DATA_SIZE],
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_4980,
+            crate::save::load_game_buffer::load_raw(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(at(this, AI_DATA)),
+                crate::word_as(AI_DATA_SIZE)
+            )
         );
     }
 }

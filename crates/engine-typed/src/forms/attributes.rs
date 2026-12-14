@@ -16,7 +16,8 @@
 //! bytes the sum's, as the exe leaves them), a save buffer's change flags (`00428110`, the word at
 //! +0x17, and `004280f0`, its bits), the base component's constructor (`00402d30`, whose vtable
 //! the class's own replaces at once) and `TESModelRDT`'s constructor inside the biped model form's.
-//! `memcpy` is the C runtime family's typed call; the vtable slot that marks a form changed is this
+//! `memcpy` is the C runtime family's typed call, and `TESModel`'s constructor (`00488f50`,
+//! [`super::component_parts`]) is this family's; the vtable slot that marks a form changed is this
 //! family's typed call when it holds one of its `AddChange`s (`TESActorBase`'s `005f1630`, which
 //! NPCs and creatures keep, or `TESForm`'s `00484b60`), and any other target is called through it.
 //! What stays a call by address: the RTTI casts, the save buffers' reads and writes, the vector
@@ -25,7 +26,7 @@
 //!
 //! No floats.
 
-use super::{actor_base, tesform, FAMILY};
+use super::{actor_base, component_parts, tesform, FAMILY};
 use crate::{crt, slot_target};
 use engine_core::{args, typed_call, Engine, Ptr};
 
@@ -45,8 +46,6 @@ const SLOT_MARK_CHANGED: u32 = 0x48;
 const CHANGE_ATTRIBUTES: u32 = 4;
 /// A save/load buffer's change flags: the word at +0x17 (`00428110`).
 const BUFFER_CHANGE_FLAGS: u32 = 0x17;
-const SAVE_BUFFER_WRITE: u32 = 0x0086_5e50;
-const LOAD_BUFFER_READ: u32 = 0x0086_4980;
 const BIPED_MODEL_FORM_VTABLE: u32 = 0x0101_bfd8;
 const MODEL_RDT_VTABLE: u32 = 0x0101_bfec;
 const VECTOR_CONSTRUCT: u32 = 0x00ec_782f;
@@ -57,10 +56,6 @@ const ICON_CONSTRUCT: u32 = 0x0040_2c20;
 const ICON_DESTRUCT: u32 = 0x0040_2c40;
 const MESSAGE_ICON_CONSTRUCT: u32 = 0x0047_a130;
 const MESSAGE_ICON_DESTRUCT: u32 = 0x0047_a1a0;
-const BIPED_INITIALIZE_DATA_COMPONENT: u32 = 0x0048_04d0;
-const BIPED_CLEAR_DATA_COMPONENT: u32 = 0x0048_0570;
-const MODEL_RDT_BASE_CONSTRUCT: u32 = 0x0048_8f50;
-const MODEL_RDT_DESTRUCT: u32 = 0x0051_b950;
 /// The biped model form's members: the two model arrays, the icons, the message icons and the
 /// constraint template, with each array's element size.
 const MODELS: u32 = 0xc;
@@ -224,9 +219,16 @@ pub fn load_game(_e: &mut Engine, _this: u32, _flags: u32, _unused: u32) {}
 /// bytes at +4 written.
 pub fn save_to_buffer(e: &mut Engine, this: u32, buffer: u32) {
     if buffer_has_attributes(e, buffer) {
-        e.call(
-            SAVE_BUFFER_WRITE,
-            &args![buffer, at(this, ATTRIBUTES), ATTRIBUTE_COUNT, 0u32],
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5e50,
+            crate::save::savegame_buffer::save_bytes(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(at(this, ATTRIBUTES)),
+                crate::word_as(ATTRIBUTE_COUNT),
+                0u32
+            )
         );
     }
 }
@@ -236,16 +238,26 @@ pub fn save_to_buffer(e: &mut Engine, this: u32, buffer: u32) {
 /// bytes at +4 read.
 pub fn load_from_buffer(e: &mut Engine, this: u32, buffer: u32) {
     if buffer_has_attributes(e, buffer) {
-        e.call(
-            LOAD_BUFFER_READ,
-            &args![buffer, at(this, ATTRIBUTES), ATTRIBUTE_COUNT],
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_4980,
+            crate::save::load_game_buffer::load_raw(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(at(this, ATTRIBUTES)),
+                crate::word_as(ATTRIBUTE_COUNT)
+            )
         );
     }
 }
 
 /// `TESModelRDT`'s construction: its base, then its vtable.
 fn construct_model_rdt(e: &mut Engine, this: u32) {
-    e.call(MODEL_RDT_BASE_CONSTRUCT, &args![this]);
+    typed_call!(
+        FAMILY,
+        0x0048_8f50,
+        component_parts::model_construct(e, this)
+    );
     e.mem.set_u32(this, MODEL_RDT_VTABLE);
 }
 
@@ -286,7 +298,14 @@ pub fn construct_biped_model_form(e: &mut Engine, this: u32) -> u32 {
         0x0048_03e0,
         construct_model_rdt_at(e, at(this, CONSTRAINT_TEMPLATE))
     );
-    e.call(BIPED_INITIALIZE_DATA_COMPONENT, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_04d0,
+        crate::forms::inventory_updates::tes_biped_model_form_initialize_data_component(
+            e,
+            crate::word_as(this)
+        )
+    );
     this
 }
 
@@ -302,8 +321,22 @@ pub fn construct_model_rdt_at(e: &mut Engine, this: u32) -> u32 {
 /// order (the constraint template, the message icons, the icons, both model arrays).
 pub fn destruct_biped_model_form(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, BIPED_MODEL_FORM_VTABLE);
-    e.call(BIPED_CLEAR_DATA_COMPONENT, &args![this]);
-    e.call(MODEL_RDT_DESTRUCT, &args![at(this, CONSTRAINT_TEMPLATE)]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_0570,
+        crate::forms::inventory_updates::tes_biped_model_form_clear_data_component(
+            e,
+            crate::word_as(this)
+        )
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0051_b950,
+        crate::forms::fallout_shared::destroy_member_30(
+            e,
+            crate::word_as(at(this, CONSTRAINT_TEMPLATE))
+        )
+    );
     for (offset, size, destruct) in [
         (MESSAGE_ICONS, MESSAGE_ICON_SIZE, MESSAGE_ICON_DESTRUCT),
         (ICONS, ICON_SIZE, ICON_DESTRUCT),

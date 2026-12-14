@@ -153,8 +153,8 @@ pub fn fn_005fdfa0(e: &mut Engine, this: Ptr, actor: Ptr) -> bool {
         return false;
     }
     match e.call(GET_SEX, &args![actor]).u32() {
-        0 => fn_005fdf60(e, this),
-        1 => fn_005fdf80(e, this),
+        0 => e.call(0x005f_df60, &engine_core::args![this]).bool(),
+        1 => e.call(0x005f_df80, &engine_core::args![this]).bool(),
         _ => false,
     }
 }
@@ -175,7 +175,7 @@ pub fn fn_005fe0f0(e: &mut Engine, this: Ptr) -> u32 {
 /// `this` freed (`00401030`) when bit 0 of the flags is set; `RET 4`.
 /// Returns `this`. The engine map gives it no name.
 pub fn fn_005fe130(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_005fe180(e, this);
+    e.call(0x005f_e180, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -230,7 +230,7 @@ pub fn fn_005fe180(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base, IDLE_FORM_VTABLE);
     e.mem.set_u32(base + 0x18, IDLE_FORM_VTABLE_18);
-    fn_005fe400(e, this);
+    e.call(0x005f_e400, &engine_core::args![this]);
     let holder = e.mem.u32(HOLDER_011C3F2C);
     if !e.call(HOLDER_004226E0, &args![holder]).bool() {
         if e.call(IDLE_PARENT, &args![this]).u32() != 0 {
@@ -495,7 +495,9 @@ pub fn fn_005fe600(e: &mut Engine, this: Ptr, flag: u8, reference: u32) -> u32 {
         e.call(ARRAY_0061BDC0, &args![array]);
         let array = e.mem.u32(base + 0x40);
         let count = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, array));
-        let target = fn_005fe770(e, Ptr::new(copy));
+        let target = e
+            .call(0x005f_e770, &engine_core::args![Ptr::<()>::new(copy)])
+            .u32();
         e.call(0x0086_4280, &args![target, count]);
         let mut index = 0u32;
         while index < count {

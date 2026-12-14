@@ -21,8 +21,6 @@ const UPDATE_MATRIX: u32 = 0x00bc_5c20;
 const MAP_AT: u32 = 0x00a4_63e0;
 /// The extra data's name handle (`011bf65c`), `NiFixedString`'s constructor and destructor, `GetExtraData`.
 const EXTRA_DATA_NAME: u32 = 0x011b_f65c;
-const FIXED_STRING_CONSTRUCT: u32 = 0x0043_8170;
-const FIXED_STRING_DESTRUCT: u32 = 0x0043_81b0;
 const GET_EXTRA_DATA: u32 = 0x00a5_bdd0;
 /// The CRT's x87 helpers the time constants go through.
 const CRT_HELPER_A: u32 = 0x00ec_a0a0;
@@ -31,7 +29,6 @@ const CRT_HELPER_C: u32 = 0x00ec_a5d0;
 /// The light cast (`00653290`) with its record (`011f5f6c`) and the light offset (`00633b40`).
 const LIGHT_CAST: u32 = 0x0065_3290;
 const LIGHT_RECORD: u32 = 0x011f_5f6c;
-const LIGHT_OFFSET: u32 = 0x0063_3b40;
 /// Three floats read for the constants 73 and 74 (`011f4998`) and 2^32 as a float (`01099378`).
 const VECTOR: u32 = 0x011f_4998;
 const TWO_TO_32: u32 = 0x0109_9378;
@@ -389,9 +386,22 @@ fn defined_constant_now(
             80 | 81 => 0,
             82..=86 => {
                 let handle = e.global::<u32>(EXTRA_DATA_NAME);
-                let held = e.call(FIXED_STRING_CONSTRUCT, &args![name, handle]).u32();
+                let held = engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0043_8170,
+                    crate::cell_refs::methods::fixed_string_construct(
+                        e,
+                        crate::word_as(name),
+                        crate::word_as(handle)
+                    )
+                )
+                .addr();
                 let extra = e.call(GET_EXTRA_DATA, &args![object, held]).u32();
-                e.call(FIXED_STRING_DESTRUCT, &args![name]);
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0043_81b0,
+                    crate::cell_refs::operations::fixed_string_destruct(e, crate::word_as(name))
+                );
                 if extra == 0 {
                     result = NO_EXTRA_DATA;
                 }
@@ -431,9 +441,15 @@ fn defined_constant_now(
                         continue;
                     }
                     let strength = copy_float(e, found.wrapping_add(0xc4));
-                    e.call(
-                        LIGHT_OFFSET,
-                        &args![found.wrapping_add(0xc8), single, strength],
+                    engine_core::typed_call!(
+                        crate::sky::FAMILY,
+                        0x0063_3b40,
+                        crate::sky::runs::scale_point(
+                            e,
+                            crate::word_as(found.wrapping_add(0xc8)),
+                            crate::word_as(single),
+                            crate::word_as(strength)
+                        )
                     );
                     for component in 0..3u32 {
                         let at = vector + 4 * component;

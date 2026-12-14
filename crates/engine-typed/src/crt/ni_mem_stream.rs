@@ -41,12 +41,6 @@ image! {
     }
 }
 
-/// `NiBinaryStream`'s constructor (`00aa1d10`) and destructor (`00aa1d30`), `thiscall`.
-const BASE_CONSTRUCTOR: u32 = 0x00aa_1d10;
-const BASE_DESTRUCTOR: u32 = 0x00aa_1d30;
-/// The `cdecl` allocate (size) and free (block).
-const ALLOCATE: u32 = 0x00aa_1070;
-const FREE: u32 = 0x00aa_10f0;
 /// The memory manager and its deallocate (`thiscall`, the block).
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
@@ -83,7 +77,11 @@ fn destruct(e: &mut Engine, this: Ptr<NiMemStream>) {
     e.set(this, NiMemStream::m_vtable, VTABLE);
     if !user_memory && !e.get(this, NiMemStream::m_bFreeze) {
         let buffer = e.get(this, NiMemStream::m_pBuffer);
-        e.call(FREE, &args![buffer]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_10f0,
+            crate::dispatch::object_callbacks::release(e, crate::word_as(buffer))
+        );
     }
 }
 
@@ -91,7 +89,11 @@ fn destruct(e: &mut Engine, this: Ptr<NiMemStream>) {
 /// `NiMemStream::~NiMemStream` (`thiscall`); it jumps on to the base destructor.
 pub fn destructor(e: &mut Engine, this: Ptr<NiMemStream>) {
     destruct(e, this);
-    e.call(BASE_DESTRUCTOR, &args![this]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1d30,
+        crate::dispatch::lifecycle::ni_mem_stream_destruct(e, crate::word_as(this))
+    );
 }
 
 // Typed from 00aa2d60
@@ -124,7 +126,11 @@ pub fn scalar_deleting_destructor(
     flags: u8,
 ) -> Ptr<NiMemStream> {
     destruct(e, this);
-    e.call(BASE_DESTRUCTOR, &args![this]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1d30,
+        crate::dispatch::lifecycle::ni_mem_stream_destruct(e, crate::word_as(this))
+    );
     if flags & DELETE_FLAG != 0 {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }
@@ -147,7 +153,12 @@ pub fn write_body(e: &mut Engine, this: Ptr<NiMemStream>, source: u32, count: u3
         } else {
             allocated.wrapping_add(allocated)
         };
-        let grown = e.call(ALLOCATE, &args![size]).u32();
+        let grown = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_1070,
+            crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(size))
+        ))
+        .u32();
         let old = e.get(this, NiMemStream::m_pBuffer);
         let end = e.get(this, NiMemStream::m_uiEnd);
         typed_call!(
@@ -156,7 +167,11 @@ pub fn write_body(e: &mut Engine, this: Ptr<NiMemStream>, source: u32, count: u3
             crate::crt::mem::memcpy(e, grown, old, end)
         );
         let old = e.get(this, NiMemStream::m_pBuffer);
-        e.call(FREE, &args![old]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_10f0,
+            crate::dispatch::object_callbacks::release(e, crate::word_as(old))
+        );
         e.set(this, NiMemStream::m_pBuffer, grown);
         e.set(this, NiMemStream::m_uiAllocSize, size);
     }
@@ -248,7 +263,12 @@ pub fn swap_write(
     if count == 0 {
         return 0;
     }
-    let copy = e.call(ALLOCATE, &args![count]).u32();
+    let copy = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(count))
+    ))
+    .u32();
     typed_call!(
         crate::crt::FAMILY,
         0x00ec_44d0,
@@ -266,7 +286,11 @@ pub fn swap_write(
         )
     );
     let written = typed_call!(FAMILY, 0x00aa_2dd0, write_body(e, this, copy, count));
-    e.call(FREE, &args![copy]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(copy))
+    );
     written
 }
 
@@ -291,7 +315,11 @@ pub fn construct(
     buffer: u32,
     size: u32,
 ) -> Ptr<NiMemStream> {
-    e.call(BASE_CONSTRUCTOR, &args![this]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1d10,
+        crate::dispatch::lifecycle::ni_mem_stream_construct(e, crate::word_as(this))
+    );
     e.set(this, NiMemStream::m_pBuffer, buffer);
     e.set(this, NiMemStream::m_uiAllocSize, size);
     e.set(this, NiMemStream::m_uiEnd, size);

@@ -77,7 +77,7 @@ fn swap_cinfo_words(e: &mut Engine, cinfo: u32) {
 /// What the inlined constructors of the three base classes do after the allocation: the base
 /// constructor, the vtables and object counts, and the cleared `pInfo` (the class's own
 /// vtable stays; its own object count is not incremented here).
-fn construct(e: &mut Engine, this: u32) {
+fn construct_in_place(e: &mut Engine, this: u32) {
     e.call(REF_OBJECT_CONSTRUCTOR, &args![this]);
     e.mem.set_u32(this, BASE_VTABLE_SERIALIZABLE);
     e.mem.set_u32(this + 0xc, 0);
@@ -170,7 +170,7 @@ pub fn fn_00cb84f0(e: &mut Engine) -> Ptr<BhkOrientHingedBodyAction> {
     if block == 0 {
         return Ptr::NULL;
     }
-    construct(e, block);
+    construct_in_place(e, block);
     Ptr::new(block)
 }
 
@@ -227,7 +227,7 @@ pub fn bhk_orient_hinged_body_action_create_clone(
 ) -> Ptr<BhkOrientHingedBodyAction> {
     let (word, saved) = enter_context(e);
     e.call(CLONE_LOCK, &args![]);
-    let clone = fn_00cb84f0(e);
+    let clone = e.call(0x00cb_84f0, &[]).ptr();
     e.vcall(this.addr(), 0xc8, &args![clone, process]);
     e.call(CLONE_UNLOCK, &args![]);
     e.mem.set_u32(word, saved);

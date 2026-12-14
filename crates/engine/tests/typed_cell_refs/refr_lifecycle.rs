@@ -88,6 +88,8 @@ const BY_ADDRESS: &[u32] = &[
     0x004f_05a0,
     0x0043_d410,
     0x00a5_9c60,
+    // The animation family's BSAnimGroupSequence constructor (`typed_animation_idles` runs it).
+    0x0049_baa0,
     0x0056_72c0,
     0x0047_b220,
     0x00ec_6da0,
@@ -137,6 +139,8 @@ fn c_len(e: &Engine, at: u32) -> u32 {
 }
 
 fn stand_ins(e: &mut Engine) {
+    super::next_id_lock(e);
+    super::form_globals(e);
     e.map(L_CONTROL, 0x1000);
     for page in [
         0x011c_3000,
@@ -239,7 +243,6 @@ fn stand_ins(e: &mut Engine) {
     // The constructors: the block they were handed, its first word the flag they were handed.
     for constructor in [
         0x0092_eb50,
-        0x0055_a2f0,
         0x008d_1f40,
         0x008d_4500,
         0x009b_7a50,
@@ -345,6 +348,7 @@ fn world(e: &mut Engine, seed: u32) -> World {
     let loader = block(e, OBJECT_SIZE);
     e.mem
         .set_u32(loader + G_FLAG, [0, 0, 1, 0x100][d.next(4) as usize]);
+    super::empty_changes_map(e, loader);
     e.set_global(GAME_LOADER_POINTER, loader);
     e.set_global(DEFAULT_BLEND_TIME, [0.5f32, 1.25][d.next(2) as usize]);
 
@@ -554,6 +558,10 @@ fn restart_sequence() {
         refr_lifecycle::restart_sequence(u32, u32, u32, f32) -> bool
     ))
     .lifecycle_case()
+    .goes_by_address(&[0x0048_fef0])
+    .goes_by_address(&[0x0050_8100, 0x0075_9450, 0x0098_adb0])
+    .goes_by_address(&[0x0043_b1b0])
+    .goes_by_address(&[0x0047_aab0])
     .inputs(&[
         Input::Of(SEEDS),
         Input::Of(MANAGERS),
@@ -581,6 +589,9 @@ fn save_controller_manager() {
         refr_lifecycle::save_controller_manager(u32, u32, f32)
     ))
     .save_load()
+    .goes_by_address(&[0x0086_5e70, 0x0086_5f20, 0x0086_5ff0])
+    .goes_by_address(&[0x004e_fc90])
+    .goes_by_address(&[0x0043_b1b0])
     .run()
     .assert_same();
 }
@@ -592,6 +603,10 @@ fn load_controller_manager() {
         refr_lifecycle::load_controller_manager(u32, u32, f32)
     ))
     .save_load()
+    .goes_by_address(&[0x0048_fef0, 0x0086_49a0, 0x0086_4a60])
+    .goes_by_address(&[0x004e_eb00, 0x004e_fd10, 0x0063_9aa0])
+    .goes_by_address(&[0x0040_8b20, 0x0043_b1b0])
+    .goes_by_address(&[0x0047_aab0])
     .run()
     .assert_same();
 }
@@ -674,6 +689,7 @@ fn create_reference() {
         refr_lifecycle::create_reference(u8, u8) -> u32
     ))
     .lifecycle_case()
+    .goes_by_address(&[0x0040_3d30, 0x0041_21b0, 0x0048_3370])
     .inputs(&[Input::Of(SEEDS), Input::Of(KINDS), Input::Of(BYTES)])
     .max_cases(SEEDS.len() * KINDS.len())
     .setup(|e, c| {
@@ -691,6 +707,7 @@ fn reference_kind() {
         refr_lifecycle::reference_kind(u32) -> u32
     ))
     .on_reference()
+    .goes_by_address(&[0x004f_d4f0])
     .run()
     .assert_same();
 }
@@ -721,6 +738,7 @@ fn is_reference_kind() {
 fn set_delete() {
     Diff::new(entry!(0x0056_4930, refr_lifecycle::set_delete(u32, u8)))
         .with_byte()
+        .goes_by_address(&[0x0084_a7c0])
         .run()
         .assert_same();
 }
@@ -837,6 +855,7 @@ fn set_targeted() {
 fn extra_92_flag_4() {
     Diff::new(entry!(0x0056_5050, refr_lifecycle::extra_92_flag_4(u32) -> bool))
         .on_reference()
+        .goes_by_address(&[0x0052_7080])
         .run()
         .assert_same();
 }

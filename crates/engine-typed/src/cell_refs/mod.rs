@@ -8,7 +8,7 @@
 //! the exe makes about ten calls by address of its own besides the work it hands on (the model
 //! loader's queue, the 3D's attach): the game loader's flag (`0042ce10`), the reference's extra
 //! data list (`005d43c0`, twice), `Script::InitActionList` (`005ac190`), the save object's test
-//! (`0047c850`), the form type (`00401170`) and the base form's flag test (`00452440`), and the
+//! (`0047c850`), the form type (`00401170`), and the
 //! virtual calls the reference's class answers with a constant body (its slots 0x100, 0x224 and the
 //! 3D at 0x1d0).
 //!
@@ -65,14 +65,25 @@ pub mod attach;
 pub mod cell_file;
 pub mod cell_members;
 pub mod cell_walks;
+pub mod components;
+pub mod destroy;
 pub mod extra_list;
+pub mod fields;
 pub mod havok_members;
+pub mod lifecycle;
 pub mod lighting;
 pub mod load_3d;
 pub mod loader_members;
 pub mod local_map;
+pub mod methods;
+pub mod operations;
 pub mod placeable_water;
 pub mod queue;
+pub mod records;
+pub mod reference_lifecycle;
+pub mod reference_queries;
+pub mod reference_streams;
+pub mod reference_updates;
 pub mod refr_animation;
 pub mod refr_lifecycle;
 pub mod refr_members;
@@ -80,8 +91,11 @@ pub mod refr_ownership;
 pub mod scene;
 pub mod scenegraph;
 pub mod script;
+pub mod tes;
+pub mod tes_p2;
+pub mod tesland;
 
-use crate::{dispatch, draw, slot_target};
+use crate::{dispatch, draw, game_update, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::typed::{leaf, Family, FamilyId, Threads};
 use engine_core::{args, entry, typed_call, AbiFn, Engine};
@@ -106,6 +120,12 @@ pub static CELL_REFS: Family = Family {
 fn funcs() -> Vec<(u32, AbiFn)> {
     let mut all = vec![
         entry!(0x0054_bcf0, references_after_load(u32, u8)),
+        entry!(0x0044_10d0, queue::set_byte_38(u32, u8)),
+        entry!(0x0044_10f0, queue::set_byte_39(u32, u8)),
+        entry!(0x0044_24c0, queue::wait_first(u32) -> u32),
+        entry!(0x0044_2510, queue::wait_second(u32) -> u32),
+        entry!(0x0044_2530, queue::release_second(u32) -> u32),
+        entry!(0x0044_2600, queue::release_first_when_clear(u32)),
         entry!(0x005a_c190, init_action_list(u32, u32)),
         entry!(0x0044_4850, queue::queue_reference(u32, u32, u32, u8)),
         entry!(0x006f_74f0, queue::task_pointer_assign(u32, u32) -> u32),
@@ -124,7 +144,8 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0044_0a10, attach::queued_count_down(u32)),
         entry!(0x0044_0a50, attach::critical_count_down(u32)),
         entry!(0x0045_1ef0, scene::load_reference(u32, u32, u32, u32, u8)),
-        entry!(0x008d_0360, answers_true(u32) -> bool),
+        entry!(0x0057_b200, scene::loaded_reference_underwater(Ptr) -> bool),
+entry!(0x008d_0360, answers_true(u32) -> bool),
         entry!(0x004b_6dc0, scenegraph::set_reference_id_on_scenegraph(u32, u32)),
         entry!(0x00a5_9d30, scenegraph::get_property(u32, i32) -> u32),
         entry!(0x00b5_eeb0, lighting::add_object(u32, u32)),
@@ -176,6 +197,253 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0041_1e40, extra_list::type_92_new(u32) -> u32),
         entry!(0x0041_1e70, extra_list::type_92_delete(u32, u32) -> u32),
         entry!(0x0041_1ea0, extra_list::type_92_drop(u32)),
+
+
+
+
+
+
+
+
+
+
+        entry!(0x0045_2580, tes::tes_update_current_grid_cell(Ptr<tes::TES>, Ptr, u8) -> bool),
+
+
+
+
+
+
+
+        entry!(0x0045_2ff0, tes::tes_grid_array_load(Ptr<tes::TES>)),
+
+        entry!(0x0045_3550, tes::fn_00453550(Ptr<tes::TES>, f32)),
+        entry!(0x0045_36e0, tes::fn_004536e0(Ptr) -> f32),
+        entry!(0x0045_3700, tes::fn_00453700(Ptr) -> f32),
+
+        entry!(0x0045_37c0, tes::tes_update_cell_main_thread(Ptr<tes::TES>)),
+
+        entry!(0x0045_3dc0, tes::fn_00453dc0(Ptr<tes::TES>, Ptr, Ptr)),
+
+
+
+
+
+        entry!(0x0045_4450, tes::fn_00454450(Ptr<tes::TES>, Ptr)),
+        entry!(0x0045_4ae0, tes::fn_00454ae0() -> u8),
+        entry!(0x0045_4af0, tes::fn_00454af0(u32) -> u8),
+
+        entry!(0x0045_4b48, tes::fn_00454b48()),
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+        entry!(0x0045_56d0, tes::tes_test_all_cells(Ptr<tes::TES>, i32)),
+        entry!(0x0045_6670, tes::tes_get_face_count(Ptr<tes::TES>, Ptr, u8) -> i32),
+
+
+        entry!(0x0045_6800, tes::tes_remove_texture_image(Ptr<tes::TES>, Ptr, u32) -> bool),
+        entry!(0x0045_68c0, tes::tes_create_texture_image(Ptr<tes::TES>, Ptr, Ptr, u8, u8)),
+        entry!(0x0045_7070, tes::tes_get_current_cell(Ptr<tes::TES>) -> u32),
+        entry!(0x0045_70d0, tes::fn_004570d0(Ptr<tes::TES>, Ptr, u32, u32, f32) -> u8),
+        entry!(0x0045_71c0, tes::fn_004571c0(Ptr<tes::TES>, Ptr, u32, u32, f32, u8) -> bool),
+        entry!(0x0045_72e0, tes::fn_004572e0(Ptr<tes::TES>, Ptr, Ptr) -> bool),
+        entry!(0x0045_73f0, tes::fn_004573f0(Ptr<tes::TES>, Ptr, Ptr, u32) -> bool),
+        entry!(0x0045_7520, tes::fn_00457520(Ptr<tes::TES>, Ptr, u32) -> u8),
+        entry!(0x0045_7620, tes::fn_00457620(Ptr<tes::TES>, Ptr) -> u32),
+        entry!(0x0045_7720, tes::fn_00457720(Ptr<tes::TES>, Ptr) -> u32),
+        entry!(0x0045_7880, tes::fn_00457880(Ptr<tes::TES>, Ptr) -> u32),
+        entry!(0x0045_78c0, tes::fn_004578c0(Ptr<crate::culling::layout::NiPoint3>, Ptr<crate::culling::layout::NiPoint3>) -> Ptr<crate::culling::layout::NiPoint3>),
+        entry!(0x0045_7910, tes::ni_point3_unitize_get_length(Ptr<crate::culling::layout::NiPoint3>) -> f32),
+        entry!(0x0045_7a00, tes_p2::make_new_geom_data(Ptr)),
+        entry!(0x0045_7b80, tes_p2::fn_00457b80(Ptr) -> u16),
+        entry!(0x0045_7ba0, tes_p2::tes_create_deep_copy_same_textures(Ptr<tes::TES>, Ptr, u32) -> Ptr),
+        entry!(0x0045_7be0, tes_p2::tes_init_models_to_load(Ptr<tes::TES>, u32)),
+        entry!(0x0045_7d70, tes_p2::fn_00457d70(Ptr<tes::TES>, u8, Ptr, u8) -> bool),
+        entry!(0x0045_7ff0, tes_p2::fn_00457ff0(Ptr)),
+        entry!(0x0045_8010, tes_p2::fn_00458010(Ptr)),
+        entry!(0x0045_8030, tes_p2::fn_00458030() -> u32),
+        entry!(0x0045_8060, tes_p2::fn_00458060(u8)),
+        entry!(0x0045_8080, tes_p2::fn_00458080(Ptr, u32, u8)),
+        entry!(0x0045_80e0, tes_p2::fn_004580e0() -> bool),
+        entry!(0x0045_8110, tes_p2::fn_00458110(Ptr, u32) -> bool),
+        entry!(0x0045_8140, tes_p2::fn_00458140() -> bool),
+        entry!(0x0045_8180, tes_p2::fn_00458180(Ptr)),
+        entry!(0x0045_81c0, tes_p2::fn_004581c0(u8)),
+        entry!(0x0045_81e0, tes_p2::fn_004581e0(u32, u32) -> u32),
+        entry!(0x0045_8200, tes_p2::tes_set_world_space(Ptr<tes::TES>, Ptr)),
+        entry!(0x0045_83f0, tes_p2::fn_004583f0(u8)),
+        entry!(0x0045_8400, tes_p2::fn_00458400(Ptr) -> u32),
+        entry!(0x0045_8420, tes_p2::tes_pick(Ptr<tes::TES>, Ptr) -> u32),
+        entry!(0x0045_8440, tes_p2::tes_pick_ov2(Ptr<tes::TES>, Ptr, u8) -> u32),
+        entry!(0x0045_84d0, tes_p2::tes_pick_ni(Ptr<tes::TES>, Ptr) -> u32),
+        entry!(0x0045_85f0, tes_p2::fn_004585f0(Ptr, Ptr) -> Ptr),
+        entry!(0x0045_8620, tes_p2::fn_00458620(Ptr, Ptr) -> Ptr),
+        entry!(0x0045_86d0, tes_p2::fn_004586d0(Ptr) -> f32),
+        entry!(0x0045_8700, tes_p2::fn_00458700(Ptr, Ptr, i32) -> Ptr),
+        entry!(0x0045_87d0, tes_p2::fn_004587d0(f32) -> f32),
+        entry!(0x0045_87f0, tes_p2::fn_004587f0(Ptr, Ptr) -> Ptr),
+        entry!(0x0045_8820, tes_p2::fn_00458820(Ptr) -> Ptr),
+        entry!(0x0045_8840, tes_p2::bhk_pick_data_calc_to(Ptr)),
+        entry!(0x0045_8880, tes_p2::fn_00458880(Ptr, Ptr, Ptr)),
+        entry!(0x0045_88d0, tes_p2::fn_004588d0(Ptr) -> bool),
+        entry!(0x0045_8900, tes_p2::fn_00458900(Ptr, Ptr, f32) -> bool),
+        entry!(0x0045_8990, tes_p2::fn_00458990(Ptr, u32) -> bool),
+        entry!(0x0045_89c0, tes_p2::fn_004589c0(Ptr, f32)),
+        entry!(0x0045_8a10, tes_p2::fn_00458a10(Ptr, Ptr, Ptr)),
+        entry!(0x0045_8a60, tes_p2::fn_00458a60(Ptr, Ptr, Ptr) -> Ptr),
+        entry!(0x0045_8ad0, tes_p2::fn_00458ad0(Ptr, Ptr)),
+        entry!(0x0045_8b30, tes_p2::fn_00458b30(Ptr, u8)),
+        entry!(0x0045_8b50, tes_p2::fn_00458b50(Ptr) -> u32),
+        entry!(0x0045_8b70, tes_p2::tes_get_map_name_for_location(Ptr<tes::TES>, u32, u32, u32, u32, Ptr) -> u32),
+        entry!(0x0045_8e20, tes_p2::tes_add_temp_debug_object(Ptr<tes::TES>, Ptr, f32)),
+        entry!(0x0045_8ef0, tes_p2::fn_00458ef0(Ptr, f32) -> Ptr),
+        entry!(0x0045_8f20, tes_p2::bs_temp_node_get_rtti(Ptr) -> Ptr),
+        entry!(0x0045_8f30, tes_p2::bs_temp_node_scalar_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x0045_8f70, tes_p2::fn_00458f70(Ptr)),
+        entry!(0x0045_8f90, tes_p2::fn_00458f90(Ptr<tes::TES>)),
+        entry!(0x0045_9000, tes_p2::fn_00459000(Ptr<tes::TES>, u32) -> u16),
+        entry!(0x0045_9060, tes_p2::fn_00459060(Ptr<tes::TES>, u32, i16)),
+        entry!(0x0045_9100, tes_p2::fn_00459100(Ptr<tes::TES>) -> u16),
+        entry!(0x0045_9230, tes_p2::tes_save_game(Ptr<tes::TES>)),
+        entry!(0x0045_9470, tes_p2::fn_00459470(Ptr<tes::TES>, u32) -> u32),
+        entry!(0x0045_9490, tes_p2::tes_save_game_ov2(Ptr<tes::TES>, Ptr)),
+        entry!(0x0045_95e0, tes_p2::tes_load_game(Ptr<tes::TES>, Ptr)),
+        entry!(0x0045_9750, tes_p2::fn_00459750(Ptr<tes::TES>)),
+        entry!(0x0045_9840, tes_p2::fn_00459840(Ptr<tes::TES>)),
+        entry!(0x0045_9870, tes_p2::tes_create_furniture_list(Ptr<tes::TES>)),
+        entry!(0x0045_9920, tes_p2::fn_00459920(Ptr<tes::TES>)),
+        entry!(0x0045_9a00, tes_p2::fn_00459a00(Ptr<tes::TES>)),
+        entry!(0x0045_9ae0, tes_p2::tes_run_cell_test(Ptr<tes::TES>, u32)),
+        entry!(0x0045_9d20, tes_p2::tes_test_cell(Ptr<tes::TES>, Ptr, u32, u32)),
+        entry!(0x0045_9f10, tes_p2::tes_preload_addon_nodes(Ptr<tes::TES>)),
+        entry!(0x0045_a120, tes_p2::fn_0045a120(Ptr) -> u32),
+        entry!(0x0045_a140, tes_p2::fn_0045a140(Ptr, u16)),
+        entry!(0x0045_a160, tes_p2::fn_0045a160(Ptr, Ptr)),
+        entry!(0x0045_a190, tes_p2::fn_0045a190() -> u32),
+        entry!(0x0045_a1a0, tes_p2::fn_0045a1a0(Ptr) -> u16),
+        entry!(0x0045_a1c0, tes_p2::fn_0045a1c0(Ptr<tes::TES>)),
+        entry!(0x0045_a1e0, tes_p2::tes_preload_forms(Ptr<tes::TES>)),
+        entry!(0x0045_a330, tes_p2::fn_0045a330(Ptr) -> u32),
+        entry!(0x0045_a350, tes_p2::fn_0045a350(Ptr<tes::TES>)),
+        entry!(0x0045_a370, tes_p2::fn_0045a370(Ptr<tes::TES>)),
+        entry!(0x0045_a520, tes_p2::fn_0045a520(Ptr<tes::TES>)),
+        entry!(0x0045_a5e0, tes_p2::fn_0045a5e0(Ptr, u32)),
+        entry!(0x0045_a600, tes_p2::fn_0045a600(Ptr<tes::TES>)),
+        entry!(0x0045_a730, tes_p2::fn_0045a730(Ptr) -> u32),
+        entry!(0x0045_a750, tes_p2::tes_setup_temporary_particle_cache(Ptr<tes::TES>)),
+        entry!(0x0045_a9a0, tes_p2::tes_add_temporary_particle_object_to_cache(Ptr<tes::TES>, u32)),
+        entry!(0x0045_ab30, tes_p2::fn_0045ab30(Ptr) -> Ptr),
+        entry!(0x0045_aba0, tes_p2::tes_get_unused_cached_particle_object(Ptr<tes::TES>, u32, u32) -> u32),
+        entry!(0x0045_ac80, tes_p2::fn_0045ac80(Ptr<tes::TES>)),
+        entry!(0x0045_ae20, tes_p2::fn_0045ae20(Ptr, u32) -> Ptr),
+        entry!(0x0045_ae50, tes_p2::fn_0045ae50(Ptr)),
+        entry!(0x0045_aee0, tes_p2::fn_0045aee0(Ptr<tes::TES>, u8)),
+        entry!(0x0045_af00, tes_p2::tes_get_nav_mesh_info_map(Ptr<tes::TES>) -> Ptr),
+        entry!(0x0045_afb0, tes_p2::tes_set_nav_mesh_info_map(Ptr<tes::TES>, Ptr)),
+        entry!(0x0045_b020, tes_p2::fn_0045b020()),
+        entry!(0x0045_b050, tes_p2::fn_0045b050()),
+        entry!(0x0045_bc40, tes_p2::fn_0045bc40(Ptr, u32)),
+        entry!(0x0045_bc60, tes_p2::fn_0045bc60(Ptr)),
+        entry!(0x0045_c4a0, tes_p2::fn_0045c4a0(Ptr)),
+        entry!(0x0045_c4c0, tes_p2::fn_0045c4c0(Ptr) -> u32),
+        entry!(0x0045_c4e0, tes_p2::fn_0045c4e0(Ptr, u32)),
+        entry!(0x0045_c520, tes_p2::fn_0045c520(Ptr)),
+        entry!(0x0045_c570, tes_p2::fn_0045c570(Ptr, u32)),
+        entry!(0x0045_c5f0, tes_p2::fn_0045c5f0(Ptr, u32) -> Ptr),
+        entry!(0x0045_c620, tes_p2::ni_frustum_planes_ni_frustum_planes(Ptr) -> Ptr),
+        entry!(0x0045_c650, tes_p2::fn_0045c650(Ptr) -> Ptr),
+        entry!(0x0045_c680, tes_p2::tes_ranged_node_visibility_changed_cb(u32, u8)),
+        entry!(0x0045_c6b0, tes_p2::fn_0045c6b0(Ptr) -> u32),
+        entry!(0x0045_cac0, tes_p2::tes_init_distant_texture_blending(Ptr<tes::TES>)),
+        entry!(0x0053_3120, tesland::tes_object_land_tes_object_land(u32) -> u32),
+        entry!(0x0053_31f0, tesland::fn_005331f0(u32) -> u32),
+        entry!(0x0053_3210, tesland::tes_object_land_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0053_3240, tesland::fn_00533240(u32) -> u32),
+        entry!(0x0053_3260, tesland::tes_object_land_destructor(u32)),
+        entry!(0x0053_3420, tesland::tes_object_land_initialize_statics()),
+        entry!(0x0053_3f40, tesland::fn_00533f40(u32, u32)),
+        entry!(0x0053_3fb0, tesland::fn_00533fb0(u32, u16)),
+        entry!(0x0053_3fd0, tesland::fn_00533fd0(u32) -> i32),
+        entry!(0x0053_4010, tesland::fn_00534010(u32) -> i32),
+        entry!(0x0053_4050, tesland::fn_00534050(u32) -> f64),
+        entry!(0x0053_4080, tesland::fn_00534080(u32) -> f64),
+        entry!(0x0053_40b0, tesland::fn_005340b0(u32) -> u32),
+        entry!(0x0053_40e0, tesland::tes_object_land_set_cell(u32, u32)),
+        entry!(0x0053_4140, tesland::fn_00534140(u32) -> bool),
+        entry!(0x0053_4160, tesland::fn_00534160(u32, bool)),
+        entry!(0x0053_41a0, tesland::fn_005341a0(u32, bool)),
+        entry!(0x0053_41e0, tesland::fn_005341e0(u32) -> bool),
+        entry!(0x0053_4200, tesland::fn_00534200(u32, bool)),
+        entry!(0x0053_4240, tesland::fn_00534240(u32, u32, i32, u32)),
+        entry!(0x0053_4390, tesland::fn_00534390(u32, u32, i32, u32)),
+        entry!(0x0053_4550, tesland::fn_00534550(u32) -> u32),
+        entry!(0x0053_4570, tesland::fn_00534570(u32, i32, u32)),
+        entry!(0x0053_45c0, tesland::fn_005345c0(u32, u32, i32, u32)),
+        entry!(0x0053_4780, tesland::fn_00534780(u32, i32, u32)),
+        entry!(0x0053_4880, tesland::fn_00534880(u32, u32, u32) -> u32),
+        entry!(0x0053_48c0, tesland::fn_005348c0(u32, u32)),
+        entry!(0x0053_4ad0, tesland::tes_object_land_load(u32, u32) -> bool),
+        entry!(0x0053_5a60, tesland::fn_00535a60(u32)),
+        entry!(0x0053_5aa0, tesland::fn_00535aa0(u32)),
+        entry!(0x0053_5ae0, tesland::fn_00535ae0()),
+        entry!(0x0053_5af0, tesland::fn_00535af0(u32, i32) -> u32),
+        entry!(0x0053_5b30, tesland::tes_object_land_get_world_offset_for_block(u32, u32, u32) -> u32),
+        entry!(0x0053_5b90, tesland::tes_object_land_load_vertices(u32, bool) -> bool),
+        entry!(0x0053_5d00, tesland::tes_object_land_load_vertices_into_arrays(u32) -> bool),
+        entry!(0x0053_6d80, tesland::tes_object_land_un_load_vertices(u32) -> bool),
+        entry!(0x0053_7100, tesland::fn_00537100(u32, u32) -> u32),
+        entry!(0x0053_7130, tesland::fn_00537130(u32)),
+        entry!(0x0053_71b0, tesland::tes_object_land_make_land_tri_strips(u32, u8) -> u32),
+        entry!(0x0053_74f0, tesland::fn_005374f0(u32)),
+        entry!(0x0053_7b10, tesland::fn_00537b10(u32) -> u32),
+        entry!(0x0053_7b30, tesland::fn_00537b30(u32) -> u32),
+        entry!(0x0053_7b50, tesland::fn_00537b50(u32) -> bool),
+        entry!(0x0053_7b80, tesland::fn_00537b80(u32) -> u32),
+        entry!(0x0053_7bb0, tesland::fn_00537bb0(u32) -> u32),
+        entry!(0x0053_7bd0, tesland::fn_00537bd0(u32) -> u32),
+        entry!(0x0053_7bf0, tesland::ni_additional_geometry_data_ni_additional_geometry_data(u32, u16) -> u32),
+        entry!(0x0053_7ca0, tesland::ni_additional_geometry_data_get_rtti()),
+        entry!(0x0053_7cb0, tesland::ni_additional_geometry_data_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0053_7ce0, tesland::fn_00537ce0(u32)),
+        entry!(0x0053_7d00, tesland::bs_packed_additional_geometry_data_get_rtti()),
+        entry!(0x0053_7d10, tesland::bs_packed_additional_geometry_data_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0053_7d40, tesland::fn_00537d40(u32)),
+        entry!(0x0053_7eb0, tesland::fn_00537eb0(u32)),
+        entry!(0x0053_8110, tesland::tes_object_land_save(u32)),
+        entry!(0x0053_8c00, tesland::fn_00538c00(u32, u32, u32, u32) -> bool),
+        entry!(0x0053_8d70, tesland::fn_00538d70(u32) -> u32),
+        entry!(0x0053_8e10, tesland::fn_00538e10(u32)),
+        entry!(0x0053_8e30, tesland::fn_00538e30(u32)),
+        entry!(0x0053_8e50, tesland::hk_base_object_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0053_8e80, tesland::fn_00538e80(u32, u32) -> u32),
+        entry!(0x0053_8eb0, tesland::fn_00538eb0(u32)),
+        entry!(0x0053_8ef0, tesland::fn_00538ef0(u32) -> u32),
+        entry!(0x0053_8f20, tesland::fn_00538f20(u32) -> u32),
+        entry!(0x0053_8f40, tesland::fn_00538f40(u32)),
+        entry!(0x0053_8f80, tesland::hkp_mopp_code_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0053_8fb0, tesland::fn_00538fb0(u32)),
+        entry!(0x0053_9010, tesland::fn_00539010(u32, u8)),
+        entry!(0x0053_9060, tesland::fn_00539060(u32, u32) -> u8),
+        entry!(0x0053_91d0, tesland::fn_005391d0(u32, u32) -> u8),
+        entry!(0x0053_9280, tesland::fn_00539280(u32, u32, u8, u8) -> u8),
+        entry!(0x0053_9360, tesland::fn_00539360(u32, u32, u32)),
+        entry!(0x0053_9460, tesland::fn_00539460(u32) -> bool),
+        entry!(0x0053_94a0, tesland::fn_005394a0(u32) -> bool),
+        entry!(0x0053_94c0, tesland::fn_005394c0(u32, bool)),
+        entry!(0x0053_9500, tesland::fn_00539500(u32, u32) -> bool),
     ];
     all.extend(refr_members::funcs());
     all.extend(load_3d::funcs());
@@ -189,6 +457,17 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     all.extend(refr_lifecycle::funcs());
     all.extend(refr_animation::funcs());
     all.extend(refr_ownership::funcs());
+    all.extend(destroy::funcs());
+    all.extend(fields::funcs());
+    all.extend(lifecycle::funcs());
+    all.extend(methods::funcs());
+    all.extend(operations::funcs());
+    all.extend(components::funcs());
+    all.extend(records::funcs());
+    all.extend(reference_lifecycle::funcs());
+    all.extend(reference_streams::funcs());
+    all.extend(reference_updates::funcs());
+    all.extend(reference_queries::funcs());
     all
 }
 
@@ -196,14 +475,11 @@ fn funcs() -> Vec<(u32, AbiFn)> {
 const CELL_LOAD_3D: u32 = 0x0054_5cf0;
 /// The cell's scripts' run (`(cell, 0, 0)`).
 const CELL_RUN_SCRIPTS: u32 = 0x0054_c740;
-/// The `TES` object (a global) and its test of the cell (`(tes, cell)`).
+/// The global `TES` pointer.
 const TES_POINTER: u32 = 0x011d_ea10;
-const TES_CELL_TEST: u32 = 0x0045_3490;
 /// The three-float vector constructor and the call that sets the cell 3D's translation from it.
 const VECTOR3_CONSTRUCT: u32 = 0x0043_d410;
 const NODE_SET_LOCAL_TRANSLATE: u32 = 0x00a5_9c60;
-/// The pass the accepted cell runs instead (`0054bc10`).
-const CELL_ACCEPTED_PASS: u32 = 0x0054_bc10;
 /// The cell's reference lock.
 const CELL_LOCK_ENTER: u32 = 0x0054_1ac0;
 const CELL_LOCK_LEAVE: u32 = 0x0054_1ae0;
@@ -232,9 +508,6 @@ const SLOT_GET_3D: u32 = 0x1d0;
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const RTTI_REFERENCE: u32 = 0x0118_41cc;
 const RTTI_ACTOR_LIKE: u32 = 0x0118_46d4;
-/// `ProcessLists::RemoveActorFromTempChangeList` (Xbox PDB) on the process lists (a global's
-/// address, passed as the word).
-const PROCESS_LISTS_REMOVE_ACTOR: u32 = 0x0096_f400;
 const PROCESS_LISTS: u32 = 0x011e_0e80;
 /// `ModelLoader::QueueReference` (Xbox PDB), `(loader, reference, priority, 0)`, on the model
 /// loader (a global).
@@ -247,10 +520,7 @@ const CELL_ATTACH_REFERENCE_3D: u32 = 0x0054_8880;
 /// The base form type whose flag `0x40000000` (the word at +0x48, `00452440` through `00452460` and
 /// `00624700`) keeps its reference's 3D from being attached here.
 const FORM_TYPE_23: u8 = 0x23;
-const FORM_FLAGS_48: u32 = 0x48;
-const FORM_FLAG_NO_ATTACH: u32 = 0x4000_0000;
-/// The step for a cell loaded with the flag set, and the cell's state (`cCellState = 6`).
-const CELL_AFTER_ATTACH: u32 = 0x0055_35f0;
+/// The cell's state (`cCellState = 6`).
 const CELL_SET_STATE: u32 = 0x0045_12a0;
 /// `Script::InitActionList`'s callees: the extra list's `ScriptLocals` (`00418830`), the script run
 /// manager's instance and its `InitActionList` (`(manager, master script, reference, locals)`).
@@ -355,14 +625,26 @@ pub fn references_after_load(e: &mut Engine, this: u32, flag: u8) {
         cell_file::restore_leveled_bases(e, this, u32::from(scripts))
     );
     let tes = e.global::<u32>(TES_POINTER);
-    if e.call(TES_CELL_TEST, &args![tes, this]).bool() {
+    if typed_call!(
+        game_update::FAMILY,
+        0x0045_3490,
+        game_update::tes_buffers::contains(e, tes, this)
+    ) != 0
+    {
         if node_3d != 0 {
             e.with_stack(12, |e, vector| {
                 e.call(VECTOR3_CONSTRUCT, &args![vector, 0.0f32, 0u32, 0u32]);
                 e.call(NODE_SET_LOCAL_TRANSLATE, &args![node_3d, vector]);
             });
         }
-        e.call(CELL_ACCEPTED_PASS, &args![this]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_bc10,
+            crate::cell_refs::reference_queries::tesobjectcell_invoke_reference_prepare_56_f700(
+                e,
+                crate::word_as(this)
+            )
+        );
     } else {
         e.call(CELL_LOCK_ENTER, &args![this]);
         let tes = e.global::<u32>(TES_POINTER);
@@ -395,7 +677,14 @@ pub fn references_after_load(e: &mut Engine, this: u32, flag: u8) {
         e.call(CELL_LOCK_LEAVE, &args![this]);
     }
     if flag != 0 {
-        e.call(CELL_AFTER_ATTACH, &args![this]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_35f0,
+            crate::cell_refs::reference_queries::tesobjectcell_update_cell_havok_world(
+                e,
+                crate::word_as(this)
+            )
+        );
     }
     e.call(CELL_SET_STATE, &args![this, 6u32]);
 }
@@ -435,7 +724,15 @@ fn bring_up(e: &mut Engine, cell: u32, item: u32, priority: u32) {
             .u32();
         if actor != 0 {
             e.vcall(actor, SLOT_ACTOR_STEP, &args![]);
-            e.call(PROCESS_LISTS_REMOVE_ACTOR, &args![PROCESS_LISTS, actor]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0096_f400,
+                crate::ai::process_lists::remove_actor_from_temp_change_list(
+                    e,
+                    crate::word_as(PROCESS_LISTS),
+                    crate::word_as(actor)
+                )
+            );
         }
     } else if kind_test(e, item) {
         e.vcall(item, SLOT_KIND_STEP, &args![]);
@@ -450,7 +747,7 @@ fn bring_up(e: &mut Engine, cell: u32, item: u32, priority: u32) {
         let base = base_form(e, item);
         if e.mem.u8(base.wrapping_add(4)) == FORM_TYPE_23 {
             let base = base_form(e, item);
-            if e.mem.u32(base.wrapping_add(FORM_FLAGS_48)) & FORM_FLAG_NO_ATTACH != 0 {
+            if base_is_cell_water(e, base) {
                 attach = false;
             }
         }
@@ -487,7 +784,7 @@ pub fn init_action_list(e: &mut Engine, reference: u32, list: u32) {
 /// A reference class's slot 0x224 (`TESObjectREFR`'s, `thiscall(this)`): whether the reference's
 /// own form type (the byte at +4, `00401170`) is in `0x3d..=0x40` or is `0x69`.
 pub fn kind_3d_to_40_or_69(e: &mut Engine, this: u32) -> bool {
-    let kind = e.mem.u8(this.wrapping_add(4));
+    let kind = scene::form_type(e, this);
     (0x3d..=0x40).contains(&kind) || kind == 0x69
 }
 
@@ -496,4 +793,20 @@ pub fn kind_3d_to_40_or_69(e: &mut Engine, this: u32) -> bool {
 /// classes (`Actor`, `Character`, `Creature`, `PlayerCharacter`), among others.
 pub fn answers_true(_e: &mut Engine, _this: u32) -> bool {
     true
+}
+
+fn base_is_cell_water(e: &mut Engine, base: u32) -> bool {
+    typed_call!(
+        game_update::FAMILY,
+        0x0045_2440,
+        game_update::tes_cells::is_cell_water(e, base)
+    )
+}
+
+pub(crate) fn cell_state(e: &mut Engine, cell: u32) -> u8 {
+    typed_call!(
+        FAMILY,
+        0x0045_0fd0,
+        fields::tes_read_u8_at_26(e, Ptr::new(cell))
+    )
 }

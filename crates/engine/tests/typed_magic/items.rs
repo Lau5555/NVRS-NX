@@ -77,6 +77,9 @@ const FORMS_BY_ADDRESS: [u32; 7] = [
     0x0048_61f0, // TESForm::LoadData
 ];
 
+/// The form flag 8 test (`dispatch`), stood in for below.
+const FORM_FLAG_TEST: &[u32] = &[0x0040_13e0];
+
 /// The chunk tags of the alchemy item's load, and one it ignores.
 const TAGS: &[u32] = &[
     0x4c44_4f4d, // MODL
@@ -102,6 +105,8 @@ fn nothing(_: &mut Engine, _: &[u32]) -> Ret {
 
 /// The world: the answers, the vtable, the globals and every double.
 fn world(e: &mut Engine) {
+    // The archetype getter is native now: a null setting reads the word at 0x98.
+    e.mem.map(0, 0x1000);
     e.mem.map(ANSWERS, 0x1000);
     e.mem.map(SEEN, 0x1000);
     e.mem.map(VTABLE, 0x1000);
@@ -120,10 +125,6 @@ fn world(e: &mut Engine) {
         e.mem.set_u32(a[0] + 4, 0xb0b0_0001);
         ret(a[0])
     });
-    e.register(0x0040_2d00, |e, a| {
-        e.mem.set_u32(a[0] + 4, 0x2d00_0001);
-        ret(a[0])
-    });
     // The components' saves, inits and chunk loads, the form's save and load, the log line.
     for callee in [
         0x0048_a520,
@@ -137,14 +138,12 @@ fn world(e: &mut Engine) {
         0x0048_cd90,
         0x0047_8be0,
         0x0048_aa80,
-        0x0040_c9d0,
         0x0047_b6a0,
         0x0048_92d0,
         0x0048_e3d0,
         0x0047_a290,
         0x0047_81e0,
         0x0048_61f0,
-        0x005b_5e40,
     ] {
         e.register(callee, nothing);
     }
@@ -158,13 +157,6 @@ fn world(e: &mut Engine) {
     });
     // The byte order and the swaps (the data block's words, one word).
     e.register(0x0040_1500, |e, _| ret(u32::from(e.mem.u8(SAVE_SWAPS))));
-    e.register(0x0040_3720, |e, a| {
-        for offset in [0, 8, 0xc, 0x10] {
-            let word = e.mem.u32(a[0] + offset);
-            e.mem.set_u32(a[0] + offset, word.swap_bytes());
-        }
-        nothing(e, a)
-    });
     e.register(0x0050_3210, |e, a| {
         let word = e.mem.u32(a[0]);
         e.mem.set_u32(a[0], word.swap_bytes());
@@ -218,17 +210,15 @@ fn world(e: &mut Engine) {
         e.mem.set_u32(a[0] + 4, a[1]);
         nothing(e, a)
     });
-    // The effect list's cost: a setting's flags (its word at +4), an item's cost (its float at
-    // +8), the rounding of the total (plus a quarter).
+    // The effect list's cost: a setting's flags (its word at +4) and the rounding of the total
+    // (plus a quarter). The items' `GetCost` (`00403f80`) runs natively and floors each cost.
     e.register(0x0040_3e60, |e, a| {
         ret(u32::from(e.mem.u32(a[0] + 4) & a[1] != 0))
-    });
-    e.register(0x0040_3f80, |e, a| {
-        st0(f64::from(f32::from_bits(e.mem.u32(a[0] + 8))))
     });
     e.register(0x0040_4040, |_, a| {
         st0(f64::from(f32::from_bits(a[0])) + 0.25)
     });
+    super::item_cost_calls(e);
     // The water list and its `contains`.
     e.register(0x0048_3a00, |e, _| ret(e.mem.u32(WATER_LIST)));
     e.register(0x005f_65d0, |e, a| {
@@ -237,13 +227,6 @@ fn world(e: &mut Engine) {
     });
     // The archetypes: a setting's (its word at +0x98, the case's for none), the creation and the
     // new effect's source (its word at +4).
-    e.register(0x0081_0fd0, |e, a| {
-        ret(if a[0] == 0 {
-            e.mem.u32(NULL_ARCHETYPE)
-        } else {
-            e.mem.u32(a[0] + 0x98)
-        })
-    });
     e.register(CREATE, |e, a| {
         e.mem.set_u32(SEEN + 0x200, a[0] ^ a[1] ^ a[2]);
         ret(e.mem.u32(CREATED))
@@ -328,6 +311,8 @@ impl Items for Diff {
             .family(&scripts::SCRIPTS)
             .family(&scene::SCENE)
             .goes_by_address(&FORMS_BY_ADDRESS)
+            .goes_by_address(FORM_FLAG_TEST)
+            .goes_by_address(&super::ITEM_COST_CALLS)
     }
 }
 
@@ -367,6 +352,8 @@ fn magic_alchemy_item_new() {
     // Two blocks at different places.
     Diff::new(entry!(0x0040_2b40, alchemy_item::new(u32) -> u32))
         .items()
+        .goes_by_address(&[0x0096_a2d0])
+        .goes_by_address(&[0x0040_2d30])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, c| {
             world(e);
@@ -382,12 +369,16 @@ fn magic_alchemy_item_new() {
 fn magic_alchemy_item_save_components() {
     Diff::new(entry!(0x0040_2f10, alchemy_item::save_components(u32)))
         .items()
+        .goes_by_address(&[0x0047_9350])
+        .goes_by_address(&[0x0047_a240, 0x0047_b560, 0x0048_e370])
+        .goes_by_address(&[0x0047_a240, 0x0047_b560, 0x0048_e370])
         .inputs(&[Input::Of(&[0, 0x100])])
         .setup(|e, c| {
             world(e);
             let object = alchemy(e, 3, 0, 0, 0);
             vec![object + 0x30 + c.word(0)]
         })
+        .goes_by_address(&[0x0048_a520])
         .run()
         .assert_same();
 }
@@ -397,6 +388,7 @@ fn magic_alchemy_item_save_data() {
     // An addiction item or none, a consumption sound or none, the save byte-swapped or not.
     Diff::new(entry!(0x0040_2f90, alchemy_item::save_data(u32)))
         .items()
+        .goes_by_address(&[0x0040_1500, 0x009a_cce0])
         .inputs(&[Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, c| {
             world(e);
@@ -491,6 +483,9 @@ fn magic_alchemy_item_init_item() {
         alchemy_item::init_item(Ptr<AlchemyItem>)
     ))
     .items()
+    .goes_by_address(&[0x009a_cce0])
+    .goes_by_address(&[0x0048_4ab0])
+    .goes_by_address(&[0x0048_4ab0])
     .inputs(&[
         Input::Flag,
         Input::Of(&[0, 1, 2]),
@@ -512,6 +507,7 @@ fn magic_alchemy_item_init_item() {
         e.mem.set_u32(FILE, c.word(4) * 0x0300_0800);
         vec![object]
     })
+    .goes_by_address(&[0x0048_cd90])
     .run()
     .assert_same();
 }
@@ -524,6 +520,10 @@ fn magic_alchemy_item_load_chunk() {
         alchemy_item::load_chunk(u32, Ptr<TESFile>, u32)
     ))
     .items()
+    .goes_by_address(&[0x006e_cd40])
+    .goes_by_address(&[super::CHUNK_SIZE])
+    .goes_by_address(&[0x0047_a290])
+    .goes_by_address(&[0x0047_27f0])
     .inputs(&[Input::Of(TAGS), Input::Of(&[0, 0x21, 0x40])])
     .setup(|e, c| {
         world(e);
@@ -532,6 +532,7 @@ fn magic_alchemy_item_load_chunk() {
         let file = file(e, 4, c.word(1));
         vec![object + 0x30, file, c.word(0)]
     })
+    .goes_by_address(&[0x0048_cd90])
     .run()
     .assert_same();
 }
@@ -556,6 +557,8 @@ fn magic_alchemy_item_load_chunk_of_a_null_object() {
         alchemy_item::load_chunk(u32, Ptr<TESFile>, u32)
     ))
     .items()
+    .goes_by_address(&[super::CHUNK_SIZE])
+    .goes_by_address(&[0x0047_a290])
     .inputs(&[Input::Of(COMPONENT_TAGS)])
     .setup(|e, c| {
         world(e);
@@ -623,14 +626,15 @@ fn magic_alchemy_item_copy_data() {
 }
 
 /// The effect items of a list's shape: 0 none, 1 one, 2 two with the second flagged `0x400000`,
-/// 3 two whose costs sum below zero. Each item's cost float at +8 and setting at +0x14, each
-/// setting's flags at +4.
+/// 3 two whose raw costs sum below zero (the second computed again). Each item's setting at +0x14
+/// and raw cost at +0x18, each setting's flags at +4.
 fn effect_list(e: &mut Engine, list: u32, shape: u32) {
     let item = |e: &mut Engine, cost: f32, flags: u32| {
+        const RAW_COST: u32 = 0x18;
         let setting = e.mem.alloc(0x10);
         e.mem.set_u32(setting + 4, flags);
         let item = e.mem.alloc(0x20);
-        e.mem.set_f32(item + 8, cost);
+        e.mem.set_f32(item + RAW_COST, cost);
         e.mem.set_u32(item + 0x14, setting);
         item
     };
@@ -650,6 +654,7 @@ fn magic_alchemy_item_cost() {
     // the effect list's shapes.
     Diff::new(entry!(0x0040_3660, alchemy_item::cost(u32, u32) -> f64))
         .items()
+        .goes_by_address(&[super::SETTING_FLAG, 0x0040_4040])
         .inputs(&[
             Input::Of(&[1, 0, 2, 3]),
             Input::Of(&[0, 0xffff_fff9, 0x7fff_ffff, 0x8000_0000, 0x0100_0001]),
@@ -684,6 +689,7 @@ fn magic_alchemy_item_is_water() {
             .set_u32(WATER_ITEM, if c.word(1) != 0 { object } else { list });
         vec![object]
     })
+    .goes_by_address(&[0x005f_65d0])
     .run()
     .assert_same();
 }
@@ -702,11 +708,15 @@ fn ingredient(e: &mut Engine) -> u32 {
 fn magic_ingredient_item_save_components() {
     Diff::new(entry!(0x0040_9c70, ingredient_item::save_components(u32)))
         .items()
+        .goes_by_address(&[0x0047_9350])
+        .goes_by_address(&[0x0048_e370])
+        .goes_by_address(&[0x0048_e370])
         .inputs(&[Input::Of(&[0, 0x100])])
         .setup(|e, c| {
             world(e);
             vec![ingredient(e) + 0x30 + c.word(0)]
         })
+        .goes_by_address(&[0x0048_a520])
         .run()
         .assert_same();
 }
@@ -716,6 +726,7 @@ fn magic_ingredient_item_save_data() {
     // The save byte-swapped or not.
     Diff::new(entry!(0x0040_9ce0, ingredient_item::save_data(u32)))
         .items()
+        .goes_by_address(&[0x0040_1500])
         .inputs(&[Input::Flag])
         .setup(|e, c| {
             world(e);
@@ -731,6 +742,8 @@ fn magic_ingredient_item_init_item() {
     // Flag 8 set or not.
     Diff::new(entry!(0x0040_9d40, ingredient_item::init_item(u32)))
         .items()
+        .goes_by_address(&[0x0048_4ab0])
+        .goes_by_address(&[0x0048_4ab0])
         .inputs(&[Input::Flag])
         .setup(|e, c| {
             world(e);
@@ -738,6 +751,7 @@ fn magic_ingredient_item_init_item() {
             e.mem.set_u32(object + 8, (c.word(0) * 8) | 0x20);
             vec![object]
         })
+        .goes_by_address(&[0x0048_cd90])
         .run()
         .assert_same();
 }
@@ -751,12 +765,15 @@ fn magic_effect_archetypes_activate() {
         effect_archetype::activate(u32, u32, u32, u32) -> u32
     ))
     .items()
+    .goes_by_address(&[0x0080_41c0])
+    .goes_by_address(&[0x0080_41c0])
     .inputs(&[Input::Flag, Input::Of(&[2, 3]), Input::Flag])
     .setup(|e, c| {
         world(e);
         let setting = e.mem.alloc(0x100);
         e.mem.set_u32(setting + 0x98, c.word(1));
         e.mem.set_u32(NULL_ARCHETYPE, c.word(1));
+        e.mem.set_u32(0x98, c.word(1));
         let effect = e.mem.alloc(0x20);
         e.mem.set_u32(effect + 0x14, setting);
         let made = e.mem.alloc(0x20);

@@ -22,14 +22,10 @@ use engine_core::{args, typed_call, Engine};
 const EDGE_TRIANGLE: u32 = 0x4;
 const HEIGHT_LOW: u32 = 0x0106_b9f0;
 const PATHING_LOCATION_SIZE: u32 = 0x28;
-const REQUEST_TARGET_RADIUS: u32 = 0x009b_0bd0;
-const REQUEST_BYTE_99: u32 = 0x0050_5c00;
-const REQUEST_FLOAT_8C: u32 = 0x0050_7e10;
 const SOLUTION_CURRENT_NODE: u32 = 0x006e_7970;
 const SOLUTION_CURRENT_NODE_COUNT: u32 = 0x008b_6800;
 const SOLUTION_FIRST_LOADED: u32 = 0x0096_11e0;
 const NODE_SET_POSITION: u32 = 0x006b_0570;
-const LOCATION_DESTRUCT: u32 = 0x004f_f7e0;
 const LOCATION_RESOLVE_NAVMESH_INFO: u32 = 0x006d_d6f0;
 const LOCATION_RESOLVE: u32 = 0x006d_e250;
 const LOCATION_GET_BEST_NAVMESH_INFO: u32 = 0x006d_d540;
@@ -220,17 +216,35 @@ pub fn build_detailed_path(
                     );
                     e.call(NODE_SET_POSITION, &args![near, f.at(-0x7c)]);
                 }
-                e.call(LOCATION_DESTRUCT, &args![far_copy]);
-                e.call(LOCATION_DESTRUCT, &args![near_copy]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x004f_f7e0,
+                    crate::forms::fields::write_save_game_vtable(e, crate::word_as(far_copy))
+                );
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x004f_f7e0,
+                    crate::forms::fields::write_save_game_vtable(e, crate::word_as(near_copy))
+                );
             }
         }
-        if built && e.call(REQUEST_BYTE_99, &args![req]).bool() {
+        if built
+            && (typed_call!(
+                crate::forms::FAMILY,
+                0x0050_5c00,
+                crate::forms::fields::read_u8_at_99(e, crate::word_as(req))
+            ) != 0)
+        {
             let last_loaded = typed_call!(
                 FAMILY,
                 0x0044_1110,
                 super::location::world_space(e, Ptr::<PathingLocation>::new(sol))
             );
-            let count = e.call(0x005a_4320, &args![sol]).u32();
+            let count = typed_call!(
+                crate::scripts::FAMILY,
+                0x005a_4320,
+                crate::scripts::conditions_p2::fn_005a4320(e, crate::word_as(sol))
+            );
             if last_loaded == count.wrapping_sub(1) {
                 let count = e.call(SOLUTION_CURRENT_NODE_COUNT, &args![sol]).u32();
                 let near = e
@@ -274,16 +288,35 @@ pub fn build_detailed_path(
                             0x0069_ef80,
                             super::search::request_radius(e, Ptr::new(req))
                         ) as f32;
-                        let value = e.call(REQUEST_FLOAT_8C, &args![req]).f32();
+                        let value = typed_call!(
+                            crate::forms::FAMILY,
+                            0x0050_7e10,
+                            crate::forms::fields::read_f32_at_8c(e, crate::word_as(req))
+                        );
                         e.call(
                             BUILD_LAST_TANGENT,
                             &[f.at(-0xe0), value.to_bits(), end_copy, radius.to_bits()],
                         );
                         e.call(NODE_SET_POSITION, &args![near, f.at(-0xe0)]);
-                        e.call(LOCATION_DESTRUCT, &args![end_copy]);
+                        typed_call!(
+                            crate::forms::FAMILY,
+                            0x004f_f7e0,
+                            crate::forms::fields::write_save_game_vtable(
+                                e,
+                                crate::word_as(end_copy)
+                            )
+                        );
                     }
-                    e.call(LOCATION_DESTRUCT, &args![far_copy]);
-                    e.call(LOCATION_DESTRUCT, &args![near_copy]);
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x004f_f7e0,
+                        crate::forms::fields::write_save_game_vtable(e, crate::word_as(far_copy))
+                    );
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x004f_f7e0,
+                        crate::forms::fields::write_save_game_vtable(e, crate::word_as(near_copy))
+                    );
                 }
             }
         }
@@ -573,10 +606,18 @@ pub fn segment_start_location(
                     .bool()
                 {
                     e.call(APPEND_LOCATION, &args![out, location]);
-                    e.call(LOCATION_DESTRUCT, &args![location]);
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x004f_f7e0,
+                        crate::forms::fields::write_save_game_vtable(e, crate::word_as(location))
+                    );
                     return 1;
                 }
-                e.call(LOCATION_DESTRUCT, &args![location]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x004f_f7e0,
+                    crate::forms::fields::write_save_game_vtable(e, crate::word_as(location))
+                );
             }
         }
         if !typed_call!(FAMILY, 0x006c_ac70, node_has_flag_2(e, node)) {
@@ -605,7 +646,11 @@ pub fn segment_end_location(
     with_frame(e, 0xd0, |e, f| {
         let sol = solution(e, this);
         let node = virtual_node(e, sol, index as u32);
-        let count = e.call(0x005a_4320, &args![sol]).u32();
+        let count = typed_call!(
+            crate::scripts::FAMILY,
+            0x005a_4320,
+            crate::scripts::conditions_p2::fn_005a4320(e, crate::word_as(sol))
+        );
         if index != count.wrapping_sub(1) as i32 {
             let next = virtual_node(e, sol, index.wrapping_add(1) as u32);
             let last_loaded = typed_call!(
@@ -644,10 +689,18 @@ pub fn segment_end_location(
                         super::location::assign(e, Ptr::new(node_loc), Ptr::new(location))
                     );
                     e.call(APPEND_LOCATION, &args![out, location]);
-                    e.call(LOCATION_DESTRUCT, &args![location]);
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x004f_f7e0,
+                        crate::forms::fields::write_save_game_vtable(e, crate::word_as(location))
+                    );
                     return 1;
                 }
-                e.call(LOCATION_DESTRUCT, &args![location]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x004f_f7e0,
+                    crate::forms::fields::write_save_game_vtable(e, crate::word_as(location))
+                );
             }
         }
         if !typed_call!(FAMILY, 0x006c_ac70, node_has_flag_2(e, node)) {
@@ -702,8 +755,16 @@ pub fn segment_end_location(
                         0x0059_5c80,
                         super::point::length_xy_squared(e, Ptr::new(f.at(-0x78)))
                     ));
-                    let first = e.call(REQUEST_TARGET_RADIUS, &args![req]).f64();
-                    let second = e.call(REQUEST_TARGET_RADIUS, &args![req]).f64();
+                    let first = f64::from(typed_call!(
+                        crate::ai::FAMILY,
+                        0x009b_0bd0,
+                        crate::ai::fields::explosion_read_f32_at_74(e, crate::word_as(req))
+                    ));
+                    let second = f64::from(typed_call!(
+                        crate::ai::FAMILY,
+                        0x009b_0bd0,
+                        crate::ai::fields::explosion_read_f32_at_74(e, crate::word_as(req))
+                    ));
                     let height = f64::from(e.mem.f32(f.at(-0x70)));
                     if second * first > planar
                         && height > e.global::<f64>(HEIGHT_LOW)
@@ -744,7 +805,11 @@ pub fn segment_end_location(
                             &[local, edge + EDGE_POINT, info, triangle],
                         );
                         e.call(APPEND_LOCATION, &args![out, local]);
-                        e.call(LOCATION_DESTRUCT, &args![local]);
+                        typed_call!(
+                            crate::forms::FAMILY,
+                            0x004f_f7e0,
+                            crate::forms::fields::write_save_game_vtable(e, crate::word_as(local))
+                        );
                         return 1;
                     }
                     edge_index += 1;
@@ -926,7 +991,11 @@ pub fn build_path_to_valid_nav_mesh_triangle(
             } else {
                 2
             };
-            e.call(LOCATION_DESTRUCT, &args![closest]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_f7e0,
+                crate::forms::fields::write_save_game_vtable(e, crate::word_as(closest))
+            );
             result
         }
     })
@@ -1109,8 +1178,16 @@ pub fn pull_end_onto_edge(
                 super::point::length_xy_squared(e, Ptr::new(offset))
             ));
             let req = request(e, this);
-            let first_radius = e.call(REQUEST_TARGET_RADIUS, &args![req]).f64();
-            let second_radius = e.call(REQUEST_TARGET_RADIUS, &args![req]).f64();
+            let first_radius = f64::from(typed_call!(
+                crate::ai::FAMILY,
+                0x009b_0bd0,
+                crate::ai::fields::explosion_read_f32_at_74(e, crate::word_as(req))
+            ));
+            let second_radius = f64::from(typed_call!(
+                crate::ai::FAMILY,
+                0x009b_0bd0,
+                crate::ai::fields::explosion_read_f32_at_74(e, crate::word_as(req))
+            ));
             if second_radius * first_radius > planar {
                 let offset = typed_call!(
                     FAMILY,
@@ -1184,7 +1261,11 @@ pub fn pull_end_onto_edge(
                             &[local, f.at(-0x4c), info, triangle],
                         );
                         e.call(APPEND_LOCATION, &args![out, local]);
-                        e.call(LOCATION_DESTRUCT, &args![local]);
+                        typed_call!(
+                            crate::forms::FAMILY,
+                            0x004f_f7e0,
+                            crate::forms::fields::write_save_game_vtable(e, crate::word_as(local))
+                        );
                         e.call(0x0042_fa40, &args![holder]);
                         return true;
                     }

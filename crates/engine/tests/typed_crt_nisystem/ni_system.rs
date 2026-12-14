@@ -157,6 +157,7 @@ fn swap_components() {
         stand_in(e, 0x00aa_1d60, 0x1d60, CONTROL);
         vec![TEXT, case.word(1), BUFFER, sizes.len() as u32]
     })
+    .goes_by_address(&[0x00aa_1d60])
     .run()
     .assert_same();
 }
@@ -653,6 +654,7 @@ fn message_box() {
 fn mem_stream_construct() {
     Diff::new(entry!(0x00aa_2ff0, ni_system::mem_stream_construct(Ptr) -> Ptr))
         .family(&CRT)
+        .goes_by_address(&[0x00aa_1d10])
         .inputs(&[Input::Of(&[0, 0x0571_3800])])
         .setup(|e, case| {
             world(e);
@@ -670,6 +672,7 @@ fn mem_stream_construct() {
             stand_in(e, 0x00aa_1070, 0x1070, CONTROL);
             vec![OBJECT]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }

@@ -284,7 +284,8 @@ pub fn fn_00717600(e: &mut Engine, this: Ptr<InterfaceManagerFields>) {
         let object = e.global::<u32>(0x011c_3f2c);
         if !e.call(0x0045_16b0, &args![object]).bool() {
             let menu_mode = e.get(this, InterfaceManagerFields::cMenuMode);
-            interface_manager_pre_load_main_menus(e, this);
+            e.inline_helper()
+                .call(0x0071_7660, &engine_core::args![this]);
             e.set(this, InterfaceManagerFields::cMenuMode, menu_mode);
             e.set(this, InterfaceManagerFields::bFirstChanceLoad, false);
         }
@@ -384,7 +385,7 @@ pub fn fn_00717820(e: &mut Engine) -> f64 {
 /// `00717890()` divided by the `float` `00715da0()` returns, rounded to
 /// `float`.
 pub fn interface_manager_get_menu_height(e: &mut Engine) -> f32 {
-    let height = fn_00717890(e);
+    let height = e.call(0x0071_7890, &[]).i32();
     let divisor = st0(e.call(0x0071_5da0, &args![]));
     (height as f64 / divisor) as f32
 }
@@ -435,8 +436,8 @@ pub fn interface_manager_is_current_rendered_menu_topmost(e: &mut Engine) -> boo
     {
         return false;
     }
-    if interface_manager_is_in_pipboy_menu(e) {
-        return interface_manager_is_pipboy_menu_topmost(e);
+    if e.call(0x0071_78a0, &[]).bool() {
+        return e.call(0x0071_7920, &[]).bool();
     }
     let state = e.call(GET_STATE_OBJECT, &args![1u32]).u32();
     if e.call(STATE_OBJECT_FLAG, &args![state]).bool() {
@@ -567,7 +568,7 @@ pub fn interface_manager_clear_menu_button(e: &mut Engine, button: i32) {
     }
     let object = e.global::<u32>(OBJECT_011DEA0C);
     let target = e.call(0x0087_7720, &args![object]).u32();
-    let mapped = fn_007189c0(e, button);
+    let mapped = e.call(0x0071_89c0, &engine_core::args![button]).i32();
     e.call(0x00a2_5560, &args![target, mapped]);
 }
 
@@ -778,7 +779,8 @@ pub fn interface_manager_enter_rendered_menu(
             let current = e.get(this, InterfaceManagerFields::pCurrentRenderedMenu);
             if current.addr() != named {
                 let current = e.get(this, InterfaceManagerFields::pCurrentRenderedMenu);
-                fn_007182b0(e, current.addr());
+                e.inline_helper()
+                    .call(0x0071_82b0, &engine_core::args![current.addr()]);
             }
         }
         e.set(this, InterfaceManagerFields::bIsInRenderedMenu, false);
@@ -855,7 +857,9 @@ pub fn tutorial_manager_update(e: &mut Engine, this: Ptr<TutorialManager>) {
                     .u32();
                 let shown = message != 0 && e.call(0x007e_8890, &args![message, 0u32]).bool() && {
                     let current = e.get(this, TutorialManager::eDisplayID);
-                    fn_007185e0(e, this, current)
+                    e.inline_helper()
+                        .call(0x0071_85e0, &args![this, current])
+                        .bool()
                 };
                 if !shown {
                     e.call(0x005b_5e40, &args![0x0106_f3b0u32]);
@@ -984,7 +988,10 @@ pub fn fn_007187a0(e: &mut Engine, this: Ptr<TutorialManager>, out: u32) {
             if index == TUTORIAL_MESSAGE_COUNT {
                 break;
             }
-            if fn_00718840(e, this, index) {
+            if e.inline_helper()
+                .call(0x0071_8840, &args![this, index])
+                .bool()
+            {
                 packed |= 1 << bit;
             }
         }
@@ -1025,7 +1032,10 @@ pub fn fn_00718890(e: &mut Engine, this: Ptr<TutorialManager>, bytes: u32) {
 /// `0095f530(object, flag, 1)`. `this` (the manager) is not used.
 pub fn fn_00718930(e: &mut Engine, _this: Ptr, flag: u8) {
     let object = e.global::<u32>(OBJECT_011DEA3C);
-    fn_00718960(e, Ptr::new(object), flag);
+    e.call(
+        0x0071_8960,
+        &engine_core::args![Ptr::<()>::new(object), flag],
+    );
     e.call(0x0095_f530, &args![object, u32::from(flag), 1u32]);
 }
 
@@ -1100,7 +1110,8 @@ pub fn system_color_manager_get_instance(e: &mut Engine) -> Ptr<SystemColorManag
     if e.global::<u32>(SYSTEM_COLOR_MANAGER_INSTANCE) == 0 {
         let block = e.call(OPERATOR_NEW, &args![0x10u32]).u32();
         let manager = if block != 0 {
-            system_color_manager_new(e, Ptr::new(block)).addr()
+            e.call(0x0071_8c90, &engine_core::args![Ptr::<()>::new(block)])
+                .u32()
         } else {
             0
         };
@@ -1117,7 +1128,10 @@ pub fn fn_00718bf0(e: &mut Engine) {
     e.call(0x0071_9010, &args![manager]);
     let manager = e.global::<u32>(SYSTEM_COLOR_MANAGER_INSTANCE);
     if manager != 0 {
-        fn_00718c40(e, Ptr::new(manager), 1);
+        e.call(
+            0x0071_8c40,
+            &engine_core::args![Ptr::<()>::new(manager), 1u32],
+        );
     }
     e.set_global(SYSTEM_COLOR_MANAGER_INSTANCE, 0u32);
 }
@@ -1131,7 +1145,7 @@ pub fn fn_00718c40(
     this: Ptr<SystemColorManager>,
     flags: u32,
 ) -> Ptr<SystemColorManager> {
-    fn_00718c70(e, this);
+    e.call(0x0071_8c70, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1157,12 +1171,46 @@ pub fn system_color_manager_new(
 ) -> Ptr<SystemColorManager> {
     e.call(0x0048_f200, &args![this]);
     e.set(this, SystemColorManager::iNextID, 1);
-    fn_00718db0(e, this, 0x0106_f404, 0xff, 0xb6, 0x42, 0x011d_8ad4, 1);
-    fn_00718ee0(e, this, 0x0106_f3fc, 0xff, 0x43, 0x2a, 2);
-    fn_00718ee0(e, this, 0x0102_93a8, 0x21, 0xe7, 0x79, 3);
-    fn_00718db0(e, this, 0x0101_fb30, 0xff, 0xb6, 0x42, 0x011d_8ae4, 4);
-    fn_00718ee0(e, this, 0x0106_f3f0, 0xff, 0xb6, 0x42, -1);
-    fn_00718ee0(e, this, 0x0106_f3e8, 0xff, 0xb6, 0x42, -1);
+    e.call(
+        0x0071_8db0,
+        &engine_core::args![
+            this,
+            0x0106_f404u32,
+            0xffu32,
+            0xb6u32,
+            0x42u32,
+            0x011d_8ad4u32,
+            1i32
+        ],
+    );
+    e.call(
+        0x0071_8ee0,
+        &engine_core::args![this, 0x0106_f3fcu32, 0xffu32, 0x43u32, 0x2au32, 2i32],
+    );
+    e.call(
+        0x0071_8ee0,
+        &engine_core::args![this, 0x0102_93a8u32, 0x21u32, 0xe7u32, 0x79u32, 3i32],
+    );
+    e.call(
+        0x0071_8db0,
+        &engine_core::args![
+            this,
+            0x0101_fb30u32,
+            0xffu32,
+            0xb6u32,
+            0x42u32,
+            0x011d_8ae4u32,
+            4i32
+        ],
+    );
+    e.call(
+        0x0071_8ee0,
+        &engine_core::args![this, 0x0106_f3f0u32, 0xffu32, 0xb6u32, 0x42u32, -1i32],
+    );
+    e.call(
+        0x0071_8ee0,
+        &engine_core::args![this, 0x0106_f3e8u32, 0xffu32, 0xb6u32, 0x42u32, -1i32],
+    );
     this
 }
 
@@ -1192,7 +1240,12 @@ pub fn fn_00718db0(
 ) {
     let value = e.call(0x0043_d4d0, &args![setting]).u32();
     if e.mem.u32(value) == 0 {
-        let packed = fn_00718e90(e, byte_3, byte_2, byte_1, 0xff);
+        let packed = e
+            .call(
+                0x0071_8e90,
+                &engine_core::args![byte_3, byte_2, byte_1, 0xffu32],
+            )
+            .u32();
         let value = e.call(0x0043_d4d0, &args![setting]).u32();
         e.mem.set_u32(value, packed);
     }
@@ -1236,7 +1289,12 @@ pub fn fn_00718ee0(
     }
     let block = e.call(OPERATOR_NEW, &args![0x10u32]).u32();
     let color = if block != 0 {
-        let packed = fn_00718e90(e, byte_3, byte_2, byte_1, 0xff);
+        let packed = e
+            .call(
+                0x0071_8e90,
+                &engine_core::args![byte_3, byte_2, byte_1, 0xffu32],
+            )
+            .u32();
         e.call(0x0071_9250, &args![block, name, packed, id]).u32()
     } else {
         0
@@ -1428,11 +1486,14 @@ pub fn system_color_manager_get_color(
     id: u32,
     color: Ptr,
 ) -> bool {
-    let found = system_color_manager_find(e, this, id);
+    let found = e.call(0x0071_8fb0, &engine_core::args![this, id]).u32();
     if found == 0 {
         return false;
     }
-    system_color_get_color(e, Ptr::new(found), color);
+    e.call(
+        0x0071_93b0,
+        &engine_core::args![Ptr::<()>::new(found), color],
+    );
     true
 }
 
@@ -1440,7 +1501,7 @@ pub fn system_color_manager_get_color(
 /// The packed color of the system color `id` (its virtual `GetColor`,
 /// slot 4), 0 when there is none.
 pub fn fn_007190a0(e: &mut Engine, this: Ptr<SystemColorManager>, id: u32) -> u32 {
-    let found = system_color_manager_find(e, this, id);
+    let found = e.call(0x0071_8fb0, &engine_core::args![this, id]).u32();
     if found == 0 {
         return 0;
     }
@@ -1457,11 +1518,14 @@ pub fn system_color_manager_set_color(
     id: u32,
     color: Ptr,
 ) -> bool {
-    let found = system_color_manager_find(e, this, id);
+    let found = e.call(0x0071_8fb0, &engine_core::args![this, id]).u32();
     if found == 0 {
         return false;
     }
-    system_color_set_color(e, Ptr::new(found), color);
+    e.call(
+        0x0071_9490,
+        &engine_core::args![Ptr::<()>::new(found), color],
+    );
     true
 }
 
@@ -1469,7 +1533,7 @@ pub fn system_color_manager_set_color(
 /// Sets the packed color of the system color `id` through its virtual
 /// `SetColor` (slot 8). Returns whether it was found.
 pub fn fn_00719120(e: &mut Engine, this: Ptr<SystemColorManager>, id: u32, value: u32) -> bool {
-    let found = system_color_manager_find(e, this, id);
+    let found = e.call(0x0071_8fb0, &engine_core::args![this, id]).u32();
     if found == 0 {
         return false;
     }
@@ -1498,7 +1562,7 @@ pub fn fn_00719160(e: &mut Engine, this: Ptr<SystemColor>, name: u32, id: u32) -
 /// The scalar deleting destructor of `SystemColor`: [`fn_00719230`], then
 /// frees `this` when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_00719200(e: &mut Engine, this: Ptr<SystemColor>, flags: u32) -> Ptr<SystemColor> {
-    fn_00719230(e, this);
+    e.call(0x0071_9230, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1524,7 +1588,10 @@ pub fn fn_00719250(
     rgb: u32,
     id: u32,
 ) -> Ptr<HardSystemColor> {
-    fn_00719160(e, Ptr::new(this.addr()), name, id);
+    e.call(
+        0x0071_9160,
+        &engine_core::args![Ptr::<()>::new(this.addr()), name, id],
+    );
     e.mem.set_u32(this.addr(), HARD_SYSTEM_COLOR_VTABLE);
     e.set(this, HardSystemColor::iRGB, rgb);
     this
@@ -1534,7 +1601,7 @@ pub fn fn_00719250(
 /// The scalar deleting destructor of `HardSystemColor`: [`fn_007192c0`],
 /// then frees `this` when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_00719290(e: &mut Engine, this: Ptr<HardSystemColor>, flags: u32) -> Ptr<HardSystemColor> {
-    fn_007192c0(e, this);
+    e.call(0x0071_92c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1546,7 +1613,10 @@ pub fn fn_00719290(e: &mut Engine, this: Ptr<HardSystemColor>, flags: u32) -> Pt
 /// destructor ([`fn_00719230`]).
 pub fn fn_007192c0(e: &mut Engine, this: Ptr<HardSystemColor>) {
     e.mem.set_u32(this.addr(), HARD_SYSTEM_COLOR_VTABLE);
-    fn_00719230(e, Ptr::new(this.addr()));
+    e.call(
+        0x0071_9230,
+        &engine_core::args![Ptr::<()>::new(this.addr())],
+    );
 }
 
 // Translated from 007192e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1560,7 +1630,10 @@ pub fn fn_007192e0(
     setting: u32,
     id: u32,
 ) -> Ptr<SoftSystemColor> {
-    fn_00719160(e, Ptr::new(this.addr()), name, id);
+    e.call(
+        0x0071_9160,
+        &engine_core::args![Ptr::<()>::new(this.addr()), name, id],
+    );
     e.mem.set_u32(this.addr(), SOFT_SYSTEM_COLOR_VTABLE);
     e.set(this, SoftSystemColor::pSetting, setting);
     this
@@ -1588,7 +1661,7 @@ pub fn soft_system_color_set_color(e: &mut Engine, this: Ptr<SoftSystemColor>, r
 /// The scalar deleting destructor of `SoftSystemColor`: [`fn_00719390`],
 /// then frees `this` when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_00719360(e: &mut Engine, this: Ptr<SoftSystemColor>, flags: u32) -> Ptr<SoftSystemColor> {
-    fn_00719390(e, this);
+    e.call(0x0071_9390, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1600,7 +1673,10 @@ pub fn fn_00719360(e: &mut Engine, this: Ptr<SoftSystemColor>, flags: u32) -> Pt
 /// destructor ([`fn_00719230`]).
 pub fn fn_00719390(e: &mut Engine, this: Ptr<SoftSystemColor>) {
     e.mem.set_u32(this.addr(), SOFT_SYSTEM_COLOR_VTABLE);
-    fn_00719230(e, Ptr::new(this.addr()));
+    e.call(
+        0x0071_9230,
+        &engine_core::args![Ptr::<()>::new(this.addr())],
+    );
 }
 
 // Translated from 007193b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1614,13 +1690,15 @@ pub fn system_color_get_color(e: &mut Engine, this: Ptr<SystemColor>, color: Ptr
     // and `EBP-0x4` (+0x20, +0x1c, +0x24, +0x28), the first three for red, green and blue.
     e.with_stack(0x2c, |e, frame| {
         let bytes = [0x20, 0x1c, 0x24, 0x28].map(|offset| frame.addr() + offset);
-        fn_00719440(
-            e,
-            packed,
-            Ptr::new(bytes[0]),
-            Ptr::new(bytes[1]),
-            Ptr::new(bytes[2]),
-            Ptr::new(bytes[3]),
+        e.call(
+            0x0071_9440,
+            &engine_core::args![
+                packed,
+                Ptr::<()>::new(bytes[0]),
+                Ptr::<()>::new(bytes[1]),
+                Ptr::<()>::new(bytes[2]),
+                Ptr::<()>::new(bytes[3])
+            ],
         );
         let scale: f32 = e.global(COLOR_BYTE_SCALE);
         for channel in 0..3u32 {
@@ -1666,7 +1744,12 @@ pub fn system_color_set_color(e: &mut Engine, this: Ptr<SystemColor>, color: Ptr
         let rounded = st0(e.call(ROUND_UP_TO_MULTIPLE, &args![scaled, 1.0f32]));
         channels[channel as usize] = truncate_low_word(rounded);
     }
-    let packed = fn_00718e90(e, channels[0], channels[1], channels[2], 0xff);
+    let packed = e
+        .call(
+            0x0071_8e90,
+            &engine_core::args![channels[0], channels[1], channels[2], 0xffu32],
+        )
+        .u32();
     e.vcall(this.addr(), 8, &args![packed]);
 }
 
@@ -1768,7 +1851,10 @@ pub fn fn_00719630(e: &mut Engine, this: Ptr<InterfaceManagerFields>, _unused_1:
 pub fn fn_00719740(e: &mut Engine, _unused_0: Ptr<InterfaceManagerFields>, flag: u8) {
     e.call(SET_RENDERER_FLAG, &args![RENDERER_OBJECT, flag]);
     let manager = e.call(GET_MANAGER, &args![]).u32();
-    fn_00719630(e, Ptr::new(manager), (flag == 0) as u32);
+    e.call(
+        0x0071_9630,
+        &engine_core::args![Ptr::<()>::new(manager), (flag == 0) as u32],
+    );
     let object = e.global::<u32>(OBJECT_011DEA0C);
     let target = e.call(GET_OBJECT_FROM_011DEA0C, &args![object]).u32();
     e.call(STORE_BYTE, &args![target, flag]);
@@ -1884,7 +1970,8 @@ fn fade_shown_level(e: &Engine, level: f32, inverse: f32) -> f32 {
 /// on is not read.
 pub fn fn_00719ae0(e: &mut Engine, _unused_0: Ptr<InterfaceManagerFields>) -> bool {
     let object = e.global::<u32>(OBJECT_011DEA3C);
-    fn_00719b00(e, Ptr::new(object))
+    e.call(0x0071_9b00, &engine_core::args![Ptr::<()>::new(object)])
+        .bool()
 }
 
 // Translated from 00719b00 (decompiled, FalloutNV.exe 1.4.0.525)

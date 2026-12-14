@@ -227,7 +227,13 @@ pub fn rag_doll_data_update_reference_from_data(
             if e.vcall(reference.addr(), 0x100, &[]).bool() {
                 e.call(ACTOR_PREPARE, &args![this, reference]);
             }
-            clean = fn_004d9dc0(e, this, Ptr::new(object), placed);
+            clean = e
+                .inline_helper()
+                .call(
+                    0x004d_9dc0,
+                    &engine_core::args![this, Ptr::<()>::new(object), placed],
+                )
+                .u8();
             if root != 0 {
                 let position = e.vcall(reference.addr(), 0x1f4, &[]).u32();
                 let node = e.call(NODE_43C490, &args![root]).u32();
@@ -236,7 +242,14 @@ pub fn rag_doll_data_update_reference_from_data(
                     move_root = e.with_stack(0x24, |e, matrix| {
                         let orientation = e.call(GET_ORIENTATION, &args![reference, matrix]).u32();
                         let rotation = e.call(NODE_ROTATION, &args![root]).u32();
-                        fn_004d9ab0(e, Ptr::new(rotation), Ptr::new(orientation))
+                        e.call(
+                            0x004d_9ab0,
+                            &engine_core::args![
+                                Ptr::<()>::new(rotation),
+                                Ptr::<()>::new(orientation)
+                            ],
+                        )
+                        .bool()
                     });
                 }
                 if move_root {
@@ -269,7 +282,7 @@ pub fn rag_doll_data_update_reference_from_data(
 /// Whether the two matrices differ: the negation of `004d9ae0` (`this`,
 /// the other; `RET 4`) as 0 or 1. The engine map gives it no name.
 pub fn fn_004d9ab0(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
-    !ni_matrix3_operator_eq(e, this, other)
+    !e.call(0x004d_9ae0, &engine_core::args![this, other]).bool()
 }
 
 // Translated from 004d9ae0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -323,7 +336,8 @@ pub fn fn_004d9dc0(e: &mut Engine, this: Ptr<RagDollData>, node: Ptr, placed: Pt
         let id = e.with_stack(4, |e, word| {
             let object = e.call(OBJECT_6FA820, &args![body]).u32();
             let info = e.call(OBJECT_43B4F0, &args![object, word]).u32();
-            fn_004d9da0(e, Ptr::new(info))
+            e.call(0x004d_9da0, &engine_core::args![Ptr::<()>::new(info)])
+                .u32()
         });
         let bone = |e: &Engine| {
             e.mem
@@ -345,7 +359,7 @@ pub fn fn_004d9dc0(e: &mut Engine, this: Ptr<RagDollData>, node: Ptr, placed: Pt
             e.call(FROM_EULER, &args![matrix, x, y, z]);
             e.call(NODE_SET_ROTATE, &args![node, matrix]);
         });
-        fn_004d9fa0(e, Ptr::new(body), 1);
+        e.call(0x004d_9fa0, &engine_core::args![Ptr::<()>::new(body), 1u8]);
         e.vcall(body, 0xb0, &args![1u32, 0u32, 0u32]);
         let count = e.mem.u32(placed.addr()).wrapping_add(1);
         e.mem.set_u32(placed.addr(), count);
@@ -381,7 +395,7 @@ pub fn fn_004d9dc0(e: &mut Engine, this: Ptr<RagDollData>, node: Ptr, placed: Pt
 /// `004d9fc0` with the flag byte and the mask 0x40. The engine map gives it
 /// no name.
 pub fn fn_004d9fa0(e: &mut Engine, this: Ptr, flag: u8) {
-    fn_004d9fc0(e, this, flag, 0x40);
+    e.call(0x004d_9fc0, &engine_core::args![this, flag, 0x40u16]);
 }
 
 // Translated from 004d9fc0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -474,7 +488,8 @@ pub fn rag_doll_data_save(e: &mut Engine, this: Ptr<RagDollData>) {
         let mut index = 0u32;
         while index < u32::from(e.get(this, RagDollData::iBoneCount)) {
             let bone = bone_at(e, this, index);
-            fn_004d9280(e, Ptr::new(bone));
+            e.inline_helper()
+                .call(0x004d_9280, &args![Ptr::<()>::new(bone)]);
             index += 1;
         }
     };
@@ -579,22 +594,22 @@ pub fn rag_doll_data_update_data_from_reference(
             let root = e.vcall(reference.addr(), 0x1d0, &[]).u32();
             let object = node_object(e, root);
             if e.vcall(reference.addr(), 0x100, &[]).bool() {
-                rag_doll_data_update_rag_doll_data_from_bip01_node(e, this, reference);
+                e.inline_helper().call(0x004d_a340, &args![this, reference]);
             }
             if e.get(this, RagDollData::iBoneCount) == 0 {
-                rag_doll_data_create_rag_doll_bone_array(e, this, reference);
+                e.inline_helper().call(0x004d_a010, &args![this, reference]);
             }
             if e.get(this, RagDollData::iBoneCount) != 0 {
-                ok = rag_doll_data_update_rag_doll_data_from_node(
-                    e,
-                    this,
-                    Ptr::new(object),
-                    placed,
-                    0,
-                );
+                ok = e
+                    .inline_helper()
+                    .call(
+                        0x004d_9bd0,
+                        &args![this, Ptr::<()>::new(object), placed, 0u32],
+                    )
+                    .u8();
             }
             if ok == 0 {
-                rag_doll_data_create_rag_doll_bone_array(e, this, reference);
+                e.inline_helper().call(0x004d_a010, &args![this, reference]);
             }
         }
         let count = u32::from(e.get(this, RagDollData::iBoneCount));
@@ -637,7 +652,8 @@ pub fn rag_doll_data_update_rag_doll_data_from_node(
             e.with_stack(4, |e, word| {
                 let object = e.call(OBJECT_6FA820, &args![body]).u32();
                 let info = e.call(OBJECT_43B4F0, &args![object, word]).u32();
-                fn_004d9da0(e, Ptr::new(info))
+                e.call(0x004d_9da0, &engine_core::args![Ptr::<()>::new(info)])
+                    .u32()
             })
         };
         if flag as u8 != 0 {

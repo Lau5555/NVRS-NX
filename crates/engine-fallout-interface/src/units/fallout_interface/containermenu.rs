@@ -556,7 +556,7 @@ pub fn container_menu_scalar_deleting_destructor(
     this: Ptr<ContainerMenu>,
     flags: u32,
 ) -> Ptr<ContainerMenu> {
-    fn_0075b270(e, this);
+    e.call(0x0075_b270, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -599,11 +599,11 @@ pub fn fn_0075b270(e: &mut Engine, this: Ptr<ContainerMenu>) {
 /// and the result is 0.
 pub fn container_menu_create(e: &mut Engine, reference: u32, mode: i32) -> u32 {
     let interface = e.call(INTERFACE_SINGLETON, &args![]).u32();
-    fn_0075b6e0(e, 0);
+    e.call(0x0075_b6e0, &engine_core::args![0u8]);
     if reference == 0 && mode != 4 {
         return 0;
     }
-    let class = fn_0075b700(e);
+    let class = e.call(0x0075_b700, &[]).u32();
     let old = e.call(TILE_GET_MENU_BY_CLASS, &args![class]).u32();
     if old != 0 {
         e.vcall(old, 0, &args![1u32]);
@@ -618,7 +618,7 @@ pub fn container_menu_create(e: &mut Engine, reference: u32, mode: i32) -> u32 {
     e.set_global(CONTAINER_MENU, found);
     if me(e) != 0 {
         let class = e.vcall(me(e), 0x34, &args![]).u32();
-        if class == fn_0075b700(e) {
+        if class == e.call(0x0075_b700, &[]).u32() {
             return finish_create(e, root, interface, reference, mode);
         }
     }
@@ -654,7 +654,7 @@ fn finish_create(e: &mut Engine, root: u32, interface: u32, reference: u32, mode
             &args![root, TRAIT_DEPTH, x87_store32(depth), true],
         );
     }
-    let class = fn_0075b700(e);
+    let class = e.call(0x0075_b700, &[]).u32();
     e.call(
         SHOW_TUTORIAL,
         &args![interface.wrapping_add(0x4d4), 0x16u32, class, 0x200u32],
@@ -682,7 +682,8 @@ fn finish_create(e: &mut Engine, root: u32, interface: u32, reference: u32, mode
     }
     e.set(menu(e), ContainerMenu::pContainerRef, reference);
     e.set(menu(e), ContainerMenu::eContainerMode, mode);
-    container_menu_init_container_mode(e, menu(e));
+    let container = menu(e);
+    e.inline_helper().call(0x0075_bc80, &args![container]);
     let label_trait = e
         .call(TILE_TEXT_TO_TRAIT, &args![TAB_LABEL_TRAIT_NAME])
         .i32();
@@ -750,7 +751,9 @@ pub fn container_menu_close(e: &mut Engine) {
     match e.get(menu(e), ContainerMenu::eContainerMode) {
         1 => {
             let reference = e.get(menu(e), ContainerMenu::pContainerRef);
-            container_menu_play_container_sound(e, menu(e), reference, 0);
+            let container = menu(e);
+            e.inline_helper()
+                .call(0x0075_baf0, &args![container, reference, 0u8]);
         }
         2 => {
             let reference = e.get(menu(e), ContainerMenu::pContainerRef);
@@ -771,7 +774,9 @@ pub fn container_menu_close(e: &mut Engine) {
                 );
             }
             let reference = e.get(menu(e), ContainerMenu::pContainerRef);
-            container_menu_play_container_sound(e, menu(e), reference, 0);
+            let container = menu(e);
+            e.inline_helper()
+                .call(0x0075_baf0, &args![container, reference, 0u8]);
         }
         4 => {
             if !e.call(STATE_TEST_011F2250, &args![0x011f_2250u32]).bool() {
@@ -907,16 +912,17 @@ pub fn container_menu_init_container_mode(e: &mut Engine, this: Ptr<ContainerMen
             if e.get(this, ContainerMenu::pContainerRef) != 0 {
                 let reference = e.get(this, ContainerMenu::pContainerRef);
                 let name = e.call(REFERENCE_NAME, &args![reference]).u32();
-                container_menu_set_container_title(e, this, name);
+                e.inline_helper().call(0x0075_e8c0, &args![this, name]);
                 let reference = e.get(this, ContainerMenu::pContainerRef);
-                container_menu_play_container_sound(e, this, reference, 1);
+                e.inline_helper()
+                    .call(0x0075_baf0, &args![this, reference, 1u8]);
             }
         }
         3 => {
             if e.get(this, ContainerMenu::pContainerRef) != 0 {
                 let reference = e.get(this, ContainerMenu::pContainerRef);
                 let name = e.call(REFERENCE_NAME, &args![reference]).u32();
-                container_menu_set_container_title(e, this, name);
+                e.inline_helper().call(0x0075_e8c0, &args![this, name]);
                 play_named_sound(e, COMPANION_SOUND);
                 e.call(DIALOG_SERVICE_START, &args![]);
                 play_bark(e, COMPANION_OPEN_TOPIC);
@@ -933,7 +939,7 @@ pub fn container_menu_init_container_mode(e: &mut Engine, this: Ptr<ContainerMen
                 let player = player_actor(e);
                 let weapon = e.call(ACTOR_GET_CURRENT_WEAPON, &args![player]).u32();
                 let name = e.call(NAME_OF, &args![weapon.wrapping_add(0x30)]).u32();
-                container_menu_set_container_title(e, this, name);
+                e.inline_helper().call(0x0075_e8c0, &args![this, name]);
             }
             for offset in [0x50u32, 0x28, 0x30, 0x3c, 0x44] {
                 let tile = tile_at(e, this.addr(), offset);
@@ -1103,7 +1109,15 @@ fn click_item(e: &mut Engine, this: Ptr<ContainerMenu>) {
         let reference = e.get(this, ContainerMenu::pContainerRef);
         let player = player_actor(e);
         let item = current_item(e);
-        if !fn_0075d510(e, this, item, player, reference) && !companion_take {
+        if !e
+            .inline_helper()
+            .call(
+                0x0075_d510,
+                &engine_core::args![this, item, player, reference],
+            )
+            .bool()
+            && !companion_take
+        {
             let list = e.get(this, ContainerMenu::plbCurrListbox);
             e.call(LIST_SAVE_STATE, &args![list]);
             let list = e.get(this, ContainerMenu::plbCurrListbox);
@@ -1139,7 +1153,7 @@ fn click_item(e: &mut Engine, this: Ptr<ContainerMenu>) {
 /// answers true; other keys answer false.
 pub fn container_menu_do_key(e: &mut Engine, _this: Ptr<ContainerMenu>, key: i32) -> bool {
     if key == 0x20 {
-        container_menu_close(e);
+        e.call(0x0075_b750, &[]);
         true
     } else {
         false
@@ -1784,7 +1798,10 @@ pub fn container_menu_switch_container(
     } else {
         e.get(this, ContainerMenu::pContainerRef)
     };
-    let special = fn_0075d510(e, this, item, to, from);
+    let special = e
+        .inline_helper()
+        .call(0x0075_d510, &engine_core::args![this, item, to, from])
+        .bool();
     let extra = if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, item)) != 0 {
         let list = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, item));
         let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, list));
@@ -2496,7 +2513,7 @@ pub fn container_menu_do_gamepad_up_event(
         e.vcall(this.addr(), 0xc, &args![10u32, 0u32]);
         true
     } else if button == 10 {
-        container_menu_close(e);
+        e.inline_helper().call(0x0075_b750, &[]);
         true
     } else {
         false
@@ -2565,10 +2582,16 @@ pub fn container_menu_take_all_fn(e: &mut Engine, tile: u32, item: u32) {
         let count = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, item))
             .into_ret()
             .i32();
-        let value = container_menu_get_stolen_value(e, menu, item, count, 1);
+        let value = e
+            .inline_helper()
+            .call(0x0075_e240, &engine_core::args![menu, item, count, 1u8])
+            .i32();
         let total = e.get(menu, ContainerMenu::iValueStolen).wrapping_add(value);
         e.set(menu, ContainerMenu::iValueStolen, total);
-        let passed = container_menu_pickpocket_check(e, menu, actor, value);
+        let passed = e
+            .inline_helper()
+            .call(0x0075_e0b0, &engine_core::args![menu, actor, value])
+            .bool();
         e.set(menu, ContainerMenu::bPickpocketFail, u8::from(!passed));
     }
     let extra = first_extra_list(e, item);
@@ -3167,6 +3190,7 @@ mod tests {
             order,
             vec![
                 0x0075_b240,
+                0x0075_b270,
                 SOUND_HANDLE_DESTRUCTOR,
                 LIST_BOX_DESTRUCTOR,
                 LIST_BOX_DESTRUCTOR,

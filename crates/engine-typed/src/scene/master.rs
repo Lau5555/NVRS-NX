@@ -301,8 +301,6 @@ pub fn has_multi_target_emitter(e: &mut Engine, object: Ptr) -> bool {
 /// destructor body (`00a5e930`).
 const ARRAY_VTABLE: u32 = 0x010c_30b8;
 const MASTER_VTABLE: u32 = 0x010c_2fb4;
-const BLOCK_ALLOCATE: u32 = 0x00aa_1070;
-const BLOCK_FREE: u32 = 0x00aa_10f0;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_FREE: u32 = 0x00aa_4060;
 
@@ -325,8 +323,15 @@ pub fn array_new(e: &mut Engine, this: Ptr, max_size: u16, grow_by: u16) -> Ptr 
     e.mem.set_u16(a + ARRAY_SIZE, 0);
     e.mem.set_u16(a + ARRAY_USED, 0);
     let block = if max_size > 0 {
-        e.call(BLOCK_ALLOCATE, &args![u32::from(max_size) << 2])
-            .u32()
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_1070,
+            crate::dispatch::runtime_objects::allocate_bytes(
+                e,
+                crate::word_as(u32::from(max_size) << 2)
+            )
+        ))
+        .u32()
     } else {
         0
     };
@@ -344,7 +349,11 @@ pub fn array_drop(e: &mut Engine, this: Ptr) {
     let a = this.addr();
     e.mem.set_u32(a, ARRAY_VTABLE);
     let elements = e.mem.u32(a + ARRAY_BASE);
-    e.call(BLOCK_FREE, &args![elements]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(elements))
+    );
 }
 
 // Typed from 00c5eca0
@@ -354,7 +363,11 @@ pub fn array_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     let a = this.addr();
     e.mem.set_u32(a, ARRAY_VTABLE);
     let elements = e.mem.u32(a + ARRAY_BASE);
-    e.call(BLOCK_FREE, &args![elements]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(elements))
+    );
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![MEMORY_MANAGER, this]);
     }
@@ -388,7 +401,11 @@ pub fn destruct(e: &mut Engine, this: Ptr) {
     e.mem.set_u16(array + ARRAY_USED, 0);
     e.mem.set_u32(array, ARRAY_VTABLE);
     let elements = e.mem.u32(array + ARRAY_BASE);
-    e.call(BLOCK_FREE, &args![elements]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(elements))
+    );
     typed_call!(
         crate::scene_node::FAMILY,
         0x00e7_4d40,

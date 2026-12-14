@@ -389,6 +389,7 @@ fn transform_interp_is_equal() {
         0x00a3_f8d0,
         transform_interp::is_equal(Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(&[0x00c8_5800])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -559,6 +560,7 @@ fn transform_interp_get_sequence_interpolator() {
         0x00a3_fd10,
         transform_interp::get_sequence_interpolator(Ptr<_>, f32, f32) -> u32
     ))
+    .goes_by_address(&[0x00a3_f930])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -602,6 +604,7 @@ fn transform_interp_collapse() {
     // Data or none; the three lists' counts, types and whether their keys agree; the own parts
     // set (three bits); the data's references.
     Diff::new(entry!(0x00a3_ffd0, transform_interp::collapse(Ptr<_>)))
+        .goes_by_address(&[0x0043_9090])
         .inputs(&[
             Input::Of(&[0, 1]),
             Input::Of(&[0, 1, 2]),
@@ -712,6 +715,7 @@ fn transform_interp_copy_members() {
         0x00a4_0360,
         transform_interp::copy_members(Ptr<_>, Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(&[0x00aa_0ab0])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         world(e);
@@ -767,6 +771,7 @@ fn transform_interp_create_object() {
         vec![]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a3_fa30])
     .run()
     .assert_same();
 }
@@ -803,6 +808,8 @@ fn transform_interp_create_clone() {
         0x00a4_0460,
         transform_interp::create_clone(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .family(&engine_typed::animation::ANIMATION)
+    .goes_by_address(&[0x00aa_0ab0])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         world(e);
@@ -826,6 +833,7 @@ fn transform_interp_create_clone() {
         vec![this, 0x77]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a3_fa30])
     .run()
     .assert_same();
 }

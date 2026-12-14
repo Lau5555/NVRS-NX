@@ -53,8 +53,6 @@ const SLOT_SAVE_LINK_ID: u32 = 0x30;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
-const TABLE_ALLOCATE: u32 = 0x00aa_1070;
-const TABLE_FREE: u32 = 0x00aa_10f0;
 const MEMSET: u32 = 0x00ec_61c0;
 const VECTOR_CONSTRUCTOR_ITERATOR: u32 = 0x0040_1050;
 const BLEND_INTERPOLATOR_CONSTRUCTOR: u32 = 0x00a4_09b0;
@@ -64,10 +62,6 @@ const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 /// `ResetTimeExtrema`, `LoadBinary` and `GetViewerStrings`; the blend interpolator's member copy.
 const TIME_CONTROLLER_DESTRUCT: u32 = 0x00a6_d290;
 const TIME_CONTROLLER_PROCESS_CLONE: u32 = 0x00a6_d0c0;
-const TIME_CONTROLLER_COPY_MEMBERS: u32 = 0x00a2_f8a0;
-const TIME_CONTROLLER_IS_EQUAL: u32 = 0x00c2_83f0;
-const TIME_CONTROLLER_SAVE_BINARY: u32 = 0x00c2_7120;
-const INTERP_CONTROLLER_CONSTRUCT: u32 = 0x00a2_f8c0;
 const INTERP_CONTROLLER_RESET_TIME_EXTREMA: u32 = 0x00a2_f8f0;
 const INTERP_CONTROLLER_LOAD_BINARY: u32 = 0x00a2_f910;
 const INTERP_CONTROLLER_GET_VIEWER_STRINGS: u32 = 0x00a2_f980;
@@ -226,7 +220,11 @@ pub fn guarantee_time_range(e: &mut Engine, this: Ptr, start: f32, end: f32) {
 /// null or both set, and for two set ones the other's `IsEqual` (slot +0x5c) must answer true for
 /// this one's. The count is read again after each index.
 pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
-    if !e.call(TIME_CONTROLLER_IS_EQUAL, &args![this, other]).bool() {
+    if !typed_call!(
+        crate::particles::FAMILY,
+        0x00c2_83f0,
+        crate::particles::reset_on_loop::is_equal(e, crate::word_as(this), crate::word_as(other))
+    ) {
         return false;
     }
     let object = this.addr();
@@ -283,7 +281,11 @@ pub fn destructor(e: &mut Engine, this: Ptr) {
         }
     }
     let targets = e.mem.u32(object.wrapping_add(TARGETS));
-    e.call(TABLE_FREE, &args![targets]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(targets))
+    );
     e.call(TIME_CONTROLLER_DESTRUCT, &args![object]);
 }
 
@@ -418,7 +420,12 @@ pub fn create_arrays(e: &mut Engine, this: Ptr, count: u16) {
             break;
         }
     }
-    let targets = e.call(TABLE_ALLOCATE, &args![count * 4]).u32();
+    let targets = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(count * 4))
+    ))
+    .u32();
     e.mem.set_u32(object.wrapping_add(TARGETS), targets);
     e.call(MEMSET, &args![targets, 0u32, count * 4]);
 }
@@ -451,7 +458,7 @@ pub fn blend_vector_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -
             typed_call!(
                 crate::crt::FAMILY,
                 0x00aa_1490,
-                crate::crt::ni_file::free(e, block); words block, INTERPOLATOR_SIZE);
+                crate::crt::ni_file::free(e, block); words block; unused INTERPOLATOR_SIZE);
         }
         Ptr::new(block)
     } else {
@@ -532,9 +539,15 @@ pub fn create_pose_interpolator(e: &mut Engine, this: Ptr, index: u16) -> Ptr {
 /// `this` being the source: the `NiTimeController` copy, the destination's interpolator array
 /// made for the source's count, then each source interpolator copied into the destination's.
 pub fn copy_members(e: &mut Engine, this: Ptr, destination: Ptr, process: Ptr) {
-    e.call(
-        TIME_CONTROLLER_COPY_MEMBERS,
-        &args![this, destination, process],
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a2_f8a0,
+        crate::dispatch::forward::forward_27(
+            e,
+            crate::word_as(this),
+            crate::word_as(destination),
+            crate::word_as(process)
+        )
     );
     let count = e.mem.u16(this.addr().wrapping_add(COUNT));
     typed_call!(FAMILY, 0x00a2_feb0, create_arrays(e, destination, count));
@@ -733,7 +746,11 @@ pub fn create_clone(e: &mut Engine, this: Ptr, process: Ptr) -> Ptr {
         );
         return Ptr::NULL;
     }
-    e.call(INTERP_CONTROLLER_CONSTRUCT, &args![object]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a2_f8c0,
+        crate::dispatch::methods::ni_interp_controller_construct(e, crate::word_as(object))
+    );
     e.mem.set_u32(object, VTABLE);
     e.mem.set_u32(object.wrapping_add(INTERPOLATORS), 0);
     e.mem.set_u32(object.wrapping_add(TARGETS), 0);
@@ -791,7 +808,15 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 /// writes the 16-bit count through the stream's output stream (sizes word 2, the byte count added
 /// to its position) and then the stream's `SaveLinkID` (slot +0x30) for each target, in order.
 pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(TIME_CONTROLLER_SAVE_BINARY, &args![this, stream]);
+    typed_call!(
+        crate::particles::FAMILY,
+        0x00c2_7120,
+        crate::particles::reset_on_loop::save_binary(
+            e,
+            crate::word_as(this),
+            crate::word_as(stream)
+        )
+    );
     let output = e.mem.u32(stream.addr().wrapping_add(STREAM_OUTPUT));
     e.with_stack(4, |e, sizes| {
         e.mem.set_u32(sizes.addr(), 2);

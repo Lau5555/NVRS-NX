@@ -370,7 +370,10 @@ pub fn crime_crime(
     e.set(this, Crime::pObjectStolen, stolen);
     e.set(this, Crime::inumberstolen, count);
     e.set(this, Crime::pOwnership, ownership);
-    let number = fn_009eb620(e, Ptr::new(PROCESS_LISTS));
+    let number = e
+        .inline_helper()
+        .call(0x009e_b620, &args![PROCESS_LISTS])
+        .u32();
     e.set(this, Crime::iCrimeNumber, number);
     e.set(this, Crime::pListofEnemyFactions, 0);
     let stamp = calendar_stamp(e);
@@ -880,7 +883,7 @@ pub fn fn_009ec5d0(e: &mut Engine, this: Ptr) -> Ptr {
 /// [`fn_009ec700`], then `operator delete` when bit 0 of `flags` is set.
 /// Returns `this`.
 pub fn fn_009ec640(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_009ec700(e, this);
+    e.call(0x009e_c700, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }

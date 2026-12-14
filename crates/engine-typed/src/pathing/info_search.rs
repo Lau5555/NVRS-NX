@@ -72,24 +72,13 @@ const TES_SINGLETON: u32 = 0x011d_ea10;
 /// Callees by address (not typed).
 const ARRAY_RELEASE: u32 = 0x0084_54f0;
 const SCRAP_HEAP_INIT: u32 = 0x00aa_5410;
-const NODE_HEAP_DESTRUCT: u32 = 0x0098_2610;
-const DOOR_LOCK_DESTRUCT: u32 = 0x0050_1e50;
 const CURRENT_THREAD_HEAP_HOLDER: u32 = 0x0040_1020;
 const GET_THREAD_SCRAP_HEAP: u32 = 0x00aa_42e0;
 const MAP_BUCKET_INDEX: u32 = 0x0099_6840;
-const QUEUE_POP_BEST: u32 = 0x0099_6ce0;
 const TASKLET_SLOT: u32 = 0xc;
 const BUILD_PATH: u32 = 0x0099_6ae0;
-const TASKLET_YIELD: u32 = 0x0040_fca0;
-const ARRAY_ADD: u32 = 0x007c_b2e0;
 const CLAMP: u32 = 0x0053_30e0;
-const DOOR_LOCK_SET_FROM_DOOR: u32 = 0x0050_1e80;
 const DOOR_LOCK_CAN_UNLOCK: u32 = 0x0050_2450;
-const DOOR_IS_MINIMAL_USE: u32 = 0x0051_8000;
-const DOOR_TEST: u32 = 0x0057_b4b0;
-const DOOR_TELEPORT: u32 = 0x0056_8e50;
-const REFERENCE_EXTRA_LIST: u32 = 0x005d_43c0;
-const GET_NAV_MESH_INFO_MAP: u32 = 0x0045_af00;
 const INFO_TEST: u32 = 0x0068_f320;
 const PLUS_4: u32 = 0x0071_7e50;
 const DEALLOCATE: u32 = 0x0040_1030;
@@ -379,7 +368,11 @@ pub fn astar_dtor_body(e: &mut Engine, this: Ptr) {
         0x0048_3710,
         dispatch::refs::nothing_1(e, base.wrapping_add(NODE_MAP))
     );
-    e.call(NODE_HEAP_DESTRUCT, &args![base.wrapping_add(NODE_HEAP)]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0098_2610,
+        crate::dispatch::forward::run_forward_5(e, crate::word_as(base.wrapping_add(NODE_HEAP)))
+    );
 }
 
 // Typed from 006b8420
@@ -388,9 +381,13 @@ pub fn astar_dtor_body(e: &mut Engine, this: Ptr) {
 pub fn info_search_dtor_body(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base, INFO_SEARCH_VTABLE);
-    e.call(
-        DOOR_LOCK_DESTRUCT,
-        &args![base.wrapping_add(TEMP_DOOR_LOCK)],
+    typed_call!(
+        crate::door_lock::FAMILY,
+        0x0050_1e50,
+        crate::door_lock::door_lock_destructor(
+            e,
+            crate::word_as(base.wrapping_add(TEMP_DOOR_LOCK))
+        )
     );
     typed_call!(FAMILY, 0x006b_8e40, astar_dtor_body(e, this));
 }
@@ -415,7 +412,11 @@ pub fn search(e: &mut Engine, this: Ptr) -> u32 {
             result
         };
         let mut previous = e.mem.u32(base.wrapping_add(LAST_SEARCHED_NODE));
-        let popped = e.call(QUEUE_POP_BEST, &args![queue]).u32();
+        let popped = engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0099_6ce0,
+            crate::ai::combat_procedures::combatplanner_get_count(e, crate::word_as(queue))
+        );
         e.mem.set_u32(base.wrapping_add(LAST_SEARCHED_NODE), popped);
         if e.mem.u32(base.wrapping_add(LAST_SEARCHED_NODE)) == 0 {
             return finish(e, 0);
@@ -475,11 +476,19 @@ pub fn search(e: &mut Engine, this: Ptr) -> u32 {
                 yield_count = yield_count.wrapping_add(1);
                 if yield_count == 0x32 {
                     yield_count = 0;
-                    e.call(TASKLET_YIELD, &args![0u32]);
+                    typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x0040_fca0,
+                        crate::dispatch::forward::forward_sleep_import(e, 0u32)
+                    );
                 }
             }
             previous = e.mem.u32(base.wrapping_add(LAST_SEARCHED_NODE));
-            let popped = e.call(QUEUE_POP_BEST, &args![queue]).u32();
+            let popped = engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0099_6ce0,
+                crate::ai::combat_procedures::combatplanner_get_count(e, crate::word_as(queue))
+            );
             e.mem.set_u32(base.wrapping_add(LAST_SEARCHED_NODE), popped);
         }
         e.mem
@@ -644,7 +653,15 @@ fn add_mesh_connections(
                 if result <= 1 {
                     let node = e.mem.u32(local.addr());
                     e.mem.set_u32(node.wrapping_add(NODE_PARENT_LINK), 0);
-                    e.call(ARRAY_ADD, &args![out, local]);
+                    typed_call!(
+                        crate::ai::FAMILY,
+                        0x007c_b2e0,
+                        crate::ai::components::hitdata_update_array_reserve_slot(
+                            e,
+                            crate::word_as(out),
+                            crate::word_as(local)
+                        )
+                    );
                 }
             });
         }
@@ -734,7 +751,15 @@ fn add_door_connection(
     let base = this.addr();
     let (factor, cost) = costs;
     let lock = base.wrapping_add(TEMP_DOOR_LOCK);
-    e.call(DOOR_LOCK_SET_FROM_DOOR, &args![lock, door]);
+    typed_call!(
+        crate::door_lock::FAMILY,
+        0x0050_1e80,
+        crate::door_lock::door_lock_set_from_door_ref(
+            e,
+            crate::word_as(lock),
+            crate::word_as(door)
+        )
+    );
     let (can_unlock, blocked) = e.with_stack(4, |e, flag| {
         let actor = e.mem.u32(base.wrapping_add(ACTOR_LOCK_DATA));
         let can = e
@@ -751,23 +776,56 @@ fn add_door_connection(
         }
     }
     let door_base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, door));
-    if e.call(DOOR_IS_MINIMAL_USE, &args![door_base]).bool() {
+    if typed_call!(
+        crate::forms::FAMILY,
+        0x0051_8000,
+        crate::forms::operations::tes_object_door_is_minimal_use(e, crate::word_as(door_base))
+    ) {
         penalty = x87_quiet_bits(e.global::<u32>(DOOR_PENALTY));
     }
     if e.mem.u32(base.wrapping_add(DOOR_LOCK_DISPOSITION)) == 2
-        && e.call(DOOR_TEST, &args![door]).bool()
+        && typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_b4b0,
+            crate::cell_refs::reference_queries::tesobjectrefr_test_argument_2(
+                e,
+                crate::word_as(door)
+            )
+        )
     {
         return;
     }
-    if e.call(DOOR_TELEPORT, &args![door]).u32() == 0 {
+    if engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8e50,
+        crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+            e,
+            crate::word_as(door)
+        )
+    ) == 0
+    {
         return;
     }
-    let teleport = e.call(DOOR_TELEPORT, &args![door]).u32();
+    let teleport = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8e50,
+        crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+            e,
+            crate::word_as(door)
+        )
+    );
     let destination = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, teleport));
     if destination == 0 {
         return;
     }
-    let extra = e.call(REFERENCE_EXTRA_LIST, &args![destination]).u32();
+    let extra = typed_call!(
+        crate::scripts::FAMILY,
+        0x005d_43c0,
+        crate::scripts::fields::tesscriptfunctions_member_address_at_44(
+            e,
+            crate::word_as(destination)
+        )
+    );
     let portal = typed_call!(
         extra_data::FAMILY,
         0x0042_e2a0,
@@ -777,7 +835,12 @@ fn add_door_connection(
         return;
     }
     let tes = e.global::<u32>(TES_SINGLETON);
-    let map = e.call(GET_NAV_MESH_INFO_MAP, &args![tes]).u32();
+    let map = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_af00,
+        crate::cell_refs::tes_p2::tes_get_nav_mesh_info_map(e, crate::word_as(tes))
+    )
+    .addr();
     let key = e.mem.u32(portal.wrapping_add(0xc));
     let other = typed_call!(
         FAMILY,
@@ -792,10 +855,24 @@ fn add_door_connection(
         let to = from + 0xc;
         mesh_point(e, base, info, START_MESH, START_LOCATION, from);
         mesh_point(e, base, other, GOAL_MESH, GOAL_LOCATION, to);
-        let teleport = e.call(DOOR_TELEPORT, &args![destination]).u32();
+        let teleport = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_8e50,
+            crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+                e,
+                crate::word_as(destination)
+            )
+        );
         let there = e.call(PLUS_4, &args![teleport]).u32();
         let first = distance(e, there, from);
-        let teleport = e.call(DOOR_TELEPORT, &args![door]).u32();
+        let teleport = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_8e50,
+            crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+                e,
+                crate::word_as(door)
+            )
+        );
         let here = e.call(PLUS_4, &args![teleport]).u32();
         let second = distance(e, to, here);
         // Every step stores its float and reloads it, so each is one `f32` operation.
@@ -830,7 +907,15 @@ fn add_door_connection(
         if result <= 1 {
             let made = e.mem.u32(local.addr());
             e.mem.set_u32(made.wrapping_add(NODE_PARENT_LINK), door);
-            e.call(ARRAY_ADD, &args![out, local]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x007c_b2e0,
+                crate::ai::components::hitdata_update_array_reserve_slot(
+                    e,
+                    crate::word_as(out),
+                    crate::word_as(local)
+                )
+            );
         }
     });
 }

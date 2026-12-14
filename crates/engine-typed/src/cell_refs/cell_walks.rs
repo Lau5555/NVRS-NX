@@ -74,24 +74,16 @@ const COC_MARKER_24C: u32 = 0x011c_a24c;
 const COC_MARKER_244: u32 = 0x011c_a244;
 const COC_MARKER_248: u32 = 0x011c_a248;
 const FORM_TYPE_COC_FALLBACK: u8 = 0x20;
-/// A reference's teleport data (`thiscall(reference)`) and the teleport's position, world space and
-/// cell.
-const REFERENCE_TELEPORT_DATA: u32 = 0x0056_8e50;
 const TELEPORT_POSITION: u32 = 0x0071_7e50;
-const TELEPORT_WORLD_SPACE: u32 = 0x0043_a320;
-const TELEPORT_CELL: u32 = 0x0043_a2b0;
 /// The cell's land, the land's height at a point (`thiscall(land, point, out)`) and the cell's
 /// water height (`ST0`).
-const CELL_LAND: u32 = 0x0054_6fb0;
 const LAND_HEIGHT: u32 = 0x0053_f180;
-const CELL_WATER_HEIGHT: u32 = 0x0054_71e0;
 /// A point's z, and a vector's size.
 const POINT_Z: u32 = 8;
 const VECTOR_SIZE: u32 = 12;
 /// Whether two points are equal (`thiscall(point, other)`), and a reference's distance to a point
 /// (`thiscall(reference, point)`, `ST0`).
 const POINTS_EQUAL: u32 = 0x0043_90c0;
-const REFERENCE_DISTANCE: u32 = 0x0057_2380;
 /// The door walk's static state: its guard bits (the container, the best position), the visited
 /// cells' container and its `atexit` destructor, the walk's depth, the best door's world space,
 /// position and room, and the origin the position starts at.
@@ -105,12 +97,7 @@ const WALK_BEST_WORLD: u32 = 0x011c_a1e4;
 const WALK_BEST_POSITION: u32 = 0x011c_a1ec;
 const WALK_BEST_ROOM: u32 = 0x0118_b6f4;
 const ORIGIN: u32 = 0x011f_426c;
-/// The container of cells or doors: its constructor, add (`thiscall(list, &item)`), clear and
-/// destructor.
-const LIST_CONSTRUCT: u32 = 0x0048_f200;
 const LIST_ADD: u32 = 0x0055_97d0;
-const LIST_CLEAR: u32 = 0x0055_9c30;
-const LIST_DESTRUCT: u32 = 0x0055_9810;
 /// The world space's own walk (`thiscall(world, point_a, limit_a, point_b, limit_b, callback,
 /// context)`).
 const WORLD_SPACE_WALK: u32 = 0x0058_85f0;
@@ -120,36 +107,12 @@ const WORLD_SPACE_WALK: u32 = 0x0058_85f0;
 const FORM_TYPE_DOOR: u8 = 0x1c;
 const EXCLUDED_DOOR: u32 = 0x011c_a258;
 const ARRAY_APPEND: u32 = 0x007c_b2e0;
-const FORM_FLAGS_820: u32 = 0x0043_7b90;
-const OBJECT_FILTER_USABLE: u32 = 0x0051_94d0;
 const LIST_INSERT_FRONT: u32 = 0x005a_e3d0;
-/// The reattach check's callees: the game time and its object, the cell's detach time and its set
-/// (`(cell, 0, 0)`), the cell's encounter zone, the zone's delay, test and test of the cell.
-const GAME_TIME_NOW: u32 = 0x0086_7e30;
 const GAME_TIME: u32 = 0x011d_e7b8;
-const CELL_DETACH_TIME: u32 = 0x0054_6af0;
-const CELL_SET_DETACH_TIME: u32 = 0x0054_6b10;
 const DETACHED_FOREVER: u32 = u32::MAX;
-const CELL_ENCOUNTER_ZONE: u32 = 0x0054_6c20;
-const ZONE_DELAY: u32 = 0x0052_6100;
-const ZONE_TEST: u32 = 0x0052_62a0;
-const ZONE_TEST_CELL: u32 = 0x0052_6120;
-/// The reference's tests and steps there: the actor's time check (`(actor, now)`), `00577de0`, the
-/// destruction flag, its form and its apply (`(destruction, reference)`), the death test, the
-/// deletion, the position and rotation set, the lock and the data handler (a global). Its
-/// persistence (`005653d0`), encounter zone (`00567d20`) and persistent flag (`00565450`, the test
-/// of a type 0x1d form) are this family's.
-const ACTOR_TIME_CHECK: u32 = 0x0088_1c90;
-const REFERENCE_TEST_577DE0: u32 = 0x0057_7de0;
-const REFERENCE_DESTRUCTIBLE: u32 = 0x0045_2370;
 const BASE_DESTRUCTION: u32 = 0x0047_5400;
 const DESTRUCTION_APPLY: u32 = 0x0047_7090;
-const ACTOR_IS_DEAD: u32 = 0x0087_f4a0;
-const MARK_AS_DELETED: u32 = 0x0057_2270;
 const SET_LOCATION: u32 = 0x0057_5830;
-const SET_ROTATION: u32 = 0x0057_5700;
-const REFERENCE_LOCK: u32 = 0x0056_9250;
-const LIST_POP_FRONT: u32 = 0x0063_f7b0;
 const DATA_HANDLER_POINTER: u32 = 0x011c_3f2c;
 /// The form types the reattach check treats apart: containers, the actor bases' range, the type
 /// 0x1d forms that may be reset and the type 0x26 ones that are emptied.
@@ -175,23 +138,16 @@ const SITE_CLEAR_ASH_PILES: u32 = 0x0054_e4e1;
 const MARKER_FORM: u32 = 0x011c_3f40;
 const PLAYER_POINTER: u32 = 0x011d_ea3c;
 const REFERENCE_SIZE: u32 = 0x68;
-const REFERENCE_CONSTRUCT: u32 = 0x0055_a2f0;
-const SET_BASE_FORM: u32 = 0x0057_5690;
 const CELL_ADD_REFERENCE: u32 = 0x0054_8230;
 /// The marker's take of the cell's items: the test of a type 0x1e form, the container's test of a
 /// type (`cdecl(type)`), the take (`thiscall(target, item, count, 0, 0)`) and the pick-up mark.
 const FORM_TYPE_TAKEN_TESTED: u8 = 0x1e;
-const FORM_TYPE_1E_TEST: u32 = 0x0046_f070;
 const CONTAINER_HOLDS_TYPE: u32 = 0x0048_1f30;
 const TAKE_ITEM: u32 = 0x0057_4b30;
-const MARK_PICKED_UP: u32 = 0x0057_2230;
 /// The scene node walk: the reference's actor part (+0xac), its two byte tests, the child's flag
 /// test and the collision's synchronise (`cdecl(child, 2)`).
 const ACTOR_PART: u32 = 0xac;
-const PART_BYTE_41: u32 = 0x0055_2490;
-const PART_BYTE_8C: u32 = 0x0055_24b0;
 const NODE_FLAG_100000: u32 = 0x0055_2470;
-const SYNCHRONIZE: u32 = 0x00c6_c3d0;
 const SYNCHRONIZE_MODE: u32 = 2;
 
 /// The list's end (`008256d0`: both of the node's words 0).
@@ -288,7 +244,11 @@ fn skipped_by_ranges(e: &mut Engine, item: u32, ranges: Ranges) -> bool {
 /// `limit - distance(item, point)` as the exe stores it: `FSUBR dword` of the distance's `ST0` at
 /// the thread's precision, `FSTP dword`.
 fn room_in(e: &mut Engine, item: u32, point: u32, limit: f32) -> f32 {
-    let distance = e.call(REFERENCE_DISTANCE, &args![item, point]).f64();
+    let distance = f64::from(typed_call!(
+        crate::refr_3d::FAMILY,
+        0x0057_2380,
+        crate::refr_3d::queries::fn_00572380(e, crate::word_as(item), crate::word_as(point))
+    ));
     f32::from_bits(x87_store32(x87_sub(x87_m32(limit.to_bits()), distance)))
 }
 
@@ -399,7 +359,15 @@ pub fn determine_coc_placement(e: &mut Engine, this: u32, out_position: u32, out
         }
     }
     if !is_interior(e, this) {
-        let land = e.call(CELL_LAND, &args![this]).u32();
+        let land = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_6fb0,
+            crate::cell_refs::reference_lifecycle::tes_object_cell_get_land(
+                e,
+                crate::word_as(this)
+            )
+        )
+        .addr();
         if land != 0 {
             raise_to_ground(e, this, land, out_position);
         }
@@ -409,12 +377,26 @@ pub fn determine_coc_placement(e: &mut Engine, this: u32, out_position: u32, out
 /// The position a door leads on to, written to `out` when the teleport's target has teleport data
 /// and the position is usable in the cell; whether it was.
 fn teleport_position(e: &mut Engine, cell: u32, item: u32, out: u32) -> bool {
-    let teleport = e.call(REFERENCE_TELEPORT_DATA, &args![item]).u32();
+    let teleport = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8e50,
+        crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+            e,
+            crate::word_as(item)
+        )
+    );
     if teleport == 0 || first_word(e, teleport) == 0 {
         return false;
     }
     let target = first_word(e, teleport);
-    let data = e.call(REFERENCE_TELEPORT_DATA, &args![target]).u32();
+    let data = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8e50,
+        crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+            e,
+            crate::word_as(target)
+        )
+    );
     if data == 0 {
         return false;
     }
@@ -434,7 +416,7 @@ fn raise_to_ground(e: &mut Engine, cell: u32, land: u32, out: u32) {
     e.with_stack(4, |e, height| {
         e.mem.set_f32(height.addr(), 0.0);
         e.call(LAND_HEIGHT, &args![land, out, height]);
-        let water = f32::from_bits(x87_store32(e.call(CELL_WATER_HEIGHT, &args![cell]).f64()));
+        let water = f32::from_bits(x87_store32(typed_call!(crate::cell_refs::FAMILY, 0x0054_71e0, crate::cell_refs::reference_updates::tes_object_cell_get_water_height(e, crate::word_as(cell)); registers cell).f64()));
         if e.mem.f32(height.addr()) < water {
             e.mem.set_f32(height.addr(), water);
         }
@@ -478,7 +460,11 @@ pub fn references_in_range_through_doors(
     let guard = e.global::<u32>(WALK_GUARD);
     if guard & GUARD_VISITED == 0 {
         e.set_global(WALK_GUARD, guard | GUARD_VISITED);
-        e.call(LIST_CONSTRUCT, &args![WALK_VISITED]);
+        typed_call!(
+            crate::animation::FAMILY,
+            0x0048_f200,
+            crate::animation::anim_object::list_construct(e, crate::word_as(WALK_VISITED))
+        );
         typed_call!(
             crt::FAMILY,
             0x00ec_658f,
@@ -503,7 +489,11 @@ pub fn references_in_range_through_doors(
         add_by_address(e, LIST_ADD, WALK_VISITED, cell);
         e.with_stack(VECTOR_SIZE, |e, doors| {
             let doors = doors.addr();
-            e.call(LIST_CONSTRUCT, &args![doors]);
+            typed_call!(
+                crate::animation::FAMILY,
+                0x0048_f200,
+                crate::animation::anim_object::list_construct(e, crate::word_as(doors))
+            );
             let mut cursor = cell.wrapping_add(CELL_REFERENCES);
             while cursor != 0 && !found {
                 let item = node_item(e, cursor);
@@ -538,7 +528,14 @@ pub fn references_in_range_through_doors(
         });
     }
     if e.global::<u32>(WALK_DEPTH) == 0 {
-        e.call(LIST_CLEAR, &args![WALK_VISITED]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_9c30,
+            crate::cell_refs::reference_updates::remove_all_update_m_ui_count(
+                e,
+                crate::word_as(WALK_VISITED)
+            )
+        );
         let world = e.global::<u32>(WALK_BEST_WORLD);
         if !found && world != 0 {
             let room = pushed(e.global::<f32>(WALK_BEST_ROOM));
@@ -572,12 +569,33 @@ fn note_door(e: &mut Engine, item: u32, ranges: Ranges, doors: u32) {
     {
         return;
     }
-    let teleport = e.call(REFERENCE_TELEPORT_DATA, &args![item]).u32();
+    let teleport = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8e50,
+        crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+            e,
+            crate::word_as(item)
+        )
+    );
     if teleport == 0 {
         return;
     }
-    let world = e.call(TELEPORT_WORLD_SPACE, &args![teleport]).u32();
-    let mut target = e.call(TELEPORT_CELL, &args![teleport]).u32();
+    let world = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_a320,
+        crate::cell_refs::reference_updates::door_teleport_data_get_teleport_world_space(
+            e,
+            crate::word_as(teleport)
+        )
+    );
+    let mut target = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_a2b0,
+        crate::cell_refs::methods::door_teleport_data_get_teleport_cell(
+            e,
+            crate::word_as(teleport)
+        )
+    );
     if target != 0 && !is_interior(e, target) {
         target = 0;
     }
@@ -607,9 +625,23 @@ fn note_door(e: &mut Engine, item: u32, ranges: Ranges, doors: u32) {
 /// The walk on from a door's target with the room the door has left; its answer.
 fn walk_through(e: &mut Engine, door: u32, ranges: Ranges, callback: u32, context: u32) -> bool {
     let room = room_left(e, door, ranges);
-    let teleport = e.call(REFERENCE_TELEPORT_DATA, &args![door]).u32();
+    let teleport = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8e50,
+        crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+            e,
+            crate::word_as(door)
+        )
+    );
     let at = e.call(TELEPORT_POSITION, &args![teleport]).u32();
-    let target = e.call(TELEPORT_CELL, &args![teleport]).u32();
+    let target = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_a2b0,
+        crate::cell_refs::methods::door_teleport_data_get_teleport_cell(
+            e,
+            crate::word_as(teleport)
+        )
+    );
     let flt_max = pushed(e.global::<f32>(FLT_MAX_FLOAT));
     typed_call!(
         FAMILY,
@@ -630,7 +662,11 @@ fn walk_through(e: &mut Engine, door: u32, ranges: Ranges, callback: u32, contex
 // Typed from 0054da00
 /// The container of visited cells or doors destroyed (`thiscall(this)`, `00559810`).
 pub fn visited_cells_drop(e: &mut Engine, this: u32) {
-    e.call(LIST_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_9810,
+        crate::cell_refs::operations::tesobjectcell_destruct_2(e, crate::word_as(this))
+    );
 }
 
 // Typed from 0054da20
@@ -700,7 +736,14 @@ pub fn door_references(e: &mut Engine, this: u32, list: u32) {
         let item = node_item(e, cursor);
         if item != 0
             && is_listed_door(e, item)
-            && e.call(REFERENCE_TELEPORT_DATA, &args![item]).u32() != 0
+            && engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_8e50,
+                crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+                    e,
+                    crate::word_as(item)
+                )
+            ) != 0
         {
             add_by_address(e, ARRAY_APPEND, list, item);
         }
@@ -723,9 +766,24 @@ pub fn door_references_near(e: &mut Engine, this: u32, point: u32, radius: f32, 
     let mut cursor = this.wrapping_add(CELL_REFERENCES);
     while cursor != 0 {
         let item = node_item(e, cursor);
-        if item != 0 && !e.call(FORM_FLAGS_820, &args![item]).bool() {
+        if item != 0
+            && !typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_7b90,
+                crate::cell_refs::fields::extradataobjects_test_u32_at_8(e, crate::word_as(item))
+            )
+        {
             let base = base_form(e, item);
-            if is_door(e, base) && e.call(REFERENCE_TELEPORT_DATA, &args![item]).u32() != 0 {
+            if is_door(e, base)
+                && engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0056_8e50,
+                    crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+                        e,
+                        crate::word_as(item)
+                    )
+                ) != 0
+            {
                 let at = position(e, item);
                 e.with_stack(VECTOR_SIZE, |e, offset| {
                     typed_call!(
@@ -769,8 +827,19 @@ pub fn usable_door_references(e: &mut Engine, this: u32, list: u32) {
         let item = node_item(e, cursor);
         if item != 0 && is_listed_door(e, item) {
             let base = base_form(e, item);
-            if e.call(REFERENCE_TELEPORT_DATA, &args![item]).u32() != 0
-                || e.call(OBJECT_FILTER_USABLE, &args![base]).bool()
+            if engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_8e50,
+                crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+                    e,
+                    crate::word_as(item)
+                )
+            ) != 0
+                || typed_call!(
+                    crate::forms::FAMILY,
+                    0x0051_94d0,
+                    crate::forms::methods::address_of_offset(e, crate::word_as(base))
+                )
             {
                 add_by_address(e, LIST_INSERT_FRONT, list, item);
             }
@@ -802,7 +871,15 @@ fn persists(e: &mut Engine, item: u32) -> bool {
 
 #[inline]
 fn actor_time_check(e: &mut Engine, actor: u32, now: u32) -> bool {
-    e.call(ACTOR_TIME_CHECK, &args![actor, now]).bool()
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0088_1c90,
+        crate::ai::actor_core_packages::may_be_seen_again(
+            e,
+            crate::word_as(actor),
+            crate::word_as(now)
+        )
+    )
 }
 
 /// The reattach check of a cell with no detach time: persistent containers, and persistent actors
@@ -850,9 +927,17 @@ fn clear_dropped_items(e: &mut Engine, actor: u32, list: u32) {
             extra_data::links::add_dropped_item(e, extra_list(item), 0)
         );
         if !e.vcall(item, SLOT_IS_DELETED, &args![]).bool() {
-            e.call(MARK_AS_DELETED, &args![item]);
+            typed_call!(
+                crate::refr_3d::FAMILY,
+                0x0057_2270,
+                crate::refr_3d::queries::tes_object_refr_mark_as_deleted(e, crate::word_as(item))
+            );
         }
-        e.call(LIST_POP_FRONT, &args![dropped]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_f7b0,
+            crate::sky::runs::pop_first_node(e, crate::word_as(dropped))
+        );
     }
     typed_call!(
         extra_data::FAMILY,
@@ -864,7 +949,11 @@ fn clear_dropped_items(e: &mut Engine, actor: u32, list: u32) {
 /// Neither deleted (slot 0x160) nor held by `00577de0`.
 fn may_go(e: &mut Engine, item: u32) -> bool {
     !e.vcall(item, SLOT_IS_DELETED, &args![]).bool()
-        && !e.call(REFERENCE_TEST_577DE0, &args![item]).bool()
+        && !typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_7de0,
+            crate::cell_refs::methods::tesobjectrefr_test_in_order(e, crate::word_as(item))
+        )
 }
 
 /// A dead actor brought back: slot 0x324(1, 0, 0), its dropped items cleared, and put back at its
@@ -897,7 +986,17 @@ fn respawn(e: &mut Engine, cell: u32, actor: u32) {
             e.with_stack(VECTOR_SIZE, |e, buffer| {
                 let rotation = e.vcall(actor, SLOT_START_ROTATION, &args![buffer]).u32();
                 let words = [0, 4, 8].map(|at| e.mem.u32(rotation.wrapping_add(at)));
-                e.call(SET_ROTATION, &args![actor, words[0], words[1], words[2]]);
+                typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0057_5700,
+                    crate::cell_refs::components::tesobjectrefr_angle(
+                        e,
+                        crate::word_as(actor),
+                        crate::word_as(words[0]),
+                        crate::word_as(words[1]),
+                        crate::word_as(words[2])
+                    )
+                );
             });
         }
     });
@@ -907,7 +1006,11 @@ fn respawn(e: &mut Engine, cell: u32, actor: u32) {
 /// its dropped items cleared.
 fn delete_actor(e: &mut Engine, actor: u32) {
     if may_go(e, actor) {
-        e.call(MARK_AS_DELETED, &args![actor]);
+        typed_call!(
+            crate::refr_3d::FAMILY,
+            0x0057_2270,
+            crate::refr_3d::queries::tes_object_refr_mark_as_deleted(e, crate::word_as(actor))
+        );
         let keep_ash_pile = e.jip_patches() & engine_core::extend::jip_patches::FIXES != 0
             && e.site(SITE_KEEP_ASH_PILE, &[actor]).is_some();
         if !keep_ash_pile {
@@ -917,7 +1020,14 @@ fn delete_actor(e: &mut Engine, actor: u32) {
                 extra_data::links::ash_pile_ref(e, extra_list(actor))
             );
             if ash != 0 {
-                e.call(MARK_AS_DELETED, &args![ash]);
+                typed_call!(
+                    crate::refr_3d::FAMILY,
+                    0x0057_2270,
+                    crate::refr_3d::queries::tes_object_refr_mark_as_deleted(
+                        e,
+                        crate::word_as(ash)
+                    )
+                );
             }
         }
     }
@@ -945,7 +1055,11 @@ fn reset_object(e: &mut Engine, item: u32) {
                     0x0042_cde0,
                     extra_data::classes::list_at_is_empty(e, changes)
                 ) {
-                    e.call(REFERENCE_LOCK, &args![item]);
+                    typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0056_9250,
+                        crate::cell_refs::operations::tes_object_refr_lock(e, crate::word_as(item))
+                    );
                 }
             }
         }
@@ -1019,13 +1133,28 @@ pub fn reattach_references(e: &mut Engine, this: u32) -> u8 {
     ) {
         return 0;
     }
-    let now = e.call(GAME_TIME_NOW, &args![GAME_TIME]).u32();
-    let detach_time = e.call(CELL_DETACH_TIME, &args![this]).u32();
+    let now = typed_call!(
+        crate::dispatch::FAMILY,
+        0x0086_7e30,
+        crate::dispatch::misc_018::fn_00867e30(e, crate::word_as(GAME_TIME))
+    );
+    let detach_time = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0054_6af0,
+        crate::cell_refs::methods::tes_object_cell_get_detach_time(e, crate::word_as(this))
+    );
     if detach_time == 0 {
         mark_persistent(e, this, now);
         return 1;
     }
-    let zone = e.call(CELL_ENCOUNTER_ZONE, &args![this]).u32();
+    let zone = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0054_6c20,
+        crate::cell_refs::components::tesobjectcell_query_cell_extra_data_list(
+            e,
+            crate::word_as(this)
+        )
+    );
     let detach = if detach_time == DETACHED_FOREVER {
         Detach {
             forever: true,
@@ -1034,11 +1163,28 @@ pub fn reattach_references(e: &mut Engine, this: u32) -> u8 {
         }
     } else {
         let elapsed = now.wrapping_sub(detach_time);
-        let long_enough = elapsed > e.call(ZONE_DELAY, &args![]).u32();
+        let long_enough = elapsed
+            > typed_call!(
+                crate::forms::FAMILY,
+                0x0052_6100,
+                crate::forms::bgs_encounter_zone::reset_time_setting(e)
+            );
         let answer = if zone == 0 {
             u8::from(long_enough)
-        } else if e.call(ZONE_TEST, &args![zone]).bool() {
-            e.call(ZONE_TEST_CELL, &args![zone, this]).u8()
+        } else if typed_call!(
+            crate::forms::FAMILY,
+            0x0052_62a0,
+            crate::forms::bgs_encounter_zone::is_ready(e, crate::word_as(zone))
+        ) {
+            u8::from(typed_call!(
+                crate::forms::FAMILY,
+                0x0052_6120,
+                crate::forms::bgs_encounter_zone::reset_due(
+                    e,
+                    crate::word_as(zone),
+                    crate::word_as(this)
+                )
+            ))
         } else {
             0
         };
@@ -1063,7 +1209,16 @@ pub fn reattach_references(e: &mut Engine, this: u32) -> u8 {
         }
     }
     lock_leave(e, this);
-    e.call(CELL_SET_DETACH_TIME, &args![this, 0u32, 0u32]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0054_6b10,
+        crate::cell_refs::reference_queries::tes_object_cell_set_detach_time(
+            e,
+            crate::word_as(this),
+            crate::word_as(0u32),
+            crate::word_as(0u32)
+        )
+    );
     detach.answer
 }
 
@@ -1089,7 +1244,13 @@ fn reset_reference(e: &mut Engine, cell: u32, item: u32, now: u32, zone: u32, d:
             return false;
         }
     } else {
-        if d.long_enough && e.call(REFERENCE_DESTRUCTIBLE, &args![item]).bool() {
+        if d.long_enough
+            && typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0045_2370,
+                crate::cell_refs::fields::tes_test_bit_24_at_8(e, crate::word_as(item))
+            )
+        {
             let base = base_form(e, item);
             let destruction = e.call(BASE_DESTRUCTION, &args![base]).u32();
             e.call(DESTRUCTION_APPLY, &args![destruction, item]);
@@ -1114,14 +1275,23 @@ fn reset_reference(e: &mut Engine, cell: u32, item: u32, now: u32, zone: u32, d:
         let skipped = if item_zone == zone {
             d.answer == 0
         } else {
-            item_zone != 0 && !e.call(ZONE_TEST, &args![item_zone]).bool()
+            item_zone != 0
+                && !typed_call!(
+                    crate::forms::FAMILY,
+                    0x0052_62a0,
+                    crate::forms::bgs_encounter_zone::is_ready(e, crate::word_as(item_zone))
+                )
         };
         if skipped {
             return false;
         }
     }
     if actor != 0 {
-        if e.call(ACTOR_IS_DEAD, &args![actor]).bool() {
+        if typed_call!(
+            crate::ai::FAMILY,
+            0x0087_f4a0,
+            crate::ai::actor_core_values::base_respawns(e, crate::word_as(actor))
+        ) {
             respawn(e, cell, actor);
         } else if e
             .vcall(actor, SLOT_ACTOR_SHOULD_DELETE, &args![0u32])
@@ -1196,13 +1366,29 @@ pub fn new_marker_reference(e: &mut Engine, this: u32, source: u32) -> u32 {
         )
         .addr();
         let reference = if memory != 0 {
-            e.call(REFERENCE_CONSTRUCT, &args![memory]).u32()
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_a2f0,
+                crate::cell_refs::operations::tes_object_refr_tes_object_refr(
+                    e,
+                    crate::word_as(memory)
+                )
+            )
+            .addr()
         } else {
             0
         };
         e.call(SET_LOCATION, &args![reference, at]);
         let marker = e.global::<u32>(MARKER_FORM);
-        e.call(SET_BASE_FORM, &args![reference, marker]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_5690,
+            crate::cell_refs::operations::tes_object_refr_set_object_reference(
+                e,
+                crate::word_as(reference),
+                crate::word_as(marker)
+            )
+        );
         let player = e.global::<u32>(PLAYER_POINTER);
         let owner = base_form(e, player);
         typed_call!(
@@ -1234,7 +1420,11 @@ pub fn marker_takes_items(e: &mut Engine, this: u32, target: u32) {
             let kind = form_type(e, base);
             let take = if kind == FORM_TYPE_TAKEN_TESTED {
                 let base = base_form(e, item);
-                e.call(FORM_TYPE_1E_TEST, &args![base]).bool()
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0046_f070,
+                    crate::forms::fields::tesdatahandler_test_bit_1_at_a8(e, crate::word_as(base))
+                )
             } else {
                 e.call(CONTAINER_HOLDS_TYPE, &args![u32::from(kind)]).bool()
             };
@@ -1246,7 +1436,14 @@ pub fn marker_takes_items(e: &mut Engine, this: u32, target: u32) {
                 );
                 let count = i32::from(i16::from_ne_bytes(count.to_ne_bytes()));
                 e.call(TAKE_ITEM, &args![target, item, count, 0u32, 0u32]);
-                e.call(MARK_PICKED_UP, &args![item]);
+                typed_call!(
+                    crate::refr_3d::FAMILY,
+                    0x0057_2230,
+                    crate::refr_3d::queries::tes_object_refr_mark_as_picked_up(
+                        e,
+                        crate::word_as(item)
+                    )
+                );
             }
         }
         cursor = node_next(e, cursor);
@@ -1296,11 +1493,20 @@ fn sync_child(e: &mut Engine, child: u32) {
         return;
     }
     let part = part_of(e);
-    if !e.call(PART_BYTE_41, &args![part]).bool() {
+    if !(typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_2490,
+        crate::cell_refs::fields::tesobjectcell_read_u8_at_41(e, crate::word_as(part))
+    ) != 0)
+    {
         return;
     }
     let part = part_of(e);
-    if e.call(PART_BYTE_8C, &args![part]).bool()
+    if (typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0055_24b0,
+        crate::cell_refs::fields::tesobjectcell_read_u8_at_8c(e, crate::word_as(part))
+    ) != 0)
         || e.call(NODE_FLAG_100000, &args![child]).bool()
         || typed_call!(
             ai::FAMILY,
@@ -1310,5 +1516,13 @@ fn sync_child(e: &mut Engine, child: u32) {
     {
         return;
     }
-    e.call(SYNCHRONIZE, &args![child, SYNCHRONIZE_MODE]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00c6_c3d0,
+        crate::havok::world_shapes::bhk_ni_collision_object_synchronize(
+            e,
+            crate::word_as(child),
+            crate::word_as(SYNCHRONIZE_MODE)
+        )
+    );
 }

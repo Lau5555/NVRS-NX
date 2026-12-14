@@ -62,7 +62,17 @@ fn scope_leave(e: &mut Engine, timer: u32) {
 fn add_cell_navmeshes(e: &mut Engine, list: Ptr, navmeshes: u32, scratch: u32) {
     let mut index = 0u32;
     while index < e.call(0x0062_0b80, &args![navmeshes]).u32() {
-        let holder = e.call(0x0046_4f60, &args![navmeshes, scratch, index]).u32();
+        let holder = typed_call!(
+            crate::forms::FAMILY,
+            0x0046_4f60,
+            crate::forms::operations::nav_mesh_array_get_nav_mesh_by_index(
+                e,
+                crate::word_as(navmeshes),
+                crate::word_as(scratch),
+                crate::word_as(index)
+            )
+        )
+        .addr();
         e.call(0x0042_f850, &args![list, holder]);
         e.call(0x0042_fa40, &args![scratch]);
         index += 1;
@@ -113,7 +123,15 @@ pub fn fill_navmesh_list(e: &mut Engine, list: Ptr) -> bool {
             );
             let mut index = 0u32;
             while index < count {
-                let cell = e.call(0x0045_9470, &args![tes, index]).u32();
+                let cell = typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0045_9470,
+                    crate::cell_refs::tes_p2::fn_00459470(
+                        e,
+                        crate::word_as(tes),
+                        crate::word_as(index)
+                    )
+                );
                 if cell != 0 {
                     let navmeshes = e.call(0x0070_ec90, &args![cell]).u32();
                     if navmeshes != 0 {
@@ -150,7 +168,11 @@ pub fn append_virtual_node(
         if block != 0 {
             e.call(0x006f_4d00, &args![block, location]);
         }
-        e.call(0x004f_f7e0, &args![location]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004f_f7e0,
+            crate::forms::fields::write_save_game_vtable(e, crate::word_as(location))
+        );
         index
     })
 }
@@ -314,17 +336,25 @@ pub fn random_point_near_origin(e: &mut Engine, request: Ptr, out: Ptr) {
     if e.call(0x006d_34d0, &args![request, out]).bool() {
         return;
     }
-    let angle = e.call(0x004a_4240, &args![]).f32();
+    let angle = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_4240,
+        crate::cell_refs::operations::query_elapsed_time_owner(e)
+    );
     let maximum = e.call(0x006d_2c40, &args![request]).f32();
     let minimum = e.call(0x006d_2c20, &args![request]).f32();
-    let radius = e.call(0x0047_6b70, &args![minimum, maximum]).f32();
-    let y_scale = e.call(0x004e_44d0, &args![angle]).f64();
+    let radius = typed_call!(
+        crate::forms::FAMILY,
+        0x0047_6b70,
+        crate::forms::operations::random_float(e, crate::word_as(minimum), crate::word_as(maximum))
+    );
+    let y_scale = typed_call!(crate::cell_refs::FAMILY, 0x004e_44d0, crate::cell_refs::reference_updates::teswater_query_crt_sin(e, crate::word_as(angle)); registers angle).f64();
     let y = if float_precision() {
         scaled_radius::<f32>(y_scale, radius)
     } else {
         scaled_radius::<f64>(y_scale, radius)
     };
-    let x_scale = e.call(0x004e_4490, &args![angle]).f64();
+    let x_scale = typed_call!(crate::cell_refs::FAMILY, 0x004e_4490, crate::cell_refs::reference_updates::teswater_query_crt_cos(e, crate::word_as(angle)); registers angle).f64();
     let x = if float_precision() {
         scaled_radius::<f32>(x_scale, radius)
     } else {
@@ -351,7 +381,17 @@ pub fn random_point_near_origin(e: &mut Engine, request: Ptr, out: Ptr) {
             return;
         }
         let height = f.at(-0x18);
-        if e.call(0x0055_47c0, &args![cell, out, height]).bool() {
+        if (typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_47c0,
+            crate::cell_refs::methods::tes_object_cell_get_land_height(
+                e,
+                crate::word_as(cell),
+                crate::word_as(out),
+                crate::word_as(height)
+            )
+        ) != 0)
+        {
             let height = e.mem.f32(height);
             e.mem.set_f32(out.addr() + 8, height);
         }
@@ -377,7 +417,11 @@ pub fn find_closest_point_on_navmesh(
         let location = f.at(-0x38);
         e.call(0x006d_cee0, &args![location, point, cell, worldspace]);
         let finish = |e: &mut Engine, result: bool| {
-            e.call(0x004f_f7e0, &args![location]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_f7e0,
+                crate::forms::fields::write_save_game_vtable(e, crate::word_as(location))
+            );
             scope_leave(e, timer);
             result
         };

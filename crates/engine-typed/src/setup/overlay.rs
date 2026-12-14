@@ -146,13 +146,25 @@ pub fn first_person_node(e: &mut Engine, this: Ptr, _unused: u32) {
     let root = root(e);
     let target = scene_target(e, root);
     let player = player(e);
-    let aiming = e.call(0x008b_bc10, &args![player]).u8() != 0;
+    let aiming = typed_call!(
+        crate::ai::FAMILY,
+        0x008b_bc10,
+        crate::ai::actor_p6::iron_sights(e, crate::word_as(player))
+    ) != 0;
     let accumulator_slot = this.addr().wrapping_add(0x90);
     e.with_stack(0x10, |e, color| {
         let color = color.addr();
         e.call(COLOR_CTOR, &args![color, 0.0f32, 0.0f32, 0.0f32, 0.0f32]);
         if aiming {
-            let borrowed = e.call(0x004e_bbc0, &args![image_space, 4u32]).u32();
+            let borrowed = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004e_bbc0,
+                crate::cell_refs::components::teswater_get_offset(
+                    e,
+                    crate::word_as(image_space),
+                    4u32
+                )
+            );
             let texture = typed_call!(FAMILY, 0x0087_48d0, borrow_texture(e, Ptr::new(borrowed)));
             e.call(PREPARE_STATE, &args![]);
             e.vcall(decal, 0xb4, &args![color]);
@@ -294,7 +306,7 @@ pub fn overlay_draws(e: &mut Engine, _this: Ptr, _unused: u32) {
 /// current in `slot` (`00b6b260`, `00b6b8d0`). The exe's two getters before it (the image-space
 /// manager and the decal object) load words nobody uses. `this` and the second word are not read.
 pub fn texture_group(e: &mut Engine, _this: Ptr, texture: u32, _unused: u32, slot: u32) {
-    if e.call(0x004e_9510, &args![]).u8() == 0 {
+    if typed_call!(crate::cell_refs::FAMILY, 0x004e_9510, crate::cell_refs::methods::teswater_test_render_global_object(e); registers ).u8() == 0 {
         return;
     }
     let group = typed_call!(
@@ -329,7 +341,11 @@ pub fn water_pass(e: &mut Engine, _this: Ptr, accumulator: u32, last: u32) {
     e.with_stack(0x20, |e, frame| {
         let temporary = frame.addr();
         let guard = temporary + 0x10;
-        e.call(0x004a_d0c0, &args![temporary, 0x101u32]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_d0c0,
+            crate::cell_refs::methods::bipedanim_initialize(e, crate::word_as(temporary), 0x101u32)
+        );
         let root_child = child(e, root);
         let made = e.vcall(root_child, 0x48, &args![temporary]).u32();
         if mode_not_4(e) {
@@ -343,7 +359,11 @@ pub fn water_pass(e: &mut Engine, _this: Ptr, accumulator: u32, last: u32) {
             e.vcall(made, 0, &args![1u32]);
         }
         scope_close(e, guard);
-        e.call(0x004a_d1d0, &args![temporary]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_d1d0,
+            crate::cell_refs::methods::bipedanim_set_slot(e, crate::word_as(temporary))
+        );
     });
 }
 

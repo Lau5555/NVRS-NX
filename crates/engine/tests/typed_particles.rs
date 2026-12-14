@@ -26,6 +26,8 @@ const SCENE_HELPERS: &[u32] = engine_typed::scene::SWITCHED_CALLEES;
 
 #[path = "typed_particles/emission.rs"]
 mod emission;
+#[path = "typed_particles/niparticle.rs"]
+mod niparticle;
 
 /// Where the test's virtual functions are registered: past `.text`, one per vtable slot.
 const VT_FN: u32 = 0x00ff_2000;
@@ -160,14 +162,13 @@ fn stand_ins(e: &mut Engine) {
         log(e, 0xae6c, a[1]);
         ret_f(f64_arg(a, 0).exp())
     });
-    // The system reset, the thread id, the hand-off's object and set-up, the mesh and strip bound
-    // updates. (`NiParticlesData::RemoveParticle` and the change mark are this family's now and run.)
+    // The system reset, the thread id, the hand-off's object, the mesh and strip bound
+    // updates. (`NiParticlesData::RemoveParticle`, the change mark, the update task's set-up and
+    // the pool's take are this family's now and run.)
     e.register(0x00c1_b120, logged::<0xb120>);
-    e.register(0x00c2_58e0, logged::<0x58e0>);
     e.register(0x00c2_dce0, logged::<0xdce0>);
     e.register(0x00c2_d880, logged::<0xd880>);
     e.register(0x00fd_f1d0, |_, _| ret(0x1234));
-    e.register(0x00c2_5c40, |e, _| ret(e.mem.u32(HANDOFF_OBJECT_WORD)));
     // The memory manager: a block, or the free logged.
     e.register(0x00aa_3e40, |e, a| {
         log(e, 0x3e40, a[1]);
@@ -451,18 +452,12 @@ fn families(d: Diff) -> Diff {
         .family(&leaf::LEAVES)
         // The square root, and `DontDoUpdate` (the animation family's, which these tests leave out).
         .goes_by_address(&[0x00ec_6040, 0x00a3_6250])
-        // What the translations of the dispatch family's matrix functions and of the controller walk
+        // What the translations of the dispatch family's matrix functions
         // call plainly (its PLAIN list).
-        .translation_calls_plainly(&[
-            0x0040_19d0,
-            0x0047_6930,
-            0x0047_6980,
-            0x0047_69c0,
-            0x004f_0000,
-        ])
-        // The native modifiers take their square roots with `FSQRT`, not the CRT's `_CIsqrt` the
-        // translations call; the pathing family's square root likewise, not the CRT's `sqrt`.
-        .ignore_calls(&[0x00ec_6040, 0x00ec_6054])
+        .translation_calls_plainly(&[0x0040_19d0, 0x0047_6930, 0x0047_6980, 0x0047_69c0])
+        .goes_by_address(&[0x00ec_6054])
+        // The modifiers inline FSQRT at the _CIsqrt call sites.
+        .ignore_calls(&[0x00ec_6040])
         .max_calls(MAX_CALLS)
         .float_sweep(FLOAT_SWEEP)
 }
@@ -1268,6 +1263,26 @@ fn particles_update_system() {
                     0
                 };
                 e.mem.set_u32(HANDOFF_OBJECT_WORD, object);
+                // The update-task pool holds that object, so the pool's take (`00c25c40`, this
+                // family's now) answers it under its lock.
+                e.map(0x011a_e000, 0x1000);
+                e.register(0x00fd_f05c, |_, _| Ret::default());
+                e.register(0x00fd_f100, |_, _| Ret::default());
+                e.register(0x00fd_f1c0, |e, a| {
+                    let value = e.mem.u32(a[0]).wrapping_add(1);
+                    e.mem.set_u32(a[0], value);
+                    ret(value)
+                });
+                e.register(0x00fd_f1c4, |e, a| {
+                    let value = e.mem.u32(a[0]).wrapping_sub(1);
+                    e.mem.set_u32(a[0], value);
+                    ret(value)
+                });
+                let array = e.mem.alloc(8);
+                e.mem.set_u32(array, object);
+                e.mem.set_u32(0x011a_eb98, array);
+                e.mem.set_u32(0x011a_eba0, 1);
+                e.mem.set_u32(0x011a_eba8, 4);
                 vec![s, bits(case, 7)]
             })
             .run()

@@ -1,6 +1,6 @@
 //! The effect item lists (`magic::effect_item_list`): each test builds `EffectItemList`s in guest
 //! memory (the embedded first node, 8-byte nodes after it, a null effect where a variant has one),
-//! effect items (their data, setting and conditions, and a double cost beside them) and effect
+//! effect items (their data, setting, conditions and raw cost) and effect
 //! settings (flags at `+0x58`, actor value at `+0x9c`, archetype at `+0x98`), and compares the native
 //! functions with their translations.
 //!
@@ -23,9 +23,11 @@ use engine_typed::{crt, scene};
 /// vtable, whether `EffectItem::Load` succeeds, the form the lookup finds, the JIP seams' answers.
 const CONFIG: u32 = 0x0300_0000;
 const ALLOCATION_FAILS: u32 = CONFIG;
+const FAIL_ALL: u32 = 1;
+const FAIL_ITEM: u32 = 2;
+const EFFECT_ITEM_BYTES: u32 = 0x24;
 const MEDICINE: u32 = CONFIG + 4;
 const FOOD: u32 = CONFIG + 8;
-const ITEM_LOADS: u32 = CONFIG + 0xc;
 const FOUND_FORM: u32 = CONFIG + 0x10;
 const HIDDEN_MAGNITUDE: u32 = CONFIG + 0x14;
 const MODIFIED_MAGNITUDE: u32 = CONFIG + 0x18;
@@ -51,6 +53,36 @@ const SETTING_MARK: u32 = 0x5e77_1a90;
 /// finds it as.
 const SETTING_ID: u32 = 0x0000_0123;
 const LOOKED_UP_ID: u32 = 0x0100_0123;
+/// The plugin file (a block): its current chunk's tag (`+0`), its data (`+4`, the setting's form
+/// id), the chunks moved on (`+8`), the tag of the chunk after it (`+0xc`) and an effect's data
+/// (`+0x10`).
+const NEXT_CHUNK: u32 = 0xc;
+const FILE_DATA: u32 = 0x10;
+/// The calls the native effect items make that stand in here: the conditions' difference and
+/// load, the chunk's data and the file's byte order.
+const CONDITIONS_DIFFER: u32 = 0x0068_0b70;
+const CONDITION_LOAD: u32 = 0x0068_0960;
+/// `powf`, for the raw cost of an effect with a duration: here its base.
+const POWF: u32 = 0x004d_d130;
+const CHUNK_DATA: u32 = 0x0047_2890;
+const MUST_ENDIAN_CONVERT: u32 = 0x0040_1680;
+/// With an actor, `GetCost` scales the cost by the actor's skill (`0066ef20`, every actor value
+/// 50) over the double 100.0 (`01017a40`); the skill is the setting's (`0070ec90`, its `+0x64`).
+const ACTOR_VALUE: u32 = 0x0066_ef20;
+const HUNDRED_DOUBLE: u32 = 0x0101_7a40;
+const SKILL_VALUE: u32 = 50;
+/// What the native effect items call by address here: the stand-ins above, and the setting's
+/// skill and the clear (`00403d30`), which run translated.
+const ITEM_CALLS: [u32; 8] = [
+    CONDITIONS_DIFFER,
+    CONDITION_LOAD,
+    POWF,
+    CHUNK_DATA,
+    MUST_ENDIAN_CONVERT,
+    ACTOR_VALUE,
+    0x0070_ec90,
+    0x0040_3d30,
+];
 /// The plugin file's chunk tags.
 const CHUNK_CTDA: u32 = 0x4144_5443;
 const CHUNK_EFID: u32 = 0x4449_4645;
@@ -103,6 +135,16 @@ fn append(e: &mut Engine, list: u32, item: u32) {
 }
 
 /// The exe's pages and the stand-ins.
+/// The crt family's addresses: the tests that stand in its game wrappers (`00406cc0` to
+/// `00406d50`) send the family by address, its members running translated on both sides.
+fn crt_members() -> Vec<u32> {
+    (crt::CRT.funcs)().iter().map(|f| f.0).collect()
+}
+
+/// The actor value infos' table and how many of its entries the tests fill.
+const ACTOR_VALUE_INFOS: u32 = 0x011d_61c8;
+const ACTOR_VALUE_COUNT: u32 = 0x80;
+
 fn world(e: &mut Engine) {
     for page in [
         0x0101_2000,
@@ -119,19 +161,26 @@ fn world(e: &mut Engine) {
     e.mem.set_f64(MINUTE_DOUBLE, 60.0);
     put_string(e, NEWLINE_TEXT, b"\n");
     put_string(e, COMMA_TEXT, b", ");
-    let player = block(e, 0x10, &[0x7a7a_0001]);
+    const CACHED_OWNER: u32 = 0xa8;
+    const RADIATION_MULT: u32 = 0x19c;
+    const OWNER_MEDICINE_SLOT: u32 = 0x14;
+    const OWNER_FOOD_SLOT: u32 = 0x18;
+    const MEDICINE_MULTIPLIER: u32 = 0x00ff_a100;
+    const FOOD_MULTIPLIER: u32 = 0x00ff_a110;
+    let player = block(e, RADIATION_MULT + 4, &[0x7a7a_0001]);
+    let owner_table = e.mem.alloc(OWNER_FOOD_SLOT + 4);
+    e.mem.set_u32(player + CACHED_OWNER, owner_table);
+    e.mem
+        .set_u32(owner_table + OWNER_MEDICINE_SLOT, MEDICINE_MULTIPLIER);
+    e.mem
+        .set_u32(owner_table + OWNER_FOOD_SLOT, FOOD_MULTIPLIER);
+    e.mem.set_f32(player + RADIATION_MULT, 0.600_000_3);
+    // Halfway between two singles. Scaling by five before rounding changes the stored product.
+    e.register(MEDICINE_MULTIPLIER, |_, _| st0(1.5 - 2f64.powi(-24)));
+    // Scaling -5 by this ST0 produces different integer magnitudes at 24 and 53 bits.
+    e.register(FOOD_MULTIPLIER, |_, _| st0(0.999_999_952_316_284_1));
     e.mem.set_u32(PLAYER, player);
-    // The list's constructor, append and first-node removal.
-    e.register(0x0096_a2d0, |e, a| {
-        e.mem.set_u32(a[0], 0);
-        e.mem.set_u32(a[0] + 4, 0);
-        ret(a[0])
-    });
-    e.register(0x0090_5820, |e, a| {
-        let item = e.mem.u32(a[1]);
-        append(e, a[0], item);
-        ret(0)
-    });
+    // The list's first-node removal.
     e.register(0x0063_f7b0, |e, a| {
         let next = e.mem.u32(a[0] + 4);
         if next == 0 {
@@ -163,96 +212,58 @@ fn world(e: &mut Engine) {
     // The memory manager's allocation (`operator new`'s, native in the CRT family) and
     // `operator delete`.
     e.register(0x00aa_3e40, |e, a| {
-        if e.mem.u32(ALLOCATION_FAILS) != 0 {
+        let failure = e.mem.u32(ALLOCATION_FAILS);
+        if failure == FAIL_ALL || (failure == FAIL_ITEM && a[1] == EFFECT_ITEM_BYTES) {
             ret(0)
         } else {
             ret(e.mem.alloc(a[1]))
         }
     });
     e.register(0x0040_1030, |_, _| ret(0));
-    // The effect item: its destructor body, constructor, copy, accessors and load.
-    e.register(0x0040_3d50, |e, a| {
-        e.mem.set_u32(a[0] + 0x24, 0xdead_0024);
-        ret(0)
+    // The effect items' comparison (`004042a0`, native) asks whether their conditions differ:
+    // when their first conditions do.
+    e.register(CONDITIONS_DIFFER, |e, a| {
+        let first = |e: &Engine, list: u32| e.mem.u32(list);
+        ret(u32::from(first(e, a[0]) != first(e, a[1])))
     });
-    e.register(0x0040_3b30, |e, a| {
-        for k in 0..9 {
-            e.mem.set_u32(a[0] + 4 * k, 0);
-        }
-        e.mem.set_u32(a[0] + 0x14, a[1]);
-        ret(a[0])
-    });
-    e.register(0x0040_3ca0, |e, a| {
-        for k in 0..9 {
-            let w = e.mem.u32(a[1] + 4 * k);
-            e.mem.set_u32(a[0] + 4 * k, w);
-        }
-        ret(a[0])
-    });
-    e.register(0x0040_4390, |e, a| ret(e.mem.u32(a[0])));
-    e.register(0x0040_4420, |e, a| ret(e.mem.u32(a[0] + 4)));
-    e.register(0x0040_44d0, |e, a| ret(e.mem.u32(a[0] + 8)));
-    e.register(0x0040_4650, |e, a| ret(e.mem.u32(a[0] + 0x10) + 0x100));
-    // A null effect (a failed allocation's copy) is neither hostile nor the usage monitor.
-    e.register(0x0040_4710, |e, a| {
-        if a[0] == 0 {
-            return ret(0);
-        }
-        let setting = e.mem.u32(a[0] + 0x14);
-        ret(e.mem.u32(setting + 0x58) & 1)
-    });
-    e.register(0x0040_4730, |e, a| {
-        if a[0] == 0 {
-            return ret(0);
-        }
-        let setting = e.mem.u32(a[0] + 0x14);
-        ret(u32::from(setting == e.mem.u32(USAGE_MONITOR)))
-    });
-    e.register(0x0040_45e0, |e, a| {
-        let setting = e.mem.u32(a[0] + 0x14);
-        ret(e.mem.u32(setting + 0x60))
-    });
-    e.register(0x0040_42a0, |e, a| {
-        ret(u32::from(e.mem.u32(a[0]) != e.mem.u32(a[1])))
-    });
-    // `GetCost(actor)`: the double beside the item, plus the actor word.
-    e.register(0x0040_3f80, |e, a| {
-        st0(e.mem.f64(a[0] + 0x28) + f64::from(a[1]))
-    });
+    // The list's cost floors its total through `00404040`: here a quarter more.
     e.register(0x0040_4040, |_, a| {
         st0(f64::from(f32::from_bits(a[0])) * 1.25)
     });
-    e.register(0x0040_4120, |e, a| {
-        ret(if a[0] == 0 { 0 } else { e.mem.u32(ITEM_LOADS) })
+    super::item_cost_calls(e);
+    e.register_double(POWF, |_, a| st0(f64::from(f32::from_bits(a[0]))));
+    // `EffectItem::Load` (`00404120`, native): the conditions load, the chunk's data (the
+    // effect's five words from the file's `+0x10`) and a file in its own byte order.
+    e.register_double(CONDITION_LOAD, |_, _| ret(1));
+    e.register_double(CHUNK_DATA, |e, a| {
+        for k in 0..a[2] / 4 {
+            let word = e.mem.u32(a[0] + FILE_DATA + 4 * k);
+            e.mem.set_u32(a[1] + 4 * k, word);
+        }
+        ret(1)
     });
-    e.register(0x0040_4670, |e, a| {
-        let item = a[0];
-        let name = STRINGS + 0x100 + (item & 0xff);
-        put_string(e, name, b"Named");
-        e.mem.set_u32(a[1], name);
-        ret(a[1])
-    });
+    e.register_double(MUST_ENDIAN_CONVERT, |_, _| ret(0));
+    e.map(HUNDRED_DOUBLE & !0xfff, 0x1000);
+    e.mem.set_f64(HUNDRED_DOUBLE, 100.0);
+    e.register_double(ACTOR_VALUE, |_, _| ret(SKILL_VALUE));
     // The effect setting: its flags, actor value, archetype and name.
     e.register(0x0040_3e60, |e, a| {
         ret(u32::from(e.mem.u32(a[0] + 0x58) & a[1] != 0))
     });
-    e.register(0x0040_3c60, |e, a| ret(e.mem.u32(a[0] + 0x5c)));
     e.register(0x0058_6150, |e, a| ret(e.mem.u32(a[0] + 0x9c)));
-    e.register(0x0081_0fd0, |e, a| ret(e.mem.u32(a[0] + 0x98)));
-    e.register(0x0040_3c80, |_, a| ret(u32::from(a[0] & a[1] != 0)));
-    e.register(0x0040_46b0, |e, a| {
-        e.mem.set_u32(a[1], STRINGS + 0x20);
-        ret(a[1])
-    });
-    e.register(0x0040_37d0, |e, a| {
-        e.mem.set_u32(a[0], 0);
-        ret(0)
-    });
+    // Each archetype the settings name (up to the largest `archetype_flagged` tries) has its
+    // number as its flags.
+    const LAST_ARCHETYPE: u32 = 0x83;
+    super::archetype_flags(
+        e,
+        (0..=LAST_ARCHETYPE).map(|archetype| (archetype, archetype)),
+    );
     e.register(0x005b_5e40, |_, _| ret(0));
     // The conditions: true unless their first word is odd.
     e.register(0x0068_0c60, |e, a| {
         e.mem.set_u8(a[3], 0x5a);
-        ret(u32::from(e.mem.u32(a[0]) & 1 == 0))
+        let first = e.mem.u32(a[0]);
+        ret(u32::from(first == 0 || e.mem.u32(first) & 1 == 0))
     });
     // The plugin file: the chunk's tag at +0, its data at +4, the chunks moved on at +8.
     e.register(0x0047_26b0, |e, a| ret(e.mem.u32(a[0])));
@@ -261,9 +272,12 @@ fn world(e: &mut Engine) {
         e.mem.set_u32(a[1], data);
         ret(1)
     });
+    // The next chunk: the file's chunks moved on (`+8`) and its tag the next one (`+0xc`).
     e.register(0x0047_26f0, |e, a| {
         let n = e.mem.u32(a[0] + 8);
         e.mem.set_u32(a[0] + 8, n + 1);
+        let next = e.mem.u32(a[0] + NEXT_CHUNK);
+        e.mem.set_u32(a[0], next);
         ret(1)
     });
     e.register(0x0048_5d50, |e, a| {
@@ -277,11 +291,6 @@ fn world(e: &mut Engine) {
         } else {
             0
         })
-    });
-    e.register(0x0040_2d00, |e, a| {
-        e.mem.set_u32(a[0], 0x0101_0000);
-        e.mem.set_u32(a[0] + 4, 0x0202_0000);
-        ret(a[0])
     });
     // The text buffers: copy, append (both bounded by the size) and a format that writes `"v"`.
     e.register(0x0040_6d30, |e, a| {
@@ -301,23 +310,28 @@ fn world(e: &mut Engine) {
         put_string(e, a[0], b"v");
         ret(1)
     });
-    // The actor values: odd ones negate, their abbreviation is a pointer.
-    e.register(0x0040_6d70, |_, a| ret(u32::from(a[0] & (a[1] >> 9) != 0)));
+    // The actor values: odd ones negate (their info's flag word at +0x44 has 0x200; the magic
+    // family's `00406d70` reads it), their abbreviation is a pointer.
+    e.map(ACTOR_VALUE_INFOS & !0xfff, 0x1000);
+    let (even, odd) = (e.mem.alloc(0x48), e.mem.alloc(0x48));
+    e.mem.set_u32(even + 0x44, !0x200);
+    e.mem.set_u32(odd + 0x44, 0x200);
+    for index in 0..ACTOR_VALUE_COUNT {
+        let info = if index & 1 != 0 { odd } else { even };
+        e.mem.set_u32(ACTOR_VALUE_INFOS + 4 * index, info);
+    }
     e.register(0x0066_eb00, |_, a| ret(STRINGS + 0x800 + a[0]));
-    // The duration's whole part, as a float and as an integer.
-    e.register(0x0040_6cc0, |_, a| {
-        st0(f64::from(f32::from_bits(a[0])).trunc())
-    });
-    e.register(0x0040_6d90, |_, a| {
-        ret(engine_core::x87::fistp(f64::from(f32::from_bits(a[0]))) as u32)
-    });
-    // The player's multipliers and the entry points (which double the float they are given). The
-    // food multiplier takes -5 and 10 to -4.9999995 and 9.999999 at 24 bits but to -5 and 10 at 53
-    // (a tie the float rounds to even), so `_ftol2` gives a different magnitude under each control
-    // word; the radiation resistance takes 10 to floats an ulp apart, which it hands `00406cc0`.
-    e.register(0x008b_ebb0, |_, _| st0(1.5 + 2f64.powi(-30)));
-    e.register(0x008b_ec80, |_, _| st0(0.999_999_952_316_284_1));
-    e.register(0x008c_4330, |_, _| st0(0.600_000_309_944_152_9));
+    // The duration's whole part (`00406cc0`, through the runtime's `floor`) and its rounding
+    // (`00406d90`) run as they are, the crt family's: `floor`'s constants where the exe has them
+    // (`__sse2_available`, on the mapped page at `01270a6c`, stays 0: its x87 body).
+    e.map(0x010f_1000, 0x1000);
+    e.map(0x011c_2000, 0x1000);
+    e.mem.set_u64(0x010f_1f30, 1.0f64.to_bits());
+    e.mem.set_u64(0x010f_1f40, 0x433);
+    e.mem.set_u64(0x010f_1f50, (-1.0f64).to_bits());
+    e.mem.set_u64(0x010f_1f60, (-0.0f64).to_bits());
+    e.mem.set_u64(0x010f_1f70, 0x7ff);
+    e.mem.set_u16(0x011c_2408, 0x173f);
     e.register(0x005e_58f0, |e, a| {
         let value = f32::from_bits(e.mem.u32(a[2]));
         e.mem.set_u32(a[2], (value * 2.0).to_bits());
@@ -366,9 +380,19 @@ fn cast(e: &mut Engine) {
 }
 
 /// An effect setting: its flags, actor value (and whether it has one), archetype and script word.
-fn setting(e: &mut Engine, flags: u32, actor_value: u32, has_value: u32, archetype: u32) -> u32 {
+pub(super) fn setting(
+    e: &mut Engine,
+    flags: u32,
+    actor_value: u32,
+    has_value: u32,
+    archetype: u32,
+) -> u32 {
     let s = e.mem.alloc(0xb0);
     e.mem.set_u32(s, SETTING_MARK);
+    const NAME: u32 = 0x3c;
+    let text = e.mem.alloc(8);
+    put_string(e, text, b"Effect");
+    e.mem.set_u32(s + NAME, text);
     e.mem.set_u32(s + 0x58, flags);
     e.mem.set_u32(s + 0x5c, has_value);
     e.mem.set_u32(s + 0x60, 0x5c00 + archetype);
@@ -379,14 +403,20 @@ fn setting(e: &mut Engine, flags: u32, actor_value: u32, has_value: u32, archety
 
 /// An effect item (magnitude, area, duration, range, actor value), its setting, its first
 /// condition word and its cost (a double at `+0x28`, past the item).
-fn item(e: &mut Engine, data: [u32; 5], setting: u32, condition: u32, cost: f64) -> u32 {
+pub(super) fn item(e: &mut Engine, data: [u32; 5], setting: u32, condition: u32, cost: f64) -> u32 {
     let i = e.mem.alloc(0x30);
     for (k, w) in data.iter().enumerate() {
         e.mem.set_u32(i + 4 * k as u32, *w);
     }
     e.mem.set_u32(i + 0x14, setting);
     e.mem.set_u32(i + 0x18, (cost as f32).to_bits());
-    e.mem.set_u32(i + 0x1c, condition);
+    const CONDITIONS: u32 = 0x1c;
+    const CONDITION_BYTES: u32 = 0x1c;
+    if condition != 0 {
+        let first = e.mem.alloc(CONDITION_BYTES);
+        e.mem.set_u32(first, condition);
+        e.mem.set_u32(i + CONDITIONS, first);
+    }
     e.mem.set_f64(i + 0x28, cost);
     i
 }
@@ -420,7 +450,7 @@ struct Effects {
 /// detrimental one (range 2, 2 hours), a left-out hostile one (range 1, 2 minutes), one shown by name
 /// (range 1), the usage monitor, a radiation one (actor value 0x36, range 2, 5400 seconds), one of
 /// actor value 0x10 (range 0, 45 seconds), one whose conditions fail, one of a negative magnitude
-/// (range 2), one of a tiny cost that rounds at 24 bits and not at 53, one of magnitude 1 (actor
+/// (range 2), one of a tiny raw cost, one of magnitude 1 (actor
 /// value 8) that the food multiplier scales to 0, and a radiation one of a negative magnitude.
 fn effects(e: &mut Engine) -> Effects {
     let plain = setting(e, 0, 5, 1, 1);
@@ -455,9 +485,9 @@ const WITHOUT_NULLS: &[u32] = &[0, 1, 2, 3, 4, 5, 6, 10];
 
 /// One of the test lists: 0 empty; 1 one plain effect; 2 plain, hostile, left out; 3 hostile, left
 /// out (so every effect hostile or left out); 4 every kind of effect for the menu text; 5 the usage
-/// monitor after two; 6 costs summing to 1.75, then the tiny cost; 7 a null effect between a
+/// monitor after two; 6 raw costs summing to 1.75, then the tiny one; 7 a null effect between a
 /// left-out and a hostile one; 8 a null effect first, then a plain one; 9 one left-out effect after a
-/// null one; 10 costs summing below zero.
+/// null one; 10 raw costs summing below zero.
 fn list_variant(e: &mut Engine, x: &Effects, variant: u32) -> u32 {
     let items: Vec<u32> = match variant {
         0 => vec![],
@@ -500,7 +530,9 @@ fn the_list(e: &mut Engine, case: &Case) -> (Effects, u32) {
     (x, list)
 }
 
-/// The families every test here has on: this one, the leaves and the scene's `00825c00`.
+/// The families every test here has on: this one, the leaves, the scene's `00825c00` and the AI
+/// family's list append (`00905820`), whose `operator new` goes by address to the allocation
+/// stand-in.
 trait MagicFamilies {
     fn magic(self) -> Self;
 }
@@ -510,6 +542,10 @@ impl MagicFamilies for Diff {
         self.family(&magic::MAGIC)
             .family(&leaf::LEAVES)
             .family(&scene::SCENE)
+            .goes_by_address(&ITEM_CALLS)
+            .goes_by_address(&super::ITEM_COST_CALLS)
+            .family(&engine_typed::ai::AI)
+            .goes_by_address(&[0x0040_1000])
     }
 }
 
@@ -517,6 +553,8 @@ impl MagicFamilies for Diff {
 fn magic_item_constructor() {
     Diff::new(entry!(0x0040_2c90, list::magic_item_new(Ptr) -> Ptr))
         .magic()
+        .goes_by_address(&[0x0096_a2d0])
+        .goes_by_address(&[0x0040_2d30])
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
             world(e);
@@ -533,6 +571,7 @@ fn magic_effect_list_constructor() {
         list::new(Ptr<list::EffectItemList>) -> Ptr<list::EffectItemList>
     ))
     .magic()
+    .goes_by_address(&[0x0096_a2d0])
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _| {
         world(e);
@@ -549,6 +588,7 @@ fn magic_effect_item_delete() {
         list::delete_effect_item(Ptr<list::EffectItem>, u32) -> Ptr<list::EffectItem>
     ))
     .magic()
+    .goes_by_address(&[0x0068_08b0, 0x0068_0fe0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 0xffff_ffff])])
     .setup(|e, case| {
         world(e);
@@ -580,28 +620,50 @@ fn magic_status_list_delete() {
 fn magic_effect_list_load() {
     // The chunk (CTDA, EFID, another), the effect read last (none, plain, hostile), whether the form
     // is a setting (none, a setting, another form), the allocation fails, the item loads, a name.
+    const EFID: u32 = 1;
+    const VALID_SETTING: u32 = 1;
     Diff::new(entry!(
         0x0040_5760,
         list::load(Ptr<list::EffectItemList>, u32, u32)
     ))
     .magic()
     .goes_by_address(&[0x0048_5d50, 0x0048_39c0])
+    .goes_by_address(&[super::SETTING_ACTOR_VALUE])
+    .goes_by_address(&[0x0068_08b0, 0x0068_0fe0])
+    // The warning's copy of the setting name (`BSStringT::Set`, native).
+    .goes_by_address(&[0x0044_a670, 0x0040_1000, 0x0040_1460, 0x0040_1030])
+    .goes_by_address(&[
+        0x0040_3e60,
+        0x0047_26b0,
+        0x0047_26f0,
+        0x0047_27f0,
+        0x0068_0890,
+    ])
     .inputs(&[
         Input::Of(&[0, 1, 2]),
         Input::Of(&[0, 1, 2]),
         Input::Of(&[0, 1, 2]),
-        Input::Of(&[0, 1]),
+        Input::Of(&[0, FAIL_ALL, FAIL_ITEM]),
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
     ])
     .max_cases(1000)
+    // The failed load copies the setting name for a warning. At 004038e1 the copy
+    // writes to the null buffer if this second allocation also fails.
+    .expect_stops(|c| c.word(0) == EFID && c.word(2) == VALID_SETTING && c.word(3) == FAIL_ALL)
     .setup(|e, case| {
         world(e);
         cast(e);
         let x = effects(e);
         let list = list_variant(e, &x, 1);
         let chunk = [CHUNK_CTDA, CHUNK_EFID, 0x4c4c_5546][case.word(0) as usize];
-        let file = block(e, 0x10, &[chunk, SETTING_ID, 0, 0]);
+        // The item loads from an `EFID` chunk after it, and fails on any other.
+        let next = [0x4c4c_5546, CHUNK_EFID][case.word(4) as usize];
+        let file = block(
+            e,
+            FILE_DATA + 0x14,
+            &[chunk, SETTING_ID, 0, next, 3, 1, 60, 2, 6],
+        );
         let current = [0, x.plain, x.hostile][case.word(1) as usize];
         e.mem.set_u32(CURRENT_ITEM, current);
         let other_form = block(e, 0x10, &[0x0f0f_0f0f]);
@@ -609,7 +671,6 @@ fn magic_effect_list_load() {
         let form = [0, plain_setting, other_form][case.word(2) as usize];
         e.mem.set_u32(FOUND_FORM, form);
         e.mem.set_u32(ALLOCATION_FAILS, case.word(3));
-        e.mem.set_u32(ITEM_LOADS, case.word(4));
         let name = if case.word(5) == 0 { 0 } else { STRINGS + 0x40 };
         vec![list, file, name]
     })
@@ -625,6 +686,7 @@ fn magic_effect_list_add_effect() {
         list::add_effect(Ptr<list::EffectItemList>, u32)
     ))
     .magic()
+    .goes_by_address(&[0x0040_3e60])
     .inputs(&[Input::Of(&[0, 1, 2, 5]), Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         let (x, list) = the_list(e, case);
@@ -658,6 +720,7 @@ fn magic_effect_list_can_be_poison() {
         list::can_be_poison(Ptr<list::EffectItemList>) -> bool
     ))
     .magic()
+    .goes_by_address(&[super::SETTING_FLAG])
     .inputs(&[Input::Of(VARIANTS)])
     .setup(|e, case| vec![the_list(e, case).1])
     .run()
@@ -671,6 +734,7 @@ fn magic_effect_left_out() {
         list::item_setting_flagged(Ptr<list::EffectItem>) -> bool
     ))
     .magic()
+    .goes_by_address(&[super::SETTING_FLAG])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         world(e);
@@ -685,6 +749,7 @@ fn magic_effect_left_out() {
 fn magic_setting_left_out() {
     Diff::new(entry!(0x0040_5e60, list::setting_flagged(Ptr) -> bool))
         .magic()
+        .goes_by_address(&[super::SETTING_FLAG])
         .inputs(&[Input::Of(&[0, 0x0040_0000, 0x0040_0001, 0xffbf_ffff])])
         .setup(|e, case| {
             world(e);
@@ -701,6 +766,7 @@ fn magic_effect_list_has_script() {
         list::has_script(Ptr<list::EffectItemList>, u32) -> bool
     ))
     .magic()
+    .goes_by_address(&[super::SETTING_FLAG])
     .inputs(&[Input::Of(VARIANTS), Input::Of(&[0x5c01, 0x5c02, 0x5c03, 0])])
     .setup(|e, case| vec![the_list(e, case).1, case.word(1)])
     .run()
@@ -714,6 +780,7 @@ fn magic_effect_list_has_target_effect() {
         list::has_target_effect(Ptr<list::EffectItemList>) -> bool
     ))
     .magic()
+    .goes_by_address(&[super::SETTING_FLAG])
     .inputs(&[Input::Of(VARIANTS)])
     .setup(|e, case| vec![the_list(e, case).1])
     .run()
@@ -727,6 +794,7 @@ fn magic_effect_list_has_touch_effect() {
         list::has_touch_effect(Ptr<list::EffectItemList>) -> bool
     ))
     .magic()
+    .goes_by_address(&[super::SETTING_FLAG])
     .inputs(&[Input::Of(VARIANTS)])
     .setup(|e, case| vec![the_list(e, case).1])
     .run()
@@ -740,6 +808,7 @@ fn magic_effect_list_has_self_effect() {
         list::has_self_effect(Ptr<list::EffectItemList>) -> bool
     ))
     .magic()
+    .goes_by_address(&[super::SETTING_FLAG])
     .inputs(&[Input::Of(VARIANTS)])
     .setup(|e, case| vec![the_list(e, case).1])
     .run()
@@ -753,6 +822,7 @@ fn magic_effect_list_has_effect_with_flag() {
         list::has_effect_with_flag(Ptr<list::EffectItemList>, u32) -> bool
     ))
     .magic()
+    .goes_by_address(&[super::SETTING_FLAG])
     .inputs(&[
         Input::Of(VARIANTS),
         Input::Of(&[0, 1, 4, 0x2000, 0x0040_0000, 0xffff_ffff]),
@@ -782,6 +852,7 @@ fn magic_effect_list_has_left_out_effect() {
         list::has_left_out_effect(Ptr<list::EffectItemList>) -> bool
     ))
     .magic()
+    .goes_by_address(&[super::SETTING_FLAG])
     .inputs(&[Input::Of(VARIANTS)])
     .setup(|e, case| vec![the_list(e, case).1])
     .run()
@@ -793,6 +864,8 @@ fn magic_effect_list_has_left_out_effect() {
 fn magic_effect_list_clear() {
     Diff::new(entry!(0x0040_6340, list::clear(Ptr<list::EffectItemList>)))
         .magic()
+        .goes_by_address(&[0x0063_f7b0])
+        .goes_by_address(&[0x0068_08b0, 0x0068_0fe0])
         .inputs(&[Input::Of(VARIANTS)])
         .setup(|e, case| vec![the_list(e, case).1])
         .run()
@@ -807,7 +880,13 @@ fn magic_effect_list_copy_from() {
         list::copy_from(Ptr<list::EffectItemList>, u32)
     ))
     .magic()
+    .goes_by_address(&[0x0063_f7b0])
+    .goes_by_address(&[0x0068_08b0, 0x0068_0fe0])
+    .goes_by_address(&[0x0040_3e60, 0x0068_0890])
+    .goes_by_address(&[0x0043_7730, 0x0058_6150, 0x0068_0a70])
     .inputs(&[Input::Of(&[0, 2]), Input::Of(VARIANTS), Input::Of(&[0, 1])])
+    // Even a failed allocation is passed to AddEffect, which reads the new item's setting.
+    .expect_stops(|case| case.word(1) != 0 && case.word(2) != 0)
     .setup(|e, case| {
         let (x, list) = the_list(e, case);
         let source = list_variant(e, &x, case.word(1));
@@ -849,6 +928,7 @@ fn magic_effect_list_differs() {
         list::differs(Ptr<list::EffectItemList>, u32) -> bool
     ))
     .magic()
+    .goes_by_address(&[0x0040_3e60])
     .inputs(&[Input::Of(&[
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
     ])])
@@ -871,6 +951,7 @@ fn magic_effect_list_effect_score() {
         list::effect_score(Ptr<list::EffectItemList>, u32, u32, u32) -> f32
     ))
     .magic()
+    .goes_by_address(&[super::SETTING_FLAG, super::SETTING_ACTOR_VALUE])
     .inputs(&[
         Input::Of(VARIANTS),
         Input::Of(&[1, 2, 3]),
@@ -885,17 +966,25 @@ fn magic_effect_list_effect_score() {
     .assert_same();
 }
 
-/// `GetCost` of every list without null effects, for two actors; list 6 adds the tiny cost to 1.75,
-/// which a sum at 24 bits rounds up and one at 53 bits rounds to even, and list 10 sums below zero.
+/// `GetCost` of every list without null effects, for two actors, with the double zero at 0.0 or
+/// above every sum: each effect costs at least 1.0, so only the raised zero has a sum below it.
 #[test]
 fn magic_effect_list_cost() {
+    const ABOVE_EVERY_SUM: f64 = 1000.0;
     Diff::new(entry!(
         0x0040_63e0,
         list::cost(Ptr<list::EffectItemList>, u32) -> f32
     ))
     .magic()
-    .inputs(&[Input::Of(WITHOUT_NULLS), Input::Of(&[0, 1])])
-    .setup(|e, case| vec![the_list(e, case).1, case.word(1)])
+    .goes_by_address(&[super::SETTING_FLAG, 0x0040_4040])
+    .inputs(&[Input::Of(WITHOUT_NULLS), Input::Of(&[0, 1]), Input::Flag])
+    .setup(|e, case| {
+        let list = the_list(e, case).1;
+        if case.word(2) != 0 {
+            e.mem.set_f64(ZERO_DOUBLE, ABOVE_EVERY_SUM);
+        }
+        vec![list, case.word(1)]
+    })
     .run()
     .assert_same();
 }
@@ -920,7 +1009,8 @@ fn magic_effect_list_costliest_effect() {
         list::costliest_effect(Ptr<list::EffectItemList>, u32, u8) -> u32
     ))
     .magic()
-    .family(&crt::CRT)
+    .goes_by_address(&crt_members())
+    .goes_by_address(&[super::SETTING_FLAG, 0x0040_4040])
     .inputs(&[
         Input::Of(WITHOUT_NULLS),
         Input::Of(&[0, 1, 2, 3, 4]),
@@ -943,7 +1033,9 @@ fn magic_effect_list_associated_skill() {
         list::associated_skill(Ptr<list::EffectItemList>) -> u32
     ))
     .magic()
-    .family(&crt::CRT)
+    .goes_by_address(&crt_members())
+    .goes_by_address(&[super::SETTING_FLAG, 0x0040_4040])
+    .goes_by_address(&[0x0070_ec90])
     .inputs(&[Input::Of(WITHOUT_NULLS)])
     .setup(|e, case| {
         let (_, list) = the_list(e, case);
@@ -985,8 +1077,11 @@ fn magic_effect_list_build_menu_string() {
         list::build_menu_string(Ptr<list::EffectItemList>, u32, u32)
     ))
     .magic()
-    .family(&crt::CRT)
-    .goes_by_address(&[0x007e_0b20, 0x0040_6de0])
+    .goes_by_address(&crt_members())
+    .goes_by_address(&[0x007e_0b20, 0x0040_6de0, 0x0040_6db0])
+    .goes_by_address(&[0x0066_eb00])
+    .goes_by_address(&[super::SETTING_FLAG])
+    .goes_by_address(&[0x0040_1030, 0x0044_a670])
     .inputs(&[
         Input::Of(VARIANTS),
         Input::Of(&[0, 1]),

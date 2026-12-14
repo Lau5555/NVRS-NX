@@ -229,7 +229,7 @@ pub fn high_process_scalar_deleting_destructor(
     this: Ptr<HighProcess>,
     flags: u32,
 ) -> Ptr<HighProcess> {
-    high_process_destructor(e, this);
+    e.call(0x008d_98e0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -423,7 +423,7 @@ fn copy_list_items(e: &mut Engine, source_list: u32, target_list: u32) {
 pub fn high_process_high_copy(e: &mut Engine, this: Ptr<HighProcess>, other: Ptr<HighProcess>) {
     let t = this.addr();
     let o = other.addr();
-    let eval_timer = fn_008da180(e, other);
+    let eval_timer = e.call(0x008d_a180, &engine_core::args![other]).f32();
     e.set(this, HighProcess::fPackageEvalTimer, eval_timer);
     let use_item = e.get(other, HighProcess::fUseItemTimer);
     e.set(this, HighProcess::fUseItemTimer, use_item);
@@ -564,7 +564,9 @@ pub fn high_process_can_attack(e: &mut Engine, this: Ptr<HighProcess>) -> bool {
             return false;
         }
     } else if animation != 0 {
-        let form = fn_008da3d0(e, Ptr::new(animation));
+        let form = e
+            .call(0x008d_a3d0, &engine_core::args![Ptr::<()>::new(animation)])
+            .u32();
         if form != 0 && e.call(0x005f_f260, &args![form]).bool() {
             return false;
         }
@@ -950,7 +952,9 @@ pub fn high_process_setup_special_idle(
     }
     if e.call(ACTOR_CURRENT_PACKAGE, &args![target]).u32() != 0 {
         let package = e.call(ACTOR_CURRENT_PACKAGE, &args![target]).u32();
-        if fn_008dade0(e, Ptr::new(package)) {
+        if e.call(0x008d_ade0, &engine_core::args![Ptr::<()>::new(package)])
+            .bool()
+        {
             return false;
         }
     }
@@ -1253,7 +1257,8 @@ pub fn fn_008db240(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
                 );
                 let setting = e.call(SETTING_VALUE, &args![0x011c_d2c4u32]).u32();
                 let amount = e.mem.f32(setting);
-                fn_008db4c0(e, Ptr::new(watched_package), amount);
+                e.inline_helper()
+                    .call(0x008d_b4c0, &args![watched_package, amount]);
                 e.call(0x009f_94d0, &args![watched_package, 1u32]);
                 leave_with_minus_one = true;
             }
@@ -1562,11 +1567,17 @@ pub fn high_process_process_observe_combat(e: &mut Engine, this: Ptr<HighProcess
                 }
                 let position = e.call(0x009f_8300, &args![observe, point_b]).u32();
                 let pathing_location = e.call(0x006d_ce10, &args![location, position, actor]).u32();
-                fn_008dbda0(e, Ptr::new(hide), Ptr::new(pathing_location));
+                e.call(
+                    0x008d_bda0,
+                    &engine_core::args![Ptr::<()>::new(hide), Ptr::<()>::new(pathing_location)],
+                );
                 e.call(0x004f_f7e0, &args![location]);
                 let size = e.call(0x0050_7e10, &args![observe]).f64();
                 let radius = (size + e.global::<f64>(0x0102_e430)) as f32;
-                fn_008dbd80(e, Ptr::new(hide), radius);
+                e.call(
+                    0x008d_bd80,
+                    &engine_core::args![Ptr::<()>::new(hide), radius],
+                );
                 let flee_distance = e.global::<f32>(0x0101_e6ec);
                 e.call(0x006d_3b00, &args![hide, flee_distance]);
                 let flee_value = e.call(0x009f_8570, &args![observe]).u32();
@@ -2294,7 +2305,7 @@ pub fn high_process_process_greet(
     }
     if g.dialog != 0 {
         let player = player_pointer(e);
-        fn_008dd880(e, Ptr::new(player));
+        e.call(0x008d_d880, &engine_core::args![Ptr::<()>::new(player)]);
     }
     if e.mem.u8(t + 0x3d0) != 0 {
         return;
@@ -2685,7 +2696,7 @@ pub fn high_process_process_surface(e: &mut Engine, this: Ptr<HighProcess>, acto
                 &args![actor, request, position, cell, world_space, rise, 0u32],
             );
             e.call(PATHING_REQUEST_SET_RADIUS, &args![request, rise]);
-            fn_008df1c0(e, request, 1);
+            e.call(0x008d_f1c0, &engine_core::args![request, 1u8]);
             e.call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request]);
             e.call(PATHING_REQUEST_DESTRUCTOR, &args![request]);
         });
@@ -2777,7 +2788,7 @@ pub fn fn_008df900(e: &mut Engine, this: Ptr) -> Ptr {
 /// `ActorPathingMessageQueue`: runs `008df9b0` and, when bit 0 of `flags` is
 /// set, frees the 0x1c bytes (`00aa1460`). Returns `this`.
 pub fn fn_008df980(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_008df9b0(e, this);
+    e.call(0x008d_f9b0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE_SIZED, &args![this, 0x1cu32]);
     }
@@ -2828,7 +2839,8 @@ fn escort_build_path(
     e.call(PATHING_REQUEST_SET_GOAL, &args![held, location]);
     let memory = e.call(OPERATOR_NEW, &args![0x1cu32]).u32();
     let queue = if memory != 0 {
-        fn_008df900(e, Ptr::new(memory)).addr()
+        e.call(0x008d_f900, &engine_core::args![Ptr::<()>::new(memory)])
+            .u32()
     } else {
         0
     };
@@ -3614,7 +3626,10 @@ pub fn fn_008e4e50(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
             e.mem.set_f32(half_extents.addr() + 8, z);
             let memory = e.call(OPERATOR_NEW, &args![BOX_SHAPE_SIZE]).u32();
             if memory != 0 {
-                fn_008e5100(e, Ptr::new(memory), half_extents).addr()
+                e.inline_helper()
+                    .call(0x008e_5100, &engine_core::args![memory, half_extents])
+                    .ptr::<()>()
+                    .addr()
             } else {
                 0
             }
@@ -3764,7 +3779,11 @@ fn door_search(e: &mut Engine, actor: Ptr, slot: u32) -> u32 {
         let phantom = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot));
         let shape = e.call(PHANTOM_SHAPE, &args![phantom]).u32();
         let converted = {
-            let out = fn_008e5620(e, Ptr::new(shape), Ptr::new(local(0x44))).addr();
+            let out = e
+                .inline_helper()
+                .call(0x008e_5620, &engine_core::args![shape, local(0x44)])
+                .ptr::<()>()
+                .addr();
             [e.mem.u32(out), e.mem.u32(out + 4), e.mem.u32(out + 8)]
         };
         for (index, word) in converted.iter().enumerate() {
@@ -4981,7 +5000,7 @@ fn flee_request_location(e: &mut Engine, request: Ptr, flee: u32) {
             e.call(PATHING_LOCATION_DESTRUCTOR, &args![location]);
         });
     } else {
-        fn_008df000(e, request);
+        e.call(0x008d_f000, &engine_core::args![request]);
     }
 }
 
@@ -5087,7 +5106,9 @@ pub fn high_process_process_flee(e: &mut Engine, this: Ptr<HighProcess>, actor: 
     if reference != 0
         && !e.vcall(reference, ACTOR_SLOT_IS_ACTOR, &args![]).bool()
         && (e.call(REFERENCE_FLAG_477BA0, &args![reference]).bool()
-            || fn_008df020(e, Ptr::new(flee)) != 0)
+            || e.call(0x008d_f020, &engine_core::args![Ptr::<()>::new(flee)])
+                .u8()
+                != 0)
     {
         e.vcall(
             process,
@@ -5284,7 +5305,11 @@ fn flee_stages(
         // `FCOMPP`: the flee radius has to be above the avoid distance.
         let mut tick = f64::from(flee_radius) > f64::from(avoid_distance) && door == 0;
         if !tick {
-            tick = !flag_8b6240 && time_value == 0.0 && fn_008df040(e, Ptr::new(flee)) != 0;
+            tick = !flag_8b6240
+                && time_value == 0.0
+                && e.call(0x008d_f040, &engine_core::args![Ptr::<()>::new(flee)])
+                    .u8()
+                    != 0;
         }
         if tick {
             let essential = e.mem.f32(process + FLEE_ESSENTIAL_TIMER);
@@ -5298,7 +5323,10 @@ fn flee_stages(
                 let value = e.global::<f32>(SLEEP_ACQUIRE_TIMER_VALUE);
                 e.mem.set_f32(process + FLEE_ESSENTIAL_TIMER, value);
             }
-            if fn_008df040(e, Ptr::new(flee)) != 0 {
+            if e.call(0x008d_f040, &engine_core::args![Ptr::<()>::new(flee)])
+                .u8()
+                != 0
+            {
                 let mut from = e.call(FLEE_PACKAGE_TARGET_REFERENCE, &args![flee]).u32();
                 if from == player {
                     from = 0;
@@ -5347,7 +5375,11 @@ fn flee_stages(
             let time = e.call(FLEE_PACKAGE_TIME_VALUE, &args![flee]).f64();
             let scaled = (time * e.global::<f64>(FLEE_TIME_FACTOR)) as f32;
             e.call(FLEE_PACKAGE_ADD_TIME, &args![flee, scaled]);
-        } else if fn_008df040(e, Ptr::new(flee)) == 0 {
+        } else if e
+            .call(0x008d_f040, &engine_core::args![Ptr::<()>::new(flee)])
+            .u8()
+            == 0
+        {
             let location = e.call(PACKAGE_LOCATION_WORD, &args![flee]).u32();
             let kind = e.call(PACKAGE_LOCATION_TYPE, &args![location]).i32();
             if kind == 1 {
@@ -5469,7 +5501,11 @@ fn flee_idle_chatter(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr, player:
         flee_chatter_count_down(e, process, timer);
         return;
     }
-    if !e.call(PLAYER_GREET_TEST, &args![player]).bool() && fn_008defe0(e, Ptr::new(player)) == 0 {
+    if !e.call(PLAYER_GREET_TEST, &args![player]).bool()
+        && e.call(0x008d_efe0, &engine_core::args![Ptr::<()>::new(player)])
+            .u8()
+            == 0
+    {
         // 008de2e3: `00476c00` takes no word (plain RET, no stack read); the pushed 0
         // and 100 are the two words of `00944480` (RET 8) on what it returns.
         let roll = e.call(ROLL_ZERO_TO, &args![]).u32();
@@ -6254,7 +6290,10 @@ fn escort_run(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr, wait_flag: u32
                 &args![actor, request, coordinates, cell, world, radius, 0u32],
             );
         });
-        fn_008e0ab0(e, request, u8::from(escorted == player_pointer(e)));
+        e.call(
+            0x008e_0ab0,
+            &engine_core::args![request, u8::from(escorted == player_pointer(e))],
+        );
         e.call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request]);
         e.call(PATHING_REQUEST_DESTRUCTOR, &args![request]);
     });
@@ -6678,7 +6717,7 @@ const HAVOK_VECTOR_TO_POINT: u32 = 0x0045_8620;
 pub fn fn_008e5620(e: &mut Engine, this: Ptr, out: Ptr) -> Ptr {
     e.with_stack(12, |e, point| {
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, point));
-        let vector = fn_008e5670(e, this);
+        let vector = e.call(0x008e_5670, &engine_core::args![this]).u32();
         let converted = e.call(HAVOK_VECTOR_TO_POINT, &args![point, vector]).u32();
         for word in 0..3 {
             let value = e.mem.u32(converted + word * 4);
@@ -7021,9 +7060,15 @@ pub fn high_process_evaluate_order_acquire_list(
     let package = e
         .vcall(process, SLOT_GET_PACKAGE_THAT_IS_RUNNING, &args![])
         .u32();
-    let package_buys = package != 0 && fn_008e30e0(e, Ptr::new(package));
-    let package_flag_400 = package != 0 && fn_008e3120(e, Ptr::new(package));
-    let package_flag_200 = package != 0 && fn_008e3100(e, Ptr::new(package));
+    let package_buys = package != 0
+        && e.call(0x008e_30e0, &engine_core::args![Ptr::<()>::new(package)])
+            .bool();
+    let package_flag_400 = package != 0
+        && e.call(0x008e_3120, &engine_core::args![Ptr::<()>::new(package)])
+            .bool();
+    let package_flag_200 = package != 0
+        && e.call(0x008e_3100, &engine_core::args![Ptr::<()>::new(package)])
+            .bool();
     loop {
         if node == 0 {
             break;
@@ -8632,7 +8677,8 @@ fn actor_position_words(e: &mut Engine, actor: u32) -> [u32; 3] {
 /// Unnamed in the engine map. Tests `LowProcess::m_uFlags` against the mask
 /// `0x40` (`008d7e60`) and returns the result.
 pub fn fn_008e7c00(e: &mut Engine, this: Ptr<LowProcess>) -> bool {
-    fn_008d7e60(e, this, 0x40)
+    e.call(0x008d_7e60, &engine_core::args![this, 0x40u8])
+        .bool()
 }
 
 // Translated from 008e7c20 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -8824,7 +8870,10 @@ pub fn high_process_process_travel(
     }
     let package_type = e.call(PACKAGE_TYPE, &args![package]).u32();
     let animation = e.vcall(a, ACTOR_SLOT_ANIMATION, &args![]).u32();
-    if fn_008e7c00(e, this.cast()) && animation != 0 {
+    if e.call(0x008e_7c00, &engine_core::args![this.cast::<()>()])
+        .bool()
+        && animation != 0
+    {
         if e.call(ANIMATION_SPECIAL_IDLE_WORKING, &args![animation])
             .bool()
             || e.call(ANIMATION_SPECIAL_IDLE_PLAYING, &args![animation])
@@ -9034,7 +9083,7 @@ pub fn high_process_process_travel(
                             world,
                             radius,
                         );
-                        fn_008e7c50(e, request, 0);
+                        e.call(0x008e_7c50, &engine_core::args![request, 0u8]);
                         if !e
                             .call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request])
                             .bool()
@@ -9106,8 +9155,8 @@ pub fn high_process_process_travel(
                             world,
                             radius,
                         );
-                        fn_008e7c20(e, request, heading);
-                        fn_008e7c50(e, request, 1);
+                        e.call(0x008e_7c20, &engine_core::args![request, heading]);
+                        e.call(0x008e_7c50, &engine_core::args![request, 1u8]);
                         e.call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request])
                             .bool()
                     });
@@ -9337,7 +9386,7 @@ pub fn high_process_process_travel(
                             world,
                             radius,
                         );
-                        fn_008e7c50(e, request, 1);
+                        e.call(0x008e_7c50, &engine_core::args![request, 1u8]);
                         e.call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request])
                             .bool()
                     });
@@ -9402,8 +9451,8 @@ pub fn high_process_process_travel(
                                         &args![process + PROCESS_FURNITURE_MARKER],
                                     )
                                     .f32();
-                                fn_008e7c20(e, request, heading);
-                                fn_008e7c50(e, request, 1);
+                                e.call(0x008e_7c20, &engine_core::args![request, heading]);
+                                e.call(0x008e_7c50, &engine_core::args![request, 1u8]);
                                 e.call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request])
                                     .bool()
                             });
@@ -9460,10 +9509,10 @@ pub fn high_process_process_travel(
                                 .call(REFERENCE_ROTATION_ADDRESS, &args![location_ref])
                                 .u32();
                             let rotation = e.mem.f32(rotation_address + 8);
-                            fn_008e7c20(e, request, rotation);
+                            e.call(0x008e_7c20, &engine_core::args![request, rotation]);
                         }
                     }
-                    fn_008e7c50(e, request, 0);
+                    e.call(0x008e_7c50, &engine_core::args![request, 0u8]);
                     e.call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request])
                         .bool()
                 });
@@ -9506,7 +9555,7 @@ pub fn high_process_process_travel(
                     let cell = e.call(REFERENCE_PATHING_CELL, &args![walk_target]).u32();
                     let position = e.vcall(walk_target, ACTOR_SLOT_POSITION, &args![]).u32();
                     travel_build_request(e, a, request, position, cell, world, radius);
-                    fn_008e7c50(e, request, 0);
+                    e.call(0x008e_7c50, &engine_core::args![request, 0u8]);
                     if !e
                         .call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request])
                         .bool()
@@ -9744,7 +9793,7 @@ fn process_back_up_from(
                 let cell = e.call(PACKAGE_LOCATION_CELL, &args![package, actor]).u32();
                 travel_build_request(e, a, request, position.addr(), cell, world, radius);
                 e.call(ACTOR_FORCE_MOVE_MODE, &args![actor, 0x202u32]);
-                fn_008e7c50(e, request, 0);
+                e.call(0x008e_7c50, &engine_core::args![request, 0u8]);
                 e.call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request])
                     .bool()
             });
@@ -9784,8 +9833,8 @@ fn process_back_up_from(
                     let world = e.call(REFERENCE_GET_WORLD_SPACE, &args![walk_target]).u32();
                     let cell = e.call(REFERENCE_PATHING_CELL, &args![walk_target]).u32();
                     travel_build_request(e, a, request, position.addr(), cell, world, radius);
-                    fn_008e7c20(e, request, 0.0);
-                    fn_008e7c50(e, request, 0);
+                    e.call(0x008e_7c20, &engine_core::args![request, 0.0f32]);
+                    e.call(0x008e_7c50, &engine_core::args![request, 0u8]);
                     e.call(ACTOR_FORCE_MOVE_MODE, &args![actor, 0x202u32]);
                     if !e
                         .call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request])
@@ -9877,7 +9926,10 @@ pub fn high_process_process_back_up(e: &mut Engine, this: Ptr<HighProcess>, acto
     // The package type is read and not used again.
     e.call(PACKAGE_TYPE, &args![package]);
     let animation = e.vcall(a, ACTOR_SLOT_ANIMATION, &args![]).u32();
-    if fn_008e7c00(e, this.cast()) && animation != 0 {
+    if e.call(0x008e_7c00, &engine_core::args![this.cast::<()>()])
+        .bool()
+        && animation != 0
+    {
         if e.call(ANIMATION_SPECIAL_IDLE_WORKING, &args![animation])
             .bool()
             || e.call(ANIMATION_SPECIAL_IDLE_PLAYING, &args![animation])
@@ -10168,7 +10220,10 @@ fn dialogue_created_conversation(
     let a = actor.addr();
     let conversation_pointer = Ptr::<()>::new(conversation);
     if a == target_of {
-        if fn_008e95c0(e, conversation_pointer) == 0 {
+        if e.call(0x008e_95c0, &engine_core::args![conversation_pointer])
+            .u8()
+            == 0
+        {
             travel_add_procedure(e, process, a);
         } else {
             let mut limit = dialogue_package_distance(e, package);
@@ -10319,7 +10374,7 @@ fn dialogue_target_not_player(
     if target_of == a {
         if !e.vcall(target_of, ACTOR_SLOT_IS_ACTOR, &args![]).bool() {
             travel_add_procedure(e, process, a);
-            fn_008e9600(e, conversation_pointer, 1);
+            e.call(0x008e_9600, &engine_core::args![conversation_pointer, 1u8]);
             return;
         }
         if !e
@@ -10338,7 +10393,7 @@ fn dialogue_target_not_player(
             return;
         }
         travel_add_procedure(e, process, a);
-        fn_008e9600(e, conversation_pointer, 1);
+        e.call(0x008e_9600, &engine_core::args![conversation_pointer, 1u8]);
         return;
     }
     if e.call(PACKAGE_SECOND_LOCATION, &args![conversation]).u32() != 0
@@ -10391,7 +10446,7 @@ fn dialogue_target_not_player(
             {
                 travel_add_procedure(e, process, a);
             }
-            fn_008e9600(e, conversation_pointer, 1);
+            e.call(0x008e_9600, &engine_core::args![conversation_pointer, 1u8]);
         }
     }
 }
@@ -10455,7 +10510,7 @@ fn dialogue_player_free_actor(
             return;
         }
         e.call(ACTOR_STOP_MOVING, &args![actor]);
-        fn_008e9600(e, conversation_pointer, 1);
+        e.call(0x008e_9600, &engine_core::args![conversation_pointer, 1u8]);
         let own_process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, actor));
         e.vcall(
             own_process,
@@ -10470,7 +10525,9 @@ fn dialogue_player_free_actor(
         );
         return;
     }
-    if fn_008e9620(e, conversation_pointer) == 0
+    if e.call(0x008e_9620, &engine_core::args![conversation_pointer])
+        .u8()
+        == 0
         && e.call(PACKAGE_GET_LOCATION_REFERENCE, &args![conversation, actor])
             .u32()
             != 0
@@ -10492,7 +10549,7 @@ fn dialogue_player_free_actor(
             }
         }
     }
-    fn_008e9600(e, conversation_pointer, 1);
+    e.call(0x008e_9600, &engine_core::args![conversation_pointer, 1u8]);
     if e.vcall(process, SLOT_PROCESS_ACTIVATE, &args![actor, 1u32])
         .bool()
     {
@@ -10592,8 +10649,11 @@ pub fn high_process_process_dialogue_activate(
     let started_by = e
         .call(DIALOGUE_ACTOR_STARTED_CONVERSATION, &args![conversation])
         .u32();
-    let pathing_with_flag =
-        fn_008e9620(e, conversation_pointer) != 0 && e.call(ACTOR_IS_PATHING, &args![actor]).bool();
+    let pathing_with_flag = e
+        .call(0x008e_9620, &engine_core::args![conversation_pointer])
+        .u8()
+        != 0
+        && e.call(ACTOR_IS_PATHING, &args![actor]).bool();
     if !pathing_with_flag
         && e.call(PACKAGE_LOCATION_WORD, &args![conversation]).u32() != 0
         && e.call(PACKAGE_SECOND_LOCATION, &args![conversation]).u32() != 0
@@ -10613,15 +10673,22 @@ pub fn high_process_process_dialogue_activate(
         let current = e.vcall(process, SLOT_GET_CURRENT_PACKAGE, &args![]).u32();
         if e.call(PACKAGE_PROCEDURE_TYPE, &args![current]).u32() == 0x25
             && e.call(PACKAGE_SECOND_LOCATION, &args![conversation]).u32() != 0
-            && fn_008e95c0(e, conversation_pointer) != 0
-            && fn_008e95e0(e, conversation_pointer) == 0
+            && e.call(0x008e_95c0, &engine_core::args![conversation_pointer])
+                .u8()
+                != 0
+            && e.call(0x008e_95e0, &engine_core::args![conversation_pointer])
+                .u8()
+                == 0
             && !dialogue_second_search(e, conversation, target_of, started_by, 0)
         {
             e.call(ACTOR_END_INTERRUPT_PACKAGE, &args![actor, 0u32]);
             return false;
         }
     }
-    if fn_008e95a0(e, conversation_pointer) != 0 {
+    if e.call(0x008e_95a0, &engine_core::args![conversation_pointer])
+        .u8()
+        != 0
+    {
         return dialogue_created_conversation(
             e,
             this,
@@ -10863,7 +10930,7 @@ pub fn high_process_process_surface_one_hour(e: &mut Engine, this: Ptr<HighProce
                 &args![actor, request, block, cell, world, rise, 0u32],
             );
             e.call(PATHING_REQUEST_SET_RADIUS, &args![request, rise]);
-            fn_008df1c0(e, request, 1);
+            e.call(0x008d_f1c0, &engine_core::args![request, 1u8]);
             e.call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request]);
             e.vcall(this.addr(), SLOT_CLEAR_RUN_ONCE_PACKAGE, &args![]);
         });
@@ -11153,7 +11220,7 @@ fn acquire_default_case(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr, pack
         if kind == 4 {
             e.vcall(process, SLOT_PROCESS_PICK_POCKET, &args![actor]);
         } else if kind == 5 {
-            fn_008ebbe0(e, this, actor);
+            e.call(0x008e_bbe0, &engine_core::args![this, actor]);
         } else if kind == 2 {
             e.vcall(process, SLOT_PROCESS_BUY_OBJECT_ACQUIRE, &args![actor]);
         } else {
@@ -11685,7 +11752,12 @@ pub fn high_process_process_dialogue(e: &mut Engine, this: Ptr<HighProcess>, act
     }
     let same_package = e.call(ACTOR_CURRENT_PACKAGE, &args![target_of]).u32()
         == e.call(ACTOR_CURRENT_PACKAGE, &args![started_by]).u32();
-    if fn_008e95c0(e, Ptr::new(conversation)) == 0
+    if e.call(
+        0x008e_95c0,
+        &engine_core::args![Ptr::<()>::new(conversation)],
+    )
+    .u8()
+        == 0
         && !e
             .call(PACKAGE_DIALOGUE_DO_NOT_CONTROL_TARGET, &args![conversation])
             .bool()
@@ -12791,7 +12863,9 @@ pub fn high_process_process_ambush_wait(e: &mut Engine, this: Ptr<HighProcess>, 
         .f64()
         + e.global::<f64>(WANDER_FAR_DISTANCE);
     if !(f64::from(distance) > reach) {
-        if fn_008eea80(e, Ptr::new(package)) {
+        if e.call(0x008e_ea80, &engine_core::args![Ptr::<()>::new(package)])
+            .bool()
+        {
             if e.get(this, HighProcess::bHiding) == 0 {
                 ambush_find_cover(
                     e,
@@ -13106,7 +13180,10 @@ pub fn fn_008f21f0(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
                 &args![PROCESS_LISTS_GLOBAL, crime],
             );
             if crime != 0 {
-                fn_008f25e0(e, Ptr::new(crime), 1);
+                e.call(
+                    0x008f_25e0,
+                    &engine_core::args![Ptr::<()>::new(crime), 1u32],
+                );
             }
             let extra_list = e.call(REFERENCE_EXTRA_DATA, &args![actor]).u32();
             list = e
@@ -14283,7 +14360,7 @@ fn activate_walk_to_target(
                     world,
                     goal_radius,
                 );
-                fn_008e7c50(e, request, 1);
+                e.call(0x008e_7c50, &engine_core::args![request, 1u8]);
                 e.call(ACTOR_SET_PATHFINDING_GOAL_REQUEST, &args![actor, request])
                     .bool()
             });

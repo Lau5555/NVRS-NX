@@ -77,7 +77,7 @@ pub fn fn_00503bd0(e: &mut Engine, this: Ptr) -> Ptr {
 /// (`00503d40`), then frees the object (`00401030`) when bit 0 of `flags` is
 /// set. Returns `this`. `__thiscall`, one stack word.
 pub fn fn_00503d10(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00503d40(e, this);
+    e.call(0x0050_3d40, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -103,7 +103,7 @@ pub fn fn_00503d40(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(base + 0x78, 0x0102_634c);
     e.mem.set_u32(base + 0x80, 0x0102_6338);
     e.mem.set_u32(base + 0x88, 0x0102_6324);
-    fn_00503e70(e, this);
+    e.call(0x0050_3e70, &engine_core::args![this]);
     e.call(DESTROY_STRING, &args![base + 0x94]);
     e.call(0x0047_b520, &args![base + 0x88]);
     e.call(0x0047_5380, &args![base + 0x80]);
@@ -235,6 +235,7 @@ mod tests {
         assert_eq!(
             addresses[1..],
             [
+                0x0050_3e70,
                 SET_STRING,
                 DESTROY_STRING,
                 0x0047_b520,
@@ -247,8 +248,9 @@ mod tests {
                 0x0050_e9f0,
             ]
         );
-        assert_eq!(log[1].1, vec![object + 0x94, 0, 0]);
-        assert_eq!(log[10].1, vec![object]);
+        assert_eq!(log[1].1, vec![object]);
+        assert_eq!(log[2].1, vec![object + 0x94, 0, 0]);
+        assert_eq!(log[11].1, vec![object]);
         assert_eq!(e.mem.u32(object), 0x0102_63dc);
         assert_eq!(e.mem.u32(object + 0x88), 0x0102_6324);
     }

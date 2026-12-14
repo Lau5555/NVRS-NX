@@ -129,7 +129,7 @@ pub fn fn_005f60e0(e: &mut Engine, this: Ptr, amount: u32) {
     let at = this.addr() + 0x6c;
     let value = e.mem.u32(at).wrapping_add(amount);
     e.mem.set_u32(at, value);
-    fn_005f5800(e, this);
+    e.call(0x005f_5800, &engine_core::args![this]);
 }
 
 // Translated from 005f5780 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -182,7 +182,7 @@ pub fn fn_005f6710(e: &mut Engine, this: Ptr) {
 /// `this`, then frees `this` with `00401030` when bit 0 of `flags` is set.
 /// Returns `this`. The engine map gives it no name.
 pub fn fn_005f66e0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_005f6710(e, this);
+    e.call(0x005f_6710, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -220,7 +220,7 @@ fn add_to_kind_list(e: &mut Engine, lists: u32, form: u32) {
 /// otherwise to the lists at `011cb450`. Null entries are skipped. No
 /// arguments. The engine map gives it no name.
 pub fn fn_005f5880(e: &mut Engine) {
-    fn_005f5840(e);
+    e.inline_helper().call(0x005f_5840, &args![]);
     let owner = e.global::<u32>(FORM_LIST_OWNER);
     let mut node = e.call(FIRST_FORM_NODE, &args![owner]).u32();
     while node != 0 {
@@ -228,7 +228,10 @@ pub fn fn_005f5880(e: &mut Engine) {
         let form = e.mem.u32(data);
         let active = form != 0
             && e.call(FORM_TEST_005A6150, &args![form]).u32() == 0
-            && (fn_005f5930(e, Ptr::new(form)) == 0
+            && (e
+                .call(0x005f_5930, &engine_core::args![Ptr::<()>::new(form)])
+                .u32()
+                == 0
                 || e.call(FORM_TEST_005A60D0, &args![form]).u32() != 0);
         if active {
             add_to_kind_list(e, ACTIVE_LISTS, form);
@@ -353,14 +356,16 @@ pub fn fn_005f5950(
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
             continue;
         }
-        let this = Ptr::new(form);
+        let this: Ptr = Ptr::new(form);
         if e.call(FORM_TEST_005A6150, &args![form]).u32() != 0
             && e.call(0x005f_5f60, &args![form]).u32() == 0
         {
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
             continue;
         }
-        if fn_005f5930(e, this) != 0 && e.call(FORM_TEST_005A60D0, &args![form]).u32() == 0 {
+        if e.call(0x005f_5930, &engine_core::args![this]).u32() != 0
+            && e.call(FORM_TEST_005A60D0, &args![form]).u32() == 0
+        {
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
             continue;
         }
@@ -402,31 +407,33 @@ pub fn fn_005f5950(
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
             continue;
         }
-        if fn_005f5fa0(e, this) != 0 {
+        if e.call(0x005f_5fa0, &engine_core::args![this]).u16() != 0 {
             if value_a == 0 {
                 matches = false;
             }
-            if value_a != fn_005f5fa0(e, this) {
+            if value_a != e.call(0x005f_5fa0, &engine_core::args![this]).u16() {
                 matches = false;
             }
-        } else if e.call(FORM_KIND, &args![form]).u32() == 0xb && value_a != fn_005f5fa0(e, this) {
+        } else if e.call(FORM_KIND, &args![form]).u32() == 0xb
+            && value_a != e.call(0x005f_5fa0, &engine_core::args![this]).u16()
+        {
             matches = false;
         }
-        if fn_005f5fc0(e, this) != 0 {
+        if e.call(0x005f_5fc0, &engine_core::args![this]).u16() != 0 {
             if value_b == 0 {
                 matches = false;
             }
-            if value_b != fn_005f5fc0(e, this) {
+            if value_b != e.call(0x005f_5fc0, &engine_core::args![this]).u16() {
                 matches = false;
             }
         } else if e.call(FORM_KIND, &args![form]).u32() == 3 && value_b != 0 && value_b != 1 {
             matches = false;
         }
-        if fn_005f5fe0(e, this) != 0 {
+        if e.call(0x005f_5fe0, &engine_core::args![this]).u16() != 0 {
             if value_c == 0 {
                 matches = false;
             }
-            if value_c != fn_005f5fe0(e, this) {
+            if value_c != e.call(0x005f_5fe0, &engine_core::args![this]).u16() {
                 matches = false;
             }
         }
@@ -434,13 +441,13 @@ pub fn fn_005f5950(
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
             continue;
         }
-        fn_005f60e0(e, this, amount);
+        e.call(0x005f_60e0, &engine_core::args![this, amount]);
         let progress = e.call(FORM_PROGRESS, &args![form]).i32();
         let target = e.call(FORM_TARGET, &args![form]).i32();
         if progress < target {
             let start = e.call(FORM_PROGRESS, &args![form]).i32();
-            let step = if fn_005f5f80(e, this) != 0 {
-                fn_005f5f80(e, this) as i32
+            let step = if e.call(0x005f_5f80, &engine_core::args![this]).u32() != 0 {
+                e.call(0x005f_5f80, &engine_core::args![this]).u32() as i32
             } else {
                 100
             };
@@ -463,7 +470,9 @@ pub fn fn_005f5950(
                     typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, form + 0x2c));
                 e.call(0x005a_c340, &args![script, player, 0u32]);
             }
-            if e.call(FORM_KIND, &args![form]).u32() != 0xb || fn_005f5fa0(e, this) != 0x1b {
+            if e.call(FORM_KIND, &args![form]).u32() != 0xb
+                || e.call(0x005f_5fa0, &engine_core::args![this]).u16() != 0x1b
+            {
                 e.call(0x004d_5c60, &args![0x1bu32]);
             }
             if message_allowed(e, form) {
@@ -483,7 +492,7 @@ pub fn fn_005f5950(
                 let excess = progress.wrapping_sub(target);
                 e.call(0x005f_5820, &args![form]);
                 e.call(0x005f_6060, &args![form, 1u32]);
-                fn_005f60e0(e, this, excess);
+                e.call(0x005f_60e0, &engine_core::args![this, excess]);
             } else {
                 e.call(0x005f_6000, &args![form, 1u32]);
                 completed = true;
@@ -492,7 +501,7 @@ pub fn fn_005f5950(
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
     if completed {
-        fn_005f5880(e);
+        e.inline_helper().call(0x005f_5880, &args![]);
     }
     true
 }
@@ -503,7 +512,9 @@ fn in_list_of(e: &mut Engine, owner: u32, wanted: u32) -> bool {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), wanted);
         let list = e.call(0x0050_0940, &args![owner]).u32();
-        fn_005f65d0(e, Ptr::new(list), slot)
+        e.inline_helper()
+            .call(0x005f_65d0, &args![list, slot])
+            .bool()
     })
 }
 
@@ -565,7 +576,9 @@ pub fn fn_005f56b0(e: &mut Engine, this: Ptr, form: u32) -> bool {
     if other == 0 {
         return true;
     }
-    let data = fn_005f5760(e, Ptr::new(other)).addr();
+    let data = e
+        .call(0x005f_5760, &engine_core::args![Ptr::<()>::new(other)])
+        .u32();
     if e.call(0x00ec_4835, &args![base + 0x54, data, 0x18u32])
         .u32()
         != 0
@@ -617,7 +630,7 @@ fn set_flag(e: &mut Engine, this: Ptr, set: u8, bit: u32) {
     } else {
         e.mem.set_u32(at, flags | bit);
     }
-    fn_005f5800(e, this);
+    e.call(0x005f_5800, &engine_core::args![this]);
 }
 
 // Translated from 005f6000 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -673,12 +686,16 @@ pub fn fn_005f6110(e: &mut Engine, form: u32, amount: u32) -> bool {
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
             continue;
         }
-        let this = Ptr::new(challenge);
-        if e.call(FORM_TEST_005A6150, &args![challenge]).u32() != 0 && fn_005f5f60(e, this) == 0 {
+        let this: Ptr = Ptr::new(challenge);
+        if e.call(FORM_TEST_005A6150, &args![challenge]).u32() != 0
+            && e.call(0x005f_5f60, &engine_core::args![this]).u32() == 0
+        {
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
             continue;
         }
-        if fn_005f5930(e, this) != 0 && e.call(FORM_TEST_005A60D0, &args![challenge]).u32() == 0 {
+        if e.call(0x005f_5930, &engine_core::args![this]).u32() != 0
+            && e.call(FORM_TEST_005A60D0, &args![challenge]).u32() == 0
+        {
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
             continue;
         }
@@ -687,13 +704,13 @@ pub fn fn_005f6110(e: &mut Engine, form: u32, amount: u32) -> bool {
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
             continue;
         }
-        fn_005f60e0(e, this, amount);
+        e.call(0x005f_60e0, &engine_core::args![this, amount]);
         let progress = e.call(FORM_PROGRESS, &args![challenge]).i32();
         let target = e.call(FORM_TARGET, &args![challenge]).i32();
         if progress < target {
             let start = e.call(FORM_PROGRESS, &args![challenge]).i32();
-            let step = if fn_005f5f80(e, this) != 0 {
-                fn_005f5f80(e, this) as i32
+            let step = if e.call(0x005f_5f80, &engine_core::args![this]).u32() != 0 {
+                e.call(0x005f_5f80, &engine_core::args![this]).u32() as i32
             } else {
                 100
             };
@@ -724,7 +741,9 @@ pub fn fn_005f6110(e: &mut Engine, form: u32, amount: u32) -> bool {
                 );
                 e.call(0x005a_c340, &args![script, player, 0u32]);
             }
-            if e.call(FORM_KIND, &args![challenge]).u32() != 0xb || fn_005f5fa0(e, this) != 0x1b {
+            if e.call(FORM_KIND, &args![challenge]).u32() != 0xb
+                || e.call(0x005f_5fa0, &engine_core::args![this]).u16() != 0x1b
+            {
                 e.call(0x004d_5c60, &args![0x1bu32]);
             }
             if message_allowed(e, challenge) {
@@ -736,22 +755,24 @@ pub fn fn_005f6110(e: &mut Engine, form: u32, amount: u32) -> bool {
                 });
                 e.call(0x0070_6f30, &args![0x15u32]);
             }
-            if fn_005f5f60(e, this) != 0 && fn_005f60c0(e, this) == 0 {
+            if e.call(0x005f_5f60, &engine_core::args![this]).u32() != 0
+                && e.call(0x005f_60c0, &engine_core::args![this]).u32() == 0
+            {
                 let progress = e.call(FORM_PROGRESS, &args![challenge]).u32();
                 let target = e.call(FORM_TARGET, &args![challenge]).u32();
                 let excess = progress.wrapping_sub(target);
-                fn_005f5820(e, this);
-                fn_005f6060(e, this, 1);
-                fn_005f60e0(e, this, excess);
+                e.call(0x005f_5820, &engine_core::args![this]);
+                e.call(0x005f_6060, &engine_core::args![this, 1u8]);
+                e.call(0x005f_60e0, &engine_core::args![this, excess]);
             } else {
-                fn_005f6000(e, this, 1);
+                e.call(0x005f_6000, &engine_core::args![this, 1u8]);
                 completed = true;
             }
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
     if completed {
-        fn_005f5880(e);
+        e.inline_helper().call(0x005f_5880, &args![]);
     }
     true
 }
@@ -769,15 +790,22 @@ pub fn fn_005f64f0(e: &mut Engine, form: u32) -> bool {
         return true;
     }
     let kind = e.call(FORM_KIND, &args![form]).u32();
-    fn_005f6570(e, Ptr::new(form), 1);
+    e.call(0x005f_6570, &engine_core::args![Ptr::<()>::new(form), 1u8]);
     e.with_stack(4, |e, argument| {
         e.mem.set_u32(argument.addr(), form);
         let active = kind.wrapping_mul(8).wrapping_add(ACTIVE_LISTS);
-        if !fn_005f65d0(e, Ptr::new(active), argument) {
+        if !e
+            .inline_helper()
+            .call(0x005f_65d0, &args![active, argument])
+            .bool()
+        {
             e.call(LIST_ADD, &args![active, argument]);
         }
         let other = kind.wrapping_mul(8).wrapping_add(OTHER_LISTS);
-        if fn_005f65d0(e, Ptr::new(other), argument) {
+        if e.inline_helper()
+            .call(0x005f_65d0, &args![other, argument])
+            .bool()
+        {
             e.call(0x0090_5330, &args![other, argument]);
         }
     });
@@ -1099,6 +1127,7 @@ mod b022_tests {
             let log: Vec<(u32, Vec<u32>)> =
                 e.call_log.take().unwrap().into_iter().skip(1).collect();
             let mut expected = vec![
+                (0x005f_6710, vec![this]),
                 (0x0047_ffa0, vec![this + 0x38]),
                 (0x0048_e2e0, vec![this + 0x2c]),
                 (0x0059_1300, vec![this + 0x18]),

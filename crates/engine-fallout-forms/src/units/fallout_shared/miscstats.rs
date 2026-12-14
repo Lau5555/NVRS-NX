@@ -139,13 +139,13 @@ pub fn fn_004d5c20(e: &mut Engine, this: Ptr<MiscStat>) {
 // Translated from 004d5c60 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `MiscStatManager::Increment` (Xbox PDB, cdecl): `ModVal(id, 1)`.
 pub fn misc_stat_manager_increment(e: &mut Engine, id: i32) {
-    misc_stat_manager_mod_val(e, id, 1);
+    e.call(0x004d_5e10, &engine_core::args![id, 1i32]);
 }
 
 // Translated from 004d5d40 (decompiled, FalloutNV.exe 1.4.0.525)
 /// A `thiscall` member that runs `004d5d50` (`this` is not read).
 pub fn fn_004d5d40(e: &mut Engine, _this: Ptr) {
-    fn_004d5d50(e);
+    e.call(0x004d_5d50, &[]);
 }
 
 // Translated from 004d5d50 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -155,7 +155,7 @@ pub fn fn_004d5d50(e: &mut Engine) {
     for index in 0..MISC_STAT_COUNT as i32 {
         let stat = e.mem.u32(stat_slot(index));
         if stat != 0 {
-            fn_004d5dd0(e, Ptr::new(stat), 1);
+            e.call(0x004d_5dd0, &engine_core::args![Ptr::<()>::new(stat), 1u32]);
         }
     }
     e.call(FILL_BYTES, &args![MISC_STAT_TABLE, 0u32, 0xacu32]);
@@ -186,7 +186,7 @@ pub fn misc_stat_manager_mod_val(e: &mut Engine, id: i32, amount: i32) {
             SEND_EVENT,
             &args![0xbu32, amount, 0u32, 0u32, u32::from(id as u16), 0u32, 0u32],
         );
-        let class = fn_004d5e00(e);
+        let class = e.call(0x004d_5e00, &[]).u32();
         let tile = e.call(GET_MENU_BY_CLASS, &args![class]).u32();
         let menu = e.call(TILE_GET_MENU, &args![tile]).u32();
         if menu != 0 {

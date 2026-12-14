@@ -53,11 +53,6 @@ const BASE_GET_VIEWER_STRINGS: u32 = 0x00a5_7420;
 const BASE_COPY_MEMBERS: u32 = 0x00c3_12f0;
 /// The float a forced controller's scaled time becomes (`01096324`).
 const FORCED_TIME: u32 = 0x0109_6324;
-/// `00aa13e0` (cdecl, one word): allocates from the Ni allocator; `00aa1070` / `00aa10f0`
-/// (cdecl: allocate / free); the sized delete (`00aa1460`); `NiSprintf` (`00a305b0`, cdecl) and
-/// its format `"%s[%d]"` (`01099268`); `00a5b690` (cdecl): the fixed-string handle for a C string.
-const NI_ALLOC: u32 = 0x00aa_1070;
-const NI_FREE: u32 = 0x00aa_10f0;
 const NI_SPRINTF: u32 = 0x00a3_05b0;
 const FORMAT_NAME_INDEX: u32 = 0x0109_9268;
 const GET_FIXED_STRING: u32 = 0x00a5_b690;
@@ -171,14 +166,23 @@ pub fn fn_00a4ebd0(e: &mut Engine, this: Ptr) -> u32 {
     if name != 0 {
         let length = word_of_length(e.mem.cstr(name).len());
         let size = length.wrapping_add(0xf);
-        let text = e.call(NI_ALLOC, &args![size]).u32();
+        let text = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_1070,
+            crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(size))
+        ))
+        .u32();
         let index = e.mem.u32(controller.wrapping_add(FLOATS_INDEX));
         e.call(
             NI_SPRINTF,
             &args![text, size, FORMAT_NAME_INDEX, name, index],
         );
         set_controller_id(e, slot, text);
-        e.call(NI_FREE, &args![text]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_10f0,
+            crate::dispatch::object_callbacks::release(e, crate::word_as(text))
+        );
     }
     e.mem.u32(slot)
 }

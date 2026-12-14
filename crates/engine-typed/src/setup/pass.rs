@@ -64,13 +64,10 @@ fn scope_restore(e: &mut Engine, guard: u32) {
 /// `004ed900`, `004a1a30`), the rendering system's stage calls (`00ba30f0`, `00ba3130`) and task
 /// (`AddAccumTask` `00ba3390`).
 const PLAYER_NODE: u32 = 0x0095_0bb0;
-const IMAGE_SPACE_GROUP: u32 = 0x004e_bbc0;
 pub(super) const ACCUMULATE_SCENE: u32 = 0x00b6_bee0;
 const ACCUMULATE_SCENE_LIST: u32 = 0x00b6_bfc0;
-const LIST_CTOR: u32 = 0x0048_f200;
 const LIST_PUSH: u32 = 0x004e_d8c0;
 const LIST_REMOVE_ALL: u32 = 0x004e_d900;
-const LIST_DTOR: u32 = 0x004a_1a30;
 const MT_SYSTEM: u32 = 0x0120_0088;
 /// The profiler scope's source file name.
 pub(super) const SOURCE_FILE_NAME: u32 = 0x0108_29c4;
@@ -368,7 +365,11 @@ fn push_shared(
     item: u32,
     counter: &mut u32,
 ) {
-    let geometry = e.call(0x0045_c4c0, &args![item]).u32();
+    let geometry = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_c4c0,
+        crate::cell_refs::tes_p2::fn_0045c4c0(e, crate::word_as(item))
+    );
     let shared = typed_call!(
         culling::FAMILY,
         0x00c4_f320,
@@ -377,13 +378,21 @@ fn push_shared(
     if shared == 0 {
         return;
     }
-    let geometry = e.call(0x0045_c4c0, &args![item]).u32();
+    let geometry = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_c4c0,
+        crate::cell_refs::tes_p2::fn_0045c4c0(e, crate::word_as(item))
+    );
     if geometry == 0 {
         return;
     }
     if cursor != 0
         && typed_call!(FAMILY, 0x0087_4480, word_fc(e, Ptr::new(item))) != 0
-        && e.call(0x009b_4440, &args![item]).u32() != 0
+        && typed_call!(
+            crate::ai::FAMILY,
+            0x009b_4440,
+            crate::ai::run_009b36f0::attached_reference(e, crate::word_as(item))
+        ) != 0
     {
         let frustum = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, target));
         let node = scene_node(e, 0);
@@ -530,8 +539,16 @@ fn spread_interior(
         }
     }
     let world = e.mem.u32(WORLD);
-    let current = e.call(0x0045_7070, &args![world]).u32();
-    let graph = e.call(0x009d_9f20, &args![current]).u32();
+    let current = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_7070,
+        crate::cell_refs::tes::tes_get_current_cell(e, crate::word_as(world))
+    );
+    let graph = typed_call!(
+        crate::dispatch::FAMILY,
+        0x009d_9f20,
+        crate::dispatch::methods::address_of_offset(e, crate::word_as(current))
+    );
     if graph != 0 {
         let mut i = 0;
         while i < u32::from(typed_call!(
@@ -564,7 +581,11 @@ fn sort_and_accumulate(e: &mut Engine, this: u32, target: u32, root_child: u32) 
         let culler = frame + 0x40;
         let lists = (list_a, list_b);
         for list in [list_a, list_b, list_c] {
-            e.call(LIST_CTOR, &args![list]);
+            typed_call!(
+                crate::animation::FAMILY,
+                0x0048_f200,
+                crate::animation::anim_object::list_construct(e, crate::word_as(list))
+            );
         }
         let node = scene_node(e, 0);
         let mut group = 0;
@@ -651,7 +672,11 @@ fn sort_and_accumulate(e: &mut Engine, this: u32, target: u32, root_child: u32) 
         super::stage_release(e, 0, 0x15);
         let tls = e.tls();
         e.mem.set_u32(tls + 0x2bc, 0);
-        e.call(0x004a_0eb0, &args![culler, 0u32]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_0eb0,
+            crate::cell_refs::lifecycle::ni_pointer_construct(e, crate::word_as(culler), 0u32)
+        );
         e.mem.set_u32(culler.wrapping_add(0xc), root_child);
         let accumulator = held(e, this.wrapping_add(MAIN_WORLD_ACCUM));
         typed_call!(
@@ -678,7 +703,11 @@ fn sort_and_accumulate(e: &mut Engine, this: u32, target: u32, root_child: u32) 
             scene::frame::culling_process_destruct(e, Ptr::new(culler))
         );
         for list in [list_c, list_b, list_a] {
-            e.call(LIST_DTOR, &args![list]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004a_1a30,
+                crate::cell_refs::operations::bgsdecalmanager_destruct(e, crate::word_as(list))
+            );
         }
     });
 }
@@ -689,7 +718,11 @@ fn extra_pass(e: &mut Engine, this: u32, world_target: u32, second: bool) {
     typed_call!(FAMILY, 0x0087_46c0, clear_f0f0(e));
     let root = root(e);
     let target = scene_target(e, root);
-    e.call(0x004f_b0b0, &args![target, 1u32]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_b0b0,
+        crate::forms::bgs_explosion::set_word_90(e, crate::word_as(target), 1u32)
+    );
     let root_pointer = held(e, ROOT);
     let root_child = child(e, root_pointer);
     e.call(0x00b8_03b0, &args![root_child]);
@@ -710,7 +743,11 @@ fn extra_pass(e: &mut Engine, this: u32, world_target: u32, second: bool) {
         let list = typed_call!(FAMILY, 0x0087_46b0, held_781c(e));
         e.call(ACCUMULATE_SCENE, &args![list, middle, target]);
     } else {
-        let middle = e.call(0x005b_ac50, &args![]).u32();
+        let middle = typed_call!(
+            crate::scripts::FAMILY,
+            0x005b_ac50,
+            crate::scripts::operations::ni_pointer_read_global_slot_splatter_scene(e)
+        );
         let list = typed_call!(FAMILY, 0x0087_4690, held_7840(e));
         e.call(ACCUMULATE_SCENE, &args![list, middle, target]);
     }
@@ -726,7 +763,11 @@ fn extra_pass(e: &mut Engine, this: u32, world_target: u32, second: bool) {
         0x004a_0fd0,
         scene::frame::set_accumulator(e, Ptr::new(world_target), Ptr::new(0))
     );
-    e.call(0x004f_b0b0, &args![target, 0u32]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_b0b0,
+        crate::forms::bgs_explosion::set_word_90(e, crate::word_as(target), 0u32)
+    );
 }
 
 /// `body` timed into the step `column` (off, one load).
@@ -769,7 +810,11 @@ pub fn world_pass(
     e.mem
         .set_u8(accumulator.wrapping_add(0x38), u8::from(skip_pass == 0));
     let water = e.global::<u32>(IMAGE_SPACE);
-    let group = e.call(IMAGE_SPACE_GROUP, &args![water, 4u32]).u32();
+    let group = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004e_bbc0,
+        crate::cell_refs::components::teswater_get_offset(e, crate::word_as(water), 4u32)
+    );
     for slot in [MAIN_WORLD_ACCUM, MAIN_FIRST_PERSON_ACCUM] {
         let active =
             skip_pass == 0 && typed_call!(FAMILY, 0x0087_1220, group_active(e, Ptr::new(group)));
@@ -842,7 +887,11 @@ pub fn world_pass(
         timed(Column::ExtraPass2, || extra_pass(e, this, target, true));
         // `0043d4d0`: the setting's value at +4.
         if e.mem.i32(SETTING_THREADS.wrapping_add(4)) > 1 {
-            e.call(0x008c_80e0, &args![0u32]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x008c_80e0,
+                crate::ai::run_008c7790::set_second_flag(e, 0u8)
+            );
         }
         if e.global::<u8>(MOTION_TEST) != 0 {
             let root_child = child(e, root);

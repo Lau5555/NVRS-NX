@@ -1115,22 +1115,33 @@ pub fn fn_005d8640(e: &mut Engine, a: ScriptArgs) -> bool {
 /// value of `005d8710`. State clear: prints `"VATS Lighting Off"` and calls
 /// `00450f90(1)`. Always succeeds.
 pub fn script_toggle_vats_light(e: &mut Engine) -> bool {
-    if fn_005d8710(e, OBJECT_AT_11F2250) == 0 {
+    if e.call(0x005d_8710, &engine_core::args![OBJECT_AT_11F2250])
+        .u32()
+        == 0
+    {
         return true;
     }
-    let first = fn_005d8710(e, OBJECT_AT_11F2250);
+    let first = e
+        .call(0x005d_8710, &engine_core::args![OBJECT_AT_11F2250])
+        .u32();
     let derived = e.call(DEREF_AT_F8, &args![first]).u32();
     if e.call(FN_00456610, &args![derived]).bool() {
         console_print(e, &args![MSG_VATS_LIGHTING_ON]);
-        let value = fn_005d8710(e, OBJECT_AT_11F2250);
+        let value = e
+            .call(0x005d_8710, &engine_core::args![OBJECT_AT_11F2250])
+            .u32();
         let derived = e.call(DEREF_AT_F8, &args![value]).u32();
         e.call(FN_00450F90, &args![derived, 0u32]);
-        let value = fn_005d8710(e, OBJECT_AT_11F2250);
+        let value = e
+            .call(0x005d_8710, &engine_core::args![OBJECT_AT_11F2250])
+            .u32();
         let entry = e.call(FN_00450B80, &args![0u32]).u32();
         e.call(FN_00B5D270, &args![entry, value]);
     } else {
         console_print(e, &args![MSG_VATS_LIGHTING_OFF]);
-        let value = fn_005d8710(e, OBJECT_AT_11F2250);
+        let value = e
+            .call(0x005d_8710, &engine_core::args![OBJECT_AT_11F2250])
+            .u32();
         let derived = e.call(DEREF_AT_F8, &args![value]).u32();
         e.call(FN_00450F90, &args![derived, 1u32]);
     }
@@ -1169,6 +1180,7 @@ pub fn fn_005d87a0(e: &mut Engine, a: ScriptArgs) -> bool {
     let Some([integer, first, second, third]) = parse_params(e, a, [0, 0, 0, 0]) else {
         return false;
     };
+    let [first, second, third] = [first, second, third].map(x87_quiet_bits);
     e.call(FN_004DE8E0, &args![integer, first, 0u32, second, third]);
     true
 }
@@ -1223,7 +1235,7 @@ pub fn fn_005d8920(e: &mut Engine) -> bool {
 /// never read, so only the two lookups are kept.
 pub fn fn_005d8930(e: &mut Engine) -> bool {
     e.with_stack(8, |e, functor| {
-        fn_005d8af0(e, functor);
+        e.call(0x005d_8af0, &engine_core::args![functor]);
         e.call(PROCESS_LISTS_VISIT, &args![PROCESS_LISTS, functor]);
     });
     let player_object = player(e);
@@ -1291,7 +1303,7 @@ pub fn fn_005d8a90(e: &mut Engine, _unused_this: Ptr, actor: Ptr) {
 /// Constructor of the 8-byte functor: the base constructor
 /// ([`fn_005d8b10`]), then the vtable at `0x0103cf54`. Returns `this`.
 pub fn fn_005d8af0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_005d8b10(e, this);
+    e.call(0x005d_8b10, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), FUNCTOR_VTABLE);
     this
 }
@@ -1720,7 +1732,7 @@ pub fn script_set_player_tag_skill_function(e: &mut Engine, a: ScriptArgs) -> bo
     };
     if e.call(VALUE_IN_RANGE_20_TO_2D, &args![skill]).bool()
         && (index as i32) >= 0
-        && (index as i32) < fn_005d9660(e) as i32
+        && (index as i32) < e.call(0x005d_9660, &[]).u32() as i32
     {
         let player = player(e);
         let class = e.call(ACTOR_GET_CLASS, &args![player]).u32();
@@ -1990,10 +2002,11 @@ pub fn fn_005d9bc0(e: &mut Engine, actor: Ptr, source: Ptr, percent: i32) {
         );
         chosen = e.mem.u32(first);
     }
-    let old = fn_005d9f90(e, actor_npc);
+    let old = e.call(0x005d_9f90, &engine_core::args![actor_npc]).u32();
     if old != 0 {
-        fn_005d9ff0(e, Ptr::new(old), 3);
-        fn_005d9f70(e, actor_npc, 0);
+        e.inline_helper()
+            .call(0x005d_9ff0, &engine_core::args![Ptr::<()>::new(old), 3u32]);
+        e.call(0x005d_9f70, &engine_core::args![actor_npc, 0u32]);
     }
     let actor_coords = e.call(NPC_COORDS, &args![actor_npc]).u32();
     let source_coords = e.call(NPC_COORDS, &args![source_npc]).u32();
@@ -2031,13 +2044,18 @@ pub fn fn_005d9bc0(e: &mut Engine, actor: Ptr, source: Ptr, percent: i32) {
     };
     e.call(INIT_FACEGEN_COORD, &args![copy]);
     let race_data = e.call(ACTOR_BASE_RACE, &args![actor_npc]).u32();
-    let destination = fn_005d9fb0(e, Ptr::new(race_data), 0);
+    let destination = e
+        .call(
+            0x005d_9fb0,
+            &engine_core::args![Ptr::<()>::new(race_data), 0u32],
+        )
+        .u32();
     e.call(
         FACEGEN_FN_00652E00,
         &args![destination, blocks_a, copy, 0u32],
     );
     e.call(COPY_FACEGEN_COORD, &args![actor_coords, copy, 0u32, 1u32]);
-    fn_005d9f70(e, actor_npc, copy);
+    e.call(0x005d_9f70, &engine_core::args![actor_npc, copy]);
     e.vcall(actor_npc.addr(), FORM_SLOT_48, &args![0x800u32]);
     if e.vcall(actor.addr(), REFERENCE_SLOT_1D0, &args![]).u32() != 0 {
         e.call(CHARACTER_RESET_3D, &args![actor]);
@@ -2337,7 +2355,9 @@ pub fn fn_005da690(e: &mut Engine, a: ScriptArgs) -> bool {
         let mut node = start;
         while remaining != 0 {
             if remaining < 0 {
-                let link = fn_005da7d0(e, Ptr::new(node));
+                let link = e
+                    .call(0x005d_a7d0, &engine_core::args![Ptr::<()>::new(node)])
+                    .u32();
                 if link == 0 {
                     remaining = 0;
                 } else {
@@ -2345,7 +2365,9 @@ pub fn fn_005da690(e: &mut Engine, a: ScriptArgs) -> bool {
                     remaining += 1;
                 }
             } else {
-                let link = fn_005da7f0(e, Ptr::new(node));
+                let link = e
+                    .call(0x005d_a7f0, &engine_core::args![Ptr::<()>::new(node)])
+                    .u32();
                 if link == 0 {
                     remaining = 0;
                 } else {
@@ -2419,7 +2441,12 @@ pub fn fn_005da810(e: &mut Engine, a: ScriptArgs) -> bool {
             let mut steps = 0u32;
             let mut target_node = target_start;
             loop {
-                let link = fn_005da7d0(e, Ptr::new(target_node));
+                let link = e
+                    .call(
+                        0x005d_a7d0,
+                        &engine_core::args![Ptr::<()>::new(target_node)],
+                    )
+                    .u32();
                 if link == 0 {
                     break;
                 }
@@ -2428,14 +2455,24 @@ pub fn fn_005da810(e: &mut Engine, a: ScriptArgs) -> bool {
             }
             let mut source_node = source_start;
             loop {
-                let link = fn_005da7d0(e, Ptr::new(source_node));
+                let link = e
+                    .call(
+                        0x005d_a7d0,
+                        &engine_core::args![Ptr::<()>::new(source_node)],
+                    )
+                    .u32();
                 if link == 0 {
                     break;
                 }
                 source_node = link;
             }
             loop {
-                let link = fn_005da7f0(e, Ptr::new(source_node));
+                let link = e
+                    .call(
+                        0x005d_a7f0,
+                        &engine_core::args![Ptr::<()>::new(source_node)],
+                    )
+                    .u32();
                 if link == 0 || steps == 0 {
                     break;
                 }
@@ -2543,7 +2580,10 @@ pub fn fn_005dab90(e: &mut Engine, a: ScriptArgs) -> bool {
         return false;
     };
     if reference != 0 {
-        fn_005dac10(e, Ptr::new(reference), (flag == 0) as u8);
+        e.call(
+            0x005d_ac10,
+            &engine_core::args![Ptr::<()>::new(reference), (flag == 0) as u8],
+        );
         e.vcall(reference, FORM_SLOT_48, &args![2u32]);
     }
     true
@@ -2612,7 +2652,10 @@ pub fn fn_005dac80(e: &mut Engine, a: ScriptArgs) -> bool {
 /// words is read.
 pub fn fn_005dad70(e: &mut Engine, _unused_args: ScriptArgs) -> bool {
     let player = player(e);
-    fn_005dadd0(e, Ptr::new(player), 1);
+    e.call(
+        0x005d_add0,
+        &engine_core::args![Ptr::<()>::new(player), 1u8],
+    );
     let tes = e.global::<u32>(TES_SINGLETON);
     if e.call(TES_GET_WORLD_SPACE, &args![tes]).u32() != 0 {
         let world = e.call(TES_GET_WORLD_SPACE, &args![tes]).u32();
@@ -2756,9 +2799,9 @@ pub fn script_set_rumble_function(e: &mut Engine, a: ScriptArgs) -> bool {
     let controls = e.call(MAIN_GET_CONTROLS, &args![main]).u32();
     if controls != 0 {
         let thousand = e.global::<f64>(THOUSAND);
-        let duration = e
-            .call(FTOL, &args![f32::from_bits(seconds) as f64 * thousand])
-            .u32();
+        let milliseconds =
+            engine_core::x87::x87_mul(engine_core::x87::x87_load32(seconds), thousand);
+        let duration = e.call(FTOL, &args![milliseconds]).u32();
         e.call(
             CONTROLS_RUMBLE,
             &args![controls, left, right, duration, 0u32, 0u32, 0u32, 1u32],
@@ -2781,7 +2824,7 @@ pub fn fn_005db1b0(e: &mut Engine, a: ScriptArgs) -> bool {
                 let audio = e.call(AUDIO_INSTANCE, &args![]).u32();
                 e.call(AUDIO_PRECACHE, &args![audio, path, PRECACHE_FLAGS, form]);
             }
-            fn_005db260(e, form);
+            e.call(0x005d_b260, &engine_core::args![form]);
         }
     }
     true
@@ -2797,7 +2840,7 @@ pub fn fn_005db260(e: &mut Engine, value: u32) {
 /// Clears the word at `011dcfa8` ([`fn_005db280`]) and succeeds; none of
 /// the eight words is read.
 pub fn fn_005db270(e: &mut Engine, _unused_args: ScriptArgs) -> bool {
-    fn_005db280(e);
+    e.call(0x005d_b280, &[]);
     true
 }
 
@@ -2886,7 +2929,10 @@ pub fn fn_005db3f0(e: &mut Engine, a: ScriptArgs) -> bool {
 pub fn fn_005db490(e: &mut Engine, _unused_args: ScriptArgs) -> bool {
     let pipboy = e.call(INTERFACE_GET_PIPBOY, &args![]).u32();
     if pipboy != 0 {
-        fn_005db4c0(e, Ptr::new(pipboy), 1);
+        e.call(
+            0x005d_b4c0,
+            &engine_core::args![Ptr::<()>::new(pipboy), 1u8],
+        );
     }
     true
 }
@@ -2942,7 +2988,7 @@ pub fn script_get_vats_front_area_free_function(e: &mut Engine, a: ScriptArgs) -
 /// (`Interface::CloseConsole`) and succeeds; none of the eight words is
 /// read.
 pub fn fn_005db6c0(e: &mut Engine, _unused_args: ScriptArgs) -> bool {
-    fn_005db6e0(e, 1);
+    e.call(0x005d_b6e0, &engine_core::args![1u8]);
     e.call(CLOSE_CONSOLE, &args![]);
     true
 }
@@ -6554,6 +6600,18 @@ mod tests {
                 1
             ]]
         );
+
+        // The product just below 5 rounds up at 24 bits before truncation.
+        parse_gives(&mut e, true, &[0, 0, 0.005f32.to_bits()]);
+        let saved = engine_core::x87::control_word();
+        for (word, expected) in [(0x007f, 5), (0x027f, 4)] {
+            start_log(&mut e);
+            engine_core::x87::set_control_word(word);
+            let ok = run(&mut e, 0x005d_b110, a);
+            engine_core::x87::set_control_word(saved);
+            assert!(ok);
+            assert_eq!(calls(&e, CONTROLS_RUMBLE)[0][3], expected);
+        }
 
         // No controls object: no rumble.
         e.register(MAIN_GET_CONTROLS, |_, _| 0u32.into_ret());

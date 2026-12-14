@@ -554,7 +554,9 @@ pub(crate) fn load_record(
             let info = e.call(0x0050_0940, &args![script]).u32();
             if e.mem.u32(info + 8) == 0
                 && fn_0055b980(e, Ptr::new(script)) != 0
-                && fn_0055b9a0(e, Ptr::new(script)) == 0
+                && e.call(0x0055_b9a0, &engine_core::args![Ptr::<()>::new(script)])
+                    .u8()
+                    == 0
             {
                 e.with_stack(8, |e, text| {
                     e.call(STRING_CONSTRUCT, &args![text]);
@@ -902,11 +904,14 @@ pub fn tes_object_refr_tes_object_refr(
     e.call(0x0053_3240, &args![this.addr() + CHILD_CELL_OFFSET]);
     e.mem.set_u32(this.addr(), REFR_VTABLE);
     e.set(this, TESObjectREFR::vfptrTESChildCell, CHILD_CELL_VTABLE);
-    fn_0055a400(e, this.at(TESObjectREFR::data));
+    e.call(
+        0x0055_a400,
+        &engine_core::args![this.at(TESObjectREFR::data)],
+    );
     e.call(0x0041_0360, &args![this.addr() + EXTRA_OFFSET]);
     e.call(0x004f_15a0, &args![this, 0x3au32]);
     e.set(this, TESObjectREFR::pLoadedData, Ptr::NULL);
-    fn_0055ac90(e, this);
+    e.call(0x0055_ac90, &engine_core::args![this]);
     let data = this.at(TESObjectREFR::data);
     e.set(data, OBJ_REFR::pObjectReference, Ptr::NULL);
     e.set(this, TESObjectREFR::pParentCell, Ptr::NULL);
@@ -927,7 +932,7 @@ pub fn fn_0055a3b0(e: &mut Engine, this: Ptr<TESObjectREFR>) -> u32 {
 /// (virtual at +0x10): runs the destructor (`0055a430`) and, when bit 0 of
 /// `flags` is set, frees the object with `operator delete` (`00401030`).
 pub fn fn_0055a3d0(e: &mut Engine, this: Ptr<TESObjectREFR>, flags: u32) -> Ptr<TESObjectREFR> {
-    fn_0055a430(e, this);
+    e.call(0x0055_a430, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -1131,16 +1136,19 @@ pub fn fn_0055a430(e: &mut Engine, this: Ptr<TESObjectREFR>) {
                 e.call(0x0097_49b0, &args![OBJECT_PROCESS_LISTS, this]);
             }
         }
-        if fn_0055abe0(e, this) {
+        if e.call(0x0055_abe0, &engine_core::args![this]).bool() {
             let player = global_ptr(e, GLOBAL_PLAYER);
-            fn_0055ac40(e, Ptr::new(player), this);
+            e.inline_helper()
+                .call(0x0055_ac40, &args![Ptr::<()>::new(player), this]);
         }
         let data_handler = global_ptr(e, GLOBAL_DATA_HANDLER);
         if !e.call(0x0042_26e0, &args![data_handler]).bool()
             && e.call(0x0056_8680, &args![this]).bool()
         {
             let manager = global_ptr(e, GLOBAL_TEMP_REFR_MANAGER);
-            let list = fn_0055ac00(e, Ptr::new(manager));
+            let list: Ptr = e
+                .call(0x0055_ac00, &engine_core::args![Ptr::<()>::new(manager)])
+                .ptr();
             e.with_stack(4, |e, local| {
                 e.mem.set_u32(local.addr(), me);
                 e.call(LIST_REMOVE, &args![list, local]);
@@ -1187,7 +1195,7 @@ pub fn fn_0055a430(e: &mut Engine, this: Ptr<TESObjectREFR>) {
 
     // TESObjectREFR::SetDelete(true), then ClearData (direct, not virtual)
     e.call(0x0056_4930, &args![this, 1u32]);
-    tes_object_refr_clear_data(e, this);
+    e.call(0x0055_ad20, &engine_core::args![this]);
 
     let parent = e.get(this, TESObjectREFR::pParentCell);
     if !parent.is_null() {
@@ -1217,8 +1225,8 @@ pub fn fn_0055a430(e: &mut Engine, this: Ptr<TESObjectREFR>) {
     }
     // Interface::... (cdecl)
     e.call(0x0070_5b30, &args![this]);
-    if fn_0055ac70(e) == me {
-        fn_0055ac80(e);
+    if e.call(0x0055_ac70, &[]).u32() == me {
+        e.call(0x0055_ac80, &[]);
     }
     let data_handler = global_ptr(e, GLOBAL_DATA_HANDLER);
     if !e.call(0x0042_26e0, &args![data_handler]).bool() {
@@ -1233,7 +1241,7 @@ pub fn fn_0055a430(e: &mut Engine, this: Ptr<TESObjectREFR>) {
     }
     let player = global_ptr(e, GLOBAL_PLAYER);
     if e.call(0x0089_f4e0, &args![player]).u32() == me {
-        fn_0055ac20(e, Ptr::new(player));
+        e.call(0x0055_ac20, &engine_core::args![Ptr::<()>::new(player)]);
     }
     e.call(0x008a_8150, &args![save_load, saved_version as u32]);
     e.call(0x0041_03b0, &args![me + EXTRA_OFFSET]);
@@ -2406,7 +2414,9 @@ pub fn tes_object_refr_init_item(e: &mut Engine, this: Ptr<TESObjectREFR>) {
         {
             e.call(0x0047_ce10, &args![base_data, this]);
         }
-        let flag = fn_0055e200(e, Ptr::new(base_data));
+        let flag = e
+            .call(0x0055_e200, &engine_core::args![Ptr::<()>::new(base_data)])
+            .bool();
         e.vcall(actor, 0x1f8, &args![flag as u32]);
         let player = global_ptr(e, GLOBAL_PLAYER);
         if actor == player {
@@ -2457,7 +2467,7 @@ pub fn tes_object_refr_init_item(e: &mut Engine, this: Ptr<TESObjectREFR>) {
                 && e.call(GET_PARENT_CELL, &args![this]).u32() != 0
             {
                 let cell = e.call(GET_PARENT_CELL, &args![this]).u32();
-                fn_0055e1d0(e, Ptr::new(cell));
+                e.call(0x0055_e1d0, &engine_core::args![Ptr::<()>::new(cell)]);
             }
             e.call(0x0045_34f0, &args![save_load, previous as u32]);
         }
@@ -3263,20 +3273,20 @@ pub fn tes_object_refr_save_game(e: &mut Engine, this: Ptr<TESObjectREFR>, flags
             e.call(EXTRA_SAVE_GAME, &args![list, flags, this]);
         }
         if flags & 0x1000_0000 != 0 && !is_actor(e, me) {
-            let size = fn_0055f880(e, this);
+            let size = e.call(0x0055_f880, &engine_core::args![this]).u16();
             e.mem.set_u16(word_slot, size);
             e.call(FORM_SAVE_DATA, &args![this, word_slot, 2u32]);
             if e.mem.u16(word_slot) != 0 {
-                fn_0055f900(e, this);
+                e.call(0x0055_f900, &engine_core::args![this]);
             }
         }
         if flags & 4 != 0 {
-            fn_0055ebf0(e, record);
+            e.call(0x0055_ebf0, &engine_core::args![record]);
             let size = fn_00560350(e, this, record);
             e.mem.set_u16(word_slot, size);
             e.call(FORM_SAVE_DATA, &args![this, word_slot, 2u32]);
             if e.mem.u16(word_slot) != 0 {
-                fn_005604b0(e, this, record);
+                e.inline_helper().call(0x0056_04b0, &args![this, record]);
             }
         }
         if e.call(SAVE_VERSION, &args![save_load]).u8() >= 0x43 && flags & 0x10 != 0 {
@@ -3420,7 +3430,10 @@ pub fn tes_object_refr_load_game(
             e.call(INVENTORY_CHANGES_LOAD, &args![changes]);
         }
         let list = extra_list(e, me);
-        fn_004269c0(e, Ptr::new(list), flags | flags2, this.cast());
+        e.call(
+            0x0042_69c0,
+            &engine_core::args![Ptr::<()>::new(list), flags | flags2, this.cast::<()>()],
+        );
         let mut mask = 0u32;
         if e.call(SAVE_VERSION, &args![save_load]).u8() < 0x43 {
             mask |= 0x10;
@@ -3560,7 +3573,10 @@ pub fn fn_0055f240(e: &mut Engine, this: Ptr<TESObjectREFR>, flags: u32) {
     }
     if is_actor(e, me) {
         let list = extra_list(e, me);
-        fn_004267d0(e, Ptr::new(list), flags, this.cast());
+        e.call(
+            0x0042_67d0,
+            &engine_core::args![Ptr::<()>::new(list), flags, this.cast::<()>()],
+        );
     }
     if flags & 0x20 != 0 {
         drop_drawn_weapon(e, this);
@@ -3575,15 +3591,21 @@ pub fn fn_0055f240(e: &mut Engine, this: Ptr<TESObjectREFR>, flags: u32) {
         if flags & 0x40_0000 != 0 && !e.call(SAVE_LOAD_TEST_632CE0, &args![save_load]).bool() {
             copy_open_state_flag(e, me);
         }
-        if fn_0055f5b0(e, Ptr::new(save_load)) {
+        if e.call(0x0055_f5b0, &engine_core::args![Ptr::<()>::new(save_load)])
+            .bool()
+        {
             let state = e.call(GET_OPEN_STATE, &args![this, 8u32]).u8();
             e.call(SET_OPEN_STATE, &args![this, u32::from(state), 1u32]);
         }
     }
-    if fn_0055f5b0(e, Ptr::new(save_load)) && e.vcall(me, 0x22c, &args![0u32]).bool() {
+    if e.call(0x0055_f5b0, &engine_core::args![Ptr::<()>::new(save_load)])
+        .bool()
+        && e.vcall(me, 0x22c, &args![0u32]).bool()
+    {
         e.call(RESTORE_RAGDOLL_DATA, &args![this, 0u32]);
     }
-    if fn_0055f5b0(e, Ptr::new(save_load))
+    if e.call(0x0055_f5b0, &engine_core::args![Ptr::<()>::new(save_load)])
+        .bool()
         && typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, this)) != 0
     {
         let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, this));
@@ -3671,7 +3693,10 @@ pub fn tes_object_refr_finish_init_load_game(
     // (the code also tests `flags & 0`, which is never set)
     if is_actor(e, me) {
         let list = extra_list(e, me);
-        fn_00426720(e, Ptr::new(list), flags, flags2, this.cast());
+        e.call(
+            0x0042_6720,
+            &engine_core::args![Ptr::<()>::new(list), flags, flags2, this.cast::<()>()],
+        );
     }
     e.call(FINISH_INIT_LAST, &args![this, 0u32]);
 }
@@ -3682,7 +3707,10 @@ pub fn tes_object_refr_finish_init_load_game(
 /// loaded 3D (`fn_0055fdb0`), 2 when there is none.
 pub fn fn_0055f880(e: &mut Engine, this: Ptr<TESObjectREFR>) -> u16 {
     let manager = manager_of_reference(e, this.addr());
-    0u16.wrapping_add(fn_0055fdb0(e, Ptr::new(manager)))
+    0u16.wrapping_add(
+        e.call(0x0055_fdb0, &engine_core::args![Ptr::<()>::new(manager)])
+            .u16(),
+    )
 }
 
 // Translated from 0055f900 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3691,7 +3719,10 @@ pub fn fn_0055f880(e: &mut Engine, this: Ptr<TESObjectREFR>) -> u16 {
 pub fn fn_0055f900(e: &mut Engine, this: Ptr<TESObjectREFR>) {
     let manager = manager_of_reference(e, this.addr());
     let marker: f32 = e.global(MINUS_ONE_FLOAT);
-    fn_0055fe70(e, Ptr::new(manager), marker);
+    e.call(
+        0x0055_fe70,
+        &engine_core::args![Ptr::<()>::new(manager), marker],
+    );
 }
 
 // Translated from 0055f970 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4004,7 +4035,7 @@ pub fn fn_00560350(e: &mut Engine, this: Ptr<TESObjectREFR>, out: Ptr<HavokSaveD
         e.with_stack(0x14 + 0x10, |e, scratch| {
             let local: Ptr<HavokSaveData> = scratch.cast();
             let walk: Ptr<CollisionWalkContext> = Ptr::new(scratch.addr() + 0x14);
-            fn_0055ebf0(e, local);
+            e.call(0x0055_ebf0, &engine_core::args![local]);
             let record = if out.is_null() { local } else { out };
             e.set(record, HavokSaveData::pRef, this.cast());
             e.set(record, HavokSaveData::pObj3D, Ptr::new(obj3d));
@@ -4095,7 +4126,7 @@ pub fn fn_00560530(e: &mut Engine, this: Ptr<TESObjectREFR>, size: u16) {
         let count_slot = frame.addr() + 0x40;
         let vector = frame.addr() + 0x50;
         let walk: Ptr<CollisionWalkContext> = Ptr::new(frame.addr() + 0x60);
-        fn_0055ebf0(e, saved);
+        e.call(0x0055_ebf0, &engine_core::args![saved]);
         e.call(FORM_LOAD_DATA, &args![this, saved, 1u32]);
         e.call(FORM_LOAD_DATA, &args![this, count_slot, 2u32]);
         let actor = if is_actor(e, me) { me } else { 0 };
@@ -4103,7 +4134,7 @@ pub fn fn_00560530(e: &mut Engine, this: Ptr<TESObjectREFR>, size: u16) {
             let had_weapon = e.get(saved, HavokSaveData::cFlags) & 8 != 0;
             e.call(SET_HAVOK_WEAPON, &args![actor, had_weapon]);
         }
-        fn_0055ebf0(e, current);
+        e.call(0x0055_ebf0, &engine_core::args![current]);
         fn_00560350(e, this, current);
         let current_count = e
             .get(current, HavokSaveData::sActiveBoneCount)
@@ -4244,7 +4275,10 @@ pub fn fn_00560870(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
         let flags = e.get(state, HavokSaveData::cFlags);
         e.set(state, HavokSaveData::cFlags, flags | 2);
     }
-    if bhk_rigid_body_is_active(e, Ptr::new(body)) {
+    if e.inline_helper()
+        .call(0x0056_09b0, &args![Ptr::<()>::new(body)])
+        .bool()
+    {
         let active = e.get(state, HavokSaveData::sActiveBoneCount);
         e.set(
             state,
@@ -4271,7 +4305,8 @@ pub fn bhk_rigid_body_is_active(e: &mut Engine, this: Ptr) -> bool {
     }
     e.with_stack(4, |e, flag| {
         let reported = e.call(ENTITY_ACTIVE_FLAG, &args![entity, flag]).u32();
-        fn_005609f0(e, Ptr::new(reported))
+        e.call(0x0056_09f0, &engine_core::args![Ptr::<()>::new(reported)])
+            .bool()
     })
 }
 
@@ -4310,12 +4345,18 @@ pub fn fn_00560a10(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             e.call(VECTOR_CONSTRUCT, &args![position]);
             e.call(VECTOR_CONSTRUCT, &args![rotation]);
             bhk_rigid_body_get_position(e, Ptr::new(body), Ptr::new(position));
-            bhk_rigid_body_get_rotation(e, Ptr::new(body), Ptr::new(rotation));
+            e.inline_helper().call(
+                0x0056_0c20,
+                &args![Ptr::<()>::new(body), Ptr::<()>::new(rotation)],
+            );
             e.call(SAVE_WRITE, &args![save_load, position, 0xcu32]);
             e.call(SAVE_WRITE, &args![save_load, rotation, 0x10u32]);
         });
     }
-    let active = bhk_rigid_body_is_active(e, Ptr::new(body));
+    let active = e
+        .inline_helper()
+        .call(0x0056_09b0, &args![Ptr::<()>::new(body)])
+        .bool();
     if e.get(state, HavokSaveData::cFlags) & 4 != 0 {
         e.with_stack(4, |e, byte| {
             e.mem.set_u8(byte.addr(), active as u8);
@@ -4328,8 +4369,10 @@ pub fn fn_00560a10(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             let second = scratch.addr() + 0x10;
             e.call(VECTOR_CONSTRUCT, &args![first]);
             e.call(VECTOR_CONSTRUCT, &args![second]);
-            fn_00560d50(e, Ptr::new(body), Ptr::new(first));
-            fn_00560de0(e, Ptr::new(body), Ptr::new(second));
+            e.inline_helper()
+                .call(0x0056_0d50, &engine_core::args![body, first]);
+            e.inline_helper()
+                .call(0x0056_0de0, &engine_core::args![body, second]);
             e.call(SAVE_WRITE, &args![save_load, first, 0xcu32]);
             e.call(SAVE_WRITE, &args![save_load, second, 0xcu32]);
         });
@@ -4360,7 +4403,10 @@ pub fn bhk_rigid_body_get_rotation(e: &mut Engine, this: Ptr, result: Ptr) {
     e.with_stack(0x18, |e, quaternion| {
         e.call(QUATERNION_CONSTRUCT, &args![quaternion]);
         let rotation = e.vcall(this.addr(), 0xd8, &args![quaternion]).u32();
-        fn_00560c80(e, result, Ptr::new(rotation));
+        e.call(
+            0x0056_0c80,
+            &engine_core::args![result, Ptr::<()>::new(rotation)],
+        );
     });
 }
 
@@ -4369,16 +4415,16 @@ pub fn bhk_rigid_body_get_rotation(e: &mut Engine, this: Ptr, result: Ptr) {
 /// quaternion at `dest` by calling its four component setters with
 /// `source[0]` to `source[3]`; returns `dest`.
 pub fn fn_00560c80(e: &mut Engine, dest: Ptr, source: Ptr) -> Ptr {
-    let at = fn_00560d10(e, source, 0);
+    let at: Ptr = e.call(0x0056_0d10, &engine_core::args![source, 0u32]).ptr();
     let value = e.mem.f32(at.addr());
     e.call(QUATERNION_SET_0, &args![dest, value]);
-    let at = fn_00560d10(e, source, 1);
+    let at: Ptr = e.call(0x0056_0d10, &engine_core::args![source, 1u32]).ptr();
     let value = e.mem.f32(at.addr());
-    fn_00560cf0(e, dest, value);
-    let at = fn_00560d10(e, source, 2);
+    e.call(0x0056_0cf0, &engine_core::args![dest, value]);
+    let at: Ptr = e.call(0x0056_0d10, &engine_core::args![source, 2u32]).ptr();
     let value = e.mem.f32(at.addr());
     e.call(QUATERNION_SET_2, &args![dest, value]);
-    let at = fn_00560d10(e, source, 3);
+    let at: Ptr = e.call(0x0056_0d10, &engine_core::args![source, 3u32]).ptr();
     let value = e.mem.f32(at.addr());
     e.call(QUATERNION_SET_3, &args![dest, value]);
     dest
@@ -4496,7 +4542,10 @@ pub fn fn_00560e70(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             e.call(VECTOR_CONSTRUCT, &args![quaternion]);
             let orientation = e.call(GET_ORIENTATION, &args![reference, matrix]).u32();
             e.call(QUATERNION_FROM_ROTATION, &args![quaternion, orientation]);
-            fn_00561150(e, Ptr::new(body), Ptr::new(quaternion));
+            e.inline_helper().call(
+                0x0056_1150,
+                &args![Ptr::<()>::new(body), Ptr::<()>::new(quaternion)],
+            );
         } else {
             let position = frame.addr() + 0x50;
             let rotation = frame.addr() + 0x60;
@@ -4505,7 +4554,10 @@ pub fn fn_00560e70(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             e.call(SAVE_READ, &args![save_load, position, 0xcu32]);
             e.call(SAVE_READ, &args![save_load, rotation, 0x10u32]);
             fn_005610f0(e, Ptr::new(body), Ptr::new(position));
-            fn_00561150(e, Ptr::new(body), Ptr::new(rotation));
+            e.inline_helper().call(
+                0x0056_1150,
+                &args![Ptr::<()>::new(body), Ptr::<()>::new(rotation)],
+            );
         }
         let mut active = 0u8;
         if e.get(state, HavokSaveData::cFlags) & 4 != 0 {
@@ -4579,9 +4631,12 @@ pub fn fn_005611c0(e: &mut Engine, this: Ptr) {
 pub fn fn_005611e0(e: &mut Engine, this: Ptr) {
     e.with_stack(0x20, |e, scratch| {
         let factor = Ptr::new(scratch.addr());
-        let splat = Ptr::new(scratch.addr() + 0x10);
+        let splat = Ptr::<()>::new(scratch.addr() + 0x10);
         let factor = fn_005612a0(e, this, factor);
-        let splat = fn_00561240(e, factor, splat);
+        let splat = e
+            .inline_helper()
+            .call(0x0056_1240, &args![factor, splat])
+            .ptr::<()>();
         for lane in 0..4 {
             let value = e.mem.f32(this.addr() + 4 * lane);
             let by = e.mem.f32(splat.addr() + 4 * lane);
@@ -5177,7 +5232,7 @@ pub fn fn_00561860(e: &mut Engine, this: Ptr<TESObjectREFR>, size: u16) {
         }
         if save_version(e, save_load) >= 0x18 {
             e.call(FORM_LOAD_DATA, &args![this, saved_count_slot, 1u32]);
-            fn_0055ebf0(e, record);
+            e.call(0x0055_ebf0, &engine_core::args![record]);
             fn_00560350(e, this, record);
             let active = e.get(record, HavokSaveData::sActiveBoneCount);
             let inactive = e.get(record, HavokSaveData::sInactiveBoneCount);
@@ -5293,7 +5348,8 @@ pub fn fn_00561b40(e: &mut Engine, node: Ptr, walk: Ptr<OldHavokLoadWalk>) {
             e.call(SAVE_READ, &args![save_load, position, 0xcu32]);
             e.call(SAVE_READ, &args![save_load, rotation, 0x10u32]);
             fn_005610f0(e, body, Ptr::new(position));
-            fn_00561150(e, body, Ptr::new(rotation));
+            e.inline_helper()
+                .call(0x0056_1150, &args![body, Ptr::<()>::new(rotation)]);
         } else {
             e.set(walk, OldHavokLoadWalk::iFlags, flags & !2);
             let location = e.vcall(reference, 0x1f4, &args![]).u32();
@@ -5301,7 +5357,8 @@ pub fn fn_00561b40(e: &mut Engine, node: Ptr, walk: Ptr<OldHavokLoadWalk>) {
             e.call(VECTOR_CONSTRUCT, &args![quaternion]);
             let orientation = e.call(GET_ORIENTATION, &args![reference, matrix]).u32();
             e.call(QUATERNION_FROM_ROTATION, &args![quaternion, orientation]);
-            fn_00561150(e, body, Ptr::new(quaternion));
+            e.inline_helper()
+                .call(0x0056_1150, &args![body, Ptr::<()>::new(quaternion)]);
         }
         if e.get(walk, OldHavokLoadWalk::iFlags) & 1 == 0 {
             fn_005615d0(e, body, Ptr::new(ZERO_VECTOR));
@@ -5311,7 +5368,7 @@ pub fn fn_00561b40(e: &mut Engine, node: Ptr, walk: Ptr<OldHavokLoadWalk>) {
             e.call(SAVE_READ, &args![save_load, second, 0xcu32]);
             fn_005615d0(e, body, Ptr::new(first));
             fn_00561630(e, body, Ptr::new(second));
-            fn_00561580(e, body, 1);
+            e.call(0x0056_1580, &engine_core::args![body, 1u8]);
         }
     });
 }
@@ -5470,7 +5527,7 @@ pub fn tes_object_refr_move_to_editor_location(
             let world = e.mem.u32(world_slot);
             e.call(MOVE_REF_TO_NEW_SPACE, &args![this, 0u32, world]);
         }
-        tes_object_refr_update_3d_position(e, this);
+        e.inline_helper().call(0x0056_2020, &args![this]);
         true
     })
 }
@@ -5492,7 +5549,8 @@ pub fn tes_object_refr_update_3d_position(e: &mut Engine, this: Ptr<TESObjectREF
     if e.vcall(me, 0xfc, &args![]).bool() {
         let controller = e.call(GET_CHARACTER_CONTROLLER, &args![this]).u32();
         if controller != 0 {
-            bhk_character_controller_set_position(e, Ptr::new(controller), Ptr::new(me + 0x30));
+            e.inline_helper()
+                .call(0x0056_20e0, &args![controller, me + 0x30]);
         }
     }
     e.call(SET_3D_LOCATION, &args![obj3d, me + 0x30]);
@@ -5537,13 +5595,21 @@ pub fn fn_00562140(e: &mut Engine, this: Ptr<TESObjectREFR>, buffer: Ptr) {
         return;
     }
     let save_load_game = global_ptr(e, GLOBAL_SAVE_LOAD_GAME);
-    if fn_005621d0(e, Ptr::new(save_load_game)) {
+    if e.call(
+        0x0056_21d0,
+        &engine_core::args![Ptr::<()>::new(save_load_game)],
+    )
+    .bool()
+    {
         return;
     }
-    if fn_00563530(e, this) {
+    if e.inline_helper()
+        .call(0x0056_3530, &engine_core::args![this])
+        .bool()
+    {
         return;
     }
-    fn_005621f0(e, buffer, 0x1000_0000);
+    e.call(0x0056_21f0, &engine_core::args![buffer, 0x1000_0000u32]);
 }
 
 // Translated from 005621d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5558,7 +5624,10 @@ pub fn fn_005621d0(e: &mut Engine, this: Ptr) -> bool {
 /// (`BGSLoadFormBuffer::Header.iChangeFlags`, at +0x17) of the buffer
 /// (`fn_00562210`).
 pub fn fn_005621f0(e: &mut Engine, this: Ptr, mask: u32) {
-    fn_00562210(e, Ptr::new(this.addr() + 0x17), mask);
+    e.call(
+        0x0056_2210,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x17), mask],
+    );
 }
 
 // Translated from 00562210 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5605,7 +5674,7 @@ pub fn tes_object_refr_save_game_ov2(e: &mut Engine, this: Ptr<TESObjectREFR>, b
             } else {
                 let token = e.call(BUFFER_START_VARIABLE, &args![buffer]).u32();
                 let before = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, buffer));
-                tes_object_refr_save_animation(e, this, buffer);
+                e.call(0x0056_3650, &engine_core::args![this, buffer]);
                 let after = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, buffer));
                 e.call(
                     BUFFER_SAVE_VARIABLE_OV2,
@@ -5667,7 +5736,10 @@ pub fn fn_005623d0(e: &mut Engine, this: Ptr<TESObjectREFR>, buffer: Ptr) {
         }
     }
     let obj3d = get_3d(e, me);
-    fn_0055d6d0(e, this, Ptr::new(obj3d));
+    e.call(
+        0x0055_d6d0,
+        &engine_core::args![this, Ptr::<()>::new(obj3d)],
+    );
 }
 
 // Translated from 00562660 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5731,7 +5803,7 @@ pub fn tes_object_refr_finish_load_game(e: &mut Engine, this: Ptr<TESObjectREFR>
         e.call(EXTRA_FINISH_LOAD_GAME, &args![list, buffer]);
     }
     if !is_actor(e, me) && buffer_changed(e, BUFFER_CHANGE_FLAGS, buffer.addr(), 0x0080_0000) {
-        if tes_object_refr_get_original_open_by_default_state(e, this) != 0 {
+        if e.inline_helper().call(0x0056_1d90, &args![this]).u8() != 0 {
             e.call(REFR_CLEAR_ACTION, &args![this, 4u32]);
             e.call(SNAP_HAVOK_TO_3D, &args![this]);
             let manager = e.call(GET_OBSTACLE_MANAGER, &args![]).u32();
@@ -5820,7 +5892,7 @@ pub fn fn_005629a0(e: &mut Engine, this: Ptr<TESObjectREFR>, buffer: Ptr) {
     let list = extra_list(e, me);
     e.call(EXTRA_LOAD_LAST_STEP, &args![list, buffer]);
     if buffer_changed(e, BUFFER_OLD_CHANGE_FLAGS, buffer.addr(), 0x0800_0020) {
-        if fn_00562d00(e, buffer) {
+        if e.call(0x0056_2d00, &engine_core::args![buffer]).bool() {
             e.vcall(me, 0x208, &args![0u32]);
         } else if buffer_changed(e, BUFFER_OLD_CHANGE_FLAGS, buffer.addr(), 0x20) {
             e.call(RESET_STATE, &args![this, 0u32]);
@@ -5846,7 +5918,10 @@ pub fn fn_005629a0(e: &mut Engine, this: Ptr<TESObjectREFR>, buffer: Ptr) {
         e.call(CELL_REFERENCE_STEP, &args![parent, this]);
     }
     let obj3d = get_3d(e, me);
-    fn_0055d6d0(e, this, Ptr::new(obj3d));
+    e.call(
+        0x0055_d6d0,
+        &engine_core::args![this, Ptr::<()>::new(obj3d)],
+    );
 }
 
 // Translated from 00562d00 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5908,9 +5983,9 @@ pub fn tes_object_refr_save_havok_data(e: &mut Engine, this: Ptr<TESObjectREFR>,
     e.with_stack(0x30, |e, frame| {
         let record: Ptr<BGSHavokSaveData> = frame.cast();
         let walk: Ptr<CollisionWalkContext> = Ptr::new(frame.addr() + 0x20);
-        fn_00562e70(e, record);
+        e.inline_helper().call(0x0056_2e70, &args![record]);
         e.set(record, BGSHavokSaveData::pSaveLoadBuffer, buffer);
-        fn_00562d20(e, this, record);
+        e.inline_helper().call(0x0056_2d20, &args![this, record]);
         e.call(BUFFER_SAVE_DATA, &args![buffer, record, 1u32, 0u32]);
         let total = e
             .get(record, BGSHavokSaveData::iActiveBoneCount)
@@ -5960,9 +6035,9 @@ pub fn tes_object_refr_load_havok_data(e: &mut Engine, this: Ptr<TESObjectREFR>,
         let velocity = frame.addr() + 0x40;
         e.call(BUFFER_LOAD_DATA, &args![buffer, flags_slot, 1u32]);
         let saved = e.call(BUFFER_LOAD_VARIABLE, &args![buffer]).u32();
-        fn_00562e70(e, record);
+        e.inline_helper().call(0x0056_2e70, &args![record]);
         e.set(record, BGSHavokSaveData::pSaveLoadBuffer, buffer);
-        fn_00562d20(e, this, record);
+        e.inline_helper().call(0x0056_2d20, &args![this, record]);
         let current = e
             .get(record, BGSHavokSaveData::iActiveBoneCount)
             .wrapping_add(e.get(record, BGSHavokSaveData::iInactiveBoneCount));
@@ -6027,7 +6102,10 @@ pub fn fn_00563120(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
         let flags = e.get(state, BGSHavokSaveData::cFlags);
         e.set(state, BGSHavokSaveData::cFlags, flags | 2);
     }
-    if bhk_rigid_body_is_active(e, Ptr::new(body)) {
+    if e.inline_helper()
+        .call(0x0056_09b0, &args![Ptr::<()>::new(body)])
+        .bool()
+    {
         let count = e.get(state, BGSHavokSaveData::iActiveBoneCount);
         e.set(
             state,
@@ -6042,7 +6120,14 @@ pub fn fn_00563120(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             count.wrapping_add(1),
         );
     }
-    if e.call(BODY_MOTION_KIND, &args![body]).u32() == 4 && !fn_005631e0(e, Ptr::new(body), 0x200) {
+    if e.call(BODY_MOTION_KIND, &args![body]).u32() == 4
+        && !e
+            .call(
+                0x0056_31e0,
+                &engine_core::args![Ptr::<()>::new(body), 0x200u32],
+            )
+            .bool()
+    {
         let count = e.get(state, BGSHavokSaveData::iKeyFramedBoneCount);
         e.set(
             state,
@@ -6055,7 +6140,7 @@ pub fn fn_00563120(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
 // Translated from 005631e0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Whether `fn_00563200(this, mask)` is non-zero.
 pub fn fn_005631e0(e: &mut Engine, this: Ptr, mask: u32) -> bool {
-    fn_00563200(e, this, mask) != 0
+    e.call(0x0056_3200, &engine_core::args![this, mask]).u32() != 0
 }
 
 // Translated from 00563200 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -6092,19 +6177,24 @@ pub fn fn_00563220(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             let rotation = frame.addr() + 0x10;
             construct_vectors(e, &[position, rotation]);
             bhk_rigid_body_get_position(e, body, Ptr::new(position));
-            bhk_rigid_body_get_rotation(e, body, Ptr::new(rotation));
+            e.inline_helper()
+                .call(0x0056_0c20, &args![body, Ptr::<()>::new(rotation)]);
             e.call(BUFFER_SAVE_DATA, &args![buffer, position, 0xcu32, 0u32]);
             e.call(BUFFER_SAVE_DATA, &args![buffer, rotation, 0x10u32, 0u32]);
         });
     }
-    let active = bhk_rigid_body_is_active(e, body);
+    let active = e.inline_helper().call(0x0056_09b0, &args![body]).bool();
     if e.get(state, BGSHavokSaveData::cFlags) & 4 != 0 {
         e.with_stack(4, |e, kind| {
             let mut bits = 0u8;
             if active {
                 bits |= 1;
             }
-            if e.call(BODY_MOTION_KIND, &args![body]).u32() == 4 && !fn_005631e0(e, body, 0x200) {
+            if e.call(BODY_MOTION_KIND, &args![body]).u32() == 4
+                && !e
+                    .call(0x0056_31e0, &engine_core::args![body, 0x200u32])
+                    .bool()
+            {
                 bits |= 2;
             }
             e.mem.set_u8(kind.addr(), bits);
@@ -6116,8 +6206,10 @@ pub fn fn_00563220(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             let first = frame.addr();
             let second = frame.addr() + 0x10;
             construct_vectors(e, &[first, second]);
-            fn_00560d50(e, body, Ptr::new(first));
-            fn_00560de0(e, body, Ptr::new(second));
+            e.inline_helper()
+                .call(0x0056_0d50, &engine_core::args![body, first]);
+            e.inline_helper()
+                .call(0x0056_0de0, &engine_core::args![body, second]);
             e.call(BUFFER_SAVE_DATA, &args![buffer, first, 0xcu32, 0u32]);
             e.call(BUFFER_SAVE_DATA, &args![buffer, second, 0xcu32, 0u32]);
         });
@@ -6169,7 +6261,8 @@ pub fn fn_00563380(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             e.call(BUFFER_LOAD_DATA, &args![buffer, position, 0xcu32]);
             e.call(BUFFER_LOAD_DATA, &args![buffer, rotation, 0x10u32]);
         }
-        fn_00561150(e, body, Ptr::new(rotation));
+        e.inline_helper()
+            .call(0x0056_1150, &args![body, Ptr::<()>::new(rotation)]);
         fn_005610f0(e, body, Ptr::new(position));
         let mut active = e.get(state, BGSHavokSaveData::cFlags) & 1 != 0;
         if e.get(state, BGSHavokSaveData::cFlags) & 4 != 0 {
@@ -6189,7 +6282,7 @@ pub fn fn_00563380(e: &mut Engine, node: Ptr, walk: Ptr<CollisionWalkContext>) {
             e.call(BUFFER_LOAD_DATA, &args![buffer, second, 0xcu32]);
             fn_005615d0(e, body, Ptr::new(first));
             fn_00561630(e, body, Ptr::new(second));
-            fn_00561580(e, body, 1);
+            e.call(0x0056_1580, &engine_core::args![body, 1u8]);
         }
     });
 }
@@ -13105,6 +13198,10 @@ mod tests {
     /// (10, 11, 12), its motion (the first velocity holder) gets a vtable
     /// whose slots +0x40 and +0x44 record the 12 bytes of the vector.
     fn motion_doubles(e: &mut Engine, body: u32) -> MotionLog {
+        e.register(BODY_FLAG_SETTER, |e, a| {
+            fn_00561580(e, Ptr::new(a[0]), a[1] as u8);
+            Ret::default()
+        });
         vector_doubles(e);
         e.register(NI_TO_VECTOR, |e, a| {
             let bytes = e.mem.bytes(a[1], 12);

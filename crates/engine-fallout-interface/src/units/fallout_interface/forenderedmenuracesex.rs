@@ -531,7 +531,7 @@ pub fn forendered_menu_race_sex_on_menu_open(e: &mut Engine, this: Ptr<FORendere
         let graph = e.call(SCENE_NODE_GETTER, &args![1u32]).u32();
         let cell_node = e.call(0x0055_85e0, &args![me]).u32();
         e.vcall(graph, 0xdc, &args![cell_node, 1u32]);
-        let controls = controls_get_instance(e);
+        let controls = e.call(0x007f_df30, &[]).u32();
         e.call(0x00a2_53d0, &args![controls]);
         // The world / player manager: prepares the player for the menu.
         let manager: u32 = e.global(0x011d_ea3c);
@@ -672,7 +672,8 @@ pub fn forendered_menu_race_sex_on_menu_open(e: &mut Engine, this: Ptr<FORendere
         e.call(0x007b_1970, &args![menu_node, k, 1u32]);
         e.call(0x007b_1b60, &args![menu_node, 0.0f32, 1u32]);
         let value = e.call(0x007d_cc00, &args![menu_node]).u32();
-        forendered_menu_race_sex_light_button(e, this, value);
+        e.inline_helper()
+            .call(0x007f_e950, &engine_core::args![this, value]);
     });
 }
 
@@ -804,7 +805,8 @@ pub fn fn_007fdf40(e: &mut Engine, this: Ptr<FORenderedMenuRaceSex>) {
         let graph = e.call(SCENE_NODE_GETTER, &args![1u32]).u32();
         e.call(0x00b5_d180, &args![graph]);
         e.call(0x007f_b0b0, &args![me]);
-        forendered_menu_race_sex_light_button(e, this, u32::MAX);
+        e.inline_helper()
+            .call(0x007f_e950, &engine_core::args![this, u32::MAX]);
         assign_pointer(e, me + 0x108, 0);
     });
 }
@@ -1076,7 +1078,10 @@ pub fn fn_007fe6c0(
                     e.call(0x0048_3710, &args![scope]);
                     let owner = e.call(0x0096_11e0, &args![me]).u32();
                     let menu = e.call(0x00a0_3c90, &args![owner]).u32();
-                    fn_007fe910(e, Ptr::new(menu), found as u32);
+                    e.call(
+                        0x007f_e910,
+                        &engine_core::args![Ptr::<()>::new(menu), found as u32],
+                    );
                     e.call(0x00e9_8fa0, &args![ray]);
                     return true;
                 }
@@ -2077,8 +2082,10 @@ mod tests {
         // updated with 007dcc00's answer last.
         assert_eq!(first_call(&log, 0x007f_df10), [0x8100, parent]);
         let last_update = log.iter().rposition(|(a, _)| *a == 0x007d_cc00).unwrap();
-        // (Only the four glow lookups of `LightButton` follow it.)
-        assert_eq!(last_update, log.len() - 5);
+        const LIGHT_BUTTON: u32 = 0x007f_e950;
+        const GLOW_COUNT: usize = 4;
+        assert_eq!(log[last_update + 1].0, LIGHT_BUTTON);
+        assert_eq!(log.len() - (last_update + 2), GLOW_COUNT);
         // The clone's camera frustum: tan = 13 on all four sides, no scale.
         assert_eq!(first_call(&log, 0x0050_7700).len(), 2);
         // The name lookup for the bone used the shared Bip01 name.

@@ -180,14 +180,10 @@ const ZERO_RECORD_STEP: u32 = 0x00a5_9c60;
 const INIT_VERTICES: u32 = 0x006b_3eb0;
 const INIT_NODES: u32 = 0x006b_3f40;
 const EMPTY_DTOR: u32 = 0x0048_3710;
-const NODE_HEAP_DTOR: u32 = 0x0098_2610;
 const NODE_MAP_CTOR: u32 = 0x006b_3de0;
 const QUEUE_CTOR: u32 = 0x006b_9470;
 const THREAD_ID: u32 = 0x0040_fc90;
 const BUILD_PATH: u32 = 0x006b_3cb0;
-const ARRAY_RESIZE: u32 = 0x009f_6540;
-const ARRAY_DESTROY: u32 = 0x0049_fc80;
-const ARRAY_RELEASE_B: u32 = 0x0049_faf0;
 const FIRST_LIST: u32 = 0x006a_1420;
 const RECORD_AT: u32 = 0x0069_50d0;
 const VERTEX_LIST_CTOR: u32 = 0x0069_17d0;
@@ -198,9 +194,6 @@ const HANDLE_APPEND: u32 = 0x006d_ba30;
 const CORNER_EDGES: u32 = 0x0069_a9d0;
 const VERTEX_POSITION: u32 = 0x0068_f0a0;
 const EDGE_FLAG: u32 = 0x0068_f1d0;
-const ARRAY_PUSH: u32 = 0x007c_b2e0;
-const PAIR: u32 = 0x004b_0680;
-const ARRAY_REMOVE: u32 = 0x006b_f8f0;
 const LOCATION_ASSIGN: u32 = 0x006d_cce0;
 const RESOLVE_INFO: u32 = 0x006d_d6f0;
 const LOCATION_RESOLVED: u32 = 0x006d_d6a0;
@@ -211,7 +204,6 @@ const NAVMESH_INFO: u32 = 0x0068_efb0;
 const LINK_AT: u32 = 0x006b_30e0;
 const START_NODE: u32 = 0x006b_32f0;
 const NODE_FOR_KEY: u32 = 0x006b_3420;
-const ROOT_TEST: u32 = 0x0052_aa80;
 const PATH_MANAGER_INSTANCE: u32 = 0x0047_d0b0;
 const PATH_MANAGER_DEBUG: u32 = 0x006e_bbd0;
 const NODE_CTOR: u32 = 0x00a5_ecb0;
@@ -219,9 +211,6 @@ const ROOT_SET: u32 = 0x0066_b0d0;
 const COLOUR: u32 = 0x0041_4430;
 const CREATE_SPHERE: u32 = 0x00c5_6680;
 const SET_TRANSLATE: u32 = 0x0044_0460;
-const PROPERTY_CTOR: u32 = 0x0043_91c0;
-const PROPERTY_SET: u32 = 0x0049_ed90;
-const ATTACH_PROPERTY: u32 = 0x0043_9410;
 const NO_LIGHTING: u32 = 0x004b_6e90;
 const PREPARE_OBJECT: u32 = 0x00b5_7e30;
 const PARENT_LINK: u32 = 0x007d_6bb0;
@@ -230,10 +219,8 @@ const TANGENTS: u32 = 0x006b_b570;
 const CROSS: u32 = 0x004b_3800;
 const ABS: u32 = 0x0040_8840;
 const NODE_COST: u32 = 0x006b_9130;
-const SET_COST: u32 = 0x0052_ce20;
 const HOLDER_CTOR: u32 = 0x0042_fb00;
 const HOLDER_DTOR: u32 = 0x0042_fa40;
-const LOCATION_DTOR: u32 = 0x004f_f7e0;
 
 /// The batch's own addresses, called by address like every other callee.
 const DTOR_BODY: u32 = 0x0069_e200;
@@ -1156,7 +1143,15 @@ pub fn contains_key(e: &mut Engine, this: Ptr, key: u32) -> bool {
 pub fn set_size(e: &mut Engine, this: Ptr, count: u32, shrink: u8) {
     let base = this.addr();
     if count == 0 {
-        e.call(ARRAY_RELEASE_B, &args![this, u32::from(shrink)]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0049_faf0,
+            crate::forms::methods::update_release_elements(
+                e,
+                crate::word_as(this),
+                u32::from(shrink)
+            )
+        );
         return;
     }
     if count > e.mem.u32(base + 0xc) {
@@ -1166,7 +1161,16 @@ pub fn set_size(e: &mut Engine, this: Ptr, count: u32, shrink: u8) {
             e.mem.set_u32(base + 0xc, count);
         } else {
             let size = e.mem.u32(base + 8);
-            e.call(ARRAY_RESIZE, &args![this, count, size]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x009f_6540,
+                crate::ai::combat_groups::update_move_elements(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(count),
+                    crate::word_as(size)
+                )
+            );
             e.mem.set_u32(base + 0xc, count);
         }
         let size = e.mem.u32(base + 8);
@@ -1179,10 +1183,28 @@ pub fn set_size(e: &mut Engine, this: Ptr, count: u32, shrink: u8) {
     } else if count < e.mem.u32(base + 8) {
         let rest = e.mem.u32(base + 8).wrapping_sub(count);
         let first = (count << 4).wrapping_add(e.mem.u32(base + 4));
-        e.call(ARRAY_DESTROY, &args![this, first, rest]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0049_fc80,
+            crate::cell_refs::reference_updates::destruct(
+                e,
+                crate::word_as(this),
+                crate::word_as(first),
+                crate::word_as(rest)
+            )
+        );
         e.mem.set_u32(base + 8, count);
         if shrink != 0 && count <= e.mem.u32(base + 0xc) >> 2 {
-            e.call(ARRAY_RESIZE, &args![this, count, count]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x009f_6540,
+                crate::ai::combat_groups::update_move_elements(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(count),
+                    crate::word_as(count)
+                )
+            );
             e.mem.set_u32(base + 0xc, count);
         }
     } else {
@@ -1261,7 +1283,11 @@ pub fn astar_dtor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(base, ASTAR_SEARCH_VTABLE);
     e.call(EMPTY_DTOR, &args![base + SEARCH_QUEUE]);
     e.call(EMPTY_DTOR, &args![base + SEARCH_NODE_MAP]);
-    e.call(NODE_HEAP_DTOR, &args![base + 4]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0098_2610,
+        crate::dispatch::forward::run_forward_5(e, crate::word_as(base + 4))
+    );
 }
 
 // Typed from 006a16d0
@@ -1350,8 +1376,16 @@ pub fn dtor_body(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(base, POV_SEARCH_VTABLE);
     e.call(0x006a_18e0, &args![base + LINKS]);
     e.call(0x006a_1890, &args![base + NODES]);
-    e.call(LOCATION_DTOR, &args![base + 0x20b0]);
-    e.call(LOCATION_DTOR, &args![base + 0x2088]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(e, crate::word_as(base + 0x20b0))
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(e, crate::word_as(base + 0x2088))
+    );
     e.call(0x006a_1700, &args![base + POVS]);
     e.call(0x006a_14e0, &args![base + ALL_POVS]);
     e.call(ASTAR_DTOR, &args![this]);
@@ -1444,7 +1478,17 @@ fn mark_duplicate(
     let limit = f64::from(f32::from_bits(e.mem.u32(ebp - 0x40)));
     if limit > distance {
         let removals = ebp - 0x1c;
-        let key = e.call(PAIR, &args![first_key, i, l]).u32();
+        let key = typed_call!(
+            crate::animation::FAMILY,
+            0x004b_0680,
+            crate::animation::anim_note_receiver::construct_type(
+                e,
+                crate::word_as(first_key),
+                crate::word_as(i),
+                crate::word_as(l)
+            )
+        )
+        .addr();
         if e.call(
             FIND_INDEX,
             &args![Ptr::<()>::new(removals), key, 0u32, 0x006a_1b00],
@@ -1452,7 +1496,17 @@ fn mark_duplicate(
         .u32()
             == 0xffff_ffff
         {
-            let key = e.call(PAIR, &args![second_key, i, l]).u32();
+            let key = typed_call!(
+                crate::animation::FAMILY,
+                0x004b_0680,
+                crate::animation::anim_note_receiver::construct_type(
+                    e,
+                    crate::word_as(second_key),
+                    crate::word_as(i),
+                    crate::word_as(l)
+                )
+            )
+            .addr();
             e.call(
                 APPEND_PAIR,
                 &args![Ptr::<()>::new(removals), Ptr::<()>::new(key)],
@@ -1583,7 +1637,15 @@ pub fn build_pov_list_for_triangles(e: &mut Engine, this: Ptr, triangles: Ptr, p
                 e.mem.set_u32(pov + 0x1c, 0.0f32.to_bits());
                 e.mem.set_u32(pov + 0x28, 0.0f32.to_bits());
                 let target = list_at(e, povs, list);
-                e.call(ARRAY_PUSH, &args![target, ebp - 0x98]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(target),
+                        crate::word_as(ebp - 0x98)
+                    )
+                );
                 entry = entry.wrapping_add(1);
             }
             list = list.wrapping_add(1);
@@ -1607,7 +1669,15 @@ pub fn build_pov_list_for_triangles(e: &mut Engine, this: Ptr, triangles: Ptr, p
                 let vertex = e.mem.u16(handle + 4);
                 e.mem.set_u16(near + 0x34, vertex);
                 let target = list_at(e, povs, list);
-                e.call(ARRAY_PUSH, &args![target, ebp - 0xb0]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(target),
+                        crate::word_as(ebp - 0xb0)
+                    )
+                );
 
                 let far = new_pov(e);
                 e.mem.set_u32(ebp - 0xac, far);
@@ -1623,11 +1693,35 @@ pub fn build_pov_list_for_triangles(e: &mut Engine, this: Ptr, triangles: Ptr, p
                 let factor = e.global::<u32>(BLOCKED_COST_TYPE_5);
                 e.mem.set_u32(far + 0x2c, factor);
                 let target = list_at(e, povs, list);
-                e.call(ARRAY_PUSH, &args![target, ebp - 0xac]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(target),
+                        crate::word_as(ebp - 0xac)
+                    )
+                );
                 let near_duplicates = e.mem.u32(e.mem.u32(ebp - 0xb0) + 0x30);
-                e.call(ARRAY_PUSH, &args![near_duplicates, ebp - 0xac]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(near_duplicates),
+                        crate::word_as(ebp - 0xac)
+                    )
+                );
                 let far_duplicates = e.mem.u32(e.mem.u32(ebp - 0xac) + 0x30);
-                e.call(ARRAY_PUSH, &args![far_duplicates, ebp - 0xb0]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(far_duplicates),
+                        crate::word_as(ebp - 0xb0)
+                    )
+                );
                 entry = entry.wrapping_add(1);
             }
             list = list.wrapping_add(1);
@@ -1690,7 +1784,7 @@ pub fn build_pov_list_for_triangles(e: &mut Engine, this: Ptr, triangles: Ptr, p
             let record = e.call(RECORD_AT, &args![removals, index as u32]).u32();
             let list = e.mem.u32(record);
             let inner = list_at(e, all, list);
-            e.call(ARRAY_REMOVE, &args![inner, position, 1u32]);
+            typed_call!(crate::ai::FAMILY, 0x006b_f8f0, crate::ai::methods::bs_simple_array_item_change_remove(e, crate::word_as(inner), crate::word_as(position), true); words inner, position, 1u32);
             index = index.wrapping_sub(1);
         }
 
@@ -1747,14 +1841,31 @@ fn draw_pov(e: &mut Engine, ebp: u32, lists: u32, list: u32, index: u32) {
         crate::crt::ni_file::allocate(e, 0x1cu32)
     );
     let property = if block != 0 {
-        e.call(PROPERTY_CTOR, &args![block]).u32()
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_91c0,
+            crate::cell_refs::operations::ni_alpha_property_construct(e, crate::word_as(block))
+        )
+        .addr()
     } else {
         0
     };
     e.mem.set_u32(ebp - 0x38, property);
-    e.call(PROPERTY_SET, &args![property, 1u32]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0049_ed90,
+        crate::dispatch::forward::bgsautowater_forward(e, crate::word_as(property), 1u8)
+    );
     let object = e.call(FIRST_WORD, &args![pointer]).u32();
-    e.call(ATTACH_PROPERTY, &args![object, property]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_9410,
+        crate::cell_refs::reference_lifecycle::ni_av_object_attach_property(
+            e,
+            crate::word_as(object),
+            crate::word_as(property)
+        )
+    );
     let object = e.call(FIRST_WORD, &args![pointer]).u32();
     e.call(NO_LIGHTING, &args![object]);
     let object = e.call(FIRST_WORD, &args![pointer]).u32();
@@ -1801,7 +1912,15 @@ fn place_end_pov(
     } else {
         e.call(FIRST_LIST, &args![lists]).u32()
     };
-    e.call(ARRAY_PUSH, &args![list, base + field]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x007c_b2e0,
+        crate::ai::components::hitdata_update_array_reserve_slot(
+            e,
+            crate::word_as(list),
+            crate::word_as(base + field)
+        )
+    );
 }
 
 // Typed from 0069f010
@@ -1835,7 +1954,12 @@ pub fn run_pov_search(
         e.mem.set_u32(base + REQUEST, request);
         e.mem.set_u32(base + SOLUTION, solution);
         if debug_draw(e) {
-            if e.call(ROOT_TEST, &args![DEBUG_ROOT, 0u32]).u8() != 0 {
+            if u8::from(typed_call!(
+                crate::forms::FAMILY,
+                0x0052_aa80,
+                crate::forms::fallout_shared::word_differs(e, crate::word_as(DEBUG_ROOT), 0u32)
+            )) != 0
+            {
                 let manager = e.call(PATH_MANAGER_INSTANCE, &args![]).u32();
                 e.call(PATH_MANAGER_DEBUG, &args![manager, DEBUG_ROOT, 0u32]);
             }
@@ -1921,8 +2045,16 @@ pub fn run_pov_search(
                 e.call(0x0069_f920, &args![solution, location, ORIGIN])
                     .u32();
             }
-            e.call(LOCATION_DTOR, &args![ebp - 0x9c]);
-            e.call(LOCATION_DTOR, &args![ebp - 0x74]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_f7e0,
+                crate::forms::fields::write_save_game_vtable(e, crate::word_as(ebp - 0x9c))
+            );
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_f7e0,
+                crate::forms::fields::write_save_game_vtable(e, crate::word_as(ebp - 0x74))
+            );
             index = index.wrapping_add(1);
         }
         if debug_draw(e) {
@@ -2350,8 +2482,24 @@ fn connect_tangent(e: &mut Engine, this: Ptr, c: &Connection, k: u32) -> bool {
     e.call(POINT_SET, &args![new_node + 0x1c, second]);
     let new_node = e.mem.u32(ebp - 0xa8);
     let cost = e.mem.u32(ebp - 0xac);
-    e.call(SET_COST, &args![Ptr::<()>::new(new_node), cost]);
-    e.call(ARRAY_PUSH, &args![c.connections, ebp - 0xa8]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0052_ce20,
+        crate::forms::methods::tesimagespacemodifier_set(
+            e,
+            crate::word_as(Ptr::<()>::new(new_node)),
+            crate::word_as(cost)
+        )
+    );
+    typed_call!(
+        crate::ai::FAMILY,
+        0x007c_b2e0,
+        crate::ai::components::hitdata_update_array_reserve_slot(
+            e,
+            crate::word_as(c.connections),
+            crate::word_as(ebp - 0xa8)
+        )
+    );
     true
 }
 
@@ -2488,7 +2636,6 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: Ptr, connections: P
 use engine_core::typed::leaf;
 /// The vtable of `BSScrapArray<AStarNode<...>*,1024>` (`0106b438`).
 const SCRAP_ARRAY_VTABLE: u32 = 0x0106_b438;
-const ARRAY_RESERVE: u32 = 0x0084_5460;
 const FREE_BUFFER: u32 = 0x006a_8500;
 const MOVE_2480: u32 = 0x0069_2480;
 const MEMMOVE: u32 = 0x00ec_7230;
@@ -2501,7 +2648,6 @@ const SCRAP_HOLDER: u32 = 0x0040_1020;
 const SCRAP_HEAP: u32 = 0x00aa_42e0;
 const QUEUE_POP: u32 = 0x006b_4350;
 const QUEUE_PUSH: u32 = 0x006b_3e10;
-const YIELD: u32 = 0x0040_fca0;
 
 /// The batch's own functions, called by address so the differential runs log them.
 const CONSTRUCT_POV_ARRAYS: u32 = 0x006a_2000;
@@ -2596,7 +2742,11 @@ pub fn find_from(e: &mut Engine, this: Ptr, key: u32, start: u32, compare: u32) 
 /// index.
 pub fn append_value(e: &mut Engine, this: Ptr, value: Ptr) -> u32 {
     let base = this.addr();
-    let index = e.call(ARRAY_RESERVE, &args![this]).u32();
+    let index = typed_call!(
+        crate::save::FAMILY,
+        0x0084_5460,
+        crate::save::run_00845230::fn_00845460(e, crate::word_as(this))
+    );
     let place = e.mem.u32(base + BUFFER).wrapping_add(index.wrapping_mul(8));
     e.call(CONSTRUCT_WORDS, &args![this, place, 1u32]);
     let low = e.mem.u32(value.addr());
@@ -2958,7 +3108,11 @@ pub fn search_loop(e: &mut Engine, this: Ptr) -> u32 {
                 ticks = ticks.wrapping_add(1);
                 if ticks == 0x32 {
                     ticks = 0;
-                    e.call(YIELD, &args![0u32]);
+                    typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x0040_fca0,
+                        crate::dispatch::forward::forward_sleep_import(e, 0u32)
+                    );
                 }
             }
             previous = e.mem.u32(base + LAST_NODE);

@@ -162,7 +162,7 @@ pub fn fn_00d9be20(e: &mut Engine, this: Ptr) {
 /// leaf count (+0x18).
 pub fn hk_aabb_tree_aabb_uint_clear(e: &mut Engine, this: Ptr) {
     let me = this.addr();
-    fn_00d9be20(e, Ptr::new(me + 0x1c));
+    e.call(0x00d9_be20, &engine_core::args![Ptr::<()>::new(me + 0x1c)]);
     e.mem.set_u32(me + 0x10, 0);
     e.mem.set_u32(me + 0x14, NONE_WIDE);
     e.mem.set_u32(me + 0x18, 0);
@@ -173,7 +173,7 @@ pub fn hk_aabb_tree_aabb_uint_clear(e: &mut Engine, this: Ptr) {
 /// root index at +0x14 is the word `0x7fff`.
 pub fn fn_00d9bed0(e: &mut Engine, this: Ptr) {
     let me = this.addr();
-    fn_00d9be20(e, Ptr::new(me + 0x1c));
+    e.call(0x00d9_be20, &engine_core::args![Ptr::<()>::new(me + 0x1c)]);
     e.mem.set_u32(me + 0x10, 0);
     e.mem.set_u16(me + 0x14, NONE_NARROW);
     e.mem.set_u32(me + 0x18, 0);
@@ -199,7 +199,7 @@ pub fn fn_00d9bef0(e: &mut Engine, this: Ptr, value: u16) {
 // Translated from 00d9c2d0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// A one-instruction thunk: jumps to `00d9bef0` (same arguments, `RET 4`).
 pub fn fn_00d9c2d0(e: &mut Engine, this: Ptr, value: u16) {
-    fn_00d9bef0(e, this, value);
+    e.call(0x00d9_bef0, &engine_core::args![this, value]);
 }
 
 // Translated from 00d9bf30 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -549,8 +549,8 @@ pub fn hk_aabb_tree_aabb_uint_scalar_deleting_destructor(
 ) -> Ptr {
     let me = this.addr();
     e.mem.set_u32(me, WIDE_TREE_VTABLE);
-    hk_aabb_tree_aabb_uint_clear(e, this);
-    hk_aabb_tree_aabb_uint_node_manager_destruct(e, Ptr::new(me + 0x1c));
+    e.call(0x00d9_be30, &engine_core::args![this]);
+    e.call(0x00d9_c010, &engine_core::args![Ptr::<()>::new(me + 0x1c)]);
     if flags & 1 != 0 {
         let alloc = allocator(e);
         e.vcall(alloc, 8, &args![this, 0x80u32]);
@@ -568,8 +568,8 @@ pub fn hk_aabb_tree_aabb16_scalar_deleting_destructor(
 ) -> Ptr {
     let me = this.addr();
     e.mem.set_u32(me, NARROW_TREE_VTABLE);
-    fn_00d9bed0(e, this);
-    fn_00d9c090(e, Ptr::new(me + 0x1c));
+    e.call(0x00d9_bed0, &engine_core::args![this]);
+    e.call(0x00d9_c090, &engine_core::args![Ptr::<()>::new(me + 0x1c)]);
     if flags & 1 != 0 {
         let alloc = allocator(e);
         e.vcall(alloc, 8, &args![this, 0x80u32]);
@@ -811,7 +811,8 @@ pub fn fn_00d9be50(e: &mut Engine, this: Ptr, index: u32, bounds: Ptr) {
         return;
     }
     let joint = e.with_stack(4, |e, slot| {
-        fn_00d9b240(e, this, index, slot);
+        e.inline_helper()
+            .call(0x00d9_b240, &args![this, index, slot]);
         e.mem.u32(slot.addr())
     });
     let node = node_wide(e, manager, index);
@@ -820,7 +821,8 @@ pub fn fn_00d9be50(e: &mut Engine, this: Ptr, index: u32, bounds: Ptr) {
     store_vec(e, node, min);
     store_vec(e, node + 0x10, max);
     let root = e.mem.u32(me + 0x14);
-    fn_00d9afe0(e, this, root, index, joint);
+    e.inline_helper()
+        .call(0x00d9_afe0, &args![this, root, index, joint]);
 }
 
 // Translated from 00d9d110 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -841,13 +843,17 @@ pub fn fn_00d9d110(e: &mut Engine, this: Ptr, bounds: Ptr, data: u32) -> u32 {
         store_vec(e, at + 0x10, max);
         e.mem.set_u32(at + 0x20, data);
         e.mem.set_u32(at + 0x28, LEAF_WIDE);
-        fn_00d9cd80(
-            e,
-            Ptr::new(manager),
-            Ptr::new(me + 0x10),
-            Ptr::new(me + 0x14),
-            block,
-        )
+        e.inline_helper()
+            .call(
+                0x00d9_cd80,
+                &args![
+                    Ptr::<()>::new(manager),
+                    Ptr::<()>::new(me + 0x10),
+                    Ptr::<()>::new(me + 0x14),
+                    block
+                ],
+            )
+            .u32()
     });
     if e.mem.u32(me + 0x14) == NONE_WIDE {
         let node = node_wide(e, manager, index);
@@ -861,17 +867,20 @@ pub fn fn_00d9d110(e: &mut Engine, this: Ptr, bounds: Ptr, data: u32) -> u32 {
         return index;
     }
     let joint = e.with_stack(4, |e, slot| {
-        fn_00d9ce00(
-            e,
-            Ptr::new(manager),
-            Ptr::new(me + 0x10),
-            Ptr::new(me + 0x14),
-            slot,
+        e.inline_helper().call(
+            0x00d9_ce00,
+            &args![
+                Ptr::<()>::new(manager),
+                Ptr::<()>::new(me + 0x10),
+                Ptr::<()>::new(me + 0x14),
+                slot
+            ],
         );
         e.mem.u32(slot.addr())
     });
     let root = e.mem.u32(me + 0x14);
-    fn_00d9afe0(e, this, root, index, joint);
+    e.inline_helper()
+        .call(0x00d9_afe0, &args![this, root, index, joint]);
     let count = e.mem.u32(me + 0x18);
     e.mem.set_u32(me + 0x18, count.wrapping_add(1));
     index
@@ -1127,19 +1136,20 @@ pub fn fn_00d9bb50(e: &mut Engine, this: Ptr, index: u32, parent_out: Ptr) -> u3
 /// word `0x7fff`, root pointer 0) and frees the leaf. Counts one leaf less (`this + 0x18`).
 pub fn fn_00d9c7d0(e: &mut Engine, this: Ptr, index: u32) {
     let me = this.addr();
-    let manager = Ptr::new(me + 0x1c);
+    let manager: Ptr = Ptr::new(me + 0x1c);
     let root = e.mem.u32(me + 0x10);
     if e.mem.u16(root + 0x10) & LEAF_NARROW == 0 {
         let joint = e.with_stack(4, |e, slot| {
-            fn_00d9bb50(e, this, index, slot);
+            e.inline_helper()
+                .call(0x00d9_bb50, &args![this, index, slot]);
             e.mem.u16(slot.addr())
         });
-        fn_00d9c2d0(e, manager, joint);
-        fn_00d9c2d0(e, manager, index as u16);
+        e.call(0x00d9_c2d0, &engine_core::args![manager, joint]);
+        e.call(0x00d9_c2d0, &engine_core::args![manager, index as u16]);
     } else {
         e.mem.set_u16(me + 0x14, NONE_NARROW);
         e.mem.set_u32(me + 0x10, 0);
-        fn_00d9c2d0(e, manager, index as u16);
+        e.call(0x00d9_c2d0, &engine_core::args![manager, index as u16]);
     }
     let count = e.mem.u32(me + 0x18);
     e.mem.set_u32(me + 0x18, count.wrapping_sub(1));

@@ -6,9 +6,9 @@
 //! way); the squared lengths, sums of products, run in [`Real`] at the thread's precision.
 
 use super::layout::Point2;
-use super::{float, get, FAMILY};
+use super::{float, FAMILY};
 use crate::culling::layout::NiPoint3;
-use crate::native::{float_precision, Real};
+use crate::native::{directed_rounding, float_precision, Real};
 use engine_core::ptr::{Field, Ptr};
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -50,7 +50,17 @@ pub fn add(
     out: Ptr<NiPoint3>,
     other: Ptr<NiPoint3>,
 ) -> Ptr<NiPoint3> {
-    let [x, y, z] = each(e, this, other, |a, b| a + b);
+    let [x, y, z] = each(e, this, other, |a, b| {
+        if directed_rounding() || !a.is_finite() || !b.is_finite() {
+            use engine_core::x87::{x87_add, x87_load32, x87_m32, x87_store32};
+            f32::from_bits(x87_store32(x87_add(
+                x87_load32(a.to_bits()),
+                x87_m32(b.to_bits()),
+            )))
+        } else {
+            a + b
+        }
+    });
     new_point(e, out, x, y, z);
     out
 }
@@ -88,38 +98,45 @@ pub fn add_to(e: &mut Engine, this: Ptr<NiPoint3>, other: Ptr<NiPoint3>) -> Ptr<
     this
 }
 
-/// `x*x + y*y` in `R`.
 #[inline(always)]
-fn squares_xy<R: Real, S>(e: &Engine, p: Ptr<S>, x: Field<S, f32>, y: Field<S, f32>) -> R {
-    let (x, y): (R, R) = (get(e, p, x), get(e, p, y));
-    x * x + y * y
+fn squares<R: Real, const N: usize>(x: f32, rest: [f32; N]) -> f32 {
+    let x = R::load(x.to_bits());
+    let sum = rest.into_iter().fold(x * x, |sum, component| {
+        let v = R::load(component.to_bits());
+        sum + v * v
+    });
+    f32::from_bits(sum.store())
 }
 
-/// `(x*x + y*y) + z*z` in `R`.
 #[inline(always)]
-fn squares_xyz<R: Real>(e: &Engine, p: Ptr<NiPoint3>) -> R {
-    let z: R = get(e, p, NiPoint3::z);
-    squares_xy::<R, _>(e, p, NiPoint3::x, NiPoint3::y) + z * z
+fn squared<const N: usize>(x: f32, rest: [f32; N]) -> f32 {
+    // At 004579af and 004579bd FADDP selects the NaN payload passed to sqrt.
+    if directed_rounding() || !x.is_finite() || rest.iter().any(|v| !v.is_finite()) {
+        use engine_core::x87::{x87_add, x87_load32, x87_m32, x87_mul, x87_store32};
+        let square = |v: f32| x87_mul(x87_load32(v.to_bits()), x87_m32(v.to_bits()));
+        let sum = rest
+            .into_iter()
+            .fold(square(x), |sum, v| x87_add(sum, square(v)));
+        return f32::from_bits(x87_store32(sum));
+    }
+    if float_precision() {
+        squares::<f32, N>(x, rest)
+    } else {
+        squares::<f64, N>(x, rest)
+    }
 }
 
-/// [`squares_xy`] at the running thread's precision, stored to a float.
 #[inline(always)]
 pub(crate) fn squared_xy<S>(e: &Engine, p: Ptr<S>, x: Field<S, f32>, y: Field<S, f32>) -> f32 {
-    if float_precision() {
-        squares_xy::<f32, S>(e, p, x, y)
-    } else {
-        float(squares_xy::<f64, S>(e, p, x, y))
-    }
+    squared(e.get(p, x), [e.get(p, y)])
 }
 
-/// [`squares_xyz`] at the running thread's precision, stored to a float.
 #[inline(always)]
 pub(crate) fn squared_xyz(e: &Engine, p: Ptr<NiPoint3>) -> f32 {
-    if float_precision() {
-        squares_xyz::<f32>(e, p)
-    } else {
-        float(squares_xyz::<f64>(e, p))
-    }
+    squared(
+        e.get(p, NiPoint3::x),
+        [e.get(p, NiPoint3::y), e.get(p, NiPoint3::z)],
+    )
 }
 
 // Typed from 00595c80
@@ -154,7 +171,8 @@ pub fn length_2d(e: &mut Engine, this: Ptr<Point2>) -> f32 {
 /// saves and restores the x87 control word through `_ctrlfp`, the engine's copy of it too, and
 /// it is not among the hot callees.
 pub fn abs(e: &mut Engine, value: f32) -> f32 {
-    e.call(FLOAT_ABS, &args![value]).f32()
+    e.call(FLOAT_ABS, &args![engine_core::x87::x87_quiet(value)])
+        .f32()
 }
 
 // Typed from 004579e0
@@ -170,12 +188,14 @@ pub fn root(e: &mut Engine, value: f32) -> f32 {
 }
 
 // Typed from 004019d0
-/// A float's square root (`cdecl(value)`): the C runtime's `sqrt` (`00ec6054`) of the value as a
-/// `double`, stored to a float. Its `FSQRT` at the thread's precision then the store round the root
-/// once to a float on every thread: [`f32::sqrt`]. A negative value gives the indefinite NaN there
-/// as here; the C runtime's domain error handling (`errno`) is left out.
-pub fn root_rounded(_e: &mut Engine, value: f32) -> f32 {
-    value.sqrt()
+/// Keep the CRT's domain and NaN handling, including writes to the thread's errno.
+pub fn root_rounded(e: &mut Engine, value: f32) -> f32 {
+    let argument = engine_core::x87::x87_load32(value.to_bits());
+    float(typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_6054,
+        crate::crt::math::sqrt(e, argument)
+    ))
 }
 
 // Typed from 004a0bd0

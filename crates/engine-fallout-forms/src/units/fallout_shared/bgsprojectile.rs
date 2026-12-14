@@ -446,10 +446,10 @@ pub fn fn_004fce60(e: &mut Engine, this: Ptr<BGSProjectile>) -> Ptr<BGSProjectil
     e.mem.set_u32(object + MODEL, MODEL_VTABLE);
     e.mem.set_u32(object + PRELOADABLE, PRELOADABLE_VTABLE);
     e.mem.set_u32(object + DESTRUCTIBLE, DESTRUCTIBLE_VTABLE);
-    fn_004fcc00(e, data_block(this));
+    e.call(0x004f_cc00, &engine_core::args![data_block(this)]);
     e.call(MODEL_CONSTRUCTOR, &args![object + MUZZLE_FLASH_MODEL]);
     e.call(FORM_SET_FORM_TYPE, &args![this, FORM_TYPE_PROJECTILE]);
-    fn_004fd050(e, this);
+    e.call(0x004f_d050, &engine_core::args![this]);
     this
 }
 
@@ -458,7 +458,7 @@ pub fn fn_004fce60(e: &mut Engine, this: Ptr<BGSProjectile>) -> Ptr<BGSProjectil
 /// Xbox PDB): runs the destructor body and, when bit 0 of `flags` is set,
 /// frees the object. Returns `this`.
 pub fn fn_004fcf50(e: &mut Engine, this: Ptr<BGSProjectile>, flags: u32) -> Ptr<BGSProjectile> {
-    fn_004fcf80(e, this);
+    e.call(0x004f_cf80, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -481,7 +481,7 @@ pub fn fn_004fcf80(e: &mut Engine, this: Ptr<BGSProjectile>) {
     e.mem.set_u32(object + MODEL, MODEL_VTABLE);
     e.mem.set_u32(object + PRELOADABLE, PRELOADABLE_VTABLE);
     e.mem.set_u32(object + DESTRUCTIBLE, DESTRUCTIBLE_VTABLE);
-    fn_004fd090(e, this);
+    e.call(0x004f_d090, &engine_core::args![this]);
     e.call(MODEL_DESTRUCTOR, &args![object + MUZZLE_FLASH_MODEL]);
     e.call(DESTRUCTIBLE_DESTRUCTOR, &args![object + DESTRUCTIBLE]);
     e.call(MODEL_DESTRUCTOR, &args![object + MODEL]);
@@ -753,7 +753,8 @@ pub fn bgs_projectile_load(e: &mut Engine, this: Ptr<BGSProjectile>, file: Ptr) 
             _ => {}
         }
         if chunk == CHUNK_DATA && e.call(FILE_SWAPS, &args![file]).bool() {
-            bgs_projectile_data_endian(e, data_block(this));
+            e.inline_helper()
+                .call(0x004f_ccf0, &engine_core::args![data_block(this)]);
         }
         if !e.call(FILE_NEXT_CHUNK, &args![file]).bool() {
             break;
@@ -790,11 +791,13 @@ pub fn bgs_projectile_save(e: &mut Engine, this: Ptr<BGSProjectile>) {
         e.mem.set_u32(object + offset, id);
     }
     if e.call(SWAP_ON_SAVE, &[]).bool() {
-        bgs_projectile_data_endian(e, data_block(this));
+        e.inline_helper()
+            .call(0x004f_ccf0, &engine_core::args![data_block(this)]);
     }
     e.call(FORM_SAVE_DATA, &args![this, object + DATA, DATA_SIZE]);
     if e.call(SWAP_ON_SAVE, &[]).bool() {
-        bgs_projectile_data_endian(e, data_block(this));
+        e.inline_helper()
+            .call(0x004f_ccf0, &engine_core::args![data_block(this)]);
     }
     for (slot, offset) in POINTERS.into_iter().enumerate() {
         e.mem.set_u32(object + offset, saved[slot]);
@@ -932,7 +935,8 @@ pub fn fn_004fde40(
         return false;
     }
     let base = e.call(GET_BASE_FORM, &args![projectile]).u32();
-    if fn_004fdf20(e, Ptr::new(base))
+    if e.call(0x004f_df20, &engine_core::args![Ptr::<()>::new(base)])
+        .bool()
         && !e
             .call(REFERENCE_FLAGS_TEST, &args![projectile, 0x200u32])
             .bool()
@@ -942,7 +946,9 @@ pub fn fn_004fde40(
         return true;
     }
     let base = e.call(GET_BASE_FORM, &args![projectile]).u32();
-    if fn_004fdf40(e, Ptr::new(base)) {
+    if e.call(0x004f_df40, &engine_core::args![Ptr::<()>::new(base)])
+        .bool()
+    {
         return e
             .call(
                 BOUND_OBJECT_APPLY,

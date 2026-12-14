@@ -495,7 +495,8 @@ pub fn fn_00683a70(
 /// Unnamed (cdecl, two words): `base` raised to `exponent`
 /// ([`fn_00688f10`]; the `float` copied with `FLD`/`FSTP`).
 pub fn fn_00685d20(e: &mut Engine, base: f32, exponent: i32) -> f32 {
-    fn_00688f10(e, x87_quiet(base), exponent)
+    e.call(0x0068_8f10, &engine_core::args![x87_quiet(base), exponent])
+        .f32()
 }
 
 // Translated from 00685d40 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -586,7 +587,10 @@ pub fn fn_00688470(
     partitions: u32,
     count: u32,
 ) -> Ptr {
-    fn_006884c0(e, this, skin_data, root, bones);
+    e.call(
+        0x0068_84c0,
+        &engine_core::args![this, skin_data, root, bones],
+    );
     e.mem
         .set_u32(this.addr(), BS_DISMEMBER_SKIN_INSTANCE_VTABLE);
     e.mem.set_u32(this.addr() + 0x34, count);
@@ -639,11 +643,13 @@ pub fn bs_temp_effect_geometry_decal_initialize(e: &mut Engine, this: Ptr) {
             if typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, target)) > 1 {
                 let target =
                     typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x2c));
-                let skin = fn_00688730(e, Ptr::new(target));
+                let skin = e
+                    .call(0x0068_8730, &engine_core::args![Ptr::<()>::new(target)])
+                    .u32();
                 if skin != 0 && e.vcall(skin, SLOT_SKIN_TEST, &args![]).u8() != 0 {
-                    fn_00683c10(e, this);
+                    e.call(0x0068_3c10, &engine_core::args![this]);
                 } else {
-                    fn_00685ef0(e, this);
+                    e.call(0x0068_5ef0, &engine_core::args![this]);
                 }
             }
         }
@@ -1114,7 +1120,7 @@ pub fn fn_00687d90(
             } else {
                 0
             };
-            let name = fn_00688460(e);
+            let name = e.call(0x0068_8460, &[]).u32();
             e.call(SET_NAME_00A5B950, &args![shape, name]);
             let block = e.call(NI_ALLOCATE, &args![0xd4u32]).u32();
             let property = if block != 0 {
@@ -1210,15 +1216,18 @@ pub fn fn_00687d90(
             let block = e.call(NI_ALLOCATE, &args![0x40u32]).u32();
             let instance = if block != 0 {
                 let root = e.call(SKIN_ROOT_0044EDB0, &args![skin]).u32();
-                fn_00688470(
-                    e,
-                    Ptr::new(block),
-                    skin_data,
-                    root,
-                    bones,
-                    partitions,
-                    count,
+                e.call(
+                    0x0068_8470,
+                    &engine_core::args![
+                        Ptr::<()>::new(block),
+                        skin_data,
+                        root,
+                        bones,
+                        partitions,
+                        count
+                    ],
                 )
+                .ptr::<()>()
                 .addr()
             } else {
                 0
@@ -1266,7 +1275,8 @@ pub fn fn_00687d90(
             e.call(SET_WORLD_POSITION_004F00E0, &args![shape, position]);
             let target = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x2c));
             let transform = e.call(WORLD_TRANSFORM_00461130, &args![target]).u32();
-            fn_00688430(e, Ptr::new(shape), transform);
+            e.inline_helper()
+                .call(0x0068_8430, &args![shape, transform]);
             let target = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x2c));
             let value = e.call(VALUE_008D01E0, &args![target]).f64();
             e.call(SET_FLOAT_006427A0, &args![shape, x87_store32(value)]);
@@ -1542,7 +1552,18 @@ pub fn fn_00685ef0(e: &mut Engine, this: Ptr) {
         let normals = allocate_points(e, vertex_count);
         let target = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x2c));
         let data = e.call(GEOMETRY_DATA_005495F0, &args![target]).u32();
-        fn_00687d40(e, Ptr::new(skin), data, positions, normals, 0, 0, 0xc);
+        e.call(
+            0x0068_7d40,
+            &engine_core::args![
+                Ptr::<()>::new(skin),
+                data,
+                positions,
+                normals,
+                0u32,
+                0u32,
+                0xcu32
+            ],
+        );
         let skin_object = e.call(SKIN_DATA_OF_005585E0, &args![skin]).u32();
         let bone_data = e.call(BONE_DATA_008D6F30, &args![skin_object]).u32();
         let bone_count = e.call(BONE_COUNT_008041A0, &args![skin_object]).u32();
@@ -1615,7 +1636,13 @@ pub fn fn_00685ef0(e: &mut Engine, this: Ptr) {
                 .call(MAX_00404010, &args![x87_store32(0.0), dot.to_bits()])
                 .f64();
             let facing = x87_store32(x87_sub(1.0, larger));
-            let power = f64::from(fn_00685d20(e, f32::from_bits(facing), 10));
+            let power = f64::from(
+                e.call(
+                    0x0068_5d20,
+                    &engine_core::args![f32::from_bits(facing), 10i32],
+                )
+                .f32(),
+            );
             let depth = x87_quiet_bits(e.mem.u32(outer + 8));
             let magnitude = e.call(ABS_00408840, &args![depth]).f64();
             let fade = x87_sub(1.0, x87_div(magnitude, two_fifty_six));
@@ -1830,7 +1857,10 @@ pub fn fn_00685ef0(e: &mut Engine, this: Ptr) {
             } else {
                 0
             };
-            fn_00685e60(e, Ptr::new(partition), partitions, used);
+            e.call(
+                0x0068_5e60,
+                &engine_core::args![Ptr::<()>::new(partition), partitions, used],
+            );
         }
         if new_count > 0 {
             let triangles_copy = allocate_array(e, u32::from(out_count), 2);
@@ -2230,7 +2260,8 @@ pub fn fn_00683c10(e: &mut Engine, this: Ptr) {
             copy_point(e, positions.wrapping_add(v * 0xc), point);
             copy_point(e, normals.wrapping_add(v * 0xc), normal);
             let color = vertex_weights.wrapping_add(v * 0x10);
-            fn_00685d70(e, Ptr::new(weights_stream), v, color);
+            e.inline_helper()
+                .call(0x0068_5d70, &args![weights_stream, v, color]);
             let sum = x87_add(
                 x87_add(x87_load32(e.mem.u32(color)), x87_m32(e.mem.u32(color + 4))),
                 x87_m32(e.mem.u32(color + 8)),
@@ -2268,7 +2299,13 @@ pub fn fn_00683c10(e: &mut Engine, this: Ptr) {
                 .call(MAX_00404010, &args![x87_store32(0.0), dot.to_bits()])
                 .f64();
             let facing = x87_store32(x87_sub(1.0, larger));
-            let power = f64::from(fn_00685d20(e, f32::from_bits(facing), 10));
+            let power = f64::from(
+                e.call(
+                    0x0068_5d20,
+                    &engine_core::args![f32::from_bits(facing), 10i32],
+                )
+                .f32(),
+            );
             let depth = x87_quiet_bits(e.mem.u32(outer + 8));
             let magnitude = e.call(ABS_00408840, &args![depth]).f64();
             let fade = x87_sub(1.0, x87_div(magnitude, two_fifty_six));
@@ -2356,7 +2393,14 @@ pub fn fn_00683c10(e: &mut Engine, this: Ptr) {
                                 e.mem
                                     .set_u16(out_triangles + u32::from(out_count) * 2, new_count);
                                 out_count = out_count.wrapping_add(1);
-                                fn_00685e20(e, Ptr::new(bones_stream), global, index_bytes);
+                                e.call(
+                                    0x0068_5e20,
+                                    &engine_core::args![
+                                        Ptr::<()>::new(bones_stream),
+                                        global,
+                                        index_bytes
+                                    ],
+                                );
                                 let mut w: i32 = 0;
                                 while w < 4 {
                                     let weight_at = vertex_weights
@@ -2393,7 +2437,14 @@ pub fn fn_00683c10(e: &mut Engine, this: Ptr) {
                                 out_count = out_count.wrapping_add(1);
                             }
                             if e.mem.u32(part_remap + global * 4) == 0xffff_ffff {
-                                fn_00685e20(e, Ptr::new(bones_stream), global, part_bytes);
+                                e.call(
+                                    0x0068_5e20,
+                                    &engine_core::args![
+                                        Ptr::<()>::new(bones_stream),
+                                        global,
+                                        part_bytes
+                                    ],
+                                );
                                 let mut w: i32 = 0;
                                 while w < 4 {
                                     let weight_at = vertex_weights
@@ -2519,7 +2570,10 @@ pub fn fn_00683c10(e: &mut Engine, this: Ptr) {
             } else {
                 0
             };
-            fn_00685e60(e, Ptr::new(partition), partitions, used);
+            e.call(
+                0x0068_5e60,
+                &engine_core::args![Ptr::<()>::new(partition), partitions, used],
+            );
         }
         if new_count > 0 {
             let triangles_copy = allocate_array(e, u32::from(out_count), 2);

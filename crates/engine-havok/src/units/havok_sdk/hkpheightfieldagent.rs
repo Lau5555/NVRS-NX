@@ -384,13 +384,9 @@ pub fn hkp_height_field_agent_linear_cast(
     cast_collector: u32,
     start_collector: u32,
 ) {
-    hkp_height_field_agent_static_linear_cast(
-        e,
-        body_a,
-        body_b,
-        input,
-        cast_collector,
-        start_collector,
+    e.call(
+        0x00d3_1d30,
+        &engine_core::args![body_a, body_b, input, cast_collector, start_collector],
     );
 }
 
@@ -455,7 +451,10 @@ pub fn hkp_height_field_agent_get_penetrations(
     input: Ptr,
     collector: Ptr,
 ) {
-    hkp_height_field_agent_static_get_penetrations(e, body_a, body_b, input, collector);
+    e.call(
+        0x00d3_17d0,
+        &engine_core::args![body_a, body_b, input, collector],
+    );
 }
 
 // Translated from 00d32170 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -469,7 +468,10 @@ pub fn hkp_height_field_agent_get_closest_points(
     input: Ptr,
     collector: Ptr,
 ) {
-    hkp_height_field_agent_static_get_closest_points(e, body_a, body_b, input, collector);
+    e.call(
+        0x00d3_19e0,
+        &engine_core::args![body_a, body_b, input, collector],
+    );
 }
 
 // Translated from 00d321e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -791,7 +793,10 @@ pub fn hkp_symmetric_agent_linear_cast_height_field_agent_get_penetrations(
     collector: u32,
 ) {
     with_flip_body_collector(e, collector, |e, flip| {
-        hkp_height_field_agent_get_penetrations(e, this, body_b, body_a, input, Ptr::new(flip));
+        e.call(
+            0x00d3_2150,
+            &engine_core::args![this, body_b, body_a, input, Ptr::<()>::new(flip)],
+        );
     });
 }
 
@@ -809,7 +814,10 @@ pub fn hkp_symmetric_agent_linear_cast_height_field_agent_get_closest_points(
     collector: u32,
 ) {
     with_flip_collector(e, collector, |e, flip| {
-        hkp_height_field_agent_get_closest_points(e, this, body_b, body_a, input, Ptr::new(flip));
+        e.call(
+            0x00d3_2170,
+            &engine_core::args![this, body_b, body_a, input, Ptr::<()>::new(flip)],
+        );
     });
 }
 
@@ -832,14 +840,9 @@ pub fn hkp_symmetric_agent_height_field_agent_linear_cast(
         cast_collector,
         start_collector,
         |e, copy, first, second| {
-            hkp_height_field_agent_linear_cast(
-                e,
-                this,
-                body_b,
-                body_a,
-                Ptr::new(copy),
-                first,
-                second,
+            e.call(
+                0x00d3_2030,
+                &engine_core::args![this, body_b, body_a, Ptr::<()>::new(copy), first, second],
             );
         },
     );
@@ -870,14 +873,17 @@ pub fn fn_00d32110(
     contact_manager: u32,
 ) -> u32 {
     let agent = allocate_agent_block(e, 0x18);
-    fn_00d32060(
-        e,
-        Ptr::new(agent),
-        body_a,
-        body_b.addr(),
-        input,
-        contact_manager,
+    e.call(
+        0x00d3_2060,
+        &engine_core::args![
+            Ptr::<()>::new(agent),
+            body_a,
+            body_b.addr(),
+            input,
+            contact_manager
+        ],
     )
+    .ptr::<()>()
     .addr()
 }
 
@@ -895,13 +901,15 @@ pub fn fn_00d32190(
     contact_manager: u32,
 ) -> u32 {
     let agent = allocate_agent_block(e, 0x18);
-    fn_00d32060(
-        e,
-        Ptr::new(agent),
-        body_b,
-        body_a.addr(),
-        input,
-        contact_manager,
+    e.call(
+        0x00d3_2060,
+        &engine_core::args![
+            Ptr::<()>::new(agent),
+            body_b,
+            body_a.addr(),
+            input,
+            contact_manager
+        ],
     );
     e.mem.set_u32(agent, 0x010c_eaf4);
     agent

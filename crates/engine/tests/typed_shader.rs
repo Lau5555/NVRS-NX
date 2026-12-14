@@ -25,6 +25,30 @@ use engine_typed::shader::{
 };
 use engine_typed::{crt, culling, pathing, render};
 
+#[path = "typed_shader/bs_shader.rs"]
+mod bs_shader;
+#[path = "typed_shader/creators.rs"]
+mod creators;
+#[path = "typed_shader/distant_tree.rs"]
+mod distant_tree;
+#[path = "typed_shader/effects.rs"]
+mod effects;
+#[path = "typed_shader/loaders.rs"]
+mod loaders;
+#[path = "typed_shader/misc.rs"]
+mod misc;
+#[path = "typed_shader/particle_property.rs"]
+mod particle_property;
+#[path = "typed_shader/pp_lighting.rs"]
+mod pp_lighting;
+#[path = "typed_shader/property.rs"]
+mod property;
+#[path = "typed_shader/sky.rs"]
+mod sky;
+#[path = "typed_shader/sky_property.rs"]
+mod sky_property;
+#[path = "typed_shader/tall_grass.rs"]
+mod tall_grass;
 #[path = "typed_shader/tasks.rs"]
 mod tasks;
 
@@ -3306,9 +3330,8 @@ fn register_object_typed_render_passes() {
     .common()
     .family(&render::RENDER)
     .family(&pathing::PATHING)
-    // The pathing family's square root takes `FSQRT` where the translation calls the C runtime's `sqrt`.
-    .ignore_calls(&[0x00ec_6054])
     .family(&crt::CRT)
+    .goes_by_address(&[0x005b_f7b0])
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(TWO_WAYS)])
     .translation_calls_plainly(&[
         0x00b9_9840,
@@ -4271,14 +4294,13 @@ impl Geometry for Diff {
         self.family(&shader::SHADER)
             .family(&leaf::LEAVES)
             .family(&pathing::PATHING)
-            // The pathing family's square root takes `FSQRT` where the translation calls the C
-            // runtime's `sqrt`.
-            .ignore_calls(&[0x00ec_6054])
+            .goes_by_address(&[0x00ec_6054])
             // The held accumulator's getter (`00b4f5d0`) is a read of `011f95f0` (own state), done in place
             // through the packet (`packet::held_accumulator`).
             .ignore_calls(&[0x00b4_f5d0])
             .family(&render::RENDER)
             .goes_by_address(SET_UP_DISPATCH)
+            .goes_by_address(&[0x00c0_3180])
             .translation_calls_plainly(SET_UP_PLAIN)
             // The draw family's partition draw, skinned packer and strip lists, land toggles, fog
             // property and D3DX thunks, as in `common`.
@@ -4354,6 +4376,7 @@ fn setup_geometry_constants() {
         geometry::setup_geometry_constants(Ptr<_>, Ptr<_>)
     ))
     .geometry(&[0x00b7_c750], |g| vec![g.shader, g.block])
+    .goes_by_address(&[0x00ec_6054])
     .max_cases(240)
     .run()
     .assert_same();
@@ -4483,6 +4506,7 @@ fn eye_pos() {
             words.extend(matrix_words(g));
             words
         })
+        .goes_by_address(&[0x00ec_6054])
         .run()
         .assert_same();
 }
@@ -4531,6 +4555,7 @@ fn lights() {
             words.extend([g.transform(), g.pass_type, g.skin]);
             words
         })
+        .goes_by_address(&[0x00ec_6054])
         .run()
         .assert_same();
 }
@@ -4764,6 +4789,7 @@ fn lights_by_count_and_mode() {
                 words
             },
         )
+        .goes_by_address(&[0x00ec_6054])
         .run()
         .assert_same();
 }
@@ -4815,6 +4841,7 @@ fn ambient_emittance_luminance() {
         },
         |g, _| vec![g.shader, g.property, g.rendering, g.geometry, g.fog],
     )
+    .goes_by_address(&[0x0063_3b40, 0x00ec_6054])
     .float_sweep(2 * FLOAT_SWEEP)
     .run()
     .assert_same();
@@ -4892,6 +4919,7 @@ fn setup_geometry_constants_other_types() {
         |g, _| vec![g.shader, g.block],
     )
     .translation_calls_plainly(&[0x00b7_c750])
+    .goes_by_address(&[0x0063_3b40, 0x00ec_6054])
     .run()
     .assert_same();
 }
@@ -5225,6 +5253,7 @@ fn light_setup() {
                 vec![c.word(0), light, play_bits(c, 5)]
             },
         )
+        .goes_by_address(&[0x00ec_6054])
         .run()
         .assert_same();
 }
@@ -5328,6 +5357,7 @@ fn light_setup_luminance_zero() {
             },
             |g, c| vec![c.word(0), g.light, c.word(4)],
         )
+        .goes_by_address(&[0x00ec_6054])
         .float_sweep(0)
         .run()
         .assert_same();
@@ -5368,6 +5398,7 @@ fn render_standard_typed_setups() {
         batch::render_standard(Ptr<_>, u32, u32, u32)
     ))
     .set_ups()
+    .goes_by_address(&[0x00ec_6054])
     .inputs(&[
         Input::Of(&[0x10, 0x11, 6, 0x231, 0x1f7, 0x250]),
         Input::Of(&[0]),
@@ -5392,6 +5423,7 @@ fn render_skinned_typed_setups() {
         batch::render_skinned(Ptr<_>, u32, u32, u32)
     ))
     .set_ups()
+    .goes_by_address(&[0x00ec_6054])
     .inputs(&[
         Input::Of(&[0x10, 0x11, 6, 0x231]),
         Input::Of(&[1]),
@@ -5677,6 +5709,7 @@ fn world_draw_first() {
         let camera = if c.word(1) != 0 { d.w.camera } else { 0 };
         vec![camera, d.w.acc, 1]
     })
+    .goes_by_address(&[0x0043_9f50])
     .run()
     .assert_same();
 }
@@ -5724,6 +5757,7 @@ fn scene_draw() {
             let camera = if c.word(1) != 0 { d.w.camera } else { 0 };
             vec![camera, d.w.acc]
         })
+        .goes_by_address(&[0x0043_9f50])
         .run()
         .assert_same();
 }
@@ -5990,6 +6024,7 @@ fn second_half() {
             set(e, d.w.acc + 0x18c, c.word(4));
             vec![d.w.acc]
         })
+        .goes_by_address(&[0x0043_9f50])
         .run()
         .assert_same();
 }
@@ -6888,6 +6923,7 @@ fn hand_camera() {
             let camera = swept_camera(e, c, 1);
             vec![d.w.renderer, camera]
         })
+        .goes_by_address(&[0x0043_9f50])
         .run()
         .assert_same();
 }
@@ -6925,6 +6961,7 @@ fn rotation_columns() {
             let out = e.mem.alloc(0xc);
             vec![camera, out]
         })
+        .goes_by_address(&[0x0043_9f50])
         .run()
         .assert_same();
     Diff::new(entry!(0x004e_9c10, packet::rotation_column_1(u32, u32) -> u32))
@@ -6936,6 +6973,7 @@ fn rotation_columns() {
             let out = e.mem.alloc(0xc);
             vec![camera, out]
         })
+        .goes_by_address(&[0x0043_9f50])
         .run()
         .assert_same();
     Diff::new(entry!(0x004e_9c50, packet::rotation_column_2(u32, u32) -> u32))
@@ -6947,6 +6985,7 @@ fn rotation_columns() {
             let out = e.mem.alloc(0xc);
             vec![camera, out]
         })
+        .goes_by_address(&[0x0043_9f50])
         .run()
         .assert_same();
 }
@@ -8064,6 +8103,7 @@ static EVERY_PASS_TYPE: [u32; 0x2f0] = {
 fn select_pass() {
     Diff::new(entry!(0x00b7_af80, setups::select_pass(Ptr<_>, u32)))
         .pass_common()
+        .goes_by_address(&[0x00a5_f860])
         .inputs(&[Input::Of(&EVERY_PASS_TYPE), Input::Of(&[0, 1, 2, 3, 4])])
         .max_cases(0x2f0 * 5)
         .setup(|e, c| {
@@ -8326,6 +8366,7 @@ fn typed_slot_shader(e: &mut Engine, p: &PassW) -> u32 {
 fn begin_pass_typed_slots() {
     Diff::new(entry!(0x00b9_9390, batch::begin_pass(u32, u32)))
         .pass_common()
+        .goes_by_address(&[0x00a5_f860])
         .inputs(&[
             Input::Of(&[0x10, 0xca, 0xd1, 0xfc, 0xfd, 0x102, 0x250]),
             Input::Of(&[0, 1, 2]),
@@ -9408,6 +9449,7 @@ fn no_lighting_select_pass() {
     ))
     .common()
     .main_thread(0)
+    .goes_by_address(&[0x00a5_f860])
     .inputs(&[Input::Of(NO_LIGHTING_PASSES), Input::Of(&[0, 1, 2])])
     .max_cases(200)
     .setup(|e, c| {
@@ -9655,6 +9697,7 @@ fn no_lighting_texture_matrix() {
     ))
     .common()
     .main_thread(0)
+    .goes_by_address(&[0x00a8_8cd0])
     .inputs(NO_LIGHTING_TEXTURE_MATRIX)
     .setup(|e, c| {
         let w = world(e);
@@ -12198,6 +12241,7 @@ fn lighting30_material() {
     ))
     .common()
     .main_thread(0)
+    .goes_by_address(&[0x0063_3b40])
     .inputs(LIGHTING30_MATERIAL)
     .max_cases(200)
     .float_sweep(FLOAT_SWEEP)
@@ -16568,6 +16612,7 @@ fn water_pass_constants() {
 fn lighting30_select_pass() {
     Diff::new(entry!(0x00bb_e020, l30::select_pass(Ptr<_>, u32)))
         .pass_common()
+        .goes_by_address(&[0x00a5_f860])
         .inputs(&[
             Input::Of(&[
                 0, 0xa, 0xf, 0x178, 0x17f, 0x181, 0x1c8, 0x1cc, 0x1cd, 0x1ce, 0x1e0, 0x1e1, 0x1e2,
@@ -16608,6 +16653,7 @@ fn first_subclass_select_pass() {
         setups::first_subclass_select_pass(Ptr<_>, u32)
     ))
     .pass_common()
+    .goes_by_address(&[0x00a5_f860])
     .inputs(&[Input::Of(SUBCLASS_PASS_TYPES), Input::Of(&[0, 1, 2, 3, 4])])
     .max_cases(33 * 5)
     .setup(|e, c| {
@@ -16632,6 +16678,7 @@ fn second_subclass_select_pass() {
         setups::second_subclass_select_pass(Ptr<_>, u32)
     ))
     .pass_common()
+    .goes_by_address(&[0x00a5_f860])
     .inputs(&[Input::Of(SUBCLASS_PASS_TYPES), Input::Of(&[0, 1, 2, 3, 4])])
     .max_cases(33 * 5)
     .setup(|e, c| {
@@ -16779,6 +16826,7 @@ fn leaf_setup_textures() {
             let state = set_up_state(e, property, u32::MAX, u32::MAX);
             vec![p.d.w.shader, state]
         })
+        .goes_by_address(&[0x00e7_ecd0])
         .run()
         .assert_same();
 }
@@ -16918,6 +16966,7 @@ fn subclass_textures() {
         setups::subclass_textures(Ptr<_>, Ptr<_>)
     ))
     .shader_translated()
+    .family(&engine_typed::havok::HAVOK)
     .float_sweep(0)
     .goes_by_address(&[
         0x00b7_d200,
@@ -17191,6 +17240,7 @@ fn lighting30_stage_textures_slot() {
 fn lighting30_stage_constants() {
     Diff::new(entry!(0x00c0_cf10, l30::stage_constants(Ptr<_>, u32, u32)))
         .pass_common()
+        .goes_by_address(&[0x00c0_bb20])
         .inputs(&[Input::Of(&EVERY_PASS_TYPE)])
         .max_cases(0x2f0)
         .setup(|e, c| {
@@ -17214,6 +17264,7 @@ fn lighting30_stage_constants() {
             let property = stage_property(e, true, 0, 0);
             vec![p.d.w.shader, c.word(0), property]
         })
+        .goes_by_address(&[0x00c0_bae0, 0x00c0_bb50, 0x00c0_bba0, 0x00c0_bcf0])
         .run()
         .assert_same();
 }
@@ -17694,6 +17745,7 @@ fn constant_setters_read_the_device_through_the_packet() {
 fn lighting30_pass_for_type() {
     Diff::new(entry!(0x00c0_abd0, l30::pass_for_type(Ptr<_>, u32) -> u32))
         .pass_common()
+        .goes_by_address(&[0x00a5_f860])
         .inputs(&[Input::Of(&EVERY_PASS_TYPE), Input::Of(&[0, 3])])
         .max_cases(0x2f0 * 2)
         .setup(|e, c| {
@@ -17802,6 +17854,7 @@ fn set_camera_data() {
         camera::set_camera_data(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>)
     ))
     .draw_common_at(0x00e6_c780)
+    .goes_by_address(&[0x00ee_6e34])
     .inputs(&[
         // The skip byte, the clip plane's flag, the eye's flag, an orthographic frustum, a flipped render state.
         Input::Of(TWO_WAYS),

@@ -13,6 +13,7 @@
 use super::{array, levels, FAMILY};
 use crate::ai;
 use engine_core::ptr::Ptr;
+use engine_core::typed::leaf;
 use engine_core::x87::{fistp_chop, x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine};
 
@@ -26,9 +27,6 @@ const FRAME_TIMER: u32 = 0x011f_6394;
 /// The game calendar and its getters: `GetHour` (`00867da0`), the year (`00867c60`), `GetMonth`
 /// (`00867d20`) by address, `GetDay` (`00867d60`) the AI family's.
 const CALENDAR: u32 = 0x011d_e7b8;
-const CALENDAR_HOUR: u32 = 0x0086_7da0;
-const CALENDAR_YEAR: u32 = 0x0086_7c60;
-const CALENDAR_MONTH: u32 = 0x0086_7d20;
 /// Where the update publishes them: the hour (a float), the year, the month and the day (a byte).
 const GAME_HOUR: u32 = 0x011e_0358;
 const GAME_YEAR: u32 = 0x011e_035c;
@@ -43,7 +41,6 @@ const PROCESSING_PAUSED: u32 = 0x011d_ea2a;
 /// The process lock (`011f11a0`): its try-enter `0078d200` (by address) and the dispatch family's
 /// enter and leave.
 const PROCESS_LOCK: u32 = 0x011f_11a0;
-const LOCK_TRY_ENTER: u32 = 0x0078_d200;
 /// The system time clock (`011e0e2c`, a float).
 const SYSTEM_TIME_CLOCK: u32 = 0x011e_0e2c;
 /// `ProcessLists` fields: `fSecondsPassedNoProcess` (+0), `fPlayerActionCommentTimer` (+0x154),
@@ -131,11 +128,25 @@ fn update_body(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     count_down(e, base.wrapping_add(ACTION_COMMENT_TIMER));
     count_down(e, base.wrapping_add(KNOCK_COMMENT_TIMER));
-    let hour = e.call(CALENDAR_HOUR, &args![CALENDAR]).f32();
+    let hour = typed_call!(
+        crate::save::FAMILY,
+        0x0086_7da0,
+        crate::save::calendar::calendar_get_hour(e, crate::word_as(CALENDAR))
+    );
     e.mem.set_u32(GAME_HOUR, hour.to_bits());
-    let year = e.call(CALENDAR_YEAR, &args![CALENDAR]).u32();
+    let year = engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::save::FAMILY,
+        0x0086_7c60,
+        crate::save::calendar::fn_00867c60(e, crate::word_as(CALENDAR))
+    ))
+    .u32();
     e.mem.set_u32(GAME_YEAR, year);
-    let month = e.call(CALENDAR_MONTH, &args![CALENDAR]).u32();
+    let month = engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::save::FAMILY,
+        0x0086_7d20,
+        crate::save::calendar::calendar_get_month(e, crate::word_as(CALENDAR))
+    ))
+    .u32();
     e.mem.set_u32(GAME_MONTH, month);
     let day = typed_call!(
         ai::FAMILY,
@@ -147,10 +158,28 @@ fn update_body(e: &mut Engine, this: Ptr) {
     // `009640b0` and `00964060` take no stack word; the pushed 0 and the first answer are the last
     // two words of `00977cb0` (`RET 0xc`).
     let player = Ptr::new(e.mem.u32(PLAYER));
-    let first = first_action_object(e, player);
-    let second = first_action_kind(e, player);
-    e.call(0x0097_7cb0, &args![base, second, first, 0u32]);
-    run_queued_list(e);
+    let first = engine_core::typed_call!(
+        crate::process::FAMILY,
+        0x0096_40b0,
+        first_action_object(e, player)
+    );
+    let second = engine_core::typed_call!(
+        crate::process::FAMILY,
+        0x0096_4060,
+        first_action_kind(e, player)
+    );
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0097_7cb0,
+        crate::ai::process_lists::fn_00977cb0(
+            e,
+            crate::word_as(base),
+            crate::word_as(second),
+            crate::word_as(first),
+            0u8
+        )
+    );
+    engine_core::typed_call!(crate::process::FAMILY, 0x008d_1560, run_queued_list(e));
     if e.mem.u32(SETTING + 4) == 1 {
         e.call(0x0047_72f0, &[]);
     }
@@ -185,7 +214,14 @@ fn update_body(e: &mut Engine, this: Ptr) {
     }
     if e.mem.u8(base.wrapping_add(PROCESS_LOW)) != 0
         && !processing_paused(e)
-        && e.call(LOCK_TRY_ENTER, &args![PROCESS_LOCK]).bool()
+        && typed_call!(
+            crate::interface::FAMILY,
+            0x0078_d200,
+            crate::interface::methods::loadingmenu_test_current_thread_id(
+                e,
+                crate::word_as(PROCESS_LOCK)
+            )
+        )
     {
         typed_call!(FAMILY, 0x0096_b050, levels::update_low(e, this, 0.0, 0));
         unlock(e);
@@ -242,7 +278,6 @@ pub fn set_system_time_clock(e: &mut Engine, _this: Ptr, clock: f32) {
 
 /// The list `008d1560` empties (`011dfe14`) and its head's removal (`0063f7b0`).
 const QUEUED_LIST: u32 = 0x011d_fe14;
-const LIST_REMOVE_HEAD: u32 = 0x0063_f7b0;
 /// The player's action list (`pListofActions`, +0x60c).
 const ACTION_LIST: u32 = 0x60c;
 
@@ -250,10 +285,19 @@ const ACTION_LIST: u32 = 0x60c;
 /// Empties the list at `011dfe14` (no words; `ECX` not read): while it is not empty (`008256d0`:
 /// both its words 0), its first item's slot 0x1c4 runs and the head is removed (`0063f7b0`).
 pub fn run_queued_list(e: &mut Engine) {
-    while e.mem.u32(QUEUED_LIST.wrapping_add(4)) != 0 || e.mem.u32(QUEUED_LIST) != 0 {
-        let item = e.mem.u32(QUEUED_LIST);
+    while !typed_call!(
+        leaf::FAMILY,
+        0x0082_56d0,
+        leaf::both_words_zero(e, QUEUED_LIST)
+    ) {
+        let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, QUEUED_LIST));
+        let item = e.mem.u32(slot);
         e.vcall(item, 0x1c4, &[]);
-        e.call(LIST_REMOVE_HEAD, &args![QUEUED_LIST]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_f7b0,
+            crate::sky::runs::pop_first_node(e, crate::word_as(QUEUED_LIST))
+        );
     }
 }
 
@@ -291,8 +335,6 @@ pub fn first_action_kind(e: &mut Engine, this: Ptr) -> u32 {
 const CRIME_LISTS: u32 = 0x44;
 const CRIME_SHOULD_BE_REMOVED: u32 = 0x009e_b8a0;
 const CRIME_CLEAR_KNOW_LIST: u32 = 0x009e_ba30;
-const CRIME_DELETE: u32 = 0x008f_25e0;
-const LIST_REMOVE_ITEM: u32 = 0x0090_5330;
 
 // Typed from 009723f0
 /// The crime update (`thiscall(lists)`; when the crime timer runs out): each of the five crime
@@ -311,11 +353,27 @@ pub fn update_crimes(e: &mut Engine, this: Ptr) {
                 e.call(CRIME_CLEAR_KNOW_LIST, &args![crime]);
                 let left = e.with_stack(4, |e, local| {
                     e.mem.set_u32(local.addr(), crime);
-                    e.call(LIST_REMOVE_ITEM, &args![head, local]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0090_5330,
+                        crate::ai::combat_behavior::remove_list_item_by_pointer(
+                            e,
+                            crate::word_as(head),
+                            crate::word_as(local)
+                        )
+                    );
                     e.mem.u32(local.addr())
                 });
                 if left != 0 {
-                    e.call(CRIME_DELETE, &args![left, 1u32]);
+                    typed_call!(
+                        crate::ai::FAMILY,
+                        0x008f_25e0,
+                        crate::ai::destroy::highprocess_scalar_deleting_destructor_2(
+                            e,
+                            crate::word_as(left),
+                            1u32
+                        )
+                    );
                 }
                 node = head;
             } else {
@@ -333,8 +391,6 @@ pub fn update_crimes(e: &mut Engine, this: Ptr) {
 /// (`00566950`) and the free (`00401030`).
 const BARK_LIST: u32 = 0x011e_0098;
 const TICK_COUNT: u32 = 0x0045_7fe0;
-const BARK_CONDITION: u32 = 0x008d_5e30;
-const BARK_RENEW: u32 = 0x008d_6000;
 const BARK_SAY: u32 = 0x008d_6050;
 const SPEAKER_FLAG: u32 = 0x0056_6950;
 const FREE: u32 = 0x0040_1030;
@@ -354,12 +410,29 @@ pub fn update_barks(e: &mut Engine) {
         let mut remove = false;
         if entry != 0 && e.mem.u32(entry) != 0 && e.mem.u32(entry.wrapping_add(8)) <= now {
             let speaker = e.mem.u32(entry);
-            if e.call(BARK_CONDITION, &args![entry]).bool()
+            if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x008d_5e30,
+                crate::ai::combat_behavior::followerbarks_get_m_e_bark_type(
+                    e,
+                    crate::word_as(entry)
+                )
+            ))
+            .bool()
                 && e.call(SPEAKER_FLAG, &args![speaker]).bool()
             {
                 let speaker = e.mem.u32(entry);
                 let kind = e.mem.u32(entry.wrapping_add(4));
-                e.call(BARK_RENEW, &args![entry, speaker, kind]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x008d_6000,
+                    crate::ai::methods::followerbarks_update_tick_count(
+                        e,
+                        crate::word_as(entry),
+                        crate::word_as(speaker),
+                        crate::word_as(kind)
+                    )
+                );
                 e.call(BARK_SAY, &args![entry]);
             } else if e.mem.u32(entry.wrapping_add(0xc)) <= now {
                 remove = true;
@@ -370,7 +443,11 @@ pub fn update_barks(e: &mut Engine) {
         }
         if remove {
             e.call(FREE, &args![entry]);
-            e.call(LIST_REMOVE_HEAD, &args![node]);
+            typed_call!(
+                crate::sky::FAMILY,
+                0x0063_f7b0,
+                crate::sky::runs::pop_first_node(e, crate::word_as(node))
+            );
         } else {
             node = e.mem.u32(node.wrapping_add(4));
         }

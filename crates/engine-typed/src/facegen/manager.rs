@@ -30,6 +30,7 @@
 //!
 //! No float maths.
 
+use crate::ai;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, entry, typed_call, AbiFn, Engine};
@@ -46,8 +47,6 @@ const MODEL_MAP: u32 = 0x1194;
 const LOCK: u32 = 0x011d_5a9c;
 const LOCK_DEPTH: u32 = 0x011d_59dc;
 const LOCK_TAKE: u32 = 0x0045_38e0;
-const LOCK_TRY: u32 = 0x0044_b130;
-const LOCK_RELEASE: u32 = 0x0082_f1f0;
 
 /// `tolower` and the `__stricmp` wrapper (cdecl).
 const TOLOWER: u32 = 0x00ec_67aa;
@@ -70,7 +69,6 @@ const MODEL_MAP_ENTRY_VTABLE: u32 = 0x0106_569c;
 /// (position, key and `NiPointer` out).
 const MAP_CONSTRUCT: u32 = 0x0065_8aa0;
 const MAP_CLEAN_UP: u32 = 0x0043_8af0;
-const MAP_REMOVE_AT: u32 = 0x0040_5430;
 const MAP_LOOKUP: u32 = 0x006c_62d0;
 const MAP_FIRST_POSITION: u32 = 0x004b_9ba0;
 const MAP_GET_NEXT: u32 = 0x0055_9120;
@@ -94,8 +92,6 @@ const ALLOCATE: u32 = 0x00aa_13e0;
 const FREE_SIZED: u32 = 0x00aa_1460;
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
-const MAP_ALLOCATE: u32 = 0x00aa_1070;
-const MAP_FREE: u32 = 0x00aa_10f0;
 /// The entry's base constructor and destructor (`thiscall`).
 const ENTRY_BASE_CONSTRUCT: u32 = 0x0049_68b0;
 const ENTRY_BASE_DESTRUCT: u32 = 0x0049_6910;
@@ -126,22 +122,9 @@ const STATISTICS_COUNT: u32 = 0x0065_7a30;
 const STATISTICS_ENTRY: u32 = 0x0065_7a50;
 const MATRIX_FIRST_DIMENSION: u32 = 0x0096_11e0;
 const MATRIX_SECOND_DIMENSION: u32 = 0x0044_1110;
-const MATRIX_RESIZE: u32 = 0x0060_b340;
-/// The 0x1c-byte object at +0x1198 and its three setters; the pixel data, its format and pixels;
-/// the fill; the pixel data's step; the fixed string, its destructor and text; the source
-/// texture's `Create` and its preferences; the two texture names.
-const OBJECT_CONSTRUCT: u32 = 0x0043_91c0;
-const OBJECT_SET_93C0: u32 = 0x0043_93c0;
-const OBJECT_SET_93E0: u32 = 0x0043_93e0;
-const OBJECT_SET_DB80: u32 = 0x0094_db80;
-const PIXEL_DATA_CONSTRUCT: u32 = 0x00a7_c190;
 const PIXEL_FORMAT: u32 = 0x011a_a2a0;
 const PIXEL_DATA_PIXELS: u32 = 0x0064_dac0;
 const FILL: u32 = 0x0040_3d30;
-const PIXEL_DATA_STEP: u32 = 0x004f_31b0;
-const FIXED_STRING_CONSTRUCT: u32 = 0x0043_8170;
-const FIXED_STRING_DESTRUCT: u32 = 0x0043_81b0;
-const FIXED_STRING_TEXT: u32 = 0x0043_b1b0;
 const SOURCE_TEXTURE_CREATE: u32 = 0x00a5_ff10;
 const TEXTURE_PREFERENCES: u32 = 0x011a_9598;
 const FIRST_TEXTURE_NAME: u32 = 0x0106_56cc;
@@ -166,15 +149,12 @@ const VECTOR_DEALLOCATE: u32 = 0x0064_df10;
 /// The iterator category tag (`ECX` first, then the stack words) and `std::bad_alloc`'s
 /// constructor, `_CxxThrowException` and its type information.
 const ITERATOR_TAG: u32 = 0x0065_e750;
-const BAD_ALLOC_CONSTRUCT: u32 = 0x0044_d6c0;
-const THROW: u32 = 0x00ec_7894;
 const BAD_ALLOC_TYPE: u32 = 0x0114_0ef8;
 
 /// The string map's item constructor (`006c63e0`) and the C string helpers its `SetValue` uses
 /// (`strlen`, `strcpy_s`).
 const ITEM_NEW: u32 = 0x006c_63e0;
 const STRLEN: u32 = 0x00ec_6130;
-const STRCPY_S: u32 = 0x0040_4d80;
 /// The string maps' virtual tables: `BSTCaseInsensitiveStringMap`, `NiTStringTemplateMap`,
 /// `NiTMap`, `NiTMapBase` and `NiTStringMap`.
 const CASE_INSENSITIVE_MAP_VTABLE: u32 = 0x0106_5870;
@@ -184,8 +164,6 @@ const MAP_BASE_VTABLE: u32 = 0x0106_58d0;
 const STRING_MAP_VTABLE: u32 = 0x0106_58f0;
 
 /// The dump's `BSStringT` (constructor, destructor), its format, the line's format.
-const STRING_CONSTRUCT: u32 = 0x0040_37b0;
-const STRING_DESTRUCT: u32 = 0x0040_37d0;
 const STRING_FORMAT: u32 = 0x0040_6f60;
 const MODEL_LINE_FORMAT: u32 = 0x0106_567c;
 
@@ -214,7 +192,7 @@ pub fn lock(e: &mut Engine) {
 /// Tries the face generation lock (`0044b130`); the depth counts up when that answers exactly 1.
 /// Answers what the try answered. No arguments.
 pub fn try_lock(e: &mut Engine) -> u8 {
-    let taken = e.call(LOCK_TRY, &args![LOCK]).u8();
+    let taken = typed_call!(crate::cell_refs::FAMILY, 0x0044_b130, crate::cell_refs::methods::modelloader_test_try_enter_critical_section(e, crate::word_as(LOCK)); registers LOCK).u8();
     if taken == 1 {
         let depth = e.mem.u32(LOCK_DEPTH);
         e.mem.set_u32(LOCK_DEPTH, depth.wrapping_add(1));
@@ -225,7 +203,11 @@ pub fn try_lock(e: &mut Engine) -> u8 {
 // Typed from 00652190
 /// Releases the face generation lock (`0082f1f0`), then counts the depth down. No arguments.
 pub fn unlock(e: &mut Engine) {
-    e.call(LOCK_RELEASE, &args![LOCK]);
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x0082_f1f0,
+        crate::main_unit::lifecycle::invoke_leave_critical_section(e, crate::word_as(LOCK))
+    );
     let depth = e.mem.u32(LOCK_DEPTH);
     e.mem.set_u32(LOCK_DEPTH, depth.wrapping_sub(1));
 }
@@ -374,7 +356,11 @@ pub fn output_model_map_contents(e: &mut Engine, this: Ptr, output: u32) {
             if pointer_get(e, pointer) == 0 {
                 continue;
             }
-            e.call(STRING_CONSTRUCT, &args![string]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0040_37b0,
+                crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(string))
+            );
             let model = |e: &mut Engine| {
                 let entry = pointer_get(e, pointer);
                 pointer_get(e, entry.wrapping_add(8))
@@ -396,7 +382,11 @@ pub fn output_model_map_contents(e: &mut Engine, this: Ptr, output: u32) {
             if output != 0 {
                 e.vcall(output, 0x38, &args![string, 1u32]);
             }
-            e.call(STRING_DESTRUCT, &args![string]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0040_37d0,
+                crate::magic::lifecycle::destruct(e, crate::word_as(string))
+            );
         }
         e.call(POINTER_DESTRUCT, &args![pointer]);
     });
@@ -413,7 +403,11 @@ pub fn set_model(e: &mut Engine, this: Ptr, key: u32, model: u32) {
     typed_call!(super::FAMILY, 0x0065_2140, lock(e));
     with_pointer(e, |e, entry| {
         if model == 0 {
-            e.call(MAP_REMOVE_AT, &args![base.wrapping_add(4), key]);
+            typed_call!(
+                ai::FAMILY,
+                0x0040_5430,
+                ai::combat_threat_map::remove_at(e, Ptr::new(base.wrapping_add(4)), key)
+            );
             typed_call!(super::FAMILY, 0x0065_2190, unlock(e));
             return;
         }
@@ -650,11 +644,20 @@ fn read_ctl_file(e: &mut Engine, base: u32) -> bool {
 fn new_pixel_data(e: &mut Engine) -> (u32, u32) {
     let block = e.call(ALLOCATE, &args![0x74u32]).u32();
     let data = if block != 0 {
-        e.call(
-            PIXEL_DATA_CONSTRUCT,
-            &args![block, 0x20u32, 0x20u32, PIXEL_FORMAT, 1u32, 1u32],
+        typed_call!(
+            crate::nimain::FAMILY,
+            0x00a7_c190,
+            crate::nimain::pixel_data::sized_constructor(
+                e,
+                crate::word_as(block),
+                0x20u32,
+                0x20u32,
+                crate::word_as(PIXEL_FORMAT),
+                1u32,
+                1u32
+            )
         )
-        .u32()
+        .addr()
     } else {
         0
     };
@@ -664,12 +667,29 @@ fn new_pixel_data(e: &mut Engine) -> (u32, u32) {
 
 /// A source texture of `data` named `name`, kept in the `NiPointer` at `slot`.
 fn keep_texture(e: &mut Engine, data: u32, name: u32, slot: u32) {
-    e.call(PIXEL_DATA_STEP, &args![data]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_31b0,
+        crate::forms::region::bump_pixel_revision(e, Ptr::new(data))
+    );
     let pixel_data = Ptr::new(data);
     typed_call!(super::FAMILY, 0x0065_16c0, set_byte_70(e, pixel_data, 1));
     e.with_stack(4, |e, text| {
-        let string = e.call(FIXED_STRING_CONSTRUCT, &args![text, name]).u32();
-        let chars = e.call(FIXED_STRING_TEXT, &args![string]).u32();
+        let string = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_8170,
+            crate::cell_refs::methods::fixed_string_construct(
+                e,
+                crate::word_as(text),
+                crate::word_as(name)
+            )
+        )
+        .addr();
+        let chars = typed_call!(
+            crate::dispatch::FAMILY,
+            0x0043_b1b0,
+            crate::dispatch::forward::modelloader_forward(e, crate::word_as(string))
+        );
         let texture = e
             .call(
                 SOURCE_TEXTURE_CREATE,
@@ -677,7 +697,11 @@ fn keep_texture(e: &mut Engine, data: u32, name: u32, slot: u32) {
             )
             .u32();
         e.call(POINTER_ASSIGN, &args![slot, texture]);
-        e.call(FIXED_STRING_DESTRUCT, &args![text]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_81b0,
+            crate::cell_refs::operations::fixed_string_destruct(e, crate::word_as(text))
+        );
     });
 }
 
@@ -722,30 +746,59 @@ pub fn manager_construct(e: &mut Engine, this: Ptr) -> Ptr {
                     if entry != 0 {
                         let first = e.call(MATRIX_FIRST_DIMENSION, &args![entry]).u32();
                         let second = e.call(MATRIX_SECOND_DIMENSION, &args![entry]).u32();
-                        e.call(MATRIX_RESIZE, &args![matrix, second, first]);
+                        typed_call!(
+                            crate::forms::FAMILY,
+                            0x0060_b340,
+                            crate::forms::operations::tesnpc_update_nrows(
+                                e,
+                                crate::word_as(matrix),
+                                crate::word_as(second),
+                                crate::word_as(first)
+                            )
+                        );
                     }
                 } else {
-                    e.call(MATRIX_RESIZE, &args![matrix, 0u32, 0u32]);
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x0060_b340,
+                        crate::forms::operations::tesnpc_update_nrows(
+                            e,
+                            crate::word_as(matrix),
+                            0u32,
+                            0u32
+                        )
+                    );
                 }
             }
         }
         e.mem.set_u32(base.wrapping_add(MODEL_MAP), 0);
         let block = e.call(ALLOCATE, &args![0x1cu32]).u32();
         let object = if block != 0 {
-            e.call(OBJECT_CONSTRUCT, &args![block]).u32()
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_91c0,
+                crate::cell_refs::operations::ni_alpha_property_construct(e, crate::word_as(block))
+            )
+            .addr()
         } else {
             0
         };
         let slot = base.wrapping_add(0x1198);
         e.call(POINTER_ASSIGN, &args![slot, object]);
-        for (setter, value) in [
-            (OBJECT_SET_93C0, 1u32),
-            (OBJECT_SET_93E0, 4),
-            (OBJECT_SET_DB80, 0x64),
-        ] {
-            let object = pointer_get(e, slot);
-            e.call(setter, &args![object, value]);
-        }
+        let object = pointer_get(e, slot);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x0043_93c0,
+            crate::dispatch::forward::ni_alpha_property_set_flag_9(e, Ptr::new(object), 1)
+        );
+        let object = pointer_get(e, slot);
+        typed_call!(crate::cell_refs::FAMILY, 0x0043_93e0, crate::cell_refs::operations::ni_alpha_property_set_field_10(e, crate::word_as(object), crate::word_as(4u32)); words object, 4u32);
+        let object = pointer_get(e, slot);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0094_db80,
+            crate::ai::fields::playercharacter_write_u8_at_1a(e, Ptr::new(object), 100u8)
+        );
 
         let (data, pixels) = new_pixel_data(e);
         e.call(FILL, &args![pixels, 0x80u32, 0x1000u32]);
@@ -1244,8 +1297,20 @@ pub fn part_destroy_range(e: &mut Engine, first: u32, last: u32, allocator: u32)
 pub fn part_allocate(e: &mut Engine, count: u32) -> u32 {
     if count != 0 && u32::MAX / count < PART {
         e.with_stack(0xc, |e, exception| {
-            e.call(BAD_ALLOC_CONSTRUCT, &args![exception, 0u32]);
-            e.call(THROW, &args![exception, BAD_ALLOC_TYPE]);
+            let _: Ptr = typed_call!(
+                crate::lockfree::FAMILY,
+                0x0044_d6c0,
+                crate::lockfree::library::bad_alloc_construct(e, exception, 0)
+            );
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_7894,
+                crate::dispatch::runtime_objects::cxx_throw_exception(
+                    e,
+                    crate::word_as(exception),
+                    crate::word_as(BAD_ALLOC_TYPE)
+                )
+            );
         });
     }
     e.call(OPERATOR_NEW, &args![count.wrapping_mul(PART)]).u32()
@@ -1363,10 +1428,24 @@ pub fn string_map_set_value(e: &mut Engine, this: Ptr, item: u32, key: u32, valu
         e.mem.set_u32(argument, value);
         if e.mem.u8(this.addr().wrapping_add(0x10)) != 0 {
             let length = e.call(STRLEN, &args![key]).u32().wrapping_add(1);
-            let copy = e.call(MAP_ALLOCATE, &args![length]).u32();
+            let copy = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00aa_1070,
+                crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(length))
+            ))
+            .u32();
             e.mem.set_u32(item.wrapping_add(4), copy);
             let copy = e.mem.u32(item.wrapping_add(4));
-            e.call(STRCPY_S, &args![copy, length, key]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0040_4d80,
+                crate::magic::lifecycle::effectitem_query(
+                    e,
+                    crate::word_as(copy),
+                    crate::word_as(length),
+                    crate::word_as(key)
+                )
+            );
         } else {
             e.mem.set_u32(item.wrapping_add(4), key);
         }
@@ -1383,7 +1462,11 @@ pub fn string_map_set_value(e: &mut Engine, this: Ptr, item: u32, key: u32, valu
 pub fn string_map_free_key(e: &mut Engine, this: Ptr, item: u32) {
     if e.mem.u8(this.addr().wrapping_add(0x10)) != 0 {
         let key = e.mem.u32(item.wrapping_add(4));
-        e.call(MAP_FREE, &args![key]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_10f0,
+            crate::dispatch::object_callbacks::release(e, crate::word_as(key))
+        );
     }
 }
 
@@ -1424,7 +1507,11 @@ pub fn string_template_map_destruct(e: &mut Engine, this: Ptr) {
             while item != 0 {
                 let next = e.mem.u32(item);
                 let key = e.mem.u32(item.wrapping_add(4));
-                e.call(MAP_FREE, &args![key]);
+                engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00aa_10f0,
+                    crate::dispatch::object_callbacks::release(e, crate::word_as(key))
+                );
                 item = next;
             }
             bucket += 1;
@@ -1449,7 +1536,11 @@ pub fn map_base_destruct(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), MAP_BASE_VTABLE);
     e.call(MAP_CLEAN_UP, &args![this]);
     let buckets = e.mem.u32(this.addr().wrapping_add(8));
-    e.call(MAP_FREE, &args![buckets]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(buckets))
+    );
 }
 
 /// The free after a scalar deleting destructor's body, with bit 0 of the flags. Answers `this`.
@@ -1575,7 +1666,12 @@ pub fn map_base_construct(e: &mut Engine, this: Ptr, hash_size: u32) -> Ptr {
     e.mem.set_u32(base.wrapping_add(4), hash_size);
     e.mem.set_u32(base.wrapping_add(0xc), 0);
     let bytes = e.mem.u32(base.wrapping_add(4)).wrapping_shl(2);
-    let table = e.call(MAP_ALLOCATE, &args![bytes]).u32();
+    let table = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(bytes))
+    ))
+    .u32();
     e.mem.set_u32(base.wrapping_add(8), table);
     let bytes = e.mem.u32(base.wrapping_add(4)).wrapping_shl(2);
     let table = e.mem.u32(base.wrapping_add(8));

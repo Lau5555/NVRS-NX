@@ -1522,7 +1522,7 @@ pub fn changes_map_scalar_deleting_destructor(
     this: Ptr<ChangesMap>,
     flags: u32,
 ) -> Ptr<ChangesMap> {
-    fn_00854f00(e, this);
+    e.call(0x0085_4f00, &engine_core::args![this]);
     if flags & 1 != 0 {
         delete(e, this.addr());
     }
@@ -1534,7 +1534,7 @@ pub fn changes_map_scalar_deleting_destructor(
 /// `ChangeData`, then runs the `NiTPointerMap` base destructor (`00863640`).
 pub fn fn_00854f00(e: &mut Engine, this: Ptr<ChangesMap>) {
     e.mem.set_u32(this.addr(), CHANGES_MAP_VTABLE);
-    changes_map_remove_all_changes(e, this);
+    e.call(0x0085_4f60, &engine_core::args![this]);
     e.call(CHANGES_MAP_BASE_DESTRUCT, &args![this]);
 }
 
@@ -1544,7 +1544,10 @@ pub fn fn_00854f00(e: &mut Engine, this: Ptr<ChangesMap>) {
 pub fn changes_map_remove_all_changes(e: &mut Engine, this: Ptr<ChangesMap>) {
     for_each_entry(e, this.cast(), |e, _key, value| {
         if value != 0 {
-            fn_00854fe0(e, Ptr::new(value), 1);
+            e.call(
+                0x0085_4fe0,
+                &engine_core::args![Ptr::<()>::new(value), 1u32],
+            );
         }
     });
     e.call(MAP_REMOVE_ALL, &args![this]);
@@ -1554,7 +1557,7 @@ pub fn changes_map_remove_all_changes(e: &mut Engine, this: Ptr<ChangesMap>) {
 /// `ChangeData` scalar deleting destructor: frees the buffer, and the
 /// `ChangeData` itself when bit 0 of `flags` is set.
 pub fn fn_00854fe0(e: &mut Engine, this: Ptr<ChangeData>, flags: u32) -> Ptr<ChangeData> {
-    fn_00854e10(e, this);
+    e.call(0x0085_4e10, &engine_core::args![this]);
     if flags & 1 != 0 {
         delete(e, this.addr());
     }
@@ -1588,7 +1591,7 @@ pub fn fn_00855010(
     }
     let change_data: Ptr<ChangeData> = Ptr::new(e.mem.u32(cell));
     e.mem.free(cell);
-    fn_00854e40(e, change_data, flags);
+    e.call(0x0085_4e40, &engine_core::args![change_data, flags]);
     change_data
 }
 
@@ -1606,7 +1609,7 @@ pub fn fn_00855100(e: &mut Engine, this: Ptr<ChangesMap>, key: u32) -> Ptr<Chang
 /// The `ChangeData` of `form` (looked up by the form's key), or null.
 pub fn fn_00855130(e: &mut Engine, this: Ptr<ChangesMap>, form: Ptr) -> Ptr<ChangeData> {
     let key = form_key(e, form);
-    fn_00855100(e, this, key)
+    e.call(0x0085_5100, &engine_core::args![this, key]).ptr()
 }
 
 // Translated from 00855150 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1617,16 +1620,16 @@ pub fn fn_00855150(e: &mut Engine, this: Ptr<ChangesMap>, form: Ptr, flags: u32)
     if singleton_unavailable(e) {
         return false;
     }
-    let change_data = fn_00855130(e, this, form);
+    let change_data: Ptr = e.call(0x0085_5130, &engine_core::args![this, form]).ptr();
     if change_data.is_null() {
         return false;
     }
-    fn_00854e70(e, change_data, flags);
+    e.call(0x0085_4e70, &engine_core::args![change_data, flags]);
     if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, change_data)) == 0 {
         let key = form_key(e, form);
         e.call(MAP_REMOVE_AT, &args![this, key]);
         if !change_data.is_null() {
-            fn_00854fe0(e, change_data, 1);
+            e.call(0x0085_4fe0, &engine_core::args![change_data, 1u32]);
         }
     }
     true
@@ -1636,7 +1639,8 @@ pub fn fn_00855150(e: &mut Engine, this: Ptr<ChangesMap>, form: Ptr, flags: u32)
 /// `fn_00855220` for the key of `form`.
 pub fn fn_008551f0(e: &mut Engine, this: Ptr<ChangesMap>, form: Ptr, force: u8) -> bool {
     let key = form_key(e, form);
-    fn_00855220(e, this, key, force)
+    e.call(0x0085_5220, &engine_core::args![this, key, force])
+        .bool()
 }
 
 // Translated from 00855220 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1646,14 +1650,14 @@ pub fn fn_00855220(e: &mut Engine, this: Ptr<ChangesMap>, key: u32, force: u8) -
     if singleton_unavailable(e) {
         return false;
     }
-    let change_data = fn_00855100(e, this, key);
+    let change_data = e.inline_helper().call(0x0085_5100, &args![this, key]).ptr();
     if change_data.is_null() {
         return false;
     }
     if e.get(change_data, ChangeData::pBuffer).is_null() || force != 0 {
         e.call(MAP_REMOVE_AT, &args![this, key]);
         if !change_data.is_null() {
-            fn_00854fe0(e, change_data, 1);
+            e.call(0x0085_4fe0, &engine_core::args![change_data, 1u32]);
         }
     }
     true
@@ -1678,7 +1682,7 @@ pub fn interior_cell_new_references_map_scalar_deleting_destructor(
     this: Ptr<InteriorCellNewReferencesMap>,
     flags: u32,
 ) -> Ptr<InteriorCellNewReferencesMap> {
-    fn_00855310(e, this);
+    e.call(0x0085_5310, &engine_core::args![this]);
     if flags & 1 != 0 {
         delete(e, this.addr());
     }
@@ -1718,7 +1722,7 @@ pub fn exterior_cell_new_references_map_scalar_deleting_destructor(
     this: Ptr<ExteriorCellNewReferencesMap>,
     flags: u32,
 ) -> Ptr<ExteriorCellNewReferencesMap> {
-    fn_00855440(e, this);
+    e.call(0x0085_5440, &engine_core::args![this]);
     if flags & 1 != 0 {
         delete(e, this.addr());
     }
@@ -1764,7 +1768,7 @@ pub fn numeric_id_buffer_map_scalar_deleting_destructor(
     this: Ptr<NumericIDBufferMap>,
     flags: u32,
 ) -> Ptr<NumericIDBufferMap> {
-    fn_008555b0(e, this);
+    e.call(0x0085_55b0, &engine_core::args![this]);
     if flags & 1 != 0 {
         delete(e, this.addr());
     }
@@ -2007,7 +2011,7 @@ pub fn save_stats_print_stats(e: &mut Engine, this: Ptr<SaveStats>, path: Ptr) {
         return;
     }
 
-    fn_008562c0(e, Ptr::new(total));
+    e.call(0x0085_62c0, &engine_core::args![Ptr::<()>::new(total)]);
     e.call(
         FORMAT,
         &args![
@@ -2022,7 +2026,9 @@ pub fn save_stats_print_stats(e: &mut Engine, this: Ptr<SaveStats>, path: Ptr) {
             0x0108_0428u32
         ],
     );
-    fn_00856300(e, this.cast(), Ptr::new(file), Ptr::new(line));
+    e.inline_helper()
+        .call(0x0085_6300, &args![this, file, line])
+        .bool();
 
     let stats_map = e.get(this, SaveStats::pStatsMap);
     let first = e.call(MAP_FIRST_POSITION, &args![stats_map]).u32();
@@ -2045,8 +2051,10 @@ pub fn save_stats_print_stats(e: &mut Engine, this: Ptr<SaveStats>, path: Ptr) {
             e.call(FORMAT, &args![type_name, 10u32, 0x0101_9f08u32, name]);
         }
         e.call(FORMAT, &args![line, 0x208u32, 0x0108_03e4u32, type_name]);
-        fn_00856300(e, this.cast(), Ptr::new(file), Ptr::new(line));
-        fn_008562c0(e, Ptr::new(type_stats));
+        e.inline_helper()
+            .call(0x0085_6300, &args![this, file, line])
+            .bool();
+        e.call(0x0085_62c0, &engine_core::args![Ptr::<()>::new(type_stats)]);
 
         let mut node = list;
         while node != 0 {
@@ -2123,7 +2131,9 @@ pub fn save_stats_print_stats(e: &mut Engine, this: Ptr<SaveStats>, path: Ptr) {
                         changes
                     ],
                 );
-                fn_00856300(e, this.cast(), Ptr::new(file), Ptr::new(line));
+                e.inline_helper()
+                    .call(0x0085_6300, &args![this, file, line])
+                    .bool();
             }
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
         }
@@ -2151,7 +2161,9 @@ pub fn save_stats_print_stats(e: &mut Engine, this: Ptr<SaveStats>, path: Ptr) {
                 average
             ],
         );
-        fn_00856300(e, this.cast(), Ptr::new(file), Ptr::new(line));
+        e.inline_helper()
+            .call(0x0085_6300, &args![this, file, line])
+            .bool();
 
         let grand: Ptr<Stats> = Ptr::new(total);
         if max_size > e.get(grand, Stats::iMaxSize) {
@@ -2170,7 +2182,9 @@ pub fn save_stats_print_stats(e: &mut Engine, this: Ptr<SaveStats>, path: Ptr) {
         e.set(grand, Stats::iNum, grand_count.wrapping_add(count));
     }
 
-    fn_00856300(e, this.cast(), Ptr::new(file), Ptr::new(0x0108_05c4));
+    e.inline_helper()
+        .call(0x0085_6300, &args![this, file, 0x0108_05c4])
+        .bool();
     let mut node = e.get(this, SaveStats::pExtraStats).addr();
     while node != 0 {
         let item_slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
@@ -2182,7 +2196,9 @@ pub fn save_stats_print_stats(e: &mut Engine, this: Ptr<SaveStats>, path: Ptr) {
                 FORMAT,
                 &args![line, 0x208u32, 0x0108_0254u32, size, description],
             );
-            fn_00856300(e, this.cast(), Ptr::new(file), Ptr::new(line));
+            e.inline_helper()
+                .call(0x0085_6300, &args![this, file, line])
+                .bool();
             let grand: Ptr<Stats> = Ptr::new(total);
             let grand_size = e.get(grand, Stats::iTotalSize);
             e.set(
@@ -2211,7 +2227,9 @@ pub fn save_stats_print_stats(e: &mut Engine, this: Ptr<SaveStats>, path: Ptr) {
             average
         ],
     );
-    fn_00856300(e, this.cast(), Ptr::new(file), Ptr::new(line));
+    e.inline_helper()
+        .call(0x0085_6300, &args![this, file, line])
+        .bool();
     e.call(FILE_OBJECT_DESTRUCT, &args![file]);
     e.mem.free(frame);
 }
@@ -2260,7 +2278,7 @@ pub fn tes_save_load_game_remove_changes(
 ) {
     if !e.call(FORM_IS_DELETED, &args![form]).bool() {
         let changes = e.get(this, TESSaveLoadGame::m_pChanges);
-        fn_008551f0(e, changes, form, force);
+        e.call(0x0085_51f0, &engine_core::args![changes, form, force]);
     }
 }
 
@@ -2319,7 +2337,8 @@ pub fn fn_00856ca0(
     if collect_stats {
         let block = e.call(OPERATOR_NEW, &args![8u32]).u32();
         let stats = if block != 0 {
-            fn_00855660(e, Ptr::new(block))
+            e.call(0x0085_5660, &engine_core::args![Ptr::<()>::new(block)])
+                .ptr()
         } else {
             Ptr::NULL
         };
@@ -2392,7 +2411,7 @@ pub fn fn_00856ca0(
             e.call(WRITE_BYTES, &args![singleton, stream, header, 10u32]);
             let count = e.mem.u32(frame + COUNT);
             e.mem.set_u32(frame + COUNT, count.wrapping_add(1));
-            fn_00857230(e, this, header.cast());
+            e.call(0x0085_7230, &engine_core::args![this, header.cast::<()>()]);
             let mut size = e.vcall(form, FORM_GET_CHANGES_SIZE, &args![flags]).u16();
             let initial = e
                 .call(GET_INITIAL_DATA_SAVE_SIZE, &args![this, form, flags])
@@ -2407,7 +2426,7 @@ pub fn fn_00856ca0(
                 e.call(WRITE_FILE, &args![this, stream, save_buffer, size as u32]);
                 e.call(FREE_BUFFER, &args![this, save_buffer]);
             }
-            fn_00857230(e, this, Ptr::NULL);
+            e.call(0x0085_7230, &engine_core::args![this, Ptr::<()>::NULL]);
             let stats = e.get(this, TESSaveLoadGame::m_pSaveLoadStats);
             if !stats.is_null() {
                 fn_00855970(e, stats, header, size);
@@ -2443,12 +2462,12 @@ pub fn fn_00856ca0(
         save_stats_print_stats(e, stats, Ptr::new(stream_name));
         let stats = e.get(this, TESSaveLoadGame::m_pSaveLoadStats);
         if !stats.is_null() {
-            fn_00857250(e, stats, 1);
+            e.call(0x0085_7250, &engine_core::args![stats, 1u32]);
         }
         e.set(this, TESSaveLoadGame::m_pSaveLoadStats, Ptr::NULL);
     }
     if !game_unavailable(e, this) {
-        fn_00857210(e, stream);
+        e.call(0x0085_7210, &engine_core::args![stream]);
         e.call(SAVE_CLOSE_A, &args![this, stream]);
         e.call(SAVE_CLOSE_B, &args![this, stream, 0u32]);
     }
@@ -2473,7 +2492,7 @@ pub fn fn_00857230(e: &mut Engine, this: Ptr<TESSaveLoadGame>, header: Ptr) {
 /// `SaveStats` scalar deleting destructor: runs `fn_00855730`, frees the
 /// object when bit 0 of `flags` is set.
 pub fn fn_00857250(e: &mut Engine, this: Ptr<SaveStats>, flags: u32) -> Ptr<SaveStats> {
-    fn_00855730(e, this);
+    e.call(0x0085_5730, &engine_core::args![this]);
     if flags & 1 != 0 {
         delete(e, this.addr());
     }
@@ -2538,7 +2557,10 @@ pub fn fn_00857320(e: &mut Engine, this: Ptr<MovedReferenceData>) -> Ptr<MovedRe
         0x0068_15c0,
         leaf::same_word(e, this.byte_add(4))
     );
-    fn_008572f0(e, Ptr::new(this.addr() + 0x10));
+    e.call(
+        0x0085_72f0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x10)],
+    );
     this
 }
 
@@ -2668,7 +2690,8 @@ pub fn fn_00857370(
                         e.mem.set_u8(tail, 0);
                     }
                 }
-                fn_00857950(e, this, file, Ptr::NULL);
+                e.inline_helper()
+                    .call(0x0085_7950, &args![this, file, 0u32]);
                 let opens_default_name = e
                     .call(STRNICMP, &args![trimmed, SAVE_NAME_PREFIX, 5u32])
                     .i32()
@@ -2754,13 +2777,17 @@ pub fn fn_00857950(e: &mut Engine, this: Ptr<TESSaveLoadGame>, file: Ptr, name: 
     if file.is_null() {
         return;
     }
-    let mut stream = fn_00857370(e, this, file, name, 3);
+    let mut stream = e
+        .inline_helper()
+        .call(0x0085_7370, &args![this, file, name, 3u32])
+        .ptr::<()>();
     if stream.is_null() {
         stream = file;
     }
     let path = e.vcall(stream.addr(), FILE_GET_NAME, &args![]).u32();
     e.call(FILE_DELETE, &args![path]);
-    fn_008578b0(e, this, stream, 3);
+    e.inline_helper()
+        .call(0x0085_78b0, &args![this, stream, 3u32]);
 }
 
 // Translated from 008579b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2769,7 +2796,7 @@ pub fn fn_00857950(e: &mut Engine, this: Ptr<TESSaveLoadGame>, file: Ptr, name: 
 pub fn fn_008579b0(e: &mut Engine, this: Ptr<TESSaveLoadGame>, data: Ptr, size: u32) {
     let buffer = e.get(this, TESSaveLoadGame::m_pBuffer);
     e.call(MEMCPY, &args![buffer, data, size]);
-    fn_00857bd0(e, this, size);
+    e.call(0x0085_7bd0, &engine_core::args![this, size]);
 }
 
 // Translated from 008579e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2778,7 +2805,7 @@ pub fn fn_008579b0(e: &mut Engine, this: Ptr<TESSaveLoadGame>, data: Ptr, size: 
 pub fn fn_008579e0(e: &mut Engine, this: Ptr<TESSaveLoadGame>, data: Ptr, size: u32) {
     let buffer = e.get(this, TESSaveLoadGame::m_pBuffer);
     e.call(MEMCPY, &args![data, buffer, size]);
-    fn_00857bd0(e, this, size);
+    e.call(0x0085_7bd0, &engine_core::args![this, size]);
 }
 
 // Translated from 00857a10 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2803,7 +2830,7 @@ pub fn tes_save_load_game_save_numeric_id(
         e.mem.set_u32(cell, value);
         let buffer = e.get(this, TESSaveLoadGame::m_pBuffer);
         e.call(MEMCPY, &args![buffer, cell, 4u32]);
-        fn_00857bd0(e, this, 4);
+        e.call(0x0085_7bd0, &engine_core::args![this, 4u32]);
     }
     e.mem.free(cell);
 }
@@ -2834,7 +2861,7 @@ pub fn tes_save_load_game_load_numeric_id(
             e.mem.set_u32(slot, resolved);
         }
     }
-    fn_00857bd0(e, this, size);
+    e.call(0x0085_7bd0, &engine_core::args![this, size]);
     unresolved
 }
 
@@ -3064,7 +3091,10 @@ pub fn fn_00857d10(e: &mut Engine, this: Ptr, reference: Ptr, teleport: bool) ->
 pub(crate) fn put_bytes(e: &mut Engine, game: Ptr<TESSaveLoadGame>, file: Ptr, bytes: &[u8]) {
     let cell = e.mem.alloc(bytes.len() as u32);
     e.mem.write(cell, bytes);
-    fn_00857b50(e, game, file, Ptr::new(cell), bytes.len() as u32);
+    e.call(
+        0x0085_7b50,
+        &engine_core::args![game, file, Ptr::<()>::new(cell), bytes.len() as u32],
+    );
     e.mem.free(cell);
 }
 
@@ -3084,12 +3114,16 @@ pub(crate) fn save_sized_block(
     if size != 0 {
         let stats = e.get(game, TESSaveLoadGame::m_pSaveLoadStats);
         if !stats.is_null() {
-            save_stats_add_extra_stat(e, stats, size as u32, Ptr::new(label));
+            e.inline_helper()
+                .call(0x0085_58a0, &args![stats, size as u32, label]);
         }
         let buffer = tes_save_load_game_create_buffer(e, game, size as u32);
         fill(e);
-        tes_save_load_game_write_file(e, game, file, buffer, size as u32);
-        fn_00858700(e, game, buffer);
+        e.call(
+            0x0085_86a0,
+            &engine_core::args![game, file, buffer, size as u32],
+        );
+        e.call(0x0085_8700, &engine_core::args![game, buffer]);
     }
 }
 
@@ -3189,7 +3223,10 @@ pub fn tes_save_load_game_save_globals(e: &mut Engine, this: Ptr<TESSaveLoadGame
     let buffer = tes_save_load_game_create_buffer(e, this, size as u32);
     let cell = e.mem.alloc(8);
     e.mem.set_u16(cell, count);
-    fn_008579b0(e, this, Ptr::new(cell), 2);
+    e.call(
+        0x0085_79b0,
+        &engine_core::args![this, Ptr::<()>::new(cell), 2u32],
+    );
     while node != 0 {
         let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let variable = e.mem.u32(slot);
@@ -3197,18 +3234,27 @@ pub fn tes_save_load_game_save_globals(e: &mut Engine, this: Ptr<TESSaveLoadGame
             let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, variable));
             let value = e.call(GLOBAL_VALUE, &args![variable]).f32();
             e.mem.set_u32(cell, id);
-            tes_save_load_game_save_numeric_id(e, this, Ptr::new(cell), 4);
+            e.inline_helper().call(0x0085_7a10, &args![this, cell, 4]);
             e.mem.set_f32(cell + 4, value);
-            fn_008579b0(e, this, Ptr::new(cell + 4), 4);
+            e.call(
+                0x0085_79b0,
+                &engine_core::args![this, Ptr::<()>::new(cell + 4), 4u32],
+            );
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
     e.mem.free(cell);
-    tes_save_load_game_write_file(e, this, file, buffer, size as u32);
-    fn_00858700(e, this, buffer);
+    e.call(
+        0x0085_86a0,
+        &engine_core::args![this, file, buffer, size as u32],
+    );
+    e.call(0x0085_8700, &engine_core::args![this, buffer]);
     let stats = e.get(this, TESSaveLoadGame::m_pSaveLoadStats);
     if !stats.is_null() {
-        save_stats_add_extra_stat(e, stats, size as u32, Ptr::new(LABEL_GLOBAL_VARIABLES));
+        e.inline_helper().call(
+            0x0085_58a0,
+            &args![stats, size as u32, LABEL_GLOBAL_VARIABLES],
+        );
     }
 }
 
@@ -3222,12 +3268,13 @@ pub fn tes_save_load_game_save_final_data(e: &mut Engine, this: Ptr<TESSaveLoadG
     if size != 0 {
         let stats = e.get(this, TESSaveLoadGame::m_pSaveLoadStats);
         if !stats.is_null() {
-            save_stats_add_extra_stat(e, stats, size, Ptr::new(LABEL_TEMP_EFFECTS));
+            e.inline_helper()
+                .call(0x0085_58a0, &args![stats, size, LABEL_TEMP_EFFECTS]);
         }
         let buffer = tes_save_load_game_create_buffer(e, this, size);
         e.call(TEMP_EFFECTS_SAVE, &args![PROCESS_LISTS]);
-        tes_save_load_game_write_file(e, this, file, buffer, size);
-        fn_00858700(e, this, buffer);
+        e.call(0x0085_86a0, &engine_core::args![this, file, buffer, size]);
+        e.call(0x0085_8700, &engine_core::args![this, buffer]);
     }
 }
 
@@ -3260,7 +3307,7 @@ pub fn tes_save_load_game_write_file(
     buffer: Ptr,
     size: u32,
 ) {
-    fn_00857b50(e, this, file, buffer, size);
+    e.call(0x0085_7b50, &engine_core::args![this, file, buffer, size]);
 }
 
 // Translated from 008586d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3272,7 +3319,11 @@ pub fn fn_008586d0(
     buffer: Ptr,
     size: u32,
 ) -> u32 {
-    fn_00857ba0(e, this.cast(), file, buffer, size)
+    e.call(
+        0x0085_7ba0,
+        &engine_core::args![this.cast::<()>(), file, buffer, size],
+    )
+    .u32()
 }
 
 // Translated from 00858700 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3308,7 +3359,9 @@ pub fn fn_00858730(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr) -> boo
         return false;
     }
     let changes = e.get(this, TESSaveLoadGame::m_pChanges);
-    let change_data = fn_00855130(e, changes, form);
+    let change_data: Ptr = e
+        .call(0x0085_5130, &engine_core::args![changes, form])
+        .ptr();
     if change_data.is_null() {
         return false;
     }
@@ -3320,7 +3373,10 @@ pub fn fn_00858730(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr) -> boo
     e.set(this, TESSaveLoadGame::m_pBuffer, Ptr::new(buffer));
     let frame = e.mem.alloc(FRAME);
     let game = game_singleton(e);
-    fn_008579e0(e, game, Ptr::new(frame + SOURCE), 4);
+    e.call(
+        0x0085_79e0,
+        &engine_core::args![game, Ptr::<()>::new(frame + SOURCE), 4u32],
+    );
     let saved_type = e.mem.u8(frame + SOURCE + 2);
     let form_type = e.call(FORM_TYPE, &args![form]).u32();
     if form_type != saved_type as u32 {
@@ -3338,7 +3394,7 @@ pub fn fn_00858730(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr) -> boo
             ],
         );
         let changes = e.get(this, TESSaveLoadGame::m_pChanges);
-        fn_008551f0(e, changes, form, 1);
+        e.call(0x0085_51f0, &engine_core::args![changes, form, 1u8]);
         e.set(this, TESSaveLoadGame::m_pBuffer, Ptr::NULL);
         e.call(SECTION_LEAVE, &args![LOAD_SECTION]);
         e.mem.free(frame);
@@ -3347,12 +3403,18 @@ pub fn fn_00858730(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr) -> boo
 
     let size = e.mem.u16(frame + SOURCE) as u32;
     let flags = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, change_data));
-    let flags = tes_save_load_game_check_new_reference(e, this.cast(), form, flags);
+    let flags = e
+        .inline_helper()
+        .call(0x0085_9120, &args![this, form, flags])
+        .u32();
     let version = e.mem.u8(frame + SOURCE + 3);
     e.call(SET_LOAD_VERSION, &args![this, version as u32]);
     let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, form));
     let header: Ptr<LoadFormHeader> = Ptr::new(frame + HEADER);
-    fn_00858aa0(e, header, Ptr::new(frame + SOURCE), id, flags);
+    e.call(
+        0x0085_8aa0,
+        &engine_core::args![header, Ptr::<()>::new(frame + SOURCE), id, flags],
+    );
     e.call(SET_LOADING_HEADER, &args![this, header]);
     let was_set = game_unavailable(e, this);
     e.call(SET_LOADING_STATE, &args![this, 1u32]);
@@ -3375,7 +3437,11 @@ pub fn fn_00858730(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr) -> boo
     }
     let block = e.call(OPERATOR_NEW, &args![0x10u32]).u32();
     let record = if block != 0 {
-        fn_00857280(e, Ptr::new(block), form, flags, 0, version).addr()
+        e.call(
+            0x0085_7280,
+            &engine_core::args![Ptr::<()>::new(block), form, flags, 0u32, version],
+        )
+        .u32()
     } else {
         0
     };
@@ -3385,12 +3451,17 @@ pub fn fn_00858730(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr) -> boo
     // The game also computes how far the buffer pointer is past the form's
     // data (`m_pBuffer - (buffer + 4 + size)`) and does not use it.
     let _ = size;
-    fn_00858700(e, this, Ptr::new(buffer));
+    e.call(
+        0x0085_8700,
+        &engine_core::args![this, Ptr::<()>::new(buffer)],
+    );
     e.call(CHANGE_DATA_SET_BUFFER, &args![change_data, 0u32]);
     let queued = e.get(this, TESSaveLoadGame::m_iQueuedRemoveChanges);
     if queued != 0 {
         let changes = e.get(this, TESSaveLoadGame::m_pChanges);
-        fn_00855150(e, changes, form, queued);
+        e.inline_helper()
+            .call(0x0085_5150, &args![changes, form, queued])
+            .bool();
         e.set(this, TESSaveLoadGame::m_iQueuedRemoveChanges, 0);
     }
     e.call(SECTION_LEAVE, &args![LOAD_SECTION]);
@@ -3506,7 +3577,8 @@ pub fn fn_00858af0(
             let actor = e.mem.u32(slot);
             e.call(ACTOR_INIT_PACKAGE_LOCATIONS, &args![actor, 0u32]);
             let changes = e.get(this, TESSaveLoadGame::m_pChanges);
-            fn_00855010(e, changes, Ptr::new(actor), 2);
+            e.inline_helper()
+                .call(0x0085_5010, &args![changes, actor, 2]);
             if e.call(REF_GET_PARENT_CELL, &args![actor]).u32() == 0
                 && e.call(REF_GET_WORLDSPACE, &args![actor]).u32() == 0
             {
@@ -3725,7 +3797,10 @@ pub fn tes_save_load_game_check_flags(
     form: Ptr,
     flags: u32,
 ) -> u32 {
-    let mut flags = tes_save_load_game_check_new_reference(e, this.cast(), form, flags);
+    let mut flags = e
+        .inline_helper()
+        .call(0x0085_9120, &args![this, form, flags])
+        .u32();
     let reference = dynamic_cast(e, form.addr(), RTTI_FORM, RTTI_REFERENCE);
     let cell = dynamic_cast(e, form.addr(), RTTI_FORM, RTTI_CELL);
     if cell != 0 {
@@ -3856,7 +3931,10 @@ pub fn fn_00859690(e: &mut Engine, this: Ptr<TESSaveLoadGame>, cell: Ptr) -> boo
     if !game_unavailable(e, this) {
         return false;
     }
-    let mut result = fn_00858730(e, this, cell);
+    let mut result = e
+        .inline_helper()
+        .call(0x0085_8730, &args![this, cell])
+        .bool();
     let out = e.mem.alloc(4);
     if e.call(CELL_IS_INTERIOR, &args![cell]).bool() {
         let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, cell));
@@ -3871,7 +3949,7 @@ pub fn fn_00859690(e: &mut Engine, this: Ptr<TESSaveLoadGame>, cell: Ptr) -> boo
             let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
             let id = e.mem.u32(slot);
             if id != 0 {
-                fn_008598d0(e, this, id);
+                e.call(0x0085_98d0, &engine_core::args![this, id]);
                 result = true;
             }
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
@@ -3900,7 +3978,7 @@ pub fn fn_00859690(e: &mut Engine, this: Ptr<TESSaveLoadGame>, cell: Ptr) -> boo
             e.mem.set_u32(item_slot, item);
             if item != 0 && cell_x == e.mem.i32(item + 4) && cell_y == e.mem.i32(item + 8) {
                 let form_id = e.mem.u32(item);
-                fn_008598d0(e, this, form_id);
+                e.call(0x0085_98d0, &engine_core::args![this, form_id]);
                 result = true;
                 if previous != 0 {
                     e.call(LIST_REMOVE, &args![previous, item_slot]);
@@ -3937,7 +4015,9 @@ pub fn fn_00859690(e: &mut Engine, this: Ptr<TESSaveLoadGame>, cell: Ptr) -> boo
 /// follows them is not reachable and is not translated).
 pub fn fn_008598d0(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form_id: u32) {
     let changes = e.get(this, TESSaveLoadGame::m_pChanges);
-    let change_data = fn_00855100(e, changes, form_id);
+    let change_data: Ptr = e
+        .call(0x0085_5100, &engine_core::args![changes, form_id])
+        .ptr();
     if !change_data.is_null() {
         typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, change_data));
         e.call(LOG_ERROR, &args![MSG_CELL_REFERENCE_NO_FLAG]);
@@ -3985,7 +4065,7 @@ pub fn fn_00859a90(
             && (kind == 0 || kind == 3)
             && typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference)) == bound;
         if !keep {
-            tes_save_load_game_delete_form(e, this, Ptr::new(form));
+            e.call(0x0085_a2e0, &engine_core::args![this, Ptr::<()>::new(form)]);
             form = 0;
         }
     }
@@ -4171,7 +4251,7 @@ pub(crate) fn load_from_file(e: &mut Engine, file: u32) -> u32 {
 /// slot `0x128`) after `fn_0085a290` has dealt with an existing form of that
 /// id. Returns the new form.
 pub fn fn_0085a240(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form_id: u32, form_type: u8) -> Ptr {
-    fn_0085a290(e, this, form_id);
+    e.call(0x0085_a290, &engine_core::args![this, form_id]);
     let form = e
         .call(CREATE_FORM_OF_TYPE, &args![form_type as u32])
         .ptr::<()>();
@@ -4186,10 +4266,10 @@ pub fn fn_0085a240(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form_id: u32, for
 pub fn fn_0085a290(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form_id: u32) {
     let form = e.call(LOOKUP_FORM, &args![form_id]).u32();
     if form != 0 {
-        tes_save_load_game_delete_form(e, this, Ptr::new(form));
+        e.call(0x0085_a2e0, &engine_core::args![this, Ptr::<()>::new(form)]);
     } else {
         let changes = e.get(this, TESSaveLoadGame::m_pChanges);
-        fn_00855220(e, changes, form_id, 1);
+        e.call(0x0085_5220, &engine_core::args![changes, form_id, 1u8]);
     }
 }
 
@@ -4205,7 +4285,7 @@ pub fn tes_save_load_game_delete_form(e: &mut Engine, this: Ptr<TESSaveLoadGame>
         e.call(LOG_ERROR, &args![MSG_DELETE_FORM_NOT_LOADING]);
     }
     let changes = e.get(this, TESSaveLoadGame::m_pChanges);
-    fn_008551f0(e, changes, form, 1);
+    e.call(0x0085_51f0, &engine_core::args![changes, form, 1u8]);
     let cell = dynamic_cast(e, form.addr(), RTTI_FORM, RTTI_CELL);
     if e.call(FORM_IS_DELETED, &args![form]).bool() || cell != 0 {
         let handler: u32 = e.global(DATA_HANDLER);
@@ -4215,7 +4295,7 @@ pub fn tes_save_load_game_delete_form(e: &mut Engine, this: Ptr<TESSaveLoadGame>
         e.vcall(form.addr(), FORM_SET_FORM_ID, &args![0u32, 1u32]);
         e.call(FN_00483C70, &args![form]);
         e.vcall(form.addr(), FORM_SET_EDITOR_ID, &args![EMPTY_STRING]);
-        tes_save_load_game_add_form_to_deferred_deletions_list(e, this, form);
+        e.call(0x0085_a3d0, &engine_core::args![this, form]);
     }
 }
 
@@ -4292,7 +4372,7 @@ pub fn tes_save_load_game_save_initial_data(
         return;
     }
     let record: Ptr<ReferenceData> = Ptr::new(e.mem.alloc(0x1C));
-    fn_008572f0(e, record);
+    e.call(0x0085_72f0, &engine_core::args![record]);
     let parent_cell = e.call(REF_GET_PARENT_CELL, &args![reference]).u32();
     let mut worldspace = 0u32;
     if parent_cell != 0 {
@@ -4341,7 +4421,10 @@ pub fn tes_save_load_game_save_initial_data(
     e.mem.write(record.addr() + 0x10, &words);
     if flags & 6 != 0 {
         let game = game_singleton(e);
-        fn_008579b0(e, game, record.cast(), 0x1C);
+        e.call(
+            0x0085_79b0,
+            &engine_core::args![game, record.cast::<()>(), 0x1Cu32],
+        );
     }
     e.mem.free(record.addr());
 }
@@ -4373,7 +4456,7 @@ pub fn fn_0085ac30(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr, flags:
             let singleton = game_singleton(e);
             e.call(CURRENT_VERSION, &args![singleton]);
             if e.call(CURRENT_VERSION, &args![singleton]).u8() < 0x5B {
-                fn_00857bd0(e, this, 2);
+                e.call(0x0085_7bd0, &engine_core::args![this, 2u32]);
             }
         }
         return;
@@ -4382,9 +4465,12 @@ pub fn fn_0085ac30(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr, flags:
         return;
     }
     let data = e.mem.alloc(0x1C);
-    fn_008572f0(e, Ptr::new(data));
+    e.call(0x0085_72f0, &engine_core::args![Ptr::<()>::new(data)]);
     let singleton = game_singleton(e);
-    fn_008579e0(e, singleton, Ptr::new(data), 0x1C);
+    e.call(
+        0x0085_79e0,
+        &engine_core::args![singleton, Ptr::<()>::new(data), 0x1Cu32],
+    );
     let location_id = e.mem.u32(data);
     let location_id = e.call(RESOLVE_NUMERIC_ID, &args![this, location_id]).u32();
     e.mem.set_u32(data, location_id);
@@ -4464,7 +4550,7 @@ pub fn fn_0085b170(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr) -> u32
             if entry != 0 && e.mem.u32(entry) != 0 {
                 let held = e.mem.u32(entry);
                 let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, held));
-                let mapped = fn_00857c70(e, this, id);
+                let mapped = e.inline_helper().call(0x0085_7c70, &args![this, id]).u32();
                 // The game shifts and adds: (hash << 6) + id + (hash << 16) - hash.
                 hash = hash
                     .wrapping_mul(ENTRY_HASH_MULTIPLIER)
@@ -4490,7 +4576,10 @@ pub fn tes_save_load_game_save_plugin_list(e: &mut Engine, this: Ptr<TESSaveLoad
     // The count at +0, the current name's length at +1.
     let cells = e.mem.alloc(2);
     e.mem.set_u8(cells, count);
-    fn_00857b50(e, this, file, Ptr::new(cells), 1);
+    e.call(
+        0x0085_7b50,
+        &engine_core::args![this, file, Ptr::<()>::new(cells), 1u32],
+    );
     for index in 0..count {
         let compiled = e
             .call(
@@ -4501,17 +4590,21 @@ pub fn tes_save_load_game_save_plugin_list(e: &mut Engine, this: Ptr<TESSaveLoad
         let name = e.call(COMPILED_FILE_NAME, &args![compiled]).u32();
         let length = e.call(STRLEN, &args![name]).u8();
         e.mem.set_u8(cells + 1, length);
-        fn_00857b50(e, this, file, Ptr::new(cells + 1), 1);
-        fn_00857b50(e, this, file, Ptr::new(name), length as u32);
+        e.call(
+            0x0085_7b50,
+            &engine_core::args![this, file, Ptr::<()>::new(cells + 1), 1u32],
+        );
+        e.call(
+            0x0085_7b50,
+            &engine_core::args![this, file, Ptr::<()>::new(name), length as u32],
+        );
     }
     let stats = e.get(this, TESSaveLoadGame::m_pSaveLoadStats);
     if !stats.is_null() {
         let end = e.call(FILE_POSITION, &args![file]).u32();
-        save_stats_add_extra_stat(
-            e,
-            stats,
-            end.wrapping_sub(start),
-            Ptr::new(LABEL_PLUGIN_LIST),
+        e.inline_helper().call(
+            0x0085_58a0,
+            &args![stats, end.wrapping_sub(start), LABEL_PLUGIN_LIST],
         );
     }
     e.mem.free(cells);
@@ -4891,7 +4984,11 @@ pub(crate) fn changes_reference_lines(
             );
         } else {
             let size = if form != 0 {
-                tes_save_load_game_get_initial_data_save_size(e, this, Ptr::new(form), 2) as u32
+                e.call(
+                    0x0085_a450,
+                    &engine_core::args![this, Ptr::<()>::new(form), 2u32],
+                )
+                .u16() as u32
             } else {
                 0
             };
@@ -4913,9 +5010,12 @@ pub(crate) fn changes_reference_lines(
             } else if flags & 2 != 0 {
                 changes_part_size(e, form, base, 4)
             } else {
-                let initial =
-                    tes_save_load_game_get_initial_data_save_size(e, this, Ptr::new(form), 4)
-                        as u32;
+                let initial = e
+                    .call(
+                        0x0085_a450,
+                        &engine_core::args![this, Ptr::<()>::new(form), 4u32],
+                    )
+                    .u16() as u32;
                 let part = e.vcall(form, FORM_GET_CHANGES_SIZE, &args![4u32]).u16() as u32;
                 initial.wrapping_add(part).wrapping_sub(base)
             };
@@ -5110,8 +5210,14 @@ pub fn fn_0085ef80(e: &mut Engine, _this: Ptr, size: u16) -> Ptr {
 /// Reads a block of `size` bytes from the current buffer into a new sized
 /// block (`fn_0085ef80`) and stores it in the pointer map under `key`.
 pub fn fn_0085efc0(e: &mut Engine, this: Ptr<TESSaveLoadGame>, map: Ptr, key: u32, size: u16) {
-    let block = fn_0085ef80(e, this.cast(), size);
-    fn_008579e0(e, this, block.byte_add(2), size as u32);
+    let block = e
+        .inline_helper()
+        .call(0x0085_ef80, &args![this, size])
+        .ptr::<()>();
+    e.call(
+        0x0085_79e0,
+        &engine_core::args![this, block.byte_add(2), size as u32],
+    );
     e.call(MAP_SET_AT, &args![map, key, block]);
 }
 
@@ -5128,7 +5234,8 @@ pub fn fn_0085f010(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr, size: 
     }
     e.mem.free(out);
     let map = e.get(this, TESSaveLoadGame::m_pAnimationMap);
-    fn_0085efc0(e, this, map, key, size);
+    e.inline_helper()
+        .call(0x0085_efc0, &args![this, map, key, size]);
 }
 
 // Translated from 0085f070 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5146,7 +5253,8 @@ pub fn fn_0085f070(e: &mut Engine, this: Ptr<TESSaveLoadGame>) {
             dynamic_cast(e, form, RTTI_FORM, RTTI_REFERENCE)
         };
         if reference != 0 && e.call(REF_GET_NODE, &args![reference]).u32() != 0 {
-            fn_0085f150(e, this, Ptr::new(reference), key, Ptr::new(block));
+            e.inline_helper()
+                .call(0x0085_f150, &args![this, reference, key, block]);
         }
         delete(e, block);
         let map = e.get(this, TESSaveLoadGame::m_pAnimationMap);
@@ -5196,7 +5304,10 @@ pub fn fn_0085f150(
     e.set(this, TESSaveLoadGame::m_pBuffer, buffer);
     let skipped = e.mem.alloc(4);
     let singleton = game_singleton(e);
-    fn_008579e0(e, singleton, Ptr::new(skipped), 2);
+    e.call(
+        0x0085_79e0,
+        &engine_core::args![singleton, Ptr::<()>::new(skipped), 2u32],
+    );
     e.mem.free(skipped);
     if animation != 0 {
         e.call(ANIMATION_LOAD, &args![animation, reference]);
@@ -5218,7 +5329,7 @@ pub fn fn_0085f150(
 pub fn fn_0085f2b0(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr, size: u16) {
     let key = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, form));
     let map = e.get(this, TESSaveLoadGame::m_pAttachedAnimationMap);
-    fn_0085efc0(e, this, map, key, size);
+    e.call(0x0085_efc0, &engine_core::args![this, map, key, size]);
 }
 
 // Translated from 0085f2e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5239,7 +5350,8 @@ pub fn fn_0085f2e0(e: &mut Engine, this: Ptr<TESSaveLoadGame>) {
                 e.call(MAP_REMOVE_AT, &args![map, key]);
                 return;
             }
-            fn_0085f3d0(e, this, Ptr::new(reference), Ptr::new(block));
+            e.inline_helper()
+                .call(0x0085_f3d0, &args![this, reference, block]);
         }
         delete(e, block);
         let map = e.get(this, TESSaveLoadGame::m_pAttachedAnimationMap);
@@ -5257,7 +5369,8 @@ pub(crate) fn requeue_changes(e: &mut Engine, this: Ptr<TESSaveLoadGame>, refere
     } else {
         new_changes
     };
-    fn_00855010(e, changes, Ptr::new(reference), 0);
+    e.inline_helper()
+        .call(0x0085_5010, &args![changes, reference, 0]);
 }
 
 // Translated from 0085f3d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5269,7 +5382,10 @@ pub fn fn_0085f3d0(e: &mut Engine, this: Ptr<TESSaveLoadGame>, reference: Ptr, b
     e.set(this, TESSaveLoadGame::m_pBuffer, buffer);
     let skipped = e.mem.alloc(4);
     let singleton = game_singleton(e);
-    fn_008579e0(e, singleton, Ptr::new(skipped), 2);
+    e.call(
+        0x0085_79e0,
+        &engine_core::args![singleton, Ptr::<()>::new(skipped), 2u32],
+    );
     e.mem.free(skipped);
     e.call(SET_LOADING_STATE, &args![reference, 0u32]);
     e.set(this, TESSaveLoadGame::m_pBuffer, saved);
@@ -5281,7 +5397,7 @@ pub fn fn_0085f3d0(e: &mut Engine, this: Ptr<TESSaveLoadGame>, reference: Ptr, b
 pub fn fn_0085f420(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr, size: u16) {
     let key = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, form));
     let map = e.get(this, TESSaveLoadGame::m_pCharControllerMap);
-    fn_0085efc0(e, this, map, key, size);
+    e.call(0x0085_efc0, &engine_core::args![this, map, key, size]);
 }
 
 // Translated from 0085f450 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5305,7 +5421,10 @@ pub fn fn_0085f450(e: &mut Engine, this: Ptr<TESSaveLoadGame>) {
                 e.set(this, TESSaveLoadGame::m_pBuffer, Ptr::new(block));
                 let skipped = e.mem.alloc(4);
                 let singleton = game_singleton(e);
-                fn_008579e0(e, singleton, Ptr::new(skipped), 2);
+                e.call(
+                    0x0085_79e0,
+                    &engine_core::args![singleton, Ptr::<()>::new(skipped), 2u32],
+                );
                 e.mem.free(skipped);
                 if e.vcall(process_object, PROCESS_SLOT_28C, &args![]).u32() != 0 {
                     e.call(LOAD_CHAR_CONTROLLER, &args![process_object, mobile]);
@@ -5336,7 +5455,7 @@ pub fn fn_0085f450(e: &mut Engine, this: Ptr<TESSaveLoadGame>) {
 pub fn fn_0085f5a0(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr, size: u16) {
     let key = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, form));
     let map = e.get(this, TESSaveLoadGame::m_pHavokDataMap);
-    fn_0085efc0(e, this, map, key, size);
+    e.call(0x0085_efc0, &engine_core::args![this, map, key, size]);
 }
 
 // Translated from 0085f5d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5356,7 +5475,8 @@ pub fn fn_0085f5d0(e: &mut Engine, this: Ptr<TESSaveLoadGame>) {
                 e.call(MAP_REMOVE_AT, &args![map, key]);
                 return;
             }
-            fn_0085f6c0(e, this, Ptr::new(reference), Ptr::new(block));
+            e.inline_helper()
+                .call(0x0085_f6c0, &args![this, reference, block]);
         }
         delete(e, block);
         let map = e.get(this, TESSaveLoadGame::m_pHavokDataMap);
@@ -5373,7 +5493,10 @@ pub fn fn_0085f6c0(e: &mut Engine, this: Ptr<TESSaveLoadGame>, reference: Ptr, b
     e.set(this, TESSaveLoadGame::m_pBuffer, buffer);
     let value = e.mem.alloc(4);
     let singleton = game_singleton(e);
-    fn_008579e0(e, singleton, Ptr::new(value), 2);
+    e.call(
+        0x0085_79e0,
+        &engine_core::args![singleton, Ptr::<()>::new(value), 2u32],
+    );
     let value_read = e.mem.u16(value) as u32;
     e.mem.free(value);
     e.call(REFERENCE_APPLY_HAVOK_BLOCK, &args![reference, value_read]);
@@ -5398,7 +5521,7 @@ pub fn fn_0085f710(e: &mut Engine, this: Ptr<TESSaveLoadGame>, form: Ptr) {
 /// 12-byte object (`0043d410(object, 0.0, 0, 0)`, `00a59c60(node, object)`),
 /// and the projectile is finished (`008cd210`). Then the list is emptied.
 pub fn fn_0085f750(e: &mut Engine, this: Ptr<TESSaveLoadGame>) {
-    let list = this.addr() + 0x68;
+    let list = this.addr().wrapping_add(0x68);
     let mut node = list;
     while node != 0 {
         let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
@@ -5406,7 +5529,9 @@ pub fn fn_0085f750(e: &mut Engine, this: Ptr<TESSaveLoadGame>) {
         if item != 0 {
             let arrow = dynamic_cast(e, item, RTTI_FORM, RTTI_ARROW_PROJECTILE);
             if arrow != 0 {
-                let target = fn_0085f810(e, Ptr::new(arrow));
+                let target = e
+                    .call(0x0085_f810, &engine_core::args![Ptr::<()>::new(arrow)])
+                    .u32();
                 if target != 0 {
                     let scene_node = e.call(REF_GET_NODE, &args![target]).u32();
                     if scene_node != 0 {
@@ -5447,9 +5572,9 @@ pub fn fn_0085f850(e: &mut Engine, this: Ptr<TESSaveLoadGame>, settle: bool) {
     if !game_unavailable(e, this) {
         return;
     }
-    fn_0085f070(e, this);
-    fn_0085f2e0(e, this);
-    fn_0085f450(e, this);
+    e.call(0x0085_f070, &engine_core::args![this]);
+    e.call(0x0085_f2e0, &engine_core::args![this]);
+    e.call(0x0085_f450, &engine_core::args![this]);
     if settle {
         e.call(
             PROCESS_LISTS_FN_00978420,
@@ -5466,8 +5591,8 @@ pub fn fn_0085f850(e: &mut Engine, this: Ptr<TESSaveLoadGame>, settle: bool) {
             }
         }
     }
-    fn_0085f5d0(e, this);
-    fn_0085f750(e, this);
+    e.call(0x0085_f5d0, &engine_core::args![this]);
+    e.call(0x0085_f750, &engine_core::args![this]);
 }
 
 // Translated from 0085f900 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5520,7 +5645,9 @@ pub fn fn_0085f900(e: &mut Engine, this: Ptr<TESSaveLoadGame>) {
                 );
                 let block = e.call(OPERATOR_NEW, &args![SAVE_GAME_FILE_SIZE]).u32();
                 let file = if block != 0 {
-                    fn_0085fb40(e, Ptr::new(block), Ptr::new(path), 0, 0x20000).addr()
+                    e.inline_helper()
+                        .call(0x0085_fb40, &args![block, path, 0u32, 0x20000u32])
+                        .u32()
                 } else {
                     0
                 };
@@ -5565,7 +5692,7 @@ pub fn fn_0085fb40(
 /// `BSFile` destructor (`fn_0085fbb0`), then the memory when bit 0 of
 /// `flags` is set.
 pub fn fn_0085fb80(e: &mut Engine, this: Ptr<SaveGameFile>, flags: u32) -> Ptr<SaveGameFile> {
-    fn_0085fbb0(e, this);
+    e.call(0x0085_fbb0, &engine_core::args![this]);
     if flags & 1 != 0 {
         delete(e, this.addr());
     }
@@ -5627,9 +5754,14 @@ pub fn fn_0085fc90(e: &mut Engine, a: Ptr<SaveGameFile>, b: Ptr<SaveGameFile>) -
 pub(crate) fn save_file_time(e: &mut Engine, file: Ptr<SaveGameFile>) -> (u32, u32) {
     let time = e.mem.alloc(8);
     e.call(MEMSET, &args![time, 0u32, 8u32]);
-    if fn_0085feb0(e, file) != 0 {
+    if e.call(0x0085_feb0, &engine_core::args![file]).u8() != 0 {
         let scratch = e.mem.alloc(8);
-        let remembered = fn_0085fe50(e, file, Ptr::new(scratch));
+        let remembered: Ptr = e
+            .call(
+                0x0085_fe50,
+                &engine_core::args![file, Ptr::<()>::new(scratch)],
+            )
+            .ptr();
         e.mem.set_u32(time, e.mem.u32(remembered.addr()));
         e.mem.set_u32(time + 4, e.mem.u32(remembered.addr() + 4));
         e.mem.free(scratch);
@@ -5649,7 +5781,7 @@ pub(crate) fn save_file_time(e: &mut Engine, file: Ptr<SaveGameFile>) -> (u32, u
         }
         e.call(FIND_CLOSE_IMPORT, &args![handle]);
         let (low, high) = (e.mem.u32(time), e.mem.u32(time + 4));
-        fn_0085fe80(e, file, low, high);
+        e.inline_helper().call(0x0085_fe80, &args![file, low, high]);
         e.mem.free(find_data);
     }
     let result = (e.mem.u32(time), e.mem.u32(time + 4));
@@ -5828,7 +5960,7 @@ pub fn fn_008600b0(
             e.mem.set_u32(height_out.addr(), 0);
         }
         if file_is_open == 0 {
-            fn_008578b0(e, this, opened, 2);
+            e.inline_helper().call(0x0085_78b0, &args![this, opened, 2]);
         }
         return 0;
     }
@@ -5909,7 +6041,7 @@ pub fn fn_008600b0(
     let mode: u32 = e.global(SEEK_MODE);
     e.vcall(opened.addr(), FILE_SEEK, &args![0u32, mode]);
     if file_is_open == 0 {
-        fn_008578b0(e, this, opened, 2);
+        e.inline_helper().call(0x0085_78b0, &args![this, opened, 2]);
     }
     e.mem.free(cells);
     result
@@ -5957,12 +6089,15 @@ pub fn tes_save_load_game_read_save_game_data_old(
 ) -> u32 {
     let scratch = e.mem.alloc(0x40);
     let buffer = tes_save_load_game_create_buffer(e, this, size);
-    fn_008586d0(e, this, file, buffer, size);
+    e.call(0x0085_86d0, &engine_core::args![this, file, buffer, size]);
     let singleton: Ptr<TESSaveLoadGame> = game_singleton(e);
     let version = |e: &mut Engine| e.call(CURRENT_VERSION, &args![singleton]).u8();
 
     if version(e) >= 0x38 {
-        fn_008579e0(e, this, Ptr::new(scratch), 4);
+        e.call(
+            0x0085_79e0,
+            &engine_core::args![this, Ptr::<()>::new(scratch), 4u32],
+        );
         if !value_out.is_null() {
             e.mem.set_u32(value_out.addr(), e.mem.u32(scratch));
         }
@@ -5970,40 +6105,61 @@ pub fn tes_save_load_game_read_save_game_data_old(
     if version(e) < 0x38 && !value_out.is_null() {
         e.mem.set_u32(value_out.addr(), 0);
     }
-    fn_008579e0(e, this, Ptr::new(scratch + 4), 1);
+    e.call(
+        0x0085_79e0,
+        &engine_core::args![this, Ptr::<()>::new(scratch + 4), 1u32],
+    );
     let name_length = e.mem.u8(scratch + 4) as u32;
     if !name_out.is_null() {
-        fn_008579e0(e, this, name_out, name_length);
+        e.call(
+            0x0085_79e0,
+            &engine_core::args![this, name_out, name_length],
+        );
     } else {
-        fn_00857bd0(e, this, name_length);
+        e.call(0x0085_7bd0, &engine_core::args![this, name_length]);
     }
     e.mem.set_u16(scratch + 8, 0);
     if version(e) >= 0x34 {
-        fn_008579e0(e, this, Ptr::new(scratch + 8), 2);
+        e.call(
+            0x0085_79e0,
+            &engine_core::args![this, Ptr::<()>::new(scratch + 8), 2u32],
+        );
     }
     if !save_number_out.is_null() {
         e.mem
             .set_u16(save_number_out.addr(), e.mem.u16(scratch + 8));
     }
-    fn_008579e0(e, this, Ptr::new(scratch + 4), 1);
+    e.call(
+        0x0085_79e0,
+        &engine_core::args![this, Ptr::<()>::new(scratch + 4), 1u32],
+    );
     let location_length = e.mem.u8(scratch + 4) as u32;
     if !location_out.is_null() {
         if location_length != 0 {
-            fn_008579e0(e, this, location_out, location_length);
+            e.call(
+                0x0085_79e0,
+                &engine_core::args![this, location_out, location_length],
+            );
         } else {
             let text = e.call(PATH_OBJECT_GET, &args![DEFAULT_LOCATION_TEXT]).u32();
             e.call(STRING_COPY, &args![location_out, 300u32, text]);
         }
     } else if location_length != 0 {
-        fn_00857bd0(e, this, location_length);
+        e.call(0x0085_7bd0, &engine_core::args![this, location_length]);
     }
-    fn_008579e0(e, this, Ptr::new(scratch + 0xC), 4);
+    e.call(
+        0x0085_79e0,
+        &engine_core::args![this, Ptr::<()>::new(scratch + 0xC), 4u32],
+    );
     if !level_out.is_null() {
         e.mem.set_f32(level_out.addr(), e.mem.f32(scratch + 0xC));
     }
     e.mem.set_u32(scratch + 0x10, 0);
     if version(e) >= 0x1D {
-        fn_008579e0(e, this, Ptr::new(scratch + 0x10), 4);
+        e.call(
+            0x0085_79e0,
+            &engine_core::args![this, Ptr::<()>::new(scratch + 0x10), 4u32],
+        );
     }
     if !play_time_out.is_null() {
         e.mem
@@ -6013,7 +6169,10 @@ pub fn tes_save_load_game_read_save_game_data_old(
     let date = scratch + 0x14;
     e.call(MEMSET, &args![date, 0u32, 0x10u32]);
     if version(e) >= 0x38 {
-        fn_008579e0(e, this, Ptr::new(date), 0x10);
+        e.call(
+            0x0085_79e0,
+            &engine_core::args![this, Ptr::<()>::new(date), 0x10u32],
+        );
     }
     if version(e) < 0x38 {
         let out = e.mem.alloc(0x10);
@@ -6030,17 +6189,26 @@ pub fn tes_save_load_game_read_save_game_data_old(
         }
     }
     let mut texture = 0u32;
-    fn_008579e0(e, this, Ptr::new(scratch + 4), 4);
+    e.call(
+        0x0085_79e0,
+        &engine_core::args![this, Ptr::<()>::new(scratch + 4), 4u32],
+    );
     let screenshot_size = e.mem.u32(scratch + 4);
     if screenshot_size != 0 {
         if !height_out.is_null() {
-            fn_008579e0(e, this, Ptr::new(scratch + 0x24), 4);
-            fn_008579e0(e, this, Ptr::new(scratch + 0x28), 4);
+            e.call(
+                0x0085_79e0,
+                &engine_core::args![this, Ptr::<()>::new(scratch + 0x24), 4u32],
+            );
+            e.call(
+                0x0085_79e0,
+                &engine_core::args![this, Ptr::<()>::new(scratch + 0x28), 4u32],
+            );
             let first = e.mem.u32(scratch + 0x24);
             let second = e.mem.u32(scratch + 0x28);
             e.mem.set_u32(height_out.addr(), second);
             if version(e) < 0x2E {
-                fn_00857bd0(e, this, 0x24);
+                e.call(0x0085_7bd0, &engine_core::args![this, 0x24u32]);
             }
             let format = e.mem.alloc(0x44);
             for word in 0..0x11 {
@@ -6061,7 +6229,10 @@ pub fn tes_save_load_game_read_save_game_data_old(
             };
             let bytes = first.wrapping_mul(second).wrapping_mul(3);
             let pixels = e.call(IMAGE_PIXELS, &args![image, 0u32, 0u32]).u32();
-            fn_008579e0(e, this, Ptr::new(pixels), bytes);
+            e.call(
+                0x0085_79e0,
+                &engine_core::args![this, Ptr::<()>::new(pixels), bytes],
+            );
             let preferences = e.mem.alloc(12);
             e.call(FORMAT_PREFS_CONSTRUCT, &args![preferences]);
             e.mem.set_u32(preferences, 2);
@@ -6082,10 +6253,10 @@ pub fn tes_save_load_game_read_save_game_data_old(
             e.mem.free(preferences);
             e.mem.free(format);
         } else {
-            fn_00857bd0(e, this, screenshot_size);
+            e.call(0x0085_7bd0, &engine_core::args![this, screenshot_size]);
         }
     }
-    fn_00858700(e, this, buffer);
+    e.call(0x0085_8700, &engine_core::args![this, buffer]);
     e.mem.free(scratch);
     texture
 }
@@ -6243,7 +6414,15 @@ pub fn fn_00860ae0(e: &mut Engine, this: Ptr<TESSaveLoadGame>, out: Ptr) {
         );
         let mut cursor = save_name;
         loop {
-            let found = fn_00860e00(e, Ptr::new(cursor), Ptr::new(INVALID_FILE_NAME_CHARACTERS));
+            let found: Ptr = e
+                .call(
+                    0x0086_0e00,
+                    &engine_core::args![
+                        Ptr::<()>::new(cursor),
+                        Ptr::<()>::new(INVALID_FILE_NAME_CHARACTERS)
+                    ],
+                )
+                .ptr();
             if found.is_null() {
                 break;
             }
@@ -6307,7 +6486,13 @@ pub fn tes_save_load_game_load_header(
     let length = e.call(STRLEN, &args![signature]).u32();
     let text = e.mem.alloc(0x110);
     let result = e.mem.alloc(4);
-    if fn_00857ba0(e, this.cast(), file, Ptr::new(text), length) == 0 {
+    if e.call(
+        0x0085_7ba0,
+        &engine_core::args![this.cast::<()>(), file, Ptr::<()>::new(text), length],
+    )
+    .u32()
+        == 0
+    {
         e.mem.free(text);
         e.mem.free(result);
         return 0;
@@ -6319,7 +6504,10 @@ pub fn tes_save_load_game_load_header(
             e.set(this, TESSaveLoadGame::m_iFileStartPosition, 0xD000);
             let signature: u32 = e.global(SAVE_SIGNATURE_POINTER);
             let length = e.call(STRLEN, &args![signature]).u32();
-            fn_00857ba0(e, this.cast(), file, Ptr::new(text), length);
+            e.call(
+                0x0085_7ba0,
+                &engine_core::args![this.cast::<()>(), file, Ptr::<()>::new(text), length],
+            );
         }
         let signature: u32 = e.global(SAVE_SIGNATURE_POINTER);
         let length = e.call(STRLEN, &args![signature]).u32();
@@ -6331,14 +6519,46 @@ pub fn tes_save_load_game_load_header(
     } else {
         e.vcall(file.addr(), FILE_SEEK, &args![0u32, seek_mode]);
     }
-    fn_00857ba0(e, this.cast(), file, Ptr::new(this.addr() + 0x74), 1);
-    fn_00857ba0(e, this.cast(), file, Ptr::new(this.addr() + 0x75), 1);
+    e.call(
+        0x0085_7ba0,
+        &engine_core::args![
+            this.cast::<()>(),
+            file,
+            Ptr::<()>::new(this.addr() + 0x74),
+            1u32
+        ],
+    );
+    e.call(
+        0x0085_7ba0,
+        &engine_core::args![
+            this.cast::<()>(),
+            file,
+            Ptr::<()>::new(this.addr() + 0x75),
+            1u32
+        ],
+    );
     e.call(END_FORM_PROCESSING, &args![this]);
     let singleton = game_singleton(e);
     if e.call(CURRENT_VERSION, &args![singleton]).u8() >= 0x52 {
         if read_save_time {
-            fn_00857ba0(e, this.cast(), file, Ptr::new(this.addr() + 0x98), 0x10);
-            fn_00857ba0(e, this.cast(), file, Ptr::new(this.addr() + 0xA8), 4);
+            e.call(
+                0x0085_7ba0,
+                &engine_core::args![
+                    this.cast::<()>(),
+                    file,
+                    Ptr::<()>::new(this.addr() + 0x98),
+                    0x10u32
+                ],
+            );
+            e.call(
+                0x0085_7ba0,
+                &engine_core::args![
+                    this.cast::<()>(),
+                    file,
+                    Ptr::<()>::new(this.addr() + 0xA8),
+                    4u32
+                ],
+            );
         } else {
             let relative_mode: u32 = e.global(SEEK_MODE_CURRENT);
             e.vcall(file.addr(), FILE_SEEK, &args![0x14u32, relative_mode]);
@@ -6348,7 +6568,10 @@ pub fn tes_save_load_game_load_header(
         e.call(MEMSET, &args![this.addr() + 0x98, 0xFFu32, 0x10u32]);
         e.set(this, TESSaveLoadGame::m_iOriginalSaveVersion, 0xFFFF_FFFF);
     }
-    fn_00857ba0(e, this.cast(), file, Ptr::new(result), 4);
+    e.call(
+        0x0085_7ba0,
+        &engine_core::args![this.cast::<()>(), file, Ptr::<()>::new(result), 4u32],
+    );
     let major = e.get(this, TESSaveLoadGame::m_cMajorVersion);
     let minor = e.get(this, TESSaveLoadGame::m_cMinorVersion);
     if major != 0 || (read_save_time && minor as u32 != CURRENT_MINOR_VERSION && minor < 0x13) {
@@ -6423,7 +6646,10 @@ pub fn tes_save_load_game_save_header(
 
     let frame = e.mem.alloc(FRAME_SIZE);
     let write = |e: &mut Engine, data: u32, size: u32| {
-        fn_00857b50(e, this, file, Ptr::new(data), size);
+        e.call(
+            0x0085_7b50,
+            &engine_core::args![this, file, Ptr::<()>::new(data), size],
+        );
     };
     e.call(SAVE_PREPARE_B, &args![this]);
     e.call(END_FORM_PROCESSING, &args![this]);
@@ -6492,7 +6718,10 @@ pub fn tes_save_load_game_save_header(
         picture_later = engine_core::save_picture::end();
         e.call(SAVE_LOCK_ENTER, &args![lock]);
         if screenshot != 0 {
-            pixel_bytes = fn_00861610(e, Ptr::new(screenshot), 0, 0);
+            pixel_bytes = e
+                .inline_helper()
+                .call(0x0086_1610, &args![screenshot, 0u32, 0u32])
+                .u32();
             e.mem
                 .set_u32(frame + IMAGE_SIZE, pixel_bytes.wrapping_add(8));
         }
@@ -6567,7 +6796,8 @@ pub fn tes_save_load_game_save_header(
     }
     let stats = e.get(this, TESSaveLoadGame::m_pSaveLoadStats);
     if !stats.is_null() {
-        save_stats_add_extra_stat(e, stats, total, Ptr::new(LABEL_SAVE_GAME_HEADER));
+        e.inline_helper()
+            .call(0x0085_58a0, &args![stats, total, LABEL_SAVE_GAME_HEADER]);
     }
     e.call(STRING_OBJECT_DESTRUCT, &args![location_object]);
     e.mem.free(frame);

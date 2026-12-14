@@ -27,7 +27,7 @@ pub fn fn_00837410(e: &mut Engine, this: Ptr) {
         e.mem.set_u32(node.wrapping_add(4), 0);
         let node = e.mem.u32(head);
         if node != 0 {
-            fn_00837480(e, Ptr::new(node), 1);
+            e.call(0x0083_7480, &engine_core::args![Ptr::<()>::new(node), 1u32]);
         }
         e.mem.set_u32(head, next);
     }
@@ -39,7 +39,7 @@ pub fn fn_00837410(e: &mut Engine, this: Ptr) {
 /// frees its own chain and zeroes its float) and, with bit 0 of `flags`,
 /// frees it (`operator delete`, `00401030`). Returns `this`.
 pub fn fn_00837480(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_008373f0(e, this);
+    e.call(0x0083_73f0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }

@@ -418,8 +418,14 @@ pub fn reanimate_effect_start(e: &mut Engine, this: Ptr<ReanimateEffect>) {
     }
     let package = e.call(CREATE_PACKAGE, &args![0x1bu32]).u32();
     e.call(SET_PACK_TYPE, &args![package, 0x1bu32]);
-    fn_00826b40(e, Ptr::new(package), true);
-    fn_00826b90(e, Ptr::new(package), true);
+    e.call(
+        0x0082_6b40,
+        &engine_core::args![Ptr::<()>::new(package), true],
+    );
+    e.call(
+        0x0082_6b90,
+        &engine_core::args![Ptr::<()>::new(package), true],
+    );
     e.call(PACKAGE_SET_00984F60, &args![package, 0x19u32]);
     e.call(PACKAGE_SET_0067A3A0, &args![package, 1u32]);
     e.vcall(actor, 0x2f4, &args![package, 1u32, 1u32]);
@@ -544,7 +550,10 @@ fn rise(
         &args![start, base.wrapping_add(START_ROT)],
     );
     let end = local(0x120);
-    fn_00827200(e, Ptr::new(end), target_rotation);
+    e.call(
+        0x0082_7200,
+        &engine_core::args![Ptr::<()>::new(end), target_rotation],
+    );
     let blended = local(0x130);
     e.call(QUATERNION_CONSTRUCT_006240D0, &args![blended]);
     let fraction = x87_quiet_bits(e.mem.u32(local(0x24)));
@@ -746,7 +755,12 @@ pub fn reanimate_effect_check_target(e: &mut Engine, _this: Ptr, target: u32) ->
 pub fn fn_008273c0(e: &mut Engine, caster: u32, spell: u32, effect: u32) -> u32 {
     let block = e.call(OPERATOR_NEW, &args![0x70u32]).u32();
     if block != 0 {
-        return fn_008265b0(e, Ptr::new(block), caster, spell, effect).addr();
+        return e
+            .call(
+                0x0082_65b0,
+                &engine_core::args![Ptr::<()>::new(block), caster, spell, effect],
+            )
+            .u32();
     }
     0
 }

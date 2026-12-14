@@ -33,12 +33,9 @@ const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 /// `NiKeyBasedInterpolator::LoadBinary` (`00aa0ac0`), the base `CopyMembers` (`00aa0ab0`), the base
 /// `SaveBinary` (`00a95ca0`), `RegisterStreamables` (`00aa0ad0`) and `GetViewerStrings` (`00a3cbf0`).
 const BASE_LOAD_BINARY: u32 = 0x00aa_0ac0;
-const BASE_COPY_MEMBERS: u32 = 0x00aa_0ab0;
 const BASE_SAVE_BINARY: u32 = 0x00a9_5ca0;
 const BASE_REGISTER_STREAMABLES: u32 = 0x00aa_0ad0;
 const BASE_GET_VIEWER_STRINGS: u32 = 0x00a3_cbf0;
-/// `NiObject::IsEqual` (`00c85800`) and `NiInterpolator::GetSequenceInterpolator` (`00a57050`).
-const OBJECT_IS_EQUAL: u32 = 0x00c8_5800;
 const BASE_GET_SEQUENCE_INTERPOLATOR: u32 = 0x00a5_7050;
 /// `NiStream::ResolveLinkID` (`00a64620`).
 const STREAM_RESOLVE_LINK_ID: u32 = 0x00a6_4620;
@@ -238,7 +235,12 @@ pub fn guarantee_time_range(e: &mut Engine, this: Ptr, start: f32, end: f32) {
 pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
     let t = this.addr();
     let o = other.addr();
-    if !e.call(OBJECT_IS_EQUAL, &args![this, other]).bool() {
+    if !(engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00c8_5800,
+        crate::havok::world_object::is_equal(e, crate::word_as(this), crate::word_as(other))
+    ) != 0)
+    {
         return false;
     }
     if e.mem.u8(t.wrapping_add(VALUE)) != e.mem.u8(o.wrapping_add(VALUE)) {
@@ -329,7 +331,16 @@ pub fn get_sequence_interpolator(e: &mut Engine, this: Ptr, start: f32, end: f32
 pub fn copy_members(e: &mut Engine, this: Ptr, dest: Ptr, cloning: u32) {
     let t = this.addr();
     let d = dest.addr();
-    e.call(BASE_COPY_MEMBERS, &args![this, dest, cloning]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_0ab0,
+        crate::dispatch::forward::forward_30(
+            e,
+            crate::word_as(this),
+            crate::word_as(dest),
+            crate::word_as(cloning)
+        )
+    );
     let value = e.mem.u8(t.wrapping_add(VALUE));
     e.mem.set_u8(d.wrapping_add(VALUE), value);
     let data = e.mem.u32(t.wrapping_add(DATA));
@@ -401,7 +412,11 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning: u32) -> Ptr {
         e.mem.set_u32(block.wrapping_add(DATA), 0);
         e.mem.set_u32(block.wrapping_add(LAST_INDEX), 0);
     }
-    copy_members(e, this, clone, cloning);
+    engine_core::typed_call!(
+        crate::animation::FAMILY,
+        0x00a5_3480,
+        copy_members(e, this, clone, cloning)
+    );
     clone
 }
 

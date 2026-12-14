@@ -19,6 +19,7 @@ use crate::draw::shapes;
 use crate::forms::tesform;
 use crate::{ai, draw, forms, image};
 use engine_core::prelude::*;
+use engine_core::x87::x87_store32;
 
 use super::{effect_item_list, FAMILY};
 
@@ -79,17 +80,9 @@ const EFFECT_FLAG_20000: u32 = 0x0002_0000;
 /// getters at +0x38 (`009e32d0`) and +0x3c (`00639b40`), the word setters at +0x38 (`0040e500`) and
 /// +0x34 (`008d7dc0`), and the free (`00401030`, cdecl).
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
-const FORM_TYPE: u32 = 0x0040_1170;
 const SET_FORM_TYPE: u32 = 0x004f_15a0;
-const MAGIC_ITEM_DESTRUCT: u32 = 0x0040_a140;
-const EFFECT_HAS_FLAG: u32 = 0x0040_3e60;
 const EXTRA_GET_CAN_NOT_WEAR: u32 = 0x0041_8b10;
-const SET_FLAGS: u32 = 0x0040_e230;
 pub(super) const FLAGS_HAVE: u32 = 0x0040_e210;
-const WORD_AT_38: u32 = 0x009e_32d0;
-pub(super) const WORD_AT_3C: u32 = 0x0063_9b40;
-const SET_WORD_AT_38: u32 = 0x0040_e500;
-const SET_WORD_AT_34: u32 = 0x008d_7dc0;
 const FREE: u32 = 0x0040_1030;
 
 /// `object` as `target` from `source` through `__RTDynamicCast`, or 0.
@@ -100,7 +93,11 @@ pub(super) fn cast(e: &mut Engine, object: u32, source: u32, target: u32) -> u32
 
 /// The form's type byte (`00401170`).
 pub(super) fn form_type(e: &mut Engine, form: u32) -> u32 {
-    e.call(FORM_TYPE, &args![form]).u32()
+    u32::from(typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_1170,
+        crate::dispatch::form_words::byte_at_4(e, Ptr::new(form))
+    ))
 }
 
 /// The casting type (`005f36f0`, the word at +0x34).
@@ -128,7 +125,15 @@ fn biped_flag(e: &mut Engine, biped: u32) -> bool {
 
 /// Whether `effect` (an effect setting) has a flag of `mask` (`00403e60`).
 pub(super) fn effect_has(e: &mut Engine, effect: u32, mask: u32) -> bool {
-    e.call(EFFECT_HAS_FLAG, &args![effect, mask]).bool()
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_3e60,
+        crate::dispatch::forward::effectitem_forward(
+            e,
+            crate::word_as(effect),
+            crate::word_as(mask)
+        )
+    )
 }
 
 /// Whether `extra` is given and says the item can not be worn (`00418b10`).
@@ -164,10 +169,7 @@ pub fn new(e: &mut Engine, this: Ptr<EnchantmentItem>) -> Ptr<EnchantmentItem> {
 /// Sets or clears flag 1 of the data's flags (`thiscall` on the `MagicItem` base at +0x18, `RET 4`):
 /// `0040e230` on the form with 1 and whether the byte `flag` is zero.
 pub fn set_flag_1_unless(e: &mut Engine, this: u32, flag: u8) {
-    e.call(
-        SET_FLAGS,
-        &args![this.wrapping_sub(MAGIC_ITEM), 1u32, u32::from(flag == 0)],
-    );
+    engine_core::typed_call!(crate::magic::FAMILY, 0x0040_e230, crate::magic::methods::spellitem_set_offset(e, crate::word_as(this.wrapping_sub(MAGIC_ITEM)), 1u32, crate::word_as(u32::from(flag == 0))); words this.wrapping_sub(MAGIC_ITEM), 1u32, u32::from(flag == 0));
 }
 
 // Typed from 00409130
@@ -219,9 +221,10 @@ pub fn magic_item_form_new(e: &mut Engine, this: Ptr<EnchantmentItem>) -> Ptr<En
 /// The `MagicItemForm` destructor body (`thiscall`): the `MagicItem` base at +0x18 (`0040a140`),
 /// then `TESForm::~TESForm` (`00483630`).
 pub fn magic_item_form_destroy(e: &mut Engine, this: Ptr<EnchantmentItem>) {
-    e.call(
-        MAGIC_ITEM_DESTRUCT,
-        &args![this.addr().wrapping_add(MAGIC_ITEM)],
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_a140,
+        crate::magic::operations::destruct(e, crate::word_as(this.addr().wrapping_add(MAGIC_ITEM)))
     );
     typed_call!(
         forms::FAMILY,
@@ -286,12 +289,27 @@ pub fn differs(e: &mut Engine, this: u32, other: u32) -> bool {
         return true;
     }
     let form = this.wrapping_sub(MAGIC_ITEM);
-    for getter in [WORD_AT_38, WORD_AT_3C] {
-        let theirs = e.call(getter, &args![other]).u32();
-        let ours = e.call(getter, &args![form]).u32();
-        if theirs != ours {
-            return true;
-        }
+    if engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x009e_32d0,
+        crate::ai::fields::detailedactorpathhandler_read_u32_at_38(e, crate::word_as(other))
+    ) != engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x009e_32d0,
+        crate::ai::fields::detailedactorpathhandler_read_u32_at_38(e, crate::word_as(form))
+    ) {
+        return true;
+    }
+    if engine_core::typed_call!(
+        crate::sky::FAMILY,
+        0x0063_9b40,
+        crate::sky::precipitation::word_at_3c(e, crate::word_as(other))
+    ) != engine_core::typed_call!(
+        crate::sky::FAMILY,
+        0x0063_9b40,
+        crate::sky::precipitation::word_at_3c(e, crate::word_as(form))
+    ) {
+        return true;
     }
     if casting_type(e, other) != casting_type(e, form) {
         return true;
@@ -312,16 +330,40 @@ pub fn copy_from(e: &mut Engine, this: u32, other: u32) {
         return;
     }
     let form = this.wrapping_sub(MAGIC_ITEM);
-    let charge = e.call(WORD_AT_38, &args![other]).u32();
-    e.call(SET_WORD_AT_38, &args![form, charge]);
-    let cost = e.call(WORD_AT_3C, &args![other]).u32();
+    let charge = engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x009e_32d0,
+        crate::ai::fields::detailedactorpathhandler_read_u32_at_38(e, crate::word_as(other))
+    );
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_e500,
+        crate::magic::fields::spellitem_write_u32_at_38(
+            e,
+            crate::word_as(form),
+            crate::word_as(charge)
+        )
+    );
+    let cost = engine_core::typed_call!(
+        crate::sky::FAMILY,
+        0x0063_9b40,
+        crate::sky::precipitation::word_at_3c(e, crate::word_as(other))
+    );
     typed_call!(
         FAMILY,
         0x0040_9480,
         set_cost_override(e, Ptr::new(form), cost)
     );
     let casting = casting_type(e, other);
-    e.call(SET_WORD_AT_34, &args![form, casting]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x008d_7dc0,
+        crate::ai::records::low_process_set_item_being_used(
+            e,
+            crate::word_as(form),
+            crate::word_as(casting)
+        )
+    );
     let flags = e.get(Ptr::<EnchantmentItem>::new(other), EnchantmentItem::flags);
     e.set(
         Ptr::<EnchantmentItem>::new(form),
@@ -342,8 +384,19 @@ pub fn set_cost_override(e: &mut Engine, this: Ptr<EnchantmentItem>, cost: u32) 
 /// otherwise the list's cost for no actor (`004063e0` with 0; the argument is not read).
 pub fn cost(e: &mut Engine, this: u32, _actor: u32) -> f64 {
     let form = this.wrapping_sub(EFFECT_LIST);
-    if e.call(FLAGS_HAVE, &args![form, 1u32]).bool() {
-        f64::from(e.call(WORD_AT_3C, &args![form]).i32())
+    if engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_e210,
+        crate::magic::methods::spellitem_get_offset(e, crate::word_as(form), 1u32)
+    ) {
+        f64::from(
+            engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::sky::FAMILY,
+                0x0063_9b40,
+                crate::sky::precipitation::word_at_3c(e, crate::word_as(form))
+            ))
+            .i32(),
+        )
     } else {
         f64::from(typed_call!(
             FAMILY,
@@ -439,9 +492,60 @@ pub fn is_valid_effect_for_enchantment(e: &mut Engine, form: u32, extra: u32, ef
     }
 }
 
+const SPELL_LEVEL_OF_COST: u32 = 0x0064_91d0;
+const MAGIC_ITEM_PART: u32 = 0x18;
+const EFFECT_LIST_PART: u32 = 0x24;
+/// The flags the three slots test, and the effect list's slot whose float the level is made from.
+const FLAG_LEVEL_FIXED: u32 = 1;
+const FLAG_20: u32 = 0x20;
+const FLAG_40: u32 = 0x40;
+const SLOT_COST: u32 = 8;
+
+// Typed from 0040e600
+/// `SpellItem`'s level through its `EffectItemList` part (`thiscall(part)`): `00639b40` on the item
+/// when its flag 1 is set, else `006491d0` on the part's slot 8 float (0), stored as a float. Answers
+/// the `EAX` of whichever ran.
+pub fn spell_level(e: &mut Engine, this: u32) -> u32 {
+    let item = this.wrapping_sub(EFFECT_LIST_PART);
+    if engine_core::typed_call!(crate::magic::FAMILY, 0x0040_e210, crate::magic::methods::spellitem_get_offset(e, crate::word_as(item), crate::word_as(FLAG_LEVEL_FIXED)); registers item, FLAG_LEVEL_FIXED).u8() != 0 {
+        return engine_core::typed_call!(
+            crate::sky::FAMILY,
+            0x0063_9b40,
+            crate::sky::precipitation::word_at_3c(e, crate::word_as(item))
+        );
+    }
+    let cost = e.vcall(this, SLOT_COST, &args![0u32]).f64();
+    e.call(SPELL_LEVEL_OF_COST, &args![x87_store32(cost)]).u32()
+}
+
+// Typed from 0040e650
+/// `SpellItem`'s flag 0x20 through its `MagicItem` part (`thiscall(part)`), the test's `AL`.
+pub fn spell_flag_20(e: &mut Engine, this: u32) -> bool {
+    let item = this.wrapping_sub(MAGIC_ITEM_PART);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_e210,
+        crate::magic::methods::spellitem_get_offset(
+            e,
+            crate::word_as(item),
+            crate::word_as(FLAG_20)
+        )
+    )
+}
+
+// Typed from 0040e670
+/// `SpellItem`'s flag 0x40 through its `MagicItem` part (`thiscall(part)`), the test's `EAX`.
+pub fn spell_flag_40(e: &mut Engine, this: u32) -> u32 {
+    let item = this.wrapping_sub(MAGIC_ITEM_PART);
+    engine_core::typed_call!(crate::magic::FAMILY, 0x0040_e210, crate::magic::methods::spellitem_get_offset(e, crate::word_as(item), crate::word_as(FLAG_40)); registers item, FLAG_40).u32()
+}
+
 /// The unit's functions, by exe address.
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
+        entry!(0x0040_e600, spell_level(u32) -> u32),
+        entry!(0x0040_e650, spell_flag_20(u32) -> bool),
+        entry!(0x0040_e670, spell_flag_40(u32) -> u32),
         entry!(
             0x0040_9080,
             new(Ptr<EnchantmentItem>) -> Ptr<EnchantmentItem>

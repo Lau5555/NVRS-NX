@@ -107,7 +107,7 @@ fn swap_words(e: &mut Engine, cinfo: u32) {
 /// The constructor `00cb05d0` has inline: the base constructor, `+0xC` and `+0x10` cleared,
 /// then the `bhkShape`, `bhkBvTreeShape` and `bhkTriSampledHeightFieldBvTreeShape` vtables,
 /// each with its live-object count raised.
-fn construct(e: &mut Engine, block: u32) {
+fn construct_in_place(e: &mut Engine, block: u32) {
     e.call(BASE_CONSTRUCT, &args![block]);
     e.mem.set_u32(block, VTABLE_SHAPE);
     e.mem.set_u32(block + 0xc, 0);
@@ -471,7 +471,7 @@ pub fn bhk_tri_sampled_height_field_bv_tree_shape_create_clone(
     e.call(CLONE_LOCK, &args![]);
     let block = e.call(OPERATOR_NEW, &args![0x14u32]).u32();
     if block != 0 {
-        construct(e, block);
+        construct_in_place(e, block);
     }
     e.vcall(this.addr(), 0xc4, &args![block, process]);
     e.call(CLONE_UNLOCK, &args![]);
@@ -506,7 +506,7 @@ pub fn bhk_tri_sampled_height_field_bv_tree_shape_create_cinfo(
         let has_shape = e.mem.u32(this.addr() + 8) != 0;
         e.mem.set_u32(this.addr() + 0xc, cinfo);
         if has_shape {
-            bhk_tri_sampled_height_field_bv_tree_shape_copy_cinfo(e, this, cinfo);
+            e.call(0x00cb_0030, &engine_core::args![this, cinfo]);
         }
     }
     let cinfo = e.mem.u32(this.addr() + 0xc);

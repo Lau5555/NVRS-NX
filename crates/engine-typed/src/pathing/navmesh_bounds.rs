@@ -43,17 +43,11 @@ const EDGE_POINT: u32 = 0x006b_9c20;
 const POINT_NEW: u32 = 0x0068_15c0;
 const ALLOCATE: u32 = 0x0040_1000;
 const FREE: u32 = 0x0040_1030;
-const MEMCPY_S: u32 = 0x004b_7580;
-const SWAP_WORD: u32 = 0x0040_1080;
 const SWAP_HALF: u32 = 0x0040_7a90;
-const SAVE_SWAPS_BYTES: u32 = 0x0040_1500;
-const STREAM_SWAPS_BYTES: u32 = 0x0040_1680;
 const TRIANGLE_ARRAY_REALLOCATE: u32 = 0x005e_fc90;
 const TRIANGLE_ARRAY_CONSTRUCT: u32 = 0x0069_d0f0;
-const DESTRUCT_ELEMENTS: u32 = 0x0072_ba80;
 const VERTEX_ARRAY_REALLOCATE: u32 = 0x006d_c590;
 const VERTEX_ARRAY_CONSTRUCT: u32 = 0x0049_f8f0;
-const VERTEX_ARRAY_COPY: u32 = 0x0069_cfe0;
 const SLOT_ALLOCATE: u32 = 4;
 
 fn count(e: &mut Engine, array: Ptr<SimpleArray>) -> u32 {
@@ -89,16 +83,28 @@ fn new_point(e: &mut Engine, at: u32, x: u32, y: u32, z: u32) -> Ptr<NiPoint3> {
 }
 
 fn swaps(e: &mut Engine) -> bool {
-    e.call(SAVE_SWAPS_BYTES, &[]).bool()
+    (typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1500,
+        crate::forms::fields::read_byte_order_flag(e)
+    ) != 0)
 }
 
 fn stream_swaps(e: &mut Engine, stream: Ptr) -> bool {
-    e.call(STREAM_SWAPS_BYTES, &args![stream]).bool()
+    (typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1680,
+        crate::forms::lifecycle::tes_file_get_b_must_endian_convert(e, crate::word_as(stream))
+    ) != 0)
 }
 
 fn swap_words(e: &mut Engine, at: u32) {
     for offset in [0u32, 4, 8] {
-        e.call(SWAP_WORD, &args![at.wrapping_add(offset), 0u32]);
+        typed_call!(
+            crt::FAMILY,
+            0x0040_1080,
+            crt::game_wrappers::swap_word_in_place(e, Ptr::new(at.wrapping_add(offset)), 0u32)
+        );
     }
 }
 
@@ -513,13 +519,31 @@ pub fn load(e: &mut Engine, this: Ptr<NavMeshBounds>, data: u32, stream: Ptr, _u
         let bytes = count(e, vertices).wrapping_mul(0xc);
         let room = count(e, vertices).wrapping_mul(0xc);
         let first = vertex(e, vertices, 0);
-        e.call(MEMCPY_S, &args![first, room, data, bytes]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x004b_7580,
+            crate::dispatch::forward::globalfunc_forward_crt_memcpy_s(
+                e,
+                crate::word_as(first),
+                crate::word_as(room),
+                crate::word_as(data),
+                crate::word_as(bytes)
+            )
+        );
         if stream_swaps(e, stream) {
             let mut index = 0u32;
             while index < u32::from(e.mem.u16(vertex_count)) {
                 for offset in [0u32, 4, 8] {
                     let at = vertex(e, vertices, index);
-                    e.call(SWAP_WORD, &args![at.wrapping_add(offset), 0u32]);
+                    typed_call!(
+                        crt::FAMILY,
+                        0x0040_1080,
+                        crt::game_wrappers::swap_word_in_place(
+                            e,
+                            Ptr::new(at.wrapping_add(offset)),
+                            0u32
+                        )
+                    );
                 }
                 index = index.wrapping_add(1);
             }
@@ -530,7 +554,17 @@ pub fn load(e: &mut Engine, this: Ptr<NavMeshBounds>, data: u32, stream: Ptr, _u
         let bytes = count(e, triangles).wrapping_mul(6);
         let room = count(e, triangles).wrapping_mul(6);
         let first = typed_call!(FAMILY, 0x0069_ccf0, triangle_at(e, triangles, 0));
-        e.call(MEMCPY_S, &args![first, room, data, bytes]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x004b_7580,
+            crate::dispatch::forward::globalfunc_forward_crt_memcpy_s(
+                e,
+                crate::word_as(first),
+                crate::word_as(room),
+                crate::word_as(data),
+                crate::word_as(bytes)
+            )
+        );
         if stream_swaps(e, stream) {
             let mut index = 0u32;
             while index < u32::from(e.mem.u16(triangle_count)) {
@@ -555,7 +589,11 @@ pub fn copy(e: &mut Engine, this: Ptr<NavMeshBounds>, other: Ptr<NavMeshBounds>)
         this.at(NavMeshBounds::vertices),
         other.at(NavMeshBounds::vertices),
     );
-    e.call(VERTEX_ARRAY_COPY, &args![from, to]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0069_cfe0,
+        crate::ai::combat_roster::copy_search_doors(e, crate::word_as(from), crate::word_as(to))
+    );
     let (from, to) = (
         this.at(NavMeshBounds::triangles),
         other.at(NavMeshBounds::triangles),
@@ -626,9 +664,15 @@ fn set_size(
         let at = count
             .wrapping_mul(size)
             .wrapping_add(e.get(this, SimpleArray::data));
-        e.call(
-            DESTRUCT_ELEMENTS,
-            &args![this, at, held.wrapping_sub(count)],
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0072_ba80,
+            crate::interface::fields::recipemenu_empty_callback(
+                e,
+                crate::word_as(this),
+                crate::word_as(at),
+                crate::word_as(held.wrapping_sub(count))
+            )
         );
         e.set(this, SimpleArray::size, count);
         if shrink != 0 && count <= e.get(this, SimpleArray::capacity) >> 2 {

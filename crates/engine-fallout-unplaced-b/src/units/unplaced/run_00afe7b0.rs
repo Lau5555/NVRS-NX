@@ -457,7 +457,8 @@ const WRITE_FILE: u32 = 0x00fd_f0dc;
 /// [`fn_00afe7d0`] with the flags 0xFFFF (cdecl; no caller or vtable in the
 /// exe), whose answer it passes on.
 pub fn fn_00afe7b0(e: &mut Engine, name: u32, out: u32) -> u32 {
-    fn_00afe7d0(e, name, out, 0xffff)
+    e.call(0x00af_e7d0, &engine_core::args![name, out, 0xffffu32])
+        .u32()
 }
 
 // Translated from 00afe7d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -624,8 +625,9 @@ mod n079_tests {
             e.call_log = Some(vec![]);
             let answer = e.call(0x00af_e7b0, &[0x3000, 0x5000]).u32();
             let log = e.call_log.take().unwrap();
-            assert_eq!(log[1], (MEMSET, vec![0x5000, 0, 8]));
-            assert_eq!(log[2], (FIND_ARCHIVE, vec![0x3000, 0xffff]));
+            assert_eq!(log[1], (0x00af_e7d0, vec![0x3000, 0x5000, 0xffff]));
+            assert_eq!(log[2], (MEMSET, vec![0x5000, 0, 8]));
+            assert_eq!(log[3], (FIND_ARCHIVE, vec![0x3000, 0xffff]));
             if archive != 0 {
                 assert_eq!(answer, 0x4445);
             } else {

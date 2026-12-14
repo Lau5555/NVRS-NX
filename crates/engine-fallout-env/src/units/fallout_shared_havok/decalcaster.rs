@@ -143,7 +143,10 @@ pub fn decal_caster_init(e: &mut Engine, this: Ptr, radius: f32, source: u32) {
         let holder = this.addr().wrapping_add(PHANTOM_OFFSET);
         e.call(POINTER_ASSIGN, &args![holder, phantom]);
         let held = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder));
-        fn_00622f20(e, Ptr::new(held), NAME_STRING);
+        e.call(
+            0x0062_2f20,
+            &engine_core::args![Ptr::<()>::new(held), NAME_STRING],
+        );
         e.call(
             SET_MULTI_LAYER_COLLISION,
             &args![0x27u32, 0x1fe3_f637u32, 0xffff_fd47u32],
@@ -160,7 +163,7 @@ pub fn fn_00622f20(e: &mut Engine, this: Ptr, name: u32) {
     let held = e.call(POINTER_GET, &args![this]).u32();
     if held != 0 {
         e.call(POINTER_SCOPE, &args![this]);
-        fn_00622f60(e, Ptr::new(held), name);
+        e.call(0x0062_2f60, &engine_core::args![Ptr::<()>::new(held), name]);
         e.call(POINTER_SCOPE, &args![this]);
     }
 }
@@ -198,7 +201,7 @@ pub fn fn_00622f80(e: &mut Engine, this: Ptr, first: u32, second: u32, value: f3
         let first_record = frame.wrapping_add(0x24);
         let zero: f64 = e.global(ZERO);
         if f64::from(x87_quiet(value)) != zero {
-            fn_00623310(e, this, value);
+            e.call(0x0062_3310, &engine_core::args![this, value]);
         }
         e.call(CASTER_RESET, &args![this, 0u32]);
         e.vcall(this.addr(), 8, &args![]);
@@ -219,7 +222,7 @@ pub fn fn_00622f80(e: &mut Engine, this: Ptr, first: u32, second: u32, value: f3
             // The byte the exe keeps in `-9` is never read again.
             e.call(RESULT_BYTE, &args![result]);
         }
-        fn_00623070(e, this)
+        e.call(0x0062_3070, &engine_core::args![this]).u32()
     })
 }
 
@@ -231,10 +234,16 @@ pub fn fn_00623090(e: &mut Engine, this: Ptr, first: u32, second: Ptr) {
     let holder = this.addr().wrapping_add(PHANTOM_OFFSET);
     if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder)) != 0 {
         let held = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder));
-        fn_006230f0(e, Ptr::new(held), first);
+        e.call(
+            0x0062_30f0,
+            &engine_core::args![Ptr::<()>::new(held), first],
+        );
         e.vcall(second.addr(), 8, &args![]);
         let held = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder));
-        fn_00623150(e, Ptr::new(held), second.addr());
+        e.call(
+            0x0062_3150,
+            &engine_core::args![Ptr::<()>::new(held), second.addr()],
+        );
     }
 }
 
@@ -275,7 +284,7 @@ pub fn fn_00623150(e: &mut Engine, this: Ptr, target: u32) {
 pub fn decal_caster_add(e: &mut Engine, this: Ptr, target: u32) {
     let holder = this.addr().wrapping_add(PHANTOM_OFFSET);
     if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder)) != 0
-        && fn_00623230(e, this) != target
+        && e.call(0x0062_3230, &engine_core::args![this]).u32() != target
     {
         let held = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder));
         e.vcall(held, 0x9c, &args![target]);
@@ -500,6 +509,7 @@ mod tests {
             PHANTOM_CONSTRUCT,
             POINTER_ASSIGN,
             HOLDER_GET,
+            0x0062_2f20,
             POINTER_GET,
             SET_MULTI_LAYER_COLLISION,
             RECORD_DESTRUCT,
@@ -517,7 +527,13 @@ mod tests {
         e.call(0x0062_2f20, &args![0x4000u32, 0x99u32]);
         assert_eq!(
             order(&e),
-            vec![POINTER_GET, POINTER_SCOPE, NAME_ASSIGN, POINTER_SCOPE]
+            vec![
+                POINTER_GET,
+                POINTER_SCOPE,
+                0x0062_2f60,
+                NAME_ASSIGN,
+                POINTER_SCOPE
+            ]
         );
         assert_eq!(calls(&e, NAME_ASSIGN), vec![vec![0x7074, 0x99]]);
         assert_eq!(calls(&e, POINTER_SCOPE), vec![vec![0x4000], vec![0x4000]]);
@@ -554,11 +570,15 @@ mod tests {
         let mut e = rig();
         let this = object(&mut e, &[(8, 0x0600_1008)]);
         e.call(0x0062_2f80, &args![this, 1u32, 2u32, f32::NAN]);
-        assert_eq!(order(&e)[0], HOLDER_GET, "the NaN went to 00623310 first");
+        assert_eq!(
+            &order(&e)[..2],
+            &[0x0062_3310, HOLDER_GET],
+            "the NaN went to 00623310 first"
+        );
         let mut e = rig();
         let this = object(&mut e, &[(8, 0x0600_1008)]);
         e.call(0x0062_2f80, &args![this, 1u32, 2u32, 3.0f32]);
-        assert_eq!(order(&e)[0], HOLDER_GET);
+        assert_eq!(&order(&e)[..2], &[0x0062_3310, HOLDER_GET]);
     }
 
     #[test]

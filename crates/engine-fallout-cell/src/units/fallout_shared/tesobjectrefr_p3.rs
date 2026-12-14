@@ -1875,7 +1875,7 @@ pub fn fn_0056d5c0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// `bhkWaterPhantomCallbackShape`) after its base ([`fn_0056d610`]).
 /// Returns `this`.
 pub fn fn_0056d5f0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0056d610(e, this);
+    e.call(0x0056_d610, &engine_core::args![this]);
     e.mem
         .set_u32(this.addr(), VTABLE_BHK_WATER_PHANTOM_CALLBACK_SHAPE);
     this
@@ -1886,7 +1886,7 @@ pub fn fn_0056d5f0(e: &mut Engine, this: Ptr) -> Ptr {
 /// `hkpPhantomCallbackShape`) after its base ([`fn_0056d640`], shape
 /// type 0x1d). Returns `this`.
 pub fn fn_0056d610(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0056d640(e, this, 0x1d);
+    e.call(0x0056_d640, &engine_core::args![this, 0x1du32]);
     e.mem
         .set_u32(this.addr(), VTABLE_HKP_PHANTOM_CALLBACK_SHAPE);
     this
@@ -1918,7 +1918,7 @@ pub fn fn_0056d6c0(e: &mut Engine, this: Ptr) {
 /// A scalar deleting destructor: [`fn_0056d710`], then `00538eb0` frees
 /// the object when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_0056d6e0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0056d710(e, this);
+    e.call(0x0056_d710, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE_OBJECT, &args![this]);
     }
@@ -1928,20 +1928,20 @@ pub fn fn_0056d6e0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Translated from 0056d710 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Destructor body: [`fn_0056d6c0`] on `this`.
 pub fn fn_0056d710(e: &mut Engine, this: Ptr) {
-    fn_0056d6c0(e, this);
+    e.call(0x0056_d6c0, &engine_core::args![this]);
 }
 
 // Translated from 0056d730 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Destroys a creation-info record: [`fn_0056d780`] on `this`.
 pub fn fn_0056d730(e: &mut Engine, this: Ptr) {
-    fn_0056d780(e, this);
+    e.call(0x0056_d780, &engine_core::args![this]);
 }
 
 // Translated from 0056d750 (decompiled, FalloutNV.exe 1.4.0.525)
 /// A scalar deleting destructor: [`fn_0056d7c0`], then `00538eb0` frees the
 /// object when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_0056d750(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0056d7c0(e, this);
+    e.call(0x0056_d7c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE_OBJECT, &args![this]);
     }
@@ -1951,7 +1951,7 @@ pub fn fn_0056d750(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Translated from 0056d780 (decompiled, FalloutNV.exe 1.4.0.525)
 /// [`fn_0056d7a0`] on `this`.
 pub fn fn_0056d780(e: &mut Engine, this: Ptr) {
-    fn_0056d7a0(e, this);
+    e.call(0x0056_d7a0, &engine_core::args![this]);
 }
 
 // Translated from 0056d7a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1963,7 +1963,7 @@ pub fn fn_0056d7a0(e: &mut Engine, this: Ptr) {
 // Translated from 0056d7c0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Destructor body: [`fn_0056d710`] on `this`.
 pub fn fn_0056d7c0(e: &mut Engine, this: Ptr) {
-    fn_0056d710(e, this);
+    e.call(0x0056_d710, &engine_core::args![this]);
 }
 
 // Translated from 0056ded0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1972,7 +1972,7 @@ pub fn fn_0056d7c0(e: &mut Engine, this: Ptr) {
 /// `this + 0x30`. (The engine map's library name `SafeSQueue<>` is a false
 /// match.) Returns `this`.
 pub fn fn_0056ded0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0056df00(e, this);
+    e.call(0x0056_df00, &engine_core::args![this]);
     e.call(TRIVIAL_CONSTRUCTOR, &args![this.addr() + 0x30]);
     this
 }
@@ -1992,9 +1992,12 @@ pub fn fn_0056df00(e: &mut Engine, this: Ptr) -> Ptr {
 /// translated.
 pub fn bhk_shape_phantom_set_transform(e: &mut Engine, this: Ptr, transform: Ptr) {
     let converted = e.mem.alloc(0x40);
-    fn_0056ded0(e, Ptr::new(converted));
-    let result = ni2hk(e, Ptr::new(converted), transform);
-    fn_0056e050(e, this, result);
+    e.inline_helper().call(0x0056_ded0, &args![converted]);
+    let result = e
+        .inline_helper()
+        .call(0x0056_df80, &args![converted, transform])
+        .u32();
+    e.call(0x0056_e050, &engine_core::args![this, result]);
     e.mem.free(converted);
 }
 
@@ -2192,7 +2195,7 @@ pub fn tes_object_refr_init_havok_for_primitive_trigger(e: &mut Engine, this: Pt
         };
         let slot = phantom_slot(e, this);
         e.call(NI_POINTER_ASSIGN, &args![slot, phantom]);
-        fn_0056d730(e, Ptr::new(cinfo));
+        e.call(0x0056_d730, &engine_core::args![Ptr::<()>::new(cinfo)]);
     } else {
         if typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, primitive)) == 1 {
             let bounds = locals.alloc(e, 12);
@@ -2218,7 +2221,7 @@ pub fn tes_object_refr_init_havok_for_primitive_trigger(e: &mut Engine, this: Pt
             };
         }
         let cinfo = locals.alloc(e, 0x60);
-        fn_0056e090(e, Ptr::new(cinfo));
+        e.call(0x0056_e090, &engine_core::args![Ptr::<()>::new(cinfo)]);
         let hk_shape = e.call(0x0062_0b80, &args![shape]).u32();
         e.mem.set_u32(cinfo + 4, hk_shape);
         e.call(STORE_BYTE, &args![cinfo + 8, 2u32]);
@@ -2229,7 +2232,8 @@ pub fn tes_object_refr_init_havok_for_primitive_trigger(e: &mut Engine, this: Pt
         } else {
             0
         };
-        bhk_shape_phantom_set_transform(e, Ptr::new(phantom), Ptr::new(transform));
+        e.inline_helper()
+            .call(0x0056_df20, &engine_core::args![phantom, transform]);
         let slot = phantom_slot(e, this);
         e.call(NI_POINTER_ASSIGN, &args![slot, phantom]);
         e.call(0x0056_ea90, &args![cinfo]);
@@ -2307,9 +2311,15 @@ fn scalar_delete(e: &mut Engine, this: Ptr, flags: u32, body: u32, size: u32) ->
 /// [`fn_0056e120`]). Returns `this`. The exception-unwinding frame is not
 /// translated.
 pub fn fn_0056e0b0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0056e180(e, this);
-    fn_0056e270(e, Ptr::new(this.addr() + 0x20));
-    fn_0056e120(e, Ptr::new(this.addr() + 0x20));
+    e.call(0x0056_e180, &engine_core::args![this]);
+    e.call(
+        0x0056_e270,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x20)],
+    );
+    e.call(
+        0x0056_e120,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x20)],
+    );
     this
 }
 
@@ -2318,7 +2328,7 @@ pub fn fn_0056e0b0(e: &mut Engine, this: Ptr) -> Ptr {
 /// with a 1.0 diagonal) and zeroes the vector at `this + 0x30`
 /// (`004b4fc0`).
 pub fn fn_0056e120(e: &mut Engine, this: Ptr) {
-    fn_0056e140(e, this);
+    e.call(0x0056_e140, &engine_core::args![this]);
     e.call(0x004b_4fc0, &args![this.addr() + 0x30]);
 }
 
@@ -2340,7 +2350,7 @@ pub fn fn_0056e140(e: &mut Engine, this: Ptr) {
 /// ([`fn_0056e1e0`]) and then runs `005407b0` on `this + 8` with 2.
 /// Returns `this`. The exception-unwinding frame is not translated.
 pub fn fn_0056e180(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0056e1e0(e, this);
+    e.call(0x0056_e1e0, &engine_core::args![this]);
     e.call(0x0054_07b0, &args![this.addr() + 8, 2u32]);
     this
 }
@@ -2370,7 +2380,7 @@ pub fn fn_0056e1e0(e: &mut Engine, this: Ptr) -> Ptr {
 /// identical-code folding): [`fn_0056e2a0`] on `this`, then `004b4fa0` on
 /// `this + 0x30`. Returns `this`.
 pub fn fn_0056e270(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0056e2a0(e, this);
+    e.call(0x0056_e2a0, &engine_core::args![this]);
     e.call(0x004b_4fa0, &args![this.addr() + 0x30]);
     this
 }
@@ -2397,11 +2407,11 @@ pub fn bhk_simple_shape_phantom_bhk_simple_shape_phantom(
     this: Ptr,
     cinfo: Ptr,
 ) -> Ptr {
-    fn_0056e370(e, this);
+    e.call(0x0056_e370, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), VTABLE_BHK_SIMPLE_SHAPE_PHANTOM);
     e.call(0x00c9_f050, &args![this, cinfo]);
     bump_counter(e, COUNT_BHK_SIMPLE_SHAPE_PHANTOM);
-    fn_0056e350(e, this);
+    e.call(0x0056_e350, &engine_core::args![this]);
     this
 }
 
@@ -2417,10 +2427,10 @@ pub fn fn_0056e350(e: &mut Engine, this: Ptr) {
 /// vtable, the instance counter at `01268208` and [`fn_0056e350`].
 /// Returns `this`. The exception-unwinding frame is not translated.
 pub fn fn_0056e370(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0056e3e0(e, this);
+    e.call(0x0056_e3e0, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), VTABLE_BHK_SHAPE_PHANTOM);
     bump_counter(e, COUNT_BHK_SHAPE_PHANTOM);
-    fn_0056e350(e, this);
+    e.call(0x0056_e350, &engine_core::args![this]);
     this
 }
 
@@ -2499,7 +2509,7 @@ pub fn bhk_simple_shape_phantom_scalar_deleting_destructor(
 /// roles are not named in the Xbox PDB). Returns `this`. The
 /// exception-unwinding frame is not translated.
 pub fn fn_0056e4e0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0056e180(e, this);
+    e.call(0x0056_e180, &engine_core::args![this]);
     e.call(0x0043_7c10, &args![this.addr() + 0x20]);
     e.call(0x0053_8f40, &args![this.addr() + 0x20]);
     e.call(0x0053_8f40, &args![this.addr() + 0x30]);
@@ -2513,11 +2523,11 @@ pub fn fn_0056e4e0(e: &mut Engine, this: Ptr) -> Ptr {
 /// instance and clears the byte at `this + 0x14` ([`fn_0056e350`]).
 /// Returns `this`. The exception-unwinding frame is not translated.
 pub fn bhk_aabb_phantom_bhk_aabb_phantom(e: &mut Engine, this: Ptr, cinfo: Ptr) -> Ptr {
-    fn_0056e3e0(e, this);
+    e.call(0x0056_e3e0, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), VTABLE_BHK_AABB_PHANTOM);
     e.call(0x00c9_f890, &args![this, cinfo]);
     bump_counter(e, COUNT_BHK_AABB_PHANTOM);
-    fn_0056e350(e, this);
+    e.call(0x0056_e350, &engine_core::args![this]);
     this
 }
 
@@ -2546,7 +2556,7 @@ pub fn bhk_box_shape_bhk_box_shape(e: &mut Engine, this: Ptr, half_extents: Ptr)
     e.call(0x0056_e690, &args![this]);
     e.mem.set_u32(this.addr(), VTABLE_BHK_BOX_SHAPE);
     bump_counter(e, COUNT_BHK_BOX_SHAPE);
-    fn_0056e810(e, this, half_extents);
+    e.call(0x0056_e810, &engine_core::args![this, half_extents]);
     this
 }
 
@@ -2621,7 +2631,7 @@ pub fn fn_0056e800(_e: &mut Engine, _this: Ptr) -> u32 {
 /// virtual `+0xb0` of `this` with the record.
 pub fn fn_0056e810(e: &mut Engine, this: Ptr, half_extents: Ptr) {
     e.with_stack(0x20, |e, cinfo| {
-        fn_0056e860(e, cinfo);
+        e.call(0x0056_e860, &engine_core::args![cinfo]);
         e.call(0x004b_4db0, &args![cinfo.addr() + 0x10, half_extents]);
         e.vcall(this.addr(), SLOT_INIT_FROM_CINFO, &args![cinfo]);
     });
@@ -2632,9 +2642,12 @@ pub fn fn_0056e810(e: &mut Engine, this: Ptr, half_extents: Ptr) {
 /// ([`fn_0056e8d0`]), then the vector at `this + 0x10` (`004b4fa0`) set to
 /// (1.0, 1.0, 1.0) ([`fn_0056e8a0`]). Returns `this`.
 pub fn fn_0056e860(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0056e8d0(e, this);
+    e.call(0x0056_e8d0, &engine_core::args![this]);
     e.call(0x004b_4fa0, &args![this.addr() + 0x10]);
-    fn_0056e8a0(e, Ptr::new(this.addr() + 0x10), 1.0);
+    e.call(
+        0x0056_e8a0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x10), 1.0f32],
+    );
     this
 }
 
@@ -2652,7 +2665,7 @@ pub fn fn_0056e8a0(e: &mut Engine, this: Ptr, value: f32) {
 /// and stores the default convex radius (the float at `010c72bc`) at
 /// `this + 4`. Returns `this`.
 pub fn fn_0056e8d0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0056e900(e, this);
+    e.call(0x0056_e900, &engine_core::args![this]);
     let radius: f32 = e.global(DEFAULT_CONVEX_RADIUS);
     e.mem.set_f32(this.addr() + 4, radius);
     this
@@ -2694,7 +2707,7 @@ pub fn bhk_sphere_shape_bhk_sphere_shape(
     } else {
         radius
     };
-    fn_0056ea00(e, this, radius);
+    e.call(0x0056_ea00, &engine_core::args![this, radius]);
     this
 }
 
@@ -4008,9 +4021,15 @@ mod tests {
     /// An engine where every outside callee is a do-nothing double, the
     /// accessors have their real bodies and the `NiPointer` functions work.
     fn load_engine() -> Engine {
+        load_engine_with(&[])
+    }
+
+    fn load_engine_with(real: &[u32]) -> Engine {
         let mut e = Engine::new();
         map_globals(&mut e);
-        stub(&mut e, OUTSIDE_CALLEES);
+        for &address in OUTSIDE_CALLEES.iter().filter(|a| !real.contains(a)) {
+            stub(&mut e, &[address]);
+        }
         for slot in REFR_SLOTS {
             stub(&mut e, &[slot_double(*slot)]);
         }
@@ -5446,7 +5465,7 @@ mod tests {
     /// optional collision filter, and an orientation that is the identity
     /// matrix when `identity`.
     fn trigger_scene(kind: u32, filter: Option<u32>, identity: bool) -> TriggerScene {
-        let mut e = load_engine();
+        let mut e = load_engine_with(&[0x0056_d730]);
         e.map(0x0126_8000, 0x1000);
         install_vector_math(&mut e);
         e.set_global(0x0101_2054, -1.0f32);

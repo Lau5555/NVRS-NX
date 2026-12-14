@@ -88,9 +88,7 @@ const TILE_ADD_NEEDS_UPDATE: u32 = 0x00a0_7530;
 pub(super) const TILE_BYTE_35: u32 = 0x35;
 /// `ListBox<StartMenu::Option *>::InitTilePosition` (thiscall on the list box: the tile).
 pub(super) const INIT_TILE_POSITION: u32 = 0x0072_69d0;
-/// The page step's rounding (`004bd510`, cdecl: the step, 1.0) and `SetTotalListHeight`'s
-/// (`004e4430`, cdecl: a float), each a float in `ST0`.
-const SCROLL_ROUND: u32 = 0x004b_d510;
+/// `SetTotalListHeight`'s rounding (`004e4430`, cdecl: a float, in `ST0`).
 pub(super) const ROUND_FLOAT: u32 = 0x004e_4430;
 
 /// `ListBox` (Xbox PDB): its embedded list (`+4` the first node's item, `+8` its next) and fields.
@@ -707,7 +705,15 @@ fn delete_item(e: &mut Engine, this: Ptr, second: bool, item: u32) {
     if typed_call!(super::FAMILY, 0x0072_42c0, fn_007242c0(e, this, 1)) {
         let data = e.mem.u32(item_of(e, at, second).wrapping_add(ITEM_DATA));
         if data != 0 {
-            e.call(ITEM_DELETE, &args![data, 1u32]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0044_59e0,
+                crate::cell_refs::destroy::modelloader_scalar_deleting_destructor_12(
+                    e,
+                    crate::word_as(data),
+                    1u32
+                )
+            );
         }
     }
     let item = item_of(e, at, second);
@@ -801,7 +807,11 @@ fn page_step(e: &mut Engine, this: Ptr, up: bool) -> i32 {
     let container = e.mem.u32(at.wrapping_add(CONTAINER));
     let delta = tile_float(e, container, scroll_delta);
     let step = numerator / delta;
-    let rounded = e.call(SCROLL_ROUND, &args![step, 1.0f32]).f64();
+    let rounded = f64::from(engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_d510,
+        crate::forms::inventory_stacks::round_to_multiple(e, step, 1.0f32)
+    ));
     ftol2(e, rounded)
 }
 
@@ -1065,7 +1075,7 @@ pub(super) fn set_total_list_height(e: &mut Engine, of: Of, this: Ptr) {
             let total = e.mem.f32(at.wrapping_add(TOTAL_HEIGHT));
             let product = super::narrow(f64::from(count) * f64::from(total - visible));
             let ratio = product / total;
-            let rounded = e.call(ROUND_FLOAT, &args![ratio]).f64();
+            let rounded = typed_call!(crate::cell_refs::FAMILY, 0x004e_4430, crate::cell_refs::operations::teswater_query(e, crate::word_as(ratio)); registers ratio).f64();
             // `00647b70`: the larger (signed), done in place.
             steps = ftol2(e, rounded).wrapping_add(1).max(2);
         }

@@ -71,7 +71,7 @@ pub fn fn_00a62030(e: &mut Engine) {
 /// 0xb28-byte entries from the last to the first (count in the word in front of it) and the
 /// block, count word included, goes back to the memory manager; the pointer is cleared.
 pub fn fn_00a62090(e: &mut Engine) {
-    fn_00a62030(e);
+    e.inline_helper().call(0x00a6_2030, &args![]);
     let object = e.mem.u32(PALETTE_OBJECT);
     if object != 0 {
         e.call(PALETTE_CLEAR, &args![object]);
@@ -127,6 +127,9 @@ mod tests {
 mod tests_b043 {
     use super::*;
 
+    /// `00a62030`, which `00a62090` calls first (`00a62091`).
+    const PALETTE_RELEASE: u32 = 0x00a6_2030;
+
     fn fixture() -> Engine {
         let mut e = Engine::new();
         e.map(PALETTE_OBJECT & !0xfff, 0x1000);
@@ -176,6 +179,7 @@ mod tests_b043 {
         assert_eq!(
             log[1..],
             [
+                (PALETTE_RELEASE, vec![]),
                 (PALETTE_ENTRY_CLEAR, vec![block + 4 + ENTRY_SIZE]),
                 (PALETTE_ENTRY_CLEAR, vec![block + 4]),
                 (DEALLOCATE, vec![MEMORY_MANAGER, block]),

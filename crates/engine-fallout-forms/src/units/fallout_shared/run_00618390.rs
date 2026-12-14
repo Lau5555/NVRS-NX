@@ -24,7 +24,7 @@ pub fn fn_00618580(e: &mut Engine, this: Ptr, flag: u32) -> Ptr {
     e.call(0x0040_37b0, &args![base + 0x40]);
     e.call(0x0040_3d30, &args![base + 0x24, 0u32, 2u32]);
     e.mem.set_u32(base + 0x3c, 0);
-    let value = e.global::<f32>(0x0101_b268);
+    let value = engine_core::x87::x87_quiet(e.global::<f32>(0x0101_b268));
     e.mem.set_f32(base + 0x28, value);
     e.mem.set_u8(base + 0x24, flag as u8);
     e.call(0x004f_15a0, &args![this, 0x45u32]);
@@ -37,7 +37,7 @@ pub fn fn_00618580(e: &mut Engine, this: Ptr, flag: u32) -> Ptr {
 /// passes only `ECX` on. `00618940` is a function of this unit and returns nothing (see its
 /// own doc).
 pub fn fn_00618920(e: &mut Engine, this: Ptr) {
-    fn_00618940(e, this);
+    e.call(0x0061_8940, &engine_core::args![this]);
 }
 
 // Translated from 00618940 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -172,7 +172,10 @@ pub fn fn_006186d0(e: &mut Engine, this: Ptr) {
                 index += 1;
             }
             if entry != 0 {
-                fn_00618890(e, Ptr::new(entry), 1);
+                e.call(
+                    0x0061_8890,
+                    &engine_core::args![Ptr::<()>::new(entry), 1u32],
+                );
             }
             e.call(NODE_REMOVE, &args![list]);
         }
@@ -190,7 +193,7 @@ pub fn fn_006186d0(e: &mut Engine, this: Ptr) {
 /// (`006186d0`), then frees `this` (`00401030`) when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn fn_006186a0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_006186d0(e, this);
+    e.call(0x0061_86d0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -203,7 +206,7 @@ pub fn fn_006186a0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// (`0061bf50`), then the info array at +4 (`00618920`).
 pub fn fn_006188c0(e: &mut Engine, this: Ptr) {
     e.call(0x0061_bf50, &args![this.addr() + 0x1c]);
-    fn_00618920(e, this.byte_add(4));
+    e.call(0x0061_8920, &engine_core::args![this.byte_add(4)]);
 }
 
 // Translated from 00618890 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -211,7 +214,7 @@ pub fn fn_006188c0(e: &mut Engine, this: Ptr) {
 /// (`006188c0`), then frees `this` (`00401030`) when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn fn_00618890(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_006188c0(e, this);
+    e.call(0x0061_88c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -362,7 +365,7 @@ pub fn fn_00618aa0(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
             SIG_TDUM => {
                 e.with_stack(0x100, |e, buffer| {
                     e.call(0x0047_2890, &args![file, buffer, 0x100u32]);
-                    fn_00619010(e, this, buffer);
+                    e.call(0x0061_9010, &engine_core::args![this, buffer]);
                 });
             }
             SIG_DATA => {
@@ -629,8 +632,7 @@ mod thunk_tests {
         e.call_log = Some(vec![]);
         e.call(0x0061_8920, &args![0x0000_5000u32]);
         assert_eq!(calls_to(&e, 0x0061_bcf0), vec![vec![0x5000]]);
-        // The call to the unit's own function is direct, not through the table.
-        assert!(calls_to(&e, 0x0061_8940).is_empty());
+        assert_eq!(calls_to(&e, 0x0061_8940), [vec![0x5000]]);
     }
 
     #[test]
@@ -784,7 +786,13 @@ mod b020_tests {
         assert_eq!(e.call(0x0061_8890, &args![0x5000u32, 0u32]).u32(), 0x5000);
         assert_eq!(
             calls(&mut e, 0x0061_8890),
-            vec![(0x0061_bf50, vec![0x501c]), (0x0061_bcf0, vec![0x5004])]
+            vec![
+                (0x0061_88c0, vec![0x5000]),
+                (0x0061_bf50, vec![0x501c]),
+                (0x0061_8920, vec![0x5004]),
+                (0x0061_8940, vec![0x5004]),
+                (0x0061_bcf0, vec![0x5004])
+            ]
         );
         e.call_log = Some(vec![]);
         e.call(0x0061_8890, &args![0x5000u32, 1u32]);

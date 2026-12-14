@@ -154,9 +154,22 @@ pub fn query_cell_form(
         return 0;
     }
     if typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, results)) < 0x20 {
-        e.call(0x0084_b5c0, &args![results, 0x20u32]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0084_b5c0,
+            crate::ai::process_tasks::bs_simple_array_set_reserved_size(
+                e,
+                crate::word_as(results),
+                0x20u32
+            )
+        );
     }
-    let cell = if e.call(0x0040_1170, &args![form]).u32() == 0x41 {
+    let cell = if u32::from(typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_1170,
+        crate::dispatch::form_words::byte_at_4(e, form)
+    )) == 0x41
+    {
         e.call(0x005f_36f0, &args![form]).u32()
     } else {
         form.addr()
@@ -193,7 +206,11 @@ pub fn get_nav_mesh_z_for_location(
         let found = e
             .call(0x006d_9830, &args![Ptr::<()>::new(location), out])
             .bool();
-        e.call(0x004f_f7e0, &args![location]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004f_f7e0,
+            crate::forms::fields::write_save_game_vtable(e, crate::word_as(location))
+        );
         found
     })
 }

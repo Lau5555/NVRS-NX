@@ -192,8 +192,8 @@ type ListBoxMethod = fn(&mut Engine, Ptr<ListBox>);
 type ListBoxTest = fn(&mut Engine, Ptr<ListBox>) -> bool;
 type ListBoxCount = fn(&mut Engine, Ptr<ListBox>) -> i32;
 
-/// One of this unit's list box instances: its vtable, its own methods (direct calls in
-/// this file) and the function-local statics they keep trait ids in.
+/// One of this unit's list box instances: its vtable, its own methods (direct calls by
+/// address) and the function-local statics they keep trait ids in.
 #[derive(Clone, Copy)]
 struct RecipeListBox {
     vtable: u32,
@@ -252,12 +252,20 @@ const CONDITION_STATICS: [StaticTrait; 4] = statics([0x011d_8f80, 0x011d_8f8c, 0
 /// `ListBox<TESRecipe *>` (vtable `010705d4`).
 const RECIPE_LIST_BOX: RecipeListBox = RecipeListBox {
     vtable: 0x0107_05d4,
-    remove_all: list_box_tes_recipe_remove_all,
-    synchronize: list_box_tes_recipe_synchronize,
-    is_enabled: list_box_tes_recipe_is_enabled,
-    update_highlight_box_pos: list_box_tes_recipe_update_highlight_box_pos,
-    set_total_list_height: list_box_tes_recipe_set_total_list_height,
-    num_unfiltered: fn_0072bab0,
+    remove_all: |e, this| {
+        e.call(0x0072_9d80, &args![this]);
+    },
+    synchronize: |e, this| {
+        e.call(0x0072_bb60, &args![this]);
+    },
+    is_enabled: |e, this| e.call(0x0072_bc30, &args![this]).bool(),
+    update_highlight_box_pos: |e, this| {
+        e.call(0x0072_bce0, &args![this]);
+    },
+    set_total_list_height: |e, this| {
+        e.call(0x0072_c000, &args![this]);
+    },
+    num_unfiltered: |e, this| e.call(0x0072_bab0, &args![this]).i32(),
     enabled_trait: RECIPE_STATICS[0],
     highlight_y_trait: RECIPE_STATICS[1],
     selected_height_trait: RECIPE_STATICS[2],
@@ -266,12 +274,20 @@ const RECIPE_LIST_BOX: RecipeListBox = RecipeListBox {
 /// `ListBox<TESRecipeComponent *>` (vtable `01070610`).
 const COMPONENT_LIST_BOX: RecipeListBox = RecipeListBox {
     vtable: 0x0107_0610,
-    remove_all: list_box_tes_recipe_component_remove_all,
-    synchronize: list_box_tes_recipe_component_synchronize,
-    is_enabled: list_box_tes_recipe_component_is_enabled,
-    update_highlight_box_pos: list_box_tes_recipe_component_update_highlight_box_pos,
-    set_total_list_height: list_box_tes_recipe_component_set_total_list_height,
-    num_unfiltered: list_box_tes_recipe_component_num_unfiltered,
+    remove_all: |e, this| {
+        e.call(0x0072_aba0, &args![this]);
+    },
+    synchronize: |e, this| {
+        e.call(0x0072_c130, &args![this]);
+    },
+    is_enabled: |e, this| e.call(0x0072_c200, &args![this]).bool(),
+    update_highlight_box_pos: |e, this| {
+        e.call(0x0072_c2b0, &args![this]);
+    },
+    set_total_list_height: |e, this| {
+        e.call(0x0072_c5d0, &args![this]);
+    },
+    num_unfiltered: |e, this| e.call(0x0072_ccd0, &args![this]).i32(),
     enabled_trait: COMPONENT_STATICS[0],
     highlight_y_trait: COMPONENT_STATICS[1],
     selected_height_trait: COMPONENT_STATICS[2],
@@ -280,12 +296,20 @@ const COMPONENT_LIST_BOX: RecipeListBox = RecipeListBox {
 /// `ListBox<TESConditionItem *>` (vtable `01070638`).
 const CONDITION_LIST_BOX: RecipeListBox = RecipeListBox {
     vtable: 0x0107_0638,
-    remove_all: list_box_tes_condition_item_remove_all,
-    synchronize: list_box_tes_condition_item_synchronize,
-    is_enabled: list_box_tes_condition_item_is_enabled,
-    update_highlight_box_pos: list_box_tes_condition_item_update_highlight_box_pos,
-    set_total_list_height: list_box_tes_condition_item_set_total_list_height,
-    num_unfiltered: list_box_tes_condition_item_num_unfiltered,
+    remove_all: |e, this| {
+        e.call(0x0072_b350, &args![this]);
+    },
+    synchronize: |e, this| {
+        e.call(0x0072_c700, &args![this]);
+    },
+    is_enabled: |e, this| e.call(0x0072_c7d0, &args![this]).bool(),
+    update_highlight_box_pos: |e, this| {
+        e.call(0x0072_c880, &args![this]);
+    },
+    set_total_list_height: |e, this| {
+        e.call(0x0072_cba0, &args![this]);
+    },
+    num_unfiltered: |e, this| e.call(0x0072_cd80, &args![this]).i32(),
     enabled_trait: CONDITION_STATICS[0],
     highlight_y_trait: CONDITION_STATICS[1],
     selected_height_trait: CONDITION_STATICS[2],
@@ -992,16 +1016,16 @@ pub fn list_box_tes_recipe_filter(e: &mut Engine, this: Ptr<ListBox>, filter: u3
         TILE_SET_INTEGER_VALUE,
         &args![container, num_filtered, filtered_count],
     );
-    list_box_tes_recipe_set_total_list_height(e, this);
+    e.call(0x0072_c000, &args![this]);
     if e.get(this, ListBox::pHighlightedItem).is_null() && remembered >= 0 {
         let tile = e.vcall(this.addr(), 0x14, &args![remembered, 0u32]).u32();
         e.set(this, ListBox::pHighlightedItem, Ptr::new(tile));
     }
     if e.get(this, ListBox::pHighlightedItem).is_null() && remembered >= 0 {
-        let tile = fn_0072ba50(e, this);
+        let tile = e.call(0x0072_ba50, &engine_core::args![this]).u32();
         e.set(this, ListBox::pHighlightedItem, Ptr::new(tile));
     }
-    list_box_tes_recipe_update_highlight_box_pos(e, this);
+    e.call(0x0072_bce0, &args![this]);
 }
 
 // Translated from 0072a250 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1045,7 +1069,7 @@ pub fn list_box_tes_recipe_restore_list_state(e: &mut Engine, this: Ptr<ListBox>
     let set_in_code = e.call(TEXT_TO_TRAIT, &args![SET_IN_CODE_TEXT]).u32();
     let scroll_bar = e.get(this, ListBox::pScrollBar);
     e.call(TILE_POKE, &args![scroll_bar, set_in_code, 1.0f32.to_bits()]);
-    let count = fn_0072bab0(e, this) as u32;
+    let count = e.call(0x0072_bab0, &args![this]).u32();
     let one: f64 = e.global(ONE_DOUBLE);
     let last = x87_store32(x87_sub(f64::from(count), one));
     let saved_index = e.mem.u32(this.addr() + 0x24);
@@ -1191,35 +1215,41 @@ pub fn list_box_tes_condition_item_get_highlight_target(
 
 // Translated from 0072b9c0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `ListBox<TESRecipe_P>::_scalar_deleting_destructor_` (engine map; `RET 4`):
-/// `list_box_deleting_destructor` with `fn_00729a70`. Returns `this`.
+/// `list_box_deleting_destructor` with `00729a70`. Returns `this`.
 pub fn list_box_tes_recipe_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr<ListBox>,
     flags: u32,
 ) -> Ptr<ListBox> {
-    list_box_deleting_destructor(e, this, flags, fn_00729a70)
+    list_box_deleting_destructor(e, this, flags, |e, this| {
+        e.call(0x0072_9a70, &args![this]);
+    })
 }
 
 // Translated from 0072b9f0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `ListBox<TESRecipeComponent_P>::_scalar_deleting_destructor_` (engine map; `RET 4`):
-/// `list_box_deleting_destructor` with `fn_0072a890`. Returns `this`.
+/// `list_box_deleting_destructor` with `0072a890`. Returns `this`.
 pub fn list_box_tes_recipe_component_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr<ListBox>,
     flags: u32,
 ) -> Ptr<ListBox> {
-    list_box_deleting_destructor(e, this, flags, fn_0072a890)
+    list_box_deleting_destructor(e, this, flags, |e, this| {
+        e.call(0x0072_a890, &args![this]);
+    })
 }
 
 // Translated from 0072ba20 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `ListBox<TESConditionItem_P>::_scalar_deleting_destructor_` (engine map; `RET 4`):
-/// `list_box_deleting_destructor` with `fn_0072b2e0`. Returns `this`.
+/// `list_box_deleting_destructor` with `0072b2e0`. Returns `this`.
 pub fn list_box_tes_condition_item_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr<ListBox>,
     flags: u32,
 ) -> Ptr<ListBox> {
-    list_box_deleting_destructor(e, this, flags, fn_0072b2e0)
+    list_box_deleting_destructor(e, this, flags, |e, this| {
+        e.call(0x0072_b2e0, &args![this]);
+    })
 }
 
 // Translated from 0072ba50 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1227,7 +1257,10 @@ pub fn list_box_tes_condition_item_scalar_deleting_destructor(
 /// method (folded name): the list's tile at index `NumUnfiltered - 1` (`fn_0072bab0`, then
 /// vtable +0x14 with 0), its `EAX` returned.
 pub fn fn_0072ba50(e: &mut Engine, this: Ptr<ListBox>) -> u32 {
-    let last = fn_0072bab0(e, this).wrapping_sub(1);
+    let last = e
+        .call(0x0072_bab0, &engine_core::args![this])
+        .i32()
+        .wrapping_sub(1);
     e.vcall(this.addr(), 0x14, &args![last, 0u32]).u32()
 }
 
@@ -1605,9 +1638,18 @@ fn dynamic_cast(e: &mut Engine, object: u32, target: u32) -> u32 {
 pub fn recipe_menu_recipe_menu(e: &mut Engine, this: Ptr) -> Ptr {
     e.call(MENU_CONSTRUCTOR, &args![this]);
     e.mem.set_u32(this.addr(), RECIPE_MENU_VTABLE);
-    fn_007299a0(e, Ptr::new(this.addr() + RECIPE_LIST));
-    fn_0072a7c0(e, Ptr::new(this.addr() + INGREDIENT_LIST));
-    fn_0072b210(e, Ptr::new(this.addr() + CONDITIONAL_LIST));
+    e.inline_helper().call(
+        0x0072_99a0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + RECIPE_LIST)],
+    );
+    e.inline_helper().call(
+        0x0072_a7c0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + INGREDIENT_LIST)],
+    );
+    e.inline_helper().call(
+        0x0072_b210,
+        &engine_core::args![Ptr::<()>::new(this.addr() + CONDITIONAL_LIST)],
+    );
     for (name, slot) in [
         (TITLE_TEXT, TITLE_TRAIT_011D8E98),
         (VALUE_TEXT, VALUE_TRAIT_011D8E9C),
@@ -1620,7 +1662,7 @@ pub fn recipe_menu_recipe_menu(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem
         .set_u32(this.addr() + CURRENT_LIST, this.addr() + RECIPE_LIST);
     e.set_global(CAN_MAKE_011D8EA8, 0u32);
-    let array = fn_00726f10(e);
+    let array = e.call(0x0072_6f10, &[]).u32();
     e.call(ARRAY_RESET_008454F0, &args![array, 1u32]);
     e.mem.set_u32(this.addr() + FILTER_SOUND, 3);
     e.mem.set_u8(this.addr() + TUTORIAL, 0);
@@ -1643,7 +1685,7 @@ pub fn fn_00726f10(_e: &mut Engine) -> u32 {
 /// `RecipeMenu::_scalar_deleting_destructor_` (Xbox PDB; `RET 4`): the destructor, then the
 /// object freed when bit 0 of `flags` is set. Returns `this`.
 pub fn recipe_menu_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00726f50(e, this);
+    e.call(0x0072_6f50, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -1660,9 +1702,18 @@ pub fn fn_00726f50(e: &mut Engine, this: Ptr) {
     let owner = e.global::<u32>(OWNER_011C3F2C);
     e.call(DESTRUCTOR_STEP_0046FB20, &args![owner]);
     e.set_global(RECIPE_MENU, 0u32);
-    fn_0072b2e0(e, Ptr::new(this.addr() + CONDITIONAL_LIST));
-    fn_0072a890(e, Ptr::new(this.addr() + INGREDIENT_LIST));
-    fn_00729a70(e, Ptr::new(this.addr() + RECIPE_LIST));
+    e.call(
+        0x0072_b2e0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + CONDITIONAL_LIST)],
+    );
+    e.call(
+        0x0072_a890,
+        &engine_core::args![Ptr::<()>::new(this.addr() + INGREDIENT_LIST)],
+    );
+    e.call(
+        0x0072_9a70,
+        &engine_core::args![Ptr::<()>::new(this.addr() + RECIPE_LIST)],
+    );
     e.call(MENU_DESTRUCTOR, &args![this]);
 }
 
@@ -1685,7 +1736,7 @@ pub fn recipe_menu_create(e: &mut Engine, crafter: u32, category: u32) -> u32 {
         e.call(PRINT_MESSAGE, &args![0x12u32, NULL_VENDOR_TEXT]);
         return 0;
     }
-    let class = fn_007273e0(e);
+    let class = e.call(0x0072_73e0, &[]).u32();
     let old = e.call(TILE_GET_MENU_BY_CLASS, &args![class]).u32();
     if old != 0 {
         e.vcall(old, 0, &args![1u32]);
@@ -1703,7 +1754,7 @@ pub fn recipe_menu_create(e: &mut Engine, crafter: u32, category: u32) -> u32 {
     e.set_global(TILE_011D8EB4, 0u32);
     if me(e) != 0 {
         let class = e.vcall(me(e), 0x34, &args![]).u32();
-        if class == fn_007273e0(e) {
+        if class == e.call(0x0072_73e0, &[]).u32() {
             return finish_create(e, root, crafter, category);
         }
     }
@@ -1862,11 +1913,11 @@ pub fn recipe_menu_do_click(e: &mut Engine, this: Ptr, id: i32, tile: u32) {
             let index = e.global::<u32>(FILTER_INDEX_0119FBF4).wrapping_add(step);
             e.set_global(FILTER_INDEX_0119FBF4, index);
             if (e.global::<u32>(FILTER_INDEX_0119FBF4) as i32) < -1 {
-                let array = fn_00726f10(e);
+                let array = e.call(0x0072_6f10, &[]).u32();
                 let count = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, array));
                 e.set_global(FILTER_INDEX_0119FBF4, count.wrapping_sub(1));
             } else {
-                let array = fn_00726f10(e);
+                let array = e.call(0x0072_6f10, &[]).u32();
                 let count = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, array));
                 if e.global::<u32>(FILTER_INDEX_0119FBF4) >= count {
                     e.set_global(FILTER_INDEX_0119FBF4, 0xffff_ffffu32);
@@ -1878,7 +1929,7 @@ pub fn recipe_menu_do_click(e: &mut Engine, this: Ptr, id: i32, tile: u32) {
                 e.call(TILE_SET_STRING, &args![tile, 0xfc4u32, text, 1u32]);
             } else {
                 let index = e.global::<u32>(FILTER_INDEX_0119FBF4);
-                let array = fn_00726f10(e);
+                let array = e.call(0x0072_6f10, &[]).u32();
                 let entry = e.call(ARRAY_AT, &args![array, index]).u32();
                 let category = e.mem.u32(entry);
                 let text = e.call(STRING_TEXT, &args![category + 0x18]).u32();
@@ -1902,7 +1953,7 @@ pub fn recipe_menu_do_click(e: &mut Engine, this: Ptr, id: i32, tile: u32) {
         }
         8 => {
             e.set_global(INGREDIENTS_FOCUSED_011D8EA5, 0u8);
-            recipe_menu_close(e);
+            e.call(0x0072_7430, &[]);
         }
         _ => {}
     }
@@ -1950,17 +2001,17 @@ pub fn fn_00727680(e: &mut Engine, this: Ptr, _unused_1: u32, category: u32) {
         if word != 0 {
             e.with_stack(4, |e, slot| {
                 e.mem.set_u32(slot.addr(), word);
-                let array = fn_00726f10(e);
+                let array = e.call(0x0072_6f10, &[]).u32();
                 let index = e
                     .call(
                         ARRAY_FIND_00719B20,
                         &args![array, slot, 0u32, COMPARE_009A3830],
                     )
                     .u32();
-                let array = fn_00726f10(e);
+                let array = e.call(0x0072_6f10, &[]).u32();
                 let count = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, array));
                 if index >= count {
-                    let array = fn_00726f10(e);
+                    let array = e.call(0x0072_6f10, &[]).u32();
                     e.call(ARRAY_APPEND_007CB2E0, &args![array, slot]);
                 }
             });
@@ -1995,7 +2046,10 @@ pub fn fn_00727680(e: &mut Engine, this: Ptr, _unused_1: u32, category: u32) {
     }
     let list = this.addr() + RECIPE_LIST;
     e.vcall(list, 0x20, &args![COMPARE_00728C10]);
-    fn_00729970(e, Ptr::new(CATEGORY_ARRAY), COMPARE_007278C0);
+    e.call(
+        0x0072_9970,
+        &engine_core::args![Ptr::<()>::new(CATEGORY_ARRAY), COMPARE_007278C0],
+    );
 }
 
 /// The call at `0x7275D0` (`DoClick`'s category title, `Tile::SetString` with `string` 0xFC4 and
@@ -2633,7 +2687,7 @@ pub fn fn_007284f0(e: &mut Engine, count: i32) {
     {
         return;
     }
-    recipe_menu_close(e);
+    e.call(0x0072_7430, &[]);
 }
 
 /// The message `fn_007284f0` shows for an output given (`0x728933` to `0x7289FC`): "`name`
@@ -2680,7 +2734,10 @@ pub fn fn_00728a30(e: &mut Engine, now: u8) {
         if me(e) != 0 {
             let menu = me(e);
             let category = 0;
-            fn_00727680(e, Ptr::new(menu), 0, category);
+            e.call(
+                0x0072_7680,
+                &engine_core::args![Ptr::<()>::new(menu), 0u32, category],
+            );
         }
         e.set_global(REFRESH_011D8EA4, 0u8);
     } else {
@@ -2710,7 +2767,7 @@ const ALPHA_TOTAL_0101E568: u32 = 0x0101_e568;
 /// down at or above the upper limit and up at or below the lower one.
 pub fn recipe_menu_do_idle(e: &mut Engine, _this: Ptr) {
     if e.global::<u8>(REFRESH_011D8EA4) == 1 {
-        fn_00728a30(e, 1);
+        e.call(0x0072_8a30, &engine_core::args![1u8]);
     }
     if e.global::<u8>(FADING_0119FBF0) == 0 {
         return;
@@ -2823,7 +2880,7 @@ pub fn fn_00728d60(e: &mut Engine, recipe: u32) -> bool {
     }
     let word = e.call(RECIPE_CATEGORY_KEY_006286D0, &args![recipe]).u32();
     let index = e.global::<u32>(FILTER_INDEX_0119FBF4);
-    let array = fn_00726f10(e);
+    let array = e.call(0x0072_6f10, &[]).u32();
     let entry = e.call(ARRAY_AT, &args![array, index]).u32();
     word != e.mem.u32(entry)
 }

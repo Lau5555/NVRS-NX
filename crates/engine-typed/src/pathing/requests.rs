@@ -7,17 +7,13 @@ use super::layout::{
     PathingRequestOptimalLocation,
 };
 use super::FAMILY;
+use crate::{ai, forms};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::{x87_load32, x87_mul, x87_quiet, x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine};
 
-/// Callees of the unnamed object of `run_006e2210`.
-const MEMBER_DESTRUCT: u32 = 0x004f_f7e0;
-const SAVE_BYTES: u32 = 0x0086_5e50;
 const REFR_ACTIVATE: u32 = 0x0057_3170;
-const LOAD_BYTES: u32 = 0x0086_4980;
-const LOAD_FORM_ID: u32 = 0x0086_48a0;
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 /// The RTTI type descriptors of `TESForm` (`01183028`) and `TESObjectREFR` (`011841cc`).
 const TES_FORM_TYPE: u32 = 0x0118_3028;
@@ -44,7 +40,14 @@ const FLEE_VTABLE: u32 = 0x0106_d300;
 // Typed from 006e22d0
 /// Thin wrapper: calls `004ff7e0` with `this + 0x4` (`thiscall`, plain `RET`).
 pub fn destruct_22d0(e: &mut Engine, this: Ptr) {
-    e.call(MEMBER_DESTRUCT, &args![this.addr().wrapping_add(4)]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(
+            e,
+            crate::word_as(this.addr().wrapping_add(4))
+        )
+    );
 }
 
 // Typed from 006e2280
@@ -99,8 +102,28 @@ pub fn flags_2330(e: &mut Engine, this: Ptr) -> bool {
 /// (`thiscall(this, buffer)`).
 pub fn save_2350(e: &mut Engine, this: Ptr, buffer: u32) {
     let base = this.addr();
-    e.call(SAVE_BYTES, &args![buffer, base, 4u32, 0u32]);
-    e.call(SAVE_BYTES, &args![buffer, base + 0x2c, 0xcu32, 0u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(base),
+            4u32,
+            0u32
+        )
+    );
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(base + 0x2c),
+            0xcu32,
+            0u32
+        )
+    );
     let reference = e.mem.u32(base + 0x38);
     typed_call!(
         crate::save::FAMILY,
@@ -133,9 +156,31 @@ pub fn default_new_2210(e: &mut Engine, this: Ptr) -> Ptr {
 /// the pathing location at `+4` loads itself through its vtable slot 4 (`thiscall(this, buffer)`).
 pub fn load_23b0(e: &mut Engine, this: Ptr, buffer: u32) {
     let base = this.addr();
-    e.call(LOAD_BYTES, &args![buffer, base, 4u32]);
-    e.call(LOAD_BYTES, &args![buffer, base + 0x2c, 0xcu32]);
-    let id = e.call(LOAD_FORM_ID, &args![buffer]).u32();
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(base),
+            4u32
+        )
+    );
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(base + 0x2c),
+            0xcu32
+        )
+    );
+    let id = typed_call!(
+        crate::save::FAMILY,
+        0x0086_48a0,
+        crate::save::load_game_buffer::load_form_id(e, crate::word_as(buffer))
+    );
     let form = typed_call!(
         crate::forms::FAMILY,
         0x0048_39c0,
@@ -314,7 +359,17 @@ pub fn flee_copy_to(e: &mut Engine, this: Ptr<PathingRequestFlee>, other: Ptr) {
 /// (`thiscall(this, buffer)`).
 pub fn flee_save(e: &mut Engine, this: Ptr<PathingRequestFlee>, buffer: u32) {
     e.call(REQUEST_SAVE_GAME, &args![this, buffer]);
-    e.call(SAVE_BYTES, &args![buffer, this.addr() + 0xb0, 4u32, 0u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this.addr() + 0xb0),
+            4u32,
+            0u32
+        )
+    );
 }
 
 // Typed from 006e54e0
@@ -322,7 +377,16 @@ pub fn flee_save(e: &mut Engine, this: Ptr<PathingRequestFlee>, buffer: u32) {
 /// (`thiscall(this, buffer)`).
 pub fn flee_load(e: &mut Engine, this: Ptr<PathingRequestFlee>, buffer: u32) {
     e.call(REQUEST_LOAD_GAME, &args![this, buffer]);
-    e.call(LOAD_BYTES, &args![buffer, this.addr() + 0xb0, 4u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this.addr() + 0xb0),
+            4u32
+        )
+    );
 }
 
 /// The `PathingRequestHide` vtable (`0106d32c`) and the `PathingRequestOptimalLocation` one
@@ -333,12 +397,6 @@ const OPTIMAL_LOCATION_VTABLE: u32 = 0x0106_d3b8;
 /// (`+0xD8`).
 const THREAT_LOCATION: u32 = 0xb0;
 const HIDE_DISTANCE: u32 = 0xd8;
-/// `00984230` (`thiscall`): the other request's threat location (`this + 0xB0`); `00885bd0`: its
-/// hide distance (+0xD8) in ST0.
-const GET_THREAT_LOCATION: u32 = 0x0098_4230;
-const GET_HIDE_DISTANCE: u32 = 0x0088_5bd0;
-/// `004ff7e0` (`thiscall`): the pathing location's destructor body.
-const LOCATION_DESTRUCT: u32 = 0x004f_f7e0;
 /// The request destructor body of the hide request (`006e2620`).
 const REQUEST_DESTRUCT_HIDE: u32 = 0x006e_2620;
 /// The getters and setters of the optimal-location request's four distances.
@@ -389,7 +447,14 @@ pub fn hide_new(e: &mut Engine, this: Ptr<PathingRequestHide>) -> Ptr<PathingReq
 /// The `PathingRequestHide` destructor body: the threat location (`004ff7e0`), then the
 /// `PathingRequest` destructor body (`006e2620`) (`thiscall(this)`).
 pub fn hide_dtor(e: &mut Engine, this: Ptr<PathingRequestHide>) {
-    e.call(LOCATION_DESTRUCT, &args![this.addr() + THREAT_LOCATION]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(
+            e,
+            crate::word_as(this.addr() + THREAT_LOCATION)
+        )
+    );
     e.call(REQUEST_DESTRUCT_HIDE, &args![this]);
 }
 
@@ -411,7 +476,12 @@ pub fn hide_copy_new(
         0x006d_cbb0,
         super::location::new(e, this.byte_add(THREAT_LOCATION).cast())
     );
-    let location_ = e.call(GET_THREAT_LOCATION, &args![other]).u32();
+    let location_ = typed_call!(
+        crate::ai::FAMILY,
+        0x0098_4230,
+        crate::ai::fields::run_member_address_at_b0(e, crate::word_as(other))
+    )
+    .addr();
     typed_call!(
         FAMILY,
         0x006d_cce0,
@@ -421,7 +491,11 @@ pub fn hide_copy_new(
             Ptr::<PathingLocation>::new(location_)
         )
     );
-    let distance = e.call(GET_HIDE_DISTANCE, &args![other]).f64();
+    let distance = f64::from(typed_call!(
+        crate::ai::FAMILY,
+        0x0088_5bd0,
+        crate::ai::actor_p2_speed::float_d8(e, crate::word_as(other))
+    ));
     e.mem
         .set_u32(this.addr() + HIDE_DISTANCE, x87_store32(distance));
     typed_call!(
@@ -457,9 +531,16 @@ pub fn hide_copy_to(e: &mut Engine, this: Ptr<PathingRequestHide>, other: Ptr) {
 pub fn hide_save(e: &mut Engine, this: Ptr<PathingRequestHide>, buffer: u32) {
     e.call(REQUEST_SAVE_GAME, &args![this, buffer]);
     e.vcall(this.addr() + THREAT_LOCATION, 0, &args![buffer]);
-    e.call(
-        SAVE_BYTES,
-        &args![buffer, this.addr() + HIDE_DISTANCE, 4u32, 0u32],
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this.addr() + HIDE_DISTANCE),
+            4u32,
+            0u32
+        )
     );
 }
 
@@ -469,9 +550,15 @@ pub fn hide_save(e: &mut Engine, this: Ptr<PathingRequestHide>, buffer: u32) {
 pub fn hide_load(e: &mut Engine, this: Ptr<PathingRequestHide>, buffer: u32) {
     e.call(REQUEST_LOAD_GAME, &args![this, buffer]);
     e.vcall(this.addr() + THREAT_LOCATION, 4, &args![buffer]);
-    e.call(
-        LOAD_BYTES,
-        &args![buffer, this.addr() + HIDE_DISTANCE, 4u32],
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this.addr() + HIDE_DISTANCE),
+            4u32
+        )
     );
 }
 
@@ -554,8 +641,18 @@ pub fn opt_copy_new(
                 0x006d_2c40,
                 super::pathfind_accessors::max_distance(e, other)
             ))
+        } else if getter == GET_B8 {
+            f64::from(typed_call!(
+                forms::FAMILY,
+                0x0048_ee50,
+                forms::component_parts::float_at_b8(e, other.addr())
+            ))
         } else {
-            e.call(getter, &args![other]).f64()
+            f64::from(typed_call!(
+                crate::ai::FAMILY,
+                0x0099_e040,
+                crate::ai::fields::combatstate_read_f32_at_bc(e, other)
+            ))
         };
         e.mem.set_u32(base + offset, x87_store32(value));
     }
@@ -593,8 +690,28 @@ pub fn opt_copy_to(e: &mut Engine, this: Ptr<PathingRequestOptimalLocation>, oth
 pub fn opt_save(e: &mut Engine, this: Ptr<PathingRequestOptimalLocation>, buffer: u32) {
     let base = this.addr();
     e.call(REQUEST_SAVE_GAME, &args![this, buffer]);
-    e.call(SAVE_BYTES, &args![buffer, base + 0xb0, 4u32, 0u32]);
-    e.call(SAVE_BYTES, &args![buffer, base + 0xb4, 4u32, 0u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(base + 0xb0),
+            4u32,
+            0u32
+        )
+    );
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(base + 0xb4),
+            4u32,
+            0u32
+        )
+    );
 }
 
 // Typed from 006e5f50
@@ -603,8 +720,26 @@ pub fn opt_save(e: &mut Engine, this: Ptr<PathingRequestOptimalLocation>, buffer
 pub fn opt_load(e: &mut Engine, this: Ptr<PathingRequestOptimalLocation>, buffer: u32) {
     let base = this.addr();
     e.call(REQUEST_LOAD_GAME, &args![this, buffer]);
-    e.call(LOAD_BYTES, &args![buffer, base + 0xb0, 4u32]);
-    e.call(LOAD_BYTES, &args![buffer, base + 0xb4, 4u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(base + 0xb0),
+            4u32
+        )
+    );
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(base + 0xb4),
+            4u32
+        )
+    );
 }
 
 // ---- The `PathingRequest` base (the pathingrequest unit) and the avoid-node array ----
@@ -641,18 +776,9 @@ const REF_OBJECT_DESTRUCT: u32 = 0x0049_6910;
 const LOCATION_CONSTRUCT_FROM_ACTOR: u32 = 0x006d_cd70;
 /// `ActorLockData`'s constructor (`00540720`), the one from an actor (`00502670`) and the copy
 /// (`00502630`).
-const LOCK_DATA_CONSTRUCT: u32 = 0x0054_0720;
 const LOCK_DATA_CONSTRUCT_FROM_ACTOR: u32 = 0x0050_2670;
-const LOCK_DATA_ASSIGN: u32 = 0x0050_2630;
 /// The `BSSimpleArray` release (`008454f0(this, word)`).
 const ARRAY_RELEASE: u32 = 0x0084_54f0;
-/// `BGSSaveGameBuffer::SaveVariableSizedValue` (`00865f60`) and `BGSLoadGameBuffer`'s
-/// `LoadVariableSizedValue` (`00864a60`).
-const SAVE_VARIABLE_SIZED_VALUE: u32 = 0x0086_5f60;
-const LOAD_VARIABLE_SIZED_VALUE: u32 = 0x0086_4a60;
-/// An avoid node's save (`006dc890`) and load (`006dc910`).
-const AVOID_NODE_SAVE: u32 = 0x006d_c890;
-const AVOID_NODE_LOAD: u32 = 0x006d_c910;
 /// `MemoryManager` allocation (`00401000`) and the game's `operator delete` (`00401030`).
 const ALLOCATE: u32 = 0x0040_1000;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
@@ -660,7 +786,6 @@ const OPERATOR_DELETE: u32 = 0x0040_1030;
 /// and the block reallocation (`0042f5d0`).
 const AVOID_NODES_CONSTRUCT: u32 = 0x006e_3c90;
 const AVOID_NODES_REALLOCATE: u32 = 0x006e_3d30;
-const AVOID_NODES_DESTROY: u32 = 0x0072_ba80;
 const REALLOCATE: u32 = 0x0042_f5d0;
 /// `NiAllocate` (`00aa13e0`) for the requests, and the avoid-node pointer's assignment (`006dadb0`).
 const AVOID_POINTER_ASSIGN: u32 = 0x006d_adb0;
@@ -671,23 +796,14 @@ const AVOID_POINTER_ASSIGN: u32 = 0x006d_adb0;
 /// (`0069e390` / `006d61e0`) and the smoothing randomness (`0051b8e0`).
 const GET_ACTOR: u32 = 0x0048_d150;
 const SET_ACTOR: u32 = 0x006d_3ac0;
-const GET_ACTOR_RADIUS: u32 = 0x009a_7c40;
-const SET_ACTOR_RADIUS: u32 = 0x0051_b840;
 const SET_ACTOR_HEIGHT: u32 = 0x006d_3ae0;
 const GET_LOCK_DATA: u32 = 0x006c_9900;
-const GET_TARGET_RADIUS: u32 = 0x009b_0bd0;
 const SET_TARGET_RADIUS: u32 = 0x006d_3b00;
-const GET_CENTER: u32 = 0x006a_7910;
-const GET_CENTER_RADIUS: u32 = 0x006a_78f0;
-const GET_GOAL_Z_DELTA: u32 = 0x0051_b860;
 const GET_DESTINATION: u32 = 0x0069_e390;
 const SET_DESTINATION: u32 = 0x006d_61e0;
-const GET_SMOOTHING: u32 = 0x0051_b8e0;
 /// The actor fill's callees: its size (`008be280`), `CanSwim` (`0087f350`), `CanFly` (`0087f390`)
 /// and its process (`004181e0`, +0x30).
-const ACTOR_SIZE: u32 = 0x008b_e280;
 const CAN_SWIM: u32 = 0x0087_f350;
-const CAN_FLY: u32 = 0x0087_f390;
 const GET_PROCESS: u32 = 0x0041_81e0;
 /// The load buffer's version (vtable slot 0, a byte) and its actor (slot +0xC).
 const BUFFER_VERSION_SLOT: u32 = 0x0;
@@ -772,7 +888,11 @@ fn construct_members(e: &mut Engine, this: Ptr) {
         0x006d_cbb0,
         super::location::new(e, this.byte_add(0x34).cast())
     );
-    e.call(LOCK_DATA_CONSTRUCT, &args![base + 0x5c]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0054_0720,
+        crate::cell_refs::lifecycle::tesland_construct_2(e, crate::word_as(base + 0x5c))
+    );
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, base + 0x7c));
     typed_call!(
         FAMILY,
@@ -865,8 +985,16 @@ pub fn request_dtor(e: &mut Engine, this: Ptr) {
         0x006b_37e0,
         super::smoother_pov::holder_drop(e, Ptr::new(base + 0x94))
     );
-    e.call(MEMBER_DESTRUCT, &args![base + 0x34]);
-    e.call(MEMBER_DESTRUCT, &args![base + 0xc]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(e, crate::word_as(base + 0x34))
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(e, crate::word_as(base + 0xc))
+    );
     e.call(REF_OBJECT_DESTRUCT, &args![this]);
 }
 
@@ -896,8 +1024,20 @@ pub fn request_copy_to(e: &mut Engine, this: Ptr, other: Ptr) {
         0x006d_1bc0,
         super::pathfind_accessors::set_embedded_location(e, other, Ptr::new(origin))
     );
-    let radius = st0_float(e.call(GET_ACTOR_RADIUS, &args![this]).f64());
-    e.call(SET_ACTOR_RADIUS, &args![other, radius]);
+    let radius = st0_float(f64::from(typed_call!(
+        ai::FAMILY,
+        0x009a_7c40,
+        ai::combat_utilities::los::float_at_6c(e, this)
+    )));
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0051_b840,
+        crate::forms::fallout_shared::set_float_6c(
+            e,
+            crate::word_as(other),
+            crate::word_as(radius)
+        )
+    );
     let height = st0_float(typed_call!(
         FAMILY,
         0x0069_ef80,
@@ -906,24 +1046,52 @@ pub fn request_copy_to(e: &mut Engine, this: Ptr, other: Ptr) {
     e.call(SET_ACTOR_HEIGHT, &args![other, height]);
     let lock_data = e.call(GET_LOCK_DATA, &args![this]).u32();
     typed_call!(FAMILY, 0x006e_29b0, set_lock_data(e, other, lock_data));
-    let target_radius = st0_float(e.call(GET_TARGET_RADIUS, &args![this]).f64());
+    let target_radius = st0_float(f64::from(typed_call!(
+        crate::ai::FAMILY,
+        0x009b_0bd0,
+        crate::ai::fields::explosion_read_f32_at_74(e, crate::word_as(this))
+    )));
     e.call(SET_TARGET_RADIUS, &args![other, target_radius]);
     e.with_stack(0xc, |e, center| {
-        e.call(GET_CENTER, &args![this, center]);
-        let center_radius = st0_float(e.call(GET_CENTER_RADIUS, &args![this]).f64());
+        typed_call!(
+            crate::pathing::FAMILY,
+            0x006a_7910,
+            crate::pathing::navmesh_search::request_center(
+                e,
+                crate::word_as(this),
+                crate::word_as(center)
+            )
+        );
+        let center_radius = st0_float(f64::from(typed_call!(
+            crate::pathing::FAMILY,
+            0x006a_78f0,
+            crate::pathing::navmesh_search::center_radius(e, crate::word_as(this))
+        )));
         typed_call!(
             FAMILY,
             0x006e_2980,
             set_center(e, other, center.addr(), center_radius)
         );
     });
-    let goal_z = st0_float(e.call(GET_GOAL_Z_DELTA, &args![this]).f64());
+    let goal_z = st0_float(f64::from(typed_call!(
+        crate::forms::FAMILY,
+        0x0051_b860,
+        crate::forms::fallout_shared::float_70(e, crate::word_as(this))
+    )));
     typed_call!(FAMILY, 0x006e_2960, set_goal_z_delta(e, other, goal_z));
     let destination = e.call(GET_DESTINATION, &args![this]).u32();
     e.call(SET_DESTINATION, &args![other, destination]);
-    let goal_z = st0_float(e.call(GET_GOAL_Z_DELTA, &args![this]).f64());
+    let goal_z = st0_float(f64::from(typed_call!(
+        crate::forms::FAMILY,
+        0x0051_b860,
+        crate::forms::fallout_shared::float_70(e, crate::word_as(this))
+    )));
     typed_call!(FAMILY, 0x006e_2960, set_goal_z_delta(e, other, goal_z));
-    let randomness = st0_float(e.call(GET_SMOOTHING, &args![this]).f64());
+    let randomness = st0_float(f64::from(typed_call!(
+        crate::forms::FAMILY,
+        0x0051_b8e0,
+        crate::forms::fallout_shared::float_88(e, crate::word_as(this))
+    )));
     typed_call!(
         FAMILY,
         0x006e_29d0,
@@ -970,7 +1138,15 @@ pub fn set_center(e: &mut Engine, this: Ptr, center: u32, radius: f32) {
 // Typed from 006e29b0
 /// Copies `lock_data` into `LockData` (+0x5C) with `00502630` (`thiscall(this, lock_data)`).
 pub fn set_lock_data(e: &mut Engine, this: Ptr, lock_data: u32) {
-    e.call(LOCK_DATA_ASSIGN, &args![this.addr() + 0x5c, lock_data]);
+    typed_call!(
+        crate::door_lock::FAMILY,
+        0x0050_2630,
+        crate::door_lock::fn_00502630(
+            e,
+            crate::word_as(this.addr() + 0x5c),
+            crate::word_as(lock_data)
+        )
+    );
 }
 
 // Typed from 006e29d0
@@ -1001,9 +1177,17 @@ pub fn fill_from_actor(e: &mut Engine, this: Ptr, actor: u32) {
                 Ptr::<PathingLocation>::new(location)
             )
         );
-        e.call(MEMBER_DESTRUCT, &args![local]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004f_f7e0,
+            crate::forms::fields::write_save_game_vtable(e, crate::word_as(local))
+        );
     });
-    let size = e.call(ACTOR_SIZE, &args![actor]).f64();
+    let size = f64::from(typed_call!(
+        crate::ai::FAMILY,
+        0x008b_e280,
+        crate::ai::actor_p6b::width(e, crate::word_as(actor))
+    ));
     let factor = e.global::<f64>(RADIUS_FACTOR);
     let height = x87_store32(x87_mul(size, factor));
     e.call(SET_ACTOR_HEIGHT, &args![this, x87_quiet_bits(height)]);
@@ -1014,7 +1198,11 @@ pub fn fill_from_actor(e: &mut Engine, this: Ptr, actor: u32) {
     );
     let can_swim = e.call(CAN_SWIM, &args![actor]).u8();
     typed_call!(FAMILY, 0x006e_2b70, set_can_swim(e, this, can_swim));
-    let can_fly = e.call(CAN_FLY, &args![actor]).u8();
+    let can_fly = u8::from(typed_call!(
+        crate::ai::FAMILY,
+        0x0087_f390,
+        crate::ai::actor_core_values::base_flag_20(e, crate::word_as(actor))
+    ));
     typed_call!(FAMILY, 0x006e_2b90, set_can_fly(e, this, can_fly));
     if e.vcall(actor, 0x21c, &[]).bool() {
         let process = e.call(GET_PROCESS, &args![actor]).u32().wrapping_add(0x30);
@@ -1033,7 +1221,15 @@ pub fn set_lock_data_from_actor(e: &mut Engine, this: Ptr, actor: u32) {
         let lock_data = e
             .call(LOCK_DATA_CONSTRUCT_FROM_ACTOR, &args![local, actor])
             .u32();
-        e.call(LOCK_DATA_ASSIGN, &args![this.addr() + 0x5c, lock_data]);
+        typed_call!(
+            crate::door_lock::FAMILY,
+            0x0050_2630,
+            crate::door_lock::fn_00502630(
+                e,
+                crate::word_as(this.addr() + 0x5c),
+                crate::word_as(lock_data)
+            )
+        );
     });
 }
 
@@ -1220,7 +1416,17 @@ pub fn request_save_game(e: &mut Engine, this: Ptr, buffer: u32) {
         (0x9e, 1),
         (0xac, 1),
     ] {
-        e.call(SAVE_BYTES, &args![buffer, base + offset, size, 0u32]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5e50,
+            crate::save::savegame_buffer::save_bytes(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(base + offset),
+                crate::word_as(size),
+                0u32
+            )
+        );
     }
     let count = if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x94)) != 0 {
         let array = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x94));
@@ -1228,7 +1434,15 @@ pub fn request_save_game(e: &mut Engine, this: Ptr, buffer: u32) {
     } else {
         0
     };
-    e.call(SAVE_VARIABLE_SIZED_VALUE, &args![buffer, count]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5f60,
+        crate::save::savegame_buffer::save_variable_sized_value(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(count)
+        )
+    );
     let mut index = 0u32;
     while index < count {
         let array = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x94));
@@ -1237,7 +1451,15 @@ pub fn request_save_game(e: &mut Engine, this: Ptr, buffer: u32) {
             0x006a_1400,
             super::pov_search::element_24_forward(e, Ptr::new(array), index)
         );
-        e.call(AVOID_NODE_SAVE, &args![node, buffer]);
+        engine_core::typed_call!(
+            crate::pathing::FAMILY,
+            0x006d_c890,
+            crate::pathing::path_messages::save_path_record(
+                e,
+                crate::word_as(node),
+                crate::word_as(buffer)
+            )
+        );
         index = index.wrapping_add(1);
     }
 }
@@ -1255,7 +1477,16 @@ pub fn request_load_game(e: &mut Engine, this: Ptr, buffer: u32) {
     e.vcall(base + 0xc, 4, &args![buffer]);
     e.vcall(base + 0x34, 4, &args![buffer]);
     let load = |e: &mut Engine, offset: u32, size: u32| {
-        e.call(LOAD_BYTES, &args![buffer, base + offset, size]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_4980,
+            crate::save::load_game_buffer::load_raw(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(base + offset),
+                crate::word_as(size)
+            )
+        );
     };
     for (offset, size) in [
         (0x68u32, 4u32),
@@ -1296,7 +1527,11 @@ pub fn request_load_game(e: &mut Engine, this: Ptr, buffer: u32) {
     if version(e) >= 0x15 {
         load(e, 0xac, 1);
     }
-    let count = e.call(LOAD_VARIABLE_SIZED_VALUE, &args![buffer]).u32();
+    let count = typed_call!(
+        crate::save::FAMILY,
+        0x0086_4a60,
+        crate::save::load_game_buffer::load_variable(e, crate::word_as(buffer))
+    );
     if count != 0 {
         let block = Ptr::<()>::new(typed_call!(
             crate::crt::FAMILY,
@@ -1323,7 +1558,15 @@ pub fn request_load_game(e: &mut Engine, this: Ptr, buffer: u32) {
                 0x006a_1400,
                 super::pov_search::element_24_forward(e, Ptr::new(array), index)
             );
-            e.call(AVOID_NODE_LOAD, &args![node, buffer]);
+            engine_core::typed_call!(
+                crate::pathing::FAMILY,
+                0x006d_c910,
+                crate::pathing::path_messages::load_path_record(
+                    e,
+                    crate::word_as(node),
+                    crate::word_as(buffer)
+                )
+            );
             index = index.wrapping_add(1);
         }
     }
@@ -1484,9 +1727,15 @@ pub fn avoid_array_set_size(e: &mut Engine, this: Ptr, size: u32, shrink: u8) {
     } else if size < e.mem.u32(base + 8) {
         let used = e.mem.u32(base + 8);
         let at = element(e, size);
-        e.call(
-            AVOID_NODES_DESTROY,
-            &args![this, at, used.wrapping_sub(size)],
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0072_ba80,
+            crate::interface::fields::recipemenu_empty_callback(
+                e,
+                crate::word_as(this),
+                crate::word_as(at),
+                crate::word_as(used.wrapping_sub(size))
+            )
         );
         e.mem.set_u32(base + 8, size);
         if shrink != 0 && size <= e.mem.u32(base + 0xc) >> 2 {

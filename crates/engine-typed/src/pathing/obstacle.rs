@@ -29,10 +29,6 @@ const POINTER_RELEASE: u32 = 0x0045_cec0;
 /// The message of the removed add: `"Removing previous operation ADD for Task on Navmesh 0x%08x
 /// (srcptr = 0x%08x)"`.
 const REMOVING_ADD_MESSAGE: u32 = 0x0106_c828;
-/// `BSSimpleArray` helpers: whether the array is small enough to shrink (`006f3170`), the capacity
-/// to shrink to (`00869600`), the buffer release is `006a8500` (`search::free_data`); `qsort`
-/// (`00ec6f20`, base, count, element size, comparison).
-const ARRAY_SHRUNK_CAPACITY: u32 = 0x0086_9600;
 const QSORT: u32 = 0x00ec_6f20;
 /// The manager getter (`006c0720`) and the performance timer step (`00483710`).
 const MANAGER_INSTANCE: u32 = 0x006c_0720;
@@ -43,7 +39,6 @@ const ADD_PROCESSED_TASK: u32 = 0x006c_4f70;
 /// `00464fc0(&holder, mesh)` building a holder for a new mesh.
 const NAV_MESH_SIZE: u32 = 0x108;
 const NAV_MESH_CONSTRUCTOR: u32 = 0x0068_eb80;
-const HOLDER_FROM_MESH: u32 = 0x0046_4fc0;
 /// `006942e0` on the source navmesh with the new navmesh's holder address.
 const MESH_PREPARE_COPY: u32 = 0x0069_42e0;
 /// Navmesh methods `006c8170` applies, called on the new navmesh: `AddObstacle` (`698f40`, element
@@ -61,7 +56,6 @@ const NAV_MESH_SORT_KEY: u32 = 0x0069_95c0;
 /// the new navmesh.
 const SOURCE_MESH_OWNER: u32 = 0x0059_bb30;
 const OWNER_STATE: u32 = 0x0070_ec90;
-const OWNER_SET_NEW: u32 = 0x0046_9500;
 const OWNER_SET_OLD: u32 = 0x0069_bb00;
 const MESH_SET_A: u32 = 0x0069_42c0;
 const MESH_SET_B: u32 = 0x006d_3100;
@@ -430,7 +424,12 @@ pub fn compare_operations(e: &mut Engine, first: u32, second: u32) -> i32 {
                     first + OP_SP_NAV_MESH
                 )
             );
-            let result = if e.call(HOLDER_GET, &args![holder]).u32() != 0 {
+            let result = if typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0045_8b50,
+                crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(holder))
+            ) != 0
+            {
                 let mesh = pointer_get(e, holder.addr());
                 let first_key = e.call(NAV_MESH_SORT_KEY, &args![mesh, first]).u32();
                 let mesh = pointer_get(e, holder.addr());
@@ -452,9 +451,6 @@ pub fn compare_operations(e: &mut Engine, first: u32, second: u32) -> i32 {
         _ => 0,
     }
 }
-
-/// The `NiPointer<NavMesh>` test that the holder holds a mesh (`00458b50`).
-const HOLDER_GET: u32 = 0x0045_8b50;
 
 // Unregistered: no family entry at 006c8150.
 /// Sorts the task's `Operations` (+0x24) with `006c8980` and the comparison function `006c7e60`.
@@ -503,7 +499,16 @@ pub fn process(e: &mut Engine, this: Ptr) {
                 0
             };
             e.with_stack(4, |e, holder| {
-                let built = e.call(HOLDER_FROM_MESH, &args![holder, mesh]).u32();
+                let built = typed_call!(
+                    crate::forms::FAMILY,
+                    0x0046_4fc0,
+                    crate::forms::operations::tesdatahandler_query(
+                        e,
+                        crate::word_as(holder),
+                        crate::word_as(mesh)
+                    )
+                )
+                .addr();
                 typed_call!(
                     crate::extra_data::FAMILY,
                     0x0042_f4c0,
@@ -644,7 +649,15 @@ pub fn finish(e: &mut Engine, this: Ptr) -> bool {
             );
             let value = e.mem.u32(copy.addr());
             let state = e.call(OWNER_STATE, &args![owner]).u32();
-            e.call(OWNER_SET_NEW, &args![state, value]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0046_9500,
+                crate::forms::file_records::tesdatahandler_destruct(
+                    e,
+                    crate::word_as(state),
+                    crate::word_as(value)
+                )
+            );
         });
         e.with_stack(4, |e, copy| {
             typed_call!(
@@ -666,7 +679,11 @@ pub fn finish(e: &mut Engine, this: Ptr) -> bool {
     let info = e.mem.u32(task + P_INFO);
     let mesh = pointer_get(e, new_mesh);
     e.call(MESH_SET_B, &args![mesh, info]);
-    let new_mesh_pointer = e.call(HOLDER_GET, &args![new_mesh]).u32();
+    let new_mesh_pointer = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_8b50,
+        crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(new_mesh))
+    );
     let info = e.mem.u32(task + P_INFO);
     e.call(INFO_SET_MESH, &args![info, new_mesh_pointer]);
     true
@@ -714,7 +731,11 @@ pub fn array_remove(e: &mut Engine, this: Ptr, index: u32, allow_shrink: bool) {
             super::search::smoother_array_should_shrink(e, this.cast())
         )
     {
-        let capacity = e.call(ARRAY_SHRUNK_CAPACITY, &args![array]).u32();
+        let capacity = typed_call!(
+            crate::misc_arrays::FAMILY,
+            0x0086_9600,
+            crate::misc_arrays::arrays::fn_00869600(e, crate::word_as(array))
+        );
         let buffer = e.vcall(array, 4, &args![capacity]).u32();
         let old = e.mem.u32(array + 4);
         typed_call!(

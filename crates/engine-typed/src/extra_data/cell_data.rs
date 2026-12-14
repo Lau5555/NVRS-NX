@@ -36,16 +36,11 @@ const EXTRA_CELL_MUSIC_TYPE_INIT: u32 = 0x0040_ef30;
 const EXTRA_ACOUSTIC_SPACE_INIT: u32 = 0x0040_efd0;
 const EXTRA_CLIMATE_INIT: u32 = 0x0040_f070;
 const EXTRA_IMAGE_SPACE_INIT: u32 = 0x0040_f110;
-const EXTRA_IMPACT_SWAP_INIT: u32 = 0x0040_f1b0;
-const EXTRA_CANOPY_SHADOW_MASK_INIT: u32 = 0x0040_f440;
 const EXTRA_REFERENCE_POINTER_INIT: u32 = 0x0043_27e0;
 /// `NiPointer`'s assignment (`thiscall(at, pointer)`: the new one counted, the old one released).
 const NI_POINTER_ASSIGN: u32 = 0x0066_b0d0;
 /// `BSStringT<char>`'s constructor, destructor and set from a C string (`thiscall(string)`,
 /// `thiscall(string, text, 0)`).
-const BS_STRING_INIT: u32 = 0x0040_37b0;
-const BS_STRING_DROP: u32 = 0x0040_37d0;
-const BS_STRING_SET: u32 = 0x0040_37f0;
 /// The vtables of `ExtraTerminalState` and `ExtraEditorID`.
 const VTABLE_EXTRA_TERMINAL_STATE: u32 = 0x0101_5190;
 const VTABLE_EXTRA_EDITOR_ID: u32 = 0x0101_519c;
@@ -323,7 +318,11 @@ pub fn set_impact_swap(e: &mut Engine, this: u32, impact_swap: u32) {
         }
     } else if extra == 0 {
         let created = new_object(e, 0x10, |e, block| {
-            e.call(EXTRA_IMPACT_SWAP_INIT, &args![block]).u32()
+            typed_call!(
+                crate::extra_data::FAMILY,
+                0x0040_f1b0,
+                crate::extra_data::cell_objects::fn_0040f1b0(e, crate::word_as(block))
+            )
         });
         e.mem
             .set_u32(created.wrapping_add(EXTRA_PAYLOAD), impact_swap);
@@ -355,8 +354,16 @@ pub fn set_canopy_shadow_mask(e: &mut Engine, this: u32, state: u32, mask: u32, 
     }
     if extra == 0 {
         extra = new_object(e, 0x1c, |e, block| {
-            e.call(EXTRA_CANOPY_SHADOW_MASK_INIT, &args![block, state, mask])
-                .u32()
+            typed_call!(
+                crate::extra_data::FAMILY,
+                0x0040_f440,
+                crate::extra_data::cell_objects::fn_0040f440(
+                    e,
+                    crate::word_as(block),
+                    crate::word_as(state),
+                    crate::word_as(mask)
+                )
+            )
         });
         list_add(e, this, extra);
     } else {
@@ -390,8 +397,21 @@ pub fn editor_id_new(e: &mut Engine, this: u32, editor_id: u32) -> u32 {
     extra_init(e, this, KIND_EDITOR_ID);
     e.mem.set_u32(this, VTABLE_EXTRA_EDITOR_ID);
     let string = this.wrapping_add(EXTRA_PAYLOAD);
-    e.call(BS_STRING_INIT, &args![string]);
-    e.call(BS_STRING_SET, &args![string, editor_id, 0u32]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37b0,
+        crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(string))
+    );
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37f0,
+        crate::magic::effect_processing::bs_string_set(
+            e,
+            crate::word_as(string),
+            crate::word_as(editor_id),
+            crate::word_as(0u32)
+        )
+    );
     this
 }
 
@@ -407,7 +427,11 @@ pub fn editor_id_delete(e: &mut Engine, this: u32, flags: u32) -> u32 {
 /// `ExtraEditorID`'s destructor: the string (+0xc, `004037d0`), then the base's (`0040ecb0`, the cell
 /// references family's).
 pub fn editor_id_drop(e: &mut Engine, this: u32) {
-    e.call(BS_STRING_DROP, &args![this.wrapping_add(EXTRA_PAYLOAD)]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37d0,
+        crate::magic::lifecycle::destruct(e, crate::word_as(this.wrapping_add(EXTRA_PAYLOAD)))
+    );
     typed_call!(
         cell_refs::FAMILY,
         0x0040_ecb0,
@@ -431,9 +455,15 @@ pub fn set_editor_id(e: &mut Engine, this: u32, editor_id: u32) {
         });
         list_add(e, this, created);
     } else {
-        e.call(
-            BS_STRING_SET,
-            &args![extra.wrapping_add(EXTRA_PAYLOAD), editor_id, 0u32],
+        engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0040_37f0,
+            crate::magic::effect_processing::bs_string_set(
+                e,
+                crate::word_as(extra.wrapping_add(EXTRA_PAYLOAD)),
+                crate::word_as(editor_id),
+                crate::word_as(0u32)
+            )
         );
     }
 }

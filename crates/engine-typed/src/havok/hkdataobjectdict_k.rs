@@ -5,6 +5,7 @@
 //! and the record walks are integer work). The dictionary's callees stay by address; the records
 //! are read at the offsets the translation reads them.
 
+use super::hkdataobjectdict_h::intern_string;
 use engine_core::ptr::Ptr;
 use engine_core::{args, Engine};
 
@@ -14,10 +15,6 @@ const TUPLES_TUPLE_SIZE: u32 = 0x24;
 
 /// The memory router (`0x00c8_5750`): its field `+0x10` is the allocator.
 const MEMORY_ROUTER: u32 = 0x00c8_5750;
-/// `hkCachedHashMap`'s lookup, `hkString::strDup` and its insert.
-const STRING_MAP_GET_WITH_DEFAULT: u32 = 0x00d8_7800;
-const STRING_DUP: u32 = 0x00cb_1410;
-const STRING_MAP_INSERT: u32 = 0x00d8_74d0;
 /// `hkDataClass::getName`.
 const DATA_CLASS_GET_NAME: u32 = 0x00db_a680;
 /// The object tracker's rename method (`0x00dc_8f20`) and its teardown (`0x00dc_7750`).
@@ -49,19 +46,6 @@ fn array_free(e: &mut Engine, array: u32, element_size: u32) {
     }
     e.mem.set_u32(array, 0);
     e.mem.set_u32(array.wrapping_add(8), 0x8000_0000);
-}
-
-/// The inlined string interning: the copy of `name` kept in `map`, made with `hkString::strDup`
-/// and inserted when missing. `name` must not be null.
-fn intern_string(e: &mut Engine, map: u32, name: u32) -> u32 {
-    let mut interned = e
-        .call(STRING_MAP_GET_WITH_DEFAULT, &args![map, name, 0u32])
-        .u32();
-    if interned == 0 {
-        interned = e.call(STRING_DUP, &args![name]).u32();
-        e.call(STRING_MAP_INSERT, &args![map, interned, interned]);
-    }
-    interned
 }
 
 /// [`intern_string`] through a tracker, with the null name staying null.
@@ -111,8 +95,16 @@ pub fn hk_data_world_dict_find_class(e: &mut Engine, this: Ptr, name: u32) -> u3
     if name == 0 {
         return 0;
     }
-    e.call(STRING_MAP_GET_WITH_DEFAULT, &args![tracker, name, 0u32])
-        .u32()
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00d8_7800,
+        crate::havok::data_containers::hk_cached_hash_map_get_with_default(
+            e,
+            crate::word_as(tracker),
+            crate::word_as(name),
+            crate::word_as(0u32)
+        )
+    )
 }
 
 // Typed from 00dc7320

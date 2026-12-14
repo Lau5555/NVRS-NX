@@ -310,7 +310,11 @@ fn float_copy(e: &Engine, address: u32) -> u32 {
 /// The address of the threat `index` of the array at `this` + 0xA0
 /// (`009f8a80`).
 fn threat_at(e: &mut Engine, this: Ptr, index: u32) -> u32 {
-    fn_009f8a80(e, Ptr::new(this.addr() + THREAT_INFO_LIST), index).addr()
+    e.call(
+        0x009f_8a80,
+        &engine_core::args![Ptr::<()>::new(this.addr() + THREAT_INFO_LIST), index],
+    )
+    .u32()
 }
 
 // Translated from 009f6c20 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -499,7 +503,10 @@ pub fn spectator_package_spectator_package(e: &mut Engine, this: Ptr) -> Ptr {
     e.call(PACKAGE_CONSTRUCT, &args![this]);
     e.mem.set_u32(base, SPECTATOR_PACKAGE_VTABLE);
     copy_words(e, base + EVENT_CENTER, POINT_011F426C, 3);
-    fn_009f8ae0(e, Ptr::new(base + THREAT_INFO_LIST), 0x20, 0);
+    e.call(
+        0x009f_8ae0,
+        &engine_core::args![Ptr::<()>::new(base + THREAT_INFO_LIST), 0x20u32, 0u32],
+    );
     e.call(
         NI_POINTER_CONSTRUCT_00633C90,
         &args![base + DEBUG_GEOMETRY, 0u32],
@@ -518,7 +525,7 @@ pub fn spectator_package_spectator_package(e: &mut Engine, this: Ptr) -> Ptr {
 /// map; `RET 4`): the destructor body `009f7410`, then `00401030(this)`
 /// when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_009f73e0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_009f7410(e, this);
+    e.call(0x009f_7410, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }
@@ -548,7 +555,10 @@ pub fn fn_009f7410(e: &mut Engine, this: Ptr) {
         e.call(NI_POINTER_ASSIGN_0066B0D0, &args![pointer, 0u32]);
     }
     e.call(NI_POINTER_DESTRUCT_0045CEC0, &args![pointer]);
-    fn_009f8b10(e, Ptr::new(base + THREAT_INFO_LIST));
+    e.call(
+        0x009f_8b10,
+        &engine_core::args![Ptr::<()>::new(base + THREAT_INFO_LIST)],
+    );
     e.call(PACKAGE_DESTRUCT_006708B0, &args![this]);
 }
 
@@ -585,12 +595,18 @@ pub fn fn_009f7500(e: &mut Engine, this: Ptr, other: Ptr) {
         0x0044_ddc0,
         leaf::word_at_8(e, source + THREAT_INFO_LIST)
     );
-    fn_009f8b30(e, Ptr::new(base + THREAT_INFO_LIST), count, 1);
+    e.inline_helper().call(
+        0x009f_8b30,
+        &engine_core::args![Ptr::<()>::new(base + THREAT_INFO_LIST), count, 1],
+    );
     let mut index: i32 = 0;
     while index < count as i32 {
         let from = threat_at(e, Ptr::new(source), index as u32);
         let to = threat_at(e, this, index as u32);
-        fn_009f7630(e, Ptr::new(to), Ptr::new(from));
+        e.inline_helper().call(
+            0x009f_7630,
+            &engine_core::args![Ptr::<()>::new(to), Ptr::<()>::new(from)],
+        );
         index = index.wrapping_add(1);
     }
 }
@@ -814,7 +830,12 @@ pub fn fn_009f76e0(e: &mut Engine, this: Ptr) {
 /// The first threat's target (`009f8aa0`, then `00726070`) when it answers
 /// its virtual slot +0x100, else 0.
 fn watchable_target(e: &mut Engine, this: Ptr) -> u32 {
-    let first = fn_009f8aa0(e, Ptr::new(this.addr() + THREAT_INFO_LIST));
+    let first: Ptr = e
+        .call(
+            0x009f_8aa0,
+            &engine_core::args![Ptr::<()>::new(this.addr() + THREAT_INFO_LIST)],
+        )
+        .ptr();
     let target = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, first));
     if target != 0 && e.vcall(target, SLOT_TARGET_WATCHABLE, &args![]).u8() != 0 {
         target
@@ -979,7 +1000,7 @@ pub fn fn_009f8020(e: &mut Engine, this: Ptr, actor: Ptr) {
             if aimed != 0
                 && aimed != typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, threat))
             {
-                fn_009f8330(e, this, actor);
+                e.inline_helper().call(0x009f_8330, &args![this, actor]);
                 changed = true;
             }
         }
@@ -1010,7 +1031,10 @@ pub fn fn_009f8020(e: &mut Engine, this: Ptr, actor: Ptr) {
         let thousand: f64 = e.global(THOUSAND);
         let deadline = x87_add(x87_mul(x87_load32(e.mem.u32(value)), thousand), last);
         if deadline < now {
-            fn_009f8c70(e, Ptr::new(list), index as u32, 1);
+            e.call(
+                0x009f_8c70,
+                &engine_core::args![Ptr::<()>::new(list), index as u32, 1u32],
+            );
             count = count.wrapping_sub(1);
             changed = true;
             // The index steps back one and the loop steps it on again.
@@ -1085,11 +1109,15 @@ pub fn fn_009f8330(e: &mut Engine, this: Ptr, source: Ptr) {
     }
     if found == 0 {
         let size = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, list));
-        fn_009f8b30(e, Ptr::new(list), size.wrapping_add(1), 1);
+        e.inline_helper()
+            .call(0x009f_8b30, &args![list, size.wrapping_add(1), 1u8]);
         found = threat_at(e, this, size);
     }
-    fn_009f6c20(e, Ptr::new(found), source);
-    fn_009f76e0(e, this);
+    e.call(
+        0x009f_6c20,
+        &engine_core::args![Ptr::<()>::new(found), source],
+    );
+    e.inline_helper().call(0x009f_76e0, &args![this]);
 }
 
 // Translated from 009f8420 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1103,7 +1131,10 @@ pub fn fn_009f8420(e: &mut Engine, this: Ptr, actor: Ptr) {
     while index < count {
         let threat = threat_at(e, this, index as u32);
         if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, threat)) == actor.addr() {
-            fn_009f8c70(e, Ptr::new(list), index as u32, 1);
+            e.call(
+                0x009f_8c70,
+                &engine_core::args![Ptr::<()>::new(list), index as u32, 1u32],
+            );
             count = count.wrapping_sub(1);
             index = index.wrapping_sub(1);
         } else if typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, threat)) == actor.addr()
@@ -1127,7 +1158,10 @@ pub fn fn_009f84d0(e: &mut Engine, this: Ptr, actor: Ptr) {
         if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, threat)) == actor.addr()
             || typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, threat)) == actor.addr()
         {
-            fn_009f8c70(e, Ptr::new(list), index as u32, 1);
+            e.call(
+                0x009f_8c70,
+                &engine_core::args![Ptr::<()>::new(list), index as u32, 1u32],
+            );
             count = count.wrapping_sub(1);
             index = index.wrapping_sub(1);
         }
@@ -1163,7 +1197,10 @@ pub fn fn_009f8570(e: &mut Engine, this: Ptr) -> Ptr {
             &args![array, size.wrapping_add(1), 1u32],
         );
         let element = e.call(SHAPE_ARRAY_AT_006A1400, &args![array, size]).u32();
-        fn_009f6f30(e, Ptr::new(threat), Ptr::new(element));
+        e.inline_helper().call(
+            0x009f_6f30,
+            &engine_core::args![Ptr::<()>::new(threat), Ptr::<()>::new(element)],
+        );
         index = index.wrapping_add(1);
     }
     Ptr::new(array)
@@ -1305,7 +1342,10 @@ pub fn spectator_package_load_game(e: &mut Engine, this: Ptr, buffer: Ptr) {
         e.call(LOAD_DATA, &args![buffer, base + offset, size]);
     }
     let count = e.call(LOAD_VARIABLE_SIZED_VALUE, &args![buffer]).u32();
-    fn_009f8b30(e, Ptr::new(base + THREAT_INFO_LIST), count, 1);
+    e.inline_helper().call(
+        0x009f_8b30,
+        &engine_core::args![Ptr::<()>::new(base + THREAT_INFO_LIST), count, 1],
+    );
     let mut index = 0u32;
     while index < count {
         let threat = threat_at(e, this, index);
@@ -1327,7 +1367,8 @@ pub fn fn_009f8a10(e: &mut Engine, this: Ptr, buffer: Ptr) {
     let mut index = 0u32;
     while index < count {
         let threat = threat_at(e, this, index);
-        fn_009f7230(e, Ptr::new(threat), buffer.addr());
+        e.inline_helper()
+            .call(0x009f_7230, &args![threat, buffer.addr()]);
         index = index.wrapping_add(1);
     }
 }
@@ -1336,7 +1377,7 @@ pub fn fn_009f8a10(e: &mut Engine, this: Ptr, buffer: Ptr) {
 /// Unnamed in the engine map (`ECX` only): the address of the first
 /// threat (`009f8ac0(0)`).
 pub fn fn_009f8aa0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_009f8ac0(e, this, 0)
+    e.call(0x009f_8ac0, &engine_core::args![this, 0u32]).ptr()
 }
 
 // Translated from 009f8ac0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1353,7 +1394,7 @@ pub fn fn_009f8ac0(e: &mut Engine, this: Ptr, index: u32) -> Ptr {
 /// size)`. Returns `this`.
 pub fn fn_009f8ae0(e: &mut Engine, this: Ptr, alloc_size: u32, size: u32) -> Ptr {
     e.mem.set_u32(this.addr(), ARRAY_VTABLE_01093980);
-    fn_009f90f0(e, this, alloc_size, size);
+    e.call(0x009f_90f0, &engine_core::args![this, alloc_size, size]);
     this
 }
 
@@ -1370,7 +1411,7 @@ pub fn fn_009f8ae0(e: &mut Engine, this: Ptr, alloc_size: u32, size: u32) -> Ptr
 pub fn fn_009f8b30(e: &mut Engine, this: Ptr, size: u32, shrink: u8) {
     let base = this.addr();
     if size == 0 {
-        fn_009f8d00(e, this, shrink);
+        e.call(0x009f_8d00, &engine_core::args![this, shrink]);
         return;
     }
     let item = |e: &Engine, index: u32| {
@@ -1385,7 +1426,7 @@ pub fn fn_009f8b30(e: &mut Engine, this: Ptr, size: u32, shrink: u8) {
             e.mem.set_u32(base + ARRAY_ALLOC_SIZE, size);
         } else {
             let old = e.mem.u32(base + ARRAY_SIZE);
-            fn_009f9040(e, this, size, old);
+            e.call(0x009f_9040, &engine_core::args![this, size, old]);
             e.mem.set_u32(base + ARRAY_ALLOC_SIZE, size);
         }
         let old = e.mem.u32(base + ARRAY_SIZE);
@@ -1398,10 +1439,11 @@ pub fn fn_009f8b30(e: &mut Engine, this: Ptr, size: u32, shrink: u8) {
     } else if size < e.mem.u32(base + ARRAY_SIZE) {
         let old = e.mem.u32(base + ARRAY_SIZE);
         let first = item(e, size);
-        fn_009f8f60(e, this, Ptr::new(first), old.wrapping_sub(size));
+        e.inline_helper()
+            .call(0x009f_8f60, &args![this, first, old.wrapping_sub(size)]);
         e.mem.set_u32(base + ARRAY_SIZE, size);
         if shrink != 0 && size <= e.mem.u32(base + ARRAY_ALLOC_SIZE) >> 2 {
-            fn_009f9040(e, this, size, size);
+            e.call(0x009f_9040, &engine_core::args![this, size, size]);
             e.mem.set_u32(base + ARRAY_ALLOC_SIZE, size);
         }
     } else {
@@ -1432,7 +1474,10 @@ pub fn fn_009f8c70(e: &mut Engine, this: Ptr, start: u32, count: u32) {
     let gap = start
         .wrapping_mul(THREAT_SIZE)
         .wrapping_add(e.mem.u32(base + ARRAY_BUFFER));
-    fn_009f8f60(e, this, Ptr::new(gap), count);
+    e.call(
+        0x009f_8f60,
+        &engine_core::args![this, Ptr::<()>::new(gap), count],
+    );
     let size = e.mem.u32(base + ARRAY_SIZE);
     let source = e
         .mem
@@ -1460,7 +1505,10 @@ pub fn fn_009f8d00(e: &mut Engine, this: Ptr, free: u8) {
     }
     let buffer = e.mem.u32(base + ARRAY_BUFFER);
     let size = e.mem.u32(base + ARRAY_SIZE);
-    fn_009f8f60(e, this, Ptr::new(buffer), size);
+    e.call(
+        0x009f_8f60,
+        &engine_core::args![this, Ptr::<()>::new(buffer), size],
+    );
     if free != 0 {
         e.call(ARRAY_FREE_BUFFER_006A8500, &args![this]);
         e.mem.set_u32(base + ARRAY_BUFFER, 0);
@@ -1506,7 +1554,7 @@ pub fn bs_simple_array_spectator_threat_info_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_009f8b10(e, this);
+    e.call(0x009f_8b10, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }

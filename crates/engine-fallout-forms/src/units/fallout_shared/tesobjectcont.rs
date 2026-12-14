@@ -369,7 +369,7 @@ fn message_time(e: &mut Engine) -> u32 {
 fn unlock(e: &mut Engine, reference: Ptr) {
     let extra = e.call(0x0056_91f0, &args![reference]).u32();
     if extra != 0 {
-        fn_00517360(e, Ptr::new(extra));
+        e.call(0x0051_7360, &engine_core::args![Ptr::<()>::new(extra)]);
         e.call(0x0057_89b0, &args![reference]);
     }
 }
@@ -710,7 +710,9 @@ pub fn fn_00516b60(e: &mut Engine, this: Ptr, other: u32) {
     e.mem.set_u8(this.addr() + 0x98, byte);
     let open = e.call(OPEN_SOUND, &args![source]).u32();
     e.call(SET_OPEN_SOUND, &args![this, open]);
-    let close = fn_00516bf0(e, Ptr::new(source));
+    let close = e
+        .call(0x0051_6bf0, &engine_core::args![Ptr::<()>::new(source)])
+        .u32();
     e.call(SET_CLOSE_SOUND, &args![this, close]);
     let looping = e.call(LOOPING_SOUND, &args![source]).u32();
     e.call(SET_LOOPING_SOUND, &args![this, looping]);
@@ -738,8 +740,11 @@ pub fn fn_00516c10(e: &mut Engine, this: Ptr, other: u32) -> bool {
     if mine != e.call(OPEN_SOUND, &args![source]).u32() {
         return true;
     }
-    let mine = fn_00516bf0(e, this);
-    if mine != fn_00516bf0(e, Ptr::new(source)) {
+    let mine = e.call(0x0051_6bf0, &engine_core::args![this]).u32();
+    if mine
+        != e.call(0x0051_6bf0, &engine_core::args![Ptr::<()>::new(source)])
+            .u32()
+    {
         return true;
     }
     let mine = e.call(LOOPING_SOUND, &args![this]).u32();

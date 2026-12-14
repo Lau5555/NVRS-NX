@@ -6,7 +6,7 @@ use engine_typed::culling::layout::NiBound;
 use engine_typed::distant_terrain::{
     layout::{
         BGSDistantTreeBlock, BGSDistantTreeBlockLoadTask, BGSTerrainManager, BGSTerrainNode,
-        SimpleArray, TreeGroup, TreeInstance, TreeMap, TreeMapItem, TreeType, TASK_MANAGER, TES,
+        SimpleArray, TreeGroup, TreeInstance, TreeMap, TreeMapItem, TreeType, TASK_MANAGER,
         TREE_ATLAS_TEXTURE, TREE_GROUP_ARRAY_VTABLE, TREE_GROUP_MAP_BASE_VTABLE,
         TREE_GROUP_MAP_VTABLE, TREE_INSTANCE_ARRAY_VTABLE, TREE_INSTANCE_MAP_BASE_VTABLE,
         TREE_INSTANCE_MAP_VTABLE, TREE_SHADER_TEXTURE, TREE_SHARED_ALPHA, TREE_SHARED_STENCIL,
@@ -20,7 +20,7 @@ use engine_typed::{
 };
 
 use super::world::{
-    append_word, decrement, ni_allocator, shape, storage, World, APPEND_WORD, TREE_ID,
+    crt_thread, decrement, ni_allocator, shape, storage, World, APPEND_WORD, TREE_ID,
 };
 use crate::world::slot_index;
 use crate::world::{
@@ -30,16 +30,13 @@ use crate::world::{
     SLOT_APPLY_PROPERTIES, SLOT_PROPERTY_KIND, SLOT_UPDATE_DOWNWARD, SLOT_UPDATE_UPWARD,
 };
 use engine_typed::distant_terrain::calls::{
-    ADDITIONAL_DATA_CONSTRUCT, ADDITIONAL_DATA_SET_BLOCK, ADDITIONAL_DATA_SET_BLOCK_COUNT,
-    ADDITIONAL_DATA_SET_STREAM, ALPHA_SET_BLENDING, ALPHA_SET_TESTING, ALPHA_SET_TEST_FUNCTION,
-    ALPHA_SET_THRESHOLD, BOUND_CONSTRUCT, BS_FILE_READ, DISTANT_TREE_CONSTRUCT,
-    FILE_FINDER_GET_FILE, FILE_FINDER_GET_FILE_OV2, GEOMETRY_DATA_SET_SHARED,
-    NI_ALPHA_PROPERTY_CONSTRUCT, NI_AV_OBJECT_ATTACH_PROPERTY, NI_TRI_SHAPE_DATA_CONSTRUCT,
-    PRINT_WARNING, QUEUED_FILE_CANCEL, QUEUED_FILE_CHECK_FINISHED, QUEUED_FILE_DONE,
-    QUEUED_FILE_ENTRY_CONSTRUCT, QUEUED_FILE_ENTRY_DESTRUCT, QUEUED_FILE_ENTRY_FIND_FILE_ENTRY,
-    QUEUED_FILE_ENTRY_SET_FILE_NAME, RESIZABLE_TRI_SHAPE_CONSTRUCT, SECURITY_CHECK_COOKIE,
-    SET_DATA_STREAM_COUNT, SHADER_MANAGER_PREPARE_OBJECT, SHADER_PROPERTY_TYPE, SPRINTF_S,
-    TES_CREATE_TEXTURE_IMAGE, TWO_SIDED_PROPERTY_CONSTRUCT, TWO_SIDED_SET_MODE,
+    ADDITIONAL_DATA_SET_BLOCK, ADDITIONAL_DATA_SET_BLOCK_COUNT, ADDITIONAL_DATA_SET_STREAM,
+    BOUND_CONSTRUCT, BS_FILE_READ, DESTROY_ELEMENTS, DISTANT_TREE_CONSTRUCT, FILE_FINDER_GET_FILE,
+    FILE_FINDER_GET_FILE_OV2, GEOMETRY_DATA_SET_SHARED, NI_TRI_SHAPE_DATA_CONSTRUCT, PRINT_WARNING,
+    QUEUED_FILE_CANCEL, QUEUED_FILE_CHECK_FINISHED, QUEUED_FILE_DONE, QUEUED_FILE_ENTRY_CONSTRUCT,
+    QUEUED_FILE_ENTRY_DESTRUCT, QUEUED_FILE_ENTRY_FIND_FILE_ENTRY, QUEUED_FILE_ENTRY_SET_FILE_NAME,
+    RESIZABLE_TRI_SHAPE_CONSTRUCT, SECURITY_CHECK_COOKIE, SET_DATA_STREAM_COUNT,
+    SHADER_MANAGER_PREPARE_OBJECT, SHADER_PROPERTY_TYPE,
 };
 use engine_typed::distant_terrain::layout::{
     SLOT_ATTACH_CHILD, SLOT_DETACH_CHILD, SLOT_FORM_NAME, SLOT_GET_GEOMETRY_BOUND,
@@ -56,7 +53,7 @@ trait DiffFixture {
 
 impl DiffFixture for Diff {
     fn with_fixture(self, configure: impl FnOnce(Diff) -> Diff) -> Diff {
-        configure(self)
+        configure(self.goes_by_address(&[DESTROY_ELEMENTS]))
     }
 }
 
@@ -125,8 +122,6 @@ fn releases_static_geometry_and_textures() {
 
 #[test]
 fn hides_existing_instances_and_queues_missing_ones() {
-    let queued = Rc::new(Cell::new(0));
-    let seen = queued.clone();
     Diff::new(entry!(
         0x006f_9230,
         tree_block::hide_instance(Ptr<BGSDistantTreeBlock>, u32, u8)
@@ -135,31 +130,41 @@ fn hides_existing_instances_and_queues_missing_ones() {
     .family(&leaf::LEAVES)
     .family(&dispatch::DISPATCH)
     .family(&pathing::PATHING)
+    .local_at(APPEND_WORD, 1, 4)
     .inputs(&[
         Input::Of(&[TREE_ID, TREE_ID + 7]),
         Input::Of(&[1, 0, 0x100]),
     ])
-    .setup(move |e, case| {
+    .setup(|e, case| {
         let block = World::new(e).trees[0];
-        let id = case.word(0);
-        let queue = case.word(1);
-        let seen = seen.clone();
-        e.register_double(APPEND_WORD, move |e, a| {
-            assert_ne!(id, TREE_ID);
-            assert_ne!(queue as u8, 0);
-            assert_eq!(
-                a[0],
-                block.addr() + BGSDistantTreeBlock::trees_queued_to_hide.off
-            );
-            assert_eq!(e.mem.u32(a[1]), id);
-            seen.set(seen.get() + 1);
-            append_word(e, a)
-        });
-        vec![block.addr(), id, queue]
+        vec![block.addr(), case.word(0), case.word(1)]
     })
     .run()
     .assert_same();
-    assert!(queued.get() > 0);
+}
+
+#[test]
+fn only_missing_trees_with_the_queue_flag_append_their_id() {
+    const HIDE: u32 = 0x006f_9230;
+    for id in [TREE_ID, TREE_ID + 7] {
+        for flag in [1u32, 0, 0x100] {
+            let mut e = Engine::new();
+            let block = World::new(&mut e).trees[0];
+            let queue = block.at(BGSDistantTreeBlock::trees_queued_to_hide);
+            e.call_log = Some(Vec::new());
+            e.call(HIDE, &args![block, id, flag]);
+            let log = e.call_log.take().unwrap();
+            let mut appends = log.iter().filter(|(target, _)| *target == APPEND_WORD);
+            let queued = id != TREE_ID && flag as u8 != 0;
+            assert_eq!(e.get(queue, SimpleArray::size), u32::from(queued));
+            if queued {
+                assert_eq!(appends.next().unwrap().1[0], queue.addr());
+                let data = e.get(queue, SimpleArray::data);
+                assert_eq!(e.mem.u32(data), id);
+            }
+            assert!(appends.next().is_none());
+        }
+    }
 }
 
 #[test]
@@ -1314,34 +1319,24 @@ fn read_c_string(e: &Engine, mut addr: u32) -> String {
 }
 
 fn install_formatter(e: &mut Engine) {
-    e.register(SPRINTF_S, |e, a| {
-        let formatted = match a[2] {
-            0x0106_de08 => format!(
-                r"Data\Meshes\Landscape\LOD\{}\Trees\TreeTypes.lst",
-                read_c_string(e, a[3])
+    crt_thread(
+        e,
+        &[
+            (
+                0x0106_de08,
+                b"Data\\Meshes\\Landscape\\LOD\\%s\\Trees\\TreeTypes.lst",
             ),
-            0x0106_ddb8 => format!(r"\Data\Textures\Landscape\Trees\{}", read_c_string(e, a[3])),
-            0x0106_de90 => format!(
-                r"Data\Meshes\Landscape\LOD\{}\Trees\{}.Level{}.X{}.Y{}.DTL",
-                read_c_string(e, a[3]),
-                read_c_string(e, a[4]),
-                a[5] as i32,
-                a[6] as i32,
-                a[7] as i32
+            (0x0106_ddb8, b"\\Data\\Textures\\Landscape\\Trees\\%s"),
+            (
+                0x0106_de90,
+                b"Data\\Meshes\\Landscape\\LOD\\%s\\Trees\\%s.Level%i.X%i.Y%i.DTL",
             ),
-            0x0106_df00 => format!(
-                "Tree LOD Task for block ( {}, {} ) at level ( {} )",
-                a[3] as i32, a[4] as i32, a[5] as i32
+            (
+                0x0106_df00,
+                b"Tree LOD Task for block ( %i, %i ) at level ( %i )",
             ),
-            format => panic!("unexpected format address {format:#x}"),
-        };
-        if a[1] > 0 {
-            let len = formatted.len().min(a[1] as usize - 1);
-            e.mem.write(a[0], &formatted.as_bytes()[..len]);
-            e.mem.set_u8(a[0] + len as u32, 0);
-        }
-        (formatted.len() as u32).into_ret()
-    });
+        ],
+    );
 }
 
 #[test]
@@ -1756,10 +1751,11 @@ fn geometry_services(e: &mut Engine, max: u32, allocation_fails: bool, builds: R
         }
     });
     install_free(e);
-    e.register(ADDITIONAL_DATA_CONSTRUCT, |e, a| {
-        e.mem.set_u32(a[0], a[1]);
-        a[0].into_ret()
-    });
+    const NI_OBJECT_CONSTRUCT: u32 = 0x00a5_d3a0;
+    const MEMBER_RESET: u32 = 0x005e_03d0;
+    for callee in [NI_OBJECT_CONSTRUCT, MEMBER_RESET] {
+        e.register(callee, |_, a| a[0].into_ret());
+    }
     for (callee, offset) in [
         (ADDITIONAL_DATA_SET_BLOCK_COUNT, 4),
         (SET_DATA_STREAM_COUNT, 8),
@@ -1816,6 +1812,7 @@ fn geometry_services(e: &mut Engine, max: u32, allocation_fails: bool, builds: R
 
 fn tree_io_diff(diff: Diff) -> Diff {
     diff.family(&DISTANT_TERRAIN)
+        .family(&cell_refs::CELL_REFS)
         .family(&draw_f::DRAW_F)
         .family(&leaf::LEAVES)
         .family(&ai::AI)
@@ -2027,6 +2024,7 @@ fn reads_empty_single_and_multitype_files_with_split_groups() {
         tree_block::read_tree_block(Ptr<BGSDistantTreeBlock>, u32)
     ))
     .with_fixture(tree_reader_diff)
+    .goes_by_address(&[0x0072_6bf0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(move |e, case| {
         let this = World::new(e).trees[0];
@@ -2075,6 +2073,7 @@ fn adds_to_available_groups_or_creates_groups_at_capacity() {
     .with_fixture(tree_io_diff)
     .family(&extra_data::EXTRA_DATA)
     .ignore_calls(&[0x0040_1020])
+    .goes_by_address(&[0x0072_6bf0])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3]),
         Input::Of(&[1, 2, 3]),
@@ -2124,6 +2123,7 @@ fn runs_tree_load_task_when_the_file_exists_and_task_is_live() {
         tree_block::run_load_task(Ptr<BGSDistantTreeBlockLoadTask>)
     ))
     .with_fixture(tree_reader_diff)
+    .goes_by_address(&[0x0072_6bf0])
     .inputs(&[Input::Flag, Input::Flag])
     .setup(move |e, case| {
         let world = World::new(e);
@@ -2164,14 +2164,123 @@ fn runs_tree_load_task_when_the_file_exists_and_task_is_live() {
     assert!(completed.get() > 0);
 }
 
+#[derive(Clone, Default)]
+struct StaticDataFixture {
+    builds: Rc<Cell<u32>>,
+    atlases: Rc<Cell<[u32; 2]>>,
+    completions: Rc<Cell<u32>>,
+}
+
+impl StaticDataFixture {
+    fn install(&self, e: &mut Engine, inputs: [u32; 4]) -> u32 {
+        World::new(e);
+        geometry_services(e, 3, false, self.builds.clone());
+        let failed_size = inputs[3];
+        ni_allocator(e, move |e, size| {
+            if size == failed_size {
+                0
+            } else {
+                storage(e, size)
+            }
+        });
+        install_formatter(e);
+        e.map(0x011c_16bc, 4);
+        for (at, text) in [
+            (0x0106_dddc, b"TreeSwampLOD.dds\0".as_slice()),
+            (0x0106_ddf0, b"DLC4\0".as_slice()),
+            (0x0106_ddf8, b"TreeDeadLOD.dds\0".as_slice()),
+        ] {
+            e.map(at, text.len() as u32);
+            e.mem.write(at, text);
+        }
+        let swamp = inputs[0] == 1;
+        let type_file = inputs[1] == 1;
+        let texture_loaded = inputs[2] == 1;
+        let name = if swamp {
+            b"DLC4PointLookout\0".as_slice()
+        } else {
+            b"Wasteland\0".as_slice()
+        };
+        let world = install_world_name(e, &[name]);
+        let types = type_data(e, Some(2));
+        let file = file_fixture(e, types, self.completions.clone());
+        e.register_double(FILE_FINDER_GET_FILE, move |e, a| {
+            let name = if swamp {
+                "DLC4PointLookout"
+            } else {
+                "Wasteland"
+            };
+            assert_eq!(
+                read_c_string(e, a[0]),
+                format!(r"Data\Meshes\Landscape\LOD\{name}\Trees\TreeTypes.lst")
+            );
+            assert_eq!(&a[1..], &[0, 0x800]);
+            if type_file { file } else { 0 }.into_ret()
+        });
+        let atlases = self.atlases.clone();
+        super::world::no_texture_files(e);
+        e.register_double(super::world::GET_TEXTURE_BY_PATH, move |e, a| {
+            assert_eq!(a[1], TREE_ATLAS_TEXTURE);
+            let texture = if swamp {
+                "TreeSwampLOD.dds"
+            } else {
+                "TreeDeadLOD.dds"
+            };
+            assert_eq!(
+                read_c_string(e, a[0]),
+                format!(r"\Data\Textures\Landscape\Trees\{texture}")
+            );
+            let mut counts = atlases.get();
+            counts[usize::from(swamp)] += 1;
+            atlases.set(counts);
+            if texture_loaded {
+                let texture = shape(e);
+                e.mem.set_u32(a[1], texture.addr());
+            }
+            texture_loaded.into_ret()
+        });
+        e.register_double(PRINT_WARNING, move |_, a| {
+            assert!(!texture_loaded);
+            assert_eq!(a, &[0x0106_dd94]);
+            Ret::default()
+        });
+        const OBJECT_NET_CONSTRUCT: u32 = 0x00a5_c200;
+        e.register(OBJECT_NET_CONSTRUCT, |e, a| {
+            const REFERENCES: u32 = 4;
+            assert_eq!(e.mem.u8(TREE_STATIC_DATA_LOADED), 1);
+            e.mem.set_u32(a[0] + REFERENCES, 2);
+            a[0].into_ret()
+        });
+        world
+    }
+}
+
+#[test]
+fn shared_tree_properties_keep_the_stencil_mode_and_alpha_test() {
+    const ALLOCATE_STATIC_DATA: u32 = 0x006f_77a0;
+    let mut e = Engine::new();
+    let world = StaticDataFixture::default().install(&mut e, [0, 0, 1, 0]);
+    e.call(ALLOCATE_STATIC_DATA, &args![world]);
+    const FLAGS: u32 = 0x18;
+    const THRESHOLD: u32 = 0x1a;
+    const FUNCTION: u16 = 0x1c00;
+    const STENCIL_MODE: u16 = 0xc00;
+    let stencil = e.global::<u32>(TREE_SHARED_STENCIL);
+    let alpha = e.global::<u32>(TREE_SHARED_ALPHA);
+    assert_eq!(e.mem.u16(stencil + FLAGS) & STENCIL_MODE, STENCIL_MODE);
+    assert_eq!(e.mem.u16(alpha + FLAGS) & FUNCTION, 0x1000);
+    assert_eq!(e.mem.u8(alpha + THRESHOLD), 0x80);
+}
+
 #[test]
 fn allocates_static_data_with_world_specific_atlas_and_optional_type_file() {
-    let builds = Rc::new(Cell::new(0));
-    let atlases = Rc::new(Cell::new([0; 2]));
-    let completions = Rc::new(Cell::new(0));
-    let seen = (builds.clone(), atlases.clone(), completions.clone());
+    let seen = StaticDataFixture::default();
+    let fixture = seen.clone();
     Diff::new(entry!(0x006f_77a0, tree_block::allocate_static_data(u32)))
         .with_fixture(tree_reader_diff)
+        .family(&engine_typed::sky::SKY)
+        .family(&game_update::GAME_UPDATE)
+        .goes_by_address(&[super::world::GET_TEXTURE_BY_PATH])
         .translation_calls_plainly(&[0x0040_19d0])
         .ignore_calls(&[0x00ec_6054])
         .inputs(&[
@@ -2182,107 +2291,13 @@ fn allocates_static_data_with_world_specific_atlas_and_optional_type_file() {
         ])
         .expect_stops(|case| case.word(3) != 0)
         .setup(move |e, case| {
-            World::new(e);
-            geometry_services(e, 3, false, seen.0.clone());
-            let failed_size = case.word(3);
-            ni_allocator(e, move |e, size| {
-                if size == failed_size {
-                    0
-                } else {
-                    storage(e, size)
-                }
-            });
-            install_formatter(e);
-            e.map(0x011c_16bc, 4);
-            for (at, text) in [
-                (0x0106_dddc, b"TreeSwampLOD.dds\0".as_slice()),
-                (0x0106_ddf0, b"DLC4\0".as_slice()),
-                (0x0106_ddf8, b"TreeDeadLOD.dds\0".as_slice()),
-            ] {
-                e.map(at, text.len() as u32);
-                e.mem.write(at, text);
-            }
-            let swamp = case.word(0) == 1;
-            let type_file = case.word(1) == 1;
-            let texture_loaded = case.word(2) == 1;
-            let name = if swamp {
-                b"DLC4PointLookout\0".as_slice()
-            } else {
-                b"Wasteland\0".as_slice()
-            };
-            let world = install_world_name(e, &[name]);
-            let types = type_data(e, Some(2));
-            let file = file_fixture(e, types, seen.2.clone());
-            e.register_double(FILE_FINDER_GET_FILE, move |e, a| {
-                let name = if swamp {
-                    "DLC4PointLookout"
-                } else {
-                    "Wasteland"
-                };
-                assert_eq!(
-                    read_c_string(e, a[0]),
-                    format!(r"Data\Meshes\Landscape\LOD\{name}\Trees\TreeTypes.lst")
-                );
-                assert_eq!(&a[1..], &[0, 0x800]);
-                if type_file { file } else { 0 }.into_ret()
-            });
-            let atlases = seen.1.clone();
-            e.register_double(TES_CREATE_TEXTURE_IMAGE, move |e, a| {
-                assert_eq!(a[0], e.global::<u32>(TES));
-                assert_eq!(&a[2..], &[TREE_ATLAS_TEXTURE, 1, 1]);
-                let texture = if swamp {
-                    "TreeSwampLOD.dds"
-                } else {
-                    "TreeDeadLOD.dds"
-                };
-                assert_eq!(
-                    read_c_string(e, a[1]),
-                    format!(r"\Data\Textures\Landscape\Trees\{texture}")
-                );
-                let mut counts = atlases.get();
-                counts[usize::from(swamp)] += 1;
-                atlases.set(counts);
-                if texture_loaded {
-                    let texture = shape(e);
-                    e.mem.set_u32(a[2], texture.addr());
-                }
-                Ret::default()
-            });
-            e.register_double(PRINT_WARNING, move |_, a| {
-                assert!(!texture_loaded);
-                assert_eq!(a, &[0x0106_dd94]);
-                Ret::default()
-            });
-            for (constructor, size) in [
-                (TWO_SIDED_PROPERTY_CONSTRUCT, 0x24),
-                (NI_ALPHA_PROPERTY_CONSTRUCT, 0x1c),
-            ] {
-                e.register_double(constructor, move |e, a| {
-                    assert_eq!(e.mem.u8(TREE_STATIC_DATA_LOADED), 1);
-                    e.mem.set_u32(a[0] + 4, 2);
-                    e.mem.set_u32(a[0] + 8, size);
-                    a[0].into_ret()
-                });
-            }
-            for (setter, global, offset, expected) in [
-                (TWO_SIDED_SET_MODE, TREE_SHARED_STENCIL, 0xc, 3),
-                (ALPHA_SET_TESTING, TREE_SHARED_ALPHA, 0xc, 1),
-                (ALPHA_SET_BLENDING, TREE_SHARED_ALPHA, 0x10, 0),
-                (ALPHA_SET_THRESHOLD, TREE_SHARED_ALPHA, 0x14, 0x80),
-                (ALPHA_SET_TEST_FUNCTION, TREE_SHARED_ALPHA, 0x18, 4),
-            ] {
-                e.register_double(setter, move |e, a| {
-                    assert_eq!(a, &[e.global::<u32>(global), expected]);
-                    e.mem.set_u32(a[0] + offset, a[1]);
-                    Ret::default()
-                });
-            }
-            vec![world]
+            let inputs = std::array::from_fn(|i| case.word(i));
+            vec![fixture.install(e, inputs)]
         })
         .run()
         .assert_same();
-    assert!(builds.get() > 0 && completions.get() > 0);
-    assert!(atlases.get().iter().all(|&count| count > 0));
+    assert!(seen.builds.get() > 0 && seen.completions.get() > 0);
+    assert!(seen.atlases.get().iter().all(|&count| count > 0));
 }
 
 fn install_parent(e: &mut Engine, detach: Rc<Cell<u32>>) -> u32 {
@@ -2471,7 +2486,7 @@ fn add_queued_ids(e: &mut Engine, block: Ptr<BGSDistantTreeBlock>, count: u32) {
             e.mem
                 .set_u32(id.addr(), if i % 2 == 0 { TREE_ID } else { TREE_ID + i });
             let queue = block.at(BGSDistantTreeBlock::trees_queued_to_hide);
-            append_word(e, &[queue.addr(), id.addr()]);
+            e.call(APPEND_WORD, &args![queue, id]);
         }
     });
 }
@@ -2486,6 +2501,7 @@ fn hides_queued_instance_ids_and_releases_the_queue() {
     .family(&leaf::LEAVES)
     .family(&pathing::PATHING)
     .family(&dispatch::DISPATCH)
+    .goes_by_address(&[DESTROY_ELEMENTS])
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, case| {
         let block = World::new(e).trees[0];
@@ -2671,8 +2687,9 @@ fn updates_only_stale_shader_properties_that_are_present() {
     .family(&DISTANT_TERRAIN)
     .family(&leaf::LEAVES)
     .family(&pathing::PATHING)
-    .family(&cell_refs::CELL_REFS)
+    .goes_by_address(&[SHADER_PROPERTY_TYPE])
     .family(&extra_data::EXTRA_DATA)
+    .goes_by_address(&[0x00a5_9d30])
     .inputs(&[Input::Flag, Input::Flag])
     .setup(move |e, case| {
         let this = World::new(e).trees[0];
@@ -2730,7 +2747,6 @@ fn attaches_tree_geometry_and_shader_buffers_once_then_hides_queued_ids() {
     .family(&extra_data::EXTRA_DATA)
     .family(&game_update::GAME_UPDATE)
     .family(&interface::INTERFACE)
-    .family(&cell_refs::CELL_REFS)
     .local_at(0x0043_d410, 0, 9)
     .local_at(0x00a5_9c60, 1, 9)
     .local_at(UPDATE_DOWNWARD, 1, 9)
@@ -2740,6 +2756,7 @@ fn attaches_tree_geometry_and_shader_buffers_once_then_hides_queued_ids() {
     .expect_stops(|case| case.word(0) >= 4)
     .setup(move |e, case| {
         let world = World::new(e);
+        crate::node_pool(e);
         let this = world.trees[0];
         let mode = case.word(0);
         e.set(this, BGSDistantTreeBlock::loaded, u8::from(mode != 0));
@@ -2831,18 +2848,6 @@ fn attaches_tree_geometry_and_shader_buffers_once_then_hides_queued_ids() {
             shader_property(e, a[0], 4);
             a[0].into_ret()
         });
-        e.register(NI_AV_OBJECT_ATTACH_PROPERTY, |e, a| {
-            let geometry = a[0];
-            let property = a[1];
-            let item = storage(e, 12);
-            e.mem.set_u32(item, e.mem.u32(geometry + 0x24));
-            e.mem.set_u32(item + 8, property);
-            e.mem.set_u32(geometry + 0x24, item);
-            let count = e.mem.u32(geometry + 0x2c);
-            e.mem.set_u32(geometry + 0x2c, count + 1);
-            e.mem.set_u32(property + 4, e.mem.u32(property + 4) + 1);
-            Ret::default()
-        });
         e.register(SHADER_MANAGER_PREPARE_OBJECT, |e, a| {
             assert_eq!(&a[1..], &[0, 0]);
             e.mem.set_u32(a[0] + 0x48, 0);
@@ -2851,6 +2856,7 @@ fn attaches_tree_geometry_and_shader_buffers_once_then_hides_queued_ids() {
         super::trig_fixture::install_trig(e);
         vec![this.addr()]
     })
+    .goes_by_address(&[0x0049_fa20])
     .run()
     .assert_same();
     assert!(computed.get() > 0);

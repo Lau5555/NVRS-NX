@@ -14,6 +14,8 @@
 //! and the C runtime's square root. The exe's constants and the vtables the code reads are written at
 //! their addresses. Everything else runs translated.
 
+#[path = "typed_lifecycle/allocator.rs"]
+mod allocator;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{memory_differences_beside_stack, Case, Diff, Input};
@@ -21,6 +23,9 @@ use engine_core::typed::{leaf, Family, MAIN_THREAD, OTHER_THREADS};
 use engine_typed::dispatch::DISPATCH;
 use engine_typed::navmesh_edges::{self, NAVMESH_EDGES};
 use engine_typed::pathing::PATHING;
+
+#[path = "typed_dispatch/ni_allocator.rs"]
+mod ni_allocator;
 
 fn ret(eax: u32) -> Ret {
     Ret {
@@ -155,11 +160,13 @@ fn stand_ins(e: &mut Engine) {
         }
         ret(0)
     });
-    e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(1))));
-    e.register(0x00aa_10f0, |e, a| {
-        if a[0] != 0 {
-            e.mem.free(a[0]);
-        }
+    allocator::install(e, |e, a| {
+        let size = allocator::size(e, a);
+        ret(e.mem.alloc(size.max(1)))
+    });
+    ni_allocator::install(e);
+    e.register(ni_allocator::FREE, |e, a| {
+        e.mem.free(a[1]);
         ret(0)
     });
     e.register(0x0042_f5d0, |e, a| {
@@ -558,6 +565,7 @@ impl Common for Diff {
     fn common(self) -> Diff {
         self.family(&NAVMESH_EDGES)
             .family(&PATHING)
+            .goes_by_address(&[0x00ec_6054])
             .family(&leaf::LEAVES)
             .family(&DISPATCH)
             // The pair map's walk and each pair's point, difference and squared length (pass 3), and
@@ -569,8 +577,6 @@ impl Common for Diff {
                 0x0043_9ef0,
                 0x0059_5c80,
                 0x0041_6870,
-                // The native square root takes `FSQRT` where the translation calls the runtime's.
-                0x00ec_6054,
                 // An array's 12-byte entry (pass 2's edges, every vertex point), read in place.
                 0x006a_1440,
                 // A vertex handle (pass 1) and a packed edge (pass 2), written in place: the
@@ -616,6 +622,10 @@ fn rebuild_edge_pairs() {
     // The temporary map's destructor (the exe's call at `0069a640`): the translation calls it
     // plainly, the native code by `typed_call!`.
     .translation_calls_plainly(&[0x0069_b6d0])
+    .goes_by_address(&[0x0097_8bc0])
+    .goes_by_address(&[0x005e_f650])
+    .goes_by_address(&[0x0072_ba80])
+    .goes_by_address(&[0x0072_ba80])
     .control_words(&TRANSLATED_CENTER_WORDS)
     .inputs(&[Input::Of(&MESHES)])
     .setup(|e, case: &Case| {

@@ -187,7 +187,7 @@ pub fn fn_007e6320(e: &mut Engine, prompt: u32, start_text: u32, text_check: u32
     let menu = e.call(TILE_GET_MENU, &args![root]).u32();
     if menu != 0 {
         let class = e.vcall(menu, 0x34, &args![]).u32();
-        if class == fn_007e65a0(e) {
+        if class == e.call(0x007e_65a0, &[]).u32() {
             let tile_menu = e
                 .call(
                     RT_DYNAMIC_CAST,
@@ -241,7 +241,10 @@ pub fn fn_007e6320(e: &mut Engine, prompt: u32, start_text: u32, text_check: u32
             let editor = singleton(e).addr() + EDITOR;
             e.call(EDITOR_SET_ACTIVE, &args![editor, 1u32]);
             let editor = singleton(e).addr() + EDITOR;
-            fn_007e6580(e, Ptr::new(editor), 1);
+            e.call(
+                0x007e_6580,
+                &engine_core::args![Ptr::<()>::new(editor), 1u8],
+            );
             let button = e.call(SETTING_VALUE, &args![SETTING_BUTTON]).u32();
             let this = singleton(e);
             let button_tile = tile_at(e, this, 0x2c);
@@ -252,7 +255,7 @@ pub fn fn_007e6320(e: &mut Engine, prompt: u32, start_text: u32, text_check: u32
             let this = singleton(e);
             e.set(this, TextEditMenu::pTextCheck, text_check);
             let this = singleton(e);
-            fn_007e6700(e, this);
+            e.inline_helper().call(0x007e_6700, &args![this]);
             e.call(MENU_PREP_FOR_VISIBILITY, &args![menu, 0u32]);
             return true;
         }
@@ -297,7 +300,7 @@ pub fn fn_007e65f0(e: &mut Engine, this: Ptr<TextEditMenu>) {
     let editor = this.addr() + EDITOR;
     if e.call(EDITOR_IS_ACTIVE, &args![editor]).bool() {
         e.call(EDITOR_STEP, &args![editor]);
-        fn_007e6700(e, this);
+        e.call(0x007e_6700, &engine_core::args![this]);
     }
 }
 
@@ -320,7 +323,7 @@ pub fn fn_007e6620(e: &mut Engine, this: Ptr<TextEditMenu>, key: u32) -> bool {
         let editor = this.addr() + EDITOR;
         if e.call(EDITOR_IS_ACTIVE, &args![editor]).bool() {
             e.call(EDITOR_KEY, &args![editor, key]);
-            fn_007e6700(e, this);
+            e.call(0x007e_6700, &engine_core::args![this]);
             true
         } else {
             false
@@ -348,7 +351,7 @@ pub fn fn_007e66a0(e: &mut Engine, this: Ptr<TextEditMenu>, button: i32, tile: u
     if button == 1 {
         let text = e.call(EDITOR_TEXT, &args![this.addr() + EDITOR]).u32();
         e.call(STRING_ASSIGN, &args![ENTERED_TEXT, text, 0u32]);
-        fn_007e65b0(e);
+        e.call(0x007e_65b0, &[]);
     }
 }
 

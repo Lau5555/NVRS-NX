@@ -10,6 +10,7 @@
 
 use super::layout::{NavMeshGrid, SimpleArray};
 use super::{float, float_global, real, FAMILY, FLOAT_MAX};
+use crate::crt;
 use crate::culling::layout::NiPoint3;
 use crate::native::{float_precision, to_float, Real};
 use engine_core::ptr::Ptr;
@@ -20,37 +21,16 @@ use engine_core::{args, typed_call, Engine};
 /// `006e6da0(size, element)` (cdecl): the placement `operator new` run on each 6-byte element.
 const PLACEMENT_NEW: u32 = 0x006e_6da0;
 /// `00401680(file)`: whether the file being read has the other byte order.
-const FILE_SWAPS: u32 = 0x0040_1680;
-/// `00401080(address, word)` (cdecl): reverses the bytes of the 32-bit value at `address`.
-const SWAP_32: u32 = 0x0040_1080;
 /// The `TES` singleton pointer.
 const TES_SINGLETON: u32 = 0x011d_ea10;
-/// `TES::GetNavMeshInfoMap` (`0045af00`, thiscall on the `TES`, no stack arguments).
-const TES_GET_NAV_MESH_INFO_MAP: u32 = 0x0045_af00;
-/// `NavMeshTriangleEdgePortal::Load` (`0069dfd0`, thiscall `(portal, info map, file, data)`).
-const EDGE_PORTAL_LOAD: u32 = 0x0069_dfd0;
 /// `operator delete(block)` (`00401030`, cdecl).
 const OPERATOR_DELETE: u32 = 0x0040_1030;
 /// `operator new(size)` (`00401000`, cdecl).
 const OPERATOR_NEW: u32 = 0x0040_1000;
-/// `00406ce0(value)` (cdecl, `float` argument): `floor`, result in ST0.
-const FLOOR: u32 = 0x0040_6ce0;
-/// `00647ba0(&value, minimum, maximum)` (cdecl): clamps an `int` in place.
-const CLAMP_INT: u32 = 0x0064_7ba0;
-/// `00647bd0(&value, minimum, maximum)` (cdecl): clamps an unsigned word in place.
-const CLAMP_UINT: u32 = 0x0064_7bd0;
 /// `0076b610(array)`: whether the array's count at `+8` is 0.
 const ARRAY_IS_EMPTY: u32 = 0x0076_b610;
 /// The compare function the sort (`0069aeb0`) takes.
 const COMPARE_TRIANGLES: u32 = 0x0069_ae60;
-/// `00438660(array)` / `00438690(array)`: constructor and destructor of a
-/// `BSSimpleArray<unsigned int>` (the local list of duplicate indexes).
-const INDEX_ARRAY_CONSTRUCTOR: u32 = 0x0043_8660;
-const INDEX_ARRAY_DESTRUCTOR: u32 = 0x0043_8690;
-/// `007cb2e0(array, &value)`: appends a word.
-const INDEX_ARRAY_ADD: u32 = 0x007c_b2e0;
-/// `004941c0(point, divisor)`: divides the point by a `float` in place.
-const VECTOR_DIVIDE: u32 = 0x0049_41c0;
 /// `00ec782f(array, element size, count, constructor, destructor)`: the compiler's vector
 /// constructor iterator.
 const VECTOR_CONSTRUCT: u32 = 0x00ec_782f;
@@ -104,10 +84,22 @@ pub fn init_element_array(e: &mut Engine, this: Ptr<SimpleArray>, reserve: u32, 
 /// with the `TES` singleton's navmesh info map.
 fn load_portal(e: &mut Engine, this: u32, file: Ptr, data: u32) {
     let tes = e.global::<u32>(TES_SINGLETON);
-    let info_map = e.call(TES_GET_NAV_MESH_INFO_MAP, &args![tes]).u32();
-    e.call(
-        EDGE_PORTAL_LOAD,
-        &args![this.wrapping_add(4), info_map, file, data],
+    let info_map = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_af00,
+        crate::cell_refs::tes_p2::tes_get_nav_mesh_info_map(e, crate::word_as(tes))
+    )
+    .addr();
+    engine_core::typed_call!(
+        crate::pathing::FAMILY,
+        0x0069_dfd0,
+        crate::pathing::path_messages::nav_mesh_triangle_edge_portal_load(
+            e,
+            crate::word_as(this.wrapping_add(4)),
+            crate::word_as(info_map),
+            crate::word_as(file),
+            crate::word_as(data)
+        )
     );
 }
 
@@ -119,8 +111,17 @@ fn load_portal(e: &mut Engine, this: u32, file: Ptr, data: u32) {
 pub fn edge_extra_info_load(e: &mut Engine, this: Ptr, file: Ptr, data: u32) {
     let kind = e.mem.u32(data);
     e.mem.set_u32(this.addr(), kind);
-    if e.call(FILE_SWAPS, &args![file]).bool() {
-        e.call(SWAP_32, &args![this.addr(), 0u32]);
+    if (typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1680,
+        crate::forms::lifecycle::tes_file_get_b_must_endian_convert(e, crate::word_as(file))
+    ) != 0)
+    {
+        typed_call!(
+            crt::FAMILY,
+            0x0040_1080,
+            crt::game_wrappers::swap_word_in_place(e, Ptr::new(this.addr()), 0u32)
+        );
     }
     load_portal(e, this.addr(), file, data.wrapping_add(4));
 }
@@ -193,7 +194,11 @@ fn cell_offsets(e: &Engine, this: Ptr<NavMeshGrid>, point: u32) -> (f32, f32) {
 
 /// `floor` of a `float` (the call's ST0 result).
 fn floor(e: &mut Engine, value: f32) -> f64 {
-    e.call(FLOOR, &args![value]).f64()
+    f64::from(typed_call!(
+        crate::crt::FAMILY,
+        0x0040_6ce0,
+        crate::crt::game_wrappers::floor_float(e, value)
+    ))
 }
 
 /// `_ftol2` of the floor of a cell offset, its low word as a signed integer.
@@ -240,16 +245,52 @@ pub fn grid_collect_triangles(
         e.mem.set_u32(low_column, column as u32);
         let row = floor_to_int(e, row_offset);
         e.mem.set_u32(low_row, row as u32);
-        e.call(CLAMP_INT, &args![low_row, 0u32, last]);
-        e.call(CLAMP_INT, &args![low_column, 0u32, last]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0064_7ba0,
+            crate::forms::actor_forms::initialize_3(
+                e,
+                crate::word_as(low_row),
+                crate::word_as(0u32),
+                crate::word_as(last)
+            )
+        );
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0064_7ba0,
+            crate::forms::actor_forms::initialize_3(
+                e,
+                crate::word_as(low_column),
+                crate::word_as(0u32),
+                crate::word_as(last)
+            )
+        );
 
         let (column_offset, row_offset) = cell_offsets(e, this, point.addr());
         let column = floor_to_int(e, column_offset);
         e.mem.set_u32(high_column, column as u32);
         let row = floor_to_int(e, row_offset);
         e.mem.set_u32(high_row, row as u32);
-        e.call(CLAMP_INT, &args![high_row, 0u32, last]);
-        e.call(CLAMP_INT, &args![high_column, 0u32, last]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0064_7ba0,
+            crate::forms::actor_forms::initialize_3(
+                e,
+                crate::word_as(high_row),
+                crate::word_as(0u32),
+                crate::word_as(last)
+            )
+        );
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0064_7ba0,
+            crate::forms::actor_forms::initialize_3(
+                e,
+                crate::word_as(high_column),
+                crate::word_as(0u32),
+                crate::word_as(last)
+            )
+        );
 
         let mut row = e.mem.u32(low_row) as i32;
         while row <= e.mem.u32(high_row) as i32 {
@@ -287,7 +328,11 @@ pub fn grid_collect_triangles(
             0x0069_aeb0,
             super::simple_arrays::sort_words(e, list, Ptr::new(COMPARE_TRIANGLES))
         );
-        e.call(INDEX_ARRAY_CONSTRUCTOR, &args![duplicates]);
+        typed_call!(
+            crate::extra_data::FAMILY,
+            0x0043_8660,
+            crate::extra_data::object_templates::fn_00438660(e, crate::word_as(duplicates))
+        );
         let mut index = 0u32;
         while index
             < typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, list)).wrapping_sub(1)
@@ -305,7 +350,15 @@ pub fn grid_collect_triangles(
             );
             if next == e.mem.u16(current) {
                 e.mem.set_u32(appended, index + 1);
-                e.call(INDEX_ARRAY_ADD, &args![duplicates, appended]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(duplicates),
+                        crate::word_as(appended)
+                    )
+                );
             }
             index += 1;
         }
@@ -327,7 +380,11 @@ pub fn grid_collect_triangles(
                 position -= 1;
             }
         }
-        e.call(INDEX_ARRAY_DESTRUCTOR, &args![duplicates]);
+        typed_call!(
+            crate::extra_data::FAMILY,
+            0x0043_8690,
+            crate::extra_data::object_templates::fn_00438690(e, crate::word_as(duplicates))
+        );
     });
 }
 
@@ -428,12 +485,26 @@ pub fn grid_setup(e: &mut Engine, this: Ptr<NavMeshGrid>, min: Ptr, max: Ptr, tr
             e.set(this, NavMeshGrid::side, 1);
         } else {
             e.set(this, NavMeshGrid::side, triangle_count / 0x32 + 2);
-            e.call(CLAMP_UINT, &args![t, 2u32, 0xcu32]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0064_7bd0,
+                crate::forms::actor_forms::initialize_4(
+                    e,
+                    crate::word_as(t),
+                    crate::word_as(2u32),
+                    crate::word_as(0xcu32)
+                )
+            );
         }
         let size = e.get(this, NavMeshGrid::side);
-        e.call(
-            VECTOR_DIVIDE,
-            &args![extent.addr(), to_float(f64::from(size))],
+        typed_call!(
+            crate::animation::FAMILY,
+            0x0049_41c0,
+            crate::animation::anim_object::vector_scale_inverse(
+                e,
+                crate::word_as(extent.addr()),
+                crate::word_as(to_float(f64::from(size)))
+            )
         );
         let extent_x = x87_quiet(e.mem.f32(extent.addr()));
         let column_length = typed_call!(FAMILY, 0x0040_8840, super::point::abs(e, extent_x));

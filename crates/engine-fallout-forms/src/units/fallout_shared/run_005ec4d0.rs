@@ -154,9 +154,12 @@ pub fn fn_005ec5d0(e: &mut Engine, this: Ptr, state: u32) {
             }
             let text = e.call(OBJECTIVE_TEXT, &args![this]).u32();
             e.call(SHOW_QUEST_OBJECTIVE, &args![text, 0u32, 0u32]);
-            if !fn_005ec6e0(e, Ptr::new(quest)) {
+            if !e
+                .call(0x005e_c6e0, &engine_core::args![Ptr::<()>::new(quest)])
+                .bool()
+            {
                 e.call(SHOW_QUEST_NAME, &args![quest]);
-                fn_005ec700(e, Ptr::new(quest), 1);
+                e.call(0x005e_c700, &engine_core::args![Ptr::<()>::new(quest), 1u8]);
             }
         }
         let player = e.global::<u32>(PLAYER);
@@ -196,7 +199,10 @@ pub fn fn_005ec700(e: &mut Engine, this: Ptr, set: u8) {
 /// values at +4 (`005ed790`) and `005eee30` on +0x40. Returns `this`.
 pub fn fn_005ed760(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u8(this.addr(), 0);
-    fn_005ed790(e, Ptr::new(this.addr() + 4));
+    e.call(
+        0x005e_d790,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 4)],
+    );
     e.call(0x005e_ee30, &args![this.addr() + 0x40]);
     this
 }
@@ -246,7 +252,10 @@ pub fn fn_005ed790(e: &mut Engine, this: Ptr) -> Ptr {
 /// +0x30. Returns `this`.
 pub fn fn_005ed850(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u8(this.addr(), 0);
-    fn_005ed8c0(e, Ptr::new(this.addr() + 4));
+    e.call(
+        0x005e_d8c0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 4)],
+    );
     e.call(0x005e_ede0, &args![this.addr() + 0x20]);
     e.call(0x005e_efc0, &args![this.addr() + 0x30]);
     this
@@ -291,7 +300,10 @@ pub fn fn_005ed980(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn fn_005ed9f0(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u8(this.addr(), 0);
     e.call(0x0040_37b0, &args![this.addr() + 4]);
-    fn_005eda60(e, Ptr::new(this.addr() + 0xc));
+    e.call(
+        0x005e_da60,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0xc)],
+    );
     this
 }
 
@@ -349,12 +361,24 @@ pub fn fn_005edc30(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base, 0x0104_70ec);
     e.mem.set_u32(base + 0x18, 0x0104_70c4);
-    fn_005edfb0(e, this);
+    e.call(0x005e_dfb0, &engine_core::args![this]);
     e.call(0x0059_1300, &args![base + 0x118]);
-    fn_005edbd0(e, Ptr::new(base + 0xf4));
-    fn_005edb70(e, Ptr::new(base + 0xd0));
-    fn_005edb10(e, Ptr::new(base + 0x90));
-    fn_005edaf0(e, Ptr::new(base + 0x40));
+    e.call(
+        0x005e_dbd0,
+        &engine_core::args![Ptr::<()>::new(base + 0xf4)],
+    );
+    e.call(
+        0x005e_db70,
+        &engine_core::args![Ptr::<()>::new(base + 0xd0)],
+    );
+    e.call(
+        0x005e_db10,
+        &engine_core::args![Ptr::<()>::new(base + 0x90)],
+    );
+    e.call(
+        0x005e_daf0,
+        &engine_core::args![Ptr::<()>::new(base + 0x40)],
+    );
     e.call(0x0048_9070, &args![base + 0x18]);
     e.call(0x0048_3630, &args![this]);
 }
@@ -465,7 +489,7 @@ fn arrays_differ(
     other: u32,
     elements: u32,
     element_at: u32,
-    element_differs: fn(&mut Engine, Ptr, u32) -> bool,
+    element_differs: u32,
     names: u32,
 ) -> bool {
     let mut differs = false;
@@ -493,7 +517,7 @@ fn arrays_differ(
         {
             let theirs = e.call(element_at, &args![other + elements, i]).u32();
             let mine = e.call(element_at, &args![this + elements, i]).u32();
-            differs = element_differs(e, Ptr::new(mine), theirs);
+            differs = e.call(element_differs, &args![mine, theirs]).bool();
             i = i.wrapping_add(1);
         }
     }
@@ -648,7 +672,7 @@ pub fn fn_005ec760(e: &mut Engine, this: Ptr, other: u32) -> bool {
 /// Whether two foot IK entries differ (`RET 4`): the opposite of
 /// [`fn_005ec760`].
 pub fn fn_005ec8f0(e: &mut Engine, this: Ptr, other: u32) -> bool {
-    !fn_005ec760(e, this, other)
+    !e.call(0x005e_c760, &engine_core::args![this, other]).bool()
 }
 
 // Translated from 005ec920 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -659,7 +683,7 @@ pub fn fn_005ec8f0(e: &mut Engine, this: Ptr, other: u32) -> bool {
 /// the seven `float`s at +4 .. +0x1C.
 pub fn fn_005ec920(e: &mut Engine, this: Ptr, other: u32) -> bool {
     let base = this.addr();
-    if arrays_differ(e, base, other, 0x30, 0x005e_edc0, fn_005ec8f0, 0x20) {
+    if arrays_differ(e, base, other, 0x30, 0x005e_edc0, 0x005e_c8f0, 0x20) {
         return true;
     }
     if e.mem.u8(base) != e.mem.u8(other) {
@@ -715,7 +739,7 @@ pub fn fn_005ecd10(e: &mut Engine, this: Ptr, other: u32) -> bool {
 /// Whether two look IK entries differ (`RET 4`): the opposite of
 /// [`fn_005ecd10`].
 pub fn fn_005ece20(e: &mut Engine, this: Ptr, other: u32) -> bool {
-    !fn_005ecd10(e, this, other)
+    !e.call(0x005e_cd10, &engine_core::args![this, other]).bool()
 }
 
 // Translated from 005ece50 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -725,7 +749,7 @@ pub fn fn_005ece20(e: &mut Engine, this: Ptr, other: u32) -> bool {
 /// at +4, then the byte at +0.
 pub fn fn_005ece50(e: &mut Engine, this: Ptr, other: u32) -> bool {
     let base = this.addr();
-    arrays_differ(e, base, other, 0x14, 0x0069_1750, fn_005ece20, 4)
+    arrays_differ(e, base, other, 0x14, 0x0069_1750, 0x005e_ce20, 4)
         || e.mem.u8(base) != e.mem.u8(other)
 }
 
@@ -765,7 +789,7 @@ pub fn fn_005ed160(e: &mut Engine, this: Ptr, other: u32) -> bool {
 /// Whether two grab IK entries differ (`RET 4`): the opposite of
 /// [`fn_005ed160`].
 pub fn fn_005ed1b0(e: &mut Engine, this: Ptr, other: u32) -> bool {
-    !fn_005ed160(e, this, other)
+    !e.call(0x005e_d160, &engine_core::args![this, other]).bool()
 }
 
 // Translated from 005ed1e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -775,7 +799,7 @@ pub fn fn_005ed1b0(e: &mut Engine, this: Ptr, other: u32) -> bool {
 /// at +4, then the byte at +0.
 pub fn fn_005ed1e0(e: &mut Engine, this: Ptr, other: u32) -> bool {
     let base = this.addr();
-    arrays_differ(e, base, other, 0x14, 0x0069_ccf0, fn_005ed1b0, 4)
+    arrays_differ(e, base, other, 0x14, 0x0069_ccf0, 0x005e_d1b0, 4)
         || e.mem.u8(base) != e.mem.u8(other)
 }
 

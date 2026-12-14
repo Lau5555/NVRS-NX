@@ -212,6 +212,7 @@ fn byte_swaps() {
     .assert_same();
     Diff::new(entry!(0x00af_d9d0, search_paths::archive_swap_record(u32)))
         .family(&archives::ARCHIVES)
+        .goes_by_address(&[0x00ec_3bda])
         .inputs(&[Input::Of(SEEDS)])
         .setup(swap_setup)
         .goes_by_address(&[0x00ec_3bad])
@@ -272,6 +273,7 @@ fn list_construct() {
         search_paths::search_list_construct(Ptr, u32, u32, u8) -> Ptr
     ))
     .family(&archives::ARCHIVES)
+    .goes_by_address(&[0x00aa_1a70, 0x00af_e9f0])
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0x101, 0xff00, 0x7f, 0])])
     .setup(|e, case| {
         stand_ins(e, case.word(1));
@@ -290,6 +292,7 @@ fn list_construct() {
 fn list_destruct() {
     Diff::new(entry!(0x00af_dcf0, search_paths::search_list_destruct(Ptr)))
         .family(&archives::ARCHIVES)
+        .goes_by_address(&[0x00af_ea20])
         .inputs(&[Input::Of(&[0, 1, 3]), Input::Flag])
         .setup(|e, case| {
             stand_ins(e, case.word(0));
@@ -336,6 +339,7 @@ const ADDED: &[&[u8]] = &[b"", b"Data", b"Dat\\", b"x", b"", b"ab\xdc"];
 fn list_add() {
     Diff::new(entry!(0x00af_dda0, search_paths::search_list_add(Ptr, u32)))
         .family(&archives::ARCHIVES)
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::Of(&[0, 1])])
         .setup(|e, case| {
             stand_ins(e, case.word(1));
@@ -611,6 +615,7 @@ fn wrapper_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
 fn system_file_wrappers() {
     Diff::new(entry!(0x0065_c290, search_paths::system_file_do_get_size(u32, u32) -> u32))
         .family(&archives::ARCHIVES)
+        .goes_by_address(&[0x00af_f000])
         .inputs(&[Input::Of(SEEDS)])
         .setup(|e, case| {
             stand_ins(e, case.word(0));
@@ -640,6 +645,7 @@ fn system_file_wrappers() {
     .family(&archives::ARCHIVES)
     .inputs(&[Input::Of(SEEDS)])
     .setup(wrapper_setup)
+    .goes_by_address(&[0x00af_eef0])
     .run()
     .assert_same();
 }

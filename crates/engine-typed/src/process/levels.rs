@@ -17,7 +17,6 @@ use engine_core::{args, typed_call, Engine};
 const UPDATES_DISABLED: u32 = 0x011e_0e34;
 /// The game calendar, which `Calendar::GetHour` (`00867da0`, by address) is called on.
 const CALENDAR: u32 = 0x011d_e7b8;
-const GET_HOUR: u32 = 0x0086_7da0;
 /// The lock (`011f11a0`) the dispatch family's `0040fbf0` enters and `0040fba0` leaves around a
 /// process change.
 const PROCESS_LOCK: u32 = 0x011f_11a0;
@@ -46,7 +45,11 @@ fn process_of(e: &mut Engine, actor: u32) -> u32 {
 
 /// `Calendar::GetHour` (by address), as the exe stores it: a float.
 fn game_hour(e: &mut Engine) -> f32 {
-    e.call(GET_HOUR, &args![CALENDAR]).f32()
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_7da0,
+        crate::save::calendar::calendar_get_hour(e, crate::word_as(CALENDAR))
+    )
 }
 
 // Typed from 007df1f0
@@ -79,7 +82,12 @@ fn unlock(e: &mut Engine) {
 fn new_actor_list(e: &mut Engine) -> u32 {
     let block = e.call(0x0040_1000, &args![8u32]).u32();
     if block != 0 {
-        e.call(0x0096_a2d0, &args![block]).u32()
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0096_a2d0,
+            crate::ai::playercharacter_p4::fn_0096a2d0(e, crate::word_as(block))
+        )
+        .addr()
     } else {
         0
     }
@@ -108,7 +116,15 @@ fn drop_process(e: &mut Engine, actor: u32) {
     if process != 0 {
         e.vcall(process, 0, &args![1u32]);
     }
-    e.call(0x0040_7800, &args![actor, 0u32]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0040_7800,
+        crate::ai::fields::middle_high_process_set_saved_acquire_object(
+            e,
+            crate::word_as(actor),
+            engine_core::Ptr::new(0)
+        )
+    );
     unlock(e);
 }
 
@@ -161,7 +177,12 @@ fn run_actor_update(e: &mut Engine, actor: u32, process: u32, time: f32) {
         return;
     }
     e.vcall(actor, 0x25c, &args![x87_quiet_bits(time.to_bits())]);
-    if e.call(0x005a_c740, &args![]).bool() {
+    if (typed_call!(
+        crate::scripts::FAMILY,
+        0x005a_c740,
+        crate::scripts::tesscript::script_get_process_scripts(e)
+    ) != 0)
+    {
         e.call(0x0056_5870, &args![actor]);
     }
     if actor != 0 {
@@ -300,7 +321,11 @@ fn low_actor(e: &mut Engine, actor: u32, actor_slot: u32, list: u32, hour: f32, 
 /// or `time` is not 0.
 fn timed_update(e: &mut Engine, actor: u32, time: f32, interval: u32, last: f32, hour: f32) {
     if f64::from(last) == -1.0 {
-        e.call(0x0092_f190, &args![actor]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0092_f190,
+            crate::ai::mobile_object::process_slot_28(e, crate::word_as(actor))
+        );
         return;
     }
     if f64::from(hour - last) >= double_at(e, interval) || hour < last || time != 0.0 {

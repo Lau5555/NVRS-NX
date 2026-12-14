@@ -625,7 +625,7 @@ pub fn bs_simple_array_item_change_remove(
 /// The engine map names it `PlayerCharacter::StartAim` (Xbox PDB); the body
 /// only calls [`fn_00815360`].
 pub fn fn_00815340(e: &mut Engine, this: Ptr) {
-    fn_00815360(e, this);
+    e.call(0x0081_5360, &engine_core::args![this]);
 }
 
 // Translated from 00815360 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -771,7 +771,7 @@ pub fn player_character_vector_deleting_destructor(
     this: Ptr<PlayerCharacter>,
     flags: u32,
 ) -> Ptr<PlayerCharacter> {
-    fn_009398d0(e, this);
+    e.call(0x0093_98d0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -803,7 +803,7 @@ pub fn fn_0093a5d0(e: &mut Engine, this: Ptr<PlayerCharacter>) -> u8 {
 pub fn fn_0093a5f0(e: &mut Engine, this: Ptr<PlayerCharacter>, value: u8) {
     e.mem
         .set_u8(this.addr() + PlayerCharacter::bAiControlledToPos.off, value);
-    let controlled = fn_0093a740(e, this);
+    let controlled = e.call(0x0093_a740, &engine_core::args![this]).bool();
     e.vcall(this.addr(), 0x258, &args![!controlled as u32]);
 }
 
@@ -857,7 +857,7 @@ pub fn fn_0093a6f0(e: &mut Engine, this: Ptr<PlayerCharacter>, value: u8) {
         this.addr() + PlayerCharacter::bAiControlledFromPos.off,
         value,
     );
-    let controlled = fn_0093a740(e, this);
+    let controlled = e.call(0x0093_a740, &engine_core::args![this]).bool();
     e.vcall(this.addr(), 0x258, &args![!controlled as u32]);
 }
 
@@ -1798,7 +1798,7 @@ pub fn player_character_request_position_player(
     e.set(this, PlayerCharacter::pQueuedTargetLoc, request.cast());
     let tes = e.global::<u32>(TES_SINGLETON);
     if e.call(0x0045_1530, &args![tes]).bool() {
-        player_character_handle_position_player_request(e, this);
+        e.call(0x0093_bea0, &engine_core::args![this]);
     }
 }
 
@@ -1860,17 +1860,19 @@ pub fn player_character_handle_position_player_request(
                 let rotation = read_floats(e, request.addr() + 0x14);
                 let flag = e.get(request, PositionPlayerRequest::reset_weather) != 0;
                 if !worldspace.is_null() {
-                    player_character_position_player_exterior(
-                        e,
-                        this,
-                        position[0],
-                        position[1],
-                        position[2],
-                        rotation[0],
-                        rotation[1],
-                        rotation[2],
-                        worldspace,
-                        flag,
+                    e.call(
+                        0x0093_cce0,
+                        &engine_core::args![
+                            this,
+                            position[0],
+                            position[1],
+                            position[2],
+                            rotation[0],
+                            rotation[1],
+                            rotation[2],
+                            worldspace,
+                            flag
+                        ],
                     );
                 } else {
                     player_character_position_player(
@@ -1936,7 +1938,10 @@ pub fn player_character_handle_position_player_request(
         let object = e.global::<u32>(GLOBAL_OBJECT_0042CE10);
         if !e.call(0x0042_ce10, &args![object]).bool() {
             let player = e.global::<u32>(PLAYER_SINGLETON);
-            if !fn_0093c1e0(e, Ptr::new(player)) {
+            if !e
+                .call(0x0093_c1e0, &engine_core::args![Ptr::<()>::new(player)])
+                .bool()
+            {
                 e.call(0x005d_14d0, &args![player, 1u32]);
             }
         }
@@ -1985,7 +1990,7 @@ fn copy_matrix(e: &mut Engine, destination: u32, source: u32) {
 /// The spell target the player's `MagicTarget` base is asked about: the
 /// object `0093ccd0` returns, at +0x18 (0 when there is none).
 fn magic_source(e: &mut Engine) -> u32 {
-    let object = fn_0093ccd0(e);
+    let object = e.call(0x0093_ccd0, &[]).u32();
     if object == 0 {
         0
     } else {
@@ -2444,7 +2449,10 @@ pub fn player_character_position_player_exterior(
         cell = e
             .call(0x0058_75a0, &args![world_space, cell_x, cell_y])
             .u32();
-        player_character_clear_cells_if_target_not_loaded(e, this, Ptr::new(cell), world_space);
+        e.call(
+            0x0093_d500,
+            &engine_core::args![this, Ptr::<()>::new(cell), world_space],
+        );
         if cell == 0 {
             cell = e
                 .call(0x0058_5b30, &args![world_space, cell_x, cell_y])
@@ -2462,17 +2470,19 @@ pub fn player_character_position_player_exterior(
     }
     if cell != 0 {
         let player = e.global::<u32>(PLAYER_SINGLETON);
-        player_character_position_player(
-            e,
-            Ptr::new(player),
-            position_x,
-            position_y,
-            position_z,
-            rotation_x,
-            rotation_y,
-            rotation_z,
-            Ptr::new(cell),
-            reset_weather,
+        e.call(
+            0x0093_c200,
+            &engine_core::args![
+                Ptr::<()>::new(player),
+                position_x,
+                position_y,
+                position_z,
+                rotation_x,
+                rotation_y,
+                rotation_z,
+                Ptr::<()>::new(cell),
+                reset_weather
+            ],
         );
     }
 }
@@ -2669,7 +2679,7 @@ pub fn player_character_fast_travel(e: &mut Engine, this: Ptr<PlayerCharacter>, 
         }
     });
     e.call(0x0097_3ee0, &args![PROCESS_LISTS, destination]);
-    if fn_0093d4f0(e) != 0 {
+    if e.call(0x0093_d4f0, &[]).u8() != 0 {
         e.call(0x0045_aee0, &args![tes, 0u32]);
     }
     if e.call(0x0065_2110, &args![]).u32() != 0 {
@@ -2685,23 +2695,25 @@ pub fn player_character_fast_travel(e: &mut Engine, this: Ptr<PlayerCharacter>, 
     let rotation = read_floats(e, rotation);
     let current = e.vcall(destination.addr(), 0x1f4, &args![]).u32();
     let position = read_floats(e, current);
-    player_character_position_player_exterior(
-        e,
-        Ptr::new(player),
-        position[0],
-        position[1],
-        position[2],
-        rotation[0],
-        rotation[1],
-        rotation[2],
-        Ptr::new(world_space),
-        true,
+    e.call(
+        0x0093_cce0,
+        &engine_core::args![
+            Ptr::<()>::new(player),
+            position[0],
+            position[1],
+            position[2],
+            rotation[0],
+            rotation[1],
+            rotation[2],
+            Ptr::<()>::new(world_space),
+            true
+        ],
     );
     e.set_global::<u8>(FAST_TRAVELLING, 0);
     e.set(this, PlayerCharacter::iSleepTime, 0);
     let sky = e.call(0x0046_dd00, &args![]).u32();
     e.call(0x0063_e8f0, &args![sky, 0u32]);
-    if fn_0093d4f0(e) != 0 {
+    if e.call(0x0093_d4f0, &[]).u8() != 0 {
         e.call(0x0045_aee0, &args![tes, 1u32]);
     }
     e.call(0x0048_3710, &args![PROCESS_LISTS]);
@@ -2826,7 +2838,10 @@ pub fn fn_0093d660(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool {
         }
     }
     let player = e.global::<u32>(PLAYER_SINGLETON);
-    if !fn_0093db40(e, Ptr::new(player)) {
+    if !e
+        .call(0x0093_db40, &engine_core::args![Ptr::<()>::new(player)])
+        .bool()
+    {
         show_message(e, 0x011d_3630, FAST_TRAVEL_ICON);
         return false;
     }
@@ -3104,14 +3119,16 @@ pub fn fn_0093df50(e: &mut Engine, this: Ptr<PlayerCharacter>) {
         let strength = e.call(SETTING_FLOAT_GETTER, &args![0x011d_0658u32]).u32();
         let strength = e.mem.f32(strength);
         let handler = e.global::<u32>(DATA_HANDLER);
-        let target = fn_0093e4f0(e, Ptr::new(handler));
+        let target = e
+            .call(0x0093_e4f0, &engine_core::args![Ptr::<()>::new(handler)])
+            .u32();
         let cursor = frame.addr() + 0x100;
         let state = frame.addr() + 0x108;
         e.mem.set_u32(cursor, 0);
         e.mem.set_u32(state, 0);
         if target == 0 {
             for iterator in iterators.iter().rev() {
-                fn_0093e510(e, Ptr::new(*iterator));
+                e.call(0x0093_e510, &engine_core::args![Ptr::<()>::new(*iterator)]);
             }
             return;
         }
@@ -3137,7 +3154,7 @@ pub fn fn_0093df50(e: &mut Engine, this: Ptr<PlayerCharacter>) {
             }
         }
         for iterator in iterators.iter().rev() {
-            fn_0093e510(e, Ptr::new(*iterator));
+            e.call(0x0093_e510, &engine_core::args![Ptr::<()>::new(*iterator)]);
         }
     });
 }
@@ -3241,7 +3258,7 @@ pub fn player_character_set_slow_mo_camera(
             .i32()
             == 0
         {
-            fn_0093e750(e);
+            e.call(0x0093_e750, &[]);
         }
         e.call(SOUND_HANDLE_DESTRUCT, &args![handle]);
     });
@@ -3262,7 +3279,7 @@ pub fn fn_0093e750(e: &mut Engine) {
 /// `004a4040` holds) the VATS playback is quit and its data cleared, the VATS
 /// mode set, and `011f21d0` set. `fTimeInSlowMoCam` is reset to 0.
 pub fn fn_0093e770(e: &mut Engine, this: Ptr<PlayerCharacter>, mode: i32, flag: bool) {
-    fn_0093e840(e, Ptr::new(GAME_TIMER));
+    e.call(0x0093_e840, &engine_core::args![Ptr::<()>::new(GAME_TIMER)]);
     let third_person = e.call(0x004e_af60, &args![this]).bool();
     if e.call(0x0095_0a60, &args![this, !third_person]).u32() != 0 {
         let third_person = e.call(0x004e_af60, &args![this]).bool();
@@ -6301,8 +6318,8 @@ pub fn player_character_construct(
         e.call(0x0096_d470, &args![PROCESS_LISTS, this, key]);
 
         let caster_base: Ptr<MagicCasterBase> = Ptr::new(t + MAGIC_CASTER_BASE);
-        fn_00939800(e, caster_base, 0);
-        fn_00939840(e, caster_base, 0);
+        e.call(0x0093_9800, &engine_core::args![caster_base, 0u32]);
+        e.call(0x0093_9840, &engine_core::args![caster_base, 0u32]);
 
         let effects = new_list(e);
         e.set(this, PlayerCharacter::pActiveEffectList, Ptr::new(effects));
@@ -6310,7 +6327,7 @@ pub fn player_character_construct(
         e.call(0x0093_0c70, &args![this]);
         let camera_owner: Ptr = e.call(0x0093_06d0, &args![this]).ptr();
         if !camera_owner.is_null() {
-            fn_00939860(e, camera_owner, 0x3e8);
+            e.call(0x0093_9860, &engine_core::args![camera_owner, 0x3e8u32]);
             e.call(0x0045_34f0, &args![this, 1u32]);
             let index = 9u32;
             e.call(0x00c6_d770, &args![camera_owner, index]);
@@ -6403,8 +6420,8 @@ pub fn player_character_construct(
         }
         let seed = e.call(0x0061_b9d0, &args![0u32]).u32();
         e.set(this, PlayerCharacter::iCharacterSeed, seed);
-        fn_0093a5f0(e, this, 0);
-        fn_0093a6f0(e, this, 0);
+        e.call(0x0093_a5f0, &engine_core::args![this, 0u8]);
+        e.call(0x0093_a6f0, &engine_core::args![this, 0u8]);
         e.set(this, PlayerCharacter::bInBorderContainedCell, false);
         e.set(this, PlayerCharacter::bReturnToLastKnownGoodPosition, false);
         set_zero_vector(e, member(this, PlayerCharacter::LastKnownGoodPosition));
@@ -6538,7 +6555,8 @@ pub fn player_character_construct(
         for global in [0x011e_0774u32, 0x011e_0760] {
             let block = e.call(OPERATOR_NEW, &args![0x1a0u32]).u32();
             let object = if block != 0 {
-                fn_00939880(e, Ptr::new(block)).addr()
+                e.call(0x0093_9880, &engine_core::args![Ptr::<()>::new(block)])
+                    .u32()
             } else {
                 0
             };
@@ -6741,7 +6759,7 @@ pub fn fn_009398d0(e: &mut Engine, this: Ptr<PlayerCharacter>) {
     // The camera caster.
     let caster = e.get(this, PlayerCharacter::pCameraCaster);
     if !caster.is_null() {
-        camera_caster_vector_deleting_destructor(e, caster, 1);
+        e.call(0x0093_a5a0, &engine_core::args![caster, 1u32]);
     }
 
     e.call(
@@ -7092,7 +7110,11 @@ pub fn fn_00944430(e: &mut Engine, this: Ptr) -> bool {
 /// on the stack for it.
 pub fn fn_00944460(e: &mut Engine, low: i32, high: i32) -> i32 {
     let random = e.call(0x0047_6c00, &args![]).u32();
-    fn_00944480(e, Ptr::new(random), low, high)
+    e.call(
+        0x0094_4480,
+        &engine_core::args![Ptr::<()>::new(random), low, high],
+    )
+    .i32()
 }
 
 // Translated from 00944480 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -7831,8 +7853,9 @@ pub fn fn_0094c3d0(e: &mut Engine, this: Ptr<PlayerCharacter>, kind: u32, actor_
 /// (`PlayerCharacter + 0xA4`). The float result stays in `ST0` from
 /// [`fn_0094c3d0`].
 pub fn fn_0094c460(e: &mut Engine, this: Ptr, actor_value: u32) -> f32 {
-    let player = Ptr::new(this.addr().wrapping_sub(ACTOR_VALUE_OWNER_BASE));
-    fn_0094c3d0(e, player, 0, actor_value)
+    let player: Ptr = Ptr::new(this.addr().wrapping_sub(ACTOR_VALUE_OWNER_BASE));
+    e.call(0x0094_c3d0, &engine_core::args![player, 0u32, actor_value])
+        .f32()
 }
 
 /// Global pointer to the actor the look code of modes 1 to 3 turns the player
@@ -8122,8 +8145,12 @@ fn follow_look_target(e: &mut Engine, this: Ptr<PlayerCharacter>, time_step: f32
         e.set_global(LOOK_LAST_HEIGHT, height);
     }
     if e.global::<f32>(LOOK_LAST_HEIGHT) != height
-        && timed_curve_is_over(e, heading_curve)
-        && timed_curve_is_over(e, pitch_curve)
+        && e.inline_helper()
+            .call(0x0094_6280, &args![heading_curve])
+            .bool()
+        && e.inline_helper()
+            .call(0x0094_6280, &args![pitch_curve])
+            .bool()
     {
         e.set_global(LOOK_LAST_HEIGHT, height);
         changed = true;
@@ -8158,15 +8185,28 @@ fn follow_look_target(e: &mut Engine, this: Ptr<PlayerCharacter>, time_step: f32
         timed_curve_start(e, pitch_curve, pitch, angles[0], duration);
     }
     let step = e.call(0x0084_d030, &args![0x011f_6394u32]).f32();
-    timed_curve_advance(e, heading_curve, step);
+    e.inline_helper()
+        .call(0x0094_6140, &args![heading_curve, step]);
     let step = e.call(0x0084_d030, &args![0x011f_6394u32]).f32();
-    timed_curve_advance(e, pitch_curve, step);
-    let new_heading = timed_curve_value(e, heading_curve);
-    let new_pitch = timed_curve_value(e, pitch_curve);
+    e.inline_helper()
+        .call(0x0094_6140, &args![pitch_curve, step]);
+    let new_heading = e
+        .inline_helper()
+        .call(0x0094_6190, &args![heading_curve])
+        .f32();
+    let new_pitch = e
+        .inline_helper()
+        .call(0x0094_6190, &args![pitch_curve])
+        .f32();
     e.vcall(this.addr(), 0x2c4, &args![new_heading]);
     e.call(0x0093_1d90, &args![this, new_pitch]);
-    let running = timed_curve_is_over(e, heading_curve)
-        && timed_curve_is_over(e, pitch_curve)
+    let running = e
+        .inline_helper()
+        .call(0x0094_6280, &args![heading_curve])
+        .bool()
+        && e.inline_helper()
+            .call(0x0094_6280, &args![pitch_curve])
+            .bool()
         && e.mem.u8(SMOOTH_LOOK_ENABLED) != 0;
     e.call(0x007f_3bd0, &args![running as u32]);
 }
@@ -8198,8 +8238,16 @@ fn aim_at_actor(
     let mut covered = false;
     let input = e.call(0x004b_7210, &args![]).u32();
     let curves_idle = |e: &mut Engine| {
-        timed_curve_is_over(e, Ptr::new(e.global::<u32>(HEADING_CURVE)))
-            && timed_curve_is_over(e, Ptr::new(e.global::<u32>(PITCH_CURVE)))
+        let heading_curve = e.global::<u32>(HEADING_CURVE);
+        e.inline_helper()
+            .call(0x0094_6280, &args![heading_curve])
+            .bool()
+            && {
+                let pitch_curve = e.global::<u32>(PITCH_CURVE);
+                e.inline_helper()
+                    .call(0x0094_6280, &args![pitch_curve])
+                    .bool()
+            }
     };
     if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, VATS_OBJECT)) == 2
         && e.call(0x0075_5680, &args![input]).u8() != 0
@@ -8416,7 +8464,10 @@ fn apply_look_input(
     aim_pressed: bool,
     flags: Ptr,
 ) -> u8 {
-    if fn_0093a740(e, this) {
+    if e.inline_helper()
+        .call(0x0093_a740, &engine_core::args![this])
+        .bool()
+    {
         return 0;
     }
     let mut result = 0u8;
@@ -8575,7 +8626,10 @@ fn apply_look_input(
             } else {
                 let limit = setting_float(e, 0x011c_da94);
                 if e.global::<f32>(ZOOM_DISTANCE) < limit {
-                    if !fn_0093a740(e, this)
+                    if !e
+                        .inline_helper()
+                        .call(0x0093_a740, &engine_core::args![this])
+                        .bool()
                         && e.mem.u8(FREE_CAMERA_FLAG) == 0
                         && !e.get(this, PlayerCharacter::bTemp3rdPerson)
                         && e.call(0x005a_03f0, &args![this, 0x10u32]).u8() == 0
@@ -8594,7 +8648,10 @@ fn apply_look_input(
                 e.set_global(ZOOM_DISTANCE, ceiling);
             }
         }
-        if !fn_0093a740(e, this)
+        if !e
+            .inline_helper()
+            .call(0x0093_a740, &engine_core::args![this])
+            .bool()
             && !e.get(this, PlayerCharacter::bTemp1stPerson)
             && !e.get(this, PlayerCharacter::b3rdPerson)
             && zoom < 0
@@ -8643,7 +8700,10 @@ fn apply_look_input(
             }
             if e.call(0x004f_8960, &args![this]).u32() == 0
                 && e.call(0x008a_7570, &args![this]).u32() != 0xa
-                && !fn_0093a740(e, this)
+                && !e
+                    .inline_helper()
+                    .call(0x0093_a740, &engine_core::args![this])
+                    .bool()
             {
                 let turn_mode = e.vcall(this.addr(), 0x214, &args![]).u32();
                 if turn_mode == 4 {
@@ -8892,20 +8952,24 @@ fn attack_input(e: &mut Engine, this: Ptr<PlayerCharacter>, input: u32, flags: u
             }
         } else if !blocked {
             let controller = e.call(0x0093_06d0, &args![this]).u32();
-            if fn_00944400(e, Ptr::new(controller)) {
+            if e.call(0x0094_4400, &engine_core::args![Ptr::<()>::new(controller)])
+                .bool()
+            {
                 moving = e.vcall(this.addr(), 0x254, &args![]).u32() != 0;
             }
         }
     } else {
         let controller = e.call(0x0093_06d0, &args![this]).u32();
-        if fn_00944400(e, Ptr::new(controller)) {
+        if e.call(0x0094_4400, &engine_core::args![Ptr::<()>::new(controller)])
+            .bool()
+        {
             moving = e.vcall(this.addr(), 0x254, &args![]).u32() != 0;
         }
     }
     e.call(0x0095_f6a0, &args![this]);
     if can_start && moving {
         let controller = e.call(0x0093_06d0, &args![this]).u32();
-        fn_00944400(e, Ptr::new(controller));
+        e.call(0x0094_4400, &engine_core::args![Ptr::<()>::new(controller)]);
     }
 }
 
@@ -10066,7 +10130,7 @@ fn queue_next_attack(e: &mut Engine, anim0: u32, weapon: u32) {
     let current = e.call(0x0049_1040, &args![anim0, 4u32]).u32();
     let start = e.call(0x0059_8040, &args![current]).f32();
     let current = e.call(0x0049_1040, &args![anim0, 4u32]).u32();
-    let end = fn_0094a070(e, Ptr::new(current));
+    let end = e.inline_helper().call(0x0094_a070, &args![current]).f32();
     let now = e.with_stack(4, |e, slot| {
         e.mem.set_f32(slot.addr(), 0.0);
         e.call(0x0049_5e40, &args![anim0, slot]);
@@ -11318,7 +11382,7 @@ fn first_person_camera(e: &mut Engine, this: Ptr<PlayerCharacter>, frame: &mut C
         && e.call(0x0062_1440, &args![caster]).u32() != 0
         && typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, VATS_OBJECT)) != 4
     {
-        fn_0094c380(e, Ptr::new(caster));
+        e.call(0x0094_c380, &engine_core::args![Ptr::<()>::new(caster)]);
     }
 }
 
@@ -11549,7 +11613,7 @@ fn camera_tail(
             let z = (e.mem.f32(angles + 8) as f64 * shake as f64) as f32;
             e.call(0x00a5_9540, &args![matrix, x, y, z]);
             matrix_multiply_into(e, frame, rotation, matrix);
-            fn_0094c3a0(e, shake);
+            e.inline_helper().call(0x0094_c3a0, &args![shake]);
         }
         let node = e.call(0x0055_8310, &args![camera]).u32();
         e.call(0x0044_0460, &args![node, position]);

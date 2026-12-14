@@ -863,7 +863,7 @@ pub fn biped_anim_biped_anim(
     memset(e, buffered(this, 0).addr(), 0, 0x140);
     e.set(this, BipedAnim::m_pRequester, requester);
     if !root.is_null() {
-        biped_anim_init_root(e, this, root);
+        e.call(0x004a_ad00, &engine_core::args![this, root]);
     }
     this
 }
@@ -873,11 +873,18 @@ pub fn biped_anim_biped_anim(
 /// `root`, then looks up the five bones by name; a bone found (and a node)
 /// gets flag bit 0 and its node stored, one that is missing is logged.
 pub fn biped_anim_init_root(e: &mut Engine, this: Ptr<BipedAnim>, root: Ptr) {
-    let root_node = fn_004aae30(e, root, Ptr::new(ROOT_NODE_NAME));
+    let root_node = e
+        .call(
+            0x004a_ae30,
+            &engine_core::args![root, Ptr::<()>::new(ROOT_NODE_NAME)],
+        )
+        .ptr();
     e.set(this, BipedAnim::root, root_node);
     for index in 0..BONE_COUNT {
         let name = e.global::<u32>(BONE_NAMES + 4 * index);
-        let found = fn_004aae30(e, root, Ptr::new(name));
+        let found = e
+            .call(0x004a_ae30, &engine_core::args![root, Ptr::<()>::new(name)])
+            .ptr();
         let handle = stack_alloc(e, 4);
         ni_pointer_new(e, handle, found);
         let mut is_node = false;
@@ -911,7 +918,7 @@ pub fn fn_004aae30(e: &mut Engine, node: Ptr, name: Ptr) -> Ptr {
 // Translated from 004aae50 (decompiled, FalloutNV.exe 1.4.0.525)
 /// A wrapper of [`biped_anim_remove_all_parts`] (`ECX` is passed on).
 pub fn fn_004aae50(e: &mut Engine, this: Ptr<BipedAnim>) {
-    biped_anim_remove_all_parts(e, this);
+    e.call(0x004a_ae70, &engine_core::args![this]);
 }
 
 // Translated from 004aae70 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -920,15 +927,21 @@ pub fn fn_004aae50(e: &mut Engine, this: Ptr<BipedAnim>) {
 /// removes every slot and every buffered slot, clearing their forms.
 pub fn biped_anim_remove_all_parts(e: &mut Engine, this: Ptr<BipedAnim>) {
     let loader = e.global::<u32>(MODEL_LOADER);
-    fn_004aaef0(e, Ptr::new(loader));
+    e.call(0x004a_aef0, &engine_core::args![Ptr::<()>::new(loader)]);
     e.call(LOCK_ENTER, &args![PART_LOCK, 0u32]);
     for slot in 0..SLOT_COUNT {
-        fn_004aaff0(e, this, slot, 1, Ptr::NULL);
-        fn_004ab020(e, this, buffered(this, slot), 1, Ptr::NULL);
+        e.call(
+            0x004a_aff0,
+            &engine_core::args![this, slot, 1u8, Ptr::<()>::NULL],
+        );
+        e.call(
+            0x004a_b020,
+            &engine_core::args![this, buffered(this, slot), 1u8, Ptr::<()>::NULL],
+        );
     }
     e.call(LOCK_LEAVE, &args![PART_LOCK]);
     let loader = e.global::<u32>(MODEL_LOADER);
-    fn_004aaf10(e, Ptr::new(loader));
+    e.call(0x004a_af10, &engine_core::args![Ptr::<()>::new(loader)]);
 }
 
 // Translated from 004aaef0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -971,7 +984,10 @@ pub fn fn_004aaf90(e: &mut Engine, this: Ptr<BipedAnim>, form: Ptr) {
     }
     for slot in 0..SLOT_COUNT {
         if e.get(object(this, slot), BipedObject::pParent) == form {
-            fn_004aaff0(e, this, slot, 1, Ptr::NULL);
+            e.call(
+                0x004a_aff0,
+                &engine_core::args![this, slot, 1u8, Ptr::<()>::NULL],
+            );
         }
     }
 }
@@ -979,7 +995,10 @@ pub fn fn_004aaf90(e: &mut Engine, this: Ptr<BipedAnim>, form: Ptr) {
 // Translated from 004aaff0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// [`fn_004ab020`] on slot `slot`.
 pub fn fn_004aaff0(e: &mut Engine, this: Ptr<BipedAnim>, slot: u32, clear: u8, new_part: Ptr) {
-    fn_004ab020(e, this, object(this, slot), clear, new_part);
+    e.call(
+        0x004a_b020,
+        &engine_core::args![this, object(this, slot), clear, new_part],
+    );
 }
 
 // Translated from 004ab020 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -997,11 +1016,9 @@ pub fn fn_004ab020(
 ) {
     let clone = e.get(entry, BipedObject::pPartClone);
     if !clone.is_null() {
-        biped_anim_recursively_remove_all_decal_placement_vector_data_from_weapon_bone(
-            e, this, clone,
-        );
+        e.call(0x004a_b130, &engine_core::args![this, clone]);
         if !e.call(MUST_DEFER, &[]).bool() {
-            biped_anim_run_biped_3d_detach(e, clone);
+            e.call(0x004a_b0c0, &engine_core::args![clone]);
         } else {
             let queue = e.call(TASK_QUEUE_GETTER, &[]).u32();
             e.call(TASK_QUEUE_DETACH, &args![queue, clone]);
@@ -1053,8 +1070,11 @@ pub fn biped_anim_recursively_remove_all_decal_placement_vector_data_from_weapon
     if node.is_null() {
         return;
     }
-    let weapon_bone = fn_004ab230(e, this, 1);
-    let key = fn_004ab220(e);
+    let weapon_bone = e
+        .inline_helper()
+        .call(0x004a_b230, &args![this, 1u32])
+        .ptr::<()>();
+    let key: Ptr = e.call(0x004a_b220, &[]).ptr();
     let extra = e.call(GET_EXTRA_DATA, &args![weapon_bone, key]).ptr::<()>();
     if extra.is_null() {
         return;
@@ -1068,7 +1088,7 @@ pub fn biped_anim_recursively_remove_all_decal_placement_vector_data_from_weapon
                 .u32();
             stack_free(e, key_slot);
             if found != 0 {
-                let key = fn_004ab220(e);
+                let key: Ptr = e.call(0x004a_b220, &[]).ptr();
                 e.call(REMOVE_EXTRA_DATA, &args![weapon_bone, key]);
             }
         }
@@ -1168,7 +1188,10 @@ pub fn fn_004ab400(e: &mut Engine, this: Ptr<BipedAnim>, form: Ptr, flags: u8) {
     {
         return;
     }
-    fn_004aaff0(e, this, WEAPON_SLOT, 1, Ptr::NULL);
+    e.call(
+        0x004a_aff0,
+        &engine_core::args![this, WEAPON_SLOT, 1u8, Ptr::<()>::NULL],
+    );
     let mut model = e.call(FORM_MODEL, &args![form, flags, 1u32]).ptr::<()>();
     let on_player_biped = this.addr() == player_biped(e, 1) || this.addr() == player_biped(e, 0);
     if on_player_biped {
@@ -1216,7 +1239,7 @@ pub fn fn_004ab500(e: &mut Engine, form: Ptr, flags: u8) -> u32 {
 /// removes the backpack node from its parent.
 pub fn biped_anim_remove_biped_weapon(e: &mut Engine, this: Ptr<BipedAnim>) {
     let weapon_form = e.get(object(this, WEAPON_SLOT), BipedObject::pParent);
-    if !weapon_form.is_null() && fn_004ab730(e, weapon_form) {
+    if !weapon_form.is_null() && e.call(0x004a_b730, &engine_core::args![weapon_form]).bool() {
         let clone = e.get(object(this, 7), BipedObject::pPartClone);
         if !clone.is_null() {
             e.call(SET_WEAPON_FLAG, &args![clone, 0u32]);
@@ -1226,17 +1249,28 @@ pub fn biped_anim_remove_biped_weapon(e: &mut Engine, this: Ptr<BipedAnim>) {
     if !buffered_form.is_null() {
         for slot in 0..SLOT_COUNT {
             if e.get(buffered(this, slot), BipedObject::pParent) == buffered_form {
-                fn_004ab020(e, this, buffered(this, slot), 1, Ptr::NULL);
+                e.call(
+                    0x004a_b020,
+                    &engine_core::args![this, buffered(this, slot), 1u8, Ptr::<()>::NULL],
+                );
             }
         }
     }
-    fn_004aaff0(e, this, WEAPON_SLOT, 1, Ptr::NULL);
+    e.call(
+        0x004a_aff0,
+        &engine_core::args![this, WEAPON_SLOT, 1u8, Ptr::<()>::NULL],
+    );
     let requester = e.get(this, BipedAnim::m_pRequester);
     if e.vcall(requester.addr(), 0x100, &[]).bool() {
         let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, requester));
         reload_targets_unless_blocked(e, this, requester, process, 0);
         let root = e.get(this, BipedAnim::root);
-        let backpack = fn_004aae30(e, root, Ptr::new(BACKPACK_NAME));
+        let backpack: Ptr = e
+            .call(
+                0x004a_ae30,
+                &engine_core::args![root, Ptr::<()>::new(BACKPACK_NAME)],
+            )
+            .ptr();
         if !backpack.is_null() {
             let parent = e.call(NODE_PARENT, &args![backpack]).u32();
             e.vcall(parent, 0xe8, &args![backpack]);
@@ -1296,7 +1330,7 @@ pub fn fn_004ab750(e: &mut Engine, this: Ptr<BipedAnim>, form: Ptr, flags: u8) {
     let weapon_form = e.get(weapon, BipedObject::pParent);
     name_part_node(e, loaded, weapon_form, WEAPON_SLOT);
     let weapon_clone = e.get(object(this, 7), BipedObject::pPartClone);
-    if fn_004ab730(e, form) && !weapon_clone.is_null() {
+    if e.call(0x004a_b730, &engine_core::args![form]).bool() && !weapon_clone.is_null() {
         e.call(SET_WEAPON_FLAG, &args![weapon_clone, 1u32]);
     }
     if e.vcall(requester.addr(), 0x100, &[]).bool() {
@@ -1348,9 +1382,13 @@ pub fn fn_004abad0(e: &mut Engine, this: Ptr<BipedAnim>, form: Ptr, item: Ptr, s
                 if !current.is_null()
                     && !dynamic_cast(e, current, TYPE_TES_FORM, TYPE_TES_RACE).is_null()
                 {
-                    fn_004aaff0(e, this, index, 1, Ptr::NULL);
+                    e.call(
+                        0x004a_aff0,
+                        &engine_core::args![this, index, 1u8, Ptr::<()>::NULL],
+                    );
                 } else {
-                    fn_004aaf90(e, this, current);
+                    e.inline_helper()
+                        .call(0x004a_af90, &engine_core::args![this, current]);
                 }
             }
         }
@@ -1367,7 +1405,10 @@ pub fn fn_004abad0(e: &mut Engine, this: Ptr<BipedAnim>, form: Ptr, item: Ptr, s
             }
         }
     } else if !race.is_null() {
-        fn_004aaff0(e, this, slot, 1, Ptr::NULL);
+        e.call(
+            0x004a_aff0,
+            &engine_core::args![this, slot, 1u8, Ptr::<()>::NULL],
+        );
         if replace_item {
             item = e.call(FN_004AFA20, &args![this, slot, buffer]).ptr();
         }
@@ -1399,11 +1440,11 @@ pub fn fn_004abd30(e: &mut Engine, this: Ptr<BipedAnim>, first: u32, second: Ptr
             if part.is_null() || part.addr() == 0xffff_ffff {
                 continue;
             }
-            flags |= fn_004abf80(e, part);
+            flags |= e.call(0x004a_bf80, &engine_core::args![part]).u32();
             if is_face_gen_slot(e, this, slot)
                 && setting_text_set(e, SETTING_FACE)
                 && e.call(SETTING_BYTE_VALUE, &[]).bool()
-                && fn_004abfa0(e)
+                && e.call(0x004a_bfa0, &[]).bool()
             {
                 e.call(FN_004AEE60, &args![this, first, third, object_state, slot]);
                 continue;
@@ -1436,7 +1477,8 @@ pub fn fn_004abd30(e: &mut Engine, this: Ptr<BipedAnim>, first: u32, second: Ptr
         }
     }
     e.call(QUEUE_OBJECT_USE, &args![second, object_state]);
-    fn_004abfe0(e, this, flags, first, third);
+    e.inline_helper()
+        .call(0x004a_bfe0, &engine_core::args![this, flags, first, third]);
     e.call(QUEUE_OBJECT_FREE, &args![object_state]);
     stack_free(e, object_state);
 }
@@ -1468,19 +1510,22 @@ pub fn fn_004abfe0(e: &mut Engine, this: Ptr<BipedAnim>, mask: u32, first: u32, 
         return;
     }
     if mask & 2 != 0 {
-        biped_anim_queue_skin_texture(e, this, npc, 2, first, second);
+        e.inline_helper()
+            .call(0x004a_c130, &args![this, npc, 2u32, first, second]);
     }
     if mask & 4 != 0 {
-        biped_anim_queue_skin_texture(e, this, npc, 4, first, second);
+        e.inline_helper()
+            .call(0x004a_c130, &args![this, npc, 4u32, first, second]);
     }
     if mask & 8 != 0 {
-        biped_anim_queue_skin_texture(e, this, npc, 3, first, second);
+        e.inline_helper()
+            .call(0x004a_c130, &args![this, npc, 3u32, first, second]);
     }
     let name = stack_alloc(e, 0x104);
     let file = stack_alloc(e, 0x104);
-    let race = fn_004ac110(e, npc);
+    let race = e.call(0x004a_c110, &engine_core::args![npc]).u32();
     e.call(BODY_MOD_TEXTURE_NAME, &args![race, npc, name]);
-    let race = fn_004ac110(e, npc);
+    let race = e.call(0x004a_c110, &engine_core::args![npc]).u32();
     if e.call(BODY_MOD_TEXTURE_FILE_NAME, &args![race, npc, name, file])
         .bool()
     {
@@ -1517,7 +1562,7 @@ pub fn biped_anim_queue_skin_texture(
 ) {
     let path = stack_alloc(e, 0x104);
     let normal = stack_alloc(e, 0x104);
-    let race = fn_004ac110(e, npc);
+    let race = e.call(0x004a_c110, &engine_core::args![npc]).u32();
     if e.call(SKIN_TEXTURE_PATH, &args![race, npc, slot, path])
         .bool()
     {
@@ -1604,7 +1649,10 @@ fn load_parts_step(
             }
         }
         let weapon_form = e.get(object(this, WEAPON_SLOT), BipedObject::pParent);
-        if slot == 7 && !weapon_form.is_null() && fn_004ab730(e, weapon_form) {
+        if slot == 7
+            && !weapon_form.is_null()
+            && e.call(0x004a_b730, &engine_core::args![weapon_form]).bool()
+        {
             let clone = e.get(current, BipedObject::pPartClone);
             if !clone.is_null() {
                 e.call(SET_WEAPON_FLAG, &args![clone, 1u32]);
@@ -1613,7 +1661,10 @@ fn load_parts_step(
         return;
     }
     if !e.get(previous, BipedObject::pPartClone).is_null() {
-        fn_004ab020(e, this, previous, 1, Ptr::NULL);
+        e.call(
+            0x004a_b020,
+            &engine_core::args![this, previous, 1u8, Ptr::<()>::NULL],
+        );
     } else {
         memset(e, previous.addr(), 0, 0x10);
     }
@@ -1648,7 +1699,7 @@ fn load_part(
                 .bool();
             stack_free(e, effect);
             fn_004ab750(e, this, form, mod_slots);
-            if fn_004ad010(e, form)
+            if e.call(0x004a_d010, &engine_core::args![form]).bool()
                 && player_biped(e, 0) == this.addr()
                 && (!e.call(0x004a_d030, &args![form]).bool() || has_effect)
             {
@@ -1680,7 +1731,7 @@ fn load_part(
         && requester.addr() != player
         && setting_text_set(e, SETTING_FACE)
         && e.call(SETTING_BYTE_VALUE, &[]).bool()
-        && fn_004abfa0(e)
+        && e.call(0x004a_bfa0, &[]).bool()
     {
         e.call(FN_004AEDE0, &args![this, 0u32, 0u32, slot]);
         return;
@@ -1700,7 +1751,7 @@ fn load_part(
         )
         .ptr::<()>();
     let cloning = stack_alloc(e, 0x1c);
-    fn_004ad050(e, cloning, 1.0);
+    e.call(0x004a_d050, &engine_core::args![cloning, 1.0f32]);
     let handle = stack_alloc(e, 4);
     ni_pointer_new(e, handle, Ptr::NULL);
     let copy = if e.call(HAS_MORPHER_CONTROLLER, &args![file]).bool() {
@@ -1802,7 +1853,7 @@ fn load_part(
     }
     ni_pointer_release(e, handle);
     stack_free(e, handle);
-    ni_cloning_process_destructor(e, cloning.cast());
+    e.call(0x004a_d270, &engine_core::args![cloning.cast::<()>()]);
     stack_free(e, cloning);
 }
 
@@ -1911,8 +1962,16 @@ fn finish_part(
                 stack_free(e, handle);
             }
             result = Ptr::NULL;
-        } else if !fn_004ab230(e, this, bone_index).is_null() {
-            let target = fn_004ab230(e, this, bone_index);
+        } else if !e
+            .inline_helper()
+            .call(0x004a_b230, &args![this, bone_index])
+            .ptr::<()>()
+            .is_null()
+        {
+            let target = e
+                .inline_helper()
+                .call(0x004a_b230, &args![this, bone_index])
+                .ptr::<()>();
             e.vcall(target.addr(), 0xdc, &args![result, 1u32]);
         } else if e.call(NODE_PARENT, &args![result]).u32() != 0 {
             let root = e.get(this, BipedAnim::root);
@@ -1929,7 +1988,11 @@ fn finish_part(
         }
     }
     let weapon_form = e.get(object(this, WEAPON_SLOT), BipedObject::pParent);
-    if slot == 7 && !weapon_form.is_null() && fn_004ab730(e, weapon_form) && !result.is_null() {
+    if slot == 7
+        && !weapon_form.is_null()
+        && e.call(0x004a_b730, &engine_core::args![weapon_form]).bool()
+        && !result.is_null()
+    {
         e.call(SET_WEAPON_FLAG, &args![result, 1u32]);
     }
     e.set(current, BipedObject::pPartClone, result);
@@ -1952,13 +2015,16 @@ pub fn fn_004ad030(e: &mut Engine, form: Ptr) -> bool {
 /// size `0x101`, initializes the vector at `+0x10` and sets its three floats
 /// to `scale`. Returns `this`.
 pub fn fn_004ad050(e: &mut Engine, this: Ptr, scale: f32) -> Ptr {
-    fn_004ad0c0(e, this.cast(), 0x101);
+    e.call(
+        0x004a_d0c0,
+        &engine_core::args![this.cast::<()>(), 0x101u32],
+    );
     typed_call!(
         leaf::FAMILY,
         0x0068_15c0,
         leaf::same_word(e, this.byte_add(0x10))
     );
-    fn_004ad240(e, this.cast(), scale);
+    e.call(0x004a_d240, &engine_core::args![this.cast::<()>(), scale]);
     this
 }
 
@@ -1982,9 +2048,9 @@ pub fn fn_004ad0c0(e: &mut Engine, this: Ptr<NiCloningProcess>, hash_size: u32) 
         Ptr::NULL
     };
     e.set(this, NiCloningProcess::m_pkProcessMap, process_map);
-    let copy_type = fn_004ad1b0(e);
+    let copy_type = e.call(0x004a_d1b0, &[]).u32();
     e.set(this, NiCloningProcess::m_eCopyType, copy_type);
-    let append = fn_004ad1c0(e);
+    let append = e.call(0x004a_d1c0, &[]).u8();
     e.set(this, NiCloningProcess::m_cAppendChar, append);
     this.cast()
 }
@@ -2027,7 +2093,7 @@ pub fn fn_004ad240(e: &mut Engine, this: Ptr<NiCloningProcess>, scale: f32) {
 /// `NiCloningProcess::~NiCloningProcess` (Xbox PDB): destroys the two maps
 /// ([`fn_004ad1d0`]).
 pub fn ni_cloning_process_destructor(e: &mut Engine, this: Ptr<NiCloningProcess>) {
-    fn_004ad1d0(e, this);
+    e.call(0x004a_d1d0, &engine_core::args![this]);
 }
 
 // Translated from 004ad290 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2065,7 +2131,12 @@ pub fn biped_anim_apply_skinned_objects(
             let attachment = stack_alloc(e, 4);
             ni_pointer_new(e, attachment, Ptr::NULL);
             let root = e.get(this, BipedAnim::root);
-            let found = fn_004aae30(e, root, Ptr::new(SKIN_ATTACHMENT_NAME));
+            let found = e
+                .call(
+                    0x004a_ae30,
+                    &engine_core::args![root, Ptr::<()>::new(SKIN_ATTACHMENT_NAME)],
+                )
+                .ptr();
             if !found.is_null() {
                 ni_pointer_assign(e, attachment, found);
             } else {
@@ -2171,15 +2242,18 @@ pub fn biped_anim_attach_skinned_object(
             }
         }
     }
-    let key = fn_004ab220(e);
+    let key: Ptr = e.call(0x004a_b220, &[]).ptr();
     let extra = e.call(GET_EXTRA_DATA, &args![node, key]).ptr::<()>();
     if !extra.is_null() {
-        let weapon_bone = fn_004ab230(e, this, 1);
+        let weapon_bone = e
+            .inline_helper()
+            .call(0x004a_b230, &args![this, 1u32])
+            .ptr::<()>();
         if !weapon_bone.is_null() {
-            let key = fn_004ab220(e);
+            let key: Ptr = e.call(0x004a_b220, &[]).ptr();
             e.call(REMOVE_EXTRA_DATA, &args![weapon_bone, key]);
         }
-        let key = fn_004ab220(e);
+        let key: Ptr = e.call(0x004a_b220, &[]).ptr();
         e.call(ADD_EXTRA_DATA, &args![weapon_bone, key, extra]);
         let mut index = 0;
         while index < child_count(e, node) {
@@ -2425,7 +2499,7 @@ pub fn fn_004ade00(e: &mut Engine, root: Ptr, name: Ptr) -> Ptr {
 /// Destroys the node array `this` (the map names the body
 /// `~basic_streambuf<>`, a folded name; it is [`fn_004afc20`]).
 pub fn fn_004ade20(e: &mut Engine, this: Ptr) {
-    fn_004afc20(e, this);
+    e.call(0x004a_fc20, &engine_core::args![this]);
 }
 
 // Translated from 004ade40 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2461,12 +2535,17 @@ pub fn biped_anim_attach_to_skeleton(
                     continue;
                 }
                 let name = e.call(NAME_FIELD, &args![item]).u32();
-                let found = fn_004ade00(e, skeleton, Ptr::new(name));
+                let found: Ptr = e
+                    .call(
+                        0x004a_de00,
+                        &engine_core::args![skeleton, Ptr::<()>::new(name)],
+                    )
+                    .ptr();
                 if !found.is_null() {
-                    fn_004adda0(e, data, index, found);
+                    e.call(0x004a_dda0, &engine_core::args![data, index, found]);
                     continue;
                 }
-                fn_004adda0(e, data, index, skeleton);
+                e.call(0x004a_dda0, &engine_core::args![data, index, skeleton]);
                 if flag == 0 {
                     continue;
                 }
@@ -2518,7 +2597,7 @@ pub fn biped_anim_attach_to_skeleton(
         return;
     }
     let mut reported = false;
-    fn_004add70(e, as_node);
+    e.call(0x004a_dd70, &engine_core::args![as_node]);
     let moved = stack_alloc(e, 0x10);
     e.call(FN_004AFF00, &args![moved, 0u32, 1u32]);
     let mut index = 0;
@@ -2556,8 +2635,8 @@ pub fn biped_anim_attach_to_skeleton(
             biped_anim_attach_to_skeleton(e, skeleton, child, parent, flag);
         }
     }
-    fn_004add70(e, as_node);
-    fn_004ade20(e, moved);
+    e.call(0x004a_dd70, &engine_core::args![as_node]);
+    e.call(0x004a_de20, &engine_core::args![moved]);
     stack_free(e, moved);
 }
 
@@ -2583,13 +2662,13 @@ pub fn biped_anim_attach_to_parent(
     _unused_5: u32,
 ) {
     let mut extra: Ptr = Ptr::NULL;
-    let mut parent = Ptr::NULL;
+    let mut parent: Ptr = Ptr::NULL;
     if !source.is_null() {
-        let key = fn_004ae780(e);
+        let key: Ptr = e.call(0x004a_e780, &[]).ptr();
         extra = e.call(GET_EXTRA_DATA, &args![source, key]).ptr();
     }
     if extra.is_null() {
-        let key = fn_004ae780(e);
+        let key: Ptr = e.call(0x004a_e780, &[]).ptr();
         extra = e.call(GET_EXTRA_DATA, &args![node, key]).ptr();
     }
     if extra.is_null() {
@@ -2604,7 +2683,12 @@ pub fn biped_anim_attach_to_parent(
             e.call(LOG, &args![EXTRA_NOT_STRING_FORMAT, name]);
         } else {
             let field = e.call(STRING_EXTRA_TEXT, &args![text_extra]).u32();
-            parent = fn_004ade00(e, root, Ptr::new(field));
+            parent = e
+                .call(
+                    0x004a_de00,
+                    &engine_core::args![root, Ptr::<()>::new(field)],
+                )
+                .ptr();
             if parent.is_null() {
                 let reference = e.call(FIND_REFERENCE_FOR_3D, &args![root]).ptr::<()>();
                 let mut scabbard = false;
@@ -2641,15 +2725,25 @@ pub fn biped_anim_attach_to_parent(
         stack_free(e, record);
         let scene = e.call(SHADOW_SCENE_NODE, &args![0u32]).u32();
         e.call(SHADOW_ADD_OBJECT, &args![scene, node]);
-        let scabbard_node = fn_004aae30(e, node, Ptr::new(SCABBARD_NODE_NAME));
+        let scabbard_node: Ptr = e
+            .call(
+                0x004a_ae30,
+                &engine_core::args![node, Ptr::<()>::new(SCABBARD_NODE_NAME)],
+            )
+            .ptr();
         if !scabbard_node.is_null() {
             e.vcall(parent.addr(), 0xdc, &args![scabbard_node, 1u32]);
             e.call(NOTIFY_ATTACHED, &args![parent, 1u32]);
             e.call(UPDATE_PROPERTIES, &args![scabbard_node]);
-            fn_004add70(e, node);
+            e.call(0x004a_dd70, &engine_core::args![node]);
         }
     }
-    let backpack = fn_004aae30(e, node, Ptr::new(BACKPACK_NAME));
+    let backpack: Ptr = e
+        .call(
+            0x004a_ae30,
+            &engine_core::args![node, Ptr::<()>::new(BACKPACK_NAME)],
+        )
+        .ptr();
     if !backpack.is_null() {
         let player = e.global::<u32>(PLAYER);
         let player_node = e.call(PLAYER_NODE, &args![player, 1u32]).u32();
@@ -2670,7 +2764,12 @@ pub fn biped_anim_attach_to_parent(
                     .ptr::<()>();
                 if !text_extra.is_null() {
                     let field = e.call(STRING_EXTRA_TEXT, &args![text_extra]).u32();
-                    parent = fn_004ade00(e, root, Ptr::new(field));
+                    parent = e
+                        .call(
+                            0x004a_de00,
+                            &engine_core::args![root, Ptr::<()>::new(field)],
+                        )
+                        .ptr();
                     if !parent.is_null() {
                         e.vcall(parent.addr(), 0xdc, &args![backpack, 1u32]);
                     }
@@ -2758,7 +2857,7 @@ pub fn biped_anim_load_face_gen_model(e: &mut Engine, this: Ptr<BipedAnim>, slot
 /// `+0x14` set (`004ae8f0`): the slot holds FaceGen data.
 pub fn fn_004ae8a0(e: &mut Engine, this: Ptr<BipedAnim>, slot: u32) -> bool {
     let part = e.get(object(this, slot), BipedObject::pPart);
-    !part.is_null() && fn_004ae8f0(e, part) != 0
+    !part.is_null() && e.call(0x004a_e8f0, &engine_core::args![part]).u8() != 0
 }
 
 // Translated from 004ae8f0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2791,7 +2890,7 @@ pub fn biped_anim_clone_helmet(
         return Ptr::NULL;
     }
     let cloning = stack_alloc(e, 0x1c);
-    fn_004ad050(e, cloning, 1.0);
+    e.call(0x004a_d050, &engine_core::args![cloning, 1.0f32]);
     let handle = stack_alloc(e, 4);
     ni_pointer_new(e, handle, Ptr::NULL);
     let copy = if e.call(HAS_MORPHER_CONTROLLER, &args![file]).bool() {
@@ -2827,7 +2926,7 @@ pub fn biped_anim_clone_helmet(
     }
     ni_pointer_release(e, handle);
     stack_free(e, handle);
-    ni_cloning_process_destructor(e, cloning.cast());
+    e.call(0x004a_d270, &engine_core::args![cloning.cast::<()>()]);
     stack_free(e, cloning);
     result
 }
@@ -2881,7 +2980,10 @@ pub fn biped_anim_attach_helmet(
         if !result.is_null() {
             let form = e.get(object(this, slot), BipedObject::pParent);
             name_part_node(e, result, form, slot);
-            fn_004af240(e, node, node, slot, requester.addr());
+            e.call(
+                0x004a_f240,
+                &engine_core::args![node, node, slot, requester.addr()],
+            );
             let skinned = e.get(object(this, slot), BipedObject::bSkinned);
             if !skinned && e.vcall(result.addr(), 0x0c, &[]).u32() != 0 {
                 e.call(NODE_PARENT, &args![result]);
@@ -2918,7 +3020,10 @@ pub fn biped_anim_attach_helmet(
 pub fn fn_004aede0(e: &mut Engine, this: Ptr<BipedAnim>, first: u32, second: u32, slot: u32) {
     let handle = stack_alloc(e, 4);
     e.call(QUEUE_OBJECT_INIT, &args![handle, 0u32]);
-    fn_004aee60(e, this, first, second, handle, slot);
+    e.call(
+        0x004a_ee60,
+        &engine_core::args![this, first, second, handle, slot],
+    );
     e.call(QUEUE_OBJECT_FREE, &args![handle]);
     stack_free(e, handle);
 }
@@ -2991,7 +3096,7 @@ pub fn biped_anim_load_and_attach_add_on(
         )
         .ptr::<()>();
     let cloning = stack_alloc(e, 0x1c);
-    fn_004ad050(e, cloning, 1.0);
+    e.call(0x004a_d050, &engine_core::args![cloning, 1.0f32]);
     let handle = stack_alloc(e, 4);
     ni_pointer_new(e, handle, Ptr::NULL);
     let copy = if e.call(HAS_MORPHER_CONTROLLER, &args![file]).bool() {
@@ -3013,16 +3118,19 @@ pub fn biped_anim_load_and_attach_add_on(
     if !form.is_null() && e.vcall(form.addr(), 0xac, &[]).bool() {
         e.call(SWAP_PLATFORM_TEXTURES, &args![copy]);
     }
-    fn_004af240(e, file, copy, slot, requester.addr());
+    e.call(
+        0x004a_f240,
+        &engine_core::args![file, copy, slot, requester.addr()],
+    );
     e.call(ADD_MASTER_PARTICLE_ADDON_NODES, &args![copy]);
-    let key = fn_004ab220(e);
+    let key: Ptr = e.call(0x004a_b220, &[]).ptr();
     let extra = e.call(GET_EXTRA_DATA, &args![copy, key]).ptr();
     let held = stack_alloc(e, 4);
     ni_pointer_new(e, held, extra);
     e.call(REMOVE_ALL_EXTRA_DATA, &args![copy]);
     if !ni_pointer_get(e, held).is_null() {
         let value = ni_pointer_get(e, held);
-        let key = fn_004ab220(e);
+        let key: Ptr = e.call(0x004a_b220, &[]).ptr();
         e.call(ADD_EXTRA_DATA, &args![copy, key, value]);
         ni_pointer_assign(e, held, Ptr::NULL);
     }
@@ -3054,12 +3162,14 @@ pub fn biped_anim_load_and_attach_add_on(
         if !skinned && e.vcall(copy.addr(), 0x0c, &[]).u32() != 0 {
             let above = e.call(NODE_PARENT, &args![copy]).ptr::<()>();
             if above.is_null() {
-                let mut bone_node = Ptr::NULL;
+                let mut bone_node: Ptr = Ptr::NULL;
                 if slot != 0xffff_ffff {
                     let bone_index = e.global::<u32>(SLOT_BONES + 4 * slot);
                     if bone_index != 0xffff_ffff {
                         let name = e.global::<u32>(BONE_NAMES + 4 * bone_index);
-                        bone_node = fn_004aae30(e, root, Ptr::new(name));
+                        bone_node = e
+                            .call(0x004a_ae30, &engine_core::args![root, Ptr::<()>::new(name)])
+                            .ptr();
                     }
                 }
                 if !bone_node.is_null() {
@@ -3075,7 +3185,7 @@ pub fn biped_anim_load_and_attach_add_on(
     stack_free(e, held);
     ni_pointer_release(e, handle);
     stack_free(e, handle);
-    ni_cloning_process_destructor(e, cloning.cast());
+    e.call(0x004a_d270, &engine_core::args![cloning.cast::<()>()]);
     stack_free(e, cloning);
     copy
 }
@@ -3103,9 +3213,9 @@ pub fn biped_anim_get_lighting_property(e: &mut Engine, node: Ptr) -> Ptr {
     if node.is_null() || e.vcall(node.addr(), 0x18, &[]).u32() == 0 {
         return Ptr::NULL;
     }
-    let first = fn_004af350(e);
+    let first = e.call(0x004a_f350, &[]).u32();
     e.call(GET_PROPERTY, &args![node, first]);
-    let second = fn_004af340(e);
+    let second = e.call(0x004a_f340, &[]).u32();
     e.call(GET_PROPERTY, &args![node, second]);
     let property = e.call(GET_PROPERTY, &args![node, 3u32]).ptr::<()>();
     // The value is asked for again for the upper bound, as the code does.
@@ -3141,7 +3251,7 @@ pub fn fn_004af350(_e: &mut Engine) -> u32 {
 pub fn biped_anim_get_skin_biped_object(e: &mut Engine, node: Ptr, property: Ptr) -> u32 {
     let mut property = property;
     if property.is_null() {
-        property = biped_anim_get_lighting_property(e, node);
+        property = e.call(0x004a_f290, &engine_core::args![node]).ptr();
     }
     if property.is_null() || !e.call(PROPERTY_FLAG, &args![property, 10u32]).bool() {
         return 0xffff_ffff;
@@ -3192,7 +3302,7 @@ pub fn biped_anim_adjust_skin_complexion(
     node: Ptr,
     flag: u8,
 ) {
-    let property = biped_anim_get_lighting_property(e, node);
+    let property = e.call(0x004a_f290, &engine_core::args![node]).ptr();
     if property.is_null() {
         return;
     }
@@ -3214,7 +3324,7 @@ pub fn biped_anim_adjust_skin_complexion(
     if !npc.is_null() {
         e.call(GET_FACE_COORD, &args![npc, coords]);
     }
-    let race = fn_004ac110(e, npc);
+    let race = e.call(0x004a_c110, &engine_core::args![npc]).u32();
     let first_person = (flag != 0) as u32;
     let found = e
         .call(
@@ -3223,7 +3333,7 @@ pub fn biped_anim_adjust_skin_complexion(
         )
         .bool();
     if !npc.is_null() && !found {
-        let race = fn_004ac110(e, npc);
+        let race = e.call(0x004a_c110, &engine_core::args![npc]).u32();
         let race_name = e
             .call(RACE_NAME_TEXT, &args![race.wrapping_add(0x18)])
             .u32();
@@ -3246,9 +3356,9 @@ pub fn biped_anim_adjust_skin_complexion(
         let mut path_text: Ptr = Ptr::NULL;
         let mut mipmaps = 1u32;
         if !typed.is_null() {
-            let hidden = fn_004af860(e, typed);
+            let hidden = e.call(0x004a_f860, &engine_core::args![typed]).bool();
             mipmaps = if hidden { 0 } else { 1 };
-            fn_004af880(e, typed);
+            e.call(0x004a_f880, &engine_core::args![typed]);
             let field = e.call(TEXTURE_PATH_FIELD, &args![typed]).u32();
             path_text = e.call(NAME_TEXT, &args![field]).ptr();
         }
@@ -3271,7 +3381,10 @@ pub fn biped_anim_adjust_skin_complexion(
         stack_free(e, normal);
         let texture = ni_pointer_get(e, second);
         e.vcall(property.addr(), 0xfc, &args![1u32, texture]);
-        let owner_texture = fn_004af8a0(e);
+        let owner_texture = e
+            .inline_helper()
+            .call(0x004a_f8a0, &engine_core::args![])
+            .u32();
         e.vcall(property.addr(), 0x100, &args![1u32, owner_texture]);
         e.call(SET_SHADER_FLAG, &args![property, 10u32, 1u32]);
     }
@@ -3366,8 +3479,13 @@ pub fn fn_004afa50(e: &mut Engine, this: Ptr, slot: u32, part: Ptr) -> u32 {
         return part.addr();
     }
     let buffer = stack_alloc(e, 0x104);
-    let result = if fn_004af950(e, this, part, buffer) {
-        fn_004afa20(e, this, slot, buffer)
+    let result = if e
+        .inline_helper()
+        .call(0x004a_f950, &args![this, part, buffer])
+        .bool()
+    {
+        e.call(0x004a_fa20, &engine_core::args![this, slot, buffer])
+            .u32()
     } else {
         part.addr()
     };
@@ -3383,7 +3501,7 @@ pub fn fn_004afad0(e: &mut Engine, this: Ptr) {
     let text = e.mem.u32(this.addr());
     if text != 0 {
         let size = e.mem.u16(this.addr().wrapping_add(4)) as u32 + 1;
-        fn_004afb00(e, text, size);
+        e.call(0x004a_fb00, &engine_core::args![text, size]);
     }
 }
 
@@ -3972,10 +4090,8 @@ mod tests {
         FN_004ADDA0,
         FN_004ADDC0,
         FN_004ADDE0,
-        FN_004ADE00,
         FN_004ADE20,
         FN_004ADD50,
-        FN_004ADD70,
         FN_004AE250,
         FN_004AE790,
         FN_004AE8A0,
@@ -3985,7 +4101,6 @@ mod tests {
         FN_004AF240,
         FN_004AF490,
         FN_004AF950,
-        FN_004AFA20,
         FN_004AFA50,
         FN_004AFAD0,
         FN_004AFB20,
@@ -4069,6 +4184,10 @@ mod tests {
     /// and the `NiPointer` functions keep the pointer in their four bytes),
     /// with the exe pages the translations read mapped.
     fn engine() -> Engine {
+        engine_with(&[])
+    }
+
+    fn engine_with(real: &[u32]) -> Engine {
         let mut e = Engine::new();
         for (start, length) in [
             (0x0101_6000u32, 0x1000u32),
@@ -4082,7 +4201,7 @@ mod tests {
         ] {
             e.map(start, length);
         }
-        for &address in CALLEES {
+        for &address in CALLEES.iter().filter(|a| !real.contains(a)) {
             e.register(address, |_, _| Ret::default());
         }
         e.register(MEMSET, |e, a| {
@@ -4324,12 +4443,14 @@ mod tests {
         }
         let calls = log(&mut e);
         let order = addresses(&calls);
-        assert_eq!(order[0], FN_004AFB80);
-        assert_eq!(order[1], LOCK_ENTER);
-        assert_eq!(order[order.len() - 2], LOCK_LEAVE);
-        assert_eq!(order[order.len() - 1], FN_004AFBA0);
-        assert_eq!(calls[0].1, vec![0x4444]);
-        assert_eq!(calls[1].1, vec![PART_LOCK, 0]);
+        assert_eq!(order[..3], [0x004a_aef0, FN_004AFB80, LOCK_ENTER]);
+        assert_eq!(
+            order[order.len() - 3..],
+            [LOCK_LEAVE, 0x004a_af10, FN_004AFBA0]
+        );
+        assert_eq!(calls[0].1, vec![loader]);
+        assert_eq!(calls[1].1, vec![0x4444]);
+        assert_eq!(calls[2].1, vec![PART_LOCK, 0]);
         assert_eq!(calls[calls.len() - 1].1, vec![0x4444]);
     }
 
@@ -4502,7 +4623,14 @@ mod tests {
             this,
             Ptr::new(0x6666),
         );
-        assert_eq!(log(&mut e), vec![(GET_EXTRA_DATA, vec![0x7000, 0x9900])]);
+        assert_eq!(
+            log(&mut e),
+            vec![
+                (0x004a_b230, vec![this.addr(), 1]),
+                (0x004a_b220, vec![]),
+                (GET_EXTRA_DATA, vec![0x7000, 0x9900])
+            ]
+        );
     }
 
     #[test]
@@ -5220,6 +5348,7 @@ mod tests {
                 REFERENCE_FORM,
                 RT_DYNAMIC_CAST,
                 QUEUE_OBJECT_USE,
+                0x004a_bfe0,
                 QUEUE_OBJECT_FREE
             ]
         );
@@ -5959,7 +6088,11 @@ mod tests {
         let second = slot_target(&e, process_map, 0);
         assert_eq!(
             calls,
-            vec![(first, vec![clone_map, 1]), (second, vec![process_map, 1])]
+            vec![
+                (0x004a_d1d0, vec![process.addr()]),
+                (first, vec![clone_map, 1]),
+                (second, vec![process_map, 1])
+            ]
         );
         // Null maps are left alone.
         e.set(process, NiCloningProcess::m_pkCloneMap, Ptr::NULL);
@@ -6633,7 +6766,10 @@ mod tests {
         log(&mut e);
         fn_004ade20(&mut e, Ptr::new(array));
         assert_eq!(e.mem.u32(array), NODE_ARRAY_VTABLE);
-        assert_eq!(log(&mut e), vec![(FN_004B0220, vec![0x3333])]);
+        assert_eq!(
+            log(&mut e),
+            vec![(0x004a_fc20, vec![array]), (FN_004B0220, vec![0x3333])]
+        );
         let again = block(&mut e, 0x10);
         e.mem.set_u32(again + 4, 0x4444);
         fn_004afc20(&mut e, Ptr::new(again));
@@ -6670,7 +6806,7 @@ mod tests {
 
     #[test]
     fn attaching_a_geometry_binds_its_bones_to_the_objects_found() {
-        let mut e = engine();
+        let mut e = engine_with(&[FN_004ADDA0]);
         let (data, table, _, _) = bone_scene(&mut e);
         let geometry = geometry_object(&mut e, &[(0xdc, 0)]);
         let parent = object_with_slots(&mut e, &[(0xdc, 0)]);
@@ -6766,7 +6902,7 @@ mod tests {
 
     #[test]
     fn children_that_are_not_geometries_are_moved_out_of_the_node() {
-        let mut e = engine();
+        let mut e = engine_with(&[FN_004ADE20]);
         names_are(&mut e);
         let node = node_object(&mut e, &[(0x18, 0), (0xe8, 0)]);
         let moved_child = node_object(&mut e, &[(0x18, 0)]);
@@ -6820,7 +6956,7 @@ mod tests {
 
     #[test]
     fn a_child_that_is_a_geometry_is_attached_with_the_callers_flag() {
-        let mut e = engine();
+        let mut e = engine_with(&[FN_004ADDA0]);
         names_are(&mut e);
         let node = node_object(&mut e, &[(0x18, 0), (0xe8, 0)]);
         let child = geometry_object(&mut e, &[]);
@@ -7489,7 +7625,7 @@ mod tests {
 
     #[test]
     fn queueing_through_a_fresh_handle_builds_and_destroys_it() {
-        let mut e = engine();
+        let mut e = engine_with(&[FN_004AEE60]);
         let this = biped(&mut e);
         let model = block(&mut e, 0x40);
         set_slot(&mut e, this, 2, 0x1111, model, 0);
@@ -8218,7 +8354,7 @@ mod tests {
 
     #[test]
     fn the_alternative_path_entry_is_the_part_itself_unless_a_first_person_model_exists() {
-        let mut e = engine();
+        let mut e = engine_with(&[FN_004AF950]);
         let item = object_with_slots(&mut e, &[(0x14, 0xabc0)]);
         // The part already is the entry of the slot.
         log(&mut e);
@@ -8254,7 +8390,10 @@ mod tests {
         e.mem.set_u16(holder + 4, 6);
         returns(&mut e, STRLWR_S, 0);
         fn_004afad0(&mut e, Ptr::new(holder));
-        assert_eq!(log(&mut e), vec![(STRLWR_S, vec![0xabc0, 7])]);
+        assert_eq!(
+            log(&mut e),
+            vec![(0x004a_fb00, vec![0xabc0, 7]), (STRLWR_S, vec![0xabc0, 7])]
+        );
     }
 
     #[test]

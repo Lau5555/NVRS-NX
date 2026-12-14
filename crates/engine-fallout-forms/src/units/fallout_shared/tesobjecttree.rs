@@ -282,8 +282,8 @@ pub fn fn_0051cf00(e: &mut Engine, this: Ptr) -> Ptr {
     // FLDZ; FSTP float.
     e.mem
         .set_u32(field_addr(this, BILLBOARD_FLOAT_OFFSET), x87_store32(0.0));
-    fn_0051d000(e, this, 1);
-    fn_0051d060(e, this, 1);
+    e.call(0x0051_d000, &engine_core::args![this, 1u16]);
+    e.call(0x0051_d060, &engine_core::args![this, 1u8]);
     this
 }
 
@@ -292,7 +292,7 @@ pub fn fn_0051cf00(e: &mut Engine, this: Ptr) -> Ptr {
 /// of the billboard flag word at `+0xac` to `mode` (`0051d020` with mask 7,
 /// shift 0).
 pub fn fn_0051d000(e: &mut Engine, this: Ptr, mode: u16) {
-    fn_0051d020(e, this, mode, 7, 0);
+    e.call(0x0051_d020, &engine_core::args![this, mode, 7u16, 0u16]);
 }
 
 // Translated from 0051d020 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -310,7 +310,7 @@ pub fn fn_0051d020(e: &mut Engine, this: Ptr, value: u16, mask: u16, shift: u16)
 /// Unnamed in the engine map (`thiscall`, `RET 4`): sets (`on` non-zero) or
 /// clears bit 3 of the flag word at `+0xac` (`0051d080` with 8).
 pub fn fn_0051d060(e: &mut Engine, this: Ptr, on: u8) {
-    fn_0051d080(e, this, on, 8);
+    e.call(0x0051_d080, &engine_core::args![this, on, 8u16]);
 }
 
 // Translated from 0051d080 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -343,7 +343,7 @@ pub fn fn_0051d190(e: &mut Engine, this: Ptr) -> Ptr {
 /// then the array helper `00ec782f` constructs the six 8-byte strings at
 /// `+0x8` (constructor `004037b0`, destructor `004037d0`). Returns `this`.
 pub fn bs_shader_texture_set_bs_shader_texture_set(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0051d190(e, this);
+    e.call(0x0051_d190, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), SHADER_TEXTURE_SET_VTABLE);
     e.call(
         ARRAY_CONSTRUCT,
@@ -374,7 +374,7 @@ pub fn bs_shader_texture_set_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_0051d1c0(e, this);
+    e.call(0x0051_d1c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE_SIZED, &args![this, 0x38u32]);
     }
@@ -458,7 +458,7 @@ pub fn fn_0051d250(e: &mut Engine, this: Ptr) -> bool {
 /// `RET 4`): the destructor `0051cfe0`, then, when bit 0 of `flags` is set,
 /// gives the 0xb4-byte object back (`00aa1460`). Returns `this`.
 pub fn ni_billboard_node_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0051cfe0(e, this);
+    e.call(0x0051_cfe0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE_SIZED, &args![this, 0xb4u32]);
     }
@@ -708,7 +708,15 @@ pub fn fn_0051c220(e: &mut Engine, this: Ptr, other: u32) -> bool {
     {
         return true;
     }
-    if fn_0051c330(e, Ptr::new(this.addr() + BNAM_OFFSET), source + BNAM_OFFSET) {
+    if e.call(
+        0x0051_c330,
+        &engine_core::args![
+            Ptr::<()>::new(this.addr() + BNAM_OFFSET),
+            source + BNAM_OFFSET
+        ],
+    )
+    .bool()
+    {
         return true;
     }
     let count = e.call(LIST_COUNT, &args![this.addr() + LIST_OFFSET]).u32();
@@ -938,7 +946,7 @@ pub fn tes_object_tree_create_billboard_geom_data(
 /// The pointers, the guard and the 0x104-byte name the game keeps on its
 /// stack are a block here.
 pub fn tes_object_tree_build_distant_3d(e: &mut Engine, this: Ptr, upright: u8) -> u32 {
-    if !fn_0051d250(e, this) {
+    if !e.inline_helper().call(0x0051_d250, &args![this]).bool() {
         return 0;
     }
     e.with_stack(0x118, |e, locals| {
@@ -959,7 +967,7 @@ pub fn tes_object_tree_build_distant_3d(e: &mut Engine, this: Ptr, upright: u8) 
         } else {
             0
         };
-        let extra = fn_0051cee0(e);
+        let extra = e.call(0x0051_cee0, &[]).u32();
         if extra != 0 {
             e.call(ATTACH_PROPERTY, &args![shape, extra]);
         }
@@ -973,7 +981,8 @@ pub fn tes_object_tree_build_distant_3d(e: &mut Engine, this: Ptr, upright: u8) 
         tes_object_tree_get_billboard_texture_filename(e, this, Ptr::new(name));
         let block = e.call(NI_NEW, &args![0x38u32]).u32();
         let set = if block != 0 {
-            bs_shader_texture_set_bs_shader_texture_set(e, Ptr::new(block)).addr()
+            e.call(0x0051_d0d0, &engine_core::args![Ptr::<()>::new(block)])
+                .u32()
         } else {
             0
         };
@@ -990,11 +999,11 @@ pub fn tes_object_tree_build_distant_3d(e: &mut Engine, this: Ptr, upright: u8) 
         } else {
             let block = e.call(NI_NEW, &args![0xb4u32]).u32();
             let node = if block != 0 {
-                fn_0051cf00(e, Ptr::new(block)).addr()
+                e.inline_helper().call(0x0051_cf00, &args![block]).u32()
             } else {
                 0
             };
-            fn_0051d000(e, Ptr::new(node), 5);
+            e.call(0x0051_d000, &engine_core::args![Ptr::<()>::new(node), 5u16]);
             e.vcall(node, 0xdc, &args![shape, 1u32]);
             node
         };
@@ -1136,7 +1145,7 @@ pub fn tes_object_tree_create_distant_3d(
             e.call(SCOPE_GUARD_DESTRUCT, &args![guard]);
             return;
         }
-        if !fn_0051d250(e, this) {
+        if !e.inline_helper().call(0x0051_d250, &args![this]).bool() {
             e.call(SCOPE_GUARD_DESTRUCT, &args![guard]);
             return;
         }
@@ -2198,7 +2207,9 @@ mod save_distant_tests {
         assert_eq!(r.eax, 0);
         e.mem.set_u32(this + 0x8c, 0.25f32.to_bits());
         let (r, log) = run(&mut e, 0x0051_cba0, &args![this, 1u32]);
-        assert_eq!((r.eax, log.len()), (0, 1));
+        // The billboard test (`0051d250`, at `0051cbd7`) is all that runs before it gives up.
+        assert_eq!((r.eax, log.len()), (0, 2));
+        assert_eq!(only(&log, 0x0051_d250).len(), 1);
     }
 
     #[test]

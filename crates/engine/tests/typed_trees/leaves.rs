@@ -10,8 +10,14 @@ pub(super) const ROUNDING_BY_THREAD: [u16; 2] = [MAIN_THREAD, OTHER_THREADS];
 const MULTI_SPHERE_INIT: u32 = 0x00cb_7b80;
 const TRANSFORM_INIT: u32 = 0x00c8_c5b0;
 const CAPSULE_INIT: u32 = 0x00ca_b820;
+const CAPSULE_CONSTRUCT: u32 = 0x00d2_2590;
+const PHANTOM_INIT: u32 = 0x00c9_f050;
+const SPHERE_INIT: u32 = 0x0056_ea00;
+const BOX_INIT: u32 = 0x0056_e810;
+/// The vtables `bhkSphereShape`'s and `bhkBoxShape`'s constructors set.
+const BHK_SPHERE_SHAPE_VTABLE: u32 = 0x0103_0cdc;
+const BHK_BOX_SHAPE_VTABLE: u32 = 0x0103_093c;
 const PHANTOM_CONSTRUCT: u32 = 0x0056_e2d0;
-const SPHERE_SHAPE_CONSTRUCT: u32 = 0x0056_e950;
 const BOX_SHAPE_CONSTRUCT: u32 = 0x0056_e610;
 const SET_WORLD_OBJECT: u32 = 0x00c6_b980;
 const WARN: u32 = 0x005b_5e40;
@@ -50,7 +56,28 @@ impl Wrappers for Diff {
                         (a[0] + 4).into_ret()
                     });
                 }
-                vec![dirty(e, 0x20), case.word(0)]
+                let wrapper = dirty(e, 0x20);
+                const WORLD_OBJECT: u32 = 0x10;
+                e.mem.set_u32(wrapper + WORLD_OBJECT, 0);
+                if callees.is_empty() {
+                    const DESTROY: u32 = 0xa4;
+                    const OBJECT: u32 = 8;
+                    /// What `bhkSerializable`'s destructor (`00c877b0`) frees (`00c8781b`).
+                    const SERIALIZED: u32 = 0xc;
+                    e.mem.set_u32(wrapper + OBJECT, 0);
+                    e.mem.set_u32(wrapper + SERIALIZED, 0);
+                    for table in [
+                        0x0106_6c5c,
+                        0x0106_6d44,
+                        0x0106_6e2c,
+                        0x0103_0a24,
+                        0x0103_0b0c,
+                        0x0103_0bf4,
+                    ] {
+                        slot(e, (table, DESTROY), 2, |_, _| Ret::default());
+                    }
+                }
+                vec![wrapper, case.word(0)]
             })
     }
 
@@ -64,12 +91,23 @@ impl Wrappers for Diff {
                     (a[0] + 4).into_ret()
                 });
                 e.mem.set_u32(count, case.word(0));
-                stand_in(e, init, 2, move |e, _| {
-                    let shapes = e.mem.u32(count).wrapping_add(0x10);
-                    e.mem.set_u32(count, shapes);
-                    Ret::default()
-                });
-                vec![dirty(e, 0x20), 0x1234_5678]
+                array_world(e);
+                capsule_world(e);
+                let info = dirty(e, 0x50);
+                match init {
+                    TRANSFORM_INIT => {
+                        let child = e.mem.alloc(0x30);
+                        e.mem.set_u32(info + 4, child);
+                    }
+                    CAPSULE_INIT => e.mem.set_f32(info + 4, 0.5),
+                    _ => {
+                        const SPHERES: u32 = 2;
+                        let spheres = dirty(e, SPHERES * 0x10);
+                        e.mem.set_u32(info + MULTI_SPHERE_VECTORS, spheres);
+                        e.mem.set_u32(info + MULTI_SPHERE_COUNT, SPHERES);
+                    }
+                }
+                vec![dirty(e, 0x20), info]
             })
     }
 
@@ -116,10 +154,11 @@ fn leaves_class_constants() {
 
 #[test]
 fn leaves_collision_objects() {
-    const CONSTRUCT_FOR: &[(u32, usize)] = &[(0x00c6_b950, 2)];
-    const DESTRUCT: &[(u32, usize)] = &[(0x00c6_c290, 1)];
+    const CONSTRUCT_FOR: &[(u32, usize)] = &[(0x00a8_10d0, 2)];
+    const DESTRUCT: &[(u32, usize)] = &[(SET_WORLD_OBJECT, 2)];
     Diff::new(entry!(0x0066_b640, tree_collision::construct_collision_object(Ptr) -> Ptr))
-        .of_a_wrapper(&[(0x00c6_b910, 1)])
+        .of_a_wrapper(&[])
+        .goes_by_address(&[0x00a8_0fa0])
         .run()
         .assert_same();
     Diff::new(entry!(0x0066_d3a0, tree_collision::construct_sp_collision_object(Ptr, u32) -> Ptr))
@@ -135,10 +174,12 @@ fn leaves_collision_objects() {
         tree_collision::destruct_p_collision_object(Ptr)
     ))
     .of_a_wrapper(DESTRUCT)
+    .goes_by_address(&[0x00a8_0fc0])
     .run()
     .assert_same();
     Diff::new(entry!(0x0066_d440, tree_collision::delete_sp_collision_object(Ptr, u32) -> Ptr))
         .of_a_wrapper(DESTRUCT)
+        .goes_by_address(&[0x00a8_0fc0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -146,6 +187,7 @@ fn leaves_collision_objects() {
         tree_collision::destruct_sp_collision_object(Ptr)
     ))
     .of_a_wrapper(DESTRUCT)
+    .goes_by_address(&[0x00a8_0fc0])
     .run()
     .assert_same();
 }
@@ -153,15 +195,15 @@ fn leaves_collision_objects() {
 #[test]
 fn leaves_delete_shapes() {
     Diff::new(entry!(0x0066_d520, tree_collision::delete_multi_sphere(Ptr, u32) -> Ptr))
-        .of_a_wrapper(&[(0x00cb_78b0, 1)])
+        .of_a_wrapper(&[])
         .run()
         .assert_same();
     Diff::new(entry!(0x0066_d620, tree_collision::delete_transform_shape(Ptr, u32) -> Ptr))
-        .of_a_wrapper(&[(0x00c8_bed0, 1)])
+        .of_a_wrapper(&[])
         .run()
         .assert_same();
     Diff::new(entry!(0x0066_d740, tree_collision::delete_capsule(Ptr, u32) -> Ptr))
-        .of_a_wrapper(&[(0x00ca_acf0, 1)])
+        .of_a_wrapper(&[])
         .run()
         .assert_same();
 }
@@ -173,7 +215,7 @@ fn leaves_construct_shapes() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0066_d590, tree_collision::construct_transform_shape(Ptr, u32) -> Ptr))
-        .constructs_a_shape([0x0056_e6f0, TRANSFORM_INIT, 0x0126_81b0])
+        .constructs_a_shape([0x00a5_d3a0, TRANSFORM_INIT, 0x0126_81b0])
         .run()
         .assert_same();
     Diff::new(entry!(0x0066_d6a0, tree_collision::construct_capsule(Ptr, u32) -> Ptr))
@@ -194,6 +236,7 @@ fn leaves_construct_infos() {
         .assert_same();
     Diff::new(entry!(0x0066_d770, tree_collision::construct_spheres_info(Ptr) -> Ptr))
         .constructs_an_info()
+        .goes_by_address(&[0x0062_99a0])
         .run()
         .assert_same();
 }
@@ -220,13 +263,15 @@ fn array_world(e: &mut Engine) {
         }
         block.into_ret()
     });
+    slot(e, (vtable, 4), 2, |e, a| dirty(e, a[1]).into_ret());
     let allocator = dirty(e, 8);
     e.mem.set_u32(allocator, vtable);
-    stand_in(e, 0x004a_4840, 0, move |e, a| {
-        let byte = u32::from(e.mem.u8(a[0]));
-        log(e, 0x004a_4840, byte);
-        allocator.into_ret()
-    });
+    let router = e.mem.alloc(0x14);
+    e.mem.set_u32(router + 0x10, allocator);
+    const ROUTER_INDEX: u32 = 0x0126_8108;
+    const TLS_GET_VALUE: u32 = 0x00fd_f044;
+    e.mem.set_u32(ROUTER_INDEX, 7);
+    e.register_double(TLS_GET_VALUE, move |_, _| router.into_ret());
 }
 
 /// How many vectors the array holds, its room beyond them, and whether it owns its block.
@@ -343,6 +388,13 @@ pub(super) fn log_words(e: &mut Engine, tag: u32, at: u32, count: u32) {
     }
 }
 
+fn shape_object(e: &mut Engine, wrapper: u32) -> Ret {
+    const OBJECT: u32 = 8;
+    let child = e.mem.alloc(0x30);
+    e.mem.set_u32(wrapper + OBJECT, child);
+    Ret::default()
+}
+
 /// What `MakeHavokLeaves` calls. The wrappers get a Havok object each, and the stand-ins log what
 /// their infos hold.
 pub(super) fn leaves_world(e: &mut Engine) {
@@ -351,51 +403,88 @@ pub(super) fn leaves_world(e: &mut Engine) {
         e,
         &[
             (0x0056_e6c0, 1),
-            (0x0056_e6f0, 1),
+            (0x00a5_d3a0, 1),
             (0x0056_e690, 1),
-            (0x0056_ea90, 0),
             (SET_WORLD_OBJECT, 2),
             (WARN, 1),
         ],
     );
-    // The phantom's info is not all zeros: without a shape it keeps the word it has.
-    stand_in(e, 0x0056_e090, 0, |e, a| {
-        e.mem.write(a[0], &[0x3c; 0x60]);
-        a[0].into_ret()
-    });
-    stand_in(e, PHANTOM_CONSTRUCT, 1, |e, a| {
-        log_words(e, PHANTOM_CONSTRUCT, a[1], 2);
-        (a[0] + 4).into_ret()
-    });
-    stand_in(e, 0x00c6_b950, 2, |_, a| (a[0] + 4).into_ret());
-    stand_in(e, SPHERE_SHAPE_CONSTRUCT, 3, |e, a| {
-        e.mem.set_u32(a[0] + 0xc, a[0] + 0x1001);
-        (a[0] + 4).into_ret()
-    });
-    stand_in(e, BOX_SHAPE_CONSTRUCT, 1, |e, a| {
-        log_words(e, BOX_SHAPE_CONSTRUCT, a[1], 4);
-        e.mem.set_u32(a[0] + 0xc, a[0] + 0x1002);
-        (a[0] + 4).into_ret()
-    });
-    stand_in(e, MULTI_SPHERE_INIT, 1, |e, a| {
-        let [vectors, size] = [4, 8].map(|at| e.mem.u32(a[1] + at));
-        log(e, MULTI_SPHERE_INIT, size);
-        log_words(e, MULTI_SPHERE_INIT, vectors, 4 * size);
-        e.mem.set_u32(a[0] + 8, a[0] + 0x1003);
+    stand_in(e, PHANTOM_INIT, 1, |e, a| {
+        log_words(e, PHANTOM_INIT, a[1], 2);
         Ret::default()
     });
-    stand_in(e, TRANSFORM_INIT, 1, |e, a| {
+    stand_in(e, 0x00a8_10d0, 2, |_, a| a[0].into_ret());
+    // The sphere's and the box's inits (`0056ea00`, `0056e810`) run as themselves and hand their
+    // info to the shape's slot 0xb0 (`0056ea29`, `0056e849`): the radius at +4, the half extents
+    // at +0x10. The slots log what the inits were given, under the inits' addresses.
+    const SHAPE_INIT_SLOT: u32 = 0xb0;
+    const SPHERE_RADIUS: u32 = 4;
+    const BOX_HALF_EXTENTS: u32 = 0x10;
+    slot(e, (BHK_SPHERE_SHAPE_VTABLE, SHAPE_INIT_SLOT), 0, |e, a| {
+        log(e, SPHERE_INIT, a[0]);
+        let radius = e.mem.u32(a[1] + SPHERE_RADIUS);
+        log(e, SPHERE_INIT, radius);
+        shape_object(e, a[0])
+    });
+    slot(e, (BHK_BOX_SHAPE_VTABLE, SHAPE_INIT_SLOT), 0, |e, a| {
+        log(e, BOX_INIT, a[0]);
+        log_words(e, BOX_INIT, a[1] + BOX_HALF_EXTENTS, 4);
+        shape_object(e, a[0])
+    });
+    capsule_world(e);
+}
+
+const TRANSFORM_SET_INFO: u32 = 0x00ff_e164;
+const MULTI_SPHERE_SET_INFO: u32 = 0x00ff_e15c;
+/// A multi-sphere info's spheres (four floats each) and their count.
+const MULTI_SPHERE_VECTORS: u32 = 4;
+const MULTI_SPHERE_COUNT: u32 = 8;
+const TRANSFORM_CONSTRUCT: u32 = 0x00cf_5990;
+const CAPSULE_SET_INFO: u32 = 0x00ff_e160;
+
+fn capsule_world(e: &mut Engine) {
+    const CAPSULE: u32 = 0x0106_6e2c;
+    const TRANSFORM: u32 = 0x0106_6d44;
+    const MULTI_SPHERE: u32 = 0x0106_6c5c;
+    const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
+    const LOCK_RECORD: u32 = 0x0126_81d4;
+    let lock = e.mem.alloc(0x30);
+    e.mem.set_u32(LOCK_RECORD, lock);
+    e.mem.set_u32(TRANSFORM + 0xbc, TRANSFORM_SET_INFO);
+    stand_in(e, TRANSFORM_SET_INFO, 1, |e, a| {
+        log(e, TRANSFORM_INIT, a[0]);
         log_words(e, TRANSFORM_INIT, a[1], 2);
         log_words(e, TRANSFORM_INIT, a[1] + 0x10, 0x10);
-        e.mem.set_u32(a[0] + 8, a[0] + 0x1004);
         Ret::default()
     });
-    stand_in(e, CAPSULE_INIT, 1, |e, a| {
+    // The multi-sphere shape's init (`00cb7b80`) runs as itself and hands its info to the shape's
+    // slot 0xbc (`00cb7c33`), which logs what the init was given under the init's address.
+    e.mem.set_u32(MULTI_SPHERE + 0xbc, MULTI_SPHERE_SET_INFO);
+    stand_in(e, MULTI_SPHERE_SET_INFO, 1, |e, a| {
+        let [vectors, size] =
+            [MULTI_SPHERE_VECTORS, MULTI_SPHERE_COUNT].map(|at| e.mem.u32(a[1] + at));
+        log(e, MULTI_SPHERE_INIT, a[0]);
+        log(e, MULTI_SPHERE_INIT, size);
+        log_words(e, MULTI_SPHERE_INIT, vectors, 4 * size);
+        Ret::default()
+    });
+    for vtable in [CAPSULE, TRANSFORM, MULTI_SPHERE] {
+        slot(e, (vtable, 0x8c), 2, move |e, a| {
+            if vtable == CAPSULE {
+                const VERTICES: u32 = 0x20;
+                const BOTH_ENDPOINTS: u32 = 2 * 4;
+                log_words(e, CAPSULE_CONSTRUCT, a[1] + VERTICES, BOTH_ENDPOINTS);
+            }
+            e.mem.set_u32(a[0] + 8, a[1]);
+            Ret::default()
+        });
+    }
+    e.mem.set_u32(CAPSULE + 0xbc, CAPSULE_SET_INFO);
+    stand_in(e, CAPSULE_SET_INFO, 1, |e, a| {
         log_words(e, CAPSULE_INIT, a[1], 2);
-        log_words(e, CAPSULE_INIT, a[1] + 0x10, 8);
-        e.mem.set_u32(a[0] + 8, a[0] + 0x1005);
         Ret::default()
     });
+    stand_in(e, REMOVE_REFERENCE, 1, |_, _| Ret::default());
 }
 
 fn leaves_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
@@ -424,9 +513,24 @@ fn leaves_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
 pub(super) const LEAVES_LOCALS: &[(u32, usize, u32)] = &[
     // The phantom's info and the filter word.
     (0x0056_e090, 0, 0),
+    (0x0056_e0b0, 0, 0),
     (0x0056_ea90, 0, 0x60),
     (PHANTOM_CONSTRUCT, 1, 0x60),
+    (PHANTOM_INIT, 1, 0x60),
+    (0x0056_e180, 0, 0x18),
+    (0x0056_e1e0, 0, 0x18),
+    (0x0054_07b0, 0, 1),
+    (0x0062_99a0, 0, 0xc),
+    (0x0056_d730, 0, 0x60),
+    (0x0056_d780, 0, 0x60),
+    (0x0056_d7a0, 0, 0x60),
+    (0x0057_c530, 0, 0xc),
+    (0x0057_caf0, 0, 0xc),
+    (0x0057_cb20, 0, 0xc),
+    (0x0062_6870, 0, 0xc),
+    (BOX_INIT, 1, 0x10),
     (0x0062_2290, 0, 0),
+    (0x0062_22c0, 0, 0),
     (0x0055_9450, 0, 4),
     // A collision object.
     (0x00b0_a2a0, 2, 0),
@@ -445,11 +549,19 @@ pub(super) const LEAVES_LOCALS: &[(u32, usize, u32)] = &[
     (0x0056_e120, 0, 0x40),
     (0x0066_d590, 1, 8),
     (TRANSFORM_INIT, 1, 8),
+    (TRANSFORM_SET_INFO, 1, 8),
+    (TRANSFORM_CONSTRUCT, 2, 0x40),
     (0x0066_d6a0, 1, 8),
     (CAPSULE_INIT, 1, 8),
+    (CAPSULE_CONSTRUCT, 1, 0x10),
+    (CAPSULE_CONSTRUCT, 2, 0x10),
+    (CAPSULE_SET_INFO, 1, 8),
     (0x0066_d490, 1, 0x10),
     (MULTI_SPHERE_INIT, 1, 0x10),
+    (MULTI_SPHERE_SET_INFO, 1, 0x10),
     // Vectors.
+    (0x0056_e2a0, 0, 0),
+    (0x0056_e140, 0, 0),
     (0x004b_4fa0, 0, 0),
     (0x004b_4fc0, 0, 0),
     (0x004b_4ff0, 0, 0),
@@ -461,6 +573,7 @@ pub(super) const LEAVES_LOCALS: &[(u32, usize, u32)] = &[
     (BOX_SHAPE_CONSTRUCT, 1, 0x10),
     // The spheres.
     (0x0062_99a0, 0, 0),
+    (0x0062_9a80, 0, 0),
     (0x0066_d9b0, 0, 0xc),
     (0x0066_d9b0, 1, 0x10),
     (0x004a_4840, 1, 0xc),
@@ -478,6 +591,11 @@ pub(super) const LEAVES_LOCALS: &[(u32, usize, u32)] = &[
     (0x0048_3710, 0, 0xc),
 ];
 
+// A missing child reaches hkReferencedObject::addReference with a null pointer.
+fn missing_child(case: &Case) -> bool {
+    case.word(0) == 1 && matches!(case.word(1), SPHERE | BOX) && case.word(2) == 1
+}
+
 #[test]
 fn leaves_make_havok_leaves() {
     Diff::new(entry!(
@@ -486,9 +604,12 @@ fn leaves_make_havok_leaves() {
     ))
     .nodes()
     .locals(LEAVES_LOCALS)
+    .goes_by_address(&[0x0062_99a0])
     .inputs(LEAVES)
+    .expect_stops(missing_child)
     .float_sweep(FLOAT_SWEEP)
     .setup(leaves_setup)
+    .goes_by_address(&[0x0056_ea40])
     .run()
     .assert_same();
 }
@@ -499,24 +620,23 @@ fn leaves_make_havok_leaves_reaches_every_branch() {
         0x0066_cb40,
         LEAVES,
         leaves_setup,
-        |_| false,
+        missing_child,
         &[
             ("no leaves", |e| logged(e, SET_WORLD_OBJECT).is_empty()),
             ("a sphere", |e| {
-                !logged(e, SPHERE_SHAPE_CONSTRUCT).is_empty()
-                    && !logged(e, TRANSFORM_INIT).is_empty()
-            }),
-            ("a sphere that is not there", |e| {
-                logged(e, TRANSFORM_INIT).get(2) == Some(&0)
+                !logged(e, SPHERE_INIT).is_empty() && !logged(e, TRANSFORM_INIT).is_empty()
             }),
             ("a transform shape that is not there", |e| {
-                !logged(e, SPHERE_SHAPE_CONSTRUCT).is_empty()
-                    && logged(e, TRANSFORM_INIT).is_empty()
+                !logged(e, SPHERE_INIT).is_empty() && logged(e, TRANSFORM_INIT).is_empty()
             }),
-            ("a box", |e| !logged(e, BOX_SHAPE_CONSTRUCT).is_empty()),
+            ("a box", |e| !logged(e, BOX_INIT).is_empty()),
             ("a capsule", |e| !logged(e, CAPSULE_INIT).is_empty()),
             ("another kind", |e| {
-                logged(e, PHANTOM_CONSTRUCT).get(2) == Some(&0x3c3c_3c3c)
+                logged(e, PHANTOM_INIT).get(2) == Some(&0)
+                    && logged(e, SPHERE_INIT).is_empty()
+                    && logged(e, BOX_INIT).is_empty()
+                    && logged(e, CAPSULE_INIT).is_empty()
+                    && logged(e, MULTI_SPHERE_INIT).is_empty()
             }),
             ("three spheres", |e| {
                 logged(e, MULTI_SPHERE_INIT).get(1) == Some(&3)
@@ -563,6 +683,7 @@ fn leaves_make_havok_leaves_rounding() {
     ))
     .nodes()
     .locals(LEAVES_LOCALS)
+    .goes_by_address(&[0x0062_99a0])
     .control_words(&ROUNDING_BY_THREAD)
     .inputs(ROUNDING)
     .float_sweep(FLOAT_SWEEP)

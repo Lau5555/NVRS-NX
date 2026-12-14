@@ -457,7 +457,7 @@ pub fn tes_object_weap_init_item(e: &mut Engine, this: Ptr<TesObjectWeap>) {
     let id = e.call(GET_PROJECTILE, &args![this, 0u32]).u32();
     if id != 0 {
         let (form, id) = resolve_form_reference(e, this, id, TYPE_BGS_PROJECTILE);
-        fn_0051f4b0(e, this, form);
+        e.call(0x0051_f4b0, &engine_core::args![this, form]);
         if e.call(GET_PROJECTILE, &args![this, 0u32]).u32() == 0 {
             report_missing_reference(e, this, id, MESSAGE_PROJECTILE);
         }
@@ -476,7 +476,7 @@ pub fn tes_object_weap_init_item(e: &mut Engine, this: Ptr<TesObjectWeap>) {
     let id = e.call(GET_CRITICAL_EFFECT, &args![this]).u32();
     if id != 0 {
         let (form, id) = resolve_form_reference(e, this, id, TYPE_SPELL_ITEM);
-        fn_0051f4f0(e, this, form);
+        e.call(0x0051_f4f0, &engine_core::args![this, form]);
         if e.call(GET_CRITICAL_EFFECT, &args![this]).u32() == 0 {
             report_missing_reference(e, this, id, MESSAGE_SPELL_ITEM);
         }
@@ -514,7 +514,7 @@ pub fn tes_object_weap_init_item(e: &mut Engine, this: Ptr<TesObjectWeap>) {
         .call(SETTING_VALUE_POINTER, &args![SETTING_FORCE_NPCS_USE_AMMO])
         .u32();
     if e.mem.u8(setting) != 0 {
-        fn_0051f590(e, this, true);
+        e.call(0x0051_f590, &engine_core::args![this, true]);
     }
     e.set(this, TesObjectWeap::bIsLoopingReload, 0);
     if e.get(data, ObjWeap::cReloadAnim) >= 0x13 {
@@ -1383,7 +1383,7 @@ pub fn fn_005256b0(e: &mut Engine, this: Ptr<TesObjectWeap>) -> u32 {
 /// `TESObjectWEAP::GetFireNode` (Xbox PDB): the child of `root` named by
 /// [`fn_005256b0`], else the one named `"##ProjectileNode"`.
 pub fn tes_object_weap_get_fire_node(e: &mut Engine, this: Ptr<TesObjectWeap>, root: Ptr) -> Ptr {
-    let name = fn_005256b0(e, this);
+    let name = e.call(0x0052_56b0, &engine_core::args![this]).u32();
     let mut node = e.call(FIND_NODE_BY_NAME, &args![root, name]).ptr();
     if node.is_null() {
         node = e
@@ -1513,7 +1513,8 @@ pub fn fn_005257a0(e: &mut Engine, this: Ptr<TesObjectWeap>, result: Ptr, refere
             } else {
                 e.vcall(reference.addr(), REFERENCE_GET_3D_SLOT, &[]).u32()
             };
-            tes_object_weap_get_fire_node(e, this, Ptr::new(root)).addr()
+            e.call(0x0052_5700, &engine_core::args![this, Ptr::<()>::new(root)])
+                .u32()
         };
         if node != 0 {
             let translation = e.call(NODE_WORLD_TRANSLATION, &args![node]).u32();
@@ -1601,9 +1602,14 @@ pub fn tes_object_weap_get_num_projectiles(
     let mut count = e.get(weapon_data(this), ObjWeap::cNumProjectiles);
     if !skip_ammo && current_ammo(e, this, actor) != 0 {
         let ammo = current_ammo(e, this, actor);
-        if fn_00525be0(e, Ptr::new(ammo)) > 0 {
+        if e.call(0x0052_5be0, &engine_core::args![Ptr::<()>::new(ammo)])
+            .u8()
+            > 0
+        {
             let ammo = current_ammo(e, this, actor);
-            let per_ammo = fn_00525be0(e, Ptr::new(ammo));
+            let per_ammo = e
+                .call(0x0052_5be0, &engine_core::args![Ptr::<()>::new(ammo)])
+                .u8();
             let per_shot = e.call(0x0052_4b60, &args![this]).u8();
             count = (per_ammo as u32 * per_shot as u32) as u8;
         }
@@ -1966,7 +1972,7 @@ pub fn tes_object_weap_load(e: &mut Engine, this: Ptr<TesObjectWeap>, file: Ptr)
     if tes_object_weap_get_num_projectiles(e, this, false, true, Ptr::NULL) == 0
         && e.call(GET_PROJECTILE, &args![this, 0u32]).u32() != 0
     {
-        fn_00521580(e, this, 1);
+        e.call(0x0052_1580, &engine_core::args![this, 1u8]);
     }
     if e.get(data, ObjWeap::eType) as i32 >= 0xE {
         let form_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this));
@@ -2278,7 +2284,7 @@ pub fn tes_object_weap_expel_shell_casing(e: &mut Engine, this: Ptr<TesObjectWea
     if e.call(MODEL_HAS_FILE, &args![model]).u32() == 0 {
         return;
     }
-    if fn_00525420(e) != 0 {
+    if e.call(0x0052_5420, &[]).u8() != 0 {
         return;
     }
     let player: u32 = e.global(PLAYER_CHARACTER);
@@ -2304,7 +2310,7 @@ fn expel_from_node(e: &mut Engine, this: Ptr<TesObjectWeap>, actor: Ptr, node: u
     let player: u32 = e.global(PLAYER_CHARACTER);
     let mut near = true;
     let range: f32 = e.global(CASING_RANGE);
-    let camera = fn_00524c90(e);
+    let camera = e.call(0x0052_4c90, &[]).u32();
     let position = e.call(NODE_WORLD_TRANSLATION, &args![node]).u32();
     let [x, y, z] = vector_words(e, position);
     if !e
@@ -2313,7 +2319,7 @@ fn expel_from_node(e: &mut Engine, this: Ptr<TesObjectWeap>, actor: Ptr, node: u
     {
         near = false;
     }
-    let camera = fn_00524c90(e);
+    let camera = e.call(0x0052_4c90, &[]).u32();
     let camera_position = e.call(NODE_WORLD_TRANSLATION, &args![camera]).u32();
     let node_position = e.call(NODE_WORLD_TRANSLATION, &args![node]).u32();
     e.call(
@@ -2935,7 +2941,11 @@ fn fire_locate(e: &mut Engine, shot: &mut Fire) {
             e.vcall(shot.reference.addr(), REFERENCE_GET_3D_SLOT, &[])
                 .u32()
         };
-        tes_object_weap_get_fire_node(e, shot.this, Ptr::new(root)).addr()
+        e.call(
+            0x0052_5700,
+            &engine_core::args![shot.this, Ptr::<()>::new(root)],
+        )
+        .u32()
     };
     if shot.node != 0 {
         fire_from_node(e, shot);
@@ -2981,7 +2991,8 @@ fn fire_locate_held_weapon(e: &mut Engine, shot: &mut Fire) {
         store_vector(e, frame + FIRE_MUZZLE, words);
     }
     if shot.is_player {
-        fn_00524d70(e, Ptr::new(shot.player));
+        e.inline_helper()
+            .call(0x0052_4d70, &engine_core::args![shot.player]);
     }
 }
 
@@ -3015,7 +3026,7 @@ fn fire_from_node(e: &mut Engine, shot: &mut Fire) {
                     }
                 }
             }
-            let camera = fn_00524c90(e);
+            let camera = e.call(0x0052_4c90, &[]).u32();
             if aiming && camera != 0 {
                 if e.global::<u32>(SIGHT_OFFSET_GUARD) & 1 == 0 {
                     let guard: u32 = e.global(SIGHT_OFFSET_GUARD);
@@ -3028,19 +3039,32 @@ fn fire_from_node(e: &mut Engine, shot: &mut Fire) {
                     );
                 }
                 let transform = e.call(NODE_WORLD_ROTATION, &args![camera]).u32();
-                let moved = fn_00524c40(
-                    e,
-                    Ptr::new(transform),
-                    Ptr::new(frame + FIRE_SIGHT_POINT),
-                    SIGHT_OFFSET_VECTOR,
-                );
+                let moved = e
+                    .inline_helper()
+                    .call(
+                        0x0052_4c40,
+                        &engine_core::args![
+                            transform,
+                            frame + FIRE_SIGHT_POINT,
+                            SIGHT_OFFSET_VECTOR
+                        ],
+                    )
+                    .ptr::<()>();
                 let words = vector_words(e, moved.addr());
                 store_vector(e, frame + FIRE_MUZZLE, words);
             }
         }
     }
     let reference = shot.reference.addr();
-    if reference != 0 && reference == shot.player && fn_00524d10(e, Ptr::new(shot.player)) == 0 {
+    if reference != 0
+        && reference == shot.player
+        && e.call(
+            0x0052_4d10,
+            &engine_core::args![Ptr::<()>::new(shot.player)],
+        )
+        .u8()
+            == 0
+    {
         let angle = e
             .vcall(shot.player, ACTOR_GET_ANGLE_SLOT, &args![0u32])
             .f32();
@@ -3081,7 +3105,7 @@ fn fire_debug_cylinder(e: &mut Engine, shot: &Fire) {
     if parent == 0 {
         return;
     }
-    let name = fn_00524cb0(e);
+    let name = e.call(0x0052_4cb0, &[]).u32();
     let existing = e.vcall(parent, NODE_FIND_CHILD_SLOT, &args![name]).u32();
     e.call(NI_POINTER_CONSTRUCT, &args![pointer, existing]);
     if ni_pointer_get(e, pointer) == 0 {
@@ -3097,7 +3121,7 @@ fn fire_debug_cylinder(e: &mut Engine, shot: &Fire) {
             )
             .u32();
         e.call(NI_POINTER_ASSIGN, &args![pointer, cylinder]);
-        let name = fn_00524cb0(e);
+        let name = e.call(0x0052_4cb0, &[]).u32();
         let object = ni_pointer_get(e, pointer);
         e.call(OBJECT_SET_NAME, &args![object, name]);
         let angle: f32 = e.global(HALF_PI);
@@ -3146,8 +3170,14 @@ fn fire_base_spread(e: &mut Engine, shot: &Fire) -> f32 {
     {
         use_mod = true;
     }
-    let minimum = fn_00524b80(e, shot.this, use_mod);
-    let range = fn_00524be0(e, shot.this, use_mod);
+    let minimum = e
+        .inline_helper()
+        .call(0x0052_4b80, &args![shot.this, use_mod])
+        .f32();
+    let range = e
+        .inline_helper()
+        .call(0x0052_4be0, &args![shot.this, use_mod])
+        .f32();
     let radians: f64 = e.global(DEGREES_TO_RADIANS);
     let mut spread = ((range as f64 * stat as f64 + minimum as f64) * radians) as f32;
     if !shot.actor.is_null()
@@ -3252,11 +3282,13 @@ fn fire_debug_box(e: &mut Engine, shot: &Fire) {
     let frame = shot.frame;
     let pointer = frame + FIRE_DEBUG_POINTER;
     let word = e.call(ACTOR_WORD_40, &args![shot.actor]).u32();
-    let holder = fn_00524cf0(e, Ptr::new(word));
+    let holder = e
+        .call(0x0052_4cf0, &engine_core::args![Ptr::<()>::new(word)])
+        .u32();
     if holder == 0 {
         return;
     }
-    let name = fn_00524cc0(e);
+    let name = e.call(0x0052_4cc0, &[]).u32();
     let existing = e.vcall(holder, NODE_FIND_CHILD_SLOT, &args![name]).u32();
     e.call(NI_POINTER_CONSTRUCT, &args![pointer, existing]);
     if ni_pointer_get(e, pointer) != 0 {
@@ -3286,7 +3318,7 @@ fn fire_debug_box(e: &mut Engine, shot: &Fire) {
         )
         .u32();
     e.call(NI_POINTER_ASSIGN, &args![pointer, line]);
-    let name = fn_00524cc0(e);
+    let name = e.call(0x0052_4cc0, &[]).u32();
     let object = ni_pointer_get(e, pointer);
     e.call(OBJECT_SET_NAME, &args![object, name]);
     let object = ni_pointer_get(e, pointer);
@@ -3557,9 +3589,9 @@ fn fire_one_shot(
                 || e.mem.u8(vats_action + VATS_ACTION_AP_SHOTS) != 0)
             && vats_action_is_attack(e, vats_action)
             && !ap_shot
-            && (!fn_00524b40(e, shot.this)
+            && (!e.call(0x0052_4b40, &engine_core::args![shot.this]).bool()
                 || (e.call(VATS_GET_WORLDSPACE, &args![VATS_OBJECT]).u32() == 0
-                    && fn_00524b40(e, shot.this)))
+                    && e.call(0x0052_4b40, &engine_core::args![shot.this]).bool()))
         {
             e.call(VATS_RECORD_SHOT, &args![VATS_OBJECT, projectile]);
         }
@@ -3627,7 +3659,10 @@ fn fire_shots(e: &mut Engine, shot: &mut Fire, mut spread: f32, target: u32) {
         let data = e.call(PACKAGE_GET_USE_WEAPON_DATA, &args![package]).u32();
         if data != 0 {
             state.package_flag = e.call(USE_WEAPON_DATA_FLAG, &args![data]).bool();
-            state.use_weapon_flag = fn_00524cd0(e, Ptr::new(data)) != 0;
+            state.use_weapon_flag = e
+                .call(0x0052_4cd0, &engine_core::args![Ptr::<()>::new(data)])
+                .u8()
+                != 0;
         }
     }
     let vats_action = state.vats_action;
@@ -3750,11 +3785,33 @@ fn fire_after_shots(e: &mut Engine, shot: &mut Fire, fired: i32) {
                 )
                 .bool()
                 {
-                    let counter = fn_00524d50(e, Ptr::new(shot.player)) as i8 as i32;
-                    fn_00524d30(e, Ptr::new(shot.player), (counter + fired) as u8);
-                    if fn_00524d50(e, Ptr::new(shot.player)) as i8 as i32 >= 4 {
-                        let counter = fn_00524d50(e, Ptr::new(shot.player)) as i8 as i32;
-                        fn_00524d30(e, Ptr::new(shot.player), (counter - 4) as u8);
+                    let counter = e
+                        .call(
+                            0x0052_4d50,
+                            &engine_core::args![Ptr::<()>::new(shot.player)],
+                        )
+                        .u8() as i8 as i32;
+                    e.call(
+                        0x0052_4d30,
+                        &engine_core::args![Ptr::<()>::new(shot.player), (counter + fired) as u8],
+                    );
+                    if e.call(
+                        0x0052_4d50,
+                        &engine_core::args![Ptr::<()>::new(shot.player)],
+                    )
+                    .u8() as i8 as i32
+                        >= 4
+                    {
+                        let counter = e
+                            .call(
+                                0x0052_4d50,
+                                &engine_core::args![Ptr::<()>::new(shot.player)],
+                            )
+                            .u8() as i8 as i32;
+                        e.call(
+                            0x0052_4d30,
+                            &engine_core::args![Ptr::<()>::new(shot.player), (counter - 4) as u8],
+                        );
                         adjust = 1;
                     }
                 }
@@ -3810,7 +3867,7 @@ fn fire_after_shots(e: &mut Engine, shot: &mut Fire, fired: i32) {
             &args![item, value, 0u32],
         );
     }
-    if fn_00524b40(e, shot.this) {
+    if e.call(0x0052_4b40, &engine_core::args![shot.this]).bool() {
         tes_object_weap_expel_shell_casing(e, shot.this, shot.reference);
     }
     e.call(NI_POINTER_DESTRUCT, &args![frame + FIRE_SHOT_POINTER]);

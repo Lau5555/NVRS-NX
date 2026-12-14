@@ -61,30 +61,16 @@ const PROCEDURE_COUNTS: u32 = 0x011a_3fbc;
 /// The package type names, one string pointer per type.
 const PACKAGE_TYPE_NAMES: u32 = 0x0119_bcb0;
 
-/// `Calendar::GetHour` (a float in ST0).
-const CALENDAR_GET_HOUR: u32 = 0x0086_7da0;
 /// `ActorPackageData::CreateActorPackageData` (`cdecl`, the package type).
 const CREATE_ACTOR_PACKAGE_DATA: u32 = 0x008c_6ca0;
 /// `TESPackage::CalculateProcedureType` (`thiscall`, one word).
 const CALCULATE_PROCEDURE_TYPE: u32 = 0x0067_77b0;
 /// The save/load game's `SaveNumericID`, byte writer, `LoadNumericID` (a byte answer) and byte
 /// reader (`thiscall`, an address and a size).
-const SAVE_NUMERIC_ID: u32 = 0x0085_7a10;
-const WRITE_BYTES: u32 = 0x0085_79b0;
-const LOAD_NUMERIC_ID: u32 = 0x0085_7aa0;
-const READ_BYTES: u32 = 0x0085_79e0;
-/// The save buffer's byte writer (`thiscall`, an address, a size and a word).
-const BUFFER_WRITE: u32 = 0x0086_5e50;
-/// The load buffer's `LoadFormID_ov2` (`thiscall`, the id's address; a byte answer) and byte reader
-/// (`thiscall`, an address and a size).
-const LOAD_FORM_ID: u32 = 0x0086_48e0;
-const BUFFER_READ: u32 = 0x0086_4980;
 /// `BGSSaveLoadGame::AddChangedFormID` (`thiscall`, two ids) and the changed id's lookup
 /// (`thiscall`, one id).
 const ADD_CHANGED_FORM_ID: u32 = 0x0084_aa30;
-const CHANGED_FORM_LOOKUP: u32 = 0x0084_aa90;
 /// `__RTDynamicCast` (`cdecl`, five words) from `TESForm` to `TESPackage` or `TESObjectREFR`.
-const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const TYPE_TES_FORM: u32 = 0x0118_3028;
 const TYPE_TES_PACKAGE: u32 = 0x0118_46a0;
 const TYPE_TES_OBJECT_REFR: u32 = 0x0118_41cc;
@@ -100,7 +86,7 @@ const FORMAT_NO_PACKAGE: u32 = 0x0108_54b0;
 const FORMAT_TYPE_CHANGED: u32 = 0x0108_5500;
 
 #[inline]
-fn word(e: &Engine, this: Ptr, offset: u32) -> u32 {
+pub(super) fn word(e: &Engine, this: Ptr, offset: u32) -> u32 {
     e.mem.u32(this.addr().wrapping_add(offset))
 }
 
@@ -110,7 +96,7 @@ fn set_word(e: &mut Engine, this: Ptr, offset: u32, value: u32) {
 }
 
 #[inline]
-fn field(this: Ptr, offset: u32) -> u32 {
+pub(super) fn field(this: Ptr, offset: u32) -> u32 {
     this.addr().wrapping_add(offset)
 }
 
@@ -122,7 +108,7 @@ fn empty_start_time(e: &Engine) -> u32 {
 
 /// A package's procedure type (`0041ca90`, the AI queries family's).
 #[inline]
-fn package_type(e: &mut Engine, package: u32) -> i32 {
+pub(super) fn package_type(e: &mut Engine, package: u32) -> i32 {
     typed_call!(
         ai_queries::FAMILY,
         0x0041_ca90,
@@ -165,21 +151,21 @@ fn clamp_procedure_index(e: &mut Engine, this: Ptr) {
 
 /// The form for `id` (`004839c0`, the forms family's) cast to `target` (`__RTDynamicCast`
 /// from `TESForm`).
-fn cast_form(e: &mut Engine, id: u32, target: u32) -> u32 {
+pub(super) fn cast_form(e: &mut Engine, id: u32, target: u32) -> u32 {
     let form = typed_call!(
         forms::FAMILY,
         0x0048_39c0,
         forms::tesform::form_by_id(e, id)
     );
-    e.call(
-        RT_DYNAMIC_CAST,
-        &args![form, 0u32, TYPE_TES_FORM, target, 0u32],
+    typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_43fb,
+        crate::crt::rtti::rt_dyn_cast(e, form, 0u32, TYPE_TES_FORM, target, 0u32)
     )
-    .u32()
 }
 
 /// [`cast_form`], or null for id 0.
-fn cast_id(e: &mut Engine, id: u32, target: u32) -> u32 {
+pub(super) fn cast_id(e: &mut Engine, id: u32, target: u32) -> u32 {
     if id == 0 {
         0
     } else {
@@ -297,7 +283,11 @@ pub fn init_from_package(e: &mut Engine, this: Ptr, package: Ptr, target: u32) {
         return;
     }
     typed_call!(FAMILY, 0x008c_6100, inc_ref_count(e, package));
-    let hour = e.call(CALENDAR_GET_HOUR, &args![CALENDAR]).f64();
+    let hour = f64::from(typed_call!(
+        crate::save::FAMILY,
+        0x0086_7da0,
+        crate::save::calendar::calendar_get_hour(e, crate::word_as(CALENDAR))
+    ));
     set_word(e, this, START_TIME, x87_store32(hour));
     set_word(e, this, PACKAGE, package.addr());
     let kind = package_type(e, package.addr());
@@ -360,19 +350,40 @@ pub fn save(e: &mut Engine, this: Ptr, _word: u32) {
         let id = if package != 0 { form_id(e, package) } else { 0 };
         e.mem.set_u32(id_at, id);
         let save_load = save_load_game(e);
-        e.call(SAVE_NUMERIC_ID, &args![save_load, id_at, 4u32]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0085_7a10,
+            crate::forms::record_streams::tes_save_load_game_save_numeric_id(
+                e,
+                crate::word_as(save_load),
+                crate::word_as(id_at),
+                crate::word_as(4u32)
+            )
+        );
         if e.mem.u32(id_at) != 0 {
             let save_load = save_load_game(e);
-            e.call(
-                WRITE_BYTES,
-                &args![save_load, field(this, PROCEDURE_INDEX), 4u32],
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79b0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy(
+                    e,
+                    crate::word_as(save_load),
+                    crate::word_as(field(this, PROCEDURE_INDEX)),
+                    4u32
+                )
             );
         }
     });
     let save_load = save_load_game(e);
-    e.call(
-        WRITE_BYTES,
-        &args![save_load, field(this, START_TIME), 4u32],
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0085_79b0,
+        crate::forms::operations::tessaveloadgame_invoke_memcpy(
+            e,
+            crate::word_as(save_load),
+            crate::word_as(field(this, START_TIME)),
+            4u32
+        )
     );
 }
 
@@ -394,7 +405,16 @@ pub fn load_game(e: &mut Engine, this: Ptr, _word: u32, _unused: u32) {
     e.with_stack(8, |e, locals| {
         let id_at = locals.addr();
         let save_load = save_load_game(e);
-        let answer = e.call(LOAD_NUMERIC_ID, &args![save_load, id_at, 4u32]).u8();
+        let answer = u8::from(engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0085_7aa0,
+            crate::forms::actor_forms::tes_save_load_game_load_numeric_id(
+                e,
+                crate::word_as(save_load),
+                crate::word_as(id_at),
+                crate::word_as(4u32)
+            )
+        ));
         typed_call!(FAMILY, 0x008c_5ef0, clear(e, this));
         let id = e.mem.u32(id_at);
         let failed = if id != 0 {
@@ -411,9 +431,15 @@ pub fn load_game(e: &mut Engine, this: Ptr, _word: u32, _unused: u32) {
                 e.call(CALCULATE_PROCEDURE_TYPE, &args![package, target]);
             }
             let save_load = save_load_game(e);
-            e.call(
-                READ_BYTES,
-                &args![save_load, field(this, PROCEDURE_INDEX), 4u32],
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79e0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+                    e,
+                    crate::word_as(save_load),
+                    crate::word_as(field(this, PROCEDURE_INDEX)),
+                    4u32
+                )
             );
             failed
         } else if answer != 0 {
@@ -435,7 +461,16 @@ pub fn load_game(e: &mut Engine, this: Ptr, _word: u32, _unused: u32) {
         }
     });
     let save_load = save_load_game(e);
-    e.call(READ_BYTES, &args![save_load, field(this, START_TIME), 4u32]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0085_79e0,
+        crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+            e,
+            crate::word_as(save_load),
+            crate::word_as(field(this, START_TIME)),
+            4u32
+        )
+    );
 }
 
 // Typed from 008c64d0
@@ -488,7 +523,17 @@ pub fn save_game(e: &mut Engine, this: Ptr, buffer: Ptr) {
             if !e.vcall(package, 0x15c, &args![version]).bool() {
                 e.mem.set_u8(package_type_at, 0xff);
             }
-            e.call(BUFFER_WRITE, &args![buffer, package_type_at, 1u32, 0u32]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0086_5e50,
+                crate::save::savegame_buffer::save_bytes(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(package_type_at),
+                    1u32,
+                    0u32
+                )
+            );
             if e.mem.u8(package_type_at) != 0xff {
                 let package = word(e, this, PACKAGE);
                 e.vcall(package, 0x54, &args![buffer]);
@@ -501,16 +546,33 @@ pub fn save_game(e: &mut Engine, this: Ptr, buffer: Ptr) {
             0xff
         };
         e.mem.set_u8(data_type_at, kind);
-        e.call(BUFFER_WRITE, &args![buffer, data_type_at, 1u32, 0u32]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5e50,
+            crate::save::savegame_buffer::save_bytes(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(data_type_at),
+                1u32,
+                0u32
+            )
+        );
         if e.mem.u8(data_type_at) != 0xff {
             let data = word(e, this, DATA);
             e.vcall(data, 0xc, &args![buffer]);
         }
     });
     for offset in [PROCEDURE_INDEX, START_TIME, FLAGS] {
-        e.call(
-            BUFFER_WRITE,
-            &args![buffer, field(this, offset), 4u32, 0u32],
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5e50,
+            crate::save::savegame_buffer::save_bytes(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(field(this, offset)),
+                4u32,
+                0u32
+            )
         );
     }
     let target = word(e, this, TARGET);
@@ -533,7 +595,15 @@ pub fn load_game_buffer(e: &mut Engine, this: Ptr, buffer: Ptr) {
         let kind_at = locals.addr() + 4;
         let data_kind_at = locals.addr() + 5;
         e.mem.set_u32(id_at, 0);
-        let answer = e.call(LOAD_FORM_ID, &args![buffer, id_at]).u8();
+        let answer = u8::from(typed_call!(
+            crate::save::FAMILY,
+            0x0086_48e0,
+            crate::save::load_game_buffer::load_form_id_into(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(id_at)
+            )
+        ));
         let id = e.mem.u32(id_at);
         if id == 0 && answer == 0 {
             return;
@@ -541,7 +611,16 @@ pub fn load_game_buffer(e: &mut Engine, this: Ptr, buffer: Ptr) {
         let mut marked = false;
         if is_created_id(id) {
             e.mem.set_u8(kind_at, 0);
-            e.call(BUFFER_READ, &args![buffer, kind_at, 1u32]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0086_4980,
+                crate::save::load_game_buffer::load_raw(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(kind_at),
+                    1u32
+                )
+            );
             let kind = e.mem.i8(kind_at);
             if kind != -1 {
                 let package = typed_call!(
@@ -566,7 +645,16 @@ pub fn load_game_buffer(e: &mut Engine, this: Ptr, buffer: Ptr) {
             set_word(e, this, PACKAGE, package);
         }
         e.mem.set_u8(data_kind_at, 0xff);
-        e.call(BUFFER_READ, &args![buffer, data_kind_at, 1u32]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_4980,
+            crate::save::load_game_buffer::load_raw(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(data_kind_at),
+                1u32
+            )
+        );
         let data_kind = e.mem.i8(data_kind_at);
         if data_kind != -1 {
             let data = e
@@ -580,9 +668,26 @@ pub fn load_game_buffer(e: &mut Engine, this: Ptr, buffer: Ptr) {
             set_word(e, this, DATA, 0);
         }
         for offset in [PROCEDURE_INDEX, START_TIME, FLAGS] {
-            e.call(BUFFER_READ, &args![buffer, field(this, offset), 4u32]);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0086_4980,
+                crate::save::load_game_buffer::load_raw(
+                    e,
+                    crate::word_as(buffer),
+                    crate::word_as(field(this, offset)),
+                    4u32
+                )
+            );
         }
-        e.call(LOAD_FORM_ID, &args![buffer, field(this, TARGET)]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_48e0,
+            crate::save::load_game_buffer::load_form_id_into(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(field(this, TARGET))
+            )
+        );
         if marked {
             typed_call!(FAMILY, 0x008c_6920, set_flag(e, this, 0, 1));
         }
@@ -617,7 +722,11 @@ pub fn init_load_game_buffer(e: &mut Engine, this: Ptr, buffer: Ptr) {
     if word(e, this, FLAGS) & 1 != 0 {
         let changed = e.mem.u32(CHANGED_FORMS);
         let package = word(e, this, PACKAGE);
-        let id = e.call(CHANGED_FORM_LOOKUP, &args![changed, package]).u32();
+        let id = typed_call!(
+            crate::save::FAMILY,
+            0x0084_aa90,
+            crate::save::game::fn_0084aa90(e, crate::word_as(changed), crate::word_as(package))
+        );
         let package = cast_id(e, id, TYPE_TES_PACKAGE);
         set_word(e, this, PACKAGE, package);
     } else {

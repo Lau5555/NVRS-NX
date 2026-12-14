@@ -31,7 +31,6 @@ const LOCALS_ACTIONS: u32 = 8;
 const MANAGER: u32 = 0x011c_aed0;
 const MANAGER_CONSTRUCTED: u32 = 0x011c_aed8;
 const RUN_DEPTH: u32 = 0x011c_aedc;
-const MANAGER_CONSTRUCT: u32 = 0x0096_a2d0;
 const AT_EXIT: u32 = 0x00ec_658f;
 const MANAGER_DESTRUCT: u32 = 0x00fc_b1f0;
 const RUNNER_SIZE: u32 = 0xa4;
@@ -46,20 +45,16 @@ const FILL: u32 = 0x0040_3d30;
 const ELAPSED_TIME_OBJECT: u32 = 0x011f_6394;
 const QUEST_DELAY_ACCESSOR: u32 = 0x0040_3e20;
 const QUEST_DELAY_SETTING: u32 = 0x011c_ac68;
-const QUEST_DELAY_OF: u32 = 0x0079_2760;
-const SCRIPT_REF_OBJECT_LIST: u32 = 0x005d_43c0;
 const TLS_LAST_REF_SCRIPT: u32 = 0x288;
 /// `SetVariable`'s reports: the log, the save game, its loading test and the form being loaded,
 /// the form lookup, the cast and the names.
 const SCRIPT_LOG: u32 = 0x005b_5e40;
 const SAVE_LOAD_GAME: u32 = 0x011d_e45c;
 const IS_LOADING_STUB: u32 = 0x0047_c850;
-const LOADING_FORM_HEADER: u32 = 0x004f_d3c0;
 const LOOKUP_FORM_BY_ID: u32 = 0x0048_39c0;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const RTTI_FORM: u32 = 0x0118_3028;
 const RTTI_REFERENCE: u32 = 0x0118_41cc;
-const FULL_NAME_OF_FORM: u32 = 0x0048_2720;
 const FULL_NAME_OF_REFERENCE: u32 = 0x0055_d520;
 const FORMAT_SET_VARIABLE_NO_SCRIPT: u32 = 0x0103_6e2c;
 const FORMAT_SET_VARIABLE_FORM: u32 = 0x0103_6e68;
@@ -68,18 +63,18 @@ const FORMAT_SET_VARIABLE_REF: u32 = 0x0103_6fa0;
 const FORMAT_SET_VARIABLE_IN_SCRIPT: u32 = 0x0103_7040;
 
 #[inline]
-fn list_item(e: &mut Engine, node: u32) -> u32 {
+pub(crate) fn list_item(e: &mut Engine, node: u32) -> u32 {
     let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
     e.mem.u32(slot)
 }
 
 #[inline]
-fn list_next(e: &mut Engine, node: u32) -> u32 {
+pub(crate) fn list_next(e: &mut Engine, node: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node))
 }
 
 #[inline]
-fn list_is_empty(e: &mut Engine, node: u32) -> bool {
+pub(crate) fn list_is_empty(e: &mut Engine, node: u32) -> bool {
     typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node))
 }
 
@@ -104,7 +99,7 @@ pub fn float_at_c(e: &mut Engine, this: Ptr) -> f64 {
 /// The FLD/FSTP double store of `SetVariable`: quiets a signalling NaN, keeping its sign and
 /// payload (masked x87 exceptions).
 #[inline]
-fn quiet_double(value: f64) -> f64 {
+pub(super) fn quiet_double(value: f64) -> f64 {
     let bits = value.to_bits();
     let nan =
         bits & 0x7ff0_0000_0000_0000 == 0x7ff0_0000_0000_0000 && bits & 0x000f_ffff_ffff_ffff != 0;
@@ -202,9 +197,19 @@ pub fn script_run(
             .u32();
         if e.mem.f32(setting) > 0.0 {
             let owner = e.mem.u32(me + OWNER_QUEST);
-            if owner != 0 && e.call(QUEST_DELAY_OF, &args![owner]).f64() > 0.0 {
+            if owner != 0
+                && typed_call!(
+                    crate::interface::FAMILY,
+                    0x0079_2760,
+                    crate::interface::control::lovetestermenu_run(e, crate::word_as(owner))
+                ) > 0.0
+            {
                 let owner = e.mem.u32(me + OWNER_QUEST);
-                let quest_delay = e.call(QUEST_DELAY_OF, &args![owner]).f64();
+                let quest_delay = typed_call!(
+                    crate::interface::FAMILY,
+                    0x0079_2760,
+                    crate::interface::control::lovetestermenu_run(e, crate::word_as(owner))
+                );
                 let delay = f64::from(e.mem.f32(me + QUEST_DELAY));
                 e.mem
                     .set_f32(me + QUEST_DELAY, to_float(quest_delay + delay));
@@ -270,7 +275,11 @@ pub fn manager_instance(e: &mut Engine) -> Ptr {
     let flags = e.mem.u32(MANAGER_CONSTRUCTED);
     if flags & 1 == 0 {
         e.mem.set_u32(MANAGER_CONSTRUCTED, flags | 1);
-        e.call(MANAGER_CONSTRUCT, &args![MANAGER]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0096_a2d0,
+            crate::ai::playercharacter_p4::fn_0096a2d0(e, crate::word_as(MANAGER))
+        );
         e.call(AT_EXIT, &args![MANAGER_DESTRUCT]);
     }
     Ptr::new(MANAGER)
@@ -415,7 +424,11 @@ pub fn forget_referenced_objects(e: &mut Engine, this: Ptr) {
     if e.mem.u32(tls + TLS_LAST_REF_SCRIPT) == this.addr() {
         e.mem.set_u32(tls + TLS_LAST_REF_SCRIPT, 0);
     }
-    let mut node = e.call(SCRIPT_REF_OBJECT_LIST, &args![this]).u32();
+    let mut node = typed_call!(
+        crate::scripts::FAMILY,
+        0x005d_43c0,
+        crate::scripts::fields::tesscriptfunctions_member_address_at_44(e, crate::word_as(this))
+    );
     while node != 0 && !list_is_empty(e, node) {
         let object = list_item(e, node);
         if object != 0 && e.mem.u32(object + 0xc) != 0 {
@@ -464,7 +477,11 @@ pub fn set_variable(e: &mut Engine, this: Ptr, id: u32, value: f64) {
     }
     let save_load = e.mem.u32(SAVE_LOAD_GAME);
     if e.call(IS_LOADING_STUB, &args![save_load]).bool() {
-        let header = e.call(LOADING_FORM_HEADER, &args![save_load]).u32();
+        let header = typed_call!(
+            crate::forms::FAMILY,
+            0x004f_d3c0,
+            crate::forms::fields::read_u32_at_84(e, crate::word_as(save_load))
+        );
         if header != 0 {
             let header_id = e.mem.u32(header);
             let form = e.call(LOOKUP_FORM_BY_ID, &args![header_id]).u32();
@@ -477,9 +494,18 @@ pub fn set_variable(e: &mut Engine, this: Ptr, id: u32, value: f64) {
             let name = if reference != 0 {
                 e.call(FULL_NAME_OF_REFERENCE, &args![reference]).u32()
             } else {
-                e.call(FULL_NAME_OF_FORM, &args![form]).u32()
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0048_2720,
+                    crate::forms::methods::tes_full_name_get_full_name(e, crate::word_as(form))
+                )
+                .addr()
             };
-            let file_name = e.mem.u32(save_load + 0x1c4);
+            let file_name = typed_call!(
+                super::FAMILY,
+                0x005a_9460,
+                super::tesscript::fn_005a9460(e, Ptr::new(save_load))
+            );
             if form != 0 && name != 0 {
                 let format = if reference != 0 {
                     FORMAT_SET_VARIABLE_REF

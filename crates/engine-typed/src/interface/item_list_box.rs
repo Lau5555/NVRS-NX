@@ -85,10 +85,6 @@ const TILE_GET_MENU: u32 = 0x00a0_3c90;
 const RENDER_TEMPLATE: u32 = 0x00a1_ddb0;
 /// The allocator (cdecl: size).
 const ALLOCATE: u32 = 0x0040_1000;
-/// The list's insert after a node (thiscall: item, node) and append of the word at an address
-/// (thiscall: address).
-const LIST_INSERT_AFTER: u32 = 0x007a_7eb0;
-const LIST_APPEND: u32 = 0x0090_5820;
 /// The local list's append of the word at an address, its remove-all and destructor (thiscall).
 const LOCAL_APPEND: u32 = 0x005a_e3d0;
 /// `InterfaceManager::SetCurrentFocusTarget` (thiscall: tile, trait, 1).
@@ -104,11 +100,7 @@ const INVENTORY_WALK: u32 = 0x0057_5510;
 const NEXT_ITEM: u32 = 0x004c_a330;
 const ITERATOR_DELETE: u32 = 0x004b_f630;
 const ITEM_HAS_MODS: u32 = 0x004b_d820;
-const ITEM_CONSTRUCT: u32 = 0x0076_b630;
-const ITEM_COPY: u32 = 0x004b_c810;
 const STRING_LENGTH: u32 = 0x0044_a670;
-const STRING_COPY: u32 = 0x0040_6d30;
-const STRING_APPEND: u32 = 0x0040_6d50;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const MODDED_SUFFIX: u32 = 0x0103_45e8;
 /// The cast's source (`TESForm`) and targets (`TESFullName`, `TESHealthForm`) type descriptors.
@@ -118,13 +110,9 @@ const CAST_HEALTH_FORM: u32 = 0x0118_6c3c;
 /// The list box's `RemoveAll` slot, a health form's health slot.
 const REMOVE_ALL_SLOT: u32 = 0x1c;
 const HEALTH_SLOT: u32 = 0x10;
-/// The sorts' callees: `ItemChange::GetFullName` (thiscall) and the names' compare (cdecl).
-const ITEM_FULL_NAME: u32 = 0x004b_e2d0;
-const COMPARE_NAMES: u32 = 0x0046_9880;
 /// The word setting's vtable and the collection the interface settings are added to (`004de490`,
 /// its add the vtable's `+4`).
 const SETTING_VTABLE: u32 = 0x0102_2738;
-const SETTING_COLLECTION: u32 = 0x004d_e490;
 const COLLECTION_ADD_SLOT: u32 = 4;
 /// The `BSSimpleArray<Tile *>` vtable (RTTI).
 const TILE_ARRAY_VTABLE: u32 = 0x0106_f798;
@@ -259,7 +247,16 @@ pub fn list_box_add_item(
     let list = at.wrapping_add(4);
     if after != 0 {
         let item = allocate_item(e, tile, data);
-        e.call(LIST_INSERT_AFTER, &args![list, item, after]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x007a_7eb0,
+            crate::magic::active_effect::bs_simple_list_active_effect_insert(
+                e,
+                crate::word_as(list),
+                crate::word_as(item),
+                crate::word_as(after)
+            )
+        );
         if flag(e, this, 0) {
             typed_call!(super::FAMILY, 0x0071_a670, list_box_synchronize(e, this));
         }
@@ -267,7 +264,15 @@ pub fn list_box_add_item(
         let item = allocate_item(e, tile, data);
         e.with_stack(4, |e, slot| {
             e.mem.set_u32(slot.addr(), item);
-            e.call(LIST_APPEND, &args![list, slot]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0090_5820,
+                crate::ai::actor_state::highprocess_update_operator_new(
+                    e,
+                    crate::word_as(list),
+                    crate::word_as(slot)
+                )
+            );
         });
         if flag(e, this, 0) {
             e.call(INIT_TILE_POSITION, &args![this, tile]);
@@ -665,7 +670,12 @@ pub fn fn_00719c00(e: &mut Engine, this: Ptr, name: u32, value: u32) -> Ptr {
     e.mem.set_u32(at.wrapping_add(8), name);
     e.mem.set_u32(at.wrapping_add(4), value);
     e.mem.set_u32(at, SETTING_VTABLE);
-    let collection = e.call(SETTING_COLLECTION, &[]).u32();
+    let collection = typed_call!(
+        crate::forms::FAMILY,
+        0x004d_e490,
+        crate::forms::operations::ini_pref_setting_collection_read_global(e)
+    )
+    .addr();
     e.vcall(collection, COLLECTION_ADD_SLOT, &args![this]);
     this
 }
@@ -784,16 +794,28 @@ pub fn fn_00719ef0(
                         let characters = name_characters(e, name);
                         let length = e.call(STRING_LENGTH, &args![characters]).u32();
                         let characters = name_characters(e, name);
-                        e.call(
-                            STRING_COPY,
-                            &args![buffer, length.wrapping_add(1), characters],
+                        typed_call!(
+                            crate::crt::FAMILY,
+                            0x0040_6d30,
+                            crate::crt::game_wrappers::strcpy_s(
+                                e,
+                                Ptr::new(buffer),
+                                length.wrapping_add(1),
+                                Ptr::new(characters)
+                            )
                         );
                         length
                     };
                     if e.call(ITEM_HAS_MODS, &args![item]).u8() != 0 {
-                        e.call(
-                            STRING_APPEND,
-                            &args![buffer, length.wrapping_add(2), MODDED_SUFFIX],
+                        typed_call!(
+                            crate::crt::FAMILY,
+                            0x0040_6d50,
+                            crate::crt::game_wrappers::strcat_s(
+                                e,
+                                Ptr::new(buffer),
+                                length.wrapping_add(2),
+                                Ptr::new(MODDED_SUFFIX)
+                            )
                         );
                     }
                     if split != 0 {
@@ -802,9 +824,25 @@ pub fn fn_00719ef0(
                             let copy = if block == 0 {
                                 0
                             } else {
-                                e.call(ITEM_CONSTRUCT, &args![block]).u32()
+                                typed_call!(
+                                    crate::forms::FAMILY,
+                                    0x0076_b630,
+                                    crate::forms::lifecycle::item_change_item_change_ov3(
+                                        e,
+                                        crate::word_as(block)
+                                    )
+                                )
+                                .addr()
                             };
-                            e.call(ITEM_COPY, &args![copy, item]);
+                            engine_core::typed_call!(
+                                crate::forms::FAMILY,
+                                0x004b_c810,
+                                crate::forms::inventory_stacks::share_extra_lists(
+                                    e,
+                                    crate::word_as(copy),
+                                    crate::word_as(item)
+                                )
+                            );
                             item = copy;
                             e.mem.set_u32(item.wrapping_add(ITEM_COUNT), 1);
                         } else if count > 1 {
@@ -842,9 +880,25 @@ pub fn fn_00719ef0(
 /// A sort's comparison (cdecl, two items): the names' compare (`00469880`) of the two items' full
 /// names (`ItemChange::GetFullName`, the second item's asked first).
 pub fn fn_00719c80(e: &mut Engine, first: u32, second: u32) -> i32 {
-    let second_name = e.call(ITEM_FULL_NAME, &args![second]).u32();
-    let first_name = e.call(ITEM_FULL_NAME, &args![first]).u32();
-    e.call(COMPARE_NAMES, &args![first_name, second_name]).i32()
+    let second_name = typed_call!(
+        crate::forms::FAMILY,
+        0x004b_e2d0,
+        crate::forms::operations::item_change_get_full_name(e, crate::word_as(second))
+    );
+    let first_name = typed_call!(
+        crate::forms::FAMILY,
+        0x004b_e2d0,
+        crate::forms::operations::item_change_get_full_name(e, crate::word_as(first))
+    );
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0046_9880,
+        crate::dispatch::forward::tesdatahandler_forward_mbscmp(
+            e,
+            crate::word_as(first_name),
+            crate::word_as(second_name)
+        )
+    )
 }
 
 // Typed from 00719ca0

@@ -37,34 +37,17 @@ const POINT_ARRAY_VTABLE: u32 = 0x0101_e114;
 /// elements (`cdecl`), and `NiTMallocInterface`'s release (`cdecl(block)`).
 const MALLOC_ALLOCATE: u32 = 0x0096_afc0;
 const NEW_ALLOCATE: u32 = 0x005e_0ba0;
-const MALLOC_DEALLOCATE: u32 = 0x004e_de70;
-/// `NiTLargeArray::SetAtGrow` (`thiscall(index, item address)`).
-const LARGE_ARRAY_SET_AT_GROW: u32 = 0x0086_4240;
 /// The large array of words: its block (+4), its size (+0xc) and its count of non-null words
 /// (+0x10).
 const WORDS_BLOCK: u32 = 0x4;
 const WORDS_SIZE: u32 = 0xc;
 const WORDS_COUNT: u32 = 0x10;
-/// The list's head insert (`thiscall(node)`).
-const ADD_NODE_HEAD: u32 = 0x0049_fa20;
 /// The list's node allocator, at +8 of the list.
 const NODE_ALLOCATOR: u32 = 8;
 /// The node's value.
 const NODE_VALUE: u32 = 8;
-/// The destructor bodies `00470350`, `004703b0` and `00470410` run: the data handler's interior
-/// cell array (over `0046ffd0`), its addon node array (over `00470070`) and the form array over
-/// `00470110`.
-const CELL_PRIMITIVE_ARRAY_DESTRUCT: u32 = 0x0045_d930;
-const ADDON_NODE_PRIMITIVE_ARRAY_DESTRUCT: u32 = 0x0045_d950;
-const FORM_LARGE_PRIMITIVE_ARRAY_DESTRUCT: u32 = 0x0046_4f40;
-/// `BSSimpleArray`'s set-up (`thiscall(this, 0, 0)`).
-const SIMPLE_ARRAY_SET_UP: u32 = 0x0049_f990;
 /// The character proxy's lock, an empty body in this build (`thiscall(this)`).
 const PROXY_LOCK: u32 = 0x00a2_9680;
-/// A list's item count, 0 for a null list (`cdecl(list)`).
-const LIST_COUNT_OR_ZERO: u32 = 0x004a_3a40;
-/// `NiTArray::SetSize` by its use (`thiscall(size)`).
-const SET_SIZE: u32 = 0x0060_bef0;
 /// `SetAt`'s function-local empty `NiPointer`, its guard word (bit 0: made) and the empty
 /// pointer's destructor that `_atexit` gets.
 const EMPTY_ELEMENT: u32 = 0x011c_5f38;
@@ -115,7 +98,11 @@ fn construct_array(
 fn release_block(e: &mut Engine, this: Ptr, vtable: u32) {
     e.mem.set_u32(this.addr(), vtable);
     let block = e.mem.u32(this.addr() + 4);
-    e.call(MALLOC_DEALLOCATE, &args![block]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x004e_de70,
+        crate::dispatch::forward::forward_free(e, crate::word_as(block))
+    );
 }
 
 // Typed from 0046ffb0
@@ -186,7 +173,14 @@ pub fn cell_array_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Typed from 00470350
 /// Scalar deleting destructor (`thiscall(flags)`, `RET 4`) over `0045d930`.
 pub fn cell_primitive_array_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(CELL_PRIMITIVE_ARRAY_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0045_d930,
+        crate::dispatch::forward::ni_t_primitive_array_forward_cell_array_destruct(
+            e,
+            crate::word_as(this)
+        )
+    );
     delete_if_flagged(e, this, flags)
 }
 
@@ -200,7 +194,14 @@ pub fn addon_node_array_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Typed from 004703b0
 /// Scalar deleting destructor (`thiscall(flags)`, `RET 4`) over `0045d950`.
 pub fn addon_node_primitive_array_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(ADDON_NODE_PRIMITIVE_ARRAY_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0045_d950,
+        crate::dispatch::forward::tesdatahandler_forward_addon_node_array_destruct(
+            e,
+            crate::word_as(this)
+        )
+    );
     delete_if_flagged(e, this, flags)
 }
 
@@ -214,7 +215,11 @@ pub fn form_large_array_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Typed from 00470410
 /// Scalar deleting destructor (`thiscall(flags)`, `RET 4`) over `00464f40`.
 pub fn form_large_primitive_array_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(FORM_LARGE_PRIMITIVE_ARRAY_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0046_4f40,
+        crate::forms::lifecycle::tesdatahandler_invoke_step_470110(e, crate::word_as(this))
+    );
     delete_if_flagged(e, this, flags)
 }
 
@@ -313,8 +318,16 @@ pub fn words_add(e: &mut Engine, this: Ptr, item: Ptr) -> u32 {
         index += 1;
     }
     let size = e.mem.u32(at + WORDS_SIZE);
-    e.call(LARGE_ARRAY_SET_AT_GROW, &args![this, size, item])
-        .u32()
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0086_4240,
+        crate::dispatch::operations::set_at_grow_query_array_set_at(
+            e,
+            crate::word_as(this),
+            crate::word_as(size),
+            crate::word_as(item)
+        )
+    )
 }
 
 // Typed from 00486b80
@@ -359,7 +372,15 @@ pub fn list_add_head(e: &mut Engine, this: Ptr, item: Ptr) {
     let node = typed_call!(FAMILY, 0x0047_05c0, list_new_node(e, this));
     let value = e.mem.u32(item.addr());
     e.mem.set_u32(node.wrapping_add(NODE_VALUE), value);
-    e.call(ADD_NODE_HEAD, &args![this, node]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0049_fa20,
+        crate::forms::inventory_updates::initialize_offset(
+            e,
+            crate::word_as(this),
+            crate::word_as(node)
+        )
+    );
 }
 
 // Typed from 0049f1c0
@@ -367,7 +388,11 @@ pub fn list_add_head(e: &mut Engine, this: Ptr, item: Ptr) {
 /// buffer (`0049f990`).
 pub fn point_array_new(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), POINT_ARRAY_VTABLE);
-    e.call(SIMPLE_ARRAY_SET_UP, &args![this, 0u32, 0u32]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0049_f990,
+        crate::forms::operations::update_offset(e, crate::word_as(this), 0u32, 0u32)
+    );
     this
 }
 
@@ -419,7 +444,11 @@ pub fn proxy_word(e: &mut Engine, this: Ptr) -> u32 {
 /// The item count of the list the character proxy's word holds (`thiscall`, `004a3a40`), 0 for none.
 pub fn proxy_list_count(e: &mut Engine, this: Ptr) -> u32 {
     let word = typed_call!(FAMILY, 0x004a_e6c0, proxy_word(e, this));
-    e.call(LIST_COUNT_OR_ZERO, &args![word]).u32()
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_3a40,
+        crate::cell_refs::methods::bgsdecalmanager_get(e, crate::word_as(word))
+    )
 }
 
 // Typed from 004b0460
@@ -437,7 +466,15 @@ pub fn object_array_set_at_grow(e: &mut Engine, this: Ptr, index: u32, element: 
     let array: Ptr<NiTArray> = this.cast();
     if index >= u32::from(e.get(array, NiTArray::m_usMaxSize)) {
         let grow_by = u32::from(e.get(array, NiTArray::m_usGrowBy));
-        e.call(SET_SIZE, &args![this, grow_by.wrapping_add(index)]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x0060_bef0,
+            crate::scripts::quest::fn_0060bef0(
+                e,
+                crate::word_as(this),
+                crate::word_as(grow_by.wrapping_add(index))
+            )
+        );
     }
     typed_call!(
         FAMILY,

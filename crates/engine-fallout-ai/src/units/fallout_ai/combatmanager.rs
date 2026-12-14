@@ -130,7 +130,7 @@ pub fn fn_00993960(
     max_size: u16,
     grow_by: u16,
 ) -> Ptr<NiTArray> {
-    fn_00993cf0(e, this, max_size, grow_by);
+    e.call(0x0099_3cf0, &engine_core::args![this, max_size, grow_by]);
     e.mem
         .set_u32(this.addr(), COMBAT_GROUP_PRIMITIVE_ARRAY_VTABLE);
     this
@@ -177,7 +177,7 @@ pub fn fn_00993990(e: &mut Engine, this: Ptr, hash_size: u32) -> Ptr {
 /// `thiscall`, `RET 4`): the base constructor (`00993990`), then the vtable
 /// `0108db2c`. Returns `this`.
 pub fn fn_00993820(e: &mut Engine, this: Ptr, hash_size: u32) -> Ptr {
-    fn_00993990(e, this, hash_size);
+    e.call(0x0099_3990, &engine_core::args![this, hash_size]);
     e.mem.set_u32(this.addr(), ACTOR_MAP_VTABLE);
     this
 }
@@ -201,7 +201,7 @@ pub fn fn_00993bc0(e: &mut Engine, this: Ptr) {
 pub fn fn_00993b60(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), ACTOR_MAP_VTABLE);
     e.call(MAP_REMOVE_ALL, &args![this]);
-    fn_00993bc0(e, this);
+    e.call(0x0099_3bc0, &engine_core::args![this]);
 }
 
 // Translated from 00993850 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -213,7 +213,7 @@ pub fn ni_t_map_actor_int64_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00993b60(e, this);
+    e.call(0x0099_3b60, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -790,7 +790,7 @@ pub fn fn_00993cd0(e: &mut Engine, _this: Ptr) -> u32 {
 /// destructor `00993880`, then `00401030` frees `this` when bit 0 of `flags` is set. Returns
 /// `this`.
 pub fn fn_00993c40(e: &mut Engine, this: Ptr<NiTArray>, flags: u32) -> Ptr<NiTArray> {
-    fn_00993880(e, this);
+    e.call(0x0099_3880, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -817,7 +817,7 @@ pub fn ni_t_map_base_actor_int64_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00993bc0(e, this);
+    e.call(0x0099_3bc0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -872,7 +872,10 @@ pub fn combat_manager_create_combat_group(e: &mut Engine, this: Ptr) -> u32 {
         };
         e.with_stack(4, |e, slot| {
             e.mem.set_u32(slot.addr(), group);
-            let index = fn_009938d0(e, Ptr::new(me), slot);
+            let index = e
+                .inline_helper()
+                .call(0x0099_38d0, &args![Ptr::<()>::new(me), slot])
+                .u32();
             if index > 0x40 {
                 e.call(DEBUG_PRINT, &args![TOO_MANY_GROUPS_FORMAT, 0x40u32, index]);
             }
@@ -901,7 +904,7 @@ pub fn combat_manager_split_player_combat_group(e: &mut Engine, this: Ptr, targe
         let old = group;
         let player = e.mem.u32(PLAYER_POINTER);
         e.call(GROUP_REMOVE, &args![old, player]);
-        group = combat_manager_create_combat_group(e, this);
+        group = e.inline_helper().call(0x0099_1e80, &args![this]).u32();
         let player = e.mem.u32(PLAYER_POINTER);
         e.call(GROUP_ADD_MEMBER, &args![group, player]);
         let player = e.mem.u32(PLAYER_POINTER);
@@ -925,7 +928,7 @@ pub fn combat_manager_split_player_combat_group(e: &mut Engine, this: Ptr, targe
         }
     }
     e.call(GROUP_ADD_TARGET, &args![group, target]);
-    let new_group = combat_manager_create_combat_group(e, this);
+    let new_group = e.inline_helper().call(0x0099_1e80, &args![this]).u32();
     e.call(GROUP_ADD_MEMBER, &args![new_group, target]);
     new_group
 }
@@ -958,7 +961,7 @@ pub fn combat_manager_add_combatant(
         if !e.call(0x008b_0670, &args![actor, target]).bool() {
             return 0;
         }
-        let group = combat_manager_create_combat_group(e, this);
+        let group = e.inline_helper().call(0x0099_1e80, &args![this]).u32();
         e.call(GROUP_ADD_MEMBER, &args![group, actor]);
         let controller = new_controller(e, 0x0099_21c2, actor, group, 0);
         if !e.call(GROUP_ADD_TARGET, &args![group, target]).bool() {
@@ -1005,7 +1008,7 @@ pub fn combat_manager_add_pretend_combatant(
     actor: Ptr,
     flag: u32,
 ) -> u32 {
-    let group = combat_manager_create_combat_group(e, this);
+    let group = e.inline_helper().call(0x0099_1e80, &args![this]).u32();
     e.call(GROUP_ADD_MEMBER, &args![group, actor]);
     new_controller(e, 0x0099_2416, actor, group, flag)
 }
@@ -1029,7 +1032,7 @@ pub fn fn_00992480(e: &mut Engine, this: Ptr, actor: Ptr, other: Ptr) {
     if object != 0 && e.call(0x0041_ca90, &args![object]).u32() == 0x18 {
         e.call(0x009f_8330, &args![object, other]);
     }
-    fn_009929e0(e, this, actor);
+    e.call(0x0099_29e0, &engine_core::args![this, actor]);
 }
 
 // Translated from 00992530 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1092,7 +1095,10 @@ pub fn fn_00992640(e: &mut Engine, this: Ptr, helper: Ptr, actor: Ptr) -> bool {
     let mut i = 0u32;
     while i < targets {
         let target = e.call(GROUP_TARGET, &args![group, i]).u32();
-        if combat_manager_get_want_to_help_group(e, this, helper, Ptr::new(target)) {
+        if e.inline_helper()
+            .call(0x0099_2530, &args![this, helper, target])
+            .bool()
+        {
             return true;
         }
         i = i.wrapping_add(1);
@@ -1104,21 +1110,21 @@ pub fn fn_00992640(e: &mut Engine, this: Ptr, helper: Ptr, actor: Ptr) -> bool {
 /// Unnamed in the engine map (`thiscall`, `RET 8`): `TargetLocalActor` (`00992a50`) with the
 /// two words swapped (`second`, then `first`).
 pub fn fn_009926c0(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr) {
-    combat_manager_target_localactor(e, this, second, first);
+    e.call(0x0099_2a50, &engine_core::args![this, second, first]);
 }
 
 // Translated from 009926e0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map (`thiscall`, `RET 8`): `00992b00` with the two words swapped
 /// (`second`, then `first`).
 pub fn fn_009926e0(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr) {
-    fn_00992b00(e, this, second, first);
+    e.call(0x0099_2b00, &engine_core::args![this, second, first]);
 }
 
 // Translated from 00992700 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map (`thiscall`, `RET 8`, the first word not read): `009929e0` with
 /// the second word.
 pub fn fn_00992700(e: &mut Engine, this: Ptr, _unused_1: u32, actor: Ptr) {
-    fn_009929e0(e, this, actor);
+    e.call(0x0099_29e0, &engine_core::args![this, actor]);
 }
 
 // Translated from 009929e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1127,12 +1133,15 @@ pub fn fn_00992700(e: &mut Engine, this: Ptr, _unused_1: u32, actor: Ptr) {
 pub fn fn_009929e0(e: &mut Engine, this: Ptr, actor: Ptr) {
     let me = this.addr();
     let found = e.with_stack(8, |e, value| {
-        let map = Ptr::new(e.mem.u32(me.wrapping_add(0x10)));
-        fn_00993a00(e, map, actor.addr(), value)
+        let map = e.mem.u32(me.wrapping_add(0x10));
+        e.inline_helper()
+            .call(0x0099_3a00, &args![map, actor, value])
+            .bool()
     });
     if !found {
-        let map = Ptr::new(e.mem.u32(me.wrapping_add(0x10)));
-        ni_t_map_base_actor_int64_set_at(e, map, actor.addr(), 0, 0);
+        let map = e.mem.u32(me.wrapping_add(0x10));
+        e.inline_helper()
+            .call(0x0084_4310, &args![map, actor, 0u32, 0u32]);
     }
 }
 
@@ -1152,8 +1161,11 @@ fn group_bit_shifted(e: &mut Engine, group: u32) -> u64 {
 pub fn combat_manager_target_localactor(e: &mut Engine, this: Ptr, actor: Ptr, group: Ptr) {
     let me = this.addr();
     let mut mask = e.with_stack(8, |e, value| {
-        let map = Ptr::new(e.mem.u32(me.wrapping_add(0x10)));
-        if fn_00993a00(e, map, actor.addr(), value) {
+        let map = Ptr::<()>::new(e.mem.u32(me.wrapping_add(0x10)));
+        if e.inline_helper()
+            .call(0x0099_3a00, &engine_core::args![map, actor.addr(), value])
+            .bool()
+        {
             u64::from(e.mem.u32(value.addr())) | u64::from(e.mem.u32(value.addr() + 4)) << 32
         } else {
             0
@@ -1162,8 +1174,11 @@ pub fn combat_manager_target_localactor(e: &mut Engine, this: Ptr, actor: Ptr, g
     let bit = group_bit_shifted(e, group.addr());
     if mask & bit == 0 {
         mask |= bit;
-        let map = Ptr::new(e.mem.u32(me.wrapping_add(0x10)));
-        ni_t_map_base_actor_int64_set_at(e, map, actor.addr(), mask as u32, (mask >> 32) as u32);
+        let map = Ptr::<()>::new(e.mem.u32(me.wrapping_add(0x10)));
+        e.inline_helper().call(
+            0x0084_4310,
+            &engine_core::args![map, actor.addr(), mask as u32, (mask >> 32) as u32],
+        );
     }
 }
 
@@ -1174,8 +1189,11 @@ pub fn combat_manager_target_localactor(e: &mut Engine, this: Ptr, actor: Ptr, g
 pub fn fn_00992b00(e: &mut Engine, this: Ptr, actor: Ptr, group: Ptr) {
     let me = this.addr();
     let found = e.with_stack(8, |e, value| {
-        let map = Ptr::new(e.mem.u32(me.wrapping_add(0x10)));
-        if fn_00993a00(e, map, actor.addr(), value) {
+        let map = Ptr::<()>::new(e.mem.u32(me.wrapping_add(0x10)));
+        if e.inline_helper()
+            .call(0x0099_3a00, &engine_core::args![map, actor.addr(), value])
+            .bool()
+        {
             Some(u64::from(e.mem.u32(value.addr())) | u64::from(e.mem.u32(value.addr() + 4)) << 32)
         } else {
             None
@@ -1187,8 +1205,11 @@ pub fn fn_00992b00(e: &mut Engine, this: Ptr, actor: Ptr, group: Ptr) {
     let bit = group_bit_shifted(e, group.addr());
     if mask & bit != 0 {
         let mask = !bit & mask;
-        let map = Ptr::new(e.mem.u32(me.wrapping_add(0x10)));
-        ni_t_map_base_actor_int64_set_at(e, map, actor.addr(), mask as u32, (mask >> 32) as u32);
+        let map = Ptr::<()>::new(e.mem.u32(me.wrapping_add(0x10)));
+        e.inline_helper().call(
+            0x0084_4310,
+            &engine_core::args![map, actor.addr(), mask as u32, (mask >> 32) as u32],
+        );
     }
 }
 
@@ -1210,19 +1231,22 @@ pub fn fn_009928c0(e: &mut Engine, this: Ptr, mask: u32) -> bool {
 // Translated from 009928a0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map (`thiscall`, plain `RET`): `009928c0` with the mask 0x20.
 pub fn fn_009928a0(e: &mut Engine, this: Ptr) -> bool {
-    fn_009928c0(e, this, 0x20)
+    e.call(0x0099_28c0, &engine_core::args![this, 0x20u32])
+        .bool()
 }
 
 // Translated from 009928e0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map (`thiscall`, plain `RET`): `009928c0` with the mask 0x40.
 pub fn fn_009928e0(e: &mut Engine, this: Ptr) -> bool {
-    fn_009928c0(e, this, 0x40)
+    e.call(0x0099_28c0, &engine_core::args![this, 0x40u32])
+        .bool()
 }
 
 // Translated from 00992900 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map (`thiscall`, plain `RET`): `009928c0` with the mask 0x80.
 pub fn fn_00992900(e: &mut Engine, this: Ptr) -> bool {
-    fn_009928c0(e, this, 0x80)
+    e.call(0x0099_28c0, &engine_core::args![this, 0x80u32])
+        .bool()
 }
 
 // Translated from 009931a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1307,13 +1331,15 @@ pub fn fn_00992ba0(
             e.mem.set_u32(f + 4, 0);
             e.mem.set_u32(f + 8, 0);
             e.mem.set_u32(f + 0xc, 0);
-            let map = Ptr::new(e.mem.u32(me.wrapping_add(0x10)));
-            ni_t_map_base_actor_int64_get_next(
-                e,
-                map,
-                Ptr::new(f),
-                Ptr::new(f + 4),
-                Ptr::new(f + 8),
+            let map = Ptr::<()>::new(e.mem.u32(me.wrapping_add(0x10)));
+            e.inline_helper().call(
+                0x0099_3a80,
+                &args![
+                    map,
+                    Ptr::<()>::new(f),
+                    Ptr::<()>::new(f + 4),
+                    Ptr::<()>::new(f + 8)
+                ],
             );
             let key = e.mem.u32(f + 4);
             if key == 0 {
@@ -1425,18 +1451,20 @@ pub fn fn_00992720(
         );
         (e.mem.u32(c), e.mem.u32(c + 4), e.mem.u32(c + 0xc))
     });
-    let reaction = Ptr::new(e.call(0x008a_7f80, &args![actor]).u32());
-    if own != 0 && !fn_009928a0(e, reaction) {
+    let reaction: Ptr = Ptr::new(e.call(0x008a_7f80, &args![actor]).u32());
+    if own != 0 && !e.call(0x0099_28a0, &engine_core::args![reaction]).bool() {
         return false;
     }
-    if same_group != 0 && !fn_009928e0(e, reaction) {
+    if same_group != 0 && !e.call(0x0099_28e0, &engine_core::args![reaction]).bool() {
         return false;
     }
     if other != 0 {
         let holder = actor.addr().wrapping_add(0xa4);
         let caught = e.vcall(holder, 8, &args![3u32]).i32();
         let limit = e.call(0x0043_d4d0, &args![LIMIT_OBJECT_011CE3CC]).u32();
-        if caught >= e.mem.u32(limit) as i32 && !fn_00992900(e, reaction) {
+        if caught >= e.mem.u32(limit) as i32
+            && !e.call(0x0099_2900, &engine_core::args![reaction]).bool()
+        {
             return false;
         }
     }
@@ -1491,8 +1519,9 @@ pub fn combat_manager_load_game(e: &mut Engine, this: Ptr, buffer: Ptr) {
             e.call(LOAD_FORM_ID, &args![buffer, word]);
             e.mem.u32(word.addr())
         });
-        let map = Ptr::new(e.mem.u32(me.wrapping_add(0x10)));
-        ni_t_map_base_actor_int64_set_at(e, map, id, 0, 0);
+        let map = Ptr::<()>::new(e.mem.u32(me.wrapping_add(0x10)));
+        e.inline_helper()
+            .call(0x0084_4310, &args![map, id, 0u32, 0u32]);
         i = i.wrapping_add(1);
     }
     e.call(0x009a_5ff0, &args![me.wrapping_add(0x20), buffer]);
@@ -1513,7 +1542,11 @@ pub fn combat_manager_init_load_game(e: &mut Engine, this: Ptr, buffer: Ptr) {
     let old = e.mem.u32(me.wrapping_add(0x10));
     let block = e.call(OPERATOR_NEW, &args![0x10u32]).u32();
     let map = if block != 0 {
-        fn_00993820(e, Ptr::new(block), 0x25).addr()
+        e.call(
+            0x0099_3820,
+            &engine_core::args![Ptr::<()>::new(block), 0x25u32],
+        )
+        .u32()
     } else {
         0
     };
@@ -1524,12 +1557,14 @@ pub fn combat_manager_init_load_game(e: &mut Engine, this: Ptr, buffer: Ptr) {
         let first = e.call(MAP_FIRST_POSITION, &args![old]).u32();
         e.mem.set_u32(f, first);
         while e.mem.u32(f) != 0 {
-            ni_t_map_base_actor_int64_get_next(
-                e,
-                Ptr::new(old),
-                Ptr::new(f),
-                Ptr::new(f + 4),
-                Ptr::new(f + 8),
+            e.inline_helper().call(
+                0x0099_3a80,
+                &args![
+                    Ptr::<()>::new(old),
+                    Ptr::<()>::new(f),
+                    Ptr::<()>::new(f + 4),
+                    Ptr::<()>::new(f + 8)
+                ],
             );
             let key = e.mem.u32(f + 4);
             let actor = if key != 0 {
@@ -1546,8 +1581,9 @@ pub fn combat_manager_init_load_game(e: &mut Engine, this: Ptr, buffer: Ptr) {
             if actor != 0 {
                 let low = e.mem.u32(f + 8);
                 let high = e.mem.u32(f + 0xc);
-                let map = Ptr::new(e.mem.u32(me.wrapping_add(0x10)));
-                ni_t_map_base_actor_int64_set_at(e, map, actor, low, high);
+                let map = Ptr::<()>::new(e.mem.u32(me.wrapping_add(0x10)));
+                e.inline_helper()
+                    .call(0x0084_4310, &engine_core::args![map, actor, low, high]);
             }
         }
     });

@@ -96,7 +96,7 @@ pub fn fn_005f6dd0(e: &mut Engine, this: Ptr<TESClass>) -> u32 {
 /// (`0047f060`); when it is not, resets it with `005f6df0(0x20)`. `ECX`, no
 /// stack words. The engine map gives it no name.
 pub fn fn_005f6e20(e: &mut Engine, this: Ptr<TESClass>) -> bool {
-    let skill = fn_005f6dd0(e, this);
+    let skill = e.call(0x005f_6dd0, &engine_core::args![this]).u32();
     if e.call(IS_VALID_SKILL, &args![skill]).bool() {
         true
     } else {
@@ -242,7 +242,7 @@ pub fn tes_class_load(e: &mut Engine, this: Ptr<TESClass>, file: Ptr) -> bool {
             break;
         }
     }
-    if !fn_005f6e20(e, this) {
+    if !e.call(0x005f_6e20, &engine_core::args![this]).bool() {
         let name = e.vcall(base, 0x130, &args![]).u32();
         e.call(PRINT_ERROR, &args![INVALID_CLASS_MESSAGE, name]);
     }
@@ -297,11 +297,11 @@ pub fn tes_class_save(e: &mut Engine, this: Ptr<TESClass>) {
     e.call(SAVE_DESCRIPTION, &args![at + 0x24]);
     e.call(SAVE_TEXTURE, &args![at + 0x2c, CHUNK_ICON]);
     if e.call(SAVE_SWAPS, &args![]).u8() != 0 {
-        fn_005f68d0(e, Ptr::new(at + 0x44));
+        e.inline_helper().call(0x005f_68d0, &args![at + 0x44]);
     }
     e.call(ADD_CHUNK_DATA, &args![CHUNK_DATA, at + 0x44, 0x1cu32]);
     if e.call(SAVE_SWAPS, &args![]).u8() != 0 {
-        fn_005f68d0(e, Ptr::new(at + 0x44));
+        e.inline_helper().call(0x005f_68d0, &args![at + 0x44]);
     }
     e.with_stack(8, |e, attributes| {
         e.call(PACK_ATTRIBUTES, &args![at + 0x38, attributes]);

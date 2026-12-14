@@ -607,7 +607,7 @@ fn trees_update_passes() {
     // bit, so the NiNode passes reach the scene walk's tree arms for it; both trees' +0x144 the
     // logging stand-in, or `UpdateBSTreeNode`, which sets the timer and finds no leaf node.
     let check = |d: Diff| {
-        d.translation_calls_plainly(&[0x004b_5ff0, 0x004b_6100, 0x004f_0000])
+        d.translation_calls_plainly(&[0x004b_5ff0, 0x004b_6100])
             // `UpdateBSTreeNode` reads its counted pointers in place.
             .ignore_calls(&[0x0055_9450])
             .inputs(&[
@@ -662,6 +662,8 @@ fn trees_update_passes() {
     ))
     .trees(0x0066_c070)
     .then(check)
+    .goes_by_address(&[0x0045_c620])
+    .goes_by_address(&[0x00a7_55d0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -670,6 +672,8 @@ fn trees_update_passes() {
     ))
     .trees(0x0066_bf80)
     .then(check)
+    .goes_by_address(&[0x0045_c620])
+    .goes_by_address(&[0x00a7_55d0])
     .run()
     .assert_same();
 }
@@ -974,6 +978,7 @@ fn speedtree_set_lod_level() {
             0x0044_ab90,
             0x0065_f7f0,
         ])
+        .goes_by_address(&[0x0044_ccd0])
         .inputs(&[Input::Flag, Input::F32])
         .setup(|e, case| {
             for page in [0x0101_2000, 0x010a_5000, 0x011f_8000] {
@@ -1363,15 +1368,17 @@ fn trees_direct_bodies_are_not_wrapped() {
 }
 
 /// The model map base's destructor: a map of no buckets with no table, and of four with a table
-/// of empty buckets that the translated `00438af0` walks; the free (`00aa10f0`) is logged by its
-/// words.
+/// of empty buckets that the translated `00438af0` walks; the free (`00aa10f0`, native) runs, and
+/// the allocator's free it calls is logged by its words.
 #[test]
 fn trees_model_map_base_drop() {
     Diff::new(entry!(0x0066_6020, trees::model_map_base_drop(Ptr<_>)))
         .family(&engine_typed::scene::SCENE)
+        .family(&engine_typed::dispatch::DISPATCH)
         .inputs(&[Input::Of(&[0, 4])])
         .setup(|e, case| {
-            e.register(0x00aa_10f0, |_, _| Ret::default());
+            super::ni_allocator::install(e);
+            e.register(super::ni_allocator::FREE, |_, _| Ret::default());
             let map = e.mem.alloc(0x10);
             e.mem.set_u32(map, 0x0106_6434);
             e.mem.set_u32(map + 4, case.word(0));

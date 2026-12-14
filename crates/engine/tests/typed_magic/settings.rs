@@ -16,7 +16,7 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_typed::magic::{
     self, effect_setting as setting, effect_setting_collection as collection,
 };
-use engine_typed::{animation, crt, multibound, pathing};
+use engine_typed::{animation, crt, dispatch, multibound, pathing};
 
 use crate::rtti_records::Rtti;
 
@@ -36,9 +36,6 @@ const VTABLE_STRIDE: u32 = 0x200;
 const SLOTS: u32 = 0x0900_0000;
 /// The thread data block `__getptd_noexit` and `_getptd` hand back.
 const PTD: u32 = 0x0520_0000;
-/// The FLS getter `TlsGetValue` answers.
-const FLS_GETTER: u32 = 0x0e7f_0000;
-
 /// The form-id table [`form_by_id`] reads: `(id, form)` pairs, ended by a zero id.
 const FORM_TABLE: u32 = PAGE + 0x800;
 /// The list stand-ins' item count; the form-id table ends below it.
@@ -237,8 +234,8 @@ fn compare_strings(e: &mut Engine, a: u32, b: u32, fold: bool) -> i32 {
 /// The world every test starts from: the pages, the globals, the vtable and the stand-ins.
 fn world(e: &mut Engine) {
     e.map(LOG, 0x2000);
+    e.register(0x0040_1030, |_, _| ret(0));
     e.map(PAGE, 0x1000);
-    e.map(PTD, 0x1000);
     for page in [
         0x0101_2000,
         0x0118_3000,
@@ -277,6 +274,8 @@ fn world(e: &mut Engine) {
     Rtti::name_types(e, &types);
     let mut rtti = Rtti::new(e, RECORDS, 0x700);
     let finds_nothing = rtti.class(e, &[], &[TYPE_FORM]);
+    const EFFECT_VTABLE: u32 = 0x0101_2834;
+    e.put_vtable(EFFECT_VTABLE, &slots);
     e.put_vtable(vtable(TYPE_OTHER), &slots);
     Rtti::give(e, vtable(TYPE_OTHER), finds_nothing);
     for (kind, descriptor) in CAST_TYPES {
@@ -363,7 +362,6 @@ fn world(e: &mut Engine) {
         0x0048_2cb0,
         0x0048_e370,
         0x0048_91d0,
-        0x0048_7050,
         0x0048_2d50,
         0x0048_e3d0,
         0x0048_92d0,
@@ -372,23 +370,10 @@ fn world(e: &mut Engine) {
     }
     // The full name's copy (the text from `FULL_NAME_TEXT`), the string's destructor and setter,
     // and the two compares.
-    e.register(0x0040_46b0, |e, a| {
-        logged(e, 0x46b0, a);
-        let text = e.mem.u32(FULL_NAME_TEXT);
-        e.mem.set_u32(a[1], text);
-        e.mem.set_u32(a[1] + 4, 0x0005_0005);
-        ret(a[1])
-    });
-    e.register(0x0040_37d0, |e, a| logged(e, 0x37d0, a));
     e.register(0x0048_9100, |e, a| logged(e, 0x9100, a));
     e.register(0x0040_4dc0, |e, a| {
         logged(e, 0x4dc0, a);
         let r = compare_strings(e, a[0], a[1], true);
-        ret(r as u32)
-    });
-    e.register(0x0040_8b20, |e, a| {
-        logged(e, 0x8b20, a);
-        let r = compare_strings(e, a[0], a[1], false);
         ret(r as u32)
     });
     // The memory manager's allocation behind `operator new` (or its failure), the constructor and
@@ -401,20 +386,18 @@ fn world(e: &mut Engine) {
             ret(e.mem.alloc(a[1]))
         }
     });
-    e.register(0x0040_7020, |e, a| {
-        log(e, 0x7020, a[0]);
-        set_kind(e, a[0], TYPE_EFFECT);
-        ret(a[0])
-    });
-    e.register(0x0040_9060, |e, a| logged(e, 0x9060, a));
+    for ctor in [0x0048_3370, 0x0048_8f50, 0x0048_2c50] {
+        e.register(ctor, |_, a| ret(a[0]));
+    }
+    e.register(0x0096_a2d0, |_, _| ret(0));
+    const EMPTY_VALUE: u32 = 0x0120_2800;
+    e.map(EMPTY_VALUE, 4);
     e.register(0x0046_ffb0, |e, a| logged(e, 0xffb0, a));
-    // The C runtime's thread data, as `__getptd_noexit` (the crt family's) finds it: the FLS getter
-    // in the TLS slot (`TlsGetValue`) hands it back, and `GetLastError` and `SetLastError` keep the
-    // last error.
-    e.register(0x00fd_f094, |_, _| ret(0));
-    e.register(0x00fd_f1dc, |_, _| ret(0));
-    e.register(0x00fd_f044, |_, _| ret(FLS_GETTER));
-    e.register_double(FLS_GETTER, |_, _| ret(PTD));
+    thread_data(e);
+}
+
+pub(super) fn thread_data(e: &mut Engine) {
+    crate::crt_fixture::c_locale(e, PTD);
 }
 
 /// A form of `kind` with form id `id` (+0xc).
@@ -477,7 +460,9 @@ impl Settings for Diff {
     fn settings(self) -> Diff {
         self.family(&magic::MAGIC)
             .family(&leaf::LEAVES)
+            .family(&dispatch::DISPATCH)
             .goes_by_address(FORMS_BY_ADDRESS)
+            .goes_by_address(&[0x0040_3e20])
             .max_calls(2_000)
     }
     fn counter(self, at: u32) -> Diff {
@@ -517,6 +502,11 @@ fn magic_save() {
     // Big-endian or not; which of the eight pointers are set; the counter effects' list.
     Diff::new(entry!(0x0040_7300, setting::save(Ptr<_>)))
         .settings()
+        .family(&crt::CRT)
+        .goes_by_address(&[0x0040_1500])
+        .goes_by_address(&[0x0048_7010, 0x0048_e370])
+        .goes_by_address(&[0x0048_7010, 0x0048_e370])
+        .goes_by_address(&[0x0048_2cb0, 0x0048_91d0])
         .inputs(&[
             Input::Flag,
             Input::Of(&[0, 0x55, 0xaa, 0xff]),
@@ -548,6 +538,7 @@ fn magic_save() {
 fn magic_swap_data() {
     Diff::new(entry!(0x0040_78c0, setting::swap_data(Ptr)))
         .settings()
+        .family(&crt::CRT)
         .inputs(&[Input::Of(&[0, 1, 0x9e37_79b9])])
         .setup(|e, c| {
             world(e);
@@ -652,6 +643,12 @@ fn magic_load() {
     Diff::new(entry!(0x0040_7ac0, setting::load(Ptr<_>, Ptr) -> bool))
         .settings()
         .family(&crt::CRT)
+        .goes_by_address(&[0x0048_7050])
+        .goes_by_address(&[super::CHUNK_SIZE])
+        .goes_by_address(&[0x0040_1680])
+        .goes_by_address(&[0x0048_2d50])
+        .goes_by_address(&[0x0048_2d50])
+        .goes_by_address(&[0x0047_2660, 0x0047_26b0, 0x0047_26f0, 0x0047_27f0])
         .inputs(&[
             Input::Of(&[0x10, 0x11]),
             Input::Flag,
@@ -896,9 +893,13 @@ fn magic_set_full_name() {
     // The current name (none, "Fire", "fire", "Frost") against the new one (none, "Fire", "Water").
     Diff::new(entry!(0x0040_8570, setting::set_full_name(Ptr<_>, Ptr)))
         .settings()
+        .goes_by_address(&[0x0048_9100])
+        .goes_by_address(&[0x0044_a670])
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 4])])
         .setup(|e, c| {
             world(e);
+            const EMPTY_NAME: u32 = 0x0101_fefe;
+            e.map(EMPTY_NAME, 2);
             e.mem.set_u32(FULL_NAME_TEXT, text(c.word(0)));
             let this = effect(e, 1, 1);
             vec![this, text(c.word(1))]
@@ -912,6 +913,7 @@ fn magic_str_cmp() {
     // The string's text and the other (none, "Fire", "fire", "Frost"), case-insensitive or not.
     Diff::new(entry!(0x0040_8a80, setting::str_cmp(Ptr, Ptr, bool) -> i32))
         .settings()
+        .goes_by_address(&[0x00ec_6da0])
         .inputs(&[
             Input::Of(&[0, 1, 2, 3]),
             Input::Of(&[0, 1, 2, 3]),
@@ -1011,6 +1013,8 @@ fn magic_has_flags() {
 fn magic_flag_pair() {
     Diff::new(entry!(0x0040_86a0, setting::flag_pair(Ptr<_>) -> u32))
         .settings()
+        .goes_by_address(&[0x0058_cba0])
+        .goes_by_address(&[0x0058_cba0])
         .inputs(&[Input::Of(&[
             0,
             0x0200_0000,
@@ -1289,6 +1293,16 @@ fn magic_create_effect() {
         collection::create_effect(u32, u32, Ptr, u32, f32, u32, u32, u32, u32) -> u32
     ))
     .settings()
+    .goes_by_address(&[0x0040_7800, 0x008d_8500])
+    .goes_by_address(&[0x0048_9100, 0x005a_8060])
+    .goes_by_address(&[
+        0x0040_2d30,
+        0x0048_2c50,
+        0x0048_3370,
+        0x0048_8f50,
+        0x0048_e270,
+        0x0096_a2d0,
+    ])
     .inputs(&[
         Input::Flag,
         Input::Flag,
@@ -1325,6 +1339,16 @@ fn magic_create_default_effects() {
     // Which of the six form ids are taken already.
     Diff::new(entry!(0x0040_8f60, collection::create_default_effects()))
         .settings()
+        .goes_by_address(&[0x0040_7800, 0x008d_8500])
+        .goes_by_address(&[0x0048_9100, 0x005a_8060])
+        .goes_by_address(&[
+            0x0040_2d30,
+            0x0048_2c50,
+            0x0048_3370,
+            0x0048_8f50,
+            0x0048_e270,
+            0x0096_a2d0,
+        ])
         .inputs(&[Input::Of(&[0, 1, 0x20, 0x15, 0x3f])])
         .setup(|e, c| {
             world(e);
@@ -1340,4 +1364,65 @@ fn magic_create_default_effects() {
         })
         .run()
         .assert_same();
+}
+
+/// Where the save size's tests count `00403e60`'s calls.
+const FLAG_TESTS: u32 = PAGE + 0xf10;
+
+#[test]
+fn magic_save_size() {
+    // Save-game blocks or none; each list shape (the walk stops at a null item); the debug switch's
+    // byte clear or set; no record being saved, or one whose form is in the table.
+    Diff::new(entry!(0x0040_8c30, collection::save_size() -> u32))
+        .settings()
+        .family(&engine_typed::game_update::GAME_UPDATE)
+        .family(&multibound::MULTIBOUND)
+        .goes_by_address(&[0x0058_cba0])
+        .goes_by_address(&[0x0058_cba0])
+        .max_cases(2 * 5 * 2 * 2)
+        .inputs(&[
+            Input::Flag,
+            Input::Of(&[0, 1, 2, 3, 4]),
+            Input::Flag,
+            Input::Flag,
+        ])
+        .setup(|e, c| {
+            world(e);
+            e.map(0x011d_e000, 0x1000);
+            e.map(0x0120_2000, 0x1000);
+            let save = block_of_6b(e, 0x100);
+            e.mem.set_u32(0x011d_e45c, save);
+            let blocks = c.word(0);
+            e.register_double(0x0086_2110, move |_, _| ret(0x6b6b_6b00 | blocks));
+            e.register(0x0058_cba0, |e, a| {
+                let n = e.mem.u32(FLAG_TESTS);
+                e.mem.set_u32(FLAG_TESTS, n + 1);
+                logged(e, 0x3e60, a);
+                ret(0x6b6b_6b00 | (e.mem.u32(a[0] + 0x10) & 1))
+            });
+            list(e, EFFECT_SETTINGS, c.word(1));
+            e.mem.set_u8(0x011d_e4e8 + 4, c.word(2) as u8 * 0x6b);
+            if c.word(3) != 0 {
+                let form = effect(e, 0x0200_0abc, 5);
+                add_form(e, 0x0200_0abc, form);
+                let record = block_of_6b(e, 0x10);
+                e.mem.set_u32(record, 0x0200_0abc);
+                e.mem.set_u32(save + 0x88, record);
+            } else {
+                e.mem.set_u32(save + 0x88, 0);
+            }
+            vec![]
+        })
+        .goes_by_address(&[0x0086_2110])
+        .run()
+        .assert_same();
+}
+
+/// `n` bytes of `0x6b`.
+fn block_of_6b(e: &mut Engine, n: u32) -> u32 {
+    let at = e.mem.alloc(n);
+    for i in 0..n {
+        e.mem.set_u8(at + i, 0x6b);
+    }
+    at
 }

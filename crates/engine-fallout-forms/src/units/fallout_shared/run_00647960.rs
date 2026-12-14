@@ -338,7 +338,7 @@ pub fn fn_006479a0(e: &mut Engine, first: f32, second: f32, third: f32) -> f32 {
 pub fn fn_00647a30(e: &mut Engine, object: u32, other: Ptr, amount: f32) -> f32 {
     let mut result = x87_store32(0.0);
     if object != 0 && !other.is_null() {
-        let byte = fn_00647ac0(e, other);
+        let byte = e.call(0x0064_7ac0, &engine_core::args![other]).u8();
         let rate = x87_store32(x87_mul(f64::from(byte), double_at(e, SCALE_01016408)));
         let value = x87_store32(e.vcall(object, 4, &args![0x10u32]).f64());
         let zero = double_at(e, DOUBLE_ZERO);
@@ -381,7 +381,7 @@ pub fn fn_00647ae0(e: &mut Engine, value: f32) -> i32 {
     let random = x87_store32(e.call(RANDOM_FLOAT, &args![low, high]).f64());
     let sum = x87_add(x87_add(x87_load32(base), x87_m32(scaled)), x87_m32(random));
     let whole = e.call(FTOL2, &args![sum]).i32();
-    fn_00647b70(e, 0, whole)
+    e.call(0x0064_7b70, &engine_core::args![0i32, whole]).i32()
 }
 
 // Translated from 00647bd0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -416,7 +416,12 @@ pub fn fn_00647f50(
     fifth: u8,
     sixth: u8,
 ) -> f32 {
-    let value = fn_00647d10(e, actor, second, third, 0, fourth, fifth, sixth);
+    let value = e
+        .call(
+            0x0064_7d10,
+            &engine_core::args![actor, second, third, 0u8, fourth, fifth, sixth],
+        )
+        .f32();
     f32::from_bits(x87_quiet_bits(value.to_bits()))
 }
 
@@ -433,7 +438,12 @@ pub fn fn_00647f90(
     fifth: u8,
     sixth: u8,
 ) -> f32 {
-    let value = fn_00647f00(e, actor, second, third, fourth, fifth, 0, sixth);
+    let value = e
+        .call(
+            0x0064_7f00,
+            &engine_core::args![actor, second, third, fourth, fifth, 0u8, sixth],
+        )
+        .f32();
     f32::from_bits(x87_quiet_bits(value.to_bits()))
 }
 

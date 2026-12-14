@@ -267,12 +267,15 @@ pub fn tes_image_space_modifier_destruct(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(at, IMAGE_SPACE_MODIFIER_VTABLE);
     fn_0052d260(e, this);
     for offset in &FLOAT_MEMBERS_REVERSED[..9] {
-        fn_0052bb10(e, Ptr::new(at + offset));
+        e.call(
+            0x0052_bb10,
+            &engine_core::args![Ptr::<()>::new(at + offset)],
+        );
     }
-    fn_0052bb70(e, Ptr::new(at + 0x558));
-    fn_0052bb70(e, Ptr::new(at + 0x534));
-    fn_0052bb10(e, Ptr::new(at + 0x51c));
-    fn_0052bb10(e, Ptr::new(at + 0x504));
+    e.call(0x0052_bb70, &engine_core::args![Ptr::<()>::new(at + 0x558)]);
+    e.call(0x0052_bb70, &engine_core::args![Ptr::<()>::new(at + 0x534)]);
+    e.call(0x0052_bb10, &engine_core::args![Ptr::<()>::new(at + 0x51c)]);
+    e.call(0x0052_bb10, &engine_core::args![Ptr::<()>::new(at + 0x504)]);
     e.call(
         VECTOR_DESTRUCT,
         &args![at + PAIRS, 0x18u32, 0x2au32, 0x0052_bb10u32],
@@ -317,7 +320,10 @@ pub fn tes_image_space_modifier_initialize_data(e: &mut Engine, this: Ptr) {
             for key in 0..2u32 {
                 let time = default_time(e, key);
                 let keys = e.mem.u32(at + PAIR_KEYS + slot);
-                fn_0052ce20(e, Ptr::new(keys + key * 8), f32::from_bits(time));
+                e.call(
+                    0x0052_ce20,
+                    &engine_core::args![Ptr::<()>::new(keys + key * 8), f32::from_bits(time)],
+                );
                 let value = x87_quiet_bits(e.mem.u32(DEFAULT_KEY_VALUES + side * 4));
                 let keys = e.mem.u32(at + PAIR_KEYS + slot);
                 e.call(FLOAT_KEY_SET_VALUE, &args![keys + key * 8, value]);
@@ -325,7 +331,10 @@ pub fn tes_image_space_modifier_initialize_data(e: &mut Engine, this: Ptr) {
             let count = e.mem.u32(at + PAIR_COUNTS + slot);
             let keys = e.mem.u32(at + PAIR_KEYS + slot);
             let interpolator = at + PAIRS + pair_index * 0x30 + side * 0x18;
-            ni_float_interpolator_replace_keys(e, Ptr::new(interpolator), keys, count, 1);
+            e.inline_helper().call(
+                0x0052_ce40,
+                &engine_core::args![interpolator, keys, count, 1u32],
+            );
         }
     }
     for (count_at, keys_at, interpolator) in COLOR_TRACKS {
@@ -335,7 +344,10 @@ pub fn tes_image_space_modifier_initialize_data(e: &mut Engine, this: Ptr) {
         for key in 0..2u32 {
             let time = default_time(e, key);
             let keys = e.mem.u32(at + keys_at);
-            fn_0052ce20(e, Ptr::new(keys + key * 0x14), f32::from_bits(time));
+            e.call(
+                0x0052_ce20,
+                &engine_core::args![Ptr::<()>::new(keys + key * 0x14), f32::from_bits(time)],
+            );
             e.with_stack(0x10, |e, color| {
                 let made = e
                     .call(
@@ -344,12 +356,16 @@ pub fn tes_image_space_modifier_initialize_data(e: &mut Engine, this: Ptr) {
                     )
                     .u32();
                 let keys = e.mem.u32(at + keys_at);
-                fn_0052cfc0(e, Ptr::new(keys + key * 0x14), Ptr::new(made));
+                e.inline_helper()
+                    .call(0x0052_cfc0, &engine_core::args![keys + key * 0x14, made]);
             });
         }
         let keys = e.mem.u32(at + keys_at);
         let count = e.mem.u32(at + count_at);
-        ni_color_interpolator_replace_keys(e, Ptr::new(at + interpolator), keys, count, 1);
+        e.inline_helper().call(
+            0x0052_cff0,
+            &engine_core::args![at + interpolator, keys, count, 1u32],
+        );
     }
     for (count_at, keys_at, interpolator) in FLOAT_TRACKS {
         e.mem.set_u32(at + count_at, 2);
@@ -358,13 +374,19 @@ pub fn tes_image_space_modifier_initialize_data(e: &mut Engine, this: Ptr) {
         for key in 0..2u32 {
             let time = default_time(e, key);
             let keys = e.mem.u32(at + keys_at);
-            fn_0052ce20(e, Ptr::new(keys + key * 8), f32::from_bits(time));
+            e.call(
+                0x0052_ce20,
+                &engine_core::args![Ptr::<()>::new(keys + key * 8), f32::from_bits(time)],
+            );
             let keys = e.mem.u32(at + keys_at);
             e.call(FLOAT_KEY_SET_VALUE, &args![keys + key * 8, 0.0f32]);
         }
         let keys = e.mem.u32(at + keys_at);
         let count = e.mem.u32(at + count_at);
-        ni_float_interpolator_replace_keys(e, Ptr::new(at + interpolator), keys, count, 1);
+        e.inline_helper().call(
+            0x0052_ce40,
+            &engine_core::args![at + interpolator, keys, count, 1u32],
+        );
     }
     e.mem.set_u32(at + 0x1c, 0);
     e.mem.set_u32(at + 0x18, 0);
@@ -397,7 +419,8 @@ pub fn ni_float_interpolator_replace_keys(
             let data = if block == 0 {
                 0
             } else {
-                fn_0052cf30(e, Ptr::new(block)).addr()
+                e.call(0x0052_cf30, &engine_core::args![Ptr::<()>::new(block)])
+                    .u32()
             };
             e.call(POINTER_ASSIGN, &args![holder, data]);
         }
@@ -466,7 +489,8 @@ pub fn ni_color_interpolator_replace_keys(
             let data = if block == 0 {
                 0
             } else {
-                fn_0052d0e0(e, Ptr::new(block)).addr()
+                e.call(0x0052_d0e0, &engine_core::args![Ptr::<()>::new(block)])
+                    .u32()
             };
             e.call(POINTER_ASSIGN, &args![holder, data]);
         }
@@ -507,7 +531,7 @@ pub fn ni_color_data_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags
 // Translated from 0052d160 (decompiled, FalloutNV.exe 1.4.0.525)
 /// The colour key's element constructor: `0052d180`. Returns `this`.
 pub fn fn_0052d160(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0052d180(e, this);
+    e.call(0x0052_d180, &engine_core::args![this]);
     this
 }
 
@@ -550,8 +574,14 @@ pub fn fn_0052d260(e: &mut Engine, this: Ptr) {
             e.call(INTERPOLATOR_CLEAR, &args![interpolator, 0u32]);
         }
     }
-    fn_0052d3b0(e, Ptr::new(at + 0x534), 0);
-    fn_0052d3b0(e, Ptr::new(at + 0x558), 0);
+    e.call(
+        0x0052_d3b0,
+        &engine_core::args![Ptr::<()>::new(at + 0x534), 0u32],
+    );
+    e.call(
+        0x0052_d3b0,
+        &engine_core::args![Ptr::<()>::new(at + 0x558), 0u32],
+    );
     for offset in [
         0x504u32, 0x51c, 0x57c, 0x594, 0x5ac, 0x5c4, 0x5dc, 0x5f4, 0x60c, 0x624, 0x63c,
     ] {
@@ -655,9 +685,15 @@ fn load_track(
     }
     let keys = e.mem.u32(at + keys_at);
     if color {
-        ni_color_interpolator_replace_keys(e, Ptr::new(at + interpolator), keys, count, 1);
+        e.inline_helper().call(
+            0x0052_cff0,
+            &engine_core::args![at + interpolator, keys, count, 1u32],
+        );
     } else {
-        ni_float_interpolator_replace_keys(e, Ptr::new(at + interpolator), keys, count, 1);
+        e.inline_helper().call(
+            0x0052_ce40,
+            &engine_core::args![at + interpolator, keys, count, 1u32],
+        );
     }
 }
 
@@ -975,9 +1011,15 @@ fn copy_track(
     e.call(COPY_BYTES, &args![to, from, bytes]);
     let keys = e.mem.u32(this + keys_at);
     if color {
-        ni_color_interpolator_replace_keys(e, Ptr::new(this + interpolator), keys, count, 1);
+        e.inline_helper().call(
+            0x0052_cff0,
+            &engine_core::args![this + interpolator, keys, count, 1u32],
+        );
     } else {
-        ni_float_interpolator_replace_keys(e, Ptr::new(this + interpolator), keys, count, 1);
+        e.inline_helper().call(
+            0x0052_ce40,
+            &engine_core::args![this + interpolator, keys, count, 1u32],
+        );
     }
 }
 

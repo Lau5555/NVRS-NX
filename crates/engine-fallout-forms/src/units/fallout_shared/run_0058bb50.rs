@@ -71,7 +71,10 @@ pub fn fn_0058bc30(
     max_size: u32,
     grow_by: u32,
 ) -> Ptr<NiTArray> {
-    fn_0058bcc0(e, this, max_size as u16, grow_by as u16);
+    e.call(
+        0x0058_bcc0,
+        &engine_core::args![this, max_size as u16, grow_by as u16],
+    );
     e.mem
         .set_u32(this.addr(), CAMERA_PATH_PRIMITIVE_ARRAY_VTABLE);
     this
@@ -82,7 +85,7 @@ pub fn fn_0058bc30(
 /// destructor `0058bc00`, then frees the object when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn fn_0058bc60(e: &mut Engine, this: Ptr<NiTArray>, flags: u32) -> Ptr<NiTArray> {
-    fn_0058bc00(e, this);
+    e.call(0x0058_bc00, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }

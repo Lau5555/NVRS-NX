@@ -95,7 +95,7 @@ pub fn bhk_multi_sphere_shape_destruct(e: &mut Engine, this: Ptr) {
 /// Constructs a `bhkMultiSphereShape` in `object`: the `bhkRefObject` constructor
 /// (`00c87c30`), then the `bhkShape`, `bhkSphereRepShape` and `bhkMultiSphereShape`
 /// vtables in turn with their counters up by one, and `+0xC` and `+0x10` cleared.
-fn construct(e: &mut Engine, object: u32) {
+fn construct_in_place(e: &mut Engine, object: u32) {
     e.call(REF_OBJECT_CONSTRUCT, &args![object]);
     e.mem.set_u32(object, VTABLE_SHAPE);
     e.mem.set_u32(object + 0xc, 0);
@@ -117,7 +117,7 @@ pub fn fn_00cb7920(e: &mut Engine) -> u32 {
     if object == 0 {
         return 0;
     }
-    construct(e, object);
+    construct_in_place(e, object);
     object
 }
 
@@ -132,7 +132,7 @@ pub fn bhk_multi_sphere_shape_create_clone(e: &mut Engine, this: Ptr, process_in
     e.call(CLONE_CRIT_LOCK, &args![]);
     let block = e.call(ALLOCATE, &args![0x14u32]).u32();
     let clone = if block != 0 {
-        construct(e, block);
+        construct_in_place(e, block);
         block
     } else {
         0
@@ -446,7 +446,7 @@ pub fn bhk_multi_sphere_shape_create_cinfo(e: &mut Engine, this: Ptr, created: P
         let has_shape = e.mem.u32(me + 8) != 0;
         e.mem.set_u32(me + 0xc, block);
         if has_shape {
-            bhk_multi_sphere_shape_copy_cinfo(e, this, block);
+            e.inline_helper().call(0x00cb_7c60, &args![this, block]);
         }
     }
     let info = e.mem.u32(me + 0xc);

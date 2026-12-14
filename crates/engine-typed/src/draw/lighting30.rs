@@ -260,7 +260,6 @@ const ALPHA_TEST: u32 = 0x004a_2020;
 const FIRST_ACTIVE_LIGHT: u32 = 0x00b7_0600;
 const VECTOR_LENGTH: u32 = 0x00b7_19e0;
 const TRANSFORM_POINT: u32 = 0x0043_9ef0;
-const POINT_TIMES_SCALAR: u32 = 0x0063_3b40;
 const LENGTH: u32 = 0x0045_7990;
 const CLAMP_LOW: u32 = 0x0068_b050;
 const CLAMP_HIGH: u32 = 0x00b7_19c0;
@@ -308,7 +307,16 @@ fn light_alpha(e: &mut Engine, fallback: u32, property: u32) {
             });
             let radius = packet::light_value_word(e, data, 0xc4);
             capture::image(e, data, 0xd4, 0xe0, |e, base| {
-                e.call(POINT_TIMES_SCALAR, &args![base + 0xd4, other, radius]);
+                typed_call!(
+                    crate::sky::FAMILY,
+                    0x0063_3b40,
+                    crate::sky::runs::scale_point(
+                        e,
+                        crate::word_as(base + 0xd4),
+                        crate::word_as(other),
+                        crate::word_as(radius)
+                    )
+                );
             });
             let distance = e.call(LENGTH, &args![vector]).f64();
             let ratio = narrow(
@@ -1496,12 +1504,7 @@ pub fn bone_setup(
 /// (`00bbdda0`, `00bbdcd0`, `thiscall(shader, property, pass)`).
 const STAGE_SETUP: u32 = 0x00bb_9640;
 const RENDERED_TEXTURE: u32 = 0x004b_c320;
-const CONSTANTS_BAE0: u32 = 0x00c0_bae0;
-const CONSTANTS_BB20: u32 = 0x00c0_bb20;
-const CONSTANTS_BB50: u32 = 0x00c0_bb50;
-const CONSTANTS_BBA0: u32 = 0x00c0_bba0;
 const CONSTANTS_BC00: u32 = 0x00c0_bc00;
-const CONSTANTS_BCF0: u32 = 0x00c0_bcf0;
 const SETUP_DDA0: u32 = 0x00bb_dda0;
 const SETUP_DCD0: u32 = 0x00bb_dcd0;
 /// The fallback texture (`011f9510`), the texture filter setting (`011f91b0`: 3 asks for filter mode 1), the
@@ -1679,7 +1682,17 @@ pub fn stage_constants(e: &mut Engine, this: Ptr, pass_type: u32, property: u32)
                 0x00c0_bc90,
                 emittance_stage(e, this, pass, property)
             );
-            e.call(CONSTANTS_BCF0, &args![base, pass, property, 0u32]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00c0_bcf0,
+                crate::dispatch::runtime_objects::update_stage_setup_2(
+                    e,
+                    crate::word_as(base),
+                    crate::word_as(pass),
+                    crate::word_as(property),
+                    crate::word_as(0u32)
+                )
+            );
             return;
         }
         0x1e0 | 0x1e1 => {
@@ -1687,7 +1700,16 @@ pub fn stage_constants(e: &mut Engine, this: Ptr, pass_type: u32, property: u32)
             return;
         }
         0x1cc | 0x1ce | 0x1d0 => {
-            e.call(CONSTANTS_BBA0, &args![base, pass, property]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00c0_bba0,
+                crate::dispatch::runtime_objects::set_offset(
+                    e,
+                    crate::word_as(base),
+                    crate::word_as(pass),
+                    crate::word_as(property)
+                )
+            );
             return;
         }
         _ => {}
@@ -1695,13 +1717,42 @@ pub fn stage_constants(e: &mut Engine, this: Ptr, pass_type: u32, property: u32)
     for step in constant_steps(pass_type) {
         match step {
             ConstantStep::Bae0 => {
-                e.call(CONSTANTS_BAE0, &args![base, pass, property, 4u32]);
+                engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00c0_bae0,
+                    crate::dispatch::runtime_objects::update_stage_setup(
+                        e,
+                        crate::word_as(base),
+                        crate::word_as(pass),
+                        crate::word_as(property),
+                        crate::word_as(4u32)
+                    )
+                );
             }
             ConstantStep::Bb20 => {
-                e.call(CONSTANTS_BB20, &args![base, pass, property]);
+                typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00c0_bb20,
+                    crate::dispatch::methods::initialize_offset_3(
+                        e,
+                        crate::word_as(base),
+                        crate::word_as(pass),
+                        crate::word_as(property)
+                    )
+                );
             }
             ConstantStep::Bb50 => {
-                e.call(CONSTANTS_BB50, &args![base, pass, property, 1u32]);
+                engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00c0_bb50,
+                    crate::dispatch::runtime_objects::initialize_offset_2(
+                        e,
+                        crate::word_as(base),
+                        crate::word_as(pass),
+                        crate::word_as(property),
+                        crate::word_as(1u32)
+                    )
+                );
             }
             ConstantStep::Bbd0 => {
                 typed_call!(super::FAMILY, 0x00c0_bbd0, pair_stages(e, this, pass));

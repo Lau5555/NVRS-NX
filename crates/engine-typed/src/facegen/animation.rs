@@ -124,29 +124,14 @@ const NI_FREE: u32 = 0x00aa_1460;
 /// The class's constructor (`00649680`), the lists' destructor (`004a1a30`), `NiExtraData`'s
 /// destructor (`00a7b300`).
 const CONSTRUCT: u32 = 0x0064_9680;
-const LIST_DESTRUCT: u32 = 0x004a_1a30;
 const EXTRA_DATA_DESTRUCT: u32 = 0x00a7_b300;
-/// The list helpers by address: the head item's element (`0073ac90`), remove-head (`007b5390`),
-/// add-to-tail (`004ed8c0`).
-const LIST_HEAD_ELEMENT: u32 = 0x0073_ac90;
 const LIST_REMOVE_HEAD: u32 = 0x007b_5390;
 const LIST_ADD_TAIL: u32 = 0x004e_d8c0;
 /// `00653dc0` (cdecl `(values, count, flag)`): fills a float array.
 const FILL_VALUES: u32 = 0x0065_3dc0;
-/// A setting's float in ST0 (`00450410`), `RandomFloat(min, max)` (`00476b70`), the chance test
-/// (`004dff00`) and the random number in `[0, 1)` (`005c5420`).
-const SETTING_FLOAT: u32 = 0x0045_0410;
-const RANDOM_FLOAT: u32 = 0x0047_6b70;
 const RANDOM_CHANCE: u32 = 0x004d_ff00;
-const RANDOM_UNIT: u32 = 0x005c_5420;
-/// The quaternion made from three angles (`00a6e1f0`).
-const QUATERNION_FROM_ANGLES: u32 = 0x00a6_e1f0;
 /// The points' equality (`004390c0`) and inequality (`00439090`).
 const POINT_EQUAL: u32 = 0x0043_90c0;
-const POINT_NOT_EQUAL: u32 = 0x0043_9090;
-/// The tag `InitSDM` makes (`00438170`) and `KillSDM` deletes (`004b9900`).
-const TAG_CONSTRUCT: u32 = 0x0043_8170;
-const TAG_DELETE: u32 = 0x004b_9900;
 
 /// The class's vtable, its tag (`pTag`) and the tag's text, the eye-tracking switch, the quaternion
 /// the rotation is compared with, the head-track rest point.
@@ -252,12 +237,27 @@ fn setting_bits(e: &mut Engine, which: u32) -> u32 {
 
 /// `00450410` on a setting, stored to a float.
 fn setting_float(e: &mut Engine, which: u32) -> u32 {
-    x87_store32(e.call(SETTING_FLOAT, &args![which]).st0)
+    x87_store32(
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_0410,
+            crate::cell_refs::methods::tes_query_setting_value_address_float(
+                e,
+                crate::word_as(which)
+            ); registers which)
+        .st0,
+    )
 }
 
 /// `RandomFloat(min, max)`, stored to a float.
 fn random_float(e: &mut Engine, min: u32, max: u32) -> u32 {
-    x87_store32(e.call(RANDOM_FLOAT, &args![min, max]).st0)
+    x87_store32(
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0047_6b70,
+            crate::forms::operations::random_float(e, crate::word_as(min), crate::word_as(max)); registers min, max)
+        .st0,
+    )
 }
 
 /// The chance test (`004dff00`) on the float constant at `constant`.
@@ -317,7 +317,11 @@ fn keyframe_clear_data(e: &mut Engine, keyframe: u32) {
 /// The element of a list's head item, or 0 when the list is empty.
 fn list_head(e: &mut Engine, list: u32) -> u32 {
     if list_count(e, list) != 0 {
-        let element = e.call(LIST_HEAD_ELEMENT, &args![list]).u32();
+        let element = typed_call!(
+            crate::interface::FAMILY,
+            0x0073_ac90,
+            crate::interface::interface_ranges::fn_0073ac90(e, crate::word_as(list))
+        );
         e.mem.u32(element)
     } else {
         0
@@ -414,7 +418,11 @@ pub fn destructor(e: &mut Engine, this: Ptr) {
     ] {
         let member = at(this, offset);
         if list {
-            e.call(LIST_DESTRUCT, &args![member]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004a_1a30,
+                crate::cell_refs::operations::bgsdecalmanager_destruct(e, crate::word_as(member))
+            );
         } else {
             typed_call!(FAMILY, 0x0064_ed00, keyframe::destroy(e, Ptr::new(member)));
         }
@@ -430,7 +438,16 @@ pub fn init_sdm(e: &mut Engine) {
     let tag = if block == 0 {
         0
     } else {
-        e.call(TAG_CONSTRUCT, &args![block, TAG_TEXT]).u32()
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_8170,
+            crate::cell_refs::methods::fixed_string_construct(
+                e,
+                crate::word_as(block),
+                crate::word_as(TAG_TEXT)
+            )
+        )
+        .addr()
     };
     e.set_global(TAG, tag);
 }
@@ -440,7 +457,15 @@ pub fn init_sdm(e: &mut Engine) {
 pub fn kill_sdm(e: &mut Engine) {
     let tag: u32 = e.global(TAG);
     if tag != 0 {
-        e.call(TAG_DELETE, &args![tag, 1u32]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004b_9900,
+            crate::forms::destroy::globalfunc_scalar_deleting_destructor(
+                e,
+                crate::word_as(tag),
+                1u32
+            )
+        );
     }
     e.set_global(TAG, 0u32);
 }
@@ -558,7 +583,17 @@ pub fn modifier_values_as_rotation(e: &mut Engine, this: Ptr, result: Ptr) -> bo
     let first = x87_quiet_bits(rotation_angle(e, first));
     let second = x87_quiet_bits(rotation_angle(e, second));
     let third = x87_quiet_bits(rotation_angle(e, third));
-    e.call(QUATERNION_FROM_ANGLES, &args![result, first, second, third]);
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a6_e1f0,
+        crate::nimain::quaternion::from_angles(
+            e,
+            crate::word_as(result),
+            crate::word_as(first),
+            crate::word_as(second),
+            crate::word_as(third)
+        )
+    );
     typed_call!(
         FAMILY,
         0x0064_a290,
@@ -941,7 +976,11 @@ fn delete_list_keyframes(e: &mut Engine, list: u32) {
     if list_count(e, list) == 0 {
         return;
     }
-    let element = e.call(LIST_HEAD_ELEMENT, &args![list]).u32();
+    let element = typed_call!(
+        crate::interface::FAMILY,
+        0x0073_ac90,
+        crate::interface::interface_ranges::fn_0073ac90(e, crate::word_as(list))
+    );
     let mut keyframe = e.mem.u32(element);
     while keyframe != 0 {
         e.vcall(keyframe, KF_DELETE, &args![1u32]);
@@ -1114,7 +1153,11 @@ fn add_blink(e: &mut Engine, this: Ptr) {
     e.with_stack(0x44, |e, values| {
         eyelids(e, values, FLOAT_ZERO);
         let min = setting(e, F_BLINK_DELAY_MIN);
-        let random = e.call(RANDOM_UNIT, &[]).st0;
+        let random = typed_call!(
+            crate::scripts::FAMILY,
+            0x005c_5420,
+            crate::scripts::lifecycle::tesscriptfunctions_query_random_object(e); registers )
+        .st0;
         let delay = x87_store32(x87_add(
             x87_mul(random, x87_m32(span)),
             x87_m32(e.mem.u32(min)),
@@ -1326,8 +1369,15 @@ pub fn set_head_track_vector(e: &mut Engine, this: Ptr, x: f32, y: f32, z: f32, 
         let current = at(this, HEAD_TRACK_VECTOR);
         if e.call(POINT_EQUAL, &args![current, HEAD_TRACK_ZERO_POINT])
             .bool()
-            && e.call(POINT_NOT_EQUAL, &args![vector, HEAD_TRACK_ZERO_POINT])
-                .bool()
+            && typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_9090,
+                crate::cell_refs::operations::multi_bound_marker_data_differs(
+                    e,
+                    crate::word_as(vector),
+                    crate::word_as(HEAD_TRACK_ZERO_POINT)
+                )
+            )
         {
             e.mem.set_u32(at(this, TRACKING_STATE), 1);
             e.mem.set_u32(at(this, JUST_ACQUIRED_TIMER), FLOAT_ZERO);
@@ -1766,9 +1816,17 @@ pub fn update_keyframe_list(e: &mut Engine, seconds: f32, list: Ptr, current: Pt
         return 0;
     }
     if list_count(e, list) != 0 {
-        let element = e.call(LIST_HEAD_ELEMENT, &args![list]).u32();
+        let element = typed_call!(
+            crate::interface::FAMILY,
+            0x0073_ac90,
+            crate::interface::interface_ranges::fn_0073ac90(e, crate::word_as(list))
+        );
         if e.mem.u32(element) != 0 {
-            let element = e.call(LIST_HEAD_ELEMENT, &args![list]).u32();
+            let element = typed_call!(
+                crate::interface::FAMILY,
+                0x0073_ac90,
+                crate::interface::interface_ranges::fn_0073ac90(e, crate::word_as(list))
+            );
             let head = e.mem.u32(element);
             let head_type = e.vcall(head, KF_GET_TYPE, &[]).u32();
             let own_type = e.vcall(current, KF_GET_TYPE, &[]).u32();
@@ -1785,7 +1843,11 @@ pub fn update_keyframe_list(e: &mut Engine, seconds: f32, list: Ptr, current: Pt
     let time = e.vcall(current, KF_GET_TIME, &[]).st0;
     let time = x87_store32(x87_add(time, x87_m32(seconds.to_bits())));
     e.vcall(current, KF_SET_TIME, &args![x87_quiet_bits(time)]);
-    let element = e.call(LIST_HEAD_ELEMENT, &args![list]).u32();
+    let element = typed_call!(
+        crate::interface::FAMILY,
+        0x0073_ac90,
+        crate::interface::interface_ranges::fn_0073ac90(e, crate::word_as(list))
+    );
     let mut keyframe = e.mem.u32(element);
     while keyframe != 0 {
         let own_time = e.vcall(current, KF_GET_TIME, &[]).st0;

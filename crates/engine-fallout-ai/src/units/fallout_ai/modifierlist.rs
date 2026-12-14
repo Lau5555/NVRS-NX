@@ -180,7 +180,10 @@ pub fn modifier_list_delete_all_modifiers(e: &mut Engine, this: Ptr<ModifierList
     if e.get(this, ModifierList::pFastModifiers) != 0 {
         let collection = e.get(this, ModifierList::pFastModifiers);
         if collection != 0 {
-            fn_00937130(e, Ptr::new(collection), 1);
+            e.call(
+                0x0093_7130,
+                &engine_core::args![Ptr::<()>::new(collection), 1u32],
+            );
         }
         e.set(this, ModifierList::pFastModifiers, 0);
     }
@@ -191,7 +194,7 @@ pub fn modifier_list_delete_all_modifiers(e: &mut Engine, this: Ptr<ModifierList
 /// [`fn_00937f40`], then, with bit 0 of `flags`, the collection's own block
 /// freed (`00401030`). Returns `this`.
 pub fn fn_00937130(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00937f40(e, this);
+    e.call(0x0093_7f40, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -251,7 +254,8 @@ pub fn fn_00937380(e: &mut Engine, this: Ptr<ModifierList>, modifier: u32) {
     let info = e.call(ACTOR_VALUE_INFO, &args![i32::from(kind)]).u32();
     // ActorValueInfo +0x44: flags; bit 0 marks a value kept in a fast slot.
     if info != 0 && e.mem.u32(info + 0x44) & 1 != 0 {
-        fn_00937280(e, this, kind, modifier);
+        e.inline_helper()
+            .call(0x0093_7280, &args![this, kind, modifier]);
     } else {
         e.with_stack(4, |e, slot| {
             e.mem.set_u32(slot.addr(), modifier);
@@ -296,7 +300,9 @@ fn new_modifier(e: &mut Engine, kind: u8, value_bits: u32) -> u32 {
     if block == 0 {
         0
     } else {
-        fn_009375b0(e, Ptr::new(block), kind, f32::from_bits(value_bits)).addr()
+        e.inline_helper()
+            .call(0x0093_75b0, &args![block, kind, f32::from_bits(value_bits)])
+            .u32()
     }
 }
 
@@ -324,22 +330,29 @@ pub fn modifier_list_adjust_modifier(
         if x87_load32(delta.to_bits()) != zero || e.get(this, ModifierList::bZeroValuesAllowed) != 0
         {
             let made = new_modifier(e, kind, delta_bits);
-            fn_00937380(e, this, made);
+            e.inline_helper()
+                .call(0x0093_7380, &engine_core::args![this, made]);
         }
         return;
     }
     let value = e.call(MODIFIER_VALUE, &args![modifier]).f64();
-    let adjusted = fn_00937810(
-        e,
-        f32::from_bits(x87_store32(value)),
-        f32::from_bits(delta_bits),
-        mode,
-    );
+    let adjusted = e
+        .inline_helper()
+        .call(
+            0x0093_7810,
+            &args![
+                f32::from_bits(x87_store32(value)),
+                f32::from_bits(delta_bits),
+                mode
+            ],
+        )
+        .f64();
     let stored = x87_store32(x87_load32(x87_store32(adjusted)));
     e.call(MODIFIER_SET_VALUE, &args![modifier, stored]);
     let value = e.call(MODIFIER_VALUE, &args![modifier]).f64();
     if value == zero && e.get(this, ModifierList::bZeroValuesAllowed) == 0 {
-        fn_00937400(e, this, modifier);
+        e.inline_helper()
+            .call(0x0093_7400, &engine_core::args![this, modifier]);
     }
 }
 
@@ -368,10 +381,12 @@ pub fn fn_009375e0(e: &mut Engine, this: Ptr<ModifierList>, kind: u8, value: f32
     if modifier == 0 {
         if !is_zero || e.get(this, ModifierList::bZeroValuesAllowed) != 0 {
             let made = new_modifier(e, kind, value_bits);
-            fn_00937380(e, this, made);
+            e.inline_helper()
+                .call(0x0093_7380, &engine_core::args![this, made]);
         }
     } else if is_zero && e.get(this, ModifierList::bZeroValuesAllowed) == 0 {
-        fn_00937400(e, this, modifier);
+        e.inline_helper()
+            .call(0x0093_7400, &engine_core::args![this, modifier]);
     } else {
         e.call(MODIFIER_SET_VALUE, &args![modifier, value_bits]);
     }
@@ -665,7 +680,10 @@ pub fn modifier_list_save_game(e: &mut Engine, this: Ptr<ModifierList>) {
             }
             let item_address = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
             let item = e.mem.u32(item_address);
-            if fn_00937870(e, this, item) {
+            if e.inline_helper()
+                .call(0x0093_7870, &args![this, item])
+                .bool()
+            {
                 count = count.wrapping_add(1);
             }
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
@@ -680,7 +698,7 @@ pub fn modifier_list_save_game(e: &mut Engine, this: Ptr<ModifierList>) {
             let item = e
                 .mem
                 .u32(fast_slots(e, this).wrapping_add((index as u32).wrapping_mul(4)));
-            fn_00937870(e, this, item);
+            e.inline_helper().call(0x0093_7870, &args![this, item]);
             count = count.wrapping_add(1);
             index += 1;
         }
@@ -710,7 +728,8 @@ pub fn modifier_list_load_game(e: &mut Engine, this: Ptr<ModifierList>) {
             let kind = e.mem.u8(kind_at);
             let value = x87_quiet_bits(e.mem.u32(value_at));
             let modifier = new_modifier(e, kind, value);
-            fn_00937380(e, this, modifier);
+            e.inline_helper()
+                .call(0x0093_7380, &engine_core::args![this, modifier]);
             index += 1;
         }
     });
@@ -761,13 +780,14 @@ pub fn modifier_list_load_game_ov2(e: &mut Engine, this: Ptr<ModifierList>, buff
     while index < count {
         let block = e.call(ALLOCATE, &args![8u32]).u32();
         let modifier = if block != 0 {
-            fn_00937d30(e, Ptr::new(block)).addr()
+            e.inline_helper().call(0x0093_7d30, &args![block]).u32()
         } else {
             0
         };
         e.call(LOAD_BYTES, &args![buffer, modifier, 1u32]);
         e.call(LOAD_BYTES, &args![buffer, modifier.wrapping_add(4), 4u32]);
-        fn_00937380(e, this, modifier);
+        e.inline_helper()
+            .call(0x0093_7380, &engine_core::args![this, modifier]);
         index += 1;
     }
 }

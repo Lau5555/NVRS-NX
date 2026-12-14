@@ -442,7 +442,8 @@ pub fn fo_rendered_menu_on_idle(e: &mut Engine, this: Ptr<FORenderedMenu>) -> bo
         let current = x87_load32(now);
         // FCOMPP (next against now); TEST AH,5; JP: started only when next is below.
         if next < current {
-            fn_007fb100(e, this);
+            e.inline_helper()
+                .call(0x007f_b100, &engine_core::args![this]);
         }
     }
     true
@@ -481,7 +482,7 @@ pub fn fn_007fb0b0(e: &mut Engine, this: Ptr<FORenderedMenu>) {
         let light = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x1c));
         e.call(SET_APP_CULLED_00450F90, &args![light, 1u32]);
     }
-    fo_rendered_menu_set_screen_texture(e, this, 0);
+    e.call(0x007f_ae70, &engine_core::args![this, 0u32]);
 }
 
 // Translated from 007fb100 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1008,7 +1009,7 @@ pub fn fo_rendered_menu_initialize(e: &mut Engine, this: Ptr<FORenderedMenu>) {
         if texture == 0 {
             e.call(DEBUG_MESSAGE, &args![NO_TEXTURE_MESSAGE]);
         }
-        fn_007fc2b0(e, this, texture);
+        e.call(0x007f_c2b0, &engine_core::args![this, texture]);
         let address = e.call(SETTING_VALUE, &args![BLUR_RADIUS_SETTING]).u32();
         let value = x87_quiet_bits(e.mem.u32(address));
         e.mem.set_u32(base + 0x40, value);
@@ -1117,7 +1118,7 @@ pub fn fo_rendered_menu_create_menu_light(
     if e.call(MENU_ROOT_005585E0, &args![this]).u32() == 0 {
         return false;
     }
-    fo_rendered_menu_clear_menu_light(e, this);
+    e.call(0x007f_c6f0, &engine_core::args![this]);
     // The frame below `EBP`: `local(n)` is `EBP - n`.
     e.with_stack(0x80, |e, frame| {
         let local = |offset: u32| frame.addr() + 0x80 - offset;
@@ -1510,7 +1511,8 @@ pub fn fn_007fb480(e: &mut Engine, this: Ptr<FORenderedMenu>, time: f32) {
         e.set(this, FORenderedMenu::bVertHoldActive, 0);
         let length = f32::from_bits(x87_quiet_bits(e.global::<u32>(SHUDDER_DURATION_0101B2D0)));
         let value = f32::from_bits(x87_quiet_bits(e.global::<u32>(SHUDDER_VALUE_010181BC)));
-        fn_007fb2b0(e, this, length, value, value);
+        e.inline_helper()
+            .call(0x007f_b2b0, &engine_core::args![this, length, value, value]);
         return;
     }
     e.mem.set_u32(
@@ -1678,7 +1680,7 @@ pub fn fo_rendered_menu_do_effect(
     if e.get(this, FORenderedMenu::bUsePartialScreenGeometry) != 0 {
         let geometry = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0xc));
         let manager = e.call(GETTER_004E3270, &args![]).u32();
-        fn_007fbeb0(e, manager, 1, geometry);
+        e.call(0x007f_beb0, &engine_core::args![manager, 1u8, geometry]);
     }
     e.set_global(EFFECT_THIRD_012007EC, third);
     let renderer = e.call(RENDERER_0043C4B0, &args![]).u32();

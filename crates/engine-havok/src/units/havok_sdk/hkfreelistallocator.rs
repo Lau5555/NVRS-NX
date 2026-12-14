@@ -156,7 +156,7 @@ pub fn hk_free_list_allocator_hk_free_list_allocator(
     e.mem.set_u32(base + 0xa98, 0);
     e.mem.set_u32(base + 0x1c, 0);
     e.mem.set_u32(base + 0x20, 0);
-    hk_free_list_allocator_set_memory_soft_limit(e, this, 0x7fff_ffff);
+    e.call(0x00d5_fb70, &engine_core::args![this, 0x7fff_ffffu32]);
     e.mem.set_u32(base + POOL_NEXT, base + POOL);
     e.mem.set_u32(
         base + POOL_END,
@@ -835,7 +835,7 @@ pub fn hk_free_list_allocator_quit(e: &mut Engine, this: Ptr) {
         loop {
             let list = e.mem.u32(slot);
             if list != 0 {
-                fn_00d5fc70(e, this, list);
+                e.call(0x00d5_fc70, &engine_core::args![this, list]);
                 if next_index < e.mem.i32(base + LIST_COUNT) {
                     let mut later = next_index;
                     let mut at = slot + 4;
@@ -1012,7 +1012,7 @@ pub fn hk_free_list_allocator_scalar_deleting_destructor(
     this: Ptr,
     _unused_1: u32,
 ) -> Ptr {
-    hk_free_list_allocator_destructor(e, this);
+    e.call(0x00d5_ffd0, &engine_core::args![this]);
     this
 }
 

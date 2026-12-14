@@ -333,7 +333,7 @@ pub fn char_gen_menu_scalar_deleting_destructor(
     this: Ptr<CharGenMenu>,
     flags: u32,
 ) -> Ptr<CharGenMenu> {
-    fn_007533b0(e, this);
+    e.call(0x0075_33b0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -391,7 +391,7 @@ pub fn char_gen_menu_create(
 
     if me(e) != 0 {
         let class = e.vcall(me(e), 0x34, &args![]).u32();
-        if class == fn_00753760(e) {
+        if class == e.call(0x0075_3760, &[]).u32() {
             return finish_create(
                 e,
                 root,
@@ -640,7 +640,13 @@ pub fn char_gen_menu_init_skill_list(e: &mut Engine, this: Ptr<CharGenMenu>) {
 fn add_skill(e: &mut Engine, this: Ptr<CharGenMenu>, value: u32) {
     let menu = this.addr();
     let name = e.call(ACTOR_VALUE_NAME, &args![value]).u32();
-    let tile = list_box_actor_value_add_item(e, Ptr::new(menu + ITEM_LIST), value, name, 0, 0);
+    let tile = e
+        .inline_helper()
+        .call(
+            0x0075_4690,
+            &args![Ptr::<()>::new(menu + ITEM_LIST), value, name, 0u32, 0u32],
+        )
+        .u32();
     let player = e.global::<u32>(PLAYER);
     // The player's object at +0xa4, slot +0x1c, asked for `value` (an
     // integer value of the actor value; the slot's name is not confirmed).
@@ -676,7 +682,8 @@ fn add_skill(e: &mut Engine, this: Ptr<CharGenMenu>, value: u32) {
             }
         }
     }
-    char_gen_menu_set_display_string(e, this, tile);
+    e.inline_helper()
+        .call(0x0075_45a0, &engine_core::args![this, tile]);
 }
 
 // Translated from 00753d20 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -756,7 +763,9 @@ pub fn char_gen_menu_do_click(e: &mut Engine, this: Ptr<CharGenMenu>, id: i32, t
     match id {
         9 => {
             let value = e.call(LIST_BOX_VALUE_OF, &args![list, tile]).u32();
-            let selected = list_box_actor_value_is_selected(e, Ptr::new(list), tile);
+            let selected = e
+                .call(0x0075_4950, &engine_core::args![Ptr::<()>::new(list), tile])
+                .bool();
             let toggles = if !selected {
                 e.get(this, CharGenMenu::iCurrPoints) < e.get(this, CharGenMenu::iMaxPoints)
             } else if e.get(this, CharGenMenu::bOnlyAddValues) == 0 {
@@ -768,8 +777,11 @@ pub fn char_gen_menu_do_click(e: &mut Engine, this: Ptr<CharGenMenu>, id: i32, t
             if !toggles {
                 return;
             }
-            fn_00754930(e, Ptr::new(list), tile);
-            let bits = if list_box_actor_value_is_selected(e, Ptr::new(list), tile) {
+            e.call(0x0075_4930, &engine_core::args![Ptr::<()>::new(list), tile]);
+            let bits = if e
+                .call(0x0075_4950, &engine_core::args![Ptr::<()>::new(list), tile])
+                .bool()
+            {
                 let bonus = e
                     .call(SETTING_VALUE_ADDRESS, &args![TAG_BONUS_SETTING])
                     .u32();
@@ -784,7 +796,8 @@ pub fn char_gen_menu_do_click(e: &mut Engine, this: Ptr<CharGenMenu>, id: i32, t
             let points = e.get(this, CharGenMenu::iCurrPoints).wrapping_add(step);
             e.set(this, CharGenMenu::iCurrPoints, points);
             set_points_trait(e, this);
-            char_gen_menu_set_display_string(e, this, tile);
+            e.inline_helper()
+                .call(0x0075_45a0, &engine_core::args![this, tile]);
             char_gen_menu_update_point_counter(e, this);
         }
         10 | 11 => {
@@ -802,10 +815,13 @@ pub fn char_gen_menu_do_click(e: &mut Engine, this: Ptr<CharGenMenu>, id: i32, t
             let parent = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, tile));
             set_float_bits(e, parent, added, x87_quiet_bits(bits));
             let parent = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, tile));
-            char_gen_menu_set_display_string(e, this, parent);
+            e.inline_helper()
+                .call(0x0075_45a0, &engine_core::args![this, parent]);
             char_gen_menu_update_point_counter(e, this);
         }
-        6 => char_gen_menu_close(e),
+        6 => {
+            e.inline_helper().call(0x0075_37b0, &[]);
+        }
         5 => {
             let before = e.get(this, CharGenMenu::iCurrPoints);
             e.set(this, CharGenMenu::iCurrPoints, 0);
@@ -1009,7 +1025,7 @@ fn new_item(e: &mut Engine, block: u32, tile: u32, value: u32) -> u32 {
 // Translated from 00754930 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Toggles the selection of a list item: `00754a00(this, tile, 2)`.
 pub fn fn_00754930(e: &mut Engine, this: Ptr, tile: u32) {
-    fn_00754a00(e, this, tile, 2);
+    e.call(0x0075_4a00, &engine_core::args![this, tile, 2i32]);
 }
 
 // Translated from 00754950 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1105,7 +1121,13 @@ pub fn char_gen_menu_init_attribute_list(e: &mut Engine, this: Ptr<CharGenMenu>)
             .call(ACTOR_VALUE_FROM_SECTION, &args![0u32, index & 0xff])
             .u32();
         let name = e.call(ACTOR_VALUE_NAME, &args![value]).u32();
-        let tile = list_box_actor_value_add_item(e, Ptr::new(menu + ITEM_LIST), value, name, 0, 0);
+        let tile = e
+            .inline_helper()
+            .call(
+                0x0075_4690,
+                &args![Ptr::<()>::new(menu + ITEM_LIST), value, name, 0u32, 0u32],
+            )
+            .u32();
         let player = e.global::<u32>(PLAYER);
         // The player's object at +0xa4, slot +0x1c, asked for `value` (an
         // integer value of the actor value; the slot's name is not confirmed).
@@ -1117,7 +1139,8 @@ pub fn char_gen_menu_init_attribute_list(e: &mut Engine, this: Ptr<CharGenMenu>)
         set_trait_from_int(e, tile, base_trait, points);
         let added = e.global::<u32>(TRAIT_ADDED_VALUE);
         set_float_bits(e, tile, added, 0);
-        char_gen_menu_set_display_string(e, this, tile);
+        e.inline_helper()
+            .call(0x0075_45a0, &engine_core::args![this, tile]);
         if e.get(this, CharGenMenu::bOnlyAddValues) == 0 {
             let spent = e.get(this, CharGenMenu::iCurrPoints);
             e.set(
@@ -1235,7 +1258,8 @@ pub fn fn_00754330(e: &mut Engine, tile: u32, _unused_1: u32) {
     let added = e.global::<u32>(TRAIT_ADDED_VALUE);
     set_float_bits(e, tile, added, 0);
     let menu = Ptr::<CharGenMenu>::new(me(e));
-    char_gen_menu_set_display_string(e, menu, tile);
+    e.inline_helper()
+        .call(0x0075_45a0, &engine_core::args![menu, tile]);
 }
 
 // Translated from 007543c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1267,7 +1291,8 @@ pub fn char_gen_menu_reset_skills_func(e: &mut Engine, tile: u32, value: u32) {
         }
     }
     let menu = Ptr::<CharGenMenu>::new(me(e));
-    char_gen_menu_set_display_string(e, menu, tile);
+    e.inline_helper()
+        .call(0x0075_45a0, &engine_core::args![menu, tile]);
 }
 
 // Translated from 00754460 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1912,7 +1937,17 @@ mod tests {
         stub(&mut e, &[LIST_BOX_VALUE_OF, TILE_IS_TRUE]);
         e.call_log = Some(vec![]);
         e.call(0x0075_3ea0, &args![this, 9i32, 0x500u32]);
-        assert_eq!(e.call_log.as_ref().unwrap().len(), 3);
+        let calls: Vec<_> = e
+            .call_log
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|(entry, _)| *entry)
+            .collect();
+        assert_eq!(
+            calls,
+            [0x0075_3ea0, LIST_BOX_VALUE_OF, 0x0075_4950, TILE_IS_TRUE]
+        );
         assert_eq!(e.get(this, CharGenMenu::iCurrPoints), 0);
     }
 

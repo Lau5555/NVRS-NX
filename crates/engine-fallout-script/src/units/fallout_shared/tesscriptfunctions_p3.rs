@@ -885,7 +885,7 @@ pub fn script_menu_mode_function(e: &mut Engine, a: ScriptArgs) -> bool {
 /// A function-style command: 0.0 when the interface is in menu mode or the
 /// byte `011dea2d` is set, otherwise 1.0.
 pub fn fn_005c42a0(e: &mut Engine, a: ScriptArgs) -> bool {
-    let value = if e.call(IS_IN_MENU_MODE, &args![]).bool() || fn_005c42d0(e) != 0 {
+    let value = if e.call(IS_IN_MENU_MODE, &args![]).bool() || e.call(0x005c_42d0, &[]).u8() != 0 {
         0.0
     } else {
         1.0
@@ -1344,11 +1344,11 @@ pub fn fn_005c4b30(
         copy_point3(e, ring + 12 * slot, position);
         slot += 1;
         let step = e.global::<f64>(RING_ANGLE_STEP);
-        let start = fn_005c5420(e);
+        let start = e.call(0x005c_5420, &[]).f32();
         let mut angle = (start as f64 * step) as f32;
         for _ in 0..8 {
             let radius = e.global::<f32>(RING_RADIUS);
-            let y = fn_005c53d0(e, angle);
+            let y = e.call(0x005c_53d0, &engine_core::args![angle]).f32();
             let x = e.call(RING_X, &args![angle]).f32();
             let direction_vector = frame + PLACE_RING_DIRECTION;
             let scaled = frame + PLACE_RING_SCALED;
@@ -1462,7 +1462,12 @@ pub fn fn_005c4b30(
                 e.call(PICK_SET_START, &args![pick, from]);
                 e.call(PICK_SET_END, &args![pick, to]);
                 e.call(TES_PICK, &args![tes, pick]);
-                let flag = fn_005c53f0(e, Ptr::new(pick + 0x30), hit_byte);
+                let flag = e
+                    .call(
+                        0x005c_53f0,
+                        &engine_core::args![Ptr::<()>::new(pick + 0x30), hit_byte],
+                    )
+                    .u32();
                 if e.call(BYTE_IS_SET, &args![flag]).bool() {
                     let normal = frame + PLACE_PICK_NORMAL;
                     e.call(POINT3_DIFFERENCE, &args![to, normal, from]);
@@ -1740,8 +1745,14 @@ pub fn script_set_camera_fov(e: &mut Engine, a: ScriptArgs) -> bool {
     e.call(SET_CAMERA_FOV, &args![scene_graph, world, 0u32, 0u32, 0u32]);
     e.call(SET_SHADER_FOV, &args![world]);
     let player = e.global::<u32>(PLAYER);
-    fn_005c59c0(e, Ptr::new(player), world);
-    fn_005c59e0(e, Ptr::new(player), first_person);
+    e.call(
+        0x005c_59c0,
+        &engine_core::args![Ptr::<()>::new(player), world],
+    );
+    e.call(
+        0x005c_59e0,
+        &engine_core::args![Ptr::<()>::new(player), first_person],
+    );
     e.call(SET_WATER_FOV, &args![WATER_FOV_X, world]);
     e.call(SET_WATER_FOV, &args![WATER_FOV_Y, first_person]);
     true
@@ -1772,10 +1783,10 @@ pub fn fn_005c5a00(e: &mut Engine, text: u32) {
 /// [`fn_005c5a00`] installed as the callback in the global `011f91f4`, then
 /// restores the previous callback.
 pub fn fn_005c5a20(e: &mut Engine) -> bool {
-    let previous = fn_005c5a50(e);
-    fn_005c5a60(e, PRINT_CALLBACK);
+    let previous = e.call(0x005c_5a50, &[]).u32();
+    e.call(0x005c_5a60, &engine_core::args![PRINT_CALLBACK]);
     e.call(SHADER_MANAGER_DUMP, &args![]);
-    fn_005c5a60(e, previous);
+    e.call(0x005c_5a60, &engine_core::args![previous]);
     true
 }
 
@@ -2311,8 +2322,11 @@ pub fn fn_005c6ad0(e: &mut Engine, a: ScriptArgs) -> bool {
     let Some([number]) = parse_into(e, a, [0]) else {
         return false;
     };
-    let player = Ptr::new(e.global::<u32>(PLAYER));
-    fn_005c6b40(e, player, (number as i32 > 0) as u8);
+    let player: Ptr = Ptr::new(e.global::<u32>(PLAYER));
+    e.call(
+        0x005c_6b40,
+        &engine_core::args![player, (number as i32 > 0) as u8],
+    );
     true
 }
 
@@ -2775,7 +2789,9 @@ pub fn fn_005c7800(e: &mut Engine, a: ScriptArgs) -> bool {
     set_result(e, a, 0.0);
     let player = e.global::<u32>(PLAYER);
     if player != 0 {
-        let chargen = fn_005c7870(e, Ptr::new(player));
+        let chargen = e
+            .call(0x005c_7870, &engine_core::args![Ptr::<()>::new(player)])
+            .u8();
         set_result(e, a, chargen as f64);
         if echo_enabled(e) {
             let value = e.mem.f64(a.result.addr());

@@ -105,7 +105,7 @@ pub fn escort_actor_package_data_scalar_deleting_destructor(
     this: Ptr<EscortActorPackageData>,
     flags: u32,
 ) -> Ptr<EscortActorPackageData> {
-    fn_009f09b0(e, this);
+    e.call(0x009f_09b0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -209,7 +209,7 @@ pub fn escort_actor_package_data_handle_deleted_reference(
     reference: Ptr,
 ) {
     if e.vcall(reference.addr(), 0x100, &args![]).bool() {
-        fn_009f0a60(e, this, reference);
+        e.call(0x009f_0a60, &engine_core::args![this, reference]);
     }
 }
 
@@ -525,7 +525,13 @@ mod tests {
         let order: Vec<u32> = log.iter().skip(1).map(|(a, _)| *a).collect();
         assert_eq!(
             order,
-            vec![LIST_CLEAR, LIST_DESTROY, ACTOR_PACKAGE_DATA_DESTROY, FREE]
+            vec![
+                0x009f_09b0,
+                LIST_CLEAR,
+                LIST_DESTROY,
+                ACTOR_PACKAGE_DATA_DESTROY,
+                FREE
+            ]
         );
         assert_eq!(calls(&log, LIST_CLEAR), vec![vec![this.addr() + 0x10]]);
         assert_eq!(

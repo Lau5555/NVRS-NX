@@ -275,7 +275,7 @@ pub fn fn_0056eab0(e: &mut Engine, this: Ptr<TESObjectREFR>) {
         let node = node_of(e, me);
         e.call(NODE_UPDATE, &args![node, f.at(-0x8c)]);
         e.call(MATRIX_CONSTRUCTOR, &args![f.at(-0xc0)]);
-        let orientation = tes_object_refr_get_orientation(e, this, Ptr::new(f.at(-0xe4))).addr();
+        let orientation = e.call(0x0056_fa00, &args![this, f.at(-0xe4)]).u32();
         copy_words(e, f.at(-0xc0), orientation, 9);
         let position = e.vcall(me, 0x1f4, &args![]).u32();
         copy_words(e, f.at(-0x9c), position, 3);
@@ -321,7 +321,7 @@ pub fn fn_0056eab0(e: &mut Engine, this: Ptr<TESObjectREFR>) {
         // the bhkRigidBodyCinfo
         let cinfo = f.at(-0x210);
         e.call(0x00c8_f510, &args![cinfo]);
-        fn_0056f110(e, Ptr::new(cinfo), shape);
+        e.call(0x0056_f110, &args![cinfo, shape]);
         let extra = extra_list(e, me);
         let collision_data = e.call(0x0042_11a0, &args![extra]).u32();
         let layer = if collision_data != 0 {
@@ -333,7 +333,7 @@ pub fn fn_0056eab0(e: &mut Engine, this: Ptr<TESObjectREFR>) {
         } else {
             3
         };
-        fn_0056f0f0(e, Ptr::new(cinfo), 0x3_0000 | layer);
+        e.call(0x0056_f0f0, &args![cinfo, 0x3_0000 | layer]);
         e.call(0x0056_d360, &args![cinfo, 5u32]);
         // BSXFlags extra on the node
         let object = e.call(NI_OPERATOR_NEW, &args![0x10u32]).u32();
@@ -438,7 +438,7 @@ pub fn fn_0056f140(e: &mut Engine, this: Ptr<TESObjectREFR>) {
         let node = node_of(e, me);
         e.call(NODE_UPDATE, &args![node, f.at(-0x8c)]);
         e.call(MATRIX_CONSTRUCTOR, &args![f.at(-0xc0)]);
-        let orientation = tes_object_refr_get_orientation(e, this, Ptr::new(f.at(-0xe4))).addr();
+        let orientation = e.call(0x0056_fa00, &args![this, f.at(-0xe4)]).u32();
         copy_words(e, f.at(-0xc0), orientation, 9);
         let position = e.vcall(me, 0x1f4, &args![]).u32();
         copy_words(e, f.at(-0x9c), position, 3);
@@ -458,7 +458,7 @@ pub fn fn_0056f140(e: &mut Engine, this: Ptr<TESObjectREFR>) {
         // its 0x10-byte companion
         let object = e.call(HAVOK_ALLOCATE, &args![0x10u32]).u32();
         let companion = if object != 0 {
-            fn_0056f690(e, Ptr::new(object)).addr()
+            e.call(0x0056_f690, &args![object]).u32()
         } else {
             0
         };
@@ -672,13 +672,17 @@ pub fn tes_object_refr_get_orientation(e: &mut Engine, this: Ptr<TESObjectREFR>,
     let me = this.addr();
     e.with_stack(0x24, |e, matrix| {
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, matrix));
-        // OBJ_REFR::Angle (Xbox PDB) +0x24 / +0x28 / +0x2c
-        let angle_z = e.mem.f32(me + 0x2c);
-        if is_actor(e, me) {
+        const PITCH: u32 = 0x24;
+        const ROLL: u32 = 0x28;
+        const HEADING: u32 = 0x2c;
+        let actor = is_actor(e, me);
+        let angle = |offset| f32::from_bits(x87_quiet_bits(e.mem.u32(me + offset)));
+        let angle_z = angle(HEADING);
+        if actor {
             e.call(MATRIX_FROM_EULER, &args![matrix, 0.0f32, 0.0f32, angle_z]);
         } else {
-            let angle_x = e.mem.f32(me + 0x24);
-            let angle_y = e.mem.f32(me + 0x28);
+            let angle_y = angle(ROLL);
+            let angle_x = angle(PITCH);
             e.call(MATRIX_FROM_EULER, &args![matrix, angle_x, angle_y, angle_z]);
         }
         copy_words(e, out.addr(), matrix.addr(), 9);
@@ -1131,7 +1135,7 @@ pub fn tes_object_refr_set_3d(
         e.call(0x004a_4c50, &args![primitive]);
     }
     if new_node == 0 {
-        fn_0056fcb0(e, this);
+        e.call(0x0056_fcb0, &args![this]);
     }
     with_frame(e, |e, f| {
         let data = e.call(0x0089_1170, &args![me]).u32();
@@ -1215,9 +1219,9 @@ pub fn tes_object_refr_set_3d(
                 unload_old_3d(e, f, me, actor, old);
             }
             let cell = e.mem.u32(me + 0x40);
-            if cell == 0 || !fn_00570ec0(e, Ptr::new(cell)) {
+            if cell == 0 || !e.call(0x0057_0ec0, &args![cell]).bool() {
                 e.call(0x0097_49b0, &args![OBJECT_PROCESS_LISTS, me]);
-                if (fn_00570f60(e) as i32) > 0 {
+                if (e.call(0x0057_0f60, &[]).u32() as i32) > 0 {
                     e.call(0x008c_ddd0, &args![me, 1u32]);
                 }
             }
@@ -1237,7 +1241,7 @@ pub fn tes_object_refr_set_3d(
             }
             let held_by_loader = e.call(0x0045_23e0, &args![me, 4u32]).bool();
             e.call(0x0066_b0d0, &args![old, 0u32]);
-            fn_00570f70(e, this, 0);
+            e.call(0x0057_0f70, &args![this, 0u32]);
             let base = e.mem.u32(me + 0x20);
             if new_node == 0 && base != 0 {
                 if e.call(0x0056_51e0, &args![me]).bool() {
@@ -1252,7 +1256,7 @@ pub fn tes_object_refr_set_3d(
         if new_node == 0 {
             e.call(0x0057_9ac0, &args![me, 0u32]);
         }
-        fn_00570f70(e, this, new_node);
+        e.call(0x0057_0f70, &args![this, new_node]);
         if new_node != 0 && parent != 0 {
             e.call(0x0044_0460, &args![new_node, f.at(-0x4c)]);
             e.call(0x0043_fa80, &args![new_node, f.at(-0x3c)]);
@@ -1310,10 +1314,10 @@ fn unload_old_3d(e: &mut Engine, f: &Frame, me: u32, actor: u32, old: u32) {
     let owner = e.vcall(node, 0x10, &args![]).u32();
     if owner != 0 {
         e.call(0x0056_c7d0, &args![owner, 0u32]);
-        owner_has_flag = fn_00570ee0(e, Ptr::new(owner));
+        owner_has_flag = e.call(0x0057_0ee0, &args![owner]).bool();
     }
     let node = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, old));
-    if fn_00570ea0(e, Ptr::new(node)) {
+    if e.call(0x0057_0ea0, &args![node]).bool() {
         let node = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, old));
         let name = e.vcall(node, 0xc, &args![]).u32();
         e.call(0x0057_8250, &args![name]);
@@ -1355,7 +1359,7 @@ fn unload_old_3d(e: &mut Engine, f: &Frame, me: u32, actor: u32, old: u32) {
     e.call(0x0057_2a50, &args![me, 0u32]);
     e.call(0x0057_2e50, &args![me, 0u32]);
     if actor != 0 {
-        tes_object_refr_remove_weapon(e, Ptr::new(me));
+        e.call(0x0057_1b50, &args![me]);
         e.call(0x0045_34f0, &args![me, 0u32]);
         e.call(0x0048_3710, &args![me]);
         e.call(0x0048_3710, &args![me]);
@@ -1427,7 +1431,7 @@ pub fn fn_00570ec0(e: &mut Engine, this: Ptr) -> bool {
 // Translated from 00570ee0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Wrapper of `00570ea0` (flag `0x20000` of the node `this`).
 pub fn fn_00570ee0(e: &mut Engine, this: Ptr) -> bool {
-    fn_00570ea0(e, this)
+    e.call(0x0057_0ea0, &args![this]).bool()
 }
 
 // Translated from 00570f00 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1488,7 +1492,7 @@ pub fn fn_00570f70(e: &mut Engine, this: Ptr<TESObjectREFR>, node: u32) {
     } else {
         e.vcall(me, 0x1c0, &args![]);
     }
-    tes_object_refr_set_3d_very_simple(e, this, node);
+    e.call(0x0057_1080, &args![this, node]);
 }
 
 // Translated from 00571080 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1575,7 +1579,7 @@ fn attach_creature_models(e: &mut Engine, me: u32, base: u32, node: u32) {
     let mut list = e.call(0x0071_7e50, &args![base + 0x114]).u32();
     while list != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, list)) {
         with_frame(e, |e, f| {
-            let path = tes_object_refr_get_model(e, Ptr::new(me));
+            let path = e.call(0x0057_15d0, &args![me]).u32();
             let buffer = f.at(-0x14c);
             e.call(0x0040_6d30, &args![buffer, 0x104u32, path]);
             let slash = e.call(0x0040_ab30, &args![buffer, 0x5cu32]).u32();
@@ -1607,7 +1611,7 @@ fn attach_creature_models(e: &mut Engine, me: u32, base: u32, node: u32) {
                 };
                 let skinned = e.call(0x0049_10d0, &args![cloned]).bool();
                 let name = e.call(0x0057_1550, &args![]).u32();
-                let found = fn_00571530(e, Ptr::new(me), node, name);
+                let found = e.call(0x0057_1530, &args![me, node, name]).u32();
                 if skinned && found != 0 {
                     let fixed = f.at(-0x188);
                     let key = e.call(0x0043_8170, &args![fixed, 0x0101_f724u32]).u32();
@@ -1675,7 +1679,7 @@ pub fn tes_object_refr_clear_interpolators(e: &mut Engine, this: Ptr<TESObjectRE
 /// `TESObjectREFR::GetModel` (Xbox PDB): the path of the reference's
 /// `TESModel` (its virtual at `+0x14`), 0 without a model.
 pub fn tes_object_refr_get_model(e: &mut Engine, this: Ptr<TESObjectREFR>) -> u32 {
-    let model = tes_object_refr_get_tes_model(e, this);
+    let model = e.call(0x0057_1630, &args![this]).u32();
     if model == 0 {
         return 0;
     }
@@ -1843,7 +1847,7 @@ pub fn fn_00571760(e: &mut Engine, this: Ptr<TESObjectREFR>, item: u32) {
                     && !e.vcall(me, 0x22c, &args![1u32]).bool()
                 {
                     let entry = animation_type_entry(e, item);
-                    let path = tes_object_refr_get_model(e, this);
+                    let path = e.call(0x0057_15d0, &args![this]).u32();
                     let loader = model_loader(e);
                     let list = e
                         .call(0x0044_7330, &args![loader, path, 1u32, 0u32, entry])
@@ -1944,7 +1948,7 @@ fn remove_from_scene(e: &mut Engine, object: u32, jip_site: Option<u32>) {
             return;
         }
     }
-    fn_00572160(e, Ptr::new(object));
+    e.call(0x0057_2160, &args![object]);
 }
 
 // Translated from 00571b50 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2009,9 +2013,9 @@ pub fn tes_object_refr_remove_weapon(e: &mut Engine, this: Ptr<TESObjectREFR>) {
     }
     let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, actor));
     if biped != 0 {
-        fn_00572220(e, 1);
+        e.call(0x0057_2220, &args![1u8]);
         e.call(0x004a_b5b0, &args![biped]);
-        fn_00572220(e, 0);
+        e.call(0x0057_2220, &args![0u8]);
     } else {
         let mut weapon_found = false;
         let node = node_of(e, me);
@@ -2146,7 +2150,7 @@ pub fn tes_object_refr_mark_as_picked_up(e: &mut Engine, this: Ptr<TESObjectREFR
         let dropper_extra = extra_list(e, dropper);
         e.call(0x0041_e0d0, &args![dropper_extra, me]);
     }
-    tes_object_refr_mark_as_deleted(e, this);
+    e.call(0x0057_2270, &args![this.addr()]);
 }
 
 // Translated from 00572270 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2268,7 +2272,7 @@ pub fn tes_object_refr_get_distance_from_reference(
     }
     if same_space || ignore_cells != 0 {
         let position = e.vcall(other, 0x1f4, &args![]).u32();
-        fn_00572380(e, this, position)
+        e.call(0x0057_2380, &args![this, position]).f32()
     } else {
         far_away
     }
@@ -2349,7 +2353,7 @@ fn store_light_holder(e: &mut Engine, me: u32, value: u32, setter: u32) {
     let holder = if holder == 0 {
         0
     } else {
-        fn_005726c0(e, Ptr::new(holder)).addr()
+        e.call(0x0057_26c0, &args![holder]).u32()
     };
     e.call(0x0066_b0d0, &args![holder, value]);
     e.mem.set_f32(holder + 4, 1.0);
@@ -2736,7 +2740,7 @@ pub fn tes_object_refr_set_animation(
         }
     }
     let handler = e.global::<u32>(GLOBAL_DATA_HANDLER);
-    fn_00572fa0(e, Ptr::new(handler));
+    e.call(0x0057_2fa0, &engine_core::args![Ptr::<()>::new(handler)]);
     let extra = extra_list(e, me);
     let current = e.call(0x0041_8220, &args![extra]).u32();
     if current == animation {
@@ -2965,7 +2969,9 @@ pub fn tes_object_refr_activate(
         let current = player(e);
         let first = e.call(0x004e_af60, &args![current]).u8();
         let current = player(e);
-        let second = fn_005737e0(e, Ptr::new(current));
+        let second = e
+            .call(0x0057_37e0, &engine_core::args![Ptr::<()>::new(current)])
+            .u8();
         if first != second {
             return false;
         }
@@ -3042,7 +3048,7 @@ pub fn tes_object_refr_activate(
             && !e.call(0x0057_2d30, &args![this, 1u32]).bool()
         {
             fn_00572d50(e, this, 2);
-            fn_00572e10(e, this, activator);
+            e.call(0x0057_2e10, &engine_core::args![this, activator]);
             if e.global::<i32>(0x011c_a424) < 5 {
                 let depth = e.global::<i32>(0x011c_a424);
                 e.set_global::<i32>(0x011c_a424, depth + 1);
@@ -3172,8 +3178,14 @@ pub fn tes_object_refr_move_ref_to_new_space(
     }
     if node != 0 {
         flagged = e.call(0x0068_38b0, &args![node]).u32();
-        if flagged != 0 && fn_00573eb0(e, Ptr::new(flagged)) {
-            fn_00573ed0(e, Ptr::new(flagged), 0);
+        if flagged != 0
+            && e.call(0x0057_3eb0, &engine_core::args![Ptr::<()>::new(flagged)])
+                .bool()
+        {
+            e.call(
+                0x0057_3ed0,
+                &engine_core::args![Ptr::<()>::new(flagged), 0u8],
+            );
             restore = true;
         }
     }
@@ -3344,7 +3356,10 @@ pub fn tes_object_refr_move_ref_to_new_space(
         }
     }
     if restore && e.vcall(me, 0x1d0, &args![]).u32() != 0 {
-        fn_00573ed0(e, Ptr::new(flagged), 1);
+        e.call(
+            0x0057_3ed0,
+            &engine_core::args![Ptr::<()>::new(flagged), 1u8],
+        );
     }
 }
 
@@ -3521,7 +3536,7 @@ pub fn fn_00573f40(e: &mut Engine, this: Ptr<TESObjectREFR>) {
     let current_player = player(e);
     e.call(0x0095_2c30, &args![current_player, me]);
     if e.call(0x0056_b190, &args![me]).f64() > e.global::<f64>(0x0101_2060) {
-        fn_005743f0(e);
+        e.call(0x0057_43f0, &[]);
     }
     let mut node = e.call(0x0056_ac90, &args![me]).u32();
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
@@ -3600,7 +3615,8 @@ pub fn tes_object_refr_disable(e: &mut Engine, this: Ptr<TESObjectREFR>) {
     if ash_pile != 0 && !is_skipped_base(e, me, 0x0057_445b) {
         tes_object_refr_disable(e, Ptr::new(ash_pile));
     }
-    tes_object_refr_clean_up_traps(e, this);
+    e.inline_helper()
+        .call(0x0057_6760, &engine_core::args![this]);
     e.vcall(me, 0xc8, &args![1u32]);
     e.call(0x0048_4af0, &args![me, 1u32]);
     let mut mobile = 0;
@@ -3612,7 +3628,7 @@ pub fn tes_object_refr_disable(e: &mut Engine, this: Ptr<TESObjectREFR>) {
             let actor = mobile;
             e.call(0x008c_2b60, &args![actor]);
             e.call(0x0082_4970, &args![actor + 0x94]);
-            if fn_00570f60(e) as i32 > 0 {
+            if e.call(0x0057_0f60, &[]).u32() as i32 > 0 {
                 e.call(0x008c_ddd0, &args![me, 1u32]);
             }
             let current_player = player(e);
@@ -3706,7 +3722,7 @@ pub fn tes_object_refr_disable(e: &mut Engine, this: Ptr<TESObjectREFR>) {
         let item = e.mem.u32(slot);
         let list = extra_list(e, item);
         e.call(0x0041_de40, &args![list, 0u32]);
-        tes_object_refr_mark_as_deleted(e, Ptr::new(item));
+        e.call(0x0057_2270, &args![item]);
         e.call(0x0063_f7b0, &args![dropped]);
     }
     e.call(0x0057_9ac0, &args![me, 0u32]);
@@ -3726,7 +3742,7 @@ pub fn tes_object_refr_get_world_location(
     out: Ptr,
 ) -> Ptr {
     let me = this.addr();
-    let space = tes_object_refr_get_space(e, this);
+    let space = e.call(0x0057_5ca0, &engine_core::args![this]).u32();
     let location = e.vcall(me, 0x1f4, &args![]).u32();
     e.call(0x0043_a3c0, &args![out, location, space]);
     out
@@ -3746,7 +3762,12 @@ pub fn tes_object_refr_set_object_reference(e: &mut Engine, this: Ptr<TESObjectR
     let destructible = e.call(0x0047_53d0, &args![object]).u8();
     e.call(0x0048_46a0, &args![me, u32::from(destructible)]);
     if e.vcall(me, 0xfc, &args![]).bool() {
-        let flag = fn_0055e200(e, Ptr::new(object + 0x30));
+        let flag = e
+            .call(
+                0x0055_e200,
+                &engine_core::args![Ptr::<()>::new(object + 0x30)],
+            )
+            .bool();
         e.vcall(me, 0x1f8, &args![u32::from(flag)]);
     }
 }
@@ -3876,7 +3897,10 @@ pub fn tes_object_refr_set_location_on_reference(
         }
         let mut world = 0;
         if e.call(GET_REF_PERSISTS, &args![me]).bool() && e.call(0x0058_7c80, &args![me]).bool() {
-            world = tes_object_refr_get_world_space(e, this);
+            world = e
+                .inline_helper()
+                .call(0x0057_5d70, &engine_core::args![this])
+                .u32();
             if world != 0 {
                 e.call(0x0058_7e40, &args![world, me]);
             }
@@ -3971,7 +3995,8 @@ pub fn tes_object_refr_set_parent_cell(e: &mut Engine, this: Ptr<TESObjectREFR>,
             e.mem.set_f32(loaded + 8, height);
         }
         if me == player(e) {
-            fn_00575c90(e, 0);
+            e.inline_helper()
+                .call(0x0057_5c90, &engine_core::args![0u8]);
         }
     }
     if is_actor(e, me) && typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, me)) != 0 {
@@ -4136,7 +4161,7 @@ pub fn fn_00575f30(e: &mut Engine, this: Ptr<TESObjectREFR>) -> u32 {
     let me = this.addr();
     let mut target = 0;
     let base = base_form(e, me);
-    if fn_00576040(e, base) {
+    if e.inline_helper().call(0x0057_6040, &args![base]).bool() {
         let list = extra_list(e, me);
         let extra = e.call(0x0041_0220, &args![list, 0x33u32]).u32();
         target = cast_extra(e, extra, TYPE_NON_ACTOR_MAGIC_TARGET);
@@ -4185,9 +4210,15 @@ pub fn fn_00576070(e: &mut Engine, this: Ptr<TESObjectREFR>) -> u8 {
         let base = base_form(e, me);
         let destruction = e.call(0x0047_5400, &args![base]).u32();
         if destruction != 0 {
-            result = u8::from(fn_00576100(e, Ptr::new(destruction)));
+            result = u8::from(
+                e.call(
+                    0x0057_6100,
+                    &engine_core::args![Ptr::<()>::new(destruction)],
+                )
+                .bool(),
+            );
         }
-        if fn_005760e0(e, this) {
+        if e.call(0x0057_60e0, &engine_core::args![this]).bool() {
             result = u8::from(result == 0);
         }
     }
@@ -4435,8 +4466,8 @@ pub fn fn_005764f0(e: &mut Engine, first: u32, second: u32) {
 /// [`fn_00576640`] and [`fn_00576660`] on it, and `second[4] = 0`.
 fn change_owner(e: &mut Engine, owner: u32, second: u32) {
     e.call(0x0049_02f0, &args![owner, 0u32]);
-    fn_00576640(e, Ptr::new(owner), 0);
-    fn_00576660(e, Ptr::new(owner), 1);
+    e.call(0x0057_6640, &engine_core::args![Ptr::<()>::new(owner), 0u8]);
+    e.call(0x0057_6660, &engine_core::args![Ptr::<()>::new(owner), 1u8]);
     e.mem.set_u8(second + 4, 0);
 }
 
@@ -4469,7 +4500,7 @@ pub fn fn_00576680(e: &mut Engine, this: Ptr<TESObjectREFR>) -> bool {
     e.call(0x0045_3860, &args![manager, 1u32]);
     let node = node_of(e, me);
     if node != 0 {
-        tes_object_refr_clean_up_traps(e, this);
+        e.call(0x0057_6760, &engine_core::args![this]);
         e.call(0x00c6_9ee0, &args![node, 1u32, 0u32]);
         removed = true;
     }
@@ -4508,7 +4539,10 @@ pub fn tes_object_refr_clean_up_traps(e: &mut Engine, this: Ptr<TESObjectREFR>) 
         let part = base_form(e, trap_source);
         let listener = if part != 0 { part.wrapping_sub(8) } else { 0 };
         if listener != 0 {
-            fn_00576800(e, Ptr::new(listener), this.addr());
+            e.call(
+                0x0057_6800,
+                &engine_core::args![Ptr::<()>::new(listener), this.addr()],
+            );
             e.call(0x0062_0130, &args![listener, me]);
             e.call(0x0062_de90, &args![listener, me]);
         }
@@ -4518,7 +4552,9 @@ pub fn tes_object_refr_clean_up_traps(e: &mut Engine, this: Ptr<TESObjectREFR>) 
 // Translated from 00576800 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `006205e0(this, fn_00576830(this, argument))`.
 pub fn fn_00576800(e: &mut Engine, this: Ptr, argument: u32) {
-    let found = fn_00576830(e, this, argument);
+    let found = e
+        .call(0x0057_6830, &engine_core::args![this, argument])
+        .u32();
     e.call(0x0062_05e0, &args![this, found]);
 }
 
@@ -5570,6 +5606,30 @@ mod tests {
         for i in 0..9 {
             assert_eq!(e.mem.u32(out + 4 * i), 0x100 + i);
         }
+    }
+
+    #[test]
+    fn get_orientation_reads_heading_after_the_actor_query() {
+        const IS_ACTOR: u32 = 0x100;
+        const PITCH: u32 = 0x24;
+        const ROLL: u32 = 0x28;
+        const HEADING: u32 = 0x2c;
+        const MATRIX_SIZE: u32 = 9 * 4;
+        let mut e = engine();
+        let refr = reference(&mut e, false, &[]);
+        let is_actor = slot(&e, refr, IS_ACTOR);
+        e.register_double(is_actor, |e, a| {
+            e.mem.set_u32(a[0] + HEADING, 0x7f80_abcd);
+            ret(0)
+        });
+        e.mem.set_u32(refr + PITCH, 0x7f80_1234);
+        e.mem.set_u32(refr + ROLL, 0xff80_5678);
+        let out = e.mem.alloc(MATRIX_SIZE);
+        let log = logged(&mut e, |e| {
+            e.call(0x0056_fa00, &args![refr, out]);
+        });
+        let call = &calls_to(&log, MATRIX_FROM_EULER)[0];
+        assert_eq!(call[1..], [0x7fc0_1234, 0xffc0_5678, 0x7fc0_abcd]);
     }
 
     #[test]
@@ -10088,6 +10148,9 @@ mod tests {
         // mobile: it gets the opposite of the answer of 00461580 on object + 0x30
         set_slot(&mut e, refr, 0xfc, 1);
         returns(&mut e, 0x0046_1580, 0);
+        e.register(0x0055_e200, |e, a| {
+            fn_0055e200(e, Ptr::new(a[0])).into_ret()
+        });
         let log = logged(&mut e, |e| {
             e.call(0x0057_5690, &args![refr, object]);
         });

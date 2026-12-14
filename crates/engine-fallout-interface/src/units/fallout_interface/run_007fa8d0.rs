@@ -176,7 +176,8 @@ pub fn fn_007faa20(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn fn_007fad10(e: &mut Engine, this: Ptr) {
     let t = this.addr();
     e.mem.set_u32(t, FO_RENDERED_MENU_VTABLE);
-    fn_007fadf0(e, this);
+    e.inline_helper()
+        .call(0x007f_adf0, &engine_core::args![this]);
     for offset in [0xd4u32, 0xbc, 0x24, 0x1c, 0x14, 0x10, 0x0c, 0x08, 0x04] {
         e.call(NI_POINTER_DESTRUCT, &args![t + offset]);
     }
@@ -205,13 +206,13 @@ const FREE: u32 = 0x0040_1030;
 /// parent (+4, `007fa950`) and the object at +0xe0 (`007fa970`), hides both (app-culled
 /// 1) when `hide` is set, else shows both (0).
 pub fn fn_007fa8d0(e: &mut Engine, this: Ptr, hide: u8) {
-    if fn_007fa950(e, this) == 0 || fn_007fa970(e, this) == 0 {
+    if fn_007fa950(e, this) == 0 || e.call(0x007f_a970, &engine_core::args![this]).u32() == 0 {
         return;
     }
     let culled = u32::from(hide != 0);
     let object = fn_007fa950(e, this);
     e.call(SET_APP_CULLED, &args![object, culled]);
-    let object = fn_007fa970(e, this);
+    let object = e.call(0x007f_a970, &engine_core::args![this]).u32();
     e.call(SET_APP_CULLED, &args![object, culled]);
 }
 
@@ -219,7 +220,7 @@ pub fn fn_007fa8d0(e: &mut Engine, this: Ptr, hide: u8) {
 /// `FORenderedMenu`'s scalar deleting destructor (`thiscall`, `RET 4`): the destructor
 /// (`007fad10`), then the block freed when bit 0 of `flags` is set. Answers `this`.
 pub fn fn_007face0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_007fad10(e, this);
+    e.call(0x007f_ad10, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }

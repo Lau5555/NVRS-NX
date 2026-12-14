@@ -48,7 +48,6 @@ const KEY_BASED_DESTRUCT: u32 = 0x00a3_ca30;
 /// The base `LoadBinary` (`00aa0ac0`), `CopyMembers` (`00aa0ab0`), `RegisterStreamables`
 /// (`00aa0ad0`), `SaveBinary` (`00a95ca0`) and `GetViewerStrings` (`00a3cbf0`).
 const BASE_LOAD_BINARY: u32 = 0x00aa_0ac0;
-const BASE_COPY_MEMBERS: u32 = 0x00aa_0ab0;
 const BASE_REGISTER_STREAMABLES: u32 = 0x00aa_0ad0;
 const BASE_SAVE_BINARY: u32 = 0x00a9_5ca0;
 const BASE_GET_VIEWER_STRINGS: u32 = 0x00a3_cbf0;
@@ -60,11 +59,7 @@ const STREAM_RESOLVE_LINK_ID: u32 = 0x00a6_4620;
 /// `NiPosData::GuaranteeKeysAtStartAndEnd` (`00a48f70`) and `GetSequenceData` (`00a49140`).
 const POS_DATA_GUARANTEE_KEYS: u32 = 0x00a4_8f70;
 const POS_DATA_GET_SEQUENCE_DATA: u32 = 0x00a4_9140;
-/// `NiObject::IsEqual` (`00c85800`) and `NiInterpolator::GetSequenceInterpolator` (`00a57050`).
-const OBJECT_IS_EQUAL: u32 = 0x00c8_5800;
 const BASE_GET_SEQUENCE_INTERPOLATOR: u32 = 0x00a5_7050;
-/// `00439090` (`thiscall` on a point, the other's address): nonzero when the two differ.
-const POINT_DIFFERS: u32 = 0x0043_9090;
 /// `NiGetViewerString` (`00a7d330`), its pointer overload (`00a7d5a0`), `NiPoint3`'s
 /// (`00a59af0`) and the viewer-string array's grow (`0096ad30`) and store (`0096ae90`).
 const VIEWER_STRING: u32 = 0x00a7_d330;
@@ -319,7 +314,15 @@ pub fn collapse(e: &mut Engine, this: Ptr) {
             let mut index = 1u32;
             while index < count {
                 let key = size.wrapping_mul(index).wrapping_add(keys).wrapping_add(4);
-                if e.call(POINT_DIFFERS, &args![key, first]).bool() {
+                if engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0043_9090,
+                    crate::cell_refs::operations::multi_bound_marker_data_differs(
+                        e,
+                        crate::word_as(key),
+                        crate::word_as(first)
+                    )
+                ) {
                     return;
                 }
                 index += 1;
@@ -370,7 +373,16 @@ pub fn get_sequence_interpolator(e: &mut Engine, this: Ptr, start: f32, end: f32
 /// assignment) and the last index into `clone`.
 pub fn copy_members(e: &mut Engine, this: Ptr, clone: Ptr, cloning: Ptr) {
     let (t, c) = (this.addr(), clone.addr());
-    e.call(BASE_COPY_MEMBERS, &args![this, clone, cloning]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_0ab0,
+        crate::dispatch::forward::forward_30(
+            e,
+            crate::word_as(this),
+            crate::word_as(clone),
+            crate::word_as(cloning)
+        )
+    );
     copy_point(e, c.wrapping_add(VALUE), t.wrapping_add(VALUE));
     let data = e.mem.u32(t.wrapping_add(DATA));
     set_data(e, c, data);
@@ -402,18 +414,23 @@ pub fn create(e: &mut Engine) -> Ptr {
 /// `IsEqual` (`00c85800`), the values not differing (`00439090`), and the data in both or neither,
 /// with both equal by the data's own `IsEqual` (slot +0x5c).
 pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
-    if !e.call(OBJECT_IS_EQUAL, &args![this, other]).bool() {
+    if !(engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00c8_5800,
+        crate::havok::world_object::is_equal(e, crate::word_as(this), crate::word_as(other))
+    ) != 0)
+    {
         return false;
     }
-    if e.call(
-        POINT_DIFFERS,
-        &args![
-            this.addr().wrapping_add(VALUE),
-            other.addr().wrapping_add(VALUE)
-        ],
-    )
-    .bool()
-    {
+    if engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_9090,
+        crate::cell_refs::operations::multi_bound_marker_data_differs(
+            e,
+            crate::word_as(this.addr().wrapping_add(VALUE)),
+            crate::word_as(other.addr().wrapping_add(VALUE))
+        )
+    ) {
         return false;
     }
     let own = e.mem.u32(this.addr().wrapping_add(DATA));
@@ -462,7 +479,11 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> Ptr {
         e.call(KEY_BASED_CONSTRUCT, &args![block]);
         init_members(e, block);
     }
-    copy_members(e, this, Ptr::new(block), cloning);
+    engine_core::typed_call!(
+        crate::animation::FAMILY,
+        0x00a4_99a0,
+        copy_members(e, this, Ptr::new(block), cloning)
+    );
     Ptr::new(block)
 }
 

@@ -192,6 +192,9 @@ fn branch_setup(e: &mut Engine, case: u32) -> (u32, u32) {
 fn geometry_create_branches() {
     Diff::new(entry!(0x0066_7470, tree_geometry::create_branches(Ptr<_>)))
         .trees()
+        .goes_by_address(&[0x0096_a610, 0x0096_ae90])
+        .goes_by_address(&[0x00a7_5dc0])
+        .goes_by_address(&[0x0043_b1d0])
         .inputs(&[Input::Of(BRANCH_CASES)])
         .setup(|e, case| vec![branch_setup(e, case.word(0)).0])
         .run()
@@ -248,6 +251,9 @@ fn geometry_create_branches_reaches_its_branches() {
 fn geometry_create_branches_floats() {
     Diff::new(entry!(0x0066_7470, tree_geometry::create_branches(Ptr<_>)))
         .trees()
+        .goes_by_address(&[0x0096_a610, 0x0096_ae90])
+        .goes_by_address(&[0x00a7_5dc0])
+        .goes_by_address(&[0x0043_b1d0])
         .inputs(&[
             Input::Of(&[COMPLETE, NO_TANGENTS]),
             Input::F32,
@@ -430,6 +436,7 @@ fn geometry_create_leaves() {
         tree_geometry::create_leaves(Ptr<_>, Ptr)
     ))
     .trees_crt_by_address()
+    .goes_by_address(&[0x0063_f790])
     .inputs(&[Input::Of(LEAF_CASES)])
     .setup(|e, case| {
         let (model, form, _) = leaf_setup(e, case.word(0));
@@ -496,6 +503,7 @@ fn geometry_create_leaves_floats() {
         tree_geometry::create_leaves(Ptr<_>, Ptr)
     ))
     .trees_crt_by_address()
+    .goes_by_address(&[0x0063_f790])
     .inputs(&[
         Input::Of(&[COMPLETE, LAST_PAIR_DIFFERS]),
         Input::F32,
@@ -586,9 +594,22 @@ pub fn billboard_callees(e: &mut Engine, case: u32, kind: u32) {
         e.mem.set_u32(shape + 0xc0, shader);
         shape.into_ret()
     });
-    constructor(e, LIGHTING_CONSTRUCT, 1, 0x104);
+    const LIGHTING_VTABLE: u32 = 0x010b_8330;
+    const BASE_CONSTRUCT: u32 = 0x00b6_6f50;
+    e.map(LIGHTING_VTABLE, 0x104);
+    let sample = object(e, 0x104, 0);
+    let table = e.mem.u32(sample);
+    for slot in [4, 0xe4, 0x100] {
+        e.mem
+            .set_u32(LIGHTING_VTABLE + slot, e.mem.u32(table + slot));
+    }
+    stand_in(e, BASE_CONSTRUCT, 1, |e, a| {
+        e.mem.set_u32(a[0] + 4, 0);
+        e.mem.set_u32(a[0] + 8, a[0] + 0x11);
+        a[0].into_ret()
+    });
     stand_in(e, 0x0043_91c0, 1, |e, _| object(e, 0x1c, 0).into_ret());
-    for setter in [0x0049_ed90, 0x0043_93c0, 0x0043_93e0, 0x0094_db80] {
+    for setter in [0x0043_93e0, 0x0094_db80] {
         stand_in(e, setter, 2, |_, _| Ret::default());
     }
     if case == NO_ALPHA {
@@ -654,6 +675,8 @@ fn geometry_create_billboard() {
         tree_geometry::create_billboard(Ptr<_>, Ptr)
     ))
     .trees_crt_by_address()
+    .goes_by_address(&[0x0043_c4b0, 0x0094_db80])
+    .goes_by_address(&[0x0043_91c0, 0x0043_93e0])
     .inputs(&[Input::Of(BILLBOARD_CASES), Input::Of(SHADER_TYPES)])
     .setup(|e, case| {
         let words = billboard_setup(e, case.word(0), case.word(1));
@@ -661,6 +684,8 @@ fn geometry_create_billboard() {
         words
     })
     .goes_by_address(&[0x00aa_13e0])
+    .expect_stops(|case| case.word(0) == NO_ALPHA)
+    .goes_by_address(&[0x0043_9410])
     .run()
     .assert_same();
 }
@@ -690,11 +715,19 @@ fn geometry_create_billboard_reaches_its_branches() {
         (SHADER_NONE, 1, [2, 1, 1, 2, 0]),
         (NO_SHAPE, 1, [2, 0, 1, 2, 0]),
         (NO_LIGHTING, 1, [2, 1, 0, 2, 1]),
-        (NO_ALPHA, 1, [2, 1, 1, 1, 1]),
         (NO_BILLBOARD_DATA, 1, [2, 1, 1, 2, 1]),
     ] {
         assert_eq!(made(case, kind), expected, "case {case}, type {kind:#x}");
     }
+    let mut e = Engine::new_untyped_for_test();
+    let words = billboard_setup(&mut e, NO_ALPHA, 1);
+    e.call_log = Some(Vec::new());
+    let stop =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| e.call(0x0066_9500, &words)));
+    assert!(stop.is_err());
+    let calls = e.call_log.unwrap();
+    assert_eq!(calls.last().map(|call| call.0), Some(0x0063_3ba0));
+    assert_eq!(calls.last().unwrap().1[0], 0);
 }
 
 /// The billboard is made with SpeedTree's camera at the origin, looking along -y, and at level 0, and

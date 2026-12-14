@@ -93,7 +93,7 @@ fn construct_cinfo(e: &mut Engine, block: u32) {
 /// What the inlined constructors of the two base classes do after the allocation: the base
 /// constructor, the vtables and object counts, and the cleared `pInfo` (the class's own vtable
 /// and count come last).
-fn construct(e: &mut Engine, this: u32) {
+fn construct_in_place(e: &mut Engine, this: u32) {
     e.call(REF_OBJECT_CONSTRUCTOR, &args![this]);
     e.mem.set_u32(this, BASE_VTABLE);
     e.mem.set_u32(this + 0xc, 0);
@@ -167,7 +167,7 @@ pub fn fn_00cc7500(e: &mut Engine) -> Ptr<BhkPrismaticConstraint> {
     if block == 0 {
         return Ptr::NULL;
     }
-    construct(e, block);
+    construct_in_place(e, block);
     Ptr::new(block)
 }
 
@@ -312,7 +312,7 @@ pub fn bhk_prismatic_constraint_create_clone(
 ) -> Ptr<BhkPrismaticConstraint> {
     let (word, saved) = enter_context(e);
     e.call(CLONE_LOCK, &args![]);
-    let clone = fn_00cc7500(e);
+    let clone = e.call(0x00cc_7500, &[]).ptr();
     e.call(BASE_CLONE_STEP, &args![this, clone, process]);
     e.call(CLONE_UNLOCK, &args![]);
     e.mem.set_u32(word, saved);

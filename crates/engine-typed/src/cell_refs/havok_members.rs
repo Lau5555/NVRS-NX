@@ -37,7 +37,6 @@ const SLOT_ADD_TO_WORLD: u32 = 0x9c;
 /// The 16-byte vector copy (`thiscall(to, from)`, an aligned `MOVAPS`) and the byte store
 /// (`thiscall(to, value)`).
 const COPY_VECTOR4: u32 = 0x004a_3f10;
-const STORE_BYTE: u32 = 0x0054_07b0;
 /// The rigid body's creation info: its position, its rotation and the byte the callers set to 5 or
 /// 2, and its size (`QCinfoSize`).
 const CINFO_POSITION: u32 = 0x30;
@@ -46,32 +45,24 @@ const CINFO_BYTE_D4: u32 = 0xd4;
 const RIGID_BODY_CINFO_SIZE: u32 = 0xe0;
 /// `bhkWorldObject`: its base's constructor (`004b5120`), its vtable, the word it clears at +0x10,
 /// its instance counter, its `NiRTTI`, its destructor and its size.
-const WORLD_OBJECT_BASE_NEW: u32 = 0x004b_5120;
 const WORLD_OBJECT_VTABLE: u32 = 0x0103_0394;
 const WORLD_OBJECT_WORD_10: u32 = 0x10;
 const WORLD_OBJECT_COUNT: u32 = 0x0126_810c;
 const WORLD_OBJECT_RTTI: u32 = 0x0126_8110;
-const WORLD_OBJECT_DESTRUCT: u32 = 0x00c8_5790;
 const WORLD_OBJECT_SIZE: u32 = 0x14;
 /// `bhkEntity`: its vtable, instance counter, `NiRTTI`, destructor and size.
 const ENTITY_VTABLE: u32 = 0x0103_02bc;
 const ENTITY_COUNT: u32 = 0x0126_81fc;
 const ENTITY_RTTI: u32 = 0x0126_8200;
-const ENTITY_DESTRUCT: u32 = 0x00c9_d620;
 const ENTITY_SIZE: u32 = 0x14;
 /// `bhkRigidBody`: its vtable, the member it constructs at +0x14 (`004ee810`), its `Init` from the
 /// creation info, its instance counter, `NiRTTI`, destructor and size.
 const RIGID_BODY_VTABLE: u32 = 0x0103_01b4;
 const RIGID_BODY_MEMBER: u32 = 0x14;
-const RIGID_BODY_MEMBER_NEW: u32 = 0x004e_e810;
 const RIGID_BODY_INIT: u32 = 0x00c8_d650;
 const RIGID_BODY_COUNT: u32 = 0x0126_81bc;
 const RIGID_BODY_RTTI: u32 = 0x0126_81c0;
-const RIGID_BODY_DESTRUCT: u32 = 0x00c8_e9c0;
 const RIGID_BODY_SIZE: u32 = 0x1c;
-/// `bhkCollisionObject`: its base's constructor for a node (`bhkNiCollisionObject`, `00c6b950`), its
-/// vtable, `NiRTTI` and size.
-const COLLISION_OBJECT_BASE_NEW: u32 = 0x00c6_b950;
 const COLLISION_OBJECT_VTABLE: u32 = 0x0103_046c;
 const COLLISION_OBJECT_RTTI: u32 = 0x0120_43f8;
 const COLLISION_OBJECT_SIZE: u32 = 0x14;
@@ -107,7 +98,7 @@ pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
 }
 
 /// The constructors' instance counters go up by one.
-fn count_up(e: &mut Engine, counter: u32) {
+pub(super) fn count_up(e: &mut Engine, counter: u32) {
     let count = e.mem.u32(counter);
     e.mem.set_u32(counter, count.wrapping_add(1));
 }
@@ -195,7 +186,11 @@ pub fn copy_vector4(e: &mut Engine, this: Ptr, source: Ptr) {
 /// (`thiscall(cinfo, value)`, `RET 4`).
 pub fn cinfo_set_byte_d4(e: &mut Engine, this: Ptr, value: u32) {
     let to = this.addr().wrapping_add(CINFO_BYTE_D4);
-    e.call(STORE_BYTE, &args![to, value]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0054_07b0,
+        crate::cell_refs::fields::tesland_write_u8(e, Ptr::new(to), crate::word_as(value)); words to, value
+    );
 }
 
 // Typed from 0056d380
@@ -206,7 +201,11 @@ pub fn rigid_body_new(e: &mut Engine, this: Ptr, cinfo: Ptr) -> Ptr {
     typed_call!(FAMILY, 0x0056_d410, entity_new(e, this));
     e.mem.set_u32(this.addr(), RIGID_BODY_VTABLE);
     let member = this.addr().wrapping_add(RIGID_BODY_MEMBER);
-    e.call(RIGID_BODY_MEMBER_NEW, &args![member]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x004e_e810,
+        crate::dispatch::decal_node::list_node_construct(e, crate::word_as(member))
+    );
     e.call(RIGID_BODY_INIT, &args![this, cinfo]);
     count_up(e, RIGID_BODY_COUNT);
     this
@@ -226,7 +225,11 @@ pub fn entity_new(e: &mut Engine, this: Ptr) -> Ptr {
 /// `bhkWorldObject::bhkWorldObject` (Xbox PDB, `thiscall(this)`): the base part, the vtable, the
 /// word at +0x10 and the instance counter. Answers `this`.
 pub fn world_object_new(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(WORLD_OBJECT_BASE_NEW, &args![this]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004b_5120,
+        crate::forms::lifecycle::globalfunc_destruct(e, crate::word_as(this))
+    );
     e.mem.set_u32(this.addr(), WORLD_OBJECT_VTABLE);
     e.mem
         .set_u32(this.addr().wrapping_add(WORLD_OBJECT_WORD_10), 0);
@@ -251,7 +254,11 @@ pub fn world_object_force_add(e: &mut Engine, this: Ptr, world: u32) -> u32 {
 // Typed from 0056d4c0
 /// `bhkWorldObject`'s scalar deleting destructor (`thiscall(this, flags)`, `RET 4`).
 pub fn world_object_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(WORLD_OBJECT_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c8_5790,
+        crate::havok::world_object::destruct(e, crate::word_as(this))
+    );
     free_if_asked(e, this, flags, WORLD_OBJECT_SIZE)
 }
 
@@ -264,7 +271,11 @@ pub fn entity_rtti(_e: &mut Engine, _this: Ptr) -> u32 {
 // Typed from 0056d500
 /// `bhkEntity`'s scalar deleting destructor (`thiscall(this, flags)`, `RET 4`).
 pub fn entity_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(ENTITY_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c9_d620,
+        crate::havok::methods::bhk_entity_destruct(e, crate::word_as(this))
+    );
     free_if_asked(e, this, flags, ENTITY_SIZE)
 }
 
@@ -283,7 +294,11 @@ pub fn rigid_body_cinfo_size(_e: &mut Engine, _this: Ptr) -> u32 {
 // Typed from 0056d550
 /// `bhkRigidBody`'s scalar deleting destructor (`thiscall(this, flags)`, `RET 4`).
 pub fn rigid_body_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(RIGID_BODY_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c8_e9c0,
+        crate::havok::operations::bhk_rigid_body_destruct(e, crate::word_as(this))
+    );
     free_if_asked(e, this, flags, RIGID_BODY_SIZE)
 }
 
@@ -291,7 +306,15 @@ pub fn rigid_body_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// `bhkCollisionObject::bhkCollisionObject` (Xbox PDB, `thiscall(this, node)`, `RET 4`): the
 /// `bhkNiCollisionObject` part for `node`, then the vtable. Answers `this`.
 pub fn collision_object_new(e: &mut Engine, this: Ptr, node: Ptr) -> Ptr {
-    e.call(COLLISION_OBJECT_BASE_NEW, &args![this, node]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c6_b950,
+        crate::havok::components::bhknicollisionobject_construct_2(
+            e,
+            crate::word_as(this),
+            crate::word_as(node)
+        )
+    );
     e.mem.set_u32(this.addr(), COLLISION_OBJECT_VTABLE);
     this
 }

@@ -180,7 +180,7 @@ pub fn tes_model_initialize_data_component(e: &mut Engine, this: Ptr<TESModel>) 
 // Translation incomplete: 00489070 - the FS:[0] exception frame (destroys the members if a step throws) is not translated
 pub fn tes_model_destruct(e: &mut Engine, this: Ptr<TESModel>) {
     e.set(this, TESModel::vtable, TES_MODEL_VTABLE);
-    fn_004890e0(e, this.cast());
+    e.call(0x0048_90e0, &engine_core::args![this.cast::<()>()]);
     e.call(TEXTURE_LIST_CLEAR, &args![this.addr() + 0xc]);
     e.call(STRING_DESTRUCT, &args![this.addr() + 4]);
 }
@@ -207,7 +207,10 @@ pub fn tes_model_get_distant_model_name_ov2(e: &mut Engine, buffer: u32, form: u
     if form != 0 {
         let model = dynamic_cast(e, form, TES_FORM_TYPE, TES_MODEL_TYPE);
         if model != 0 {
-            tes_model_get_distant_model_name(e, Ptr::new(model), buffer);
+            e.call(
+                0x0048_9120,
+                &engine_core::args![Ptr::<()>::new(model), buffer],
+            );
         }
     }
 }
@@ -239,7 +242,10 @@ pub fn tes_model_load_model_texture_chunk(e: &mut Engine, model: u32, file: u32)
     }
     let name = model_name(e, model);
     let form = dynamic_cast(e, model, TES_MODEL_TYPE, TES_FORM_TYPE);
-    tes_texture_list_load(e, Ptr::new(model + 0xc), file, form, name);
+    e.call(
+        0x0048_9940,
+        &engine_core::args![Ptr::<()>::new(model + 0xc), file, form, name],
+    );
 }
 
 // Translated from 00489430 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -350,8 +356,15 @@ pub fn tes_texture_list_load_from_buffer(
     form: u32,
     name: u32,
 ) {
-    let source = fn_004898f0(e, 1);
-    if source == 0 || !fn_004898a0(e, Ptr::new(source + 0x160)) {
+    let source = e.inline_helper().call(0x0048_98f0, &args![1u32]).u32();
+    if source == 0
+        || !e
+            .call(
+                0x0048_98a0,
+                &engine_core::args![Ptr::<()>::new(source + 0x160)],
+            )
+            .bool()
+    {
         return;
     }
     let setting = e.call(SETTING_VALUE, &args![LOAD_SETTING]).u32();
@@ -371,25 +384,29 @@ pub fn tes_texture_list_load_from_buffer(
             let second = keys.addr() + 8;
             let word = e.mem.u32(record + 4);
             let bytes = [0, 1, 2, 3].map(|i| e.mem.u8(record + i));
-            fn_00489860(
-                e,
-                Ptr::new(first),
-                bytes[0],
-                bytes[1],
-                bytes[2],
-                bytes[3],
-                word,
+            e.call(
+                0x0048_9860,
+                &engine_core::args![
+                    Ptr::<()>::new(first),
+                    bytes[0],
+                    bytes[1],
+                    bytes[2],
+                    bytes[3],
+                    word
+                ],
             );
             let word = e.mem.u32(record + 0x14);
             let bytes = [0x10, 0x11, 0x12, 0x13].map(|i| e.mem.u8(record + i));
-            fn_00489860(
-                e,
-                Ptr::new(second),
-                bytes[0],
-                bytes[1],
-                bytes[2],
-                bytes[3],
-                word,
+            e.call(
+                0x0048_9860,
+                &engine_core::args![
+                    Ptr::<()>::new(second),
+                    bytes[0],
+                    bytes[1],
+                    bytes[2],
+                    bytes[3],
+                    word
+                ],
             );
             e.call(FIND_FILE_ENTRY, &args![1u32, second, first, 0u32])
                 .u32()
@@ -440,7 +457,9 @@ pub fn fn_00489860(
 /// Whether bit 8 (0x100) is set in the word at `this + 0xc`
 /// (`004898c0`).
 pub fn fn_004898a0(e: &mut Engine, this: Ptr) -> bool {
-    fn_004898c0(e, this, 0x100) != 0
+    e.call(0x0048_98c0, &engine_core::args![this, 0x100u32])
+        .u32()
+        != 0
 }
 
 // Translated from 004898c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -897,6 +916,7 @@ mod model_component_tests {
         assert_eq!(
             order,
             vec![
+                (0x0048_90e0, vec![a]),
                 (CALLEE_00489620, vec![a + 0xc]),
                 (TEXTURE_LIST_CLEAR, vec![a + 0xc]),
                 (STRING_DESTRUCT, vec![a + 4]),

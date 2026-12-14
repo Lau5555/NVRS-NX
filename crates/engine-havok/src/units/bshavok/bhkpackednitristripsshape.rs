@@ -142,7 +142,7 @@ fn store_splat(e: &mut Engine, address: u32, bits: u32) {
 
 /// What the inlined constructors of the three base classes do: the base constructor, the vtables
 /// and object counts, and the cleared `pInfo` / `eMaterial`.
-fn construct(e: &mut Engine, this: Ptr<BhkPackedNiTriStripsShape>) {
+fn construct_in_place(e: &mut Engine, this: Ptr<BhkPackedNiTriStripsShape>) {
     e.call(REF_OBJECT_CONSTRUCTOR, &args![this]);
     e.mem.set_u32(this.addr(), BASE_VTABLE_SERIALIZABLE);
     e.set(this, BhkPackedNiTriStripsShape::pInfo, Ptr::NULL);
@@ -278,7 +278,7 @@ pub fn fn_00ca53b0(e: &mut Engine) -> Ptr<BhkPackedNiTriStripsShape> {
     if block.is_null() {
         return Ptr::NULL;
     }
-    construct(e, block);
+    construct_in_place(e, block);
     block
 }
 
@@ -413,7 +413,7 @@ pub fn bhk_packed_ni_tri_strips_shape_create_clone(
 ) -> Ptr<BhkPackedNiTriStripsShape> {
     let (word, saved) = enter_context(e);
     e.call(CLONE_LOCK, &args![]);
-    let clone = fn_00ca53b0(e);
+    let clone = e.call(0x00ca_53b0, &[]).ptr();
     e.vcall(this.addr(), 0xc4, &args![clone, process]);
     e.call(CLONE_UNLOCK, &args![]);
     e.mem.set_u32(word, saved);
@@ -526,7 +526,7 @@ pub fn fn_00ca5a80(e: &mut Engine, this: Ptr<BhkPackedNiTriStripsShape>, destroy
     if destroy as u8 != 0 {
         let cinfo = e.get(this, BhkPackedNiTriStripsShape::pInfo).addr();
         if cinfo != 0 {
-            fn_00ca5620(e, Ptr::new(cinfo));
+            e.inline_helper().call(0x00ca_5620, &args![cinfo]);
             let shift = u32::from(e.mem.u8(cinfo - 1));
             e.call(MEMORY_MANAGER_FREE, &args![MEMORY_MANAGER, cinfo - shift]);
         }
@@ -804,7 +804,12 @@ fn build_subpart_geometry(
         e.call(SET_NAME, &args![display, slot]);
     });
     release_fixed_string(e, handle);
-    let radius = fn_00ca5310(e, Ptr::new(this.addr()));
+    let radius = e
+        .call(
+            0x00ca_5310,
+            &engine_core::args![Ptr::<()>::new(this.addr())],
+        )
+        .f32();
     e.mem.set_f32(display + 0x64, radius.abs());
     for slot in 0..used {
         e.mem.set_u16(collected + slot * 2, 0);
@@ -1445,6 +1450,7 @@ mod tests {
             [
                 0x00ca56b0,
                 CLONE_LOCK,
+                0x00ca_53b0,
                 OPERATOR_NEW,
                 REF_OBJECT_CONSTRUCTOR,
                 0x7000_00c4,

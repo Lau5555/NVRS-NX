@@ -51,17 +51,8 @@ const DECAL_REFS_INIT: u32 = 0x0043_3ca0;
 const EXTRA_PORTAL_INIT: u32 = 0x0043_5820;
 const EXTRA_ROOM_INIT: u32 = 0x0043_58a0;
 const GUARDED_REF_DATA_INIT: u32 = 0x0043_0f30;
-/// `PatrolRefData::Compare` (`thiscall(data, other)`: true when they differ) and its destructor's
-/// body (`thiscall(data)`).
-const PATROL_DATA_COMPARE: u32 = 0x0067_c720;
-const PATROL_DATA_DROP: u32 = 0x0067_c670;
 /// `NiPointer<T>::operator=(T*)` (`thiscall(at, object)`).
 const NI_POINTER_ASSIGN: u32 = 0x0066_b0d0;
-/// The master room search's visited set (`NiTMap<TESObjectREFR *, bool>`, 0x10 bytes; its
-/// constructor and destructor body the part 5 file's, [`super::arrays`]): `GetAt(key, &value)` and
-/// `SetAt(key, value)`.
-const VISITED_FIND: u32 = 0x0057_c850;
-const VISITED_INSERT: u32 = 0x0084_d310;
 
 /// A reference's extra data list (`005d43c0`, in place), a room data's lists and master flag, a
 /// portal's two rooms (`009707f0` and `00420ba0`, in place).
@@ -526,7 +517,15 @@ pub fn patrol_extra_new(e: &mut Engine, this: u32) -> u32 {
 /// `PatrolRefData::Compare` `0067c720` on two data).
 pub fn patrol_compare(e: &mut Engine, this: u32, other: u32) -> bool {
     compare_owned(e, this, other, |e, mine, theirs| {
-        e.call(PATROL_DATA_COMPARE, &args![mine, theirs]).bool()
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0067_c720,
+            crate::forms::entry_conditions::patrol_ref_data_compare(
+                e,
+                crate::word_as(mine),
+                crate::word_as(theirs)
+            )
+        )
     })
 }
 
@@ -566,7 +565,14 @@ pub fn patrol_drop_data(e: &mut Engine, this: u32) {
 /// `PatrolRefData`'s scalar deleting destructor (a copy in this unit): its destructor's body
 /// (`0067c670`), then `operator delete` for bit 0 of `flags`. Answers `this`.
 pub fn patrol_data_delete(e: &mut Engine, this: u32, flags: u32) -> u32 {
-    e.call(PATROL_DATA_DROP, &args![this]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0067_c670,
+        crate::dispatch::forward::packagedatapatrol_forward_to_member_action_release(
+            e,
+            crate::word_as(this)
+        )
+    );
     free_when(e, this, flags)
 }
 
@@ -934,9 +940,27 @@ pub fn find_master_room(e: &mut Engine, this: u32, visited: u32) -> u32 {
             if room == 0 {
                 break;
             }
-            if !e.call(VISITED_FIND, &args![visited, room, seen]).bool() {
+            if !typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_c850,
+                crate::cell_refs::reference_updates::tesobjectrefr_get_slot_2(
+                    e,
+                    crate::word_as(visited),
+                    crate::word_as(room),
+                    crate::word_as(seen)
+                )
+            ) {
                 let seen_value = u32::from(e.mem.u8(seen.addr()));
-                e.call(VISITED_INSERT, &args![visited, room, seen_value]);
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0084_d310,
+                    crate::save::global_data::fn_0084d310(
+                        e,
+                        crate::word_as(visited),
+                        crate::word_as(room),
+                        crate::word_as(seen_value)
+                    )
+                );
                 let list = room.wrapping_add(REFERENCE_EXTRA_LIST);
                 let found = typed_call!(FAMILY, 0x0042_0950, find_master_room(e, list, visited));
                 if found != 0 {

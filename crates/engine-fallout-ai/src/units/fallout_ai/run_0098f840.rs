@@ -22,7 +22,7 @@ pub fn fn_0098f840(e: &mut Engine, _this: Ptr, entries: u32, count: u32) {
         let at = index.wrapping_mul(ENTRY_SIZE).wrapping_add(entries);
         let block = e.call(PLACEMENT_NEW, &args![ENTRY_SIZE, at]).u32();
         if block != 0 {
-            fn_0098f8e0(e, Ptr::new(block));
+            e.inline_helper().call(0x0098_f8e0, &args![block]);
         }
         index += 1;
     }
@@ -93,7 +93,10 @@ pub fn fn_0098fa00(e: &mut Engine, this: Ptr, capacity: u32, old_capacity: u32) 
     } else {
         let buffer = e.vcall(at, 0x4, &args![capacity]).u32();
         let old = e.mem.u32(at + 4);
-        fn_0098f960(e, this, buffer, old, old_capacity);
+        e.call(
+            0x0098_f960,
+            &engine_core::args![this, buffer, old, old_capacity],
+        );
         e.call(0x006a_8500, &args![this]);
         e.mem.set_u32(at + 4, buffer);
     }

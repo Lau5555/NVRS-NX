@@ -12,19 +12,19 @@
 use super::alchemy_item::{self, TYPE_ALCHEMY_ITEM};
 use super::effect_item_list::{
     self, list_is_empty, next_node, node_item, ANY_ACTOR_VALUE, BUFFER_FORMAT, DETRIMENTAL_FLAG,
-    HANDLE_ENTRY_POINT, ITEM_DIFFERS, ITEM_IS_HOSTILE, ITEM_IS_USAGE_MONITOR, PLAYER,
-    SETTING_ARCHETYPE, SETTING_HAS_ACTOR_VALUE, ZERO_DOUBLE,
+    HANDLE_ENTRY_POINT, ITEM_IS_HOSTILE, ITEM_IS_USAGE_MONITOR, PLAYER, SETTING_ARCHETYPE,
+    SETTING_HAS_ACTOR_VALUE, ZERO_DOUBLE,
 };
 use super::effect_setting::{form_by_id, form_id, LIST_ADD};
 use super::enchantment_item::{
     as_enchantment, cast, casting_type, effect_has, MAGIC_ITEM as SPELL_MAGIC_ITEM,
-    TYPE_MAGIC_ITEM, TYPE_TES_FORM, WORD_AT_3C as EFFECT_SOURCE,
+    TYPE_MAGIC_ITEM, TYPE_TES_FORM,
 };
 use super::FAMILY;
 use crate::dispatch::layout::{ListNode, ListNodeImage};
 use crate::{
-    ai, ai_queries, animation, crt, dispatch, draw_f, extra_data, game_update, image, interface,
-    multibound, process,
+    ai, ai_queries, animation, crt, dispatch, draw_f, extra_data, forms, game_update, image,
+    interface, multibound, process,
 };
 use engine_core::prelude::*;
 
@@ -100,48 +100,17 @@ const BASE_SPELL_LIST: u32 = 0x7c;
 /// 4 before the word [`EXTENDS_ANY`] is compared with.
 const ALCHEMY_9C: u32 = 0x9c;
 
-/// An active effect (thiscall): its active byte (`+0x10`), started byte (`+0x11`), and target
-/// (`+0x24`).
-const EFFECT_IS_ACTIVE: u32 = 0x0083_3c20;
-const EFFECT_HAS_STARTED: u32 = 0x0082_4060;
 const EFFECT_TARGET: u32 = 0x0059_bb30;
-/// `ActiveEffect` (thiscall): `Dispel(byte)`, the update (seconds), the stores of the elapsed seconds
-/// (`+4`) and the displacement spell (`+0x44`), and the check of its conditions (seconds, byte).
-const EFFECT_DISPEL: u32 = 0x0080_4210;
-const EFFECT_UPDATE: u32 = 0x0080_4560;
-pub(super) const EFFECT_SET_ELAPSED: u32 = 0x004f_5d90;
-const EFFECT_SET_DISPLACEMENT: u32 = 0x008d_8040;
-const EFFECT_CHECK_CONDITIONS: u32 = 0x0080_43f0;
-/// Cdecl: whether a spell type is 1, 4 or 10.
-const TYPE_IS_LASTING: u32 = 0x0080_4b30;
-/// An effect item's actor value (thiscall), [`NO_ACTOR_VALUE`] without one.
-const ITEM_ACTOR_VALUE: u32 = 0x0040_3ea0;
-/// The update of the displaced effects (thiscall on the target).
-const UPDATE_DISPLACED: u32 = 0x0082_55a0;
-/// `SpellDispelData`'s constructor (thiscall).
-const DISPEL_DATA_CONSTRUCT: u32 = 0x0082_4340;
-/// Lists (thiscall): the removal of an item (its address), and the address `+4`.
-const LIST_REMOVE: u32 = 0x0090_5330;
+/// Lists (thiscall): the address `+4`.
 const ADDRESS_PLUS_4: u32 = 0x0071_7e50;
-/// The float at `+0xc4` (an alchemy item's addiction chance, `ST0`) and a magic item's name.
-const ADDICTION_CHANCE: u32 = 0x0064_4a50;
-const MAGIC_ITEM_NAME: u32 = 0x0040_8da0;
 /// The RTTI type descriptors beside the family's.
 const TYPE_REFERENCE: u32 = 0x0118_41cc;
 const TYPE_ACTOR: u32 = 0x0118_46d4;
 const TYPE_IMAGE_SPACE_MODIFIER: u32 = 0x0118_62b8;
 /// The HUD message (cdecl: text, word, word, sound, seconds, byte), which an extender may replace.
 const SHOW_HUD_MESSAGE: u32 = 0x0070_52f0;
-/// Cdecl: the random number and the count of a misc stat.
-const RANDOM: u32 = 0x0048_7f50;
-const COUNT_MISC_STAT: u32 = 0x004d_5c60;
-/// The default object of an index, and an image space modifier's `Trigger` and `TriggerIfNotActive`
-/// (modifier, strength, word), all cdecl.
-const DEFAULT_OBJECT: u32 = 0x0058_db10;
 const MODIFIER_TRIGGER: u32 = 0x0052_99a0;
 const MODIFIER_TRIGGER_IF_NOT_ACTIVE: u32 = 0x0052_9ae0;
-/// `TaskQueueInterface::QueueDeleteActiveEffect(effect)` (thiscall).
-const QUEUE_DELETE_EFFECT: u32 = 0x0087_b890;
 
 /// The entry point of the addiction chance, the misc stat of the addictions, the default object of
 /// the wear-off's image space modifier and the form id of the addiction's.
@@ -241,7 +210,12 @@ fn setting_has(e: &mut Engine, effect: u32, mask: u32) -> bool {
 
 fn actor_value_of(e: &mut Engine, effect: u32) -> u32 {
     let item = item_of(e, effect);
-    e.call(ITEM_ACTOR_VALUE, &args![item]).u32()
+    engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_3ea0,
+        crate::magic::operations::effectitem_query_i_actor_value(e, crate::word_as(item))
+    ))
+    .u32()
 }
 
 /// An active effect's spell type (`+0x2c`).
@@ -255,7 +229,11 @@ fn type_of(e: &mut Engine, effect: u32) -> u32 {
 
 /// An active effect's source (`+0x3c`).
 pub(super) fn source_of(e: &mut Engine, effect: u32) -> u32 {
-    e.call(EFFECT_SOURCE, &args![effect]).u32()
+    engine_core::typed_call!(
+        crate::sky::FAMILY,
+        0x0063_9b40,
+        crate::sky::precipitation::word_at_3c(e, crate::word_as(effect))
+    )
 }
 
 /// An active effect's displacement spell (`+0x44`).
@@ -310,7 +288,12 @@ fn is_done(e: &mut Engine, effect: u32) -> bool {
 }
 
 fn is_active(e: &mut Engine, effect: u32) -> bool {
-    e.call(EFFECT_IS_ACTIVE, &args![effect]).bool()
+    engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::audio::FAMILY,
+        0x0083_3c20,
+        crate::audio::radio::fn_00833c20(e, crate::word_as(effect))
+    ))
+    .bool()
 }
 
 fn has_flag_80(e: &mut Engine, effect: u32) -> bool {
@@ -348,7 +331,15 @@ fn alike(e: &mut Engine, existing: u32, effect: u32) -> bool {
     }
     let item = item_of(e, effect);
     let existing_item = item_of(e, existing);
-    !e.call(ITEM_DIFFERS, &args![existing_item, item]).bool()
+    !engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_42a0,
+        crate::magic::effect_processing::effectitem_test_in_order(
+            e,
+            crate::word_as(existing_item),
+            crate::word_as(item)
+        )
+    )
 }
 
 /// Whether `effect` is of `spell` and `caster` (a null one takes any) and not done.
@@ -361,7 +352,15 @@ fn is_running(e: &mut Engine, effect: u32, spell: u32, caster: u32) -> bool {
 
 /// `ActiveEffect::Dispel`.
 fn dispel_effect(e: &mut Engine, effect: u32, now: bool) {
-    e.call(EFFECT_DISPEL, &args![effect, now]);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0080_4210,
+        crate::magic::active_effect::active_effect_dispel(
+            e,
+            crate::word_as(effect),
+            crate::word_as(now)
+        )
+    );
 }
 
 pub(super) fn spell_type(e: &mut Engine, spell: u32) -> u32 {
@@ -454,7 +453,11 @@ pub(super) fn dispel_spell(
 }
 
 pub(super) fn spell_name(e: &mut Engine, spell: u32) -> u32 {
-    e.call(MAGIC_ITEM_NAME, &args![spell]).u32()
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0040_8da0,
+        crate::cell_refs::methods::mapmarkerdata_get_offset(e, crate::word_as(spell))
+    )
 }
 
 /// The text of `setting` with the name of `spell`, in `buffer`.
@@ -603,9 +606,16 @@ pub fn has_value_effect(e: &mut Engine, this: Ptr<MagicTarget>, actor_value: u32
 /// Whether [`update_target`] updates an effect: a lasting one can be left alone once it has started.
 fn needs_update(e: &mut Engine, effect: u32) -> bool {
     let kind = type_of(e, effect);
-    !e.call(TYPE_IS_LASTING, &args![kind]).bool()
-        || !setting_has(e, effect, SETTING_FLAG_2)
-        || !e.call(EFFECT_HAS_STARTED, &args![effect]).bool()
+    !engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0080_4b30,
+        crate::magic::active_effect::fn_00804b30(e, crate::word_as(kind))
+    ) || !setting_has(e, effect, SETTING_FLAG_2)
+        || !(engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x0082_4060,
+            crate::dispatch::lifecycle::get_field_11(e, crate::word_as(effect))
+        ) != 0)
         || has_flag_80(e, effect)
         || displacement_of(e, effect) != 0
 }
@@ -630,7 +640,15 @@ pub fn update_target(e: &mut Engine, this: Ptr<MagicTarget>, seconds: f32) {
             if !marked_removed(e, effect) {
                 if needs_update(e, effect) {
                     let seconds = x87_quiet_bits(seconds.to_bits());
-                    e.call(EFFECT_UPDATE, &args![effect, seconds]);
+                    engine_core::typed_call!(
+                        crate::magic::FAMILY,
+                        0x0080_4560,
+                        crate::magic::active_effect::fn_00804560(
+                            e,
+                            crate::word_as(effect),
+                            crate::word_as(seconds)
+                        )
+                    );
                 }
                 if is_done(e, effect) {
                     finish_effect(e, effect);
@@ -687,7 +705,14 @@ fn show_wear_off(e: &mut Engine, target: u32, spell: u32) {
         if alchemy == 0 || alchemy_item::addiction(e, Ptr::new(alchemy)) == 0 {
             return;
         }
-        let form = e.call(DEFAULT_OBJECT, &args![WEAR_OFF_MODIFIER]).u32();
+        let form = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0058_db10,
+            crate::forms::bgs_default_object_manager::get_default_object(
+                e,
+                crate::word_as(WEAR_OFF_MODIFIER)
+            )
+        );
         let modifier = cast(e, form, TYPE_TES_FORM, TYPE_IMAGE_SPACE_MODIFIER);
         if modifier != 0 {
             e.call(
@@ -732,7 +757,14 @@ pub fn queue_dispel(e: &mut Engine, this: Ptr<MagicTarget>, spell: u32, caster: 
     let data: Ptr<SpellDispelData> = if block.is_null() {
         Ptr::NULL
     } else {
-        Ptr::new(e.call(DISPEL_DATA_CONSTRUCT, &args![block]).u32())
+        Ptr::new(
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0082_4340,
+                crate::forms::lifecycle::weather_entry_construct(e, crate::word_as(block))
+            )
+            .addr(),
+        )
     };
     e.set(data, SpellDispelData::spell, spell);
     e.set(data, SpellDispelData::caster, caster);
@@ -949,7 +981,11 @@ pub fn reset_matching(
     let mut node = effect_list(e, this);
     while let Some(existing) = take_effect(e, &mut node) {
         if is_running(e, existing, spell, caster) && alike(e, existing, effect) {
-            e.call(EFFECT_SET_ELAPSED, &args![existing, 0.0f32]);
+            typed_call!(
+                forms::FAMILY,
+                0x004f_5d90,
+                forms::region::set_second_float(e, Ptr::new(existing), 0.0)
+            );
             return true;
         }
     }
@@ -1002,8 +1038,20 @@ pub fn displace_spell(e: &mut Engine, this: Ptr<MagicTarget>, displacing: u32, s
     let mut node = effect_list(e, this);
     while let Some(effect) = take_effect(e, &mut node) {
         if effect != 0 && spell_of(e, effect) == spell {
-            e.call(EFFECT_SET_DISPLACEMENT, &args![effect, displacing]);
-            e.call(EFFECT_CHECK_CONDITIONS, &args![effect, 0.0f32, true]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x008d_8040,
+                crate::ai::records::low_process_set_generic_location(
+                    e,
+                    crate::word_as(effect),
+                    crate::word_as(displacing)
+                )
+            );
+            engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0080_43f0,
+                crate::magic::active_effect::fn_008043f0(e, crate::word_as(effect), 0.0f32, true)
+            );
         }
     }
 }
@@ -1025,7 +1073,11 @@ pub fn check_addiction(e: &mut Engine, this: Ptr<MagicTarget>, item: u32) -> boo
     if item == 0 {
         return false;
     }
-    let chance = e.call(ADDICTION_CHANCE, &args![item]).f32();
+    let chance = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0064_4a50,
+        crate::forms::fields::combatformulas_read_f32_at_c4(e, crate::word_as(item))
+    );
     let chance = x87_quiet_bits(chance.to_bits());
     if alchemy_item::addiction(e, Ptr::new(item)) == 0
         || x87_load32(chance) == e.mem.f64(ZERO_DOUBLE)
@@ -1054,11 +1106,22 @@ pub fn check_addiction(e: &mut Engine, this: Ptr<MagicTarget>, item: u32) -> boo
             HANDLE_ENTRY_POINT,
             &args![ENTRY_POINT_ADDICTION, actor, local],
         );
-        let roll = e.call(RANDOM, &[]).u32() % 100;
+        let roll = typed_call!(
+            forms::FAMILY,
+            0x0048_7f50,
+            forms::leveled_list::random_number(e)
+        ) % 100;
         let chance = x87_load32(e.mem.u32(local.addr()));
         // A chance that is no number addicts, as the exe's comparison has it.
         if f64::from(roll) >= x87_mul(chance, e.mem.f64(HUNDRED_DOUBLE)) {
-            e.call(UPDATE_DISPLACED, &args![this]);
+            engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0082_55a0,
+                crate::magic::magic_target_base::evaluate_effect_conditions(
+                    e,
+                    crate::word_as(this)
+                )
+            );
             return false;
         }
         true
@@ -1089,7 +1152,11 @@ fn addict(e: &mut Engine, this: Ptr<MagicTarget>, item: u32, actor: u32, monitor
     if !is_new {
         return false;
     }
-    e.call(COUNT_MISC_STAT, &args![STAT_ADDICTIONS]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004d_5c60,
+        crate::forms::operations::misc_stat_manager_increment(e, crate::word_as(STAT_ADDICTIONS))
+    );
     let form = form_by_id(e, ADDICTED_MODIFIER_ID);
     let modifier = cast(e, form, TYPE_TES_FORM, TYPE_IMAGE_SPACE_MODIFIER);
     e.with_stack(TEXT_SIZE, |e, buffer| {
@@ -1111,14 +1178,30 @@ pub fn remove_effect(e: &mut Engine, this: Ptr<MagicTarget>, effect: u32, now: b
     e.with_stack(4, |e, argument| {
         e.mem.set_u32(argument.addr(), effect);
         let list = effect_list(e, this);
-        e.call(LIST_REMOVE, &args![list, argument]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0090_5330,
+            crate::ai::combat_behavior::remove_list_item_by_pointer(
+                e,
+                crate::word_as(list),
+                crate::word_as(argument)
+            )
+        );
         let effect = e.mem.u32(argument.addr());
         e.vcall(this.addr(), SLOT_EFFECT_REMOVED, &args![effect]);
         let by_task = deletes_by_task(e);
         let effect = e.mem.u32(argument.addr());
         if by_task {
             let queue = typed_call!(ai::FAMILY, 0x0045_37b0, ai::actor_update::current_object(e));
-            e.call(QUEUE_DELETE_EFFECT, &args![queue, effect]);
+            engine_core::typed_call!(
+                crate::task_queue::FAMILY,
+                0x0087_b890,
+                crate::task_queue::interface::task_queue_interface_queue_delete_active_effect(
+                    e,
+                    crate::word_as(queue),
+                    crate::word_as(effect)
+                )
+            );
         } else if effect != 0 {
             e.vcall(effect, SLOT_EFFECT_DELETE, &args![1u32]);
         }

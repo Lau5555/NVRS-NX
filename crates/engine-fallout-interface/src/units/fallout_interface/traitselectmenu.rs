@@ -159,7 +159,7 @@ pub fn trait_select_menu_attach_tile_by_id(e: &mut Engine, this: Ptr, id: i32, t
 /// `TraitSelectMenu::`scalar deleting destructor'` (Xbox PDB, `RET 4`): the destructor
 /// (`007e7b30`), then the block freed when bit 0 of `flags` is set. Answers `this`.
 pub fn trait_select_menu_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_007e7b30(e, this);
+    e.call(0x007e_7b30, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -186,7 +186,7 @@ pub fn fn_007e7b30(e: &mut Engine, this: Ptr) {
 /// menu of another class is closed when `00726070` answers non-zero, and 0 answered.
 pub fn trait_select_menu_create(e: &mut Engine) -> u32 {
     let manager = e.call(INTERFACE_MANAGER, &args![]).u32();
-    let class = fn_007e7d90(e);
+    let class = e.call(0x007e_7d90, &[]).u32();
     let open = e.call(GET_MENU_BY_CLASS, &args![class]).u32();
     if open != 0 {
         e.vcall(open, 0, &args![1u32]);
@@ -198,16 +198,23 @@ pub fn trait_select_menu_create(e: &mut Engine) -> u32 {
     let me = |e: &Engine| e.global::<u32>(TRAIT_SELECT_MENU_ME);
     if me(e) != 0 {
         let class = e.vcall(me(e), 0x34, &args![]).u32();
-        if class == fn_007e7d90(e) {
+        if class == e.call(0x007e_7d90, &[]).u32() {
             e.call(MENU_SET_MENU_TILE, &args![me(e), tile, 0u32]);
-            if !fn_007e7da0(e, Ptr::new(me(e))) {
+            let menu = me(e);
+            if !e
+                .inline_helper()
+                .call(0x007e_7da0, &args![Ptr::<()>::new(menu)])
+                .bool()
+            {
                 e.call(PRINT_FAILURE, &args![CREATION_FAILED_TEXT]);
                 return 0;
             }
             let zero = x87_store32(0.0);
             e.mem.set_u32(me(e) + 0x70, zero);
             e.mem.set_u32(me(e) + 0x74, zero);
-            trait_select_menu_set_button_as_highlighted(e, Ptr::new(me(e)), 0, 0);
+            let menu = me(e);
+            e.inline_helper()
+                .call(0x007e_8470, &args![Ptr::<()>::new(menu), 0i32, 0u8]);
             let now = e.call(CLOCK, &args![]).u32();
             e.mem.set_u32(me(e) + 0x84, now);
             // The handle local at `EBP - 0x2c`.
@@ -280,10 +287,10 @@ pub fn trait_select_menu_do_click(e: &mut Engine, this: Ptr, id: i32, tile: u32)
         _tile = tile_at(e, this, id as u32);
     }
     if (0..=0xc).contains(&id) {
-        fn_007e8860(e, this, id);
+        e.call(0x007e_8860, &engine_core::args![this, id]);
     } else if id == 0xe {
         e.call(MANAGER_PLAY_MENU_SOUND, &args![1u32]);
-        trait_select_menu_close(e);
+        e.call(0x007e_7de0, &[]);
     }
 }
 
@@ -311,7 +318,10 @@ pub fn trait_select_menu_do_idle(e: &mut Engine, this: Ptr) {
             let value = e.call(TILE_GET_FLOAT, &args![scroll_bar(e), current]).f64();
             let target = x87_mul(value, e.global::<f64>(TENTH_DOUBLE));
             let delta = x87_store32(x87_sub(target, x87_m32(e.mem.u32(base + 0x70))));
-            trait_select_menu_scroll_form(e, this, f32::from_bits(x87_quiet_bits(delta)));
+            e.inline_helper().call(
+                0x007e_8310,
+                &args![this, f32::from_bits(x87_quiet_bits(delta))],
+            );
         }
     }
     if gamepad_active(e) && gamepad_active(e) {
@@ -365,7 +375,10 @@ pub fn trait_select_menu_do_idle(e: &mut Engine, this: Ptr) {
     if x87_load32(delta) < -x87_load32(step) {
         delta = x87_store32(-x87_load32(step));
     }
-    trait_select_menu_scroll_form(e, this, f32::from_bits(x87_quiet_bits(delta)));
+    e.inline_helper().call(
+        0x007e_8310,
+        &args![this, f32::from_bits(x87_quiet_bits(delta))],
+    );
 }
 
 // Translated from 007e81b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -382,17 +395,17 @@ pub fn trait_select_menu_do_gamepad(
     let base = this.addr();
     match button.wrapping_sub(1) {
         0 => {
-            trait_select_menu_navigate(e, this, 1);
+            e.inline_helper().call(0x007e_85c0, &args![this, 1u8]);
             true
         }
         1 => {
-            trait_select_menu_navigate(e, this, 0);
+            e.inline_helper().call(0x007e_85c0, &args![this, 0u8]);
             true
         }
         8 => {
             let selected = e.mem.i32(base + SELECTED);
             if (0..=0xc).contains(&selected) {
-                fn_007e8860(e, this, selected);
+                e.call(0x007e_8860, &engine_core::args![this, selected]);
             } else if selected == 0xe {
                 let tile = e.mem.u32(base + 0x60);
                 e.vcall(base, 0xc, &args![0xeu32, tile]);
@@ -422,12 +435,12 @@ pub fn trait_select_menu_do_wheel_move(e: &mut Engine, this: Ptr, _unused_1: u32
     let manager = e.call(INTERFACE_MANAGER, &args![]).u32();
     if e.call(WHEEL_DELTA_0070EC70, &args![manager]).i32() < 0 {
         let step = x87_quiet_bits(e.global::<u32>(SCROLL_UP_STEP));
-        trait_select_menu_scroll_form(e, this, f32::from_bits(step));
+        e.call(0x007e_8310, &engine_core::args![this, f32::from_bits(step)]);
     }
     let manager = e.call(INTERFACE_MANAGER, &args![]).u32();
     if e.call(WHEEL_DELTA_0070EC70, &args![manager]).i32() > 0 {
         let step = x87_quiet_bits(e.global::<u32>(SCROLL_DOWN_STEP));
-        trait_select_menu_scroll_form(e, this, f32::from_bits(step));
+        e.call(0x007e_8310, &engine_core::args![this, f32::from_bits(step)]);
     }
 }
 
@@ -615,7 +628,7 @@ pub fn fn_007e8860(e: &mut Engine, this: Ptr, index: i32) {
     if e.mem.i32(this.addr() + CHECKED) == index {
         e.call(UNCHECK_007E8840, &args![this]);
     } else {
-        trait_select_menu_set_box_as_checked(e, this, index, 0);
+        e.call(0x007e_86c0, &engine_core::args![this, index, 0u8]);
     }
 }
 

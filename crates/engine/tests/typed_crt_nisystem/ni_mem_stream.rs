@@ -99,6 +99,7 @@ fn construct() {
         ni_mem_stream::construct(Ptr<NiMemStream>, u32, u32) -> Ptr<NiMemStream>
     ))
     .family(&CRT)
+    .goes_by_address(&[0x00aa_1d10])
     .inputs(&[Input::Of(&[0x1234, 0x0bad_0000]), Input::Of(&[0, 0x40])])
     .setup(|e, case| {
         world(e, 0);
@@ -123,8 +124,10 @@ fn destructors() {
         ni_mem_stream::scalar_deleting_destructor(Ptr<NiMemStream>, u8) -> Ptr<NiMemStream>
     ))
     .family(&CRT)
+    .goes_by_address(&[0x00aa_1d30])
     .inputs(&inputs)
     .setup(setup)
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -132,8 +135,10 @@ fn destructors() {
         ni_mem_stream::destructor(Ptr<NiMemStream>)
     ))
     .family(&CRT)
+    .goes_by_address(&[0x00aa_1d30])
     .inputs(&inputs)
     .setup(setup)
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -215,6 +220,7 @@ fn write_body() {
         stream(e, case);
         vec![STREAM, SOURCE + 0x11, case.word(5)]
     })
+    .goes_by_address(&[0x00aa_1070, 0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -280,6 +286,7 @@ fn swap_write() {
         stream(e, case);
         vec![STREAM, SOURCE + 5, case.word(5), SIZES, 2]
     })
+    .goes_by_address(&[0x00aa_1070, 0x00aa_10f0])
     .run()
     .assert_same();
 }

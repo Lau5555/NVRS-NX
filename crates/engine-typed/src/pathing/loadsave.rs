@@ -4,6 +4,7 @@
 //! three connection arrays' byte count (`006b4e10`) and save (`006b4e80`).
 
 use super::FAMILY;
+use crate::crt;
 use crate::extra_data::{self, arrays};
 use crate::forms::{self, tesform};
 use engine_core::ptr::Ptr;
@@ -18,19 +19,12 @@ const ALLOCATE: u32 = 0x0040_1000;
 /// `MemoryManager`'s deallocation (`00401030`, cdecl, the block).
 const DEALLOCATE: u32 = 0x0040_1030;
 /// `00401680`: the file's byte at +0x299, read while loading.
-const FILE_FLAG: u32 = 0x0040_1680;
-/// `00401080` (cdecl, the address of a word and a byte): the word fix-up, run on each word read
-/// while the file's byte is set and on each word written while the save flag is set.
-const FIX_UP: u32 = 0x0040_1080;
 /// `0069bcf0`: the constructor of the 0x38-byte object kept at `+0x58`.
 const EXTRA_CTOR: u32 = 0x0069_bcf0;
 /// `0069c8f0` (`thiscall`, `RET 0xC`: data, file, version): reads the object at `+0x58` from the record.
 const EXTRA_LOAD: u32 = 0x0069_c8f0;
 /// `0069c460`: the byte count the object at `+0x58` read or wrote.
 const EXTRA_SIZE: u32 = 0x0069_c460;
-/// `00401500` (no arguments): the byte at `011c54ba`; when set, each word written goes through the
-/// fix-up first.
-const SAVE_FLAG: u32 = 0x0040_1500;
 /// `0069c4c0` (`thiscall`, `RET 4`: data): writes the object at `+0x58` into the record.
 const EXTRA_SAVE: u32 = 0x0069_c4c0;
 
@@ -50,17 +44,35 @@ fn read_field(
         0x0040_1460,
         crate::crt::mem::memcpy_wrapper(e, Ptr::new(this.addr() + offset), Ptr::new(data), size)
     );
-    if e.call(FILE_FLAG, &args![file]).u8() != 0 {
+    if typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1680,
+        crate::forms::lifecycle::tes_file_get_b_must_endian_convert(e, crate::word_as(file))
+    ) != 0
+    {
         for word in words {
-            e.call(FIX_UP, &args![this.addr() + word, 0u32]);
+            typed_call!(
+                crt::FAMILY,
+                0x0040_1080,
+                crt::game_wrappers::swap_word_in_place(e, Ptr::new(this.addr() + word), 0u32)
+            );
         }
     }
 }
 
 /// The word at `local` through the fix-up (with the byte 0) when `00401500` says so.
 fn fix_up_if_set(e: &mut Engine, local: u32) {
-    if e.call(SAVE_FLAG, &[]).u8() != 0 {
-        e.call(FIX_UP, &args![local, 0u32]);
+    if typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1500,
+        crate::forms::fields::read_byte_order_flag(e)
+    ) != 0
+    {
+        typed_call!(
+            crt::FAMILY,
+            0x0040_1080,
+            crt::game_wrappers::swap_word_in_place(e, Ptr::new(local), 0u32)
+        );
     }
 }
 
@@ -228,9 +240,18 @@ pub fn save_fixed_part(e: &mut Engine, this: Ptr, data: u32) {
             let value = e.mem.u32(base + 0x10 + 4 * i);
             e.mem.set_u32(point + 4 * i, value);
         }
-        if e.call(SAVE_FLAG, &[]).u8() != 0 {
+        if typed_call!(
+            crate::forms::FAMILY,
+            0x0040_1500,
+            crate::forms::fields::read_byte_order_flag(e)
+        ) != 0
+        {
             for i in 0..3 {
-                e.call(FIX_UP, &args![point + 4 * i, 0u32]);
+                typed_call!(
+                    crt::FAMILY,
+                    0x0040_1080,
+                    crt::game_wrappers::swap_word_in_place(e, Ptr::new(point + 4 * i), 0u32)
+                );
             }
         }
         typed_call!(

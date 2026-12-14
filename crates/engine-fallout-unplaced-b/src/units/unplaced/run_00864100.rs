@@ -23,7 +23,7 @@ const OPERATOR_DELETE: u32 = 0x0040_1030;
 /// Unnamed in the engine map (`thiscall`, one word): the scalar deleting destructor over
 /// [`fn_00864100`]: `operator delete` when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_00864130(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00864100(e, this);
+    e.call(0x0086_4100, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -70,13 +70,17 @@ mod tests_n077 {
         e.call_log = Some(vec![]);
         assert_eq!(e.call(0x0086_4130, &args![this, 0u32]).u32(), this);
         let log = e.call_log.take().unwrap();
-        assert_eq!(log[1..], [(FREE_HELD_BLOCK, vec![0x6000])]);
+        assert_eq!(
+            log[1..],
+            [(0x0086_4100, vec![this]), (FREE_HELD_BLOCK, vec![0x6000])]
+        );
         e.call_log = Some(vec![]);
         e.call(0x0086_4130, &args![this, 1u32]);
         let log = e.call_log.take().unwrap();
         assert_eq!(
             log[1..],
             [
+                (0x0086_4100, vec![this]),
                 (FREE_HELD_BLOCK, vec![0x6000]),
                 (OPERATOR_DELETE, vec![this])
             ]

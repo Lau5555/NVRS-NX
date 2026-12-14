@@ -42,8 +42,6 @@ const END: u32 = 0x14;
 
 /// `_invalid_parameter_noinfo` (no words).
 const INVALID_PARAMETER: u32 = 0x00ec_7c56;
-/// The container proxy's allocation (`cdecl`: the count and a hint).
-const ALLOCATE_PROXY: u32 = 0x0044_d670;
 /// The memory manager (`011f6238`), its allocation (`thiscall`: the size) and free (`thiscall`:
 /// the block).
 const MEMORY_MANAGER: u32 = 0x011f_6238;
@@ -69,7 +67,6 @@ const MEMMOVE_S: u32 = 0x00ec_7ce3;
 const EXCEPTION_CONSTRUCT: u32 = 0x00ec_78f1;
 const BAD_ALLOC_VTABLE: u32 = 0x0101_76f8;
 const BAD_ALLOC_THROW_INFO: u32 = 0x0114_0ef8;
-const CXX_THROW_EXCEPTION: u32 = 0x00ec_7894;
 /// The length error's text `"vector<T> too long"`, the string's constructor from text
 /// (`thiscall`: the text), the error's constructor (`thiscall`: the string's address), the vtable
 /// it then gets and the throw information.
@@ -165,7 +162,7 @@ pub(super) fn grown_capacity(capacity: u32, maximum: u32, needed: u32) -> u32 {
 
 /// A new container proxy pointing back at `vector` (null when the allocation fails), stored at +0.
 fn make_proxy(e: &mut Engine, vector: u32) {
-    let proxy = e.call(ALLOCATE_PROXY, &args![1u32, 0u32]).u32();
+    let proxy = typed_call!(crate::lockfree::FAMILY, 0x0044_d670, crate::lockfree::library::allocate_words(e, 1); words 1u32; unused 0u32);
     if proxy != 0 {
         e.mem.set_u32(proxy, vector);
     }
@@ -383,9 +380,14 @@ pub fn throw_too_long(e: &mut Engine) {
         e.call(STRING_FROM_TEXT, &args![text, TOO_LONG_TEXT]);
         e.call(LENGTH_ERROR_CONSTRUCT, &args![exception, text]);
         e.mem.set_u32(exception, LENGTH_ERROR_VTABLE);
-        e.call(
-            CXX_THROW_EXCEPTION,
-            &args![exception, LENGTH_ERROR_THROW_INFO],
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_7894,
+            crate::dispatch::runtime_objects::cxx_throw_exception(
+                e,
+                crate::word_as(exception),
+                crate::word_as(LENGTH_ERROR_THROW_INFO)
+            )
         );
     });
 }
@@ -504,7 +506,15 @@ pub fn allocate_words(e: &mut Engine, count: u32, _hint: u32) -> u32 {
             e.mem.set_u32(message, 0);
             e.call(EXCEPTION_CONSTRUCT, &args![exception, message]);
             e.mem.set_u32(exception, BAD_ALLOC_VTABLE);
-            e.call(CXX_THROW_EXCEPTION, &args![exception, BAD_ALLOC_THROW_INFO]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_7894,
+                crate::dispatch::runtime_objects::cxx_throw_exception(
+                    e,
+                    crate::word_as(exception),
+                    crate::word_as(BAD_ALLOC_THROW_INFO)
+                )
+            );
         });
     }
     e.call(

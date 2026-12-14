@@ -1775,7 +1775,8 @@ fn update_group_member(
                 e.call(CELL_BYTE_IS_SIX, &args![cell]).bool()
             }
         };
-        let relevant = parent_cell_matches || (fn_004e32c0(e, base_form) && !in_interior(e));
+        let relevant = parent_cell_matches
+            || (e.call(0x004e_32c0, &engine_core::args![base_form]).bool() && !in_interior(e));
         if relevant {
             let node = e.vcall(reference, REFERENCE_GET_3D, &[]).u32();
             let culled = e.call(NODE_IS_CULLED, &args![node]).bool();
@@ -1798,7 +1799,9 @@ fn update_group_member(
                         }
                     }
                 }
-                if fn_004e32e0(e, base_form) && fn_004e3280(e, base_form) {
+                if e.call(0x004e_32e0, &engine_core::args![base_form]).bool()
+                    && e.call(0x004e_3280, &engine_core::args![base_form]).bool()
+                {
                     let actors = address_of(group, PlaceableWaterGroup::ActorsInWaterList);
                     let objects = address_of(group, PlaceableWaterGroup::ObjectInWaterList);
                     let needs_depth = !e.call(LIST_IS_EMPTY, &args![actors]).bool()
@@ -1812,7 +1815,7 @@ fn update_group_member(
                     && setting_flag(e, SETTING_AUTO_SILHOUETTE_REFLECTIONS)
                     && (e.call(FORM_FLAG_TEST_40000000, &args![base_form]).bool()
                         || setting_flag(e, SETTING_FORCE_LOW_DETAIL_REFLECTIONS)
-                        || fn_004e3300(e, base_form))
+                        || e.call(0x004e_3300, &engine_core::args![base_form]).bool())
                 {
                     e.set(
                         group,
@@ -1882,11 +1885,11 @@ fn needs_depth_for_reference(e: &mut Engine, reference: u32, base_form: u32) -> 
             return true;
         }
     }
-    if fn_004e32a0(e, base_form) {
+    if e.call(0x004e_32a0, &engine_core::args![base_form]).bool() {
         return true;
     }
     if e.call(FORM_FLAG_TEST_40000000, &args![base_form]).bool() {
-        let object = fn_004e3260(e);
+        let object = e.call(0x004e_3260, &[]).u32();
         return !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, object));
     }
     false
@@ -2247,32 +2250,40 @@ pub fn tes_water_system_update_water_shader_properties_ov2(
     e.set(property, WaterShaderProperty::value_00c0, value);
     let value = float_getter(e, 0x004a_0d90, water_form);
     e.set(property, WaterShaderProperty::value_00c4, value);
-    let value = fn_004e3cc0(e, Ptr::new(water_form));
+    let value = e
+        .call(0x004e_3cc0, &engine_core::args![Ptr::<()>::new(water_form)])
+        .f32();
     e.set(property, WaterShaderProperty::fFresnelAmount, value);
     let value = float_getter(e, 0x004a_0db0, water_form);
     e.set(property, WaterShaderProperty::value_0100, value);
     let value = float_getter(e, 0x0064_6f50, water_form);
     e.set(property, WaterShaderProperty::value_0104, value);
-    let value = fn_004e3d20(e, Ptr::new(water_form));
+    let value = e
+        .call(0x004e_3d20, &engine_core::args![Ptr::<()>::new(water_form)])
+        .f32();
     e.set(property, WaterShaderProperty::value_00d0, value);
-    let value = fn_004e3d40(e, Ptr::new(water_form));
+    let value = e
+        .call(0x004e_3d40, &engine_core::args![Ptr::<()>::new(water_form)])
+        .f32();
     e.set(property, WaterShaderProperty::value_00d4, value);
     let value = float_getter(e, 0x009a_5480, water_form);
     e.set(property, WaterShaderProperty::fNoiseScale, value);
     let value = float_getter(e, 0x0088_5d70, water_form);
     e.set_global(WATER_SHADER_FLOAT, value);
 
-    if water_skipped(e) || fn_004e3c40(e) != 0 {
+    if water_skipped(e) || e.call(0x004e_3c40, &[]).u8() != 0 {
         let fog_far = float_getter(e, 0x0050_7b20, water_form);
         e.set(property, WaterShaderProperty::fFogFar, fog_far);
         let far = float_getter(e, 0x0050_7b20, water_form);
-        let near = fn_004e3d00(e, Ptr::new(water_form));
+        let near = e
+            .call(0x004e_3d00, &engine_core::args![Ptr::<()>::new(water_form)])
+            .f32();
         e.set(
             property,
             WaterShaderProperty::fFogRange,
             (far as f64 - near as f64) as f32,
         );
-        if fn_004e3c70(e, base_form) {
+        if e.call(0x004e_3c70, &engine_core::args![base_form]).bool() {
             let value = float_getter(e, 0x0050_8070, water_form);
             e.set(property, WaterShaderProperty::fFogAmount, value);
         }
@@ -2286,8 +2297,10 @@ pub fn tes_water_system_update_water_shader_properties_ov2(
             WaterShaderProperty::fFogRange,
             (far as f64 - near as f64) as f32,
         );
-        if fn_004e3c70(e, base_form) {
-            let value = fn_004e3ce0(e, Ptr::new(water_form));
+        if e.call(0x004e_3c70, &engine_core::args![base_form]).bool() {
+            let value = e
+                .call(0x004e_3ce0, &engine_core::args![Ptr::<()>::new(water_form)])
+                .f32();
             e.set(property, WaterShaderProperty::fFogAmount, value);
         } else {
             e.set(property, WaterShaderProperty::fFogAmount, 0.0f32);
@@ -2303,17 +2316,20 @@ pub fn tes_water_system_update_water_shader_properties_ov2(
         .mem
         .u8(property.addr() + WaterShaderProperty::bRefractions.off);
     let old_depth = e.mem.u8(property.addr() + WaterShaderProperty::bDepth.off);
-    let reflections = fn_004e3c50(e, base_form) && setting_flag(e, SETTING_USE_WATER_REFLECTIONS);
+    let reflections = e.call(0x004e_3c50, &engine_core::args![base_form]).bool()
+        && setting_flag(e, SETTING_USE_WATER_REFLECTIONS);
     e.set(property, WaterShaderProperty::bReflections, reflections);
-    let refractions = fn_004e3280(e, base_form) && setting_flag(e, SETTING_USE_WATER_REFRACTIONS);
+    let refractions = e.call(0x004e_3280, &engine_core::args![base_form]).bool()
+        && setting_flag(e, SETTING_USE_WATER_REFRACTIONS);
     e.set(property, WaterShaderProperty::bRefractions, refractions);
-    let depth = fn_004e32e0(e, base_form) && setting_flag(e, SETTING_USE_WATER_DEPTH);
+    let depth = e.call(0x004e_32e0, &engine_core::args![base_form]).bool()
+        && setting_flag(e, SETTING_USE_WATER_DEPTH);
     e.set(property, WaterShaderProperty::bDepth, depth);
     if u8::from(reflections) != old_reflections
         || u8::from(refractions) != old_refractions
         || u8::from(depth) != old_depth
     {
-        fn_004e3c00(e, property);
+        e.call(0x004e_3c00, &engine_core::args![property]);
         let wading = address_of(group, PlaceableWaterGroup::spWadingWaterGeometry);
         if pointer_in_slot(e, wading) != 0 {
             let geometry = pointer_in_slot(e, wading);
@@ -2324,11 +2340,11 @@ pub fn tes_water_system_update_water_shader_properties_ov2(
                 &args![0u32],
             );
             if passes.u16() != 0 {
-                fn_004e3c00(e, wading_property);
+                e.call(0x004e_3c00, &engine_core::args![wading_property]);
             }
         }
     }
-    let flag = fn_004e3ca0(e, base_form);
+    let flag = e.call(0x004e_3ca0, &engine_core::args![base_form]).bool();
     e.set(property, WaterShaderProperty::bObjectTexCoords, flag);
 
     let start = float_getter(e, 0x0064_4950, water_form) as f64;
@@ -2351,7 +2367,7 @@ pub fn tes_water_system_update_water_shader_properties_ov2(
 pub fn fn_004e3c00(e: &mut Engine, property: Ptr<WaterShaderProperty>) {
     let list = e.get(property, WaterShaderProperty::pRenderPassList);
     if !list.is_null() {
-        fn_004e3c20(e, list);
+        e.call(0x004e_3c20, &engine_core::args![list]);
     }
 }
 
@@ -2444,9 +2460,9 @@ fn update_water_form_for_reference(e: &mut Engine, this: Ptr<TESWaterSystem>, re
     }
     let water_form: Ptr<TESWaterForm> = Ptr::new(water_form_address);
 
-    let flush_object = fn_004e4680(e);
-    if fn_004e4690(e, flush_object) == 0 {
-        let flush_object = fn_004e4680(e);
+    let flush_object = e.call(0x004e_4680, &[]).u32();
+    if e.call(0x004e_4690, &engine_core::args![flush_object]).u8() == 0 {
+        let flush_object = e.call(0x004e_4680, &[]).u32();
         e.call(FLUSH_OBJECT_FLUSH, &args![flush_object]);
     }
 
@@ -2468,7 +2484,9 @@ fn update_water_form_for_reference(e: &mut Engine, this: Ptr<TESWaterSystem>, re
         if pointer_in_slot(e, noise_height_map) == 0 {
             fn_004e45a0(e, this, noise_height_map);
         }
-    } else if pointer_in_slot(e, noise_height_map) == 0 || fn_004e4640(e, water_form) != 0 {
+    } else if pointer_in_slot(e, noise_height_map) == 0
+        || e.call(0x004e_4640, &engine_core::args![water_form]).u8() != 0
+    {
         e.with_stack(8, |e, texture| {
             e.call(POINTER_TEMP_CONSTRUCT, &args![texture, 0u32]);
             e.call(WATER_FORM_COPY_NOISE_TEXTURE, &args![water_form, texture]);
@@ -2485,7 +2503,7 @@ fn update_water_form_for_reference(e: &mut Engine, this: Ptr<TESWaterSystem>, re
                     &args![tes, name, noise_height_map, 1u32, 0u32],
                 );
             }
-            fn_004e4660(e, water_form, 0);
+            e.call(0x004e_4660, &engine_core::args![water_form, 0u8]);
             e.call(POINTER_TEMP_DESTRUCT, &args![texture]);
         });
     }
@@ -2545,8 +2563,6 @@ fn update_water_form_for_reference(e: &mut Engine, this: Ptr<TESWaterSystem>, re
 /// A `float` getter of a water form that the texture scroll multiplies by
 /// the time step (`this` is the form).
 type ScrollCoefficient = fn(&mut Engine, Ptr<TESWaterForm>) -> f32;
-/// `sinf` / `cosf` as `fn_004e44b0` / `fn_004e4470`.
-type TrigFunction = fn(&mut Engine, f32) -> f32;
 
 /// The scrolling and noise render of `fn_004e3d60`, for the first reference
 /// of a water form in an update: scrolls the form's three texture rows by
@@ -2560,41 +2576,27 @@ fn scroll_and_render_noise(
     let noise_scale = e.get(property, WaterShaderProperty::fNoiseScale);
     e.set_global(SHADER_NOISE_BASE, noise_scale);
     let time_step = e.call(FLOAT_TABLE_ENTRY, &args![1u32]).f32();
-    let direction0 = fn_004e45e0(e, water_form);
+    let direction0 = e.call(0x004e_45e0, &engine_core::args![water_form]).f32();
     let direction1 = float_getter(e, 0x0096_6a20, water_form.addr());
-    let direction2 = fn_004e4600(e, water_form);
+    let direction2 = e.call(0x004e_4600, &engine_core::args![water_form]).f32();
     let to_radians: f64 = e.global(DEGREES_TO_RADIANS);
 
     // Each row moves by (speed * time step) times the sine (x) and cosine
     // (y) of its wind direction.
     let speed0: ScrollCoefficient = |e, form| float_getter(e, 0x0064_47d0, form.addr());
+    let speed1: ScrollCoefficient = |e, form| float_getter(e, 0x004e_4620, form.addr());
     let speed2: ScrollCoefficient = |e, form| float_getter(e, 0x0064_47f0, form.addr());
-    let rows: [(
-        Field<TESWaterForm, f32>,
-        f32,
-        TrigFunction,
-        ScrollCoefficient,
-    ); 6] = [
-        (TESWaterForm::fTexScroll0R, direction0, fn_004e44b0, speed0),
-        (TESWaterForm::fTexScroll0G, direction0, fn_004e4470, speed0),
-        (
-            TESWaterForm::fTexScroll1R,
-            direction1,
-            fn_004e44b0,
-            fn_004e4620,
-        ),
-        (
-            TESWaterForm::fTexScroll1G,
-            direction1,
-            fn_004e4470,
-            fn_004e4620,
-        ),
-        (TESWaterForm::fTexScroll2R, direction2, fn_004e44b0, speed2),
-        (TESWaterForm::fTexScroll2G, direction2, fn_004e4470, speed2),
+    let rows: [(Field<TESWaterForm, f32>, f32, u32, ScrollCoefficient); 6] = [
+        (TESWaterForm::fTexScroll0R, direction0, 0x004e_44b0, speed0),
+        (TESWaterForm::fTexScroll0G, direction0, 0x004e_4470, speed0),
+        (TESWaterForm::fTexScroll1R, direction1, 0x004e_44b0, speed1),
+        (TESWaterForm::fTexScroll1G, direction1, 0x004e_4470, speed1),
+        (TESWaterForm::fTexScroll2R, direction2, 0x004e_44b0, speed2),
+        (TESWaterForm::fTexScroll2G, direction2, 0x004e_4470, speed2),
     ];
     for (field, direction, trig, speed) in rows {
         let angle = (direction as f64 * to_radians) as f32;
-        let trig_value = trig(e, angle) as f64;
+        let trig_value = e.call(trig, &args![angle]).f32() as f64;
         let speed_value = speed(e, water_form) as f64;
         let old = e.get(water_form, field);
         let new = ((speed_value * time_step as f64) * trig_value + old as f64) as f32;
@@ -2608,7 +2610,14 @@ fn scroll_and_render_noise(
         TESWaterForm::fTexScroll2R,
         TESWaterForm::fTexScroll2G,
     ] {
-        bs_wrap(e, Ptr::new(address_of(water_form, field)), 0.0, 1.0);
+        e.inline_helper().call(
+            0x004e_44f0,
+            &engine_core::args![
+                Ptr::<()>::new(address_of(water_form, field)),
+                0.0f32,
+                1.0f32
+            ],
+        );
     }
 
     // The three scroll rows (four words each from +0x34, +0x44, +0x54 of the
@@ -2622,7 +2631,7 @@ fn scroll_and_render_noise(
     }
 
     // Three height scales, then three amplitudes.
-    let scale = fn_004e45c0(e, water_form);
+    let scale = e.call(0x004e_45c0, &engine_core::args![water_form]).f32();
     publish_height_scale(e, scale, SHADER_NOISE_BASE + 0x34);
     let scale = float_getter(e, 0x0082_1640, water_form.addr());
     publish_height_scale(e, scale, SHADER_NOISE_BASE + 0x38);
@@ -2661,7 +2670,7 @@ fn scroll_and_render_noise(
 fn publish_height_scale(e: &mut Engine, value: f32, destination: u32) {
     let hundred: f64 = e.global(ONE_HUNDRED);
     let scaled = (value as f64 / hundred) as f32;
-    let rounded = fn_004e4430(e, scaled);
+    let rounded = e.call(0x004e_4430, &engine_core::args![scaled]).f32();
     let combined = e.call(FLOAT_MAX, &args![1.0f32, rounded]).f32();
     e.set_global(destination, combined);
 }
@@ -2669,7 +2678,7 @@ fn publish_height_scale(e: &mut Engine, value: f32, destination: u32) {
 // Translated from 004e4430 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `ceilf`: `fn_004e4450`.
 pub fn fn_004e4430(e: &mut Engine, value: f32) -> f32 {
-    fn_004e4450(e, value)
+    e.call(0x004e_4450, &engine_core::args![value]).f32()
 }
 
 // Translated from 004e4450 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2682,7 +2691,7 @@ pub fn fn_004e4450(e: &mut Engine, value: f32) -> f32 {
 // Translated from 004e4470 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `cosf`: `fn_004e4490`.
 pub fn fn_004e4470(e: &mut Engine, value: f32) -> f32 {
-    fn_004e4490(e, value)
+    e.call(0x004e_4490, &engine_core::args![value]).f32()
 }
 
 // Translated from 004e4490 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2695,7 +2704,7 @@ pub fn fn_004e4490(e: &mut Engine, value: f32) -> f32 {
 // Translated from 004e44b0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `sinf`: `fn_004e44d0`.
 pub fn fn_004e44b0(e: &mut Engine, value: f32) -> f32 {
-    fn_004e44d0(e, value)
+    e.call(0x004e_44d0, &engine_core::args![value]).f32()
 }
 
 // Translated from 004e44d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3179,7 +3188,7 @@ pub fn tes_water_system_add_placeable_water_ov2(
                 }
             }
         }
-        tes_water_system_enable_water_system(e, this);
+        e.call(0x004e_65d0, &engine_core::args![this]);
         tes_water_system_reset_stencil_bit_refs(e, this);
         true
     })
@@ -3355,7 +3364,7 @@ pub fn fn_004e4c80(
         }
     });
     e.vcall(parent, NODE_ATTACH_CHILD, &args![fade_node, 1u32]);
-    tes_water_system_enable_water_system(e, this);
+    e.call(0x004e_65d0, &engine_core::args![this]);
     reference
 }
 
@@ -3410,7 +3419,7 @@ pub fn fn_004e5140(
             if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, list)) == 0 {
                 let group = e.get(this, TESWaterSystem::pLODWaterGroup);
                 if !group.is_null() {
-                    fn_004e52c0(e, group.addr(), 1);
+                    e.call(0x004e_52c0, &engine_core::args![group.addr(), 1u32]);
                 }
                 e.set(this, TESWaterSystem::pLODWaterGroup, Ptr::new(0));
             }
@@ -3451,7 +3460,10 @@ pub fn fn_004e52f0(e: &mut Engine, this: Ptr<TESWaterSystem>, reference: u32) {
         let node = reference_node(e, reference);
         let rotate = e.call(NODE_WORLD_ROTATE, &args![node]).u32();
         copy_words(e, rotate, frame + 0x0c, 9);
-        tes_water_system_remove_placeable_water(e, this, reference, frame, frame + 0x0c);
+        e.inline_helper().call(
+            0x004e_5370,
+            &engine_core::args![this, reference, frame, frame + 0x0c],
+        );
     });
 }
 
@@ -3523,7 +3535,7 @@ pub fn tes_water_system_remove_placeable_water(
                         {
                             list_remove_position(e, groups, group_cursor);
                             if !group.is_null() {
-                                fn_004e52c0(e, group.addr(), 1);
+                                e.call(0x004e_52c0, &engine_core::args![group.addr(), 1u32]);
                             }
                         }
                         if e.call(LIST_IS_EMPTY, &args![groups]).bool() {
@@ -3586,7 +3598,11 @@ pub fn fn_004e56c0(e: &mut Engine, this: Ptr<TESWaterSystem>, group: Ptr<Placeab
             let cell = e.call(REFERENCE_PARENT_CELL, &args![reference]).u32();
             e.call(CELL_BYTE_IS_SIX, &args![cell]).bool()
         };
-        if !in_cell_of_kind_6 && !(base_form != 0 && fn_004e32c0(e, base_form) && !in_interior(e)) {
+        if !in_cell_of_kind_6
+            && !(base_form != 0
+                && e.call(0x004e_32c0, &engine_core::args![base_form]).bool()
+                && !in_interior(e))
+        {
             continue;
         }
         let node = e.call(WATER_REFERENCE_3D, &args![this, reference]).u32();
@@ -3770,7 +3786,10 @@ pub fn tes_water_system_add_tes_object_to_water_group(
     if reference == 0 && e.call(REFERENCE_PARENT_CELL, &args![object]).u32() == 0 {
         return;
     }
-    let group = fn_004e59f0(e, this, reference, object, height);
+    let group = e
+        .inline_helper()
+        .call(0x004e_59f0, &args![this, reference, object, height])
+        .u32();
     if group == 0 {
         return;
     }
@@ -3825,11 +3844,16 @@ pub fn tes_water_system_remove_tes_object_from_water_group(
     if reference == 0 && (object == 0 || e.call(REFERENCE_PARENT_CELL, &args![object]).u32() == 0) {
         return;
     }
-    let group = fn_004e59f0(e, this, reference, object, height);
+    let group = e
+        .call(
+            0x004e_59f0,
+            &engine_core::args![this, reference, object, height],
+        )
+        .u32();
     if group == 0 {
         return;
     }
-    tes_water_system_remove_tes_object_from_water_group_ov2(e, this, object, group);
+    e.call(0x004e_5e50, &engine_core::args![this, object, group]);
 }
 
 // Translated from 004e5e50 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3991,7 +4015,7 @@ pub fn fn_004e6370(
             if only_flagged {
                 let base_form =
                     typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
-                if !fn_004e32c0(e, base_form) {
+                if !e.call(0x004e_32c0, &engine_core::args![base_form]).bool() {
                     return;
                 }
             }
@@ -4048,7 +4072,7 @@ pub fn tes_water_system_enable_water_system(e: &mut Engine, this: Ptr<TESWaterSy
     e.set_global(WATER_REQUEST_FLAG, 1u8);
     if e.global::<u8>(WATER_ENABLED) == 0 && setting_flag(e, SETTING_USE_WATER) {
         e.set_global(WATER_ENABLED, 1u8);
-        fn_004e6370(e, this, true, false, false);
+        e.call(0x004e_6370, &engine_core::args![this, true, false, false]);
         return true;
     }
     false
@@ -4118,29 +4142,29 @@ pub fn fn_004e6620(
         return_rendered_texture(e, WADING_WATER_HEIGHT_MAP);
         assign_slot(e, WADING_WATER_HEIGHT_MAP, 0);
 
-        if fn_004e69d0(e) != 0 {
-            let object = fn_004e69d0(e);
-            fn_004e6a00(e, object, 0);
-            let object = fn_004e69d0(e);
-            fn_004e69e0(e, object, 0);
-            let object = fn_004e69d0(e);
-            fn_004e6a20(e, object, 0);
+        if e.call(0x004e_69d0, &[]).u32() != 0 {
+            let object = e.call(0x004e_69d0, &[]).u32();
+            e.call(0x004e_6a00, &engine_core::args![object, 0u32]);
+            let object = e.call(0x004e_69d0, &[]).u32();
+            e.call(0x004e_69e0, &engine_core::args![object, 0u32]);
+            let object = e.call(0x004e_69d0, &[]).u32();
+            e.call(0x004e_6a20, &engine_core::args![object, 0u32]);
         }
-        if fn_004e6a70(e) != 0 {
-            let effect = fn_004e6a70(e);
+        if e.call(0x004e_6a70, &[]).u32() != 0 {
+            let effect = e.call(0x004e_6a70, &[]).u32();
             e.call(WATER_FFT_FREE_TEXTURE_MEMORY, &args![effect]);
         }
-        if fn_004e6a60(e) != 0 {
-            let object = fn_004e6a60(e);
+        if e.call(0x004e_6a60, &[]).u32() != 0 {
+            let object = e.call(0x004e_6a60, &[]).u32();
             e.call(WATER_OBJECT_EMPTY_CALL, &args![object]);
         }
         let sound = address_of(this, TESWaterSystem::WaterSound);
         if e.call(SOUND_HANDLE_IS_VALID, &args![sound]).bool() {
             e.call(SOUND_HANDLE_RELEASE, &args![sound]);
         }
-        if fn_004e69d0(e) != 0 {
-            let object = fn_004e69d0(e);
-            fn_004e6a40(e, object, 0);
+        if e.call(0x004e_69d0, &[]).u32() != 0 {
+            let object = e.call(0x004e_69d0, &[]).u32();
+            e.call(0x004e_6a40, &engine_core::args![object, 0u32]);
         }
     }
     e.set_global(ACTIVE_WATER_GROUPS, 0u32);
@@ -4216,7 +4240,7 @@ pub fn tes_water_system_update_water_sounds(e: &mut Engine, this: Ptr<TESWaterSy
     let player = e.global::<u32>(PLAYER_CHARACTER);
     let sound = address_of(this, TESWaterSystem::WaterSound);
     let cell = if player != 0 {
-        let radius = fn_004e7600(e, this.addr());
+        let radius = e.call(0x004e_7600, &engine_core::args![this.addr()]).u32();
         e.call(PLAYER_GET_WATER_CELL, &args![player, radius as f32])
             .u32()
     } else {
@@ -4255,7 +4279,7 @@ pub fn tes_water_system_update_water_sounds(e: &mut Engine, this: Ptr<TESWaterSy
         copy_words(e, ZERO_POINT2, sum, 2);
         let mut fraction: f32;
         if e.call(CELL_IS_INTERIOR, &args![cell]).bool() {
-            let tolerance = fn_004e7640(e, this.addr()) as f64;
+            let tolerance = e.call(0x004e_7640, &engine_core::args![this.addr()]).f32() as f64;
             let position = e.call(PLAYER_POSITION, &args![player]).u32();
             let player_z = e.mem.f32(position + 8);
             if water_skipped(e) {
@@ -4272,9 +4296,9 @@ pub fn tes_water_system_update_water_sounds(e: &mut Engine, this: Ptr<TESWaterSy
                 }
             }
         } else {
-            let points = fn_004e7620(e, this.addr()) as f32;
-            let radius = fn_004e7600(e, this.addr()) as f32;
-            let tolerance = fn_004e7660(e, this.addr()) as f64;
+            let points = e.call(0x004e_7620, &engine_core::args![this.addr()]).u32() as f32;
+            let radius = e.call(0x004e_7600, &engine_core::args![this.addr()]).u32() as f32;
+            let tolerance = e.call(0x004e_7660, &engine_core::args![this.addr()]).f32() as f64;
             let two: f64 = e.global(TWO);
             let one: f64 = e.global(ONE);
             let minus_one: f64 = e.global(MINUS_ONE_DOUBLE);
@@ -4367,7 +4391,8 @@ pub fn tes_water_system_update_water_sounds(e: &mut Engine, this: Ptr<TESWaterSy
                 }
                 i += 1;
             }
-            fn_004e7530(e, sum, count as f32);
+            e.inline_helper()
+                .call(0x004e_7530, &engine_core::args![sum, count as f32]);
             let position = e.call(PLAYER_POSITION, &args![player]).u32();
             let value = (e.mem.f32(sum) as f64 - e.mem.f32(position) as f64) as f32;
             e.mem.set_f32(sum, value);
@@ -4395,9 +4420,10 @@ pub fn tes_water_system_update_water_sounds(e: &mut Engine, this: Ptr<TESWaterSy
         if fraction as f64 > one {
             fraction = 1.0;
         }
-        fn_004e7560(e, sum);
+        e.inline_helper()
+            .call(0x004e_7560, &engine_core::args![sum]);
         let remaining = one - fraction as f64;
-        let radius = fn_004e7600(e, this.addr());
+        let radius = e.call(0x004e_7600, &engine_core::args![this.addr()]).u32();
         let distance = (radius as f64 * remaining) as f32;
         let product = e.call(POINT2_SCALE, &args![sum, scaled, distance]).u32();
         copy_words(e, product, sum, 2);
@@ -4472,10 +4498,16 @@ pub fn tes_water_system_update_water_sounds(e: &mut Engine, this: Ptr<TESWaterSy
                         e.call(WATER_TYPE_SOUND, &args![water_type]).u32()
                     };
                     let water_sound_a = water_sound(e);
-                    let copy = fn_004e75d0(e, water_sound_a, buffer_a);
+                    let copy = e
+                        .inline_helper()
+                        .call(0x004e_75d0, &engine_core::args![water_sound_a, buffer_a])
+                        .u32();
                     let first_word = e.mem.u32(copy + 4);
                     let audio_flags = e.call(SOUND_FLAGS_TO_AUDIO_FLAGS, &args![first_word]).u32();
-                    let copy = fn_004e75d0(e, water_sound_a, buffer_b);
+                    let copy = e
+                        .inline_helper()
+                        .call(0x004e_75d0, &engine_core::args![water_sound_a, buffer_b])
+                        .u32();
                     let second_word = e.mem.u32(copy + 4);
                     let mask = if second_word & 0x40 != 0 {
                         0x07ff_ffff
@@ -4602,16 +4634,19 @@ pub fn fn_004e7730(
     normals: bool,
     colors: bool,
 ) -> u32 {
-    tes_water_system_create_quad_data(
-        e,
-        this.addr(),
-        size,
-        size,
-        ignored_word,
-        texture_scale,
-        normals,
-        colors,
+    e.call(
+        0x004e_7770,
+        &engine_core::args![
+            this.addr(),
+            size,
+            size,
+            ignored_word,
+            texture_scale,
+            normals,
+            colors
+        ],
     )
+    .u32()
 }
 
 // Translated from 004e7770 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4909,7 +4944,7 @@ fn prepare_accumulator(e: &mut Engine, sorter_slot: u32, camera_slot: u32) {
     let accumulator = pointer_in_slot(e, sorter_slot);
     e.call(ACCUMULATOR_SET_WORD_194, &args![accumulator, table_entry]);
     let accumulator = pointer_in_slot(e, sorter_slot);
-    fn_004ea860(e, accumulator, 1);
+    e.call(0x004e_a860, &engine_core::args![accumulator, 1u8]);
     let accumulator = pointer_in_slot(e, sorter_slot);
     let camera = pointer_in_slot(e, camera_slot);
     e.vcall(accumulator, ACCUMULATOR_SET_CAMERA_VIRTUAL, &args![camera]);
@@ -4925,10 +4960,10 @@ fn set_silhouette_color(e: &mut Engine, sorter_slot: u32) {
     e.call(ACCUMULATOR_SET_WORD_19C, &args![accumulator, 0xfu32]);
     let tes = e.global::<u32>(TES_POINTER);
     let sky = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, tes));
-    let sky_color = fn_004ea950(e, sky);
+    let sky_color = e.call(0x004e_a950, &engine_core::args![sky]).u32();
     let color: Vec<f32> = (0..3).map(|i| e.mem.f32(sky_color + 4 * i)).collect();
     let table_entry = e.call(RENDER_TABLE_ENTRY, &args![0u32]).u32();
-    let holder = fn_004ea980(e, table_entry);
+    let holder = e.call(0x004e_a980, &engine_core::args![table_entry]).u32();
     let factor_address = e.call(COLOR_FACTOR_ADDRESS, &args![holder]).u32();
     let factor: Vec<f32> = (0..3).map(|i| e.mem.f32(factor_address + 4 * i)).collect();
     e.with_stack(0x10, |e, value| {
@@ -4943,7 +4978,8 @@ fn set_silhouette_color(e: &mut Engine, sorter_slot: u32) {
             ],
         );
         let accumulator = pointer_in_slot(e, sorter_slot);
-        fn_004ea880(e, accumulator, value.addr());
+        e.inline_helper()
+            .call(0x004e_a880, &engine_core::args![accumulator, value.addr()]);
     });
 }
 
@@ -4960,7 +4996,7 @@ fn add_accumulator_task(
 ) {
     let accumulator = pointer_in_slot(e, sorter_slot);
     let camera = pointer_in_slot(e, camera_slot);
-    let renderer = fn_004ea970(e);
+    let renderer = e.call(0x004e_a970, &[]).u32();
     e.call(
         MT_ADD_ACCUM_TASK,
         &args![
@@ -4976,7 +5012,7 @@ fn add_accumulator_task(
             0u32
         ],
     );
-    let renderer = fn_004ea970(e);
+    let renderer = e.call(0x004e_a970, &[]).u32();
     e.call(MT_SET_THREAD_STAGE, &args![renderer, 0u32, stage]);
 }
 
@@ -5081,8 +5117,16 @@ pub fn fn_004e8160(
     _unused_2: u32,
     size: f32,
 ) -> u32 {
-    let data = fn_004e7730(e, this, size, 0x200, 1, true, true);
-    let shape = fn_004e7680(e, this.addr(), data);
+    let data = e
+        .call(
+            0x004e_7730,
+            &engine_core::args![this, size, 0x200u32, 1u32, true, true],
+        )
+        .u32();
+    let shape = e
+        .inline_helper()
+        .call(0x004e_7680, &args![this.addr(), data])
+        .u32();
     e.with_stack(0x0c, |e, origin| {
         typed_call!(
             leaf::FAMILY,
@@ -5097,7 +5141,7 @@ pub fn fn_004e8160(
             e.call(NODE_SET_LOCAL_TRANSLATE, &args![shape, position]);
         }
     });
-    let root = fn_004e7ff0(e);
+    let root = e.call(0x004e_7ff0, &[]).u32();
     e.vcall(root, NODE_ATTACH_CHILD, &args![shape, 1u32]);
     let memory = e.call(NI_ALLOC, &args![0x150u32]).u32();
     let property: Ptr<WaterShaderProperty> = if memory == 0 {
@@ -5118,7 +5162,9 @@ pub fn fn_004e8160(
         .u32();
     let first_reference = e.mem.u32(first_slot);
     if first_reference != 0 {
-        let geometry = fn_004e8030(e, this, first_reference);
+        let geometry = e
+            .call(0x004e_8030, &engine_core::args![this, first_reference])
+            .u32();
         if geometry != 0 {
             let owner = e.call(NODE_OWNER, &args![geometry]).u32();
             if owner != 0
@@ -5249,7 +5295,13 @@ pub fn tes_water_system_add_ripple(
         e.mem.set_u32(player_point + 4, word);
         e.mem.set_f32(ripple_point, x);
         e.mem.set_f32(ripple_point + 4, y);
-        let separation = fn_004e8880(e, player_point, difference, ripple_point);
+        let separation = e
+            .inline_helper()
+            .call(
+                0x004e_8880,
+                &engine_core::args![player_point, difference, ripple_point],
+            )
+            .u32();
         let distance = e.call(POINT2_LENGTH, &args![separation]).f32();
         let quad_size = setting_float(e, SETTING_WADING_WATER_QUAD_SIZE);
         // Not within the quad size (an unordered distance counts as outside).
@@ -5279,7 +5331,7 @@ pub fn tes_water_system_add_ripple(
                 e.set_global(WADING_MAP_CREATED_FLAG, 1u8);
             }
             let quad_size = setting_float(e, SETTING_WADING_WATER_QUAD_SIZE);
-            let root = fn_004e7ff0(e);
+            let root = e.call(0x004e_7ff0, &[]).u32();
             let geometry = fn_004e8160(e, this, group, root, quad_size);
             assign_slot(e, geometry_slot, geometry);
             e.with_stack(0x0c, |e, spot| {
@@ -5319,7 +5371,8 @@ pub fn tes_water_system_add_ripple(
         let offset = e
             .call(NI_POINT2_CONSTRUCT, &args![first_offset, half, half])
             .u32();
-        fn_004e88d0(e, ripple_point, offset);
+        e.inline_helper()
+            .call(0x004e_88d0, &engine_core::args![ripple_point, offset]);
         e.call(
             POINT2_ARRAY_APPEND,
             &args![DISPLACEMENT_POINTS_A, ripple_point],
@@ -5328,7 +5381,8 @@ pub fn tes_water_system_add_ripple(
         let offset = e
             .call(NI_POINT2_CONSTRUCT, &args![second_offset, half, half])
             .u32();
-        fn_004e8910(e, ripple_point, offset);
+        e.inline_helper()
+            .call(0x004e_8910, &engine_core::args![ripple_point, offset]);
         e.call(
             POINT2_ARRAY_APPEND,
             &args![DISPLACEMENT_POINTS_B, ripple_point],
@@ -5372,7 +5426,7 @@ pub fn fn_004e8910(e: &mut Engine, this: u32, other: u32) -> u32 {
 /// Whether `bUseWaterDisplacements` is on and some group passes
 /// `fn_004e83e0` (no Xbox PDB name).
 pub fn fn_004e8950(e: &mut Engine, this: Ptr<TESWaterSystem>) -> bool {
-    if fn_004e89e0(e) == 0 {
+    if e.call(0x004e_89e0, &[]).u8() == 0 {
         return false;
     }
     let group_list = this.at(TESWaterSystem::PlaceableWaterGroupList).addr();
@@ -5450,7 +5504,7 @@ fn update_wading_actor(
     let geometry_slot = address_of(group, PlaceableWaterGroup::spWadingWaterGeometry);
     if pointer_in_slot(e, geometry_slot) == 0 {
         let quad_size = setting_float(e, SETTING_WADING_WATER_QUAD_SIZE);
-        let root = fn_004e7ff0(e);
+        let root = e.call(0x004e_7ff0, &[]).u32();
         let geometry = fn_004e8160(e, this, group, root, quad_size);
         assign_slot(e, geometry_slot, geometry);
     }
@@ -5476,7 +5530,9 @@ fn update_wading_actor(
             item = if memory == 0 {
                 0
             } else {
-                fn_004e8e40(e, Ptr::new(memory)).addr()
+                e.inline_helper()
+                    .call(0x004e_8e40, &engine_core::args![Ptr::<()>::new(memory)])
+                    .u32()
             };
             copy_words(e, actor_position, item + 0x10, 3);
             e.call(MAP_SET_AT, &args![map, actor, item]);
@@ -5558,7 +5614,7 @@ pub fn tes_water_system_update_water_displacement_simulation(
             if pointer_in_slot(e, geometry_slot) == 0 {
                 return;
             }
-            let root = fn_004e7ff0(e);
+            let root = e.call(0x004e_7ff0, &[]).u32();
             let geometry = pointer_in_slot(e, geometry_slot);
             e.vcall(root, NODE_DETACH_CHILD, &args![geometry]);
             assign_slot(e, geometry_slot, 0);
@@ -5570,7 +5626,7 @@ pub fn tes_water_system_update_water_displacement_simulation(
         return;
     }
 
-    if !fn_004e9510(e) {
+    if !e.call(0x004e_9510, &[]).bool() {
         e.call(RENDER_TARGET_RESET, &[]);
     }
     if pointer_in_slot(e, WADING_WATER_HEIGHT_MAP) == 0 {
@@ -5584,7 +5640,7 @@ pub fn tes_water_system_update_water_displacement_simulation(
     if e.global::<u8>(DISPLACEMENT_RENDER_FLAG) != 0 {
         fn_004e9550(e, this);
     }
-    if !fn_004e9510(e) {
+    if !e.call(0x004e_9510, &[]).bool() {
         e.call(RENDER_TARGET_RESET, &[]);
     }
 
@@ -5796,7 +5852,7 @@ pub fn tes_water_system_update_water_displacement_simulation(
 /// (`fn_004e9530` of it).
 pub fn fn_004e9510(e: &mut Engine) -> bool {
     let object = e.call(RENDER_GLOBAL_OBJECT, &[]).u32();
-    fn_004e9530(e, object) == 0
+    e.call(0x004e_9530, &engine_core::args![object]).u32() == 0
 }
 
 // Translated from 004e9530 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -5945,7 +6001,9 @@ fn draw_wading_reference(e: &mut Engine, this: Ptr<TESWaterSystem>, camera: u32,
     if !e.call(CELL_BYTE_IS_SIX, &args![cell]).bool() {
         return;
     }
-    let geometry = fn_004e8030(e, this, reference);
+    let geometry = e
+        .call(0x004e_8030, &engine_core::args![this, reference])
+        .u32();
     if geometry == 0 {
         return;
     }
@@ -5958,7 +6016,9 @@ fn draw_wading_reference(e: &mut Engine, this: Ptr<TESWaterSystem>, camera: u32,
     let property = water_shader_property(e, geometry);
     let saved_mask = e.get(property, WaterShaderProperty::iStencilMask);
     e.set(property, WaterShaderProperty::iStencilMask, 1);
-    if fn_004e62e0(e, 0, reference, camera) != 0
+    if e.call(0x004e_62e0, &engine_core::args![0u32, reference, camera])
+        .u8()
+        != 0
         && !property.is_null()
         && e.call(PROPERTY_RENDER_PASS, &args![property, geometry])
             .u32()
@@ -6181,10 +6241,16 @@ fn setup_group_reflections(
                 let cell = e.call(REFERENCE_PARENT_CELL, &args![reference]).u32();
                 e.call(CELL_BYTE_IS_SIX, &args![cell]).bool()
             };
-            if !cell_kind_six && (base_form == 0 || !fn_004e32c0(e, base_form) || in_interior(e)) {
+            if !cell_kind_six
+                && (base_form == 0
+                    || !e.call(0x004e_32c0, &engine_core::args![base_form]).bool()
+                    || in_interior(e))
+            {
                 continue;
             }
-            let geometry = fn_004e8030(e, this, reference);
+            let geometry = e
+                .call(0x004e_8030, &engine_core::args![this, reference])
+                .u32();
             let mut property = 0;
             if geometry != 0 {
                 let candidate = e.call(NODE_GET_PROPERTY, &args![geometry, 3u32]).u32();
@@ -6205,7 +6271,10 @@ fn setup_group_reflections(
                 ],
             );
 
-            if base_form != 0 && fn_004ea930(e, base_form) && !sky_added {
+            if base_form != 0
+                && e.call(0x004e_a930, &engine_core::args![base_form]).bool()
+                && !sky_added
+            {
                 sky_added = true;
                 let tes = e.global::<u32>(TES_POINTER);
                 let sky = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, tes));
@@ -6216,7 +6285,7 @@ fn setup_group_reflections(
             if !low_detail
                 && (setting_flag(e, SETTING_FORCE_HIGH_DETAIL_LAND_REFLECTIONS)
                     || (base_form != 0
-                        && fn_004ea8b0(e, base_form)
+                        && e.call(0x004e_a8b0, &engine_core::args![base_form]).bool()
                         && !land_added
                         && !in_interior(e)))
             {
@@ -6250,24 +6319,40 @@ fn setup_group_reflections(
                     let terrain_ready = e.call(TERRAIN_READY, &[]).bool();
                     if !in_interior(e) && terrain_ready {
                         e.call(TERRAIN_STEP_FIRST, &[]);
-                        if base_form != 0 && fn_004ea8d0(e, base_form) && !terrain_a_added {
+                        if base_form != 0
+                            && e.call(0x004e_a8d0, &engine_core::args![base_form]).bool()
+                            && !terrain_a_added
+                        {
                             terrain_a_added = true;
-                            add_terrain_object(e, terrain, fn_004ea9a0, static_objects);
+                            add_terrain_object(e, terrain, 0x004e_a9a0, static_objects);
                         }
                         e.call(TERRAIN_STEP_SECOND, &[]);
-                        if base_form != 0 && fn_004ea8f0(e, base_form) && !terrain_b_added {
+                        if base_form != 0
+                            && e.call(0x004e_a8f0, &engine_core::args![base_form]).bool()
+                            && !terrain_b_added
+                        {
                             terrain_b_added = true;
-                            add_terrain_object(e, terrain, fn_004ea9c0, static_objects);
+                            add_terrain_object(e, terrain, 0x004e_a9c0, static_objects);
                         }
-                        if base_form != 0 && fn_004ea910(e, base_form) && !terrain_c_added {
+                        if base_form != 0
+                            && e.call(0x004e_a910, &engine_core::args![base_form]).bool()
+                            && !terrain_c_added
+                        {
                             terrain_c_added = true;
-                            add_terrain_object(e, terrain, fn_004ea9e0, static_objects);
+                            add_terrain_object(e, terrain, 0x004e_a9e0, static_objects);
                         }
                     }
                 }
             }
 
-            if !low_detail && fn_004e62e0(e, this.addr(), reference, viewer) != 0 {
+            if !low_detail
+                && e.call(
+                    0x004e_62e0,
+                    &engine_core::args![this.addr(), reference, viewer],
+                )
+                .u8()
+                    != 0
+            {
                 let extra_data = e.call(REFERENCE_EXTRA_DATA_LIST, &args![reference]).u32();
                 let mut reflected = e
                     .call(EXTRA_DATA_LIST_GET_REFLECTED_REFS, &args![extra_data])
@@ -6305,7 +6390,7 @@ fn setup_group_reflections(
                 && base_form != 0
                 && e.call(FORM_FLAG_TEST_40000000, &args![base_form]).bool()
             {
-                let mut node = fn_004e3260(e);
+                let mut node = e.call(0x004e_3260, &[]).u32();
                 while node != 0
                     && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node))
                 {
@@ -6368,19 +6453,14 @@ fn setup_group_reflections(
 /// `fn_004ea9c0` or `fn_004ea9e0` on the terrain manager) to `list`, when
 /// the current cell is not an interior, there is a world space and the
 /// result is not null.
-fn add_terrain_object(
-    e: &mut Engine,
-    terrain: u32,
-    accessor: fn(&mut Engine, u32) -> u32,
-    list: u32,
-) {
+fn add_terrain_object(e: &mut Engine, terrain: u32, accessor: u32, list: u32) {
     if in_interior(e) || current_world_space(e) == 0 {
         return;
     }
-    if accessor(e, terrain) == 0 {
+    if e.call(accessor, &args![terrain]).u32() == 0 {
         return;
     }
-    let object = accessor(e, terrain);
+    let object = e.call(accessor, &args![terrain]).u32();
     list_add_head(e, list, object);
 }
 
@@ -6467,7 +6547,7 @@ pub fn fn_004ea930(e: &mut Engine, form: u32) -> bool {
 /// The address of the member at `this + 0x60` (the `Sky`'s three floats the
 /// silhouette colour starts from).
 pub fn fn_004ea950(_e: &mut Engine, this: u32) -> u32 {
-    this + 0x60
+    this.wrapping_add(0x60)
 }
 
 // Translated from 004ea970 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -6584,10 +6664,10 @@ fn setup_world_reflections(e: &mut Engine, this: Ptr<TESWaterSystem>, viewer: u3
                 let terrain_ready = e.call(TERRAIN_READY, &[]).bool();
                 if !in_interior(e) && terrain_ready {
                     e.call(TERRAIN_STEP_FIRST, &[]);
-                    add_terrain_object(e, terrain, fn_004ea9a0, static_objects);
+                    add_terrain_object(e, terrain, 0x004e_a9a0, static_objects);
                     e.call(TERRAIN_STEP_SECOND, &[]);
-                    add_terrain_object(e, terrain, fn_004ea9c0, static_objects);
-                    add_terrain_object(e, terrain, fn_004ea9e0, static_objects);
+                    add_terrain_object(e, terrain, 0x004e_a9c0, static_objects);
+                    add_terrain_object(e, terrain, 0x004e_a9e0, static_objects);
                 }
             }
         }
@@ -6749,7 +6829,7 @@ fn finish_group_interior(
         let stage = e
             .get(group, PlaceableWaterGroup::iReflectionThreadStage)
             .wrapping_add(1);
-        let renderer = fn_004ea970(e);
+        let renderer = e.call(0x004e_a970, &[]).u32();
         e.call(MT_SET_THREAD_STAGE_ONE, &args![renderer, 1u32, stage]);
         let camera = pointer_in_slot(e, camera_slot);
         let object = e.call(RENDER_GLOBAL_OBJECT, &[]).u32();
@@ -6882,7 +6962,7 @@ fn give_camera_data_to_render_object(e: &mut Engine, camera_slot: u32) {
 
 /// `MTRenderingSystem::SetThreadStage`-like `00ba3130(system, 1, stage)`.
 fn set_thread_stage_one(e: &mut Engine, stage: i32) {
-    let system = fn_004ea970(e);
+    let system = e.call(0x004e_a970, &[]).u32();
     e.call(MT_SET_THREAD_STAGE_ONE, &args![system, 1u32, stage]);
 }
 
@@ -6954,18 +7034,20 @@ fn blur_world_reflection(e: &mut Engine, scratch: u32) {
     let texture_holder = scratch;
     let param = scratch + 0x10;
     let blur_texture = create_rendered_texture(e, 0x16);
-    fn_004ebb70(e, texture_holder);
+    e.call(0x004e_bb70, &engine_core::args![texture_holder]);
     e.call(
         IMAGE_SPACE_TEXTURE_SET,
         &args![texture_holder, blur_texture],
     );
-    image_space_effect_param_image_space_effect_param(e, param);
+    e.call(0x004e_ba20, &engine_core::args![param]);
     let amount = setting_int(e, SETTING_WATER_BLUR_AMOUNT);
     let one = e.global::<f64>(ONE);
     e.set_global(WATER_BLUR_FACTOR, (amount as f64 + one) as f32);
     let index = setting_int(e, SETTING_WATER_BLUR_AMOUNT).wrapping_add(BLUR_EFFECT_BASE_INDEX);
     let manager = e.call(0x004e_3270, &args![]).u32();
-    let effect = fn_004ebbc0(e, manager, index);
+    let effect = e
+        .call(0x004e_bbc0, &engine_core::args![manager, index])
+        .u32();
     e.call(
         IMAGE_SPACE_EFFECT_SET_TEXTURE,
         &args![effect, BLUR_EFFECT_TEXTURE_SLOT, texture_holder, 0u32],
@@ -6983,7 +7065,7 @@ fn blur_world_reflection(e: &mut Engine, scratch: u32) {
         RETURN_RENDERED_TEXTURE,
         &args![texture_manager, blur_texture],
     );
-    fn_004eba90(e, param);
+    e.call(0x004e_ba90, &engine_core::args![param]);
     e.call(IMAGE_SPACE_TEXTURE_DESTRUCT, &args![texture_holder]);
 }
 
@@ -7113,13 +7195,22 @@ fn setup_depth_for_reference(
     if !e.call(CELL_BYTE_IS_SIX, &args![cell]).bool() {
         return;
     }
-    let geometry = fn_004e8030(e, this, reference);
+    let geometry = e
+        .call(0x004e_8030, &engine_core::args![this, reference])
+        .u32();
     let property = if geometry != 0 {
         water_shader_property(e, geometry)
     } else {
         Ptr::new(0)
     };
-    if property.is_null() || fn_004e62e0(e, this.addr(), reference, viewer) == 0 {
+    if property.is_null()
+        || e.call(
+            0x004e_62e0,
+            &engine_core::args![this.addr(), reference, viewer],
+        )
+        .u8()
+            == 0
+    {
         return;
     }
     e.call(
@@ -7130,14 +7221,14 @@ fn setup_depth_for_reference(
         ],
     );
     let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
-    if !fn_004e32e0(e, form) {
+    if !e.call(0x004e_32e0, &engine_core::args![form]).bool() {
         return;
     }
-    if form != 0 && fn_004e32a0(e, form) && !done.grid_cells {
+    if form != 0 && e.call(0x004e_32a0, &engine_core::args![form]).bool() && !done.grid_cells {
         done.grid_cells = true;
         add_grid_depth_objects(e, group);
     }
-    if form != 0 && fn_004ec7e0(e, form) && !done.actors {
+    if form != 0 && e.call(0x004e_c7e0, &engine_core::args![form]).bool() && !done.actors {
         done.actors = true;
         add_actor_depth_objects(e, this, group);
     }
@@ -7160,7 +7251,7 @@ fn setup_depth_for_reference(
     }
     if form != 0 && e.call(FORM_FLAG_TEST_40000000, &args![form]).bool() {
         let static_objects = address_of(group, PlaceableWaterGroup::StaticDepthObjects);
-        let mut node = fn_004ec7b0(e);
+        let mut node = e.call(0x004e_c7b0, &[]).u32();
         while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
             let object = {
                 let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
@@ -7269,8 +7360,8 @@ pub fn image_space_effect_param_image_space_effect_param(e: &mut Engine, this: u
 /// name): resets the vtable and destroys the second, then the first member.
 pub fn fn_004eba90(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, IMAGE_SPACE_EFFECT_PARAM_VTABLE);
-    fn_004ebb50(e, this + 0x14);
-    fn_004ebb30(e, this + 4);
+    e.call(0x004e_bb50, &engine_core::args![this + 0x14]);
+    e.call(0x004e_bb30, &engine_core::args![this + 4]);
 }
 
 // Translated from 004ebb00 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -7282,7 +7373,7 @@ pub fn image_space_effect_param_scalar_deleting_destructor(
     this: u32,
     flags: u32,
 ) -> u32 {
-    fn_004eba90(e, this);
+    e.call(0x004e_ba90, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -7450,7 +7541,7 @@ fn setup_group_depth(
     let sorter = pointer_in_slot(e, sorter_slot);
     e.call(ACCUMULATOR_SET_WORD_194, &args![sorter, table_entry]);
     let sorter = pointer_in_slot(e, sorter_slot);
-    fn_004ec7c0(e, sorter, 1);
+    e.call(0x004e_c7c0, &engine_core::args![sorter, 1u8]);
     let sorter = pointer_in_slot(e, sorter_slot);
     let camera = pointer_in_slot(e, camera_slot);
     e.vcall(sorter, ACCUMULATOR_SET_CAMERA_VIRTUAL, &args![camera]);
@@ -7477,7 +7568,7 @@ fn setup_group_depth(
     let stage = e.get(group, PlaceableWaterGroup::iDepthThreadStage);
     let sorter = pointer_in_slot(e, sorter_slot);
     let camera = pointer_in_slot(e, camera_slot);
-    let system = fn_004ea970(e);
+    let system = e.call(0x004e_a970, &[]).u32();
     e.call(
         MT_ADD_ACCUM_TASK,
         &args![
@@ -7494,7 +7585,7 @@ fn setup_group_depth(
         ],
     );
     let stage = e.get(group, PlaceableWaterGroup::iDepthThreadStage);
-    let system = fn_004ea970(e);
+    let system = e.call(0x004e_a970, &[]).u32();
     e.call(
         MT_SET_THREAD_STAGE,
         &args![system, 0u32, stage.wrapping_add(1)],
@@ -7613,16 +7704,19 @@ fn finish_group_depth(
     e.call(RENDER_ACCUMULATED_SCENE, &args![camera, sorter, 0u32]);
     fn_004eb510(e, 0);
     let renderer = e.call(RENDERER, &[]).u32();
-    let device = fn_004ecaf0(e, renderer);
+    let device = e.call(0x004e_caf0, &engine_core::args![renderer]).u32();
     e.vcall(
         device,
         DEVICE_SET_STATE_VIRTUAL,
         &args![DEPTH_PASS_RESET_STATE, 0u32, 0u32, 0u32],
     );
     fn_004ecb40(e, 1);
-    fn_004ecb10(e, 10);
-    fn_004ecb10(e, 11);
-    fn_004ecb10(e, 12);
+    e.inline_helper()
+        .call(0x004e_cb10, &engine_core::args![10u32]);
+    e.inline_helper()
+        .call(0x004e_cb10, &engine_core::args![11u32]);
+    e.inline_helper()
+        .call(0x004e_cb10, &engine_core::args![12u32]);
     assign_slot(e, camera_slot, 0);
 }
 
@@ -7741,7 +7835,9 @@ fn draw_depth_reference(
     if !e.call(CELL_BYTE_IS_SIX, &args![cell]).bool() {
         return;
     }
-    let geometry = fn_004e8030(e, this, reference);
+    let geometry = e
+        .call(0x004e_8030, &engine_core::args![this, reference])
+        .u32();
     if geometry == 0 {
         return;
     }
@@ -7757,7 +7853,12 @@ fn draw_depth_reference(
         WaterShaderProperty::iStencilMask,
         stencil_mask as u32,
     );
-    if fn_004e62e0(e, this.addr(), reference, viewer) != 0
+    if e.call(
+        0x004e_62e0,
+        &engine_core::args![this.addr(), reference, viewer],
+    )
+    .u8()
+        != 0
         && !property.is_null()
         && e.call(PROPERTY_RENDER_PASS, &args![property, geometry])
             .u32()
@@ -7812,8 +7913,8 @@ pub fn fn_004ecef0(
         let transformed = frame + 0x110;
         let axes = frame + 0x120;
         let renderer = e.call(RENDERER, &[]).u32();
-        let view_source = fn_004ed1f0(e, renderer);
-        fn_004ed110(e, view, view_source);
+        let view_source = e.call(0x004e_d1f0, &engine_core::args![renderer]).u32();
+        e.call(0x004e_d110, &engine_core::args![view, view_source]);
         // The translation row: minus the eye position's dot product with each
         // axis (a column of the rotation).
         for column in 0..3u32 {
@@ -7826,14 +7927,18 @@ pub fn fn_004ecef0(
                 0x0041_6870,
                 leaf::point3_new(e, axis, x, y, z)
             );
-            let eye = fn_004ed180(e);
+            let eye = e.call(0x004e_d180, &[]).u32();
             let dot = typed_call!(leaf::FAMILY, 0x004b_6190, leaf::point3_dot(e, eye, point));
             e.mem.set_f32(view + 0x30 + 4 * column, -dot);
         }
         let renderer = e.call(RENDERER, &[]).u32();
-        let projection_source = fn_004ed210(e, renderer);
-        fn_004ed110(e, projection, projection_source);
-        fn_004ed140(e, view, product, projection);
+        let projection_source = e.call(0x004e_d210, &engine_core::args![renderer]).u32();
+        e.call(
+            0x004e_d110,
+            &engine_core::args![projection, projection_source],
+        );
+        e.inline_helper()
+            .call(0x004e_d140, &engine_core::args![view, product, projection]);
         e.call(D3DX_MATRIX_INVERSE, &args![inverse, 0u32, product]);
         e.call(D3DX_MATRIX_TRANSPOSE, &args![product, inverse]);
         for (i, value) in [plane_a, plane_b, plane_c, plane_d].into_iter().enumerate() {
@@ -7843,7 +7948,8 @@ pub fn fn_004ecef0(
         e.call(D3DX_PLANE_TRANSFORM, &args![transformed, plane, product]);
         copy_words(e, transformed, plane, 4);
         let object = e.call(RENDER_GLOBAL_OBJECT, &[]).u32();
-        fn_004ed190(e, object, 0, 1, plane);
+        e.inline_helper()
+            .call(0x004e_d190, &args![object, 0u32, 1u32, plane]);
     });
 }
 
@@ -7998,7 +8104,7 @@ pub fn fn_004ed3e0(e: &mut Engine, this: Ptr<PlaceableWaterGroup>) {
     );
     let geometry_slot = address_of(this, PlaceableWaterGroup::spWadingWaterGeometry);
     if pointer_in_slot(e, geometry_slot) != 0 {
-        let root = fn_004e7ff0(e);
+        let root = e.call(0x004e_7ff0, &[]).u32();
         let geometry = pointer_in_slot(e, geometry_slot);
         e.vcall(root, NODE_DETACH_CHILD, &args![geometry]);
         assign_slot(e, geometry_slot, 0);
@@ -8074,7 +8180,7 @@ pub fn fn_004ed780(e: &mut Engine, this: u32, value: f32) -> u32 {
 /// map has no name): `004ed960(this, size)`, then the vtable `0x010231f4`.
 /// Returns `this`.
 pub fn fn_004ed7a0(e: &mut Engine, this: u32, size: u32) -> u32 {
-    fn_004ed960(e, this, size);
+    e.call(0x004e_d960, &engine_core::args![this, size]);
     e.mem.set_u32(this, REFERENCE_MAP_VTABLE);
     this
 }
@@ -8083,7 +8189,7 @@ pub fn fn_004ed7a0(e: &mut Engine, this: u32, size: u32) -> u32 {
 /// `NiTPointerMap<TESWaterForm *, bool>` constructor: `004eda60(this,
 /// size)`, then the vtable `0x01023214`. Returns `this`.
 pub fn fn_004ed7d0(e: &mut Engine, this: u32, size: u32) -> u32 {
-    fn_004eda60(e, this, size);
+    e.call(0x004e_da60, &engine_core::args![this, size]);
     e.mem.set_u32(this, WATER_FORM_MAP_VTABLE);
     this
 }
@@ -16082,7 +16188,9 @@ mod tests {
                     order,
                     vec![
                         (0x004e_ba90, param),
+                        (0x004e_bb50, param + 0x14),
                         (EFFECT_PARAM_SECOND_MEMBER_DESTRUCT, param + 0x14),
+                        (0x004e_bb30, param + 4),
                         (EFFECT_PARAM_FIRST_MEMBER_DESTRUCT, param + 4),
                     ]
                 );

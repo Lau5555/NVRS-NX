@@ -36,8 +36,6 @@ const LOCATION_CONSTRUCT_AT_REFERENCE: u32 = 0x006d_cd70;
 const SAFE_STRAIGHT_LINE_FIND: u32 = 0x006d_3b40;
 /// `006d4120`, the edges near a location (its native, `fn_006d4120`, is not registered yet).
 const FIND_EDGES: u32 = 0x006d_4120;
-/// `ECX` = location: its destructor.
-const LOCATION_DESTRUCT: u32 = 0x004f_f7e0;
 /// `ECX` = request, stack (value): stores the `float` at +0xB0.
 const REQUEST_SET_MINIMUM_DISTANCE: u32 = 0x0050_7610;
 /// `ECX` = request: the address of its `Origin` location (+0x0C).
@@ -48,8 +46,6 @@ const LOCATION_RESOLVE_CLOSEST: u32 = 0x006d_dc00;
 /// `ECX` = location, stack (flag): `PathingLocation::ResolveNavMeshInfo` (Xbox PDB), returns
 /// whether the location has navmesh info.
 const LOCATION_RESOLVE_NAVMESH_INFO: u32 = 0x006d_d6f0;
-/// `ECX` = the holder (a `NiPointer` to a navmesh): the navmesh pointer it holds.
-const NAV_HOLDER_GET: u32 = 0x0045_8b50;
 /// `cdecl (navmesh list)`: fills the list.
 const NAVMESH_LIST_FILL: u32 = 0x006d_91d0;
 /// `ECX` = request (to construct): `PathingRequest::PathingRequest` (Xbox PDB).
@@ -176,7 +172,11 @@ pub fn pathing_find_safe_straight_line_path_point(
             0x006d_3ac0,
             super::pathfind_array_entries::set_origin(e, Ptr::new(request), Ptr::new(result))
         );
-        e.call(LOCATION_DESTRUCT, &args![origin_location]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004f_f7e0,
+            crate::forms::fields::write_save_game_vtable(e, crate::word_as(origin_location))
+        );
         let destination_location = at(-0x148);
         let result = e
             .call(
@@ -193,7 +193,11 @@ pub fn pathing_find_safe_straight_line_path_point(
                 Ptr::new(result)
             )
         );
-        e.call(LOCATION_DESTRUCT, &args![destination_location]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004f_f7e0,
+            crate::forms::fields::write_save_game_vtable(e, crate::word_as(destination_location))
+        );
 
         // The origin's extent, from the first reference's own bounds.
         let maximum_corner = at(-0xf0);
@@ -367,7 +371,11 @@ pub fn fn_006d3b40(e: &mut Engine, request: Ptr<PathingRequest>, out: Ptr, _unus
             return false;
         }
         let start = at(-0x24);
-        let navmesh = e.call(NAV_HOLDER_GET, &args![start_holder]).u32();
+        let navmesh = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(start_holder))
+        );
         e.mem.set_u32(start, navmesh);
         let triangle = e.mem.u16(start_triangle);
         e.mem.set_u16(start + 4, triangle);
@@ -413,7 +421,11 @@ pub fn fn_006d3b40(e: &mut Engine, request: Ptr<PathingRequest>, out: Ptr, _unus
             return false;
         }
         let goal = at(-0x2158);
-        let navmesh = e.call(NAV_HOLDER_GET, &args![goal_holder]).u32();
+        let navmesh = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(goal_holder))
+        );
         e.mem.set_u32(goal, navmesh);
         let triangle = e.mem.u16(goal_triangle);
         e.mem.set_u16(goal + 4, triangle);
@@ -938,7 +950,11 @@ pub fn fn_006d4570(e: &mut Engine, location: Ptr, radius: f32, out: Ptr) -> bool
         let start = at(-0x3c);
         e.call(TRIANGLE_RECORD_CONSTRUCT, &args![start]);
         let start_triangle = e.mem.u16(triangle);
-        let navmesh = e.call(NAV_HOLDER_GET, &args![holder]).u32();
+        let navmesh = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(holder))
+        );
         let reference = typed_call!(
             FAMILY,
             0x0069_a660,

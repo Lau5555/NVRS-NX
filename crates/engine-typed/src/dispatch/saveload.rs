@@ -15,7 +15,7 @@
 //! expired cell).
 
 use crate::lockfree;
-use crate::save::references_map;
+use crate::save::{game, references_map};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -30,41 +30,19 @@ const HISTORY: u32 = 0x1c;
 const DATA_HANDLER: u32 = 0x011c_3f2c;
 const CALENDAR: u32 = 0x011d_e7b8;
 
-const SET_THREAD_FLAG: u32 = 0x0046_23f0;
-const CALENDAR_TIME_STAMP: u32 = 0x0086_7e30;
 const MAP_FIRST_POSITION: u32 = 0x004b_9ba0;
 const MAP_NEXT: u32 = 0x006b_7f20;
 const FLAGS_TEST: u32 = 0x0042_80f0;
-const FLAGS_CLEAR: u32 = 0x0056_2210;
-const STORED_BUFFER_TYPE: u32 = 0x0085_3640;
-const INITIAL_DATA_KIND: u32 = 0x0084_e730;
-const UNLOADED_FORM_BUFFER_ADVANCED: u32 = 0x0086_6390;
-const UNLOADED_FORM_BUFFER_SIZE: u32 = 0x0086_63e0;
-const UNLOADED_FORM_BUFFER_INITIALIZE: u32 = 0x0086_65d0;
-const LOAD_INITIAL_DATA_STRUCT: u32 = 0x0084_e930;
-const INITIAL_DATA_TYPE_SIZE: u32 = 0x0084_e800;
-const LOAD_VARIABLE_SIZED_VALUE: u32 = 0x0084_6080;
 const LOOKUP_FORM: u32 = 0x0048_39c0;
-const FORM_GET_TYPE: u32 = 0x0040_1170;
-const CELL_DETACH_TIME: u32 = 0x0054_6af0;
 const CELL_FLAG_ZERO_TEST: u32 = 0x0042_5fd0;
 const CELL_DATA_X: u32 = 0x0054_4c30;
 const CELL_DATA_Y: u32 = 0x0054_4c60;
-const EXPIRY_LIMIT: u32 = 0x0052_6100;
 const PACK_GRID_COORDS: u32 = 0x0058_7410;
-const ROUND_TO_INT: u32 = 0x0040_6d90;
 const IS_DYNAMIC_FORM_ID: u32 = 0x0046_9860;
 const REFERENCE_PARENT_CELL: u32 = 0x008d_6f30;
-const REFERENCE_WORLD_SPACE: u32 = 0x0057_5d70;
 const REFERENCE_MOVE_TO_LOCATION: u32 = 0x0056_1ef0;
-const CHANGES_MAP_REMOVE: u32 = 0x0084_5a20;
-const MAP_REMOVE_AT: u32 = 0x0040_5430;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
-/// The expiry queue (`NiTMap<__int64,int>`): base constructor, own vtable, insert, flush, destructor.
-const EXPIRY_QUEUE_BASE_CONSTRUCT: u32 = 0x0084_b750;
-const EXPIRY_QUEUE_VTABLE: u32 = 0x0107_f494;
 const EXPIRY_QUEUE_FLUSH: u32 = 0x0043_8af0;
-const EXPIRY_QUEUE_DESTRUCT: u32 = 0x0084_b9c0;
 const SAVE_GAME_WARNING: u32 = 0x0084_5cc0;
 const HISTORY_ADD_NOTE: u32 = 0x0084_dff0;
 /// `"SAVELOAD: CleanupExpiredData: no form or buffer for %08X (flags %08X)"`-style warning.
@@ -92,16 +70,20 @@ fn form_id(e: &mut Engine, form: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, form))
 }
 
-/// `00849280`: the initial data structure's constructor (the identity cast on +0x14 and +0x20).
 fn initial_data(e: &mut Engine, at: u32) {
-    typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, at + 0x14));
-    typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, at + 0x20));
+    typed_call!(
+        crate::save::FAMILY,
+        0x0084_9280,
+        game::fn_00849280(e, Ptr::new(at))
+    );
 }
 
-/// `00849220`: the stored buffer's form type.
 fn stored_type(e: &mut Engine, buffer_slot: u32) -> u32 {
-    let inner = e.mem.u32(buffer_slot);
-    e.call(STORED_BUFFER_TYPE, &args![inner]).u32()
+    typed_call!(
+        crate::save::FAMILY,
+        0x0084_9220,
+        game::fn_00849220(e, Ptr::new(buffer_slot))
+    )
 }
 
 /// The expiry queue's 64-bit key as two words: the area, then (with grid coordinates) the packed
@@ -118,25 +100,62 @@ fn expiry_key(e: &mut Engine, area: u32, x: u32, y: u32) -> (u32, u32) {
 }
 
 fn grid_of(e: &mut Engine, value: u32) -> u32 {
-    let rounded = e.call(ROUND_TO_INT, &args![f32::from_bits(value)]).i32();
+    let rounded = typed_call!(
+        crate::crt::FAMILY,
+        0x0040_6d90,
+        crate::crt::game_wrappers::round_to_int(e, f32::from_bits(value))
+    );
     u32::from_ne_bytes((rounded >> 12).to_ne_bytes())
+}
+
+fn advanced_buffer(e: &mut Engine, entry: u32) -> u32 {
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_6390,
+        crate::save::unloaded_form_buffer::bgs_unloaded_form_buffer_get_advanced_buffer(
+            e,
+            Ptr::new(entry + 4)
+        )
+    )
 }
 
 // Typed from 0084ab20
 /// `BGSSaveLoadGame::CleanupExpiredData` (`0084ab20`) with the expiry queue native.
 pub fn cleanup_expired_data(e: &mut Engine, this: Ptr) {
-    let saved_flag = e.call(SET_THREAD_FLAG, &args![this, 0u32]).u8();
+    let saved_flag = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0046_23f0,
+        crate::forms::inventory_updates::tesdatahandler_clear(
+            e,
+            crate::word_as(this),
+            crate::word_as(0u32)
+        )
+    );
     // The exe's queue had 0x10 bytes of frame, then its passes 0xa0.
     e.with_stack(0x10, |e, queue| {
-        // `0084b4e0`: the queue's base constructor (37 buckets), then its own vtable.
-        e.call(EXPIRY_QUEUE_BASE_CONSTRUCT, &args![queue, 0x25u32]);
-        e.mem.set_u32(queue.addr(), EXPIRY_QUEUE_VTABLE);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0084_b4e0,
+            game::fn_0084b4e0(e, queue, 37)
+        );
         e.with_stack(0xa0, |e, frame| {
             body(e, this.addr(), queue.addr(), frame.addr());
         });
         e.call(EXPIRY_QUEUE_FLUSH, &args![queue]);
-        e.call(SET_THREAD_FLAG, &args![this, u32::from(saved_flag)]);
-        e.call(EXPIRY_QUEUE_DESTRUCT, &args![queue]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0046_23f0,
+            crate::forms::inventory_updates::tesdatahandler_clear(
+                e,
+                crate::word_as(this),
+                crate::word_as(u32::from(saved_flag))
+            )
+        );
+        typed_call!(
+            crate::save::FAMILY,
+            0x0084_b9c0,
+            crate::save::game::fn_0084b9c0(e, crate::word_as(queue))
+        );
     });
 }
 
@@ -148,7 +167,11 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
     let key_slot = frame + KEY;
     let entry_slot = frame + ENTRY;
     let init = frame + INITIAL_DATA;
-    let now = e.call(CALENDAR_TIME_STAMP, &args![CALENDAR]).u32();
+    let now = typed_call!(
+        crate::dispatch::FAMILY,
+        0x0086_7e30,
+        crate::dispatch::misc_018::fn_00867e30(e, crate::word_as(CALENDAR))
+    );
     let mut expired = 0u32;
 
     // First pass: which cells have expired.
@@ -172,12 +195,19 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
         if word(e, entry + 4) != 0 {
             if stored_type(e, entry + 4) == 0x39 {
                 let flags = e.mem.u32(entry);
-                let kind = e.call(INITIAL_DATA_KIND, &args![key, 0x39u32, flags]).u32();
+                let kind = typed_call!(
+                    crate::save::FAMILY,
+                    0x0084_e730,
+                    crate::save::initial_data::fn_0084e730(
+                        e,
+                        crate::word_as(key),
+                        0x39u32,
+                        crate::word_as(flags)
+                    )
+                );
                 if kind != 0 {
-                    let advanced = e
-                        .call(UNLOADED_FORM_BUFFER_ADVANCED, &args![entry + 4])
-                        .u32();
-                    e.call(LOAD_INITIAL_DATA_STRUCT, &args![advanced, kind, init]);
+                    let advanced = advanced_buffer(e, entry);
+                    typed_call!(crate::save::FAMILY, 0x0084_e930, crate::save::initial_data::bgs_save_load_initial_data_load_initial_data_struct_ov3(e, crate::word_as(advanced), crate::word_as(kind), crate::word_as(init)));
                     detach_time = e.mem.u32(init + 0xc);
                     if kind != 3 {
                         area = e.mem.u32(init);
@@ -188,8 +218,21 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
             }
         } else {
             let cell = e.call(LOOKUP_FORM, &args![key]).u32();
-            if cell != 0 && e.call(FORM_GET_TYPE, &args![cell]).u32() == 0x39 {
-                detach_time = e.call(CELL_DETACH_TIME, &args![cell]).u32();
+            if cell != 0
+                && u32::from(typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x0040_1170,
+                    crate::dispatch::form_words::byte_at_4(e, Ptr::new(cell))
+                )) == 0x39
+            {
+                detach_time = typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0054_6af0,
+                    crate::cell_refs::methods::tes_object_cell_get_detach_time(
+                        e,
+                        crate::word_as(cell)
+                    )
+                );
                 if !e.call(CELL_FLAG_ZERO_TEST, &args![cell]).bool() {
                     let world_space = typed_call!(
                         crate::cell_refs::FAMILY,
@@ -202,7 +245,13 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
                 }
             }
         }
-        if detach_time != 0 && now.wrapping_sub(detach_time) > e.call(EXPIRY_LIMIT, &args![]).u32()
+        if detach_time != 0
+            && now.wrapping_sub(detach_time)
+                > typed_call!(
+                    crate::forms::FAMILY,
+                    0x0052_6100,
+                    crate::forms::bgs_encounter_zone::reset_time_setting(e)
+                )
         {
             let (low, high) = expiry_key(e, area, x, y);
             typed_call!(
@@ -245,7 +294,11 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
         } else {
             let form = e.call(LOOKUP_FORM, &args![key]).u32();
             if form != 0 {
-                form_type = e.call(FORM_GET_TYPE, &args![form]).u32();
+                form_type = u32::from(typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x0040_1170,
+                    crate::dispatch::form_words::byte_at_4(e, Ptr::new(form))
+                ));
                 if e.vcall(form, FORM_SLOT_IS_REFERENCE, &args![]).bool() {
                     reference = form;
                 }
@@ -261,15 +314,20 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
         if form_type == 0x3a {
             if word(e, entry + 4) != 0 {
                 let flags = e.mem.u32(entry);
-                let kind = e
-                    .call(INITIAL_DATA_KIND, &args![key, form_type, flags])
-                    .u32();
+                let kind = typed_call!(
+                    crate::save::FAMILY,
+                    0x0084_e730,
+                    crate::save::initial_data::fn_0084e730(
+                        e,
+                        crate::word_as(key),
+                        crate::word_as(form_type),
+                        crate::word_as(flags)
+                    )
+                );
                 if kind != 0 {
                     initial_data(e, init);
-                    let advanced = e
-                        .call(UNLOADED_FORM_BUFFER_ADVANCED, &args![entry + 4])
-                        .u32();
-                    e.call(LOAD_INITIAL_DATA_STRUCT, &args![advanced, kind, init]);
+                    let advanced = advanced_buffer(e, entry);
+                    typed_call!(crate::save::FAMILY, 0x0084_e930, crate::save::initial_data::bgs_save_load_initial_data_load_initial_data_struct_ov3(e, crate::word_as(advanced), crate::word_as(kind), crate::word_as(init)));
                     area = e.mem.u32(init);
                     let float_x = e.mem.u32(init + 0x14);
                     let float_y = e.mem.u32(init + 0x18);
@@ -278,7 +336,14 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
                 }
             } else if reference != 0 {
                 let parent = e.call(REFERENCE_PARENT_CELL, &args![reference]).u32();
-                let world_space = e.call(REFERENCE_WORLD_SPACE, &args![reference]).u32();
+                let world_space = engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0057_5d70,
+                    crate::cell_refs::reference_streams::tes_object_refr_get_world_space(
+                        e,
+                        crate::word_as(reference)
+                    )
+                );
                 if parent != 0 && e.call(CELL_FLAG_ZERO_TEST, &args![parent]).bool() {
                     area = form_id(e, parent);
                 } else if world_space != 0 {
@@ -311,26 +376,36 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
         {
             references_removed += 1;
             let flags = e.mem.u32(entry);
-            let kind = e
-                .call(INITIAL_DATA_KIND, &args![key, form_type, flags])
-                .u32();
+            let kind = typed_call!(
+                crate::save::FAMILY,
+                0x0084_e730,
+                crate::save::initial_data::fn_0084e730(
+                    e,
+                    crate::word_as(key),
+                    crate::word_as(form_type),
+                    crate::word_as(flags)
+                )
+            );
             let second_init = frame + SECOND_INITIAL_DATA;
             initial_data(e, second_init);
             let references_map = e.mem.u32(this + REFERENCES_MAP);
             if word(e, entry + 4) != 0 && kind == 6 {
-                let advanced = e
-                    .call(UNLOADED_FORM_BUFFER_ADVANCED, &args![entry + 4])
-                    .u32();
-                e.call(
-                    LOAD_INITIAL_DATA_STRUCT,
-                    &args![advanced, kind, second_init],
+                let advanced = advanced_buffer(e, entry);
+                typed_call!(crate::save::FAMILY, 0x0084_e930, crate::save::initial_data::bgs_save_load_initial_data_load_initial_data_struct_ov3(e, crate::word_as(advanced), crate::word_as(kind), crate::word_as(second_init)));
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0084_b470,
+                    game::fn_0084b470(e, Ptr::new(references_map), key)
                 );
-                // The exe reaches the next two removals through small wrappers: `0084b470` (calls `00405430`)
-                // and `0084b490` (adds 0x10, calls `00852a10`). As in the translation, they are skipped.
-                e.call(MAP_REMOVE_AT, &args![references_map, key]);
                 let cell_id = e.mem.u32(second_init);
                 let cell = e.call(LOOKUP_FORM, &args![cell_id]).u32();
-                if cell != 0 && e.call(FORM_GET_TYPE, &args![cell]).u32() == 0x41 {
+                if cell != 0
+                    && u32::from(typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x0040_1170,
+                        crate::dispatch::form_words::byte_at_4(e, Ptr::new(cell))
+                    )) == 0x41
+                {
                     typed_call!(
                         crate::save::FAMILY,
                         0x0085_2cd0,
@@ -345,13 +420,8 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
                 } else {
                     typed_call!(
                         crate::save::FAMILY,
-                        0x0085_2a10,
-                        references_map::remove_reference_from_cell_array_map(
-                            e,
-                            Ptr::new(references_map + 0x10),
-                            cell_id,
-                            key
-                        )
+                        0x0084_b490,
+                        game::fn_0084b490(e, Ptr::new(references_map), cell_id, key)
                     );
                 }
             }
@@ -363,29 +433,50 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
                 != 0
             {
                 let changes = e.mem.u32(this + CHANGES_MAP);
-                e.call(CHANGES_MAP_REMOVE, &args![changes, key]);
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0084_5a20,
+                    crate::save::changes_map::remove_changes(
+                        e,
+                        crate::word_as(changes),
+                        crate::word_as(key)
+                    )
+                );
                 all_removed += 1;
             } else {
                 if word(e, entry + 4) != 0 && kind != 0 {
-                    let advanced = e
-                        .call(UNLOADED_FORM_BUFFER_ADVANCED, &args![entry + 4])
-                        .u32();
-                    let header_size = e.call(INITIAL_DATA_TYPE_SIZE, &args![kind]).u32();
+                    let advanced = advanced_buffer(e, entry);
+                    let header_size = typed_call!(crate::save::FAMILY, 0x0084_e800, crate::save::initial_data::bgs_save_load_initial_data_get_initial_data_type_data_size(e, crate::word_as(kind)));
                     let after_header = advanced.wrapping_add(header_size);
                     let size_slot = frame + VALUE_SIZE;
                     e.mem.set_u32(size_slot, 0);
-                    let length_size = e
-                        .call(LOAD_VARIABLE_SIZED_VALUE, &args![after_header, size_slot])
-                        .u32();
+                    let length_size = typed_call!(
+                        crate::save::FAMILY,
+                        0x0084_6080,
+                        crate::save::defines::load_variable_sized_value_from_buffer(
+                            e,
+                            after_header,
+                            Ptr::new(size_slot)
+                        )
+                    );
                     let value_size = e.mem.u32(size_slot);
                     let data = length_size
                         .wrapping_add(value_size)
                         .wrapping_add(after_header);
                     let old_buffer = word(e, entry + 4);
-                    // `0084b450`: the stored block's flag byte at +1.
-                    let block = e.mem.u32(entry + 4);
-                    let flag = e.mem.u8(block + 1);
-                    let total = e.call(UNLOADED_FORM_BUFFER_SIZE, &args![entry + 4]).u32();
+                    let flag = typed_call!(
+                        crate::save::FAMILY,
+                        0x0084_b450,
+                        game::fn_0084b450(e, Ptr::new(entry + 4))
+                    );
+                    let total = typed_call!(
+                        crate::save::FAMILY,
+                        0x0086_63e0,
+                        crate::save::unloaded_form_buffer::bgs_unloaded_form_buffer_get_size(
+                            e,
+                            crate::word_as(entry + 4)
+                        )
+                    );
                     let remaining = total
                         .wrapping_sub(header_size)
                         .wrapping_sub(length_size)
@@ -395,14 +486,30 @@ fn body(e: &mut Engine, this: u32, queue: u32, frame: u32) {
                         0x0066_65a0,
                         lockfree::node::clear_marked_pointer(e, Ptr::new(entry + 4))
                     );
-                    e.call(
-                        UNLOADED_FORM_BUFFER_INITIALIZE,
-                        &args![entry + 4, data, remaining, form_type, flag],
+                    typed_call!(
+                        crate::save::FAMILY,
+                        0x0086_65d0,
+                        crate::save::unloaded_form_buffer::bgs_unloaded_form_buffer_initialize(
+                            e,
+                            crate::word_as(entry + 4),
+                            crate::word_as(data),
+                            crate::word_as(remaining),
+                            crate::word_as(form_type),
+                            crate::word_as(flag)
+                        )
                     );
                     e.call(OPERATOR_DELETE, &args![old_buffer]);
                     partial_removed += 1;
                 }
-                e.call(FLAGS_CLEAR, &args![entry, 0xcu32]);
+                typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0056_2210,
+                    crate::cell_refs::methods::bgs_change_flags_clear(
+                        e,
+                        crate::word_as(entry),
+                        0xcu32
+                    )
+                );
             }
             if reference != 0 {
                 e.call(REFERENCE_MOVE_TO_LOCATION, &args![reference, 0u32]);

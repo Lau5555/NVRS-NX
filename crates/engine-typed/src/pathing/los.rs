@@ -18,8 +18,6 @@ use engine_core::{args, typed_call, Engine};
 
 /// `005c3420` (unnamed in the engine map; `RET 4`: out): a location's position into `out`.
 const LOCATION_POSITION: u32 = 0x005c_3420;
-/// `004ff7e0`: the `PathingLocation` destructor body.
-const LOCATION_DTOR: u32 = 0x004f_f7e0;
 /// `00853130` (unnamed in the engine map; `RET 8`: key, out): looks a key up in the map at `this+8`
 /// (AL: found; the value to `out`).
 const MAP_LOOKUP: u32 = 0x0085_3130;
@@ -83,47 +81,27 @@ const LAST_VALID_NODE: u32 = 0x2094;
 const CLOSEST_NODE: u32 = 0x2098;
 const CLOSEST_NODE_DISTANCE_SQUARED: u32 = 0x209c;
 
-/// `00984230`: the request's target location (here its LOS map holder).
-const REQUEST_TARGET: u32 = 0x0098_4230;
-/// `00508050`: a float of the target (ST0).
-const TARGET_VALUE: u32 = 0x0050_8050;
 /// `0066b0d0` (`RET 4`): sets a smart pointer.
 const POINTER_SET: u32 = 0x0066_b0d0;
 /// `006e07a0` (`RET 4`): fills the LOS map from the target.
 const LOS_MAP_FILL: u32 = 0x006e_07a0;
 /// `0048d150`: the request's start location.
 const REQUEST_START: u32 = 0x0048_d150;
-/// `AStarSearch<NavMeshSearchNode,NavMeshSearchLink>::AddStartNode` (`006a7c90`, `RET 0xC`).
-const ADD_START_NODE: u32 = 0x006a_7c90;
-/// `AStarSearch<..>::Search` (`006a7d60`, `RET 0xC`).
-const SEARCH: u32 = 0x006a_7d60;
-/// `AStarSearch<..>::GetOrCreateAStarNode` (`006a7e00`, `RET 0xC`: key, cost, out node).
-const NODE_FOR_KEY: u32 = 0x006a_7e00;
 /// `PathingLocation::ResolveNavMeshInfo` (`006dd6f0`, `RET 4`).
 const RESOLVE_NAVMESH_INFO: u32 = 0x006d_d6f0;
 /// `004a8f20` (cdecl, two ints; AL).
 const PICK: u32 = 0x004a_8f20;
 /// `006e2050` (`RET 4`): whether the LOS map covers a navmesh (AL).
 const MAP_HAS: u32 = 0x006e_2050;
-/// `0073cb80`, on the request (AL).
-const REQUEST_FLAG: u32 = 0x0073_cb80;
 /// `NavMesh::GetClosedDoorInfoForTriangle` (`00699af0`, `RET 4`).
 const CLOSED_DOOR_INFO: u32 = 0x0069_9af0;
 /// `004839c0` (cdecl): the door's lock.
 const DOOR_LOCK: u32 = 0x0048_39c0;
-/// `DoorLock::DoorLock` (`00501d20`), `DoorLock::~DoorLock` (`00501e50`),
-/// `DoorLock::CanActorUnlockDoorLock` (`00502450`, `RET 0xC`).
-const DOOR_LOCK_CTOR: u32 = 0x0050_1d20;
-const DOOR_LOCK_DTOR: u32 = 0x0050_1e50;
 const CAN_UNLOCK: u32 = 0x0050_2450;
 /// `006c9900`: the request's actor.
 const REQUEST_ACTOR: u32 = 0x006c_9900;
-/// `TESObjectDOOR::IsMinimalUse` (`00518000`).
-const IS_MINIMAL_USE: u32 = 0x0051_8000;
 /// The cost factor (float, `01016410`) of a minimal-use door.
 const DOOR_COST: u32 = 0x0101_6410;
-/// `00979260`: the LOS request's range (ST0).
-const REQUEST_RANGE: u32 = 0x0097_9260;
 /// `00403e20`: the address of a setting's value; the setting at `011d6ef0`.
 const SETTING_VALUE: u32 = 0x0040_3e20;
 const SETTING: u32 = 0x011d_6ef0;
@@ -133,10 +111,6 @@ const AVOID_COST: u32 = 0x006d_c990;
 const NORMALIZE: u32 = 0x004a_0c10;
 /// `00404010` (cdecl, two floats; ST0): the larger.
 const MAX: u32 = 0x0040_4010;
-/// `BSSimpleArray<BGSBodyPart*,1024>::AddUninitialized` (`007cb2e0`, `RET 4`).
-const ARRAY_PUSH: u32 = 0x007c_b2e0;
-/// `00644a50`: the request's distance (ST0).
-const REQUEST_DISTANCE: u32 = 0x0064_4a50;
 /// `00413f40`: returns `this + 8`.
 const PLUS_EIGHT: u32 = 0x0041_3f40;
 /// `0.0` (double, `01012060`).
@@ -253,7 +227,12 @@ pub fn los_build_node_path(
         let ebp = locals.addr() + 0xa8;
         e.mem.set_u32(base + CURRENT_REQUEST, request);
         copy_words(e, base + START_NODE, start.addr(), 5);
-        let target = e.call(REQUEST_TARGET, &args![request]).u32();
+        let target = typed_call!(
+            crate::ai::FAMILY,
+            0x0098_4230,
+            crate::ai::fields::run_member_address_at_b0(e, crate::word_as(request))
+        )
+        .addr();
         if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, target)) == 0 {
             return false;
         }
@@ -263,11 +242,25 @@ pub fn los_build_node_path(
             crate::crt::ni_file::allocate(e, 0x50u32)
         );
         let map = if block != 0 {
-            let target = e.call(REQUEST_TARGET, &args![request]).u32();
+            let target = typed_call!(
+                crate::ai::FAMILY,
+                0x0098_4230,
+                crate::ai::fields::run_member_address_at_b0(e, crate::word_as(request))
+            )
+            .addr();
             let object = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, target));
-            let float = e.call(TARGET_VALUE, &args![object]).f64();
+            let float = f64::from(typed_call!(
+                crate::forms::FAMILY,
+                0x0050_8050,
+                crate::forms::fields::read_f32_at_44(e, crate::word_as(object))
+            ));
             let float = x87_store32(float);
-            let target = e.call(REQUEST_TARGET, &args![request]).u32();
+            let target = typed_call!(
+                crate::ai::FAMILY,
+                0x0098_4230,
+                crate::ai::fields::run_member_address_at_b0(e, crate::word_as(request))
+            )
+            .addr();
             let object = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, target));
             let position = typed_call!(
                 FAMILY,
@@ -288,7 +281,12 @@ pub fn los_build_node_path(
             0
         };
         e.call(POINTER_SET, &args![base + LOS_MAP, map]);
-        let target = e.call(REQUEST_TARGET, &args![request]).u32();
+        let target = typed_call!(
+            crate::ai::FAMILY,
+            0x0098_4230,
+            crate::ai::fields::run_member_address_at_b0(e, crate::word_as(request))
+        )
+        .addr();
         let object = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, target));
         e.call(LOS_MAP_FILL, &args![object, base + LOS_MAP]);
         e.mem.set_u32(base + FIRST_IGNORED_GOAL, 0);
@@ -322,9 +320,16 @@ pub fn los_build_node_path(
             0x006a_94f0,
             super::search::node_key(e, this, Ptr::new(navmesh), triangle as u16)
         );
-        e.call(
-            ADD_START_NODE,
-            &args![this, key, base + START_NODE, heuristic],
+        typed_call!(
+            crate::pathing::FAMILY,
+            0x006a_7c90,
+            crate::pathing::navmesh_search::add_start_node(
+                e,
+                crate::word_as(this),
+                crate::word_as(key),
+                crate::word_as(base + START_NODE),
+                crate::word_as(heuristic)
+            )
         );
         let holder = ebp - 0x24;
         typed_call!(
@@ -383,8 +388,22 @@ pub fn los_build_node_path(
             )
             .u8();
         e.mem.set_u8(base + MIN_LOS_SCORE, pick);
-        let found = e.call(SEARCH, &args![this, first, second, 0u32]).u8();
-        e.call(LOCATION_DTOR, &args![location]);
+        let found = u8::from(typed_call!(
+            crate::pathing::FAMILY,
+            0x006a_7d60,
+            crate::pathing::navmesh_search::search(
+                e,
+                crate::word_as(this),
+                crate::word_as(first),
+                crate::word_as(second),
+                false
+            )
+        ));
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004f_f7e0,
+            crate::forms::fields::write_save_game_vtable(e, crate::word_as(location))
+        );
         typed_call!(
             extra_data::FAMILY,
             0x0042_fa40,
@@ -463,7 +482,12 @@ fn los_connection(e: &mut Engine, this: u32, ebp: u32, node: u32, connections: u
         super::navmesh::has_flags(e, record, 0x1000u32)
     ) {
         let request = e.mem.u32(this + CURRENT_REQUEST);
-        if e.call(REQUEST_FLAG, &args![request]).u8() != 0 {
+        if typed_call!(
+            crate::interface::FAMILY,
+            0x0073_cb80,
+            crate::interface::caravan_menu::fn_0073cb80(e, crate::word_as(request))
+        ) != 0
+        {
             return;
         }
         let info = e
@@ -478,7 +502,15 @@ fn los_connection(e: &mut Engine, this: u32, ebp: u32, node: u32, connections: u
         e.mem.set_u32(ebp - 0x4c, lock);
         if lock != 0 {
             let temp_lock = ebp - 0x70;
-            e.call(DOOR_LOCK_CTOR, &args![temp_lock, lock]);
+            typed_call!(
+                crate::door_lock::FAMILY,
+                0x0050_1d20,
+                crate::door_lock::door_lock_door_lock(
+                    e,
+                    crate::word_as(temp_lock),
+                    crate::word_as(lock)
+                )
+            );
             let request = e.mem.u32(this + CURRENT_REQUEST);
             let actor = e.call(REQUEST_ACTOR, &args![request]).u32();
             e.mem.set_u32(ebp - 0x54, actor);
@@ -486,19 +518,31 @@ fn los_connection(e: &mut Engine, this: u32, ebp: u32, node: u32, connections: u
                 .call(CAN_UNLOCK, &args![temp_lock, actor, lock, ebp - 0x55])
                 .u8();
             if can == 0 {
-                e.call(DOOR_LOCK_DTOR, &args![temp_lock]);
+                typed_call!(
+                    crate::door_lock::FAMILY,
+                    0x0050_1e50,
+                    crate::door_lock::door_lock_destructor(e, crate::word_as(temp_lock))
+                );
                 return;
             }
             let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, lock));
-            if e.call(IS_MINIMAL_USE, &args![form]).u8() != 0 {
+            if typed_call!(crate::forms::FAMILY, 0x0051_8000, crate::forms::operations::tes_object_door_is_minimal_use(e, crate::word_as(form)); registers form).u8() != 0 {
                 let factor = x87_quiet_bits(e.global::<u32>(DOOR_COST));
                 e.mem.set_u32(ebp - 0x48, factor);
             }
-            e.call(DOOR_LOCK_DTOR, &args![temp_lock]);
+            typed_call!(
+                crate::door_lock::FAMILY,
+                0x0050_1e50,
+                crate::door_lock::door_lock_destructor(e, crate::word_as(temp_lock))
+            );
         }
     }
     let request = e.mem.u32(this + CURRENT_REQUEST);
-    let range = e.call(REQUEST_RANGE, &args![request]).f64();
+    let range = f64::from(typed_call!(
+        crate::ai::FAMILY,
+        0x0097_9260,
+        crate::ai::fields::read_f32_at_d4(e, crate::word_as(request))
+    ));
     let zero: f64 = e.global(ZERO);
     if range != zero {
         let request = e.mem.u32(this + CURRENT_REQUEST);
@@ -525,9 +569,17 @@ fn los_connection(e: &mut Engine, this: u32, ebp: u32, node: u32, connections: u
             super::point::length_squared(e, Ptr::<NiPoint3>::new(ebp - 0x7c))
         ));
         let request = e.mem.u32(this + CURRENT_REQUEST);
-        let first = e.call(REQUEST_RANGE, &args![request]).f64();
+        let first = f64::from(typed_call!(
+            crate::ai::FAMILY,
+            0x0097_9260,
+            crate::ai::fields::read_f32_at_d4(e, crate::word_as(request))
+        ));
         let request = e.mem.u32(this + CURRENT_REQUEST);
-        let second = e.call(REQUEST_RANGE, &args![request]).f64();
+        let second = f64::from(typed_call!(
+            crate::ai::FAMILY,
+            0x0097_9260,
+            crate::ai::fields::read_f32_at_d4(e, crate::word_as(request))
+        ));
         if x87_mul(second, first) < squared {
             return;
         }
@@ -633,7 +685,17 @@ fn los_connection(e: &mut Engine, this: u32, ebp: u32, node: u32, connections: u
             e.mem.u16(next_triangle)
         )
     );
-    match e.call(NODE_FOR_KEY, &args![this, key, cost, next]).u32() {
+    match typed_call!(
+        crate::pathing::FAMILY,
+        0x006a_7e00,
+        crate::pathing::navmesh_search::get_or_create_node(
+            e,
+            crate::word_as(this),
+            crate::word_as(key),
+            crate::word_as(cost),
+            crate::word_as(next)
+        )
+    ) {
         0 => {
             let new_node = e.mem.u32(next);
             typed_call!(
@@ -657,7 +719,15 @@ fn los_connection(e: &mut Engine, this: u32, ebp: u32, node: u32, connections: u
     let triangle = e.mem.u16(node + 0xc);
     e.mem.set_u16(new_node + 0x20, triangle);
     e.mem.set_u32(new_node + 0x24, edge);
-    e.call(ARRAY_PUSH, &args![connections, next]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x007c_b2e0,
+        crate::ai::components::hitdata_update_array_reserve_slot(
+            e,
+            crate::word_as(connections),
+            crate::word_as(next)
+        )
+    );
 }
 
 // Typed from 006aacb0
@@ -737,9 +807,17 @@ pub fn los_is_goal_node(e: &mut Engine, this: Ptr, node: Ptr) -> bool {
                     super::point::length_xy_squared(e, Ptr::<NiPoint3>::new(ebp - 0x18))
                 ));
                 let request = e.mem.u32(base + CURRENT_REQUEST);
-                let first = e.call(REQUEST_DISTANCE, &args![request]).f64();
+                let first = f64::from(typed_call!(
+                    crate::forms::FAMILY,
+                    0x0064_4a50,
+                    crate::forms::fields::combatformulas_read_f32_at_c4(e, crate::word_as(request))
+                ));
                 let request = e.mem.u32(base + CURRENT_REQUEST);
-                let second = e.call(REQUEST_DISTANCE, &args![request]).f64();
+                let second = f64::from(typed_call!(
+                    crate::forms::FAMILY,
+                    0x0064_4a50,
+                    crate::forms::fields::combatformulas_read_f32_at_c4(e, crate::word_as(request))
+                ));
                 if x87_mul(second, first) > horizontal {
                     if e.mem.u32(base + FIRST_IGNORED_GOAL) == 0 {
                         e.mem.set_u32(base + FIRST_IGNORED_GOAL, node.addr());

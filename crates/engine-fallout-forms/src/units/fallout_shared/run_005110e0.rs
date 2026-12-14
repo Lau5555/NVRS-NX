@@ -235,7 +235,9 @@ pub fn fn_005113f0(
         let sound = e.call(FORM_SOUND, &args![at]).u32();
         let flags = extra_flags | 0x4000_0102;
         let named = e.call(FORM_SOUND, &args![at]).u32();
-        let name = fn_00511840(e, Ptr::new(named));
+        let name = e
+            .call(0x0051_1840, &engine_core::args![Ptr::<()>::new(named)])
+            .u32();
         e.with_stack(0xc, |e, handle| {
             let audio = e.call(AUDIO_INSTANCE, &[]).u32();
             e.call(
@@ -366,7 +368,10 @@ pub fn fn_00511120(e: &mut Engine, this: Ptr, source: u32) {
     e.call(0x004f_b090, &args![this, value]);
     e.with_stack(8, |e, string| {
         let string = string.addr();
-        fn_005110e0(e, Ptr::new(other), Ptr::new(string));
+        e.call(
+            0x0051_10e0,
+            &engine_core::args![Ptr::<()>::new(other), Ptr::<()>::new(string)],
+        );
         let first = e.mem.u32(string);
         let second = e.mem.u32(string + 4);
         e.call(0x0051_0ea0, &args![this, first, second]);
@@ -405,8 +410,18 @@ pub fn fn_005111e0(e: &mut Engine, this: Ptr, form: u32) -> bool {
     }
     let compared = e.with_stack(0x10, |e, strings| {
         let strings = strings.addr();
-        let theirs = fn_005110e0(e, Ptr::new(other), Ptr::new(strings));
-        let mine = fn_005110e0(e, this, Ptr::new(strings + 8));
+        let theirs: Ptr = e
+            .call(
+                0x0051_10e0,
+                &engine_core::args![Ptr::<()>::new(other), Ptr::<()>::new(strings)],
+            )
+            .ptr();
+        let mine: Ptr = e
+            .call(
+                0x0051_10e0,
+                &engine_core::args![this, Ptr::<()>::new(strings + 8)],
+            )
+            .ptr();
         let compared = e.call(0x0050_1c90, &args![mine, theirs, 1u32]).u32();
         e.call(STRING_DESTRUCT, &args![strings + 8]);
         e.call(STRING_DESTRUCT, &args![strings]);

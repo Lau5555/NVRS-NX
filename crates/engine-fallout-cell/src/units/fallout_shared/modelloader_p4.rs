@@ -197,7 +197,7 @@ pub fn fn_0044a130(e: &mut Engine, this: Ptr, a: u32, b: u32, c: u8) -> u8 {
 /// state 3's does); any other state returns. A failed move simply reads the
 /// state again.
 pub fn bs_task_manager_cancel_task(e: &mut Engine, this: Ptr, task: Ptr, argument: u32) {
-    fn_0044ada0(e, 0);
+    e.call(0x0044_ada0, &engine_core::args![0u8]);
     loop {
         let state = e.mem.u32(task.addr() + 0xc);
         match state {
@@ -374,8 +374,8 @@ pub fn fn_0044afb0(e: &mut Engine, value: u8, flags: Ptr) {
 pub fn fn_0044afe0(e: &mut Engine, this: Ptr, object: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), object.addr());
     if e.mem.u32(this.addr()) != 0 {
-        let held = Ptr::new(e.mem.u32(this.addr()));
-        fn_0044b010(e, held);
+        let held: Ptr = Ptr::new(e.mem.u32(this.addr()));
+        e.call(0x0044_b010, &engine_core::args![held]);
     }
     this
 }
@@ -393,7 +393,7 @@ pub fn fn_0044b010(e: &mut Engine, this: Ptr) {
 pub fn fn_0044b030(e: &mut Engine, this: Ptr) {
     let held = e.mem.u32(this.addr());
     if held != 0 {
-        fn_0044b050(e, Ptr::new(held));
+        e.call(0x0044_b050, &engine_core::args![Ptr::<()>::new(held)]);
     }
 }
 
@@ -411,12 +411,12 @@ pub fn fn_0044b070(e: &mut Engine, this: Ptr, object: Ptr) -> Ptr {
     if e.mem.u32(this.addr()) != object.addr() {
         let old = e.mem.u32(this.addr());
         if old != 0 {
-            fn_0044b050(e, Ptr::new(old));
+            e.call(0x0044_b050, &engine_core::args![Ptr::<()>::new(old)]);
         }
         e.mem.set_u32(this.addr(), object.addr());
         let new = e.mem.u32(this.addr());
         if new != 0 {
-            fn_0044b010(e, Ptr::new(new));
+            e.call(0x0044_b010, &engine_core::args![Ptr::<()>::new(new)]);
         }
     }
     this
@@ -429,8 +429,8 @@ pub fn fn_0044b070(e: &mut Engine, this: Ptr, object: Ptr) -> Ptr {
 pub fn fn_0044b0c0(e: &mut Engine, this: Ptr, file: Ptr<LoadedFile>) -> Ptr {
     e.mem.set_u32(this.addr(), file.addr());
     if e.mem.u32(this.addr()) != 0 {
-        let held = Ptr::new(e.mem.u32(this.addr()));
-        fn_0044b0f0(e, held);
+        let held: Ptr = Ptr::new(e.mem.u32(this.addr()));
+        e.call(0x0044_b0f0, &engine_core::args![held]);
     }
     this
 }
@@ -440,7 +440,13 @@ pub fn fn_0044b0c0(e: &mut Engine, this: Ptr, file: Ptr<LoadedFile>) -> Ptr {
 /// `011c3b6c` can be entered ([`fn_0044b130`]), increments the counter at
 /// +0 with an interlocked operation and leaves the section.
 pub fn fn_0044b0f0(e: &mut Engine, this: Ptr) {
-    while !fn_0044b130(e, Ptr::new(LOADED_FILE_LOCK)) {}
+    while !e
+        .call(
+            0x0044_b130,
+            &engine_core::args![Ptr::<()>::new(LOADED_FILE_LOCK)],
+        )
+        .bool()
+    {}
     e.call(INTERLOCKED_INCREMENT, &args![this]);
     e.call(
         LEAVE_CRITICAL_SECTION,
@@ -461,7 +467,7 @@ pub fn fn_0044b130(e: &mut Engine, section: Ptr) -> bool {
 pub fn fn_0044b160(e: &mut Engine, this: Ptr) {
     let held = e.mem.u32(this.addr());
     if held != 0 {
-        fn_0044b180(e, Ptr::new(held));
+        e.call(0x0044_b180, &engine_core::args![Ptr::<()>::new(held)]);
     }
 }
 
@@ -471,14 +477,20 @@ pub fn fn_0044b160(e: &mut Engine, this: Ptr) {
 /// leaves the section, and when the counter reads 0 deletes the file with
 /// its scalar deleting destructor ([`fn_0044b1f0`], flag 1).
 pub fn fn_0044b180(e: &mut Engine, this: Ptr) {
-    while !fn_0044b130(e, Ptr::new(LOADED_FILE_LOCK)) {}
+    while !e
+        .call(
+            0x0044_b130,
+            &engine_core::args![Ptr::<()>::new(LOADED_FILE_LOCK)],
+        )
+        .bool()
+    {}
     e.call(INTERLOCKED_DECREMENT, &args![this]);
     e.call(
         LEAVE_CRITICAL_SECTION,
         &args![Ptr::<()>::new(LOADED_FILE_LOCK)],
     );
     if e.mem.u32(this.addr()) == 0 {
-        fn_0044b1f0(e, this, 1);
+        e.call(0x0044_b1f0, &engine_core::args![this, 1u32]);
     }
 }
 
@@ -502,12 +514,12 @@ pub fn fn_0044b220(e: &mut Engine, this: Ptr, file: Ptr<LoadedFile>) -> Ptr {
     if e.mem.u32(this.addr()) != file.addr() {
         let old = e.mem.u32(this.addr());
         if old != 0 {
-            fn_0044b180(e, Ptr::new(old));
+            e.call(0x0044_b180, &engine_core::args![Ptr::<()>::new(old)]);
         }
         e.mem.set_u32(this.addr(), file.addr());
         let new = e.mem.u32(this.addr());
         if new != 0 {
-            fn_0044b0f0(e, Ptr::new(new));
+            e.call(0x0044_b0f0, &engine_core::args![Ptr::<()>::new(new)]);
         }
     }
     this
@@ -520,8 +532,8 @@ pub fn fn_0044b220(e: &mut Engine, this: Ptr, file: Ptr<LoadedFile>) -> Ptr {
 pub fn fn_0044b270(e: &mut Engine, this: Ptr, object: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), object.addr());
     if e.mem.u32(this.addr()) != 0 {
-        let held = Ptr::new(e.mem.u32(this.addr()));
-        fn_0044b2a0(e, held);
+        let held: Ptr = Ptr::new(e.mem.u32(this.addr()));
+        e.call(0x0044_b2a0, &engine_core::args![held]);
     }
     this
 }
@@ -538,7 +550,7 @@ pub fn fn_0044b2a0(e: &mut Engine, this: Ptr) {
 pub fn fn_0044b2c0(e: &mut Engine, this: Ptr) {
     let held = e.mem.u32(this.addr());
     if held != 0 {
-        fn_0044b2e0(e, Ptr::new(held));
+        e.call(0x0044_b2e0, &engine_core::args![Ptr::<()>::new(held)]);
     }
 }
 
@@ -751,12 +763,12 @@ pub fn fn_0044b300(e: &mut Engine, this: Ptr, object: Ptr) -> Ptr {
     if e.mem.u32(this.addr()) != object.addr() {
         let old = e.mem.u32(this.addr());
         if old != 0 {
-            fn_0044b2e0(e, Ptr::new(old));
+            e.call(0x0044_b2e0, &engine_core::args![Ptr::<()>::new(old)]);
         }
         e.mem.set_u32(this.addr(), object.addr());
         let new = e.mem.u32(this.addr());
         if new != 0 {
-            fn_0044b2a0(e, Ptr::new(new));
+            e.call(0x0044_b2a0, &engine_core::args![Ptr::<()>::new(new)]);
         }
     }
     this
@@ -764,7 +776,7 @@ pub fn fn_0044b300(e: &mut Engine, this: Ptr, object: Ptr) -> Ptr {
 
 /// The shared body of the queue constructors `0044b350` and `0044b500`.
 fn queue_construct(e: &mut Engine, this: Ptr, size: u32, extra: u32, vtable: u32) -> Ptr {
-    fn_0044d7f0(e, this);
+    e.call(0x0044_d7f0, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), vtable);
     e.call(QUEUE_MEMBER_CONSTRUCT, &args![this.byte_add(0x20)]);
     in_memory_context(
@@ -819,7 +831,7 @@ pub fn fn_0044b4b0(e: &mut Engine, this: Ptr) {
 /// destructor body and, when bit 0 of `flags` is set, frees the block;
 /// returns `this`.
 pub fn interfaced_class_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0044b4b0(e, this);
+    e.call(0x0044_b4b0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -844,7 +856,7 @@ fn slot_queue_construct(
     extra: u32,
     vtable: u32,
 ) -> Ptr {
-    fn_0044d7f0(e, this);
+    e.call(0x0044_d7f0, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), vtable);
     e.call(QUEUE_MEMBER_CONSTRUCT, &args![this.byte_add(0x20)]);
     in_memory_context(
@@ -1109,7 +1121,7 @@ pub fn lock_free_queue_queued_reference_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_0044d770(e, this);
+    e.call(0x0044_d770, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -1122,7 +1134,7 @@ fn queue_destruct(e: &mut Engine, this: Ptr, vtable: u32) {
     e.call(QUEUE_CLEAR, &args![this, 1u32]);
     let slots = e.mem.u32(this.addr() + 0x10);
     e.call(MEMORY_FREE, &args![slots]);
-    fn_0044b4b0(e, this);
+    e.call(0x0044_b4b0, &engine_core::args![this]);
 }
 
 // Translated from 0044d770 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1150,7 +1162,7 @@ pub fn lock_free_queue_attach_distant_3d_task_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_0044d840(e, this);
+    e.call(0x0044_d840, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -1173,7 +1185,7 @@ pub fn setting_t_ini_setting_collection_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_0044f4f0(e, this);
+    e.call(0x0044_f4f0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -1187,7 +1199,7 @@ pub fn setting_t_ini_setting_collection_scalar_deleting_destructor(
 /// `00404950`. The compiler's exception-unwinding frame is not translated.
 pub fn fn_0044f4f0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), INI_COLLECTION_VTABLE);
-    let instance = fn_0044f560(e);
+    let instance: Ptr = e.call(0x0044_f560, &[]).ptr();
     e.vcall(instance.addr(), 8, &args![this]);
     e.call(INI_COLLECTION_BASE_DESTRUCT, &args![this]);
 }
@@ -1196,7 +1208,7 @@ pub fn fn_0044f4f0(e: &mut Engine, this: Ptr) {
 /// The settings singleton (`011f96a0`), created by [`fn_0044f570`] on first
 /// use.
 pub fn fn_0044f560(e: &mut Engine) -> Ptr {
-    fn_0044f570(e);
+    e.call(0x0044_f570, &[]);
     Ptr::new(e.global::<u32>(SETTINGS_INSTANCE))
 }
 
@@ -1207,7 +1219,8 @@ pub fn fn_0044f560(e: &mut Engine) -> Ptr {
 pub fn fn_0044f570(e: &mut Engine) {
     if e.global::<u32>(SETTINGS_INSTANCE) == 0 {
         let instance = allocate_and_construct(e, SETTINGS_INSTANCE_SIZE, |e, block| {
-            fn_0044f600(e, Ptr::new(block)).addr()
+            e.call(0x0044_f600, &engine_core::args![Ptr::<()>::new(block)])
+                .u32()
         });
         e.set_global(SETTINGS_INSTANCE, instance);
     }
@@ -1217,7 +1230,7 @@ pub fn fn_0044f570(e: &mut Engine) {
 /// Constructor of the settings class with virtual table `0101772c`: the
 /// base constructor [`fn_0044f700`], then its own table; returns `this`.
 pub fn fn_0044f600(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0044f700(e, this);
+    e.call(0x0044_f700, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), SETTINGS_DERIVED_VTABLE);
     this
 }
@@ -1250,7 +1263,7 @@ pub fn fn_0044f650(e: &mut Engine, this: Ptr) {
 /// Scalar deleting destructor of the settings class: runs [`fn_0044f650`]
 /// and, when bit 0 of `flags` is set, frees the block; returns `this`.
 pub fn fn_0044f6d0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0044f650(e, this);
+    e.call(0x0044_f650, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -1704,6 +1717,7 @@ mod tests {
             call_order(&e),
             vec![
                 0x0044_ac40,
+                0x0044_ada0,
                 TASK_TRY_SET_STATE,
                 TASK_ADD_REFERENCE,
                 TASK_MANAGER_REMOVE,
@@ -2031,8 +2045,13 @@ mod tests {
         assert_eq!(e.mem.i32(file.addr()), 0);
         let order = call_order(&e);
         assert_eq!(
-            &order[order.len() - 3..],
-            &[LEAVE_CRITICAL_SECTION, LOADED_FILE_DESTRUCT, NI_FREE]
+            &order[order.len() - 4..],
+            &[
+                LEAVE_CRITICAL_SECTION,
+                0x0044_b1f0,
+                LOADED_FILE_DESTRUCT,
+                NI_FREE
+            ]
         );
         assert_eq!(
             calls_to(&e, NI_FREE),
@@ -2202,8 +2221,10 @@ mod tests {
             assert_eq!(e.mem.u32(this.addr() + 0x18), 0);
             // The base part first, the member, the guard around the rest.
             let order = call_order(&e);
-            assert_eq!(order[1], QUEUE_MEMBER_CONSTRUCT);
-            assert_eq!(order[2], SCOPE_GUARD_ENTER);
+            assert_eq!(
+                &order[1..4],
+                &[0x0044_d7f0, QUEUE_MEMBER_CONSTRUCT, SCOPE_GUARD_ENTER]
+            );
             assert_eq!(*order.last().unwrap(), SCOPE_GUARD_LEAVE);
             let enter = &calls_to(&e, SCOPE_GUARD_ENTER)[0];
             assert_eq!(
@@ -2562,7 +2583,10 @@ mod tests {
             e.mem.set_u32(this.addr() + 0x10, 0x5555);
             e.call_log = Some(vec![]);
             e.call(body, &args![this]);
-            assert_eq!(call_order(&e), vec![body, QUEUE_CLEAR, MEMORY_FREE]);
+            assert_eq!(
+                call_order(&e),
+                vec![body, QUEUE_CLEAR, MEMORY_FREE, 0x0044_b4b0]
+            );
             assert_eq!(calls_to(&e, QUEUE_CLEAR), vec![vec![this.addr(), 1]]);
             assert_eq!(calls_to(&e, MEMORY_FREE), vec![vec![0x5555]]);
             // The base table ends up in the object.

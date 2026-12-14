@@ -129,7 +129,7 @@ fn havok_action(e: &Engine, this: Ptr) -> u32 {
 /// Constructs a `bhkMouseSpringAction` in `object`: the `bhkRefObject` constructor
 /// (`00c87c30`), then the `bhkAction`, `bhkUnaryAction` and `bhkMouseSpringAction` vtables
 /// in turn with their counters up by one, and `+0xC` cleared.
-fn construct(e: &mut Engine, object: u32) {
+fn construct_in_place(e: &mut Engine, object: u32) {
     e.call(REF_OBJECT_CONSTRUCT, &args![object]);
     e.mem.set_u32(object, VTABLE_ACTION);
     e.mem.set_u32(object + 0xc, 0);
@@ -150,7 +150,7 @@ pub fn fn_00c86de0(e: &mut Engine) -> u32 {
     if object == 0 {
         return 0;
     }
-    construct(e, object);
+    construct_in_place(e, object);
     object
 }
 
@@ -206,7 +206,7 @@ pub fn bhk_mouse_spring_action_create_clone(e: &mut Engine, this: Ptr, process_i
     e.call(CLONE_CRIT_LOCK, &args![]);
     let block = e.call(ALLOCATE, &args![0x10u32]).u32();
     let clone = if block != 0 {
-        construct(e, block);
+        construct_in_place(e, block);
         block
     } else {
         0
@@ -240,7 +240,7 @@ pub fn bhk_mouse_spring_action_create_cinfo(e: &mut Engine, this: Ptr, created: 
         let has_action = e.mem.u32(me + 8) != 0;
         e.mem.set_u32(me + 0xc, info);
         if has_action {
-            bhk_mouse_spring_action_copy_cinfo(e, this, info);
+            e.inline_helper().call(0x00c8_6d20, &args![this, info]);
         }
     }
     let info = e.mem.u32(me + 0xc);
@@ -342,7 +342,7 @@ pub fn bhk_mouse_spring_action_get_viewer_strings(e: &mut Engine, this: Ptr, str
             let bits = x87_quiet_bits(e.mem.u32(default));
             e.mem.set_u32(info + 0x30 + 4 * index as u32, bits);
         }
-        bhk_mouse_spring_action_copy_cinfo(e, this, info);
+        e.inline_helper().call(0x00c8_6d20, &args![this, info]);
         [0x30, 0x34, 0x3c, 0x38].map(|offset| x87_quiet_bits(e.mem.u32(info + offset)))
     });
     for (name, bits) in [

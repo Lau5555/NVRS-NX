@@ -109,7 +109,7 @@ const STRING_CONSTRUCT: u32 = 0x0040_37b0;
 /// (`thiscall`, `RET 4`): the destructor (`007da0f0`), then the block freed when bit 0
 /// of `flags` is set. Answers `this`.
 pub fn fn_007da0c0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_007da0f0(e, this);
+    e.call(0x007d_a0f0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -131,7 +131,7 @@ pub fn fn_007da1a0(e: &mut Engine, _this: Ptr, place: u32, count: u32) {
             )
             .u32();
         if element != 0 {
-            fn_007da240(e, Ptr::new(element));
+            e.call(0x007d_a240, &engine_core::args![Ptr::<()>::new(element)]);
         }
         i += 1;
     }

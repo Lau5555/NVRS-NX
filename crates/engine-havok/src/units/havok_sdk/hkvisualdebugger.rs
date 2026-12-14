@@ -89,7 +89,10 @@ pub fn fn_00cd1d80(
 /// Inserts `count` words from `source` at `index` of the array: `00cd1d80` with nothing
 /// removed. The class is unconfirmed.
 pub fn fn_00cd1e20(e: &mut Engine, this: Ptr, allocator: u32, index: i32, source: u32, count: i32) {
-    fn_00cd1d80(e, this, allocator, index, 0, source, count);
+    e.call(
+        0x00cd_1d80,
+        &engine_core::args![this, allocator, index, 0i32, source, count],
+    );
 }
 
 /// `hkReferencedObject::addReference` (`00c90510`) and `removeReference` (`00c905b0`).
@@ -420,7 +423,10 @@ pub fn hk_visual_debugger_step(e: &mut Engine, this: Ptr, delta: f32) {
             let client = e.mem.u32(entry + 4);
             let quiet = x87_store32(x87_load32(step_bits));
             e.vcall(client + 0xc, 0x18, &args![quiet]);
-            hk_visual_debugger_write_step(e, this, index as u32, f32::from_bits(step_bits));
+            e.inline_helper().call(
+                0x00cd_0e00,
+                &args![this, index as u32, f32::from_bits(step_bits)],
+            );
         }
         let client = e.mem.u32(entry + 4);
         if !e.vcall(client + 0xc, 0x10, &args![]).bool() {
@@ -538,7 +544,8 @@ pub fn hk_visual_debugger_shutdown(e: &mut Engine, this: Ptr) {
     timer_begin(e, TIMER_VISUAL_DEBUGGER, NAME_SHUTTING_DOWN);
     let mut index = e.mem.i32(base + 0x14).wrapping_sub(1);
     while index >= 0 {
-        hk_visual_debugger_write_step(e, this, index as u32, 0.0);
+        e.inline_helper()
+            .call(0x00cd_0e00, &args![this, index as u32, 0.0f32]);
         hk_visual_debugger_delete_client(e, this, index as u32);
         report_message(e, 0x51, |e, stream| {
             write_text(e, stream, TEXT_CLIENT_DELETED);
@@ -715,7 +722,8 @@ pub fn hk_visual_debugger_create_client(
         name += 1;
     }
     let last = e.mem.u32(base + 0x14).wrapping_sub(1);
-    hk_visual_debugger_write_step(e, this, last, 0.0);
+    e.inline_helper()
+        .call(0x00cd_0e00, &args![this, last, 0.0f32]);
 }
 
 // Translated from 00cd1520 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -852,7 +860,7 @@ pub fn hk_visual_debugger_hk_visual_debugger(
     });
     e.call(REGISTER_COMMON_PROCESSES, &args![]);
     for name in PROCESS_NAMES {
-        fn_00cd12e0(e, this, name);
+        e.call(0x00cd_12e0, &engine_core::args![this, name]);
     }
     let reference = e.mem.u32(base + 0x4c);
     if reference != 0 {

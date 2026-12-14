@@ -410,7 +410,7 @@ pub fn bhk_rigid_body_cinfo_endian(e: &mut Engine, this: Ptr<BhkRigidBodyCinfo>)
     for word in 0..16 {
         swap_word(e, base + 0x30 + 4 * word);
     }
-    fn_00c8cdb0(e, Ptr::new(base + 0x70));
+    e.inline_helper().call(0x00c8_cdb0, &args![base + 0x70]);
     for word in 0..4 {
         swap_word(e, base + 0xa0 + 4 * word);
     }
@@ -509,6 +509,12 @@ pub fn bhk_rigid_body_register_streamables(
 /// Unnamed: the number of items in the action/constraint list (nodes up to the first with
 /// no item).
 pub fn fn_00c8d0d0(e: &mut Engine, this: Ptr<BhkRigidBody>) -> u32 {
+    action_count(e, this)
+}
+
+/// `00c8d0d0`'s count, which `00c8d960` (at 00c8d999) and `00c8f870` (at 00c8fdc5) inline
+/// instead of calling it.
+fn action_count(e: &mut Engine, this: Ptr<BhkRigidBody>) -> u32 {
     let mut count = 0;
     let mut node = this.at(BhkRigidBody::ActionConstraint);
     while e.get(node, BSSimpleList::m_item) != 0 {
@@ -985,7 +991,7 @@ pub fn bhk_rigid_body_save_binary(e: &mut Engine, this: Ptr<BhkRigidBody>, strea
         bhk_rigid_body_cinfo_endian(e, Ptr::new(cinfo));
     }
     e.call(ENTITY_SAVE_BINARY, &args![this, stream]);
-    let count = fn_00c8d0d0(e, this);
+    let count = action_count(e, this);
     let out = e.mem.u32(stream + 0x250);
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), count);
@@ -1195,7 +1201,7 @@ pub fn bhk_rigid_body_set_motion_type(
     if (4..=5).contains(&current) {
         let dynamic = e.with_stack(4, |e, slot| {
             e.mem.set_i32(slot.addr(), motion);
-            fn_00c8cce0(e, slot)
+            e.call(0x00c8_cce0, &engine_core::args![slot]).bool()
         });
         if dynamic {
             let mass = e.call(GET_DYNAMIC_MASS, &args![this]).f32();
@@ -1774,7 +1780,7 @@ pub fn fn_00c8e940(e: &mut Engine, root: Ptr, out_centre: Ptr, out_total: Ptr) {
 /// action/constraint list (`004ee840`) and runs `bhkEntity::~bhkEntity`.
 pub fn bhk_rigid_body_destruct(e: &mut Engine, this: Ptr<BhkRigidBody>) {
     e.mem.set_u32(this.addr(), BHK_RIGID_BODY_VTABLE);
-    bhk_rigid_body_kill(e, this);
+    e.call(0x00c8_da40, &engine_core::args![this]);
     let count = e.mem.u32(RIGID_BODY_COUNT);
     e.mem.set_u32(RIGID_BODY_COUNT, count.wrapping_sub(1));
     e.call(
@@ -1833,7 +1839,7 @@ pub fn bhk_rigid_body_load_binary(e: &mut Engine, this: Ptr<BhkRigidBody>, strea
 pub fn bhk_rigid_body_remove(e: &mut Engine, this: Ptr<BhkRigidBody>) -> u32 {
     let flags = e.get(this, BhkRigidBody::iFlags);
     e.set(this, BhkRigidBody::iFlags, flags & 0xffff_ff77);
-    bhk_rigid_body_remove_action_constraints_from_world(e, this);
+    e.call(0x00c8_e770, &engine_core::args![this]);
     e.call(ENTITY_REMOVE, &args![this]).u32()
 }
 
@@ -2174,7 +2180,7 @@ pub fn bhk_rigid_body_copy_members(
     }
     let scale = f32::from_bits(x87_quiet_bits(e.mem.u32(arg.addr() + 0x10)));
     if scale != 1.0 {
-        bhk_rigid_body_cinfo_scale(e, Ptr::new(cinfo), scale);
+        e.inline_helper().call(0x00c8_cdf0, &args![cinfo, scale]);
     }
     let body = e.get(this, BhkRigidBody::phkObject);
     let frame_link = e.mem.u32(body.addr() + 0x210);
@@ -2225,7 +2231,7 @@ pub fn bhk_rigid_body_link_object(e: &mut Engine, this: Ptr<BhkRigidBody>, strea
         loop {
             let linked = e.call(STREAM_GET_OBJECT_FROM_LINK_ID, &args![stream]).u32();
             if linked != 0 {
-                bhk_rigid_body_add_act_con(e, this, linked);
+                e.inline_helper().call(0x00c8_ef80, &args![this, linked]);
             }
             remaining -= 1;
             if remaining == 0 {
@@ -2303,7 +2309,9 @@ pub fn bhk_rigid_body_create_cinfo(
         let shift = 0x10 - (block & 0xf) as u8;
         let cinfo = block + u32::from(shift);
         e.mem.set_u8(cinfo - 1, shift);
-        let cinfo = bhk_rigid_body_cinfo_construct(e, Ptr::new(cinfo));
+        let cinfo = e
+            .call(0x00c8_f510, &engine_core::args![Ptr::<()>::new(cinfo)])
+            .ptr();
         e.set(this, BhkRigidBody::pInfo, cinfo.cast());
         if !e.get(this, BhkRigidBody::phkObject).is_null() {
             bhk_rigid_body_copy_cinfo(e, this, cinfo);
@@ -2389,7 +2397,7 @@ pub fn bhk_rigid_body_load_cinfo(e: &mut Engine, this: Ptr<BhkRigidBody>, stream
         let count = e.call(read, &args![input, old, 0xe0u32, 0u32, 0u32]).u32();
         let position = e.mem.u32(input + 4);
         e.mem.set_u32(input + 4, position.wrapping_add(count));
-        fn_00c8d510(e, Ptr::new(cinfo), Ptr::new(old));
+        e.inline_helper().call(0x00c8_d510, &args![cinfo, old]);
         release_property_array(e, old);
         e.call(
             FORMAT_TEXT,
@@ -2462,7 +2470,7 @@ pub fn bhk_rigid_body_get_viewer_strings(e: &mut Engine, this: Ptr<BhkRigidBody>
         let quaternion = cinfo + 0xf0;
         let diagonal = cinfo + 0x100;
         let buffer = cinfo + 0x110;
-        bhk_rigid_body_cinfo_construct(e, Ptr::new(cinfo));
+        e.call(0x00c8_f510, &engine_core::args![Ptr::<()>::new(cinfo)]);
         bhk_rigid_body_copy_cinfo(e, this, Ptr::new(cinfo));
         e.call(NI_POINT3_FROM_VECTOR, &args![point, cinfo + 0x30]);
         let text = e
@@ -2540,7 +2548,7 @@ pub fn bhk_rigid_body_get_viewer_strings(e: &mut Engine, this: Ptr<BhkRigidBody>
             )
             .u32();
         push_viewer_string(e, array, text);
-        let count = fn_00c8d0d0(e, this);
+        let count = action_count(e, this);
         let text = e
             .call(NI_GET_VIEWER_STRING_INT, &args![ACTION_COUNT_NAME, count])
             .u32();
@@ -4322,6 +4330,7 @@ mod tests {
             order(&e),
             [
                 0x00c8_e9c0,
+                0x00c8_da40,
                 ACTION_LIST_CLEAR,
                 ENTITY_KILL,
                 ACTION_LIST_DESTRUCT,

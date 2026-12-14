@@ -148,13 +148,14 @@ pub fn tes_climate_make_default(e: &mut Engine, this: Ptr<TESClimate>) {
     ] {
         e.mem.set_u8(base + offset, value);
     }
-    fn_0052b260(e, this, 1);
-    fn_0052b2c0(e, this, 1);
+    e.call(0x0052_b260, &engine_core::args![this, 1u8]);
+    e.call(0x0052_b2c0, &engine_core::args![this, 1u8]);
     e.call(SET_LOW_BITS_0052AC50, &args![this, 3u32]);
     e.call(LIST_REMOVE_ALL_00470470, &args![base + 0x30]);
     let block = e.call(ALLOCATE, &args![0xcu32]).u32();
     let entry = if block != 0 {
-        fn_00824340(e, Ptr::new(block)).addr()
+        e.call(0x0082_4340, &engine_core::args![Ptr::<()>::new(block)])
+            .u32()
     } else {
         0
     };

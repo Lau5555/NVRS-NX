@@ -74,7 +74,7 @@ pub fn fn_0082f610(e: &mut Engine, this: Ptr) -> Ptr {
 /// [`fn_0082f140`] destroys, `thiscall` with the flags (`RET 4`): the destructor, then with bit 0
 /// set the object freed (`00401030`). Answers `this`.
 pub fn fn_0082f160(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0082f140(e, this);
+    e.call(0x0082_f140, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -130,7 +130,7 @@ const OPERATOR_DELETE: u32 = 0x0040_1030;
 /// `0082f260` destroys, `thiscall` with the flags: the destructor, then with bit 0 set the
 /// object freed (`00401030`). Answers `this`.
 pub fn fn_0082f210(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0082f260(e, this);
+    e.call(0x0082_f260, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -164,7 +164,7 @@ pub fn fn_0082f260(e: &mut Engine, this: Ptr) {
         e.vcall(object, 0, &args![1u32]);
     }
     e.call(MEMBER_DESTRUCT_0044FB00, &args![base.wrapping_add(0x10c)]);
-    fn_0082f140(e, this);
+    e.call(0x0082_f140, &engine_core::args![this]);
 }
 
 /// The stream's ready check `008905f0` (unit `actor.cpp` in the engine map; `thiscall`, no
@@ -224,9 +224,12 @@ pub fn fn_0082f3c0(
 ) -> u32 {
     let base = this.addr();
     e.with_stack(4, |e, guard| {
-        fn_0082f520(e, guard, base.wrapping_add(0x10c));
+        e.call(
+            0x0082_f520,
+            &engine_core::args![guard, base.wrapping_add(0x10c)],
+        );
         if !stream_ready(e, base) {
-            fn_0082f550(e, guard);
+            e.call(0x0082_f550, &engine_core::args![guard]);
             return 1;
         }
         let position = e.mem.u32(base.wrapping_add(0x130));
@@ -258,7 +261,7 @@ pub fn fn_0082f3c0(
             .wrapping_add(u32::from(carry));
         e.mem.set_u32(base.wrapping_add(0x130), low);
         e.mem.set_u32(base.wrapping_add(0x134), high);
-        fn_0082f550(e, guard);
+        e.call(0x0082_f550, &engine_core::args![guard]);
         0
     })
 }
@@ -269,7 +272,7 @@ pub fn fn_0082f3c0(
 pub fn fn_0082f520(e: &mut Engine, this: Ptr, section: u32) -> Ptr {
     e.mem.set_u32(this.addr(), section);
     let section = e.mem.u32(this.addr());
-    fn_0082f1b0(e, Ptr::new(section));
+    e.call(0x0082_f1b0, &engine_core::args![Ptr::<()>::new(section)]);
     this
 }
 
@@ -278,7 +281,7 @@ pub fn fn_0082f520(e: &mut Engine, this: Ptr, section: u32) -> Ptr {
 /// stack words: leaves the critical section it keeps at +0 (`0082f1f0`).
 pub fn fn_0082f550(e: &mut Engine, this: Ptr) {
     let section = e.mem.u32(this.addr());
-    fn_0082f1f0(e, Ptr::new(section));
+    e.call(0x0082_f1f0, &engine_core::args![Ptr::<()>::new(section)]);
 }
 
 // Translated from 0082f570 (decompiled, FalloutNV.exe 1.4.0.525)

@@ -1,8 +1,7 @@
 //! The `NavMeshObstacleManager`'s navmesh queues, the update flag and the reference/obstacle
 //! bookkeeping (`006c1190`, `006c1590`, `006c1760`).
 
-use crate::archives;
-use crate::scene;
+use crate::{ai, archives, scene};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::{fistp_chop64, x87_mul};
@@ -17,18 +16,14 @@ const NI_POINTER_RELEASE: u32 = 0x0045_cec0;
 const NI_POINTER_COPY: u32 = 0x0055_9a40;
 const NI_POINTER_SET: u32 = 0x0066_b0d0;
 const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
-const LIST_REMOVE: u32 = 0x0090_5330;
 const ARRAY_ADD: u32 = 0x007c_b2e0;
 const ARRAY_CLEAR: u32 = 0x0084_54f0;
 const ARRAY_IS_EMPTY: u32 = 0x0076_b610;
-const LIST_CONTAINS_ADDR: u32 = 0x005f_65d0;
 const LIST_IS_EMPTY_ADDR: u32 = 0x004a_4460;
 const UPDATE_LIST_CLEAR_ADDR: u32 = 0x004e_e920;
-const MAP_REMOVE: u32 = 0x0040_5430;
 const MAP_CLEAR: u32 = 0x0043_8af0;
 const MAP_FIRST_ITEM: u32 = 0x004b_9ba0;
 const OPERATOR_NEW: u32 = 0x0040_1000;
-const RIGID_BODY_IS_ACTIVE: u32 = 0x0056_09b0;
 const NAVMESH_ARRAY_CTOR: u32 = 0x006c_6c60;
 const OBSTACLE_TASK_ADD_OPERATION: u32 = 0x006c_7a30;
 const OBSTACLE_LIST_CONTAINS: u32 = 0x006c_6400;
@@ -47,30 +42,21 @@ const QUEUE_POP: u32 = 0x006c_6030;
 const QUEUE_CLEAR: u32 = 0x006c_6700;
 const SPIN_LOCK_LOCK: u32 = 0x0040_fbf0;
 const SPIN_LOCK_UNLOCK: u32 = 0x0040_fba0;
-const REFERENCE_ARRAY_CTOR: u32 = 0x005e_04c0;
-const REFERENCE_ARRAY_DTOR: u32 = 0x005e_04f0;
 const GET_WORD_AT_8: u32 = 0x0062_0b80;
 const HAVOK_POSITION: u32 = 0x004b_4ec0;
 const HK_VECTOR_COPY: u32 = 0x004a_3c90;
-const HK_VECTOR_TO_POINT3: u32 = 0x0045_8620;
 const CLOCK_OBJECT: u32 = 0x011f_6394;
 const CLOCK_MILLISECONDS: u32 = 0x0082_5c00;
-const CRITICAL_SECTION_CTOR: u32 = 0x0044_fae0;
-const CRITICAL_SECTION_DTOR: u32 = 0x0044_fb00;
 const MAP_CTOR: u32 = 0x006c_5fc0;
 const MAP_DTOR: u32 = 0x006c_6350;
 const TASK_MAP_CTOR: u32 = 0x006c_60a0;
 const TASK_MAP_DTOR: u32 = 0x006c_6b80;
 const RIGID_BODY_MAP_CTOR: u32 = 0x006c_6070;
 const RIGID_BODY_MAP_DTOR: u32 = 0x006c_6a80;
-const REFS_LIST_CTOR: u32 = 0x0096_a2d0;
-const UPDATE_LIST_CTOR: u32 = 0x004e_e810;
-const UPDATE_LIST_DTOR: u32 = 0x004e_e840;
 const QUEUE_CTOR: u32 = 0x006c_6450;
 const QUEUE_DTOR: u32 = 0x006c_6680;
 const TASK_ARRAY_CTOR: u32 = 0x006c_6c10;
 const TASK_ARRAY_DTOR: u32 = 0x006c_6c40;
-const TASKLET_GROUP_CTOR: u32 = 0x0044_dee0;
 const TASKLET_GROUP_DTOR: u32 = 0x0048_3710;
 const ATEXIT: u32 = 0x00ec_658f;
 const PERFORMANCE_TIMER_REGISTER: u32 = 0x0045_d260;
@@ -375,7 +361,14 @@ pub fn add_reference_obstacles(e: &mut Engine, this: Ptr, reference: u32) {
                 super::obstacle_listeners::register_listeners(e, this, rigid_body)
             );
             let rigid_body = rigid_body_of(e, obstacle);
-            if e.call(RIGID_BODY_IS_ACTIVE, &args![rigid_body]).bool() {
+            if engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_09b0,
+                crate::cell_refs::reference_lifecycle::bhk_rigid_body_is_active(
+                    e,
+                    crate::word_as(rigid_body)
+                )
+            ) {
                 let rigid_body = rigid_body_of(e, obstacle);
                 typed_call!(
                     FAMILY,
@@ -420,16 +413,25 @@ pub fn remove_reference_obstacles(e: &mut Engine, this: Ptr, form_id: u32) {
             pointer_release(e, array);
             return;
         }
-        e.call(MAP_REMOVE, &args![base + FORM_ID_MAP, form_id]);
+        typed_call!(
+            ai::FAMILY,
+            0x0040_5430,
+            ai::combat_threat_map::remove_at(e, Ptr::new(base + FORM_ID_MAP), form_id)
+        );
         let mut index = 0;
         while index < obstacle_count(e, array) {
             let obstacles = obstacles_of(e, array);
             let element = array_at(e, obstacles, index);
             pointer_copy(e, obstacle, element);
             let rigid_body = rigid_body_of(e, obstacle);
-            e.call(
-                MAP_REMOVE,
-                &args![base + RIGID_BODY_TO_OBSTACLE_MAP, rigid_body],
+            typed_call!(
+                ai::FAMILY,
+                0x0040_5430,
+                ai::combat_threat_map::remove_at(
+                    e,
+                    Ptr::new(base + RIGID_BODY_TO_OBSTACLE_MAP),
+                    rigid_body,
+                )
             );
             typed_call!(
                 FAMILY,
@@ -513,28 +515,80 @@ fn with_scope_guard<R>(e: &mut Engine, line: u32, body: impl FnOnce(&mut Engine)
 /// update-all flag and sets `fTimeToNextSwap` from the float at `0106c398`. Returns `this`.
 pub fn manager_new(e: &mut Engine, this: Ptr) -> Ptr {
     let base = this.addr();
-    e.call(CRITICAL_SECTION_CTOR, &args![this]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0044_fae0,
+        crate::forms::lifecycle::initialize_critical_section_construct(e, crate::word_as(this))
+    );
     e.call(MAP_CTOR, &args![base + FORM_ID_MAP, 0x25u32]);
-    e.call(REFS_LIST_CTOR, &args![base + QUEUED_REFS_TO_ADD]);
-    e.call(REFS_LIST_CTOR, &args![base + QUEUED_REFS_TO_REMOVE]);
-    e.call(UPDATE_LIST_CTOR, &args![base + OBSTACLES_UPDATE_LIST]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0096_a2d0,
+        crate::ai::playercharacter_p4::fn_0096a2d0(e, crate::word_as(base + QUEUED_REFS_TO_ADD))
+    );
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0096_a2d0,
+        crate::ai::playercharacter_p4::fn_0096a2d0(e, crate::word_as(base + QUEUED_REFS_TO_REMOVE))
+    );
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x004e_e810,
+        crate::dispatch::decal_node::list_node_construct(
+            e,
+            crate::word_as(base + OBSTACLES_UPDATE_LIST)
+        )
+    );
     e.call(QUEUE_CTOR, &args![base + QUEUE_ADD, 7u32, 8u32]);
     e.call(QUEUE_CTOR, &args![base + QUEUE_REMOVE, 7u32, 8u32]);
     e.call(
         RIGID_BODY_MAP_CTOR,
         &args![base + RIGID_BODY_TO_OBSTACLE_MAP, 0x25u32],
     );
-    e.call(REFS_LIST_CTOR, &args![base + QUEUED_DOORS_TO_ADD]);
-    e.call(REFS_LIST_CTOR, &args![base + QUEUED_DOORS_TO_REMOVE]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0096_a2d0,
+        crate::ai::playercharacter_p4::fn_0096a2d0(e, crate::word_as(base + QUEUED_DOORS_TO_ADD))
+    );
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0096_a2d0,
+        crate::ai::playercharacter_p4::fn_0096a2d0(
+            e,
+            crate::word_as(base + QUEUED_DOORS_TO_REMOVE)
+        )
+    );
     e.call(MAP_CTOR, &args![base + OPEN_DOOR_MAP, 0x25u32]);
     e.call(MAP_CTOR, &args![base + CLOSED_DOOR_MAP, 0x25u32]);
-    e.call(TASKLET_GROUP_CTOR, &args![base + TASKLET_GROUP]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0044_dee0,
+        crate::forms::fields::construct_zero_word(e, crate::word_as(base + TASKLET_GROUP))
+    );
     e.call(TASK_MAP_CTOR, &args![base + TASK_MAP, 0x25u32]);
     e.call(TASK_ARRAY_CTOR, &args![base + BACKGROUND_TASKS]);
     e.call(TASK_ARRAY_CTOR, &args![base + PROCESSED_TASKS]);
-    e.call(REFS_LIST_CTOR, &args![base + PROCESSED_TASK_LOCK]);
-    e.call(REFS_LIST_CTOR, &args![base + QUEUED_NAVMESHES_TO_ENABLE]);
-    e.call(REFS_LIST_CTOR, &args![base + QUEUED_NAVMESHES_TO_DISABLE]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0096_a2d0,
+        crate::ai::playercharacter_p4::fn_0096a2d0(e, crate::word_as(base + PROCESSED_TASK_LOCK))
+    );
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0096_a2d0,
+        crate::ai::playercharacter_p4::fn_0096a2d0(
+            e,
+            crate::word_as(base + QUEUED_NAVMESHES_TO_ENABLE)
+        )
+    );
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0096_a2d0,
+        crate::ai::playercharacter_p4::fn_0096a2d0(
+            e,
+            crate::word_as(base + QUEUED_NAVMESHES_TO_DISABLE)
+        )
+    );
     e.call(NI_POINTER_INIT, &args![base + SP_OBSTACLE_ROOT_NODE, 0u32]);
     e.call(
         PERFORMANCE_TIMER_REGISTER,
@@ -615,7 +669,11 @@ pub fn manager_delete(e: &mut Engine, this: Ptr) {
     );
     e.call(QUEUE_DTOR, &args![base + QUEUE_REMOVE]);
     e.call(QUEUE_DTOR, &args![base + QUEUE_ADD]);
-    e.call(UPDATE_LIST_DTOR, &args![base + OBSTACLES_UPDATE_LIST]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x004e_e840,
+        crate::dispatch::decal_node::destroy_list(e, crate::word_as(base + OBSTACLES_UPDATE_LIST))
+    );
     typed_call!(
         scene::FAMILY,
         0x0046_ffb0,
@@ -627,7 +685,11 @@ pub fn manager_delete(e: &mut Engine, this: Ptr) {
         scene::containers::list_destruct(e, Ptr::new(base + QUEUED_REFS_TO_ADD))
     );
     e.call(MAP_DTOR, &args![base + FORM_ID_MAP]);
-    e.call(CRITICAL_SECTION_DTOR, &args![this]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0044_fb00,
+        crate::dispatch::forward::forward_delete_critical_section(e, crate::word_as(this))
+    );
 }
 
 // Typed from 006c0720
@@ -797,9 +859,16 @@ pub fn clear_all_obstacles(e: &mut Engine, this: Ptr) {
                 let obstacles = obstacles_of(e, current);
                 let element = array_at(e, obstacles, index);
                 pointer_copy(e, obstacle, element);
-                if !e
-                    .call(LIST_CONTAINS_ADDR, &args![queued_to_remove, key])
-                    .bool()
+                if !engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x005f_65d0,
+                    crate::forms::record_values::get_offset(
+                        e,
+                        crate::word_as(queued_to_remove),
+                        crate::word_as(key)
+                    )
+                ))
+                .bool()
                 {
                     let rigid_body = rigid_body_of(e, obstacle);
                     typed_call!(
@@ -875,7 +944,11 @@ pub fn handle_queued_refs_to_add(e: &mut Engine, this: Ptr) {
         let array_slot = top - 0x24;
         let reference_slot = top - 0x28;
         let scratch = top - 0xbc;
-        e.call(REFERENCE_ARRAY_CTOR, &args![handled]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x005e_04c0,
+            crate::scripts::operations::tesscriptfunctions_construct_6(e, crate::word_as(handled))
+        );
         let queue = manager + QUEUED_REFS_TO_ADD;
         let mut node = queue;
         while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
@@ -893,7 +966,15 @@ pub fn handle_queued_refs_to_add(e: &mut Engine, this: Ptr) {
                     0x006c_1920,
                     super::obstacle_ops::replace_reference_obstacles(e, this, form_id, reference)
                 );
-                e.call(ARRAY_ADD, &args![handled, reference_slot]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(handled),
+                        crate::word_as(reference_slot)
+                    )
+                );
             } else if e.vcall(reference, REFERENCE_NODE_SLOT, &args![]).u32() != 0 {
                 typed_call!(
                     FAMILY,
@@ -913,7 +994,15 @@ pub fn handle_queued_refs_to_add(e: &mut Engine, this: Ptr) {
                             0x006c_1190,
                             add_reference_obstacles(e, this, reference)
                         );
-                        e.call(ARRAY_ADD, &args![handled, reference_slot]);
+                        typed_call!(
+                            crate::ai::FAMILY,
+                            0x007c_b2e0,
+                            crate::ai::components::hitdata_update_array_reserve_slot(
+                                e,
+                                crate::word_as(handled),
+                                crate::word_as(reference_slot)
+                            )
+                        );
                     }
                 }
                 typed_call!(
@@ -927,10 +1016,22 @@ pub fn handle_queued_refs_to_add(e: &mut Engine, this: Ptr) {
         let mut index = 0;
         while index < array_size(e, handled) {
             let element = array_at(e, handled, index);
-            e.call(LIST_REMOVE, &args![queue, element]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0090_5330,
+                crate::ai::combat_behavior::remove_list_item_by_pointer(
+                    e,
+                    crate::word_as(queue),
+                    crate::word_as(element)
+                )
+            );
             index += 1;
         }
-        e.call(REFERENCE_ARRAY_DTOR, &args![handled]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x005e_04f0,
+            crate::scripts::operations::bs_simple_array_destruct(e, crate::word_as(handled))
+        );
     });
 }
 
@@ -1076,7 +1177,15 @@ pub fn drain_remove_queue(e: &mut Engine, this: Ptr) {
                 let source = e.call(HAVOK_POSITION, &args![havok_object]).u32();
                 e.call(HK_VECTOR_COPY, &args![position, source]);
                 typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, point_slot));
-                e.call(HK_VECTOR_TO_POINT3, &args![point_slot, position]);
+                typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0045_8620,
+                    crate::cell_refs::tes_p2::fn_00458620(
+                        e,
+                        crate::word_as(point_slot),
+                        crate::word_as(position)
+                    )
+                );
                 let data = pointer_get(e, obstacle);
                 let center = data + CENTER;
                 typed_call!(
@@ -1189,7 +1298,15 @@ pub fn reregister_moved(e: &mut Engine, this: Ptr) {
             let source = e.call(HAVOK_POSITION, &args![havok_object]).u32();
             e.call(HK_VECTOR_COPY, &args![position, source]);
             typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, point_slot));
-            e.call(HK_VECTOR_TO_POINT3, &args![point_slot, position]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0045_8620,
+                crate::cell_refs::tes_p2::fn_00458620(
+                    e,
+                    crate::word_as(point_slot),
+                    crate::word_as(position)
+                )
+            );
             let data = pointer_get(e, obstacle);
             let center = data + CENTER;
             typed_call!(
@@ -1249,7 +1366,15 @@ pub fn hand_tasks_on(e: &mut Engine, this: Ptr) {
             } else {
                 let lock = manager + PROCESSED_TASK_LOCK;
                 e.call(SPIN_LOCK_LOCK, &args![lock, 0u32]);
-                e.call(ARRAY_ADD, &args![manager + BACKGROUND_TASKS, task_slot]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(manager + BACKGROUND_TASKS),
+                        crate::word_as(task_slot)
+                    )
+                );
                 e.call(SPIN_LOCK_UNLOCK, &args![lock]);
                 let task = e.mem.u32(task_slot);
                 e.vcall(task, 8, &args![]);
@@ -1311,7 +1436,11 @@ pub fn handle_doors_to_remove(e: &mut Engine, this: Ptr) -> bool {
                     }
                     index += 1;
                 }
-                e.call(MAP_REMOVE, &args![closed, form_id]);
+                typed_call!(
+                    ai::FAMILY,
+                    0x0040_5430,
+                    ai::combat_threat_map::remove_at(e, Ptr::new(closed), form_id)
+                );
                 map_set_copy(e, manager + OPEN_DOOR_MAP, form_id, array);
             }
             pointer_release(e, array);
@@ -1379,13 +1508,29 @@ pub fn handle_doors_to_add(e: &mut Engine, this: Ptr) -> bool {
                     }
                     let form_id =
                         typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, reference));
-                    e.call(MAP_REMOVE, &args![manager + OPEN_DOOR_MAP, form_id]);
+                    typed_call!(
+                        ai::FAMILY,
+                        0x0040_5430,
+                        ai::combat_threat_map::remove_at(
+                            e,
+                            Ptr::new(manager + OPEN_DOOR_MAP),
+                            form_id,
+                        )
+                    );
                     let form_id =
                         typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, reference));
                     map_set_copy(e, manager + CLOSED_DOOR_MAP, form_id, array);
                     handled = true;
                 }
-                e.call(LIST_REMOVE, &args![queue, reference_slot]);
+                engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x0090_5330,
+                    crate::ai::combat_behavior::remove_list_item_by_pointer(
+                        e,
+                        crate::word_as(queue),
+                        crate::word_as(reference_slot)
+                    )
+                );
                 node = queue;
                 pointer_release(e, array);
             } else {

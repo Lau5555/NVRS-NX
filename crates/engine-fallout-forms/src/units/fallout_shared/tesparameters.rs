@@ -201,7 +201,9 @@ pub fn tes_parameters_init_item(e: &mut Engine, owner: Ptr, data: Ptr) {
                 }
             });
         } else if fn_00682380(e, data, index) != 0 && index != 0 {
-            let script = fn_006823d0(e, index - 1, data);
+            let script: Ptr = e
+                .call(0x0068_23d0, &engine_core::args![index - 1, data])
+                .ptr();
             if !script.is_null() {
                 let variable = e.mem.u32(param_slot(data, index));
                 if e.call(GET_VARIABLE_NAME, &args![script, variable]).u32() == 0 {
@@ -278,7 +280,7 @@ pub fn fn_00682380(e: &mut Engine, data: Ptr, index: u32) -> u8 {
 /// (`007af430`, then `TESScriptableForm::GetFormScript` `004826d0`); else
 /// 0. The engine map gives it no name.
 pub fn fn_006823d0(e: &mut Engine, index: u32, data: Ptr) -> Ptr {
-    if tes_parameters_get_param_is_tes_form(e, data, index) == 0 {
+    if e.call(0x0068_22a0, &engine_core::args![data, index]).u8() == 0 {
         return Ptr::NULL;
     }
     let param = e.mem.u32(param_slot(data, index));

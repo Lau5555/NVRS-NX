@@ -215,7 +215,7 @@ fn restart_sequence(e: &mut Engine, reference: u32, sequence: u32) {
 /// form type: +0x70 for types 0x15, 0x17 and 0x1C, +0x84 for type 0x1B;
 /// otherwise null.
 pub fn bgs_open_close_form_get_as_open_close_form(e: &mut Engine, form: u32) -> u32 {
-    if form == 0 || !bgs_open_close_form_is_open_close_form(e, form) {
+    if form == 0 || !e.inline_helper().call(0x0047_a490, &args![form]).bool() {
         return 0;
     }
     match e.call(GET_FORM_TYPE, &args![form]).u32().wrapping_sub(0x15) {
@@ -320,9 +320,9 @@ pub fn bgs_open_close_form_handle_activate(
         if manager == 0 {
             break 'controller;
         }
-        let name = fn_0047a500(e);
+        let name = e.call(0x0047_a500, &[]).u32();
         let open = fn_0047a520(e, Ptr::new(manager), name);
-        let name = fn_0047a510(e);
+        let name = e.call(0x0047_a510, &[]).u32();
         let close = fn_0047a520(e, Ptr::new(manager), name);
         if open == 0 || close == 0 {
             break 'controller;
@@ -379,7 +379,18 @@ pub fn bgs_open_close_form_handle_activate(
             }
         }
         e.call(0x0047_aa40, &args![manager, 1u8]);
-        fn_0047aab0(e, Ptr::new(manager), sequence, 0, 0, 1.0, 0.0, 0);
+        e.call(
+            0x0047_aab0,
+            &engine_core::args![
+                Ptr::<()>::new(manager),
+                sequence,
+                0u8,
+                0u8,
+                1.0f32,
+                0.0f32,
+                0u32
+            ],
+        );
         let time = minus_flt_max(e);
         e.call(SEQUENCE_SET_TIME, &args![sequence, time]);
         if sound != 0 {
@@ -415,17 +426,23 @@ pub fn bgs_open_close_form_handle_activate(
         e.vcall(reference, 0x48, &args![0x8000_0000u32]);
         if sequence == open && activator == e.mem.u32(PLAYER) {
             let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
-            let form = bgs_open_close_form_get_as_open_close_form(e, base);
+            let form = e.inline_helper().call(0x0047_a3a0, &args![base]).u32();
             if form != 0 && e.vcall(form, 0x8, &[]).bool() {
                 let player = e.mem.u32(PLAYER);
-                fn_0047aaf0(e, Ptr::new(player), 1);
+                e.call(
+                    0x0047_aaf0,
+                    &engine_core::args![Ptr::<()>::new(player), 1u8],
+                );
             }
         }
     }
     if managed {
         return;
     }
-    let state = bgs_open_close_form_get_open_state(e, reference) as i32;
+    let state = e
+        .inline_helper()
+        .call(0x0047_b250, &engine_core::args![reference])
+        .u32() as i32;
     let opening = !(1..=2).contains(&state);
     if opening {
         e.call(SET_ACTION, &args![reference, 4u32]);
@@ -433,7 +450,7 @@ pub fn bgs_open_close_form_handle_activate(
         e.call(CLEAR_ACTION, &args![reference, 4u32]);
     }
     let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
-    let form = bgs_open_close_form_get_as_open_close_form(e, base);
+    let form = e.inline_helper().call(0x0047_a3a0, &args![base]).u32();
     if form != 0 {
         let slot = if opening { 0 } else { 4 };
         e.vcall(form, slot, &args![reference, activator]);
@@ -555,7 +572,8 @@ pub fn fn_0047ac70(e: &mut Engine, reference: u32, sequence: u32) {
     if reference == 0 || sequence == 0 {
         return;
     }
-    fn_0047ab40(e, reference, sequence);
+    e.inline_helper()
+        .call(0x0047_ab40, &args![reference, sequence]);
     let opened = if sequence_named(e, sequence, OPEN_TEXT) {
         true
     } else if sequence_named(e, sequence, CLOSE_TEXT) {
@@ -570,7 +588,7 @@ pub fn fn_0047ac70(e: &mut Engine, reference: u32, sequence: u32) {
     let activator = e.call(GET_OPEN_CLOSE_ACTIVATE_REF, &args![list]).u32();
     if activator != 0 {
         let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
-        let form = bgs_open_close_form_get_as_open_close_form(e, base);
+        let form = e.inline_helper().call(0x0047_a3a0, &args![base]).u32();
         if form != 0 {
             let slot = if opened { 0 } else { 4 };
             e.vcall(form, slot, &args![reference, activator]);
@@ -579,7 +597,10 @@ pub fn fn_0047ac70(e: &mut Engine, reference: u32, sequence: u32) {
         e.call(SET_OPEN_CLOSE_ACTIVATE_REF, &args![list, 0u32]);
         if opened && activator == e.mem.u32(PLAYER) && form != 0 && e.vcall(form, 0x8, &[]).bool() {
             let player = e.mem.u32(PLAYER);
-            fn_0047aaf0(e, Ptr::new(player), 0);
+            e.call(
+                0x0047_aaf0,
+                &engine_core::args![Ptr::<()>::new(player), 0u8],
+            );
         }
     }
     if setting_on(e, SETTING_011D7188) && base_form_type(e, reference) == DOOR_FORM_TYPE {
@@ -630,7 +651,9 @@ pub fn bgs_open_close_form_set_open_state(
     if !bgs_open_close_form_is_open_close_form(e, base) {
         return 0;
     }
-    if e.call(USE_TASK_QUEUE, &[]).bool() && fn_0047b200(e) != reference {
+    if e.call(USE_TASK_QUEUE, &[]).bool()
+        && e.inline_helper().call(0x0047_b200, &[]).u32() != reference
+    {
         let queue = e.call(TASK_QUEUE, &[]).u32();
         e.call(
             QUEUE_SET_OPEN_STATE,
@@ -643,9 +666,9 @@ pub fn bgs_open_close_form_set_open_state(
     let manager = controller_manager(e, reference);
     let mut done = 0u8;
     if manager != 0 {
-        let name = fn_0047a500(e);
+        let name = e.call(0x0047_a500, &[]).u32();
         let open_sequence = fn_0047a520(e, Ptr::new(manager), name);
-        let name = fn_0047a510(e);
+        let name = e.call(0x0047_a510, &[]).u32();
         let close_sequence = fn_0047a520(e, Ptr::new(manager), name);
         if open_sequence != 0 && close_sequence != 0 {
             let (target, other) = if open != 0 {
@@ -653,13 +676,16 @@ pub fn bgs_open_close_form_set_open_state(
             } else {
                 (close_sequence, open_sequence)
             };
-            let manager = Ptr::new(manager);
+            let manager: Ptr = Ptr::new(manager);
             e.call(0x0047_aa40, &args![manager, 1u8]);
             if immediate != 0 {
                 let list = e.call(EXTRA_DATA_LIST, &args![reference]).u32();
                 e.call(SET_RAG_DOLL_DATA, &args![list, 0u32]);
                 e.call(0x0047_b220, &args![manager, target, 0.0f32]);
-                fn_0047aab0(e, manager, other, 0, 0, 1.0, 0.0, 0);
+                e.call(
+                    0x0047_aab0,
+                    &engine_core::args![manager, other, 0u8, 0u8, 1.0f32, 0.0f32, 0u32],
+                );
                 restart_sequence(e, reference, other);
                 e.call(0x0047_b220, &args![manager, other, 0.0f32]);
                 let holder = e.call(SEQUENCE_NAME, &args![target]).u32();
@@ -669,7 +695,10 @@ pub fn bgs_open_close_form_set_open_state(
                 e.call(HAVOK_RESET_SIM, &args![node, 1u32]);
             } else {
                 e.call(0x0047_b220, &args![manager, other, 0.0f32]);
-                fn_0047aab0(e, manager, target, 0, 0, 1.0, 0.0, 0);
+                e.call(
+                    0x0047_aab0,
+                    &engine_core::args![manager, target, 0u8, 0u8, 1.0f32, 0.0f32, 0u32],
+                );
                 restart_sequence(e, reference, target);
             }
             done = 1;
@@ -714,7 +743,7 @@ pub fn bgs_open_close_form_get_open_state(e: &mut Engine, reference: u32) -> u32
         return 0;
     }
     let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
-    if !bgs_open_close_form_is_open_close_form(e, base) {
+    if !e.inline_helper().call(0x0047_a490, &args![base]).bool() {
         return 0;
     }
     let mut state = if e.call(TEST_ACTION, &args![reference, 4u32]).bool() {
@@ -724,10 +753,16 @@ pub fn bgs_open_close_form_get_open_state(e: &mut Engine, reference: u32) -> u32
     };
     let manager = controller_manager(e, reference);
     if manager != 0 {
-        let name = fn_0047a500(e);
-        let open = fn_0047a520(e, Ptr::new(manager), name);
-        let name = fn_0047a510(e);
-        let close = fn_0047a520(e, Ptr::new(manager), name);
+        let name = e.call(0x0047_a500, &[]).u32();
+        let open = e
+            .inline_helper()
+            .call(0x0047_a520, &args![manager, name])
+            .u32();
+        let name = e.call(0x0047_a510, &[]).u32();
+        let close = e
+            .inline_helper()
+            .call(0x0047_a520, &args![manager, name])
+            .u32();
         if open != 0 && close != 0 {
             if e.call(SEQUENCE_STATE, &args![open]).u32() == 1 {
                 state = 2;

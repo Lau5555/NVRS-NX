@@ -50,21 +50,10 @@ const SLOT_POSITION: u32 = 0x1f4;
 /// `bhkRigidBody`'s slot the box body is flagged through, with 1.
 const SLOT_BODY_FLAG: u32 = 0xe4;
 const BODY_FLAG: u32 = 1;
-/// Whether the base object is a water type whose body is the cell's box (`thiscall(form)`, `AL`).
-const BASE_IS_CELL_WATER: u32 = 0x0045_2440;
 /// `bhkBoxShape`'s constructor (`thiscall(this, half extents, radius)`) and its size.
-const BOX_SHAPE_NEW: u32 = 0x00c9_ddb0;
 const BOX_SHAPE_SIZE: u32 = 0x30;
-/// The shape's material (`thiscall(this)`) and its size.
-const MATERIAL_NEW: u32 = 0x0056_d5f0;
 const MATERIAL_SIZE: u32 = 0x10;
-/// The shape wrapper the body gets (`thiscall(this, shape, material)`) and its size.
-const SHAPE_WRAPPER_NEW: u32 = 0x00c9_d990;
 const SHAPE_WRAPPER_SIZE: u32 = 0x1c;
-/// `bhkRigidBodyCinfo`: its constructor and destructor (`thiscall(this)`), its collision filter
-/// info (+0) and shape (+4), and its motion type 5.
-const CINFO_NEW: u32 = 0x00c8_f510;
-const CINFO_DROP: u32 = 0x0056_d730;
 const CINFO_FILTER_INFO: u32 = 0;
 const CINFO_SHAPE: u32 = 4;
 const MOTION_FIXED: u32 = 5;
@@ -75,7 +64,6 @@ const WATER_FILTER_INFO: u32 = 0x0005_0000 | 0xb;
 const QUATERNION_NEW: u32 = 0x0062_40d0;
 const QUATERNION_FROM_NODE: u32 = 0x0056_1500;
 /// The cell's water height (`thiscall(cell)`, `ST0`).
-const CELL_WATER_HEIGHT: u32 = 0x0054_71e0;
 /// The box's half extents: 2048 across (`01018bfc`) and 500 high (`01013d84`), both in `.rdata`,
 /// so the `FLD`/`FSTP dword` that pushes each passes it unchanged; the radius (`011b153c`, in
 /// `.data`, 0.05 in the exe), which the same pair quiets when it is a signalling NaN.
@@ -90,22 +78,14 @@ const HALF_CELL: i32 = 1 << (CELL_SHIFT - 1);
 /// The sizes of the body and of its collision object.
 const BODY_SIZE: u32 = 0x1c;
 const COLLISION_SIZE: u32 = 0x14;
-/// The name of the `BSXFlags` extra data (`cdecl()`), `BSXFlags`'s constructor (`thiscall(this)`,
-/// size 0x10), the node's extra data added (`thiscall(node, extra)`) and the flags' bit set
-/// (`thiscall(this, bit, on)`).
-const BSX_FLAGS_NAME: u32 = 0x0044_8a80;
 const BSX_FLAGS_NEW: u32 = 0x00c4_2f70;
 const BSX_FLAGS_SIZE: u32 = 0x10;
 const NODE_ADD_EXTRA_DATA: u32 = 0x00a5_bca0;
-const BSX_FLAGS_SET: u32 = 0x0051_9230;
 const BSX_FLAG_HAVOK: u32 = 2;
 const BSX_FLAG_ON: u32 = 1;
 /// The collision object's body set (`thiscall(collision, body)`) and the body's node and its owner
 /// set (`thiscall(body, node, 0)`).
 const COLLISION_SET_BODY: u32 = 0x00c6_b980;
-const BODY_SET_NODE: u32 = 0x00c8_5c10;
-/// The 3D root's collision object (`cdecl(node)`).
-const NODE_COLLISION: u32 = 0x004a_8b00;
 /// The shape kind (`0043b230`'s answer) the exe makes no body for.
 const SHAPE_KIND_SKIPPED: u32 = 0x1b;
 /// The log (`cdecl(format, ...)`) and its two messages ("No collision object for placeable water
@@ -168,7 +148,12 @@ fn cinfo_for(e: &mut Engine, cinfo: u32, shape: u32) {
         havok_members::havok_allocate(e, MATERIAL_SIZE)
     );
     let material = if raw != 0 {
-        e.call(MATERIAL_NEW, &args![raw]).u32()
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_d5f0,
+            crate::cell_refs::operations::tesobjectrefr_construct(e, crate::word_as(raw))
+        )
+        .addr()
     } else {
         0
     };
@@ -178,12 +163,25 @@ fn cinfo_for(e: &mut Engine, cinfo: u32, shape: u32) {
         havok_members::havok_allocate(e, SHAPE_WRAPPER_SIZE)
     );
     let wrapper = if raw != 0 {
-        e.call(SHAPE_WRAPPER_NEW, &args![raw, shape, material])
-            .u32()
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00c9_d990,
+            crate::havok::bv_shape::construct(
+                e,
+                crate::word_as(raw),
+                crate::word_as(shape),
+                crate::word_as(material)
+            )
+        )
+        .addr()
     } else {
         0
     };
-    e.call(CINFO_NEW, &args![cinfo]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c8_f510,
+        crate::havok::components::bhk_rigid_body_cinfo_construct(e, crate::word_as(cinfo))
+    );
     e.mem.set_u32(cinfo + CINFO_SHAPE, wrapper);
     typed_call!(
         FAMILY,
@@ -238,7 +236,11 @@ fn water_body(e: &mut Engine, me: u32, cinfo: u32, position: u32, rotation: u32)
     } else {
         0
     };
-    let name = e.call(BSX_FLAGS_NAME, &args![]).u32();
+    let name = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0044_8a80,
+        crate::cell_refs::fields::modelloader_read_addon_node_name(e)
+    );
     let node = slot_3d(e, me);
     let mut flags = typed_call!(
         scene::FAMILY,
@@ -260,10 +262,19 @@ fn water_body(e: &mut Engine, me: u32, cinfo: u32, position: u32, rotation: u32)
         let node = slot_3d(e, me);
         e.call(NODE_ADD_EXTRA_DATA, &args![node, flags]);
     }
-    e.call(BSX_FLAGS_SET, &args![flags, BSX_FLAG_HAVOK, BSX_FLAG_ON]);
+    typed_call!(crate::forms::FAMILY, 0x0051_9230, crate::forms::operations::clear_2(e, crate::word_as(flags), crate::word_as(BSX_FLAG_HAVOK), crate::word_as(BSX_FLAG_ON)); words flags, BSX_FLAG_HAVOK, BSX_FLAG_ON);
     e.call(COLLISION_SET_BODY, &args![collision, body]);
     let node = slot_3d(e, me);
-    e.call(BODY_SET_NODE, &args![body, node, 0u32]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c8_5c10,
+        crate::havok::world_object::set_av_object(
+            e,
+            crate::word_as(body),
+            crate::word_as(node),
+            0u32
+        )
+    );
     body
 }
 
@@ -292,8 +303,17 @@ fn cell_box(e: &mut Engine, ebp: u32, me: u32, world: u32) {
     );
     let box_shape = if raw != 0 {
         let radius = x87_quiet(e.global::<f32>(BOX_RADIUS));
-        e.call(BOX_SHAPE_NEW, &args![raw, extents_vector, radius])
-            .u32()
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00c9_ddb0,
+            crate::havok::inertia_vectors::hkp_box_shape_construct(
+                e,
+                crate::word_as(raw),
+                crate::word_as(extents_vector),
+                radius
+            )
+        )
+        .addr()
     } else {
         0
     };
@@ -327,7 +347,7 @@ fn cell_box(e: &mut Engine, ebp: u32, me: u32, world: u32) {
     let y = cell_y.wrapping_shl(CELL_SHIFT).wrapping_add(HALF_CELL);
     e.mem.set_f32(position + 4, to_float(f64::from(y)));
     let cell = parent_cell(e, me);
-    let water_height = e.call(CELL_WATER_HEIGHT, &args![cell]).f64();
+    let water_height = typed_call!(crate::cell_refs::FAMILY, 0x0054_71e0, crate::cell_refs::reference_updates::tes_object_cell_get_water_height(e, crate::word_as(cell)); registers cell).f64();
     let z = x87_sub(water_height, e.global::<f64>(WATER_DEPTH));
     e.mem.set_u32(position + 8, x87_store32(z));
     havok_vector(e, position_vector, position);
@@ -338,7 +358,11 @@ fn cell_box(e: &mut Engine, ebp: u32, me: u32, world: u32) {
         0x0056_d2c0,
         havok_members::world_add(e, Ptr::new(world), Ptr::new(body))
     );
-    e.call(CINFO_DROP, &args![cinfo]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_d730,
+        crate::cell_refs::operations::tesobjectrefr_invoke(e, crate::word_as(cinfo))
+    );
 }
 
 /// The body around the shape of the reference's own collision object, at the 3D root's local
@@ -346,7 +370,11 @@ fn cell_box(e: &mut Engine, ebp: u32, me: u32, world: u32) {
 /// logged with the form id), nor for a shape of kind 0x1b.
 fn own_shape(e: &mut Engine, ebp: u32, me: u32, world: u32) {
     let node = slot_3d(e, me);
-    let collision = e.call(NODE_COLLISION, &args![node]).u32();
+    let collision = typed_call!(
+        crate::forms::FAMILY,
+        0x004a_8b00,
+        crate::forms::methods::query_pointer_getter(e, crate::word_as(node))
+    );
     if collision == 0 {
         let id = form_id(e, me);
         e.call(LOG, &args![NO_COLLISION, id]);
@@ -400,7 +428,11 @@ fn own_shape(e: &mut Engine, ebp: u32, me: u32, world: u32) {
         0x0056_d2c0,
         havok_members::world_add(e, Ptr::new(world), Ptr::new(body))
     );
-    e.call(CINFO_DROP, &args![cinfo]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_d730,
+        crate::cell_refs::operations::tesobjectrefr_invoke(e, crate::word_as(cinfo))
+    );
 }
 
 // Typed from 0056c8f0
@@ -425,7 +457,7 @@ pub fn init_havok_for_placeable_water(e: &mut Engine, this: u32) {
     let base = base_form(e, this);
     e.with_stack(FRAME + FRAME_ALIGN, |e, frame| {
         let ebp = (frame.addr() + FRAME + FRAME_ALIGN - 1) & !(FRAME_ALIGN - 1);
-        if e.call(BASE_IS_CELL_WATER, &args![base]).bool() {
+        if super::base_is_cell_water(e, base) {
             cell_box(e, ebp, this, world);
         } else {
             own_shape(e, ebp, this, world);

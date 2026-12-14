@@ -40,12 +40,8 @@ use engine_core::{args, entry, typed_call, AbiFn, Engine, Ret};
 
 /// The security cookie (`011c16bc`).
 const SECURITY_COOKIE: u32 = 0x011c_16bc;
-/// `__security_check_cookie` (`00ec408c`, fastcall: the value in `ECX`, one word here).
-const SECURITY_CHECK_COOKIE: u32 = 0x00ec_408c;
 /// `__except_handler4` (`00ecc8e0`), the handler `__SEH_prolog4` registers.
 const EXCEPT_HANDLER4: u32 = 0x00ec_c8e0;
-/// The `RtlUnwind` thunk (`00ee8210`, stdcall: frame, target address, record, value).
-const RTL_UNWIND: u32 = 0x00ee_8210;
 /// The addresses `__global_unwind2` (`00edf4f0`) and `_EH4_GlobalUnwind` (`00ed8773`) give
 /// `RtlUnwind` to come back to (the instruction after each call).
 const GLOBAL_UNWIND2_TARGET: u32 = 0x00ed_f4f0;
@@ -67,7 +63,6 @@ const EH3_CACHE: u32 = 0x0127_0740;
 /// `_CxxThrowException` (`00ec7894`, stdcall: object, throw information) and `__non_rtti_object`'s
 /// throw information (`0117fc10`).
 const NON_RTTI_TEXT: u32 = 0x010f_1ee4;
-const CXX_THROW_EXCEPTION: u32 = 0x00ec_7894;
 const NON_RTTI_THROW_INFO: u32 = 0x0117_fc10;
 /// Whether the processor takes `MXCSR`'s denormals-are-zero bit (`011c2538`) and the one
 /// `MXCSR` value the engine models.
@@ -330,9 +325,16 @@ pub fn eh4_transfer_to_handler(e: &mut Engine, handler: u32, frame: u32) -> u32 
 /// `_EH4_GlobalUnwind` (LIBCMT/exsup4.asm; `ECX` the registration node): `RtlUnwind(node,
 /// 00ed8773, 0, 0)`, the instruction after the call as the target.
 pub fn eh4_global_unwind(e: &mut Engine, node: u32) {
-    e.call(
-        RTL_UNWIND,
-        &args![node, EH4_GLOBAL_UNWIND_TARGET, 0u32, 0u32],
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ee_8210,
+        crate::dispatch::forward::forward_82(
+            e,
+            crate::word_as(node),
+            crate::word_as(EH4_GLOBAL_UNWIND_TARGET),
+            engine_core::Ptr::new(0),
+            engine_core::Ptr::new(0)
+        )
     );
 }
 
@@ -394,7 +396,11 @@ pub fn local_unwind4_handler(
         return 1;
     }
     let cookie = e.mem.u32(node.wrapping_add(8)) ^ node;
-    e.call(SECURITY_CHECK_COOKIE, &args![cookie]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_408c,
+        crate::dispatch::methods::security_check_cookie(e, crate::word_as(cookie))
+    );
     let frame = e.mem.u32(node.wrapping_add(0x18));
     let cookie_at = e.mem.u32(node.wrapping_add(0x14));
     let interrupted = e.mem.u32(node.wrapping_add(0x10));
@@ -432,12 +438,20 @@ fn check_scope_cookies(e: &mut Engine, table: u32, frame: u32) {
     if gs != TOP_LEVEL4 {
         let value = e.mem.u32(table.wrapping_add(4)).wrapping_add(frame)
             ^ e.mem.u32(gs.wrapping_add(frame));
-        e.call(SECURITY_CHECK_COOKIE, &args![value]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_408c,
+            crate::dispatch::methods::security_check_cookie(e, crate::word_as(value))
+        );
     }
     let eh = e.mem.u32(table.wrapping_add(8));
     let value =
         e.mem.u32(table.wrapping_add(0xc)).wrapping_add(frame) ^ e.mem.u32(eh.wrapping_add(frame));
-    e.call(SECURITY_CHECK_COOKIE, &args![value]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_408c,
+        crate::dispatch::methods::security_check_cookie(e, crate::word_as(value))
+    );
 }
 
 // Typed from 00ecc8e0
@@ -563,7 +577,17 @@ fn run_handler4(
 /// `__global_unwind2` (LIBCMT/exsup.asm; cdecl: the frame): `RtlUnwind(frame, 00edf4f0, 0, 0)`,
 /// the instruction after the call as the target.
 pub fn global_unwind2(e: &mut Engine, frame: u32) {
-    e.call(RTL_UNWIND, &args![frame, GLOBAL_UNWIND2_TARGET, 0u32, 0u32]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ee_8210,
+        crate::dispatch::forward::forward_82(
+            e,
+            crate::word_as(frame),
+            crate::word_as(GLOBAL_UNWIND2_TARGET),
+            engine_core::Ptr::new(0),
+            engine_core::Ptr::new(0)
+        )
+    );
 }
 
 // Typed from 00edf53d
@@ -611,7 +635,11 @@ pub fn local_unwind2_handler(
         return 1;
     }
     let cookie = e.mem.u32(interrupted.wrapping_sub(4)) ^ interrupted;
-    e.call(SECURITY_CHECK_COOKIE, &args![cookie]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_408c,
+        crate::dispatch::methods::security_check_cookie(e, crate::word_as(cookie))
+    );
     let frame = e.mem.u32(interrupted.wrapping_add(0x10));
     let unwound = e.mem.u32(interrupted.wrapping_add(0x24));
     let stop = e.mem.u32(interrupted.wrapping_add(0x28));
@@ -1043,7 +1071,15 @@ pub fn rt_dyn_cast_except(e: &mut Engine, ebp: u32) -> u32 {
     pop(e, &mut r);
     push(e, &mut r, NON_RTTI_THROW_INFO);
     push(e, &mut r, object);
-    e.call(CXX_THROW_EXCEPTION, &args![object, NON_RTTI_THROW_INFO]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_7894,
+        crate::dispatch::runtime_objects::cxx_throw_exception(
+            e,
+            crate::word_as(object),
+            crate::word_as(NON_RTTI_THROW_INFO)
+        )
+    );
     panic!("00ec44b5: _CxxThrowException returned");
 }
 

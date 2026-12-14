@@ -194,7 +194,7 @@ pub fn fn_004a3d40(
     this: Ptr<HkpShapeRayCastCollectorOutput>,
 ) -> Ptr<HkpShapeRayCastCollectorOutput> {
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, this));
-    fn_004a3d60(e, this);
+    e.call(0x004a_3d60, &engine_core::args![this]);
     this
 }
 
@@ -210,8 +210,11 @@ pub fn fn_004a3d80(e: &mut Engine, this: Ptr<HkpShapeRayCastOutput>) {
 /// `hkpShapeRayCastOutput` constructor: the collector output's
 /// constructor, then `fn_004a3d80`. Returns `this`.
 pub fn fn_004a3d20(e: &mut Engine, this: Ptr<HkpShapeRayCastOutput>) -> Ptr<HkpShapeRayCastOutput> {
-    fn_004a3d40(e, this.at(HkpShapeRayCastOutput::collector_output));
-    fn_004a3d80(e, this);
+    e.call(
+        0x004a_3d40,
+        &engine_core::args![this.at(HkpShapeRayCastOutput::collector_output)],
+    );
+    e.call(0x004a_3d80, &engine_core::args![this]);
     this
 }
 
@@ -219,7 +222,10 @@ pub fn fn_004a3d20(e: &mut Engine, this: Ptr<HkpShapeRayCastOutput>) -> Ptr<HkpS
 /// `hkpWorldRayCastOutput` constructor: the shape output's constructor and
 /// a null `m_rootCollidable`. Returns `this`.
 pub fn fn_004a3d00(e: &mut Engine, this: Ptr<HkpWorldRayCastOutput>) -> Ptr<HkpWorldRayCastOutput> {
-    fn_004a3d20(e, this.at(HkpWorldRayCastOutput::shape_output));
+    e.call(
+        0x004a_3d20,
+        &engine_core::args![this.at(HkpWorldRayCastOutput::shape_output)],
+    );
     e.set(this, HkpWorldRayCastOutput::m_rootCollidable, Ptr::NULL);
     this
 }
@@ -246,8 +252,14 @@ pub fn fn_004a3cc0(e: &mut Engine, this: Ptr<HkpWorldRayCastInput>) -> Ptr<HkpWo
 /// `hkLength` and clears the cache, both collectors and `bPickFailed`.
 /// Returns `this`.
 pub fn fn_004a3c20(e: &mut Engine, this: Ptr<BhkPickData>) -> Ptr<BhkPickData> {
-    fn_004a3cc0(e, this.at(BhkPickData::input));
-    fn_004a3d00(e, this.at(BhkPickData::output));
+    e.call(
+        0x004a_3cc0,
+        &engine_core::args![this.at(BhkPickData::input)],
+    );
+    e.call(
+        0x004a_3d00,
+        &engine_core::args![this.at(BhkPickData::output)],
+    );
     let default_length = e.call(DEFAULT_LENGTH_VECTOR, &args![]).ptr::<()>();
     let length = this.at(BhkPickData::hkLength).cast();
     fn_004a3c90(e, length, default_length);
@@ -297,7 +309,10 @@ pub fn fn_004a3da0(e: &mut Engine, this: Ptr, input: Ptr) {
 // Translated from 004a3f90 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `bhkPickData`: copies the vector at `vector` to `hkLength`.
 pub fn fn_004a3f90(e: &mut Engine, this: Ptr<BhkPickData>, vector: Ptr) {
-    fn_004a3f10(e, this.at(BhkPickData::hkLength).cast(), vector);
+    e.call(
+        0x004a_3f10,
+        &engine_core::args![this.at(BhkPickData::hkLength).cast::<()>(), vector],
+    );
 }
 
 // Translated from 004a3f40 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -305,9 +320,9 @@ pub fn fn_004a3f90(e: &mut Engine, this: Ptr<BhkPickData>, vector: Ptr) {
 /// and copies the vector at `to` into `m_to`.
 pub fn fn_004a3f40(e: &mut Engine, this: Ptr<BhkPickData>, to: Ptr) {
     let default_length = e.call(DEFAULT_LENGTH_VECTOR, &args![]).ptr::<()>();
-    fn_004a3f90(e, this, default_length);
+    e.call(0x004a_3f90, &engine_core::args![this, default_length]);
     let m_to = this.at(BhkPickData::input).at(HkpWorldRayCastInput::m_to);
-    fn_004a3f10(e, m_to.cast(), to);
+    e.call(0x004a_3f10, &engine_core::args![m_to.cast::<()>(), to]);
 }
 
 // Translated from 004a3eb0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -317,7 +332,7 @@ pub fn fn_004a3eb0(e: &mut Engine, this: Ptr<BhkPickData>, input: Ptr) {
     e.with_stack(16, |e, temp| {
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, temp));
         let converted = fn_004a3e00(e, temp, input);
-        fn_004a3f40(e, this, converted);
+        e.call(0x004a_3f40, &engine_core::args![this, converted]);
     });
 }
 
@@ -441,7 +456,10 @@ pub fn fn_004a4340(e: &mut Engine, this: Ptr<BGSDecalManager>) {
             e.call(OCCLUSION_QUERY_RELEASE, &args![query, zero_word, 1u32]);
             let query = e.mem.u32(decal + 0x1c);
             if query != 0 {
-                fn_004a4410(e, Ptr::new(query), 1);
+                e.call(
+                    0x004a_4410,
+                    &engine_core::args![Ptr::<()>::new(query), 1u32],
+                );
             }
             e.mem.set_u32(decal + 0x1c, 0);
         }
@@ -471,7 +489,9 @@ pub fn fn_004a4080(e: &mut Engine, this: Ptr, mask: u32) -> bool {
 /// `fn_004a4080(instance, 1)`.
 pub fn fn_004a4040(e: &mut Engine) -> bool {
     let instance = e.global::<Ptr>(INTERFACE_MANAGER_INSTANCE);
-    !instance.is_null() && fn_004a4080(e, instance, 1)
+    !instance.is_null()
+        && e.call(0x004a_4080, &engine_core::args![instance, 1u32])
+            .bool()
 }
 
 // ---------------------------------------------------------------------
@@ -510,7 +530,8 @@ pub fn fn_004a4120(e: &mut Engine, this: Ptr) -> bool {
 // Translated from 004a4100 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `fn_004a4120` on the sub-object at +0x54.
 pub fn fn_004a4100(e: &mut Engine, this: Ptr) -> bool {
-    fn_004a4120(e, sub_object(this))
+    e.call(0x004a_4120, &engine_core::args![sub_object(this)])
+        .bool()
 }
 
 // Translated from 004a4160 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -522,7 +543,8 @@ pub fn fn_004a4160(e: &mut Engine, this: Ptr) -> bool {
 // Translated from 004a4140 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `fn_004a4160` on the sub-object at +0x54.
 pub fn fn_004a4140(e: &mut Engine, this: Ptr) -> bool {
-    fn_004a4160(e, sub_object(this))
+    e.call(0x004a_4160, &engine_core::args![sub_object(this)])
+        .bool()
 }
 
 // Translated from 004a41a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -534,7 +556,8 @@ pub fn fn_004a41a0(e: &mut Engine, this: Ptr) -> bool {
 // Translated from 004a4180 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `fn_004a41a0` on the sub-object at +0x54.
 pub fn fn_004a4180(e: &mut Engine, this: Ptr) -> bool {
-    fn_004a41a0(e, sub_object(this))
+    e.call(0x004a_41a0, &engine_core::args![sub_object(this)])
+        .bool()
 }
 
 // Translated from 004a41c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -553,7 +576,8 @@ pub fn fn_004a4200(e: &mut Engine, this: Ptr) -> u16 {
 // Translated from 004a41e0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `fn_004a4200` on the sub-object at +0x54.
 pub fn fn_004a41e0(e: &mut Engine, this: Ptr) -> u16 {
-    fn_004a4200(e, sub_object(this))
+    e.call(0x004a_4200, &engine_core::args![sub_object(this)])
+        .u16()
 }
 
 // Translated from 004a4220 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -583,7 +607,7 @@ pub fn fn_004a4260(e: &mut Engine, this: Ptr) -> f32 {
 /// `fn_004a4260` on the object `0x00476c00` returns.
 pub fn fn_004a4240(e: &mut Engine) -> f32 {
     let owner = e.call(ELAPSED_TIME_OWNER, &args![]).ptr::<()>();
-    fn_004a4260(e, owner)
+    e.call(0x004a_4260, &engine_core::args![owner]).f32()
 }
 
 /// This unit's translated functions, by exe address.

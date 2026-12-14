@@ -144,41 +144,47 @@ pub fn ai_linear_task_thread_manager_create_threads(
             .call(SETTING_VALUE, &args![FIRST_THREAD_PROCESSOR_SETTING])
             .u32();
         let processor = e.mem.u32(processor);
-        ai_linear_task_thread_manager_add_thread(
-            e,
-            this,
-            0,
-            processor,
-            FIRST_THREAD_TASK,
-            Ptr::new(FIRST_THREAD_NAME),
-            THREAD_STACK_SIZE,
+        e.inline_helper().call(
+            0x008c_74d0,
+            &engine_core::args![
+                this,
+                0u32,
+                processor,
+                FIRST_THREAD_TASK,
+                FIRST_THREAD_NAME,
+                THREAD_STACK_SIZE
+            ],
         );
         let processor = e
             .call(SETTING_VALUE, &args![SECOND_THREAD_PROCESSOR_SETTING])
             .u32();
         let processor = e.mem.u32(processor);
-        ai_linear_task_thread_manager_add_thread(
-            e,
-            this,
-            1,
-            processor,
-            SECOND_THREAD_TASK,
-            Ptr::new(SECOND_THREAD_NAME),
-            THREAD_STACK_SIZE,
+        e.inline_helper().call(
+            0x008c_74d0,
+            &engine_core::args![
+                this,
+                1u32,
+                processor,
+                SECOND_THREAD_TASK,
+                SECOND_THREAD_NAME,
+                THREAD_STACK_SIZE
+            ],
         );
     } else {
         let processor = e
             .call(SETTING_VALUE, &args![FIRST_THREAD_PROCESSOR_SETTING])
             .u32();
         let processor = e.mem.u32(processor);
-        ai_linear_task_thread_manager_add_thread(
-            e,
-            this,
-            0,
-            processor,
-            SINGLE_THREAD_TASK,
-            Ptr::new(SINGLE_THREAD_NAME),
-            THREAD_STACK_SIZE,
+        e.inline_helper().call(
+            0x008c_74d0,
+            &engine_core::args![
+                this,
+                0u32,
+                processor,
+                SINGLE_THREAD_TASK,
+                SINGLE_THREAD_NAME,
+                THREAD_STACK_SIZE
+            ],
         );
     }
     let first = e.mem.u32(this.addr());
@@ -196,10 +202,11 @@ pub fn fn_008c73a0(e: &mut Engine, this: Ptr<AILinearTaskThreadManager>) {
         if e.mem.u32(slot) == 0 {
             continue;
         }
-        let thread = Ptr::new(e.mem.u32(slot));
-        fn_008c74b0(e, thread);
-        let thread = Ptr::new(e.mem.u32(slot));
-        fn_008c7490(e, thread);
+        let thread: Ptr = Ptr::new(e.mem.u32(slot));
+        e.inline_helper()
+            .call(0x008c_74b0, &engine_core::args![thread]);
+        let thread: Ptr = Ptr::new(e.mem.u32(slot));
+        e.call(0x008c_7490, &engine_core::args![thread]);
         let thread = e.mem.u32(slot);
         if thread != 0 {
             e.vcall(thread, 0x00, &args![1u32]);
@@ -256,10 +263,14 @@ pub fn ai_linear_task_thread_manager_add_thread(
         return;
     }
     let block = e.call(OPERATOR_NEW, &args![0x78u32]).u32();
-    let thread = if block == 0 {
+    let thread: Ptr = if block == 0 {
         Ptr::NULL
     } else {
-        ai_linear_task_thread_construct(e, Ptr::new(block), task)
+        e.call(
+            0x008c_7630,
+            &engine_core::args![Ptr::<()>::new(block), task],
+        )
+        .ptr()
     };
     e.mem.set_u32(slot, thread.addr());
     let thread = e.mem.u32(slot);
@@ -290,7 +301,7 @@ pub fn ai_linear_task_thread_construct(
     this: Ptr<AILinearTaskThread>,
     task: u32,
 ) -> Ptr<AILinearTaskThread> {
-    fn_008c76a0(e, this.cast());
+    e.call(0x008c_76a0, &engine_core::args![this.cast::<()>()]);
     e.set(
         this,
         AILinearTaskThread::vfptr,

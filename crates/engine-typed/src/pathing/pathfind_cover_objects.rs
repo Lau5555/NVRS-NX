@@ -17,14 +17,10 @@ const PATHING_COVER_LOCATION_VTABLE: u32 = 0x0106_cbc0;
 const ZERO_VECTOR: u32 = 0x011f_426c;
 /// `float` `FLT_MAX`: `006d32e0` stores its negation as the time stamp.
 const FLOAT_MAXIMUM: u32 = 0x0106_cb30;
-/// `ECX` = time stamp, stack (value): stores the value (`CombatTimeStamp` constructor).
-const TIME_STAMP_CONSTRUCT: u32 = 0x0043_5de0;
 /// `ECX` = array: constructs the `BSSimpleArray<PathingCoverLocation>`.
 const COVER_LOCATION_ARRAY_CONSTRUCT: u32 = 0x006d_ae60;
 /// `PathingLocation`'s constructor.
 const LOCATION_CONSTRUCT: u32 = 0x006d_cbb0;
-/// `PathingLocation`'s destructor.
-const LOCATION_DESTRUCT: u32 = 0x004f_f7e0;
 /// `PathingLocation`'s constructor from a point, navmesh info and triangle.
 const LOCATION_CONSTRUCT_FROM_MESH_POINT: u32 = 0x006d_d010;
 /// `cdecl (block)`: frees a block from the allocator.
@@ -48,7 +44,11 @@ const REFERENCE_ADD: u32 = 0x0040_f6e0;
 // Typed from 006d32c0
 /// `PathingCoverLocation` destructor: destroys the `PathingLocation` base.
 pub fn cover_location_destruct(e: &mut Engine, this: Ptr<PathingCoverLocation>) {
-    e.call(LOCATION_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(e, crate::word_as(this))
+    );
 }
 
 // Typed from 006d3200
@@ -85,7 +85,15 @@ pub fn combat_cover_search_info_new(e: &mut Engine, this: Ptr) -> Ptr {
     }
     e.mem.set_f32(this.addr() + 0x18, 0.0);
     let maximum = e.global::<f32>(FLOAT_MAXIMUM);
-    e.call(TIME_STAMP_CONSTRUCT, &args![this.addr() + 0x1c, -maximum]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_5de0,
+        crate::cell_refs::methods::extradataobjects_construct(
+            e,
+            crate::word_as(this.addr() + 0x1c),
+            crate::word_as(-maximum)
+        )
+    );
     e.call(COVER_LOCATION_ARRAY_CONSTRUCT, &args![this.addr() + 0x20]);
     e.mem.set_u32(this.addr() + 0x30, 0);
     e.mem.set_u32(this.addr() + 0x34, 0);

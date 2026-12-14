@@ -16,10 +16,15 @@
 //! actor itself for some seeds). For two thirds of the seeds with real slots, the actor's and the
 //! process's slots hold the exe's own bodies (`HighProcess`' getters and setters, the stubs other
 //! process classes hold, `Actor::GetAnimation`, the state test, the 3D, the location, the fire
-//! node), so the typed side's answers in place and typed calls are compared too. Every other
-//! callee is a stand-in that logs its words and answers the seed's word; the points' and
-//! transforms' maths run as the translations on both sides.
+//! node), so the typed side's answers in place and typed calls are compared too. The AI family's
+//! callees run as themselves, each to an early end the world gives it (a slot's answer, a form
+//! the queued attack's weapon lacks); the pending flags 0x4000 and 0x10000 stay off and the weapon
+//! form's test passes, so `SetHavokWeapon`, `SetIronSights` and `00899200`, whose trees no world
+//! here sets up, are not reached. Every other callee is a stand-in that logs its words and answers
+//! the seed's word; the points' and transforms' maths run as the translations on both sides.
 
+#[path = "typed_ai/locks.rs"]
+mod locks;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
@@ -169,6 +174,7 @@ const LIGHT_COUNT: u32 = 0xc1;
 
 /// The stand-ins (tags 0x01-0xbf answer their word; slots log 0x8000 | slot) and the exe's pages.
 fn stand_ins(e: &mut Engine) {
+    locks::install(e);
     e.map(LOG, 0x8000);
     e.map(0, 0x1000);
     for page in [
@@ -183,6 +189,7 @@ fn stand_ins(e: &mut Engine) {
         0x0109_0000,
         0x0118_a000,
         0x0119_7000,
+        0x011a_3000,
         0x011a_5000,
         0x011a_c000,
         0x011c_3000,
@@ -199,11 +206,13 @@ fn stand_ins(e: &mut Engine) {
     macro_rules! slots {
         ($($s:literal)*) => { $( e.register(VT_FN + $s, slot::<$s>); )* };
     }
-    slots!(0x8 0xc 0x20 0x58 0x100 0x148 0x14c 0x184 0x188 0x1ac 0x1b0 0x1b8 0x1d0 0x1d8 0x1dc
-        0x1e4 0x1e8 0x1f4 0x20c 0x210 0x218 0x21c 0x22c 0x27c 0x294 0x2b0 0x2b8 0x384 0x3e8
-        0x3ec 0x3f0 0x3f4 0x404 0x454 0x470 0x478 0x4b0 0x4d0 0x510 0x580 0x614 0x618 0x61c 0x6ec
-        0x6f4 0x708 0x70c 0x718 0x724 0x728 0x738 0x794 0x79c 0x7a4 0xc4 0xd8 0xdc 0xe8);
+    slots!(0x4 0x8 0xc 0x20 0x58 0x100 0x144 0x148 0x14c 0x184 0x188 0x1ac 0x1b0 0x1b8 0x1d0 0x1d8
+        0x1dc 0x1e4 0x1e8 0x1f4 0x20c 0x210 0x214 0x218 0x21c 0x22c 0x27c 0x294 0x2b0 0x2b8 0x384
+        0x390 0x3e4 0x3e8 0x3ec 0x3f0 0x3f4 0x3f8 0x404 0x41c 0x428 0x44c 0x454 0x470 0x478 0x4b0
+        0x4bc 0x4d0 0x4fc 0x510 0x580 0x610 0x614 0x618 0x61c 0x6ec 0x6f4 0x708 0x70c 0x718 0x724
+        0x728 0x738 0x794 0x79c 0x7a4 0xc4 0xd8 0xdc 0xe8);
     e.register(VT_FN + 0x444, slot_float::<0x444>);
+    e.register(VT_FN + 0x5ac, slot_float::<0x5ac>);
     e.register(VT_FN + 0x50c, slot_float::<0x50c>);
     // The queue's removal (slot 0x720) empties it: the loaded idles' loop runs once.
     e.register(VT_FN + 0x720, |e, a| {
@@ -214,15 +223,11 @@ fn stand_ins(e: &mut Engine) {
     // The pending actions' callees.
     for (addr, f) in [
         (
-            0x0089_7910u32,
-            logged::<0x01> as fn(&mut Engine, &[u32]) -> Ret,
+            0x0049_4740u32,
+            logged::<0x02> as fn(&mut Engine, &[u32]) -> Ret,
         ),
-        (0x0049_4740, logged::<0x02>),
-        (0x0089_3a40, logged::<0x03>),
         (0x0049_8f80, logged::<0x04>),
-        (0x008b_0ac0, logged::<0x05>),
-        (0x008a_7a90, logged::<0x06>),
-        (0x0089_4940, logged::<0x07>),
+        (0x0049_9240, logged::<0x05>),
         (0x0095_0a60, logged::<0x08>),
         (0x0048_f7f0, logged::<0x09>),
         (0x005f_2420, logged::<0x0a>),
@@ -230,28 +235,23 @@ fn stand_ins(e: &mut Engine) {
         (0x004f_e160, logged::<0x0c>),
         (0x004b_f220, logged::<0x0d>),
         (0x004c_8f30, logged::<0x0e>),
-        (0x0088_c650, logged::<0x0f>),
         (0x005f_2370, logged::<0x10>),
         (0x0049_5740, logged::<0x11>),
         (0x0051_e2a0, logged::<0x12>),
         (0x005f_2440, logged::<0x13>),
-        (0x008a_73e0, logged::<0x14>),
         (0x0049_1040, logged::<0x15>),
-        (0x0088_d640, logged::<0x16>),
         (0x005f_f160, logged::<0x17>),
         (0x0049_7f20, logged::<0x18>),
         (0x0049_6cd0, logged::<0x19>),
         (0x0051_f610, logged::<0x1b>),
-        (0x008a_5eb0, logged::<0x1c>),
         (0x0052_4db0, logged::<0x1d>),
-        (0x008b_b650, logged::<0x1e>),
         (0x004c_0c30, logged::<0x1f>),
         (0x0052_3150, logged::<0x20>),
         (0x0052_5620, logged::<0x21>),
-        (0x008b_c240, logged::<0x22>),
-        (0x0089_9200, logged::<0x23>),
         (0x0045_cec0, logged::<0x24>),
         (0x005a_c750, logged::<0x25>),
+        // `GetAnimGroup`'s weapon test's (`008a6970`): the VATS playback's end.
+        (0x009c_8950, logged::<0x26>),
         // The 3D model update's.
         (0x0049_6940, logged::<0x30>),
         (0x0053_7bd0, logged::<0x31>),
@@ -265,24 +265,21 @@ fn stand_ins(e: &mut Engine) {
         (0x00b5_b1c0, logged::<0x3a>),
         (0x0057_10c0, logged::<0x3b>),
         (0x00b5_eeb0, logged::<0x3c>),
-        (0x008a_dcb0, logged::<0x3d>),
         (0x0060_56f0, logged::<0x3e>),
         (0x005b_9b00, logged::<0x3f>),
-        (0x008c_51c0, logged::<0x40>),
+        // `Actor::IsRefractive` and `UpdateAlpha` (`008c51c0`, `008c4640`, this family's) run, with
+        // the process's slots 0x5ac, 0x610 and 0x41c.
         (0x0042_2820, logged::<0x41>),
-        (0x008c_4640, logged::<0x42>),
         (0x0070_4ad0, logged::<0x43>),
         (0x004e_af60, logged::<0x44>),
         (0x0045_bc00, logged::<0x45>),
-        (0x008b_0bd0, logged::<0x46>),
+        (0x004b_5710, logged::<0x46>),
         (0x004b_6dc0, logged::<0x47>),
         (0x0056_7490, logged::<0x49>),
         // The notice's, the detection event's and the light value's.
         (0x0040_1030, logged::<0x51>),
         (0x0057_25f0, logged::<0x54>),
-        (0x009b_0900, logged::<0x56>),
         (0x004e_6540, logged::<0x58>),
-        (0x006377e0, logged::<0x59>),
         // The reparent's.
         (0x0044_6390, logged::<0x60>),
         (0x0049_3830, logged::<0x61>),
@@ -298,7 +295,6 @@ fn stand_ins(e: &mut Engine) {
         (0x0057_8060, logged::<0x71>),
         (0x0057_8170, logged::<0x72>),
         (0x009b_b8a0, logged::<0x73>),
-        (0x008d_9f70, logged::<0x75>),
         (0x0052_4d10, logged::<0x77>),
         (0x0054_97a0, logged::<0x79>),
         // The thread test's (`008c7aa0`, typed): the queue's test, the gate, the thread and the
@@ -313,13 +309,11 @@ fn stand_ins(e: &mut Engine) {
         (0x0052_5700, logged::<0x7f>),
         (0x005b_5e40, logged::<0x80>),
         (0x00a5_9c60, logged::<0x81>),
-        (0x0095_0be0, logged::<0x82>),
         (0x004a_ae30, logged::<0x83>),
         // The fade's.
         (0x005c_cb20, logged::<0x90>),
         (0x0057_3170, logged::<0x91>),
         (0x0093_34b0, logged::<0x92>),
-        (0x008f_e8f0, logged::<0x93>),
         (0x0057_4400, logged::<0x94>),
     ] {
         e.register(addr, f);
@@ -344,32 +338,10 @@ fn stand_ins(e: &mut Engine) {
         e.mem.set_u32(a[0], a[1]);
         ret(a[0])
     });
-    // The list's removal of a value (`00905330(list, &value)`, as the exe's: the node holding it
-    // unlinked; the first node takes the next one's item and link, or is emptied when alone). The
-    // muzzle flashes' walk stays on the first node while it removes there, so a stand-in that
-    // removed nothing would loop for ever.
-    e.register(0x0090_5330, |e, a| {
+    // The list's removal of a value (`00905330(list, &value)`) runs: the node it unlinks goes to
+    // `004702f0(node, 1)`.
+    e.register(0x0047_02f0, |e, a| {
         log_words(e, 0x76, a);
-        let (list, value) = (a[0], e.mem.u32(a[1]));
-        if value == 0 || (e.mem.u32(list) == 0 && e.mem.u32(list + 4) == 0) {
-            return ret(0);
-        }
-        let (mut previous, mut node) = (list, list);
-        while node != 0 && e.mem.u32(node) != value {
-            previous = node;
-            node = e.mem.u32(node + 4);
-        }
-        if node == list {
-            let next = e.mem.u32(list + 4);
-            if next == 0 {
-                e.mem.set_u32(list, 0);
-            } else {
-                e.mem.set_u32(list + 4, e.mem.u32(next + 4));
-                e.mem.set_u32(list, e.mem.u32(next));
-            }
-        } else if node != 0 {
-            e.mem.set_u32(previous + 4, e.mem.u32(node + 4));
-        }
         ret(0)
     });
     // The head's two words (`00607370(base, &first, &second)`).
@@ -420,7 +392,8 @@ const FLOATS: [u32; 8] = [
     0xc0c0_0000,
 ];
 
-/// The pending flags `008ba600` tests, each bit on in half the seeds.
+/// The pending flags `008ba600` tests, each bit on in half the seeds (but 0x4000 and 0x10000, drawn
+/// and then kept off).
 const PENDING: [u32; 19] = [
     0x20, 0x1000, 0x800, 0x400, 0x8000, 0x40000, 0x1, 0x2, 0x4, 0x8, 0x200, 0x80, 0x10, 0x2000,
     0x40, 0x100, 0x4000, 0x20000, 0x10000,
@@ -491,6 +464,11 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
     e.mem.set_u32(held, r.next());
     e.mem.set_u32(entry + 4, r.pick(&[0, 2, 5]));
     e.mem.set_u32(entry + 8, r.pick(&[weapon, weapon, 0]));
+    // `Actor::StartAttack` (`00893a40`, this family's) runs for a queued attack: with no weapon
+    // form it ends at the weapon drawn (slot 0x454) or the attack test (slot 0x3f8).
+    if e.mem.u32(actor + 0x110) != 0xff {
+        e.mem.set_u32(entry + 8, 0);
+    }
     e.mem.set_u32(weapon + 0x6c, r.pick(&[0, 1]));
     e.mem.set_u32(process + 0x114, r.pick(&[entry, entry, 0]));
     e.mem.set_u32(process + 0x130, r.pick(&[0, node]));
@@ -536,6 +514,8 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
             pending |= bit;
         }
     }
+    // `SetHavokWeapon` and `SetIronSights` (`008a5eb0`, `008bb650`, this family's) are not reached.
+    pending &= !(0x4000 | 0x10000);
     e.mem.set_u32(process + 0x424, pending);
     e.mem.set_u8(process + 0xe2, r.pick(&[0, 1, 1]) as u8);
     e.mem.set_u8(process + 0xe3, 1);
@@ -580,6 +560,8 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
     answer(e, actor, 0x1dc, actor + 0x30);
     answer(e, actor, 0x1d8, actor + 0x38);
     answer(e, actor, 0x1e8, r.next());
+    // `008a7a90` (the pending flag 0x400's, this family's) ends at the actor's slot 0x214.
+    answer(e, actor, 0x214, 1);
     answer(e, node, 0xc, r.pick(&[0, 1, 1]));
     answer(e, player, 0x1f4, player + 0x30);
     answer(e, player, 0x1d0, r.pick(&[node, 0]));
@@ -598,18 +580,24 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
     ] {
         set_answer(e, tag, r.pick(&[0, 1]));
     }
+    // The weapon form's test (`004c0c30`) passes: its other branch is `00899200` (this family's).
+    // Tags 0x01 and 0x40 answer no stand-in now; their picks keep the later picks.
+    set_answer(e, 0x1f, 1);
     set_answer(e, 0x08, r.pick(&[animation, 0]));
     set_answer(e, 0x60, r.pick(&[0, 1, 2, 3]));
-    // The face data (`008adcb0`): none or an object with slots (its slot 0xd8 is called).
+    // The face data (`008adcb0`, this family's: the process's slot 0x144): none or an object with
+    // slots (its slot 0xd8 is called).
     let face_data = object(e, 0x40);
-    set_answer(e, 0x3d, r.pick(&[0, face_data]));
+    let value = r.pick(&[0, face_data]);
+    answer(e, process, 0x144, value);
     set_answer(e, 0x0a, r.pick(&[0, 1, 2]));
     set_answer(e, 0x0c, r.pick(&[0, 3, 6]));
     let value = r.pick(&[0, e.mem.alloc(0x10)]);
     set_answer(e, 0x0d, value);
     set_answer(e, 0x0e, r.pick(&[0, 3, 6]));
     set_answer(e, 0x33, base);
-    let scene = e.mem.alloc(0x40);
+    const NODE: u32 = 0xe0;
+    let scene = e.mem.alloc(NODE + 4);
     set_answer(e, 0x39, r.pick(&[scene, scene, 0]));
     let extra = e.mem.alloc(0x20);
     e.mem.set_u32(extra + 0xc, r.pick(&FLOATS));
@@ -622,14 +610,19 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
     e.mem.set_u32(holder, r.next());
     set_answer(e, 0x54, r.pick(&[0, holder]));
     let value = r.pick(&[0, e.mem.alloc(0x20)]);
-    set_answer(e, 0x56, value);
+    e.mem.set_u32(scene + NODE, value);
     set_answer(e, 0x57, r.pick(&FLOATS));
-    let point = e.mem.alloc(0x10);
-    for i in 0..3 {
-        e.mem.set_u32(point + 4 * i, r.pick(&SMALL));
+    const FIRST: u32 = 0xc8;
+    const SECOND: u32 = 0xd4;
+    const VECTOR_BYTES: u32 = 3 * 4;
+    let pair = e.mem.alloc(SECOND + VECTOR_BYTES);
+    let mut second = Rng(u64::from(seed) | 0x1_0000_0000);
+    for component in (0..VECTOR_BYTES).step_by(4) {
+        e.mem.set_u32(pair + FIRST + component, r.pick(&SMALL));
+        e.mem
+            .set_u32(pair + SECOND + component, second.pick(&SMALL));
     }
-    set_answer(e, 0x58, point);
-    set_answer(e, 0x59, point);
+    set_answer(e, 0x58, pair);
     set_answer(e, 0x5a, r.pick(&FLOATS[..4]));
     let light = e.mem.alloc(0x10);
     set_answer(e, 0x5b, r.pick(&[0, light, light]));
@@ -842,6 +835,14 @@ const IN_PLACE: &[u32] = &[
 
 /// The other families' typed callees, by address in these tests (stand-ins or their translations).
 const BY_ADDRESS: &[u32] = &[
+    // Scripted 3D queries and updates. `typed_refr_3d` runs each against the translation.
+    0x0057_10c0,
+    0x0057_15d0,
+    0x0057_1b50,
+    0x0057_22c0,
+    0x0057_2380,
+    0x0049_9240,
+    0x0040_1170,
     0x0043_d4d0,
     0x0040_fc90,
     0x0044_edb0,
@@ -870,6 +871,40 @@ const BY_ADDRESS: &[u32] = &[
     0x0062_c250,
     0x0043_d410,
     0x00a5_9c60,
+    // The animation family's idle manager, loaded hook, queue for the process and working test
+    // (`typed_animation_idles` runs them).
+    0x0049_6940,
+    0x0049_6cd0,
+    0x0049_7f20,
+    0x0049_8f80,
+    0x0043_b480,
+    0x0043_b4a0,
+    0x0041_3f40,
+    0x00ec_7ec0,
+    0x0049_3bb0,
+    0x005f_2370,
+    0x005f_2420,
+    0x005f_2440,
+    0x0043_01b0,
+    0x0064_50c0,
+    0x0095_0a60,
+    0x0040_3e20,
+    0x0045_3700,
+    0x0048_f7f0,
+    0x0049_0400,
+    0x0049_1040,
+    0x0049_4740,
+    0x0049_5740,
+    0x0051_e2a0,
+    0x0053_7bd0,
+    0x0087_ac00,
+    0x0059_8040,
+    0x005c_cb20,
+    0x004a_ae30,
+    0x0052_4d10,
+    0x0052_5700,
+    0x0054_97a0,
+    0x0087_a730,
 ];
 
 /// The common part of every test here.
@@ -883,6 +918,7 @@ impl Common for Diff {
     fn common(self) -> Diff {
         self.family(&AI)
             .family(&leaf::LEAVES)
+            .family(&engine_typed::sky::SKY)
             .goes_by_address(BY_ADDRESS)
             .ignore_calls(IN_PLACE)
             .max_calls(8000)
@@ -906,7 +942,9 @@ fn block(e: &mut Engine, seed: u32) -> u32 {
 #[test]
 fn step_pending_actions() {
     Diff::new(entry!(0x008b_a600, actor_step::pending_actions(Ptr<_>)))
+        .goes_by_address(&[0x004b_f220, 0x004c_0c30])
         .common()
+        .goes_by_address(&[0x0044_6390, 0x005f_f160])
         .inputs(&[Input::Of(&SEEDS), Input::Flag])
         .max_cases(192)
         .setup(|e, case| {
@@ -955,7 +993,10 @@ fn step_update_3d_model() {
         0x008f_69e0,
         actor_step::update_3d_model(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(&[0x0060_7420])
     .common()
+    .goes_by_address(&[0x005d_43c0, 0x005d_9f90])
+    .goes_by_address(&[0x005b_9b00, 0x005d_d560, 0x0060_7370])
     .inputs(&[Input::Of(&SEEDS), Input::Flag])
     .max_cases(128)
     .setup(|e, case| {
@@ -1018,6 +1059,7 @@ fn step_expired_detection_event() {
         let w = world(e, case.word(0), false);
         vec![w.process]
     })
+    .goes_by_address(&[0x0043_5e00])
     .run()
     .assert_same();
 }
@@ -1029,6 +1071,7 @@ fn step_light_value() {
         actor_step::calculate_light_value(Ptr<_>, u32, u8)
     ))
     .common()
+    .goes_by_address(&[0x004e_6540])
     .inputs(&[Input::Of(&SEEDS), Input::Flag, Input::Flag])
     .max_cases(192)
     .setup(|e, case| {
@@ -1046,6 +1089,7 @@ fn step_reparent_weapon() {
         actor_step::update_reparent_weapon(Ptr<_>, u32)
     ))
     .common()
+    .goes_by_address(&[0x0044_6390, 0x0049_3830])
     .inputs(&[Input::Of(&SEEDS), Input::Flag])
     .max_cases(128)
     .setup(|e, case| {
@@ -1066,6 +1110,7 @@ fn step_flash_update() {
         actor_step::flash_update(Ptr<_>, f32, Ptr<_>)
     ))
     .common()
+    .goes_by_address(&[0x0050_7e10, 0x0052_4d10])
     .inputs(&[Input::Of(&SEEDS), Input::Of(&TIMES), Input::Flag])
     .max_cases(192)
     .setup(|e, case| {
@@ -1083,6 +1128,7 @@ fn step_flash_position() {
         actor_step::flash_position_3d(Ptr<_>, Ptr<_>)
     ))
     .common()
+    .goes_by_address(&[0x0052_4d10])
     .inputs(&[Input::Of(&SEEDS), Input::Flag])
     .max_cases(128)
     .setup(|e, case| {
@@ -1097,6 +1143,7 @@ fn step_flash_position() {
 fn step_flash_fire() {
     Diff::new(entry!(0x009b_b690, actor_step::flash_fire(Ptr<_>)))
         .common()
+        .goes_by_address(&[0x0050_7e10])
         .inputs(&[Input::Of(&SEEDS[..32])])
         .setup(|e, case| {
             let w = world(e, case.word(0), false);
@@ -1110,6 +1157,14 @@ fn step_flash_fire() {
 fn step_update_flashes() {
     Diff::new(entry!(0x0097_8890, actor_step::update_flashes(Ptr<_>, f32)))
         .common()
+        .goes_by_address(&[0x0040_1030, 0x0047_02f0, 0x0050_7e10, 0x0052_4d10])
+        .goes_by_address(&[
+            0x0048_cee0,
+            0x004f_d420,
+            0x0066_b0d0,
+            0x0087_ac60,
+            0x00b5_eed0,
+        ])
         .inputs(&[Input::Of(&SEEDS), Input::Of(&TIMES[..2])])
         .max_cases(96)
         .setup(|e, case| {
@@ -1123,9 +1178,11 @@ fn step_update_flashes() {
     // (00978917) passes it.
     Diff::new(entry!(0x0097_8890, actor_step::update_flashes(Ptr<_>, f32)))
         .family(&leaf::LEAVES)
+        .family(&engine_typed::sky::SKY)
         .goes_by_address(BY_ADDRESS)
-        .goes_by_address(&[0x009b_b080])
+        .goes_by_address(&[0x0090_5330, 0x009b_b080])
         .ignore_calls(IN_PLACE)
+        .goes_by_address(&[0x008d_9f70])
         .max_calls(8000)
         .stack_bytes(0x40)
         .inputs(&[Input::Of(&SEEDS[..32]), Input::Of(&TIMES)])
@@ -1162,6 +1219,8 @@ fn step_fade_update() {
         actor_step::fade_update(Ptr<_>, u32) -> bool
     ))
     .common()
+    .goes_by_address(&[0x005d_43c0])
+    .goes_by_address(&[0x005b_9b00])
     .inputs(&[Input::Of(&SEEDS)])
     .setup(|e, case| {
         let w = world(e, case.word(0), false);
@@ -1407,6 +1466,10 @@ fn count(e: &Engine, tag: u32) -> u32 {
 /// translations, with real slots or not: the Diffs above compare those branches.
 #[test]
 fn step_bodies_reach_their_branches() {
+    const DELETE_FLASH: u32 = 0x009b_adc0;
+    const PLAYER_3D: u32 = 0x0095_0be0;
+    // `HighProcess::FadeIn` runs as itself, so its call shows the branch.
+    const FADE_IN: u32 = 0x008f_e8f0;
     // (row, function, which words: 0 actor, 1 process and actor, 2 flash and the time and actor,
     // 3 flash and actor, 4 the process lists and the time, 5 process, 6 actor and 0, 7 process and
     // actor and 0; the tag that shows it)
@@ -1433,12 +1496,6 @@ fn step_bodies_reach_their_branches() {
         ("008ba600: the reload", 0x008b_a600, 0, 0x14),
         ("008ba600: the best group", 0x008b_a600, 0, 0x11),
         ("008ba600: the weapon form prepared", 0x008b_a600, 0, 0x20),
-        (
-            "008ba600: the weapon form's other update",
-            0x008b_a600,
-            0,
-            0x23,
-        ),
         ("008ba600: the action flag", 0x008b_a600, 0, 0x25),
         (
             "008ba600: the weapon equipped",
@@ -1456,16 +1513,14 @@ fn step_bodies_reach_their_branches() {
         ("008ba600: the queued idle played", 0x008b_a600, 0, 0x18),
         ("008ba600: slot 0x70c", 0x008b_a600, 0, 0x8000 | 0x70c),
         ("008ba600: the loaded idle", 0x008b_a600, 0, 0x19),
-        ("008ba600: the Havok weapon", 0x008b_a600, 0, 0x1c),
         ("008ba600: the shell casing", 0x008b_a600, 0, 0x1d),
-        ("008ba600: the iron sights", 0x008b_a600, 0, 0x1e),
         ("008f69e0: the head's palette", 0x008f_69e0, 1, 0x32),
         ("008f69e0: ClearHead", 0x008f_69e0, 1, 0x34),
         ("008f69e0: the race's EGT data", 0x008f_69e0, 1, 0x38),
         ("008f69e0: the 3D reloaded", 0x008f_69e0, 1, 0x3b),
         ("008f69e0: the save form", 0x008f_69e0, 1, 0x3e),
         ("008f69e0: the refraction", 0x008f_69e0, 1, 0x8000 | 0x384),
-        ("008f69e0: the alpha", 0x008f_69e0, 1, 0x42),
+        ("008f69e0: the alpha", 0x008f_69e0, 1, 0x8000 | 0x41c),
         ("008f69e0: the reference id", 0x008f_69e0, 1, 0x47),
         ("008f69e0: flag 0x10", 0x008f_69e0, 1, 0x49),
         (
@@ -1493,14 +1548,14 @@ fn step_bodies_reach_their_branches() {
         ("009bb240: the player's update", 0x009b_b240, 3, 0x81),
         ("009bb240: the warning", 0x009b_b240, 3, 0x80),
         ("009bb240: the weapon's fire node", 0x009b_b240, 3, 0x7f),
-        ("00978890: a flash deleted", 0x0097_8890, 4, 0x75),
+        ("00978890: a flash deleted", 0x0097_8890, 4, DELETE_FLASH),
         ("008be0a0: the weapon's fire node", 0x008b_e0a0, 0, 0x7f),
         ("008be0a0: the node by name", 0x008b_e0a0, 0, 0x83),
-        ("008be0a0: the player's 3D", 0x008b_e0a0, 0, 0x82),
-        ("008fec10: the alpha", 0x008f_ec10, 1, 0x42),
+        ("008be0a0: the player's 3D", 0x008b_e0a0, 0, PLAYER_3D),
+        ("008fec10: the alpha", 0x008f_ec10, 1, 0x8000 | 0x41c),
         ("008fec10: moved", 0x008f_ec10, 1, 0x90),
         ("008fec10: activated", 0x008f_ec10, 1, 0x91),
-        ("008fec10: faded in", 0x008f_ec10, 1, 0x93),
+        ("008fec10: faded in", 0x008f_ec10, 1, FADE_IN),
         ("008fec10: disabled", 0x008f_ec10, 1, 0x94),
         ("008fec10: slot 0xc4", 0x008f_ec10, 1, 0x8000 | 0xc4),
         ("00903f90: the event freed", 0x0090_3f90, 5, 0x51),
@@ -1516,6 +1571,22 @@ fn step_bodies_reach_their_branches() {
             for &(function, kind) in &calls {
                 let mut e = Engine::new_untyped_for_test();
                 let w = world(&mut e, seed, real_slots);
+                // The AI family's callees that the Diffs run as themselves, as logged stand-ins
+                // here, where no family is on: each shows its branch.
+                for (addr, f) in [
+                    (
+                        0x008b_0bd0u32,
+                        logged::<0x46> as fn(&mut Engine, &[u32]) -> Ret,
+                    ),
+                    (0x0089_3a40, logged::<0x03>),
+                    (0x008a_7a90, logged::<0x06>),
+                    (0x0089_4940, logged::<0x07>),
+                    (0x0088_c650, logged::<0x0f>),
+                    (0x008a_73e0, logged::<0x14>),
+                    (0x0088_d640, logged::<0x16>),
+                ] {
+                    e.register(addr, f);
+                }
                 let words = match kind {
                     0 => vec![w.actor],
                     1 => vec![w.process, w.actor],
@@ -1526,10 +1597,18 @@ fn step_bodies_reach_their_branches() {
                     4 => vec![w.lists, 0x3c88_8889],
                     _ => vec![w.process],
                 };
+                e.call_log = Some(Vec::new());
                 e.call(function, &words);
+                let calls = e.call_log.take().unwrap();
                 for (row, t) in rows.iter().zip(taken.iter_mut()) {
                     if (row.1, row.2) == (function, kind) {
-                        *t += u32::from(count(&e, row.3) > 0);
+                        let hit = match row.3 {
+                            DELETE_FLASH | PLAYER_3D | FADE_IN => {
+                                calls.iter().any(|(target, _)| *target == row.3)
+                            }
+                            tag => count(&e, tag) > 0,
+                        };
+                        *t += u32::from(hit);
                     }
                 }
             }

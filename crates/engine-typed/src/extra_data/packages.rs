@@ -37,7 +37,6 @@ const EXTRA_RUN_ONCE_PACKAGES_INIT: u32 = 0x0043_3010;
 const EXTRA_DISTANT_DATA_INIT: u32 = 0x0043_3260;
 /// `RagDollData`'s constructor, `UpdateDataFromReference` and `Copy` (Xbox PDB, `thiscall(data,
 /// source)`).
-const RAG_DOLL_DATA_INIT: u32 = 0x004d_9330;
 const RAG_DOLL_UPDATE_FROM_REFERENCE: u32 = 0x004d_9800;
 const RAG_DOLL_COPY: u32 = 0x004d_9670;
 /// `TESPackage::GetIsCreated`, `IsNeverToRun` and `SetIsCreated(bool)` (Xbox PDB).
@@ -49,8 +48,6 @@ const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
 /// What the crime list's remover runs on each crime with its word (`thiscall(crime, word)`), the
 /// list's node free and its scalar deleting destructor.
 const CRIME_REMOVE_ENTRY: u32 = 0x009e_ba00;
-/// `BSSimpleList::Remove` of the item equal to the word at an address (`thiscall(list, &word)`).
-const SIMPLE_LIST_REMOVE_VALUE: u32 = 0x0090_5330;
 /// A package's type (`0041ca90`'s signed byte at +0x20) and its time stamp (+0x38, `0041d8a0`).
 const PACKAGE_TYPE: u32 = 0x20;
 const PACKAGE_TIME_STAMP: u32 = 0x38;
@@ -107,7 +104,15 @@ fn rag_doll_setter(e: &mut Engine, list: u32, source: u32, fill: u32) {
         typed_call!(FAMILY, 0x0043_2cb0, object_refs::rag_doll_new(e, block))
     });
     let data = new_object(e, 0x14, |e, block| {
-        e.call(RAG_DOLL_DATA_INIT, &args![block]).u32()
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004d_9330,
+            crate::cell_refs::reference_lifecycle::rag_doll_data_rag_doll_data(
+                e,
+                crate::word_as(block)
+            )
+        )
+        .addr()
     });
     e.mem.set_u32(holder.wrapping_add(EXTRA_PAYLOAD), data);
     e.call(fill, &args![data, source]);
@@ -566,7 +571,15 @@ pub fn prune_run_once_packages(e: &mut Engine, this: u32, flag: i8) {
         let packages = word_at(e, extra, EXTRA_PAYLOAD);
         let removed = e.with_stack(4, |e, local| {
             e.mem.set_u32(local.addr(), entry);
-            e.call(SIMPLE_LIST_REMOVE_VALUE, &args![packages, local]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0090_5330,
+                crate::ai::combat_behavior::remove_list_item_by_pointer(
+                    e,
+                    crate::word_as(packages),
+                    crate::word_as(local)
+                )
+            );
             e.mem.u32(local.addr())
         });
         e.call(OPERATOR_DELETE, &args![removed]);

@@ -13,6 +13,8 @@ const MAXIMUM_EMPTY: u32 = 0x0104_e140;
 const MINIMUM_EMPTY: u32 = 0x0104_e138;
 const SHAPE_TOLERANCE: u32 = 0x0101_e2bc;
 const MINUS_ONE: u32 = 0x0101_a6b0;
+/// The float -1 `hkpCollidable`'s constructor stores (from the walls' phantoms, `00cf2cb0`).
+const COLLIDABLE_MINUS_ONE: u32 = 0x0101_2054;
 const START: f32 = 3.40282e38;
 /// `hkpRigidBody::setLinearVelocity`'s tolerance and sign mask.
 const VELOCITY_TOLERANCE: u32 = 0x0101_7d00;
@@ -77,8 +79,14 @@ const SHAPE_BOX: u32 = 0x20;
 const WRAPPER_WORLD: u32 = 0x10;
 const WRAPPER_SLOT: u32 = 0x14;
 const WRAPPER_NEXT: u32 = 0x18;
-/// The phantoms the walls' construction hands out: an index, then six.
+/// The phantoms whose overlaps the walls' new phantoms get as the world adds them: an index, then
+/// six.
 const NEW_PHANTOMS: u32 = 0x0301_0000;
+/// An `hkpAabbPhantom`'s overlapping collidables: the array and its size.
+const PHANTOM_OVERLAPS: u32 = 0xd0;
+const PHANTOM_OVERLAP_COUNT: u32 = 0xd4;
+/// A `bhkAabbPhantom`'s `hkpAabbPhantom`.
+const WRAPPED_PHANTOM: u32 = 8;
 /// The bodies `AREA_MOVE_BODY` adds: a count, then each.
 const GROUP: u32 = 0x0301_0040;
 
@@ -107,6 +115,7 @@ fn area_world(e: &mut Engine) {
     world(e);
     e.map(NEW_PHANTOMS, 0x1000);
     for page in [
+        0x0101_2000,
         0x0101_7000,
         0x0101_a000,
         0x0101_e000,
@@ -124,6 +133,7 @@ fn area_world(e: &mut Engine) {
     e.set_global(MINIMUM_EMPTY, f64::from(START));
     e.set_global(SHAPE_TOLERANCE, 0.1f32);
     e.set_global(MINUS_ONE, -1.0f64);
+    e.set_global(COLLIDABLE_MINUS_ONE, -1.0f32);
     e.set_global(VELOCITY_TOLERANCE, 0.001f32);
     for lane in 0..4 {
         e.mem.set_u32(SIGN_MASK + 4 * lane, 0x7fff_ffff);
@@ -313,6 +323,7 @@ fn area_bound_scale_by() {
             e.mem.set_f32(factor, case.f32(4));
             vec![value, factor]
         })
+        .goes_by_address(&[0x0056_1240])
         .run()
         .assert_same();
 }
@@ -387,28 +398,48 @@ fn area_bound_shape_box() {
     .assert_same();
 }
 
-/// The walls' construction: each phantom's box is logged, it takes the next of [`NEW_PHANTOMS`],
-/// and its add to the world is logged.
+const MAKE_AABB: u32 = 0x00cf_2cb0;
+const WALL_SET_INFO: u32 = 0x00ff_6064;
+
 fn wall_stand_ins(e: &mut Engine) {
-    let vtable = with_slots(e, &[(SLOT_ADD_TO_WORLD, PHANTOM_ADD_TO_WORLD)]);
-    e.register_double(PHANTOM_CONSTRUCT, move |e, a| {
+    const CLASS: u32 = 0x0103_0864;
+    const SET_OBJECT: u32 = 0x8c;
+    const SET_INFO: u32 = 0xbc;
+    const START_OBJECT: u32 = 0x00a5_d3a0;
+    const RELEASE: u32 = 0x00c9_05b0;
+    const COUNT_PAGE: u32 = 0x0126_8000;
+    const PAGE: u32 = 0x1000;
+    e.map(COUNT_PAGE, PAGE);
+    e.map(CLASS, SET_INFO + 4);
+    super::node::memory_router(e);
+    e.register(START_OBJECT, |_, a| a[0].into_ret());
+    e.register(RELEASE, |_, _| Ret::default());
+    super::node::slot(e, (CLASS, SET_OBJECT), 2, |e, a| {
+        e.mem.set_u32(a[0] + 8, a[1]);
+        Ret::default()
+    });
+    e.mem.set_u32(CLASS + SET_INFO, WALL_SET_INFO);
+    stand_in(e, WALL_SET_INFO, 1, |e, a| {
         log(e, PHANTOM_CONSTRUCT, a[0]);
         log_words(e, PHANTOM_CONSTRUCT, a[1], 1);
         log_words(e, PHANTOM_CONSTRUCT, a[1] + 0x20, 8);
+        Ret::default()
+    });
+    e.mem
+        .set_u32(CLASS + SLOT_ADD_TO_WORLD, PHANTOM_ADD_TO_WORLD);
+    // The phantom's construction (`00cf2cb0`, the Havok family's) leaves its overlaps empty; the
+    // world fills them as it adds the phantom.
+    stand_in(e, PHANTOM_ADD_TO_WORLD, 2, |e, a| {
         let index = e.mem.u32(NEW_PHANTOMS);
         e.mem.set_u32(NEW_PHANTOMS, index + 1);
-        let phantom = e.mem.u32(NEW_PHANTOMS + 4 + 4 * (index % 6));
-        e.mem.set_u32(a[0], vtable);
-        e.mem.set_u32(a[0] + 8, phantom);
-        a[0].into_ret()
-    });
-    stand_in(e, PHANTOM_ADD_TO_WORLD, 2, |_, _| Ret::default());
-    e.register_double(INFO_CONSTRUCT, |e, a| {
-        e.mem.write(a[0], &[DIRTY; 0x40]);
-        a[0].into_ret()
-    });
-    e.register_double(INFO_DESTRUCT, |e, a| {
-        log_words(e, INFO_DESTRUCT, a[0] + 0x20, 8);
+        let from = e.mem.u32(NEW_PHANTOMS + 4 + 4 * (index % 6));
+        if from != 0 {
+            let phantom = e.mem.u32(a[0] + WRAPPED_PHANTOM);
+            for field in [PHANTOM_OVERLAPS, PHANTOM_OVERLAP_COUNT] {
+                let word = e.mem.u32(from + field);
+                e.mem.set_u32(phantom + field, word);
+            }
+        }
         Ret::default()
     });
 }
@@ -416,11 +447,29 @@ fn wall_stand_ins(e: &mut Engine) {
 /// Locals of the walls' construction, by the callee that gets them.
 fn wall_locals(diff: Diff) -> Diff {
     diff.local_at(INFO_CONSTRUCT, 0, 0x40)
+        .local_at(0x0056_e180, 0, 0x18)
+        .local_at(0x0056_e1e0, 0, 0x18)
+        .local_at(0x0054_07b0, 0, 1)
+        .local_at(ARRAY_CONSTRUCT, 0, 0xc)
+        .local_at(0x0062_9a80, 0, 0xc)
+        .local_at(0x0053_8f40, 0, 0x10)
         .local_at(INFO_DESTRUCT, 0, 0x40)
+        .local_at(0x0056_d780, 0, 0x40)
+        .local_at(0x0056_d7a0, 0, 0x40)
+        .local_at(0x0057_c530, 0, 0xc)
+        .local_at(0x0057_caf0, 0, 0xc)
+        .local_at(0x0057_cb20, 0, 0xc)
+        .local_at(0x0062_6870, 0, 0xc)
+        .local_at(0x004a_4840, 1, 0xc)
+        .local_at(0x0048_3710, 0, 0xc)
         .local_at(PHANTOM_CONSTRUCT, 1, 0x40)
+        .local_at(0x00c9_f890, 1, 0x40)
+        .local_at(MAKE_AABB, 1, 0x20)
+        .local_at(WALL_SET_INFO, 1, 0x40)
         .local_at(0x0062_81a0, 0, 0x20)
         .local_at(0x0062_81a0, 1, 0x20)
         .local_at(0x0062_2290, 0, 4)
+        .local_at(0x0062_22c0, 0, 4)
         .local_at(0x004b_4d50, 0, 0x10)
         .local_at(0x004a_3f10, 0, 0x10)
         .local_at(0x004a_3f10, 1, 0x10)
@@ -470,6 +519,8 @@ fn area_bound_build_walls() {
     .with(wall_locals)
     .trees()
     .family(&CELL_REFS)
+    .goes_by_address(&[0x005d_be10])
+    .goes_by_address(&[0x0062_99a0])
     .inputs(WALL_INPUTS)
     .float_sweep(2 * FLOAT_SWEEP)
     .ignore_calls(IN_PLACE)
@@ -657,6 +708,7 @@ fn box_locals(diff: Diff) -> Diff {
         .local_at(0x0062_85e0, 1, 0x10)
         .local_at(0x0062_85e0, 2, 0x10)
         .local_at(0x0056_ded0, 0, 0x40)
+        .local_at(0x0056_df00, 0, 0x40)
         .local_at(0x0062_1990, 0, 0x30)
         .local_at(0x0062_86a0, 1, 0x40)
         .local_at(0x0062_86a0, 3, 0x20)
@@ -677,6 +729,9 @@ fn area_bound_loaded_bounds() {
     .with(box_locals)
     .trees()
     .local_at(0x0045_89c0, 0, 0x10)
+    .goes_by_address(&[0x0045_89c0, 0x0053_7b30, 0x0062_9ab0])
+    .goes_by_address(&[0x0043_7c10, 0x0045_1010, 0x004a_3a40, 0x0062_86d0])
+    .goes_by_address(&[0x0054_1c80])
     .inputs(BOX_INPUTS)
     .float_sweep(4 * FLOAT_SWEEP)
     .ignore_calls(IN_PLACE)
@@ -972,12 +1027,12 @@ fn touched(e: &mut Engine, case: &Case) -> Vec<u32> {
             for (i, collidable) in (0u32..).zip(overlapped) {
                 e.mem.set_u32(list + 4 * i, collidable);
             }
-            e.mem.set_u32(phantom + 0xd0, list);
+            e.mem.set_u32(phantom + PHANTOM_OVERLAPS, list);
             let size = (overlapping >> wall & 1) * overlapped.len() as u32;
-            e.mem.set_u32(phantom + 0xd4, size);
+            e.mem.set_u32(phantom + PHANTOM_OVERLAP_COUNT, size);
             e.mem.set_u32(NEW_PHANTOMS + 4 + 4 * wall, phantom);
             let wrapper = counted(e, 2);
-            e.mem.set_u32(wrapper + 8, phantom);
+            e.mem.set_u32(wrapper + WRAPPED_PHANTOM, phantom);
             wrapper
         })
         .collect();
@@ -1026,7 +1081,23 @@ fn touched(e: &mut Engine, case: &Case) -> Vec<u32> {
     e.mem.set_u32(list, bodies[1]);
     e.mem.set_u32(mopp + 8 + 4, list);
     e.mem.set_u16(mopp + 8 + 0xa, 1);
-    stand_in(e, CELL_MOPP, 1, move |_, _| mopp.into_ret());
+    const EXTRAS: u32 = 0x28;
+    const HAVOK: u32 = 1;
+    let list = cell + EXTRAS;
+    let cache = e.tls();
+    let cached_havok = cache + 0x10 + 4 * HAVOK;
+    let extra = if interior == 1 {
+        e.mem.u32(cached_havok)
+    } else {
+        e.mem.alloc(0x14)
+    };
+    e.mem.set_u32(list + 4, extra);
+    e.mem.set_u8(list + 8, 1 << HAVOK);
+    e.mem.set_u8(extra + 4, HAVOK as u8);
+    e.mem.set_u32(extra + 0x10, mopp);
+    e.mem.set_u32(cache + 8, list);
+    e.mem.set_u32(cache + 0xc, e.mem.u32(EXTRA_DIRTY));
+    e.mem.set_u32(cached_havok, extra);
     let slots = e.mem.alloc(4);
     e.mem.set_u32(slots, cell);
     let grid = dirty(e, 0x14);
@@ -1100,6 +1171,25 @@ fn area_bound_update() {
     .with(update_locals)
     .trees()
     .family(&CELL_REFS)
+    .goes_by_address(&[
+        MAP_REMOVE,
+        MAP_CONSTRUCT,
+        MAP_GET,
+        MAP_SET,
+        MAP_NEXT,
+        MAP_DESTRUCT,
+        ARRAY_CONSTRUCT,
+        ARRAY_RESERVE,
+        ARRAY_PUSH_BACK,
+        ARRAY_DESTRUCT,
+        SIMPLE_ARRAY_CONSTRUCT,
+        SIMPLE_ARRAY_DESTRUCT,
+        WARP_ACTOR,
+        0x0062_9ab0,
+        0x0062_9f10,
+    ])
+    .goes_by_address(&[0x005d_be10, 0x0062_86d0])
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(UPDATE_INPUTS)
     .float_sweep(FLOAT_SWEEP)
     .ignore_calls(IN_PLACE)

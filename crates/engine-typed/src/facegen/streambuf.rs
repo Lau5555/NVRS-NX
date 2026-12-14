@@ -28,27 +28,13 @@ use engine_core::{args, entry, typed_call, AbiFn, Engine};
 /// `operator new` and `operator delete` (cdecl, one word).
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
-/// `std::_Lockit::_Lockit` (thiscall, the lock kind) and its destructor (thiscall).
-const LOCKIT_CTOR: u32 = 0x00ec_32e3;
-const LOCKIT_DTOR: u32 = 0x00ec_330b;
 /// The stream buffer's mutex constructor and destructor (thiscall).
-const MUTEX_CTOR: u32 = 0x00ec_3246;
-const MUTEX_DTOR: u32 = 0x00ec_3260;
 /// `locale::_Init` and the global locale implementation (cdecl, no words).
 const LOCALE_INIT: u32 = 0x00ec_36a6;
-const GLOBAL_LOCALE: u32 = 0x00ec_34d4;
-/// `_Locinfo_ctor(this, name)` and `_Locinfo_dtor(this)` (cdecl).
-const LOCINFO_CTOR: u32 = 0x00ec_3740;
-const LOCINFO_DTOR: u32 = 0x00ec_35d7;
-/// `__Getctype` (cdecl: the `_Ctypevec` it fills).
-const GETCTYPE: u32 = 0x00ec_38a9;
-/// A new facet's registration for destruction at exit (cdecl: the facet).
-const FACET_REGISTER: u32 = 0x00ec_3599;
 /// `bad_cast(message)` (thiscall), its message, its throw information and `_CxxThrowException`.
 const BAD_CAST_CTOR: u32 = 0x00ec_79c4;
 const MESSAGE_BAD_CAST: u32 = 0x010a_31b4;
 const BAD_CAST_THROW_INFO: u32 = 0x0116_cdb8;
-const CXX_THROW_EXCEPTION: u32 = 0x00ec_7894;
 /// `_invalid_parameter_noinfo` (no words) and `memcpy_s` (cdecl: destination, size, source,
 /// count).
 const INVALID_PARAMETER: u32 = 0x00ec_7c56;
@@ -68,8 +54,6 @@ const CRT_FSETPOS: u32 = 0x00ec_d7a3;
 const CRT_SETVBUF: u32 = 0x00ec_d7e8;
 const CRT_FFLUSH: u32 = 0x00ec_da70;
 const CRT_FCLOSE: u32 = 0x00ec_9907;
-/// `_Fiopen(name, mode, protection)` (cdecl).
-const FIOPEN: u32 = 0x00ec_33da;
 /// The string helpers (thiscall): the tidy (`(0, 0)` on a new string, `(1, 0)` to destroy one),
 /// the part assignment (source, offset, count), the erase (offset, count), the fill append
 /// (count, character) and the reserve (`00ad0360`: count, character).
@@ -249,12 +233,20 @@ pub fn streambuf_init(e: &mut Engine, this: Ptr) {
 pub fn streambuf_construct(e: &mut Engine, this: Ptr) -> Ptr {
     let base = this.addr();
     e.mem.set_u32(base, VTABLE_STREAMBUF);
-    e.call(MUTEX_CTOR, &args![base.wrapping_add(4)]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_3246,
+        crate::dispatch::lifecycle::mutex_ctor(e, crate::word_as(base.wrapping_add(4)))
+    );
     let block = e.call(OPERATOR_NEW, &args![4u32]).u32();
     if block != 0 {
         let implementation = e.call(LOCALE_INIT, &args![]).u32();
         e.mem.set_u32(block, implementation);
-        let global = e.call(GLOBAL_LOCALE, &args![]).u32();
+        let global = typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_34d4,
+            crate::dispatch::lifecycle::read_global_global_locale(e)
+        );
         typed_call!(
             super::FAMILY,
             0x00ac_e790,
@@ -281,7 +273,11 @@ pub fn streambuf_destroy(e: &mut Engine, this: Ptr) {
         );
         e.call(OPERATOR_DELETE, &args![holder]);
     }
-    e.call(MUTEX_DTOR, &args![base.wrapping_add(4)]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_3260,
+        crate::dispatch::lifecycle::destruct_9(e, crate::word_as(base.wrapping_add(4)))
+    );
 }
 
 // Typed from 00ace030
@@ -1058,7 +1054,17 @@ pub fn filebuf_open(e: &mut Engine, this: Ptr, name: u32, mode: u32, protection:
     if field(e, this.addr(), FILE) != 0 {
         return Ptr::new(0);
     }
-    let file = e.call(FIOPEN, &args![name, mode, protection]).u32();
+    let file = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_33da,
+        crate::dispatch::runtime_objects::fiopen(
+            e,
+            crate::word_as(name),
+            crate::word_as(mode),
+            crate::word_as(protection)
+        )
+    ))
+    .u32();
     if file == 0 {
         return Ptr::new(0);
     }
@@ -1572,7 +1578,11 @@ pub fn locale_release(e: &mut Engine, this: Ptr) {
 pub fn facet_decref(e: &mut Engine, this: Ptr) -> Ptr {
     let count_at = this.addr().wrapping_add(4);
     e.with_stack(4, |e, lock| {
-        e.call(LOCKIT_CTOR, &args![lock, 0u32]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_32e3,
+            crate::dispatch::methods::lockit_ctor(e, crate::word_as(lock), crate::word_as(0u32))
+        );
         let count = e.mem.u32(count_at);
         let count = if count > 0 && count < EOF {
             e.mem.set_u32(count_at, count - 1);
@@ -1581,7 +1591,11 @@ pub fn facet_decref(e: &mut Engine, this: Ptr) -> Ptr {
             count
         };
         let result = if count == 0 { this.addr() } else { 0 };
-        e.call(LOCKIT_DTOR, &args![lock]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_330b,
+            crate::dispatch::methods::destruct_12(e, crate::word_as(lock))
+        );
         Ptr::new(result)
     })
 }
@@ -1591,12 +1605,20 @@ pub fn facet_decref(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn facet_incref(e: &mut Engine, this: Ptr) {
     let count_at = this.addr().wrapping_add(4);
     e.with_stack(4, |e, lock| {
-        e.call(LOCKIT_CTOR, &args![lock, 0u32]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_32e3,
+            crate::dispatch::methods::lockit_ctor(e, crate::word_as(lock), crate::word_as(0u32))
+        );
         let count = e.mem.u32(count_at);
         if count < EOF {
             e.mem.set_u32(count_at, count + 1);
         }
-        e.call(LOCKIT_DTOR, &args![lock]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_330b,
+            crate::dispatch::methods::destruct_12(e, crate::word_as(lock))
+        );
     });
 }
 
@@ -1618,7 +1640,11 @@ pub fn locale_getfacet(e: &mut Engine, this: Ptr, id: u32) -> u32 {
     if found != 0 || e.mem.u8(implementation.wrapping_add(0x14)) == 0 {
         return found;
     }
-    let global = e.call(GLOBAL_LOCALE, &args![]).u32();
+    let global = typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_34d4,
+        crate::dispatch::lifecycle::read_global_global_locale(e)
+    );
     lookup(e, global)
 }
 
@@ -1642,17 +1668,37 @@ fn use_facet(
         let bad_cast = inner_lock + 8;
         let cached_at = inner_lock + 0x18;
         let outer_lock = inner_lock + 0x1c;
-        e.call(LOCKIT_CTOR, &args![outer_lock, 0u32]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_32e3,
+            crate::dispatch::methods::lockit_ctor(
+                e,
+                crate::word_as(outer_lock),
+                crate::word_as(0u32)
+            )
+        );
         let cache = e.global::<u32>(cached);
         e.mem.set_u32(cached_at, cache);
         if e.global::<u32>(id_at) == 0 {
-            e.call(LOCKIT_CTOR, &args![inner_lock, 0u32]);
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_32e3,
+                crate::dispatch::methods::lockit_ctor(
+                    e,
+                    crate::word_as(inner_lock),
+                    crate::word_as(0u32)
+                )
+            );
             if e.global::<u32>(id_at) == 0 {
                 let next = e.global::<u32>(FACET_ID_COUNTER).wrapping_add(1);
                 e.set_global(FACET_ID_COUNTER, next);
                 e.set_global(id_at, next);
             }
-            e.call(LOCKIT_DTOR, &args![inner_lock]);
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_330b,
+                crate::dispatch::methods::destruct_12(e, crate::word_as(inner_lock))
+            );
         }
         let id = e.global::<u32>(id_at);
         let mut facet = typed_call!(super::FAMILY, 0x00ad_3a10, locale_getfacet(e, locale, id));
@@ -1664,18 +1710,34 @@ fn use_facet(
                 let failed = getcat(e, cached_at, locale.addr()) == EOF;
                 if failed {
                     e.call(BAD_CAST_CTOR, &args![bad_cast, MESSAGE_BAD_CAST]);
-                    e.call(CXX_THROW_EXCEPTION, &args![bad_cast, BAD_CAST_THROW_INFO]);
+                    engine_core::typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x00ec_7894,
+                        crate::dispatch::runtime_objects::cxx_throw_exception(
+                            e,
+                            crate::word_as(bad_cast),
+                            crate::word_as(BAD_CAST_THROW_INFO)
+                        )
+                    );
                 }
                 if !(failed && after_throw_returns) {
                     let made = e.mem.u32(cached_at);
                     facet = made;
                     e.set_global(cached, made);
                     typed_call!(super::FAMILY, 0x00ac_e790, facet_incref(e, Ptr::new(made)));
-                    e.call(FACET_REGISTER, &args![made]);
+                    typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x00ec_3599,
+                        crate::dispatch::operations::facet_register(e, crate::word_as(made))
+                    );
                 }
             }
         }
-        e.call(LOCKIT_DTOR, &args![outer_lock]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_330b,
+            crate::dispatch::methods::destruct_12(e, crate::word_as(outer_lock))
+        );
         Ptr::new(facet)
     })
 }
@@ -1761,7 +1823,12 @@ pub fn ctype_getcat(e: &mut Engine, slot: Ptr, locale: Ptr) -> u32 {
         e.mem.set_u32(block + 4, 0);
         e.mem.set_u32(block, VTABLE_CTYPE_BASE);
         e.mem.set_u32(block, VTABLE_CTYPE);
-        let vector = e.call(GETCTYPE, &args![frame]).u32();
+        let vector = typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_38a9,
+            crate::dispatch::methods::getctype(e, crate::word_as(frame))
+        )
+        .addr();
         let words = [0u32, 4, 8, 0xc].map(|k| e.mem.u32(vector.wrapping_add(k)));
         for (k, word) in (0u32..).zip(words) {
             e.mem.set_u32(block + 8 + 4 * k, word);
@@ -1797,11 +1864,19 @@ pub fn codecvt_getcat(e: &mut Engine, slot: u32, locale: u32) -> u32 {
 /// and `+0x58` made empty, then `_Locinfo_ctor(this, name)`. Returns `this`.
 pub fn locinfo_construct(e: &mut Engine, this: Ptr, name: u32) -> Ptr {
     let base = this.addr();
-    e.call(LOCKIT_CTOR, &args![base, 0u32]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_32e3,
+        crate::dispatch::methods::lockit_ctor(e, crate::word_as(base), crate::word_as(0u32))
+    );
     for offset in [4u32, 0x20, 0x3c, 0x58] {
         e.call(STRING_TIDY, &args![base + offset, 0u32, 0u32]);
     }
-    e.call(LOCINFO_CTOR, &args![base, name]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_3740,
+        crate::dispatch::components::locinfo_ctor(e, crate::word_as(base), crate::word_as(name))
+    );
     this
 }
 
@@ -1810,11 +1885,19 @@ pub fn locinfo_construct(e: &mut Engine, this: Ptr, name: u32) -> Ptr {
 /// `+4` destroyed, then the `_Lockit`.
 pub fn locinfo_destroy(e: &mut Engine, this: Ptr) {
     let base = this.addr();
-    e.call(LOCINFO_DTOR, &args![base]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_35d7,
+        crate::dispatch::methods::locinfo_dtor(e, crate::word_as(base))
+    );
     for offset in [0x58u32, 0x3c, 0x20, 4] {
         e.call(STRING_TIDY, &args![base + offset, 1u32, 0u32]);
     }
-    e.call(LOCKIT_DTOR, &args![base]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_330b,
+        crate::dispatch::methods::destruct_12(e, crate::word_as(base))
+    );
 }
 
 // Typed from 00ad3e60

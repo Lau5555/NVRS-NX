@@ -77,17 +77,11 @@ const NI_SIZED_DELETE: u32 = 0x00aa_1460;
 /// The float -1.0 (`01012054`) and the nine default rotation words (`011a9448`).
 const MINUS_ONE: u32 = 0x0101_2054;
 const DEFAULT_ROTATION: u32 = 0x011a_9448;
-/// The setting's float (`00450410`), the two distance settings (`011d5b28`, `011d5b34`), the
-/// camera holder (`011d59ec`) with its position getter (`0045bb80`) and the fallback position
-/// (`011f426c`).
-const SETTING_REAL: u32 = 0x0045_0410;
 const SETTING_FAR: u32 = 0x011d_5b28;
 const SETTING_NEAR: u32 = 0x011d_5b34;
 const CAMERA_HOLDER: u32 = 0x011d_59ec;
 const WORLD_TRANSLATE: u32 = 0x0045_bb80;
 const DEFAULT_POSITION: u32 = 0x011f_426c;
-/// The morph context's cursor constructor (`00534550`).
-const CURSOR_CONSTRUCT: u32 = 0x0053_4550;
 /// A bool setting's address (`00408d60`), a float setting's (`00403e20`); the settings read here.
 const SETTING_BYTE: u32 = 0x0040_8d60;
 const SETTING_FLOAT: u32 = 0x0040_3e20;
@@ -102,7 +96,6 @@ const FRAME_TIME: u32 = 0x0084_d030;
 /// (`008d8660`, folded) and the distance switch (`00653e50`).
 const POINT_DIFFERENCE: u32 = 0x0043_9ef0;
 const POINT_LENGTH: u32 = 0x0045_7990;
-const BYTE_AT_E0: u32 = 0x008d_8660;
 const DISTANCE_SWITCH: u32 = 0x0065_3e50;
 /// The 10.0 the limits are widened by (float, `01017b78`) and the 0.0 the frame time is compared
 /// with (double, `01012060`).
@@ -113,11 +106,9 @@ const ZERO: u32 = 0x0101_2060;
 /// `011e0e80`), the player (`011dea3c`), the actor's process type (`00931850`), the facegen
 /// coordinate cycle (`00652510`), `Interface::IsInMenuMode` (`00702360`).
 const IS_APP_CULLED: u32 = 0x0045_6610;
-const NODE_TEST_9D7C60: u32 = 0x009d_7c60;
 const NODE_TEST_4F0140: u32 = 0x004f_0140;
 const PARENT: u32 = 0x0096_11e0;
 const EYE_TRACKING: u32 = 0x0064_be40;
-const PROCESS_LISTS_TEST: u32 = 0x0096_e7d0;
 const PROCESS_LISTS: u32 = 0x011e_0e80;
 const PLAYER: u32 = 0x011d_ea3c;
 const CURRENT_PROCESS_TYPE: u32 = 0x0093_1850;
@@ -139,20 +130,15 @@ const STOP_GROUPING_ALPHAS: u32 = 0x00b6_3090;
 const CHILD_COUNT: u32 = 0x0043_b480;
 const CHILD_AT: u32 = 0x0043_b4a0;
 const SLOT_GEOMETRY: u32 = 0x1c;
-const SKIN_INSTANCE: u32 = 0x0043_fad0;
 const SKIN_DATA: u32 = 0x0055_85e0;
 const BONE_COUNT: u32 = 0x0080_41a0;
 const BONES: u32 = 0x0082_5c00;
 const BONE_NAME: u32 = 0x0041_3f40;
-const NAME_TEXT: u32 = 0x0043_b1b0;
 const SLOT_FIND_BY_NAME: u32 = 0x9c;
-const SET_BONE: u32 = 0x004a_dda0;
-const SET_ROOT: u32 = 0x0043_7730;
 const DEBUG_MESSAGE: u32 = 0x005b_5e40;
 const NO_BONE_MESSAGE: u32 = 0x0106_631c;
 /// The rotation's apply (`0043fa80`), the members' copies (`00a5dc80` for `NiNode`, `006e5cc0`
 /// for the pointer).
-const APPLY_ROTATION: u32 = 0x0043_fa80;
 const NI_NODE_COPY_MEMBERS: u32 = 0x00a5_dc80;
 const POINTER_ASSIGN: u32 = 0x006e_5cc0;
 /// The viewer strings' callees: `NiNode::GetViewerStrings` (`00a5ea70`), `NiGetViewerString`
@@ -161,7 +147,6 @@ const POINTER_ASSIGN: u32 = 0x006e_5cc0;
 const NI_NODE_GET_VIEWER_STRINGS: u32 = 0x00a5_ea70;
 const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const NI_GET_VIEWER_STRING_FLOAT: u32 = 0x00a7_d550;
-const STRINGS_ADD: u32 = 0x0096_a610;
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const PRINT: u32 = 0x0040_6d00;
 /// `"true"`, `"false"`, the flags' formats with their offsets, and the other lines' formats
@@ -188,9 +173,6 @@ const ANIMATION_DATA_FORMAT: u32 = 0x0106_6208;
 const UNSET: u32 = 0x0102_31b0;
 const SLOT_EXPRESSION_VALUE: u32 = 0x94;
 const SLOT_PHONEME_VALUE: u32 = 0xa4;
-const EXPRESSION_NAME: u32 = 0x005d_d830;
-const MODIFIER_NAME: u32 = 0x005d_d840;
-const PHONEME_NAME: u32 = 0x005d_d850;
 
 /// The address of field `offset` of `this`.
 #[inline(always)]
@@ -312,7 +294,15 @@ pub fn set_base_rotation(e: &mut Engine, this: Ptr, rotation: u32) {
     e.mem.set_u8(at(this, ROTATION_SET), 1);
     e.with_stack(0x24, |e, buffer| {
         let value = e.vcall(this.addr(), SLOT_0108, &args![buffer]).u32();
-        e.call(APPLY_ROTATION, &args![this, value]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_fa80,
+            crate::cell_refs::reference_lifecycle::modelloader_initialize_count(
+                e,
+                crate::word_as(this),
+                crate::word_as(value)
+            )
+        );
     });
 }
 
@@ -357,13 +347,13 @@ pub fn get_fixed_normals(e: &mut Engine, this: Ptr) -> u8 {
 // Typed from 006633d0
 /// The far distance setting's float (`011d5b28`, through `00450410`), left in `ST0`.
 pub fn far_distance(e: &mut Engine) -> f64 {
-    e.call(SETTING_REAL, &args![SETTING_FAR]).f64()
+    typed_call!(crate::cell_refs::FAMILY, 0x0045_0410, crate::cell_refs::methods::tes_query_setting_value_address_float(e, crate::word_as(SETTING_FAR)); registers SETTING_FAR).f64()
 }
 
 // Typed from 006633e0
 /// The near distance setting's float (`011d5b34`, through `00450410`), left in `ST0`.
 pub fn near_distance(e: &mut Engine) -> f64 {
-    e.call(SETTING_REAL, &args![SETTING_NEAR]).f64()
+    typed_call!(crate::cell_refs::FAMILY, 0x0045_0410, crate::cell_refs::methods::tes_query_setting_value_address_float(e, crate::word_as(SETTING_NEAR)); registers SETTING_NEAR).f64()
 }
 
 // Typed from 006633f0
@@ -380,7 +370,11 @@ pub fn camera_position(e: &mut Engine) -> u32 {
 // Typed from 00663430
 /// The morph context's constructor (`thiscall`): its cursor at +4 (`00534550`). Answers `this`.
 pub fn construct_context(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(CURSOR_CONSTRUCT, &args![at(this, 4)]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0053_4550,
+        crate::cell_refs::tesland::fn_00534550(e, crate::word_as(at(this, 4)))
+    );
     this
 }
 
@@ -407,13 +401,27 @@ pub fn distance_switch(e: &mut Engine, this: Ptr, mode: u32) {
         let distance = x87_load32(x87_store32(e.call(POINT_LENGTH, &args![vector]).f64()));
         let far = typed_call!(FAMILY, 0x0066_33d0, far_distance(e));
         let wide = x87_add(far, x87_m32(ten));
-        if (distance > wide && e.call(BYTE_AT_E0, &args![this]).u8() == 0) || mode == 0 {
+        if (distance > wide
+            && typed_call!(
+                crate::ai::FAMILY,
+                0x008d_8660,
+                crate::ai::fields::middle_high_process_get_idle_done_once(e, crate::word_as(this))
+            ) == 0)
+            || mode == 0
+        {
             e.call(DISTANCE_SWITCH, &args![this, 0u32]);
             return;
         }
         let far = typed_call!(FAMILY, 0x0066_33d0, far_distance(e));
         let narrow = x87_sub(far, x87_m32(ten));
-        if (distance < narrow && e.call(BYTE_AT_E0, &args![this]).u8() != 0) || mode == 1 {
+        if (distance < narrow
+            && typed_call!(
+                crate::ai::FAMILY,
+                0x008d_8660,
+                crate::ai::fields::middle_high_process_get_idle_done_once(e, crate::word_as(this))
+            ) != 0)
+            || mode == 1
+        {
             e.call(DISTANCE_SWITCH, &args![this, 1u32]);
         }
     });
@@ -491,11 +499,16 @@ fn in_view(e: &mut Engine, this: Ptr) -> bool {
     let mut seen = false;
     let data = animation_data(e, this.addr());
     if e.vcall(data, SLOT_DATA_D4, &[]).bool()
-        || e.call(
-            PROCESS_LISTS_TEST,
-            &args![PROCESS_LISTS, e.mem.u32(at(this, ACTOR)), 10u32],
+        || typed_call!(
+            crate::ai::FAMILY,
+            0x0096_e7d0,
+            crate::ai::process_lists::is_actor_close_to_player(
+                e,
+                crate::word_as(PROCESS_LISTS),
+                crate::word_as(e.mem.u32(at(this, ACTOR))),
+                crate::word_as(10u32)
+            )
         )
-        .bool()
         || e.mem.u32(at(this, ACTOR)) == e.mem.u32(PLAYER)
         || e.call(IS_IN_MENU_MODE, &[]).bool()
     {
@@ -536,7 +549,11 @@ pub fn update_morphing(e: &mut Engine, this: Ptr, update: u32) {
     let data = animation_data(e, node);
     e.vcall(data, SLOT_DATA_D4, &[]);
     if typed_call!(FAMILY, 0x0066_3a30, distance_switch_setting(e)) != 0
-        && !e.call(NODE_TEST_9D7C60, &args![this]).bool()
+        && !(typed_call!(
+            crate::ai::FAMILY,
+            0x009d_7c60,
+            crate::ai::fields::read_u8_at_e1(e, crate::word_as(this))
+        ) != 0)
         && x87_load32(e.mem.u32(update)) > e.mem.f64(ZERO)
     {
         typed_call!(FAMILY, 0x0066_3450, distance_switch(e, this, 0xffff_ffff));
@@ -658,7 +675,12 @@ pub fn fix_skin_instances(e: &mut Engine, this: Ptr, root: u32, report: u8) {
         if geometry == 0 {
             continue;
         }
-        let skin = e.call(SKIN_INSTANCE, &args![geometry]).u32();
+        let skin = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_fad0,
+            crate::cell_refs::operations::ni_pointer_address_of_offset(e, crate::word_as(geometry))
+        )
+        .addr();
         if skin == 0 || e.call(SKIN_DATA, &args![skin]).u32() == 0 {
             continue;
         }
@@ -673,15 +695,36 @@ pub fn fix_skin_instances(e: &mut Engine, this: Ptr, root: u32, report: u8) {
             let name = e.call(BONE_NAME, &args![bone]).u32();
             let found = e.vcall(root, SLOT_FIND_BY_NAME, &args![name]).u32();
             if found != 0 {
-                e.call(SET_BONE, &args![skin, b, found]);
+                typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x004a_dda0,
+                    crate::cell_refs::components::bipedanim_set_step(
+                        e,
+                        crate::word_as(skin),
+                        crate::word_as(b),
+                        crate::word_as(found)
+                    )
+                );
             } else if report != 0 {
                 let bone = e.mem.u32(bones.wrapping_add(b.wrapping_mul(4)));
                 let name = e.call(BONE_NAME, &args![bone]).u32();
-                let text = e.call(NAME_TEXT, &args![name]).u32();
+                let text = typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x0043_b1b0,
+                    crate::dispatch::forward::modelloader_forward(e, crate::word_as(name))
+                );
                 e.call(DEBUG_MESSAGE, &args![NO_BONE_MESSAGE, text]);
             }
         }
-        e.call(SET_ROOT, &args![skin, this]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_7730,
+            crate::cell_refs::records::set_extra_say_to_topic_info_p_topic(
+                e,
+                crate::word_as(skin),
+                crate::word_as(this)
+            )
+        );
     }
 }
 
@@ -736,7 +779,15 @@ pub fn copy_members(e: &mut Engine, this: Ptr, clone: u32, cloning: u32) {
 fn add_viewer_string(e: &mut Engine, strings: u32, text: u32) {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), text);
-        e.call(STRINGS_ADD, &args![strings, slot]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0096_a610,
+            crate::ai::playercharacter_p4::fn_0096a610(
+                e,
+                crate::word_as(strings),
+                crate::word_as(slot)
+            )
+        );
     });
 }
 
@@ -761,12 +812,13 @@ impl Value {
         }
     }
 
-    fn name(self) -> u32 {
-        match self {
-            Value::Expression => EXPRESSION_NAME,
-            Value::Modifier => MODIFIER_NAME,
-            Value::Phoneme => PHONEME_NAME,
-        }
+    fn name(self, e: &mut Engine, index: i32) -> u32 {
+        let category = match self {
+            Value::Expression => 0,
+            Value::Modifier => 1,
+            Value::Phoneme => 2,
+        };
+        super::morph::category_name(e, category, crate::word_as(index))
     }
 }
 
@@ -788,7 +840,7 @@ fn add_animation_value(e: &mut Engine, this: Ptr, strings: u32, value: Value, in
         leaf::word_at_0(e, at(this, ANIMATION_DATA))
     );
     let current = x87_store32(value.get(e, data, index));
-    let text = e.call(value.name(), &args![index]).u32();
+    let text = value.name(e, index);
     let line = e
         .call(NI_GET_VIEWER_STRING_FLOAT, &args![text, current])
         .u32();

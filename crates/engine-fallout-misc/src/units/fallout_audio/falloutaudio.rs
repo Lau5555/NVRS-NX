@@ -488,12 +488,12 @@ pub fn fallout_audio_apply_settings_from_master_file(
     }
     jip_sound_request(e, handle, sound);
     let mut result = 0u32;
-    let attenuation = fn_0082d680(e, sound);
+    let attenuation = e.call(0x0082_d680, &engine_core::args![sound]).u16();
     e.call(
         SOUND_HANDLE_SET_STATIC_ATTENUATION,
         &args![handle, attenuation],
     );
-    let mut minimum = fn_0082d660(e, sound) as u32;
+    let mut minimum = e.call(0x0082_d660, &engine_core::args![sound]).u8() as u32;
     let mut maximum = e.call(SOUND_MAX_DISTANCE, &args![sound]).u8() as u32;
     if minimum == 0 {
         minimum = 0xe;
@@ -501,9 +501,11 @@ pub fn fallout_audio_apply_settings_from_master_file(
     if maximum == 0 {
         maximum = 0x3c;
     }
-    if fn_0082d6e0(e, sound) as u8 != 0 || fn_0082d700(e, sound) as u8 != 0 {
-        let low = fn_0082d700(e, sound) as u8;
-        let high = fn_0082d6e0(e, sound) as u8;
+    if e.call(0x0082_d6e0, &engine_core::args![sound]).u32() as u8 != 0
+        || e.call(0x0082_d700, &engine_core::args![sound]).u32() as u8 != 0
+    {
+        let low = e.call(0x0082_d700, &engine_core::args![sound]).u32() as u8;
+        let high = e.call(0x0082_d6e0, &engine_core::args![sound]).u32() as u8;
         e.call(SOUND_HANDLE_SET_TIME_BYTES, &args![handle, high, low]);
     }
     let five: f64 = e.global(FIVE);
@@ -513,18 +515,18 @@ pub fn fallout_audio_apply_settings_from_master_file(
     // The code builds the far value first, then the near one, and passes
     // (near, far).
     e.call(SOUND_HANDLE_SET_MIN_MAX, &args![handle, near, far]);
-    let curve_4 = fn_0082d6a0(e, sound, 4);
-    let curve_3 = fn_0082d6a0(e, sound, 3);
-    let curve_2 = fn_0082d6a0(e, sound, 2);
-    let curve_1 = fn_0082d6a0(e, sound, 1);
-    let curve_0 = fn_0082d6a0(e, sound, 0);
+    let curve_4 = e.call(0x0082_d6a0, &engine_core::args![sound, 4u32]).u16();
+    let curve_3 = e.call(0x0082_d6a0, &engine_core::args![sound, 3u32]).u16();
+    let curve_2 = e.call(0x0082_d6a0, &engine_core::args![sound, 2u32]).u16();
+    let curve_1 = e.call(0x0082_d6a0, &engine_core::args![sound, 1u32]).u16();
+    let curve_0 = e.call(0x0082_d6a0, &engine_core::args![sound, 0u32]).u16();
     e.call(
         SOUND_HANDLE_SET_CURVE,
         &args![handle, curve_0, curve_1, curve_2, curve_3, curve_4],
     );
-    let reverb = fn_0082d6c0(e, sound);
+    let reverb = e.call(0x0082_d6c0, &engine_core::args![sound]).u16();
     e.call(SOUND_HANDLE_SET_REVERB, &args![handle, reverb]);
-    let priority = fn_0082d720(e, sound) as u8;
+    let priority = e.call(0x0082_d720, &engine_core::args![sound]).u32() as u8;
     e.call(SOUND_HANDLE_SET_PRIORITY, &args![handle, priority]);
     if sound_data(e, sound.addr(), SoundData::iFlags) & 1 != 0 {
         result |= 0x40;
@@ -681,7 +683,10 @@ fn jip_sound_request(e: &mut Engine, handle: Ptr<BSSoundHandle>, sound: Ptr<TESS
 /// are empty.
 pub fn fallout_audio_update_region_sounds(e: &mut Engine) {
     let player: u32 = e.global(PLAYER);
-    let region_sound_list = fn_0082eaa0(e, Ptr::new(player)).addr();
+    let region_sound_list = e
+        .inline_helper()
+        .call(0x0082_eaa0, &engine_core::args![Ptr::<()>::new(player)])
+        .u32();
     let audio = audio_instance(e);
     let underwater = e.call(AUDIO_LISTENER_UNDERWATER, &args![audio]).u8();
     let candidate = if player == 0 {
@@ -739,7 +744,10 @@ pub fn fallout_audio_update_region_sounds(e: &mut Engine) {
     if !changed_space
         && (player == 0
             || (e.call(PARENT_CELL, &args![player]).u32() == 0
-                && fn_0082eac0(e, Ptr::new(player)) == 0))
+                && e.inline_helper()
+                    .call(0x0082_eac0, &engine_core::args![Ptr::<()>::new(player)])
+                    .u8()
+                    == 0))
     {
         fallout_audio_clear_acoustic_space(e, 0);
     }
@@ -815,7 +823,8 @@ pub fn fallout_audio_update_region_sounds(e: &mut Engine) {
         return;
     }
     if player != 0 {
-        fn_0082ea80(e, Ptr::new(player));
+        e.inline_helper()
+            .call(0x0082_ea80, &engine_core::args![Ptr::<()>::new(player)]);
     }
     if !e.call(IS_TOP_MENU_ID, &args![0x3f5u32]).bool() {
         let tes: u32 = e.global(TES);
@@ -1014,8 +1023,10 @@ fn update_region_loops(e: &mut Engine, region_sound_list: u32, sky: u32, game_ho
             continue;
         }
         let time_step: f64 = e.global(TIME_STEP);
-        let window_start = (fn_0082d6e0(e, sound) as u8 as f64 * time_step) as f32;
-        let window_end = (fn_0082d700(e, sound) as u8 as f64 * time_step) as f32;
+        let window_start =
+            (e.call(0x0082_d6e0, &engine_core::args![sound]).u32() as u8 as f64 * time_step) as f32;
+        let window_end =
+            (e.call(0x0082_d700, &engine_core::args![sound]).u32() as u8 as f64 * time_step) as f32;
         let sound_flags = sound_data(e, sound.addr(), SoundData::iFlags);
         let looping = e.call(SOUND_FLAG_BITS, &args![sound_flags]).u32() != 0;
         let allowed = region_sound_allowed(e, entry, sky, game_hour, (window_start, window_end));
@@ -1341,7 +1352,7 @@ pub fn fn_0082ee10(e: &mut Engine) {
 /// Constructor of `NiTPointerMap<unsigned int, BSSoundHandle*>`: builds the
 /// base map with `hash_size` buckets, then installs the derived vtable.
 pub fn fn_0082ee80(e: &mut Engine, this: Ptr<NiTPointerMap>, hash_size: u32) -> Ptr<NiTPointerMap> {
-    fn_0082eee0(e, this, hash_size);
+    e.call(0x0082_eee0, &engine_core::args![this, hash_size]);
     e.mem.set_u32(this.addr(), SOUND_HANDLE_MAP_VTABLE);
     this
 }
@@ -1350,7 +1361,7 @@ pub fn fn_0082ee80(e: &mut Engine, this: Ptr<NiTPointerMap>, hash_size: u32) -> 
 /// `NiTPointerMap<unsigned int, BSSoundHandle*>::_scalar_deleting_destructor_`
 /// (Xbox PDB): destroys the map, then frees it when bit 0 of `flags` is set.
 pub fn fn_0082eeb0(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr<NiTPointerMap> {
-    fn_0082ef50(e, this);
+    e.call(0x0082_ef50, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE_OBJECT, &args![this]);
     }
@@ -1383,7 +1394,7 @@ pub fn fn_0082eee0(e: &mut Engine, this: Ptr<NiTPointerMap>, hash_size: u32) -> 
 pub fn fn_0082ef50(e: &mut Engine, this: Ptr<NiTPointerMap>) {
     e.mem.set_u32(this.addr(), SOUND_HANDLE_MAP_VTABLE);
     e.call(MAP_CLEAR, &args![this]);
-    fn_0082efb0(e, this);
+    e.call(0x0082_efb0, &engine_core::args![this]);
 }
 
 // Translated from 0082efb0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1401,7 +1412,7 @@ pub fn fn_0082efb0(e: &mut Engine, this: Ptr<NiTPointerMap>) {
 /// BSSoundHandle*>::_scalar_deleting_destructor_` (Xbox PDB): runs the base
 /// destructor, then frees the object when bit 0 of `flags` is set.
 pub fn fn_0082efe0(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr<NiTPointerMap> {
-    fn_0082efb0(e, this);
+    e.call(0x0082_efb0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE_OBJECT, &args![this]);
     }

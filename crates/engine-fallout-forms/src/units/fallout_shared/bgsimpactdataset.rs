@@ -261,7 +261,8 @@ pub fn fn_0058ea10(e: &mut Engine) {
     }
     let block = e.call(ALLOCATE, &args![0x4cu32]).u32();
     let set = if block != 0 {
-        fn_0058e810(e, Ptr::new(block)).addr()
+        e.call(0x0058_e810, &engine_core::args![Ptr::<()>::new(block)])
+            .u32()
     } else {
         0
     };
@@ -602,7 +603,10 @@ pub fn fn_0058f180(e: &mut Engine, this: Ptr, file: Ptr) {
             }
             [0, 4, 8].map(|o| e.mem.u32(record.addr() + o))
         });
-        fn_0058f740(e, this, record[0], record[1], record[2]);
+        e.call(
+            0x0058_f740,
+            &engine_core::args![this, record[0], record[1], record[2]],
+        );
     }
 }
 
@@ -698,7 +702,7 @@ pub fn fn_0058f4c0(e: &mut Engine, this: Ptr, source: u32) {
             continue;
         }
         for_each_pair(e, map, |e, old, new| {
-            fn_0058f740(e, this, material, old, new);
+            e.call(0x0058_f740, &engine_core::args![this, material, old, new]);
         });
     }
     e.call(
@@ -742,7 +746,11 @@ pub fn impact_swap_compare(e: &mut Engine, this: Ptr, other: u32) -> bool {
                 e.mem.set_u32(position + 8, 0);
                 e.call(MAP_NEXT, &args![own, position, position + 4, position + 8]);
                 let old = e.mem.u32(position + 4);
-                if fn_0058f6f0(e, Ptr::new(other), material, old) != e.mem.u32(position + 8) {
+                if e.inline_helper()
+                    .call(0x0058_f6f0, &args![other, material, old])
+                    .u32()
+                    != e.mem.u32(position + 8)
+                {
                     return true;
                 }
             }
@@ -799,7 +807,11 @@ pub fn fn_0058f740(e: &mut Engine, this: Ptr, material: u32, old: u32, new: u32)
         let map = if block == 0 {
             0
         } else {
-            fn_0058f820(e, Ptr::new(block), 0x25).addr()
+            e.call(
+                0x0058_f820,
+                &engine_core::args![Ptr::<()>::new(block), 0x25u32],
+            )
+            .u32()
         };
         e.mem.set_u32(slot, map);
     }
@@ -812,7 +824,7 @@ pub fn fn_0058f740(e: &mut Engine, this: Ptr, material: u32, old: u32, new: u32)
 /// bucket count; the engine map has no name): the base ([`fn_0058f880`]),
 /// then the map's own vtable (`01033470`). Returns the map.
 pub fn fn_0058f820(e: &mut Engine, this: Ptr, buckets: u32) -> Ptr {
-    fn_0058f880(e, this, buckets);
+    e.call(0x0058_f880, &engine_core::args![this, buckets]);
     e.mem.set_u32(this.addr(), MAP_VTABLE);
     this
 }
@@ -846,7 +858,7 @@ pub fn fn_0058f880(e: &mut Engine, this: Ptr, buckets: u32) -> Ptr {
 pub fn fn_0058f900(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), MAP_VTABLE);
     e.call(MAP_REMOVE_ALL, &args![this]);
-    fn_0058f960(e, this);
+    e.call(0x0058_f960, &engine_core::args![this]);
 }
 
 // Translated from 0058f960 (decompiled, FalloutNV.exe 1.4.0.525)

@@ -265,7 +265,7 @@ pub fn inventory_menu_scalar_deleting_destructor(
     this: Ptr<InventoryMenu>,
     flags: u32,
 ) -> Ptr<InventoryMenu> {
-    fn_0077fb80(e, this);
+    e.call(0x0077_fb80, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -306,7 +306,7 @@ pub fn fn_0077fb80(e: &mut Engine, this: Ptr<InventoryMenu>) {
 pub fn inventory_menu_create(e: &mut Engine) -> u32 {
     let interface = e.call(INTERFACE_SINGLETON, &args![]).u32();
     e.call(TILE_GET_MAXIMUM_DEPTH, &args![]);
-    let class = fn_0077ff80(e);
+    let class = e.call(0x0077_ff80, &[]).u32();
     let old = e.call(TILE_GET_MENU_BY_CLASS, &args![class]).u32();
     if old != 0 {
         e.vcall(old, 0, &args![1u32]);
@@ -319,7 +319,7 @@ pub fn inventory_menu_create(e: &mut Engine) -> u32 {
     e.call(MENU_REMOVE_FROM_XML_ARCHIVE, &args![MENU_FILE, menu]);
     if me(e) != 0 {
         let class = e.vcall(me(e), 0x34, &args![]).u32();
-        if class == fn_0077ff80(e) {
+        if class == e.call(0x0077_ff80, &[]).u32() {
             return finish_create(e, root);
         }
     }
@@ -357,7 +357,7 @@ fn finish_create(e: &mut Engine, root: u32) -> u32 {
             &args![root, TRAIT_DEPTH, x87_store32(depth), true],
         );
     }
-    let class = fn_0077ff80(e);
+    let class = e.call(0x0077_ff80, &[]).u32();
     let interface = e.call(INTERFACE_SINGLETON, &args![]).u32();
     e.call(
         SHOW_TUTORIAL,
@@ -845,7 +845,10 @@ pub fn inventory_menu_load_page_state(e: &mut Engine) {
     let state = me(e).wrapping_add(PAGE_STATES + 8 * slot);
     let scroll = x87_store32(f64::from(e.mem.i32(state + 4)));
     let row = x87_store32(f64::from(e.mem.i32(state)));
-    fn_007832e0(e, Ptr::new(me(e) + INVENTORY_LIST), row, scroll);
+    e.call(
+        0x0078_32e0,
+        &engine_core::args![Ptr::<()>::new(me(e) + INVENTORY_LIST), row, scroll],
+    );
 }
 
 // Translated from 00780be0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -994,7 +997,9 @@ pub fn inventory_menu_select_current_item(e: &mut Engine, this: Ptr<InventoryMen
             0x0044_ddc0,
             leaf::word_at_8(e, current_item(e))
         );
-        if current == e.call(GET_DEFAULT_OBJECT, &args![0x15u32]).u32() && !fn_00780f70(e) {
+        if current == e.call(GET_DEFAULT_OBJECT, &args![0x15u32]).u32()
+            && !e.inline_helper().call(0x0078_0f70, &[]).bool()
+        {
             show_cannot_use(e);
         } else {
             let worn = e.call(ITEM_GET_WORN, &args![current_item(e), 0u32]).bool();
@@ -1113,7 +1118,8 @@ pub fn inventory_menu_do_enter(e: &mut Engine, this: Ptr<InventoryMenu>, id: i32
         }
         enter_item(e, this);
     } else if id == 0x1e {
-        inventory_menu_clear_current_item(e, this);
+        e.inline_helper()
+            .call(0x0078_1b10, &engine_core::args![this]);
         let image = tile_at(e, base, 0x54);
         e.call(SET_STRING_TRAIT, &args![image, 0xfccu32, EMPTY_ICON, 1u32]);
         if !e
@@ -1275,7 +1281,7 @@ pub fn inventory_menu_do_leave(e: &mut Engine, this: Ptr<InventoryMenu>, id: i32
     let keep =
         e.call(GAMEPAD_IN_USE, &args![]).bool() && e.call(GET_TOP_MENU_ID, &args![]).u32() == 0x3f8;
     if !keep {
-        inventory_menu_clear_current_item(e, this);
+        e.call(0x0078_1b10, &engine_core::args![this]);
     }
     let keyring = e.global::<u32>(TRAIT_FROM_NAME_01073974);
     let tile = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, this));
@@ -1476,7 +1482,8 @@ pub fn inventory_menu_clear_current_item(e: &mut Engine, this: Ptr<InventoryMenu
         .u32();
     let icon = e.mem.u32(slot);
     set_trait_from_int(e, icon, TRAIT_VISIBLE, 0);
-    inventory_menu_update_buttons(e, this);
+    e.inline_helper()
+        .call(0x0078_1680, &engine_core::args![this]);
 }
 
 // Translated from 00782190 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1900,7 +1907,7 @@ pub fn inventory_menu_update_inventory_menu(e: &mut Engine) {
     e.vcall(me(e), 0x14, &args![0x1du32, 0u32]);
     let updates = me(e) + ITEM_UPDATE_LIST;
     if !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, updates)) && changes != 0 {
-        inventory_menu_save_page_state(e);
+        e.inline_helper().call(0x0077_ffd0, &args![]);
         e.vcall(me(e) + INVENTORY_LIST, 0, &args![0u32]);
         let mut node = me(e) + ITEM_UPDATE_LIST;
         while node != 0 {
@@ -1952,8 +1959,11 @@ pub fn inventory_menu_update_inventory_menu(e: &mut Engine) {
         );
         e.vcall(me(e) + INVENTORY_LIST, 0x20, &args![0x0078_24e0u32]);
     }
-    inventory_menu_clear_current_item(e, Ptr::new(me(e)));
-    inventory_menu_load_page_state(e);
+    {
+        let words = engine_core::args![Ptr::<()>::new(me(e))];
+        e.inline_helper().call(0x0078_1b10, &words)
+    };
+    e.inline_helper().call(0x0078_00c0, &engine_core::args![]);
 }
 
 /// The status line of [`inventory_menu_update_inventory_menu`].
@@ -2234,14 +2244,14 @@ pub fn inventory_menu_do_click(e: &mut Engine, this: Ptr<InventoryMenu>, id: i32
         8 => {
             if current_item(e) != 0 {
                 e.call(PLAY_MENU_SOUND, &args![0x24u32]);
-                inventory_menu_save_page_state(e);
+                e.inline_helper().call(0x0077_ffd0, &args![]);
                 e.call(INIT_REPAIR_MENU, &args![current_item(e)]);
             }
         }
         0x13 => {
             if current_item(e) != 0 && current_item_type(e) == 0x28 {
                 e.call(PLAY_MENU_SOUND, &args![0x24u32]);
-                inventory_menu_save_page_state(e);
+                e.inline_helper().call(0x0077_ffd0, &args![]);
                 if typed_call!(
                     leaf::FAMILY,
                     0x0055_9450,
@@ -2282,11 +2292,12 @@ pub fn inventory_menu_do_click(e: &mut Engine, this: Ptr<InventoryMenu>, id: i32
                 .call(WHEEL_GET_VISIBLE, &args![base + HOT_KEY_WHEEL])
                 .bool()
             {
-                inventory_menu_save_page_state(e);
+                e.inline_helper().call(0x0077_ffd0, &args![]);
                 set_keyring(e, this, 1);
                 filter_and_sort(e, base + INVENTORY_LIST, 0x0078_2810);
-                inventory_menu_clear_current_item(e, this);
-                inventory_menu_load_page_state(e);
+                e.inline_helper()
+                    .call(0x0078_1b10, &engine_core::args![this]);
+                e.inline_helper().call(0x0078_00c0, &engine_core::args![]);
             } else {
                 message_box(
                     e,
@@ -2296,10 +2307,10 @@ pub fn inventory_menu_do_click(e: &mut Engine, this: Ptr<InventoryMenu>, id: i32
             }
         }
         0xa => {
-            inventory_menu_save_page_state(e);
+            e.inline_helper().call(0x0077_ffd0, &args![]);
             set_keyring(e, this, 0);
             filter_and_sort(e, base + INVENTORY_LIST, 0x0078_2620);
-            inventory_menu_load_page_state(e);
+            e.inline_helper().call(0x0078_00c0, &args![]);
         }
         7 => click_drop(e, this),
         _ => {}
@@ -2313,8 +2324,9 @@ fn click_tab(e: &mut Engine, this: Ptr<InventoryMenu>, id: i32) {
         if keyring_open(e, this) {
             set_keyring(e, this, 0);
         }
-        inventory_menu_clear_current_item(e, this);
-        inventory_menu_save_page_state(e);
+        e.inline_helper()
+            .call(0x0078_1b10, &engine_core::args![this]);
+        e.inline_helper().call(0x0077_ffd0, &engine_core::args![]);
         e.set(this, InventoryMenu::iCurrTab, id - 0x18);
         let tab = e.get(this, InventoryMenu::iCurrTab);
         let tab_trait = e.global::<u32>(TAB_TRAIT);
@@ -2329,16 +2341,19 @@ fn click_tab(e: &mut Engine, this: Ptr<InventoryMenu>, id: i32) {
         let pipboy = e.call(PIPBOY_MANAGER, &args![manager]).u32();
         e.call(TRIGGER_BURST, &args![pipboy, first, second, constant]);
         let manager = e.call(INTERFACE_SINGLETON, &args![]).u32();
-        fn_00780be0(e, Ptr::new(manager), id as u8);
+        e.call(
+            0x0078_0be0,
+            &engine_core::args![Ptr::<()>::new(manager), id as u8],
+        );
         filter_and_sort(e, base + INVENTORY_LIST, 0x0078_2620);
-        inventory_menu_load_page_state(e);
-        fn_00782470(e, 1);
+        e.inline_helper().call(0x0078_00c0, &args![]);
+        e.call(0x0078_2470, &engine_core::args![1u8]);
     }
     if id == 0x18 {
         let tile = tile_at(e, base, 0x74);
         set_trait_from_int(e, tile, TRAIT_VISIBLE, 1);
     } else if id == 0x1c {
-        let class = fn_0077ff80(e);
+        let class = e.call(0x0077_ff80, &[]).u32();
         let manager = e.call(INTERFACE_SINGLETON, &args![]).u32();
         e.call(
             SHOW_TUTORIAL,
@@ -2351,7 +2366,7 @@ fn click_tab(e: &mut Engine, this: Ptr<InventoryMenu>, id: i32) {
         );
     } else {
         if id == 0x19 {
-            let class = fn_0077ff80(e);
+            let class = e.call(0x0077_ff80, &[]).u32();
             let manager = e.call(INTERFACE_SINGLETON, &args![]).u32();
             e.call(
                 SHOW_TUTORIAL,
@@ -2757,6 +2772,7 @@ mod tests {
             order,
             vec![
                 0x0077_fb50,
+                0x0077_fb80,
                 UPDATE_LIST_DESTRUCTOR,
                 WHEEL_DESTRUCTOR,
                 LIST_BOX_DESTRUCTOR,

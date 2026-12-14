@@ -65,7 +65,7 @@ pub fn fn_009ca6c0(e: &mut Engine, this: Ptr) {
 /// The `CombatProcedure` scalar deleting destructor (by its body; `thiscall`, `RET 4`):
 /// `009ca6c0`, then `00401030` frees `this` when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_009ca6e0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_009ca6c0(e, this);
+    e.call(0x009c_a6c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -77,7 +77,7 @@ pub fn fn_009ca6e0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// `RET 4`): `009ca740`, then `00401030` frees `this` when bit 0 of `flags` is set. Returns
 /// `this`.
 pub fn fn_009ca710(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_009ca740(e, this);
+    e.call(0x009c_a740, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -97,7 +97,7 @@ pub fn combat_procedure_activate_object_construct(
     form: u32,
 ) -> Ptr {
     let me = this.addr();
-    fn_009ca680(e, this);
+    e.call(0x009c_a680, &engine_core::args![this]);
     e.mem.set_u32(me, ACTIVATE_OBJECT_VTABLE);
     e.mem.set_u32(me.wrapping_add(0x10), reference.addr());
     e.mem.set_u32(me.wrapping_add(0x14), form);
@@ -134,7 +134,10 @@ pub fn combat_procedure_activate_object_clear_reference_pointers(
 ) {
     if e.mem.u32(this.addr().wrapping_add(0x10)) == reference.addr() {
         e.mem.set_u32(this.addr().wrapping_add(0x10), 0);
-        fn_009caac0(e, this, CLEARED_REFERENCE_TEXT);
+        e.call(
+            0x009c_aac0,
+            &engine_core::args![this, CLEARED_REFERENCE_TEXT],
+        );
     }
 }
 
@@ -161,7 +164,7 @@ pub fn combat_procedure_activate_object_update(e: &mut Engine, this: Ptr) {
     let me = this.addr();
     let state_of = |e: &Engine| e.mem.u8(me.wrapping_add(0x18)) as i8;
     if e.mem.u32(me.wrapping_add(0x10)) == 0 {
-        fn_009caac0(e, this, NULL_REFERENCE_TEXT);
+        e.call(0x009c_aac0, &engine_core::args![this, NULL_REFERENCE_TEXT]);
         return;
     }
     let attacker = e.call(GET_ATTACKER, &args![this]).u32();
@@ -291,7 +294,7 @@ pub fn combat_procedure_activate_object_update(e: &mut Engine, this: Ptr) {
     if state_of(e) == 2 {
         e.mem.set_u8(me.wrapping_add(0x18), 3);
     } else {
-        fn_009caae0(e, this);
+        e.call(0x009c_aae0, &engine_core::args![this]);
     }
 }
 

@@ -444,14 +444,18 @@ pub fn funcs() -> Vec<(u32, AbiFn)> {
 pub fn mobile_object_tasklet_data_process(e: &mut Engine, this: Ptr<MobileObjectTaskletData>) {
     e.with_stack(12, |e, buffer| {
         let msg: Ptr<MobileObjectMessage> = buffer.cast();
-        fn_008c8190(e, msg);
+        e.call(0x008c_8190, &engine_core::args![msg]);
         loop {
             if !e.vcall(this.addr() + 0x1c, 0x10, &args![msg]).bool() {
                 e.call(TASKLET_SET_YIELDING, &args![this]);
                 return;
             }
             let end_arg = e.get(this, MobileObjectTaskletData::eType);
-            if !fn_008c81c0(e, this, msg, end_arg) {
+            if !e
+                .inline_helper()
+                .call(0x008c_81c0, &args![this, msg, end_arg])
+                .bool()
+            {
                 return;
             }
         }
@@ -513,12 +517,16 @@ pub fn mobile_object_tasklet_data_run_to_completion(
     e.set(this, MobileObjectTaskletData::eType, end_arg);
     e.with_stack(12, |e, buffer| {
         let msg: Ptr<MobileObjectMessage> = buffer.cast();
-        fn_008c8190(e, msg);
+        e.call(0x008c_8190, &engine_core::args![msg]);
         loop {
             if !e.vcall(this.addr() + 0x1c, 0xc, &args![msg]).bool() {
                 return;
             }
-            if !fn_008c81c0(e, this, msg, end_arg) {
+            if !e
+                .inline_helper()
+                .call(0x008c_81c0, &args![this, msg, end_arg])
+                .bool()
+            {
                 return;
             }
         }
@@ -534,7 +542,7 @@ pub fn fn_008c82a0(
     this: Ptr<DetectionTaskData>,
     shared: u32,
 ) -> Ptr<DetectionTaskData> {
-    fn_008c82e0(e, this.cast(), shared);
+    e.call(0x008c_82e0, &engine_core::args![this.cast::<()>(), shared]);
     e.mem.set_u32(this.addr(), VTABLE_DETECTION_TASK_DATA);
     e.set(this, DetectionTaskData::fNumber, 0.0);
     e.set(this, DetectionTaskData::iUpdated, 0);
@@ -573,7 +581,7 @@ pub fn fn_008c8370(
     this: Ptr<MobileObjectTaskletData>,
     flags: u32,
 ) -> Ptr<MobileObjectTaskletData> {
-    fn_008c83a0(e, this);
+    e.call(0x008c_83a0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -598,7 +606,7 @@ pub fn detection_task_data_scalar_deleting_destructor(
     this: Ptr<DetectionTaskData>,
     flags: u32,
 ) -> Ptr<DetectionTaskData> {
-    fn_008c8430(e, this);
+    e.call(0x008c_8430, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -610,7 +618,7 @@ pub fn detection_task_data_scalar_deleting_destructor(
 /// one, then runs `83a0`.
 pub fn fn_008c8430(e: &mut Engine, this: Ptr<DetectionTaskData>) {
     e.mem.set_u32(this.addr(), VTABLE_DETECTION_TASK_DATA);
-    fn_008c83a0(e, this.cast());
+    e.call(0x008c_83a0, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 008c8450 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -787,7 +795,7 @@ pub fn fn_008c8830(
     this: Ptr<AnimationTaskData>,
     shared: u32,
 ) -> Ptr<AnimationTaskData> {
-    fn_008c82e0(e, this.cast(), shared);
+    e.call(0x008c_82e0, &engine_core::args![this.cast::<()>(), shared]);
     e.mem.set_u32(this.addr(), VTABLE_ANIMATION_TASK_DATA);
     this
 }
@@ -801,7 +809,7 @@ pub fn animation_task_data_scalar_deleting_destructor(
     this: Ptr<AnimationTaskData>,
     flags: u32,
 ) -> Ptr<AnimationTaskData> {
-    fn_008c8890(e, this);
+    e.call(0x008c_8890, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -813,7 +821,7 @@ pub fn animation_task_data_scalar_deleting_destructor(
 /// one, then runs `83a0`.
 pub fn fn_008c8890(e: &mut Engine, this: Ptr<AnimationTaskData>) {
     e.mem.set_u32(this.addr(), VTABLE_ANIMATION_TASK_DATA);
-    fn_008c83a0(e, this.cast());
+    e.call(0x008c_83a0, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 008c88b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -874,7 +882,7 @@ pub fn fn_008c89a0(
     this: Ptr<ActorUpdateTaskData>,
     shared: u32,
 ) -> Ptr<ActorUpdateTaskData> {
-    fn_008c82e0(e, this.cast(), shared);
+    e.call(0x008c_82e0, &engine_core::args![this.cast::<()>(), shared]);
     e.mem.set_u32(this.addr(), VTABLE_ACTOR_UPDATE_TASK_DATA);
     e.set(this, ActorUpdateTaskData::iUpdated, 0);
     this
@@ -889,7 +897,7 @@ pub fn actor_update_task_data_scalar_deleting_destructor(
     this: Ptr<ActorUpdateTaskData>,
     flags: u32,
 ) -> Ptr<ActorUpdateTaskData> {
-    fn_008c8a00(e, this);
+    e.call(0x008c_8a00, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -901,7 +909,7 @@ pub fn actor_update_task_data_scalar_deleting_destructor(
 /// ActorUpdate one, then runs `83a0`.
 pub fn fn_008c8a00(e: &mut Engine, this: Ptr<ActorUpdateTaskData>) {
     e.mem.set_u32(this.addr(), VTABLE_ACTOR_UPDATE_TASK_DATA);
-    fn_008c83a0(e, this.cast());
+    e.call(0x008c_83a0, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 008c8a20 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -958,7 +966,7 @@ pub fn fn_008c8ae0(
     this: Ptr<PackageUpdateTaskData>,
     shared: u32,
 ) -> Ptr<PackageUpdateTaskData> {
-    fn_008c82e0(e, this.cast(), shared);
+    e.call(0x008c_82e0, &engine_core::args![this.cast::<()>(), shared]);
     e.mem.set_u32(this.addr(), VTABLE_PACKAGE_UPDATE_TASK_DATA);
     e.set(this, PackageUpdateTaskData::iPackageUpdated, 0);
     e.set(this, PackageUpdateTaskData::iActorsProcessed, 0);
@@ -974,7 +982,7 @@ pub fn package_update_task_data_scalar_deleting_destructor(
     this: Ptr<PackageUpdateTaskData>,
     flags: u32,
 ) -> Ptr<PackageUpdateTaskData> {
-    fn_008c8b50(e, this);
+    e.call(0x008c_8b50, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -986,7 +994,7 @@ pub fn package_update_task_data_scalar_deleting_destructor(
 /// PackageUpdate one, then runs `83a0`.
 pub fn fn_008c8b50(e: &mut Engine, this: Ptr<PackageUpdateTaskData>) {
     e.mem.set_u32(this.addr(), VTABLE_PACKAGE_UPDATE_TASK_DATA);
-    fn_008c83a0(e, this.cast());
+    e.call(0x008c_83a0, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 008c8b70 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1003,7 +1011,7 @@ pub fn package_update_task_data_handle_count_message(
     e.set(this, PackageUpdateTaskData::iActorsProcessed, 0);
     e.call(0x008c_8bd0, &[]);
     let player = player_character(e);
-    fn_008c8bb0(e, player, 0);
+    e.call(0x008c_8bb0, &engine_core::args![player, 0u8]);
     e.call(
         CRITICAL_SECTION_ENTER,
         &args![CRITICAL_SECTION_011DFBE8, 0u32],
@@ -1231,7 +1239,7 @@ pub fn fn_008c9020(
     this: Ptr<ActorsScriptTaskData>,
     shared: u32,
 ) -> Ptr<ActorsScriptTaskData> {
-    fn_008c82e0(e, this.cast(), shared);
+    e.call(0x008c_82e0, &engine_core::args![this.cast::<()>(), shared]);
     e.mem.set_u32(this.addr(), VTABLE_ACTORS_SCRIPT_TASK_DATA);
     e.set(this, ActorsScriptTaskData::iScriptsRun, 0);
     this
@@ -1246,7 +1254,7 @@ pub fn actors_script_task_data_scalar_deleting_destructor(
     this: Ptr<ActorsScriptTaskData>,
     flags: u32,
 ) -> Ptr<ActorsScriptTaskData> {
-    fn_008c9080(e, this);
+    e.call(0x008c_9080, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1258,7 +1266,7 @@ pub fn actors_script_task_data_scalar_deleting_destructor(
 /// ActorsScript one, then runs `83a0`.
 pub fn fn_008c9080(e: &mut Engine, this: Ptr<ActorsScriptTaskData>) {
     e.mem.set_u32(this.addr(), VTABLE_ACTORS_SCRIPT_TASK_DATA);
-    fn_008c83a0(e, this.cast());
+    e.call(0x008c_83a0, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 008c90a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1327,7 +1335,10 @@ pub fn movement_task_data_constructor(
     this: Ptr<MovementTaskData>,
     task_type: u32,
 ) -> Ptr<MovementTaskData> {
-    fn_008c82e0(e, this.cast(), task_type);
+    e.call(
+        0x008c_82e0,
+        &engine_core::args![this.cast::<()>(), task_type],
+    );
     e.mem.set_u32(this.addr(), VTABLE_MOVEMENT_TASK_DATA);
     e.set(this, MovementTaskData::iUpdated, 0);
     this
@@ -1341,7 +1352,7 @@ pub fn movement_task_data_scalar_deleting_destructor(
     this: Ptr<MovementTaskData>,
     flags: u32,
 ) -> Ptr<MovementTaskData> {
-    movement_task_data_destructor(e, this);
+    e.call(0x008c_91d0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1353,7 +1364,7 @@ pub fn movement_task_data_scalar_deleting_destructor(
 /// destroys the `MobileObjectTaskletData` base.
 pub fn movement_task_data_destructor(e: &mut Engine, this: Ptr<MovementTaskData>) {
     e.mem.set_u32(this.addr(), VTABLE_MOVEMENT_TASK_DATA);
-    fn_008c83a0(e, this.cast());
+    e.call(0x008c_83a0, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 008c91f0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1416,12 +1427,30 @@ pub fn movement_task_data_handle_end_message(
 /// Constructs the six embedded tasklet data objects and the thread manager.
 // open: compiler SEH cleanup path.
 pub fn ai_task_manager_constructor(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_008c82a0(e, this.cast(), this.addr() + 0x174);
-    fn_008c8830(e, Ptr::new(this.addr() + 0x40), this.addr() + 0x174);
-    fn_008c8ae0(e, Ptr::new(this.addr() + 0x78), this.addr() + 0x174);
-    fn_008c89a0(e, Ptr::new(this.addr() + 0xbc), this.addr() + 0x174);
-    fn_008c9020(e, Ptr::new(this.addr() + 0xf8), this.addr() + 0x174);
-    movement_task_data_constructor(e, Ptr::new(this.addr() + 0x138), this.addr() + 0x174);
+    e.call(
+        0x008c_82a0,
+        &engine_core::args![this.cast::<()>(), this.addr() + 0x174],
+    );
+    e.call(
+        0x008c_8830,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x40), this.addr() + 0x174],
+    );
+    e.call(
+        0x008c_8ae0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x78), this.addr() + 0x174],
+    );
+    e.call(
+        0x008c_89a0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0xbc), this.addr() + 0x174],
+    );
+    e.call(
+        0x008c_9020,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0xf8), this.addr() + 0x174],
+    );
+    e.call(
+        0x008c_9170,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x138), this.addr() + 0x174],
+    );
     e.call(0x008c_a680, &args![this.addr() + 0x174]);
     e.mem.set_u8(this.addr() + 0x10180, 0);
     this
@@ -1433,13 +1462,34 @@ pub fn ai_task_manager_constructor(e: &mut Engine, this: Ptr) -> Ptr {
 /// order.
 // open: compiler SEH cleanup path.
 pub fn ai_task_manager_destructor(e: &mut Engine, this: Ptr) {
-    ai_task_message_pool_destructor(e, Ptr::new(this.addr() + 0x174));
-    movement_task_data_destructor(e, Ptr::new(this.addr() + 0x138));
-    fn_008c9080(e, Ptr::new(this.addr() + 0xf8));
-    fn_008c8a00(e, Ptr::new(this.addr() + 0xbc));
-    fn_008c8b50(e, Ptr::new(this.addr() + 0x78));
-    fn_008c8890(e, Ptr::new(this.addr() + 0x40));
-    fn_008c8430(e, Ptr::new(this.addr()));
+    e.call(
+        0x008c_a350,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x174)],
+    );
+    e.call(
+        0x008c_91d0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x138)],
+    );
+    e.call(
+        0x008c_9080,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0xf8)],
+    );
+    e.call(
+        0x008c_8a00,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0xbc)],
+    );
+    e.call(
+        0x008c_8b50,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x78)],
+    );
+    e.call(
+        0x008c_8890,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x40)],
+    );
+    e.call(
+        0x008c_8430,
+        &engine_core::args![Ptr::<()>::new(this.addr())],
+    );
 }
 
 // Translated from 008c94e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1460,7 +1510,10 @@ pub fn ai_task_manager_process(e: &mut Engine, this: Ptr) {
     if e.mem.u8(0x011a_34e7) != 0 {
         if setting_byte(e, SETTING_THREADED) != 0 {
             for processor in [1, 3, 5] {
-                ai_task_thread_manager_add_thread(e, Ptr::new(THREAD_MANAGER), processor);
+                e.inline_helper().call(
+                    0x008c_9ae0,
+                    &args![Ptr::<()>::new(THREAD_MANAGER), processor],
+                );
             }
         }
         e.mem.set_u8(0x011a_34e7, 0);
@@ -1511,47 +1564,56 @@ pub fn ai_task_manager_process(e: &mut Engine, this: Ptr) {
 
         // The end messages.
         if setting_byte(e, SETTING_NO_DETECTION) == 0 {
-            ai_task_queue_push_end(e, detection);
+            e.inline_helper().call(0x008c_a040, &args![detection]);
         }
-        ai_task_queue_push_end(e, package);
+        e.inline_helper().call(0x008c_a040, &args![package]);
         if setting_value(e, SETTING_SPLIT_UPDATE) == 1 {
-            ai_task_queue_push_end(e, animation);
-            ai_task_queue_push_end(e, actor_update);
+            e.inline_helper().call(0x008c_a040, &args![animation]);
+            e.inline_helper().call(0x008c_a040, &args![actor_update]);
         }
-        ai_task_queue_push_end(e, script);
+        e.inline_helper().call(0x008c_a040, &args![script]);
         if setting_byte(e, SETTING_NO_MOVEMENT) == 0 {
-            ai_task_queue_push_end(e, movement);
+            e.inline_helper().call(0x008c_a040, &args![movement]);
         }
 
         if setting_byte(e, SETTING_THREADED) != 0 {
             // The workers take the tasklets from the ten-slot ring.
-            let ring = Ptr::new(TASK_RING);
+            let ring = TASK_RING;
             if setting_value(e, SETTING_SPLIT_UPDATE) == 1 {
-                ai_task_queue_enqueue(e, ring, actor_update.addr());
+                e.inline_helper()
+                    .call(0x008c_9a80, &engine_core::args![ring, actor_update.addr()]);
             }
-            ai_task_queue_enqueue(e, ring, package.addr());
-            ai_task_queue_enqueue(e, ring, script.addr());
+            e.inline_helper()
+                .call(0x008c_9a80, &engine_core::args![ring, package.addr()]);
+            e.inline_helper()
+                .call(0x008c_9a80, &engine_core::args![ring, script.addr()]);
             if setting_byte(e, SETTING_NO_DETECTION) == 0 {
-                ai_task_queue_enqueue(e, ring, detection.addr());
+                e.inline_helper()
+                    .call(0x008c_9a80, &engine_core::args![ring, detection.addr()]);
             }
             if setting_byte(e, SETTING_NO_MOVEMENT) == 0 {
-                ai_task_queue_enqueue(e, ring, movement.addr());
-                ai_task_queue_enqueue(e, ring, animation.addr());
+                e.inline_helper()
+                    .call(0x008c_9a80, &engine_core::args![ring, movement.addr()]);
+                e.inline_helper()
+                    .call(0x008c_9a80, &engine_core::args![ring, animation.addr()]);
             }
-            ai_task_thread_manager_release_semaphores(e, Ptr::new(THREAD_MANAGER));
-            ai_task_thread_manager_wake_threads(e, Ptr::new(THREAD_MANAGER));
+            e.inline_helper()
+                .call(0x008c_9f70, &engine_core::args![THREAD_MANAGER]);
+            e.inline_helper()
+                .call(0x008c_9fd0, &engine_core::args![THREAD_MANAGER]);
         } else {
             if setting_byte(e, SETTING_NO_DETECTION) == 0 {
-                mobile_object_tasklet_data_run_to_completion(e, detection.cast(), 0);
+                e.inline_helper().call(0x008c_8240, &args![detection, 0u32]);
             }
-            mobile_object_tasklet_data_run_to_completion(e, package.cast(), 0);
-            mobile_object_tasklet_data_run_to_completion(e, script.cast(), 0);
+            e.inline_helper().call(0x008c_8240, &args![package, 0u32]);
+            e.inline_helper().call(0x008c_8240, &args![script, 0u32]);
             if setting_value(e, SETTING_SPLIT_UPDATE) == 1 {
-                mobile_object_tasklet_data_run_to_completion(e, animation.cast(), 0);
-                mobile_object_tasklet_data_run_to_completion(e, actor_update.cast(), 0);
+                e.inline_helper().call(0x008c_8240, &args![animation, 0u32]);
+                e.inline_helper()
+                    .call(0x008c_8240, &args![actor_update, 0u32]);
             }
             if setting_byte(e, SETTING_NO_MOVEMENT) == 0 {
-                mobile_object_tasklet_data_run_to_completion(e, movement.cast(), 0);
+                e.inline_helper().call(0x008c_8240, &args![movement, 0u32]);
             }
         }
     }
@@ -1599,8 +1661,8 @@ fn actor_at(e: &mut Engine, index: u32) -> u32 {
 /// (`008ca010`) to the tasklet.
 fn push_count_message(e: &mut Engine, tasklet: Ptr, count: u32) {
     e.with_stack(12, |e, item| {
-        task_queue_item_new(e, item, count);
-        ai_task_queue_push(e, tasklet, item);
+        e.call(0x008c_9a20, &engine_core::args![item, count]);
+        e.inline_helper().call(0x008c_a010, &args![tasklet, item]);
     });
 }
 
@@ -1609,8 +1671,8 @@ fn push_count_message(e: &mut Engine, tasklet: Ptr, count: u32) {
 fn push_mob_message(e: &mut Engine, tasklet: Ptr, index: u32) {
     let actor = actor_at(e, index);
     e.with_stack(12, |e, item| {
-        task_queue_item_existing(e, item, actor);
-        ai_task_queue_push(e, tasklet, item);
+        e.call(0x008c_9a50, &engine_core::args![item, actor]);
+        e.inline_helper().call(0x008c_a010, &args![tasklet, item]);
     });
 }
 
@@ -1662,23 +1724,27 @@ pub fn ai_task_queue_enqueue(e: &mut Engine, this: Ptr, value: u32) {
 /// ring through `RunToCompletion`, release the completion semaphore, and
 /// stop when the kill byte is set.
 pub fn ai_task_thread_thread_proc(e: &mut Engine, this: Ptr) -> u32 {
-    ai_task_thread_on_startup(e, this);
+    e.call(0x008c_9d70, &engine_core::args![this]);
     loop {
         e.call(0x0044_24e0, &args![this.addr() + 0x30]);
         if e.mem.u8(this.addr() + 0x48) != 0 {
             break;
         }
         loop {
-            let tasklet = ai_task_queue_dequeue(e, Ptr::new(0x011d_fb98));
+            let tasklet = e
+                .inline_helper()
+                .call(0x008c_9cf0, &args![Ptr::<()>::new(0x011d_fb98)])
+                .u32();
             if tasklet == 0 {
                 break;
             }
             let end_arg = e.mem.u32(this.addr() + 0x4c);
-            mobile_object_tasklet_data_run_to_completion(e, Ptr::new(tasklet), end_arg);
+            e.inline_helper()
+                .call(0x008c_8240, &args![tasklet, end_arg]);
         }
         e.call(0x0044_2550, &args![this.addr() + 0x3c]);
     }
-    ai_task_thread_on_shutdown(e, this);
+    e.call(0x008c_9e40, &engine_core::args![this]);
     0
 }
 
@@ -1794,27 +1860,30 @@ pub fn ai_task_manager_process_parallel(e: &mut Engine, this: Ptr) {
         index += 1;
     }
     if setting_byte(e, SETTING_NO_DETECTION) != 0 {
-        ai_task_queue_push_end(e, detection);
+        e.inline_helper().call(0x008c_a040, &args![detection]);
     }
     if setting_byte(e, SETTING_NO_MOVEMENT) != 0 {
-        ai_task_queue_push_end(e, movement);
+        e.inline_helper().call(0x008c_a040, &args![movement]);
     }
     if setting_byte(e, SETTING_THREADED) != 0 {
-        let ring = Ptr::new(TASK_RING);
+        let ring = TASK_RING;
         if setting_byte(e, SETTING_NO_DETECTION) != 0 {
-            ai_task_queue_enqueue(e, ring, detection.addr());
+            e.inline_helper()
+                .call(0x008c_9a80, &engine_core::args![ring, detection.addr()]);
         }
         if setting_byte(e, SETTING_NO_MOVEMENT) != 0 {
-            ai_task_queue_enqueue(e, ring, movement.addr());
+            e.inline_helper()
+                .call(0x008c_9a80, &engine_core::args![ring, movement.addr()]);
         }
-        ai_task_manager_release_semaphore(e, Ptr::new(THREAD_MANAGER), 2);
+        e.inline_helper()
+            .call(0x008c_a2e0, &engine_core::args![THREAD_MANAGER, 2u32]);
         e.mem.set_u8(this.addr() + 0x10180, 1);
     } else {
         if setting_byte(e, SETTING_NO_DETECTION) != 0 {
-            mobile_object_tasklet_data_run_to_completion(e, detection.cast(), 0);
+            e.inline_helper().call(0x008c_8240, &args![detection, 0u32]);
         }
         if setting_byte(e, SETTING_NO_MOVEMENT) != 0 {
-            mobile_object_tasklet_data_run_to_completion(e, movement.cast(), 0);
+            e.inline_helper().call(0x008c_8240, &args![movement, 0u32]);
         }
     }
 }
@@ -1829,7 +1898,7 @@ pub fn ai_task_message_pool_destructor(e: &mut Engine, this: Ptr) {
         0x00ec_5fce,
         &args![this.addr() + 0x0c, 0x10u32, 0x1000u32, 0x0048_3710u32],
     );
-    ai_task_message_pool_base_destructor(e, this);
+    e.call(0x008c_a3c0, &engine_core::args![this]);
 }
 
 // Translated from 008ca3c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1849,11 +1918,12 @@ pub fn ai_task_thread_manager_add_thread(e: &mut Engine, this: Ptr, processor: u
         return;
     }
     let thread_addr = e.call(OPERATOR_NEW, &args![0x78u32]).u32();
-    let thread = Ptr::new(thread_addr);
-    let constructed = if thread.is_null() {
+    let thread: Ptr = Ptr::new(thread_addr);
+    let constructed: Ptr = if thread.is_null() {
         Ptr::NULL
     } else {
-        ai_task_thread_constructor(e, thread, processor)
+        e.call(0x008c_9bd0, &engine_core::args![thread, processor])
+            .ptr()
     };
     e.mem
         .set_u32(this.addr() + count as u32 * 4, constructed.addr());
@@ -1904,7 +1974,7 @@ pub fn ai_task_queue_dequeue(e: &mut Engine, this: Ptr) -> u32 {
 /// Worker context scalar deleting destructor; bit zero of `flags` requests
 /// deallocation after member destruction.
 pub fn thread_context_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    thread_context_destructor(e, this);
+    e.call(0x008c_9ef0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1928,8 +1998,8 @@ pub fn thread_context_destructor(e: &mut Engine, this: Ptr) {
 pub fn ai_task_thread_manager_release_semaphores(e: &mut Engine, this: Ptr) {
     let count = e.mem.i32(this.addr() + 0x0c);
     for index in 0..count.max(0) as u32 {
-        let thread = Ptr::new(e.mem.u32(this.addr() + index * 4));
-        ai_task_thread_release_semaphore(e, thread);
+        let thread: Ptr = Ptr::new(e.mem.u32(this.addr() + index * 4));
+        e.call(0x008c_9fb0, &engine_core::args![thread]);
     }
 }
 
@@ -1960,7 +2030,7 @@ pub fn ai_task_queue_push(e: &mut Engine, this: Ptr, item: Ptr) {
 /// virtual `Push` slot at +4.
 pub fn ai_task_queue_push_end(e: &mut Engine, this: Ptr) {
     e.with_stack(12, |e, msg| {
-        fn_008c8190(e, msg.cast());
+        e.call(0x008c_8190, &engine_core::args![msg.cast::<()>()]);
         e.vcall(this.addr() + 0x1c, 4, &args![msg]);
     });
 }
@@ -1969,8 +2039,8 @@ pub fn ai_task_queue_push_end(e: &mut Engine, this: Ptr) {
 /// Releases the semaphore belonging to the thread at `index` in a three
 /// pointer array.
 pub fn ai_task_manager_release_semaphore(e: &mut Engine, threads: Ptr, index: u32) {
-    let thread = Ptr::new(e.mem.u32(threads.addr() + index * 4));
-    ai_task_thread_release_semaphore(e, thread);
+    let thread: Ptr = Ptr::new(e.mem.u32(threads.addr() + index * 4));
+    e.call(0x008c_9fb0, &engine_core::args![thread]);
 }
 
 // Translated from 008ca300 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1978,7 +2048,8 @@ pub fn ai_task_manager_release_semaphore(e: &mut Engine, threads: Ptr, index: u3
 /// the flag.
 pub fn ai_task_manager_clear_parallel_flag(e: &mut Engine, this: Ptr) {
     if e.mem.u8(this.addr() + 0x10180) != 0 {
-        ai_task_manager_signal_semaphore(e, Ptr::new(0x011d_fc24), 2);
+        e.inline_helper()
+            .call(0x008c_a330, &engine_core::args![0x011d_fc24, 2u32]);
         e.mem.set_u8(this.addr() + 0x10180, 0);
     }
 }
@@ -1997,7 +2068,7 @@ pub fn ai_task_message_pool_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    ai_task_message_pool_base_destructor(e, this);
+    e.call(0x008c_a3c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -2011,7 +2082,7 @@ pub fn ai_task_message_pool_array_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    ai_task_message_pool_destructor(e, this);
+    e.call(0x008c_a350, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -2038,17 +2109,17 @@ pub fn common_message_queue_constructor(e: &mut Engine, this: Ptr, allocator: Pt
 pub fn common_message_queue_destructor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0108_5844);
     e.with_stack(12, |e, msg| {
-        fn_008c8190(e, msg.cast());
+        e.call(0x008c_8190, &engine_core::args![msg.cast::<()>()]);
         while e.call(0x006e_c390, &args![this, msg]).bool() {}
     });
-    message_queue_destructor(e, this);
+    e.call(0x008c_a500, &engine_core::args![this]);
 }
 
 // Translated from 008ca500 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Restores the derived message queue vtable, then destroys its base.
 pub fn message_queue_destructor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0108_5864);
-    message_queue_base_destructor(e, this);
+    e.call(0x008c_a520, &engine_core::args![this]);
 }
 
 // Translated from 008ca520 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2061,7 +2132,7 @@ pub fn message_queue_base_destructor(e: &mut Engine, this: Ptr) {
 /// Message queue scalar deleting destructor with the executable's bit-zero
 /// deallocation condition.
 pub fn message_queue_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    message_queue_destructor(e, this);
+    e.call(0x008c_a500, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -2076,7 +2147,7 @@ pub fn mobile_message_queue_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    message_queue_base_destructor(e, this);
+    e.call(0x008c_a520, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -2170,10 +2241,10 @@ pub fn mobile_message_queue_do_try_pop(e: &mut Engine, this: Ptr, out: Ptr) -> b
     e.call(MESSAGE_COPY, &args![out, source]);
     let next = e.mem.u32(node + 0x0c);
     e.mem.set_u32(this.addr() + 0x0c, next);
-    let pool = Ptr::new(e.mem.u32(this.addr() + 8));
+    let pool: Ptr = Ptr::new(e.mem.u32(this.addr() + 8));
     e.with_stack(4, |e, holder| {
         e.mem.set_u32(holder.addr(), node);
-        message_pool_release_node(e, pool, holder.cast());
+        e.call(0x008c_a770, &engine_core::args![pool, holder.cast::<()>()]);
     });
     true
 }
@@ -2187,7 +2258,7 @@ pub fn mobile_message_queue_do_try_pop(e: &mut Engine, this: Ptr, out: Ptr) -> b
 /// is not translated.
 // open: compiler exception frame (FS:[0] chain) around the node array construction.
 pub fn ai_task_message_pool_constructor(e: &mut Engine, this: Ptr) -> Ptr {
-    message_pool_base_constructor(e, this);
+    e.call(0x008c_a800, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), VTABLE_MESSAGE_POOL);
     e.call(
         VECTOR_CONSTRUCTOR_ITERATOR,
@@ -2199,7 +2270,10 @@ pub fn ai_task_message_pool_constructor(e: &mut Engine, this: Ptr) -> Ptr {
             EMPTY_DESTRUCTOR
         ],
     );
-    message_pool_link_nodes(e, this, POOL_NODE_COUNT, Ptr::new(this.addr() + 0x0c));
+    e.call(
+        0x008c_a830,
+        &engine_core::args![this, POOL_NODE_COUNT, Ptr::<()>::new(this.addr() + 0x0c)],
+    );
     this
 }
 
@@ -2212,7 +2286,7 @@ pub fn common_message_queue_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    common_message_queue_destructor(e, this);
+    e.call(0x008c_a480, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -2223,7 +2297,7 @@ pub fn common_message_queue_scalar_deleting_destructor(
 /// Message queue constructor: the base constructor, the derived queue vtable
 /// and the word at +4 cleared. Returns `this`.
 pub fn message_queue_constructor(e: &mut Engine, this: Ptr) -> Ptr {
-    message_queue_base_constructor(e, this);
+    e.call(0x008c_a7a0, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), VTABLE_MESSAGE_QUEUE);
     e.mem.set_u32(this.addr() + 4, 0);
     this
@@ -2236,7 +2310,7 @@ pub fn message_queue_constructor(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn message_pool_release_node(e: &mut Engine, this: Ptr, node_slot: Ptr) {
     let node = e.mem.u32(node_slot.addr());
     e.call(EMPTY_DESTRUCTOR, &args![node]);
-    message_pool_push_free_node(e, this, node_slot);
+    e.call(0x008c_a8d0, &engine_core::args![this, node_slot]);
 }
 
 // Translated from 008ca7a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2252,11 +2326,11 @@ pub fn message_queue_base_constructor(e: &mut Engine, this: Ptr) -> Ptr {
 /// constructs a copy of the message `value` in it (`008ca9e0`). False when
 /// the pool is exhausted.
 pub fn message_pool_allocate(e: &mut Engine, this: Ptr, out: Ptr, value: Ptr) -> bool {
-    if !message_pool_pop_free_node(e, this, out) {
+    if !e.call(0x008c_a940, &engine_core::args![this, out]).bool() {
         return false;
     }
-    let node = Ptr::new(e.mem.u32(out.addr()));
-    message_construct_copy(e, node, value);
+    let node: Ptr = Ptr::new(e.mem.u32(out.addr()));
+    e.call(0x008c_a9e0, &engine_core::args![node, value]);
     true
 }
 

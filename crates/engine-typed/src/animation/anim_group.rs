@@ -70,17 +70,14 @@ const NONE: u16 = 0xff;
 
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
-const STRCHR: u32 = 0x0043_b9d0;
 const STRRCHR: u32 = 0x00ec_6e30;
 /// The game's log of invalid actions (xNVSE and YUP replace it: by address).
 const LOG: u32 = 0x005b_5e40;
 const LOG_INDEX_LOW: u32 = 0x0104_8578;
 const LOG_INDEX_HIGH: u32 = 0x0104_8528;
 const LOG_TIME_NAN: u32 = 0x0104_84f8;
-/// A controller sequence's priority for a bone name (`thiscall(sequence, name, 0)`).
-const SEQUENCE_PRIORITY: u32 = 0x004e_f9a0;
 
-fn at(this: Ptr, offset: u32) -> u32 {
+pub(super) fn at(this: Ptr, offset: u32) -> u32 {
     this.addr().wrapping_add(offset)
 }
 
@@ -91,9 +88,10 @@ fn category(e: &Engine, group: u32) -> u32 {
 }
 
 /// The type's name (the type table's +0).
-fn type_name(e: &Engine, group: u32) -> u32 {
+fn type_name(e: &mut Engine, group: u32) -> u32 {
+    let kind = typed_call!(FAMILY, 0x005f_2440, type_of(e, crate::crt::low_half(group)));
     e.mem
-        .u32(TYPE_NAMES.wrapping_add((group & 0xff).wrapping_mul(TYPE_ROW)))
+        .u32(TYPE_NAMES.wrapping_add(kind.wrapping_mul(TYPE_ROW)))
 }
 
 /// A note's address.
@@ -415,19 +413,22 @@ pub fn type_of(_e: &mut Engine, group: u16) -> u32 {
 // Typed from 005f23a0
 /// The group's movement (`thiscall(this)`): [`movement_of`] its id.
 pub fn movement(e: &mut Engine, this: Ptr) -> u32 {
-    (u32::from(e.mem.u16(at(this, GROUP))) & 0x7000) >> 12
+    let group = e.mem.u16(at(this, GROUP));
+    typed_call!(FAMILY, 0x005f_23c0, movement_of(e, group))
 }
 
 // Typed from 005f23e0
 /// The group's weapon (`thiscall(this)`): [`weapon_of`] its id.
 pub fn weapon(e: &mut Engine, this: Ptr) -> u32 {
-    (u32::from(e.mem.u16(at(this, GROUP))) & 0xf00) >> 8
+    let group = e.mem.u16(at(this, GROUP));
+    typed_call!(FAMILY, 0x005f_2400, weapon_of(e, group))
 }
 
 // Typed from 005f2420
 /// The group's type (`thiscall(this)`): [`type_of`] its id.
 pub fn kind(e: &mut Engine, this: Ptr) -> u32 {
-    u32::from(e.mem.u16(at(this, GROUP))) & 0xff
+    let group = e.mem.u16(at(this, GROUP));
+    typed_call!(FAMILY, 0x005f_2440, type_of(e, group))
 }
 
 // Typed from 005f2610
@@ -463,28 +464,29 @@ pub fn category_9(e: &mut Engine, group: u16) -> bool {
 // Typed from 005f26c0
 /// Whether the group's type is 0x5c to 0x65 (`thiscall(this)`).
 pub fn kind_5c_to_65(e: &mut Engine, this: Ptr) -> bool {
-    let ty = u32::from(e.mem.u16(at(this, GROUP))) & 0xff;
-    (0x5c..=0x65).contains(&ty)
+    let group = e.mem.u16(at(this, GROUP));
+    (0x5c..=0x65).contains(&typed_call!(FAMILY, 0x005f_2440, type_of(e, group)))
 }
 
 // Typed from 005f2540
 /// Whether a group id is an attack's (`cdecl(group)`): not for type 0xff; true for types 0x4a to
 /// 0x4f; else whether its category is 5 to 9.
 pub fn is_attack(e: &mut Engine, group: u16) -> bool {
-    let ty = u32::from(group) & 0xff;
+    let ty = typed_call!(FAMILY, 0x005f_2440, type_of(e, group));
     if ty == 0xff {
         return false;
     }
     if (0x4a..=0x4f).contains(&ty) {
         return true;
     }
-    (5..=9).contains(&(category(e, ty) as i32))
+    let class = category(e, ty) as i32;
+    typed_call!(FAMILY, 0x005f_25a0, category_5_to_9(e, class))
 }
 
 // Typed from 005f2630
 /// Whether a group id is an aim's (`cdecl(group)`): false for the id 0xff; its type 0x11 to 0x16.
-pub fn is_aim(_e: &mut Engine, group: u16) -> bool {
-    group != NONE && (0x11..=0x16).contains(&(u32::from(group) & 0xff))
+pub fn is_aim(e: &mut Engine, group: u16) -> bool {
+    group != NONE && (0x11..=0x16).contains(&typed_call!(FAMILY, 0x005f_2440, type_of(e, group)))
 }
 
 // Typed from 005f2670
@@ -496,8 +498,12 @@ pub fn category_6(e: &mut Engine, group: u16) -> bool {
 // Typed from 005f2720
 /// Whether a group id is an iron sights one (`cdecl(group)`): false for the id 0xff; else
 /// [`is_iron_sights_type`] of its type.
-pub fn is_iron_sights(_e: &mut Engine, group: u16) -> bool {
-    group != NONE && iron_sights(u32::from(group) & 0xff)
+pub fn is_iron_sights(e: &mut Engine, group: u16) -> bool {
+    if group == NONE {
+        return false;
+    }
+    let kind = typed_call!(FAMILY, 0x005f_2440, type_of(e, group));
+    typed_call!(FAMILY, 0x005f_2750, is_iron_sights_type(e, kind))
 }
 
 /// The iron sights types (the exe's byte table at `005f2790`, 60 types): 0x14 to 0x16, then the
@@ -594,8 +600,11 @@ pub fn speed(e: &mut Engine, this: Ptr, out: Ptr) -> Ptr {
 
 // Typed from 005f4cc0
 /// Whether a group id's type is 0, 1 or 0xaa (`cdecl(group)`).
-pub fn is_idle_type(_e: &mut Engine, group: u16) -> bool {
-    matches!(u32::from(group) & 0xff, 0 | 1 | 0xaa)
+pub fn is_idle_type(e: &mut Engine, group: u16) -> bool {
+    matches!(
+        typed_call!(FAMILY, 0x005f_2440, type_of(e, group)),
+        0 | 1 | 0xaa
+    )
 }
 
 // Typed from 005f4d00
@@ -606,11 +615,12 @@ pub fn fill_priorities(e: &mut Engine, this: Ptr, sequence: Ptr) {
         let name = e.mem.u32(PRIORITY_BONES + 4 * i);
         if name != 0 {
             let name = e.mem.u32(PRIORITY_BONES + 4 * i);
-            let priority = e
-                .call(SEQUENCE_PRIORITY, &args![sequence, name, 0u32])
-                .u32();
-            e.mem
-                .set_u8(at(this, PRIORITIES + i), priority.to_le_bytes()[0]);
+            let priority = typed_call!(
+                FAMILY,
+                0x004e_f9a0,
+                super::anim_group_sequence::get_priority(e, sequence, name, Ptr::new(0))
+            );
+            e.mem.set_u8(at(this, PRIORITIES + i), priority);
         }
     }
 }
@@ -619,7 +629,16 @@ pub fn fill_priorities(e: &mut Engine, this: Ptr, sequence: Ptr) {
 /// The next line of a text (`cdecl(text)`): after the next line feed (`strchr`, by address) and
 /// the carriage returns and line feeds that follow; null without one or at the text's end.
 pub fn next_line(e: &mut Engine, text: Ptr) -> Ptr {
-    let mut p = e.call(STRCHR, &args![text, 10u32]).u32();
+    let mut p = typed_call!(
+        crate::dispatch::FAMILY,
+        0x0043_b9d0,
+        crate::dispatch::forward::modelloader_forward_strchr(
+            e,
+            crate::word_as(text),
+            crate::word_as(10u32)
+        )
+    )
+    .addr();
     while p != 0 && matches!(e.mem.u8(p), b'\r' | b'\n') {
         p = p.wrapping_add(1);
     }

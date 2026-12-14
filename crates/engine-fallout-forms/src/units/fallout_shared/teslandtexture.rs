@@ -134,7 +134,7 @@ const SIG_TNAM: u32 = 0x4d41_4e54;
 /// `00483630`).
 pub fn fn_00540d10(e: &mut Engine, this: Ptr<TESLandTexture>) {
     e.mem.set_u32(this.addr(), LAND_TEXTURE_VTABLE);
-    fn_00540dc0(e, this);
+    e.call(0x0054_0dc0, &engine_core::args![this]);
     e.call(0x0046_ffb0, &args![this.addr() + 0x20]);
     e.call(0x0048_3630, &args![this]);
 }
@@ -257,7 +257,7 @@ pub fn tes_land_texture_init_item(e: &mut Engine, this: Ptr<TESLandTexture>) {
                     }
                 }
                 let set = e.get(this, TESLandTexture::pTextureSet);
-                fn_00541250(e, Ptr::new(set), false);
+                e.call(0x0054_1250, &engine_core::args![Ptr::<()>::new(set), false]);
             }
         }
     });
@@ -635,6 +635,7 @@ mod tests {
             assert_eq!(
                 log,
                 vec![
+                    (0x0054_0dc0, vec![t]),
                     (GRASS_LIST, vec![t]),
                     (LIST_REMOVE_ALL, vec![t + 0x20]),
                     (0x0046_ffb0, vec![t + 0x20]),

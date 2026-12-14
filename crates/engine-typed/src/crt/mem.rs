@@ -3,7 +3,7 @@
 //! direction (see the family's notes); the paths, their tests and every call stay the exe's.
 
 use super::{
-    chunk, fill, low_byte, move_down, move_up, overlaps_above, pair_room, signed, small, unsigned,
+    chunk, low_byte, move_down, move_up, overlaps_above, pair_room, signed, small, unsigned,
     FAMILY, SCAN, SSE2_AVAILABLE,
 };
 use engine_core::{typed_call, Engine, Ptr};
@@ -61,7 +61,7 @@ pub fn memset(e: &mut Engine, dst: u32, value: u32, count: u32) -> u32 {
     if byte == 0 && count >= 0x100 && sse2_available(e) {
         return typed_call!(FAMILY, 0x00ed_2cd5, vec_memzero(e, dst, value, count));
     }
-    fill(e, dst, byte, count);
+    crate::crt::fill(e, dst, byte, count);
     dst
 }
 
@@ -111,6 +111,35 @@ pub fn vec_memzero(e: &mut Engine, dst: u32, _value: u32, size: u32) -> u32 {
     dst
 }
 
+/// Keep runs within both guest pages. At a page fault the completed stores and the
+/// first faulting access must agree with the byte lead-in, MOVSD loop and byte tail.
+fn copy_forward(e: &Engine, mut dst: u32, mut src: u32, mut count: u32) {
+    const WORD: u32 = u32::BITS / u8::BITS;
+    while count != 0 {
+        let room = super::page_room(dst).min(super::page_room(src));
+        if count <= room {
+            movsb(e, dst, src, count);
+            return;
+        }
+        let bytes = if dst & (WORD - 1) != 0 || count < WORD {
+            let byte = e.mem.u8(src);
+            e.mem.set_u8(dst, byte);
+            1
+        } else if room < WORD {
+            let word = e.mem.u32(src);
+            e.mem.set_u32(dst, word);
+            WORD
+        } else {
+            let words = room / WORD;
+            movsd(e, dst, src, words);
+            words * WORD
+        };
+        dst = dst.wrapping_add(bytes);
+        src = src.wrapping_add(bytes);
+        count -= bytes;
+    }
+}
+
 /// The shared body of `memcpy` and `memmove`: a destination above the source inside its range copies
 /// from the top down; otherwise 0x100 bytes or more with SSE2 and the same alignment within 16 bytes
 /// go to `__VEC_memcpy` (a jump: its answer); the rest copies from the bottom up.
@@ -122,7 +151,7 @@ fn copy(e: &mut Engine, dst: u32, src: u32, count: u32) -> u32 {
     if count >= 0x100 && sse2_available(e) && dst & 0xf == src & 0xf {
         return typed_call!(FAMILY, 0x00ed_17f4, vec_memcpy(e, dst, src, count));
     }
-    move_up(e, dst, src, count);
+    copy_forward(e, dst, src, count);
     dst
 }
 

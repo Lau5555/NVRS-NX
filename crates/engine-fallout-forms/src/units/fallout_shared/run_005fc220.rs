@@ -182,8 +182,8 @@ pub fn fn_005fc5f0(e: &mut Engine, this: Ptr, npc: Ptr) -> bool {
         return false;
     }
     match e.call(0x005f_0cc0, &args![npc]).u32() {
-        0 => fn_005fc530(e, this),
-        1 => fn_005fc590(e, this),
+        0 => e.call(0x005f_c530, &engine_core::args![this]).bool(),
+        1 => e.call(0x005f_c590, &engine_core::args![this]).bool(),
         _ => false,
     }
 }
@@ -211,7 +211,7 @@ pub fn fn_005fc760(e: &mut Engine, this: Ptr) {
 /// (`005fc760`), then frees `this` (`00401030`) when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn fn_005fc730(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_005fc760(e, this);
+    e.call(0x005f_c760, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -245,7 +245,7 @@ pub fn fn_005fc860(e: &mut Engine, this: Ptr) {
         let at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, list));
         let rank = e.mem.u32(at);
         if rank != 0 {
-            fn_005fc8d0(e, Ptr::new(rank), 1);
+            e.call(0x005f_c8d0, &engine_core::args![Ptr::<()>::new(rank), 1u32]);
         }
         let list = e.call(RANK_LIST, &args![this]).u32();
         e.call(NODE_REMOVE, &args![list]);
@@ -257,7 +257,7 @@ pub fn fn_005fc860(e: &mut Engine, this: Ptr) {
 /// (`005fc900`), then frees `this` (`00401030`) when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn fn_005fc8d0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_005fc900(e, this);
+    e.call(0x005f_c900, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -357,7 +357,8 @@ pub fn fn_005fcb70(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
             SIG_RNAM => {
                 let block = e.call(ALLOCATE, &args![0x1cu32]).u32();
                 rank = if block != 0 {
-                    fn_005fcf10(e, Ptr::new(block)).addr()
+                    e.call(0x005f_cf10, &engine_core::args![Ptr::<()>::new(block)])
+                        .u32()
                 } else {
                     0
                 };
@@ -417,8 +418,6 @@ const EYES_TYPE: u32 = 0x0118_6388;
 /// (`TESForm::AddChunkArray`, `004856f0`: chunk, data, size).
 const WRITE_WORD_CHUNK: u32 = 0x0048_5910;
 const WRITE_ARRAY_CHUNK: u32 = 0x0048_56f0;
-/// One of `TESEyes`' flag getters.
-type FlagGetter = fn(&mut Engine, Ptr) -> bool;
 
 // Translated from 005fc3a0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `TESEyes`' copy (`RET 4`: the source form; the engine map has no
@@ -439,12 +438,18 @@ pub fn fn_005fc3a0(e: &mut Engine, this: Ptr, source: u32) {
         return;
     }
     e.call(0x0048_51b0, &args![this, source]);
-    let flag = fn_005fc4d0(e, Ptr::new(other));
-    fn_005fc4f0(e, this, u8::from(flag));
-    let flag = fn_005fc530(e, Ptr::new(other));
-    fn_005fc550(e, this, u8::from(flag));
-    let flag = fn_005fc590(e, Ptr::new(other));
-    fn_005fc5b0(e, this, u8::from(flag));
+    let flag = e
+        .call(0x005f_c4d0, &engine_core::args![Ptr::<()>::new(other)])
+        .bool();
+    e.call(0x005f_c4f0, &engine_core::args![this, u8::from(flag)]);
+    let flag = e
+        .call(0x005f_c530, &engine_core::args![Ptr::<()>::new(other)])
+        .bool();
+    e.call(0x005f_c550, &engine_core::args![this, u8::from(flag)]);
+    let flag = e
+        .call(0x005f_c590, &engine_core::args![Ptr::<()>::new(other)])
+        .bool();
+    e.call(0x005f_c5b0, &engine_core::args![this, u8::from(flag)]);
 }
 
 // Translated from 005fc420 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -465,10 +470,10 @@ pub fn fn_005fc420(e: &mut Engine, this: Ptr, form: u32) -> bool {
     if e.call(0x0048_5270, &args![this, other]).bool() {
         return true;
     }
-    let getters: [FlagGetter; 3] = [fn_005fc4d0, fn_005fc530, fn_005fc590];
+    let getters = [0x005f_c4d0, 0x005f_c530, 0x005f_c590];
     for getter in getters {
-        let theirs = getter(e, Ptr::new(other));
-        if theirs != getter(e, this) {
+        let theirs = e.call(getter, &args![other]).bool();
+        if theirs != e.call(getter, &args![this]).bool() {
             return true;
         }
     }
@@ -835,14 +840,16 @@ mod b020_tests {
             (0x0048_3630, vec![p]),
         ];
         assert_eq!(calls(&mut e, 0x005f_c760), body);
+        let mut deleting = vec![(0x005f_c760, vec![p])];
+        deleting.extend(body);
         e.call_log = Some(vec![]);
         assert_eq!(e.call(0x005f_c730, &args![p, 1u32]).u32(), p);
-        let mut freed = body.clone();
+        let mut freed = deleting.clone();
         freed.push((FREE, vec![p]));
         assert_eq!(calls(&mut e, 0x005f_c730), freed);
         e.call_log = Some(vec![]);
         e.call(0x005f_c730, &args![p, 0u32]);
-        assert_eq!(calls(&mut e, 0x005f_c730), body);
+        assert_eq!(calls(&mut e, 0x005f_c730), deleting);
     }
 
     #[test]
@@ -928,14 +935,16 @@ mod b020_tests {
             (0x0040_37d0, vec![r]),
         ];
         assert_eq!(calls(&mut e, 0x005f_c900), body);
+        let mut deleting = vec![(0x005f_c900, vec![r])];
+        deleting.extend(body);
         e.call_log = Some(vec![]);
         assert_eq!(e.call(0x005f_c8d0, &args![r, 3u32]).u32(), r);
-        let mut freed = body.clone();
+        let mut freed = deleting.clone();
         freed.push((FREE, vec![r]));
         assert_eq!(calls(&mut e, 0x005f_c8d0), freed);
         e.call_log = Some(vec![]);
         e.call(0x005f_c8d0, &args![r, 2u32]);
-        assert_eq!(calls(&mut e, 0x005f_c8d0), body);
+        assert_eq!(calls(&mut e, 0x005f_c8d0), deleting);
     }
 
     #[test]

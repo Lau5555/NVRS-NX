@@ -428,6 +428,7 @@ fn tasks_accumulator_lists() {
             set(e, w.acc + 0x18c, case.word(0));
             vec![w.acc]
         })
+        .goes_by_address(&[0x00b6_01a0])
         .run()
         .assert_same();
     // The renderers' group counts summed: counts 0, 1, 2, 3, 5 and one negative as a signed word.
@@ -450,6 +451,7 @@ fn tasks_accumulator_lists() {
         set(e, a + 0x18c, case.word(0));
         vec![a]
     })
+    .goes_by_address(&[0x00b6_01a0])
     .run()
     .assert_same();
     Diff::new(entry!(0x00b6_3b60, shader::tasks::clear_rooms(Ptr<_>)))
@@ -459,6 +461,7 @@ fn tasks_accumulator_lists() {
             task_stand_ins(e);
             vec![e.mem.alloc(0x220)]
         })
+        .goes_by_address(&[0x00b6_01a0])
         .run()
         .assert_same();
 }
@@ -521,4 +524,86 @@ fn tasks_occlusion_result() {
     })
     .run()
     .assert_same();
+}
+
+#[test]
+fn tasks_semaphore_holder() {
+    // The slot's function at +0x4c: none or one.
+    Diff::new(entry!(
+        0x00ba_2d30,
+        shader::tasks::holder_slot_call(Ptr<_>) -> u32
+    ))
+    .tasks()
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        task_stand_ins(e);
+        let this = e.mem.alloc(0x50);
+        if case.word(0) != 0 {
+            set(e, this + 0x4c, 0x00ff_2100);
+            e.register(0x00ff_2100, |_, a| ret(a[0] + 1));
+        }
+        vec![this]
+    })
+    .run()
+    .assert_same();
+    // The holder's word before: the constructor clears +0 and passes it as the initial count.
+    Diff::new(entry!(
+        0x00ba_2d40,
+        shader::tasks::semaphore_holder_new(Ptr<_>) -> Ptr<_>
+    ))
+    .tasks()
+    .inputs(&[Input::Of(&[0, 7, 0xffff_ffff])])
+    .setup(|e, case| {
+        task_stand_ins(e);
+        e.register(0x00fd_f0b4, |_, a| ret(a[1] + 0x100));
+        let this = e.mem.alloc(0xc);
+        set(e, this, case.word(0));
+        set(e, this + 4, 0x55);
+        set(e, this + 8, 0x66);
+        vec![this]
+    })
+    .run()
+    .assert_same();
+    // The semaphore at +4: none or a handle.
+    Diff::new(entry!(
+        0x00ba_2d70,
+        shader::tasks::semaphore_holder_destroy(Ptr<_>) -> u32
+    ))
+    .tasks()
+    .inputs(&[Input::Of(&[0, 0x44])])
+    .setup(|e, case| {
+        task_stand_ins(e);
+        e.register(0x00fd_f07c, |_, a| ret(a[0] + 1));
+        let this = e.mem.alloc(0xc);
+        set(e, this + 4, case.word(0));
+        vec![this]
+    })
+    .run()
+    .assert_same();
+    // The threads on or off; the first thread present or not; the second present or not.
+    Diff::new(entry!(0x00ba_2d80, shader::tasks::stop_threads(Ptr<_>)))
+        .tasks()
+        .inputs(&[Input::Flag, Input::Flag, Input::Flag])
+        .setup(|e, case| {
+            task_stand_ins(e);
+            e.mem.set_u8(THREADS, case.word(0) as u8);
+            let this = e.mem.alloc(8);
+            for k in 0..2u32 {
+                if case.word(1 + k as usize) == 0 {
+                    continue;
+                }
+                let thread = e.mem.alloc(0x50);
+                let vt = vtable(e, &[(0, 0x00ff_2200)]);
+                set(e, thread, vt);
+                set(e, thread + 0x30, 5);
+                set(e, thread + 0x34, 0x51 + k);
+                set(e, thread + 0x3c, 9);
+                set(e, thread + 0x40, 0x61 + k);
+                set(e, this + 4 * k, thread);
+            }
+            e.register(0x00ff_2200, |_, a| ret(a[0] + 1));
+            vec![this]
+        })
+        .run()
+        .assert_same();
 }

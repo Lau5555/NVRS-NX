@@ -65,7 +65,7 @@ pub fn fn_00402d50(e: &mut Engine, this: Ptr) {
     for (offset, vtable) in DESTRUCTOR_VTABLES {
         e.mem.set_u32(base + offset, vtable);
     }
-    fn_00402ef0(e, this);
+    e.call(0x0040_2ef0, &engine_core::args![this]);
     e.call(0x0040_2c40, &args![base + 0xcc]);
     e.call(0x0047_b520, &args![base + 0xac]);
     e.call(0x0047_5380, &args![base + 0xa4]);
@@ -174,6 +174,7 @@ mod destructor_tests {
         assert_eq!(
             log,
             vec![
+                (0x0040_2ef0, vec![this]),
                 (0x0040_6340, vec![this + 0x3c]),
                 (0x0048_3710, vec![this]),
                 (0x0040_2c40, vec![this + 0xcc]),

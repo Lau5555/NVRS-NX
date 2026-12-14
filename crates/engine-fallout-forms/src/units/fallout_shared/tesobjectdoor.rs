@@ -357,14 +357,12 @@ pub fn tes_object_door_can_actor_ignore_lock_ov2(
 ) -> u8 {
     e.with_stack(0x18, |e, lock| {
         e.call(0x0050_1d20, &args![lock, reference]);
-        let answer = tes_object_door_can_actor_ignore_lock(
-            e,
-            lock,
-            actor,
-            reference,
-            first_flag,
-            second_flag,
-        );
+        let answer = e
+            .call(
+                0x0051_8e60,
+                &engine_core::args![lock, actor, reference, first_flag, second_flag],
+            )
+            .u8();
         e.call(0x0050_1e50, &args![lock]);
         answer
     })
@@ -478,7 +476,7 @@ pub fn fn_00519290(e: &mut Engine) {
 /// `00851d30` runs on the object at `011de134`.
 pub fn fn_00518cf0(e: &mut Engine, reference: Ptr) {
     if !reference.is_null() {
-        fn_00519290(e);
+        e.inline_helper().call(0x0051_9290, &[]);
         let player: u32 = e.global(PLAYER_REFERENCE);
         if e.call(0x008d_6f30, &args![player]).u32() != 0 {
             let player: u32 = e.global(PLAYER_REFERENCE);
@@ -1275,7 +1273,7 @@ pub fn fn_005195e0(e: &mut Engine, this: Ptr, reference: u32, _unused_2: u32) ->
             let player = e.global::<u32>(PLAYER_REFERENCE);
             e.call(PLAYER_SET_DOOR_CHOICE, &args![player, this, index & 0xff]);
         }
-        fn_00519bf0(e, Ptr::new(map));
+        e.call(0x0051_9bf0, &engine_core::args![Ptr::<()>::new(map)]);
     });
     found
 }
@@ -1308,7 +1306,13 @@ fn place_teleport(
         let sum = vectors.addr() + 0xc;
         let rotation = vectors.addr() + 0x18;
         e.call(DELTA_FOR_ANGLE, &args![target, delta, angle]);
-        let scale = if fn_00517fa0(e, Ptr::new(target_door)) {
+        let scale = if e
+            .call(
+                0x0051_7fa0,
+                &engine_core::args![Ptr::<()>::new(target_door)],
+            )
+            .bool()
+        {
             load_distance
         } else {
             distance
@@ -1431,7 +1435,7 @@ pub fn fn_00519b80(e: &mut Engine, this: Ptr, size: u32) -> Ptr {
 pub fn fn_00519bf0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), POINTER_MAP_VTABLE);
     e.call(MAP_REMOVE_ALL, &args![this]);
-    fn_00519c50(e, this);
+    e.call(0x0051_9c50, &engine_core::args![this]);
 }
 
 // Translated from 00519c50 (decompiled, FalloutNV.exe 1.4.0.525)

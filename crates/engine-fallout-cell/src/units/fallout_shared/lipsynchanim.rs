@@ -128,7 +128,7 @@ pub fn lip_synch_anim_load_from_file(e: &mut Engine, path: u32) -> u32 {
     let file = e
         .call(FILE_FINDER_GET_FILE, &args![path, 0u32, 0x4000u32, 0x10u32])
         .u32();
-    lip_synch_anim_load_from_file_ov2(e, file)
+    e.call(0x004d_5350, &engine_core::args![file]).u32()
 }
 
 // Translated from 004d5350 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -213,7 +213,7 @@ pub fn fn_004d5570(e: &mut Engine, data: u32, size: u32) -> u32 {
     let mut anim = 0u32;
     let fail = |e: &mut Engine, anim: u32| {
         if anim != 0 {
-            lip_synch_anim_scalar_deleting_destructor(e, Ptr::new(anim), 1);
+            e.call(0x004d_5850, &engine_core::args![Ptr::<()>::new(anim), 1u32]);
         }
         0
     };
@@ -289,7 +289,7 @@ pub fn lip_synch_anim_scalar_deleting_destructor(
     this: Ptr<LipSynchAnim>,
     flags: u32,
 ) -> Ptr<LipSynchAnim> {
-    fn_004d5080(e, this);
+    e.call(0x004d_5080, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }

@@ -47,6 +47,13 @@
 //!   coordinates, the wheel and the zoom, the world and local maps, the quest, companion and player
 //!   markers, the waypoint path and the local map's making step. `DoClick`, `DoGamepad`,
 //!   `AddMapIcons` and `AddCompanionMarkers` stay translated (extenders patch or hook them).
+//! - [`menutopic`]: the dialogue topic menu's `MenuTopicManager` and `MenuTopic` functions (the
+//!   topic lists, the current topic, the greeting, the fill and the speech challenge) and the
+//!   older save format's reader and writer of a `MenuTopic`.
+//! - [`conversation`], [`dialogue_item`], [`dialogue_response`] and [`dialogue_run`]: the
+//!   conversation of dialogue items and the items and responses it holds, from the same
+//!   folder's other units: their life, their queries, their sound precache, and the older and
+//!   newer save formats' size, writer and reader of each.
 //!
 //! **Floats.** The menus run on the main thread ([`Threads::Main`]), at the float precision the
 //! exe's main thread computes in once Direct3D set it: plain `f32` (the camera frustum's products;
@@ -60,17 +67,49 @@
 use engine_core::typed::{Family, FamilyId, Threads};
 use engine_core::AbiFn;
 
+pub mod barter_menu;
+pub mod blackjack_menu;
+pub mod caravan_menu;
+pub mod companion_wheel_menu;
+pub mod components;
+pub mod control;
+pub mod conversation;
+pub mod destroy;
+pub mod dialogue_item;
+pub mod dialogue_response;
+pub mod dialogue_run;
+pub mod fields;
+pub mod framed;
+pub mod hotkeys_wheel;
 pub mod interface_cpp;
 pub mod interface_cpp_p2;
 pub mod interface_cpp_p3;
+pub mod interface_ranges;
 pub mod item_list_box;
+pub mod item_mod_menu;
+pub mod lanes;
+pub mod lifecycle;
+pub mod lock_pick_menu;
 pub mod map_menu;
 pub mod map_menu_p2;
 pub mod map_menu_p3;
+pub mod menu_console;
+pub mod menu_lists;
 pub mod menu_manager;
 pub mod menu_manager_p2;
+pub mod menu_navigation;
+pub mod menutopic;
+pub mod methods;
+pub mod operations;
+pub mod player_name_entry_menu;
+pub mod quantity_menu;
+pub mod records;
+pub mod repair_menu;
+pub mod repair_services_menu;
+pub mod roulette_menu;
 pub mod small_units;
 pub mod stats_menu;
+pub mod streams;
 
 /// This family's bit: what each `typed_call!` of it names.
 pub const FAMILY: FamilyId = FamilyId::new(44);
@@ -88,17 +127,49 @@ pub static INTERFACE: Family = Family {
 
 /// The family's functions, by exe address: each file's list.
 fn funcs() -> Vec<(u32, AbiFn)> {
-    let mut all = interface_cpp::funcs();
+    let mut all = barter_menu::funcs();
+    all.extend(blackjack_menu::funcs());
+    all.extend(caravan_menu::funcs());
+    all.extend(companion_wheel_menu::funcs());
+    all.extend(conversation::funcs());
+    all.extend(dialogue_item::funcs());
+    all.extend(dialogue_response::funcs());
+    all.extend(dialogue_run::funcs());
+    all.extend(interface_cpp::funcs());
     all.extend(interface_cpp_p2::funcs());
     all.extend(interface_cpp_p3::funcs());
     all.extend(menu_manager::funcs());
     all.extend(menu_manager_p2::funcs());
+    all.extend(menu_navigation::funcs());
     all.extend(item_list_box::funcs());
     all.extend(small_units::funcs());
     all.extend(stats_menu::funcs());
     all.extend(map_menu::funcs());
     all.extend(map_menu_p2::funcs());
     all.extend(map_menu_p3::funcs());
+    all.extend(menutopic::funcs());
+    all.extend(hotkeys_wheel::funcs());
+    all.extend(interface_ranges::funcs());
+    all.extend(repair_services_menu::funcs());
+    all.extend(roulette_menu::funcs());
+    all.extend(player_name_entry_menu::funcs());
+    all.extend(quantity_menu::funcs());
+    all.extend(repair_menu::funcs());
+    all.extend(item_mod_menu::funcs());
+    all.extend(lock_pick_menu::funcs());
+    all.extend(menu_console::funcs());
+    all.extend(menu_lists::funcs());
+    all.extend(destroy::funcs());
+    all.extend(fields::funcs());
+    all.extend(lifecycle::funcs());
+    all.extend(methods::funcs());
+    all.extend(operations::funcs());
+    all.extend(components::funcs());
+    all.extend(framed::funcs());
+    all.extend(control::funcs());
+    all.extend(lanes::funcs());
+    all.extend(streams::funcs());
+    all.extend(records::funcs());
     all
 }
 
@@ -130,4 +201,22 @@ pub(crate) fn low_dword_signed(value: i64) -> i32 {
 #[allow(clippy::cast_sign_loss)]
 pub(crate) fn bits(value: i32) -> u32 {
     value as u32
+}
+
+fn stack_count(e: &mut engine_core::Engine, list: u32) -> i32 {
+    let count = engine_core::typed_call!(
+        crate::extra_data::FAMILY,
+        0x0041_8770,
+        crate::extra_data::access::count(e, list)
+    );
+    i32::from(i16::from_le_bytes(count.to_le_bytes()))
+}
+
+// MOVSX and the adjustment precede the full dword push even though SetCount reads AX.
+fn set_stack_count(e: &mut engine_core::Engine, list: u32, count: i32) {
+    engine_core::typed_call!(
+        crate::extra_data::FAMILY,
+        0x0041_9ad0,
+        crate::extra_data::access::set_count(e, list, crate::word_as(count)); words list, count
+    );
 }

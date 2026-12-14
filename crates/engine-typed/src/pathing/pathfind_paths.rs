@@ -20,6 +20,7 @@ use super::layout::{
     PathingSolution, SearchLocation, SimpleArray, TeleportPath,
 };
 use super::{float, pathbuilder, real, FAMILY, FLOAT_MAX};
+use crate::ai;
 use crate::culling::layout::NiPoint3;
 use crate::extra_data;
 use crate::forms;
@@ -65,16 +66,6 @@ const LOCATION_RESOLVE_NAVMESH_INFO: u32 = 0x006d_d6f0;
 const LOW_PATH_SEARCH_RUN: u32 = 0x006b_8c50;
 /// `ECX` = low-path search: destructor.
 const LOW_PATH_SEARCH_DESTRUCT: u32 = 0x006b_8420;
-/// `ECX` = array of navmesh info pointers: constructor.
-const INFO_ARRAY_CONSTRUCT: u32 = 0x005e_0510;
-/// `ECX` = info array: destructor.
-const INFO_ARRAY_DESTRUCT: u32 = 0x005e_0540;
-/// `ECX` = info array, stack (address of the pointer): appends it.
-const INFO_ARRAY_ADD: u32 = 0x007c_b2e0;
-/// `ECX` = array of reference pointers: constructor.
-const REFERENCE_ARRAY_CONSTRUCT: u32 = 0x005e_04c0;
-/// `ECX` = reference array: destructor.
-const REFERENCE_ARRAY_DESTRUCT: u32 = 0x005e_04f0;
 /// `ECX` = location: the word at +0x10 (its navmesh info, `0044edb0`).
 const LOCATION_NAVMESH_INFO_FIELD: u32 = 0x0044_edb0;
 /// `ECX` = navmesh info: the second value the low path records.
@@ -95,29 +86,21 @@ const POINT3_CROSS: u32 = 0x004b_3800;
 const POINT3_NORMALIZE: u32 = 0x004a_0c10;
 /// `ECX` = point, stack (other): `NiPoint3::operator==` (exact `float` comparison, `0043_90c0`).
 const POINT3_EQUALS: u32 = 0x0043_90c0;
-/// `ECX` = point, stack (other): `NiPoint3::operator!=` (`00439090`).
-const POINT3_NOT_EQUALS: u32 = 0x0043_9090;
 /// `ECX` = request: the address of its `Origin` location (+0x0C).
 const REQUEST_ORIGIN: u32 = 0x0048_d150;
 /// `cdecl (navmesh list)`: fills the list.
 const NAVMESH_LIST_FILL: u32 = 0x006d_91d0;
 /// `ECX` = location: `PathingLocation::ResolveToClosestNavmeshAndTriangle` (Xbox PDB).
 const LOCATION_RESOLVE_CLOSEST: u32 = 0x006d_dc00;
-/// `ECX` = the holder: the navmesh pointer it holds.
-const NAV_HOLDER_GET: u32 = 0x0045_8b50;
 /// `ECX` = that search, stack (request copy, start node, goal node, path array, node array,
 /// info array): runs it, returns whether it found a path.
 const NAVMESH_SEARCH_RUN: u32 = 0x006a_6b70;
-/// `ECX` = that search: destructor.
-const NAVMESH_SEARCH_DESTRUCT: u32 = 0x006a_6b00;
 /// `ECX` = array: default constructor of the first kind of node array.
 const NODE_ARRAY_A_DEFAULT_CONSTRUCT: u32 = 0x006a_bbb0;
 /// `ECX` = array, stack (0x20, 0, 0): constructs the second kind.
 const NODE_ARRAY_B_CONSTRUCT: u32 = 0x006a_d250;
 /// `ECX` = array: destructor of the second kind.
 const NODE_ARRAY_B_DESTRUCT: u32 = 0x006a_bde0;
-/// `ECX` = node array, stack (first, count, 0): removes entries.
-const NODE_ARRAY_REMOVE: u32 = 0x0049_f3c0;
 /// `ECX` = path array, stack (0): called before the capacity check (`0084_54f0`).
 const PATH_ARRAY_PREPARE: u32 = 0x0084_54f0;
 /// `ECX` = path array, stack (capacity): reserves room.
@@ -137,8 +120,6 @@ const DEBUG_VALUE_ODD: u32 = 0x0101_7868;
 const DEBUG_VALUE_FINAL: u32 = 0x0104_ef80;
 /// `ECX` = the request's `spAvoidNodeArray` slot, stack (array): assigns it.
 const AVOID_NODE_ARRAY_ASSIGN: u32 = 0x006d_adb0;
-/// `ECX` = cover request: `iMaxResults` (+0xC8).
-const COVER_MAX_RESULTS: u32 = 0x009a_cce0;
 /// `ECX` = results array (of `PathingCoverLocation`), stack (capacity): reserves room.
 const COVER_RESULTS_RESERVE: u32 = 0x006d_aeb0;
 /// `ECX` = results array, stack (index, location): inserts a copy of the location at the index.
@@ -151,16 +132,8 @@ const KEY_ARRAY_INSERT: u32 = 0x006d_b540;
 const KEY_ARRAY_DESTRUCT: u32 = 0x006d_b740;
 /// `ECX` = cover request: the address of `ActorLocation` (+0xE0, `009d9f40`).
 const COVER_ACTOR_LOCATION: u32 = 0x009d_9f40;
-/// `ECX` = cover request: its `fActorHeight` (+0x6C), in `ST0`.
-const COVER_ACTOR_HEIGHT: u32 = 0x009a_7c40;
-/// `ECX` = cover request: `fMaxCoverDistance` (+0xBC), in `ST0`.
-const COVER_MAX_DISTANCE: u32 = 0x0099_e040;
-/// `ECX` = cover request: `fMaxHeightChange` (+0xC4), in `ST0`.
-const COVER_MAX_HEIGHT_CHANGE: u32 = 0x0064_4a50;
 /// `ECX` = cover request: the address of `DistanceProjectionVector` (+0xD4).
 const COVER_PROJECTION_VECTOR: u32 = 0x0092_3000;
-/// `ECX` = cover request: `bSortDistanceFromTarget` (+0xD0).
-const COVER_SORT_FROM_TARGET: u32 = 0x0055_7d30;
 /// `ECX` = `NiPoint2`, stack (x, y): constructor (`00452dc0`).
 const POINT2_CONSTRUCT: u32 = 0x0045_2dc0;
 /// `ECX` = array of navmesh pointers, stack (8, 0, 0): constructor.
@@ -367,9 +340,23 @@ pub fn pathing_build_low_path(
                 super::search::info_search_new(e, Ptr::<AStarSearch>::new(search))
             );
             let infos = at(-0x4184);
-            e.call(INFO_ARRAY_CONSTRUCT, &args![infos]);
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005e_0510,
+                crate::scripts::operations::tesscriptfunctions_construct_7(
+                    e,
+                    crate::word_as(infos)
+                )
+            );
             let references = at(-0x4174);
-            e.call(REFERENCE_ARRAY_CONSTRUCT, &args![references]);
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005e_04c0,
+                crate::scripts::operations::tesscriptfunctions_construct_6(
+                    e,
+                    crate::word_as(references)
+                )
+            );
             let to_info = e.call(LOCATION_NAVMESH_INFO_FIELD, &args![to]).u32();
             let to_position = e
                 .call(LOCATION_COPY_POSITION, &args![to, at(-0x41bc)])
@@ -447,13 +434,35 @@ pub fn pathing_build_low_path(
                     .call(LOCATION_COPY_POSITION, &args![to, at(-0x41e0)])
                     .u32();
                 copy_words(e, path.addr() + 0x2c, position, 3);
-                e.call(REFERENCE_ARRAY_DESTRUCT, &args![references]);
-                e.call(INFO_ARRAY_DESTRUCT, &args![infos]);
+                typed_call!(
+                    crate::scripts::FAMILY,
+                    0x005e_04f0,
+                    crate::scripts::operations::bs_simple_array_destruct(
+                        e,
+                        crate::word_as(references)
+                    )
+                );
+                typed_call!(
+                    crate::scripts::FAMILY,
+                    0x005e_0540,
+                    crate::scripts::operations::bs_simple_array_destruct_2(
+                        e,
+                        crate::word_as(infos)
+                    )
+                );
                 e.call(LOW_PATH_SEARCH_DESTRUCT, &args![search]);
                 return true;
             }
-            e.call(REFERENCE_ARRAY_DESTRUCT, &args![references]);
-            e.call(INFO_ARRAY_DESTRUCT, &args![infos]);
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005e_04f0,
+                crate::scripts::operations::bs_simple_array_destruct(e, crate::word_as(references))
+            );
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005e_0540,
+                crate::scripts::operations::bs_simple_array_destruct_2(e, crate::word_as(infos))
+            );
             e.call(LOW_PATH_SEARCH_DESTRUCT, &args![search]);
         }
         let search = at(-0x20c4);
@@ -696,7 +705,11 @@ pub fn fn_006d5490(
         );
         e.call(NAVMESH_LIST_FILL, &args![list]);
         let infos = at(-0x21c8);
-        e.call(INFO_ARRAY_CONSTRUCT, &args![infos]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x005e_0510,
+            crate::scripts::operations::tesscriptfunctions_construct_7(e, crate::word_as(infos))
+        );
         let mut index = 0u32;
         loop {
             let count = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, list));
@@ -715,12 +728,24 @@ pub fn fn_006d5490(
                 super::navmesh::info(e, Ptr::<NavMesh>::new(navmesh))
             );
             e.mem.set_u32(at(-0x22f0), info);
-            e.call(INFO_ARRAY_ADD, &args![infos, at(-0x22f0)]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x007c_b2e0,
+                crate::ai::components::hitdata_update_array_reserve_slot(
+                    e,
+                    crate::word_as(infos),
+                    crate::word_as(at(-0x22f0))
+                )
+            );
             index += 1;
         }
         let wants_length = out_length.addr() != 0;
         let release_lists = |e: &mut Engine| {
-            e.call(INFO_ARRAY_DESTRUCT, &args![infos]);
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005e_0540,
+                crate::scripts::operations::bs_simple_array_destruct_2(e, crate::word_as(infos))
+            );
             typed_call!(
                 extra_data::FAMILY,
                 0x0042_f830,
@@ -774,7 +799,11 @@ pub fn fn_006d5490(
             return false;
         }
         let from_node = at(-0x21b4);
-        let navmesh = e.call(NAV_HOLDER_GET, &args![from_holder]).u32();
+        let navmesh = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(from_holder))
+        );
         e.mem.set_u32(from_node, navmesh);
         let triangle = e.mem.u16(from_triangle);
         e.mem.set_u16(from_node + 4, triangle);
@@ -815,7 +844,11 @@ pub fn fn_006d5490(
             return false;
         }
         let to_node = at(-0x2204);
-        let navmesh = e.call(NAV_HOLDER_GET, &args![to_holder]).u32();
+        let navmesh = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(to_holder))
+        );
         e.mem.set_u32(to_node, navmesh);
         let triangle = e.mem.u16(to_triangle);
         e.mem.set_u16(to_node + 4, triangle);
@@ -860,7 +893,11 @@ pub fn fn_006d5490(
                 0x006a_bc50,
                 super::max_cost::scrap_array_dtor(e, Ptr::new(local_path))
             );
-            e.call(NAVMESH_SEARCH_DESTRUCT, &args![search]);
+            typed_call!(
+                crate::pathing::FAMILY,
+                0x006a_6b00,
+                crate::pathing::navmesh_search::nav_search_dtor(e, crate::word_as(search))
+            );
             typed_call!(
                 extra_data::FAMILY,
                 0x0042_fa40,
@@ -871,7 +908,11 @@ pub fn fn_006d5490(
                 0x0042_fa40,
                 extra_data::arrays::navmesh_ptr_drop(e, from_holder)
             );
-            e.call(INFO_ARRAY_DESTRUCT, &args![infos]);
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005e_0540,
+                crate::scripts::operations::bs_simple_array_destruct_2(e, crate::word_as(infos))
+            );
             typed_call!(
                 extra_data::FAMILY,
                 0x0042_f830,
@@ -1148,7 +1189,17 @@ fn smooth_path(e: &mut Engine, ebp: u32, path: u32, nodes: u32) {
         if i + 2 < j {
             let removed = j - i - 2;
             e.call(PATH_ARRAY_REMOVE, &args![path, i + 1, removed, 0u32]);
-            e.call(NODE_ARRAY_REMOVE, &args![nodes, i, removed, 0u32]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0049_f3c0,
+                crate::cell_refs::reference_queries::bgsautowater_update_step(
+                    e,
+                    crate::word_as(nodes),
+                    crate::word_as(i),
+                    crate::word_as(removed),
+                    crate::word_as(0u32)
+                )
+            );
         }
         i += 1;
     }
@@ -1352,7 +1403,12 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
         let ebp = block.addr() + 0x270 + 0x40;
         let at = |off: i32| ebp.wrapping_add(off as u32);
         let mut count = 0u32;
-        let capacity = e.call(COVER_MAX_RESULTS, &args![request]).u32();
+        let capacity = typed_call!(
+            crate::ai::FAMILY,
+            0x009a_cce0,
+            crate::ai::fields::explosion_read_u32_at_c8(e, crate::word_as(request))
+        )
+        .addr();
         e.call(COVER_RESULTS_RESERVE, &args![results, capacity]);
         let keys = at(-0xb4);
         e.call(KEY_ARRAY_CONSTRUCT, &args![keys, 0x20u32, 0u32, 0u32]);
@@ -1399,7 +1455,11 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
             super::navsearch::quantize_scaled(e, crouch_height, false, true)
         ) as u16;
         e.mem.set_u16(at(-0x94), crouch_class);
-        let actor_height = e.call(COVER_ACTOR_HEIGHT, &args![request]).f32();
+        let actor_height = typed_call!(
+            ai::FAMILY,
+            0x009a_7c40,
+            ai::combat_utilities::los::float_at_6c(e, request)
+        );
         #[allow(clippy::cast_possible_truncation)]
         let stand_class = typed_call!(
             FAMILY,
@@ -1408,8 +1468,16 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
         ) as u16;
         e.mem.set_u16(at(-0xe8), stand_class);
 
-        let distance = e.call(COVER_MAX_DISTANCE, &args![request]).f64();
-        let distance_again = e.call(COVER_MAX_DISTANCE, &args![request]).f64();
+        let distance = f64::from(typed_call!(
+            crate::ai::FAMILY,
+            0x0099_e040,
+            crate::ai::fields::combatstate_read_f32_at_bc(e, crate::word_as(request))
+        ));
+        let distance_again = f64::from(typed_call!(
+            crate::ai::FAMILY,
+            0x0099_e040,
+            crate::ai::fields::combatstate_read_f32_at_bc(e, crate::word_as(request))
+        ));
         let maximum_squared = to_float(distance_again * distance);
         e.mem.set_f32(at(-0x30), maximum_squared);
 
@@ -1418,7 +1486,11 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
             NAVMESH_LIST_B_CONSTRUCT,
             &args![navmeshes, 8u32, 0u32, 0u32],
         );
-        let reach = e.call(COVER_MAX_DISTANCE, &args![request]).f32();
+        let reach = typed_call!(
+            crate::ai::FAMILY,
+            0x0099_e040,
+            crate::ai::fields::combatstate_read_f32_at_bc(e, crate::word_as(request))
+        );
         let origin = e.call(REQUEST_ORIGIN, &args![request]).u32();
         e.call(NEARBY_NAVMESHES_FILL_B, &args![origin, reach, navmeshes]);
         for offset in [
@@ -1570,7 +1642,15 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
                 // The sort key.
                 let projection = e.call(COVER_PROJECTION_VECTOR, &args![request]).u32();
                 copy_words(e, at(-0x128), projection, 3);
-                if e.call(COVER_SORT_FROM_TARGET, &args![request]).bool() {
+                if (typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0055_7d30,
+                    crate::cell_refs::fields::tes_object_cell_all3d_with_visible_distant_fading_in(
+                        e,
+                        crate::word_as(request)
+                    )
+                ) != 0)
+                {
                     typed_call!(
                         FAMILY,
                         0x0043_9ef0,
@@ -1587,9 +1667,15 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
                         super::point::length_squared(e, Ptr::<NiPoint3>::new(at(-0x140)))
                     );
                     e.mem.set_f32(at(-0xb8), key);
-                    if e.call(POINT3_NOT_EQUALS, &args![at(-0x128), ZERO_VECTOR])
-                        .bool()
-                    {
+                    if typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0043_9090,
+                        crate::cell_refs::operations::multi_bound_marker_data_differs(
+                            e,
+                            crate::word_as(at(-0x128)),
+                            crate::word_as(ZERO_VECTOR)
+                        )
+                    ) {
                         let dot = typed_call!(
                             leaf::FAMILY,
                             0x004b_6190,
@@ -1602,10 +1688,15 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
                             adjust_cover_key::<f64>(e, ebp, dot);
                         }
                     }
-                } else if e
-                    .call(POINT3_NOT_EQUALS, &args![at(-0x128), ZERO_VECTOR])
-                    .bool()
-                {
+                } else if typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0043_9090,
+                    crate::cell_refs::operations::multi_bound_marker_data_differs(
+                        e,
+                        crate::word_as(at(-0x128)),
+                        crate::word_as(ZERO_VECTOR)
+                    )
+                ) {
                     let dot = typed_call!(
                         leaf::FAMILY,
                         0x004b_6190,
@@ -1626,7 +1717,11 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
                     0x0040_8840,
                     super::point::abs(e, height)
                 ));
-                let allowed = e.call(COVER_MAX_HEIGHT_CHANGE, &args![request]).f64();
+                let allowed = f64::from(typed_call!(
+                    crate::forms::FAMILY,
+                    0x0064_4a50,
+                    crate::forms::fields::combatformulas_read_f32_at_c4(e, crate::word_as(request))
+                ));
                 if allowed < height {
                     continue;
                 }
@@ -1866,7 +1961,12 @@ pub fn fn_006d62e0(e: &mut Engine, request: Ptr, results: Ptr) -> u32 {
                     e.call(KEY_ARRAY_INSERT, &args![keys, position, at(-0xb8)]);
                     e.call(COVER_RESULTS_INSERT, &args![results, position, cover]);
                     count += 1;
-                    let limit = e.call(COVER_MAX_RESULTS, &args![request]).u32();
+                    let limit = typed_call!(
+                        crate::ai::FAMILY,
+                        0x009a_cce0,
+                        crate::ai::fields::explosion_read_u32_at_c8(e, crate::word_as(request))
+                    )
+                    .addr();
                     typed_call!(
                         FAMILY,
                         0x006d_32c0,

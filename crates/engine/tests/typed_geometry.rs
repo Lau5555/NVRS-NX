@@ -14,8 +14,23 @@
 
 use engine as _;
 
+#[path = "typed_dispatch/ni_allocator.rs"]
+mod ni_allocator;
+
 #[path = "typed_geometry/dismember.rs"]
 mod dismember;
+#[path = "typed_geometry/nimain.rs"]
+mod nimain;
+#[path = "typed_geometry/nimain_image.rs"]
+mod nimain_image;
+#[path = "typed_geometry/nimain_io.rs"]
+mod nimain_io;
+#[path = "typed_geometry/nimain_lifecycle.rs"]
+mod nimain_lifecycle;
+#[path = "typed_geometry/nimain_texture.rs"]
+mod nimain_texture;
+#[path = "typed_geometry/nimain_transform.rs"]
+mod nimain_transform;
 #[path = "typed_geometry/packed_agd.rs"]
 mod packed_agd;
 use engine_core::prelude::*;
@@ -743,6 +758,7 @@ fn pack_untransformed() {
     .family(&geometry::GEOMETRY)
     .goes_by_address(crate::SCENE_HELPERS)
     .translation_calls_plainly(&[0x00e8_c090])
+    .goes_by_address(&[0x0068_7d40])
     .max_calls(MAX_CALLS)
     .expect_stops(|c| {
         let vertices = c.word(10) != 0;
@@ -1097,6 +1113,7 @@ fn update() {
         .family(&geometry::GEOMETRY)
         .goes_by_address(crate::SCENE_HELPERS)
         .goes_by_address(&[0x00a3_6250])
+        .goes_by_address(&[0x0071_4a00])
         .max_calls(MAX_CALLS)
         .inputs(&[
             Input::Of(&[1, 0]),
@@ -1173,7 +1190,7 @@ fn update() {
 fn setter_world(e: &mut Engine, group: bool, group_count: u32, active: u32) -> u32 {
     bound_globals(e);
     slots!(e; 0x80);
-    for addr in [0x00aa_4060u32, 0x00a8_a670, 0x00aa_1460] {
+    for addr in [0x00aa_4060u32, 0x00aa_10f0, 0x00aa_1460] {
         e.register(addr, |e, a| {
             let mut fold = e.mem.u32(MARK + 0x14);
             for w in a {
@@ -1246,6 +1263,7 @@ fn replace() {
         ]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -1491,6 +1509,7 @@ fn lifecycle_globals(e: &mut Engine) {
     set(e, SINK, SINK + 0x10);
     // A new block's first 4 KB hold a pattern, as the exe's memory is not cleared: a write the code
     // should make but misses (or makes at the wrong place) shows.
+    ni_allocator::install(e);
     e.register(0x00aa_3e40, |e, a| {
         let bytes = a[1].clamp(4, 0x40_0000);
         let block = e.mem.alloc(bytes);
@@ -1508,7 +1527,7 @@ fn lifecycle_globals(e: &mut Engine) {
         0x00a8_9af0,
         0x00eb_5410,
         0x00a5_d3d0,
-        0x00a8_a670,
+        ni_allocator::FREE,
         0x00aa_1460,
     ] {
         e.register(addr, |e, a| {
@@ -1931,6 +1950,7 @@ fn destruct() {
             vec![data]
         })
         .goes_by_address(&[0x00aa_1460])
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -2478,6 +2498,7 @@ fn pick_geometry() {
     .family(&leaf::LEAVES)
     .translation_calls_plainly(&[0x00e9_93d0, 0x00e9_a280, 0x00e9_9330])
     .goes_by_address(&[0x00ea_db90])
+    .goes_by_address(&[0x0053_4780])
     .max_calls(MAX_CALLS)
     .inputs(PICK_INPUTS)
     .max_cases(800)
@@ -2526,6 +2547,7 @@ fn pick_geometry_second_shape() {
     .family(&leaf::LEAVES)
     .translation_calls_plainly(&[0x00e9_93d0, 0x00e9_a280, 0x00e9_9330])
     .goes_by_address(&[0x00ea_db90])
+    .goes_by_address(&[0x0053_4780])
     .max_calls(MAX_CALLS)
     .inputs(PICK_INPUTS)
     .max_cases(400)
@@ -2551,6 +2573,7 @@ fn pick_strips_and_shape_second_shape() {
             .family(&leaf::LEAVES)
             .translation_calls_plainly(&[0x00e9_9330])
             .goes_by_address(&[0x00ea_db90])
+            .goes_by_address(&[0x0053_4780])
             .max_calls(MAX_CALLS)
             .inputs(PICK_INPUTS)
             .max_cases(250)
@@ -2572,6 +2595,7 @@ fn pick_strips() {
         .family(&leaf::LEAVES)
         .translation_calls_plainly(&[0x00e9_9330])
         .goes_by_address(&[0x00ea_db90])
+        .goes_by_address(&[0x0053_4780])
         .max_calls(MAX_CALLS)
         .inputs(PICK_INPUTS)
         .max_cases(500)
@@ -2592,6 +2616,7 @@ fn pick_shape() {
         .family(&leaf::LEAVES)
         .translation_calls_plainly(&[0x00e9_9330])
         .goes_by_address(&[0x00ea_db90])
+        .goes_by_address(&[0x0053_4780])
         .max_calls(MAX_CALLS)
         .inputs(PICK_INPUTS)
         .max_cases(500)

@@ -164,7 +164,7 @@ fn array_set_size(e: &mut Engine, this: Ptr, size: u32, free_extra: u8, kind: &A
 /// Returns `this`.
 pub fn fn_005ef1a0(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), LOOK_IK_ARRAY_VTABLE);
-    fn_005efb30(e, this, 0, 0);
+    e.call(0x005e_fb30, &engine_core::args![this, 0u32, 0u32]);
     this
 }
 
@@ -182,7 +182,7 @@ pub fn fn_005ef1d0(e: &mut Engine, this: Ptr) {
 /// Returns `this`.
 pub fn fn_005ef380(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), GRAB_IK_ARRAY_VTABLE);
-    fn_005efd40(e, this, 0, 0);
+    e.call(0x005e_fd40, &engine_core::args![this, 0u32, 0u32]);
     this
 }
 
@@ -601,11 +601,11 @@ pub fn bgs_ragdoll_save(e: &mut Engine, this: Ptr) {
             e.mem.set_u8(data.addr() + 8 + i as u32, byte);
         }
         if e.call(SAVE_SWAPS, &args![]).bool() {
-            fn_005ee510(e, data);
+            e.inline_helper().call(0x005e_e510, &args![data]);
         }
         e.call(ADD_CHUNK_DATA, &args![SIG_DATA, data, 0xeu32]);
         if e.call(SAVE_SWAPS, &args![]).bool() {
-            fn_005ee510(e, data);
+            e.inline_helper().call(0x005e_e510, &args![data]);
         }
     });
     for (field, chunk) in [(0x144, SIG_XNAM), (0x140, SIG_TNAM)] {
@@ -615,13 +615,13 @@ pub fn bgs_ragdoll_save(e: &mut Engine, this: Ptr) {
             e.call(ADD_CHUNK_WORD, &args![chunk, id]);
         }
     }
-    let feedback = Ptr::new(base + 0x44);
+    let feedback = base + 0x44;
     if e.call(SAVE_SWAPS, &args![]).bool() {
-        fn_005ee380(e, feedback);
+        e.inline_helper().call(0x005e_e380, &args![feedback]);
     }
     e.call(ADD_CHUNK_DATA, &args![SIG_RAFD, feedback, 0x3cu32]);
     if e.call(SAVE_SWAPS, &args![]).bool() {
-        fn_005ee380(e, feedback);
+        e.inline_helper().call(0x005e_e380, &args![feedback]);
     }
     if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, base + 0x80)) != 0 {
         let count = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, base + 0x80));
@@ -630,13 +630,13 @@ pub fn bgs_ragdoll_save(e: &mut Engine, this: Ptr) {
             .u32();
         e.call(ADD_CHUNK_SHORTS, &args![SIG_RAFB, first, count]);
     }
-    let pose = Ptr::new(base + 0x124);
+    let pose = base + 0x124;
     if e.call(SAVE_SWAPS, &args![]).bool() {
-        fn_005ee580(e, pose);
+        e.inline_helper().call(0x005e_e580, &args![pose]);
     }
     e.call(ADD_CHUNK_DATA, &args![SIG_RAPS, pose, 0x18u32]);
     if e.call(SAVE_SWAPS, &args![]).bool() {
-        fn_005ee580(e, pose);
+        e.inline_helper().call(0x005e_e580, &args![pose]);
     }
     if e.call(STRING_LENGTH, &args![base + 0x11c]).u32() != 0 {
         let length = e.call(STRING_LENGTH, &args![base + 0x11c]).u32();
@@ -736,7 +736,7 @@ pub fn bs_simple_array_look_ik_head_data_1024_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_005ef1d0(e, this);
+    e.call(0x005e_f1d0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }
@@ -752,7 +752,7 @@ pub fn bs_simple_array_grab_ik_arm_data_1024_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_005ef3b0(e, this);
+    e.call(0x005e_f3b0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }
@@ -1040,9 +1040,9 @@ mod ragdoll_tests {
 
     #[test]
     fn at_005ef1a0_and_005ef380_construct_empty_arrays() {
-        for (address, vtable) in [
-            (0x005e_f1a0u32, LOOK_IK_ARRAY_VTABLE),
-            (0x005e_f380, GRAB_IK_ARRAY_VTABLE),
+        for (address, vtable, init) in [
+            (0x005e_f1a0u32, LOOK_IK_ARRAY_VTABLE, 0x005e_fb30),
+            (0x005e_f380, GRAB_IK_ARRAY_VTABLE, 0x005e_fd40),
         ] {
             let mut e = Engine::new();
             quiet(&mut e);
@@ -1055,7 +1055,7 @@ mod ragdoll_tests {
             for offset in [4u32, 8, 0xc] {
                 assert_eq!(e.mem.u32(this + offset), 0);
             }
-            assert_eq!(log.len(), 1);
+            assert_eq!(log, vec![(address, vec![this]), (init, vec![this, 0, 0])]);
         }
     }
 

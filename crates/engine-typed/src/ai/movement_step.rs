@@ -26,7 +26,9 @@
 //! (`engine_core::x87`), stored as floats; the rest is moved (a load that quiets a signalling NaN
 //! where the exe loads with `FLD`) or compared.
 
-use super::{actor_frame, mobile_object, movement, FAMILY};
+use super::{
+    actor_core, actor_frame, actor_p3, actor_p6b, actor_reactions, mobile_object, movement, FAMILY,
+};
 use crate::{ai_queries, dispatch, distant_terrain, game_update, pathing, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -178,7 +180,11 @@ pub fn step(e: &mut Engine, this: Ptr, delta: f32, _unused: u32) {
         let step_bits = e.mem.u32(FRAME_TIMER + 0xc);
         if e.mem.u32(VATS_STATE + 8) == 4 && actor == e.mem.u32(VATS_TARGET) {
             let step = x87_load32(step_bits);
-            let multiplier = e.call(0x009c_8d60, &args![VATS_STATE]).f64();
+            let multiplier = f64::from(engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x009c_8d60,
+                crate::ai::actor_state::vats_get_target_update_mult(e, crate::word_as(VATS_STATE))
+            ));
             #[allow(clippy::cast_possible_truncation)]
             {
                 delta = (multiplier * step) as f32;
@@ -193,7 +199,11 @@ pub fn step(e: &mut Engine, this: Ptr, delta: f32, _unused: u32) {
     }
     // `00493bb0`: the combat byte (+0x104), in place.
     if e.mem.u8(actor.wrapping_add(IN_COMBAT)) != 0 {
-        e.call(0x008b_00c0, &args![actor]);
+        typed_call!(
+            FAMILY,
+            0x008b_00c0,
+            actor_reactions::sync_controller_flag(e, Ptr::new(actor))
+        );
     }
     let process = e.mem.u32(actor.wrapping_add(PROCESS));
     let controller = match process {
@@ -212,8 +222,20 @@ pub fn step(e: &mut Engine, this: Ptr, delta: f32, _unused: u32) {
         }
     }
     if controller != 0 {
-        let flag = e.call(0x0052_5420, &[]).u8();
-        e.call(0x0081_0610, &args![controller, u32::from(flag)]);
+        let flag = typed_call!(
+            crate::forms::FAMILY,
+            0x0052_5420,
+            crate::forms::fields::tesobjectweap_read_global_u8(e)
+        );
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0081_0610,
+            crate::magic::magic_ball_projectile::fn_00810610(
+                e,
+                crate::word_as(controller),
+                crate::word_as(u32::from(flag))
+            )
+        );
     }
     if e.mem.u8(actor.wrapping_add(DEAD_FLAG)) != 0 && e.mem.u32(actor.wrapping_add(PROCESS)) != 0 {
         let collision = typed_call!(
@@ -229,10 +251,17 @@ pub fn step(e: &mut Engine, this: Ptr, delta: f32, _unused: u32) {
     // `0087eeb0`: the turret byte (+0x1b0), in place.
     if e.mem.u8(actor.wrapping_add(TURRET_BEHAVIOR)) != 0
         && !actor_frame::in_state(e, actor, false)
-        && !e.call(0x0043_7bd0, &args![actor]).bool()
+        && !typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_7bd0,
+            crate::cell_refs::methods::extradataobjects_test_reference_kind(
+                e,
+                crate::word_as(actor)
+            )
+        )
     {
         let skeleton = actor_frame::reference_3d(e, actor);
-        let key = e.call(0x0087_e9a0, &[]).u32();
+        let key = typed_call!(FAMILY, 0x0087_e9a0, actor_core::bip01_yaw_name(e));
         let mut added = resync_collision(e, actor, skeleton, key, false);
         let key = typed_call!(FAMILY, 0x0088_7a00, actor_frame::second_collision_key(e));
         added |= resync_collision(e, actor, skeleton, key, true);
@@ -276,7 +305,18 @@ fn follow_path(e: &mut Engine, actor: u32, player: u32, delta: f32) {
                     actor_frame::actor_animation(e, Ptr::new(actor))
                 );
                 if animation != 0 {
-                    e.call(0x0049_4390, &args![animation, vector, actor, 0u32, 1u32]);
+                    typed_call!(
+                        crate::animation::FAMILY,
+                        0x0049_4390,
+                        crate::animation::anim_object::movement(
+                            e,
+                            crate::word_as(animation),
+                            crate::word_as(vector),
+                            crate::word_as(actor),
+                            0u8,
+                            1u8
+                        )
+                    );
                 }
             }
         }
@@ -331,7 +371,11 @@ fn level_of_detail(e: &mut Engine, actor: u32, player: u32, skeleton: u32, contr
         } else if e.mem.u32(HEAD_TARGET_B) != 0 {
             e.mem.u32(HEAD_TARGET_B).wrapping_add(0x8c)
         } else {
-            let eye = e.call(0x008b_e940, &args![player]).f32();
+            let eye = typed_call!(
+                FAMILY,
+                0x008b_e940,
+                actor_p6b::eye_level(e, Ptr::new(player))
+            );
             let eye_vector = typed_call!(
                 pathing::FAMILY,
                 0x004a_3760,
@@ -375,7 +419,7 @@ fn level_of_detail(e: &mut Engine, actor: u32, player: u32, skeleton: u32, contr
         let mut far = false;
         let owner = e.vcall(skeleton, 0x10, &[]).u32();
         if owner != 0 {
-            let divisor = e.call(0x007d_1d00, &args![3u32]).f64();
+            let divisor = typed_call!(crate::interface::FAMILY, 0x007d_1d00, crate::interface::lanes::startmenu_get_float_table(e, crate::word_as(3u32)); registers 3u32).f64();
             // `FDIVR dword` (`00887099`), stored.
             #[allow(clippy::cast_possible_truncation)]
             let quotient = x87_div(x87_load32(lod.to_bits()), divisor) as f32;
@@ -424,7 +468,13 @@ fn dead_ragdoll(e: &mut Engine, actor: u32, collision: u32) {
         knock_down = false;
     }
     let ragdoll = e.mem.u32(actor.wrapping_add(RAGDOLL));
-    if ragdoll != 0 && e.call(0x0055_2490, &args![ragdoll]).bool() {
+    if ragdoll != 0
+        && (typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_2490,
+            crate::cell_refs::fields::tesobjectcell_read_u8_at_41(e, crate::word_as(ragdoll))
+        ) != 0)
+    {
         let ragdoll = e.mem.u32(actor.wrapping_add(RAGDOLL));
         e.call(0x00c7_c150, &args![ragdoll, 1u32]);
     }
@@ -435,12 +485,20 @@ fn dead_ragdoll(e: &mut Engine, actor: u32, collision: u32) {
                 0x0093_1ed0,
                 movement::controller_word(e, Ptr::new(actor), slot.addr())
             );
-            e.call(0x004a_3a20, &args![made]).u32()
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004a_3a20,
+                crate::cell_refs::methods::bgsdecalmanager_get_shift(e, crate::word_as(made))
+            )
         });
         let penetration = e.mem.u32(actor.wrapping_add(PENETRATION));
         e.call(0x00ca_2ad0, &args![penetration, collision, shape]);
     }
-    e.call(0x008a_1800, &args![actor, 1u32]);
+    typed_call!(
+        FAMILY,
+        0x008a_1800,
+        super::actor_p3::actor_set_life_state(e, crate::word_as(actor), 1u32)
+    );
     e.vcall(actor, 0x2a0, &[]);
     if knock_down {
         e.with_stack(0x60, |e, base| {
@@ -456,9 +514,17 @@ fn dead_ragdoll(e: &mut Engine, actor: u32, collision: u32) {
             e.mem.set_u32(direction + 8, 0);
             let turned = rotate(e, matrix, scratch, direction);
             copy3(e, direction, turned);
-            e.call(
+            typed_call!(
+                crate::havok::FAMILY,
                 0x00c9_b670,
-                &args![collision, direction, 1u32, 0.0f32, 0u32],
+                crate::havok::blend_controller::bhk_blend_controller_do_knock_down(
+                    e,
+                    crate::word_as(collision),
+                    crate::word_as(direction),
+                    1u32,
+                    0.0f32,
+                    0u32
+                )
             );
         });
         e.vcall(actor, 0x48, &args![4u32]);
@@ -466,20 +532,86 @@ fn dead_ragdoll(e: &mut Engine, actor: u32, collision: u32) {
         e.vcall(process, 0x28, &[]);
     } else {
         let animation = actor_frame::animation_of(e, actor);
-        if animation != 0 && e.call(0x0049_4710, &args![animation, 0xe0u32]).bool() {
-            e.call(
+        if animation != 0
+            && typed_call!(
+                crate::animation::FAMILY,
+                0x0049_4710,
+                crate::animation::anim_object::group_loaded(
+                    e,
+                    crate::word_as(animation),
+                    crate::word_as(0xe0u32)
+                )
+            )
+        {
+            typed_call!(
+                crate::animation::FAMILY,
                 0x0049_55c0,
-                &args![animation, 0x14u32, 0xe0u32, u32::MAX, 0.0f32, u32::MAX],
+                crate::animation::anim_object::force_section(
+                    e,
+                    crate::word_as(animation),
+                    crate::word_as(0x14u32),
+                    crate::word_as(0xe0u32),
+                    crate::word_as(u32::MAX),
+                    0.0f32,
+                    crate::word_as(u32::MAX)
+                ); words animation, 0x14u32, 0xe0u32, u32::MAX, 0.0f32, u32::MAX
             );
-            let entry = e.call(0x0049_1040, &args![animation, 1u32]).u32();
+            let entry = typed_call!(
+                crate::animation::FAMILY,
+                0x0049_1040,
+                crate::animation::anim_object::current_sequence_of_group(
+                    e,
+                    crate::word_as(animation),
+                    1u32
+                )
+            )
+            .addr();
             if entry != 0 {
-                let value = e.call(0x0050_8100, &args![entry]).f32();
-                e.call(0x0098_adb0, &args![entry, value]);
-                let value = e.call(0x0050_8100, &args![entry]).f32();
-                e.call(0x0049_1180, &args![animation, actor, 0.0f32, value]);
-                e.call(0x0049_3900, &args![animation, actor]);
+                let value = typed_call!(
+                    crate::forms::FAMILY,
+                    0x0050_8100,
+                    crate::forms::fields::read_f32_at_30(e, crate::word_as(entry))
+                );
+                typed_call!(
+                    FAMILY,
+                    0x0098_adb0,
+                    super::fields::combatgroup_write_f32_at_48(
+                        e,
+                        crate::word_as(entry),
+                        crate::word_as(value)
+                    )
+                );
+                let value = typed_call!(
+                    crate::forms::FAMILY,
+                    0x0050_8100,
+                    crate::forms::fields::read_f32_at_30(e, crate::word_as(entry))
+                );
+                typed_call!(
+                    crate::animation::FAMILY,
+                    0x0049_1180,
+                    crate::animation::anim_object::update(
+                        e,
+                        crate::word_as(animation),
+                        crate::word_as(actor),
+                        0.0f32,
+                        crate::word_as(value)
+                    )
+                );
+                typed_call!(
+                    crate::animation::FAMILY,
+                    0x0049_3900,
+                    crate::animation::anim_object::update_movement(
+                        e,
+                        crate::word_as(animation),
+                        crate::word_as(actor)
+                    )
+                );
             }
-            e.call(0x0089_f580, &args![actor]);
+            typed_call!(
+                FAMILY,
+                0x0089_f580,
+                actor_p3::fn_0089f580(e, Ptr::new(actor))
+            );
         }
     }
     e.mem.set_u8(actor.wrapping_add(DEAD_FLAG), 0);
@@ -509,7 +641,16 @@ fn cast_if(e: &mut Engine, table: u32, word: u32) -> u32 {
 /// rotation set on its constraint) or a constraint handle (the second: the angle at +0x24 clamped
 /// to the handle's limits, the motor on); then the collision synced or queued.
 fn resync_collision(e: &mut Engine, actor: u32, skeleton: u32, key: u32, second: bool) -> bool {
-    let collision = e.call(0x004a_de00, &args![skeleton, key]).u32();
+    let collision = typed_call!(
+        crate::dispatch::FAMILY,
+        0x004a_de00,
+        crate::dispatch::forward::ni_fixed_string_forward_get_object_by_name(
+            e,
+            crate::word_as(skeleton),
+            crate::word_as(key)
+        )
+    )
+    .addr();
     if collision == 0 {
         return false;
     }
@@ -526,13 +667,32 @@ fn resync_collision(e: &mut Engine, actor: u32, skeleton: u32, key: u32, second:
         distant_terrain::runs::held_at_10(e, Ptr::new(entry))
     );
     let mut list = e.call(0x007d_6bb0, &args![body]).u32();
-    let shape = e.call(0x0051_7630, &args![body]).u32();
+    let shape = typed_call!(
+        crate::forms::FAMILY,
+        0x0051_7630,
+        crate::forms::operations::query_object_proxy(e, crate::word_as(body))
+    );
     let in_world = e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), shape);
-        e.call(0x00c8_cce0, &args![slot]).bool()
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00c8_cce0,
+            crate::havok::methods::bhkrigidbody_get_limit(e, crate::word_as(slot))
+        )
     });
     if !in_world {
-        e.call(0x00c6_a350, &args![collision, 1u32, 1u32, 1u32, 1u32]);
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00c6_a350,
+            crate::havok::display_streams::bhk_world_set_motion(
+                e,
+                crate::word_as(collision),
+                crate::word_as(1u32),
+                crate::word_as(1u32),
+                crate::word_as(1u32),
+                crate::word_as(1u32)
+            )
+        );
         let word = e.vcall(body, 0x94, &[]).u32();
         let made = e.call(0x0062_1480, &args![word]).u32();
         e.call(0x00c8_dac0, &args![body, made]);
@@ -549,7 +709,7 @@ fn resync_collision(e: &mut Engine, actor: u32, skeleton: u32, key: u32, second:
     if kind == 0x1d {
         e.call(0x00c8_04d0, &args![skeleton, 8u32]);
     }
-    e.call(0x0056_1580, &args![body, 1u32]);
+    typed_call!(crate::cell_refs::FAMILY, 0x0056_1580, crate::cell_refs::methods::tesobjectrefr_invoke_body_entity(e, crate::word_as(body), 1u8); words body, 1u32);
     // `006815c0` and `00559450` (the list's node, its word at 0) and `00726070` (the next, +4) in
     // place.
     while list != 0 {
@@ -561,8 +721,8 @@ fn resync_collision(e: &mut Engine, actor: u32, skeleton: u32, key: u32, second:
             let found = cast_if(e, ENTRY_TABLE_B, node);
             if found != 0 {
                 let heading = heading(e, actor);
-                let first = e.call(0x005b_9e80, &args![heading, 0.0f32, 0.0f32]).f32();
-                let angle = e.call(0x005c_53d0, &args![heading, first]).f32();
+                let first = typed_call!(crate::dispatch::FAMILY, 0x005b_9e80, crate::dispatch::forward::tesscriptfunctions_forward(e, crate::word_as(heading)); words heading; unused 0.0f32, 0.0f32);
+                let angle = typed_call!(crate::dispatch::FAMILY, 0x005c_53d0, crate::dispatch::forward::tesscriptfunctions_forward_ring_y(e, crate::word_as(heading)); words heading; unused first);
                 e.with_stack(0x10, |e, out| {
                     e.call(0x0055_32a0, &args![out, angle, first, 0.0f32, 0.0f32]);
                     typed_call!(FAMILY, 0x0088_7b40, set_proxy_byte(e, Ptr::new(found), 1));
@@ -579,8 +739,16 @@ fn resync_collision(e: &mut Engine, actor: u32, skeleton: u32, key: u32, second:
             if handle != 0 {
                 let target = typed_call!(FAMILY, 0x0088_7a10, handle_target(e, Ptr::new(handle)));
                 let value = quiet(e.mem.f32(actor.wrapping_add(0x24)));
-                let upper = e.call(0x009a_1260, &args![target]).f32();
-                let lower = e.call(0x0064_4a50, &args![target]).f32();
+                let upper = typed_call!(
+                    FAMILY,
+                    0x009a_1260,
+                    super::fields::combatstate_read_f32_at_c8(e, crate::word_as(target))
+                );
+                let lower = typed_call!(
+                    crate::forms::FAMILY,
+                    0x0064_4a50,
+                    crate::forms::fields::combatformulas_read_f32_at_c4(e, crate::word_as(target))
+                );
                 let clamped = e.with_stack(4, |e, slot| {
                     e.mem.set_f32(slot.addr(), value);
                     typed_call!(
@@ -613,9 +781,26 @@ fn resync_collision(e: &mut Engine, actor: u32, skeleton: u32, key: u32, second:
         super::actor_update::thread_is_special(e)
     ) {
         let queue = typed_call!(FAMILY, 0x0045_37b0, super::actor_update::current_object(e));
-        e.call(0x0087_ab50, &args![queue, actor, collision]);
+        typed_call!(
+            crate::task_queue::FAMILY,
+            0x0087_ab50,
+            crate::task_queue::interface::fn_0087ab50(
+                e,
+                crate::word_as(queue),
+                crate::word_as(actor),
+                crate::word_as(collision)
+            )
+        );
     } else {
-        e.call(0x00c6_c3d0, &args![collision, 2u32]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00c6_c3d0,
+            crate::havok::world_shapes::bhk_ni_collision_object_synchronize(
+                e,
+                crate::word_as(collision),
+                crate::word_as(2u32)
+            )
+        );
     }
     added
 }
@@ -659,7 +844,16 @@ pub fn bip_step(e: &mut Engine, this: Ptr, vector: u32) -> bool {
         dispatch::scene::reference_3d(e, this)
     )
     .addr();
-    e.call(0x00c8_21b0, &args![blend, vector, not_in_state]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c8_21b0,
+        crate::havok::blend::bhk_blend_collision_object_set_bip_transform(
+            e,
+            crate::word_as(blend),
+            crate::word_as(vector),
+            crate::word_as(not_in_state)
+        )
+    );
     let controller = typed_call!(FAMILY, 0x0093_06d0, mobile_object::char_controller(e, this));
     if controller != 0 {
         typed_call!(
@@ -722,7 +916,16 @@ pub fn set_motor(e: &mut Engine, this: Ptr, flag: u8) {
         e.mem.u32(slot.addr())
     });
     let proxy = proxy_of(e, this.addr());
-    e.call(0x00cb_8fe0, &args![target, proxy, value]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cb_8fe0,
+        crate::havok::entity_simulation::hkp_limited_hinge_constraint_data_set_motor_active(
+            e,
+            crate::word_as(target),
+            crate::word_as(proxy),
+            crate::word_as(value)
+        )
+    );
 }
 
 // Typed from 00887ac0

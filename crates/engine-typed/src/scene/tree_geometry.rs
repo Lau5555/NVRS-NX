@@ -20,28 +20,18 @@ use engine_core::x87::{
 };
 use engine_core::{args, typed_call, Engine};
 
-/// The geometry arrays' allocation (`cdecl(size)`).
-const ALLOCATE_ARRAY: u32 = 0x00aa_1070;
 /// The empty constructor of the points and colours, which the vector constructor iterator runs.
 const POINT_CONSTRUCT: u32 = 0x0068_15c0;
 
-/// `NiTArray<u32>`: constructor (`this, size, growth`), `Add(&value)`, destructor.
-const WORDS_CONSTRUCT: u32 = 0x0047_4790;
-const WORDS_ADD: u32 = 0x0096_a610;
-const WORDS_DESTRUCT: u32 = 0x0047_3f00;
-
-/// `NiTriStripsData`'s, `NiTriShapeData`'s and `NiTriShape`'s constructors.
-const STRIPS_DATA_CONSTRUCT: u32 = 0x00a7_5dc0;
 const SHAPE_DATA_CONSTRUCT: u32 = 0x00a7_b630;
 pub(super) const SHAPE_CONSTRUCT: u32 = 0x00a7_4480;
-/// `NiGeometryData`'s setters: the consistency, the keep flags, the compress flags and the additional
+/// `NiGeometryData`'s setters: the consistency and the additional
 /// data; the values the trees' static geometry gets and the method of strips with tangents.
 const SET_CONSISTENCY: u32 = 0x00a6_7050;
-const SET_KEEP_FLAGS: u32 = 0x0044_10d0;
-const SET_COMPRESS_FLAGS: u32 = 0x0044_10f0;
 const SET_ADDITIONAL_DATA: u32 = 0x00a6_7260;
 const CONSISTENCY_STATIC: u32 = 0x4000;
-const KEEP_POSITIONS_AND_INDICES: u32 = 0x11;
+const KEEP_POSITIONS_AND_INDICES: u8 = 0x11;
+const COMPRESS_FLAGS: u8 = 1;
 const NORMALS_WITH_TANGENTS: u32 = 0x1000;
 
 /// The constructors of [`WindVertices`], of the branch and leaf shader properties and of the leaf
@@ -50,28 +40,19 @@ const WIND_VERTICES_CONSTRUCT: u32 = 0x00bb_33c0;
 const BRANCH_PROPERTY_CONSTRUCT: u32 = 0x00bb_3070;
 const LEAF_PROPERTY_CONSTRUCT: u32 = 0x00bb_3ba0;
 const LEAF_DATA_CONSTRUCT: u32 = 0x00bb_3950;
-const SET_CURVE_SCALAR: u32 = 0x0063_f790;
 const SET_ROCK_SCALE: u32 = 0x0062_1b20;
-const SET_ROCK_SPEED: u32 = 0x0081_9a50;
-const SET_RUSTLE_SPEED: u32 = 0x0080_4cb0;
-/// The wind engine's two speed scales.
-const WIND_ROCK_SCALE: u32 = 0x0059_8040;
-const WIND_RUSTLE_SCALE: u32 = 0x0079_2760;
 /// The `TESObjectTREE` slots of the rock and rustle speeds, and the leaf property's slots that set its
 /// texture and make the additional data of its vertices.
 const TREE_ROCK_SPEED: u32 = 0x1c4;
 const TREE_RUSTLE_SPEED: u32 = 0x1cc;
 const PROPERTY_SET_TEXTURE: u32 = 0xdc;
 const PROPERTY_ADDITIONAL_DATA: u32 = 0xf4;
-/// Compares two leaf texture names (`cdecl`).
-const COMPARE_NAMES: u32 = 0x0040_8b20;
 
 /// `TESObjectTREE::CreateBillboardGeomData(0, &data)`, `NiAVObject::AttachProperty` and the lighting
 /// property: its constructor, `LoadTextureSet(name, set)` with `"STBB"`, `SetFlag(flag, on)`, the texture
 /// its slot +0x100 gets and its slot +0xe4.
 const CREATE_BILLBOARD_DATA: u32 = 0x0051_c490;
 pub(super) const ATTACH_PROPERTY: u32 = 0x0043_9410;
-const LIGHTING_PROPERTY_CONSTRUCT: u32 = 0x00ba_8630;
 pub(super) const LOAD_TEXTURE_SET: u32 = 0x00b6_6ad0;
 const BILLBOARD_SET_NAME: u32 = 0x0102_bf34;
 const SET_FLAG: u32 = 0x0044_1130;
@@ -238,7 +219,12 @@ fn new_elements(e: &mut Engine, count: u32, size: u32) -> u32 {
 }
 
 fn allocate_array(e: &mut Engine, bytes: u32) -> u32 {
-    e.call(ALLOCATE_ARRAY, &args![bytes]).u32()
+    engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(bytes))
+    ))
+    .u32()
 }
 
 /// Fills the record with the level of one kind of geometry.
@@ -373,14 +359,20 @@ fn fill_wind_vertices(e: &mut Engine, holder: u32, floats: u32, count: u16) {
 
 /// The flags every tree geometry gets: never changed again, positions and indices kept.
 fn set_static(e: &mut Engine, data: impl Fn(&mut Engine) -> u32) {
-    for (setter, value) in [
-        (SET_CONSISTENCY, CONSISTENCY_STATIC),
-        (SET_KEEP_FLAGS, KEEP_POSITIONS_AND_INDICES),
-        (SET_COMPRESS_FLAGS, 1),
-    ] {
-        let data = data(e);
-        e.call(setter, &args![data, value]);
-    }
+    let geometry = data(e);
+    e.call(SET_CONSISTENCY, &args![geometry, CONSISTENCY_STATIC]);
+    let geometry = data(e);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0044_10d0,
+        crate::cell_refs::queue::set_byte_38(e, geometry, KEEP_POSITIONS_AND_INDICES)
+    );
+    let geometry = data(e);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0044_10f0,
+        crate::cell_refs::queue::set_byte_39(e, geometry, COMPRESS_FLAGS)
+    );
 }
 
 const BRANCH_ARRAYS: [Field<BSTreeModel, Ptr>; 2] = [
@@ -632,24 +624,26 @@ fn branch_level(e: &mut Engine, this: Ptr<BSTreeModel>, level: u16, locals: Bran
         let triangles = u32::from(e.mem.u16(lengths)).wrapping_sub(2);
         let method = if tangents { NORMALS_WITH_TANGENTS } else { 0 };
         let count = used_count(e, used);
-        e.call(
-            STRIPS_DATA_CONSTRUCT,
-            &args![
-                block,
+        typed_call!(
+            crate::geometry::FAMILY,
+            0x00a7_5dc0,
+            crate::geometry::nimain_objects::tri_strips_data_construct(
+                e,
+                crate::word_as(block),
                 u32::from(count),
-                positions,
-                normals,
+                crate::word_as(positions),
+                crate::word_as(normals),
                 0u32,
-                coordinates,
+                crate::word_as(coordinates),
                 1u32,
-                method,
-                triangles,
+                crate::word_as(method),
+                crate::word_as(triangles),
                 1u32,
-                length,
-                indices
-            ],
+                crate::word_as(length),
+                crate::word_as(indices)
+            )
         )
-        .u32()
+        .addr()
     });
     let slot = level_slot(e, this, BSTreeModel::pspBranchData, level);
     assign(e, slot, data);
@@ -663,7 +657,11 @@ fn branch_level(e: &mut Engine, this: Ptr<BSTreeModel>, level: u16, locals: Bran
     let slot = level_slot(e, this, BSTreeModel::pspBranchShaderProperties, level);
     assign(e, slot, property);
     release_pointer(e, locals.wind);
-    e.call(WORDS_DESTRUCT, &args![used]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0047_3f00,
+        crate::forms::operations::tesfile_destruct(e, crate::word_as(used))
+    );
 }
 
 /// Lists the vertices the strip names, in the order of their numbers.
@@ -685,13 +683,25 @@ fn find_used_vertices(e: &mut Engine, indices: u32, length: u32, locals: BranchL
         let vertex = u32::from(e.mem.u16(indices.wrapping_add(index * 2)));
         e.mem.set_u8(marks.addr().wrapping_add(vertex), 1);
     }
-    e.call(WORDS_CONSTRUCT, &args![used, 0u32, 1u32]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0047_4790,
+        crate::forms::operations::tesfile_construct(e, crate::word_as(used), 0u32, 1u32)
+    );
     let mut vertex = 0u16;
     while vertex < e.get(record, Indexed::m_usVertexCount) {
         let vertex_word = u32::from(vertex);
         if e.mem.u8(marks.addr().wrapping_add(vertex_word)) != 0 {
             e.mem.set_u32(locals.vertex, vertex_word);
-            e.call(WORDS_ADD, &args![used, locals.vertex]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0096_a610,
+                crate::ai::playercharacter_p4::fn_0096a610(
+                    e,
+                    crate::word_as(used),
+                    crate::word_as(locals.vertex)
+                )
+            );
         }
         vertex += 1;
     }
@@ -825,7 +835,14 @@ fn leaf_textures_differ(e: &mut Engine, textures: Ptr<Textures>, maps: u16) -> b
         for second in first + 1..maps {
             let names = e.get(textures, Textures::m_pLeafTextureFilenames);
             let [a, b] = [first, second].map(|map| e.mem.u32(names + u32::from(map) * 4));
-            if e.call(COMPARE_NAMES, &args![a, b]).u32() != 0 {
+            if engine_core::abi::RetVal::into_ret(typed_call!(
+                crate::dispatch::FAMILY,
+                0x0040_8b20,
+                crate::dispatch::forward::forward_strcmp(e, crate::word_as(a), crate::word_as(b))
+            ))
+            .u32()
+                != 0
+            {
                 differ = true;
             }
         }
@@ -843,16 +860,28 @@ fn new_leaf_shader_data(e: &mut Engine, this: Ptr<BSTreeModel>, form: Ptr) {
     assign(e, held, made);
     let curve = x87_quiet(e.get(this, BSTreeModel::fCurveScalar));
     let data = pointer(e, held);
-    e.call(SET_CURVE_SCALAR, &args![data, curve]);
+    typed_call!(
+        crate::sky::FAMILY,
+        0x0063_f790,
+        crate::sky::runs::store_float_at_0c(e, crate::word_as(data), crate::word_as(curve))
+    );
     if e.get(this, BSTreeModel::pSpeedTree).is_null() || wind_engine(e, this) == 0 {
         return;
     }
     let wind = wind_engine(e, this);
-    let scale = x87_store32(e.call(WIND_ROCK_SCALE, &args![wind]).f64());
+    let scale = x87_store32(f64::from(typed_call!(
+        crate::forms::FAMILY,
+        0x0059_8040,
+        crate::forms::media::level_float(e, crate::word_as(wind))
+    )));
     let data = pointer(e, held);
     e.call(SET_ROCK_SCALE, &args![data, scale]);
     let wind = wind_engine(e, this);
-    let scale = x87_store32(e.call(WIND_RUSTLE_SCALE, &args![wind]).f64());
+    let scale = x87_store32(typed_call!(
+        crate::interface::FAMILY,
+        0x0079_2760,
+        crate::interface::control::lovetestermenu_run(e, crate::word_as(wind))
+    ));
     let data = Ptr::new(pointer(e, held));
     typed_call!(
         FAMILY,
@@ -862,14 +891,20 @@ fn new_leaf_shader_data(e: &mut Engine, this: Ptr<BSTreeModel>, form: Ptr) {
     if form.is_null() {
         return;
     }
-    for (slot, setter) in [
-        (TREE_ROCK_SPEED, SET_ROCK_SPEED),
-        (TREE_RUSTLE_SPEED, SET_RUSTLE_SPEED),
-    ] {
-        let speed = form_value(e, form, slot);
-        let data = pointer(e, held);
-        e.call(setter, &args![data, speed]);
-    }
+    let speed = form_value(e, form, TREE_ROCK_SPEED);
+    let data = pointer(e, held);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0081_9a50,
+        crate::magic::magic_fog_projectile::fn_00819a50(e, crate::word_as(data), speed)
+    );
+    let speed = form_value(e, form, TREE_RUSTLE_SPEED);
+    let data = pointer(e, held);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0080_4cb0,
+        crate::magic::active_effect::fn_00804cb0(e, crate::word_as(data), speed)
+    );
 }
 
 /// The SpeedTree's wind engine.
@@ -1090,7 +1125,15 @@ fn billboard_shape(e: &mut Engine, this: Ptr<BSTreeModel>, form: Ptr, data: u32)
 
 fn attach_to_billboard(e: &mut Engine, this: Ptr<BSTreeModel>, property: u32) {
     let shape = pointer(e, at(this, BSTreeModel::spBillboard));
-    e.call(ATTACH_PROPERTY, &args![shape, property]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_9410,
+        crate::cell_refs::reference_lifecycle::ni_av_object_attach_property(
+            e,
+            crate::word_as(shape),
+            crate::word_as(property)
+        )
+    );
 }
 
 /// The billboard's alpha property, in the counted pointer at `alpha`, and its lighting property. The exe
@@ -1103,7 +1146,12 @@ fn billboard_properties(e: &mut Engine, this: Ptr<BSTreeModel>, alpha: u32) {
         attach_to_billboard(e, this, property);
     }
     let lighting = new_object(e, 0x104, |e, block| {
-        e.call(LIGHTING_PROPERTY_CONSTRUCT, &args![block]).u32()
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ba_8630,
+            crate::dispatch::lifecycle::ni_rtti_construct(e, crate::word_as(block))
+        )
+        .addr()
     });
     attach_to_billboard(e, this, lighting);
     let textures = pointer(e, at(this, BSTreeModel::spBillboardTextureSet));
@@ -1133,7 +1181,11 @@ fn precache_billboard(e: &mut Engine, this: Ptr<BSTreeModel>) {
     if shader == 0 || shader_type(e, shader) < 1 || shader_type(e, shader) > 5 {
         return;
     }
-    let renderer = e.call(RENDERER, &args![]).u32();
+    let renderer = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_c4b0,
+        crate::cell_refs::fields::model_loader_renderer(e)
+    );
     let declaration = typed_call!(FAMILY, 0x0066_98d0, shader_declaration(e, Ptr::new(shader)));
     let shape = pointer(e, held);
     e.vcall(
@@ -1141,6 +1193,10 @@ fn precache_billboard(e: &mut Engine, this: Ptr<BSTreeModel>) {
         PRECACHE_GEOMETRY,
         &args![shape, 0u32, 0u32, declaration],
     );
-    let renderer = e.call(RENDERER, &args![]).u32();
+    let renderer = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_c4b0,
+        crate::cell_refs::fields::model_loader_renderer(e)
+    );
     e.call(PERFORM_PRECACHE, &args![renderer]);
 }

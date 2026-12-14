@@ -277,7 +277,7 @@ pub fn trait_menu_attach_tile_by_id(e: &mut Engine, this: Ptr, id: i32, tile: u3
 /// destructor (`007e6910`) and, when bit 0 of the flags is set, frees the
 /// object. Answers `this`.
 pub fn trait_menu_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_007e6910(e, this);
+    e.call(0x007e_6910, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -325,7 +325,7 @@ pub fn trait_menu_create(e: &mut Engine) -> u32 {
     e.set_global(TRAIT_MENU_ME, menu);
     if menu != 0 {
         let class = e.vcall(menu, 0x34, &args![]).u32();
-        if class == fn_007e6dc0(e) {
+        if class == e.call(0x007e_6dc0, &[]).u32() {
             return create_contents(e, root);
         }
     }
@@ -422,7 +422,8 @@ fn create_contents(e: &mut Engine, root: u32) -> u32 {
         e.call(TILE_SET_VALUE, &args![tile, trait_id, value]);
     }
     let menu: u32 = e.global(TRAIT_MENU_ME);
-    trait_menu_update_point_counter(e, Ptr::new(menu));
+    e.inline_helper()
+        .call(0x007e_71b0, &engine_core::args![Ptr::<()>::new(menu)]);
     let menu: u32 = e.global(TRAIT_MENU_ME);
     e.call(
         LIST_BOX_FOR_EACH,
@@ -694,15 +695,19 @@ pub fn trait_menu_do_click(e: &mut Engine, this: Ptr, id: u32, tile: u32) {
                 LIST_BOX_FOR_EACH,
                 &args![base + PERKS_LIST, CALLBACK_RESET, 0u32, 0x7fff_ffffu32],
             );
-            trait_menu_update_point_counter(e, this);
+            e.inline_helper()
+                .call(0x007e_71b0, &engine_core::args![this]);
         }
-        6 => trait_menu_close(e),
+        6 => {
+            e.call(0x007e_6e10, &[]);
+        }
         0xa => {
             if e.call(LIST_BOX_IS_SELECTED, &args![base + PERKS_LIST, tile])
                 .bool()
             {
                 e.call(LIST_BOX_DESELECT, &args![base + PERKS_LIST, tile]);
-                trait_menu_apply_perk_effects(e, this, tile);
+                e.inline_helper()
+                    .call(0x007e_7850, &engine_core::args![this, tile]);
             } else {
                 let trait_id: u32 = e.global(USER_TRAIT_011DAF70);
                 let value = e.call(TILE_GET_FLOAT, &args![tile, trait_id]).f64();
@@ -710,7 +715,8 @@ pub fn trait_menu_do_click(e: &mut Engine, this: Ptr, id: u32, tile: u32) {
                     && e.mem.i32(base + CURR_POINTS) < e.mem.i32(base + MAX_POINTS)
                 {
                     e.call(LIST_BOX_SELECT, &args![base + PERKS_LIST, tile]);
-                    trait_menu_apply_perk_effects(e, this, tile);
+                    e.inline_helper()
+                        .call(0x007e_7850, &engine_core::args![this, tile]);
                 }
             }
             let count = e
@@ -718,7 +724,8 @@ pub fn trait_menu_do_click(e: &mut Engine, this: Ptr, id: u32, tile: u32) {
                 .u32();
             e.mem.set_u32(base + CURR_POINTS, count);
             show_points(e, base);
-            trait_menu_update_point_counter(e, this);
+            e.inline_helper()
+                .call(0x007e_71b0, &engine_core::args![this]);
         }
         _ => {}
     }
@@ -1075,7 +1082,7 @@ pub fn trait_menu_reset_perks_func(e: &mut Engine, tile: u32) {
     let which = e.global::<u32>(USER_TRAIT_011DAF5C);
     e.call(TILE_SET_VALUE, &args![tile, which, 0u32]);
     let me = e.global::<u32>(TRAIT_MENU_ME);
-    trait_menu_apply_perk_effects(e, Ptr::new(me), tile);
+    e.call(0x007e_7850, &engine_core::args![Ptr::<()>::new(me), tile]);
 }
 
 /// This unit's translated functions, by exe address.

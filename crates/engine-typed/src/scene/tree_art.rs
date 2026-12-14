@@ -7,8 +7,7 @@ use super::tree_geometry::{
 };
 use super::tree_manager::in_heap_scope;
 use super::tree_model::{
-    self, assign, hold, new_object, release_pointer, BSTreeModel, ALPHA_SET_TESTING,
-    CREATE_TREE_BODY, SOURCE_FILE,
+    self, assign, hold, new_object, release_pointer, BSTreeModel, CREATE_TREE_BODY, SOURCE_FILE,
 };
 use super::tree_node;
 use super::trees::{self, pointer, SLOT_BILLBOARD_NODE, SLOT_BRANCH_LEVEL, SLOT_BRANCH_NODE};
@@ -23,9 +22,6 @@ use engine_core::{args, typed_call, Engine};
 /// `NiTriStrips` from its data, and the bytes of it and of an `NiTriShape`.
 const TRI_STRIPS_CONSTRUCT: u32 = 0x00a7_1cc0;
 const GEOMETRY_SIZE: u32 = 0xc4;
-/// `NiGeometry::GetModelData`, and what sets that data's `m_spAdditionalGeomData`.
-const MODEL_DATA: u32 = 0x0054_95f0;
-const SET_ADDITIONAL_DATA: u32 = 0x0053_9ef0;
 /// `BSShaderManager::GetShader` (`cdecl`), and the shaders of branches and leaves.
 const GET_SHADER: u32 = 0x00b5_5560;
 const SHADER_BRANCHES: u32 = 4;
@@ -205,7 +201,15 @@ fn pack_branch(e: &mut Engine, this: Ptr<BSTreeModel>, level: u16, geometry: u32
     let packed = e
         .vcall(property, SLOT_PACK_GEOMETRY, &args![geometry])
         .u32();
-    e.call(SET_ADDITIONAL_DATA, &args![geometry, packed]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0053_9ef0,
+        crate::cell_refs::methods::tesland_call_member_geometry_data_set_shared(
+            e,
+            crate::word_as(geometry),
+            crate::word_as(packed)
+        )
+    );
 }
 
 fn precache(e: &mut Engine, geometry: u32) {
@@ -229,12 +233,20 @@ fn add_branches(e: &mut Engine, this: Ptr<BSTreeModel>, node: u32, levels: u16) 
         let geometry = create_geometry(e, this, data, level, TRI_STRIPS_CONSTRUCT);
         let alpha = typed_call!(FAMILY, 0x0066_98f0, tree_model::create_alpha_property(e));
         if !alpha.is_null() {
-            e.call(ALPHA_SET_TESTING, &args![alpha, 0u32]);
+            tree_model::set_alpha_testing(e, alpha.addr(), 0);
             e.call(ATTACH_PROPERTY, &args![geometry, alpha]);
         }
         let properties = BSTreeModel::pspBranchShaderProperties;
         if attach_shader_property(e, this, properties, level, geometry) {
-            let data = e.call(MODEL_DATA, &args![geometry]).ptr();
+            let data = engine_core::abi::RetVal::into_ret(typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0054_95f0,
+                crate::cell_refs::methods::tesobjectcell_address_of_offset_2(
+                    e,
+                    crate::word_as(geometry)
+                )
+            ))
+            .ptr();
             let packed = typed_call!(
                 dispatch::FAMILY,
                 0x004a_8a90,
@@ -268,7 +280,12 @@ fn prepare_branch(e: &mut Engine, this: Ptr<BSTreeModel>, node: u32, level: u16)
     e.call(LOAD_TEXTURE_SET, &args![property, TEXT_BRANCH, textures]);
     e.call(PREPARE_OBJECT, &args![geometry, 0u32, 0u32]);
     pack_branch(e, this, level, geometry);
-    let data = e.call(MODEL_DATA, &args![geometry]).ptr();
+    let data = engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0054_95f0,
+        crate::cell_refs::methods::tesobjectcell_address_of_offset_2(e, crate::word_as(geometry))
+    ))
+    .ptr();
     let buffers = typed_call!(ai::FAMILY, 0x005f_36f0, ai::movement::word_at_34(e, data));
     if buffers == 0 {
         precache(e, geometry);

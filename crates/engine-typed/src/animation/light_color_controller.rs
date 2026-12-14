@@ -60,9 +60,7 @@ const STRINGS_SET_AT: u32 = 0x0096_ae90;
 const INTERP_CONTROLLER_CONSTRUCT: u32 = 0x00a3_8e00;
 const BASE_REGISTER_STREAMABLES: u32 = 0x00a5_7780;
 const BASE_LINK_OBJECT: u32 = 0x00a5_7630;
-const BASE_COPY_MEMBERS: u32 = 0x00a5_7620;
 const DYNAMIC_CAST: u32 = 0x0065_3290;
-const LIGHT_SET_AMBIENT: u32 = 0x004b_c280;
 const LIGHT_SET_DIFFUSE: u32 = 0x004b_c2e0;
 const GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
 const STREAM_READ_LINK_ID: u32 = 0x00a6_45b0;
@@ -300,10 +298,26 @@ pub fn update(e: &mut Engine, this: Ptr, update: Ptr) {
         }
         let light = e.call(DYNAMIC_CAST, &args![target, NI_LIGHT_RTTI]).u32();
         if e.mem.u8(object.wrapping_add(COLOR_FLAGS)) & 1 != 0 {
-            e.call(LIGHT_SET_AMBIENT, &args![light, clamped]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x004b_c280,
+                crate::forms::record_values::update_offset(
+                    e,
+                    crate::word_as(light),
+                    crate::word_as(clamped)
+                )
+            );
             e.call(LIGHT_SET_DIFFUSE, &args![light, OTHER_COLOR]);
         } else {
-            e.call(LIGHT_SET_AMBIENT, &args![light, OTHER_COLOR]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x004b_c280,
+                crate::forms::record_values::update_offset(
+                    e,
+                    crate::word_as(light),
+                    crate::word_as(OTHER_COLOR)
+                )
+            );
             e.call(LIGHT_SET_DIFFUSE, &args![light, clamped]);
         }
     });
@@ -395,7 +409,16 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> u32 {
         e.mem.set_u32(object, NI_LIGHT_COLOR_CONTROLLER_VTABLE);
         e.mem.set_u16(object.wrapping_add(COLOR_FLAGS), 0);
     }
-    e.call(BASE_COPY_MEMBERS, &args![this, object, cloning]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a5_7620,
+        crate::dispatch::forward::forward_28(
+            e,
+            crate::word_as(this),
+            crate::word_as(object),
+            crate::word_as(cloning)
+        )
+    );
     let flags = e.mem.u16(this.addr().wrapping_add(COLOR_FLAGS));
     e.mem.set_u16(object.wrapping_add(COLOR_FLAGS), flags);
     object

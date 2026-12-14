@@ -12,11 +12,7 @@ use engine_core::ptr::Ptr;
 use engine_core::x87::{x87_load32, x87_mul, x87_store32};
 use engine_core::{args, Engine};
 
-/// Addresses this module calls or reads.
-const ARRAY_ADD_SLOT: u32 = 0x0097_8bc0;
-const ARRAY_CONSTRUCT_ELEMENTS: u32 = 0x0049_f8f0;
 const SETTING_FLOAT_ADDRESS: u32 = 0x0040_3e20;
-const ANGLE_FUNCTION: u32 = 0x005b_9e80;
 const LOCATION_ASSIGN: u32 = 0x006d_cce0;
 const TRIANGLE_REFERENCE_ASSIGN: u32 = 0x0069_a690;
 const FLOAT_SIMPLE_ARRAY_DESTRUCT: u32 = 0x006d_b720;
@@ -44,10 +40,23 @@ const HEIGHT_BAND_MAXIMUM: u32 = 0x0104_ed58;
 /// `item` over it and returns the index. The buffer is read again after the construction because
 /// it can have been reallocated.
 pub fn parent_space_node_add(e: &mut Engine, this: Ptr<SimpleArray>, item: Ptr) -> i32 {
-    let index = e.call(ARRAY_ADD_SLOT, &args![this]).u32();
+    let index = engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0097_8bc0,
+        crate::ai::process_lists::fn_00978bc0(e, crate::word_as(this))
+    );
     let buffer = e.get(this, SimpleArray::data);
     let slot = index.wrapping_mul(12).wrapping_add(buffer);
-    e.call(ARRAY_CONSTRUCT_ELEMENTS, &args![this, slot, 1u32]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0049_f8f0,
+        crate::forms::file_records::construct(
+            e,
+            crate::word_as(this),
+            crate::word_as(slot),
+            crate::word_as(1u32)
+        )
+    );
     let buffer = e.get(this, SimpleArray::data);
     let destination = buffer.wrapping_add(index.wrapping_mul(12));
     for i in 0..3 {
@@ -67,7 +76,11 @@ pub fn pathing_init(e: &mut Engine) -> bool {
         let value_address = e.call(SETTING_FLOAT_ADDRESS, &args![setting]).u32();
         let degrees = e.mem.u32(value_address);
         let radians = x87_store32(x87_mul(x87_load32(degrees), degrees_to_radians));
-        let result = e.call(ANGLE_FUNCTION, &args![radians]).f32();
+        let result = engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x005b_9e80,
+            crate::dispatch::forward::tesscriptfunctions_forward(e, crate::word_as(radians))
+        );
         e.set_global(destination, result);
     }
     true

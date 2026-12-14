@@ -75,7 +75,7 @@ struct Contact {
 /// separating distance the product of the squared distance and the inverse distance, less the
 /// radius sum, all in `f64` until the store; else the normal is the constant at `01268370`
 /// and the separating distance the negated radius sum).
-fn process_contact(e: &mut Engine, s: &Spheres, distance_squared: f32) -> Contact {
+fn sphere_contact(e: &mut Engine, s: &Spheres, distance_squared: f32) -> Contact {
     let radius_sum = f64::from(s.radius_a) + f64::from(s.radius_b);
     let (mut normal, separation) = if distance_squared > 0.0 {
         let inverse = inverse_distance(e, distance_squared);
@@ -140,7 +140,10 @@ pub fn hkp_sphere_sphere_agent_get_penetrations(
     input: u32,
     collector: Ptr,
 ) {
-    hkp_sphere_sphere_agent_static_get_penetrations(e, body_a, body_b, input, collector);
+    e.call(
+        0x00d3_f6a0,
+        &engine_core::args![body_a, body_b, input, collector],
+    );
 }
 
 // Translated from 00d3f780 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -170,7 +173,7 @@ pub fn hkp_sphere_sphere_agent_process_collision(
     let reach_squared = f64::from(reach) * f64::from(reach);
     if f64::from(distance_squared) < reach_squared {
         let record = e.mem.u32(output.addr());
-        let found = process_contact(e, &s, distance_squared);
+        let found = sphere_contact(e, &s, distance_squared);
         store_vec(e, record, found.position);
         store_vec(e, record + 0x10, found.normal);
         if e.mem.u16(id_at) == 0xffff {

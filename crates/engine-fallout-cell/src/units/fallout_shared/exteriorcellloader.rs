@@ -21,7 +21,7 @@ pub fn fn_00527c00(e: &mut Engine, this: Ptr, loader: Ptr, data: Ptr) -> Ptr {
 // Translated from 00527c40 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Runs the task destructor and frees the object when flag bit zero is set.
 pub fn fn_00527c40(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00527c70(e, this);
+    e.call(0x0052_7c70, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -42,7 +42,10 @@ pub fn fn_00527c70(e: &mut Engine, this: Ptr) {
 pub fn exterior_cell_loader_task_run(e: &mut Engine, this: Ptr) {
     let loader = e.mem.u32(this.addr() + 0x18);
     let data = e.mem.u32(this.addr() + 0x1c);
-    fn_00528620(e, Ptr::new(loader), Ptr::new(data));
+    e.call(
+        0x0052_8620,
+        &engine_core::args![Ptr::<()>::new(loader), Ptr::<()>::new(data)],
+    );
     // 00527ccb-00527cd4: `ECX = [[this+0x1c]+0xc]`, the cell itself, is the `this` of
     // `TESObjectCELL::QueueReferences` (not the word at the cell's +0xc, its form id).
     let data = e.mem.u32(this.addr() + 0x1c);
@@ -65,12 +68,18 @@ pub fn exterior_cell_loader_task_post_process(e: &mut Engine, this: Ptr) {
     let cell = e.mem.u32(data + 0x0c);
     let ready = e.mem.u8(data + 0x10) != 0;
     if !e.call(0x0044_9130, &args![this]).bool() && cell != 0 && ready {
-        exterior_cell_loader_attach_loaded_cell(e, Ptr::new(loader), cell);
+        e.call(
+            0x0052_87b0,
+            &engine_core::args![Ptr::<()>::new(loader), cell],
+        );
     }
     e.mem.set_u8(data + 0x10, 0);
     let x = e.mem.u16(data);
     let y = e.mem.u16(data + 4);
-    fn_00528560(e, Ptr::new(loader), x, y);
+    e.call(
+        0x0052_8560,
+        &engine_core::args![Ptr::<()>::new(loader), x, y],
+    );
 }
 
 // Translated from 00527d80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -93,7 +102,10 @@ pub fn exterior_cell_loader_task_cancel(e: &mut Engine, this: Ptr) {
     }
     let x = e.mem.u16(data);
     let y = e.mem.u16(data + 4);
-    fn_00528560(e, Ptr::new(loader), x, y);
+    e.call(
+        0x0052_8560,
+        &engine_core::args![Ptr::<()>::new(loader), x, y],
+    );
 }
 
 // Translated from 00527df0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -115,7 +127,7 @@ pub fn exterior_cell_loader_task_get_description(
 /// Clears outstanding cell data, then destroys the task-map storage. The
 /// compiler's SEH registration and unwind bookkeeping are omitted.
 pub fn fn_00527e50(e: &mut Engine, this: Ptr) {
-    fn_00527fc0(e, this);
+    e.call(0x0052_7fc0, &engine_core::args![this]);
     e.call(0x0052_8be0, &args![this]);
 }
 
@@ -128,7 +140,8 @@ pub fn fn_00527eb0(e: &mut Engine) {
         let loader = if allocation == 0 {
             0
         } else {
-            fn_00527e30(e, Ptr::new(allocation)).addr()
+            e.call(0x0052_7e30, &engine_core::args![Ptr::<()>::new(allocation)])
+                .u32()
         };
         e.set_global(LOADER, loader);
     }
@@ -140,7 +153,10 @@ pub fn fn_00527f40(e: &mut Engine) {
     const LOADER: u32 = 0x011c_9618;
     let loader = e.global::<u32>(LOADER);
     if loader != 0 {
-        fn_00527f90(e, Ptr::new(loader), 1);
+        e.call(
+            0x0052_7f90,
+            &engine_core::args![Ptr::<()>::new(loader), 1u32],
+        );
         e.set_global(LOADER, 0u32);
     }
 }
@@ -155,7 +171,7 @@ pub fn fn_00527e30(e: &mut Engine, this: Ptr) -> Ptr {
 // Translated from 00527f90 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Destroys loader storage and optionally frees it.
 pub fn fn_00527f90(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00527e50(e, this);
+    e.call(0x0052_7e50, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -165,7 +181,7 @@ pub fn fn_00527f90(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Translated from 00528540 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Cancels all outstanding cell loads by clearing the loader's data.
 pub fn exterior_cell_loader_cancel_all_cell_loads(e: &mut Engine, this: Ptr) {
-    fn_00527fc0(e, this);
+    e.call(0x0052_7fc0, &engine_core::args![this]);
 }
 
 // Translated from 00528560 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -225,7 +241,9 @@ pub fn fn_00528620(e: &mut Engine, _loader: Ptr, data: Ptr) {
     if land != 0 {
         e.call(0x0053_5b90, &args![land, 1u32]);
         let tes = e.global::<u32>(TES_SINGLETON_GLOBAL);
-        let water_present = fn_00528790(e, Ptr::new(tes));
+        let water_present = e
+            .call(0x0052_8790, &engine_core::args![Ptr::<()>::new(tes)])
+            .u8();
         e.call(0x0053_fa40, &args![land, u32::from(water_present)]);
     }
     if !e.call(0x0045_1cd0, &args![cell]).bool() {
@@ -275,7 +293,7 @@ pub fn exterior_cell_loader_attach_loaded_cell(e: &mut Engine, _loader: Ptr, cel
 /// global task manager. SEH cleanup tables are omitted.
 pub fn fn_00527fc0(e: &mut Engine, this: Ptr) {
     e.with_stack(16, |e, stack| {
-        fn_00528c70(e, stack);
+        e.call(0x0052_8c70, &engine_core::args![stack]);
         while !e.call(0x006e_bde0, &args![stack]).bool() {
             e.with_stack(8, |e, item| {
                 e.call(0x0052_8cb0, &args![item, 0u32]);
@@ -293,7 +311,7 @@ pub fn fn_00527fc0(e: &mut Engine, this: Ptr) {
                 e.call(0x0044_cbf0, &args![item]);
             });
         }
-        fn_00528800(e, stack);
+        e.call(0x0052_8800, &engine_core::args![stack]);
     });
 }
 
@@ -317,7 +335,7 @@ pub fn fn_00528080(e: &mut Engine, this: Ptr, x: u16, y: u16) -> u8 {
 /// Exception registration and unwinding are compiler generated and omitted.
 pub fn fn_00528110(e: &mut Engine, this: Ptr) {
     e.with_stack(16, |e, stack| {
-        fn_00528c70(e, stack);
+        e.call(0x0052_8c70, &engine_core::args![stack]);
         while !e.call(0x006e_bde0, &args![stack]).bool() {
             e.with_stack(8, |e, item| {
                 e.call(0x0052_8cb0, &args![item, 0u32]);
@@ -338,7 +356,7 @@ pub fn fn_00528110(e: &mut Engine, this: Ptr) {
                 e.call(0x0044_cbf0, &args![item]);
             });
         }
-        fn_00528800(e, stack);
+        e.call(0x0052_8800, &engine_core::args![stack]);
     });
 }
 
@@ -348,7 +366,7 @@ pub fn fn_00528110(e: &mut Engine, this: Ptr) {
 pub fn exterior_cell_loader_try_cancel_tasks(e: &mut Engine, this: Ptr) -> i32 {
     let mut refused = 0;
     e.with_stack(16, |e, stack| {
-        fn_00528c70(e, stack);
+        e.call(0x0052_8c70, &engine_core::args![stack]);
         while !e.call(0x006e_bde0, &args![stack]).bool() {
             e.with_stack(8, |e, item| {
                 e.call(0x0052_8cb0, &args![item, 0u32]);
@@ -368,7 +386,7 @@ pub fn exterior_cell_loader_try_cancel_tasks(e: &mut Engine, this: Ptr) -> i32 {
                 e.call(0x0044_cbf0, &args![item]);
             });
         }
-        fn_00528800(e, stack);
+        e.call(0x0052_8800, &engine_core::args![stack]);
     });
     refused
 }
@@ -403,7 +421,7 @@ pub fn wait_while_task_runs(e: &mut Engine, _manager: Ptr, task: Ptr) {
 /// [`fn_005282d0`]'s walk with `wait` as its wait for each task taken from the map.
 fn finish_left_tasks(e: &mut Engine, this: Ptr, wait: fn(&mut Engine, Ptr, Ptr)) {
     e.with_stack(16, |e, stack| {
-        fn_00528c70(e, stack);
+        e.call(0x0052_8c70, &engine_core::args![stack]);
         while !e.call(0x006e_bde0, &args![stack]).bool() {
             e.with_stack(8, |e, item| {
                 e.call(0x0052_8cb0, &args![item, 0u32]);
@@ -427,7 +445,7 @@ fn finish_left_tasks(e: &mut Engine, this: Ptr, wait: fn(&mut Engine, Ptr, Ptr))
                 e.call(0x0044_cbf0, &args![item]);
             });
         }
-        fn_00528800(e, stack);
+        e.call(0x0052_8800, &engine_core::args![stack]);
     });
 }
 
@@ -450,20 +468,30 @@ pub fn exterior_cell_loader_queue_cell_load(
         e.call(0x0045_4b90, &args![tes, cell]);
         return;
     }
-    if fn_00528080(e, this, x as u16, y as u16) != 0 {
+    if e.inline_helper()
+        .call(0x0052_8080, &args![this, x as u16, y as u16])
+        .u8()
+        != 0
+    {
         return;
     }
-    let data = fn_005285c0(e, this, worldspace, x, y);
+    let data: Ptr = e
+        .call(0x0052_85c0, &engine_core::args![this, worldspace, x, y])
+        .ptr();
     if data.is_null() {
         return;
     }
     let allocation = e.call(0x0040_1000, &args![0x20u32]).u32();
     // 00528487-005284a9: a failed allocation gives a null task, which goes on below like
     // any other (the exe does not return here).
-    let task = if allocation == 0 {
+    let task: Ptr = if allocation == 0 {
         Ptr::NULL
     } else {
-        fn_00527c00(e, Ptr::new(allocation), this, data)
+        e.call(
+            0x0052_7c00,
+            &engine_core::args![Ptr::<()>::new(allocation), this, data],
+        )
+        .ptr()
     };
     // 005284b6..0052851e: the task is held by a smart pointer at [EBP-0x18] (`00528cb0`); the
     // map (the loader itself: `MOV ECX,[EBP-0x2c]`, its `this`) is given the key, the pointer's
@@ -501,7 +529,7 @@ pub fn fn_00528820(e: &mut Engine, this: Ptr) {
 // Translated from 00528840 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Runs the iterator destructor and optionally frees it.
 pub fn fn_00528840(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00528800(e, this);
+    e.call(0x0052_8800, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -1012,6 +1040,13 @@ mod tests {
         exterior_cell_loader_queue_cell_load(&mut engine(), Ptr::NULL, 0, 0, 0);
     }
 
+    fn assert_empty_walk(log: &[(u32, Vec<u32>)]) {
+        assert_eq!(log.len(), 3);
+        assert_eq!(log[0].0, 0x0052_8c70);
+        assert_eq!(log[1].0, 0x006e_bde0);
+        assert_eq!(log[2].0, 0x0052_8800);
+    }
+
     #[test]
     fn task_clearing_exits_when_the_iterator_is_empty() {
         let mut e = engine();
@@ -1019,8 +1054,7 @@ mod tests {
         e.call_log = Some(vec![]);
         fn_00527fc0(&mut e, Ptr::NULL);
         let log = e.call_log.take().unwrap();
-        assert_eq!(log.len(), 1);
-        assert_eq!(log[0].0, 0x006e_bde0);
+        assert_empty_walk(&log);
         assert_eq!(log[0].1.len(), 1);
     }
 
@@ -1038,8 +1072,7 @@ mod tests {
         e.call_log = Some(vec![]);
         assert_eq!(exterior_cell_loader_try_cancel_tasks(&mut e, Ptr::NULL), 0);
         let log = e.call_log.take().unwrap();
-        assert_eq!(log.len(), 1);
-        assert_eq!(log[0].0, 0x006e_bde0);
+        assert_empty_walk(&log);
     }
 
     #[test]
@@ -1049,8 +1082,7 @@ mod tests {
         e.call_log = Some(vec![]);
         fn_005282d0(&mut e, Ptr::NULL);
         let log = e.call_log.take().unwrap();
-        assert_eq!(log.len(), 1);
-        assert_eq!(log[0].0, 0x006e_bde0);
+        assert_empty_walk(&log);
     }
 
     /// One task in the map for the walks: the iterator's end test answers
@@ -1100,6 +1132,7 @@ mod tests {
         assert_eq!(
             log.iter().map(|(address, _)| *address).collect::<Vec<_>>(),
             [
+                0x0052_8c70,
                 0x006e_bde0,
                 0x0052_8cb0,
                 0x0090_6570,
@@ -1109,11 +1142,12 @@ mod tests {
                 0x0600_0400,
                 0x0044_cbf0,
                 0x006e_bde0,
+                0x0052_8800,
             ]
         );
-        assert_eq!(log[2].1[0], 0x0600_0800);
-        assert_eq!(log[4].1, vec![task]);
-        assert_eq!(log[6].1, vec![task]);
+        assert_eq!(log[3].1[0], 0x0600_0800);
+        assert_eq!(log[5].1, vec![task]);
+        assert_eq!(log[7].1, vec![task]);
     }
 
     #[test]
@@ -1131,6 +1165,7 @@ mod tests {
         assert_eq!(
             log.iter().map(|(address, _)| *address).collect::<Vec<_>>(),
             [
+                0x0052_8c70,
                 0x006e_bde0,
                 0x0052_8cb0,
                 0x0090_6570,
@@ -1141,10 +1176,11 @@ mod tests {
                 0x0600_0400,
                 0x0044_cbf0,
                 0x006e_bde0,
+                0x0052_8800,
             ]
         );
-        assert_eq!(log[5].1, vec![task]);
-        assert_eq!(log[7].1, vec![task]);
+        assert_eq!(log[6].1, vec![task]);
+        assert_eq!(log[8].1, vec![task]);
     }
 
     /// [`one_task_walk`] with the task in `state`, the real state test (`005287e0`), a count of the
@@ -1316,6 +1352,8 @@ mod tests {
         assert_eq!(
             log.iter().map(|(address, _)| *address).collect::<Vec<_>>(),
             [
+                0x0052_7fc0,
+                0x0052_8c70,
                 0x006e_bde0,
                 0x0052_8cb0,
                 0x0090_6570,
@@ -1323,6 +1361,7 @@ mod tests {
                 0x0044_ac40,
                 0x0044_cbf0,
                 0x006e_bde0,
+                0x0052_8800,
             ]
         );
         let dispatch = log
@@ -1544,12 +1583,14 @@ mod tests {
         assert_eq!(
             log.iter().map(|(a, _)| *a).collect::<Vec<_>>(),
             [
+                0x0052_8c70,
                 0x006e_bde0,
                 0x0052_8cb0,
                 0x0090_6570,
                 0x0055_9450,
                 0x0044_cbf0,
                 0x006e_bde0,
+                0x0052_8800,
             ]
         );
     }
@@ -1722,10 +1763,16 @@ mod tests {
         let log = e.call_log.take().unwrap();
         assert_eq!(
             log.iter().map(|(a, _)| *a).collect::<Vec<_>>(),
-            [0x0054_5cf0, 0x0054_6fb0, 0x0045_1cd0, 0x0055_71a0]
+            [
+                0x0052_8620,
+                0x0054_5cf0,
+                0x0054_6fb0,
+                0x0045_1cd0,
+                0x0055_71a0
+            ]
         );
         // 00527ccb-00527cd4: QueueReferences is called on the cell, not on its +0xc word.
-        assert_eq!(log[3].1, vec![cell.addr(), 1]);
+        assert_eq!(log[4].1, vec![cell.addr(), 1]);
     }
 
     /// 00528731: the water setting's byte is read through 00408d60's answer with no null

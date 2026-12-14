@@ -164,13 +164,22 @@ pub fn fn_00d54a40(
         for (lane, bits) in [weight, weight, tolerance, zero].iter().enumerate() {
             e.mem.set_u32(frame + 0x80 + 4 * lane as u32, *bits);
         }
-        let value = fn_00d54db0(e, Ptr::new(settings));
+        let value = e
+            .call(0x00d5_4db0, &engine_core::args![Ptr::<()>::new(settings)])
+            .f32();
         e.mem.set_u32(cost, value.to_bits());
-        let value = fn_00d54dd0(e, Ptr::new(settings));
+        let value = e
+            .call(0x00d5_4dd0, &engine_core::args![Ptr::<()>::new(settings)])
+            .f32();
         e.mem.set_u32(cost + 4, value.to_bits());
-        let value = fn_00d54d70(e, Ptr::new(settings));
+        let value = e
+            .call(0x00d5_4d70, &engine_core::args![Ptr::<()>::new(settings)])
+            .f32();
         e.mem.set_u32(cost + 8, value.to_bits());
-        let copied = fn_00d54d80(e, Ptr::new(settings), Ptr::new(block)).addr();
+        let copied = e
+            .inline_helper()
+            .call(0x00d5_4d80, &args![settings, block])
+            .u32();
         let vector = e.mem.bytes(copied, 0x10);
         e.mem.write(frame + 0x80, &vector);
         e.mem.set_u8(frame + 0x94, flag);
@@ -229,7 +238,7 @@ pub fn fn_00d54a40(
         let heap = e.mem.u32(router + 0xc);
         let buffer = e.mem.u32(buffer_slot);
         e.vcall(heap, 0x8, &args![buffer, size]);
-        fn_00d549d0(e, Ptr::new(output));
+        e.call(0x00d5_49d0, &engine_core::args![Ptr::<()>::new(output)]);
         e.call(COMPILER_DTOR, &args![compiler]);
         code
     })

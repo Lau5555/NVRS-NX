@@ -25,8 +25,6 @@ use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet;
 use engine_core::{args, typed_call, Engine};
 
-/// The depth-pass test (`005bf7b0`, a bool: the renderer's level and render flag 0x10).
-const DEPTH_PASSES_WANTED: u32 = 0x005b_f7b0;
 /// The render flags (`011f91d8`): bit 0x10 the depth passes (`005bf770` sets or clears it).
 const RENDER_FLAGS: u32 = 0x011f_91d8;
 /// The byte the depth-pass state is remembered in (`011def08`) and the byte `00525420` reads.
@@ -39,9 +37,7 @@ const RENDERER: u32 = 0x011f_4748;
 const TEXTURE_MANAGER: u32 = 0x011f_91a8;
 /// The texture manager's shadow-map count and the shadow pass's start.
 const SHADOW_MAPS_SET: u32 = 0x00b6_ee70;
-const SHADOW_PASS_BEGIN: u32 = 0x00b4_f570;
 /// The byte settings (each value at +4): the shadows' switch, the player's flag and the light's add.
-const SETTING_SHADOWS: u32 = 0x011c_74d4;
 const SETTING_KEEP_SAVED: u32 = 0x011c_71dc;
 const SETTING_ADD_OBJECTS: u32 = 0x011c_7664;
 /// The shadow-caster limit's settings (`dword`s): interior and exterior.
@@ -50,8 +46,6 @@ const SETTING_LIMIT_EXTERIOR: u32 = 0x011c_72e4;
 /// The world (`011dea10`, its word +0x34 by `005f36f0`) and the player (`011dea3c`).
 const WORLD: u32 = 0x011d_ea10;
 const PLAYER: u32 = 0x011d_ea3c;
-/// `Main::UpdateOffscreenInterface` (`00871a50`).
-const UPDATE_OFFSCREEN_INTERFACE: u32 = 0x0087_1a50;
 /// The casters: the player's tests (its byte +0x64a, the vanity byte `011e07b8`, `Actor::IsRefractive`
 /// `008c51c0`), its 3D (`00950bb0`), the high process list (`011e0e80`: its array at +0x88, its
 /// count at +0x150) under the lock `011f1180` (`0040fbf0`, `0040fba0`), the actor's test
@@ -59,13 +53,11 @@ const UPDATE_OFFSCREEN_INTERFACE: u32 = 0x0087_1a50;
 /// (`011f426c`) and the range scale (`01021928`).
 const PLAYER_SEEN: u32 = 0x64a;
 const VANITY_ACTIVE: u32 = 0x011e_07b8;
-const IS_REFRACTIVE: u32 = 0x008c_51c0;
 const PLAYER_3D: u32 = 0x0095_0bb0;
 const HIGH_PROCESS_LIST: u32 = 0x011e_0e80;
 const LIST_LOCK: u32 = 0x011f_1180;
 const LOCK_ACQUIRE: u32 = 0x0040_fbf0;
 const LOCK_RELEASE: u32 = 0x0040_fba0;
-const ACTOR_CASTS: u32 = 0x0087_f200;
 const EXTRA_KEY: u32 = 0x0120_31e4;
 const ZERO_POINT: u32 = 0x011f_426c;
 const RANGE_SCALE: u32 = 0x0102_1928;
@@ -160,8 +152,13 @@ fn set_shadow_maps(e: &mut Engine, count: u32) {
 /// (`00b5c3c0`), else the casters are picked and the lights walked; with either off, stages 0x11 to
 /// 0x14 run on both threads. Ends with `Main::UpdateOffscreenInterface`.
 pub fn prepare(e: &mut Engine, this: Ptr) {
-    if e.call(DEPTH_PASSES_WANTED, &args![]).bool() && e.global::<u8>(DEPTH_REQUEST) != 0 {
-        let value = e.call(DEPTH_PASSES_WANTED, &args![]).u8();
+    if typed_call!(
+        crate::scripts::FAMILY,
+        0x005b_f7b0,
+        crate::scripts::methods::tesscriptfunctions_read_global_2(e)
+    ) && e.global::<u8>(DEPTH_REQUEST) != 0
+    {
+        let value = typed_call!(crate::scripts::FAMILY, 0x005b_f7b0, crate::scripts::methods::tesscriptfunctions_read_global_2(e); registers ).u8();
         e.set_global(DEPTH_STATE, value);
         set_depth_flag(e, false);
         let scene = e.global::<u32>(SCENE_NODE_TABLE);
@@ -178,8 +175,21 @@ pub fn prepare(e: &mut Engine, this: Ptr) {
         set_shadow_maps(e, limit);
     }
 
-    if e.call(DEPTH_PASSES_WANTED, &args![]).bool() && setting_byte(e, SETTING_SHADOWS) != 0 {
-        e.call(SHADOW_PASS_BEGIN, &args![]);
+    if typed_call!(
+        crate::scripts::FAMILY,
+        0x005b_f7b0,
+        crate::scripts::methods::tesscriptfunctions_read_global_2(e)
+    ) && typed_call!(
+        crate::main_unit::FAMILY,
+        0x0087_1a10,
+        crate::main_unit::main_p2::fn_00871a10(e)
+    ) != 0
+    {
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00b4_f570,
+            crate::dispatch::methods::initialize_globals_cleared_word(e)
+        );
         let scene = e.global::<u32>(SCENE_NODE_TABLE);
         typed_call!(
             FAMILY,
@@ -203,7 +213,11 @@ pub fn prepare(e: &mut Engine, this: Ptr) {
             super::stage_wait(e, 1, stage);
         }
     }
-    e.call(UPDATE_OFFSCREEN_INTERFACE, &args![this]);
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x0087_1a50,
+        crate::main_unit::main_p2::main_update_offscreen_interface(e, crate::word_as(this))
+    );
 }
 
 /// The casters (the player's 3D unless it is hidden from shadows, then the actors in range, up to
@@ -215,7 +229,11 @@ fn casters_and_lights(e: &mut Engine, scene: u32, limit: i32) {
     let player = e.mem.u32(PLAYER);
     if e.mem.u8(player.wrapping_add(PLAYER_SEEN)) != 0 || e.global::<u8>(VANITY_ACTIVE) != 0 {
         let player = e.mem.u32(PLAYER);
-        if !e.call(IS_REFRACTIVE, &args![player]).bool() {
+        if !typed_call!(
+            crate::ai::FAMILY,
+            0x008c_51c0,
+            crate::ai::actor_magic::is_refractive(e, crate::word_as(player))
+        ) {
             let player = e.mem.u32(PLAYER);
             let model = e.call(PLAYER_3D, &args![player, 0u32]).u32();
             first_caster = typed_call!(
@@ -227,7 +245,12 @@ fn casters_and_lights(e: &mut Engine, scene: u32, limit: i32) {
         }
     }
     e.call(LOCK_ACQUIRE, &args![LIST_LOCK, 0u32]);
-    let actors = HIGH_PROCESS_LIST + 0x88;
+    let actors = typed_call!(
+        crate::main_unit::FAMILY,
+        0x0087_1a30,
+        crate::main_unit::main_p2::fn_00871a30(e, Ptr::new(HIGH_PROCESS_LIST))
+    )
+    .addr();
     let count = e.mem.i32(HIGH_PROCESS_LIST + 0x150);
     let mut index = 0i32;
     while index < count && chosen < limit {
@@ -242,13 +265,21 @@ fn casters_and_lights(e: &mut Engine, scene: u32, limit: i32) {
         if e.mem.u32(process.wrapping_add(0x18)) == 0 {
             continue;
         }
-        if !e.call(ACTOR_CASTS, &args![actor]).bool() {
+        if !typed_call!(
+            crate::ai::FAMILY,
+            0x0087_f200,
+            crate::ai::actor_core_values::component_44_clear(e, crate::word_as(actor))
+        ) {
             continue;
         }
         if e.vcall(actor, SLOT_KIND, &args![]).u32() == 4 {
             continue;
         }
-        if e.call(IS_REFRACTIVE, &args![actor]).bool() {
+        if typed_call!(
+            crate::ai::FAMILY,
+            0x008c_51c0,
+            crate::ai::actor_magic::is_refractive(e, crate::word_as(actor))
+        ) {
             continue;
         }
         let key = e.global::<u32>(EXTRA_KEY);

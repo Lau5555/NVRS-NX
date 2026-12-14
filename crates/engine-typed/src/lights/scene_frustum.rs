@@ -644,12 +644,6 @@ const FOV_SCALE: u32 = 0x0106_c948;
 const SUN_OFFSET_SCALE: u32 = 0x0102_0758;
 const FAR_EXTRA: u32 = 0x0106_b178;
 const NEAR_SHARE: u32 = 0x0101_8a90;
-/// The script test `005bf7b0`, the accumulator source `00b540f0`, `NiPointer` assignment
-/// (`0066b0d0`, `RET 4`), the allocator (`00aa13e0`) and `NiCamera::NiCamera` (`00a712f0`, 0x114
-/// bytes), `LookAtWorldPoint` (`00a701b0`, `RET 8`), `SetViewFrustum` (`00a6faf0`, `RET 4`), the
-/// view port setter (`00712e60`, `RET 4`) and the near/far fit (`00a70080`, `RET 4`); the depth
-/// pass flag (`011f91b0`).
-const SCRIPT_TEST: u32 = 0x005b_f7b0;
 const ACCUMULATOR_SOURCE: u32 = 0x00b5_40f0;
 const NI_CAMERA_CONSTRUCT: u32 = 0x00a7_12f0;
 const LOOK_AT_WORLD_POINT: u32 = 0x00a7_01b0;
@@ -847,7 +841,7 @@ fn setup_frustum<R: Real>(e: &mut Engine, this: Ptr<ShadowSceneLight>, index: u3
             e.mem.set_u32(port + offset, word);
         }
         if e.get(this, ShadowSceneLight::bCastShadow) == 0
-            || e.call(SCRIPT_TEST, &args![]).u8() == 0
+            || typed_call!(crate::scripts::FAMILY, 0x005b_f7b0, crate::scripts::methods::tesscriptfunctions_read_global_2(e); registers ).u8() == 0
         {
             return;
         }
@@ -1042,8 +1036,6 @@ const CLEAR_COLOUR: u32 = 0x011a_9bd0;
 const CLEAR_TARGET: u32 = 0x00b6_b8d0;
 const STATE_OBJECT: u32 = 0x011f_9508;
 const RENDERER_STEP: u32 = 0x00b6_b790;
-const PASS_LIST: u32 = 0x004e_ba20;
-const PASS_LIST_DESTRUCT: u32 = 0x004e_ba90;
 const DEPTH_VALUE: u32 = 0x0101_62c0;
 const DEPTH_VALUE_SET: u32 = 0x0120_03c4;
 const RENDER_MANAGER: u32 = 0x011f_91ac;
@@ -1229,7 +1221,14 @@ fn depth_pass(e: &mut Engine, this: Ptr<ShadowSceneLight>) {
             0x00ba_37a0,
             crate::scene::frame::set_texture(e, Ptr::new(pass), map)
         );
-        e.call(PASS_LIST, &args![list]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004e_ba20,
+            crate::cell_refs::lifecycle::image_space_effect_param_image_space_effect_param(
+                e,
+                crate::word_as(list)
+            )
+        );
         let value = x87_quiet_bits(e.global::<u32>(DEPTH_VALUE));
         e.set_global(DEPTH_VALUE_SET, value);
         let manager = e.global::<u32>(RENDER_MANAGER);
@@ -1249,7 +1248,11 @@ fn depth_pass(e: &mut Engine, this: Ptr<ShadowSceneLight>) {
         );
         let renderer = e.global::<u32>(RENDERER);
         give_back_map(e, renderer, map);
-        e.call(PASS_LIST_DESTRUCT, &args![list]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004e_ba90,
+            crate::cell_refs::operations::teswater_destruct(e, crate::word_as(list))
+        );
         typed_call!(
             crate::scene::FAMILY,
             0x00ba_3a00,

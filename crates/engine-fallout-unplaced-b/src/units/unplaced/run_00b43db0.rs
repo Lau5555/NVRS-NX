@@ -102,14 +102,18 @@ pub fn fn_00b43e70(e: &mut Engine, stream: u32, window_bits: i32, version: u32, 
     }
     e.mem.set_u32(state + 0x1c, bits as u32);
     e.mem.set_u32(state + 0x2c, 0);
-    fn_00b43db0(e, stream)
+    e.inline_helper().call(0x00b4_3db0, &args![stream]).i32()
 }
 
 // Translated from 00b43fe0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map (`cdecl`, three words: the stream record, a
 /// version text and the record's size): `00b43e70` with 15 window bits.
 pub fn fn_00b43fe0(e: &mut Engine, stream: u32, version: u32, size: u32) -> i32 {
-    fn_00b43e70(e, stream, 0xf, version, size)
+    e.call(
+        0x00b4_3e70,
+        &engine_core::args![stream, 0xfi32, version, size],
+    )
+    .i32()
 }
 
 /// This unit's translated functions, by exe address.

@@ -138,7 +138,13 @@ pub(crate) fn allocate_havok(e: &mut Engine, size: u32) -> u32 {
 /// A transfer through a stream's reader or writer object: the cdecl function pointer in
 /// the object's `slot` (`+8` reads, `+0xC` writes) is called as `(object, buffer, size,
 /// &size, 1)`, and its result is added to the object's byte count at `+4`.
-pub(crate) fn stream_transfer(e: &mut Engine, object: u32, slot: u32, buffer: u32, size: u32) {
+pub(crate) fn stream_transfer(
+    e: &mut Engine,
+    object: u32,
+    slot: u32,
+    buffer: u32,
+    size: u32,
+) -> u32 {
     let function = e.mem.u32(object + slot);
     let done = e.with_stack(4, |e, size_word| {
         e.mem.set_u32(size_word.addr(), size);
@@ -147,6 +153,7 @@ pub(crate) fn stream_transfer(e: &mut Engine, object: u32, slot: u32, buffer: u3
     });
     let count = e.mem.u32(object + 4);
     e.mem.set_u32(object + 4, count.wrapping_add(done));
+    done
 }
 
 /// The cinfo of a constraint: slot `0xB4` of the constraint answers a pointer 4 bytes into
@@ -486,7 +493,7 @@ pub fn bhk_constraint_copy_cinfo(e: &mut Engine, this: Ptr, cinfo: Ptr<HkConstra
     };
     if instance != 0 {
         let data = e.mem.u32(instance + 0xc);
-        hk_constraint_cinfo_set_data(e, cinfo, Ptr::new(data));
+        e.call(0x00c8_9ac0, &args![cinfo, data]);
         let entity_a = e.mem.u32(instance + 0x14);
         e.set(cinfo, HkConstraintCinfo::pEntityA, Ptr::new(entity_a));
         let entity_b = e.mem.u32(instance + 0x18);
@@ -494,7 +501,7 @@ pub fn bhk_constraint_copy_cinfo(e: &mut Engine, this: Ptr, cinfo: Ptr<HkConstra
         let priority = e.mem.u8(instance + 0x1c);
         e.set(cinfo, HkConstraintCinfo::ePriority, priority as u32);
     } else {
-        hk_constraint_cinfo_set_data(e, cinfo, Ptr::NULL);
+        e.call(0x00c8_9ac0, &args![cinfo, Ptr::<HkConstraintCinfo>::NULL]);
         e.set(cinfo, HkConstraintCinfo::pEntityA, Ptr::NULL);
         e.set(cinfo, HkConstraintCinfo::pEntityB, Ptr::NULL);
     }
@@ -509,7 +516,7 @@ pub fn bhk_constraint_set_entity_a(e: &mut Engine, this: Ptr, entity: Ptr) {
     }
     let instance = e.mem.u32(this.addr() + 8);
     if instance != 0 {
-        ahkp_constraint_instance_set_entity_a(e, Ptr::new(instance), entity);
+        e.call(0x00c8_9b60, &args![instance, entity]);
     }
 }
 
@@ -522,7 +529,7 @@ pub fn bhk_constraint_set_entity_b(e: &mut Engine, this: Ptr, entity: Ptr) {
     }
     let instance = e.mem.u32(this.addr() + 8);
     if instance != 0 {
-        ahkp_constraint_instance_set_entity_b(e, Ptr::new(instance), entity);
+        e.call(0x00c8_9bf0, &args![instance, entity]);
     }
 }
 
@@ -721,7 +728,7 @@ pub fn hk_constraint_cinfo_clone_data(
     _unused_1: u32,
 ) {
     let old = enter_scope(e);
-    hk_constraint_cinfo_set_data(e, this, data);
+    e.call(0x00c8_9ac0, &args![this, data]);
     e.call(REMOVE_REFERENCE, &args![data]);
     leave_scope(e, old);
 }
@@ -730,7 +737,11 @@ pub fn hk_constraint_cinfo_clone_data(
 /// `hkConstraintCinfo::LoadBinary` (Xbox PDB): reads the link ids from the stream
 /// (`00a64670`), calls virtual slot 4 (`+0x10`, the data builder), then reads the
 /// priority (`+8`, 4 bytes) through the stream's reader at `+0x24C`.
-pub fn hk_constraint_cinfo_load_binary(e: &mut Engine, this: Ptr<HkConstraintCinfo>, stream: u32) {
+pub fn hk_constraint_cinfo_load_binary(
+    e: &mut Engine,
+    this: Ptr<HkConstraintCinfo>,
+    stream: u32,
+) -> u32 {
     e.call(STREAM_READ_LINK_IDS, &args![stream]);
     e.vcall(this.addr(), 0x10, &args![]);
     let reader = e.mem.u32(stream + 0x24c);
@@ -740,7 +751,7 @@ pub fn hk_constraint_cinfo_load_binary(e: &mut Engine, this: Ptr<HkConstraintCin
         8,
         this.addr() + HkConstraintCinfo::ePriority.off,
         4,
-    );
+    )
 }
 
 // Translated from 00c8a280 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -748,7 +759,11 @@ pub fn hk_constraint_cinfo_load_binary(e: &mut Engine, this: Ptr<HkConstraintCin
 /// writes the dword 2 (a local), then entity A's and entity B's `+0xC` (or 0) through the
 /// stream's virtual slot `0x30`, calls virtual slot 4 (`+0x10`) and writes the priority
 /// (`+8`, 4 bytes) through the writer again.
-pub fn hk_constraint_cinfo_save_binary(e: &mut Engine, this: Ptr<HkConstraintCinfo>, stream: u32) {
+pub fn hk_constraint_cinfo_save_binary(
+    e: &mut Engine,
+    this: Ptr<HkConstraintCinfo>,
+    stream: u32,
+) -> u32 {
     let writer = e.mem.u32(stream + 0x250);
     e.with_stack(4, |e, local| {
         e.mem.set_u32(local.addr(), 2);
@@ -773,7 +788,7 @@ pub fn hk_constraint_cinfo_save_binary(e: &mut Engine, this: Ptr<HkConstraintCin
         0xc,
         this.addr() + HkConstraintCinfo::ePriority.off,
         4,
-    );
+    )
 }
 
 // Translated from 00c8a330 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -936,11 +951,11 @@ pub fn funcs() -> Vec<(u32, AbiFn)> {
         ),
         entry!(
             0x00c8a230,
-            hk_constraint_cinfo_load_binary(Ptr<HkConstraintCinfo>, u32)
+            hk_constraint_cinfo_load_binary(Ptr<HkConstraintCinfo>, u32) -> u32
         ),
         entry!(
             0x00c8a280,
-            hk_constraint_cinfo_save_binary(Ptr<HkConstraintCinfo>, u32)
+            hk_constraint_cinfo_save_binary(Ptr<HkConstraintCinfo>, u32) -> u32
         ),
         entry!(0x00c8a330, fn_00c8a330(u32, u32) -> u32),
         entry!(0x00c8a4b0, hk_constraint_cinfo_save_motor(Ptr, u32)),
@@ -1757,7 +1772,10 @@ mod tests {
         e.call_log = Some(vec![]);
         e.call(0x00c8a1b0, &args![cinfo, data, 0xdeadu32]);
         assert_eq!(e.get(cinfo, HkConstraintCinfo::pData).addr(), data);
-        assert_eq!(order(&e), vec![0x00c8a1b0, ADD_REFERENCE, REMOVE_REFERENCE]);
+        assert_eq!(
+            order(&e),
+            vec![0x00c8a1b0, 0x00c89ac0, ADD_REFERENCE, REMOVE_REFERENCE]
+        );
         assert_eq!(calls_to(&e, REMOVE_REFERENCE), vec![vec![data]]);
         assert_eq!(scope(&mut e), 0x77);
     }

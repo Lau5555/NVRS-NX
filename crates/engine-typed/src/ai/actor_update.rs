@@ -15,7 +15,7 @@
 //!   sound.
 //! - `HighProcess::RandomlyPlaySpecialIdles` (`008dafd0`) with `Actor::IsEating` (`008a7870`), and
 //!   `HighProcess::CheckforNewPackage` (`008da670`) with `MiddleHighProcess::ClearShootingAction`
-//!   (`0092bf20`); `Actor::GetPackageSetAsPcurrent` (`00881510`) stays a call by address.
+//!   (`0092bf20`).
 //! - `Actor::CanUseIdle` (`008b2010`) with the form array's getter (`004d6170`), `Actor::IsAtPoint`
 //!   (`008b2f90`) with `Actor::GetHeight` (`008853a0`) and the process's cached height, and
 //!   `HighProcess::RemoveDetectionActor` (`008f66e0`); the list's removal by value (`00905330`)
@@ -39,11 +39,15 @@
 //! a moved float is loaded as `FLD` loads it (a signalling NaN quieted) and compared as the exe's
 //! `FCOMP` and flag tests compare it.
 
-use super::{actor_frame, mobile_object, movement, FAMILY};
+use super::{
+    actor_core_packages, actor_frame, actor_magic, actor_p2_sight, actor_p3, actor_p6b,
+    actor_pathing, mobile_object, movement, FAMILY,
+};
 use crate::magic::{self, magic_target};
 use crate::process;
 use crate::{
-    ai_queries, crt, dispatch, extra_data, facegen, forms, game_update, havok, multibound, pathing,
+    ai_queries, animation, crt, dispatch, extra_data, facegen, forms, game_update, havok,
+    multibound, pathing,
 };
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -58,14 +62,11 @@ const PLAYER: u32 = 0x011d_ea3c;
 const FRAME_TIMER: u32 = 0x011f_6394;
 /// The calendar and its hour (`00867da0`) and time scale (`00867950`).
 const CALENDAR: u32 = 0x011d_e7b8;
-const CALENDAR_HOUR: u32 = 0x0086_7da0;
-const CALENDAR_TIME_SCALE: u32 = 0x0086_7950;
 /// The process lists (their clock: `0096d490`).
 const PROCESS_LISTS: u32 = 0x011e_0e80;
 /// The VATS state (its mode at +8), its target and its time multiplier (`009c8d60`).
 const VATS_STATE: u32 = 0x011f_2250;
 const VATS_TARGET: u32 = 0x011f_21cc;
-const VATS_MULTIPLIER: u32 = 0x009c_8d60;
 /// The package types' procedure tables (indexed by the package's procedure type, then by the
 /// procedure index).
 const PROCEDURE_TABLES: u32 = 0x011a_3ff0;
@@ -284,7 +285,11 @@ pub fn process_byte_3d8(e: &mut Engine, this: Ptr) -> u8 {
 /// actor's look-at target cleared (`008b3d30`), the process's slot 0x434 with 0 and its byte +0xe1
 /// cleared.
 pub fn clear_shooting_action(e: &mut Engine, this: Ptr, actor: u32) {
-    e.call(0x008b_3d30, &args![actor]);
+    typed_call!(
+        FAMILY,
+        0x008b_3d30,
+        actor_pathing::clear_look_at_target(e, Ptr::new(actor))
+    );
     e.vcall(this.addr(), 0x434, &args![0u32]);
     e.mem.set_u8(this.addr().wrapping_add(0xe1), 0);
 }
@@ -349,7 +354,7 @@ pub fn thread_is_special(e: &mut Engine) -> bool {
     );
     if e.mem.i32(gate) > 1 && typed_call!(FAMILY, 0x0071_3d90, enabled_flag(e)) != 0 {
         let object = typed_call!(FAMILY, 0x0045_37b0, current_object(e));
-        if e.call(0x0087_a730, &args![object]).u8() != 0 {
+        if typed_call!(crate::main_unit::FAMILY, 0x0087_a730, crate::main_unit::operations::test_queue_is_processing(e, crate::word_as(object)); registers object).u8() != 0 {
             b = true;
         }
         let thread = typed_call!(
@@ -384,12 +389,12 @@ pub fn thread_is_special(e: &mut Engine) -> bool {
 // ---- The detection lists -----------------------------------------------------------------------
 
 /// A list node's item (`006815c0` gives the node, its word +0 the item) and its next (+4).
-fn list_item(e: &mut Engine, node: u32) -> u32 {
+pub(super) fn list_item(e: &mut Engine, node: u32) -> u32 {
     let at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
     e.mem.u32(at)
 }
 
-fn list_next(e: &mut Engine, node: u32) -> u32 {
+pub(super) fn list_next(e: &mut Engine, node: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node))
 }
 
@@ -427,11 +432,23 @@ pub fn remove_detection_actor(e: &mut Engine, this: Ptr, actor: u32, which: i32)
             if previous != 0 {
                 e.with_stack(4, |e, slot| {
                     e.mem.set_u32(slot.addr(), state);
-                    e.call(0x0090_5330, &args![previous, slot]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0090_5330,
+                        crate::ai::combat_behavior::remove_list_item_by_pointer(
+                            e,
+                            crate::word_as(previous),
+                            crate::word_as(slot)
+                        )
+                    );
                 });
                 node = list_next(e, previous);
             } else {
-                e.call(0x0063_f7b0, &args![node]);
+                typed_call!(
+                    crate::sky::FAMILY,
+                    0x0063_f7b0,
+                    crate::sky::runs::pop_first_node(e, crate::word_as(node))
+                );
             }
             e.call(0x0040_1030, &args![state]);
         } else {
@@ -531,7 +548,7 @@ pub fn is_at_point(
         );
         if !force_height_window
             && controller != 0
-            && e.call(0x005c_0880, &args![controller]).u32() != 0
+            && typed_call!(crate::dispatch::FAMILY, 0x005c_0880, crate::dispatch::forward::tesscriptfunctions_forward_to_member_controller_part_value(e, crate::word_as(controller))) != 0
         {
             e.mem.set_u32(delta.wrapping_add(8), 0);
         } else {
@@ -554,7 +571,11 @@ pub fn is_at_point(
         if add_actor_radius {
             let extra = if controller != 0 {
                 let own = e.call(0x00c6_e280, &args![controller]).f64();
-                let grown = e.call(0x0045_87d0, &args![x87_store32(own)]).f64();
+                let grown = f64::from(typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0045_87d0,
+                    crate::cell_refs::tes_p2::fn_004587d0(e, crate::word_as(x87_store32(own)))
+                ));
                 let mut extra = x87_store32(grown);
                 let flagged = typed_call!(
                     FAMILY,
@@ -604,7 +625,11 @@ pub fn can_use_idle(e: &mut Engine, this: Ptr, idle: u32) -> bool {
         );
     }
     e.with_stack(264, |e, directory| {
-        let model = e.call(0x0057_15d0, &args![this]).u32();
+        let model = typed_call!(
+            crate::refr_3d::FAMILY,
+            0x0057_15d0,
+            crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(this))
+        );
         e.call(0x0060_07f0, &args![model, directory]);
         for finder in [0x0060_0560u32, 0x0060_0630] {
             let manager = e.mem.u32(IDLE_MANAGER);
@@ -689,7 +714,11 @@ pub fn randomly_play_special_idles(e: &mut Engine, this: Ptr, actor: Ptr) {
     let mut package = e.vcall(process, 0x27c, &[]).u32();
     let animation = e.vcall(a, 0x1e4, &[]).u32();
     if package != 0 && package_type(e, package) == 0x1c {
-        let list = e.call(0x005d_43c0, &args![a]).u32();
+        let list = typed_call!(
+            crate::scripts::FAMILY,
+            0x005d_43c0,
+            crate::scripts::fields::tesscriptfunctions_member_address_at_44(e, crate::word_as(a))
+        );
         package = typed_call!(
             extra_data::FAMILY,
             0x0041_cb10,
@@ -697,8 +726,16 @@ pub fn randomly_play_special_idles(e: &mut Engine, this: Ptr, actor: Ptr) {
         );
     }
     if e.vcall(process, 0x594, &[]).u8() != 0
-        && e.call(0x0049_8f80, &args![animation]).u8() == 0
-        && e.call(0x0049_85f0, &args![animation]).u8() != 0
+        && !typed_call!(
+            crate::animation::FAMILY,
+            0x0049_8f80,
+            animation::special::special_idle_working_ov3(e, Ptr::new(animation))
+        )
+        && typed_call!(
+            crate::animation::FAMILY,
+            0x0049_85f0,
+            animation::special::special_idle_done_playing(e, Ptr::new(animation))
+        )
     {
         e.vcall(process, 0x590, &args![0u32]);
     }
@@ -710,7 +747,17 @@ pub fn randomly_play_special_idles(e: &mut Engine, this: Ptr, actor: Ptr) {
         return;
     }
     let player = e.mem.u32(PLAYER);
-    let distance = e.call(0x0057_23b0, &args![a, player, 0u32, 1u32]).f64();
+    let distance = f64::from(typed_call!(
+        crate::refr_3d::FAMILY,
+        0x0057_23b0,
+        crate::refr_3d::queries::tes_object_refr_get_distance_from_reference(
+            e,
+            crate::word_as(a),
+            crate::word_as(player),
+            0u8,
+            1u8
+        )
+    ));
     let limit = x87_mul(
         x87_load32(setting_bits(e, SPECIAL_IDLE_DISTANCE)),
         x87_m32(scale),
@@ -730,8 +777,16 @@ pub fn randomly_play_special_idles(e: &mut Engine, this: Ptr, actor: Ptr) {
         return;
     }
     if animation == 0
-        || e.call(0x0049_8f80, &args![animation]).u8() != 0
-        || e.call(0x0049_85f0, &args![animation]).u8() == 0
+        || typed_call!(
+            crate::animation::FAMILY,
+            0x0049_8f80,
+            animation::special::special_idle_working_ov3(e, Ptr::new(animation))
+        )
+        || !typed_call!(
+            crate::animation::FAMILY,
+            0x0049_85f0,
+            animation::special::special_idle_done_playing(e, Ptr::new(animation))
+        )
         || e.vcall(process, 0x3e4, &[]).i32() != -1
         || typed_call!(FAMILY, 0x008a_7870, is_eating(e, actor))
         || e.vcall(a, 0x234, &[]).u8() != 0
@@ -804,8 +859,16 @@ pub fn check_for_new_package(e: &mut Engine, this: Ptr, actor: Ptr, force: u8) -
         0x0093_44a0,
         ai_queries::queries::current_package(e, a)
     );
-    let hour = x87_store32(e.call(CALENDAR_HOUR, &args![CALENDAR]).f64());
-    let current = e.call(0x0088_1510, &args![a]).u32();
+    let hour = x87_store32(f64::from(typed_call!(
+        crate::save::FAMILY,
+        0x0086_7da0,
+        crate::save::calendar::calendar_get_hour(e, crate::word_as(CALENDAR))
+    )));
+    let current = typed_call!(
+        FAMILY,
+        0x0088_1510,
+        actor_core_packages::package_set_as_current(e, Ptr::new(a))
+    );
     if current != 0
         && typed_call!(
             forms::FAMILY,
@@ -869,7 +932,12 @@ fn group_skips_caster(offset: u32) -> bool {
 /// `Actor::RestoreActorValue` (`0088b740`, `thiscall(actor, value, amount)`): the amount pushed as
 /// `FLD`/`FSTP` push it.
 fn restore_actor_value(e: &mut Engine, actor: u32, value: u32, amount: u32) {
-    e.call(0x0088_b740, &args![actor, value, pushed(amount)]);
+    let amount = f32::from_bits(pushed(amount));
+    typed_call!(
+        FAMILY,
+        0x0088_b740,
+        actor_p2_sight::restore_actor_value(e, Ptr::new(actor), value, amount)
+    );
 }
 
 /// The entry point handler (`005e58f0`, `cdecl`).
@@ -883,8 +951,12 @@ const HANDLE_ENTRY_POINT: u32 = 0x005e_58f0;
 pub fn restore_health(e: &mut Engine, this: Ptr, amount: f32) {
     let actor = this.addr();
     let amount = amount.to_bits();
-    let flag = e.call(0x0057_9670, &args![actor]).u8();
-    let base = e.call(0x008b_e6d0, &args![actor]).f64();
+    let flag = typed_call!(crate::cell_refs::FAMILY, 0x0057_9670, crate::cell_refs::methods::tesobjectrefr_get_offset_3(e, crate::word_as(actor)); registers actor).u8();
+    let base = f64::from(typed_call!(
+        FAMILY,
+        0x008b_e6d0,
+        actor_p6b::healing_rate(e, Ptr::new(actor))
+    ));
     let rate = e
         .call(0x0064_8b00, &args![x87_store32(base), u32::from(flag)])
         .f64();
@@ -910,7 +982,11 @@ pub fn restore_health(e: &mut Engine, this: Ptr, amount: f32) {
 /// too.
 pub fn restore_fatigue(e: &mut Engine, this: Ptr, amount: f32) {
     let actor = this.addr();
-    let endurance = e.call(0x008b_e7a0, &args![actor]).f64();
+    let endurance = f64::from(typed_call!(
+        FAMILY,
+        0x008b_e7a0,
+        actor_p6b::endurance(e, Ptr::new(actor))
+    ));
     let rate = e.call(0x0064_8050, &args![x87_store32(endurance)]).f64();
     let restored = x87_store32(x87_mul(rate, x87_m32(amount.to_bits())));
     let fatigue = x87_store32(typed_call!(FAMILY, 0x0089_3500, fatigue(e, this)));
@@ -946,7 +1022,11 @@ pub fn restore_action_points(e: &mut Engine, this: Ptr, amount: f32) {
     if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, VATS_STATE)) != 0 {
         return;
     }
-    let rate = e.call(0x0066_dda0, &[]).f64();
+    let rate = f64::from(typed_call!(
+        crate::forms::FAMILY,
+        0x0066_dda0,
+        crate::forms::actionpoints::fn_0066dda0(e)
+    ));
     let scaled = x87_store32(x87_mul(rate, x87_m32(amount.to_bits())));
     let mut item = 0u32;
     if process_of(e, actor) != 0 && e.vcall(process_of(e, actor), 0x148, &[]).u32() != 0 {
@@ -996,7 +1076,11 @@ pub fn update_magic(e: &mut Engine, this: Ptr, use_game_time: bool, use_fixed_st
         let zero = double_at(e, ZERO_DOUBLE);
         let clock_at = actor.wrapping_add(MAGIC_CLOCK);
         let step = if use_game_time {
-            let scale = e.call(CALENDAR_TIME_SCALE, &args![CALENDAR]).f64();
+            let scale = f64::from(typed_call!(
+                crate::save::FAMILY,
+                0x0086_7950,
+                crate::save::calendar::calendar_get_time_scale(e, crate::word_as(CALENDAR))
+            ));
             x87_store32(x87_div(double_at(e, SECONDS_PER_HOUR), scale))
         } else if use_fixed_step {
             x87_quiet_bits(e.mem.u32(FIXED_MAGIC_STEP))
@@ -1025,7 +1109,12 @@ pub fn update_magic(e: &mut Engine, this: Ptr, use_game_time: bool, use_fixed_st
             let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, this));
             let animation = e.vcall(process, 0x3e8, &[]).u32();
             if animation != 0 {
-                let data = e.call(0x0048_f7f0, &args![animation]).u32();
+                let data = typed_call!(
+                    crate::animation::FAMILY,
+                    0x0048_f7f0,
+                    crate::animation::anim_object::sequence_group(e, crate::word_as(animation))
+                )
+                .addr();
                 let group = e.call(0x005f_2420, &args![data]).u32();
                 if group_skips_caster(group.wrapping_sub(0x1a)) {
                     keep = false;
@@ -1036,10 +1125,22 @@ pub fn update_magic(e: &mut Engine, this: Ptr, use_game_time: bool, use_fixed_st
             }
         }
         if typed_call!(FAMILY, 0x008c_4560, process_byte_3d8(e, this)) != 0 {
-            e.call(0x008c_3790, &args![actor]);
+            typed_call!(
+                FAMILY,
+                0x008c_3790,
+                actor_magic::caster_step(e, Ptr::new(actor))
+            );
         }
         if e.mem.u32(actor.wrapping_add(0x8c)) != 0 {
-            e.call(0x0081_8b10, &args![caster, step]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0081_8b10,
+                crate::magic::magic_caster_projectile::fn_00818b10(
+                    e,
+                    crate::word_as(caster),
+                    crate::word_as(step)
+                )
+            );
         }
         let target = Ptr::new(actor.wrapping_add(MAGIC_TARGET));
         typed_call!(
@@ -1124,7 +1225,14 @@ fn timed_update_body(e: &mut Engine, frame: u32, this: Ptr, time: f32) {
             let mode = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, VATS_STATE));
             if mode == 4 && actor == e.mem.u32(VATS_TARGET) {
                 let frame_time = frame_time(e);
-                let multiplier = e.call(VATS_MULTIPLIER, &args![VATS_STATE]).f64();
+                let multiplier = f64::from(engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x009c_8d60,
+                    crate::ai::actor_state::vats_get_target_update_mult(
+                        e,
+                        crate::word_as(VATS_STATE)
+                    )
+                ));
                 elapsed = x87_store32(x87_mul(multiplier, frame_time));
             } else {
                 elapsed = x87_store32(frame_time(e));
@@ -1133,7 +1241,14 @@ fn timed_update_body(e: &mut Engine, frame: u32, this: Ptr, time: f32) {
         let owner = actor.wrapping_add(VALUE_OWNER);
         if e.vcall(owner, 8, &args![0x33u32]).i32() > 0 && e.vcall(actor, 0x1e4, &[]).u32() != 0 {
             let animation = e.vcall(actor, 0x1e4, &[]).u32();
-            let speed = e.call(0x004e_3d00, &args![animation]).f64();
+            let speed = f64::from(typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004e_3d00,
+                crate::cell_refs::records::get_tes_water_form_f_underwater_fog_dist_near(
+                    e,
+                    crate::word_as(animation)
+                )
+            ));
             elapsed = x87_store32(x87_mul(speed, x87_m32(elapsed)));
         }
         let mover = e.mem.u32(actor.wrapping_add(MOVER));
@@ -1146,7 +1261,11 @@ fn timed_update_body(e: &mut Engine, frame: u32, this: Ptr, time: f32) {
     let kind = if base == 0 {
         -1
     } else {
-        e.call(0x0059_f3a0, &args![base]).u8() as i8
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x0059_f3a0,
+            crate::scripts::conditions::fn_0059f3a0(e, crate::word_as(base))
+        ) as i8
     };
     if kind != 6 && kind != 7 {
         return;
@@ -1163,7 +1282,11 @@ fn timed_update_body(e: &mut Engine, frame: u32, this: Ptr, time: f32) {
         game_update::FAMILY,
         0x0049_38e0,
         game_update::readers::is_moving(e, actor)
-    ) || e.call(0x008a_3b30, &args![actor]).u8() != 0;
+    ) || typed_call!(
+        FAMILY,
+        0x008a_3b30,
+        actor_p3::fn_008a3b30(e, Ptr::new(actor))
+    ) != 0;
     let play = moving && e.vcall(actor, 0x22c, &args![0u32]).u8() == 0;
     let handle = frame.wrapping_add(0x54);
     let sound_data = frame.wrapping_add(0x30);
@@ -1173,14 +1296,25 @@ fn timed_update_body(e: &mut Engine, frame: u32, this: Ptr, time: f32) {
         0x0041_a250,
         extra_data::access::sound_handle_init(e, handle)
     );
-    let list = e.call(0x005d_43c0, &args![actor]).u32();
+    let list = typed_call!(
+        crate::scripts::FAMILY,
+        0x005d_43c0,
+        crate::scripts::fields::tesscriptfunctions_member_address_at_44(e, crate::word_as(actor))
+    );
     typed_call!(
         extra_data::FAMILY,
         0x0041_8980,
         extra_data::access::creature_movement_sound(e, list, handle)
     );
     let store = |e: &mut Engine| {
-        let list = e.call(0x005d_43c0, &args![actor]).u32();
+        let list = typed_call!(
+            crate::scripts::FAMILY,
+            0x005d_43c0,
+            crate::scripts::fields::tesscriptfunctions_member_address_at_44(
+                e,
+                crate::word_as(actor)
+            )
+        );
         typed_call!(
             extra_data::FAMILY,
             0x0041_a280,
@@ -1190,10 +1324,29 @@ fn timed_update_body(e: &mut Engine, frame: u32, this: Ptr, time: f32) {
     let playing = |e: &mut Engine| e.call(0x00ad_8930, &args![handle]).u8() != 0;
     if play && !playing(e) {
         if e.call(0x00ad_8ce0, &args![handle]).u8() == 0 {
-            let data = e.call(0x004e_75d0, &args![sound, sound_data]).u32();
+            let data = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004e_75d0,
+                crate::cell_refs::reference_updates::copy_water_matrix(
+                    e,
+                    crate::word_as(sound),
+                    crate::word_as(sound_data)
+                )
+            );
             let first = e.mem.u32(data.wrapping_add(4));
-            let flags = e.call(0x005e_39b0, &args![first]).u32() | 2;
-            let file_name = e.call(0x0051_1840, &args![sound]).u32();
+            let flags = typed_call!(
+                crate::forms::FAMILY,
+                0x005e_39b0,
+                crate::forms::run_005e::map_sound_flags(e, crate::word_as(first))
+            ) | 2;
+            let file_name = typed_call!(
+                crate::dispatch::FAMILY,
+                0x0051_1840,
+                crate::dispatch::forward::forward_to_member_get_location_name(
+                    e,
+                    crate::word_as(sound)
+                )
+            );
             let audio = typed_call!(
                 game_update::FAMILY,
                 0x0045_3a70,
@@ -1218,7 +1371,15 @@ fn timed_update_body(e: &mut Engine, frame: u32, this: Ptr, time: f32) {
         }
         if !playing(e) {
             let position = e.vcall(actor, 0x1f4, &[]).u32();
-            e.call(0x0068_a7d0, &args![handle, position]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0068_a7d0,
+                crate::magic::methods::bstempeffectparticle_invoke_bs_sound_handle_set_position(
+                    e,
+                    crate::word_as(handle),
+                    crate::word_as(position)
+                )
+            );
             e.call(0x00ad_8830, &args![handle, 0u32]);
             store(e);
         }

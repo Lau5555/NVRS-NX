@@ -1039,7 +1039,7 @@ pub fn detailed_actor_path_handler_scalar_deleting_destructor(
     this: Ptr<H>,
     flags: u32,
 ) -> Ptr<H> {
-    fn_009e03e0(e, this);
+    e.call(0x009e_03e0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1476,7 +1476,8 @@ pub fn detailed_actor_path_handler_update(e: &mut Engine, this: Ptr<H>, seconds:
         let rotated = block.byte_add(0x24);
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, matrix));
         let heading_now = actor_heading(e, this) as f32;
-        fn_009e1640(e, matrix, heading_now);
+        e.inline_helper()
+            .call(0x009e_1640, &args![matrix, heading_now]);
         let result = e
             .call(
                 MATRIX_TIMES_POINT,
@@ -1594,7 +1595,10 @@ fn update_request_new_path(e: &mut Engine, this: Ptr<H>) -> Option<u32> {
         let new_request = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder));
         e.call(LOCATION_ASSIGN, &args![new_request, location]);
         let new_request = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder));
-        fn_009e16c0(e, Ptr::new(new_request));
+        e.call(
+            0x009e_16c0,
+            &engine_core::args![Ptr::<()>::new(new_request)],
+        );
         e.set(this, H::eAvoidState, 3);
         let new_request = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder));
         let mover = mover_of(e, this);
@@ -1881,7 +1885,10 @@ pub fn detailed_actor_path_handler_update_while_player_waits(
     let request = request_of(e, this);
     if request != 0 {
         let request = request_of(e, this);
-        if fn_009e20a0(e, Ptr::new(request)) != 0 {
+        if e.call(0x009e_20a0, &engine_core::args![Ptr::<()>::new(request)])
+            .u8()
+            != 0
+        {
             let player: u32 = e.global(PLAYER);
             let actor = e.get(this, H::pActor).addr();
             e.vcall(actor, ACTOR_SLOT_2C0, &args![player]);
@@ -2104,7 +2111,7 @@ pub fn detailed_actor_path_handler_is_door_in_path(
             let location = block.byte_add(0x0c);
             let navmesh_holder = block.byte_add(0x34);
             let triangle = block.byte_add(0x38);
-            fn_009e2690(e, filter, door_id);
+            e.call(0x009e_2690, &engine_core::args![filter, door_id]);
             e.call(LOCATION_FROM_REFERENCE, &args![location, actor]);
             e.call(LOCATION_RESOLVE_NAVMESH, &args![location, 0u32]);
             e.call(NIPOINTER_CONSTRUCT_NULL, &args![navmesh_holder]);
@@ -2125,7 +2132,10 @@ pub fn detailed_actor_path_handler_is_door_in_path(
         });
     }
     let path = path_of(e, this);
-    if fn_009e2660(e, Ptr::new(path), door_id) {
+    if e.inline_helper()
+        .call(0x009e_2660, &args![path, door_id])
+        .bool()
+    {
         return true;
     }
     let mut t = 0.0f32;
@@ -2149,7 +2159,7 @@ pub fn detailed_actor_path_handler_is_door_in_path(
             e.call(PATH_POINT_AT, &args![path, x87_quiet(t), start]);
             let path = path_of(e, this);
             e.call(PATH_POINT_AT, &args![path, x87_quiet(next), end]);
-            fn_009e2690(e, filter, door_id);
+            e.call(0x009e_2690, &engine_core::args![filter, door_id]);
             e.call(LOCATION_FROM_POINT, &args![location, start, actor]);
             e.call(LOCATION_RESOLVE_NAVMESH, &args![location, 0u32]);
             e.call(NIPOINTER_CONSTRUCT_NULL, &args![navmesh_holder]);
@@ -2628,7 +2638,9 @@ pub fn detailed_actor_path_handler_compute_path_passes_through_players_area(
         if !e.call(FLAGS_BOTH_LOW, &args![node]).bool() {
             continue;
         }
-        let linked = fn_009e32d0(e, Ptr::new(node));
+        let linked = e
+            .call(0x009e_32d0, &engine_core::args![Ptr::<()>::new(node)])
+            .u32();
         if linked == 0 {
             continue;
         }
@@ -2799,7 +2811,9 @@ pub fn fn_009e3560(e: &mut Engine, this: Ptr<H>, _unused_1: u32) {
             copy_point(e, position.addr(), actor_position);
             if controller != 0 {
                 let half_height = e.call(ACTOR_GET_HEIGHT, &args![actor]).f64() * double(e, HALF);
-                let factor = fn_009e3970(e, Ptr::new(controller)) as f64;
+                let factor = e
+                    .call(0x009e_3970, &engine_core::args![Ptr::<()>::new(controller)])
+                    .f32() as f64;
                 let z = (factor * half_height + e.mem.f32(position.addr() + 8) as f64) as f32;
                 e.mem.set_f32(position.addr() + 8, z);
                 e.call(POINT_SUBTRACT_ASSIGN, &args![point, position]);
@@ -2869,7 +2883,8 @@ pub fn fn_009e3560(e: &mut Engine, this: Ptr<H>, _unused_1: u32) {
         let facing = (heading + offset as f64) as f32;
         let turn = (angle as f64 - facing as f64) as f32;
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, matrix));
-        fn_009e1640(e, matrix, x87_quiet(turn));
+        e.inline_helper()
+            .call(0x009e_1640, &args![matrix, x87_quiet(turn)]);
         let result = e
             .call(
                 MATRIX_TIMES_POINT,
@@ -3153,7 +3168,7 @@ pub fn fn_009e3d50(e: &mut Engine, this: Ptr<H>, _unused_1: u32) {
         let matrix = block.byte_add(0x30);
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, matrix));
         let heading = actor_heading(e, this) as f32;
-        fn_009e1640(e, matrix, heading);
+        e.inline_helper().call(0x009e_1640, &args![matrix, heading]);
         e.call(MATRIX_TIMES_POINT, &args![matrix, direction, delta]);
         let (mut along, mut ahead, mut distance) = tether_measures(e, this, block, true);
         let length = e.call(POINT_LENGTH_SQUARED, &args![delta]).f64();
@@ -3820,7 +3835,7 @@ pub fn fn_009e55e0(e: &mut Engine, actor: Ptr) -> u32 {
 fn actor_moving_direction(e: &mut Engine, actor: u32, matrix: Ptr, result: Ptr) -> u32 {
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, matrix));
     let heading = e.vcall(actor, ACTOR_SLOT_GET_HEADING, &args![0u32]).f64() as f32;
-    fn_009e1640(e, matrix, heading);
+    e.inline_helper().call(0x009e_1640, &args![matrix, heading]);
     let delta = e.call(ACTOR_MOVE_DELTA, &args![actor]).u32();
     e.call(MATRIX_TIMES_POINT, &args![matrix, result, delta])
         .u32()
@@ -3859,7 +3874,7 @@ pub fn fn_009e5690(
         let heading = e
             .vcall(actor.addr(), ACTOR_SLOT_GET_HEADING, &args![0u32])
             .f64() as f32;
-        fn_009e1640(e, matrix, heading);
+        e.inline_helper().call(0x009e_1640, &args![matrix, heading]);
         e.call(MATRIX_TIMES_POINT, &args![matrix, rotated, delta]);
         copy_point(e, direction.addr(), rotated.addr());
         let tick = e.call(FRAME_FLOAT_C, &args![FRAME_OBJECT]).f64() as f32;
@@ -3872,11 +3887,13 @@ pub fn fn_009e5690(
         let radius = e.call(FLOAT_AT_68, &args![request]).f64() as f32;
         e.mem.set_f32(value.addr(), 0.0);
         let mut factor = fld(e, AVOID_FACTOR_WALK);
-        fn_009e55e0(e, actor);
+        e.inline_helper()
+            .call(0x009e_55e0, &engine_core::args![actor])
+            .u32();
         if move_mode & 0x200 != 0 {
             factor = fld(e, AVOID_FACTOR_RUN);
         }
-        fn_009e54a0(e);
+        e.inline_helper().call(0x009e_54a0, &args![]).bool();
         let mut i = 0u32;
         while i < e.global::<u32>(CANDIDATES_SIZE) {
             let slot = typed_call!(
@@ -3948,7 +3965,9 @@ pub fn fn_009e5690(
                 false,
             ) {
                 let hit = fld(e, value.addr());
-                let entry = fn_009e5ab0(e, pair, other, hit);
+                let entry: Ptr = e
+                    .call(0x009e_5ab0, &engine_core::args![pair, other, hit])
+                    .ptr();
                 e.call(AVOID_ARRAY_ADD, &args![result, entry]);
             }
         }
@@ -3967,7 +3986,9 @@ pub fn fn_009e5690(
         ) {
             let hit = fld(e, value.addr());
             let player: u32 = e.global(PLAYER);
-            let entry = fn_009e5ab0(e, pair, player, hit);
+            let entry: Ptr = e
+                .call(0x009e_5ab0, &engine_core::args![pair, player, hit])
+                .ptr();
             e.call(AVOID_ARRAY_ADD, &args![result, entry]);
         }
     });
@@ -4098,7 +4119,10 @@ pub fn fn_009e5ae0(e: &mut Engine, this: Ptr<H>, seconds: f32) -> u32 {
     if avoid != 4 && avoid != 3 {
         e.call(LIST_CLEAR, &args![this.addr() + H::ActorAvoidList.off]);
     }
-    let target = fn_009e55e0(e, actor);
+    let target = e
+        .inline_helper()
+        .call(0x009e_55e0, &engine_core::args![actor])
+        .u32();
     // The avoid array is a 0x10-byte BSSimpleArray (009e9b20 clears +4, +8 and +0xc); the exe
     // keeps it at EBP-0x3c, apart from the vector at EBP-0x54. It sits after the other locals
     // here, not under the delta at +0xc.
@@ -4634,7 +4658,7 @@ pub fn detailed_actor_path_handler_set_wait_for_updated_path(
                 &args![current, x87_quiet(heading)],
             );
         } else {
-            fn_009e16c0(e, Ptr::new(current));
+            e.call(0x009e_16c0, &engine_core::args![Ptr::<()>::new(current)]);
         }
     });
 }
@@ -4672,14 +4696,19 @@ fn avoid_nodes_for_actor(
             .call(POINT_ADD, &args![other_location, ahead, per_frame])
             .u32();
         let weight = fld(e, AVOID_NODE_WEIGHT);
-        let built = fn_009e6870(
-            e,
-            avoid_node,
-            Ptr::new(point),
-            x87_quiet(radius),
-            weight,
-            node_type,
-        );
+        let built = e
+            .inline_helper()
+            .call(
+                0x009e_6870,
+                &engine_core::args![
+                    avoid_node,
+                    Ptr::<()>::new(point),
+                    x87_quiet(radius),
+                    weight,
+                    node_type
+                ],
+            )
+            .ptr::<()>();
         e.call(AVOID_NODE_ARRAY_ADD, &args![nodes, built]);
     }
     let other_location = e.vcall(other, ACTOR_SLOT_LOCATION, &[]).u32();
@@ -4703,14 +4732,13 @@ fn avoid_nodes_for_actor(
         e.mem.set_f32(position.addr() + 4, y);
     }
     let weight = position_weight(e);
-    let built = fn_009e6870(
-        e,
-        avoid_node,
-        position,
-        x87_quiet(radius),
-        weight,
-        node_type,
-    );
+    let built = e
+        .inline_helper()
+        .call(
+            0x009e_6870,
+            &engine_core::args![avoid_node, position, x87_quiet(radius), weight, node_type],
+        )
+        .ptr::<()>();
     e.call(AVOID_NODE_ARRAY_ADD, &args![nodes, built]);
 }
 
@@ -5200,7 +5228,10 @@ pub fn detailed_actor_path_handler_check_goal_reached(e: &mut Engine, this: Ptr<
         }
         let mut reached = true;
         let request = request_of(e, this);
-        if fn_009e8670(e, Ptr::new(request)) != 0 {
+        if e.call(0x009e_8670, &engine_core::args![Ptr::<()>::new(request)])
+            .u8()
+            != 0
+        {
             let minimum = e.mem.f32(GOAL_MIN_DISTANCE);
             if minimum < e.get(this, H::fGoalRadiusSqr) && minimum < distance {
                 let tether = this.addr() + H::TetherTargetPoint.off;
@@ -5373,7 +5404,10 @@ pub fn detailed_actor_path_handler_handle_deleted_reference(
             leaf::array_element(e, CANDIDATES, index)
         );
         if e.mem.u32(slot) == reference.addr() {
-            fn_009e98d0(e, Ptr::new(CANDIDATES), index);
+            e.call(
+                0x009e_98d0,
+                &engine_core::args![Ptr::<()>::new(CANDIDATES), index],
+            );
             e.call(ARRAY_COMPACT, &args![CANDIDATES]);
             let size = e.global::<u32>(CANDIDATES_SIZE);
             e.set_global(CANDIDATES_SIZE, size.wrapping_sub(1));
@@ -5476,7 +5510,7 @@ pub fn detailed_actor_path_handler_warp_to_next_node(e: &mut Engine, this: Ptr<H
             return false;
         }
         let actor = e.get(this, H::pActor);
-        fn_009e2690(e, filter, 0);
+        e.call(0x009e_2690, &engine_core::args![filter, 0u32]);
         e.call(LOCATION_FROM_REFERENCE, &args![location, actor]);
         e.call(LOCATION_RESOLVE_NAVMESH, &args![location, 0u32]);
         e.call(NIPOINTER_CONSTRUCT_NULL, &args![navmesh_holder]);
@@ -5793,7 +5827,7 @@ pub fn fn_009e98d0(e: &mut Engine, array: Ptr<NiTArray>, index: u32) -> u32 {
 /// with 0, 0).
 pub fn fn_009e9950(e: &mut Engine, array: Ptr<BSSimpleArray>) -> Ptr<BSSimpleArray> {
     e.mem.set_u32(array.addr(), AVOID_ARRAY_VTABLE);
-    fn_009e9b20(e, array, 0, 0);
+    e.call(0x009e_9b20, &engine_core::args![array, 0u32, 0u32]);
     array
 }
 
@@ -5818,7 +5852,7 @@ pub fn fn_009e99a0(e: &mut Engine, array: Ptr<BSSimpleArray>, data: Ptr) -> u32 
     let at = element(e);
     e.call(AVOID_DATA_CONSTRUCT_RANGE, &args![array, at, 1u32]);
     let at = element(e);
-    fn_009e99f0(e, Ptr::new(at), data);
+    e.call(0x009e_99f0, &engine_core::args![Ptr::<()>::new(at), data]);
     index
 }
 
@@ -5842,7 +5876,7 @@ pub fn bs_simple_array_actor_avoidance_data_scalar_deleting_destructor(
     array: Ptr<BSSimpleArray>,
     flags: u32,
 ) -> Ptr<BSSimpleArray> {
-    fn_009e9980(e, array);
+    e.call(0x009e_9980, &engine_core::args![array]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![array]);
     }
@@ -6345,7 +6379,6 @@ mod tests {
         TRIG_004F6E40,
         WORLDSPACE_CELL_AT,
         AVOID_ARRAY_CONSTRUCT,
-        AVOID_ARRAY_DESTRUCT,
         AVOID_ARRAY_ADD,
         LOCATION_GET_CELL,
         PATH_NODE_BY_INDEX,

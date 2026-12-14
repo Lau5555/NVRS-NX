@@ -240,7 +240,7 @@ pub fn fn_00cbbb10(
     error_report_object: u32,
 ) -> u32 {
     if e.mem.u8(INITIALISED) == 0 {
-        hk_base_system_init_thread(e, router);
+        e.call(0x00cb_b930, &engine_core::args![router]);
         let small = allocate_sized(e, 8);
         e.mem.set_u16(small + 6, 1);
         e.mem.set_u32(small, SMALL_OBJECT_VTABLE);
@@ -261,7 +261,7 @@ pub fn fn_00cbbb10(
             e.call(REMOVE_REFERENCE_UNCHECKED, &args![previous]);
         }
         e.mem.set_u32(OBJECT_01268360, object);
-        fn_00cbb9f0(e);
+        e.inline_helper().call(0x00cb_b9f0, &[]);
         let startup = e.mem.u32(STARTUP_OBJECT);
         e.vcall(startup, 0xc, &args![]);
         e.mem.set_u8(INITIALISED, 1);
@@ -349,7 +349,7 @@ pub fn fn_00cbbcb0(e: &mut Engine) -> u32 {
             e.call(REMOVE_REFERENCE_UNCHECKED, &args![small]);
         }
         e.mem.set_u32(OBJECT_01268364, 0);
-        hk_base_system_quit_thread(e);
+        e.call(0x00cb_b990, &[]);
         e.mem.set_u8(INITIALISED, 0);
     }
     0

@@ -245,7 +245,7 @@ pub fn fn_00c048b0(e: &mut Engine, this: Ptr) {
 /// effect: `00c048b0`, then the memory manager's free when bit 0 of `flags` is set. Answers
 /// `this`.
 pub fn fn_00c04a80(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00c048b0(e, this);
+    e.call(0x00c0_48b0, &engine_core::args![this]);
     if flags & 1 != 0 {
         memory_free(e, this.addr());
     }
@@ -314,7 +314,7 @@ pub fn fn_00c04da0(e: &mut Engine, this: Ptr) {
 /// Unnamed in the engine map (`thiscall`, `RET 4`): the scalar deleting destructor of that
 /// effect (`00c04da0`, then the memory manager's free on bit 0 of `flags`). Answers `this`.
 pub fn fn_00c05160(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00c04da0(e, this);
+    e.call(0x00c0_4da0, &engine_core::args![this]);
     if flags & 1 != 0 {
         memory_free(e, this.addr());
     }
@@ -457,7 +457,7 @@ pub fn fn_00c05250(e: &mut Engine, this: Ptr) {
 /// Unnamed in the engine map (`thiscall`, `RET 4`): the scalar deleting destructor of that
 /// effect (`00c05250`, then the memory manager's free on bit 0 of `flags`). Answers `this`.
 pub fn fn_00c054a0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00c05250(e, this);
+    e.call(0x00c0_5250, &engine_core::args![this]);
     if flags & 1 != 0 {
         memory_free(e, this.addr());
     }
@@ -542,7 +542,7 @@ pub fn fn_00c056a0(e: &mut Engine, this: Ptr) {
 /// Unnamed in the engine map (`thiscall`, `RET 4`): the scalar deleting destructor of that
 /// effect (`00c056a0`, then the memory manager's free on bit 0 of `flags`). Answers `this`.
 pub fn fn_00c05760(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00c056a0(e, this);
+    e.call(0x00c0_56a0, &engine_core::args![this]);
     if flags & 1 != 0 {
         memory_free(e, this.addr());
     }
@@ -6212,7 +6212,8 @@ pub fn fn_00c0bd40(e: &mut Engine, this: Ptr, pass: u32, geometry: u32) -> u32 {
     };
     let owner = e.mem.u32(global);
     let stage4 = |e: &mut Engine| {
-        fn_00c0bae0(e, Ptr::new(this), owner, geometry, 4);
+        e.inline_helper()
+            .call(0x00c0_bae0, &args![this, owner, geometry, 4u32]);
     };
     let shared = |e: &mut Engine| {
         fn_00c0bbd0(e, Ptr::new(this), owner);
@@ -6252,7 +6253,8 @@ pub fn fn_00c0bd40(e: &mut Engine, this: Ptr, pass: u32, geometry: u32) -> u32 {
     let shadow = |e: &mut Engine| {
         fn_00c0bc00(e, Ptr::new(this), owner, geometry, pass);
         fn_00c0bc90(e, Ptr::new(this), owner, geometry);
-        fn_00c0bcf0(e, Ptr::new(this), owner, geometry, 0);
+        e.inline_helper()
+            .call(0x00c0_bcf0, &args![this, owner, geometry, 0u32]);
     };
     let flag = |e: &mut Engine, value: u32| {
         e.call(OWNER_STEP_00BBC610, &args![this, owner, value]);

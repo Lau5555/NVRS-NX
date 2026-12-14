@@ -355,12 +355,14 @@ pub fn hk_solver_allocator_buf_free(e: &mut Engine, this: Ptr, block: u32, size:
         let pair = frame.addr() + 0x10;
         e.mem.set_u32(pair, block);
         e.mem.set_u32(pair + 4, size);
-        fn_00d5eda0(
-            e,
-            Ptr::new(base + 0x18),
-            0,
-            index.wrapping_add(1) as u32,
-            pair,
+        e.call(
+            0x00d5_eda0,
+            &engine_core::args![
+                Ptr::<()>::new(base + 0x18),
+                0u32,
+                index.wrapping_add(1) as u32,
+                pair
+            ],
         );
     });
     e.call(LEAVE_CRITICAL_SECTION, &args![section]);
@@ -427,7 +429,7 @@ pub fn hk_solver_allocator_scalar_deleting_destructor(
     this: Ptr,
     _unused_1: u32,
 ) -> Ptr {
-    fn_00d5e940(e, this);
+    e.call(0x00d5_e940, &engine_core::args![this]);
     this
 }
 
@@ -621,7 +623,8 @@ mod tests {
         assert_eq!(e.call(0x00d5_ed70, &args![this, 1u32]).u32(), this);
         let log = e.call_log.take().unwrap();
         assert_eq!(e.mem.u32(this), VTABLE);
-        let calls: Vec<_> = log.iter().skip(1).collect();
+        assert_eq!(log[1], (0x00d5_e940, vec![this]));
+        let calls = &log[2..];
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0].0, DELETE_CRITICAL_SECTION);
         assert_eq!(calls[0].1, vec![this + 0x124]);

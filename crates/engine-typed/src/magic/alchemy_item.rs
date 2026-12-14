@@ -19,7 +19,7 @@
 //! with `FILD` (exact) or the effect list's cost passed through `ST0`: no rounding here.
 
 use super::{effect_item_list, FAMILY};
-use crate::{cell_refs, crt, forms, image, scripts, setup};
+use crate::{cell_refs, crt, draw_f, forms, image, scripts, setup};
 use engine_core::ptr::{Inline, Ptr};
 use engine_core::typed::leaf;
 use engine_core::{args, entry, typed_call, AbiFn, Engine};
@@ -88,32 +88,15 @@ const TAG_DATA: u32 = 0x4154_4144;
 /// `RET 0xc`), `TESTexture::Save` (a tag), `BGSMessageIcon::Save` (a tag),
 /// `TESScriptableForm::Save`, `BGSDestructibleObjectForm::Save`, `BGSPickupPutdownSounds::Save`,
 /// `BGSEquipType::Save`.
-const MODEL_SAVE: u32 = 0x0048_a520;
-const TEXTURE_SAVE: u32 = 0x0048_e370;
-const MESSAGE_ICON_SAVE: u32 = 0x0047_a240;
 const SCRIPT_SAVE: u32 = 0x0048_cca0;
 const DESTRUCTIBLE_SAVE: u32 = 0x0047_7f20;
-const SOUNDS_SAVE: u32 = 0x0047_b560;
-const EQUIP_TYPE_SAVE: u32 = 0x0047_9350;
-/// The consumption sound's getter (`009acce0`, the word at +0xc8, thiscall).
-const CONSUMPTION_SOUND: u32 = 0x009a_cce0;
-/// Whether saved data is byte-swapped (`00401500`, the byte at `011c54ba`), and the data block's
-/// swap (`00403720`, thiscall: its four words).
-const SAVE_SWAPS_BYTES: u32 = 0x0040_1500;
-const SWAP_DATA: u32 = 0x0040_3720;
 /// The `MagicItem` slot of the chunk tag (`GetChunkID`) and of the data block (`GetData`).
 const SLOT_CHUNK_ID: u32 = 0x24;
 const SLOT_DATA: u32 = 0x28;
 /// The form's slot of its editor id.
 const SLOT_EDITOR_ID: u32 = 0x130;
-/// The form's flag 8 (`004013e0`, thiscall): `InitItem` does nothing when it is set.
-const FORM_FLAG_8: u32 = 0x0040_13e0;
-/// The components' `InitItem`s (thiscall on the component, the form): script, destructible data,
-/// model texture swap, pickup and putdown sounds; and `MagicItemObject::InitItem` (thiscall).
-const SCRIPT_INIT: u32 = 0x0048_cd90;
 const DESTRUCTIBLE_INIT: u32 = 0x0047_8be0;
 const MODEL_INIT: u32 = 0x0048_aa80;
-const MAGIC_ITEM_OBJECT_INIT: u32 = 0x0040_c9d0;
 const SOUNDS_INIT: u32 = 0x0047_b6a0;
 /// `__RTDynamicCast` (cdecl: object, offset, from, to, is a reference) and the type descriptors it
 /// is given: `TESForm`, `SpellItem`, `TESSound`, `MagicItem`, `AlchemyItem`.
@@ -128,21 +111,14 @@ pub(super) const TYPE_ALCHEMY_ITEM: u32 = 0x0118_30cc;
 const LOG: u32 = 0x005b_5e40;
 const MISSING_ADDICTION_ITEM: u32 = 0x0101_1dd0;
 const MISSING_CONSUMPTION_SOUND: u32 = 0x0101_1d80;
-/// The file's chunk readers: its size (`00401660`, the word at +0x25c), the chunk into a buffer
-/// (`00472890`, thiscall: buffer, size) and the chunk's one word (`004727f0`, thiscall: its
-/// address).
-const CHUNK_SIZE: u32 = 0x0040_1660;
 const READ_CHUNK: u32 = 0x0047_2890;
-const READ_CHUNK_WORD: u32 = 0x0047_27f0;
 /// The components' chunk loads (cdecl: component, file): model, texture, message icon,
 /// destructible data; the texture swap list's unpack (thiscall: buffer, size, form version); a
 /// component's store of a form id (`006ecd40`, thiscall).
 const MODEL_LOAD: u32 = 0x0048_92d0;
 const TEXTURE_LOAD: u32 = 0x0048_e3d0;
-const MESSAGE_ICON_LOAD: u32 = 0x0047_a290;
 const DESTRUCTIBLE_LOAD: u32 = 0x0047_81e0;
 const UNPACK_TEXTURE_SWAP: u32 = 0x0048_a7b0;
-const STORE_FORM_ID: u32 = 0x006e_cd40;
 /// The components' offsets from the `MagicItem` subobject: model, icon, message icon, script,
 /// equip type, destructible data, pickup and putdown sounds.
 const MODEL: u32 = 0x1c;
@@ -158,7 +134,6 @@ const HAS_FLAG: u32 = 0x0040_29d0;
 /// list's `contains` (`005f65d0`, thiscall: the address of a word holding the form).
 const FORM_BY_EDITOR_ID: u32 = 0x0048_3a00;
 const WATER_LIST: u32 = 0x0101_1e20;
-const LIST_CONTAINS: u32 = 0x005f_65d0;
 
 /// The `MagicItem` subobject's object.
 fn object_of(this: u32) -> Ptr<AlchemyItem> {
@@ -181,7 +156,12 @@ fn set_addiction(e: &mut Engine, object: Ptr<AlchemyItem>, value: u32) {
 
 /// The consumption sound (`009acce0`).
 fn consumption_sound(e: &mut Engine, object: Ptr<AlchemyItem>) -> u32 {
-    e.call(CONSUMPTION_SOUND, &args![object]).u32()
+    typed_call!(
+        crate::ai::FAMILY,
+        0x009a_cce0,
+        crate::ai::fields::explosion_read_u32_at_c8(e, crate::word_as(object))
+    )
+    .addr()
 }
 
 /// A form's id (`0084e3a0`, the word at +0xc).
@@ -191,7 +171,11 @@ fn form_id(e: &mut Engine, form: u32) -> u32 {
 
 /// Whether saved data is byte-swapped (`00401500`).
 fn save_swaps_bytes(e: &mut Engine) -> bool {
-    e.call(SAVE_SWAPS_BYTES, &[]).bool()
+    (typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1500,
+        crate::forms::fields::read_byte_order_flag(e)
+    ) != 0)
 }
 
 /// What `__RTDynamicCast` makes of `object` from `from` to `to`.
@@ -239,19 +223,50 @@ pub fn new(e: &mut Engine, this: u32) -> u32 {
 /// (`MICO`), the script, the destructible data, the pickup and putdown sounds, the equip type, then
 /// the form's `SaveData` on the object.
 pub fn save_components(e: &mut Engine, this: u32) {
-    e.call(
-        MODEL_SAVE,
-        &args![this.wrapping_add(MODEL), TAG_MODL, TAG_MODT, TAG_MODS],
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_a520,
+        crate::forms::file_records::tes_model_texture_swap_save(
+            e,
+            crate::word_as(this.wrapping_add(MODEL)),
+            crate::word_as(TAG_MODL),
+            crate::word_as(TAG_MODT),
+            crate::word_as(TAG_MODS)
+        )
     );
-    e.call(TEXTURE_SAVE, &args![this.wrapping_add(ICON), TAG_ICON]);
-    e.call(
-        MESSAGE_ICON_SAVE,
-        &args![this.wrapping_add(MESSAGE_ICON), TAG_MICO],
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0048_e370,
+        crate::forms::methods::tes_texture_save(
+            e,
+            crate::word_as(this.wrapping_add(ICON)),
+            crate::word_as(TAG_ICON)
+        )
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0047_a240,
+        crate::forms::methods::bgs_message_icon_save(
+            e,
+            crate::word_as(this.wrapping_add(MESSAGE_ICON)),
+            crate::word_as(TAG_MICO)
+        )
     );
     e.call(SCRIPT_SAVE, &args![this.wrapping_add(SCRIPT)]);
     e.call(DESTRUCTIBLE_SAVE, &args![this.wrapping_add(DESTRUCTIBLE)]);
-    e.call(SOUNDS_SAVE, &args![this.wrapping_add(SOUNDS)]);
-    e.call(EQUIP_TYPE_SAVE, &args![this.wrapping_add(EQUIP_TYPE)]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0047_b560,
+        crate::forms::methods::bgs_pickup_putdown_sounds_save(
+            e,
+            crate::word_as(this.wrapping_add(SOUNDS))
+        )
+    );
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0047_9350,
+        crate::forms::bgs_equip_type::save(e, crate::word_as(this.wrapping_add(EQUIP_TYPE)))
+    );
     typed_call!(
         forms::FAMILY,
         0x0048_5e00,
@@ -289,7 +304,14 @@ pub fn save_data(e: &mut Engine, this: u32) {
         set_consumption_sound(e, object, sound_id)
     );
     if save_swaps_bytes(e) {
-        e.call(SWAP_DATA, &args![data]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_3720,
+            crate::magic::lifecycle::alchemy_item_data_invoke_swap_word_endian(
+                e,
+                crate::word_as(data)
+            )
+        );
     }
     let tag = e.vcall(this, SLOT_CHUNK_ID, &[]).u32();
     typed_call!(
@@ -298,7 +320,14 @@ pub fn save_data(e: &mut Engine, this: u32) {
         forms::tesform::add_chunk_data(e, tag, data, DATA_SIZE)
     );
     if save_swaps_bytes(e) {
-        e.call(SWAP_DATA, &args![data]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_3720,
+            crate::magic::lifecycle::alchemy_item_data_invoke_swap_word_endian(
+                e,
+                crate::word_as(data)
+            )
+        );
     }
     set_addiction(e, object, addiction_item);
     typed_call!(FAMILY, 0x0040_30d0, set_consumption_sound(e, object, sound));
@@ -359,15 +388,31 @@ fn log_missing(e: &mut Engine, this: Ptr<AlchemyItem>, format: u32, id: u32) {
 /// a `SpellItem`) and then the consumption sound (to a `TESSound`), resolved from its form id and
 /// stored back; one that stays null afterwards writes the "MASTERFILE: Failed to find" log line.
 pub fn init_item(e: &mut Engine, this: Ptr<AlchemyItem>) {
-    if e.call(FORM_FLAG_8, &args![this]).bool() {
+    if typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_13e0,
+        crate::dispatch::form_words::flag_8(e, this.cast())
+    ) {
         return;
     }
     let base = this.addr();
     let at = |offset: u32| base.wrapping_add(MAGIC_ITEM).wrapping_add(offset);
-    e.call(SCRIPT_INIT, &args![at(SCRIPT), this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_cd90,
+        crate::forms::inventory_updates::tes_scriptable_form_init_item(
+            e,
+            crate::word_as(at(SCRIPT)),
+            crate::word_as(this)
+        )
+    );
     e.call(DESTRUCTIBLE_INIT, &args![at(DESTRUCTIBLE), this]);
     e.call(MODEL_INIT, &args![at(MODEL), this]);
-    e.call(MAGIC_ITEM_OBJECT_INIT, &args![this]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_c9d0,
+        crate::magic::methods::magic_item_object_init_item(e, crate::word_as(this))
+    );
     e.call(SOUNDS_INIT, &args![at(SOUNDS), this]);
     let item = addiction(e, this);
     if item != 0 {
@@ -391,7 +436,15 @@ pub fn init_item(e: &mut Engine, this: Ptr<AlchemyItem>) {
 fn chunk_word(e: &mut Engine, file: u32) -> u32 {
     e.with_stack(4, |e, local| {
         e.mem.set_u32(local.addr(), 0);
-        e.call(READ_CHUNK_WORD, &args![file, local]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0047_27f0,
+            crate::forms::operations::tes_file_get_chunk_data(
+                e,
+                crate::word_as(file),
+                crate::word_as(local)
+            )
+        );
         e.mem.u32(local.addr())
     })
 }
@@ -411,7 +464,11 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: Ptr<TESFile>, chunk: u32) {
             e.call(MODEL_LOAD, &args![component(this, MODEL), file]);
         }
         TAG_MODS => {
-            let size = e.call(CHUNK_SIZE, &args![file]).u32();
+            let size = typed_call!(
+                crate::forms::FAMILY,
+                0x0040_1660,
+                crate::forms::records::get_tes_file_m_actual_chunk_size(e, crate::word_as(file))
+            );
             e.with_stack(size.wrapping_add(15) & !15, |e, buffer| {
                 e.call(READ_CHUNK, &args![file, buffer, size]);
                 let version = typed_call!(FAMILY, 0x0040_3570, form_version(e, file));
@@ -425,15 +482,36 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: Ptr<TESFile>, chunk: u32) {
             e.call(TEXTURE_LOAD, &args![component(this, ICON), file]);
         }
         TAG_MICO => {
-            e.call(
-                MESSAGE_ICON_LOAD,
-                &args![component(this, MESSAGE_ICON), file],
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0047_a290,
+                crate::forms::lifecycle::bgsmessageicon_load_texture_chunk(
+                    e,
+                    crate::word_as(component(this, MESSAGE_ICON)),
+                    crate::word_as(file)
+                )
             );
         }
         TAG_SCRI => {
             let id = chunk_word(e, file.addr());
-            e.call(STORE_FORM_ID, &args![this.wrapping_add(SCRIPT), id]);
-            e.call(SCRIPT_INIT, &args![this.wrapping_add(SCRIPT), object]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x006e_cd40,
+                crate::ai::fields::combatprocedureattackmelee_write_u32_at_4(
+                    e,
+                    crate::word_as(this.wrapping_add(SCRIPT)),
+                    crate::word_as(id)
+                )
+            );
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0048_cd90,
+                crate::forms::inventory_updates::tes_scriptable_form_init_item(
+                    e,
+                    crate::word_as(this.wrapping_add(SCRIPT)),
+                    crate::word_as(object)
+                )
+            );
         }
         TAG_DEST | TAG_DSTD => {
             e.call(
@@ -443,11 +521,27 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: Ptr<TESFile>, chunk: u32) {
         }
         TAG_ETYP => {
             let id = chunk_word(e, file.addr());
-            e.call(STORE_FORM_ID, &args![this.wrapping_add(EQUIP_TYPE), id]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x006e_cd40,
+                crate::ai::fields::combatprocedureattackmelee_write_u32_at_4(
+                    e,
+                    crate::word_as(this.wrapping_add(EQUIP_TYPE)),
+                    crate::word_as(id)
+                )
+            );
         }
         TAG_YNAM => {
             let id = chunk_word(e, file.addr());
-            e.call(STORE_FORM_ID, &args![this.wrapping_add(SOUNDS), id]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x006e_cd40,
+                crate::ai::fields::combatprocedureattackmelee_write_u32_at_4(
+                    e,
+                    crate::word_as(this.wrapping_add(SOUNDS)),
+                    crate::word_as(id)
+                )
+            );
         }
         TAG_ZNAM => {
             let id = chunk_word(e, file.addr());
@@ -552,13 +646,45 @@ pub fn is_water(e: &mut Engine, this: Ptr<AlchemyItem>) -> bool {
             0x0050_0940,
             scripts::run::plus_18(e, Ptr::new(list))
         );
-        e.call(LIST_CONTAINS, &args![items, local]).bool()
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x005f_65d0,
+            crate::forms::record_values::get_offset(
+                e,
+                crate::word_as(items),
+                crate::word_as(local)
+            )
+        ))
+        .bool()
     })
+}
+
+/// The destructor [`scalar_delete`] runs (`thiscall`) and the bit of its flags that frees.
+const DELETE_FLAG: u32 = 1;
+
+// Typed from 00402b10
+/// The scalar deleting destructor before `AlchemyItem`'s constructor (`thiscall`, `RET 4`): the
+/// destructor `00402d50`, then `operator delete` when bit 0 of `flags` is set. Returns `this`.
+pub fn scalar_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_2d50,
+        crate::magic::effect_processing::destruct(e, crate::word_as(this))
+    );
+    if flags & DELETE_FLAG != 0 {
+        typed_call!(
+            draw_f::FAMILY,
+            0x0040_1030,
+            draw_f::memory::operator_delete(e, Ptr::new(this.addr()))
+        );
+    }
+    this
 }
 
 /// The unit's functions, by exe address.
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
+        entry!(0x0040_2b10, scalar_delete(Ptr, u32) -> Ptr),
         entry!(0x0040_2b40, new(u32) -> u32),
         entry!(0x0040_2f10, save_components(u32)),
         entry!(0x0040_2f90, save_data(u32)),

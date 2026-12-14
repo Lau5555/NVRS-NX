@@ -168,8 +168,6 @@ const POINTER_ARRAY_FREE: u32 = 0x00a4_7600;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
-const TABLE_ALLOCATE: u32 = 0x00aa_1070;
-const TABLE_FREE: u32 = 0x00aa_10f0;
 /// The C runtime: `_vector_constructor_iterator_` (`cdecl`, `(array, element size, count,
 /// constructor)`), `atexit` (`cdecl`, `(function)`), `strcpy_s` (`cdecl`, `(destination, size,
 /// source)`), `strchr` (`cdecl`, `(text, character)`), `sprintf` and `_CIfmod` (`00ec913a`).
@@ -255,14 +253,6 @@ const BIP01_NAME_ATEXIT: u32 = 0x00fd_ad80;
 const NULL_POINTER_STATIC: u32 = 0x011f_36d4;
 const NULL_POINTER_GUARD: u32 = 0x011f_36d8;
 const NULL_POINTER_ATEXIT: u32 = 0x00fd_ada0;
-/// The controller functions called by address: `NiInterpController`'s constructor
-/// (`00a2f8c0`), `NiMultiTargetTransformController`'s (`00a2feb0`, `(count)`) that makes its
-/// interpolators and targets, `NiMultiTargetTransformController`'s vtable (`01096444`),
-/// `BSMultiTargetTreadTransfController`'s constructor (`00a36070`, `(count, sum)`), its
-/// `FindIndex` (`00a35910`, `(object)`), `GetInterpolator` (`00a358a0`, `(index)`), add
-/// (`00a35fe0`, `(object, counter, record)`) and set (`00a35f70`, `(index, object, counter,
-/// record)`).
-const INTERP_CONTROLLER_CONSTRUCT: u32 = 0x00a2_f8c0;
 const MULTI_TARGET_SET_COUNT: u32 = 0x00a2_feb0;
 const NI_MULTI_TARGET_TRANSFORM_CONTROLLER_VTABLE: u32 = 0x0109_6444;
 const TREAD_CONTROLLER_CONSTRUCT: u32 = 0x00a3_6070;
@@ -298,7 +288,6 @@ const OBJECT_STREAM_HOOK: u32 = 0x00a8_9af0;
 /// pointer (`this` = the slot, `(object)`) and `00c663d0` from a reference (`this` = the slot,
 /// `(&source slot)`).
 const CLONE_MAP_GET_AT: u32 = 0x00a5_3c30;
-const POINTER_ASSIGN: u32 = 0x00a5_f860;
 const POINTER_ASSIGN_FROM_REFERENCE: u32 = 0x00c6_63d0;
 /// `NiStream` (`this` = the stream): `ResolveLinkID` (reads a link id and answers its object),
 /// `GetObjectFromLinkID` (answers the object of the next link id), `ReadLinkID` (reads a link id
@@ -324,17 +313,7 @@ const TIME_CONTROLLER_GET_VIEWER_STRING: u32 = 0x00a6_d190;
 /// (`(index, &string)`).
 const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
 const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
-/// Functions of the unit's neighbours: the sequence functions this file does not translate:
-/// `00a30640` (an `IDTag` reset), `00a30700` (an `InterpArrayItem`'s destructor), `00a30750` (an
-/// `IDTag`'s destructor) and `00a316a0` (the constructor of an empty sequence); `00653290`, a
-/// cast (`this` = an object, `(rtti)`, answers the object or 0); and the getter `00dbbc10` that
-/// answers the item count (`+0x14`) of a palette's map.
-const ID_TAG_RESET: u32 = 0x00a3_0640;
-const INTERP_ITEM_DESTRUCT: u32 = 0x00a3_0700;
-const ID_TAG_DESTRUCT: u32 = 0x00a3_0750;
-const SEQUENCE_CONSTRUCT_EMPTY: u32 = 0x00a3_16a0;
 const OBJECT_CAST: u32 = 0x0065_3290;
-const PALETTE_ITEM_COUNT: u32 = 0x00db_bc10;
 /// Virtual slots. Of every object: `DeleteThis` (4), `GetRTTI` (8), `SaveLinkID` of the
 /// `NiStream` (0x30), `CreateClone` (0x48), `RegisterStreamables` (0x54), `IsEqual` (0x5c),
 /// `ProcessClone` (0x68); of the sequence: `Deactivate` (0x8c); of a palette: `GetAVObject`
@@ -1152,7 +1131,11 @@ pub fn fn_00a312d0(
         let empty = e.global::<u32>(EMPTY_FIXED_STRING);
         e.mem.set_u32(this.addr().wrapping_add(4 * word), empty);
     }
-    e.call(ID_TAG_RESET, &args![this]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a3_0640,
+        crate::dispatch::runtime_objects::update_make_handle(e, crate::word_as(this))
+    );
     for (word, source) in [first, second, third, fourth, fifth].iter().enumerate() {
         let handle = e.mem.u32(source.addr());
         assign_fixed_string(
@@ -1186,7 +1169,11 @@ pub fn fn_00a31400(e: &mut Engine, this: Ptr<IDTag>, other: Ptr<IDTag>) -> Ptr<I
 /// answers that address.
 pub fn fn_00a31500(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     if flags & 2 == 0 {
-        e.call(INTERP_ITEM_DESTRUCT, &args![this]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a3_0700,
+            crate::dispatch::runtime_objects::delete_this_release(e, crate::word_as(this))
+        );
         if flags & 1 != 0 {
             e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
         }
@@ -1224,7 +1211,11 @@ pub fn fn_00a31500(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// the count word on when bit 0 is set, and answers that address.
 pub fn fn_00a315b0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     if flags & 2 == 0 {
-        e.call(ID_TAG_DESTRUCT, &args![this]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a3_0750,
+            crate::dispatch::runtime_objects::release(e, crate::word_as(this))
+        );
         if flags & 1 != 0 {
             e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
         }
@@ -1307,9 +1298,13 @@ pub fn fn_00a317e0(e: &mut Engine, this: Ptr<NiControllerSequence>, index: u32, 
         )
     );
     let tags = e.get(this, NiControllerSequence::m_pkIDTagArray).addr();
-    e.call(
-        ID_TAG_RESET,
-        &args![tags.wrapping_add(index.wrapping_mul(ID_TAG_SIZE))],
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a3_0640,
+        crate::dispatch::runtime_objects::update_make_handle(
+            e,
+            crate::word_as(tags.wrapping_add(index.wrapping_mul(ID_TAG_SIZE)))
+        )
     );
     assign_pointer(e, destination.addr(), interpolator);
     if interpolator != 0 {
@@ -1461,7 +1456,11 @@ pub fn fn_00a31910(
         let mut transform_targets = 0u32;
         let mut counted = false;
         if palette != 0 && is_default_palette(e, palette) {
-            let items = e.call(PALETTE_ITEM_COUNT, &args![palette]).u32();
+            let items = typed_call!(
+                crate::havok::FAMILY,
+                0x00db_bc10,
+                crate::havok::records::get_hk_data_array_native_count(e, crate::word_as(palette))
+            );
             transform_targets = items.wrapping_sub(tread_sum_word) & 0xffff;
             counted = true;
         }
@@ -1500,7 +1499,14 @@ pub fn fn_00a31910(
                     crate::crt::ni_file::allocate(e, 0x40u32)
                 );
                 if block != 0 {
-                    e.call(INTERP_CONTROLLER_CONSTRUCT, &args![block]);
+                    typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x00a2_f8c0,
+                        crate::dispatch::methods::ni_interp_controller_construct(
+                            e,
+                            crate::word_as(block)
+                        )
+                    );
                     e.mem.set_u16(block.wrapping_add(0x3c), 0);
                     e.mem
                         .set_u32(block, NI_MULTI_TARGET_TRANSFORM_CONTROLLER_VTABLE);
@@ -2034,7 +2040,15 @@ pub fn ni_controller_sequence_process_clone(
                         if e.get(this, NiControllerSequence::m_eState) == 0 {
                             e.vcall(interpolator, SLOT_PROCESS_CLONE, &args![process]);
                         } else if let Some(found) = lookup(e, interpolator) {
-                            e.call(POINTER_ASSIGN, &args![clone_item, found]);
+                            typed_call!(
+                                crate::dispatch::FAMILY,
+                                0x00a5_f860,
+                                crate::dispatch::methods::interlocked_decrement_initialize(
+                                    e,
+                                    crate::word_as(clone_item),
+                                    crate::word_as(found)
+                                )
+                            );
                         } else {
                             let source = e
                                 .get(this, NiControllerSequence::m_pkInterpArray)
@@ -2103,7 +2117,12 @@ pub fn fn_00a326c0(e: &mut Engine) -> Ptr<NiControllerSequence> {
     if block == 0 {
         return Ptr::new(0);
     }
-    e.call(SEQUENCE_CONSTRUCT_EMPTY, &args![block]).ptr()
+    engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a3_16a0,
+        crate::dispatch::runtime_objects::ni_object_construct(e, crate::word_as(block))
+    ))
+    .ptr()
 }
 
 // Typed from 00a326e0
@@ -2650,7 +2669,11 @@ pub fn fn_00a32fa0(
                             0x00a3_2bc0,
                             fn_00a32bc0(e, destination, Ptr::new(pose), Ptr::new(tag.addr()), 0xff)
                         );
-                        e.call(ID_TAG_DESTRUCT, &args![tag]);
+                        engine_core::typed_call!(
+                            crate::dispatch::FAMILY,
+                            0x00a3_0750,
+                            crate::dispatch::runtime_objects::release(e, crate::word_as(tag))
+                        );
                         new_index
                     });
                     let new_items = e
@@ -3394,7 +3417,12 @@ pub fn ni_controller_sequence_create_clone(
     );
     let mut clone = 0u32;
     if block != 0 {
-        clone = e.call(SEQUENCE_CONSTRUCT_EMPTY, &args![block]).u32();
+        clone = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a3_16a0,
+            crate::dispatch::runtime_objects::ni_object_construct(e, crate::word_as(block))
+        ))
+        .u32();
     }
     typed_call!(
         FAMILY,
@@ -3905,8 +3933,15 @@ pub fn ni_controller_sequence_post_link_object(
     }
     let count16 = e.mem.u16(base.wrapping_add(0xc));
     let names = if count16 != 0 {
-        e.call(TABLE_ALLOCATE, &args![u32::from(count16).wrapping_mul(4)])
-            .u32()
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_1070,
+            crate::dispatch::runtime_objects::allocate_bytes(
+                e,
+                crate::word_as(u32::from(count16).wrapping_mul(4))
+            )
+        ))
+        .u32()
     } else {
         0
     };
@@ -3933,7 +3968,12 @@ pub fn ni_controller_sequence_post_link_object(
                     .mem
                     .u32(e.mem.u32(base.wrapping_add(0x18)).wrapping_add(tag_offset));
                 let length = string_length(e, source).wrapping_add(1);
-                let copy = e.call(TABLE_ALLOCATE, &args![length]).u32();
+                let copy = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00aa_1070,
+                    crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(length))
+                ))
+                .u32();
                 e.call(STRING_COPY_SECURE, &args![copy, length, source]);
                 if index >= u32::from(name_count) {
                     name_count = (index.wrapping_add(1) & 0xffff) as u16;
@@ -3941,7 +3981,11 @@ pub fn ni_controller_sequence_post_link_object(
                 e.mem
                     .set_u32(names.wrapping_add(index.wrapping_mul(4)), copy);
                 let tag = e.mem.u32(base.wrapping_add(0x18)).wrapping_add(tag_offset);
-                e.call(ID_TAG_RESET, &args![tag]);
+                engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00a3_0640,
+                    crate::dispatch::runtime_objects::update_make_handle(e, crate::word_as(tag))
+                );
                 let items = e.mem.u32(base.wrapping_add(0x14));
                 let controller = e.mem.u32(items.wrapping_add(item_offset).wrapping_add(4));
                 if controller != 0 {
@@ -4008,11 +4052,19 @@ pub fn ni_controller_sequence_post_link_object(
         }
         for position in 0..u32::from(name_count) {
             let copy = e.mem.u32(names.wrapping_add(position.wrapping_mul(4)));
-            e.call(TABLE_FREE, &args![copy]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00aa_10f0,
+                crate::dispatch::object_callbacks::release(e, crate::word_as(copy))
+            );
         }
         let controllers = e.mem.u32(array_base.wrapping_add(4));
         e.call(POINTER_ARRAY_FREE, &args![controllers]);
-        e.call(TABLE_FREE, &args![names]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_10f0,
+            crate::dispatch::object_callbacks::release(e, crate::word_as(names))
+        );
     });
 }
 

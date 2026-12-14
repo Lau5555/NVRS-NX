@@ -70,7 +70,6 @@ const DEFAULT_SCALE: u32 = 0x0109_6b8c;
 const KEY_BASED_CONSTRUCT: u32 = 0x00a3_ca10;
 const KEY_BASED_DESTRUCT: u32 = 0x00a3_ca30;
 const KEY_BASED_LOAD_BINARY: u32 = 0x00aa_0ac0;
-const KEY_BASED_COPY_MEMBERS: u32 = 0x00aa_0ab0;
 /// `NiQuatTransform::LoadBinary` and `SaveBinary` (`thiscall` on the transform, the stream), and
 /// its `operator==` and `GetViewerStrings`.
 const QUAT_TRANSFORM_LOAD_BINARY: u32 = 0x00a3_8bb0;
@@ -79,14 +78,11 @@ const QUAT_TRANSFORM_EQUAL: u32 = 0x00a3_91c0;
 const QUAT_TRANSFORM_GET_VIEWER_STRINGS: u32 = 0x00a3_8cb0;
 /// `NiStream::ResolveLinkID` (`thiscall`, no stack words).
 const STREAM_RESOLVE_LINK_ID: u32 = 0x00a6_4620;
-/// The constructor from transform data (`00a3fa30`, `thiscall`, the data).
-const CONSTRUCT_FROM_DATA: u32 = 0x00a3_fa30;
 /// `NiObject`'s `RegisterStreamables` (`00aa0ad0`), `SaveBinary` (`00a95ca0`) and `IsEqual`
 /// (`00c85800`), each `thiscall` with one word; `NiKeyBasedInterpolator::GetViewerStrings`
 /// (`00a3cbf0`) and `NiInterpolator::GetSequenceInterpolator` (`00a57050`, (begin, end)).
 const OBJECT_REGISTER_STREAMABLES: u32 = 0x00aa_0ad0;
 const OBJECT_SAVE_BINARY: u32 = 0x00a9_5ca0;
-const OBJECT_IS_EQUAL: u32 = 0x00c8_5800;
 const KEY_BASED_GET_VIEWER_STRINGS: u32 = 0x00a3_cbf0;
 const INTERPOLATOR_GET_SEQUENCE_INTERPOLATOR: u32 = 0x00a5_7050;
 /// `NiTransformData`'s `GuaranteeKeysAtStartAndEnd` (`00a4df40`) and `GetSequenceData`
@@ -102,8 +98,6 @@ const DATA_SET_SCALE_KEYS: u32 = 0x00a4_e3b0;
 const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
-/// `00439090` (`thiscall` on a point, the other point): whether the points differ.
-const POINTS_DIFFER: u32 = 0x0043_9090;
 /// The interpolator's virtual slot the posed test asks first (`thiscall`, the channel word; a
 /// non-zero answer means the channel is not posed).
 const SLOT_CHANNEL_KEYED: u32 = 0xe0;
@@ -340,7 +334,12 @@ pub fn save_binary(e: &mut Engine, this: Ptr, stream: u32) {
 /// and both have no data or both have data that is equal (the data's slot +0x5c).
 pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
     let (t, o) = (this.addr(), other.addr());
-    if !e.call(OBJECT_IS_EQUAL, &args![this, other]).bool() {
+    if !(engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00c8_5800,
+        crate::havok::world_object::is_equal(e, crate::word_as(this), crate::word_as(other))
+    ) != 0)
+    {
         return false;
     }
     if !e
@@ -513,7 +512,11 @@ pub fn get_sequence_interpolator(e: &mut Engine, this: Ptr, begin: f32, end: f32
         e.call(DATA_GET_SEQUENCE_DATA, &args![data, begin, end, slot]);
         let sequence_data = e.mem.u32(slot.addr());
         let target = Ptr::new(interpolator);
-        set_data(e, target, sequence_data);
+        engine_core::typed_call!(
+            crate::animation::FAMILY,
+            0x00a3_f930,
+            set_data(e, target, sequence_data)
+        );
         e.mem
             .set_u16(interpolator.wrapping_add(LAST_ROTATE_INDEX), 0);
         e.mem
@@ -586,7 +589,15 @@ pub fn collapse(e: &mut Engine, this: Ptr) {
                 while i < count {
                     let size = u32::from(e.mem.u8(data.wrapping_add(TRANSLATE_SIZE)));
                     let value = size.wrapping_mul(i).wrapping_add(keys).wrapping_add(4);
-                    if e.call(POINTS_DIFFER, &args![value, f]).bool() {
+                    if engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0043_9090,
+                        crate::cell_refs::operations::multi_bound_marker_data_differs(
+                            e,
+                            crate::word_as(value),
+                            crate::word_as(f)
+                        )
+                    ) {
                         same = false;
                     }
                     i += 1;
@@ -717,7 +728,16 @@ pub fn collapse(e: &mut Engine, this: Ptr) {
 /// indices into `clone`.
 pub fn copy_members(e: &mut Engine, this: Ptr, clone: Ptr, cloning_process: Ptr) {
     let (t, c) = (this.addr(), clone.addr());
-    e.call(KEY_BASED_COPY_MEMBERS, &args![this, clone, cloning_process]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_0ab0,
+        crate::dispatch::forward::forward_30(
+            e,
+            crate::word_as(this),
+            crate::word_as(clone),
+            crate::word_as(cloning_process)
+        )
+    );
     copy_transform(e, t, c.wrapping_add(TRANSFORM));
     for word in 0..3u32 {
         let value = e.mem.u32(t.wrapping_add(ORIGINAL_TRANSLATE + 4 * word));
@@ -745,7 +765,16 @@ pub fn create_object(e: &mut Engine) -> Ptr {
     if block == 0 {
         return Ptr::new(0);
     }
-    e.call(CONSTRUCT_FROM_DATA, &args![block, 0u32]).ptr()
+    engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a3_fa30,
+        crate::dispatch::runtime_objects::ni_transform_interpolator_construct(
+            e,
+            crate::word_as(block),
+            crate::word_as(0u32)
+        )
+    ))
+    .ptr()
 }
 
 // Typed from 00a40410
@@ -779,11 +808,24 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning_process: Ptr) -> Ptr {
         crate::crt::ni_file::allocate(e, OBJECT_SIZE)
     );
     let clone = if block != 0 {
-        e.call(CONSTRUCT_FROM_DATA, &args![block, 0u32]).u32()
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a3_fa30,
+            crate::dispatch::runtime_objects::ni_transform_interpolator_construct(
+                e,
+                crate::word_as(block),
+                crate::word_as(0u32)
+            )
+        ))
+        .u32()
     } else {
         0
     };
-    copy_members(e, this, Ptr::new(clone), cloning_process);
+    engine_core::typed_call!(
+        crate::animation::FAMILY,
+        0x00a4_0360,
+        copy_members(e, this, Ptr::new(clone), cloning_process)
+    );
     Ptr::new(clone)
 }
 

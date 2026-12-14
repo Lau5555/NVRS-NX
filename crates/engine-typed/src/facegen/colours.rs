@@ -52,12 +52,6 @@ const VECTOR_END: u32 = 0x0065_f550;
 const VECTOR_BEGIN: u32 = 0x0044_a170;
 const MAKE_ITERATOR: u32 = 0x0065_ded0;
 const ITERATORS_DIFFER: u32 = 0x0065_dfd0;
-/// The iterator's proxy test (`005ca4f0`, `thiscall`; answers a byte), its owner (`0060b980`,
-/// `thiscall`: 0 without a proxy, else the vector) and its base constructor (`0044dee0`,
-/// `thiscall`).
-const ITERATOR_HAS_PROXY: u32 = 0x005c_a4f0;
-const ITERATOR_OWNER: u32 = 0x0060_b980;
-const ITERATOR_BASE_CONSTRUCT: u32 = 0x0044_dee0;
 /// `_invalid_parameter_noinfo` (no words; it reports and comes back).
 const INVALID_PARAMETER: u32 = 0x00ec_7c56;
 /// `operator new` (cdecl: the size) and `operator delete` (cdecl: the block).
@@ -67,9 +61,7 @@ const OPERATOR_DELETE: u32 = 0x0040_1030;
 const LENGTH_ERROR: u32 = 0x0065_f640;
 /// `std::bad_alloc`'s constructor (`0044d6c0`, `thiscall`: the message, 0), its throw information
 /// (`01140ef8`) and `_CxxThrowException` (`00ec7894`, the object and the throw information).
-const BAD_ALLOC_CONSTRUCT: u32 = 0x0044_d6c0;
 const BAD_ALLOC_THROW_INFO: u32 = 0x0114_0ef8;
-const CXX_THROW_EXCEPTION: u32 = 0x00ec_7894;
 /// The allocator's `max_size` (`0064e2d0`), a constant.
 const MAX_SIZE: u32 = 0x0fff_ffff;
 /// The most copies one write puts down (64 KB).
@@ -335,10 +327,18 @@ pub fn erase(
 /// owner's (`0060b980`) last element (+0x10); each failure calls `_invalid_parameter_noinfo` and
 /// goes on.
 fn check_iterator(e: &mut Engine, this: Ptr) {
-    if !e.call(ITERATOR_HAS_PROXY, &args![this]).bool() {
+    if !typed_call!(
+        crate::scripts::FAMILY,
+        0x005c_a4f0,
+        crate::scripts::commands::a::fn_005ca4f0(e, crate::word_as(this))
+    ) {
         e.call(INVALID_PARAMETER, &[]);
     }
-    let owner = e.call(ITERATOR_OWNER, &args![this]).u32();
+    let owner = typed_call!(
+        crate::forms::FAMILY,
+        0x0060_b980,
+        crate::forms::methods::tesnpc_get(e, crate::word_as(this))
+    );
     let pointer = e.mem.u32(this.addr().wrapping_add(4));
     if pointer >= e.mem.u32(owner.wrapping_add(LAST)) {
         e.call(INVALID_PARAMETER, &[]);
@@ -394,7 +394,11 @@ pub fn iterator_construct(e: &mut Engine, this: Ptr) -> Ptr {
 /// The checked iterator's base constructor (`thiscall`): the iterator base's (`0044dee0`).
 /// Answers `this`.
 pub fn iterator_base_construct(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(ITERATOR_BASE_CONSTRUCT, &args![this]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0044_dee0,
+        crate::forms::fields::construct_zero_word(e, crate::word_as(this))
+    );
     this
 }
 
@@ -435,8 +439,20 @@ pub fn allocate(e: &mut Engine, _this: Ptr, count: u32) -> u32 {
 pub fn allocate_elements(e: &mut Engine, count: u32, _unused: u32) -> u32 {
     if count != 0 && u32::MAX / count < 0x10 {
         e.with_stack(0xc, |e, exception| {
-            e.call(BAD_ALLOC_CONSTRUCT, &args![exception, 0u32]);
-            e.call(CXX_THROW_EXCEPTION, &args![exception, BAD_ALLOC_THROW_INFO]);
+            let _: Ptr = typed_call!(
+                crate::lockfree::FAMILY,
+                0x0044_d6c0,
+                crate::lockfree::library::bad_alloc_construct(e, exception, 0)
+            );
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_7894,
+                crate::dispatch::runtime_objects::cxx_throw_exception(
+                    e,
+                    crate::word_as(exception),
+                    crate::word_as(BAD_ALLOC_THROW_INFO)
+                )
+            );
         });
         unreachable!("_CxxThrowException does not return (00ec7894)");
     }

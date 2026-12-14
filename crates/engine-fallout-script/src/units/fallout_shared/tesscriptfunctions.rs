@@ -1371,7 +1371,7 @@ pub fn fn_005b4be0(e: &mut Engine, a: ScriptArgs) -> bool {
             // `0x130`) goes to the stub, which discards it.
             let _name = e.vcall(a.script_obj.addr(), 0x130, &args![]).u32();
             let _ = MSG_ADD_ITEM_FAILED;
-            fn_005b5e40(e);
+            e.call(0x005b_5e40, &[]);
         }
         // JIP LN NVSE's G51 (`SafeWrite16(0x5B4DBC, 0x19EB)`, step 3.9): the jump over both tests.
         if jip_every_item_health(e) || (type_0x28 && e.call(FN_00446390, &args![form]).i32() < 10) {
@@ -1832,7 +1832,7 @@ pub fn script_is_action_ref_function(e: &mut Engine, a: ScriptArgs) -> bool {
 pub fn script_activate_function(e: &mut Engine, a: ScriptArgs) -> bool {
     if player(e) == a.this_obj.addr() {
         let _ = MSG_PLAYER_ACTIVATE;
-        fn_005b5e40(e);
+        e.call(0x005b_5e40, &[]);
         return false;
     }
     let Some([target, direct]) = a.parse_into(e, [0, 0]) else {
@@ -2081,7 +2081,7 @@ pub fn script_output_mem_stats(e: &mut Engine, a: ScriptArgs) -> bool {
     let mut texture = e.call(FIRST_TEXTURE, &args![]).u32();
     while texture != 0 {
         if e.call(GET_D3D_TEXTURE, &args![texture]).u32() != 0 {
-            let size = fn_005b5e40(e);
+            let size = e.call(0x005b_5e40, &[]).u32();
             let mut insert_at = -1i32;
             let mut i = 0i32;
             while i < TEXTURE_SLOTS as i32 && insert_at == -1 {
@@ -2092,7 +2092,7 @@ pub fn script_output_mem_stats(e: &mut Engine, a: ScriptArgs) -> bool {
                     // The game fetches the pointer again to pass it to the
                     // size stub.
                     let _other = ni_pointer_get(e, slot);
-                    if fn_005b5e40(e) < size {
+                    if e.call(0x005b_5e40, &[]).u32() < size {
                         insert_at = i;
                     }
                 }
@@ -2192,7 +2192,7 @@ pub fn script_output_mem_stats(e: &mut Engine, a: ScriptArgs) -> bool {
         }
         // The game passes the pointer to the size stub.
         let _size_argument = ni_pointer_get(e, slot);
-        let size = fn_005b5e40(e);
+        let size = e.call(0x005b_5e40, &[]).u32();
         let texture = ni_pointer_get(e, slot);
         let d3d_texture = e.call(GET_D3D_TEXTURE, &args![texture]).u32();
         let surface = e.call(FN_007D6BB0, &args![d3d_texture]).u32();
@@ -2232,7 +2232,7 @@ pub fn script_output_mem_stats(e: &mut Engine, a: ScriptArgs) -> bool {
                 owner_name
             ],
         );
-        fn_005b5e40(e);
+        e.call(0x005b_5e40, &[]);
         let length = e.call(STRLEN, &args![line]).u32();
         e.call(BS_FILE_WRITE, &args![texture_file, line, length + 1]);
     }
@@ -2378,8 +2378,8 @@ pub fn fn_005b6c50(e: &mut Engine) -> bool {
 /// (`005b6cb0`).
 pub fn fn_005b6c90(e: &mut Engine) -> bool {
     console_print(e, &args![MSG_BYE]);
-    let singleton = Ptr::new(e.global::<u32>(GLOBAL_0011DEA0C));
-    fn_005b6cb0(e, singleton);
+    let singleton: Ptr = Ptr::new(e.global::<u32>(GLOBAL_0011DEA0C));
+    e.call(0x005b_6cb0, &engine_core::args![singleton]);
     // The seam here (`0x005B6CA6`, ADR-0016): the call above quits; the script extender learns
     // the console's `qqq` closes the game (xNVSE's `ExitGameViaQQQHook`).
     e.site(0x005b_6ca6, &[]);
@@ -2476,9 +2476,9 @@ pub fn script_toggle_map_markers_function(e: &mut Engine, a: ScriptArgs) -> bool
 /// `Script::ToggleVerboseFunction` (Xbox PDB): flips the verbose messages
 /// flag and prints the new state.
 pub fn script_toggle_verbose_function(e: &mut Engine) -> bool {
-    let verbose = fn_005b6f70(e);
-    fn_005b6f60(e, u8::from(verbose == 0));
-    let state = if fn_005b6f70(e) != 0 {
+    let verbose = e.call(0x005b_6f70, &[]).u8();
+    e.call(0x005b_6f60, &engine_core::args![u8::from(verbose == 0)]);
+    let state = if e.call(0x005b_6f70, &[]).u8() != 0 {
         TEXT_SHOWN
     } else {
         TEXT_HIDDEN
@@ -2684,9 +2684,9 @@ pub fn fn_005b72f0(e: &mut Engine) -> bool {
 /// `Script::ToggleEmotionsFunction` (Xbox PDB): flips the NPC facial
 /// emotions flag and prints "Enabled." or "Disabled.".
 pub fn script_toggle_emotions_function(e: &mut Engine) -> bool {
-    let flag = fn_005b7470(e);
-    fn_005b7480(e, (flag == 0) as u8);
-    let state = if fn_005b7470(e) != 0 {
+    let flag = e.call(0x005b_7470, &[]).u8();
+    e.call(0x005b_7480, &engine_core::args![(flag == 0) as u8]);
+    let state = if e.call(0x005b_7470, &[]).u8() != 0 {
         TEXT_ENABLED_CAPITAL
     } else {
         TEXT_DISABLED_CAPITAL
@@ -2805,7 +2805,10 @@ pub fn script_apply_image_space_modifier(e: &mut Engine, a: ScriptArgs) -> bool 
     let Some([form, strength]) = a.parse_into(e, [0, 1.0f32.to_bits()]) else {
         return false;
     };
-    e.call(IMAGE_SPACE_MODIFIER_TRIGGER, &args![form, strength, 0u32]);
+    e.call(
+        IMAGE_SPACE_MODIFIER_TRIGGER,
+        &args![form, x87_quiet_bits(strength), 0u32],
+    );
     true
 }
 
@@ -3356,7 +3359,10 @@ fn local_map_tile(e: &mut Engine, frame: &LocalMapFrame, index: i32) {
             e.call(NI_TEXTURING_PROPERTY_CONSTRUCT, &args![block]).u32()
         };
         let texture = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, texture_slot));
-        fn_005b8fc0(e, Ptr::new(property), texture);
+        e.inline_helper().call(
+            0x005b_8fc0,
+            &engine_core::args![Ptr::<()>::new(property), texture],
+        );
         e.call(
             NI_TEXTURING_PROPERTY_SET_BASE_CLAMP_MODE,
             &args![property, 0u32],
@@ -3426,9 +3432,9 @@ pub fn script_test_code(e: &mut Engine, a: ScriptArgs) -> bool {
 /// `Script::ToggleConversationStatsFunction` (Xbox PDB): flips the
 /// conversation stats flag and prints "shown." or "hidden.".
 pub fn script_toggle_conversation_stats_function(e: &mut Engine) -> bool {
-    let flag = fn_005b9160(e);
-    fn_005b9150(e, (flag == 0) as u8);
-    let state = if fn_005b9160(e) != 0 {
+    let flag = e.call(0x005b_9160, &[]).u8();
+    e.call(0x005b_9150, &engine_core::args![(flag == 0) as u8]);
+    let state = if e.call(0x005b_9160, &[]).u8() != 0 {
         TEXT_SHOWN
     } else {
         TEXT_HIDDEN
@@ -3467,9 +3473,9 @@ pub fn script_toggle_full_help(e: &mut Engine) -> bool {
 /// `Script::ToggleMagicStatsFunction` (Xbox PDB): flips the magic stats flag
 /// and prints "shown." or "hidden.".
 pub fn script_toggle_magic_stats_function(e: &mut Engine) -> bool {
-    let flag = fn_005b9210(e);
-    fn_005b9200(e, (flag == 0) as u8);
-    let state = if fn_005b9210(e) != 0 {
+    let flag = e.call(0x005b_9210, &[]).u8();
+    e.call(0x005b_9200, &engine_core::args![(flag == 0) as u8]);
+    let state = if e.call(0x005b_9210, &[]).u8() != 0 {
         TEXT_SHOWN
     } else {
         TEXT_HIDDEN
@@ -3533,7 +3539,9 @@ pub fn script_toggle_char_controller_shape_function(e: &mut Engine, a: ScriptArg
     if controller == 0 {
         return true;
     }
-    let mut shape = fn_005b92e0(e, Ptr::new(controller));
+    let mut shape = e
+        .call(0x005b_92e0, &engine_core::args![Ptr::<()>::new(controller)])
+        .u32();
     if shape == 0 {
         shape = 1;
     } else if shape == 1 {
@@ -3594,7 +3602,7 @@ pub fn script_toggle_borders_function(e: &mut Engine) -> bool {
 /// debug flag ([`fn_005b9470`]) and, with the TLS echo flag set, prints what
 /// the debug lines and diamonds mean.
 pub fn script_toggle_projectile_debug_function(e: &mut Engine) -> bool {
-    fn_005b9470(e);
+    e.call(0x005b_9470, &[]);
     if echo_enabled(e) {
         for message in [
             MSG_PROJECTILE_DEBUG_1,
@@ -3737,7 +3745,7 @@ pub fn script_toggle_collision_function(e: &mut Engine, a: ScriptArgs) -> bool {
 /// "Off" for the new state.
 pub fn script_toggle_leaves_function(e: &mut Engine) -> bool {
     let visible = e.call(0x005b_9790, &args![]).bool();
-    fn_005b97d0(e, u8::from(!visible));
+    e.call(0x005b_97d0, &engine_core::args![u8::from(!visible)]);
     if echo_enabled(e) {
         let visible = e.call(0x005b_9790, &args![]).bool();
         console_print(e, &args![MSG_LEAVES, on_off(visible)]);
@@ -3775,7 +3783,7 @@ pub fn script_toggle_wireframe_function(e: &mut Engine) -> bool {
     e.set_global(WIREFRAME_FLAG, flag);
     let _unused = e.call(FN_0045C670, &args![]).u32();
     let target = e.call(FN_00450B80, &args![0u32]).u32();
-    fn_005b9870(e, Ptr::new(target));
+    e.call(0x005b_9870, &engine_core::args![Ptr::<()>::new(target)]);
     if echo_enabled(e) {
         let state = on_off(e.global::<u8>(WIREFRAME_FLAG) != 0);
         console_print(e, &args![MSG_WIREFRAME, state]);
@@ -3823,7 +3831,7 @@ fn limit_unit(e: &mut Engine, value: f32) -> f32 {
 /// cleared, then the power). `enable` is "power > 0". Echoes "<name>
 /// refraction has been set to <power>".
 pub fn script_set_target_refraction(e: &mut Engine, a: ScriptArgs) -> bool {
-    if !fn_005b9b00(e) {
+    if !e.call(0x005b_9b00, &[]).bool() {
         return true;
     }
     let Some([power]) = a.parse_into(e, [0.0f32.to_bits()]) else {
@@ -3884,7 +3892,7 @@ pub fn fn_005b9b00(e: &mut Engine) -> bool {
 /// the integer as the fire period). Echoes "<name> refraction fire has been
 /// set to <power>, period of <period>" when it did.
 pub fn script_set_target_refraction_fire(e: &mut Engine, a: ScriptArgs) -> bool {
-    if !fn_005b9b00(e) {
+    if !e.call(0x005b_9b00, &[]).bool() {
         return true;
     }
     let Some([power, period]) = a.parse_into(e, [0.0f32.to_bits(), 0]) else {
@@ -3959,7 +3967,7 @@ pub fn script_set_target_falloff(e: &mut Engine, a: ScriptArgs) -> bool {
             if is_angle {
                 let factor = e.global::<f64>(DOUBLE_DEGREES_TO_RADIANS);
                 let radians = (f64::from(result) * factor) as f32;
-                result = fn_005b9e80(e, radians);
+                result = e.call(0x005b_9e80, &engine_core::args![radians]).f32();
             }
             e.mem.set_f32(address, result);
         }
@@ -4005,7 +4013,10 @@ pub fn fn_005b9ef0(e: &mut Engine, a: ScriptArgs) -> bool {
         return false;
     };
     let manager = e.call(GET_IMAGE_SPACE_MANAGER, &args![]).u32();
-    fn_005b9f50(e, Ptr::new(manager), f32::from_bits(value));
+    e.call(
+        0x005b_9f50,
+        &engine_core::args![Ptr::<()>::new(manager), f32::from_bits(value)],
+    );
     true
 }
 
@@ -4014,7 +4025,10 @@ pub fn fn_005b9ef0(e: &mut Engine, a: ScriptArgs) -> bool {
 /// gives it `value` ([`fn_005b9f80`]).
 pub fn fn_005b9f50(e: &mut Engine, this: Ptr, value: f32) {
     let element = e.call(IMAGE_SPACE_ARRAY_GET, &args![this, 0xcu32]).u32();
-    fn_005b9f80(e, Ptr::new(element), value);
+    e.call(
+        0x005b_9f80,
+        &engine_core::args![Ptr::<()>::new(element), value],
+    );
 }
 
 // Translated from 005b9f80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4049,7 +4063,7 @@ pub fn fn_005b9fa0(e: &mut Engine, a: ScriptArgs) -> bool {
 pub fn script_toggle_foot_ik(e: &mut Engine, a: ScriptArgs) -> bool {
     if a.this_obj.is_null() {
         let flag = e.call(FOOT_IK_GET, &args![]).u8();
-        fn_005ba110(e, flag ^ 1);
+        e.call(0x005b_a110, &engine_core::args![flag ^ 1]);
         if echo_enabled(e) {
             let flag = e.call(FOOT_IK_GET, &args![]).u8();
             console_print(e, &args![MSG_FOOT_IK, on_off(flag != 0)]);
@@ -4063,12 +4077,12 @@ pub fn script_toggle_foot_ik(e: &mut Engine, a: ScriptArgs) -> bool {
         )
         .u32();
     if actor != 0 && e.mem.u32(actor + ACTOR_IK_DATA) != 0 {
-        let ik = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
-        let flag = fn_005ba180(e, ik);
-        fn_005ba130(e, ik, flag ^ 1);
+        let ik: Ptr = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
+        let flag = e.call(0x005b_a180, &engine_core::args![ik]).u8();
+        e.call(0x005b_a130, &engine_core::args![ik, flag ^ 1]);
         if echo_enabled(e) {
-            let ik = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
-            let state = on_off(fn_005ba180(e, ik) != 0);
+            let ik: Ptr = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
+            let state = on_off(e.call(0x005b_a180, &engine_core::args![ik]).u8() != 0);
             let name = e.vcall(a.this_obj.addr(), REFR_NAME_SLOT, &args![]).u32();
             console_print(e, &args![MSG_FOOT_IK_REF, name, state]);
         }
@@ -4106,10 +4120,10 @@ pub fn fn_005ba180(e: &mut Engine, this: Ptr) -> u8 {
 /// "GrabIK on REF <name> <state>".
 pub fn script_toggle_grab_ik(e: &mut Engine, a: ScriptArgs) -> bool {
     if a.this_obj.is_null() {
-        let flag = fn_005ba2d0(e);
-        fn_005ba2f0(e, flag ^ 1);
+        let flag = e.call(0x005b_a2d0, &[]).u8();
+        e.call(0x005b_a2f0, &engine_core::args![flag ^ 1]);
         if echo_enabled(e) {
-            let flag = fn_005ba2d0(e);
+            let flag = e.call(0x005b_a2d0, &[]).u8();
             console_print(e, &args![MSG_GRAB_IK, on_off(flag != 0)]);
         }
         return true;
@@ -4121,12 +4135,12 @@ pub fn script_toggle_grab_ik(e: &mut Engine, a: ScriptArgs) -> bool {
         )
         .u32();
     if actor != 0 && e.mem.u32(actor + ACTOR_IK_DATA) != 0 {
-        let ik = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
-        let flag = fn_005ba360(e, ik);
-        fn_005ba310(e, ik, flag ^ 1);
+        let ik: Ptr = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
+        let flag = e.call(0x005b_a360, &engine_core::args![ik]).u8();
+        e.call(0x005b_a310, &engine_core::args![ik, flag ^ 1]);
         if echo_enabled(e) {
-            let ik = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
-            let state = on_off(fn_005ba360(e, ik) != 0);
+            let ik: Ptr = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
+            let state = on_off(e.call(0x005b_a360, &engine_core::args![ik]).u8() != 0);
             let name = e.vcall(a.this_obj.addr(), REFR_NAME_SLOT, &args![]).u32();
             console_print(e, &args![MSG_GRAB_IK_REF, name, state]);
         }
@@ -4170,10 +4184,10 @@ pub fn fn_005ba360(e: &mut Engine, this: Ptr) -> u8 {
 /// REF <name> <state>".
 pub fn script_toggle_look_ik(e: &mut Engine, a: ScriptArgs) -> bool {
     if a.this_obj.is_null() {
-        let flag = fn_005ba4b0(e);
-        fn_005ba4d0(e, flag ^ 1);
+        let flag = e.call(0x005b_a4b0, &[]).u8();
+        e.call(0x005b_a4d0, &engine_core::args![flag ^ 1]);
         if echo_enabled(e) {
-            let flag = fn_005ba4b0(e);
+            let flag = e.call(0x005b_a4b0, &[]).u8();
             console_print(e, &args![MSG_LOOK_IK, on_off(flag != 0)]);
         }
         return true;
@@ -4185,12 +4199,12 @@ pub fn script_toggle_look_ik(e: &mut Engine, a: ScriptArgs) -> bool {
         )
         .u32();
     if actor != 0 && e.mem.u32(actor + ACTOR_IK_DATA) != 0 {
-        let ik = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
-        let flag = fn_005ba540(e, ik);
-        fn_005ba4f0(e, ik, flag ^ 1);
+        let ik: Ptr = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
+        let flag = e.call(0x005b_a540, &engine_core::args![ik]).u8();
+        e.call(0x005b_a4f0, &engine_core::args![ik, flag ^ 1]);
         if echo_enabled(e) {
-            let ik = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
-            let state = on_off(fn_005ba540(e, ik) != 0);
+            let ik: Ptr = Ptr::new(e.mem.u32(actor + ACTOR_IK_DATA));
+            let state = on_off(e.call(0x005b_a540, &engine_core::args![ik]).u8() != 0);
             let name = e.vcall(a.this_obj.addr(), REFR_NAME_SLOT, &args![]).u32();
             console_print(e, &args![MSG_LOOK_IK_REF, name, state]);
         }
@@ -4272,8 +4286,8 @@ pub fn script_set_vel_function(e: &mut Engine, a: ScriptArgs) -> bool {
 /// When [`fn_005b9b00`] allows it, flips the byte `011f9fc2`
 /// ([`fn_005ba6b0`]).
 pub fn fn_005ba690(e: &mut Engine) -> bool {
-    if fn_005b9b00(e) {
-        fn_005ba6b0(e);
+    if e.call(0x005b_9b00, &[]).bool() {
+        e.call(0x005b_a6b0, &[]);
     }
     true
 }
@@ -4289,10 +4303,10 @@ pub fn fn_005ba6b0(e: &mut Engine) {
 /// `Script::ToggleLiteBriteFunction` (Xbox PDB): flips the Lite Brite flag
 /// ([`fn_005ba740`], [`fn_005ba750`]) and echoes "Lite Brite -> On" or "Off".
 pub fn script_toggle_lite_brite_function(e: &mut Engine) -> bool {
-    let flag = fn_005ba740(e);
-    fn_005ba750(e, u8::from(flag == 0));
+    let flag = e.call(0x005b_a740, &[]).u8();
+    e.call(0x005b_a750, &engine_core::args![u8::from(flag == 0)]);
     if echo_enabled(e) {
-        let flag = fn_005ba740(e);
+        let flag = e.call(0x005b_a740, &[]).u8();
         console_print(e, &args![MSG_LITE_BRITE, on_off(flag != 0)]);
     }
     true
@@ -4526,7 +4540,7 @@ pub fn fn_005ba7c0(e: &mut Engine, a: ScriptArgs) -> bool {
             if !a.parse(e, &[name.addr(), value.addr()]) {
                 return false;
             }
-            let table = fn_005ba8d0(e);
+            let table = e.call(0x005b_a8d0, &[]).u32();
             if e.mem.u8(name.addr()) == 0 {
                 e.call(DEBUG_TEXT_TABLE_LIST, &args![table, CONSOLE_PRINT]);
             } else {
@@ -4599,9 +4613,9 @@ fn scene_graph_add(e: &mut Engine, window: u32, object: u32, title: u32) {
 /// of the game: the interface and the 3D object interface scenes, then the
 /// object of `FN_00450B80(1)` (when set) under `menu_title`.
 fn add_interface_scenes(e: &mut Engine, window: u32, menu_title: u32) {
-    let object = fn_005bac60(e);
+    let object = e.call(0x005b_ac60, &[]).u32();
     scene_graph_add(e, window, object, TITLE_INTERFACE);
-    let object = fn_005bac70(e);
+    let object = e.call(0x005b_ac70, &[]).u32();
     scene_graph_add(e, window, object, TITLE_INTERFACE_3D_OBJECT);
     if e.call(FN_00450B80, &args![1u32]).u32() != 0 {
         let object = e.call(FN_00450B80, &args![1u32]).u32();
@@ -4611,8 +4625,8 @@ fn add_interface_scenes(e: &mut Engine, window: u32, menu_title: u32) {
 
 /// Adds the splatter scene to a scene graph window when it exists.
 fn add_splatter_scene(e: &mut Engine, window: u32) {
-    if fn_005bac20(e) {
-        let object = fn_005bac50(e);
+    if e.call(0x005b_ac20, &[]).bool() {
+        let object = e.call(0x005b_ac50, &[]).u32();
         scene_graph_add(e, window, object, TITLE_SPLATTER_SCENE);
     }
 }
@@ -4630,7 +4644,7 @@ fn add_splatter_scene(e: &mut Engine, window: u32) {
 /// name (`0055d520`) and holds the reference's object only. (Exception
 /// unwinding frames are not translated.)
 pub fn fn_005ba8f0(e: &mut Engine, a: ScriptArgs) -> bool {
-    fn_005bac80(e, SCENE_GRAPH_CALLBACK);
+    e.call(0x005b_ac80, &engine_core::args![SCENE_GRAPH_CALLBACK]);
     let object = if a.this_obj.is_null() {
         0
     } else {
@@ -4744,7 +4758,7 @@ pub fn fn_005bac80(e: &mut Engine, value: u32) {
 /// interface scenes, the rendered menu scene (`FN_00450B80(1)`) and the
 /// splatter scene.
 pub fn fn_005bac90(e: &mut Engine, a: ScriptArgs) -> bool {
-    fn_005bac80(e, SCENE_GRAPH_CALLBACK);
+    e.call(0x005b_ac80, &engine_core::args![SCENE_GRAPH_CALLBACK]);
     let window = new_scene_graph_window(e, |e| {
         let world = e.call(FN_0045C670, &args![]).u32();
         (TITLE_WORLD, world)
@@ -5091,7 +5105,10 @@ pub fn script_set_lod_object_distance_function(e: &mut Engine, a: ScriptArgs) ->
     e.call(SETTING_SET_FLOAT, &args![SETTING_LOD_DISTANCE_NEAR, near]);
     e.call(SETTING_SET_FLOAT, &args![SETTING_LOD_DISTANCE_FAR, far]);
     let singleton = e.global::<u32>(GLOBAL_0011DEA0C);
-    if fn_005bb4d0(e, Ptr::new(singleton)) != 0 {
+    if e.call(0x005b_b4d0, &engine_core::args![Ptr::<()>::new(singleton)])
+        .u8()
+        != 0
+    {
         let world = e.call(FN_0045C670, &args![]).u32();
         let cell = e.call(FN_00558310, &args![world]).u32();
         e.call(FN_0043C490, &args![cell]);
@@ -5119,6 +5136,7 @@ pub fn fn_005bb4f0(e: &mut Engine, a: ScriptArgs) -> bool {
     let Some([first, second, third, _]) = a.parse_into(e, defaults) else {
         return false;
     };
+    let [first, second, third] = [first, second, third].map(x87_quiet_bits);
     e.call(FN_007E4FE0, &args![first, second, third]);
     true
 }
@@ -5338,7 +5356,7 @@ pub fn fn_005bb9e0(e: &mut Engine, a: ScriptArgs) -> bool {
         if f64::from(x) == zero || f64::from(y) == zero {
             let object = e.call(FN_00450B80, &args![0u32]).u32();
             let list = e.call(FN_00454B30, &args![object]).u32();
-            fn_005bbc10(e, Ptr::new(list));
+            e.call(0x005b_bc10, &engine_core::args![Ptr::<()>::new(list)]);
             return true;
         }
         let default = e.global::<f32>(F32_0101B268);
@@ -5434,7 +5452,10 @@ pub fn script_set_global_radial_blur(e: &mut Engine, a: ScriptArgs) -> bool {
     });
     e.set_global(RADIAL_BLUR_INSTANCE, instance);
     if instance != 0 {
-        fn_005bbd60(e, Ptr::new(instance), 1);
+        e.call(
+            0x005b_bd60,
+            &engine_core::args![Ptr::<()>::new(instance), 1u8],
+        );
     }
     true
 }
@@ -5540,7 +5561,7 @@ pub fn script_toggle_ai(e: &mut Engine, a: ScriptArgs) -> bool {
 /// `Script::ToggleCombatAI` (Xbox PDB): flips the combat AI byte
 /// ([`fn_005bc130`]) and echoes "All Combat AI processing is On" or "Off".
 pub fn script_toggle_combat_ai(e: &mut Engine) -> bool {
-    let flag = fn_005bc130(e);
+    let flag = e.call(0x005b_c130, &[]).bool();
     if echo_enabled(e) {
         console_print(e, &args![MSG_ALL_COMBAT_AI_PROCESSING_IS, on_off(flag)]);
     }

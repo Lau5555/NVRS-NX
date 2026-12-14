@@ -169,7 +169,7 @@ pub fn muzzle_flash_scalar_deleting_destructor(
     this: Ptr<MuzzleFlash>,
     flags: u32,
 ) -> Ptr<MuzzleFlash> {
-    fn_009badc0(e, this);
+    e.call(0x009b_adc0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -207,7 +207,7 @@ pub fn fn_009badc0(e: &mut Engine, this: Ptr<MuzzleFlash>) {
         }
     }
     e.call(NI_POINTER_SET, &args![this.byte_add(0x0c), 0u32]);
-    fn_009bb850(e, this);
+    e.call(0x009b_b850, &engine_core::args![this]);
     e.call(NI_POINTER_DESTROY, &args![this.byte_add(0x10)]);
     e.call(NI_POINTER_DESTROY, &args![this.byte_add(0x0c)]);
 }

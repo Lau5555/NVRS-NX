@@ -424,7 +424,7 @@ pub fn image_space_modifier_instance_scalar_deleting_destructor(
     this: Ptr<Base>,
     flags: u32,
 ) -> Ptr<Base> {
-    fn_005295c0(e, this);
+    e.call(0x0052_95c0, &engine_core::args![this]);
     delete_if_requested(e, this.addr(), flags, 0x1c);
     this
 }
@@ -437,7 +437,7 @@ pub fn image_space_modifier_instance_form_scalar_deleting_destructor(
     this: Ptr<Form>,
     flags: u32,
 ) -> Ptr<Form> {
-    fn_00529690(e, this);
+    e.call(0x0052_9690, &engine_core::args![this]);
     delete_if_requested(e, this.addr(), flags, 0x30);
     this
 }
@@ -450,7 +450,7 @@ pub fn fn_00529690(e: &mut Engine, this: Ptr<Form>) {
     e.mem.set_u32(this.addr(), FORM_VTABLE);
     e.call(NI_POINTER_ASSIGN, &args![this.byte_add(0x28), 0u32]);
     e.call(NI_POINTER_DESTRUCT, &args![this.byte_add(0x28)]);
-    fn_005295c0(e, this.cast());
+    e.call(0x0052_95c0, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 00529700 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -674,10 +674,10 @@ pub fn fn_00529df0(
 ) -> bool {
     let base: Ptr<Base> = this.cast();
     let current = e.get(this, Form::pImageSpaceMod);
-    if !current.is_null() && fn_00529ea0(e, current) != 0 {
+    if !current.is_null() && e.call(0x0052_9ea0, &engine_core::args![current]).u8() != 0 {
         return false;
     }
-    if !new_form.is_null() && fn_00529ea0(e, new_form) != 0 {
+    if !new_form.is_null() && e.call(0x0052_9ea0, &engine_core::args![new_form]).u8() != 0 {
         return false;
     }
     e.set(this, Form::pLastImageSpaceMod, current);
@@ -782,7 +782,7 @@ pub fn image_space_modifier_instance_dof_scalar_deleting_destructor(
     this: Ptr<Dof>,
     flags: u32,
 ) -> Ptr<Dof> {
-    fn_0052a650(e, this.cast());
+    e.call(0x0052_a650, &engine_core::args![this.cast::<()>()]);
     delete_if_requested(e, this.addr(), flags, 0x30);
     this
 }
@@ -791,7 +791,7 @@ pub fn image_space_modifier_instance_dof_scalar_deleting_destructor(
 /// Destructor body of `ImageSpaceModifierInstanceTemp` (unnamed in the
 /// engine map): runs the base destructor.
 pub fn fn_0052a040(e: &mut Engine, this: Ptr<Temp>) {
-    fn_005295c0(e, this.cast());
+    e.call(0x0052_95c0, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 0052a060 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -845,19 +845,22 @@ pub fn dof_trigger(
     let memory = e.call(OPERATOR_NEW, &args![0x30u32]).u32();
     let instance: Ptr = if memory != 0 {
         let not_started = quiet(e.global::<f32>(NOT_STARTED));
-        fn_00529fb0(
-            e,
-            Ptr::new(memory),
-            strength,
-            not_started,
-            mode,
-            distance,
-            range,
-            mask_constant,
-            Ptr::NULL,
-            duration,
-        )
-        .cast()
+        e.inline_helper()
+            .call(
+                0x0052_9fb0,
+                &args![
+                    memory,
+                    strength,
+                    not_started,
+                    mode,
+                    distance,
+                    range,
+                    mask_constant,
+                    0u32,
+                    duration
+                ],
+            )
+            .ptr()
     } else {
         Ptr::NULL
     };
@@ -923,7 +926,7 @@ pub fn image_space_modifier_instance_rb_scalar_deleting_destructor(
     this: Ptr<RadialBlur>,
     flags: u32,
 ) -> Ptr<RadialBlur> {
-    fn_0052a650(e, this.cast());
+    e.call(0x0052_a650, &engine_core::args![this.cast::<()>()]);
     delete_if_requested(e, this.addr(), flags, 0x38);
     this
 }
@@ -991,20 +994,23 @@ pub fn rb_trigger(
     let memory = e.call(OPERATOR_NEW, &args![0x38u32]).u32();
     let instance: Ptr = if memory != 0 {
         let not_started = quiet(e.global::<f32>(NOT_STARTED));
-        fn_0052a290(
-            e,
-            Ptr::new(memory),
-            strength,
-            not_started,
-            Ptr::NULL,
-            duration,
-            rampup,
-            start,
-            rampdown,
-            down_start,
-            center,
-        )
-        .cast()
+        e.inline_helper()
+            .call(
+                0x0052_a290,
+                &args![
+                    memory,
+                    strength,
+                    not_started,
+                    0u32,
+                    duration,
+                    rampup,
+                    start,
+                    rampdown,
+                    down_start,
+                    center
+                ],
+            )
+            .ptr()
     } else {
         Ptr::NULL
     };
@@ -1078,7 +1084,7 @@ pub fn image_space_modifier_instance_drb_scalar_deleting_destructor(
     this: Ptr<DepthRadialBlur>,
     flags: u32,
 ) -> Ptr<DepthRadialBlur> {
-    fn_0052a650(e, this.cast());
+    e.call(0x0052_a650, &engine_core::args![this.cast::<()>()]);
     delete_if_requested(e, this.addr(), flags, 0x44);
     this
 }
@@ -1088,7 +1094,7 @@ pub fn image_space_modifier_instance_drb_scalar_deleting_destructor(
 /// depth-radial-blur instances (unnamed in the engine map): runs the
 /// `Temp` destructor.
 pub fn fn_0052a650(e: &mut Engine, this: Ptr<Temp>) {
-    fn_0052a040(e, this);
+    e.call(0x0052_a040, &engine_core::args![this]);
 }
 
 // Translated from 0052a670 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1158,23 +1164,26 @@ pub fn drb_trigger(
     let memory = e.call(OPERATOR_NEW, &args![0x44u32]).u32();
     let instance: Ptr = if memory != 0 {
         let not_started = quiet(e.global::<f32>(NOT_STARTED));
-        fn_0052a590(
-            e,
-            Ptr::new(memory),
-            strength,
-            not_started,
-            Ptr::NULL,
-            duration,
-            mode,
-            distance,
-            range,
-            rampup,
-            start,
-            rampdown,
-            down_start,
-            center,
-        )
-        .cast()
+        e.inline_helper()
+            .call(
+                0x0052_a590,
+                &args![
+                    memory,
+                    strength,
+                    not_started,
+                    0u32,
+                    duration,
+                    mode,
+                    distance,
+                    range,
+                    rampup,
+                    start,
+                    rampdown,
+                    down_start,
+                    center
+                ],
+            )
+            .ptr()
     } else {
         Ptr::NULL
     };
@@ -1211,7 +1220,7 @@ pub fn temp_ctor(
 /// the engine map): destroys the object and frees its 0x20 bytes when bit 0
 /// of `flags` is set.
 pub fn fn_0052a8f0(e: &mut Engine, this: Ptr<Temp>, flags: u32) -> Ptr<Temp> {
-    fn_0052a040(e, this);
+    e.call(0x0052_a040, &engine_core::args![this]);
     delete_if_requested(e, this.addr(), flags, 0x20);
     this
 }
@@ -1571,6 +1580,7 @@ mod tests {
 
     fn dtor_calls(this: u32) -> Vec<Call> {
         vec![
+            (0x0052_95c0, vec![this]),
             (NI_POINTER_ASSIGN, vec![this + 0x10, 0]),
             (NI_POINTER_DESTRUCT, vec![this + 0x10]),
             (NI_OBJECT_DESTRUCT, vec![this]),
@@ -1661,7 +1671,7 @@ mod tests {
         e.mem.set_u32(this + 0x10, 0x5555);
         record(&mut e);
         e.call(0x005295c0, &args![this]);
-        assert_eq!(recorded(&mut e), dtor_calls(this));
+        assert_eq!(recorded(&mut e), dtor_calls(this)[1..]);
         assert_eq!(e.mem.u32(this), BASE_VTABLE);
         assert_eq!(e.mem.u32(this + 0x10), 0);
     }
@@ -1704,8 +1714,9 @@ mod tests {
         record(&mut e);
         assert_eq!(e.call(0x00529660, &args![this, 1u32]).u32(), this);
         let log = recorded(&mut e);
-        assert_eq!(log.len(), 6);
-        assert_eq!(log[5], (OPERATOR_DELETE_SIZED, vec![this, 0x30]));
+        assert_eq!(log.len(), 8);
+        assert_eq!(log[0], (0x0052_9690, vec![this]));
+        assert_eq!(log[7], (OPERATOR_DELETE_SIZED, vec![this, 0x30]));
         record(&mut e);
         e.call(0x00529660, &args![this, 0u32]);
         assert!(calls_to(&recorded(&mut e), OPERATOR_DELETE_SIZED).is_empty());
@@ -2042,6 +2053,8 @@ mod tests {
         assert_eq!(
             recorded(&mut e),
             vec![
+                (0x0052_9ea0, vec![current]),
+                (0x0052_9ea0, vec![next]),
                 (NI_POINTER_ASSIGN_FROM, vec![this + 0x28, this + 0x10]),
                 (CLOCK_NOW, vec![]),
                 (NI_POINTER_ASSIGN, vec![this + 0x10, new_target]),
@@ -2148,6 +2161,18 @@ mod tests {
         assert_eq!(e.mem.u32(this + 0x2c), 2);
     }
 
+    fn temp_dtor_calls(this: u32, address: u32) -> Vec<Call> {
+        let mut calls = Vec::new();
+        if address != 0x0052_a040 {
+            if !matches!(address, 0x0052_a8f0 | 0x0052_a650) {
+                calls.push((0x0052_a650, vec![this]));
+            }
+            calls.push((0x0052_a040, vec![this]));
+        }
+        calls.extend(dtor_calls(this));
+        calls
+    }
+
     #[test]
     fn temp_family_destructors_free_their_own_sizes() {
         for (address, size) in [
@@ -2160,12 +2185,16 @@ mod tests {
             let this = e.mem.alloc(size);
             record(&mut e);
             assert_eq!(e.call(address, &args![this, 1u32]).u32(), this);
-            let mut expected = dtor_calls(this);
+            let mut expected = temp_dtor_calls(this, address);
             expected.push((OPERATOR_DELETE_SIZED, vec![this, size]));
             assert_eq!(recorded(&mut e), expected, "{address:08x}");
             record(&mut e);
             e.call(address, &args![this, 0u32]);
-            assert_eq!(recorded(&mut e), dtor_calls(this), "{address:08x}");
+            assert_eq!(
+                recorded(&mut e),
+                temp_dtor_calls(this, address),
+                "{address:08x}"
+            );
         }
     }
 
@@ -2176,7 +2205,11 @@ mod tests {
             let this = e.mem.alloc(0x20);
             record(&mut e);
             e.call(address, &args![this]);
-            assert_eq!(recorded(&mut e), dtor_calls(this), "{address:08x}");
+            assert_eq!(
+                recorded(&mut e),
+                temp_dtor_calls(this, address),
+                "{address:08x}"
+            );
         }
     }
 

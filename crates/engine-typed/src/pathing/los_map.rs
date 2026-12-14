@@ -50,13 +50,9 @@ const NI_T_MAP_VTABLE: u32 = 0x0106_cf68;
 /// The vtable of its base `NiTMapBase` (`0106cf88`).
 const NI_T_MAP_BASE_VTABLE: u32 = 0x0106_cf88;
 
-/// Callees.
-const TABLE_ALLOCATE: u32 = 0x00aa_1070;
 const MEMSET: u32 = 0x0040_3d30;
 const REMOVE_ALL: u32 = 0x0043_8af0;
-const FREE_TABLE: u32 = 0x00aa_10f0;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
-const CHILDREN_SET_SIZE: u32 = 0x0060_bef0;
 
 /// An `NiNode`'s children array (+0x9C).
 const CHILDREN: u32 = 0x9c;
@@ -70,7 +66,12 @@ pub fn construct_base(e: &mut Engine, this: Ptr, buckets: u32) -> Ptr {
     e.mem.set_u32(this.addr() + 4, buckets);
     e.mem.set_u32(this.addr() + 0xc, 0);
     let size = e.mem.u32(this.addr() + 4).wrapping_mul(4);
-    let table = e.call(TABLE_ALLOCATE, &args![size]).u32();
+    let table = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(size))
+    ))
+    .u32();
     e.mem.set_u32(this.addr() + 8, table);
     let size = e.mem.u32(this.addr() + 4).wrapping_mul(4);
     let table = e.mem.u32(this.addr() + 8);
@@ -114,7 +115,11 @@ pub fn ni_t_map_base_dtor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), NI_T_MAP_BASE_VTABLE);
     e.call(REMOVE_ALL, &args![this]);
     let table = e.mem.u32(this.addr() + 8);
-    e.call(FREE_TABLE, &args![table]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(table))
+    );
 }
 
 // Typed from 006e21e0
@@ -151,7 +156,15 @@ pub fn max_byte(_e: &mut Engine, a: i8, b: i8) -> i8 {
 // Typed from 006e1fe0
 /// Sizes an `NiNode`'s children array (+0x9C) for `count` (`0060bef0`).
 pub fn children_set_size(e: &mut Engine, this: Ptr, count: u32) {
-    e.call(CHILDREN_SET_SIZE, &args![this.byte_add(CHILDREN), count]);
+    typed_call!(
+        crate::scripts::FAMILY,
+        0x0060_bef0,
+        crate::scripts::quest::fn_0060bef0(
+            e,
+            crate::word_as(this.byte_add(CHILDREN)),
+            crate::word_as(count)
+        )
+    );
 }
 
 /// `PathingLOSMap::NavMeshes` (Xbox PDB), a `BSSimpleArray<NavMeshPtr,1024>`.
@@ -183,31 +196,20 @@ const TOTAL_TRIANGLE_COUNT: u32 = 0x0055_b980;
 /// `RET 8`): sets it.
 const TRIANGLE_SCORE: u32 = 0x006d_7ee0;
 const SET_TRIANGLE_SCORE: u32 = 0x006d_8970;
-/// The `BSSimpleArray<unsigned int,1024>` constructor (`00438660`) and its add (`007cb2e0`,
-/// engine map; folded, `RET 4`: the address of the value).
-const UINT_ARRAY_CONSTRUCT: u32 = 0x0043_8660;
-const UINT_ARRAY_ADD: u32 = 0x007c_b2e0;
 
 /// `00a5ecb0` (`thiscall`, `RET 4`): the `NiNode` constructor (child count).
 const NODE_CONSTRUCT: u32 = 0x00a5_ecb0;
-/// `004391c0` (`thiscall`): the constructor of the first property (0x1C bytes).
-const FIRST_PROPERTY_CONSTRUCT: u32 = 0x0043_91c0;
 /// `00633c90` (`thiscall`, `RET 4`): an `NiPointer` from a pointer; `0045cec0`: its destructor.
 const NI_POINTER_FROM: u32 = 0x0063_3c90;
 const NI_POINTER_RELEASE: u32 = 0x0045_cec0;
 /// The null `NiPointer` constructor (`0042fb00`) and its destructor (`0042fa40`).
 const NI_POINTER_CONSTRUCT: u32 = 0x0042_fb00;
 const NI_POINTER_DESTRUCT: u32 = 0x0042_fa40;
-/// `0049ed90` (`thiscall`, `RET 4`): set on the first property with 1.
-const FIRST_PROPERTY_SET: u32 = 0x0049_ed90;
 /// `NiMaterialProperty::NiMaterialProperty` (engine map), 0x4C bytes.
 const MATERIAL_PROPERTY_CONSTRUCT: u32 = 0x00a7_5650;
 /// `004bc450` (`thiscall`, `RET 4`): the material's colour from an `NiColor`.
 const MATERIAL_SET_COLOR: u32 = 0x004b_c450;
 /// `0068c9f0` (`thiscall`, `RET 4`): the material's alpha.
-const MATERIAL_SET_ALPHA: u32 = 0x0068_c9f0;
-/// `NiAVObject::AttachProperty` (engine map), `thiscall`, `RET 4`.
-const ATTACH_PROPERTY: u32 = 0x0043_9410;
 /// `00414430` (`thiscall`, `RET 0x10`): an `NiColorA` from four floats.
 const COLOR_A_CONSTRUCT: u32 = 0x0041_4430;
 /// `00401050` (`stdcall`, `RET 0x10`): the compiler's vector constructor iterator (array, element
@@ -525,13 +527,22 @@ fn geometry<R: Real>(e: &mut Engine, this: Ptr<LosMap>) -> u32 {
         crate::crt::ni_file::allocate(e, 0x1cu32)
     );
     let property = if block != 0 {
-        e.call(FIRST_PROPERTY_CONSTRUCT, &args![block]).u32()
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_91c0,
+            crate::cell_refs::operations::ni_alpha_property_construct(e, crate::word_as(block))
+        )
+        .addr()
     } else {
         0
     };
     e.call(NI_POINTER_FROM, &args![first, property]);
     let target = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, first));
-    e.call(FIRST_PROPERTY_SET, &args![target, 1u32]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0049_ed90,
+        crate::dispatch::forward::bgsautowater_forward(e, crate::word_as(target), 1u8)
+    );
     let block = typed_call!(
         crate::crt::FAMILY,
         0x00aa_13e0,
@@ -553,11 +564,35 @@ fn geometry<R: Real>(e: &mut Engine, this: Ptr<LosMap>) -> u32 {
     e.call(MATERIAL_SET_COLOR, &args![target, color]);
     let alpha = pushed_float(e, ALPHA);
     let target = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, material));
-    e.call(MATERIAL_SET_ALPHA, &args![target, alpha]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0068_c9f0,
+        crate::magic::lifecycle::bstempeffectsimpledecal_update_mark_changed(
+            e,
+            crate::word_as(target),
+            crate::word_as(alpha)
+        )
+    );
     let target = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, first));
-    e.call(ATTACH_PROPERTY, &args![node, target]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_9410,
+        crate::cell_refs::reference_lifecycle::ni_av_object_attach_property(
+            e,
+            crate::word_as(node),
+            crate::word_as(target)
+        )
+    );
     let target = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, material));
-    e.call(ATTACH_PROPERTY, &args![node, target]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_9410,
+        crate::cell_refs::reference_lifecycle::ni_av_object_attach_property(
+            e,
+            crate::word_as(node),
+            crate::word_as(target)
+        )
+    );
 
     // The highest and lowest scores (signed bytes; 0x7F is "no score").
     let mut highest = 0x81u8 as i8;
@@ -741,7 +776,11 @@ pub fn add_to_key_array(e: &mut Engine, this: Ptr, key: u32, value: u32) {
         if !e.call(MAP_GET_AT, &args![this, key, array]).bool() {
             let block = e.call(ALLOCATE, &args![0x10u32]).u32();
             let made = if block != 0 {
-                e.call(UINT_ARRAY_CONSTRUCT, &args![block]).u32()
+                typed_call!(
+                    crate::extra_data::FAMILY,
+                    0x0043_8660,
+                    crate::extra_data::object_templates::fn_00438660(e, crate::word_as(block))
+                )
             } else {
                 0
             };
@@ -752,6 +791,14 @@ pub fn add_to_key_array(e: &mut Engine, this: Ptr, key: u32, value: u32) {
     });
     e.with_stack(4, |e, argument| {
         e.mem.set_u32(argument.addr(), value);
-        e.call(UINT_ARRAY_ADD, &args![array, argument]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x007c_b2e0,
+            crate::ai::components::hitdata_update_array_reserve_slot(
+                e,
+                crate::word_as(array),
+                crate::word_as(argument)
+            )
+        );
     });
 }

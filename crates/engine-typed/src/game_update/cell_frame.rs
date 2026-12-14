@@ -22,8 +22,8 @@
 //! multiplier times them (an x87 product stored as a float).
 
 use super::{
-    form_type, frame, node_is_end, node_item, node_next, readers, ref_3d, CELL_LOADED_DATA,
-    CELL_STATE, FAMILY, REFERENCE_EXTRA_LIST,
+    form_type, frame, node_is_end, node_item, node_next, readers, ref_3d, CELL_LOADED_DATA, FAMILY,
+    REFERENCE_EXTRA_LIST,
 };
 use crate::{
     ai, animation, cell_refs, dispatch, draw, extra_data, forms, multibound, pathing, scene,
@@ -48,11 +48,6 @@ const CELL_FADING_LOW: u32 = 0xcf;
 const CELL_HIGH_DETAIL: u32 = 0xd0;
 const CELL_UPDATE_TERRAIN: u32 = 0xd2;
 const CELL_INTERIOR_DATA: u32 = 0x28;
-/// The cell's node, child 4 of its 3D (`005497a0`): by address.
-const CELL_CHILD_4: u32 = 0x0054_97a0;
-/// The exterior world's pointer (`TESObjectCELL::spExteriorWorld`, read through `00559450` by
-/// `00451010`).
-const EXTERIOR_WORLD: u32 = 0x011c_a0d8;
 /// The slots the update calls: the water's 0xc4, a node's `Update(data, 0)` 0xa8, a form's
 /// emittance colour 0xc0.
 const SLOT_WATER: u32 = 0xc4;
@@ -114,7 +109,6 @@ const SKY_SCALE_SETTING: u32 = 0x011c_cccc;
 /// (`00404eb0` / `00404ee0`, the header's name and line).
 const SKY_SINGLETON: u32 = 0x011c_cb78;
 const SKY_SIZE: u32 = 0x138;
-const SKY_CONSTRUCT: u32 = 0x0063_9d40;
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const SCOPE_ENTER: u32 = 0x0040_4eb0;
 const SCOPE_LEAVE: u32 = 0x0040_4ee0;
@@ -134,7 +128,6 @@ const PENDING_LIST_ADD: u32 = 0x0063_1540;
 /// (`011df1c4`); the queueing of a task (`0087d160`, by address) and the second task's tag.
 const QUEUE_ENABLED: u32 = 0x011d_f1b8;
 const QUEUE: u32 = 0x011d_f1c4;
-const QUEUE_IF_ACTIVE: u32 = 0x0087_d160;
 const TASK_FRAME: u32 = 0x20;
 const TASK_SECOND: u32 = 6;
 /// A light's colour (+0xd4, three floats) and its revision (+0xa8).
@@ -341,7 +334,12 @@ pub fn cell_update_3d(e: &mut Engine, cell: u32, time: f32, large_only: u8) {
         0x008c_7aa0,
         ai::actor_update::thread_is_special(e)
     ));
-    let child = e.call(CELL_CHILD_4, &args![cell]).u32();
+    let child = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0054_97a0,
+        crate::cell_refs::components::tesobjectcell_query_argument(e, crate::word_as(cell))
+    )
+    .addr();
     if child != 0 && large_only == 0 {
         update_and_queue(e, child, time, update_flag, false);
     }
@@ -353,7 +351,7 @@ pub fn cell_update_3d(e: &mut Engine, cell: u32, time: f32, large_only: u8) {
     }
     if e.mem.u8(cell.wrapping_add(CELL_UPDATE_TERRAIN)) != 0
         && world_space_of(e, cell) != 0
-        && e.mem.u8(cell.wrapping_add(CELL_STATE)) == 6
+        && crate::cell_refs::cell_state(e, cell) == 6
     {
         show_high_detail(e, cell);
         if world_space_of(e, cell) != 0 {
@@ -503,9 +501,9 @@ pub fn cell_start_fade_in(e: &mut Engine, cell: u32) {
 }
 
 // Typed from 00557d10
-/// Whether the cell's load state (+0x26, `00450fd0` in place) is not 0.
+/// Whether the cell's load state (+0x26, `00450fd0`) is not 0.
 pub fn cell_state_set(e: &mut Engine, cell: u32) -> bool {
-    e.mem.u8(cell.wrapping_add(CELL_STATE)) != 0
+    crate::cell_refs::cell_state(e, cell) != 0
 }
 
 // Typed from 00586170
@@ -549,7 +547,11 @@ pub fn cell_havok_world(e: &mut Engine, cell: u32) -> u32 {
             extra_data::cell_data::havok_world(e, cell.wrapping_add(CELL_INTERIOR_DATA))
         )
     } else {
-        e.mem.u32(EXTERIOR_WORLD)
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_1010,
+            crate::cell_refs::methods::tes_read_global_exterior_world(e)
+        )
     }
 }
 
@@ -620,7 +622,15 @@ pub fn queue_second(e: &mut Engine, queue: u32, node: u32) {
             0x0040_f6e0,
             dispatch::refs::add_reference(e, Ptr::new(node))
         );
-        e.call(QUEUE_IF_ACTIVE, &args![queue, task]);
+        typed_call!(
+            crate::task_queue::FAMILY,
+            0x0087_d160,
+            crate::task_queue::interface::queue_if_active(
+                e,
+                crate::word_as(queue),
+                crate::word_as(task)
+            )
+        );
     });
 }
 
@@ -679,7 +689,12 @@ pub fn sky_instance(e: &mut Engine) -> u32 {
             let sky = if memory == 0 {
                 0
             } else {
-                e.call(SKY_CONSTRUCT, &args![memory]).u32()
+                typed_call!(
+                    crate::sky::FAMILY,
+                    0x0063_9d40,
+                    crate::sky::run_00639ce0::sky_construct(e, crate::word_as(memory))
+                )
+                .addr()
             };
             e.mem.set_u32(SKY_SINGLETON, sky);
             e.call(SCOPE_LEAVE, &args![scope]);
@@ -715,20 +730,8 @@ const KIND_ANIMATED_FIRST: u32 = 0x2a;
 const KIND_ANIMATED_LAST: u32 = 0x2b;
 const KIND_WEAPON: u32 = 0x15;
 const KIND_DOOR: u32 = 0x1c;
-/// The sequence's callees by address: the sounds (`004eef00(sequence, reference)`, the animation
-/// family's to come), the door's open and close (`0047ac70(reference, sequence)`), the name read
-/// (`0043b1b0`), the name compare (`00404dc0`), the animation's start (`005659f0`) and update
-/// (`00491180(animation, reference, time, -1)`), the VATS multiplier (`009c8d60`), the 3D's Havok
-/// steps (`00c6a270`, `00c6a350`) and the queued motion change (`0087b1e0`).
-const SEQUENCE_SOUNDS: u32 = 0x004e_ef00;
 const DOOR_OPEN_CLOSE: u32 = 0x0047_ac70;
-const NAME_READ: u32 = 0x0043_b1b0;
 const NAME_COMPARE: u32 = 0x0040_4dc0;
-const ANIMATION_UPDATE: u32 = 0x0049_1180;
-const TARGET_UPDATE_MULT: u32 = 0x009c_8d60;
-const HAVOK_ACTIVATE: u32 = 0x00c6_a270;
-const HAVOK_SET_MOTION: u32 = 0x00c6_a350;
-const QUEUE_MOTION_CHANGE: u32 = 0x0087_b1e0;
 /// The name "Unequip" (the pointer at `01197b5c`), the VATS object (its mode at +8, `0044ddc0`) and
 /// the reference VATS targets (`011f21cc`), the update's -1.0 (`01012054`).
 const NAME_UNEQUIP: u32 = 0x0119_7b5c;
@@ -747,7 +750,11 @@ fn sequence_name(e: &mut Engine, sequence: u32) -> u32 {
         0x0041_3f40,
         extra_data::records::plane_center(e, sequence)
     );
-    e.call(NAME_READ, &args![name]).u32()
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0043_b1b0,
+        crate::dispatch::forward::modelloader_forward(e, crate::word_as(name))
+    )
 }
 
 // Typed from 00567050
@@ -819,14 +826,25 @@ pub fn reference_animation_step(e: &mut Engine, reference: u32) {
     let seconds = x87_load32(e.mem.u32(FRAME_TIMER + FRAME_SECONDS));
     let time =
         if e.mem.u32(VATS + VATS_MODE) == VATS_PLAYBACK && reference == e.mem.u32(VATS_TARGET) {
-            let scale = e.call(TARGET_UPDATE_MULT, &args![VATS]).f64();
+            let scale = f64::from(engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x009c_8d60,
+                crate::ai::actor_state::vats_get_target_update_mult(e, crate::word_as(VATS))
+            ));
             x87_store32(x87_mul(scale, seconds))
         } else {
             x87_store32(seconds)
         };
-    e.call(
-        ANIMATION_UPDATE,
-        &args![animation, reference, time, minus_one],
+    typed_call!(
+        crate::animation::FAMILY,
+        0x0049_1180,
+        crate::animation::anim_object::update(
+            e,
+            crate::word_as(animation),
+            crate::word_as(reference),
+            crate::word_as(time),
+            crate::word_as(minus_one)
+        )
     );
 }
 
@@ -859,7 +877,15 @@ fn finish_sequences(e: &mut Engine, reference: u32, controller: u32) {
                 ai::actor_frame::generic_location(e, Ptr::new(sequence))
             ) != 0
         {
-            if e.call(SEQUENCE_SOUNDS, &args![sequence, reference]).bool() {
+            if typed_call!(
+                crate::animation::FAMILY,
+                0x004e_ef00,
+                crate::animation::play_sounds::play_sounds(
+                    e,
+                    crate::word_as(sequence),
+                    crate::word_as(reference)
+                )
+            ) {
                 typed_call!(
                     FAMILY,
                     0x0056_72c0,
@@ -909,7 +935,17 @@ pub fn reference_end_sequence(e: &mut Engine, reference: u32, sequence: u32) {
         return;
     }
     let node = ref_3d(e, reference);
-    e.call(HAVOK_ACTIVATE, &args![node, 1u32, 1u32, 1u32]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c6_a270,
+        crate::havok::display_streams::bhk_world_activate(
+            e,
+            crate::word_as(node),
+            crate::word_as(1u32),
+            crate::word_as(1u32),
+            crate::word_as(1u32)
+        )
+    );
     if typed_call!(
         ai::FAMILY,
         0x008c_7aa0,
@@ -917,11 +953,31 @@ pub fn reference_end_sequence(e: &mut Engine, reference: u32, sequence: u32) {
     ) {
         let node = ref_3d(e, reference);
         let manager = typed_call!(ai::FAMILY, 0x0045_37b0, ai::actor_update::current_object(e));
-        e.call(QUEUE_MOTION_CHANGE, &args![manager, node, 1u32]);
+        typed_call!(
+            crate::task_queue::FAMILY,
+            0x0087_b1e0,
+            crate::task_queue::interface::task_queue_interface_queue_havok_motion_change(
+                e,
+                crate::word_as(manager),
+                crate::word_as(node),
+                1u32
+            )
+        );
     } else {
         typed_call!(FAMILY, 0x0045_43c0, cell_havok_world(e, cell));
         let node = ref_3d(e, reference);
-        e.call(HAVOK_SET_MOTION, &args![node, 1u32, 1u32, 0u32, 1u32]);
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00c6_a350,
+            crate::havok::display_streams::bhk_world_set_motion(
+                e,
+                crate::word_as(node),
+                crate::word_as(1u32),
+                crate::word_as(1u32),
+                crate::word_as(0u32),
+                crate::word_as(1u32)
+            )
+        );
     }
     e.vcall(reference, SLOT_MARK_CHANGED, &args![4u32]);
 }
@@ -961,7 +1017,8 @@ pub fn flags_set(e: &mut Engine, object: u32, set: u8, mask: u16) {
 }
 
 // Typed from 00495d20
-/// `NiControllerManager::GetSequenceAt`: the sequence array's (+0x34) element `index`, read through.
+/// `NiControllerManager::GetSequenceAt`: the sequence array's (+0x34) element `index`, read
+/// through (`00877a30` the element's address, then `00559450` the word there).
 pub fn manager_sequence_at(e: &mut Engine, manager: u32, index: u32) -> u32 {
     let array = manager.wrapping_add(MANAGER_SEQUENCES);
     let element = typed_call!(
@@ -969,7 +1026,7 @@ pub fn manager_sequence_at(e: &mut Engine, manager: u32, index: u32) -> u32 {
         0x0087_7a30,
         leaf::array_element(e, array, index)
     );
-    e.mem.u32(element)
+    typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, element))
 }
 
 // Typed from 00578a30

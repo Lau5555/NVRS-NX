@@ -52,16 +52,9 @@ const MATRIX_DIRTY: u32 = 0x1c;
 /// The class's vtable, and its size in the allocator's calls.
 const VTABLE: u32 = 0x0109_8184;
 const OBJECT_SIZE: u32 = 0x50;
-/// The `NiNew`-style allocation and the matching frees (`cdecl`), and the `char` allocation the
-/// control-ID string uses.
-const NI_FREE: u32 = 0x00aa_10f0;
-const NI_ALLOCATE_CHARS: u32 = 0x00aa_1070;
 /// The memory manager and its allocate (`thiscall`, size).
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_MANAGER_ALLOCATE: u32 = 0x00aa_3e40;
-/// The `NiTextureTransform` constructor (`thiscall`, `RET 0x14`: translate pointer, rotation
-/// float, scale pointer, centre pointer, method).
-const TEXTURE_TRANSFORM_CONSTRUCTOR: u32 = 0x00a8_8eb0;
 /// The float a new transform's centre gets in both coordinates.
 const TRANSFORM_CENTRE: u32 = 0x0101_6248;
 /// The float stored as the scaled time while flag bit 5 is set.
@@ -69,8 +62,6 @@ const DISABLED_TIME: u32 = 0x0109_6324;
 /// `InterlockedDecrement` (import slot).
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 /// The base constructor and member copy, `NiTimeController::SetTarget` and its destructor body.
-const BASE_CONSTRUCTOR: u32 = 0x00a5_7640;
-const BASE_COPY_MEMBERS: u32 = 0x00a5_7620;
 const SET_TARGET: u32 = 0x00a6_d450;
 const TIME_CONTROLLER_DESTRUCT: u32 = 0x00a6_d290;
 /// `NiSprintf` (`cdecl`: buffer, size, format, ...).
@@ -209,7 +200,12 @@ pub fn get_ctlr_id(e: &mut Engine, this: Ptr) -> u32 {
     if id != 0 {
         return id;
     }
-    let buffer = e.call(NI_ALLOCATE_CHARS, &args![0x32u32]).u32();
+    let buffer = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(0x32u32))
+    ))
+    .u32();
     e.mem.set_u32(at.wrapping_add(CTRL_ID), buffer);
     let member = e.mem.u32(at.wrapping_add(MEMBER));
     if let Some(&format) = CTLR_ID_FORMATS.get(member as usize) {
@@ -349,18 +345,20 @@ pub fn update(e: &mut Engine, this: Ptr, update_data: u32) {
                         e.mem.set_u32(points.wrapping_add(offset), word);
                         offset = offset.wrapping_add(4);
                     }
-                    e.call(
-                        TEXTURE_TRANSFORM_CONSTRUCTOR,
-                        &args![
-                            block,
-                            points,
-                            zero,
-                            points.wrapping_add(8),
-                            points.wrapping_add(0x10),
+                    typed_call!(
+                        crate::geometry::FAMILY,
+                        0x00a8_8eb0,
+                        crate::geometry::nimain_transform::transform_construct(
+                            e,
+                            crate::word_as(block),
+                            crate::word_as(points),
+                            crate::word_as(zero),
+                            crate::word_as(points.wrapping_add(8)),
+                            crate::word_as(points.wrapping_add(0x10)),
                             2u32
-                        ],
+                        )
                     )
-                    .u32()
+                    .addr()
                 })
             };
             let map = e.mem.u32(at.wrapping_add(MAP));
@@ -447,7 +445,11 @@ pub fn get_target_float_value(e: &mut Engine, this: Ptr, value: Ptr) {
 /// the index and flag 1, frees the ID, and fills a missing map from the target.
 pub fn construct(e: &mut Engine, this: Ptr, target: u32, map: u32, member: u32) -> Ptr {
     let at = this.addr();
-    e.call(BASE_CONSTRUCTOR, &args![this]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a5_7640,
+        crate::dispatch::lifecycle::ni_float_interp_controller_construct(e, crate::word_as(this))
+    );
     e.mem.set_u32(at.wrapping_add(MEMBER), member);
     e.mem.set_u32(at, VTABLE);
     e.mem.set_u32(at.wrapping_add(CTRL_ID), 0);
@@ -461,7 +463,11 @@ pub fn construct(e: &mut Engine, this: Ptr, target: u32, map: u32, member: u32) 
     e.mem.set_u32(at.wrapping_add(MAP), map);
     if map == 0 {
         let id = e.mem.u32(at.wrapping_add(CTRL_ID));
-        e.call(NI_FREE, &args![id]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_10f0,
+            crate::dispatch::object_callbacks::release(e, crate::word_as(id))
+        );
         e.mem.set_u32(at.wrapping_add(CTRL_ID), 0);
         return this;
     }
@@ -477,7 +483,11 @@ pub fn construct(e: &mut Engine, this: Ptr, target: u32, map: u32, member: u32) 
             e.mem.set_u8(at.wrapping_add(SHADER_MAP), 0);
             e.mem.set_u32(at.wrapping_add(MAP_INDEX), index);
             let id = e.mem.u32(at.wrapping_add(CTRL_ID));
-            e.call(NI_FREE, &args![id]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00aa_10f0,
+                crate::dispatch::object_callbacks::release(e, crate::word_as(id))
+            );
             e.mem.set_u32(at.wrapping_add(CTRL_ID), 0);
             typed_call!(FAMILY, 0x00a4_6420, set_internal_map(e, this));
             return this;
@@ -511,7 +521,11 @@ pub fn construct(e: &mut Engine, this: Ptr, target: u32, map: u32, member: u32) 
     e.mem.set_u8(at.wrapping_add(SHADER_MAP), 1);
     e.mem.set_u32(at.wrapping_add(MAP_INDEX), index);
     let id = e.mem.u32(at.wrapping_add(CTRL_ID));
-    e.call(NI_FREE, &args![id]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(id))
+    );
     e.mem.set_u32(at.wrapping_add(CTRL_ID), 0);
     // The inlined SetInternalMap: the map is non-null here, so its body never runs; translated
     // as the exe has it.
@@ -547,7 +561,11 @@ pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr 
     let at = this.addr();
     e.mem.set_u32(at, VTABLE);
     let id = e.mem.u32(at.wrapping_add(CTRL_ID));
-    e.call(NI_FREE, &args![id]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(id))
+    );
     e.mem.set_u32(at.wrapping_add(CTRL_ID), 0);
     let interpolator = e.mem.u32(at.wrapping_add(INTERPOLATOR));
     if interpolator != 0
@@ -585,7 +603,16 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning: u32) -> Ptr {
     } else {
         typed_call!(FAMILY, 0x00a4_6740, construct(e, Ptr::new(block), 0, 0, 0))
     };
-    e.call(BASE_COPY_MEMBERS, &args![this, clone, cloning]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a5_7620,
+        crate::dispatch::forward::forward_28(
+            e,
+            crate::word_as(this),
+            crate::word_as(clone),
+            crate::word_as(cloning)
+        )
+    );
     let last = e.mem.u32(at.wrapping_add(LAST_INDEX));
     e.mem.set_u32(clone.addr().wrapping_add(LAST_INDEX), last);
     let shader = e.mem.u8(at.wrapping_add(SHADER_MAP));

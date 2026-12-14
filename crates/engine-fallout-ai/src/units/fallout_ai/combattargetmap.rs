@@ -59,7 +59,7 @@ const OPERATOR_DELETE: u32 = 0x0040_1030;
 /// body (`009a3ef0`), then `operator delete` when bit 0 of `flags` is set.
 /// Returns `this`.
 pub fn combat_target_map_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_009a3ef0(e, this);
+    e.call(0x009a_3ef0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -93,7 +93,7 @@ pub fn fn_009a3ef0(e: &mut Engine, this: Ptr) {
         }
     });
     e.call(MAP_REMOVE_ALL, &args![this]);
-    fn_009a4420(e, this);
+    e.call(0x009a_4420, &engine_core::args![this]);
 }
 
 // Translated from 009a4290 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -101,7 +101,7 @@ pub fn fn_009a3ef0(e: &mut Engine, this: Ptr) {
 /// `0108e258`): the `NiTMapBase` part ([`fn_009a43b0`]), then the vtable.
 /// Returns `this`.
 pub fn fn_009a4290(e: &mut Engine, this: Ptr, hash_size: u32) -> Ptr {
-    fn_009a43b0(e, this, hash_size);
+    e.call(0x009a_43b0, &engine_core::args![this, hash_size]);
     e.mem.set_u32(this.addr(), NI_TMAP_VTABLE);
     this
 }
@@ -184,7 +184,7 @@ pub fn fn_009a3db0(e: &mut Engine, this: Ptr) {
 /// The `CombatTargetData` scalar deleting destructor (`thiscall`, `RET 4`): `009a3db0`, then
 /// `operator delete` when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_009a3fb0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_009a3db0(e, this);
+    e.call(0x009a_3db0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -219,7 +219,8 @@ pub fn combat_target_map_add_target_attacker(
         if !e.call(MAP_LOOKUP, &args![this, target, found]).bool() {
             let block = e.call(OPERATOR_NEW, &args![0x14u32]).u32();
             let data = if block != 0 {
-                fn_009a40c0(e, Ptr::new(block)).addr()
+                e.call(0x009a_40c0, &engine_core::args![Ptr::<()>::new(block)])
+                    .u32()
             } else {
                 0
             };
@@ -237,7 +238,7 @@ pub fn combat_target_map_add_target_attacker(
 /// The `CombatTargetData` constructor (`thiscall`): the attackers array (`009a42f0` with 5,
 /// 0) and an empty debug geometry pointer (`00633c90` with 0). Returns `this`.
 pub fn fn_009a40c0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_009a42f0(e, this, 5, 0);
+    e.call(0x009a_42f0, &engine_core::args![this, 5u32, 0u32]);
     e.call(0x0063_3c90, &args![this.addr() + 0x10, 0u32]);
     this
 }
@@ -266,7 +267,7 @@ pub fn fn_009a4120(e: &mut Engine, this: Ptr, target: u32, attacker: u32) {
                 if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, data)) == 1 {
                     let data = e.mem.u32(found.addr());
                     if data != 0 {
-                        fn_009a3fb0(e, Ptr::new(data), 1);
+                        e.call(0x009a_3fb0, &engine_core::args![Ptr::<()>::new(data), 1u32]);
                     }
                     e.call(MAP_REMOVE_AT, &args![this, target]);
                 } else {
@@ -292,7 +293,7 @@ pub fn fn_009a41e0(e: &mut Engine, this: Ptr, target: u32) {
         e.call(MAP_REMOVE_AT, &args![this, target]);
         let data = e.mem.u32(found.addr());
         if data != 0 {
-            fn_009a3fb0(e, Ptr::new(data), 1);
+            e.call(0x009a_3fb0, &engine_core::args![Ptr::<()>::new(data), 1u32]);
         }
     });
 }
@@ -306,7 +307,7 @@ pub fn ni_tmap_actor_combat_target_data_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_009a4420(e, this);
+    e.call(0x009a_4420, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }

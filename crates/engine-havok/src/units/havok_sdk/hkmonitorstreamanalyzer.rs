@@ -808,7 +808,7 @@ pub fn fn_00e0ce00(e: &mut Engine, this: Ptr, out: Ptr, begin: u32, end: u32, fr
         .u32(frames)
         .wrapping_add(e.mem.u32(frames + 4).wrapping_mul(0x24));
     if slot != 0 {
-        hk_monitor_stream_frame_info_hk_monitor_stream_frame_info(e, Ptr::new(slot));
+        e.call(0x00e0_c320, &engine_core::args![Ptr::<()>::new(slot)]);
     }
     let count = e.mem.u32(frames + 4);
     let slot = e.mem.u32(frames).wrapping_add(count.wrapping_mul(0x24));
@@ -848,7 +848,9 @@ fn allocate_node(e: &mut Engine, parent: u32, name: u32, kind: u32) -> u32 {
     if block == 0 {
         return 0;
     }
-    fn_00e0d000(e, Ptr::new(block), Ptr::new(parent), name, kind).addr()
+    e.inline_helper()
+        .call(0x00e0_d000, &args![block, parent, name, kind])
+        .u32()
 }
 
 // Translated from 00e0d000 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1001,8 +1003,14 @@ pub fn fn_00e0d180(
 /// dest_index, scale)` (scales one value of a tree), then `00e0d180(a, b, dest_index,
 /// source_index, scale)` (merges `b`'s children into it); the scale goes through the x87 each time.
 pub fn fn_00e0d280(e: &mut Engine, a: Ptr, b: u32, dest_index: i32, source_index: u32, scale: f32) {
-    fn_00e0c700(e, a, dest_index as u32, x87_quiet(scale));
-    fn_00e0d180(e, a.addr(), b, dest_index, source_index, x87_quiet(scale));
+    e.call(
+        0x00e0_c700,
+        &engine_core::args![a, dest_index as u32, x87_quiet(scale)],
+    );
+    e.call(
+        0x00e0_d180,
+        &engine_core::args![a.addr(), b, dest_index, source_index, x87_quiet(scale)],
+    );
 }
 
 // Translated from 00e0d880 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1356,7 +1364,9 @@ pub fn hk_monitor_stream_analyzer_make_statistics_tree_for_multiple_frames(
     let root = if block == 0 {
         0
     } else {
-        fn_00e0d000(e, Ptr::new(block), Ptr::new(0), 0x0106_3cbc, 1).addr()
+        e.inline_helper()
+            .call(0x00e0_d000, &args![block, 0u32, 0x0106_3cbc, 1])
+            .u32()
     };
     let frames = e.mem.u32(this).wrapping_add(frame.wrapping_mul(12));
     let records = e.mem.u32(frames + 4);
@@ -1516,7 +1526,7 @@ pub fn fn_00e0f710(e: &mut Engine, this: Ptr, a: u32, b: u32) {
     e.mem.set_u32(array + 0x18, a);
     e.mem.set_u32(array + 4, wanted);
     e.mem.set_u32(array + 0x1c, b);
-    fn_00e0ccf0(e, this);
+    e.inline_helper().call(0x00e0_ccf0, &args![this]);
 }
 
 // Translated from 00e10630 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1857,7 +1867,9 @@ fn append_named_node(e: &mut Engine, array: u32, name: u32) -> u32 {
     if element == 0 {
         0
     } else {
-        fn_00e0d000(e, Ptr::new(element), Ptr::new(0), name, 0).addr()
+        e.inline_helper()
+            .call(0x00e0_d000, &args![element, 0u32, name, 0])
+            .u32()
     }
 }
 
@@ -1881,7 +1893,8 @@ pub fn hk_build_size_per_name(e: &mut Engine, node: Ptr, map: u32) {
         let block = e.vcall(allocator, 4, &args![0x70u32]).u32();
         entry = 0;
         if block != 0 {
-            fn_00e0d000(e, Ptr::new(block), Ptr::new(0), 0, 0);
+            e.inline_helper()
+                .call(0x00e0_d000, &args![block, 0u32, 0, 0]);
             for (offset, value) in [
                 (0x58u32, 0u32),
                 (0x5c, 0),
@@ -2019,7 +2032,8 @@ pub fn print_statistics_by_type(e: &mut Engine, stream: u32, node: Ptr, threshol
                     for (list, count) in [(0x58u32, 0x5cu32), (0x64, 0x68)] {
                         if list == 0x64 {
                             let total = x87_quiet(f32::from_bits(e.mem.u32(top_slot)));
-                            print_single_node_values(e, stream, total, Ptr::new(entry));
+                            e.inline_helper()
+                                .call(0x00e0_bfe0, &args![stream, total, entry]);
                         }
                         let mut position = 0u32;
                         let mut offset = 0u32;
@@ -2027,7 +2041,8 @@ pub fn print_statistics_by_type(e: &mut Engine, stream: u32, node: Ptr, threshol
                             loop {
                                 e.call(PRINTF, &args![stream, 0x010e_aa5cu32]);
                                 let nodes = e.mem.u32(entry + list).wrapping_add(offset);
-                                print_single_node_values(e, stream, 0.0, Ptr::new(nodes));
+                                e.inline_helper()
+                                    .call(0x00e0_bfe0, &args![stream, 0.0f32, nodes]);
                                 position += 1;
                                 offset = offset.wrapping_add(NODE_SIZE);
                                 if (position as i32) >= e.mem.i32(entry + count) {
@@ -2963,7 +2978,8 @@ pub fn hk_monitor_stream_analyzer_write_statistics_details_to_tga(
         let image = e.mem.u32(image_slot);
         if image != 0 {
             let (width, height) = (e.mem.u32(layout + 0x14), e.mem.u32(height_slot));
-            save_to_tga(e, image, stream, width, height);
+            e.inline_helper()
+                .call(0x00e0_c150, &args![image, stream, width, height]);
             let allocator = heap_allocator(e);
             e.call(EASY_FREE, &args![allocator, image]);
         }
@@ -3070,7 +3086,9 @@ pub fn hk_monitor_stream_analyzer_make_statistics_tree_for_single_frame(
         let root = if block == 0 {
             0
         } else {
-            fn_00e0d000(e, Ptr::new(block), Ptr::new(0), first_word, 1).addr()
+            e.inline_helper()
+                .call(0x00e0_d000, &args![block, 0u32, first_word, 1])
+                .u32()
         };
         let mut node = root;
         e.mem.set_u32(stack_b, buffer_b);
@@ -3296,7 +3314,8 @@ pub fn hk_monitor_stream_analyzer_write_statistics_details(
         let first_tree = e.mem.u32(e.mem.u32(trees));
         let root_children = first_tree + CHILDREN;
         e.mem.set_u32(root_slot, root_children);
-        fn_00e0d000(e, Ptr::new(node), Ptr::new(0), ROOT_NAME, 1);
+        e.inline_helper()
+            .call(0x00e0_d000, &args![node, 0u32, ROOT_NAME, 1]);
         let frames = e.mem.u32(root_children + 4);
         e.mem.set_u32(scratch, frames);
         let inverse = x87_store32(x87_div(1.0, f64::from(frames as i32)));
@@ -3481,8 +3500,9 @@ pub fn hk_monitor_stream_analyzer_write_statistics_details(
                                 let created = if block == 0 {
                                     0
                                 } else {
-                                    fn_00e0d000(e, Ptr::new(block), Ptr::new(0), COMBINED_NAME, 1)
-                                        .addr()
+                                    e.inline_helper()
+                                        .call(0x00e0_d000, &args![block, 0u32, COMBINED_NAME, 1])
+                                        .u32()
                                 };
                                 let slots = e.mem.u32(local);
                                 e.mem
@@ -3519,7 +3539,16 @@ pub fn hk_monitor_stream_analyzer_write_statistics_details(
                                 let slots = e.mem.u32(local);
                                 let first = e.mem.u32(slots);
                                 let next = e.mem.u32(slots.wrapping_add(other.wrapping_mul(4)));
-                                fn_00e0d280(e, Ptr::new(first), next, other as i32, 0, 0.0);
+                                e.call(
+                                    0x00e0_d280,
+                                    &engine_core::args![
+                                        Ptr::<()>::new(first),
+                                        next,
+                                        other as i32,
+                                        0u32,
+                                        0.0f32
+                                    ],
+                                );
                                 other += 1;
                                 if (other as i32) >= e.mem.i32(local + 4) {
                                     break;
@@ -3593,7 +3622,8 @@ pub fn hk_monitor_stream_analyzer_write_statistics_details(
                                     .mem
                                     .u32(e.mem.u32(trees).wrapping_add(thread.wrapping_mul(4)));
                                 if (frame_index as i32) < e.mem.i32(tree + CHILDREN + 4) {
-                                    fn_00e0d000(e, Ptr::new(node), Ptr::new(0), ROOT_NAME, 1);
+                                    e.inline_helper()
+                                        .call(0x00e0_d000, &args![node, 0u32, ROOT_NAME, 1]);
                                     let source = e.mem.u32(
                                         e.mem
                                             .u32(tree + CHILDREN)

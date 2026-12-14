@@ -260,10 +260,10 @@ pub fn shutdown(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
     let _attacker = e.call(GET_ATTACKER, &args![this]).u32();
     e.call(CLEAR_LOOK_AT_TARGET, &args![this]);
     let controller = controller_of(e, this);
-    fn_009d0a10(e, controller, 0);
-    stop_firing(e, this);
+    e.call(0x009d_0a10, &engine_core::args![controller, 0u8]);
+    e.call(0x009d_1c30, &engine_core::args![this]);
     let controller = controller_of(e, this);
-    fn_009d09f0(e, controller, 0xff);
+    e.call(0x009d_09f0, &engine_core::args![controller, 0xffu8]);
 }
 
 // Translated from 009d09f0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -361,7 +361,9 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
         let automatic = e.call(WEAPON_TEST_524B40, &args![weapon]).u8();
         let bursts = automatic != 0 || e.call(WEAPON_TEST_645C80, &args![weapon]).bool();
         let mut too_close = false;
-        calculate_targeted_point(e, this, Ptr::new(targeted), 0);
+        e.inline_helper()
+            .call(0x009d_1c90, &args![this, Ptr::<()>::new(targeted), 0u32])
+            .ptr::<()>();
         let object = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, attacker));
         let mut can_fire = e.vcall(object, SLOT_TEST_3F8, &args![]).bool()
             || e.call(ACTOR_IS_ATTACKING, &args![attacker]).bool();
@@ -370,7 +372,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
             can_fire = false;
         }
         if e.get(this, CombatProcedureAttackRanged::eState) != 0 && !can_fire {
-            stop_firing(e, this);
+            e.call(0x009d_1c30, &engine_core::args![this]);
             e.set(this, CombatProcedureAttackRanged::eState, 0);
         }
         if can_fire {
@@ -416,7 +418,9 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
                 1 => {
                     if bursts {
                         if !e.call(TIMER_RUNNING, &args![t + FIRING_TIMER]).bool() {
-                            let stamp = fn_009d1b70(e, combat_state, ebp - 0xfc);
+                            let stamp = e
+                                .call(0x009d_1b70, &engine_core::args![combat_state, ebp - 0xfc])
+                                .u32();
                             let last = e.call(TIMESTAMP_TIME, &args![stamp]).f64();
                             let never = -x87_load32(e.global::<u32>(LARGEST_FLOAT));
                             // FUCOMPP; TEST AH,0x44; JNP: only when the time
@@ -465,7 +469,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
                         if e.call(TIMER_RUNNING, &args![t + FIRING_TIMER]).bool()
                             && e.call(TIMER_EXPIRED, &args![t + FIRING_TIMER]).bool()
                         {
-                            stop_firing(e, this);
+                            e.call(0x009d_1c30, &engine_core::args![this]);
                             let cooldown =
                                 setting_bits(e, SETTING_AUTOMATIC_WEAPON_BURST_COOLDOWN_TIME);
                             e.call(
@@ -478,14 +482,14 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
                 }
                 2 => {
                     if e.call(TIMER_EXPIRED, &args![t + COOLDOWN_TIMER]).bool() {
-                        fn_009d1b90(e, combat_state);
-                        fn_009d1bc0(e, this, automatic);
+                        e.inline_helper().call(0x009d_1b90, &args![combat_state]);
+                        e.call(0x009d_1bc0, &engine_core::args![this, automatic]);
                         e.set(this, CombatProcedureAttackRanged::eState, 1);
                     }
                 }
                 _ => {
                     e.call(TIMER_CLEAR, &args![t + SUPPRESSIVE_FIRE_TIMER]);
-                    fn_009d1bc0(e, this, automatic);
+                    e.call(0x009d_1bc0, &engine_core::args![this, automatic]);
                     e.set(this, CombatProcedureAttackRanged::eState, 1);
                 }
             }
@@ -498,19 +502,19 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
                             .call(TIMER_EXPIRED, &args![t + SUPPRESSIVE_FIRE_TIMER])
                             .bool()
                     {
-                        fn_009d1bc0(e, this, automatic);
+                        e.call(0x009d_1bc0, &engine_core::args![this, automatic]);
                         e.set(this, CombatProcedureAttackRanged::eState, 3);
                     }
                 }
                 1 => {
-                    fn_009d1bc0(e, this, automatic);
+                    e.call(0x009d_1bc0, &engine_core::args![this, automatic]);
                     e.set(this, CombatProcedureAttackRanged::eState, 3);
                     let two = x87_quiet_bits(e.global::<u32>(TWO_FLOAT));
                     e.call(TIMER_START, &args![t + SUPPRESSIVE_FIRE_TIMER, two]);
                 }
                 2 => {
                     if e.call(TIMER_EXPIRED, &args![t + COOLDOWN_TIMER]).bool() {
-                        fn_009d1bc0(e, this, automatic);
+                        e.call(0x009d_1bc0, &engine_core::args![this, automatic]);
                         e.set(this, CombatProcedureAttackRanged::eState, 3);
                         let two = x87_quiet_bits(e.global::<u32>(TWO_FLOAT));
                         e.call(TIMER_START, &args![t + SUPPRESSIVE_FIRE_TIMER, two]);
@@ -520,7 +524,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
                     if e.call(TIMER_EXPIRED, &args![t + SUPPRESSIVE_FIRE_TIMER])
                         .bool()
                     {
-                        stop_firing(e, this);
+                        e.call(0x009d_1c30, &engine_core::args![this]);
                         e.set(this, CombatProcedureAttackRanged::eState, 0);
                     }
                 }
@@ -568,10 +572,15 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
             }
         }
         let controller = controller_of(e, this);
-        fn_009d09f0(e, controller, u8::from(iron_sights));
-        if f64::from(fn_009d1b10(e, weapon)) > e.global::<f64>(ZERO_DOUBLE) {
+        e.call(
+            0x009d_09f0,
+            &engine_core::args![controller, u8::from(iron_sights)],
+        );
+        if f64::from(e.call(0x009d_1b10, &engine_core::args![weapon]).f32())
+            > e.global::<f64>(ZERO_DOUBLE)
+        {
             let mut arc = x87_store32(x87_mul(
-                f64::from(fn_009d1b10(e, weapon)),
+                f64::from(e.call(0x009d_1b10, &engine_core::args![weapon]).f32()),
                 e.global::<f64>(RADIANS_PER_DEGREE_DOUBLE),
             ));
             if !e.call(IS_PATHING, &args![attacker]).bool() {
@@ -590,7 +599,10 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
                     .bool()
                 };
             let controller = controller_of(e, this);
-            fn_009d0a10(e, controller, if within { 4 } else { 0 });
+            e.call(
+                0x009d_0a10,
+                &engine_core::args![controller, if within { 4 } else { 0 }],
+            );
         }
         if e.get(this, CombatProcedureAttackRanged::eState) == 0 {
             let look = target != 0
@@ -629,7 +641,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
         if e.get(this, CombatProcedureAttackRanged::eState) == 2 {
             return;
         }
-        if !aim_at_target(e, this) && !too_close {
+        if !e.inline_helper().call(0x009d_1de0, &args![this]).bool() && !too_close {
             return;
         }
         if !e.call(TIMER_EXPIRED, &args![t + FIRE_DELAY_TIMER]).bool() {
@@ -742,7 +754,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
                     }
                     if !clear {
                         e.set(this, CombatProcedureAttackRanged::eState, 0);
-                        stop_firing(e, this);
+                        e.call(0x009d_1c30, &engine_core::args![this]);
                         e.call(TIMER_CLEAR, &args![t + SUPPRESSIVE_FIRE_TIMER]);
                         return;
                     }
@@ -834,12 +846,18 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) {
             let low_scale = e.call(WEAPON_FLOAT_174, &args![weapon]).f64();
             let controller = controller_of(e, this);
             let style = e.call(CONTROLLER_STYLE, &args![controller]).u32();
-            let low = x87_store32(x87_mul(f64::from(fn_009d1b30(e, style)), low_scale));
+            let low = x87_store32(x87_mul(
+                f64::from(e.call(0x009d_1b30, &engine_core::args![style]).f32()),
+                low_scale,
+            ));
             let high_scale = e.call(WEAPON_FLOAT_178, &args![weapon]).f64();
             let controller = controller_of(e, this);
             let style = e.call(CONTROLLER_STYLE, &args![controller]).u32();
             let high = x87_store32(x87_mul(
-                f64::from(fn_009d1b50(e, Ptr::new(style))),
+                f64::from(
+                    e.call(0x009d_1b50, &engine_core::args![Ptr::<()>::new(style)])
+                        .f32(),
+                ),
                 high_scale,
             ));
             let delay = e.call(RANDOM_FLOAT, &args![low, high]).f64();
@@ -979,7 +997,10 @@ pub fn get_targeted_point(
     }
     if state <= 2 {
         e.with_stack(0xc, |e, point| {
-            let computed = calculate_targeted_point(e, this, point, argument);
+            let computed = e
+                .inline_helper()
+                .call(0x009d_1c90, &args![this, point, argument])
+                .ptr::<()>();
             copy_point(e, computed.addr(), t + TARGETED_POINT);
         });
         copy_point(e, t + TARGETED_POINT, out);
@@ -1015,7 +1036,10 @@ pub fn aim_at_target(e: &mut Engine, this: Ptr<CombatProcedureAttackRanged>) -> 
     let controller = controller_of(e, this);
     let weapon = e.call(CONTROLLER_WEAPON, &args![controller]).u32();
     let fifteen = x87_quiet_bits(e.global::<u32>(FIFTEEN_FLOAT));
-    let arc = fn_009d1b10(e, weapon).to_bits();
+    let arc = e
+        .call(0x009d_1b10, &engine_core::args![weapon])
+        .f32()
+        .to_bits();
     let degrees = e.call(FLOAT_MAX, &args![arc, fifteen]).f64();
     let radians = x87_store32(x87_mul(degrees, e.global::<f64>(RADIANS_PER_DEGREE_DOUBLE)));
     e.call(
@@ -1154,7 +1178,8 @@ pub fn display_debug_text(
         .call(POINT_NOT_EQUAL, &args![t + TARGETED_POINT, DEFAULT_POINT])
         .bool()
         || weapon == 0
-        || !(f64::from(fn_009d1b10(e, weapon)) > e.global::<f64>(ZERO_DOUBLE))
+        || !(f64::from(e.call(0x009d_1b10, &engine_core::args![weapon]).f32())
+            > e.global::<f64>(ZERO_DOUBLE))
     {
         return;
     }
@@ -1181,7 +1206,10 @@ pub fn display_debug_text(
             )
             .f64();
         let off = x87_store32(e.call(FLOAT_ABS, &args![x87_store32(difference)]).f64());
-        let mut arc = fn_009d1b10(e, weapon).to_bits();
+        let mut arc = e
+            .call(0x009d_1b10, &engine_core::args![weapon])
+            .f32()
+            .to_bits();
         let format = if e.call(IS_PATHING, &args![attacker]).bool() {
             TEXT_ARC_MOVING
         } else {

@@ -58,24 +58,13 @@ const SCALED_TIME_RESET: u32 = 0x0109_6324;
 /// `"%d"`.
 const FORMAT_DECIMAL: u32 = 0x0102_0764;
 
-/// `00aa13e0` (`cdecl`, one word): allocates from the Ni allocator; `00aa1070` and `00aa10f0`
-/// allocate and free through the allocator at `011f6080`; `NiSprintf` (`00a305b0`).
-const NI_MALLOC: u32 = 0x00aa_1070;
-const NI_FREE: u32 = 0x00aa_10f0;
 const NI_SPRINTF: u32 = 0x00a3_05b0;
 /// `005e0ba0` (`cdecl`: count): a pointer array of that many elements; `004b0220` (`cdecl`: the
 /// elements): deletes one.
 const POINTER_ARRAY_ALLOCATE: u32 = 0x005e_0ba0;
-const POINTER_ARRAY_DELETE: u32 = 0x004b_0220;
-/// The texture array's `SetSize` (`0060bef0`; `thiscall` on the array: new size) and `SetAt`
-/// (`0060c120`; `thiscall` on the array: index, address of an `NiPointer`).
-const TEXTURE_ARRAY_SET_SIZE: u32 = 0x0060_bef0;
-const TEXTURE_ARRAY_SET_AT: u32 = 0x0060_c120;
 /// Base-class functions this class calls (`thiscall`): the constructor, the member copy
 /// (destination, cloning process), `IsEqual`, `RegisterStreamables`, `SaveBinary`, `LinkObject`
 /// and the base destructor.
-const BASE_CONSTRUCT: u32 = 0x00a5_7640;
-const BASE_COPY_MEMBERS: u32 = 0x00a5_7620;
 const BASE_IS_EQUAL: u32 = 0x00a5_7c10;
 const BASE_REGISTER_STREAMABLES: u32 = 0x00a5_7780;
 const BASE_SAVE_BINARY: u32 = 0x00a5_7c00;
@@ -263,7 +252,12 @@ pub fn get_ctlr_id(e: &mut Engine, this: Ptr) -> u32 {
     if id != 0 {
         return id;
     }
-    let buffer = e.call(NI_MALLOC, &args![0xfu32]).u32();
+    let buffer = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(0xfu32))
+    ))
+    .u32();
     let map = e.mem.u32(this.wrapping_add(AFFECTED_MAP));
     e.mem.set_u32(this.wrapping_add(CONTROLLER_ID), buffer);
     e.call(NI_SPRINTF, &args![buffer, 0xfu32, FORMAT_DECIMAL, map]);
@@ -442,12 +436,20 @@ pub fn destructor(e: &mut Engine, this: Ptr) {
     let object = this.addr();
     let id = e.mem.u32(object.wrapping_add(CONTROLLER_ID));
     e.mem.set_u32(object, VTABLE);
-    e.call(NI_FREE, &args![id]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(id))
+    );
     e.mem.set_u32(object.wrapping_add(CONTROLLER_ID), 0);
     let base = e.mem.u32(object.wrapping_add(TEXTURES_BASE));
     e.mem
         .set_u32(object.wrapping_add(TEXTURES), TEXTURE_ARRAY_VTABLE);
-    e.call(POINTER_ARRAY_DELETE, &args![base]);
+    typed_call!(
+        crate::garbage::FAMILY,
+        0x004b_0220,
+        crate::garbage::collector::fn_004b0220(e, crate::word_as(base))
+    );
     let interpolator = e.mem.u32(object.wrapping_add(INTERPOLATOR));
     if interpolator != 0 {
         release(e, interpolator);
@@ -617,7 +619,11 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 /// `0103d3e8`, then `0103d3f0`), index, affected map and controller ID 0. Returns `this`.
 pub fn construct(e: &mut Engine, this: Ptr) -> Ptr {
     let object = this.addr();
-    e.call(BASE_CONSTRUCT, &args![this]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a5_7640,
+        crate::dispatch::lifecycle::ni_float_interp_controller_construct(e, crate::word_as(this))
+    );
     e.mem.set_u32(object, VTABLE);
     e.mem.set_u16(object.wrapping_add(TEXTURES_MAX_SIZE), 1);
     e.mem
@@ -662,7 +668,15 @@ pub fn set_texture_at(e: &mut Engine, this: Ptr, texture: Ptr, index: u32) {
     let array = object.wrapping_add(TEXTURES);
     let size = u32::from(e.mem.u16(object.wrapping_add(TEXTURES_SIZE)));
     if size <= index {
-        e.call(TEXTURE_ARRAY_SET_SIZE, &args![array, index.wrapping_add(1)]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x0060_bef0,
+            crate::scripts::quest::fn_0060bef0(
+                e,
+                crate::word_as(array),
+                crate::word_as(index.wrapping_add(1))
+            )
+        );
     }
     let texture = texture.addr();
     e.with_stack(4, |e, held| {
@@ -673,12 +687,26 @@ pub fn set_texture_at(e: &mut Engine, this: Ptr, texture: Ptr, index: u32) {
         let capacity = u32::from(e.mem.u16(object.wrapping_add(TEXTURES_MAX_SIZE)));
         if index >= capacity {
             let grow_by = u32::from(e.mem.u16(object.wrapping_add(TEXTURES_GROW_BY)));
-            e.call(
-                TEXTURE_ARRAY_SET_SIZE,
-                &args![array, grow_by.wrapping_add(index)],
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x0060_bef0,
+                crate::scripts::quest::fn_0060bef0(
+                    e,
+                    crate::word_as(array),
+                    crate::word_as(grow_by.wrapping_add(index))
+                )
             );
         }
-        e.call(TEXTURE_ARRAY_SET_AT, &args![array, index, held]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x0060_c120,
+            crate::scripts::quest::fn_0060c120(
+                e,
+                crate::word_as(array),
+                crate::word_as(index),
+                crate::word_as(held)
+            )
+        );
         if texture != 0 {
             release(e, texture);
         }
@@ -691,7 +719,16 @@ pub fn set_texture_at(e: &mut Engine, this: Ptr, texture: Ptr, index: u32) {
 /// texture stored into the destination at the same index ([`set_texture_at`]; the size reread
 /// after each).
 pub fn copy_members(e: &mut Engine, this: Ptr, destination: Ptr, cloning: u32) {
-    e.call(BASE_COPY_MEMBERS, &args![this, destination, cloning]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a5_7620,
+        crate::dispatch::forward::forward_28(
+            e,
+            crate::word_as(this),
+            crate::word_as(destination),
+            crate::word_as(cloning)
+        )
+    );
     let object = this.addr();
     let map = e.mem.u32(object.wrapping_add(AFFECTED_MAP));
     e.mem
@@ -747,7 +784,11 @@ pub fn link_object(e: &mut Engine, this: Ptr, stream: Ptr) {
     }
     let count = e.call(STREAM_GET_NUMBER_OF_LINK_IDS, &args![stream]).u32();
     let array = object.wrapping_add(TEXTURES);
-    e.call(TEXTURE_ARRAY_SET_SIZE, &args![array, count]);
+    typed_call!(
+        crate::scripts::FAMILY,
+        0x0060_bef0,
+        crate::scripts::quest::fn_0060bef0(e, crate::word_as(array), crate::word_as(count))
+    );
     e.with_stack(4, |e, held| {
         for index in 0..count {
             let texture = e.call(STREAM_GET_OBJECT_FROM_LINK_ID, &args![stream]).u32();
@@ -755,7 +796,16 @@ pub fn link_object(e: &mut Engine, this: Ptr, stream: Ptr) {
             if texture != 0 {
                 e.call(INTERLOCKED_INCREMENT, &args![texture.wrapping_add(4)]);
             }
-            e.call(TEXTURE_ARRAY_SET_AT, &args![array, index, held]);
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x0060_c120,
+                crate::scripts::quest::fn_0060c120(
+                    e,
+                    crate::word_as(array),
+                    crate::word_as(index),
+                    crate::word_as(held)
+                )
+            );
             if texture != 0 {
                 release(e, texture);
             }

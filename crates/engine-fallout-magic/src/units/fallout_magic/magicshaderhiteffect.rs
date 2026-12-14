@@ -218,7 +218,7 @@ pub fn magic_shader_hit_effect_scalar_deleting_destructor(
     this: Ptr<MagicShaderHitEffect>,
     flags: u32,
 ) -> Ptr<MagicShaderHitEffect> {
-    magic_shader_hit_effect_destructor(e, this);
+    e.call(0x0081_f770, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE_SIZED_00AA1460, &args![this, 0x6cu32]);
     }
@@ -273,12 +273,18 @@ pub fn magic_shader_hit_effect_magic_shader_hit_effect(
     let base = this.addr();
     e.call(MAGIC_HIT_EFFECT_CONSTRUCTOR, &args![this, first, effect]);
     e.mem.set_u32(base, MAGIC_SHADER_HIT_EFFECT_VTABLE);
-    fn_00822530(e, Ptr::new(base.wrapping_add(PARTICLE_PROPERTY_ARRAY)));
+    e.call(
+        0x0082_2530,
+        &engine_core::args![Ptr::<()>::new(base.wrapping_add(PARTICLE_PROPERTY_ARRAY))],
+    );
     e.call(
         NI_POINTER_FROM_00633C90,
         &args![base.wrapping_add(PARTICLE_NODE), 0u32],
     );
-    fn_00822580(e, Ptr::new(base.wrapping_add(ADD_ON_OBJECTS)));
+    e.call(
+        0x0082_2580,
+        &engine_core::args![Ptr::<()>::new(base.wrapping_add(ADD_ON_OBJECTS))],
+    );
     e.call(
         NI_POINTER_FROM_00633C90,
         &args![base.wrapping_add(TEX_EFFECT_DATA), 0u32],
@@ -435,7 +441,10 @@ pub fn magic_shader_hit_effect_destructor(e: &mut Engine, this: Ptr<MagicShaderH
             index += 1;
         }
     }
-    fn_006c6200(e, Ptr::new(particles), 1);
+    e.call(
+        0x006c_6200,
+        &engine_core::args![Ptr::<()>::new(particles), 1u8],
+    );
     if e.call(WORD_DIFFERS_0052AA80, &args![particle_node, 0u32])
         .bool()
     {
@@ -489,9 +498,9 @@ pub fn magic_shader_hit_effect_destructor(e: &mut Engine, this: Ptr<MagicShaderH
         });
     }
     e.call(NI_POINTER_DESTRUCT_0045CEC0, &args![tex_effect_data]);
-    bs_simple_array_ni_av_object_destructor(e, Ptr::new(objects));
+    e.call(0x0082_25b0, &engine_core::args![Ptr::<()>::new(objects)]);
     e.call(NI_POINTER_DESTRUCT_0045CEC0, &args![particle_node]);
-    bs_simple_array_particle_shader_property_destructor(e, Ptr::new(particles));
+    e.call(0x0082_2560, &engine_core::args![Ptr::<()>::new(particles)]);
     e.call(MAGIC_HIT_EFFECT_DESTRUCTOR, &args![this]);
 }
 
@@ -894,7 +903,10 @@ pub fn magic_shader_hit_effect_init(e: &mut Engine, this: Ptr<MagicShaderHitEffe
                 e.call(STOP_PARTICLE_SHADER, &args![shader, node, property]);
                 index += 1;
             }
-            fn_006c6200(e, Ptr::new(particles), 1);
+            e.call(
+                0x006c_6200,
+                &engine_core::args![Ptr::<()>::new(particles), 1u8],
+            );
             if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, particle_node)) != 0 {
                 let node =
                     typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, particle_node));
@@ -1294,7 +1306,7 @@ pub fn fn_00822530(e: &mut Engine, this: Ptr) -> Ptr {
 /// ([`fn_006c6200`] with 1).
 pub fn bs_simple_array_particle_shader_property_destructor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), PARTICLE_ARRAY_VTABLE);
-    fn_006c6200(e, this, 1);
+    e.call(0x006c_6200, &engine_core::args![this, 1u8]);
 }
 
 // Translated from 00822580 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1312,7 +1324,7 @@ pub fn fn_00822580(e: &mut Engine, this: Ptr) -> Ptr {
 /// the identical code the compiler shares, with 1).
 pub fn bs_simple_array_ni_av_object_destructor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), OBJECT_ARRAY_VTABLE);
-    fn_006c6200(e, this, 1);
+    e.call(0x006c_6200, &engine_core::args![this, 1u8]);
 }
 
 // Translated from 00822630 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1479,12 +1491,18 @@ pub fn fn_0081f580(
     let base = this.addr();
     e.call(MAGIC_HIT_EFFECT_CONSTRUCTOR, &args![this, target, 0u32]);
     e.mem.set_u32(base, MAGIC_SHADER_HIT_EFFECT_VTABLE);
-    fn_00822530(e, Ptr::new(base.wrapping_add(PARTICLE_PROPERTY_ARRAY)));
+    e.call(
+        0x0082_2530,
+        &engine_core::args![Ptr::<()>::new(base.wrapping_add(PARTICLE_PROPERTY_ARRAY))],
+    );
     e.call(
         NI_POINTER_FROM_00633C90,
         &args![base.wrapping_add(PARTICLE_NODE), 0u32],
     );
-    fn_00822580(e, Ptr::new(base.wrapping_add(ADD_ON_OBJECTS)));
+    e.call(
+        0x0082_2580,
+        &engine_core::args![Ptr::<()>::new(base.wrapping_add(ADD_ON_OBJECTS))],
+    );
     e.call(
         NI_POINTER_FROM_00633C90,
         &args![base.wrapping_add(TEX_EFFECT_DATA), 0u32],
@@ -1711,8 +1729,17 @@ pub fn magic_shader_hit_effect_update(
             let property = array_item(e, base, PARTICLE_PROPERTY_ARRAY, index);
             let step = e.call(PARTICLE_STEP_00BA52D0, &[]).u32();
             let share = x87_store32(x87_div(x87_m32(part), f64::from(step)));
-            fn_00821600(e, Ptr::new(property), x87_quiet_bits(share));
-            fn_00821620(e, Ptr::new(property), f32::from_bits(x87_quiet_bits(scale)));
+            e.call(
+                0x0082_1600,
+                &engine_core::args![Ptr::<()>::new(property), x87_quiet_bits(share)],
+            );
+            e.call(
+                0x0082_1620,
+                &engine_core::args![
+                    Ptr::<()>::new(property),
+                    f32::from_bits(x87_quiet_bits(scale))
+                ],
+            );
             let timer = x87_quiet_bits(e.get(this, MagicShaderHitEffect::fAlphaTimer));
             e.call(UPDATE_PARTICLES, &args![property, timer, 0u32, 1u32]);
             if e.call(PARTICLE_LIVE_004FD380, &args![property]).i32() > 0 {
@@ -1724,10 +1751,16 @@ pub fn magic_shader_hit_effect_update(
             let shader = e.get(this, MagicShaderHitEffect::pEffectData);
             let finished = e.get(this, MagicShaderHitEffect::bFinished) != 0;
             let alpha_time = if !finished {
-                f64::from(fn_00821640(e, Ptr::new(shader)))
+                f64::from(
+                    e.call(0x0082_1640, &engine_core::args![Ptr::<()>::new(shader)])
+                        .f32(),
+                )
             } else {
                 x87_mul(
-                    f64::from(fn_00821660(e, Ptr::new(shader))),
+                    f64::from(
+                        e.call(0x0082_1660, &engine_core::args![Ptr::<()>::new(shader)])
+                            .f32(),
+                    ),
                     e.global::<f64>(MINUS_ONE_DOUBLE),
                 )
             };
@@ -1746,7 +1779,10 @@ pub fn magic_shader_hit_effect_update(
                 e.call(SHADER_FADE_IN_008133B0, &args![shader]).st0
             } else {
                 x87_mul(
-                    f64::from(fn_008216a0(e, Ptr::new(shader))),
+                    f64::from(
+                        e.call(0x0082_16a0, &engine_core::args![Ptr::<()>::new(shader)])
+                            .f32(),
+                    ),
                     e.global::<f64>(MINUS_ONE_DOUBLE),
                 )
             };
@@ -1762,7 +1798,10 @@ pub fn magic_shader_hit_effect_update(
             let full = if e.get(this, MagicShaderHitEffect::bFinished) == 0 {
                 x87_store32(e.call(SHADER_VALUE_00567470, &args![shader]).st0)
             } else {
-                x87_store32(f64::from(fn_00821680(e, Ptr::new(shader))))
+                x87_store32(f64::from(
+                    e.call(0x0082_1680, &engine_core::args![Ptr::<()>::new(shader)])
+                        .f32(),
+                ))
             };
             let smallest = x87_quiet_bits(e.global::<u32>(ADDON_SCALE_01013EA4));
             let low = x87_store32(e.call(FLOAT_HELPER_00404010, &args![smallest, full]).st0);
@@ -1938,7 +1977,9 @@ pub fn magic_shader_hit_effect_update_position(e: &mut Engine, this: Ptr<MagicSh
         let is_player = target == e.mem.u32(PLAYER);
         let own = is_player && e.mem.u32(PLAYER) != 0 && {
             let player = e.mem.u32(PLAYER);
-            fn_00820bf0(e, Ptr::new(player)) == base
+            e.call(0x0082_0bf0, &engine_core::args![Ptr::<()>::new(player)])
+                .u32()
+                == base
         };
         let first_person = is_player
             && e.mem.u32(PLAYER) != 0
@@ -2138,7 +2179,13 @@ pub fn magic_shader_hit_effect_clear_target(e: &mut Engine, this: Ptr<MagicShade
             index += 1;
         }
     }
-    fn_006c6200(e, Ptr::new(base.wrapping_add(PARTICLE_PROPERTY_ARRAY)), 1);
+    e.call(
+        0x006c_6200,
+        &engine_core::args![
+            Ptr::<()>::new(base.wrapping_add(PARTICLE_PROPERTY_ARRAY)),
+            1u8
+        ],
+    );
     if e.call(WORD_DIFFERS_0052AA80, &args![particle_node, 0u32])
         .bool()
     {
@@ -2504,7 +2551,7 @@ pub fn magic_shader_hit_effect_finish_load_game(
 /// (`00438660`) and the word +0x20 cleared. Returns `this`.
 // Translation incomplete: 00822440 - the FS:[0] exception frame (unwinding the base on a throw) is not translated
 pub fn fn_00822440(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_00822600(e, this);
+    e.call(0x0082_2600, &engine_core::args![this]);
     e.call(
         WEIGHTS_CONSTRUCT_00438660,
         &args![this.addr().wrapping_add(0x10)],
@@ -2522,7 +2569,7 @@ pub fn fn_008224b0(e: &mut Engine, this: Ptr) {
         WEIGHTS_DESTRUCT_00438690,
         &args![this.addr().wrapping_add(0x10)],
     );
-    fn_00822630(e, this);
+    e.call(0x0082_2630, &engine_core::args![this]);
 }
 
 // Translated from 00822650 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2561,8 +2608,8 @@ pub fn fn_00822650(e: &mut Engine, this: Ptr) -> u32 {
 
 /// A scalar deleting destructor: `destroy`, then the free (`00401030`) of
 /// `this` when bit 0 of the flags is set.
-fn scalar_deleting(e: &mut Engine, this: Ptr, flags: u32, destroy: fn(&mut Engine, Ptr)) -> Ptr {
-    destroy(e, this);
+fn scalar_deleting(e: &mut Engine, this: Ptr, flags: u32, destroy: u32) -> Ptr {
+    e.call(destroy, &args![this]);
     if flags & 1 != 0 {
         e.call(FREE_00401030, &args![this]);
     }
@@ -2579,12 +2626,7 @@ pub fn bs_simple_array_particle_shader_property_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    scalar_deleting(
-        e,
-        this,
-        flags,
-        bs_simple_array_particle_shader_property_destructor,
-    )
+    scalar_deleting(e, this, flags, 0x0082_2560)
 }
 
 // Translated from 00822720 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2597,7 +2639,7 @@ pub fn bs_simple_array_ni_av_object_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    scalar_deleting(e, this, flags, bs_simple_array_ni_av_object_destructor)
+    scalar_deleting(e, this, flags, 0x0082_25b0)
 }
 
 // Translated from 00822750 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2609,7 +2651,7 @@ pub fn bs_simple_array_char_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    scalar_deleting(e, this, flags, fn_00822630)
+    scalar_deleting(e, this, flags, 0x0082_2630)
 }
 
 /// This unit's translated functions, by exe address.

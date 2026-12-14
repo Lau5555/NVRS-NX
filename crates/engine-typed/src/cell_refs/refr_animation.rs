@@ -28,7 +28,7 @@
 use super::load_3d::extra_list;
 use super::scene::get_3d;
 use super::{base_form, extra_list as extra_list_mod, is_actor, slot_3d, FAMILY};
-use crate::{ai, crt, dispatch, draw, extra_data, forms, game_update, scene};
+use crate::{ai, animation, crt, dispatch, draw, extra_data, forms, game_update, scene};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet;
@@ -70,46 +70,26 @@ const FORM_TYPE_LIGHT: u8 = 0x28;
 const FORM_TYPE_NPC: u8 = 0x2a;
 const FORM_TYPE_CREATURE: u8 = 0x2b;
 const ACTOR_BASE_DATA: u32 = 0x30;
-const PERSIST_TEST_16: u32 = 0x004f_ede0;
-const PERSIST_TEST_1C: u32 = 0x0051_94d0;
-const PERSIST_TEST_1C_REFERENCE: u32 = 0x0056_8e50;
 const PERSIST_TEST_ACTOR: u32 = 0x0055_e200;
 /// `GetRefPersists`' tests: the data handler's two (`004516b0`, `004226e0`) and the file's
 /// (`00471c20`), and the globals they are asked of.
 const DATA_HANDLER_POINTER: u32 = 0x011c_3f2c;
 const SAVE_GAME_POINTER: u32 = 0x011d_e45c;
-const HANDLER_TEST: u32 = 0x0045_16b0;
-const FILE_TEST: u32 = 0x0047_1c20;
-/// `SetRefPersists`' calls by address: the world space's add and remove (the world from the cell's
-/// `GetWorldSpace`, `0054ddd0`, after its persistent flag, `005516c0`, both this family's); the
-/// reference's slots 0x48 and 0xc8 (each with 1).
-const LIST_ADD: u32 = 0x0058_7ff0;
-const LIST_REMOVE: u32 = 0x0058_8030;
 const SLOT_SET_CHANGED: u32 = 0x48;
 const SLOT_C8: u32 = 0xc8;
 /// The map `00565670` removes a key from (`00405430`), a global object.
 const MAP: u32 = 0x011c_a0e0;
-const MAP_REMOVE: u32 = 0x0040_5430;
 /// The base form's slot 0x94, and the inventory changes (`004bf220`, cdecl) and their test.
 const SLOT_BASE_94: u32 = 0x94;
-const INVENTORY_CHANGES: u32 = 0x004b_f220;
-const INVENTORY_TEST: u32 = 0x004d_0490;
 /// A 3D object's slot 0xc (its node, or 0).
 const SLOT_AS_NODE: u32 = 0xc;
 
 /// `InitAnimation`'s calls by address: `SetAnimation`, the model path, the log line, `strrchr`,
 /// `Animation::Update`, `operator new` and the `Animation` constructor.
-const SET_ANIMATION: u32 = 0x0057_2e50;
-const GET_MODEL: u32 = 0x0057_15d0;
 const LOG_MESSAGE: u32 = 0x005b_5e40;
 const STRRCHR: u32 = 0x00ec_6e30;
-const STRRCHR_WRAPPER: u32 = 0x0040_ab30;
 const STRSTR: u32 = 0x00ec_7750;
 const SPRINTF: u32 = 0x00ec_623a;
-const BOUNDED_COPY: u32 = 0x0040_6d30;
-const BOUNDED_APPEND: u32 = 0x0040_6d50;
-const ANIMATION_UPDATE: u32 = 0x0049_1180;
-const ANIMATION_CONSTRUCT: u32 = 0x0048_f810;
 const ANIMATION_SIZE: u32 = 0x13c;
 /// The reference's slots: its biped (0x1e8), the two actor tests of the weapon step (0x218, 0x21c),
 /// the 1st-person test (0x22c), the child test (0x1a0); a base form's name (0x130); a node's
@@ -143,22 +123,12 @@ const BACKSLASH: u32 = 0x5c;
 /// The form type names (3 words a type, the name first).
 const TYPE_NAME_TABLE: u32 = 0x0118_7004;
 const TYPE_NAME_STRIDE: u32 = 12;
-/// The skeleton of an actor (`008a1760`), the light test and set (`004c0bf0`, `005726e0`).
-const ACTOR_SKELETON: u32 = 0x008a_1760;
-const LIGHT_TEST: u32 = 0x004c_0bf0;
-const LIGHT_SET: u32 = 0x0057_26e0;
 /// The character path: the biped's part removal, the 3D's reset, the animation's load of the KF
 /// list, the base form's value and animation set (+0xc4) with its KF test, its package (`00717e50`)
 /// and the special animations, the creature's 3D.
-const BIPED_REMOVE_PARTS: u32 = 0x004a_ae70;
-const RESET_3D: u32 = 0x0057_10c0;
 const ANIMATION_LOAD: u32 = 0x0048_ffd0;
-const BASE_VALUE: u32 = 0x0056_8ad0;
 const ANIMATION_SET: u32 = 0xc4;
-const ANIMATION_SET_HAS_KF: u32 = 0x0047_fd90;
 const ANIMATION_SET_PACKAGE: u32 = 0x0071_7e50;
-const ADD_SPECIAL_ANIMATIONS: u32 = 0x0049_0330;
-const CREATURE_SET_3D: u32 = 0x005f_bdd0;
 const PATH_SIZE: u32 = 0x104;
 /// The doubles and floats the exe reads: `0.0`, `-1.0` and `FLT_MAX`.
 const ZERO_DOUBLE: u32 = 0x0101_2060;
@@ -171,20 +141,12 @@ const MANAGER_TYPE: u32 = 0x011f_36ac;
 const CHANGED_ANIMATION: u32 = 0x1000_0000;
 const OPEN_CLOSE_TEST: u32 = 0x0047_a490;
 const ACTION_OPEN: u32 = 8;
-const DEFAULT_OPEN: u32 = 0x0056_1d90;
 const CHANGE_FLAG_OPEN: u32 = 0x80_0000;
-const LOADING_CHANGE_TEST: u32 = 0x0084_a6d0;
 const SET_OPEN_STATE: u32 = 0x0047_aec0;
 const NAME_IDLE_A: u32 = 0x0119_77d8;
 const NAME_IDLE_B: u32 = 0x0119_7820;
-const FIXED_STRING_CONSTRUCT: u32 = 0x0043_8170;
-const FIXED_STRING_DESTRUCT: u32 = 0x0043_81b0;
 const MANAGER_FIND_SEQUENCE: u32 = 0x0047_a520;
-const MANAGER_ACTIVATE: u32 = 0x0047_aab0;
-const MANAGER_DEACTIVATE_ALL: u32 = 0x0048_fef0;
 const SEQUENCE_NOT_LOOPING: u32 = 0x0059_bb30;
-const SEQUENCE_SET_OFFSET: u32 = 0x0098_adb0;
-const SEQUENCE_OFFSET_TIME: u32 = 0x0075_9450;
 const VELOCITY_SIZE: u32 = 0xc;
 /// The cumulative byte of a controller manager (+0x68) and the controller flag `00566930` sets.
 const MANAGER_CUMULATIVE: u32 = 0x68;
@@ -195,27 +157,16 @@ const CONTROLLER_FLAG_40: u16 = 0x40;
 /// state, the player's biped, the drawn test, the controller of type `011f36bc` the 3D gives.
 const PLAYER_POINTER: u32 = 0x011d_ea3c;
 const LOADING_POINTER: u32 = 0x011d_df38;
-const INVENTORY_WORN: u32 = 0x004c_8c10;
 const WORN_SLOT: u32 = 5;
-const PLAYER_REFERENCE: u32 = 0x0047_b200;
-const MANAGER_ATTACH_WEAPON: u32 = 0x0087_b360;
-const ACTOR_ATTACH_WEAPON: u32 = 0x0057_1760;
 const ACTOR_NAME_TEXT: u32 = 0x0055_d520;
-const ANIMATION_SECOND: u32 = 0x0049_6940;
-const ACTOR_WEAPON_TEST: u32 = 0x008a_6970;
-const PLAYER_BIPED: u32 = 0x0095_0b00;
-const ACTOR_WEAPON_DRAWN: u32 = 0x008a_16d0;
 const CONTROLLER_RECORD: u32 = 0x011f_36bc;
 
 /// `BuildKFFileList`'s model loader (a global) and its list builders, the idle manager (a global)
 /// and its root list, the weapon index and the two tables it indexes.
 const MODEL_LOADER: u32 = 0x011c_3b3c;
 const BUILD_KF_FILE_LIST: u32 = 0x0044_7330;
-const BUILD_FILE_LIST: u32 = 0x0044_7300;
-const COPY_FILENAME_LIST: u32 = 0x0044_7850;
 const IDLE_MANAGER: u32 = 0x011c_b6a0;
 const ROOT_FILENAME_LIST: u32 = 0x0060_0700;
-const WEAPON_INDEX: u32 = 0x0044_6390;
 const WEAPON_INDEX_TABLE: u32 = 0x0118_a838;
 const HOLSTER_PREFIX_TABLE: u32 = 0x0119_77a4;
 const BASE_MODEL: u32 = 0xdc;
@@ -238,13 +189,15 @@ const PATH_MALE_LOCOMOTION: u32 = 0x0102_ffbc;
 const PATH_FULL_MALE_IDLE: u32 = 0x0102_ff94;
 /// A word on the stack: the list walk's position, the fixed string, the change flags.
 const WORD_SIZE: u32 = 4;
-/// A form's type, called by address as `Load3D` calls it.
-const FORM_TYPE: u32 = 0x0040_1170;
 
 /// A form's type (`00401170`).
 #[inline]
 pub(super) fn form_type(e: &mut Engine, form: u32) -> u8 {
-    e.call(FORM_TYPE, &args![form]).u8()
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_1170,
+        crate::dispatch::form_words::byte_at_4(e, Ptr::new(form))
+    )
 }
 
 /// The type of the reference's base form, read from the reference as the exe reads it each time.
@@ -351,10 +304,22 @@ pub fn must_ref_persist(e: &mut Engine, this: u32) -> bool {
     }
     match form_type(e, base) {
         FORM_TYPE_04 | FORM_TYPE_23 => true,
-        FORM_TYPE_16 => e.call(PERSIST_TEST_16, &args![base, 0u32]).bool(),
+        FORM_TYPE_16 => {
+            typed_call!(crate::forms::FAMILY, 0x004f_ede0, crate::forms::operations::bgs_talking_activator_is_radio_station(e, crate::word_as(base)); words base; unused 0u32)
+        }
         FORM_TYPE_1C => {
-            e.call(PERSIST_TEST_1C, &args![base]).bool()
-                || e.call(PERSIST_TEST_1C_REFERENCE, &args![this]).u32() != 0
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0051_94d0,
+                crate::forms::methods::address_of_offset(e, crate::word_as(base))
+            ) || engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_8e50,
+                crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+                    e,
+                    crate::word_as(this)
+                )
+            ) != 0
         }
         FORM_TYPE_NPC | FORM_TYPE_CREATURE => e
             .call(
@@ -376,7 +341,12 @@ pub fn get_ref_persists(e: &mut Engine, this: u32) -> bool {
     );
     if file != 0 {
         let handler = e.global::<u32>(DATA_HANDLER_POINTER);
-        if !e.call(HANDLER_TEST, &args![handler]).bool() {
+        if !(typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_16b0,
+            crate::cell_refs::fields::tes_data_handler_read_u8_at_61a(e, crate::word_as(handler))
+        ) != 0)
+        {
             let save = e.global::<u32>(SAVE_GAME_POINTER);
             if !typed_call!(
                 draw::FAMILY,
@@ -389,7 +359,11 @@ pub fn get_ref_persists(e: &mut Engine, this: u32) -> bool {
                     0x0042_26e0,
                     extra_data::followers::clearing_data(e, handler)
                 ) == 0
-                    && !e.call(FILE_TEST, &args![file]).bool()
+                    && !typed_call!(
+                        crate::forms::FAMILY,
+                        0x0047_1c20,
+                        crate::forms::operations::tes_file_get_master(e, crate::word_as(file))
+                    )
                 {
                     return true;
                 }
@@ -441,7 +415,15 @@ pub fn set_ref_persists(e: &mut Engine, this: u32, persists: u8) {
                 0x0054_ddd0,
                 super::cell_members::world_space(e, cell)
             );
-            e.call(LIST_ADD, &args![world, this]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0058_7ff0,
+                crate::cell_refs::operations::tes_world_space_add_persistent_ref(
+                    e,
+                    crate::word_as(world),
+                    crate::word_as(this)
+                )
+            );
         }
     } else if cell != 0
         && typed_call!(
@@ -455,7 +437,15 @@ pub fn set_ref_persists(e: &mut Engine, this: u32, persists: u8) {
             0x0054_ddd0,
             super::cell_members::world_space(e, cell)
         );
-        e.call(LIST_REMOVE, &args![world, this]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0058_8030,
+            crate::cell_refs::methods::tes_world_space_remove_persistent_ref(
+                e,
+                crate::word_as(world),
+                crate::word_as(this)
+            )
+        );
         e.vcall(this, SLOT_C8, &args![1u32]);
     }
 }
@@ -523,7 +513,11 @@ pub fn has_time_controllers(e: &mut Engine, node: u32) -> bool {
 // Typed from 00565670
 /// `cdecl(key)`: the key removed from the map at `011ca0e0` (`00405430`), and whether it was there.
 pub fn map_remove(e: &mut Engine, key: u32) -> bool {
-    e.call(MAP_REMOVE, &args![MAP, key]).bool()
+    typed_call!(
+        ai::FAMILY,
+        0x0040_5430,
+        ai::combat_threat_map::remove_at(e, Ptr::new(MAP), key)
+    )
 }
 
 // Typed from 00565690
@@ -545,8 +539,16 @@ pub fn has_script_or_inventory(e: &mut Engine, this: u32) -> u8 {
         return 1;
     }
     if typed_call!(FAMILY, 0x0055_d310, super::script::has_container(e, this)) != 0 {
-        let changes = e.call(INVENTORY_CHANGES, &args![this]).u32();
-        return e.call(INVENTORY_TEST, &args![changes]).u8();
+        let changes = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_f220,
+            crate::forms::component_queries::inventory_changes_get_inventory_changes(
+                e,
+                crate::word_as(this)
+            )
+        );
+        // The test's byte as it comes back in `AL` (00565720).
+        return engine_core::typed_call!(crate::forms::FAMILY, 0x004d_0490, crate::forms::inventory_stacks::find_scripted_item(e, crate::word_as(changes)); registers changes).u8();
     }
     0
 }
@@ -562,7 +564,15 @@ pub fn init_animation(e: &mut Engine, this: u32) {
     let mut node = node_of(e, loaded);
     let biped = e.vcall(this, SLOT_BIPED, &args![]).u32();
     let mut animation = 0u32;
-    e.call(SET_ANIMATION, &args![this, animation]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_2e50,
+        crate::cell_refs::reference_queries::tes_object_refr_set_animation(
+            e,
+            crate::word_as(this),
+            crate::word_as(animation)
+        )
+    );
     if node == 0 || typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, this)) {
         return;
     }
@@ -570,7 +580,11 @@ pub fn init_animation(e: &mut Engine, this: u32) {
     let actor = if is_actor(e, this) { this } else { 0 };
     let mut skeleton = 0u32;
     if base_type(e, this) == FORM_TYPE_NPC || base_type(e, this) == FORM_TYPE_CREATURE {
-        let model = e.call(GET_MODEL, &args![this]).u32();
+        let model = typed_call!(
+            crate::refr_3d::FAMILY,
+            0x0057_15d0,
+            crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(this))
+        );
         let slash = e.call(STRRCHR, &args![model, BACKSLASH]).u32();
         if slash != 0
             && typed_call!(
@@ -588,7 +602,11 @@ pub fn init_animation(e: &mut Engine, this: u32) {
             let name = e.vcall(named, SLOT_NAME, &args![]).u32();
             e.call(LOG_MESSAGE, &args![SKELETON_MESSAGE, name, model]);
         }
-        skeleton = e.call(ACTOR_SKELETON, &args![actor]).u32();
+        skeleton = typed_call!(
+            crate::ai::FAMILY,
+            0x008a_1760,
+            crate::ai::actor_p3::fn_008a1760(e, crate::word_as(actor))
+        );
     }
     match base_type(e, this) {
         FORM_TYPE_NPC => {
@@ -612,8 +630,24 @@ pub fn init_animation(e: &mut Engine, this: u32) {
         kind => {
             if kind == FORM_TYPE_LIGHT {
                 let light = e.mem.u32(this.wrapping_add(BASE_FORM));
-                if e.call(LIGHT_TEST, &args![light]).bool() {
-                    e.call(LIGHT_SET, &args![this, node, 0u32]);
+                if typed_call!(
+                    crate::forms::FAMILY,
+                    0x004c_0bf0,
+                    crate::forms::operations::inventorychanges_test_in_order(
+                        e,
+                        crate::word_as(light)
+                    )
+                ) {
+                    typed_call!(
+                        crate::refr_3d::FAMILY,
+                        0x0057_26e0,
+                        crate::refr_3d::queries::tes_object_refr_set_light(
+                            e,
+                            crate::word_as(this),
+                            crate::word_as(node),
+                            0u8
+                        )
+                    );
                 }
             }
             controller_manager(e, this, node);
@@ -621,7 +655,17 @@ pub fn init_animation(e: &mut Engine, this: u32) {
     }
     if animation != 0 {
         let minus_one = x87_quiet(e.global::<f32>(MINUS_ONE_FLOAT));
-        e.call(ANIMATION_UPDATE, &args![animation, this, 0.0f32, minus_one]);
+        typed_call!(
+            crate::animation::FAMILY,
+            0x0049_1180,
+            crate::animation::anim_object::update(
+                e,
+                crate::word_as(animation),
+                crate::word_as(this),
+                0.0f32,
+                crate::word_as(minus_one)
+            )
+        );
     }
     if actor != 0 {
         actor_state(e, this, actor, biped, animation, node);
@@ -664,7 +708,14 @@ fn character_animation(
     creature: bool,
 ) -> Option<(u32, u32)> {
     if !creature {
-        e.call(BIPED_REMOVE_PARTS, &args![biped]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_ae70,
+            crate::cell_refs::reference_queries::biped_anim_remove_all_parts(
+                e,
+                crate::word_as(biped)
+            )
+        );
     }
     let block = typed_call!(
         crate::crt::FAMILY,
@@ -673,18 +724,35 @@ fn character_animation(
     )
     .addr();
     let object = if block != 0 {
-        e.call(ANIMATION_CONSTRUCT, &args![block]).u32()
+        typed_call!(
+            crate::animation::FAMILY,
+            0x0048_f810,
+            crate::animation::anim_object::animation_construct(e, crate::word_as(block))
+        )
+        .addr()
     } else {
         0
     };
-    let animation = e.call(SET_ANIMATION, &args![this, object]).u32();
+    let animation = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_2e50,
+        crate::cell_refs::reference_queries::tes_object_refr_set_animation(
+            e,
+            crate::word_as(this),
+            crate::word_as(object)
+        )
+    );
     let loaded = get_3d(e, this);
     let node = node_of(e, loaded);
     if node == 0 {
         log_base(e, MOVED_MESSAGE, base);
         return None;
     }
-    e.call(RESET_3D, &args![this]);
+    typed_call!(
+        crate::refr_3d::FAMILY,
+        0x0057_10c0,
+        crate::refr_3d::set_3d::fn_005710c0(e, crate::word_as(this))
+    );
     let list = typed_call!(FAMILY, 0x0056_6970, build_kf_file_list(e, this, skeleton));
     if !e
         .call(ANIMATION_LOAD, &args![animation, list, node, this, 1u32])
@@ -697,20 +765,40 @@ fn character_animation(
         };
         log_base(e, message, base);
     }
-    let value = e.call(BASE_VALUE, &args![this]).f64();
+    let value = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_8ad0, crate::cell_refs::reference_streams::tesobjectrefr_query_actor_field_108(e, crate::word_as(this)); registers this).f64();
     let zero: f64 = e.global(ZERO_DOUBLE);
     if value > zero
-        && e.call(
-            ANIMATION_SET_HAS_KF,
-            &args![base.wrapping_add(ANIMATION_SET)],
+        && typed_call!(
+            crate::forms::FAMILY,
+            0x0047_fd90,
+            crate::forms::methods::tes_animation_has_kf_files(
+                e,
+                crate::word_as(base.wrapping_add(ANIMATION_SET))
+            )
         )
-        .bool()
     {
-        let model = e.call(GET_MODEL, &args![this]).u32();
+        let model = typed_call!(
+            crate::refr_3d::FAMILY,
+            0x0057_15d0,
+            crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(this))
+        );
         e.with_stack(PATH_SIZE, |e, path| {
             let path = path.addr();
-            e.call(BOUNDED_COPY, &args![path, PATH_SIZE, model]);
-            let slash = e.call(STRRCHR_WRAPPER, &args![path, BACKSLASH]).u32();
+            typed_call!(
+                crate::crt::FAMILY,
+                0x0040_6d30,
+                crate::crt::game_wrappers::strcpy_s(e, Ptr::new(path), PATH_SIZE, Ptr::new(model))
+            );
+            let slash = typed_call!(
+                crate::dispatch::FAMILY,
+                0x0040_ab30,
+                crate::dispatch::forward::magicitem_forward_crt_strrchr(
+                    e,
+                    crate::word_as(path),
+                    crate::word_as(BACKSLASH)
+                )
+            )
+            .addr();
             if slash != 0 {
                 e.mem.set_u8(slash, 0);
                 let package = e
@@ -719,12 +807,29 @@ fn character_animation(
                         &args![base.wrapping_add(ANIMATION_SET)],
                     )
                     .u32();
-                e.call(ADD_SPECIAL_ANIMATIONS, &args![animation, package, path]);
+                typed_call!(
+                    crate::animation::FAMILY,
+                    0x0049_0330,
+                    crate::animation::anim_object::add_special_animations(
+                        e,
+                        crate::word_as(animation),
+                        crate::word_as(package),
+                        crate::word_as(path)
+                    )
+                );
             }
         });
     }
     if creature {
-        e.call(CREATURE_SET_3D, &args![base, loaded]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x005f_bdd0,
+            crate::forms::record_values::tescreature_update_offset(
+                e,
+                crate::word_as(base),
+                crate::word_as(loaded)
+            )
+        );
     }
     Some((animation, node))
 }
@@ -750,9 +855,22 @@ fn update_with_time(e: &mut Engine, node: u32, time: f32) {
 fn find_sequence(e: &mut Engine, manager: u32, name_global: u32) -> u32 {
     let name = e.global::<u32>(name_global);
     e.with_stack(WORD_SIZE, |e, fixed| {
-        let handle = e.call(FIXED_STRING_CONSTRUCT, &args![fixed, name]).u32();
+        let handle = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_8170,
+            crate::cell_refs::methods::fixed_string_construct(
+                e,
+                crate::word_as(fixed),
+                crate::word_as(name)
+            )
+        )
+        .addr();
         let sequence = e.call(MANAGER_FIND_SEQUENCE, &args![manager, handle]).u32();
-        e.call(FIXED_STRING_DESTRUCT, &args![fixed]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_81b0,
+            crate::cell_refs::operations::fixed_string_destruct(e, crate::word_as(fixed))
+        );
         sequence
     })
 }
@@ -760,18 +878,31 @@ fn find_sequence(e: &mut Engine, manager: u32, name_global: u32) -> u32 {
 /// The sequence activated (`(sequence, 0, 0, 1.0, 0.0, 0)`), its offset set to `-FLT_MAX`, and its
 /// offset time.
 fn start_sequence(e: &mut Engine, manager: u32, sequence: u32) -> f32 {
-    e.call(
-        MANAGER_ACTIVATE,
-        &args![manager, sequence, 0u32, 0u32, 1.0f32, 0.0f32, 0u32],
-    );
+    typed_call!(crate::forms::FAMILY, 0x0047_aab0, crate::forms::components::bgsopencloseform_invoke_sequence_activate(e, crate::word_as(manager), crate::word_as(sequence), 0u8, 0u8, 1.0f32, 0.0f32, 0u32); words manager, sequence, 0u32, 0u32, 1.0f32, 0.0f32, 0u32);
     let most = -x87_quiet(e.global::<f32>(FLOAT_MAX));
-    e.call(SEQUENCE_SET_OFFSET, &args![sequence, most]);
-    e.call(SEQUENCE_OFFSET_TIME, &args![sequence]).f32()
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0098_adb0,
+        crate::ai::fields::combatgroup_write_f32_at_48(
+            e,
+            crate::word_as(sequence),
+            crate::word_as(most)
+        )
+    );
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0075_9450,
+        crate::interface::fields::computersmenu_read_f32_at_2c(e, crate::word_as(sequence))
+    )
 }
 
 /// The manager's deactivation of every sequence, with a blend of 0.
 fn deactivate_all(e: &mut Engine, manager: u32) {
-    e.call(MANAGER_DEACTIVATE_ALL, &args![manager, 0.0f32]);
+    typed_call!(
+        crate::animation::FAMILY,
+        0x0048_fef0,
+        crate::animation::anim_object::deactivate_all(e, crate::word_as(manager), 0.0f32)
+    );
 }
 
 /// The manager switched on or off (`0047aa40`).
@@ -807,7 +938,11 @@ fn controller_manager(e: &mut Engine, this: u32, node: u32) {
         forms::tesform::force_change(e, this, CHANGED_ANIMATION)
     );
     if typed_call!(FAMILY, 0x0056_6910, manager_byte_68(e, manager)) != 0 {
-        let model = e.call(GET_MODEL, &args![this]).u32();
+        let model = typed_call!(
+            crate::refr_3d::FAMILY,
+            0x0057_15d0,
+            crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(this))
+        );
         let kind = u32::from(base_type(e, this));
         let name =
             e.global::<u32>(TYPE_NAME_TABLE.wrapping_add(kind.wrapping_mul(TYPE_NAME_STRIDE)));
@@ -822,7 +957,7 @@ fn controller_manager(e: &mut Engine, this: u32, node: u32) {
             game_update::script_blocks::has_action(e, this, ACTION_OPEN)
         ));
         if !loading(e) {
-            let default_open = e.call(DEFAULT_OPEN, &args![this]).u8();
+            let default_open = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_1d90, crate::cell_refs::reference_lifecycle::tes_object_refr_get_original_open_by_default_state(e, crate::word_as(this)));
             let changed = e.with_stack(WORD_SIZE, |e, flags| {
                 typed_call!(
                     dispatch::FAMILY,
@@ -831,8 +966,16 @@ fn controller_manager(e: &mut Engine, this: u32, node: u32) {
                 );
                 let flags = e.mem.u32(flags.addr());
                 let loader = e.global::<u32>(LOADING_POINTER);
-                e.call(LOADING_CHANGE_TEST, &args![loader, this, flags])
-                    .bool()
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0084_a6d0,
+                    crate::save::game::bgssaveloadgame_get_change(
+                        e,
+                        crate::word_as(loader),
+                        crate::word_as(this),
+                        crate::word_as(flags)
+                    )
+                )
             });
             open = u8::from(default_open != u8::from(changed));
         }
@@ -862,7 +1005,11 @@ fn controller_manager(e: &mut Engine, this: u32, node: u32) {
             if e.call(SEQUENCE_NOT_LOOPING, &args![idle_a]).u32() == 0 {
                 time = start_sequence(e, manager, idle_a);
             } else {
-                let model = e.call(GET_MODEL, &args![this]).u32();
+                let model = typed_call!(
+                    crate::refr_3d::FAMILY,
+                    0x0057_15d0,
+                    crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(this))
+                );
                 e.call(LOG_MESSAGE, &args![NOT_LOOPING_MESSAGE, model]);
             }
         }
@@ -904,7 +1051,11 @@ fn drawn_state(e: &mut Engine, actor: u32, biped: u32) {
         0x008b_70d0,
         ai::actor_frame::actor_animation(e, Ptr::new(actor))
     );
-    let drawn = e.call(ACTOR_WEAPON_DRAWN, &args![actor]).u8();
+    let drawn = typed_call!(
+        crate::ai::FAMILY,
+        0x008a_16d0,
+        crate::ai::actor_p3::actor_is_weapon_drawn(e, crate::word_as(actor))
+    );
     e.vcall(
         process,
         SLOT_PROCESS_DRAWN,
@@ -919,17 +1070,22 @@ fn drawn_state(e: &mut Engine, actor: u32, biped: u32) {
 fn actor_state(e: &mut Engine, this: u32, actor: u32, biped: u32, animation: u32, node: u32) {
     let process = low_process(e, actor);
     if process != 0 && this != e.global::<u32>(PLAYER_POINTER) && !loading(e) {
-        let changes = e.call(INVENTORY_CHANGES, &args![this]).u32();
+        let changes = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_f220,
+            crate::forms::component_queries::inventory_changes_get_inventory_changes(
+                e,
+                crate::word_as(this)
+            )
+        );
         let worn = if changes != 0 {
-            e.call(INVENTORY_WORN, &args![changes, WORN_SLOT, 0u32])
-                .u32()
+            engine_core::typed_call!(crate::forms::FAMILY, 0x004c_8c10, crate::forms::inventory_stacks::worn_item_at_slot(e, crate::word_as(changes), crate::word_as(WORN_SLOT), 0u8); words changes, WORN_SLOT, 0u32)
         } else {
             0
         };
         let worn_flags = if worn != 0 { form_flags(e, worn) } else { 0 };
         let worn_again = if changes != 0 {
-            e.call(INVENTORY_WORN, &args![changes, WORN_SLOT, 0u32])
-                .u32()
+            engine_core::typed_call!(crate::forms::FAMILY, 0x004c_8c10, crate::forms::inventory_stacks::worn_item_at_slot(e, crate::word_as(changes), crate::word_as(WORN_SLOT), 0u8); words changes, WORN_SLOT, 0u32)
         } else {
             0
         };
@@ -956,30 +1112,64 @@ fn actor_state(e: &mut Engine, this: u32, actor: u32, biped: u32, animation: u32
                 ai::FAMILY,
                 0x008c_7aa0,
                 ai::actor_update::thread_is_special(e)
-            ) && this != e.call(PLAYER_REFERENCE, &args![]).u32()
+            ) && this
+                != engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0047_b200,
+                    crate::forms::inventory_updates::bgsopencloseform_get_tls_index_word_offset(e)
+                )
             {
                 let flags = form_flags(e, worn);
                 let manager =
                     typed_call!(ai::FAMILY, 0x0045_37b0, ai::actor_update::current_object(e));
-                e.call(MANAGER_ATTACH_WEAPON, &args![manager, this, flags]);
+                typed_call!(
+                    crate::task_queue::FAMILY,
+                    0x0087_b360,
+                    crate::task_queue::interface::task_queue_interface_queue_attach_weapon(
+                        e,
+                        crate::word_as(manager),
+                        crate::word_as(this),
+                        crate::word_as(flags)
+                    )
+                );
             } else if !lily {
                 let flags = form_flags(e, worn);
-                e.call(ACTOR_ATTACH_WEAPON, &args![this, flags]);
+                typed_call!(
+                    crate::refr_3d::FAMILY,
+                    0x0057_1760,
+                    crate::refr_3d::equip::fn_00571760(
+                        e,
+                        crate::word_as(this),
+                        crate::word_as(flags)
+                    )
+                );
             }
         }
         if animation != 0 && held_at_8(e, animation) != 0 {
             let actor_process = process_of(e, actor);
             let first = held_at_8(e, animation);
-            let second = e.call(ANIMATION_SECOND, &args![animation]).u32();
+            let second = typed_call!(
+                crate::animation::FAMILY,
+                0x0049_6940,
+                animation::helpers::manager_of(e, Ptr::new(animation))
+            );
             e.vcall(actor_process, SLOT_PROCESS_ANIMATION, &args![second, first]);
         }
         if !loading(e) {
             e.vcall(process, SLOT_PROCESS_22C, &args![]);
-            if e.call(ACTOR_WEAPON_TEST, &args![actor]).bool() {
+            if (typed_call!(
+                crate::ai::FAMILY,
+                0x008a_6970,
+                crate::ai::actor_packages::is_weapon_out(e, crate::word_as(actor))
+            ) != 0)
+            {
                 e.vcall(process, SLOT_PROCESS_458, &args![actor, 1u32]);
             }
             let player = e.global::<u32>(PLAYER_POINTER);
-            if this == player && biped == e.call(PLAYER_BIPED, &args![player, 1u32]).u32() {
+            if this == player
+                && biped
+                    == typed_call!(crate::ai::FAMILY, 0x0095_0b00, crate::ai::methods::player_character_get_biped(e, crate::word_as(player), 1u8); words player, 1u32)
+            {
                 let actor_process = process_of(e, actor);
                 let player = e.global::<u32>(PLAYER_POINTER);
                 let player_animation = typed_call!(
@@ -987,7 +1177,11 @@ fn actor_state(e: &mut Engine, this: u32, actor: u32, biped: u32, animation: u32
                     0x0095_0a60,
                     game_update::player_steps::animation(e, player, 1)
                 );
-                let drawn = e.call(ACTOR_WEAPON_DRAWN, &args![actor]).u8();
+                let drawn = typed_call!(
+                    crate::ai::FAMILY,
+                    0x008a_16d0,
+                    crate::ai::actor_p3::actor_is_weapon_drawn(e, crate::word_as(actor))
+                );
                 e.vcall(
                     actor_process,
                     SLOT_PROCESS_DRAWN,
@@ -1054,23 +1248,60 @@ fn add_holster_and_death_files(e: &mut Engine, this: u32, path: u32, slash: u32,
     let index = if weapon == 0 {
         0
     } else {
-        e.call(WEAPON_INDEX, &args![weapon]).u32()
+        engine_core::abi::RetVal::into_ret(typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0044_6390,
+            crate::cell_refs::methods::modelloader_get_current_weapon(e, crate::word_as(weapon))
+        ))
+        .u32()
     };
     let slot = e.global::<u32>(WEAPON_INDEX_TABLE.wrapping_add(index.wrapping_mul(WORD_SIZE)));
     let prefix = e.global::<u32>(HOLSTER_PREFIX_TABLE.wrapping_add(slot.wrapping_mul(WORD_SIZE)));
     if prefix != 0 && e.mem.u8(prefix) != 0 {
         for format in [PATH_HOLSTER, PATH_POWER_ARMOR_HOLSTER] {
             e.call(SPRINTF, &args![slash, format, prefix]);
-            let model = e.call(GET_MODEL, &args![this]).u32();
+            let model = typed_call!(
+                crate::refr_3d::FAMILY,
+                0x0057_15d0,
+                crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(this))
+            );
             let loader = e.global::<u32>(MODEL_LOADER);
-            e.call(BUILD_FILE_LIST, &args![loader, path, model, list]);
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x0044_7300,
+                crate::dispatch::forward::model_loader_build_file_list(
+                    e,
+                    crate::word_as(loader),
+                    crate::word_as(path),
+                    crate::word_as(model),
+                    crate::word_as(list)
+                )
+            );
         }
     }
     let room = PATH_SIZE.wrapping_sub(slash.wrapping_sub(path));
-    e.call(BOUNDED_COPY, &args![slash, room, PATH_DEATH]);
-    let model = e.call(GET_MODEL, &args![this]).u32();
+    typed_call!(
+        crate::crt::FAMILY,
+        0x0040_6d30,
+        crate::crt::game_wrappers::strcpy_s(e, Ptr::new(slash), room, Ptr::new(PATH_DEATH))
+    );
+    let model = typed_call!(
+        crate::refr_3d::FAMILY,
+        0x0057_15d0,
+        crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(this))
+    );
     let loader = e.global::<u32>(MODEL_LOADER);
-    e.call(BUILD_FILE_LIST, &args![loader, path, model, list]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0044_7300,
+        crate::dispatch::forward::model_loader_build_file_list(
+            e,
+            crate::word_as(loader),
+            crate::word_as(path),
+            crate::word_as(model),
+            crate::word_as(list)
+        )
+    );
 }
 
 // Typed from 00566970
@@ -1093,16 +1324,33 @@ pub fn build_kf_file_list(e: &mut Engine, this: u32, selector: u32) -> u32 {
                     if e.vcall(process, SLOT_PROCESS_WEAPON, &args![]).u32() != 0 {
                         let weapon = e.vcall(process, SLOT_PROCESS_WEAPON, &args![]).u32();
                         let flags = form_flags(e, weapon);
-                        let index = e.call(WEAPON_INDEX, &args![flags]).u32();
+                        let index = engine_core::abi::RetVal::into_ret(typed_call!(
+                            crate::cell_refs::FAMILY,
+                            0x0044_6390,
+                            crate::cell_refs::methods::modelloader_get_current_weapon(
+                                e,
+                                crate::word_as(flags)
+                            )
+                        ))
+                        .u32();
                         selector = e
                             .global(WEAPON_INDEX_TABLE.wrapping_add(index.wrapping_mul(WORD_SIZE)));
-                    } else if e.call(ACTOR_WEAPON_TEST, &args![this]).bool() {
+                    } else if (typed_call!(
+                        crate::ai::FAMILY,
+                        0x008a_6970,
+                        crate::ai::actor_packages::is_weapon_out(e, crate::word_as(this))
+                    ) != 0)
+                    {
                         selector = 1;
                     }
                 }
             }
             if !e.vcall(this, SLOT_22C, &args![1u32]).bool() {
-                let model = e.call(GET_MODEL, &args![this]).u32();
+                let model = typed_call!(
+                    crate::refr_3d::FAMILY,
+                    0x0057_15d0,
+                    crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(this))
+                );
                 let loader = e.global::<u32>(MODEL_LOADER);
                 list = e
                     .call(
@@ -1113,19 +1361,89 @@ pub fn build_kf_file_list(e: &mut Engine, this: u32, selector: u32) -> u32 {
             } else {
                 e.with_stack(PATH_SIZE, |e, path| {
                     let path = path.addr();
-                    e.call(BOUNDED_COPY, &args![path, PATH_SIZE, PATH_DATA]);
-                    e.call(BOUNDED_APPEND, &args![path, PATH_SIZE, PATH_MESHES]);
-                    e.call(BOUNDED_APPEND, &args![path, PATH_SIZE, PATH_BACKSLASH]);
-                    let model = e.call(GET_MODEL, &args![this]).u32();
-                    e.call(BOUNDED_APPEND, &args![path, PATH_SIZE, model]);
-                    let slash = e.call(STRRCHR_WRAPPER, &args![path, BACKSLASH]).u32();
+                    typed_call!(
+                        crate::crt::FAMILY,
+                        0x0040_6d30,
+                        crate::crt::game_wrappers::strcpy_s(
+                            e,
+                            Ptr::new(path),
+                            PATH_SIZE,
+                            Ptr::new(PATH_DATA)
+                        )
+                    );
+                    typed_call!(
+                        crate::crt::FAMILY,
+                        0x0040_6d50,
+                        crate::crt::game_wrappers::strcat_s(
+                            e,
+                            Ptr::new(path),
+                            PATH_SIZE,
+                            Ptr::new(PATH_MESHES)
+                        )
+                    );
+                    typed_call!(
+                        crate::crt::FAMILY,
+                        0x0040_6d50,
+                        crate::crt::game_wrappers::strcat_s(
+                            e,
+                            Ptr::new(path),
+                            PATH_SIZE,
+                            Ptr::new(PATH_BACKSLASH)
+                        )
+                    );
+                    let model = typed_call!(
+                        crate::refr_3d::FAMILY,
+                        0x0057_15d0,
+                        crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(this))
+                    );
+                    typed_call!(
+                        crate::crt::FAMILY,
+                        0x0040_6d50,
+                        crate::crt::game_wrappers::strcat_s(
+                            e,
+                            Ptr::new(path),
+                            PATH_SIZE,
+                            Ptr::new(model)
+                        )
+                    );
+                    let slash = typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x0040_ab30,
+                        crate::dispatch::forward::magicitem_forward_crt_strrchr(
+                            e,
+                            crate::word_as(path),
+                            crate::word_as(BACKSLASH)
+                        )
+                    )
+                    .addr();
                     let room = PATH_SIZE.wrapping_sub(slash.wrapping_sub(path));
-                    e.call(BOUNDED_COPY, &args![slash, room, PATH_MT_IDLE]);
-                    let model = e.call(GET_MODEL, &args![this]).u32();
+                    typed_call!(
+                        crate::crt::FAMILY,
+                        0x0040_6d30,
+                        crate::crt::game_wrappers::strcpy_s(
+                            e,
+                            Ptr::new(slash),
+                            room,
+                            Ptr::new(PATH_MT_IDLE)
+                        )
+                    );
+                    let model = typed_call!(
+                        crate::refr_3d::FAMILY,
+                        0x0057_15d0,
+                        crate::refr_3d::set_3d::tes_object_refr_get_model(e, crate::word_as(this))
+                    );
                     let loader = e.global::<u32>(MODEL_LOADER);
-                    list = e
-                        .call(BUILD_FILE_LIST, &args![loader, path, model, 0u32])
-                        .u32();
+                    list = typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x0044_7300,
+                        crate::dispatch::forward::model_loader_build_file_list(
+                            e,
+                            crate::word_as(loader),
+                            crate::word_as(path),
+                            crate::word_as(model),
+                            0u32
+                        )
+                    );
                     add_holster_and_death_files(e, this, path, slash, list);
                 });
             }
@@ -1145,8 +1463,26 @@ pub fn build_kf_file_list(e: &mut Engine, this: u32, selector: u32) -> u32 {
                 let model = e.vcall(model_holder, SLOT_MODEL_PATH, &args![]).u32();
                 e.with_stack(PATH_SIZE, |e, path| {
                     let path = path.addr();
-                    e.call(BOUNDED_COPY, &args![path, PATH_SIZE, model]);
-                    let slash = e.call(STRRCHR_WRAPPER, &args![path, BACKSLASH]).u32();
+                    typed_call!(
+                        crate::crt::FAMILY,
+                        0x0040_6d30,
+                        crate::crt::game_wrappers::strcpy_s(
+                            e,
+                            Ptr::new(path),
+                            PATH_SIZE,
+                            Ptr::new(model)
+                        )
+                    );
+                    let slash = typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x0040_ab30,
+                        crate::dispatch::forward::magicitem_forward_crt_strrchr(
+                            e,
+                            crate::word_as(path),
+                            crate::word_as(BACKSLASH)
+                        )
+                    )
+                    .addr();
                     let room = PATH_SIZE
                         .wrapping_sub(slash.wrapping_sub(path))
                         .wrapping_sub(1);
@@ -1162,30 +1498,89 @@ pub fn build_kf_file_list(e: &mut Engine, this: u32, selector: u32) -> u32 {
                     } else {
                         PATH_MALE_IDLES
                     };
-                    e.call(BOUNDED_COPY, &args![slash, room, idles]);
+                    typed_call!(
+                        crate::crt::FAMILY,
+                        0x0040_6d30,
+                        crate::crt::game_wrappers::strcpy_s(
+                            e,
+                            Ptr::new(slash),
+                            room,
+                            Ptr::new(idles)
+                        )
+                    );
                     let idle_manager = e.global::<u32>(IDLE_MANAGER);
                     let idle_list = e
                         .call(ROOT_FILENAME_LIST, &args![idle_manager, path, 0u32])
                         .u32();
                     let loader = e.global::<u32>(MODEL_LOADER);
-                    e.call(COPY_FILENAME_LIST, &args![loader, idle_list, list]);
+                    engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0044_7850,
+                        crate::cell_refs::reference_streams::model_loader_copy_filename_list(
+                            e,
+                            crate::word_as(loader),
+                            crate::word_as(idle_list),
+                            crate::word_as(list)
+                        )
+                    );
                 });
             } else {
                 e.with_stack(PATH_SIZE, |e, full| {
                     e.with_stack(PATH_SIZE, |e, short| {
                         let full = full.addr();
                         let short = short.addr();
-                        e.call(
-                            BOUNDED_COPY,
-                            &args![full, PATH_SIZE, PATH_FULL_MALE_LOCOMOTION],
+                        typed_call!(
+                            crate::crt::FAMILY,
+                            0x0040_6d30,
+                            crate::crt::game_wrappers::strcpy_s(
+                                e,
+                                Ptr::new(full),
+                                PATH_SIZE,
+                                Ptr::new(PATH_FULL_MALE_LOCOMOTION)
+                            )
                         );
-                        e.call(BOUNDED_COPY, &args![short, PATH_SIZE, PATH_MALE_LOCOMOTION]);
+                        typed_call!(
+                            crate::crt::FAMILY,
+                            0x0040_6d30,
+                            crate::crt::game_wrappers::strcpy_s(
+                                e,
+                                Ptr::new(short),
+                                PATH_SIZE,
+                                Ptr::new(PATH_MALE_LOCOMOTION)
+                            )
+                        );
                         let loader = e.global::<u32>(MODEL_LOADER);
-                        list = e
-                            .call(BUILD_FILE_LIST, &args![loader, full, short, 0u32])
-                            .u32();
-                        e.call(BOUNDED_COPY, &args![full, PATH_SIZE, PATH_FULL_MALE_IDLE]);
-                        let slash = e.call(STRRCHR_WRAPPER, &args![full, BACKSLASH]).u32();
+                        list = typed_call!(
+                            crate::dispatch::FAMILY,
+                            0x0044_7300,
+                            crate::dispatch::forward::model_loader_build_file_list(
+                                e,
+                                crate::word_as(loader),
+                                crate::word_as(full),
+                                crate::word_as(short),
+                                0u32
+                            )
+                        );
+                        typed_call!(
+                            crate::crt::FAMILY,
+                            0x0040_6d30,
+                            crate::crt::game_wrappers::strcpy_s(
+                                e,
+                                Ptr::new(full),
+                                PATH_SIZE,
+                                Ptr::new(PATH_FULL_MALE_IDLE)
+                            )
+                        );
+                        let slash = typed_call!(
+                            crate::dispatch::FAMILY,
+                            0x0040_ab30,
+                            crate::dispatch::forward::magicitem_forward_crt_strrchr(
+                                e,
+                                crate::word_as(full),
+                                crate::word_as(BACKSLASH)
+                            )
+                        )
+                        .addr();
                         add_holster_and_death_files(e, this, full, slash, list);
                     });
                 });

@@ -130,26 +130,11 @@ const TYPE_REFERENCE: u32 = 0x0118_41cc;
 
 // ---- What the functions call ----------------------------------------------------------------
 
-/// The simple list's head removal, add at the head (`thiscall(list, &item)`), count of the nodes with an item, and removal of the item at the address given from the
-/// nodes after `this` (`thiscall(node, &item)`).
-const LIST_REMOVE_HEAD: u32 = 0x0063_f7b0;
 const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
 const LIST_COUNT: u32 = 0x005a_e380;
-const LIST_REMOVE_AFTER: u32 = 0x0090_5330;
 /// `BSStringT<char>`'s constructor, `Set(text, length)`, clear, `Set(other)` and length.
-const STRING_NEW: u32 = 0x0040_37b0;
-const STRING_SET: u32 = 0x0040_37f0;
-const STRING_CLEAR: u32 = 0x0040_37d0;
-const STRING_COPY: u32 = 0x0043_8470;
-const STRING_LENGTH: u32 = 0x0040_48e0;
-/// The `strcmp` and `strcpy_s` wrappers (`cdecl`).
-const STRCMP: u32 = 0x0040_8b20;
-const STRCPY_S: u32 = 0x0040_6d30;
 /// The empty C string `ExtraActivateRef`'s constructor sets its text to.
 const EMPTY_STRING: u32 = 0x0101_1584;
-/// The rag doll data's destructor body and compare (`thiscall(data, other)`).
-const RAG_DOLL_DATA_DROP: u32 = 0x004d_9380;
-const RAG_DOLL_DATA_COMPARE: u32 = 0x004d_9780;
 /// The master file log (`cdecl(format, id)`) with its four messages.
 const LOG_MESSAGE: u32 = 0x005b_5e40;
 const MESSAGE_DECAL_NOT_FOUND: u32 = 0x0101_5cf8;
@@ -164,8 +149,6 @@ const LEV_CREA_SETTINGS: u32 = 0x0118_4ab0;
 const LEV_CREA_NONE: u32 = 4;
 /// The `float` the distant data's land normal has as its z.
 const DISTANT_NORMAL_Z: u32 = 0x0101_45a8;
-/// The saved animation's and havok data's buffer release (`thiscall(extra)`).
-const SAVED_DELETE_BUFFER: u32 = 0x0043_5c10;
 /// A reference's extra list (`005d43c0` in place).
 const REFERENCE_EXTRA_LIST: u32 = 0x44;
 
@@ -337,7 +320,11 @@ pub fn rag_doll_drop(e: &mut Engine, this: u32) {
 /// The rag doll data's scalar deleting destructor: its destructor body (`004d9380`). Answers
 /// `this`.
 pub fn rag_doll_data_delete(e: &mut Engine, this: u32, flags: u32) -> u32 {
-    e.call(RAG_DOLL_DATA_DROP, &args![this]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004d_9380,
+        crate::cell_refs::lifecycle::ragdolldata_clear(e, crate::word_as(this))
+    );
     free_when(e, this, flags)
 }
 
@@ -353,7 +340,15 @@ pub fn rag_doll_compare(e: &mut Engine, this: u32, other: u32) -> bool {
     if mine == 0 {
         return theirs != 0;
     }
-    e.call(RAG_DOLL_DATA_COMPARE, &args![mine, theirs]).bool()
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004d_9780,
+        crate::cell_refs::reference_lifecycle::rag_doll_data_compare(
+            e,
+            crate::word_as(mine),
+            crate::word_as(theirs)
+        )
+    )
 }
 
 // Typed from 00432e60
@@ -636,7 +631,11 @@ pub fn delete_entries(e: &mut Engine, list: u32) {
     while walks(e, list) {
         let item = item_of(e, list);
         e.call(OPERATOR_DELETE, &args![item]);
-        e.call(LIST_REMOVE_HEAD, &args![list]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_f7b0,
+            crate::sky::runs::pop_first_node(e, crate::word_as(list))
+        );
     }
 }
 
@@ -685,9 +684,22 @@ const ACTIVATE_TEXT: u32 = 0x18;
 pub fn activate_ref_new(e: &mut Engine, this: u32) -> u32 {
     with_list(e, this, KIND_ACTIVATE_REF, VTABLE_ACTIVATE_REF);
     let text = this.wrapping_add(ACTIVATE_TEXT);
-    e.call(STRING_NEW, &args![text]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37b0,
+        crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(text))
+    );
     e.mem.set_u8(this.wrapping_add(ACTIVATE_FLAGS), 0);
-    e.call(STRING_SET, &args![text, EMPTY_STRING, 0u32]);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37f0,
+        crate::magic::effect_processing::bs_string_set(
+            e,
+            crate::word_as(text),
+            crate::word_as(EMPTY_STRING),
+            crate::word_as(0u32)
+        )
+    );
     this
 }
 
@@ -705,7 +717,11 @@ pub fn activate_ref_drop(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, VTABLE_ACTIVATE_REF);
     let list = this.wrapping_add(OWN_LIST);
     typed_call!(FAMILY, 0x0043_3750, delete_entries(e, list));
-    e.call(STRING_CLEAR, &args![this.wrapping_add(ACTIVATE_TEXT)]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37d0,
+        crate::magic::lifecycle::destruct(e, crate::word_as(this.wrapping_add(ACTIVATE_TEXT)))
+    );
     typed_call!(
         scene::FAMILY,
         0x0046_ffb0,
@@ -761,13 +777,27 @@ pub fn activate_ref_compare(e: &mut Engine, this: u32, other: u32) -> bool {
     }
     let their_chars = read_word(e, their_text);
     let my_chars = read_word(e, my_text);
-    e.call(STRCMP, &args![my_chars, their_chars]).u32() != 0
+    engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_8b20,
+        crate::dispatch::forward::forward_strcmp(
+            e,
+            crate::word_as(my_chars),
+            crate::word_as(their_chars)
+        )
+    ))
+    .u32()
+        != 0
 }
 
 /// Whether a string's length (`004048e0` by address) is 0.
 #[inline]
 fn text_empty(e: &mut Engine, text: u32) -> bool {
-    e.call(STRING_LENGTH, &args![text]).u32() == 0
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_48e0,
+        crate::magic::methods::effectitem_query_offset(e, crate::word_as(text))
+    ) == 0
 }
 
 // Typed from 00433b70
@@ -791,12 +821,14 @@ pub fn activate_ref_copy(e: &mut Engine, this: u32, other: u32) {
     }
     let flags = e.mem.u8(cast.wrapping_add(ACTIVATE_FLAGS));
     e.mem.set_u8(this.wrapping_add(ACTIVATE_FLAGS), flags);
-    e.call(
-        STRING_COPY,
-        &args![
-            this.wrapping_add(ACTIVATE_TEXT),
-            cast.wrapping_add(ACTIVATE_TEXT)
-        ],
+    typed_call!(
+        crate::extra_data::FAMILY,
+        0x0043_8470,
+        crate::extra_data::object_templates::bs_string_t_set(
+            e,
+            crate::word_as(this.wrapping_add(ACTIVATE_TEXT)),
+            crate::word_as(cast.wrapping_add(ACTIVATE_TEXT))
+        )
     );
 }
 
@@ -861,10 +893,22 @@ fn resolve_reference(e: &mut Engine, owner: u32, id_slot: u32) -> u32 {
 /// the walk goes on with.
 fn drop_unresolved(e: &mut Engine, node: u32, previous: u32, item_slot: u32) -> u32 {
     let next = if previous == 0 {
-        e.call(LIST_REMOVE_HEAD, &args![node]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_f7b0,
+            crate::sky::runs::pop_first_node(e, crate::word_as(node))
+        );
         node
     } else {
-        e.call(LIST_REMOVE_AFTER, &args![previous, item_slot]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0090_5330,
+            crate::ai::combat_behavior::remove_list_item_by_pointer(
+                e,
+                crate::word_as(previous),
+                crate::word_as(item_slot)
+            )
+        );
         next_node(e, previous)
     };
     let item = e.mem.u32(item_slot);
@@ -1083,7 +1127,11 @@ pub fn decal_clear(e: &mut Engine, this: u32) {
     let list = this.wrapping_add(OWN_LIST);
     while !is_empty(e, list) {
         let item = item_of(e, list);
-        e.call(LIST_REMOVE_HEAD, &args![list]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_f7b0,
+            crate::sky::runs::pop_first_node(e, crate::word_as(list))
+        );
         e.call(OPERATOR_DELETE, &args![item]);
     }
 }
@@ -1171,9 +1219,21 @@ pub fn reflected_remove(e: &mut Engine, this: u32, reference: u32) {
             e.mem.set_u32(item_slot, item);
             if e.mem.u32(item) == reference {
                 if previous == 0 {
-                    e.call(LIST_REMOVE_HEAD, &args![node]);
+                    typed_call!(
+                        crate::sky::FAMILY,
+                        0x0063_f7b0,
+                        crate::sky::runs::pop_first_node(e, crate::word_as(node))
+                    );
                 } else {
-                    e.call(LIST_REMOVE_AFTER, &args![previous, item_slot]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0090_5330,
+                        crate::ai::combat_behavior::remove_list_item_by_pointer(
+                            e,
+                            crate::word_as(previous),
+                            crate::word_as(item_slot)
+                        )
+                    );
                 }
                 let removed = e.mem.u32(item_slot);
                 e.call(OPERATOR_DELETE, &args![removed]);
@@ -1285,7 +1345,11 @@ pub fn reflector_copy(e: &mut Engine, this: u32, other: u32) {
 pub fn clear_reference_data(e: &mut Engine, this: u32) {
     let list = this.wrapping_add(OWN_LIST);
     while !is_empty(e, list) {
-        e.call(LIST_REMOVE_HEAD, &args![list]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_f7b0,
+            crate::sky::runs::pop_first_node(e, crate::word_as(list))
+        );
     }
 }
 
@@ -1425,7 +1489,11 @@ pub fn last_sequence_new(e: &mut Engine, this: u32, name: u32) -> u32 {
     let size = length.wrapping_add(1);
     let buffer = e.call(OPERATOR_NEW, &args![size]).u32();
     e.mem.set_u32(this.wrapping_add(EXTRA_PAYLOAD), buffer);
-    e.call(STRCPY_S, &args![buffer, size, name]);
+    typed_call!(
+        crate::crt::FAMILY,
+        0x0040_6d30,
+        crate::crt::game_wrappers::strcpy_s(e, Ptr::new(buffer), size, Ptr::new(name))
+    );
     this
 }
 
@@ -1454,7 +1522,13 @@ pub fn last_sequence_compare(e: &mut Engine, this: u32, other: u32) -> bool {
     }
     let mine = word_at(e, this, EXTRA_PAYLOAD);
     let theirs = word_at(e, cast, EXTRA_PAYLOAD);
-    e.call(STRCMP, &args![mine, theirs]).u32() != 0
+    engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_8b20,
+        crate::dispatch::forward::forward_strcmp(e, crate::word_as(mine), crate::word_as(theirs))
+    ))
+    .u32()
+        != 0
 }
 
 // Typed from 00435370
@@ -1518,7 +1592,14 @@ pub(super) fn construct_at(e: &mut Engine, construct: u32, block: u32, words: &[
 /// `ExtraSavedAnimation`'s destructor: its buffer released (`00435c10`).
 pub fn saved_animation_drop(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, VTABLE_SAVED_ANIMATION);
-    e.call(SAVED_DELETE_BUFFER, &args![this]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_5c10,
+        crate::cell_refs::reference_lifecycle::extra_saved_animation_delete_buffer(
+            e,
+            crate::word_as(this)
+        )
+    );
     extra_drop(e, this);
 }
 
@@ -1526,6 +1607,13 @@ pub fn saved_animation_drop(e: &mut Engine, this: u32) {
 /// `ExtraSavedHavokData`'s destructor: its buffer released (`00435c10`).
 pub fn saved_havok_drop(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, VTABLE_SAVED_HAVOK_DATA);
-    e.call(SAVED_DELETE_BUFFER, &args![this]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_5c10,
+        crate::cell_refs::reference_lifecycle::extra_saved_animation_delete_buffer(
+            e,
+            crate::word_as(this)
+        )
+    );
     extra_drop(e, this);
 }

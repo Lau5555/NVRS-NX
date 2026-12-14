@@ -28,7 +28,6 @@ const ROOT: u32 = 0x011d_eb7c;
 const WORLD: u32 = 0x011d_ea10;
 const PLAYER: u32 = 0x011d_ea3c;
 const MAIN_OBJECT: u32 = 0x011d_ea0c;
-const INTERFACE_OFFSCREEN: u32 = 0x011f_91a4;
 const PICKED: u32 = 0x011d_ea20;
 const SCENE_NODE_TABLE: u32 = 0x011f_91c8;
 /// The `Main` object's members: the world accumulator `NiPointer` (+0x88), the rendering-menu
@@ -95,11 +94,28 @@ fn timed<R>(column: Column, body: impl FnOnce() -> R) -> R {
 /// `thiscall(main)`: when `00683a60` answers something, `00a81a80` if `00714a00` says so, then
 /// `00714960(3)`.
 pub fn frame_begin(e: &mut Engine, _this: Ptr) {
-    if e.call(0x0068_3a60, &args![]).u32() != 0 {
-        if e.call(0x0071_4a00, &args![]).bool() {
-            e.call(0x00a8_1a80, &args![]);
+    if typed_call!(
+        crate::magic::FAMILY,
+        0x0068_3a60,
+        crate::magic::fields::bstempeffectgeometrydecal_read_global_u32(e)
+    ) != 0
+    {
+        if typed_call!(
+            crate::interface::FAMILY,
+            0x0071_4a00,
+            crate::interface::methods::interfacemanager_read_global_worker_object(e)
+        ) {
+            typed_call!(
+                crate::geometry::FAMILY,
+                0x00a8_1a80,
+                crate::geometry::nimain_lifecycle::flush_interface_object(e)
+            );
         }
-        e.call(0x0071_4960, &args![3u32]);
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0071_4960,
+            crate::interface::operations::interfacemanager_query_worker_object(e, 3u32)
+        );
     }
 }
 
@@ -176,10 +192,22 @@ pub fn camera_setup(e: &mut Engine, this: Ptr) -> u32 {
         let guard = e.global::<u32>(0x011d_efb4);
         if guard & 1 == 0 {
             e.set_global(0x011d_efb4, guard | 1);
-            e.call(0x0087_2e00, &args![0x011d_ef10u32]);
+            typed_call!(
+                crate::main_unit::FAMILY,
+                0x0087_2e00,
+                crate::main_unit::main_p2::fn_00872e00(e, engine_core::Ptr::new(0x011d_ef10))
+            );
             e.call(0x00ec_658f, &args![0x00fd_9380u32]);
         }
-        e.call(0x008d_6f50, &args![0x011d_ef10u32, accumulator]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x008d_6f50,
+            crate::ai::methods::invoke_member_test(
+                e,
+                engine_core::Ptr::new(0x011d_ef10),
+                crate::word_as(accumulator)
+            )
+        );
     }
     for slot in [0x011d_eb34u32, 0x011d_eda4] {
         let root_pointer = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, ROOT));
@@ -287,7 +315,7 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
     let player = e.mem.u32(PLAYER);
     let player_model = e.call(0x0095_0bb0, &args![player, 1u32]).u32();
     let flag_a = flag(e, player_model);
-    let byte_flag = e.call(0x004d_c310, &args![]).u8();
+    let byte_flag = typed_call!(crate::cell_refs::FAMILY, 0x004d_c310, crate::cell_refs::methods::renderer_read_global_multisample_type(e); registers ).u8();
     typed_call!(FAMILY, 0x0087_2ad0, frame_begin(e, this));
     let accumulator = typed_call!(FAMILY, 0x0087_2b00, camera_setup(e, this));
     typed_call!(FAMILY, 0x0087_27d0, water_stages(e, this));
@@ -341,15 +369,16 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
             // Port-added (as the translation): the margins' scissor is a native section of the
             // frame's own calls (`NV_NATIVE_DRAW`; `engine_core::native_draw::pass`).
             engine_core::native_draw::pass(e, engine_core::native_draw::Pass::Frame, |e| {
-                e.call(
+                typed_call!(
+                    crate::dispatch::FAMILY,
                     0x00b4_f540,
-                    &args![
-                        truncate_low_dword(inner_width),
+                    crate::dispatch::lifecycle::invoke_render_step(
+                        e,
+                        crate::word_as(truncate_low_dword(inner_width)),
                         0u32,
-                        truncate_low_dword(margin),
-                        height
-                    ],
-                )
+                        crate::word_as(truncate_low_dword(margin)),
+                        crate::word_as(height)
+                    ); registers truncate_low_dword(inner_width), 0u32, truncate_low_dword(margin), height)
             });
         }
     }
@@ -373,7 +402,11 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
         set_flag(e, owner, saved_owner_flag);
     }
 
-    let water_group = e.call(0x004e_bbc0, &args![image_space, 4u32]).u32();
+    let water_group = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004e_bbc0,
+        crate::cell_refs::components::teswater_get_offset(e, crate::word_as(image_space), 4u32)
+    );
     let water_active = typed_call!(
         FAMILY,
         0x0087_1220,
@@ -396,7 +429,11 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
             texture_group(e, this, frame, byte_flag, 0)
         });
     }
-    if e.call(0x005b_9b00, &args![]).bool() {
+    if typed_call!(
+        crate::scripts::FAMILY,
+        0x005b_9b00,
+        crate::scripts::methods::tesscriptfunctions_test_limit(e)
+    ) {
         let accumulator_slot = typed_call!(
             leaf::FAMILY,
             0x0055_9450,
@@ -427,7 +464,14 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
 
     if draw_world {
         timed(Column::FirstPersonSetup, || {
-            e.call(0x0087_4c10, &args![this])
+            typed_call!(
+                crate::main_unit::FAMILY,
+                0x0087_4c10,
+                crate::main_unit::main_p2::main_draw_world_mt_setup_1st_person(
+                    e,
+                    crate::word_as(this)
+                )
+            )
         });
         timed(Column::Targets, || {
             texture_group(e, this, frame, byte_flag, 0)
@@ -436,9 +480,17 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
             stage_wait(e, 1, 0x16);
         }
         timed(Column::DrawRest, || {
-            e.call(
+            typed_call!(
+                crate::main_unit::FAMILY,
                 0x0087_5110,
-                &args![this, renderer, 0u32, accumulator, frame],
+                crate::main_unit::main_p2::fn_00875110(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(renderer),
+                    0u32,
+                    crate::word_as(accumulator),
+                    crate::word_as(frame)
+                )
             )
         });
     } else {
@@ -464,15 +516,33 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
         timed(Column::TargetMarker, || screen_position_of_reference(e));
     }
 
-    if e.global::<u8>(INTERFACE_OFFSCREEN) != 0 {
+    if typed_call!(
+        crate::main_unit::FAMILY,
+        0x0087_09f0,
+        crate::main_unit::main_p2::fn_008709f0(e)
+    ) != 0
+    {
         timed(Column::Interface, || {
-            e.call(
+            typed_call!(
+                crate::main_unit::FAMILY,
                 0x0087_5fd0,
-                &args![this, byte_flag, frame, renderer, target],
+                crate::main_unit::main_p2::fn_00875fd0(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(byte_flag),
+                    crate::word_as(frame),
+                    crate::word_as(renderer),
+                    crate::word_as(target)
+                )
             )
         });
         let held_set = typed_call!(FAMILY, 0x0087_1260, pass::held_7810_set(e));
-        if (held_set || e.call(0x005b_ac20, &args![]).bool())
+        if (held_set
+            || typed_call!(
+                crate::scripts::FAMILY,
+                0x005b_ac20,
+                crate::scripts::operations::ni_pointer_read_global(e)
+            ))
             && !e.call(0x0070_5a00, &args![]).bool()
         {
             timed(Column::InterfaceEnd, || {
@@ -499,9 +569,17 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
     }
     drop(margins_time);
     timed(Column::WindDown, || {
-        e.call(
+        typed_call!(
+            crate::main_unit::FAMILY,
             0x0087_6850,
-            &args![this, frame, image_space, renderer, accumulator],
+            crate::main_unit::main_p2::fn_00876850(
+                e,
+                crate::word_as(this),
+                crate::word_as(frame),
+                crate::word_as(image_space),
+                crate::word_as(renderer),
+                crate::word_as(accumulator)
+            )
         )
     });
 }
@@ -541,14 +619,32 @@ fn side_bars(e: &mut Engine) {
         e.mem.set_f32(at + 8, 1.0);
         e.mem.set_f32(at + 12, 0.0);
         let renderer_object = e.global::<u32>(RENDERER);
-        e.call(0x0071_48c0, &args![renderer_object, at, 1u32]);
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0071_48c0,
+            crate::interface::methods::interfacemanager_invoke_object_is_kind(
+                e,
+                crate::word_as(renderer_object),
+                crate::word_as(at),
+                1u32
+            )
+        );
         let first: f32 = e.global(0x0103_40a4);
         e.mem.set_f32(at, first);
         e.mem.set_f32(at + 4, 1.0);
         e.mem.set_f32(at + 8, 1.0);
         e.mem.set_f32(at + 12, 0.0);
         let renderer_object = e.global::<u32>(RENDERER);
-        e.call(0x0071_48c0, &args![renderer_object, at, 1u32]);
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0071_48c0,
+            crate::interface::methods::interfacemanager_invoke_object_is_kind(
+                e,
+                crate::word_as(renderer_object),
+                crate::word_as(at),
+                1u32
+            )
+        );
     });
 }
 
@@ -629,12 +725,25 @@ pub fn water_stages(e: &mut Engine, _this: Ptr) {
             let water = e.call(0x0070_ec90, &args![world]).u32();
             e.mem.set_u32(water, 0);
             let main_object = e.mem.u32(MAIN_OBJECT);
-            let reflection = e.call(0x004e_2190, &args![main_object]).u32();
-            e.call(0x004e_2120, &args![reflection, 0u32]);
+            let reflection = typed_call!(
+                crate::forms::FAMILY,
+                0x004e_2190,
+                crate::forms::methods::get_offset_5(e, crate::word_as(main_object))
+            )
+            .addr();
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004e_2120,
+                crate::forms::fields::write_u8_at_167(e, crate::word_as(reflection), 0u8)
+            );
             e.set_global(0x011f_f8c4, 0u8);
             let world = e.mem.u32(WORLD);
             e.call(0x0070_ec90, &args![world]);
-            e.set_global(0x011c_7a59, 0u8);
+            typed_call!(
+                crate::main_unit::FAMILY,
+                0x0087_2930,
+                crate::main_unit::main_p2::fn_00872930(e, 0u8)
+            );
         }
         e.set_global(0x011a_9608, saved);
     }

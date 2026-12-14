@@ -1157,13 +1157,15 @@ pub fn low_process_set_current_action_complete(e: &mut Engine, this: Ptr<LowProc
 // Translated from 008d7e40 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `LowProcess::GetCurrentActionComplete` (Xbox PDB) tests flag bit 0x02.
 pub fn low_process_get_current_action_complete(e: &mut Engine, this: Ptr<LowProcess>) -> bool {
-    fn_008d7e60(e, this, FLAG_ACTION_COMPLETE)
+    e.call(0x008d_7e60, &engine_core::args![this, FLAG_ACTION_COMPLETE])
+        .bool()
 }
 
 // Translated from 008d7e80 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `LowProcess::IsAFollower` (Xbox PDB) tests flag bit 0x10.
 pub fn low_process_is_a_follower(e: &mut Engine, this: Ptr<LowProcess>) -> bool {
-    fn_008d7e60(e, this, FLAG_FOLLOWER)
+    e.call(0x008d_7e60, &engine_core::args![this, FLAG_FOLLOWER])
+        .bool()
 }
 
 // Translated from 008d7ea0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1178,7 +1180,8 @@ pub fn low_process_set_follower(e: &mut Engine, this: Ptr<LowProcess>, on: u8) {
 // Translated from 008d7ec0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `LowProcess::GetIsAggressor` (Xbox PDB) tests flag bit 0x04.
 pub fn low_process_get_is_aggressor(e: &mut Engine, this: Ptr<LowProcess>) -> bool {
-    fn_008d7e60(e, this, FLAG_AGGRESSOR)
+    e.call(0x008d_7e60, &engine_core::args![this, FLAG_AGGRESSOR])
+        .bool()
 }
 
 // Translated from 008d7ee0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1211,7 +1214,10 @@ pub fn fn_008d7f40(e: &mut Engine, this: Ptr<CombatTimer>, delay: f32) {
 /// `LowProcess::SetCombatDelayTimer` (Xbox PDB) starts the `CombatTimer` at
 /// +0x38 with the given delay.
 pub fn low_process_set_combat_delay_timer(e: &mut Engine, this: Ptr<LowProcess>, delay: f32) {
-    fn_008d7f40(e, Ptr::new(this.addr() + 0x38), delay);
+    e.call(
+        0x008d_7f40,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x38), delay],
+    );
 }
 
 // Translated from 008d7f80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1229,13 +1235,21 @@ pub fn fn_008d7f80(e: &mut Engine, this: Ptr<CombatTimer>) -> bool {
 /// `LowProcess::CheckCombatDelayTimer` (Xbox PDB): whether the
 /// `CombatTimer` at +0x38 has run out.
 pub fn low_process_check_combat_delay_timer(e: &mut Engine, this: Ptr<LowProcess>) -> bool {
-    fn_008d7f80(e, Ptr::new(this.addr() + 0x38))
+    e.call(
+        0x008d_7f80,
+        &engine_core::args![Ptr::<()>::new(this.addr() + 0x38)],
+    )
+    .bool()
 }
 
 // Translated from 008d7fc0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `LowProcess::IsTargetActivated` (Xbox PDB) tests flag bit 0x01.
 pub fn low_process_is_target_activated(e: &mut Engine, this: Ptr<LowProcess>) -> bool {
-    fn_008d7e60(e, this, FLAG_TARGET_ACTIVATED)
+    e.call(
+        0x008d_7e60,
+        &engine_core::args![this, FLAG_TARGET_ACTIVATED],
+    )
+    .bool()
 }
 
 // Translated from 008d7fe0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1250,7 +1264,11 @@ pub fn low_process_set_target_activated(e: &mut Engine, this: Ptr<LowProcess>, o
 // Translated from 008d8000 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `LowProcess::IsPackageDoneOnce` (Xbox PDB) tests flag bit 0x20.
 pub fn low_process_is_package_done_once(e: &mut Engine, this: Ptr<LowProcess>) -> bool {
-    fn_008d7e60(e, this, FLAG_PACKAGE_DONE_ONCE)
+    e.call(
+        0x008d_7e60,
+        &engine_core::args![this, FLAG_PACKAGE_DONE_ONCE],
+    )
+    .bool()
 }
 
 // Translated from 008d8020 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1272,7 +1290,8 @@ pub fn low_process_set_generic_location(e: &mut Engine, this: Ptr<LowProcess>, l
 // Translated from 008d8060 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `LowProcess::GetLockedLocation` (Xbox PDB) tests flag bit 0x80.
 pub fn low_process_get_locked_location(e: &mut Engine, this: Ptr<LowProcess>) -> bool {
-    fn_008d7e60(e, this, FLAG_LOCKED_LOCATION)
+    e.call(0x008d_7e60, &engine_core::args![this, FLAG_LOCKED_LOCATION])
+        .bool()
 }
 
 // Translated from 008d8080 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1287,7 +1306,9 @@ pub fn low_process_set_locked_location(e: &mut Engine, this: Ptr<LowProcess>, on
 // Translated from 008d80a0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `LowProcess::GetAlert` (Xbox PDB) tests flag bit 0x08.
 pub fn low_process_get_alert(e: &mut Engine, this: Ptr<LowProcess>) -> bool {
-    fn_008d7e60(e, this, FLAG_ALERT)
+    e.inline_helper()
+        .call(0x008d_7e60, &engine_core::args![this, FLAG_ALERT])
+        .bool()
 }
 
 // Translated from 008d80c0 (decompiled, FalloutNV.exe 1.4.0.525)

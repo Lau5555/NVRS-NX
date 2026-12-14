@@ -697,7 +697,7 @@ pub fn fn_0094c660(e: &mut Engine, this: Ptr, first: u32, second: f32) {
 pub fn player_character_add_spell(e: &mut Engine, this: Ptr<PlayerCharacter>, spell: Ptr) -> u8 {
     let added = e.call(ACTOR_ADD_SPELL, &args![this, spell]).u8();
     if added != 0 {
-        player_character_spell_learned(e, this, spell);
+        e.call(0x0094_c6c0, &engine_core::args![this, spell]);
     }
     added
 }
@@ -755,8 +755,8 @@ pub fn fn_0094c7a0(e: &mut Engine, this: Ptr<PlayerCharacter>, spell: Ptr) -> u8
         } else {
             spell.addr().wrapping_add(0x18)
         };
-        if interface == fn_0094c8c0(e, this) {
-            player_character_set_selected_spell(e, this, 0);
+        if interface == e.call(0x0094_c8c0, &engine_core::args![this]).u32() {
+            e.call(0x0094_c8e0, &engine_core::args![this, 0u32]);
         }
     }
     removed
@@ -847,12 +847,12 @@ pub fn fn_0094c950(e: &mut Engine, this: Ptr<PlayerCharacter>, scroll: Ptr) {
         return;
     }
     if !current.is_null() && scroll.is_null() {
-        player_character_set_selected_spell(e, this, 0);
+        e.call(0x0094_c8e0, &engine_core::args![this, 0u32]);
     }
     e.set(this, PlayerCharacter::pSelectedScroll, scroll);
     let stored = e.get(this, PlayerCharacter::pSelectedScroll);
     if stored.is_null() {
-        player_character_set_selected_spell(e, this, 0);
+        e.call(0x0094_c8e0, &engine_core::args![this, 0u32]);
     } else {
         let spell = list_next(e, stored.addr().wrapping_add(0x74));
         let interface = if spell == 0 {
@@ -860,7 +860,7 @@ pub fn fn_0094c950(e: &mut Engine, this: Ptr<PlayerCharacter>, scroll: Ptr) {
         } else {
             spell.wrapping_add(0x18)
         };
-        player_character_set_selected_spell(e, this, interface);
+        e.call(0x0094_c8e0, &engine_core::args![this, interface]);
     }
 }
 
@@ -990,7 +990,7 @@ pub fn fn_0094cae0(e: &mut Engine, this: Ptr<PlayerCharacter>, cell: Ptr) {
     if e.hook_users(engine_core::extend::Hook::PCCellChange) != 0 {
         e.site(0x0094_cb35, &[parent]);
     }
-    if fn_0094dba0(e) == 0 {
+    if e.call(0x0094_dba0, &[]).u8() == 0 {
         let water = if cell != 0 && e.call(0x0045_18e0, &args![cell]).bool() {
             e.call(0x0054_71e0, &args![cell]).f32()
         } else {
@@ -1049,7 +1049,8 @@ pub fn fn_0094cae0(e: &mut Engine, this: Ptr<PlayerCharacter>, cell: Ptr) {
         if e.call(0x0082_2510, &args![player + 0xdec, 0u32]).bool() {
             let block = e.call(0x00aa_13e0, &args![0x14u32]).u32();
             let sphere = if block != 0 {
-                fn_0094dbb0(e, Ptr::new(block)).addr()
+                e.call(0x0094_dbb0, &engine_core::args![Ptr::<()>::new(block)])
+                    .u32()
             } else {
                 0
             };
@@ -1085,7 +1086,10 @@ pub fn fn_0094cae0(e: &mut Engine, this: Ptr<PlayerCharacter>, cell: Ptr) {
                 leaf::word_at_0(e, player + 0xdec)
             );
             let motion = e.call(0x004a_e700, &args![body_ptr]).u32();
-            fn_0094db80(e, Ptr::new(motion), 9);
+            e.call(
+                0x0094_db80,
+                &engine_core::args![Ptr::<()>::new(motion), 9u8],
+            );
             let out_buffer = ebp - FRAME_OUT_BUFFER;
             typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, out_buffer));
             let position = e.vcall(player, 0x1f4, &args![]).u32();
@@ -1553,7 +1557,10 @@ pub fn player_character_return_to_last_known_good_position(
         ];
         let known = e.with_stack(0x64, |e, frame| {
             let stored = frame.addr() + stored_at;
-            let known = fn_0094df30(e, this, Ptr::new(stored));
+            let known = e
+                .inline_helper()
+                .call(0x0094_df30, &engine_core::args![this, stored])
+                .ptr::<()>();
             [
                 e.mem.u32(known.addr()),
                 e.mem.u32(known.addr() + 4),
@@ -1820,9 +1827,9 @@ pub fn player_character_load_3d(e: &mut Engine, this: Ptr<PlayerCharacter>, flag
         };
         e.call(SMART_POINTER_ASSIGN, &args![player + 0x694, model]);
         for (name, slot) in [
-            (fn_0094ead0(e), NODE_BY_EAD0_SLOT),
-            (fn_0094eae0(e), NODE_CAMERA_1ST_SLOT),
-            (fn_0094eac0(e), NODE_BIP_SLOT),
+            (e.call(0x0094_ead0, &[]).u32(), NODE_BY_EAD0_SLOT),
+            (e.call(0x0094_eae0, &[]).u32(), NODE_CAMERA_1ST_SLOT),
+            (e.call(0x0094_eac0, &[]).u32(), NODE_BIP_SLOT),
         ] {
             let node = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, player + 0x694));
             let found = e.vcall(node, 0x9c, &args![name]).u32();
@@ -1930,7 +1937,7 @@ pub fn player_character_load_3d(e: &mut Engine, this: Ptr<PlayerCharacter>, flag
         // stack words); they are SetCurrentWeapon's (slot 0x160) group and force.
         let result = e.vcall(first, 0x148, &args![]).u32();
         e.vcall(second, 0x160, &args![result, 0u32, 0u32]);
-        fn_0094eaf0(e, this.cast(), Ptr::new(node), true);
+        e.call(0x0094_eaf0, &engine_core::args![this.cast::<()>(), Ptr::<()>::new(node), true]);
         if e.global::<u32>(NODE_CAMERA_3RD_SLOT) == 0 {
             let name = e.call(0x0057_15d0, &args![player]).u32();
             typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words FORMAT_MISSING_CAMERA_3RD, name);
@@ -1993,7 +2000,7 @@ pub fn fn_0094eaf0(e: &mut Engine, _this: Ptr, object: Ptr, flag: bool) {
     if flag {
         e.call(0x0045_0f90, &args![object, 1u32]);
     }
-    let name = fn_0094eb30(e);
+    let name = e.call(0x0094_eb30, &[]).u32();
     let found = e.vcall(object.addr(), 0x9c, &args![name]).u32();
     e.set_global(NODE_CAMERA_3RD_SLOT, found);
 }
@@ -2750,7 +2757,7 @@ pub fn player_character_update_first_person_zoom(e: &mut Engine, this: Ptr<Playe
         && pointer_target(e, player + 0x694) != 0
         && e.mem.u8(player + 0x64a) == 0
     {
-        fn_00951a10(e, this, 1);
+        e.inline_helper().call(0x0095_1a10, &args![this, 1u8]);
     }
 }
 
@@ -2837,7 +2844,8 @@ pub fn player_character_force_temp_1st_person(
     keep_sights: u8,
 ) -> bool {
     let player = this.addr();
-    player_character_stop_vanity_mode(e, this.cast());
+    e.inline_helper()
+        .call(0x0095_00a0, &engine_core::args![this]);
     e.set(this, PlayerCharacter::bTemp1stPerson, 1);
     if keep_sights == 0 && e.call(0x008b_bc10, &args![player]).bool() {
         e.call(0x008b_b650, &args![player, 0u32, 0u32, 0u32]);
@@ -2910,6 +2918,7 @@ pub fn player_character_update_temp_1st_person(e: &mut Engine, this: Ptr<PlayerC
 /// `RET` in the exe: the four words the caller pushes stay on the stack for
 /// `00c52020`.
 pub fn fn_00950610(e: &mut Engine, this: Ptr<PlayerCharacter>, fov: f32) -> f32 {
+    let fov = engine_core::x87::x87_quiet(fov);
     e.set(this, PlayerCharacter::fFOV, fov);
     let stored = e.get(this, PlayerCharacter::fFOV);
     let scene = e.call(0x0045_c670, &args![]).u32();
@@ -3003,7 +3012,7 @@ pub fn fn_009508b0(
     amount: f32,
     flag: u8,
 ) -> bool {
-    if player_character_is_god_mode(e) != 0 {
+    if e.call(0x0095_26b0, &[]).u8() != 0 {
         return false;
     }
     e.call(0x0089_1360, &args![this, first, amount, flag])
@@ -3105,7 +3114,8 @@ pub fn fn_00950a90(e: &mut Engine, this: Ptr<PlayerCharacter>) -> u32 {
 /// says no, the player's own otherwise.
 pub fn fn_00950ad0(e: &mut Engine, this: Ptr<PlayerCharacter>) -> u32 {
     let own = e.call(0x0052_4d10, &args![this]).bool();
-    player_character_get_biped(e, this, u8::from(!own))
+    e.call(0x0095_0b00, &engine_core::args![this, u8::from(!own)])
+        .u32()
 }
 
 // Translated from 00950b00 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3203,8 +3213,8 @@ pub fn player_character_clone_inventory_3d(e: &mut Engine, this: Ptr<PlayerChara
 fn clone_inventory_3d_create(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool {
     let player = this.addr();
     let slot = player + 0x69c;
-    let saved_flag = fn_00951900(e);
-    fn_00951910(e, 1);
+    let saved_flag = e.call(0x0095_1900, &[]).u8();
+    e.call(0x0095_1910, &engine_core::args![1u8]);
     e.call(0x0097_4c30, &args![PROCESS_LISTS]);
     e.call(0x0097_4420, &args![PROCESS_LISTS, 0.0f32]);
     let controller = e.vcall(player, 0x1d0, &args![]).u32();
@@ -3304,7 +3314,7 @@ fn clone_inventory_3d_create(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool
         for name_getter in [0u32, 1u32] {
             let model = pointer_target(e, slot);
             let name = if name_getter == 0 {
-                fn_00951920(e)
+                e.call(0x0095_1920, &[]).u32()
             } else {
                 e.call(0x0049_9b70, &args![]).u32()
             };
@@ -3406,9 +3416,9 @@ fn clone_inventory_3d_create(e: &mut Engine, this: Ptr<PlayerCharacter>) -> bool
             let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, player));
             e.vcall(process, 0x580, &args![1u32, 0u32, 0u32]);
         }
-        fn_00951910(e, saved_flag);
+        e.call(0x0095_1910, &engine_core::args![saved_flag]);
         let model = pointer_target(e, slot);
-        let name = fn_00951930(e);
+        let name = e.call(0x0095_1930, &[]).u32();
         let found = e.vcall(model, 0x9c, &args![name]).u32();
         if found != 0 {
             e.call(0x0045_0f90, &args![found, 1u32]);
@@ -3939,7 +3949,7 @@ pub fn player_character_is_demigod_mode(e: &mut Engine) -> u8 {
 // Translated from 00952720 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Returns `IsGodMode()` (`this` is not used).
 pub fn fn_00952720(e: &mut Engine, _this: Ptr) -> u8 {
-    player_character_is_god_mode(e)
+    e.call(0x0095_26b0, &[]).u8()
 }
 
 // Translated from 00952730 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3983,7 +3993,10 @@ pub fn fn_009527b0(e: &mut Engine, this: Ptr<PlayerCharacter>, list: u32) {
         }
         let item_slot = list_item_slot(e, node);
         let item = e.mem.u32(item_slot);
-        if fn_00952830(e, this, item, 0, 1) {
+        if e.inline_helper()
+            .call(0x0095_2830, &engine_core::args![this, item, 0, 1])
+            .bool()
+        {
             added = true;
         }
         node = list_next(e, node);
@@ -4239,11 +4252,14 @@ pub fn player_character_check_for_quest_target_update(
         let target = e.mem.u32(player + 0x6f4);
         if target != 0 {
             jip_placed_marker(e, JIP_PLACED_MARKER_CHECK);
-            player_character_build_path_to_target(e, this, target, player + 0x6f8, 0);
+            e.inline_helper().call(
+                0x0095_2d60,
+                &engine_core::args![this, target, player + 0x6f8, 0u32],
+            );
         }
         e.mem.set_u8(player + 0x206, 1);
     }
-    let mut list = player_character_get_current_target_list(e, this);
+    let mut list = e.call(0x0095_2ba0, &engine_core::args![this]).u32();
     while list != 0 {
         let item_slot = list_item_slot(e, list);
         if e.mem.u32(item_slot) == 0 || e.mem.u8(player + 0x206) != 0 {
@@ -4360,7 +4376,10 @@ pub fn player_character_set_player_map_marker(
     }
     let marker = e.mem.u32(player + 0x6f4);
     jip_placed_marker(e, JIP_PLACED_MARKER_SET);
-    player_character_build_path_to_target(e, this, marker, player + 0x6f8, 0);
+    e.inline_helper().call(
+        0x0095_2d60,
+        &engine_core::args![this, marker, player + 0x6f8, 0u32],
+    );
 }
 
 // Translated from 00952f90 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4427,7 +4446,8 @@ pub fn player_character_focus_on_actor(
         blend = 1.0;
     }
     if e.global::<u8>(VANITY_ACTIVE) != 0 {
-        player_character_stop_vanity_mode(e, this.cast());
+        e.inline_helper()
+            .call(0x0095_00a0, &engine_core::args![this]);
         let hide = u8::from(!e.get(this, PlayerCharacter::b3rdPerson));
         fn_00951a10(e, this, hide);
     }
@@ -4549,7 +4569,7 @@ pub fn player_character_focus_on_actor(
                     / e.global::<f64>(HUNDRED)
                     * e.global::<f64>(FOCUS_DISTANCE_SCALE);
                 let whole = e.call(FTOL, &args![scaled]).i32();
-                fn_00950610(e, this, (whole + 0xf) as f32);
+                e.call(0x0095_0610, &engine_core::args![this, (whole + 0xf) as f32]);
             }
         }
         e.set_global(FOCUS_BLEND, blend);
@@ -4716,7 +4736,7 @@ fn focus_turn(
     let looking = e.call(0x0093_1d70, &args![player]).f64();
     e.set_global(FOCUS_SAVED_LOOKING, looking as f32);
     e.call(0x0095_0110, &args![this, 1u32]);
-    player_character_update_first_person_zoom(e, this);
+    e.inline_helper().call(0x0095_0290, &args![this]);
     e.call(0x0095_03d0, &args![this]);
     let camera = e.mem.u32(player + 0x190);
     e.call(0x009e_a3b0, &args![camera, 0x3fu32]);
@@ -6444,7 +6464,7 @@ pub fn fn_00956f70(e: &mut Engine, this: Ptr<PlayerCharacter>, flags: u32, secon
         e.mem.set_u32(player + 0x208, id);
         let id = load_id_value(e, player);
         e.set_global(SAVED_FORM_011E0784, id);
-        player_character_set_selected_spell(e, this, 0);
+        e.call(0x0094_c8e0, &engine_core::args![this, 0u32]);
         let id = load_id_value(e, player);
         e.mem.set_u32(player + 0x6ec, id);
         let id = load_id_value(e, player);
@@ -6678,9 +6698,12 @@ pub fn fn_00958990(e: &mut Engine, this: Ptr<PlayerCharacter>, first: u32, secon
             )
             .u32();
         if as_spell != 0 {
-            player_character_set_selected_spell(e, this, as_spell + 0x18);
+            e.call(0x0094_c8e0, &engine_core::args![this, as_spell + 0x18]);
         } else if as_scroll_item != 0 {
-            player_character_set_selected_spell(e, this, as_scroll_item + 0x30);
+            e.call(
+                0x0094_c8e0,
+                &engine_core::args![this, as_scroll_item + 0x30],
+            );
         }
     }
     let magic_item = e.mem.u32(player + 0x214);
@@ -6783,7 +6806,7 @@ pub fn fn_00958ec0(e: &mut Engine, this: Ptr<PlayerCharacter>, first: u32, secon
         let third_person = e.get(this, PlayerCharacter::b3rdPerson);
         e.call(0x0095_0110, &args![this, u32::from(!third_person)]);
         if e.mem.u8(player + 0x64d) != 0 {
-            player_character_force_temp_3rd_person(e, this, 1);
+            e.inline_helper().call(0x0095_0340, &args![this, 1u8]);
         }
     }
     let progress = e.mem.u32(player + 0x210);
@@ -6798,7 +6821,7 @@ pub fn fn_00958ec0(e: &mut Engine, this: Ptr<PlayerCharacter>, first: u32, secon
     e.call(0x0082_5990, &args![]);
     e.call(0x0094_7c90, &args![this]);
     let fov = e.mem.f32(player + 0x65c);
-    fn_00950610(e, this, fov);
+    e.call(0x0095_0610, &engine_core::args![this, fov]);
     e.call(
         0x008d_0600,
         &args![player + CHARACTER_PROGRESSION, first, second],
@@ -6817,7 +6840,7 @@ pub fn fn_00958ec0(e: &mut Engine, this: Ptr<PlayerCharacter>, first: u32, secon
 pub fn fn_00958fc0(e: &mut Engine, this: Ptr<PlayerCharacter>, flags: u32) {
     let player = this.addr();
     e.call(0x008d_3330, &args![this, flags]);
-    fn_009590d0(e, this, 1);
+    e.call(0x0095_90d0, &engine_core::args![this, 1u8]);
     e.mem.set_f32(player + 0xc8, 0.0);
     e.mem.set_u8(player + 0x66d, 0);
     e.call(0x005d_14d0, &args![this, 1u32]);
@@ -6826,8 +6849,8 @@ pub fn fn_00958fc0(e: &mut Engine, this: Ptr<PlayerCharacter>, flags: u32) {
     if e.call(0x0055_f5b0, &args![save_load]).bool() {
         e.set_global(SAVED_FORM_011E0784, 0u32);
         e.set_global(SAVED_FORM_011E078C, 0u32);
-        player_character_stop_vanity_mode(e, this.cast());
-        fn_00950010(e, this, 0);
+        e.call(0x0095_00a0, &engine_core::args![this.cast::<()>()]);
+        e.call(0x0095_0010, &engine_core::args![this, 0u8]);
         e.call(LIST_CLEAR, &args![0x011e_0ae8u32]);
         let progress = e.mem.u32(player + 0x210);
         e.call(0x0080_61b0, &args![progress, this]);
@@ -7268,7 +7291,7 @@ fn purge_dead_entries(e: &mut Engine, head: u32) {
 /// The exception frame is not translated.
 pub fn fn_0095a3b0(e: &mut Engine, this: Ptr<PlayerCharacter>, buffer: u32) {
     let player = this.addr();
-    fn_009590d0(e, this, 1);
+    e.call(0x0095_90d0, &engine_core::args![this, 1u8]);
     e.call(0x00ad_88f0, &args![player + 0x77c]);
     e.call(0x00ad_8d10, &args![player + 0x77c]);
     for base in [0x244u32, 0x378, 0x4b0] {
@@ -7902,10 +7925,10 @@ pub fn fn_0095c730(e: &mut Engine, this: Ptr<PlayerCharacter>, buffer: u32) {
     e.mem.set_u8(player + 0x64c, third_person);
     if e.call(0x0095_0bb0, &args![this, 1u32]).u32() != 0 {
         if e.mem.u8(player + 0x64d) != 0 {
-            player_character_force_temp_3rd_person(e, this, 1);
+            e.inline_helper().call(0x0095_0340, &args![this, 1u8]);
         }
         let hide = u8::from(e.mem.u8(player + 0x64a) == 0);
-        fn_00951a10(e, this, hide);
+        e.inline_helper().call(0x0095_1a10, &args![this, hide]);
     }
     if e.global::<f32>(INVENTORY_ALPHA) < 1.0 {
         e.set_global(INVENTORY_ALPHA, 1.0f32);
@@ -7929,7 +7952,7 @@ pub fn fn_0095c730(e: &mut Engine, this: Ptr<PlayerCharacter>, buffer: u32) {
     }
     e.call(0x0094_7c90, &args![this]);
     let fov = e.mem.f32(player + 0x65c);
-    fn_00950610(e, this, fov);
+    e.call(0x0095_0610, &engine_core::args![this, fov]);
     let progress = e.mem.u32(player + 0x210);
     e.call(0x0080_6b50, &args![buffer, progress]);
     e.call(0x0094_7d80, &args![this]);
@@ -8001,7 +8024,8 @@ pub fn fn_0095c9c0(e: &mut Engine, this: Ptr<PlayerCharacter>, buffer: u32) {
     }
     e.set_global(SAVED_FORM_011E0784, 0u32);
     e.set_global(SAVED_FORM_011E078C, 0u32);
-    player_character_stop_vanity_mode(e, this.cast());
+    e.inline_helper()
+        .call(0x0095_00a0, &engine_core::args![this]);
     e.mem.set_u8(player + 0x608, 0);
     e.set_global(VANITY_VALUE_07DC, 0.0f32);
     e.set_global(CAMERA_VALUE_0768, 0.0f32);
@@ -8073,9 +8097,9 @@ pub fn fn_0095c9c0(e: &mut Engine, this: Ptr<PlayerCharacter>, buffer: u32) {
     e.mem.set_u32(player + 0x208, 0);
     e.mem.set_u32(player + 0x224, 0);
     e.mem.set_u32(player + 0x1f0, 0);
-    player_character_remove_player_map_marker(e, this);
+    e.call(0x0095_2f90, &engine_core::args![this]);
     e.mem.set_u32(player + 0x604, 0);
-    fn_00950010(e, this, 0);
+    e.call(0x0095_0010, &engine_core::args![this, 0u8]);
     // The list at +0x60c: free the objects, then the list itself.
     while e.mem.u32(player + 0x60c) != 0 {
         let list = e.mem.u32(player + 0x60c);

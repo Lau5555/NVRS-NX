@@ -264,7 +264,7 @@ pub fn fn_0061bef0(e: &mut Engine, this: Ptr, size: u32, grow: u32) -> Ptr {
 /// `TopicInfoArray`): the base array (`0061bef0` with 0, 1), then the
 /// vtable. Returns `this`.
 pub fn fn_006197c0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_0061bef0(e, this, 0, 1);
+    e.call(0x0061_bef0, &engine_core::args![this, 0u32, 1u32]);
     e.mem.set_u32(this.addr(), 0x0104_d338);
     this
 }
@@ -286,8 +286,8 @@ pub fn fn_0061bf20(e: &mut Engine, this: Ptr) -> Ptr {
 /// Returns `this`.
 pub fn fn_00619740(e: &mut Engine, this: Ptr) -> Ptr {
     let base = this.addr();
-    fn_006197c0(e, this.byte_add(4));
-    fn_0061bf20(e, this.byte_add(0x1c));
+    e.call(0x0061_97c0, &engine_core::args![this.byte_add(4)]);
+    e.call(0x0061_bf20, &engine_core::args![this.byte_add(0x1c)]);
     e.mem.set_u32(base, 0);
     e.mem.set_u32(base + 0x2c, 0);
     e.mem.set_u8(base + 0x30, 0);
@@ -337,7 +337,8 @@ pub fn fn_006195d0(e: &mut Engine, this: Ptr, quest: u32, _unused_2: u32) -> u32
     }
     let block = e.call(0x0040_1000, &args![0x34u32]).u32();
     let entry = if block != 0 {
-        fn_00619740(e, Ptr::new(block)).addr()
+        e.call(0x0061_9740, &engine_core::args![Ptr::<()>::new(block)])
+            .u32()
     } else {
         0
     };
@@ -519,7 +520,7 @@ pub fn tes_topic_init_item(e: &mut Engine, this: Ptr) {
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
-    if fn_00619410(e, this) {
+    if e.call(0x0061_9410, &engine_core::args![this]).bool() {
         let player: u32 = e.global(PLAYER);
         e.call(0x0095_2830, &args![player, this, 0u32, 0u32]);
     }
@@ -790,7 +791,8 @@ fn pick_candidate(e: &mut Engine, temp: u32, count: u32, random_only: u8, last_s
 /// `speaker`'s vtable slot 0xFC and `00935a40(speaker, info)` all true.
 fn info_excluded(e: &mut Engine, info: u32, speaker: u32) -> bool {
     info != 0
-        && fn_0061aef0(e, Ptr::new(info))
+        && e.call(0x0061_aef0, &engine_core::args![Ptr::<()>::new(info)])
+            .bool()
         && e.vcall(speaker, 0xfc, &[]).bool()
         && e.call(0x0093_5a40, &args![speaker, info]).bool()
 }
@@ -805,15 +807,22 @@ type Taken = Option<Option<u32>>;
 /// with the address of the stack slot holding it).
 fn take_info(e: &mut Engine, temp: u32, info_at: u32, stop: &mut bool, count: &mut u32) -> Taken {
     let info = e.mem.u32(info_at);
-    if fn_0061aed0(e, Ptr::new(info)) {
+    if e.call(0x0061_aed0, &engine_core::args![Ptr::<()>::new(info)])
+        .bool()
+    {
         *stop = true;
     }
     if typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, temp))
-        && !fn_00619410(e, Ptr::new(info))
+        && !e
+            .call(0x0061_9410, &engine_core::args![Ptr::<()>::new(info)])
+            .bool()
     {
         return Some(Some(info));
     }
-    if !fn_00619410(e, Ptr::new(info)) {
+    if !e
+        .call(0x0061_9410, &engine_core::args![Ptr::<()>::new(info)])
+        .bool()
+    {
         *stop = true;
         return Some(None);
     }
@@ -862,7 +871,10 @@ pub fn fn_0061a7d0(
     let original = topic.addr();
     let mut topic = original;
     if topic != 0 && e.call(0x0061_9df0, &args![topic]).bool() {
-        topic = tes_topic_get_topic(e, 1, 5).addr();
+        topic = e
+            .inline_helper()
+            .call(0x0061_a2d0, &args![1u32, 5i32])
+            .u32();
     }
     e.mem.set_u8(said.addr(), 0);
     if topic == 0 || typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, topic)) {
@@ -892,7 +904,7 @@ pub fn fn_0061a7d0(
                 continue;
             }
             let outcome = e.with_stack(0x18, |e, infos| {
-                fn_006197c0(e, infos);
+                e.call(0x0061_97c0, &engine_core::args![infos]);
                 let source = e.call(PLUS_FOUR, &args![entry]).u32();
                 let total = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, source));
                 let mut i = 0u32;
@@ -942,11 +954,17 @@ pub fn fn_0061a7d0(
                     {
                         e.mem.set_u8(said.addr(), 0);
                         let mut take = true;
-                        if random_only != 0 || (about != 0 && fn_0061b9f0(e, Ptr::new(about)) == 0)
+                        if random_only != 0
+                            || (about != 0
+                                && e.call(0x0061_b9f0, &engine_core::args![Ptr::<()>::new(about)])
+                                    .i32()
+                                    == 0)
                         {
                             take = links_allow(e, info, about, random_only, target);
                             if take {
-                                if fn_0061aed0(e, Ptr::new(info)) {
+                                if e.call(0x0061_aed0, &engine_core::args![Ptr::<()>::new(info)])
+                                    .bool()
+                                {
                                     stop = true;
                                 }
                                 if listed_in(e, exclude, info, entry, original) {
@@ -1121,7 +1139,9 @@ pub fn fn_0061af30(
             }
             e.mem.set_u8(said.addr(), 0);
             let mut take = true;
-            if fn_0061aed0(e, Ptr::new(item)) {
+            if e.call(0x0061_aed0, &engine_core::args![Ptr::<()>::new(item)])
+                .bool()
+            {
                 stop = true;
             }
             let mut q = exclude;
@@ -1169,7 +1189,11 @@ pub fn fn_0061a790(
     about: u32,
     exclude: u32,
 ) -> u32 {
-    fn_0061a7d0(e, this, said, speaker, target, random_only, about, exclude)
+    e.call(
+        0x0061_a7d0,
+        &engine_core::args![this, said, speaker, target, random_only, about, exclude],
+    )
+    .u32()
 }
 
 // Translated from 0061a760 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1182,7 +1206,11 @@ pub fn tes_topic_get_matching_info_ov2(
     speaker: u32,
     target: u32,
 ) -> u32 {
-    fn_0061a790(e, this, said, speaker, target, 0, 0, 0)
+    e.call(
+        0x0061_a790,
+        &engine_core::args![this, said, speaker, target, 0u8, 0u32, 0u32],
+    )
+    .u32()
 }
 
 // Translated from 0061b320 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1206,7 +1234,11 @@ pub fn tes_topic_create_dialogue_item(
     run_result: u8,
 ) -> u32 {
     let info = e.with_stack(4, |e, said| {
-        fn_0061a790(e, this, said, speaker, target, 1, about, exclude)
+        e.call(
+            0x0061_a790,
+            &engine_core::args![this, said, speaker, target, 1u8, about, exclude],
+        )
+        .u32()
     });
     if info == 0 {
         return 0;
@@ -1366,7 +1398,11 @@ fn conversation(e: &mut Engine, f: &Frame) -> u32 {
         f.set(e, F_DIALOGUE, item);
         if f.get(e, F_DIALOGUE) == 0 {
             let given = f.get(e, F_TOPIC_ARG);
-            if given == 0 || fn_0061b9f0(e, Ptr::new(given)) == 1 {
+            if given == 0
+                || e.call(0x0061_b9f0, &engine_core::args![Ptr::<()>::new(given)])
+                    .i32()
+                    == 1
+            {
                 let handler = e.mem.u32(0x011c_3f2c);
                 let fallback = e.call(0x0046_1690, &args![handler, 0xd4u32]).u32();
                 f.set(e, F_TOPIC, fallback);
@@ -1426,7 +1462,12 @@ fn create_item(e: &mut Engine, f: &Frame) -> u32 {
     let target = f.get(e, F_TARGET);
     let previous = f.get(e, F_PREVIOUS_TOPIC);
     let list = f.get(e, F_LIST_ARG);
-    tes_topic_create_dialogue_item(e, Ptr::new(topic), speaker, target, previous, list, 0)
+    e.inline_helper()
+        .call(
+            0x0061_b320,
+            &args![topic, speaker, target, previous, list, 0u8],
+        )
+        .u32()
 }
 
 /// One pass of `CreateConversation`'s inner loop: the next topic.
@@ -1486,7 +1527,9 @@ fn choose_next(e: &mut Engine, f: &Frame) {
     }
     let dialogue = f.get(e, F_DIALOGUE);
     let info = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, dialogue));
-    let kind = fn_0061b9f0(e, Ptr::new(info));
+    let kind = e
+        .call(0x0061_b9f0, &engine_core::args![Ptr::<()>::new(info)])
+        .i32();
     let swap = match kind {
         0 => true,
         2 => e.call(0x00ec_adb8, &[]).i32() % 2 == 0,
@@ -1642,7 +1685,9 @@ pub fn fn_006197f0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 pub fn tes_topic_get_matching_info(e: &mut Engine, this: Ptr, first: u32, second: u32) -> u32 {
     e.with_stack(4, |e, flag| {
         e.mem.set_u8(flag.addr(), 0);
-        let info = tes_topic_get_matching_info_ov2(e, this, flag, first, second);
+        let info = e
+            .call(0x0061_a760, &engine_core::args![this, flag, first, second])
+            .u32();
         if e.mem.u8(flag.addr()) != 0 {
             0
         } else {

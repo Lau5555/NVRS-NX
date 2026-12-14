@@ -21,19 +21,9 @@ const TLS_LAST_REF_INDEX: u32 = 0x280;
 const TLS_LAST_REF_LOCALS: u32 = 0x284;
 const TLS_LAST_REF_SCRIPT: u32 = 0x288;
 
-/// The script's referenced-object list (`Script`'s +0x44 list, by address).
-const SCRIPT_REF_OBJECT_LIST: u32 = 0x005d_43c0;
-const GET_NUMERIC_ID_FROM_DOUBLE: u32 = 0x005a_cc90;
-const PUT_NUMERIC_ID_IN_DOUBLE: u32 = 0x005a_cc70;
 const LOOKUP_FORM_BY_ID: u32 = 0x0048_39c0;
-const FORM_TYPE_OF: u32 = 0x0040_1170;
-const FORM_FLAG_BIT_3: u32 = 0x0040_13e0;
 const GLOBAL_VALUE_OF: u32 = 0x0052_6ac0;
-const QUEST_SCRIPT_LOCALS: u32 = 0x0059_e300;
 const EXTRA_LIST_REFERENCE_POINTER: u32 = 0x0041_c8d0;
-const INVENTORY_ITEM_OF: u32 = 0x0057_6260;
-const ITEM_SCRIPT_LOCALS: u32 = 0x004b_dea0;
-const RELEASE_ITEM: u32 = 0x0044_59e0;
 /// `Script::ParseParameters`, by address: a built-in extender wraps it (ADR-0016).
 const PARSE_PARAMETERS: u32 = 0x005a_ccb0;
 /// The script log, the "variable not found" format, `"UNKNOWN"` and the line being run.
@@ -60,11 +50,15 @@ fn list_is_empty(e: &mut Engine, node: u32) -> bool {
 
 #[inline]
 fn form_type(e: &mut Engine, form: u32) -> u32 {
-    u32::from(e.call(FORM_TYPE_OF, &args![form]).u8())
+    u32::from(typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_1170,
+        crate::dispatch::form_words::byte_at_4(e, Ptr::new(form))
+    ))
 }
 
 #[inline]
-fn form_id_of(e: &mut Engine, form: u32) -> u32 {
+pub(super) fn form_id_of(e: &mut Engine, form: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, form))
 }
 
@@ -156,7 +150,11 @@ pub fn referenced_object(e: &mut Engine, this: Ptr, index: u32, locals: u32) -> 
         return e.mem.u32(tls + TLS_LAST_REF_OBJECT);
     }
     let mut position = 1u32;
-    let mut node = e.call(SCRIPT_REF_OBJECT_LIST, &args![this]).u32();
+    let mut node = typed_call!(
+        crate::scripts::FAMILY,
+        0x005d_43c0,
+        crate::scripts::fields::tesscriptfunctions_member_address_at_44(e, crate::word_as(this))
+    );
     while node != 0 {
         if list_is_empty(e, node) || position >= index {
             break;
@@ -178,9 +176,14 @@ pub fn referenced_object(e: &mut Engine, this: Ptr, index: u32, locals: u32) -> 
         let id = e.with_stack(12, |e, buffer| {
             e.mem.set_f64(buffer.addr(), value);
             e.mem.set_u32(buffer.addr() + 8, 0);
-            e.call(
-                GET_NUMERIC_ID_FROM_DOUBLE,
-                &args![buffer.addr() + 8, buffer],
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x005a_cc90,
+                crate::scripts::tesscript::fn_005acc90(
+                    e,
+                    crate::word_as(buffer.addr() + 8),
+                    crate::word_as(buffer)
+                )
             );
             e.mem.u32(buffer.addr() + 8)
         });
@@ -227,7 +230,13 @@ pub fn read_operand(
     }
     let mut object = 0u32;
     let mut parse = parse;
-    if parse != 0 && e.call(FORM_FLAG_BIT_3, &args![script]).bool() {
+    if parse != 0
+        && typed_call!(
+            crate::dispatch::FAMILY,
+            0x0040_13e0,
+            crate::dispatch::form_words::flag_8(e, Ptr::new(script))
+        )
+    {
         parse = 0;
     }
     let mut marker = take_u8(e, code, offset);
@@ -259,7 +268,15 @@ pub fn read_operand(
                 let id = form_id_of(e, form);
                 e.with_stack(4, |e, slot| {
                     e.mem.set_u32(slot.addr(), id);
-                    e.call(PUT_NUMERIC_ID_IN_DOUBLE, &args![slot, out]);
+                    typed_call!(
+                        crate::scripts::FAMILY,
+                        0x005a_cc70,
+                        crate::scripts::tesscript::script_put_numeric_id_in_double(
+                            e,
+                            crate::word_as(slot),
+                            crate::word_as(out)
+                        )
+                    );
                 });
                 return true;
             }
@@ -271,7 +288,11 @@ pub fn read_operand(
                     0
                 };
                 if quest != 0 {
-                    locals_to_use = e.call(QUEST_SCRIPT_LOCALS, &args![quest]).u32();
+                    locals_to_use = typed_call!(
+                        crate::scripts::FAMILY,
+                        0x0059_e300,
+                        crate::scripts::conditions::fn_0059e300(e, crate::word_as(quest))
+                    );
                 } else {
                     let holder = if form != 0 && is_scripted_reference_type(form_type(e, form)) {
                         form
@@ -279,17 +300,47 @@ pub fn read_operand(
                         0
                     };
                     if holder != 0 {
-                        let list = e.call(SCRIPT_REF_OBJECT_LIST, &args![holder]).u32();
+                        let list = typed_call!(
+                            crate::scripts::FAMILY,
+                            0x005d_43c0,
+                            crate::scripts::fields::tesscriptfunctions_member_address_at_44(
+                                e,
+                                crate::word_as(holder)
+                            )
+                        );
                         if e.call(EXTRA_LIST_REFERENCE_POINTER, &args![list]).u32() != 0 {
-                            let list = e.call(SCRIPT_REF_OBJECT_LIST, &args![holder]).u32();
+                            let list = typed_call!(
+                                crate::scripts::FAMILY,
+                                0x005d_43c0,
+                                crate::scripts::fields::tesscriptfunctions_member_address_at_44(
+                                    e,
+                                    crate::word_as(holder)
+                                )
+                            );
                             let pointer = e.call(EXTRA_LIST_REFERENCE_POINTER, &args![list]).u32();
                             let id = form_id_of(e, holder);
                             let key =
                                 typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, holder));
-                            let item = e.call(INVENTORY_ITEM_OF, &args![pointer, key, id]).u32();
+                            let item = typed_call!(
+                                crate::cell_refs::FAMILY,
+                                0x0057_6260,
+                                crate::cell_refs::components::tes_object_refr_get_inventory_item(
+                                    e,
+                                    crate::word_as(pointer),
+                                    crate::word_as(key),
+                                    crate::word_as(id)
+                                )
+                            );
                             if item != 0 {
-                                locals_to_use = e.call(ITEM_SCRIPT_LOCALS, &args![item]).u32();
-                                e.call(RELEASE_ITEM, &args![item, 1u32]);
+                                locals_to_use = engine_core::typed_call!(
+                                    crate::forms::FAMILY,
+                                    0x004b_dea0,
+                                    crate::forms::record_streams::item_change_get_script_locals(
+                                        e,
+                                        crate::word_as(item)
+                                    )
+                                );
+                                typed_call!(crate::cell_refs::FAMILY, 0x0044_59e0, crate::cell_refs::destroy::modelloader_scalar_deleting_destructor_12(e, crate::word_as(item), 1u32));
                             }
                         } else {
                             locals_to_use = typed_call!(

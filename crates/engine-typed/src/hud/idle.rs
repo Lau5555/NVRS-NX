@@ -74,7 +74,6 @@ const TRAIT_ID: u32 = 0x00a0_1860;
 
 /// The callees by address.
 const PROCESS_OF: u32 = 0x008d_6f30;
-const CLOCK_UPDATE: u32 = 0x0077_1520;
 const UPDATE_COMPASS: u32 = 0x0077_9070;
 const HUD_TILES_UPDATE: u32 = 0x0077_da60;
 const WEAPON_UPDATE: u32 = 0x0077_21c0;
@@ -83,13 +82,10 @@ const LATE_UPDATE: u32 = 0x0077_f700;
 const SCREEN_WIDTH: u32 = 0x0071_5da0;
 const SCREEN_RIGHT: u32 = 0x0071_5d40;
 const COMPASS_WIDTH: u32 = 0x0071_77c0;
-const SAFE_INSET: u32 = 0x0071_7820;
 const REACT: u32 = 0x00a0_7530;
 const FADE_FINISHED: u32 = 0x00a0_7fc0;
 const START_FADE: u32 = 0x00a0_7c60;
 const SET_TRAIT_TIME: u32 = 0x0071_5c60;
-const UPDATE_ACTOR_VALUE: u32 = 0x0077_1540;
-const XP_UPDATE: u32 = 0x0077_e4f0;
 const SNEAKING: u32 = 0x0049_97b0;
 const UPDATE_SNEAK: u32 = 0x0077_32d0;
 const AMMO_UPDATE: u32 = 0x0077_a650;
@@ -97,25 +93,16 @@ const HOTKEYS_UPDATE: u32 = 0x0077_c4e0;
 const RADIATION_UPDATE: u32 = 0x0077_4090;
 const STATUS_MODE: u32 = 0x004d_1360;
 const STATUS_MODE_UI: u32 = 0x0077_39f0;
-const VATS_TARGETS: u32 = 0x0059_5d10;
 const HEADING_BETWEEN: u32 = 0x0077_2840;
 const SET_ENEMY_ACTOR: u32 = 0x0077_3190;
-const IS_DEAD: u32 = 0x0047_7ba0;
 const SET_INFO_FOR_REF: u32 = 0x0077_5a00;
-const PERCEIVED_ENTRY: u32 = 0x0096_7090;
-const DETECTS: u32 = 0x008b_c700;
 const SHOWS_HEALTH: u32 = 0x0049_3bb0;
 const UPDATE_ENEMY_HEALTH: u32 = 0x0077_01e0;
 const OBJECT_STATE: u32 = 0x0057_9690;
-const ACTIVE_QUEST: u32 = 0x005c_bb50;
-const QUEST_REMINDER: u32 = 0x0077_36d0;
-const GAME_STATE: u32 = 0x0045_8030;
 const OBJECTIVES_DONE: u32 = 0x0077_f500;
 const KILL_OBJECTIVES: u32 = 0x0077_f5e0;
 const LIST_EMPTY: u32 = 0x0076_b610;
-const CLEAR_SUBTITLE: u32 = 0x0077_5670;
 const FREE: u32 = 0x0040_1030;
-const ARRAY_REMOVE: u32 = 0x006b_f8f0;
 const NEXT_SUBTITLE: u32 = 0x0077_5230;
 const LIST_COUNT: u32 = 0x005a_e380;
 const HIDE_MESSAGE: u32 = 0x0077_56e0;
@@ -238,7 +225,11 @@ pub fn do_idle(e: &mut Engine, this: Ptr) {
         return;
     }
     let this = this.addr();
-    e.call(CLOCK_UPDATE, &args![this + 0x224]);
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0077_1520,
+        crate::interface::lifecycle::hudmainmenu_invoke_in_order(e, crate::word_as(this + 0x224))
+    );
     let scene = e.mem.u32(this + 0x40);
     let landmarks = e.mem.u32(this + 0x34);
     let objectives = e.mem.u32(this + 0x38);
@@ -300,7 +291,11 @@ fn geometry(e: &mut Engine, this: u32) {
     let right = to_int(e, right);
     let compass = e.call(COMPASS_WIDTH, &args![]).f64();
     let compass = to_int(e, compass);
-    let inset = e.call(SAFE_INSET, &args![]).f64();
+    let inset = typed_call!(
+        crate::interface::FAMILY,
+        0x0071_7820,
+        crate::interface::control::interfacemanager_query_record(e)
+    );
     let inset = to_int(e, inset);
     let lower = hud_tile(e, 0x118);
     set_int(e, lower, X, compass.wrapping_mul(2).wrapping_add(10));
@@ -325,9 +320,29 @@ fn geometry(e: &mut Engine, this: u32) {
         let tile = hud_tile(e, offset);
         e.call(REACT, &args![tile, 1u32]);
     }
-    e.call(UPDATE_ACTOR_VALUE, &args![this, 0x10u32]);
-    e.call(UPDATE_ACTOR_VALUE, &args![this, 0x0cu32]);
-    e.call(XP_UPDATE, &args![this]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_1540,
+        crate::interface::menu_navigation::hud_main_menu_update_actor_value(
+            e,
+            crate::word_as(this),
+            crate::word_as(0x10u32)
+        )
+    );
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_1540,
+        crate::interface::menu_navigation::hud_main_menu_update_actor_value(
+            e,
+            crate::word_as(this),
+            crate::word_as(0x0cu32)
+        )
+    );
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0077_e4f0,
+        crate::interface::control::hudmainmenu_invoke_global(e, crate::word_as(this))
+    );
     for offset in [0x180, 0x160, 0x154, 0x170, 0x174, 0x158, 0x15c] {
         let alpha = x87_quiet(e.mem.f32(HUD_ALPHA));
         let tile = hud_tile(e, offset);
@@ -407,7 +422,11 @@ fn target(e: &mut Engine, this: u32) {
     e.mem.set_u8(ENEMY_IN_VATS, 0);
     if e.mem.u32(this + 0x21c) != 0 {
         let me = player(e);
-        let mut entry = e.call(VATS_TARGETS, &args![me]).u32();
+        let mut entry = typed_call!(
+            crate::forms::FAMILY,
+            0x0059_5d10,
+            crate::forms::media::media_list(e, crate::word_as(me))
+        );
         while entry != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, entry))
         {
             let first = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, entry));
@@ -465,7 +484,11 @@ fn target(e: &mut Engine, this: u32) {
         let mut show_ref = false;
         if enemy != 0 && e.vcall(enemy, 0x22c, &args![0u32]).u8() == 0 {
             let enemy = e.mem.u32(this + 0x21c);
-            if e.call(IS_DEAD, &args![enemy]).u8() == 0
+            if u8::from(typed_call!(
+                crate::forms::FAMILY,
+                0x0047_7ba0,
+                crate::forms::fields::test_bit_23_at_8(e, crate::word_as(enemy))
+            )) == 0
                 && e.mem.u8(ENEMY_IN_VATS) != 0
                 && !prompt_hides_health_bar(e)
                 && !visible(e, 0xa8)
@@ -497,16 +520,44 @@ fn target(e: &mut Engine, this: u32) {
         let enemy = e.mem.u32(this + 0x21c);
         if enemy != 0 {
             let me = player(e);
-            if e.call(PERCEIVED_ENTRY, &args![me, enemy]).u32() != 0 {
+            if typed_call!(
+                crate::ai::FAMILY,
+                0x0096_7090,
+                crate::ai::playercharacter_p3::player_character_is_actor_perceived(
+                    e,
+                    crate::word_as(me),
+                    crate::word_as(enemy)
+                )
+            )
+            .addr()
+                != 0
+            {
                 let me = player(e);
                 let enemy = e.mem.u32(this + 0x21c);
-                let entry = e.call(PERCEIVED_ENTRY, &args![me, enemy]).u32();
+                let entry = typed_call!(
+                    crate::ai::FAMILY,
+                    0x0096_7090,
+                    crate::ai::playercharacter_p3::player_character_is_actor_perceived(
+                        e,
+                        crate::word_as(me),
+                        crate::word_as(enemy)
+                    )
+                )
+                .addr();
                 perceived = e.mem.u8(entry + 4) != 0;
             }
             if !perceived {
                 let enemy = e.mem.u32(this + 0x21c);
                 let me = player(e);
-                perceived = e.call(DETECTS, &args![enemy, me]).u8() != 0;
+                perceived = u8::from(typed_call!(
+                    crate::ai::FAMILY,
+                    0x008b_c700,
+                    crate::ai::actor_p6b::in_combat_with_actor(
+                        e,
+                        crate::word_as(enemy),
+                        crate::word_as(me)
+                    )
+                )) != 0;
             }
         }
         for offset in [0x7c, 0x80, 0x84] {
@@ -566,14 +617,36 @@ fn quests(e: &mut Engine, this: u32) {
         let now = ticks(e, TIMER);
         e.mem.set_u32(this + 0x248, now);
         let me = player(e);
-        let quest = e.call(ACTIVE_QUEST, &args![me]).u32();
-        e.call(QUEST_REMINDER, &args![quest]);
-    } else if e.mem.u32(this + 0x248) == 0 && e.call(GAME_STATE, &args![]).u32() == 2 {
+        let quest = typed_call!(
+            crate::scripts::FAMILY,
+            0x005c_bb50,
+            crate::scripts::commands::c::fn_005cbb50(e, crate::word_as(me))
+        );
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0077_36d0,
+            crate::interface::lanes::hud_main_menu_display_quest_reminder(e, crate::word_as(quest))
+        );
+    } else if e.mem.u32(this + 0x248) == 0
+        && typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8030,
+            crate::cell_refs::tes_p2::fn_00458030(e)
+        ) == 2
+    {
         let now = ticks(e, TIMER);
         e.mem.set_u32(this + 0x248, now);
         let me = player(e);
-        let quest = e.call(ACTIVE_QUEST, &args![me]).u32();
-        e.call(QUEST_REMINDER, &args![quest]);
+        let quest = typed_call!(
+            crate::scripts::FAMILY,
+            0x005c_bb50,
+            crate::scripts::commands::c::fn_005cbb50(e, crate::word_as(me))
+        );
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0077_36d0,
+            crate::interface::lanes::hud_main_menu_display_quest_reminder(e, crate::word_as(quest))
+        );
         e.mem.set_u8(this + 0x254, 0);
     }
     if e.mem.u8(this + 0x254) != 0 {
@@ -614,7 +687,14 @@ fn quests(e: &mut Engine, this: u32) {
                 leaf::array_element(e, subtitles, index)
             );
             if e.mem.u32(entry) == e.mem.u32(this + 0x1a8) {
-                e.call(CLEAR_SUBTITLE, &args![this]);
+                typed_call!(
+                    crate::interface::FAMILY,
+                    0x0077_5670,
+                    crate::interface::components::hud_main_menu_hide_subtitle(
+                        e,
+                        crate::word_as(this)
+                    )
+                );
             }
             let entry = typed_call!(
                 leaf::FAMILY,
@@ -623,7 +703,7 @@ fn quests(e: &mut Engine, this: u32) {
             );
             let message = e.mem.u32(entry);
             e.call(FREE, &args![message]);
-            e.call(ARRAY_REMOVE, &args![subtitles, index, 1u32]);
+            typed_call!(crate::ai::FAMILY, 0x006b_f8f0, crate::ai::methods::bs_simple_array_item_change_remove(e, crate::word_as(subtitles), crate::word_as(index), true); words subtitles, index, 1u32);
         } else {
             index = index.wrapping_add(1);
         }

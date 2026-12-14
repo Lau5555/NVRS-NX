@@ -56,9 +56,6 @@ const DEALLOCATE: u32 = 0x00aa_4060;
 /// array's constructor (initial size, grow-by) and block free, the sized delete.
 const NET_CONSTRUCT: u32 = 0x00a5_c200;
 const NET_DESTRUCT: u32 = 0x00a5_c240;
-const LIST_REMOVE_ALL: u32 = 0x004a_4650;
-const CHILD_ARRAY_CONSTRUCT: u32 = 0x004a_ff00;
-const CHILD_ARRAY_FREE: u32 = 0x004b_0220;
 /// Slots: a controller's `IsTransformController` (+0x9c), an object's flags pass (+0xa0) and search
 /// by name (+0x9c), a node's detach by index with the hand-back (+0xec).
 const SLOT_IS_TRANSFORM_CONTROLLER: u32 = 0x9c;
@@ -385,7 +382,7 @@ pub fn object_new(e: &mut Engine, this: Ptr) -> Ptr {
 /// flag bit 19 cleared, the property list emptied (`004a4650`) and the collision object released,
 /// both twice as the exe does (the second release finds it null), then `NiObjectNET`'s body
 /// (`00a5c240`).
-pub fn object_drop(e: &mut Engine, this: Ptr) {
+pub fn object_drop(e: &mut Engine, this: Ptr) -> u32 {
     let t = this.addr();
     e.mem.set_u32(t, NI_AV_OBJECT_VTABLE);
     let bound = e.mem.u32(t + WORLD_BOUND);
@@ -394,18 +391,26 @@ pub fn object_drop(e: &mut Engine, this: Ptr) {
     }
     set_flags(e, t, flags(e, t) & !FLAG_BOUND);
     e.mem.set_u32(t + WORLD_BOUND, 0);
-    e.call(LIST_REMOVE_ALL, &args![t + PROPERTY_HEAD]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004a_4650,
+        crate::forms::record_values::update_free_node(e, crate::word_as(t + PROPERTY_HEAD))
+    );
     let collision = e.mem.u32(t + COLLISION);
     if collision != 0 {
         release(e, collision);
         e.mem.set_u32(t + COLLISION, 0);
     }
-    e.call(LIST_REMOVE_ALL, &args![t + PROPERTY_HEAD]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004a_4650,
+        crate::forms::record_values::update_free_node(e, crate::word_as(t + PROPERTY_HEAD))
+    );
     let collision = e.mem.u32(t + COLLISION);
     if collision != 0 {
         release(e, collision);
     }
-    e.call(NET_DESTRUCT, &args![this]);
+    e.call(NET_DESTRUCT, &args![this]).u32()
 }
 
 // Typed from 00a5ecb0
@@ -414,9 +419,15 @@ pub fn object_drop(e: &mut Engine, this: Ptr) {
 pub fn node_new(e: &mut Engine, this: Ptr, size: u32) -> Ptr {
     typed_call!(FAMILY, 0x00a5_aa20, object_new(e, this));
     e.mem.set_u32(this.addr(), NI_NODE_VTABLE);
-    e.call(
-        CHILD_ARRAY_CONSTRUCT,
-        &args![this.addr().wrapping_add(CHILDREN), size, 1u32],
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004a_ff00,
+        crate::forms::lifecycle::construct_2(
+            e,
+            crate::word_as(this.addr().wrapping_add(CHILDREN)),
+            crate::word_as(size),
+            1u32
+        )
     );
     this
 }
@@ -452,7 +463,11 @@ pub fn node_drop(e: &mut Engine, this: Ptr) {
     }
     let block = e.mem.u32(t + CHILDREN_BASE);
     e.mem.set_u32(t + CHILDREN, CHILD_ARRAY_VTABLE_DOWN);
-    e.call(CHILD_ARRAY_FREE, &args![block]);
+    typed_call!(
+        crate::garbage::FAMILY,
+        0x004b_0220,
+        crate::garbage::collector::fn_004b0220(e, crate::word_as(block))
+    );
     typed_call!(FAMILY, 0x00a5_a390, object_drop(e, this));
 }
 

@@ -591,7 +591,7 @@ fn ni_pointer_value(e: &mut Engine, slot: Ptr) -> u32 {
 
 /// The priority byte of a task (`0043cc60`), as the word the game pushes.
 fn task_priority(e: &mut Engine, task: Ptr) -> u32 {
-    fn_0043cc60(e, task.cast()) as u32
+    u32::from(e.inline_helper().call(0x0043_cc60, &args![task]).u8())
 }
 
 // Translated from 0043fed0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -781,7 +781,8 @@ pub fn queued_reference_attach_distant_3d(e: &mut Engine, this: Ptr<QueuedRefere
         let orientation = e
             .call(REFERENCE_GET_ORIENTATION, &args![reference, buffer])
             .u32();
-        fn_0043fa80(e, node, Ptr::new(orientation));
+        e.inline_helper()
+            .call(0x0043_fa80, &args![node, orientation]);
     });
     let scale = e.call(REFERENCE_GET_SCALE, &args![reference]).f32();
     e.call(0x0044_0490, &args![node, scale]);
@@ -797,7 +798,11 @@ pub fn queued_reference_attach_distant_3d(e: &mut Engine, this: Ptr<QueuedRefere
     } else {
         let block = e.call(MEMORY_ALLOC, &args![0x20u32]).u32();
         let task = if block != 0 {
-            fn_004404c0(e, Ptr::new(block), reference, node).addr()
+            e.call(
+                0x0044_04c0,
+                &engine_core::args![Ptr::<()>::new(block), reference, node],
+            )
+            .u32()
         } else {
             0
         };
@@ -805,7 +810,7 @@ pub fn queued_reference_attach_distant_3d(e: &mut Engine, this: Ptr<QueuedRefere
         e.call(TASK_POINTER_ASSIGN, &args![slot, task]);
         let task = ni_pointer_value(e, slot);
         let loader = e.global::<u32>(MODEL_LOADER);
-        fn_00440710(e, Ptr::new(loader), Ptr::new(task));
+        e.inline_helper().call(0x0044_0710, &args![loader, task]);
     }
 }
 
@@ -840,7 +845,7 @@ pub fn fn_004404c0(
     reference: Ptr,
     node: Ptr,
 ) -> Ptr<AttachDistant3DTask> {
-    fn_00440540(e, this.cast(), 0);
+    e.call(0x0044_0540, &engine_core::args![this.cast::<()>(), 0u32]);
     e.mem.set_u32(this.addr(), ATTACH_DISTANT_3D_TASK_VTABLE);
     e.set(this, AttachDistant3DTask::pRef, reference);
     e.call(
@@ -859,7 +864,7 @@ pub fn fn_004404c0(
 pub fn fn_00440540(e: &mut Engine, this: Ptr<IOTask>, priority: u32) -> Ptr<IOTask> {
     e.call(IO_TASK_BASE_CONSTRUCT, &args![this]);
     e.mem.set_u32(this.addr(), IO_TASK_VTABLE);
-    fn_004405b0(e, this, priority as u8);
+    e.call(0x0044_05b0, &engine_core::args![this, priority as u8]);
     this
 }
 
@@ -867,7 +872,7 @@ pub fn fn_00440540(e: &mut Engine, this: Ptr<IOTask>, priority: u32) -> Ptr<IOTa
 /// `IOTask` method (no name in the engine map): [`fn_004405d0`] with the
 /// priority byte.
 pub fn fn_004405b0(e: &mut Engine, this: Ptr<IOTask>, priority: u8) {
-    fn_004405d0(e, this, priority);
+    e.call(0x0044_05d0, &engine_core::args![this, priority]);
 }
 
 // Translated from 004405d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -889,7 +894,7 @@ pub fn fn_004405d0(e: &mut Engine, this: Ptr<IOTask>, priority: u8) {
 /// destructor ([`fn_00440640`]) and, when bit 0 of `flags` is set, frees the
 /// object. Returns `this`.
 pub fn fn_00440610(e: &mut Engine, this: Ptr<IOTask>, flags: u32) -> Ptr<IOTask> {
-    fn_00440640(e, this);
+    e.call(0x0044_0640, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -923,7 +928,7 @@ pub fn attach_distant_3d_task_scalar_deleting_destructor(
     this: Ptr<AttachDistant3DTask>,
     flags: u32,
 ) -> Ptr<AttachDistant3DTask> {
-    fn_004406b0(e, this);
+    e.call(0x0044_06b0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -941,7 +946,7 @@ pub fn fn_004406b0(e: &mut Engine, this: Ptr<AttachDistant3DTask>) {
         NI_POINTER_DESTRUCT,
         &args![this.byte_add(AttachDistant3DTask::spNode.off)],
     );
-    fn_00440640(e, this.cast());
+    e.call(0x0044_0640, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 00440710 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -972,7 +977,8 @@ pub fn fn_00440710(e: &mut Engine, this: Ptr, task: Ptr) {
 /// post-process queue ([`iomanager_add_post_process_task`]).
 pub fn queued_reference_check_finished(e: &mut Engine, this: Ptr<QueuedReference>) {
     if !(e.call(TASK_STATE_AT_LEAST_4, &args![this]).bool()
-        && fn_0043caa0(e, this.cast())
+        && e.call(0x0043_caa0, &engine_core::args![this.cast::<()>()])
+            .bool()
         && !e.call(TASK_STATE_IS_6, &args![this]).bool())
     {
         return;
@@ -1006,9 +1012,12 @@ pub fn queued_reference_check_finished(e: &mut Engine, this: Ptr<QueuedReference
     }
     if attach {
         let loader = e.global::<u32>(MODEL_LOADER);
-        fn_004408d0(e, Ptr::new(loader), this.cast());
+        e.call(
+            0x0044_08d0,
+            &engine_core::args![Ptr::<()>::new(loader), this.cast::<()>()],
+        );
     } else {
-        iomanager_add_post_process_task(e, this.cast());
+        e.call(0x0043_d690, &engine_core::args![this.cast::<()>()]);
     }
 }
 
@@ -1245,7 +1254,9 @@ pub fn queued_reference_get_description(
     }
     let reference = e.get(this, QueuedReference::pRef);
     let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
-    let type_name = fn_00440e30(e, Ptr::new(form));
+    let type_name = e
+        .call(0x0044_0e30, &engine_core::args![Ptr::<()>::new(form)])
+        .u32();
     let form_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, reference));
     let text = e.vcall(reference.addr(), 0x130, &args![]).u32();
     e.call(
@@ -1274,7 +1285,7 @@ pub fn fn_00440e50(
     reference: Ptr,
     context: u32,
 ) -> Ptr<QueuedReference> {
-    fn_0043fd40(e, this, reference, context);
+    e.call(0x0043_fd40, &engine_core::args![this, reference, context]);
     e.mem.set_u32(this.addr(), QUEUED_TREE_VTABLE);
     this
 }
@@ -1284,7 +1295,7 @@ pub fn fn_00440e50(
 /// the destructor ([`fn_00440eb0`]) and, when bit 0 of `flags` is set, frees
 /// the object. Returns `this`.
 pub fn fn_00440e80(e: &mut Engine, this: Ptr<QueuedReference>, flags: u32) -> Ptr<QueuedReference> {
-    fn_00440eb0(e, this);
+    e.call(0x0044_0eb0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -1295,7 +1306,7 @@ pub fn fn_00440e80(e: &mut Engine, this: Ptr<QueuedReference>, flags: u32) -> Pt
 /// `QueuedTree` destructor (no name in the engine map): the
 /// `QueuedReference` destructor ([`fn_0043fe40`]).
 pub fn fn_00440eb0(e: &mut Engine, this: Ptr<QueuedReference>) {
-    fn_0043fe40(e, this);
+    e.call(0x0043_fe40, &engine_core::args![this]);
 }
 
 // Translated from 00440ed0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1368,8 +1379,10 @@ pub fn queued_tree_use_distant_3d(e: &mut Engine, this: Ptr<QueuedReference>) {
         }
     }
     if property != 0 {
-        bs_shader_property_set_flag(e, Ptr::new(property), 0xd, 1);
-        bs_shader_property_set_flag(e, Ptr::new(property), 0x16, 1);
+        e.inline_helper()
+            .call(0x0044_1130, &args![property, 0xdu32, 1u8]);
+        e.inline_helper()
+            .call(0x0044_1130, &args![property, 0x16u32, 1u8]);
     }
     e.vcall(this.addr(), 0x34, &args![node]);
 }
@@ -1408,7 +1421,7 @@ pub fn fn_004411d0(
     reference: Ptr,
     context: u32,
 ) -> Ptr<QueuedReference> {
-    fn_0043fd40(e, this, reference, context);
+    e.call(0x0043_fd40, &engine_core::args![this, reference, context]);
     e.mem.set_u32(this.addr(), QUEUED_ACTOR_VTABLE);
     this
 }
@@ -1424,19 +1437,30 @@ pub fn queued_actor_queue_me(e: &mut Engine, this: Ptr<QueuedReference>) {
     let reference = e.get(this, QueuedReference::pRef);
     e.vcall(reference.addr(), 0x260, &args![]);
     // 00441228: ECX is the model loader.
-    let old_flag = fn_0043c130(e, Ptr::new(e.global::<u32>(MODEL_LOADER)));
+    let old_flag = e
+        .call(
+            0x0043_c130,
+            &engine_core::args![Ptr::<()>::new(e.global::<u32>(MODEL_LOADER))],
+        )
+        .u8();
     let loader = e.global::<u32>(MODEL_LOADER);
     if reference.addr() != e.global::<u32>(SPECIAL_REFERENCE)
         && e.call(REFERENCE_TEST_00936EF0, &args![reference]).u32() == 0
     {
-        fn_00441290(e, Ptr::new(loader), 1);
+        e.call(
+            0x0044_1290,
+            &engine_core::args![Ptr::<()>::new(loader), 1u8],
+        );
     }
     if e.call(ACTOR_TEST_008B7B70, &args![reference]).bool() {
         e.call(ACTOR_ATTACH_TASK, &args![reference, 1u32, this]);
     }
-    queued_reference_queue_me(e, this);
+    e.call(0x0043_fed0, &engine_core::args![this]);
     let loader = e.global::<u32>(MODEL_LOADER);
-    fn_00441290(e, Ptr::new(loader), old_flag);
+    e.call(
+        0x0044_1290,
+        &engine_core::args![Ptr::<()>::new(loader), old_flag],
+    );
 }
 
 // Translated from 00441290 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1477,7 +1501,12 @@ pub fn queued_actor_queue_models(e: &mut Engine, this: Ptr<QueuedReference>) {
                     leaf::word_at_8(e, dismember + 0x20)
                 )
             {
-                let entry = fn_00441420(e, Ptr::new(dismember), index);
+                let entry = e
+                    .call(
+                        0x0044_1420,
+                        &engine_core::args![Ptr::<()>::new(dismember), index],
+                    )
+                    .u32();
                 let mut inner = 0;
                 while inner < typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, entry + 4))
                 {
@@ -1496,7 +1525,7 @@ pub fn queued_actor_queue_models(e: &mut Engine, this: Ptr<QueuedReference>) {
                 index += 1;
             }
         }
-        queued_reference_queue_models(e, this);
+        e.inline_helper().call(0x0044_0050, &args![this]);
     });
 }
 
@@ -1523,7 +1552,10 @@ pub fn fn_00441440(
     reference: Ptr,
     context: u32,
 ) -> Ptr<QueuedCharacter> {
-    fn_004411d0(e, this.cast(), reference, context);
+    e.call(
+        0x0044_11d0,
+        &engine_core::args![this.cast::<()>(), reference, context],
+    );
     e.mem.set_u32(this.addr(), QUEUED_CHARACTER_VTABLE);
     e.call(
         TASK_POINTER_CONSTRUCT,
@@ -1541,7 +1573,7 @@ pub fn fn_00441440(
 /// runs the destructor ([`fn_004414f0`]) and, when bit 0 of `flags` is set,
 /// frees the object. Returns `this`.
 pub fn fn_004414c0(e: &mut Engine, this: Ptr<QueuedCharacter>, flags: u32) -> Ptr<QueuedCharacter> {
-    fn_004414f0(e, this);
+    e.call(0x0044_14f0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -1564,7 +1596,7 @@ pub fn fn_004414f0(e: &mut Engine, this: Ptr<QueuedCharacter>) {
         TASK_POINTER_DESTRUCT,
         &args![this.byte_add(QueuedCharacter::spQueuedHead.off)],
     );
-    fn_00440eb0(e, this.cast());
+    e.call(0x0044_0eb0, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 00441560 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1627,7 +1659,7 @@ pub fn queued_character_queue_models(e: &mut Engine, this: Ptr<QueuedCharacter>)
                 0u32
             ],
         );
-        queued_actor_queue_models(e, this.cast());
+        e.inline_helper().call(0x0044_12e0, &args![this]);
     });
 }
 
@@ -1644,13 +1676,14 @@ pub fn queued_character_queue_models(e: &mut Engine, this: Ptr<QueuedCharacter>)
 pub fn queued_character_background_clone(e: &mut Engine, this: Ptr<QueuedCharacter>) -> bool {
     let context = e.get(this, QueuedCharacter::eContext);
     in_context(e, context, CHARACTER_BACKGROUND_CLONE_SOURCE_LINE, |e| {
-        let cloned = queued_reference_background_clone(e, this.cast());
+        let cloned = e.inline_helper().call(0x0044_0a90, &args![this]).bool();
         if cloned && e.call(GET_CLONED_3D, &args![this]).u32() != 0 {
             let node = e.call(GET_CLONED_3D, &args![this]).u32();
             let reference = e.get(this, QueuedCharacter::pRef);
-            fn_00441780(e, reference, node);
-            fn_004418b0(e, this);
-            fn_004417c0(e);
+            e.inline_helper()
+                .call(0x0044_1780, &engine_core::args![reference, node]);
+            e.call(0x0044_18b0, &engine_core::args![this]);
+            e.inline_helper().call(0x0044_17c0, &[]);
         }
         cloned
     })
@@ -1693,7 +1726,7 @@ pub fn queued_character_finish_attach(e: &mut Engine, this: Ptr<QueuedCharacter>
     in_context(e, context, CHARACTER_FINISH_ATTACH_SOURCE_LINE, |e| {
         e.call(FINISH_ATTACH_BASE, &args![this]);
         if e.call(GET_CLONED_3D, &args![this]).u32() == 0 {
-            fn_004418b0(e, this);
+            e.call(0x0044_18b0, &engine_core::args![this]);
         }
     });
 }
@@ -1729,7 +1762,7 @@ pub fn fn_00441920(
     reference: Ptr,
     context: u32,
 ) -> Ptr<QueuedReference> {
-    fn_004411d0(e, this, reference, context);
+    e.call(0x0044_11d0, &engine_core::args![this, reference, context]);
     e.mem.set_u32(this.addr(), QUEUED_CREATURE_VTABLE);
     this
 }
@@ -1739,7 +1772,7 @@ pub fn fn_00441920(
 /// runs the destructor ([`fn_00441980`]) and, when bit 0 of `flags` is set,
 /// frees the object. Returns `this`.
 pub fn fn_00441950(e: &mut Engine, this: Ptr<QueuedReference>, flags: u32) -> Ptr<QueuedReference> {
-    fn_00441980(e, this);
+    e.call(0x0044_1980, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -1750,7 +1783,7 @@ pub fn fn_00441950(e: &mut Engine, this: Ptr<QueuedReference>, flags: u32) -> Pt
 /// `QueuedCreature` destructor (no name in the engine map): the
 /// `QueuedReference` destructor ([`fn_00440eb0`]).
 pub fn fn_00441980(e: &mut Engine, this: Ptr<QueuedReference>) {
-    fn_00440eb0(e, this);
+    e.call(0x0044_0eb0, &engine_core::args![this]);
 }
 
 // Translated from 004419a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1775,7 +1808,10 @@ pub fn queued_creature_queue_models(e: &mut Engine, this: Ptr<QueuedReference>) 
         let reference = e.get(this, QueuedReference::pRef);
         let mut flag = 1u32;
         let package = e.call(GET_CURRENT_PACKAGE, &args![reference]).u32();
-        if package != 0 && fn_00441b00(e, Ptr::new(package)) {
+        if package != 0
+            && e.call(0x0044_1b00, &engine_core::args![Ptr::<()>::new(package)])
+                .bool()
+        {
             flag = 0;
         }
         let reference = e.get(this, QueuedReference::pRef);
@@ -1815,7 +1851,7 @@ pub fn queued_creature_queue_models(e: &mut Engine, this: Ptr<QueuedReference>) 
             MODEL_LOADER_QUEUE_CREATURE_PARTS,
             &args![loader, animation_data, priority, this, reference],
         );
-        queued_actor_queue_models(e, this);
+        e.inline_helper().call(0x0044_12e0, &args![this]);
     });
 }
 
@@ -1836,8 +1872,8 @@ pub fn fn_00441b20(
     this: Ptr<QueuedCharacter>,
     context: u32,
 ) -> Ptr<QueuedCharacter> {
-    let player = Ptr::new(e.global::<u32>(SPECIAL_REFERENCE));
-    fn_00441440(e, this, player, context);
+    let player: Ptr = Ptr::new(e.global::<u32>(SPECIAL_REFERENCE));
+    e.call(0x0044_1440, &engine_core::args![this, player, context]);
     e.mem.set_u32(this.addr(), QUEUED_PLAYER_VTABLE);
     this
 }
@@ -1847,7 +1883,7 @@ pub fn fn_00441b20(
 /// runs the destructor ([`fn_00441b80`]) and, when bit 0 of `flags` is set,
 /// frees the object. Returns `this`.
 pub fn fn_00441b50(e: &mut Engine, this: Ptr<QueuedCharacter>, flags: u32) -> Ptr<QueuedCharacter> {
-    fn_00441b80(e, this);
+    e.call(0x0044_1b80, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -1858,7 +1894,7 @@ pub fn fn_00441b50(e: &mut Engine, this: Ptr<QueuedCharacter>, flags: u32) -> Pt
 /// `QueuedPlayer` destructor (no name in the engine map): the
 /// `QueuedCharacter` destructor ([`fn_004414f0`]).
 pub fn fn_00441b80(e: &mut Engine, this: Ptr<QueuedCharacter>) {
-    fn_004414f0(e, this);
+    e.call(0x0044_14f0, &engine_core::args![this]);
 }
 
 // Translated from 00441ba0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1874,7 +1910,7 @@ pub fn queued_player_queue_models(e: &mut Engine, this: Ptr<QueuedCharacter>) {
         let priority = task_priority(e, this.cast());
         let player = e.global::<u32>(SPECIAL_REFERENCE);
         e.call(PLAYER_QUEUE_FILES, &args![player, priority, this]);
-        queued_character_queue_models(e, this);
+        e.inline_helper().call(0x0044_1560, &args![this]);
     });
 }
 
@@ -1922,7 +1958,7 @@ pub fn queued_file_load_scalar_deleting_destructor(
     this: Ptr<QueuedFileLoad>,
     flags: u32,
 ) -> Ptr<QueuedFileLoad> {
-    fn_00441d20(e, this);
+    e.call(0x0044_1d20, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -2035,7 +2071,10 @@ pub fn fn_00441f80(
     context: u32,
     file_kind: u32,
 ) -> Ptr<QueuedFaceGenFile> {
-    fn_00441c50(e, this.cast(), name, context, file_kind);
+    e.call(
+        0x0044_1c50,
+        &engine_core::args![this.cast::<()>(), name, context, file_kind],
+    );
     e.mem.set_u32(this.addr(), QUEUED_FACE_GEN_FILE_VTABLE);
     e.call(
         NI_POINTER_CONSTRUCT,
@@ -2057,7 +2096,7 @@ pub fn queued_face_gen_file_scalar_deleting_destructor(
     this: Ptr<QueuedFaceGenFile>,
     flags: u32,
 ) -> Ptr<QueuedFaceGenFile> {
-    fn_00442040(e, this);
+    e.call(0x0044_2040, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -2079,7 +2118,7 @@ pub fn fn_00442040(e: &mut Engine, this: Ptr<QueuedFaceGenFile>) {
         NI_POINTER_DESTRUCT,
         &args![this.byte_add(QueuedFaceGenFile::spFaceGenModel.off)],
     );
-    fn_00441d20(e, this.cast());
+    e.call(0x0044_1d20, &engine_core::args![this.cast::<()>()]);
 }
 
 // Translated from 004420b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2095,7 +2134,10 @@ pub fn fn_004420b0(
     file: Ptr,
     context: u32,
 ) -> Ptr<QueuedFaceGenFile> {
-    fn_00441d80(e, this.cast(), file, context);
+    e.call(
+        0x0044_1d80,
+        &engine_core::args![this.cast::<()>(), file, context],
+    );
     e.mem.set_u32(this.addr(), QUEUED_FACE_GEN_FILE_VTABLE);
     e.call(
         NI_POINTER_CONSTRUCT,
@@ -2122,7 +2164,10 @@ pub fn fn_00442130(
     face_model: Ptr,
     mesh_data: Ptr,
 ) -> Ptr<QueuedFaceGenFile> {
-    fn_00441d80(e, this.cast(), Ptr::NULL, 5);
+    e.call(
+        0x0044_1d80,
+        &engine_core::args![this.cast::<()>(), Ptr::<()>::NULL, 5u32],
+    );
     e.mem.set_u32(this.addr(), QUEUED_FACE_GEN_FILE_VTABLE);
     let model_slot = this.byte_add(QueuedFaceGenFile::spFaceGenModel.off);
     let mesh_slot = this.byte_add(QueuedFaceGenFile::spModelMeshData.off);
@@ -2174,7 +2219,7 @@ pub fn background_clone_thread_scalar_deleting_destructor(
     this: Ptr<BackgroundCloneThread>,
     flags: u32,
 ) -> Ptr<BackgroundCloneThread> {
-    fn_004422c0(e, this);
+    e.call(0x0044_22c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_FREE, &args![this]);
     }
@@ -2320,7 +2365,11 @@ pub fn model_loader_model_loader(e: &mut Engine, this: Ptr<ModelLoader>) -> Ptr<
     e.set(this, ModelLoader::pLoadedFileMap, map);
     let block = e.call(MEMORY_ALLOC, &args![0x3cu32]).u32();
     let thread = if block != 0 {
-        background_clone_thread_background_clone_thread(e, Ptr::new(block), 10).cast::<()>()
+        e.call(
+            0x0044_21d0,
+            &engine_core::args![Ptr::<()>::new(block), 10u32],
+        )
+        .ptr::<()>()
     } else {
         Ptr::NULL
     };
@@ -2339,7 +2388,10 @@ pub fn model_loader_model_loader(e: &mut Engine, this: Ptr<ModelLoader>) -> Ptr<
             &args![manager, LOADER_CALLBACK_00446E40],
         );
         let manager = e.global::<u32>(TASK_QUEUE);
-        fn_00442a80(e, Ptr::new(manager), LOADER_CALLBACK_00446EA0);
+        e.call(
+            0x0044_2a80,
+            &engine_core::args![Ptr::<()>::new(manager), LOADER_CALLBACK_00446EA0],
+        );
         let manager = e.global::<u32>(TASK_QUEUE);
         e.call(
             IO_MANAGER_REGISTER_FOURTH,
@@ -2418,7 +2470,10 @@ pub fn model_loader_destructor(e: &mut Engine, this: Ptr<ModelLoader>) {
             while !e.call(ITERATOR_AT_END, &args![iterator]).bool() {
                 let model_map = e.get(this, ModelLoader::pModelMap);
                 if let Some((_, model)) = map_next(e, model_map, iterator) {
-                    if fn_00443190(e, Ptr::new(model)) > 0 {
+                    if e.call(0x0044_3190, &engine_core::args![Ptr::<()>::new(model)])
+                        .i32()
+                        > 0
+                    {
                         left += 1;
                     }
                     if model != 0 {
@@ -2676,7 +2731,10 @@ fn construct_object(e: &mut Engine, size: u32, build: impl FnOnce(&mut Engine, u
 /// as its parent task ([`fn_00443aa0`]).
 fn set_task_parent(e: &mut Engine, holder: Ptr, parent: Ptr) {
     let task = ni_pointer_value(e, holder);
-    fn_00443aa0(e, Ptr::new(task), parent);
+    e.call(
+        0x0044_3aa0,
+        &engine_core::args![Ptr::<()>::new(task), parent],
+    );
 }
 
 /// Virtual function `slot` of the task in `holder`.
@@ -2772,10 +2830,16 @@ pub fn model_loader_output_model_map_contents(
                     continue;
                 };
                 let model: Ptr = Ptr::new(model);
-                if fn_00443190(e, model.cast()) > 0 || show_all != 0 {
+                if e.call(0x0044_3190, &engine_core::args![model.cast::<()>()])
+                    .i32()
+                    > 0
+                    || show_all != 0
+                {
                     let manual = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, model));
                     let count = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, model));
-                    let sum = fn_00443190(e, model.cast());
+                    let sum = e
+                        .call(0x0044_3190, &engine_core::args![model.cast::<()>()])
+                        .i32();
                     e.with_stack(REPORT_LINE_SIZE, |e, line| {
                         e.call(
                             FORMAT_STRING,
@@ -2801,7 +2865,7 @@ pub fn model_loader_output_model_map_contents(
                     });
                 }
             }
-            fn_004431d0(e, iterator);
+            e.call(0x0044_31d0, &engine_core::args![iterator]);
         });
     }
     let kf_map = e.get(this, ModelLoader::pKFModelMap);
@@ -2814,14 +2878,19 @@ pub fn model_loader_output_model_map_contents(
                     continue;
                 };
                 let model: Ptr = Ptr::new(model);
-                if fn_004431b0(e, model.cast()) > 0 {
+                if e.call(0x0044_31b0, &engine_core::args![model.cast::<()>()])
+                    .i32()
+                    > 0
+                {
                     // A `BSString` local (8 bytes: the text, its length and capacity, `004037b0`).
                     e.with_stack(8, |e, text| {
                         e.call(STRING_CONSTRUCT, &args![text]);
                         let manual = e.call(OWNER_THREAD_ID, &args![model]).u32();
                         let count =
                             typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, model));
-                        let sum = fn_004431b0(e, model.cast());
+                        let sum = e
+                            .call(0x0044_31b0, &engine_core::args![model.cast::<()>()])
+                            .i32();
                         e.call(
                             STRING_FORMAT,
                             &args![text, ANIMATION_REPORT_FORMAT, sum, count, manual, key],
@@ -2835,7 +2904,7 @@ pub fn model_loader_output_model_map_contents(
                     });
                 }
             }
-            fn_00443220(e, iterator);
+            e.call(0x0044_3220, &engine_core::args![iterator]);
         });
     }
 }
@@ -3093,18 +3162,20 @@ pub fn fn_00443d30(
     flag_third: u8,
 ) {
     with_task_pointer(e, 0, |e, holder| {
-        fn_00443dc0(
-            e,
-            this,
-            tes_model,
-            holder,
-            priority,
-            parent,
-            lod_fade_mult,
-            flag_first,
-            flag_second,
-            flag_third,
-            0.0,
+        e.inline_helper().call(
+            0x0044_3dc0,
+            &args![
+                this,
+                tes_model,
+                holder,
+                priority,
+                parent,
+                lod_fade_mult,
+                flag_first,
+                flag_second,
+                flag_third,
+                0.0f32
+            ],
         );
     });
 }
@@ -3164,10 +3235,16 @@ pub fn fn_00443dc0(
             });
             with_task_pointer(e, object, |e, holder| {
                 let task = ni_pointer_value(e, holder);
-                fn_00444020(e, Ptr::new(task), visual_distance);
+                e.call(
+                    0x0044_4020,
+                    &engine_core::args![Ptr::<()>::new(task), visual_distance],
+                );
                 set_task_parent(e, holder, parent);
                 let task = ni_pointer_value(e, holder);
-                fn_00443ff0(e, Ptr::new(task), flag_third);
+                e.call(
+                    0x0044_3ff0,
+                    &engine_core::args![Ptr::<()>::new(task), flag_third],
+                );
                 call_task_slot(e, holder, 0x20);
                 e.call(NI_POINTER_ASSIGN_POINTER, &args![out, holder]);
             });
@@ -3185,7 +3262,10 @@ pub fn fn_00443dc0(
                 });
                 with_task_pointer(e, object, |e, holder| {
                     let task = ni_pointer_value(e, holder);
-                    fn_00444020(e, Ptr::new(task), visual_distance);
+                    e.call(
+                        0x0044_4020,
+                        &engine_core::args![Ptr::<()>::new(task), visual_distance],
+                    );
                     set_task_parent(e, holder, parent);
                     call_task_slot(e, holder, 0x28);
                     e.call(NI_POINTER_ASSIGN_POINTER, &args![out, holder]);
@@ -3230,17 +3310,19 @@ pub fn model_loader_queue_model(
     flag_third: u8,
 ) {
     with_task_pointer(e, 0, |e, holder| {
-        fn_004440d0(
-            e,
-            this,
-            name,
-            holder,
-            priority,
-            parent,
-            lod_fade_mult,
-            flag_first,
-            flag_second,
-            flag_third,
+        e.inline_helper().call(
+            0x0044_40d0,
+            &args![
+                this,
+                name,
+                holder,
+                priority,
+                parent,
+                lod_fade_mult,
+                flag_first,
+                flag_second,
+                flag_third
+            ],
         );
     });
 }
@@ -3323,7 +3405,10 @@ fn queue_model_by_name(
             });
             with_task_pointer(e, object, |e, holder| {
                 let task = ni_pointer_value(e, holder);
-                fn_00443ff0(e, Ptr::new(task), flag_third);
+                e.call(
+                    0x0044_3ff0,
+                    &engine_core::args![Ptr::<()>::new(task), flag_third],
+                );
                 set_task_parent(e, holder, parent);
                 let task = ni_pointer_value(e, holder);
                 match extra {
@@ -3375,18 +3460,20 @@ pub fn fn_004442c0(
     flag_third: u8,
 ) {
     with_task_pointer(e, 0, |e, holder| {
-        fn_00444350(
-            e,
-            this,
-            name,
-            extra,
-            holder,
-            priority,
-            parent,
-            lod_fade_mult,
-            flag_first,
-            flag_second,
-            flag_third,
+        e.inline_helper().call(
+            0x0044_4350,
+            &args![
+                this,
+                name,
+                extra,
+                holder,
+                priority,
+                parent,
+                lod_fade_mult,
+                flag_first,
+                flag_second,
+                flag_third
+            ],
         );
     });
 }
@@ -3438,7 +3525,10 @@ pub fn fn_00444540(
     lod_mult: u32,
 ) {
     with_task_pointer(e, 0, |e, holder| {
-        fn_004445c0(e, this, reference, form, holder, priority, parent, lod_mult);
+        e.inline_helper().call(
+            0x0044_45c0,
+            &args![this, reference, form, holder, priority, parent, lod_mult],
+        );
     });
 }
 
@@ -3551,7 +3641,10 @@ pub fn model_loader_queue_reference(
     on_loader_thread_only: u8,
 ) {
     let handler = e.global::<u32>(DATA_HANDLER);
-    if e.call(DATA_HANDLER_FLAG_BIT_2, &args![handler]).bool() && !fn_00444d20(e, Ptr::new(handler))
+    if e.call(DATA_HANDLER_FLAG_BIT_2, &args![handler]).bool()
+        && !e
+            .call(0x0044_4d20, &engine_core::args![Ptr::<()>::new(handler)])
+            .bool()
     {
         return;
     }
@@ -3559,7 +3652,10 @@ pub fn model_loader_queue_reference(
     if e.call(FORM_TYPE, &args![form]).u32() == 0xd {
         return;
     }
-    if e.vcall(reference.addr(), 0x224, &args![]).bool() && fn_00444d00(e, reference, 2) {
+    if e.vcall(reference.addr(), 0x224, &args![]).bool()
+        && e.call(0x0044_4d00, &engine_core::args![reference, 2u32])
+            .bool()
+    {
         return;
     }
     with_task_pointer(e, 0, |e, holder| {
@@ -3700,7 +3796,10 @@ pub fn fn_00444d40(
     reference: Ptr,
 ) {
     with_task_pointer(e, 0, |e, holder| {
-        fn_00444dc0(e, this, form, holder, priority, parent, reference);
+        e.inline_helper().call(
+            0x0044_4dc0,
+            &args![this, form, holder, priority, parent, reference],
+        );
     });
 }
 
@@ -3727,7 +3826,7 @@ pub fn fn_00444dc0(
     let mut lod_mult = e.call(GET_LOD_MULT, &args![form]).u32();
     if !reference.is_null()
         && (e.call(REFERENCE_TEST_00564E60, &args![reference]).bool()
-            || fn_00444ed0(e, reference) != 0)
+            || e.call(0x0044_4ed0, &engine_core::args![reference]).u8() != 0)
     {
         lod_mult = 6;
     }
@@ -3736,19 +3835,10 @@ pub fn fn_00444dc0(
         if !reference.is_null() && e.call(REFERENCE_TEST_00564F00, &args![reference]).bool() {
             distance = e.global::<f32>(VISUAL_DISTANCE_LIMIT);
         }
-        let loader = Ptr::new(e.global::<u32>(MODEL_LOADER));
-        fn_00443dc0(
-            e,
-            loader,
-            Ptr::new(model),
-            holder,
-            priority,
-            parent,
-            lod_mult,
-            1,
-            0,
-            0,
-            distance,
+        let loader = e.global::<u32>(MODEL_LOADER);
+        e.inline_helper().call(
+            0x0044_3dc0,
+            &args![loader, model, holder, priority, parent, lod_mult, 1u8, 0u8, 0u8, distance],
         );
         e.call(NI_POINTER_ASSIGN_POINTER, &args![out, holder]);
     });
@@ -3943,11 +4033,18 @@ pub fn fn_00445370(e: &mut Engine, this: Ptr<ModelLoader>, name: u32, remove: u8
             remove = 0;
             e.set(this, ModelLoader::bHasDelayedFree, 1);
         }
-        if remove != 0 && fn_004431b0(e, Ptr::new(model)) == 0 {
+        if remove != 0
+            && e.call(0x0044_31b0, &engine_core::args![Ptr::<()>::new(model)])
+                .i32()
+                == 0
+        {
             let kf_map = e.get(this, ModelLoader::pKFModelMap);
             e.vcall(kf_map.addr(), 0x14, &args![name]);
             if model != 0 {
-                fn_00443240(e, Ptr::new(model), 1);
+                e.call(
+                    0x0044_3240,
+                    &engine_core::args![Ptr::<()>::new(model), 1u32],
+                );
             }
         }
     });
@@ -4037,7 +4134,8 @@ pub fn model_loader_cancel_references_for_cell(e: &mut Engine, this: Ptr<ModelLo
                     if found {
                         let found_reference = e.mem.u32(reference.addr());
                         if e.call(REFERENCE_CELL, &args![found_reference]).u32() == cell.addr() {
-                            model_loader_cancel_reference(e, this, Ptr::new(found_reference));
+                            e.inline_helper()
+                                .call(0x0044_5570, &args![this, found_reference]);
                         }
                     }
                 });
@@ -7425,8 +7523,8 @@ mod tests {
         noop(
             e,
             &[
-                MODEL_ITERATOR_DESTRUCT,
-                KF_ITERATOR_DESTRUCT,
+                MODEL_ITERATOR_BASE_DESTRUCT,
+                KF_ITERATOR_BASE_DESTRUCT,
                 MODEL_DELETE,
                 KF_MODEL_DELETE,
                 OUTPUT_MODEL_MAP_CONTENTS,
@@ -7767,16 +7865,7 @@ mod tests {
         e.register(ARRAY_COUNT_AT_8, |e, a| e.mem.u32(a[0] + 8).into_ret());
         e.register(TASK_GET_STATE, |e, a| e.mem.u32(a[0] + 0xc).into_ret());
         e.register(OWNER_THREAD_ID, |e, a| e.mem.u32(a[0] + 0x10).into_ret());
-        noop(
-            e,
-            &[
-                FORMAT_STRING,
-                STRING_CONSTRUCT,
-                STRING_RELEASE,
-                MODEL_ITERATOR_BASE_DESTRUCT,
-                KF_ITERATOR_BASE_DESTRUCT,
-            ],
-        );
+        noop(e, &[FORMAT_STRING, STRING_CONSTRUCT, STRING_RELEASE]);
         e.register(STRING_FORMAT, |e, a| {
             e.mem.set_u32(a[0], REPORT_BUFFER);
             Ret::default()

@@ -83,7 +83,7 @@ pub fn fn_0059a4f0(e: &mut Engine, this: Ptr) {
     for (offset, vtable) in CARD_VTABLES {
         e.mem.set_u32(base + offset, vtable);
     }
-    fn_0059a620(e, this);
+    e.call(0x0059_a620, &engine_core::args![this]);
     e.call(0x0048_e2e0, &args![base + 0xa8]);
     e.call(0x0048_e2e0, &args![base + 0x9c]);
     e.call(0x0047_b520, &args![base + 0x8c]);
@@ -100,7 +100,7 @@ pub fn fn_0059a4f0(e: &mut Engine, this: Ptr) {
 /// one stack word, `RET 4`): runs the destructor `0059a4f0`, frees the object through
 /// `00401030` (cdecl) when bit 0 of `flags` is set, and returns the object.
 pub fn fn_0059a4c0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0059a4f0(e, this);
+    e.call(0x0059_a4f0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -243,6 +243,7 @@ mod tests {
         assert_eq!(
             calls,
             vec![
+                (0x0059_a620, vec![object]),
                 (0x0300_1004, vec![object + 0x9c]),
                 (0x0300_1104, vec![object + 0xa8]),
                 (0x0040_3d30, vec![object + 0xb4, 0, 8]),
@@ -272,14 +273,14 @@ mod tests {
             let result = e.call(0x0059_a4c0, &args![object, flags]);
             assert_eq!(result.u32(), object);
             let calls = calls_after(&mut e, 0x0059_a4c0);
-            assert_eq!(calls.len(), if frees { 13 } else { 12 });
-            assert_eq!(calls[11], (0x0050_e9f0, vec![object]));
+            assert_eq!(calls.len(), if frees { 15 } else { 14 });
+            assert_eq!(calls[13], (0x0050_e9f0, vec![object]));
             assert_eq!(
                 calls.iter().filter(|call| call.0 == 0x0040_1030).count(),
                 usize::from(frees)
             );
             if frees {
-                assert_eq!(calls[12], (0x0040_1030, vec![object]));
+                assert_eq!(calls[14], (0x0040_1030, vec![object]));
             }
         }
     }

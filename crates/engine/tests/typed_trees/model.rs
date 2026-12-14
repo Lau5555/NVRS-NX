@@ -82,6 +82,8 @@ fn model_construct_pointer() {
 fn model_create_alpha_property() {
     Diff::new(entry!(0x0066_98f0, tree_model::create_alpha_property() -> Ptr))
         .trees()
+        .goes_by_address(&[0x0094_db80])
+        .goes_by_address(&[0x0043_91c0, 0x0043_93e0])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -89,11 +91,12 @@ fn model_create_alpha_property() {
                 crate::ni_allocate(e, |_, _| Ret::default());
             }
             stand_in(e, 0x0043_91c0, 1, |_, a| (a[0] + 0x40).into_ret());
-            for setter in [0x0049_ed90, 0x0043_93c0, 0x0043_93e0, 0x0094_db80] {
+            for setter in [0x0043_93e0, 0x0094_db80] {
                 stand_in(e, setter, 2, |_, _| Ret::default());
             }
             vec![]
         })
+        .expect_stops(|case| case.word(0) == 0)
         .run()
         .assert_same();
 }
@@ -263,7 +266,13 @@ fn base_setup(e: &mut Engine, forced: [u32; 5], values: [f64; 5], leaf: &[u8]) -
     for (setting, bits) in SETTINGS.into_iter().zip(forced) {
         e.mem.set_u32(setting + 4, bits);
     }
-    constructor(e, 0x0051_d0d0, 1, 0x38);
+    const TEXTURE_SET_VTABLE: u32 = 0x0102_c04c;
+    const SET_TEXTURE: u32 = 0x94;
+    const TEXTURE_SLOT: u32 = 0x00ff_6094;
+    e.map(TEXTURE_SET_VTABLE + SET_TEXTURE, 4);
+    e.mem
+        .set_u32(TEXTURE_SET_VTABLE + SET_TEXTURE, TEXTURE_SLOT);
+    stand_in(e, TEXTURE_SLOT, 2, |_, _| Ret::default());
     stand_in(e, 0x00b4_f5e0, 0, |e, a| {
         let mut name = e.mem.cstr(a[1]);
         name.extend(e.mem.cstr(a[2]));
@@ -300,6 +309,8 @@ fn model_apply_base_object() {
         tree_model::apply_base_object(Ptr<_>, Ptr)
     ))
     .trees()
+    .goes_by_address(&[0x0045_68c0])
+    .goes_by_address(&[0x0040_8da0])
     .inputs(&[
         // Everything there, no form, no tree, an instance, no texture set and no name.
         Input::Of(&[0, 1, 2, 3, 4, 5]),
@@ -337,6 +348,8 @@ fn model_apply_base_object_floats() {
         tree_model::apply_base_object(Ptr<_>, Ptr)
     ))
     .trees()
+    .goes_by_address(&[0x0045_68c0])
+    .goes_by_address(&[0x0040_8da0])
     .inputs(&inputs)
     .max_cases(1)
     .float_sweep(4 * FLOAT_SWEEP)
@@ -456,9 +469,6 @@ fn model_apply_base_object_names_the_textures() {
         seen.lock().unwrap().push((9, e.mem.cstr(a[1])));
         Ret::default()
     });
-    // The fixture's objects bring their own stand-in for the slot.
-    let set = object(&mut e, 0x38, 0);
-    e.register_double(0x0051_d0d0, move |_, _| set.into_ret());
     let seen = names.clone();
     e.register_double(0x00ff_6094, move |e, a| {
         seen.lock().unwrap().push((a[1], e.mem.cstr(a[2])));
@@ -528,10 +538,15 @@ fn create_setup(e: &mut Engine, case: u32, path: u32, height: u32, width: u32) -
         _ => {}
     }
     let form = form(e, FORM_VALUES, b"Leaf.dds", PATHS[path as usize]);
-    stand_in(e, 0x0051_d250, 1, move |_, _| {
-        // Only the low byte is the answer.
-        (0x6b00 | u32::from(case != NO_BILLBOARD)).into_ret()
-    });
+    // 0051d250 answers a billboard unless the float at +0x8c is above 0.0 and at most 200.0
+    // (0051d25a to 0051d281, the exe's doubles at 01012060 and 010179e0); with 0.0 there it goes
+    // on to +0x90, which at 0.0 answers one too (0051d286 to 0051d297).
+    const BILLBOARD_SIZES: u32 = 0x8c;
+    const TWO_HUNDRED: u32 = 0x0101_79e0;
+    e.mem.set_f64(TWO_HUNDRED, 200.0);
+    let first = if case == NO_BILLBOARD { 100.0 } else { 0.0 };
+    e.mem.set_f32(form + BILLBOARD_SIZES, first);
+    e.mem.set_f32(form + BILLBOARD_SIZES + 4, 0.0);
     stand_in(e, 0x0043_cfd0, 0, |e, a| {
         e.mem.write(a[0], &[0x5d; 0x40]);
         a[0].into_ret()
@@ -571,16 +586,22 @@ fn create_setup(e: &mut Engine, case: u32, path: u32, height: u32, width: u32) -
         log(e, 0x0043_b200, a[1]);
         (if case == NULL_OBJECT { 0 } else { loaded }).into_ret()
     });
+    const COLLISION: u32 = 0x1c;
+    const GET_COLLISION: u32 = 0x38;
+    const RETURN_COLLISION: u32 = 0x00ff_8038;
+    if matches!(case, NULL_OBJECT | OTHER_KIND) {
+        e.map(COLLISION, 4);
+        e.mem.set_u32(COLLISION, 0);
+    }
     let collision = dirty(e, 0x20);
-    stand_in(e, 0x004a_8b00, 1, move |_, a| {
-        // A null object has no collision object either.
-        (if case == NO_COLLISION || a[0] == 0 {
-            0
-        } else {
-            collision
-        })
-        .into_ret()
-    });
+    let table = e.mem.alloc(GET_COLLISION + 4);
+    e.mem.set_u32(table + GET_COLLISION, RETURN_COLLISION);
+    e.mem.set_u32(collision, table);
+    e.mem.set_u32(
+        loaded + COLLISION,
+        if case == NO_COLLISION { 0 } else { collision },
+    );
+    stand_in(e, RETURN_COLLISION, 1, |_, a| a[0].into_ret());
     let body = counted(e, 3);
     stand_in(e, 0x006f_a820, 1, move |_, _| {
         (if case == NO_BODY { 0 } else { body }).into_ret()
@@ -598,6 +619,11 @@ fn model_create_geometry() {
         tree_model::create_geometry(Ptr<_>, Ptr)
     ))
     .trees_crt_by_address()
+    .goes_by_address(&[0x0096_a610, 0x0096_ae90])
+    .goes_by_address(&[0x0063_f790, 0x00a7_5dc0])
+    .goes_by_address(&[0x0043_b1d0, 0x0043_c4b0, 0x0094_db80])
+    .goes_by_address(&[0x0043_b1e0, 0x0043_cfd0])
+    .goes_by_address(&[0x0043_91c0, 0x0043_93e0, 0x0043_b200, 0x0043_d090])
     .inputs(&[
         Input::Of(CREATE_CASES),
         Input::Of(&[0, 1, 2, 3]),
@@ -611,6 +637,7 @@ fn model_create_geometry() {
         words
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x0043_9410])
     .run()
     .assert_same();
 }
@@ -622,6 +649,11 @@ fn model_create_geometry_trunk() {
         tree_model::create_geometry(Ptr<_>, Ptr)
     ))
     .trees_crt_by_address()
+    .goes_by_address(&[0x0096_a610, 0x0096_ae90])
+    .goes_by_address(&[0x0063_f790, 0x00a7_5dc0])
+    .goes_by_address(&[0x0043_b1d0, 0x0043_c4b0, 0x0094_db80])
+    .goes_by_address(&[0x0043_cfd0])
+    .goes_by_address(&[0x0043_91c0, 0x0043_93e0, 0x0043_d090])
     .inputs(&[Input::F32, Input::F32])
     .max_cases(1)
     .float_sweep(FLOAT_SWEEP)
@@ -632,6 +664,7 @@ fn model_create_geometry_trunk() {
         words
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x0043_9410])
     .run()
     .assert_same();
 }

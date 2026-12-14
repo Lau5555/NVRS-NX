@@ -287,7 +287,7 @@ pub fn lock_free_map_increment_count(e: &mut Engine, this: Ptr) {
 /// (`00905c30`), then `operator delete(this)` when bit 0 of `flags` is set.
 /// Returns `this`.
 pub fn lip_task_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00905c30(e, this);
+    e.call(0x0090_5c30, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -305,7 +305,7 @@ pub fn lip_task_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32
 /// Then the iterator's destructor (`00906110`) and `009064e0(this)`.
 pub fn fn_00905e50(e: &mut Engine, this: Ptr) {
     e.with_stack(0x10, |e, iterator| {
-        fn_00906690(e, iterator);
+        e.call(0x0090_6690, &engine_core::args![iterator]);
         while !e.call(ITERATOR_AT_END, &args![iterator]).bool() {
             e.with_stack(4, |e, key| {
                 e.with_stack(4, |e, task| {
@@ -325,7 +325,7 @@ pub fn fn_00905e50(e: &mut Engine, this: Ptr) {
                 });
             });
         }
-        fn_00906110(e, iterator);
+        e.call(0x0090_6110, &engine_core::args![iterator]);
     });
     e.call(MAP_AFTER_CANCEL, &args![this]);
 }
@@ -463,8 +463,8 @@ pub fn lip_task_finish(e: &mut Engine, this: Ptr) {
         }
     }
     let mobile = e.mem.u32(base + 0x30);
-    let manager = Ptr::new(e.mem.u32(base + 0x38));
-    fn_009060f0(e, manager, mobile);
+    let manager: Ptr = Ptr::new(e.mem.u32(base + 0x38));
+    e.call(0x0090_60f0, &engine_core::args![manager, mobile]);
 }
 
 // Translated from 00905dc0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -477,8 +477,8 @@ pub fn lip_task_cancel(e: &mut Engine, this: Ptr, state: u32, second: u32) {
     e.call(0x00c3_cb70, &args![this, state, second]);
     if state != 5 {
         let mobile = e.mem.u32(base + 0x30);
-        let manager = Ptr::new(e.mem.u32(base + 0x38));
-        fn_009060f0(e, manager, mobile);
+        let manager: Ptr = Ptr::new(e.mem.u32(base + 0x38));
+        e.call(0x0090_60f0, &engine_core::args![manager, mobile]);
     }
 }
 
@@ -510,10 +510,15 @@ pub fn fn_00905f30(e: &mut Engine, this: Ptr, mobile: u32, third: u32) {
             SCOPE_GUARD_BEGIN,
             &args![scope, 0x35u32, 1u32, LIP_SYNC_SOURCE_FILE, 0x61u32],
         );
-        lip_sync_background_manager_cancel_lip_file(e, this, mobile);
+        e.inline_helper()
+            .call(0x0090_6050, &engine_core::args![this, mobile]);
         let block = e.call(OPERATOR_NEW, &args![0x40u32]).u32();
         let task = if block != 0 {
-            fn_00905ba0(e, Ptr::new(block), this.addr(), mobile, third).addr()
+            e.call(
+                0x0090_5ba0,
+                &engine_core::args![Ptr::<()>::new(block), this.addr(), mobile, third],
+            )
+            .u32()
         } else {
             0
         };
@@ -547,7 +552,7 @@ pub fn lip_task_map_iterator_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00906110(e, this);
+    e.call(0x0090_6110, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }

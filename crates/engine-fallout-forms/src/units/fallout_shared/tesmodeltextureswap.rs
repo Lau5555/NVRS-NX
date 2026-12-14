@@ -220,7 +220,7 @@ pub fn fn_0048b3e0(e: &mut Engine, this: Ptr, size: u32) -> Ptr {
 /// (`fn_0048b3e0`) with `size`, then its own vtable (`0101d254`). Returns
 /// `this`. `__thiscall`, `RET 4`. The engine map gives it no name.
 pub fn fn_0048b380(e: &mut Engine, this: Ptr, size: u32) -> Ptr {
-    fn_0048b3e0(e, this, size);
+    e.call(0x0048_b3e0, &engine_core::args![this, size]);
     e.mem.set_u32(this.addr(), MAP_VTABLE);
     this
 }
@@ -247,7 +247,7 @@ pub fn fn_0048b4c0(e: &mut Engine, this: Ptr) {
 pub fn fn_0048b460(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), MAP_VTABLE);
     e.call(0x0043_8af0, &args![this]);
-    fn_0048b4c0(e, this);
+    e.call(0x0048_b4c0, &engine_core::args![this]);
 }
 
 // Translated from 0048ade0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -269,7 +269,7 @@ pub fn tes_model_texture_swap_clear_tex_swap_list(e: &mut Engine, this: Ptr) {
 /// list (`ClearTexSwapList`), then `TESModel::ClearDataComponent`
 /// (`004890e0`). `ECX`, no stack words.
 pub fn tes_model_texture_swap_clear_data_component(e: &mut Engine, this: Ptr) {
-    tes_model_texture_swap_clear_tex_swap_list(e, this);
+    e.call(0x0048_ade0, &engine_core::args![this]);
     e.call(0x0048_90e0, &args![this]);
 }
 
@@ -282,7 +282,7 @@ pub fn tes_model_texture_swap_clear_data_component(e: &mut Engine, this: Ptr) {
 /// stack words. The exception-unwinding frame is not translated.
 pub fn fn_0048a490(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0101_d124);
-    tes_model_texture_swap_clear_data_component(e, this);
+    e.call(0x0048_a500, &engine_core::args![this]);
     e.call(0x0046_ffb0, &args![this.addr() + 0x18]);
     e.call(0x0048_9070, &args![this]);
 }
@@ -326,11 +326,15 @@ pub fn tes_model_texture_swap_add_tex_swap(
     if name == 0 || texture_set == 0 {
         return;
     }
-    let mut entry = tes_model_texture_swap_get_tex_swap(e, this, index);
+    let mut entry = e
+        .inline_helper()
+        .call(0x0048_ad70, &args![this, index])
+        .u32();
     if entry == 0 {
         let block = e.call(ALLOCATE, &args![SWAP_ENTRY_SIZE]).u32();
         entry = if block != 0 {
-            fn_0048af10(e, Ptr::new(block)).addr()
+            e.call(0x0048_af10, &engine_core::args![Ptr::<()>::new(block)])
+                .u32()
         } else {
             0
         };
@@ -535,7 +539,10 @@ pub fn tes_model_texture_swap_swap_textures_recurse(
             if shader != 0 {
                 let texture_set = e.mem.u32(swap);
                 let shader_set = e.call(0x0059_2d20, &args![texture_set]).u32();
-                fn_0048b2f0(e, Ptr::new(shader), shader_set);
+                e.call(
+                    0x0048_b2f0,
+                    &engine_core::args![Ptr::<()>::new(shader), shader_set],
+                );
                 e.call(0x00b6_6ad0, &args![shader, 0u32, 0u32]);
                 e.vcall(shader, 0x108, &args![]);
             }
@@ -571,7 +578,7 @@ pub fn tes_model_texture_swap_swap_textures(e: &mut Engine, this: Ptr, node: u32
     let warnings = e.call(0x0046_e8a0, &args![]).u32();
     e.call(0x0043_b2b0, &args![1u32]);
     e.with_stack(0x10, |e, map| {
-        fn_0048b380(e, map, 0x25);
+        e.call(0x0048_b380, &engine_core::args![map, 0x25u32]);
         let mut list = e.call(SWAP_LIST, &args![this]).u32();
         while list != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, list)) {
             let data = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, list));
@@ -602,7 +609,7 @@ pub fn tes_model_texture_swap_swap_textures(e: &mut Engine, this: Ptr, node: u32
             let path = e.vcall(this.addr(), 0x14, &args![]).u32();
             e.call(PRINT_ERROR, &args![0x0101_d1a8u32, path]);
         }
-        fn_0048b460(e, map);
+        e.call(0x0048_b460, &engine_core::args![map]);
     });
 }
 
@@ -670,7 +677,10 @@ pub fn tes_model_texture_swap_save(
         let size = out.addr() + 4;
         e.mem.set_u32(block, 0);
         e.mem.set_u32(size, 0);
-        if tes_model_texture_swap_build_texture_swap_chunk_data(e, this, block, size) {
+        if e.inline_helper()
+            .call(0x0048_a590, &args![this, block, size])
+            .bool()
+        {
             let data = e.mem.u32(block);
             let length = e.mem.u32(size);
             e.call(ADD_CHUNK_DATA, &args![swap_chunk, data, length]);
@@ -774,14 +784,15 @@ pub fn tes_model_texture_swap_copy_component(e: &mut Engine, this: Ptr, other: u
     if source == 0 {
         return;
     }
-    tes_model_texture_swap_clear_tex_swap_list(e, this);
+    e.inline_helper().call(0x0048_ade0, &args![this]);
     let mut node = e.call(SWAP_LIST, &args![source]).u32();
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
         let data = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let entry = e.mem.u32(data);
         let texture_set = e.mem.u32(entry);
         let index = e.mem.i32(entry + 4);
-        tes_model_texture_swap_add_tex_swap(e, this, entry + 8, index, texture_set);
+        e.inline_helper()
+            .call(0x0048_ae30, &args![this, entry + 8, index, texture_set]);
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
 }
@@ -814,7 +825,10 @@ pub fn tes_model_texture_swap_compare_component(e: &mut Engine, this: Ptr, other
         let data = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let entry = e.mem.u32(data);
         let index = e.mem.i32(entry + 4);
-        let own = tes_model_texture_swap_get_tex_swap(e, this, index);
+        let own = e
+            .inline_helper()
+            .call(0x0048_ad70, &args![this, index])
+            .u32();
         if own == 0 {
             return true;
         }

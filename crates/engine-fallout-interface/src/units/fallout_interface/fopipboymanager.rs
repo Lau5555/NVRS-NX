@@ -329,7 +329,7 @@ pub fn fo_pipboy_manager_initialize(e: &mut Engine, this: Ptr<FOPipboyManager>) 
     if screen != 0 && third_screen != 0 {
         e.call(RENDERED_MENU_PREPARE_GEOMETRY, &args![this, screen]);
         e.call(RENDERED_MENU_PREPARE_GEOMETRY, &args![this, third_screen]);
-        fn_007f9010(e, this, screen);
+        e.call(0x007f_9010, &engine_core::args![this, screen]);
     }
     fo_pipboy_manager_init_buttons(e, this);
     fo_pipboy_manager_init_knobs(e, this);
@@ -352,16 +352,18 @@ pub fn fo_pipboy_manager_initialize(e: &mut Engine, this: Ptr<FOPipboyManager>) 
         );
         let colors = e.call(SYSTEM_COLORS, &args![]).u32();
         if e.call(SYSTEM_COLOR, &args![colors, 4u32, color]).bool() {
-            fn_007f7fe0(e, this, color.addr());
-            fn_007f7fb0(e, this, color.addr());
+            e.inline_helper()
+                .call(0x007f_7fe0, &args![this, color.addr()]);
+            e.inline_helper()
+                .call(0x007f_7fb0, &args![this, color.addr()]);
         }
     });
     let blur = setting_float_bits(e, SETTING_BLUR);
-    fn_007f9030(e, this, blur);
+    e.call(0x007f_9030, &engine_core::args![this, blur]);
     let value = setting_float_bits(e, SETTING_00444020);
     e.call(SETTER_00444020, &args![this, value]);
     let scale = setting_float_bits(e, SETTING_SCANLINES);
-    fn_007f9050(e, this, 1, scale);
+    e.call(0x007f_9050, &engine_core::args![this, 1u8, scale]);
     e.call(SET_FLAG_00810530, &args![this, 1u32]);
     fo_pipboy_manager_show_pipboy_light_effect(e, this, 0, 0, 1);
     fo_pipboy_manager_show_pipboy_light_effect(e, this, 1, 0, 1);
@@ -441,7 +443,8 @@ pub fn fo_pipboy_manager_init_buttons(e: &mut Engine, this: Ptr<FOPipboyManager>
             assign_named(e, slot, fallback);
         }
     }
-    fn_007fa010(e, this, 0);
+    e.inline_helper()
+        .call(0x007f_a010, &engine_core::args![this, 0u32]);
 }
 
 // Translated from 007f9840 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -513,7 +516,7 @@ pub fn fo_pipboy_manager_init_light(e: &mut Engine, this: Ptr<FOPipboyManager>) 
         e.call(SET_SCREEN_LIGHT_COLOR, &args![this, point]);
     });
     e.call(SET_SCREEN_LIGHT_BASE, &args![this, 1.0f32]);
-    fn_007f99b0(e, this, 1.0f32.to_bits());
+    e.call(0x007f_99b0, &engine_core::args![this, 1.0f32.to_bits()]);
 }
 
 // Translated from 007f99b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -764,9 +767,12 @@ pub fn fo_pipboy_manager_reset_colors(e: &mut Engine, this: Ptr<FOPipboyManager>
         );
         let colors = e.call(SYSTEM_COLORS, &args![]).u32();
         if e.call(SYSTEM_COLOR, &args![colors, 4u32, color]).bool() {
-            fn_007f7fe0(e, this, color.addr());
-            fn_007f7fb0(e, this, color.addr());
-            fo_pipboy_manager_init_light(e, this);
+            e.inline_helper()
+                .call(0x007f_7fe0, &engine_core::args![this, color.addr()]);
+            e.inline_helper()
+                .call(0x007f_7fb0, &engine_core::args![this, color.addr()]);
+            e.inline_helper()
+                .call(0x007f_9840, &engine_core::args![this]);
         }
     });
 }
@@ -1642,7 +1648,8 @@ pub fn fo_pipboy_manager_on_menu_open(e: &mut Engine, this: Ptr<FOPipboyManager>
         return;
     }
     e.call(MENU_STATE_007FA8D0, &args![this, 0u32]);
-    fo_pipboy_manager_reset_colors(e, this);
+    e.inline_helper()
+        .call(0x007f_7f40, &engine_core::args![this]);
     e.set_global(MENU_OPEN_BYTE_011D890A, 1u8);
     e.set_global(PIPBOY_OPEN_011DB378, 1u8);
     e.call(ISOLATE_MENU_ELEMENTS, &args![1u32, 1u32]);
@@ -1668,7 +1675,7 @@ pub fn fo_pipboy_manager_on_menu_open(e: &mut Engine, this: Ptr<FOPipboyManager>
     e.call(RENDERED_MENU_ON_MENU_OPEN, &args![this]);
     let modifier = e.call(GET_HIT_MODIFIER, &[]).u32();
     e.call(MODIFIER_STOP, &args![modifier]);
-    fn_007f8160(e, 0);
+    e.call(0x007f_8160, &engine_core::args![0u32]);
     e.call(AFTER_OPEN_004DE8C0, &args![0.0f32.to_bits()]);
 }
 
@@ -1740,11 +1747,12 @@ pub fn fo_pipboy_manager_on_menu_close(e: &mut Engine, this: Ptr<FOPipboyManager
     let hum = this.addr() + HUM_SOUND;
     e.call(SOUND_STOP, &args![hum]);
     e.call(SOUND_RELEASE, &args![hum]);
-    fn_007fa010(e, this, 0);
+    e.inline_helper()
+        .call(0x007f_a010, &engine_core::args![this, 0u32]);
     e.call(RESTORE_MENU_ELEMENTS, &[]);
     e.call(RENDERED_MENU_007FB0B0, &args![this]);
     e.set_global(PIPBOY_OPEN_011DB378, 0u8);
-    fn_007f8160(e, 1);
+    e.call(0x007f_8160, &engine_core::args![1u32]);
 }
 
 /// One knob's step toward its target for `007f8320`: `rate * dt` added

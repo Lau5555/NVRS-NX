@@ -44,7 +44,7 @@ pub fn fn_00706060(e: &mut Engine, _this: Ptr) -> f32 {
 /// `thiscall`, `RET 4`): the destructor (`007060d0`), then the block freed when bit 0 of
 /// `flags` is set. Answers `this`.
 pub fn fn_007060a0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_007060d0(e, this);
+    e.call(0x0070_60d0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -99,6 +99,7 @@ mod n059_tests {
         assert_eq!(
             log,
             vec![
+                (0x0070_60d0, vec![0x5000]),
                 (NI_POINTER_DESTRUCT, vec![0x50e4]),
                 (RENDERED_MENU_DESTRUCT, vec![0x5000]),
                 (FREE, vec![0x5000]),

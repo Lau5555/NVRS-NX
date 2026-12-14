@@ -16,6 +16,9 @@ use engine_core::typed::diff::{Diff, Input};
 use engine_typed::scene::{containers, SCENE};
 use engine_typed::{ai, animation, crt, dispatch, draw_f, save};
 
+#[path = "typed_dispatch/ni_allocator.rs"]
+mod ni_allocator;
+
 #[path = "speedtree/exit_fixture.rs"]
 mod exit_fixture;
 
@@ -30,10 +33,9 @@ const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 const MEMORY_FREE: u32 = 0x00aa_4060;
 const MALLOC_ALLOCATE: u32 = 0x0096_afc0;
 const NEW_ALLOCATE: u32 = 0x005e_0ba0;
-const MALLOC_DEALLOCATE: u32 = 0x004e_de70;
 const LARGE_ARRAY_SET_AT_GROW: u32 = 0x0086_4240;
 const ADD_NODE_HEAD: u32 = 0x0049_fa20;
-const BODIES: [u32; 3] = [0x0045_d930, 0x0045_d950, 0x0046_4f40];
+const BODIES: [u32; 1] = [0x0046_4f40];
 const SIMPLE_ARRAY_SET_UP: u32 = 0x0049_f990;
 const DESTROY_ELEMENTS: u32 = 0x0072_ba80;
 const FREE_BUFFER: u32 = 0x006a_8500;
@@ -77,9 +79,10 @@ fn allocates<const SIZE: usize>(e: &mut Engine, a: &[u32]) -> Ret {
 
 /// The stand-ins every test has.
 fn stand_ins(e: &mut Engine) {
+    ni_allocator::install(e);
     for addr in [
         MEMORY_FREE,
-        MALLOC_DEALLOCATE,
+        ni_allocator::FREE,
         ADD_NODE_HEAD,
         SIMPLE_ARRAY_SET_UP,
         DESTROY_ELEMENTS,
@@ -105,7 +108,6 @@ fn stand_ins(e: &mut Engine) {
     e.register(MEMORY_ALLOCATE, allocates::<1>);
     e.register(MALLOC_ALLOCATE, allocates::<0>);
     e.register(NEW_ALLOCATE, allocates::<0>);
-    e.register(LARGE_ARRAY_SET_AT_GROW, |_, a| ret(a[1] ^ 0x5000));
     e.register(LIST_COUNT_OR_ZERO, |_, a| ret(a[0].rotate_left(8) ^ 0x77));
     e.register(ELEMENT_DIFFERS, |e, a| {
         ret(u32::from(e.mem.u32(a[0]) != e.mem.u32(a[1])) | 0x1234_5600)
@@ -350,6 +352,7 @@ fn form_large_array_delete() {
 fn form_large_primitive_array_delete() {
     Diff::new(entry!(0x0047_0410, containers::form_large_primitive_array_delete(Ptr, u32) -> Ptr))
         .deleting()
+        .goes_by_address(&[0x0046_4f40])
         .run()
         .assert_same();
 }
@@ -463,7 +466,7 @@ fn words_add_reaches_every_way_out() {
             .count();
         assert_eq!(grows, usize::from(seed == 0 || seed == 3), "seed {seed}");
     }
-    assert_eq!(answers, [3 ^ 0x5000, 0, 1, 0x5000]);
+    assert_eq!(answers, [3, 0, 1, 0]);
 }
 
 #[test]
@@ -510,6 +513,7 @@ fn list_add_head() {
             e.mem.set_u32(item, 0x7600_0000 + case.word(0));
             vec![list, item]
         })
+        .goes_by_address(&[0x0049_fa20])
         .run()
         .assert_same();
 }
@@ -527,6 +531,7 @@ fn simple_array(e: &mut Engine, seed: u32) -> u32 {
 fn point_array_new() {
     Diff::new(entry!(0x0049_f1c0, containers::point_array_new(Ptr) -> Ptr))
         .families()
+        .goes_by_address(&[0x0049_f990])
         .inputs(&[Input::Of(SEEDS)])
         .setup(|e, case| {
             stand_ins(e);
@@ -540,6 +545,7 @@ fn point_array_new() {
 fn point_array_destruct() {
     Diff::new(entry!(0x0049_f1f0, containers::point_array_destruct(Ptr)))
         .families()
+        .goes_by_address(&[0x0072_ba80])
         .inputs(&[Input::Of(SEEDS)])
         .setup(|e, case| {
             stand_ins(e);
@@ -585,6 +591,7 @@ fn proxy_word() {
 fn proxy_list_count() {
     Diff::new(entry!(0x004a_e6a0, containers::proxy_list_count(Ptr) -> u32))
         .proxy()
+        .goes_by_address(&[0x004a_3a40])
         .run()
         .assert_same();
 }
@@ -680,6 +687,7 @@ fn object_array_set_at_grow() {
         containers::object_array_set_at_grow(Ptr, u32, Ptr) -> u32
     ))
     .families()
+    .goes_by_address(&[0x0060_bef0])
     .inputs(&[Input::Of(SEEDS), Input::Of(INDEXES), Input::Of(&[0, 2])])
     .setup(|e, case| {
         stand_ins(e);

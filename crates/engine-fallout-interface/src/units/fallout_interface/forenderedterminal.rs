@@ -274,12 +274,14 @@ pub fn fo_rendered_terminal_on_idle(e: &mut Engine, this: Ptr<FORenderedTerminal
     if e.get(this, FORenderedTerminal::bFadingOut) != 0 {
         let done = terminal_geometry(e) == 0 || {
             let geometry = terminal_geometry(e);
-            !fn_007ff8c0(e, Ptr::new(geometry)) || {
-                let geometry = terminal_geometry(e);
-                let fade = e.call(GEOMETRY_FADE_006D2C40, &args![geometry]).f64();
-                // FUCOMPP; TEST AH,0x44; JP: the last fade unchanged (equal, not NaN).
-                x87_load32(e.mem.u32(this.addr() + 0xe8)) == fade
-            }
+            !e.call(0x007f_f8c0, &engine_core::args![Ptr::<()>::new(geometry)])
+                .bool()
+                || {
+                    let geometry = terminal_geometry(e);
+                    let fade = e.call(GEOMETRY_FADE_006D2C40, &args![geometry]).f64();
+                    // FUCOMPP; TEST AH,0x44; JP: the last fade unchanged (equal, not NaN).
+                    x87_load32(e.mem.u32(this.addr() + 0xe8)) == fade
+                }
         };
         if done {
             let manager = e.call(INTERFACE_MANAGER, &args![]).u32();
@@ -412,14 +414,14 @@ pub fn fo_rendered_terminal_init_light(e: &mut Engine, this: Ptr<FORenderedTermi
 /// `007ffb60` is left on the stack and becomes the range's first `float`.
 pub fn fo_rendered_terminal_fade_out(e: &mut Engine, this: Ptr<FORenderedTerminal>) {
     if terminal_geometry(e) != 0 {
-        let old = fn_007ffb80(e);
-        fn_007ffb60(e, 0);
+        let old = e.call(0x007f_fb80, &[]).u32();
+        e.call(0x007f_fb60, &engine_core::args![0u32]);
         let geometry = terminal_geometry(e);
         e.call(
             FADE_NODE_SET_RANGE,
             &args![geometry, x87_store32(0.0), x87_store32(0.0)],
         );
-        fn_007ffb60(e, old);
+        e.call(0x007f_fb60, &engine_core::args![old]);
     }
     e.set(this, FORenderedTerminal::bFadingOut, 1);
     e.mem.set_u32(this.addr() + 0xe8, x87_store32(1.0));
@@ -498,7 +500,7 @@ pub fn fn_007ffba0(
                     let button =
                         typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0xe4));
                     if object == button {
-                        fn_007ffd50(e, this);
+                        e.call(0x007f_fd50, &engine_core::args![this]);
                         hit = true;
                     }
                 }
@@ -522,7 +524,7 @@ pub fn fn_007ffba0(
 /// deletes the menu's object (`009611e0`, slot 0 with 1) when there is one, then
 /// `00984f60(0)` and `InterfaceManager::EnterRenderedMenu(0)`.
 pub fn fn_007ffd50(e: &mut Engine, this: Ptr<FORenderedTerminal>) {
-    fo_rendered_terminal_play_shutdown_sound(e);
+    e.call(0x007f_fe40, &[]);
     let object = e.call(MENU_OBJECT_009611E0, &args![this]).u32();
     if object != 0 {
         e.vcall(object, 0, &args![1u32]);

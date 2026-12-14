@@ -26,8 +26,6 @@ const MESH_HEIGHT: u32 = 0x0069_7b70;
 const RECORD_CONSTRUCT: u32 = 0x0062_40d0;
 /// `006bf3c0(this, vertex_index, 1, 0, 0)`: makes a cutter vertex from its scrap heap.
 const CUTTER_VERTEX: u32 = 0x006b_f3c0;
-/// `007cb2e0(array, &value)`: appends a dword to the cutter's arrays (+0x1c vertices, +0x30 edges).
-const ARRAY_ADD_DWORD: u32 = 0x007c_b2e0;
 /// `006bf4d0(this, from, to, 1)`: makes a kind-1 cutter edge.
 const CUTTER_EDGE: u32 = 0x006b_f4d0;
 /// `006e5cc0(out, item + 8)`: `NiPointer::operator=`.
@@ -237,9 +235,14 @@ pub fn cutter_add_obstacle(e: &mut Engine, this: Ptr) {
                 .u32();
             let slot = vertices + index * 4;
             e.mem.set_u32(slot, vertex);
-            e.call(
-                ARRAY_ADD_DWORD,
-                &args![this.byte_add(0x1c), Ptr::<()>::new(slot)],
+            typed_call!(
+                crate::ai::FAMILY,
+                0x007c_b2e0,
+                crate::ai::components::hitdata_update_array_reserve_slot(
+                    e,
+                    crate::word_as(this.byte_add(0x1c)),
+                    crate::word_as(Ptr::<()>::new(slot))
+                )
             );
         }
 
@@ -251,9 +254,14 @@ pub fn cutter_add_obstacle(e: &mut Engine, this: Ptr) {
             let edge = e.call(CUTTER_EDGE, &args![this, from, to, 1u32]).u32();
             e.mem.set_u32(edge_slot, edge);
             edges[index as usize] = edge;
-            e.call(
-                ARRAY_ADD_DWORD,
-                &args![this.byte_add(0x30), Ptr::<()>::new(edge_slot)],
+            typed_call!(
+                crate::ai::FAMILY,
+                0x007c_b2e0,
+                crate::ai::components::hitdata_update_array_reserve_slot(
+                    e,
+                    crate::word_as(this.byte_add(0x30)),
+                    crate::word_as(Ptr::<()>::new(edge_slot))
+                )
             );
         }
 
@@ -370,9 +378,6 @@ const COPY_EDGE_HANDLE: u32 = 0x006b_c870;
 const ARRAY_COUNT: u32 = 0x0044_ddc0;
 
 const ARRAY_ELEMENT: u32 = 0x0087_7a30;
-
-/// Appending a word (`007cb2e0`).
-const ARRAY_APPEND: u32 = 0x007c_b2e0;
 
 /// `005eeda0` and `006a1440`: the address of the element at an index of the undo data's
 /// triangle-index array (+0x20) and saved-triangle array (+0x30).
@@ -642,7 +647,11 @@ pub fn cutter_dtor(e: &mut Engine, this: Ptr) {
     }
     e.call(0x006b_fad0, &args![base + 0x30]);
     e.call(0x006b_f890, &args![base + 0x1c]);
-    e.call(0x0098_2610, &args![base + 0xc]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0098_2610,
+        crate::dispatch::forward::run_forward_5(e, crate::word_as(base + 0xc))
+    );
     e.call(0x0045_cec0, &args![base + 4]);
 }
 
@@ -898,7 +907,15 @@ pub fn join_flagged_vertices(e: &mut Engine, this: Ptr) {
                     let edge = e.call(NEW_EDGE, &args![this, from, to, 0u32]).u32();
                     e.with_stack(4, |e, slot| {
                         e.mem.set_u32(slot.addr(), edge);
-                        e.call(ARRAY_APPEND, &args![base + 0x30, slot]);
+                        typed_call!(
+                            crate::ai::FAMILY,
+                            0x007c_b2e0,
+                            crate::ai::components::hitdata_update_array_reserve_slot(
+                                e,
+                                crate::word_as(base + 0x30),
+                                crate::word_as(slot)
+                            )
+                        );
                     });
                 }
                 second += 1;
@@ -945,7 +962,16 @@ pub fn remove_invalid_edges(e: &mut Engine, this: Ptr) {
             || kind_one_with_lone_vertex(e, edges, index);
         if remove {
             release_edge_object(e, edges, index);
-            e.call(0x009a_4320, &args![edges, index, 1u32]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x009a_4320,
+                crate::ai::methods::bs_simple_array_body_part_move_items(
+                    e,
+                    crate::word_as(edges),
+                    crate::word_as(index),
+                    1u32
+                )
+            );
             index = index.wrapping_sub(1);
         }
         index = index.wrapping_add(1);
@@ -990,7 +1016,15 @@ pub fn close_triangles_between_open_edges(e: &mut Engine, this: Ptr) {
                             let edge = e.call(NEW_EDGE, &args![this, from, to, 0u32]).u32();
                             e.with_stack(4, |e, slot| {
                                 e.mem.set_u32(slot.addr(), edge);
-                                e.call(ARRAY_APPEND, &args![edges, slot]);
+                                typed_call!(
+                                    crate::ai::FAMILY,
+                                    0x007c_b2e0,
+                                    crate::ai::components::hitdata_update_array_reserve_slot(
+                                        e,
+                                        crate::word_as(edges),
+                                        crate::word_as(slot)
+                                    )
+                                );
                             });
                         }
                     }
@@ -1024,7 +1058,11 @@ pub fn save_new_neighbours(e: &mut Engine, this: Ptr, saved: Ptr) {
         let undo = e.mem.u32(base + 8);
         let entry = e.call(TRIANGLE_INDEX_AT, &args![undo + 0x20, index]).u32();
         let tri = obstacle_triangle(e, this, u32::from(e.mem.u16(entry)));
-        e.call(0x0051_9270, &args![tri, 0x100u32]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0051_9270,
+            crate::forms::methods::clear_step(e, crate::word_as(tri), 0x100u32)
+        );
         let mut side = 0i32;
         while side < 3 {
             let k = side as u32;
@@ -1063,7 +1101,16 @@ pub fn save_new_neighbours(e: &mut Engine, this: Ptr, saved: Ptr) {
                         return;
                     }
                     let count = array_count(e, list);
-                    e.call(0x006a_8890, &args![list, count.wrapping_add(1), 1u32]);
+                    typed_call!(
+                        crate::pathing::FAMILY,
+                        0x006a_8890,
+                        crate::pathing::navmesh_search::link_array_set_size(
+                            e,
+                            crate::word_as(list),
+                            crate::word_as(count.wrapping_add(1)),
+                            1u8
+                        )
+                    );
                     let saved_entry = e.call(SAVED_TRIANGLE_AT, &args![list, count]).u32();
                     let neighbour = e.mem.u16(slot.addr());
                     e.mem.set_u16(saved_entry, neighbour);
@@ -1167,7 +1214,15 @@ pub fn build_border_edges(e: &mut Engine, this: Ptr) {
                                 )
                                 .u32();
                             e.mem.set_u32(vertex_slot, vertex);
-                            e.call(ARRAY_APPEND, &args![base + 0x1c, vertex_slot]);
+                            typed_call!(
+                                crate::ai::FAMILY,
+                                0x007c_b2e0,
+                                crate::ai::components::hitdata_update_array_reserve_slot(
+                                    e,
+                                    crate::word_as(base + 0x1c),
+                                    crate::word_as(vertex_slot)
+                                )
+                            );
                             vertices[end] = e.mem.u32(vertex_slot);
                         } else {
                             let vertex = array_word(e, base + 0x1c, found);
@@ -1223,7 +1278,15 @@ pub fn build_border_edges(e: &mut Engine, this: Ptr) {
                         let edge = e.mem.u32(edge_slot);
                         e.mem.set_u16(edge + 0x2c, neighbour);
                     }
-                    e.call(ARRAY_APPEND, &args![base + 0x30, edge_slot]);
+                    typed_call!(
+                        crate::ai::FAMILY,
+                        0x007c_b2e0,
+                        crate::ai::components::hitdata_update_array_reserve_slot(
+                            e,
+                            crate::word_as(base + 0x30),
+                            crate::word_as(edge_slot)
+                        )
+                    );
                     if k < 2 {
                         let edge = e.mem.u32(edge_slot);
                         e.call(
@@ -1255,7 +1318,15 @@ fn merge_portal_pair(e: &mut Engine, list: u32, first: u32, second: u32, indices
             .call(0x0071_9b20, &args![indices, slot, 0u32, INDEX_COMPARE])
             .u32();
         if listed == 0xffff_ffff {
-            e.call(ARRAY_APPEND, &args![indices, slot]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x007c_b2e0,
+                crate::ai::components::hitdata_update_array_reserve_slot(
+                    e,
+                    crate::word_as(indices),
+                    crate::word_as(slot)
+                )
+            );
         }
     } else {
         let present = e
@@ -1283,7 +1354,15 @@ fn remove_listed_portals(e: &mut Engine, list: u32, indices: u32) {
     if e.call(0x0076_b610, &args![indices]).bool() {
         return;
     }
-    e.call(0x0072_9970, &args![indices, DESCENDING_COMPARE]);
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0072_9970,
+        crate::interface::lifecycle::recipemenu_invoke_qsort(
+            e,
+            crate::word_as(indices),
+            crate::word_as(DESCENDING_COMPARE)
+        )
+    );
     let mut position = array_count(e, indices).wrapping_sub(1) as i32;
     while position >= 0 {
         let index = array_word(e, indices, position as u32);
@@ -1310,7 +1389,11 @@ pub fn collect_outer_portals(e: &mut Engine, this: Ptr, list: Ptr) {
         let entry = first + 0x1c;
         let slot = first + 0x28;
         let indices = first + 0x2c;
-        e.call(0x0043_8660, &args![indices]);
+        typed_call!(
+            crate::extra_data::FAMILY,
+            0x0043_8660,
+            crate::extra_data::object_templates::fn_00438660(e, crate::word_as(indices))
+        );
         let mut index = 0u32;
         while index < array_count(e, edges) {
             let edge = array_word(e, edges, index);
@@ -1338,7 +1421,11 @@ pub fn collect_outer_portals(e: &mut Engine, this: Ptr, list: Ptr) {
             index += 1;
         }
         remove_listed_portals(e, list.addr(), indices);
-        e.call(0x0043_8690, &args![indices]);
+        typed_call!(
+            crate::extra_data::FAMILY,
+            0x0043_8690,
+            crate::extra_data::object_templates::fn_00438690(e, crate::word_as(indices))
+        );
     });
 }
 
@@ -1481,12 +1568,25 @@ pub fn edge_handle_array_remove(e: &mut Engine, this: Ptr, index: u32, shrink: u
     let base = this.addr();
     let offset = index.wrapping_mul(0xc);
     if shrink != 0 && e.call(0x006f_3170, &args![this]).bool() {
-        let capacity = e.call(0x0086_9600, &args![this]).u32();
+        let capacity = typed_call!(
+            crate::misc_arrays::FAMILY,
+            0x0086_9600,
+            crate::misc_arrays::arrays::fn_00869600(e, crate::word_as(this))
+        );
         let buffer = e.vcall(base, 4, &args![capacity]).u32();
         let old = e.mem.u32(base + 4);
         e.call(0x006d_c6e0, &args![this, buffer, old, index]);
         let removed = offset.wrapping_add(e.mem.u32(base + 4));
-        e.call(0x0072_ba80, &args![this, removed, 1u32]);
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0072_ba80,
+            crate::interface::fields::recipemenu_empty_callback(
+                e,
+                crate::word_as(this),
+                crate::word_as(removed),
+                1u32
+            )
+        );
         let count = e.mem.u32(base + 8).wrapping_sub(1);
         let source = e.mem.u32(base + 4).wrapping_add(offset).wrapping_add(0xc);
         e.call(
@@ -1498,7 +1598,16 @@ pub fn edge_handle_array_remove(e: &mut Engine, this: Ptr, index: u32, shrink: u
         e.mem.set_u32(base + 0xc, capacity);
     } else {
         let removed = offset.wrapping_add(e.mem.u32(base + 4));
-        e.call(0x0072_ba80, &args![this, removed, 1u32]);
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0072_ba80,
+            crate::interface::fields::recipemenu_empty_callback(
+                e,
+                crate::word_as(this),
+                crate::word_as(removed),
+                1u32
+            )
+        );
         let count = e.mem.u32(base + 8).wrapping_sub(index).wrapping_sub(1);
         let source = e.mem.u32(base + 4).wrapping_add(offset).wrapping_add(0xc);
         let target = offset.wrapping_add(e.mem.u32(base + 4));
@@ -1666,7 +1775,7 @@ pub fn split_edges(e: &mut Engine, this: Ptr) {
                         .call(NEW_VERTEX, &args![this, vertex_index, 1u32, 0u32, 1u32])
                         .u32();
                     e.mem.set_u32(chosen_slot, vertex);
-                    e.call(ARRAY_APPEND, &args![base + 0x1c, chosen_slot]);
+                    typed_call!(crate::ai::FAMILY, 0x007c_b2e0, crate::ai::components::hitdata_update_array_reserve_slot(e, crate::word_as(base + 0x1c), crate::word_as(chosen_slot)));
                     (e.mem.u32(chosen_slot), true, true)
                 };
                 let mut own_halves = (0u32, 0u32);
@@ -1719,7 +1828,7 @@ pub fn split_edges(e: &mut Engine, this: Ptr) {
                     e.call(0x006e_5cc0, &args![second + 0x1c, other + 0x1c]);
                 }
                 let remove = |e: &mut Engine, at: u32| {
-                    e.call(0x006b_f8f0, &args![edges, at, 1u32]);
+                    typed_call!(crate::ai::FAMILY, 0x006b_f8f0, crate::ai::methods::bs_simple_array_item_change_remove(e, crate::word_as(edges), crate::word_as(at), true); words edges, at, 1u32);
                 };
                 if split_own && split_other {
                     release_edge_object(e, edges, index);
@@ -1752,9 +1861,9 @@ pub fn split_edges(e: &mut Engine, this: Ptr) {
                 {
                     if split {
                         e.mem.set_u32(halves, first);
-                        e.call(ARRAY_APPEND, &args![edges, halves]);
+                        typed_call!(crate::ai::FAMILY, 0x007c_b2e0, crate::ai::components::hitdata_update_array_reserve_slot(e, crate::word_as(edges), crate::word_as(halves)));
                         e.mem.set_u32(halves + 4, second);
-                        e.call(ARRAY_APPEND, &args![edges, halves + 4]);
+                        typed_call!(crate::ai::FAMILY, 0x007c_b2e0, crate::ai::components::hitdata_update_array_reserve_slot(e, crate::word_as(edges), crate::word_as(halves + 4)));
                     }
                 }
                 break;
@@ -1838,7 +1947,11 @@ pub fn split_nav_mesh_from_obstacle(
     e.mem.set_u32(undo + 8, 1);
     e.call(0x006e_5cc0, &args![undo + 0xc, obstacle]);
     let navmesh = e.mem.u32(base);
-    let first_count = e.call(0x0099_0a60, &args![navmesh]).u32();
+    let first_count = typed_call!(
+        crate::ai::FAMILY,
+        0x0099_0a60,
+        crate::ai::methods::combatgroupstrategy_melee_members(e, crate::word_as(navmesh))
+    );
     e.mem.set_u32(undo + 0x10, first_count);
     let navmesh = e.mem.u32(base);
     let triangle_count = e.call(0x0055_8200, &args![navmesh]).u32();
@@ -1921,7 +2034,11 @@ pub fn split_nav_mesh_from_obstacle(
     e.call(0x006b_e830, &args![this]);
     e.call(0x006b_e950, &args![this, portals]);
     let navmesh = e.mem.u32(base);
-    let count = e.call(0x0099_0a60, &args![navmesh]).u32();
+    let count = typed_call!(
+        crate::ai::FAMILY,
+        0x0099_0a60,
+        crate::ai::methods::combatgroupstrategy_melee_members(e, crate::word_as(navmesh))
+    );
     let undo = e.mem.u32(base + 8);
     let added = count.wrapping_sub(e.mem.u32(undo + 0x10));
     e.mem.set_u32(undo + 0x14, added);
@@ -1987,7 +2104,11 @@ pub fn undo_nav_mesh_from_obstacle_undo_data(
         let flag = first + 0x18;
         let slot = first + 0x1c;
         let indices = first + 0x20;
-        e.call(0x0043_8660, &args![indices]);
+        typed_call!(
+            crate::extra_data::FAMILY,
+            0x0043_8660,
+            crate::extra_data::object_templates::fn_00438660(e, crate::word_as(indices))
+        );
         let mut index = 0u32;
         loop {
             let undo = e.mem.u32(base + 8);
@@ -2015,7 +2136,11 @@ pub fn undo_nav_mesh_from_obstacle_undo_data(
             let undo = e.mem.u32(base + 8);
             let entry = e.call(TRIANGLE_INDEX_AT, &args![undo + 0x20, index]).u32();
             let tri = obstacle_triangle(e, this, u32::from(e.mem.u16(entry)));
-            e.call(0x0051_9270, &args![tri, 0x20u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0051_9270,
+                crate::forms::methods::clear_step(e, crate::word_as(tri), 0x20u32)
+            );
             index += 1;
         }
         let mut index = 0u32;
@@ -2027,7 +2152,11 @@ pub fn undo_nav_mesh_from_obstacle_undo_data(
             let undo = e.mem.u32(base + 8);
             let entry = e.call(SAVED_TRIANGLE_AT, &args![undo + 0x30, index]).u32();
             let tri = obstacle_triangle(e, this, u32::from(e.mem.u16(entry)));
-            e.call(0x0051_9270, &args![tri, 0x100u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0051_9270,
+                crate::forms::methods::clear_step(e, crate::word_as(tri), 0x100u32)
+            );
             let mut side = 0i32;
             while side < 3 {
                 let k = side as u32;
@@ -2108,7 +2237,11 @@ pub fn undo_nav_mesh_from_obstacle_undo_data(
         e.call(0x006b_e6f0, &args![this]);
         let undo = e.mem.u32(base + 8);
         e.mem.set_u32(undo + 8, 3);
-        e.call(0x0043_8690, &args![indices]);
+        typed_call!(
+            crate::extra_data::FAMILY,
+            0x0043_8690,
+            crate::extra_data::object_templates::fn_00438690(e, crate::word_as(indices))
+        );
     });
     true
 }

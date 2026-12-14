@@ -663,7 +663,7 @@ pub fn inflate(e: &mut Engine, stream: u32, flush: i32) -> i32 {
                 match input.hold & 3 {
                     0 => e.mem.set_u32(state + STATE_MODE, 0x0d),
                     1 => {
-                        fn_00b45bd0(e, state);
+                        e.call(0x00b4_5bd0, &engine_core::args![state]);
                         e.mem.set_u32(state + STATE_MODE, MODE_CODES);
                     }
                     2 => e.mem.set_u32(state + STATE_MODE, 0x0f),
@@ -1138,7 +1138,10 @@ pub fn inflate(e: &mut Engine, stream: u32, flush: i32) -> i32 {
     if (e.mem.u32(state + STATE_WINDOW_SIZE) != 0
         || ((e.mem.u32(state + STATE_MODE) as i32) < 0x18
             && output_start != e.mem.u32(stream + STREAM_OUTPUT_LEFT)))
-        && fn_00b45c00(e, stream, output_start) != 0
+        && e.inline_helper()
+            .call(0x00b4_5c00, &args![stream, output_start])
+            .i32()
+            != 0
     {
         e.mem.set_u32(state + STATE_MODE, MODE_NO_MEMORY);
         return -4;
@@ -1220,7 +1223,7 @@ pub fn fn_00b45e30(e: &mut Engine, stream: u32, dictionary: u32, length: u32) ->
         return -3;
     }
     let left = e.mem.u32(stream + STREAM_OUTPUT_LEFT);
-    if fn_00b45c00(e, stream, left) != 0 {
+    if e.call(0x00b4_5c00, &engine_core::args![stream, left]).i32() != 0 {
         e.mem.set_u32(state + STATE_MODE, MODE_NO_MEMORY);
         return -4;
     }
@@ -1303,12 +1306,16 @@ pub fn fn_00b45f50(e: &mut Engine, stream: u32) -> i32 {
                 e.mem.set_u32(state + STATE_BITS, bits);
             }
             e.mem.set_u32(state + STATE_HAVE, 0);
-            fn_00b460e0(e, state + STATE_HAVE, buffer, count);
+            e.inline_helper()
+                .call(0x00b4_60e0, &args![state + STATE_HAVE, buffer, count]);
         });
     }
     let have = e.mem.u32(stream + STREAM_INPUT_LEFT);
     let input = e.mem.u32(stream + STREAM_INPUT);
-    let scanned = fn_00b460e0(e, state + STATE_HAVE, input, have);
+    let scanned = e
+        .inline_helper()
+        .call(0x00b4_60e0, &args![state + STATE_HAVE, input, have])
+        .u32();
     let left = e.mem.u32(stream + STREAM_INPUT_LEFT).wrapping_sub(scanned);
     e.mem.set_u32(stream + STREAM_INPUT_LEFT, left);
     let next = e.mem.u32(stream + STREAM_INPUT).wrapping_add(scanned);
@@ -1494,7 +1501,11 @@ fn level_row(level: u32) -> u32 {
 /// stream record, the level, the version string and the record's size): `fn_00b46390`
 /// with method 8, 15 window bits, memory level 8 and strategy 0; its answer.
 pub fn fn_00b46360(e: &mut Engine, stream: u32, level: i32, version: u32, size: i32) -> i32 {
-    fn_00b46390(e, stream, level, 8, 15, 8, 0, version, size)
+    e.call(
+        0x00b4_6390,
+        &engine_core::args![stream, level, 8i32, 15i32, 8i32, 0i32, version, size],
+    )
+    .i32()
 }
 
 // Translated from 00b46390 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1613,7 +1624,7 @@ pub fn fn_00b46390(
         e.mem.set_u32(state + DS_STATUS, STATUS_FINISH);
         let message = e.mem.u32(MESSAGE_MEMORY_ERROR);
         e.mem.set_u32(stream + STREAM_MESSAGE, message);
-        fn_00b47370(e, stream);
+        e.inline_helper().call(0x00b4_7370, &args![stream]);
         return -4;
     }
     let literals = e.mem.u32(state + DS_LITERAL_BUFFER_SIZE);
@@ -1630,7 +1641,7 @@ pub fn fn_00b46390(
     e.mem.set_u32(state + DS_LEVEL, level as u32);
     e.mem.set_u32(state + DS_STRATEGY, strategy as u32);
     e.mem.set_u8(state + DS_METHOD, method as u8);
-    fn_00b46880(e, stream)
+    e.call(0x00b4_6880, &engine_core::args![stream]).i32()
 }
 
 // Translated from 00b466b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1757,7 +1768,7 @@ pub fn fn_00b46880(e: &mut Engine, stream: u32) -> i32 {
     e.mem.set_u32(stream + STREAM_ADLER, start);
     e.mem.set_u32(state + DS_LAST_FLUSH, 0);
     e.call(TREES_INIT, &args![state]);
-    fn_00b476f0(e, state);
+    e.call(0x00b4_76f0, &engine_core::args![state]);
     0
 }
 
@@ -2002,19 +2013,19 @@ pub fn fn_00b46b70(e: &mut Engine, stream: u32, flush: i32) -> i32 {
             }
             header = 0x1fu32.wrapping_sub(header % 0x1f).wrapping_add(header);
             e.mem.set_u32(state + DS_STATUS, STATUS_BUSY);
-            fn_00b47250(e, state, header);
+            e.call(0x00b4_7250, &engine_core::args![state, header]);
             if e.mem.u32(state + DS_STRING_START) != 0 {
                 let adler = e.mem.u32(stream + STREAM_ADLER);
-                fn_00b47250(e, state, adler >> 16);
+                e.call(0x00b4_7250, &engine_core::args![state, adler >> 16]);
                 let adler = e.mem.u32(stream + STREAM_ADLER);
-                fn_00b47250(e, state, adler & 0xffff);
+                e.call(0x00b4_7250, &engine_core::args![state, adler & 0xffff]);
             }
             let start = e.call(DATA_CHECKSUM, &args![0u32, 0u32, 0u32]).u32();
             e.mem.set_u32(stream + STREAM_ADLER, start);
         }
     }
     if e.mem.u32(state + DS_PENDING) != 0 {
-        fn_00b472a0(e, stream);
+        e.call(0x00b4_72a0, &engine_core::args![stream]);
         if e.mem.u32(stream + STREAM_OUTPUT_LEFT) == 0 {
             e.mem.set_u32(state + DS_LAST_FLUSH, u32::MAX);
             return 0;
@@ -2062,7 +2073,7 @@ pub fn fn_00b46b70(e: &mut Engine, stream: u32, flush: i32) -> i32 {
                     );
                 }
             }
-            fn_00b472a0(e, stream);
+            e.call(0x00b4_72a0, &engine_core::args![stream]);
             if e.mem.u32(stream + STREAM_OUTPUT_LEFT) == 0 {
                 e.mem.set_u32(state + DS_LAST_FLUSH, u32::MAX);
                 return 0;
@@ -2086,11 +2097,11 @@ pub fn fn_00b46b70(e: &mut Engine, stream: u32, flush: i32) -> i32 {
         }
     } else {
         let adler = e.mem.u32(stream + STREAM_ADLER);
-        fn_00b47250(e, state, adler >> 16);
+        e.call(0x00b4_7250, &engine_core::args![state, adler >> 16]);
         let adler = e.mem.u32(stream + STREAM_ADLER);
-        fn_00b47250(e, state, adler & 0xffff);
+        e.call(0x00b4_7250, &engine_core::args![state, adler & 0xffff]);
     }
-    fn_00b472a0(e, stream);
+    e.call(0x00b4_72a0, &engine_core::args![stream]);
     if (e.mem.u32(state + DS_WRAP) as i32) > 0 {
         let wrap = e.mem.u32(state + DS_WRAP).wrapping_neg();
         e.mem.set_u32(state + DS_WRAP, wrap);
@@ -2248,7 +2259,7 @@ fn flush_block(e: &mut Engine, state: u32, last: bool) -> bool {
     let start = e.mem.u32(state + DS_STRING_START);
     e.mem.set_u32(state + DS_BLOCK_START, start);
     let stream = e.mem.u32(state + DS_STREAM);
-    fn_00b472a0(e, stream);
+    e.call(0x00b4_72a0, &engine_core::args![stream]);
     let stream = e.mem.u32(state + DS_STREAM);
     e.mem.u32(stream + STREAM_OUTPUT_LEFT) != 0
 }
@@ -2311,7 +2322,7 @@ pub fn fn_00b47490(e: &mut Engine, destination: u32, source: u32) -> i32 {
         || e.mem.u32(state + DS_HEAD) == 0
         || e.mem.u32(state + DS_PENDING_BUFFER) == 0
     {
-        fn_00b47370(e, destination);
+        e.inline_helper().call(0x00b4_7370, &args![destination]);
         return -4;
     }
     for (offset, size) in [
@@ -2518,7 +2529,10 @@ pub fn fn_00b47a20(e: &mut Engine, state: u32) {
             .wrapping_add(e.mem.u32(state + DS_STRING_START))
             .wrapping_add(e.mem.u32(state + DS_LOOKAHEAD));
         let stream = e.mem.u32(state + DS_STREAM);
-        let read = fn_00b47c50(e, stream, at, more);
+        let read = e
+            .inline_helper()
+            .call(0x00b4_7c50, &args![stream, at, more])
+            .u32();
         let ahead = e.mem.u32(state + DS_LOOKAHEAD).wrapping_add(read);
         e.mem.set_u32(state + DS_LOOKAHEAD, ahead);
         if e.mem.u32(state + DS_LOOKAHEAD) >= 3 {

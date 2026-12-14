@@ -334,7 +334,8 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.family(&facegen::FACEGEN)
+        self.goes_by_address(&[0x0045_0410, 0x0049_ec60, 0x0054_95f0, 0x0060_7310])
+            .family(&facegen::FACEGEN)
             .family(&engine_typed::multibound::MULTIBOUND)
             .family(&leaf::LEAVES)
             .ignore_calls(&PER_VERTEX)
@@ -564,6 +565,7 @@ fn facegen_apply_modifiers() {
 fn facegen_morph_pass() {
     Diff::new(entry!(0x0066_3050, apply::morph_pass(Ptr<_>, u8)))
         .common()
+        .goes_by_address(&[0x0052_5420])
         .inputs(&[
             // The distance: near, between the settings, far.
             Input::Of(&[0, 1, 2, 3]),

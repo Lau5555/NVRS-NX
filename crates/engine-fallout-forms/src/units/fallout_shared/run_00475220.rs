@@ -8,7 +8,8 @@ use crate::prelude::*;
 const BASE_COMPONENT_CONSTRUCT: u32 = 0x0040_2d30;
 /// This class's vtable (RTTI `.?AVBGSDestructibleObjectForm@@`).
 const VTABLE: u32 = 0x0101_a6a0;
-/// The `InitializeDataComponent` body the constructor calls (`008c6060`: a shared empty body; the engine map names it ActorPackage::NullInstanceData because the linker folded it).
+/// The `InitializeDataComponent` body the constructor calls (`008c6060`: a body shared by several
+/// classes that clears the word at +4; the engine map names it `ActorPackage::NullInstanceData`).
 const INITIALIZE_DATA: u32 = 0x008c_6060;
 
 // Translated from 00475350 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -39,7 +40,7 @@ pub fn fn_00475310(e: &mut Engine, this: Ptr) {
 /// destructor: runs `00475310`, frees the object through `00401030` (cdecl) when bit 0 of
 /// `flags` is set, and returns the object.
 pub fn fn_004752e0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00475310(e, this);
+    e.call(0x0047_5310, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -59,7 +60,10 @@ pub fn fn_00475220(e: &mut Engine, this: Ptr) {
         let array = e.mem.u32(base + 8);
         let element = e.mem.u32(array.wrapping_add(index.wrapping_mul(4)));
         if element != 0 {
-            fn_004752e0(e, Ptr::new(element), 1);
+            e.call(
+                0x0047_52e0,
+                &engine_core::args![Ptr::<()>::new(element), 1u32],
+            );
         }
         index += 1;
     }
@@ -145,7 +149,7 @@ mod tests {
             e.call_log = Some(vec![]);
             assert_eq!(e.call(0x0047_52e0, &args![object, flags]).u32(), object);
             let log = e.call_log.take().unwrap();
-            let mut expected = vec![(0x0300_1010, vec![inner, 1])];
+            let mut expected = vec![(0x0047_5310, vec![object]), (0x0300_1010, vec![inner, 1])];
             if frees {
                 expected.push((0x0040_1030, vec![object]));
             }
@@ -171,8 +175,12 @@ mod tests {
         assert_eq!(
             log[1..],
             [
+                (0x0047_52e0, vec![first, 1]),
+                (0x0047_5310, vec![first]),
                 (0x0300_1010, vec![inner, 1]),
                 (0x0040_1030, vec![first]),
+                (0x0047_52e0, vec![second, 1]),
+                (0x0047_5310, vec![second]),
                 (0x0040_1030, vec![second]),
                 (0x0040_1030, vec![array]),
                 (0x0044_cbf0, vec![data + 0x10]),

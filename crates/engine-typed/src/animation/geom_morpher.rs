@@ -89,15 +89,12 @@ const MARK_AS_CHANGED: u32 = 0x00a6_7090;
 const BOUND_COMPUTE_FROM_DATA: u32 = 0x00a7_ee30;
 const BOUND_MERGE: u32 = 0x00a7_f3f0;
 const TIME_CONTROLLER_PROCESS_CLONE: u32 = 0x00a6_d0c0;
-const INTERPOLATOR_COUNT: u32 = 0x008d_3ed0;
 const MORPH_TARGET_NAME: u32 = 0x00a4_1590;
 const MORPH_TARGET_INTERPOLATOR: u32 = 0x00cc_0760;
 const TIME_CONTROLLER_DESTRUCT: u32 = 0x00a6_d290;
 const TIME_CONTROLLER_SET_TARGET: u32 = 0x00a6_d450;
 const INTERP_CONTROLLER_LOAD_BINARY: u32 = 0x00a2_f910;
 const INTERP_CONTROLLER_LINK_OBJECT: u32 = 0x00c9_a6b0;
-const INTERP_CONTROLLER_COPY_MEMBERS: u32 = 0x00a2_f8a0;
-const INTERP_CONTROLLER_CONSTRUCT: u32 = 0x00a2_f8c0;
 const STREAM_READ_LINK_ID: u32 = 0x00a6_45b0;
 const STREAM_READ_MULTIPLE_LINK_IDS: u32 = 0x00a6_4670;
 const RESOLVE_LINK_ID: u32 = 0x00a6_4620;
@@ -109,8 +106,6 @@ const INTERP_ITEM_CONSTRUCT: u32 = 0x00a3_a940;
 /// The base class's `RegisterStreamables`, `IsEqual` and `SaveBinary` (`00a2f8b0`,
 /// `00c283f0`, `00c27120`).
 const BASE_REGISTER_STREAMABLES: u32 = 0x00a2_f8b0;
-const BASE_IS_EQUAL: u32 = 0x00c2_83f0;
-const BASE_SAVE_BINARY: u32 = 0x00c2_7120;
 /// `NiFloatInterpolator::NiFloatInterpolator(float)` (`00a3c390`) and
 /// `NiFloatInterpolator::SetPoseValue` (`00a3c500`).
 const FLOAT_INTERPOLATOR_CONSTRUCT_VALUE: u32 = 0x00a3_c390;
@@ -146,7 +141,6 @@ const NI_GET_VIEWER_STRING_UNSIGNED: u32 = 0x00a7_d510;
 const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
 const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
 const SPRINTF: u32 = 0x00ec_623a;
-const NI_ALLOC: u32 = 0x00aa_1070;
 const STRCPY_S: u32 = 0x00ec_65a6;
 /// The labels `"NumTargets"` and `"NumVertsPerTarget"` and the formats `"%d %s"` and
 /// `"%d %s = %0.2f"`.
@@ -295,7 +289,11 @@ fn morph_target(e: &Engine, data: u32, index: u32) -> u32 {
 
 /// The interpolator count (`008d3ed0`).
 fn interpolator_count(e: &mut Engine, this: u32) -> u32 {
-    e.call(INTERPOLATOR_COUNT, &args![this]).u32()
+    typed_call!(
+        crate::ai::FAMILY,
+        0x008d_3ed0,
+        crate::ai::character::controller_count(e, crate::word_as(this))
+    )
 }
 
 /// Item `index`'s weight as its bits (an `FLD`/`FSTP` copy), or 0.0 without items.
@@ -312,7 +310,11 @@ fn item_weight(e: &Engine, this: u32, index: u16) -> u32 {
 /// `NiInterpController` constructor, the vtable, no morph data and no items, flags 0 and the four
 /// bools false.
 fn construct_in(e: &mut Engine, object: u32) {
-    e.call(INTERP_CONTROLLER_CONSTRUCT, &args![object]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a2_f8c0,
+        crate::dispatch::methods::ni_interp_controller_construct(e, crate::word_as(object))
+    );
     e.mem.set_u32(object, NI_GEOM_MORPHER_CONTROLLER_VTABLE);
     e.mem.set_u32(object.wrapping_add(MORPH_DATA), 0);
     e.mem.set_u16(object.wrapping_add(MORPHER_FLAGS), 0);
@@ -718,7 +720,11 @@ pub fn process_clone(e: &mut Engine, this: Ptr, cloning: u32) {
 /// count (`008d3ed0`, asked again after each): both or neither interpolator, the other's
 /// interpolator `IsEqual` this one's, and equal weights (unordered is unequal).
 pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
-    if !e.call(BASE_IS_EQUAL, &args![this, other]).bool() {
+    if !typed_call!(
+        crate::particles::FAMILY,
+        0x00c2_83f0,
+        crate::particles::reset_on_loop::is_equal(e, crate::word_as(this), crate::word_as(other))
+    ) {
         return false;
     }
     let this = this.addr();
@@ -963,7 +969,15 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 /// byte (written from the argument's own stack word, its low byte), the target count (4 bytes; 0
 /// without morph data), then per item its interpolator's link ID and its weight (4 bytes).
 pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(BASE_SAVE_BINARY, &args![this, stream]);
+    typed_call!(
+        crate::particles::FAMILY,
+        0x00c2_7120,
+        crate::particles::reset_on_loop::save_binary(
+            e,
+            crate::word_as(this),
+            crate::word_as(stream)
+        )
+    );
     let this = this.addr();
     let stream = stream.addr();
     // Frame: the count +0, the component size word +4, the argument word +8.
@@ -1199,7 +1213,12 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
             }
             let length = word_of_length(e.mem.cstr(buffer).len());
             let size = length.wrapping_add(3);
-            let copy = e.call(NI_ALLOC, &args![size]).u32();
+            let copy = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00aa_1070,
+                crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(size))
+            ))
+            .u32();
             e.call(STRCPY_S, &args![copy, size, buffer]);
             set_at_grow(e, strings, copy);
             offset = offset.wrapping_add(MORPH_TARGET_SIZE);
@@ -1223,9 +1242,15 @@ pub fn set_morph_data(e: &mut Engine, this: Ptr, data: u32, notify: u32) {
 /// interpolator count) a clone of the interpolator (`00a5d3f0`, counted into the destination's
 /// item) and the weight.
 fn copy_members_in(e: &mut Engine, source: u32, target_controller: u32, cloning: u32) {
-    e.call(
-        INTERP_CONTROLLER_COPY_MEMBERS,
-        &args![source, target_controller, cloning],
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a2_f8a0,
+        crate::dispatch::forward::forward_27(
+            e,
+            crate::word_as(source),
+            crate::word_as(target_controller),
+            crate::word_as(cloning)
+        )
     );
     let flags = e.mem.u16(source.wrapping_add(MORPHER_FLAGS));
     e.mem

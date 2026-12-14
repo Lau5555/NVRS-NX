@@ -340,6 +340,13 @@ fn book(e: &Engine) -> u32 {
     e.global(SPECIAL_BOOK_MENU)
 }
 
+fn book_points_used(e: &mut Engine) -> u32 {
+    let this = Ptr::<()>::new(book(e));
+    e.inline_helper()
+        .call(0x0079_4d80, &engine_core::args![this])
+        .u32()
+}
+
 /// The player's value `index` (its +0xa4 owner's vtable +0x1c).
 fn player_value(e: &mut Engine, index: u32) -> i32 {
     let player = e.mem.u32(PLAYER);
@@ -476,7 +483,7 @@ fn run_items(e: &mut Engine, array: impl Fn(&Engine) -> u32, offset: u32) {
 // Translated from 007c5fb0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `SPECIALBookMenu::Create` (engine map; no arguments): `Create_ov2(0x23)`.
 pub fn special_book_menu_create(e: &mut Engine) {
-    special_book_menu_create_ov2(e, 0x23);
+    e.call(0x007c_5fc0, &engine_core::args![0x23u32]);
 }
 
 // Translated from 007c5fc0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -494,7 +501,7 @@ pub fn special_book_menu_create_ov2(e: &mut Engine, points: u32) {
     let root = e.call(MANAGER_ROOT_00586150, &args![manager]).u32();
     let tile = e.call(TILE_READ_FILE, &args![root, MENU_FILE_TEXT]).u32();
     let menu = e.call(TILE_GET_MENU, &args![tile]).u32();
-    let made = menu != 0 && e.vcall(menu, 0x34, &args![]).u32() == fn_007c6110(e);
+    let made = menu != 0 && e.vcall(menu, 0x34, &args![]).u32() == e.call(0x007c_6110, &[]).u32();
     if !made {
         if menu != 0
             && typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, menu)) != 0
@@ -523,10 +530,14 @@ pub fn special_book_menu_create_ov2(e: &mut Engine, points: u32) {
         return;
     }
     e.mem.set_u32(book(e) + AVAILABLE_POINTS, points);
-    let book_menu = Ptr::new(book(e));
-    special_book_menu_init_book(e, book_menu);
-    let book_menu = Ptr::new(book(e));
-    let camera = special_book_menu_init_camera(e, book_menu);
+    let book_menu: Ptr = Ptr::new(book(e));
+    e.inline_helper()
+        .call(0x007c_6ce0, &engine_core::args![book_menu]);
+    let book_menu: Ptr = Ptr::new(book(e));
+    let camera = e
+        .inline_helper()
+        .call(0x007c_99c0, &engine_core::args![book_menu])
+        .u32();
     e.call(SMART_POINTER_SET, &args![POINTER_011DAA9C, camera]);
     e.call(SCRIPT_005CFCB0, &args![1u32]);
     e.call(MENU_PREP_FOR_VISIBILITY, &args![menu, 0u32]);
@@ -662,11 +673,17 @@ pub fn special_book_menu_do_gamepad(
     {
         return false;
     }
-    let selected = fn_007ca030(e, this);
+    let selected = e
+        .inline_helper()
+        .call(0x007c_a030, &engine_core::args![this])
+        .i32();
     match button {
         3 | 9 => {
             if selected != -1
-                && (special_book_menu_get_total_points_used(e, this) as i32)
+                && (e
+                    .inline_helper()
+                    .call(0x0079_4d80, &engine_core::args![this])
+                    .u32() as i32)
                     < e.mem.i32(base + AVAILABLE_POINTS)
                 && player_value(e, selected as u32) < 10
             {
@@ -694,7 +711,10 @@ fn change_value(
     increase: bool,
 ) {
     if increase {
-        if (special_book_menu_get_total_points_used(e, this) as i32)
+        if (e
+            .inline_helper()
+            .call(0x0079_4d80, &engine_core::args![this])
+            .u32() as i32)
             < e.mem.i32(this.addr() + AVAILABLE_POINTS)
         {
             let changed = e
@@ -743,11 +763,17 @@ pub fn special_book_menu_do_click(e: &mut Engine, this: Ptr, button: u32, _unuse
             let increase = button == 2;
             let mut value = 0i32;
             let mut base_value = 0i32;
-            if fn_007ca030(e, this) != -1 {
-                let index = fn_007ca030(e, this) as u32;
+            if e.inline_helper().call(0x007c_a030, &args![this]).i32() != -1 {
+                let index = e.inline_helper().call(0x007c_a030, &args![this]).i32() as u32;
                 value = player_value(e, index);
-                change_value(e, this, |e| fn_007ca030(e, this) as u32, value, increase);
-                let index = fn_007ca030(e, this) as u32;
+                change_value(
+                    e,
+                    this,
+                    |e| e.inline_helper().call(0x007c_a030, &args![this]).i32() as u32,
+                    value,
+                    increase,
+                );
+                let index = e.inline_helper().call(0x007c_a030, &args![this]).i32() as u32;
                 base_value = player_base_value(e, index);
             } else if e.call(INTERFACE_TEST_004B71D0, &args![]).bool()
                 && e.mem.i32(base + STATE) == 8
@@ -763,7 +789,9 @@ pub fn special_book_menu_do_click(e: &mut Engine, this: Ptr, button: u32, _unuse
             special_book_menu_refresh_page(e, this);
         }
         4 => {
-            if special_book_menu_get_total_points_used(e, this)
+            if e.inline_helper()
+                .call(0x0079_4d80, &engine_core::args![this])
+                .u32()
                 == e.mem.u32(base + AVAILABLE_POINTS)
             {
                 special_book_menu_close(e);
@@ -1708,7 +1736,7 @@ pub fn fn_007ca4d0(e: &mut Engine, item: u32) {
 /// one point left the item's property gets the texture at +0x1b0 (vtable +0xFC with 0);
 /// with one left the one at +0x1b4, with none the one at +0x1b8 (vtable +0xF0).
 pub fn fn_007ca530(e: &mut Engine, item: u32) {
-    let used = special_book_menu_get_total_points_used(e, Ptr::new(book(e)));
+    let used = book_points_used(e);
     let left = e.mem.u32(book(e) + AVAILABLE_POINTS).wrapping_sub(used) as i32;
     let property = e.mem.u32(item + 4);
     if left > 1 {
@@ -1732,7 +1760,7 @@ pub fn fn_007ca5f0(e: &mut Engine, item: u32) {
     if e.mem.u32(item + 4) == 0 || e.mem.u32(item + 8) == 0 {
         return;
     }
-    let used = special_book_menu_get_total_points_used(e, Ptr::new(book(e)));
+    let used = book_points_used(e);
     let left = e.mem.u32(book(e) + AVAILABLE_POINTS).wrapping_sub(used) as i32;
     if left == 0 {
         let node = e.mem.u32(item + 0xc);
@@ -1797,7 +1825,7 @@ pub fn fn_007ca7a0(e: &mut Engine, item: u32) {
     let index = e.mem.u32(item + 0x24);
     let shown = player_value(e, index) < 10
         && (book(e) == 0 || {
-            let used = special_book_menu_get_total_points_used(e, Ptr::new(book(e)));
+            let used = book_points_used(e);
             (used as i32) < e.mem.i32(book(e) + AVAILABLE_POINTS)
         });
     let node = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, item + 8));
@@ -1827,7 +1855,7 @@ pub fn fn_007ca8a0(e: &mut Engine, item: u32) {
 /// Unnamed in the engine map (`cdecl`, a button; the all-done refresh): its property shows
 /// the texture at +0x1d0 while points are left, else the one at +0x1cc.
 pub fn fn_007ca8e0(e: &mut Engine, item: u32) {
-    let used = special_book_menu_get_total_points_used(e, Ptr::new(book(e)));
+    let used = book_points_used(e);
     let offset = if (used as i32) < e.mem.i32(book(e) + AVAILABLE_POINTS) {
         0x1d0
     } else {
@@ -1859,8 +1887,8 @@ pub fn special_book_menu_decrease_actor_value(e: &mut Engine, item: u32) {
         let player = e.mem.u32(PLAYER);
         e.call(SET_ACTOR_BASE_VALUE, &args![player, index, changed]);
     }
-    let book_menu = Ptr::new(book(e));
-    special_book_menu_refresh_page(e, book_menu);
+    let book_menu = Ptr::<()>::new(book(e));
+    e.inline_helper().call(0x007c_acd0, &args![book_menu]);
 }
 
 // Translated from 007caa80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1878,7 +1906,7 @@ pub fn special_book_menu_increase_actor_value(e: &mut Engine, item: u32) {
         if value < 10 {
             play_sound_held(e, SPECIAL_NUMBER_SOUND);
         }
-        let used = special_book_menu_get_total_points_used(e, Ptr::new(book(e)));
+        let used = book_points_used(e);
         if (used as i32) < e.mem.i32(book(e) + AVAILABLE_POINTS) {
             let changed = e
                 .call(CLAMP_HIGH_004A8F20, &args![value.wrapping_add(1), 10u32])
@@ -1887,18 +1915,18 @@ pub fn special_book_menu_increase_actor_value(e: &mut Engine, item: u32) {
             e.call(SET_ACTOR_BASE_VALUE, &args![player, index, changed]);
         }
     }
-    let book_menu = Ptr::new(book(e));
-    special_book_menu_refresh_page(e, book_menu);
+    let book_menu = Ptr::<()>::new(book(e));
+    e.inline_helper().call(0x007c_acd0, &args![book_menu]);
 }
 
 /// The page buttons' turn: with a book whose last turn finished, `TurnPage(forward)` and
 /// `RefreshPage`.
 fn turn_from_button(e: &mut Engine, forward: u8) {
     if book(e) != 0 && e.mem.u8(book(e) + ANIM_FINISHED) != 0 {
-        let book_menu = Ptr::new(book(e));
-        special_book_menu_turn_page(e, book_menu, forward);
-        let book_menu = Ptr::new(book(e));
-        special_book_menu_refresh_page(e, book_menu);
+        let book_menu: Ptr = Ptr::new(book(e));
+        e.call(0x007c_9dc0, &engine_core::args![book_menu, forward]);
+        let book_menu: Ptr = Ptr::new(book(e));
+        e.call(0x007c_acd0, &engine_core::args![book_menu]);
     }
 }
 
@@ -1922,9 +1950,9 @@ pub fn fn_007cabf0(e: &mut Engine, _unused_1: u32) {
 /// book (`Close`) when every point is spent, else plays `"UIActivateNothing"`.
 pub fn fn_007cac30(e: &mut Engine, _unused_1: u32) {
     if book(e) != 0 {
-        let used = special_book_menu_get_total_points_used(e, Ptr::new(book(e)));
+        let used = book_points_used(e);
         if used == e.mem.u32(book(e) + AVAILABLE_POINTS) {
-            special_book_menu_close(e);
+            e.inline_helper().call(0x007c_6120, &args![]);
             return;
         }
     }

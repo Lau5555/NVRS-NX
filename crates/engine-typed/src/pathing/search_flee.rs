@@ -95,21 +95,13 @@ const NORMALIZE: u32 = 0x004a_0c10;
 /// The triangle flag of a door, and the one the radius test checks.
 const TRIANGLE_DOOR_FLAG: u32 = 0x1000;
 const TRIANGLE_BLOCKED_FLAG: u32 = 0x10;
-/// `0073cb80(request)`: `bCantOpenDoors` (`+0x98`).
-const REQUEST_CANT_OPEN_DOORS: u32 = 0x0073_cb80;
 /// `NavMesh::GetClosedDoorInfoForTriangle` (`00699af0`).
 const GET_DOOR_INFO: u32 = 0x0069_9af0;
 /// `004839c0(form id)` (cdecl): the form, or 0.
 const LOOKUP_FORM: u32 = 0x0048_39c0;
-/// `DoorLock::DoorLock` (`00501d20`), `~DoorLock` (`00501e50`) and
-/// `CanActorUnlockDoorLock` (`00502450`, `(lock, lock data, door, &flag)`).
-const DOOR_LOCK_CONSTRUCT: u32 = 0x0050_1d20;
-const DOOR_LOCK_DESTRUCT: u32 = 0x0050_1e50;
 const DOOR_LOCK_CAN_UNLOCK: u32 = 0x0050_2450;
 /// `006c9900(request)`: the address of the request's lock data.
 const REQUEST_LOCK_DATA: u32 = 0x006c_9900;
-/// `TESObjectDOOR::IsMinimalUse` (`00518000`).
-const IS_MINIMAL_USE: u32 = 0x0051_8000;
 /// The cost of a minimal-use door (`float` `100.0`, `01016410`).
 const MINIMAL_USE_DOOR_COST: u32 = 0x0101_6410;
 /// `00403e20(setting)`: the address of a setting's float; the setting `011d6ef0`.
@@ -123,12 +115,8 @@ const DIRECTION_WEIGHT: u32 = 0x0106_b798;
 const GOAL_WEIGHT: u32 = 0x0102_0758;
 /// `AStarSearch<..>::GetOrCreateAStarNode` (`006a7e00`, `(this, key, cost, &node)`).
 const GET_OR_CREATE_NODE: u32 = 0x006a_7e00;
-/// `007cb2e0(list, &item)`: appends a word.
-const LIST_ADD: u32 = 0x007c_b2e0;
 /// `00413f40(node)`: the address of the node's data (`+8`).
 const NODE_DATA: u32 = 0x0041_3f40;
-/// `009962d0(search)`: the word at `+0x2050` of the search.
-const SEARCH_WORD_2050: u32 = 0x0099_62d0;
 /// The double `0.0` (`01012060`).
 const ZERO: u32 = 0x0101_2060;
 /// `006a9520(location)`: whether bit 1 of the `PathingLocation`'s flag byte (`+0x26`) is set.
@@ -394,7 +382,12 @@ fn door_cost(e: &mut Engine, request: Ptr, mesh: u32, triangle: u32, l: &Locals)
     ) {
         return Some(cost);
     }
-    if e.call(REQUEST_CANT_OPEN_DOORS, &args![request]).bool() {
+    if (typed_call!(
+        crate::interface::FAMILY,
+        0x0073_cb80,
+        crate::interface::caravan_menu::fn_0073cb80(e, crate::word_as(request))
+    ) != 0)
+    {
         return None;
     }
     let info = e.call(GET_DOOR_INFO, &args![mesh, triangle]).u32();
@@ -403,7 +396,11 @@ fn door_cost(e: &mut Engine, request: Ptr, mesh: u32, triangle: u32, l: &Locals)
     if door == 0 {
         return Some(cost);
     }
-    e.call(DOOR_LOCK_CONSTRUCT, &args![l.lock, door]);
+    typed_call!(
+        crate::door_lock::FAMILY,
+        0x0050_1d20,
+        crate::door_lock::door_lock_door_lock(e, crate::word_as(l.lock), crate::word_as(door))
+    );
     let lock_data = e.call(REQUEST_LOCK_DATA, &args![request]).u32();
     let unlocks = e
         .call(
@@ -412,14 +409,26 @@ fn door_cost(e: &mut Engine, request: Ptr, mesh: u32, triangle: u32, l: &Locals)
         )
         .bool();
     if !unlocks {
-        e.call(DOOR_LOCK_DESTRUCT, &args![l.lock]);
+        typed_call!(
+            crate::door_lock::FAMILY,
+            0x0050_1e50,
+            crate::door_lock::door_lock_destructor(e, crate::word_as(l.lock))
+        );
         return None;
     }
     let base = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, door));
-    if e.call(IS_MINIMAL_USE, &args![base]).bool() {
+    if typed_call!(
+        crate::forms::FAMILY,
+        0x0051_8000,
+        crate::forms::operations::tes_object_door_is_minimal_use(e, crate::word_as(base))
+    ) {
         cost = x87_quiet(e.global::<f32>(MINIMAL_USE_DOOR_COST));
     }
-    e.call(DOOR_LOCK_DESTRUCT, &args![l.lock]);
+    typed_call!(
+        crate::door_lock::FAMILY,
+        0x0050_1e50,
+        crate::door_lock::door_lock_destructor(e, crate::word_as(l.lock))
+    );
     Some(cost)
 }
 
@@ -569,7 +578,15 @@ fn expand_edge(
     let parent_triangle = e.get(node, AStarNode::sTriangle);
     e.set(new_node, AStarNode::parent_sTriangle, parent_triangle);
     e.set(new_node, AStarNode::parent_iEdgeIndex, edge);
-    e.call(LIST_ADD, &args![list, l.new_node]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x007c_b2e0,
+        crate::ai::components::hitdata_update_array_reserve_slot(
+            e,
+            crate::word_as(list),
+            crate::word_as(l.new_node)
+        )
+    );
 }
 
 // Typed from 006a9620
@@ -682,7 +699,13 @@ pub fn flee_is_goal_node(
                 extra_data::arrays::navmesh_ptr_drop(e, holder)
             );
         }
-        if node.addr() == e.call(SEARCH_WORD_2050, &args![this]).u32() {
+        if node.addr()
+            == typed_call!(
+                crate::ai::FAMILY,
+                0x0099_62d0,
+                crate::ai::fields::combatplanner_read_u32_at_2050(e, crate::word_as(this))
+            )
+        {
             return false;
         }
         node_center(e, node.addr().wrapping_add(8), center);

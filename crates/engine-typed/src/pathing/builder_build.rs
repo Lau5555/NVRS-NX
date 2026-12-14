@@ -14,9 +14,7 @@ use engine_core::{args, typed_call, Engine};
 const LOCATION_COPY_POSITION: u32 = 0x005c_3420;
 const ARRAY_IS_EMPTY: u32 = 0x0076_b610;
 const REQUEST_ORIGIN: u32 = 0x0048_d150;
-const REQUEST_BYTE_98: u32 = 0x0073_cb80;
 const REQUEST_BYTE_9B: u32 = 0x006a_9560;
-const REQUEST_BYTE_A4: u32 = 0x006a_79a0;
 const INFO_SEARCH_RUN: u32 = 0x006b_8c50;
 const INFO_SEARCH_DESTRUCT: u32 = 0x006b_8420;
 const INFO_SCRAP_ARRAY_CONSTRUCT: u32 = 0x006c_f2a0;
@@ -29,13 +27,9 @@ const TELEPORT_DOOR_SEARCH_DESTRUCT: u32 = 0x006f_3460;
 const WORD_ELEMENT: u32 = 0x0087_7a30;
 const LAST_WORD_ELEMENT: u32 = 0x006f_2270;
 const FIRST_LINK_ELEMENT: u32 = 0x006a_1420;
-const LOCATION_DESTRUCT: u32 = 0x004f_f7e0;
 const LOCATION_RESOLVE: u32 = 0x006d_e250;
 const LOCATION_GET_BEST_NAVMESH_INFO: u32 = 0x006d_d540;
 const NODE_LOCATION: u32 = 0x0071_7e50;
-const REFERENCE_LINKED_DOOR_POSITION: u32 = 0x0056_8fa0;
-const REFERENCE_GET_POSITION_OWNER: u32 = 0x0056_8e50;
-const ARRAY_PUSH_WORD: u32 = 0x007c_b2e0;
 const VIRTUAL_NODE_SLOT: u32 = 0x006e_8f40;
 const PLACEMENT_NEW: u32 = 0x006e_6da0;
 const VIRTUAL_NODE_CONSTRUCT_LOCATION_DOOR: u32 = 0x006f_4da0;
@@ -153,7 +147,14 @@ fn add_door_nodes(
     position: u32,
     point: u32,
 ) {
-    let linked = e.call(REFERENCE_LINKED_DOOR_POSITION, &args![door]).u32();
+    let linked = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8fa0,
+        crate::cell_refs::operations::tes_object_refr_get_linked_door_teleport_position(
+            e,
+            crate::word_as(door)
+        )
+    );
     copy_point(e, position, linked);
     let info = word_element(e, infos, index);
     typed_call!(
@@ -161,7 +162,14 @@ fn add_door_nodes(
         0x006c_9a70,
         super::builder_nodes::add_virtual_node_info_point_door(e, solution, info, position, door)
     );
-    let owner = e.call(REFERENCE_GET_POSITION_OWNER, &args![door]).u32();
+    let owner = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8e50,
+        crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+            e,
+            crate::word_as(door)
+        )
+    );
     let owner_point = node_location(e, owner);
     copy_point(e, point, owner_point);
     let next = word_element(e, infos, index + 1);
@@ -223,10 +231,21 @@ pub fn build_nav_mesh_info_path(
         e.call(DOOR_SCRAP_ARRAY_CONSTRUCT, &args![doors, 0x14, 0, heap]);
         let req = request(e, this);
         let mut request_5c = 0;
-        if !e.call(REQUEST_BYTE_98, &args![req]).bool() {
+        if !(typed_call!(
+            crate::interface::FAMILY,
+            0x0073_cb80,
+            crate::interface::caravan_menu::fn_0073cb80(e, crate::word_as(req))
+        ) != 0)
+        {
             request_5c = typed_call!(FAMILY, 0x006c_9900, super::search::at_5c(e, req));
         }
-        let flag = u32::from(e.call(REQUEST_BYTE_A4, &args![req]).bool());
+        let flag = u32::from(
+            (typed_call!(
+                crate::pathing::FAMILY,
+                0x006a_79a0,
+                crate::pathing::navmesh_search::ignore_locks(e, crate::word_as(req))
+            ) != 0),
+        );
         let destination = typed_call!(FAMILY, 0x006a_9540, super::search::at_34(e, Ptr::new(req)));
         let goal_point = location_point(e, destination, f.at(-0x2128));
         let origin = e.call(REQUEST_ORIGIN, &args![req]).u32();
@@ -319,7 +338,12 @@ pub fn build_teleport_door_path(e: &mut Engine, this: Ptr<PathBuilder>) -> bool 
         );
         let req = request(e, this);
         let mut request_5c = 0;
-        if !e.call(REQUEST_BYTE_98, &args![req]).bool() {
+        if !(typed_call!(
+            crate::interface::FAMILY,
+            0x0073_cb80,
+            crate::interface::caravan_menu::fn_0073cb80(e, crate::word_as(req))
+        ) != 0)
+        {
             request_5c = typed_call!(FAMILY, 0x006c_9900, super::search::at_5c(e, req));
         }
         let destination = typed_call!(FAMILY, 0x006a_9540, super::search::at_34(e, Ptr::new(req)));
@@ -366,7 +390,14 @@ pub fn build_teleport_door_path(e: &mut Engine, this: Ptr<PathBuilder>) -> bool 
         location_point(e, origin, f.at(-0x2120));
         let link = e.call(FIRST_LINK_ELEMENT, &args![doors]).u32();
         let door = e.mem.u32(link);
-        let position = e.call(REFERENCE_LINKED_DOOR_POSITION, &args![door]).u32();
+        let position = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_8fa0,
+            crate::cell_refs::operations::tes_object_refr_get_linked_door_teleport_position(
+                e,
+                crate::word_as(door)
+            )
+        );
         copy_point(e, f.at(-0x2114), position);
         let link = e.call(FIRST_LINK_ELEMENT, &args![doors]).u32();
         let door = e.mem.u32(link);
@@ -398,9 +429,14 @@ pub fn build_teleport_door_path(e: &mut Engine, this: Ptr<PathBuilder>) -> bool 
             )
             .addr();
             let next_door = e.mem.u32(next);
-            let position = e
-                .call(REFERENCE_LINKED_DOOR_POSITION, &args![next_door])
-                .u32();
+            let position = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_8fa0,
+                crate::cell_refs::operations::tes_object_refr_get_linked_door_teleport_position(
+                    e,
+                    crate::word_as(next_door)
+                )
+            );
             copy_point(e, f.at(-0x2130), position);
             let next = typed_call!(
                 FAMILY,
@@ -476,7 +512,15 @@ pub fn add_virtual_pathing_node(e: &mut Engine, this: u32, location: u32, door: 
         let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, door));
         e.with_stack(4, |e, slot| {
             e.mem.set_u32(slot.addr(), id);
-            e.call(ARRAY_PUSH_WORD, &args![this + DOOR_IDS, slot.addr()]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x007c_b2e0,
+                crate::ai::components::hitdata_update_array_reserve_slot(
+                    e,
+                    crate::word_as(this + DOOR_IDS),
+                    crate::word_as(slot.addr())
+                )
+            );
         });
     }
     index
@@ -516,8 +560,16 @@ pub fn build_nav_mesh_info_path_in_space(
         if !e.call(LOCATION_RESOLVE, &args![start]).bool()
             || !e.call(LOCATION_RESOLVE, &args![goal]).bool()
         {
-            e.call(LOCATION_DESTRUCT, &args![goal]);
-            e.call(LOCATION_DESTRUCT, &args![start]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_f7e0,
+                crate::forms::fields::write_save_game_vtable(e, crate::word_as(goal))
+            );
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_f7e0,
+                crate::forms::fields::write_save_game_vtable(e, crate::word_as(start))
+            );
             return false;
         }
         let search = f.at(-0x20cc);
@@ -566,8 +618,16 @@ pub fn build_nav_mesh_info_path_in_space(
             e.call(DOOR_SCRAP_ARRAY_DESTRUCT, &args![doors]);
             e.call(INFO_SCRAP_ARRAY_DESTRUCT, &args![infos]);
             e.call(INFO_SEARCH_DESTRUCT, &args![search]);
-            e.call(LOCATION_DESTRUCT, &args![goal]);
-            e.call(LOCATION_DESTRUCT, &args![start]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_f7e0,
+                crate::forms::fields::write_save_game_vtable(e, crate::word_as(goal))
+            );
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_f7e0,
+                crate::forms::fields::write_save_game_vtable(e, crate::word_as(start))
+            );
             result
         };
         if failed {

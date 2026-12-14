@@ -13,26 +13,19 @@ use super::{
     new_object, packages, records, rooms, setters, simple_list_init, word_at, zero_bytes,
     EXTRA_PAYLOAD, FAMILY, OPERATOR_DELETE, OPERATOR_NEW,
 };
+use crate::crt;
 use crate::crt::{low_byte, low_half, signed};
 use crate::{cell_refs, forms};
 use engine_core::x87::x87_quiet_bits;
-use engine_core::{args, typed_call, Engine};
+use engine_core::{args, typed_call, Engine, Ptr};
 
-/// The file's readers (`TESFile`, Xbox PDB): the current chunk's name, its data as one word, its
-/// data into a buffer, the next chunk, the file's name.
-const GET_TES_CHUNK: u32 = 0x0047_26b0;
-const GET_CHUNK_WORD: u32 = 0x0047_27f0;
 const GET_CHUNK_DATA: u32 = 0x0047_2890;
-const SKIP_CHUNK: u32 = 0x0047_26f0;
 const FILE_NAME: u32 = 0x0089_1170;
 /// The `TESFile`'s current chunk size (+0x25c) and byte-swap flag (+0x299).
 const FILE_CHUNK_SIZE: u32 = 0x25c;
 const FILE_SWAPS: u32 = 0x299;
-/// The byte swaps: `Swap32(ptr, 0)`, a word, the word at +4, two words.
-const SWAP_DWORD: u32 = 0x0040_1080;
+/// The byte swaps: a word, the word at +4, two words.
 const SWAP_WORD_AT: u32 = 0x0050_3210;
-const SWAP_WORD_AT_4: u32 = 0x0060_ce80;
-const SWAP_TWO_WORDS: u32 = 0x0046_2230;
 /// The log (overridable: by address).
 const LOG_MESSAGE: u32 = 0x005b_5e40;
 const MESSAGE_BAD_RAGDOLL: u32 = 0x0101_45ac;
@@ -43,28 +36,16 @@ const LOD_DEFAULT: u32 = 0x0101_45a8;
 /// `BSSimpleList::AddHead(&item)`.
 const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
 /// Other units' constructors.
-const RAGDOLL_DATA_INIT: u32 = 0x004d_9330;
 const DOOR_TELEPORT_DATA_INIT: u32 = 0x0043_a160;
 const MAP_MARKER_DATA_INIT: u32 = 0x0043_8bb0;
 const AUDIO_MARKER_DATA_INIT: u32 = 0x0058_9450;
 const AUDIO_BUOY_MARKER_DATA_INIT: u32 = 0x0068_0890;
-const REGION_LIST_INIT: u32 = 0x004f_6320;
-const MULTIBOUND_MARKER_DATA_INIT: u32 = 0x0043_8f50;
 const NAVMESH_PORTAL_INIT: u32 = 0x0069_2870;
 const OCCLUSION_PLANE_INIT: u32 = 0x00c3_35d0;
-const PATROL_REF_DATA_INIT: u32 = 0x0067_c690;
 /// Other units' loaders and the objects' own calls.
-const DOOR_TELEPORT_DATA_LOAD: u32 = 0x0043_a4e0;
 const MAP_MARKER_DATA_LOAD: u32 = 0x0043_8ca0;
-const AUDIO_MARKER_DATA_LOAD: u32 = 0x0058_9600;
-const AUDIO_BUOY_MARKER_DATA_LOAD: u32 = 0x0058_9890;
 const RAGDOLL_DATA_LOAD: u32 = 0x004d_94a0;
-const MULTIBOUND_MARKER_DATA_LOAD: u32 = 0x0043_8fc0;
-const NAVMESH_PORTAL_LOAD: u32 = 0x0069_dfd0;
 const PACKAGE_EVENT_ACTION_LOAD: u32 = 0x0067_dd20;
-const REGION_LIST_FIND: u32 = 0x004f_66c0;
-const REGION_LIST_ADD: u32 = 0x004f_6600;
-const PRIMITIVE_CREATE: u32 = 0x004a_4e90;
 
 /// A chunk's four letters as the word the file holds.
 const fn tag(name: &[u8; 4]) -> u32 {
@@ -144,7 +125,15 @@ const T_XCET: u32 = tag(b"XCET");
 fn file_word(e: &mut Engine, file: u32) -> u32 {
     e.with_stack(4, |e, local| {
         e.mem.set_u32(local.addr(), 0);
-        e.call(GET_CHUNK_WORD, &args![file, local]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0047_27f0,
+            crate::forms::operations::tes_file_get_chunk_data(
+                e,
+                crate::word_as(file),
+                crate::word_as(local)
+            )
+        );
         e.mem.u32(local.addr())
     })
 }
@@ -217,11 +206,23 @@ fn special_render_of(e: &mut Engine, list: u32) -> u32 {
     )
 }
 
-/// Whether the save buffer's form (`+0x20`, `007af430` in place) is a form of type 0x23
-/// (`00401170`'s byte at +4, in place).
-fn buffer_form_is_0x23(e: &Engine, buffer: u32) -> bool {
-    let form = word_at(e, buffer, 0x20);
-    form != 0 && e.mem.u8(form.wrapping_add(4)) == 0x23
+fn buffer_form_is_0x23(e: &mut Engine, buffer: u32) -> bool {
+    let get_form = |e: &mut Engine| {
+        typed_call!(
+            engine_core::typed::leaf::FAMILY,
+            0x007a_f430,
+            engine_core::typed::leaf::word_at_20(e, buffer)
+        )
+    };
+    if get_form(e) == 0 {
+        return false;
+    }
+    let form = get_form(e);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_1170,
+        crate::dispatch::form_words::byte_at_4(e, Ptr::new(form))
+    ) == 0x23
 }
 
 /// `BSSimpleList::AddHead` of one item, through a local.
@@ -258,7 +259,11 @@ fn member_or_new(
 /// the `XPWR` and `XLTW` chunks out for a form of type 0x23. The compiler's exception-unwinding frame
 /// is not translated.
 pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
-    let chunk = e.call(GET_TES_CHUNK, &args![file]).u32();
+    let chunk = typed_call!(
+        crate::forms::FAMILY,
+        0x0047_26b0,
+        crate::forms::operations::tes_file_get_tes_chunk(e, crate::word_as(file))
+    );
     match chunk {
         // One word for a setter.
         T_XACT => {
@@ -467,7 +472,15 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
                     typed_call!(FAMILY, 0x0041_9120, access::set_teleport(e, list, member));
                 },
             );
-            e.call(DOOR_TELEPORT_DATA_LOAD, &args![teleport, file]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_a4e0,
+                crate::cell_refs::reference_lifecycle::xtel_update_get_tes_chunk(
+                    e,
+                    crate::word_as(teleport),
+                    crate::word_as(file)
+                )
+            );
         }
         T_XMRK => {
             let marker = member_or_new(
@@ -497,7 +510,15 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
                     );
                 },
             );
-            e.call(AUDIO_MARKER_DATA_LOAD, &args![marker, file]);
+            typed_call!(
+                crate::extra_data::FAMILY,
+                0x0058_9600,
+                crate::extra_data::audio_marker::load(
+                    e,
+                    crate::word_as(marker),
+                    crate::word_as(file)
+                )
+            );
         }
         T_AMRK => {
             let marker = member_or_new(
@@ -514,7 +535,15 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
                     );
                 },
             );
-            e.call(AUDIO_BUOY_MARKER_DATA_LOAD, &args![marker, file]);
+            typed_call!(
+                crate::extra_data::FAMILY,
+                0x0058_9890,
+                crate::extra_data::audio_marker::buoy_load(
+                    e,
+                    crate::word_as(marker),
+                    crate::word_as(file)
+                )
+            );
         }
         // EXTRA_SEED: one byte, from a 4-byte chunk or a 1-byte one.
         T_XSED => {
@@ -559,7 +588,11 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
             file_bytes(e, file, at, 12);
             if file_swaps(e, file) {
                 for index in 0..3 {
-                    e.call(SWAP_DWORD, &args![at + index * 4, 0u32]);
+                    typed_call!(
+                        crt::FAMILY,
+                        0x0040_1080,
+                        crt::game_wrappers::swap_word_in_place(e, Ptr::new(at + index * 4), 0u32)
+                    );
                 }
             }
             typed_call!(FAMILY, 0x0041_d950, packages::set_land_normal(e, this, at));
@@ -610,7 +643,14 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
             });
             file_bytes(e, file, data, 8);
             if file_swaps(e, file) {
-                e.call(SWAP_TWO_WORDS, &args![data]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0046_2230,
+                    crate::forms::lifecycle::tesdatahandler_invoke_swap_word(
+                        e,
+                        crate::word_as(data)
+                    )
+                );
             }
             add_head(e, extra.wrapping_add(EXTRA_PAYLOAD), data);
         }
@@ -634,9 +674,25 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
         // EXTRA_MULTIBOUND_DATA
         T_XMBO => {
             let bound = new_object(e, 0x0c, |e, block| {
-                e.call(MULTIBOUND_MARKER_DATA_INIT, &args![block]).u32()
+                engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0043_8f50,
+                    crate::cell_refs::reference_lifecycle::multi_bound_marker_data_construct(
+                        e,
+                        crate::word_as(block)
+                    )
+                )
+                .addr()
             });
-            e.call(MULTIBOUND_MARKER_DATA_LOAD, &args![bound, file]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_8fc0,
+                crate::cell_refs::reference_lifecycle::multi_bound_marker_data_load(
+                    e,
+                    crate::word_as(bound),
+                    crate::word_as(file)
+                )
+            );
             typed_call!(
                 FAMILY,
                 0x0042_1f30,
@@ -644,7 +700,11 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
             );
         }
         T_XPCI => {
-            e.call(SKIP_CHUNK, &args![file]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0047_26f0,
+                crate::forms::components::tes_file_next_chunk(e, crate::word_as(file))
+            );
         }
         // EXTRA_NAVMESH_PORTAL: the chunk read whole for the portal's own loader.
         T_XNVP => e.with_stack(8, |e, portal| {
@@ -652,7 +712,17 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
             let size = file_chunk_size(e, file);
             let data = e.call(OPERATOR_NEW, &args![size]).u32();
             file_bytes(e, file, data, size);
-            e.call(NAVMESH_PORTAL_LOAD, &args![portal, buffer, file, data]);
+            engine_core::typed_call!(
+                crate::pathing::FAMILY,
+                0x0069_dfd0,
+                crate::pathing::path_messages::nav_mesh_triangle_edge_portal_load(
+                    e,
+                    crate::word_as(portal),
+                    crate::word_as(buffer),
+                    crate::word_as(file),
+                    crate::word_as(data)
+                )
+            );
             e.call(OPERATOR_DELETE, &args![data]);
         }),
         T_XNDP => load_old_portal(e, this, file),
@@ -693,7 +763,16 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
                 e.call(SWAP_WORD_AT, &args![at]);
             }
             let patrol = new_object(e, 0x14, |e, block| {
-                e.call(PATROL_REF_DATA_INIT, &args![block, at]).u32()
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0067_c690,
+                    crate::forms::methods::packagedatapatrol_initialize(
+                        e,
+                        crate::word_as(block),
+                        crate::word_as(at)
+                    )
+                )
+                .addr()
             });
             typed_call!(
                 FAMILY,
@@ -727,7 +806,14 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
             });
             file_bytes(e, file, data, 8);
             if file_swaps(e, file) {
-                e.call(SWAP_TWO_WORDS, &args![data]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0046_2230,
+                    crate::forms::lifecycle::tesdatahandler_invoke_swap_word(
+                        e,
+                        crate::word_as(data)
+                    )
+                );
             }
             typed_call!(
                 FAMILY,
@@ -758,7 +844,11 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
         // EXTRA_PATROL_REF_DATA's PackageEventAction.
         T_XPPA => {
             let patrol = typed_call!(FAMILY, 0x0041_fe90, rooms::patrol_ref_data(e, this));
-            e.call(SKIP_CHUNK, &args![file]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0047_26f0,
+                crate::forms::components::tes_file_next_chunk(e, crate::word_as(file))
+            );
             e.call(
                 PACKAGE_EVENT_ACTION_LOAD,
                 &args![patrol.wrapping_add(4), file],
@@ -817,7 +907,11 @@ fn load_lock(e: &mut Engine, this: u32, file: u32) {
     };
     file_bytes(e, file, lock_data, 0x14);
     if file_swaps(e, file) {
-        e.call(SWAP_WORD_AT_4, &args![lock_data]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x0060_ce80,
+            crate::scripts::quest_state::quest_swap_delay(e, crate::word_as(lock_data))
+        );
     }
     typed_call!(
         FAMILY,
@@ -837,14 +931,23 @@ fn load_regions(e: &mut Engine, this: u32, file: u32) {
         return;
     }
     let regions = new_object(e, 0x10, |e, block| {
-        e.call(REGION_LIST_INIT, &args![block, 0u32]).u32()
+        typed_call!(
+            forms::FAMILY,
+            0x004f_6320,
+            forms::region::construct_region_list(e, Ptr::new(block), 0)
+        )
+        .addr()
     });
     let ids = e.call(OPERATOR_NEW, &args![count << 2]).u32();
     file_bytes(e, file, ids, size);
     for index in 0..count {
         let slot = ids.wrapping_add(index * 4);
         if file_swaps(e, file) {
-            e.call(SWAP_DWORD, &args![slot, 0u32]);
+            typed_call!(
+                crt::FAMILY,
+                0x0040_1080,
+                crt::game_wrappers::swap_word_in_place(e, Ptr::new(slot), 0u32)
+            );
         }
         typed_call!(
             forms::FAMILY,
@@ -854,9 +957,17 @@ fn load_regions(e: &mut Engine, this: u32, file: u32) {
         let id = e.mem.u32(slot);
         let handler = e.mem.u32(DATA_HANDLER);
         let known = typed_call!(FAMILY, 0x0041_69d0, records::word_1d8(e, handler));
-        let region = e.call(REGION_LIST_FIND, &args![known, id]).u32();
+        let region = typed_call!(
+            forms::FAMILY,
+            0x004f_66c0,
+            forms::region::find_region(e, Ptr::new(known), id)
+        );
         if region != 0 {
-            e.call(REGION_LIST_ADD, &args![regions, region]);
+            typed_call!(
+                forms::FAMILY,
+                0x004f_6600,
+                forms::region::add_region(e, Ptr::new(regions), region)
+            );
         }
     }
     typed_call!(
@@ -876,7 +987,15 @@ fn load_ragdoll(e: &mut Engine, this: u32, file: u32) {
             typed_call!(FAMILY, 0x0043_2cb0, object_refs::rag_doll_new(e, block))
         });
         let data = new_object(e, 0x14, |e, block| {
-            e.call(RAGDOLL_DATA_INIT, &args![block]).u32()
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x004d_9330,
+                crate::cell_refs::reference_lifecycle::rag_doll_data_rag_doll_data(
+                    e,
+                    crate::word_as(block)
+                )
+            )
+            .addr()
         });
         e.mem.set_u32(extra.wrapping_add(EXTRA_PAYLOAD), data);
         list_add(e, this, extra);
@@ -896,8 +1015,16 @@ fn load_old_activate_ref(e: &mut Engine, this: u32, file: u32) {
         zero_bytes(e, at, 0x0c);
         file_bytes(e, file, at, 0x0c);
         if file_swaps(e, file) {
-            e.call(SWAP_DWORD, &args![at, 0u32]);
-            e.call(SWAP_DWORD, &args![at + 4, 0u32]);
+            typed_call!(
+                crt::FAMILY,
+                0x0040_1080,
+                crt::game_wrappers::swap_word_in_place(e, Ptr::new(at), 0u32)
+            );
+            typed_call!(
+                crt::FAMILY,
+                0x0040_1080,
+                crt::game_wrappers::swap_word_in_place(e, Ptr::new(at + 4), 0u32)
+            );
         }
         let node = new_object(e, 8, |e, block| {
             typed_call!(FAMILY, 0x0041_4010, records::empty_node_new(e, block))
@@ -949,8 +1076,16 @@ fn load_reflector(e: &mut Engine, this: u32, file: u32) {
         zero_bytes(e, at, 8);
         file_bytes(e, file, at, 8);
         if file_swaps(e, file) {
-            e.call(SWAP_DWORD, &args![at, 0u32]);
-            e.call(SWAP_DWORD, &args![at + 4, 0u32]);
+            typed_call!(
+                crt::FAMILY,
+                0x0040_1080,
+                crt::game_wrappers::swap_word_in_place(e, Ptr::new(at), 0u32)
+            );
+            typed_call!(
+                crt::FAMILY,
+                0x0040_1080,
+                crt::game_wrappers::swap_word_in_place(e, Ptr::new(at + 4), 0u32)
+            );
         }
         let reference = e.mem.u32(at);
         let flags = e.mem.u32(at + 4);
@@ -982,7 +1117,16 @@ fn load_primitive(e: &mut Engine, this: u32, file: u32) {
             typed_call!(FAMILY, 0x0041_4290, records::swap_primitive(e, at));
         }
         let kind = e.mem.u32(at + 0x1c);
-        let primitive = e.call(PRIMITIVE_CREATE, &args![kind, at, at + 0x0c]).u32();
+        let primitive = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_4e90,
+            crate::cell_refs::reference_updates::bgsprimitive_query_point3_scaled(
+                e,
+                crate::word_as(kind),
+                crate::word_as(at),
+                crate::word_as(at + 0x0c)
+            )
+        );
         if primitive != 0 {
             typed_call!(
                 FAMILY,
@@ -1055,7 +1199,11 @@ fn load_rooms(e: &mut Engine, this: u32, file: u32) {
     e.mem.set_u8(data.wrapping_add(0x10), low_byte(word >> 16));
     let count = word & 0xffff;
     for _ in 0..count {
-        e.call(SKIP_CHUNK, &args![file]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0047_26f0,
+            crate::forms::components::tes_file_next_chunk(e, crate::word_as(file))
+        );
         let room = file_word(e, file);
         add_head(e, data.wrapping_add(8), room);
     }

@@ -813,7 +813,7 @@ pub fn loading_menu_scalar_deleting_destructor(
     this: Ptr<LoadingMenu>,
     flags: u32,
 ) -> Ptr<LoadingMenu> {
-    fn_007887a0(e, this);
+    e.call(0x0078_87a0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -855,8 +855,8 @@ pub fn fn_007887a0(e: &mut Engine, this: Ptr<LoadingMenu>) {
             e.call(MUSIC_FADE_OUT, &args![4000u32, 0u32]);
         }
     }
-    if fn_00788aa0(e) != 0 {
-        fn_00788a90(e, 0);
+    if e.call(0x0078_8aa0, &[]).u8() != 0 {
+        e.call(0x0078_8a90, &engine_core::args![0u8]);
         e.call(CREDITS_SET_FLAG, &args![0u32]);
         e.call(MUSIC_FADE_OUT, &args![4000u32, 0u32]);
     }
@@ -946,30 +946,30 @@ pub fn fn_00788ab0(e: &mut Engine, this: Ptr<LoadingMenu>, location: u32) {
         }
     }
     if overlay_active(e) {
-        fn_0078afa0(e, this, 0);
+        e.call(0x0078_afa0, &engine_core::args![this, 0u8]);
     } else {
-        fn_0078afa0(e, this, 1);
-        fn_0078aec0(e, this);
+        e.call(0x0078_afa0, &engine_core::args![this, 1u8]);
+        e.call(0x0078_aec0, &engine_core::args![this]);
     }
     e.set(this, LoadingMenu::pLocation, Ptr::new(location));
-    loading_menu_make_load_screen_list(e, this);
+    e.inline_helper().call(0x0078_a5a0, &args![this]);
     e.set(this, LoadingMenu::pLocation, Ptr::new(location));
     let swap = now(e);
     e.set(this, LoadingMenu::uiNextBackgroundSwap, swap);
     for _ in 0..2 {
         let count = e.get(this, LoadingMenu::m_SlideCount);
         e.set(this, LoadingMenu::m_SlideCount, count.wrapping_add(1));
-        fn_0078a280(e, this, 0);
-        fn_0078a9f0(e, this);
-        fn_0078a3e0(e, this, 0);
-        fn_0078abd0(e, this);
+        e.inline_helper().call(0x0078_a280, &args![this, 0u32]);
+        e.inline_helper().call(0x0078_a9f0, &args![this]);
+        e.inline_helper().call(0x0078_a3e0, &args![this, 0u32]);
+        e.inline_helper().call(0x0078_abd0, &args![this]);
     }
     set_flag(e, this, 3, 0);
     decals_begin(e);
     let wheel = tile(e, this, SLOT_WHEEL);
     if !e.call(TILE_IS_VISIBLE, &args![wheel]).bool() {
         set_tile_int(e, wheel, 0xfa3, 1);
-        fn_0078a230(e, this);
+        e.call(0x0078_a230, &engine_core::args![this]);
     }
     let player = e.call(PLAYER_GETTER, &args![]).u32();
     let player_tile = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, player));
@@ -994,12 +994,12 @@ pub fn loading_menu_create(
     resume_thread: u8,
     hidden_flag: u8,
 ) -> u32 {
-    let class = fn_00788f20(e);
+    let class = e.call(0x0078_8f20, &[]).u32();
     let existing = e.call(TILE_GET_MENU_BY_CLASS, &args![class]).u32();
     if existing != 0 {
         let menu = Ptr::<LoadingMenu>::new(e.mem.u32(MENU_INSTANCE));
         set_flag(e, menu, 3, 1);
-        fn_00788ab0(e, menu, location);
+        e.inline_helper().call(0x0078_8ab0, &args![menu, location]);
         let menu = Ptr::<LoadingMenu>::new(e.mem.u32(MENU_INSTANCE));
         set_flag(e, menu, 10, hidden_flag);
         return existing;
@@ -1012,21 +1012,21 @@ pub fn loading_menu_create(
     let menu = e.call(TILE_GET_MENU, &args![tile_root]).u32();
     if menu != 0 {
         let class = e.vcall(menu, 0x34, &args![]).u32();
-        if class == fn_00788f20(e) {
+        if class == e.call(0x0078_8f20, &[]).u32() {
             e.call(SET_CURSOR_ALPHA, &args![0u32]);
             e.call(MENU_SET_MENU_TILE, &args![menu, tile_root, 0u32]);
             e.mem.set_u32(MENU_INSTANCE, menu);
             let me = Ptr::<LoadingMenu>::new(menu);
             e.call(INIT_ENTER, &args![me]);
-            fn_00788f30(e, me);
-            fn_00788f80(e, me);
-            fn_00789080(e, me);
-            fn_00788fe0(e, me);
+            e.inline_helper().call(0x0078_8f30, &args![me]);
+            e.inline_helper().call(0x0078_8f80, &args![me]);
+            e.inline_helper().call(0x0078_9080, &args![me]);
+            e.inline_helper().call(0x0078_8fe0, &args![me]);
             e.call(GROUP_VISIBLE_0078B6A0, &args![me, 0u32]);
             e.call(GROUP_VISIBLE_0078B6F0, &args![me, 0u32]);
             e.call(GROUP_VISIBLE_0078B650, &args![me, 0u32]);
             e.call(GROUP_VISIBLE_0078B7C0, &args![me, 0u32]);
-            loading_menu_create_impl(e, me, location);
+            e.inline_helper().call(0x0078_90e0, &args![me, location]);
             set_flag(e, me, 10, hidden_flag);
             if e.mem.u32(LOADING_THREAD) == 0 {
                 let block = e.call(OPERATOR_NEW, &args![0x4cu32]).u32();
@@ -1192,9 +1192,9 @@ pub fn loading_menu_create_impl(e: &mut Engine, this: Ptr<LoadingMenu>, location
     if hide_all {
         e.call(HIDE_ALL_BUT, &args![this, 0u32, 0u32]);
     } else if e.mem.u8(MENU_REPLACED) != 0 || overlay_active(e) {
-        fn_0078afa0(e, this, 0);
+        e.call(0x0078_afa0, &engine_core::args![this, 0u8]);
         decals_begin(e);
-        fn_0078a230(e, this);
+        e.call(0x0078_a230, &engine_core::args![this]);
         decals_end(e);
     } else {
         let location = e.get(this, LoadingMenu::pLocation).addr();
@@ -1220,11 +1220,11 @@ pub fn loading_menu_create_impl(e: &mut Engine, this: Ptr<LoadingMenu>, location
             e.set(this, LoadingMenu::uiFadeInComplete, fade_in);
             e.mem.set_u8(DO_TILE_UPDATE, 1);
         } else {
-            fn_0078afa0(e, this, 1);
-            fn_0078aec0(e, this);
+            e.call(0x0078_afa0, &engine_core::args![this, 1u8]);
+            e.call(0x0078_aec0, &engine_core::args![this]);
         }
         decals_begin(e);
-        fn_0078a230(e, this);
+        e.call(0x0078_a230, &engine_core::args![this]);
         decals_end(e);
     }
     let manager = e.call(DECAL_MANAGER_GETTER, &args![]).u32();
@@ -1390,10 +1390,12 @@ pub fn loading_menu_update(e: &mut Engine, this: Ptr<LoadingMenu>) {
             set_tile_int(e, fade_b, 0xfa9, alpha);
         }
         let current = e.get(this, LoadingMenu::pCurrentLoadScreen).addr();
-        fn_0078afc0(e, this, current, incoming, 1);
+        e.inline_helper()
+            .call(0x0078_afc0, &args![this, current, incoming, 1i32]);
         let next = e.get(this, LoadingMenu::pNextLoadScreen).addr();
         let next_screen = node_item(e, next);
-        fn_0078afc0(e, this, next_screen, outgoing, 2);
+        e.inline_helper()
+            .call(0x0078_afc0, &args![this, next_screen, outgoing, 2i32]);
         e.mem.set_u8(DO_TILE_UPDATE, 1);
     }
     let elapsed = time.wrapping_sub(e.get(this, LoadingMenu::m_TileCrossFadeStartTime));
@@ -1462,7 +1464,7 @@ pub fn loading_menu_update(e: &mut Engine, this: Ptr<LoadingMenu>) {
     }
     let wheel = tile(e, this, SLOT_WHEEL);
     if e.call(TILE_IS_VISIBLE, &args![wheel]).bool() {
-        fn_0078a230(e, this);
+        e.call(0x0078_a230, &engine_core::args![this]);
     }
     let instance = audio_instance(e);
     e.call(AUDIO_FLUSH, &args![instance, 1u32]);
@@ -1479,7 +1481,7 @@ fn playing_sequence(e: &mut Engine) -> bool {
 /// it plays the next slide sequence.
 fn swap_load_screen(e: &mut Engine, this: Ptr<LoadingMenu>) {
     let model_tile = tile(e, this, SLOT_MODEL);
-    if fn_0078a1f0(e, model_tile) {
+    if e.call(0x0078_a1f0, &engine_core::args![model_tile]).bool() {
         if e.mem.u8(INITIAL_LOAD) == 0 {
             let value_owner = e.mem.u32(VALUE_OWNER);
             let value = e.call(VALUE_GETTER, &args![value_owner]).f32() as f64;
@@ -1754,21 +1756,23 @@ pub fn loading_menu_make_load_screen_list(e: &mut Engine, this: Ptr<LoadingMenu>
                 );
                 let screen = new_load_screen(e, this);
                 add_load_screen(e, this, LIST_ADD, screen);
-                fn_0078a910(e, index.addr(), 0);
+                e.call(0x0078_a910, &engine_core::args![index.addr(), 0u32]);
             }
         });
     } else {
         e.with_stack(0x10, |e, candidates| {
             e.call(CANDIDATE_LIST_NEW, &args![candidates]);
             e.call(BUILD_CANDIDATES, &args![this, candidates]);
-            fn_0078adc0(e, this, candidates.addr());
+            e.inline_helper()
+                .call(0x0078_adc0, &engine_core::args![this, candidates.addr()]);
             if e.get(this, LoadingMenu::pLocation).addr() != 0 {
                 let count = e.call(LIST_COUNT, &args![load_screens(this)]).u32();
                 let limit = setting_int(e, SETTING_MAX_SCREENS);
                 if count < limit && !second_pass_held(e, this) {
                     e.set(this, LoadingMenu::pLocation, Ptr::NULL);
                     e.call(BUILD_CANDIDATES, &args![this, candidates]);
-                    fn_0078adc0(e, this, candidates.addr());
+                    e.inline_helper()
+                        .call(0x0078_adc0, &engine_core::args![this, candidates.addr()]);
                 }
             }
             e.call(CANDIDATE_LIST_DESTRUCTOR, &args![candidates]);
@@ -1789,7 +1793,7 @@ pub fn loading_menu_make_load_screen_list(e: &mut Engine, this: Ptr<LoadingMenu>
     }
     if cleared {
         let model_tile = tile(e, this, SLOT_MODEL);
-        if !fn_0078a1f0(e, model_tile) {
+        if !e.call(0x0078_a1f0, &engine_core::args![model_tile]).bool() {
             fn_0078a3e0(e, this, 0);
             fn_0078abd0(e, this);
         }
@@ -1814,7 +1818,7 @@ fn second_pass_held(e: &mut Engine, this: Ptr<LoadingMenu>) -> bool {
     };
     match jip {
         Some(held) => held != 0,
-        None => fn_0078a930(e),
+        None => e.call(0x0078_a930, &[]).bool(),
     }
 }
 
@@ -1894,7 +1898,10 @@ pub fn fn_0078a9f0(e: &mut Engine, this: Ptr<LoadingMenu>) {
 /// otherwise.
 pub fn fn_0078aa90(e: &mut Engine, this: Ptr<LoadingMenu>) -> bool {
     let model_tile = tile(e, this, SLOT_MODEL);
-    if e.mem.u8(INITIAL_LOAD) != 0 && !flag(e, this, 0) && !fn_0078a1f0(e, model_tile) {
+    if e.mem.u8(INITIAL_LOAD) != 0
+        && !flag(e, this, 0)
+        && !e.call(0x0078_a1f0, &engine_core::args![model_tile]).bool()
+    {
         loop {
             let next = e.get(this, LoadingMenu::pNextLoadScreen).addr();
             if next_node(e, next) == 0 {
@@ -1903,7 +1910,8 @@ pub fn fn_0078aa90(e: &mut Engine, this: Ptr<LoadingMenu>) -> bool {
             let following = next_node(e, next);
             e.set(this, LoadingMenu::pNextLoadScreen, Ptr::new(following));
         }
-        fn_0078a3e0(e, this, 0);
+        e.inline_helper()
+            .call(0x0078_a3e0, &engine_core::args![this, 0u32]);
         let time = now(e);
         e.set(this, LoadingMenu::uiNextBackgroundSwap, time);
         return true;
@@ -1970,7 +1978,7 @@ pub fn loading_menu_build_candidate_list(e: &mut Engine, this: Ptr<LoadingMenu>,
         }
         let location = e.get(this, LoadingMenu::pLocation).addr();
         let suits = if flag(e, this, 5) {
-            fn_0078ada0(e, screen)
+            e.call(0x0078_ada0, &engine_core::args![screen]).bool()
         } else if location != 0 {
             e.call(LOAD_SCREEN_FOR_LOCATION, &args![screen, location])
                 .bool()
@@ -2005,7 +2013,7 @@ pub fn fn_0078adc0(e: &mut Engine, this: Ptr<LoadingMenu>, list: u32) {
     let mut limit = setting_int(e, SETTING_MAX_SCREENS);
     if flag(e, this, 5) {
         limit = setting_int(e, SETTING_MAX_SCREENS_OVERLAY);
-    } else if e.get(this, LoadingMenu::pLocation).addr() != 0 && !fn_0078a930(e) {
+    } else if e.get(this, LoadingMenu::pLocation).addr() != 0 && !e.call(0x0078_a930, &[]).bool() {
         let per_location = setting_int(e, SETTING_LOCATION_SCREENS);
         limit = e.call(MINIMUM, &args![limit, per_location]).u32();
     }
@@ -2022,7 +2030,10 @@ pub fn fn_0078adc0(e: &mut Engine, this: Ptr<LoadingMenu>, list: u32) {
             leaf::array_element(e, list, index)
         );
         let screen = e.mem.u32(slot);
-        if fn_0078ab20(e, this, screen) {
+        if e.inline_helper()
+            .call(0x0078_ab20, &engine_core::args![this, screen])
+            .bool()
+        {
             let slot = typed_call!(
                 leaf::FAMILY,
                 0x0087_7a30,
@@ -2104,10 +2115,22 @@ pub fn fn_0078afc0(e: &mut Engine, this: Ptr<LoadingMenu>, item: u32, value: f32
         return;
     }
     match e.call(LOAD_SCREEN_TYPE, &args![item]).u32() {
-        1 => fn_0078b360(e, this, value, mode),
-        2 => fn_0078b190(e, this, value, mode),
-        3 => fn_0078b220(e, this, value, mode),
-        4 => fn_0078b100(e, this, value, mode),
+        1 => {
+            e.inline_helper()
+                .call(0x0078_b360, &args![this, value, mode]);
+        }
+        2 => {
+            e.inline_helper()
+                .call(0x0078_b190, &args![this, value, mode]);
+        }
+        3 => {
+            e.inline_helper()
+                .call(0x0078_b220, &args![this, value, mode]);
+        }
+        4 => {
+            e.inline_helper()
+                .call(0x0078_b100, &args![this, value, mode]);
+        }
         _ => {}
     }
 }
@@ -2437,7 +2460,7 @@ pub fn loading_menu_calc_load_screen_type_text_window_faces(
 /// `0078bb60` with it.
 pub fn fn_0078bb40(e: &mut Engine, this: Ptr<LoadingMenu>) {
     let current = e.get(this, LoadingMenu::pCurrentLoadScreen).addr();
-    fn_0078bb60(e, this, current);
+    e.call(0x0078_bb60, &engine_core::args![this, current]);
 }
 
 // Translated from 0078bb60 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2457,13 +2480,21 @@ pub fn fn_0078bb60(e: &mut Engine, this: Ptr<LoadingMenu>, item: u32) {
         return;
     }
     if e.call(LOAD_SCREEN_TYPE_FOLDED, &args![item]).u32() != 0 {
-        let data = fn_0078bc60(e, item);
-        loading_menu_calc_load_screen_type_text_window_faces(e, this, data);
+        let data = e.call(0x0078_bc60, &engine_core::args![item]).u32();
+        e.inline_helper().call(0x0078_b9b0, &args![this, data]);
         match e.call(LOAD_SCREEN_TYPE, &args![item]).u32() {
-            1 => fn_0078c210(e, this, data),
-            2 => fn_0078bf80(e, this, data),
-            3 => fn_0078c770(e, this, data),
-            4 => loading_menu_init_stats_tiles_settings(e, this, data),
+            1 => {
+                e.inline_helper().call(0x0078_c210, &args![this, data]);
+            }
+            2 => {
+                e.inline_helper().call(0x0078_bf80, &args![this, data]);
+            }
+            3 => {
+                e.inline_helper().call(0x0078_c770, &args![this, data]);
+            }
+            4 => {
+                e.inline_helper().call(0x0078_bc80, &args![this, data]);
+            }
             _ => {}
         }
     }
@@ -2789,10 +2820,10 @@ pub fn fn_0078cc50(e: &mut Engine, this: Ptr<LoadingMenu>) {
     }
     if e.get(this, LoadingMenu::uiFadeInComplete) == 0 {
         let owner = e.mem.u32(OVERLAY_OWNER);
-        let texture = fn_0078cdf0(e, owner);
+        let texture = e.call(0x0078_cdf0, &engine_core::args![owner]).u32();
         if texture != 0 || e.mem.u8(INITIAL_LOAD) != 0 {
             let owner = e.mem.u32(OVERLAY_OWNER);
-            let texture = fn_0078cdf0(e, owner);
+            let texture = e.call(0x0078_cdf0, &engine_core::args![owner]).u32();
             let image = tile(e, this, SLOT_FADE_IMAGE);
             e.call(IMAGE_SET_SOURCE_TEXTURE, &args![image, texture]);
             let ticks = now(e);
@@ -2930,7 +2961,7 @@ pub fn loading_menu_suspend_background_thread(e: &mut Engine) {
 pub fn loading_menu_resume_background_thread(e: &mut Engine) {
     if e.mem.u32(MENU_INSTANCE) != 0 && loading_thread(e) != 0 {
         let thread = Ptr::<LoadingMenuThread>::new(loading_thread(e));
-        fn_0078d570(e, thread);
+        e.call(0x0078_d570, &engine_core::args![thread]);
     }
 }
 
@@ -2941,7 +2972,7 @@ pub fn fn_0078d050(e: &mut Engine) {
         let thread = Ptr::<LoadingMenuThread>::new(loading_thread(e));
         e.set(thread, LoadingMenuThread::bExit, 1u8);
         let thread = Ptr::<LoadingMenuThread>::new(loading_thread(e));
-        fn_0078d570(e, thread);
+        e.call(0x0078_d570, &engine_core::args![thread]);
     }
 }
 
@@ -2962,12 +2993,18 @@ pub fn loading_menu_show_changes(e: &mut Engine) {
         decals_end(e);
         return;
     }
-    if fn_0078d1d0(e, Ptr::new(REDRAW_SECTION)) == 0 {
+    if e.call(
+        0x0078_d1d0,
+        &engine_core::args![Ptr::<()>::new(REDRAW_SECTION)],
+    )
+    .i32()
+        == 0
+    {
         e.call(SECTION_UNLOCK, &args![section]);
         decals_end(e);
         return;
     }
-    if e.mem.u8(DO_TILE_UPDATE) != 0 && !fn_0078d1f0(e) {
+    if e.mem.u8(DO_TILE_UPDATE) != 0 && !e.call(0x0078_d1f0, &[]).bool() {
         e.call(SECTION_UNLOCK, &args![REDRAW_SECTION]);
         e.call(SECTION_UNLOCK, &args![section]);
         decals_end(e);
@@ -3005,7 +3042,11 @@ pub fn fn_0078d1d0(e: &mut Engine, section: Ptr) -> i32 {
 // Translated from 0078d1f0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `0078d200` on the redraw lock `011f4480`.
 pub fn fn_0078d1f0(e: &mut Engine) -> bool {
-    fn_0078d200(e, Ptr::new(REDRAW_LOCK))
+    e.call(
+        0x0078_d200,
+        &engine_core::args![Ptr::<()>::new(REDRAW_LOCK)],
+    )
+    .bool()
 }
 
 // Translated from 0078d200 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3040,14 +3081,17 @@ pub fn fn_0078d200(e: &mut Engine, this: Ptr) -> bool {
 pub fn loading_menu_setup_for_main_menu(e: &mut Engine, create: u8) {
     if e.mem.u32(MENU_INSTANCE) == 0 {
         if create != 0 {
-            loading_menu_create(e, 0, 0, 0);
+            e.call(0x0078_8cc0, &engine_core::args![0u32, 0u8, 0u8]);
         }
     } else {
-        loading_menu_suspend_background_thread(e);
+        e.call(0x0078_cfc0, &[]);
     }
     let menu = e.mem.u32(MENU_INSTANCE);
     if menu != 0 {
-        loading_menu_hide_all_but(e, Ptr::new(menu), 0, 0);
+        e.call(
+            0x0078_cbd0,
+            &engine_core::args![Ptr::<()>::new(menu), 0i32, 0u8],
+        );
     }
 }
 
@@ -3056,7 +3100,10 @@ pub fn loading_menu_setup_for_main_menu(e: &mut Engine, create: u8) {
 pub fn fn_0078d2d0(e: &mut Engine) {
     let menu = e.mem.u32(MENU_INSTANCE);
     if menu != 0 {
-        loading_menu_hide_all_but(e, Ptr::new(menu), 0, 0);
+        e.call(
+            0x0078_cbd0,
+            &engine_core::args![Ptr::<()>::new(menu), 0i32, 0u8],
+        );
     }
 }
 
@@ -3072,8 +3119,14 @@ pub fn loading_menu_thread_loading_menu_thread(
 ) -> Ptr<LoadingMenuThread> {
     e.call(BS_THREAD_NEW, &args![this]);
     e.set(this, LoadingMenuThread::vtable, THREAD_VTABLE);
-    fn_0078d3b0(e, Ptr::new(this.addr() + BACKGROUND_SEMAPHORE));
-    fn_0078d3b0(e, Ptr::new(this.addr() + MAIN_SEMAPHORE));
+    e.call(
+        0x0078_d3b0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + BACKGROUND_SEMAPHORE)],
+    );
+    e.call(
+        0x0078_d3b0,
+        &engine_core::args![Ptr::<()>::new(this.addr() + MAIN_SEMAPHORE)],
+    );
     e.set(this, LoadingMenuThread::bFlagSuspend, 0u8);
     e.set(this, LoadingMenuThread::bFlagSuspended, 0u8);
     e.set(this, LoadingMenuThread::bExit, 0u8);
@@ -3108,7 +3161,7 @@ pub fn loading_menu_thread_scalar_deleting_destructor(
     this: Ptr<LoadingMenuThread>,
     flags: u32,
 ) -> Ptr<LoadingMenuThread> {
-    fn_0078d420(e, this);
+    e.call(0x0078_d420, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -3157,7 +3210,7 @@ pub fn loading_menu_thread_thread_proc(e: &mut Engine, this: Ptr<LoadingMenuThre
             if e.mem.u8(text) as i8 == 0 {
                 let menu = e.mem.u32(MENU_INSTANCE);
                 let model_tile = e.mem.u32(menu + SLOT_MODEL);
-                if fn_0078a1f0(e, model_tile) {
+                if e.call(0x0078_a1f0, &engine_core::args![model_tile]).bool() {
                     suspend = false;
                 }
             }
@@ -3230,7 +3283,7 @@ pub fn fn_0078d670(e: &mut Engine) {
     let owner = e.mem.u32(PLAYER_OWNER);
     let process = e.call(PLAYER_PROCESS, &args![owner]).u32();
     e.mem.set_u32(TIP_TEXT_OWNER, process);
-    let progress = loading_menu_get_player_level_progress(e);
+    let progress = e.call(0x0078_d5a0, &[]).f32();
     e.mem.set_f32(TIP_SCALE, progress);
     let owner = e.mem.u32(PLAYER_OWNER);
     let level = e.call(PLAYER_LEVEL, &args![owner]).u32() & 0xffff;
@@ -3243,7 +3296,7 @@ pub fn fn_0078d670(e: &mut Engine) {
 /// object (0 without one), its handle word (`00726070`), the progress, the
 /// level and the byte `0078a930` returns.
 pub fn fn_0078d6b0(e: &mut Engine, buffer: u32) {
-    fn_0078d670(e);
+    e.call(0x0078_d670, &[]);
     let owner = e.mem.u32(TIP_TEXT_OWNER);
     let form_id = if owner != 0 {
         e.call(PROCESS_VALUE, &args![owner]).u32()
@@ -3349,7 +3402,7 @@ pub fn bs_simple_array_tes_load_screen_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_0078d8b0(e, this);
+    e.call(0x0078_d8b0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }

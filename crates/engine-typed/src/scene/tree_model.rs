@@ -22,10 +22,7 @@ const POINTER_CONSTRUCT: u32 = 0x0066_94e0;
 const POINTER_DESTRUCT: u32 = 0x0045_cec0;
 /// `NiAlphaProperty`'s constructor and setters.
 pub(super) const ALPHA_CONSTRUCT: u32 = 0x0043_91c0;
-pub(super) const ALPHA_SET_BLENDING: u32 = 0x0049_ed90;
-pub(super) const ALPHA_SET_TESTING: u32 = 0x0043_93c0;
 pub(super) const ALPHA_SET_TEST_MODE: u32 = 0x0043_93e0;
-pub(super) const ALPHA_SET_TEST_REFERENCE: u32 = 0x0094_db80;
 
 /// `BSTreeModel`'s vtable.
 pub(super) const MODEL_VTABLE: u32 = 0x0106_6768;
@@ -48,9 +45,7 @@ const TREE_LEAF_DIMMING: u32 = 0x1b4;
 const TREE_LEAF_TEXTURE: u32 = 0x48;
 pub(super) const TREE_MODEL: u32 = 0x30;
 
-/// `strcpy_s` and `strcat_s` wrappers (`cdecl(target, size, source)`) and the size of a path.
-const STRING_COPY: u32 = 0x0040_6d30;
-const STRING_APPEND: u32 = 0x0040_6d50;
+/// The size of a path.
 pub(super) const PATH_SIZE: u32 = 0x104;
 
 /// The memory context of the textures' scope, its source file name and line.
@@ -66,33 +61,20 @@ const LEAVES_FOLDER: u32 = 0x0106_6784;
 const NORMAL_MAP_SUFFIX: u32 = 0x0101_f6b8;
 /// `BSShaderManager::GetModifiedTextureFilename` (`cdecl(out, name, suffix, flag)`).
 const MODIFIED_TEXTURE_NAME: u32 = 0x00b4_f5e0;
-/// `BSShaderTextureSet`'s constructor and its `SetTexture(index, name)` slot.
-const TEXTURE_SET_CONSTRUCT: u32 = 0x0051_d0d0;
 const SET_TEXTURE: u32 = 0x94;
-/// A `TESTexture`'s length and name.
-const TEXTURE_NAME_LENGTH: u32 = 0x0048_cee0;
-const TEXTURE_NAME: u32 = 0x0040_8da0;
 /// The `TES` object's pointer, `TES::CreateTextureImage` and
 /// `TESObjectTREE::GetBillboardTextureFilename`.
 pub(super) const TES: u32 = 0x011d_ea10;
 pub(super) const CREATE_TEXTURE_IMAGE: u32 = 0x0045_68c0;
 const BILLBOARD_TEXTURE_NAME: u32 = 0x0051_c3b0;
 
-/// Whether the form has a billboard, and `TESModel::GetModel`'s slot.
-const HAS_BILLBOARD: u32 = 0x0051_d250;
 pub(super) const GET_MODEL: u32 = 0x14;
 /// The folder of the collision files and `".NIF"`.
 const COLLISION_FOLDER: u32 = 0x0106_6818;
 const COLLISION_EXTENSION: u32 = 0x0106_6810;
-/// `BSStream`: constructor, `Load(name, 0)`, object count, object at an index, destructor.
-const STREAM_CONSTRUCT: u32 = 0x0043_cfd0;
 const STREAM_LOAD: u32 = 0x00c3_a8a0;
-const STREAM_OBJECT_COUNT: u32 = 0x0043_b1e0;
-const STREAM_OBJECT: u32 = 0x0043_b200;
-const STREAM_DESTRUCT: u32 = 0x0043_d090;
 /// `NiAVObject`'s RTTI, an object's collision object and its rigid body.
 const AV_OBJECT_RTTI: u32 = 0x011f_4280;
-const COLLISION_OBJECT: u32 = 0x004a_8b00;
 const COLLISION_BODY: u32 = 0x006f_a820;
 /// `bhkUtilFunctions::CreateTree(height, radius)`.
 pub(super) const CREATE_TREE_BODY: u32 = 0x00c8_1380;
@@ -108,7 +90,7 @@ pub(super) const TWO: u32 = 0x0101_1590;
 pub(super) const TYPE_INSTANCE: u32 = 2;
 /// `NiAlphaProperty::TEST_GREATER`, and the alpha a tree's texels are tested against.
 pub(super) const TEST_GREATER: u32 = 4;
-pub(super) const TREE_TEST_REFERENCE: u32 = 0x54;
+const TREE_TEST_REFERENCE: u32 = 0x54;
 
 image! {
     /// `BSTreeModel` (Xbox PDB), an `NiRefObject`.
@@ -326,10 +308,18 @@ fn dimming(e: &mut Engine, form: Ptr, forced: f32, slot: u32) -> Option<f32> {
 
 /// The wrappers' `strcpy_s` and `strcat_s` into a path.
 pub(super) fn copy_path(e: &mut Engine, path: u32, text: u32) {
-    e.call(STRING_COPY, &args![path, PATH_SIZE, text]);
+    typed_call!(
+        crate::crt::FAMILY,
+        0x0040_6d30,
+        crate::crt::game_wrappers::strcpy_s(e, Ptr::new(path), PATH_SIZE, Ptr::new(text))
+    );
 }
 pub(super) fn append_path(e: &mut Engine, path: u32, text: u32) {
-    e.call(STRING_APPEND, &args![path, PATH_SIZE, text]);
+    typed_call!(
+        crate::crt::FAMILY,
+        0x0040_6d50,
+        crate::crt::game_wrappers::strcat_s(e, Ptr::new(path), PATH_SIZE, Ptr::new(text))
+    );
 }
 
 fn text_length(e: &mut Engine, text: u32) -> u32 {
@@ -343,7 +333,15 @@ fn text_length(e: &mut Engine, text: u32) -> u32 {
 /// Gives `slot` a new `BSShaderTextureSet`.
 fn new_texture_set(e: &mut Engine, slot: u32) {
     let set = new_object(e, 0x38, |e, block| {
-        e.call(TEXTURE_SET_CONSTRUCT, &args![block]).u32()
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0051_d0d0,
+            crate::forms::operations::bs_shader_texture_set_bs_shader_texture_set(
+                e,
+                crate::word_as(block)
+            )
+        )
+        .addr()
     });
     assign(e, slot, set);
 }
@@ -436,7 +434,14 @@ fn apply_textures(e: &mut Engine, this: Ptr<BSTreeModel>, form: Ptr) {
 
         let branch_set = at(this, BSTreeModel::spBranchTextureSet);
         if pointer(e, branch_set) == 0 {
-            e.call(TEXTURES_CONSTRUCT, &args![names]);
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x00b0_2e20,
+                crate::dispatch::lifecycle::s_textures_initialize_m_ui_leaf_texture_count(
+                    e,
+                    crate::word_as(names)
+                )
+            );
             let tree = speed_tree(e, this);
             tree_geometry::get_textures(e, tree, names);
             copy_path(e, branch, BRANCHES_FOLDER);
@@ -454,21 +459,44 @@ fn apply_textures(e: &mut Engine, this: Ptr<BSTreeModel>, form: Ptr) {
             new_texture_set(e, branch_set);
             set_texture(e, branch_set, 0, branch);
             set_texture(e, branch_set, 1, normal_map);
-            e.call(TEXTURES_DESTRUCT, &args![names]);
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x00b0_2e80,
+                crate::dispatch::lifecycle::s_textures_release(e, crate::word_as(names))
+            );
         }
 
         let frond_texture = at(this, BSTreeModel::spLeafFrondTexture);
         let leaf_texture = form.addr() + TREE_LEAF_TEXTURE;
         if pointer(e, frond_texture) == 0
-            && e.call(TEXTURE_NAME_LENGTH, &args![leaf_texture]).u32() != 0
+            && typed_call!(
+                forms::FAMILY,
+                0x0048_cee0,
+                forms::component_parts::string_part_length(e, leaf_texture)
+            ) != 0
         {
             copy_path(e, leaf, LEAVES_FOLDER);
-            let name = e.call(TEXTURE_NAME, &args![leaf_texture]).u32();
+            let name = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0040_8da0,
+                crate::cell_refs::methods::mapmarkerdata_get_offset(
+                    e,
+                    crate::word_as(leaf_texture)
+                )
+            );
             append_path(e, leaf, name);
             let tes = e.global::<u32>(TES);
-            e.call(
-                CREATE_TEXTURE_IMAGE,
-                &args![tes, leaf, frond_texture, 1u32, 0u32],
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0045_68c0,
+                crate::cell_refs::tes::tes_create_texture_image(
+                    e,
+                    crate::word_as(tes),
+                    crate::word_as(leaf),
+                    crate::word_as(frond_texture),
+                    1u8,
+                    0u8
+                )
             );
         }
 
@@ -593,7 +621,11 @@ pub fn create_geometry(e: &mut Engine, this: Ptr<BSTreeModel>, form: Ptr) {
         0x0066_8500,
         tree_geometry::create_leaves(e, this, form)
     );
-    if e.call(HAS_BILLBOARD, &args![form]).bool() {
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0051_d250,
+        crate::forms::inventory_updates::tesobjecttree_get_bnam_lower(e, crate::word_as(form))
+    ) {
         typed_call!(
             FAMILY,
             0x0066_9500,
@@ -612,7 +644,11 @@ pub fn create_geometry(e: &mut Engine, this: Ptr<BSTreeModel>, form: Ptr) {
         if crt::signed(length) > 4 {
             e.mem.set_u8(path.wrapping_add(length).wrapping_sub(4), 0);
         }
-        e.call(STREAM_CONSTRUCT, &args![stream]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_cfd0,
+            crate::cell_refs::methods::ni_stream_construct(e, crate::word_as(stream))
+        );
         copy_path(e, collision_path, COLLISION_FOLDER);
         append_path(e, collision_path, path);
         append_path(e, collision_path, COLLISION_EXTENSION);
@@ -624,7 +660,11 @@ pub fn create_geometry(e: &mut Engine, this: Ptr<BSTreeModel>, form: Ptr) {
         if exists != 0
             && e.call(STREAM_LOAD, &args![stream, collision_path, 0u32])
                 .bool()
-            && e.call(STREAM_OBJECT_COUNT, &args![stream]).u32() == 1
+            && typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_b1e0,
+                crate::cell_refs::methods::modelloader_address_of_offset(e, crate::word_as(stream))
+            ) == 1
         {
             let loaded = collision_body(e, stream);
             if loaded != 0 {
@@ -642,19 +682,32 @@ pub fn create_geometry(e: &mut Engine, this: Ptr<BSTreeModel>, form: Ptr) {
                 assign(e, body, made);
             }
         }
-        e.call(STREAM_DESTRUCT, &args![stream]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_d090,
+            crate::cell_refs::operations::bs_stream_destructor(e, crate::word_as(stream))
+        );
     });
 }
 
 /// The rigid body of the collision file's one object, null without one.
 fn collision_body(e: &mut Engine, stream: u32) -> u32 {
-    let object = e.call(STREAM_OBJECT, &args![stream, 0u32]).u32();
+    let object = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_b200,
+        crate::cell_refs::components::modelloader_get_offset(e, crate::word_as(stream), 0u32)
+    )
+    .addr();
     let object = typed_call!(
         dispatch::FAMILY,
         0x0065_3270,
         dispatch::scene::cast_if(e, AV_OBJECT_RTTI, object)
     );
-    let collision = e.call(COLLISION_OBJECT, &args![object]).u32();
+    let collision = typed_call!(
+        crate::forms::FAMILY,
+        0x004a_8b00,
+        crate::forms::methods::query_pointer_getter(e, crate::word_as(object))
+    );
     if collision == 0 {
         0
     } else {
@@ -672,6 +725,32 @@ pub fn construct_pointer(e: &mut Engine, this: Ptr) -> Ptr {
     )
 }
 
+pub(crate) fn set_alpha_testing(e: &mut Engine, property: u32, enabled: u8) {
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0043_93c0,
+        crate::dispatch::forward::ni_alpha_property_set_flag_9(e, Ptr::new(property), enabled)
+    );
+}
+pub(crate) fn set_alpha_blending(e: &mut Engine, property: u32, enabled: u8) {
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0049_ed90,
+        crate::dispatch::forward::bgsautowater_forward(e, Ptr::new(property), enabled)
+    );
+}
+pub(super) fn set_test_reference(e: &mut Engine, property: u32) {
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0094_db80,
+        crate::ai::fields::playercharacter_write_u8_at_1a(
+            e,
+            crate::word_as(property),
+            crate::word_as(TREE_TEST_REFERENCE)
+        )
+    );
+}
+
 // Typed from 006698f0
 /// `BSTreeModel::CreateAlphaProperty` (`cdecl`, no words): alpha testing without blending. The exe
 /// sets up the property even when its allocation failed.
@@ -684,15 +763,17 @@ pub fn create_alpha_property(e: &mut Engine) -> Ptr {
     let property = if block == 0 {
         0
     } else {
-        e.call(ALPHA_CONSTRUCT, &args![block]).u32()
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_91c0,
+            crate::cell_refs::operations::ni_alpha_property_construct(e, crate::word_as(block))
+        )
+        .addr()
     };
-    e.call(ALPHA_SET_BLENDING, &args![property, 0u32]);
-    e.call(ALPHA_SET_TESTING, &args![property, 1u32]);
-    e.call(ALPHA_SET_TEST_MODE, &args![property, TEST_GREATER]);
-    e.call(
-        ALPHA_SET_TEST_REFERENCE,
-        &args![property, TREE_TEST_REFERENCE],
-    );
+    set_alpha_blending(e, property, 0);
+    set_alpha_testing(e, property, 1);
+    typed_call!(crate::cell_refs::FAMILY, 0x0043_93e0, crate::cell_refs::operations::ni_alpha_property_set_field_10(e, crate::word_as(property), crate::word_as(TEST_GREATER)); words property, TEST_GREATER);
+    set_test_reference(e, property);
     Ptr::new(property)
 }
 

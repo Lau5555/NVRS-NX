@@ -378,6 +378,7 @@ fn color_interp_collapse() {
     // Data or none; the key count; the key type; the key size; a later key differs or not.
     Diff::new(entry!(0x00a3_bdc0, color_interp::collapse(Ptr)))
         .family(&ANIMATION)
+        .goes_by_address(&[0x004a_4c90])
         .inputs(&[
             Input::Of(&[0, 1]),
             Input::Of(&[0, 1, 3]),
@@ -534,6 +535,7 @@ fn color_interp_copy_members() {
         color_interp::copy_members(Ptr, Ptr, u32)
     ))
     .family(&ANIMATION)
+    .goes_by_address(&[0x00aa_0ab0])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1, 2]),
@@ -592,6 +594,8 @@ fn color_interp_is_equal() {
     // answer.
     Diff::new(entry!(0x00a3_c190, color_interp::is_equal(Ptr, Ptr) -> bool))
         .family(&ANIMATION)
+        .goes_by_address(&[0x00c8_5800])
+        .goes_by_address(&[0x004a_4c90])
         .inputs(&[
             Input::Of(&[0, 1]),
             Input::Of(&[0, 1]),
@@ -639,6 +643,8 @@ fn color_interp_create_clone() {
         0x00a3_c1f0,
         color_interp::create_clone(Ptr, u32) -> Ptr
     ))
+    .family(&engine_typed::animation::ANIMATION)
+    .goes_by_address(&[0x00aa_0ab0])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -649,7 +655,7 @@ fn color_interp_create_clone() {
     .max_cases(64)
     .setup(|e, case| {
         world(e);
-        e.register(0x00a3_ca10, |_, _| Ret::default());
+        super::interpolator::construct_base(e);
         e.register(0x00aa_0ab0, |_, _| Ret::default());
         // A failed allocation copies into address 0, as the exe does: map it.
         e.map(0, 0x1000);

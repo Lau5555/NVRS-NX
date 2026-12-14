@@ -9,9 +9,8 @@
 //! the compare reaches every exit.
 //!
 //! What stands in: the cast (the object's word), the list's clear, head, set-first and insert-after,
-//! the allocator (blocks of `0x6b`, failing on the call the seed names), the entry's and extra
-//! data's constructors, the extra data's empty test, copy and compare, the flag getters and
-//! setters, the save buffer's change flags and mask test, its form id and byte writes (each kept in
+//! the allocator (blocks of `0x6b`, failing on the call the test names), the entry's and extra
+//! data's constructors, the flag getters and setters, the save buffer's change flags and mask test, its form id and byte writes (each kept in
 //! a log), the counted value's start and finish and the keyframe's time.
 
 use engine as _;
@@ -25,11 +24,8 @@ const C_ALLOC: u32 = 0;
 const C_FAIL_AT: u32 = 1;
 const C_INSERT: u32 = 2;
 const C_SAVE_BYTES: u32 = 3;
-const C_EXTRA_COPY: u32 = 4;
 const C_SET_FIRST: u32 = 5;
 const C_FORM_ID: u32 = 6;
-const C_ARMED: u32 = 7;
-const C_FAILED: u32 = 8;
 /// The save log: each written byte run appended here.
 const LOG: u32 = CONTROL + 0x100;
 const LOG_END: u32 = CONTROL + 0x80;
@@ -40,16 +36,19 @@ const DEFAULT_TRIPLE: u32 = 0x011f_426c;
 const FORM_TYPE_TABLE: u32 = 0x0118_7004;
 const NO_TIME: u32 = 0x0101_2054;
 const LOAD_ERROR_SEEN: u32 = 0x0120_2d63;
+/// The double 1.0 an extra data's empty test compares its float with (0040e9d9).
+const ONE: u32 = 0x0101_2070;
 
-/// A leveled list: its vtable, the embedded list node (+4), the word at +0x10, the answers of its
-/// slots and getters, the cast's answer, and where the setters keep what they were handed.
+/// A leveled list: its vtable, the embedded list node (+4), the flags byte (+0xd; all levels 1,
+/// each item 2, use all 4), the word at +0x10, the script-added list (+0x14), the answers of its
+/// slots, the cast's answer, and where the extra data setter keeps what it was handed.
 const L_NODE: u32 = 4;
+const L_FLAGS: u32 = 0xd;
 const L_WORD_10: u32 = 0x10;
+const L_SCRIPT_ADDED: u32 = 0x14;
 const L_SLOT_10: u32 = 0x20;
 const L_SLOT_14: u32 = 0x24;
 const L_CAST: u32 = 0x28;
-const L_GET_77E0: u32 = 0x2c;
-const L_GET_78A0: u32 = 0x30;
 const L_SET: u32 = 0x34;
 const L_SIZE: u32 = 0x50;
 /// A save buffer's change flags (unaligned, +0x17).
@@ -58,10 +57,12 @@ const BUFFER_FLAGS: u32 = 0x17;
 const VT_FN: u32 = 0x00ff_e000;
 
 /// The `typed_call!`s into families these Diffs do not name: the allocator, the extra data byte
-/// setter, the save buffer's kind and mask test, the form id save, `__RTDynamicCast` (stood in).
-/// Each has its own test.
+/// setter, the save buffer's kind and mask test, the form id save, `__RTDynamicCast` (stood in),
+/// the script-added list's clear. Each has its own test.
 const BY_ADDRESS: &[u32] = &[
+    0x0047_0470,
     0x0040_1000,
+    0x0040_1030,
     0x00ec_43fb,
     0x0042_e680,
     0x0042_8110,
@@ -133,6 +134,7 @@ fn globals(e: &mut Engine) {
             .set_u32(FORM_TYPE_TABLE + 12 * t, 0x0101_0000 + t * 0x10);
     }
     e.mem.set_u32(NO_TIME, (-1.0f32).to_bits());
+    e.mem.set_f64(ONE, 1.0);
     e.mem.set_u32(LOAD_ERROR_SEEN - 3, 0x6b6b_6b6b);
     e.mem.set_u32(LOAD_ERROR_SEEN + 1, 0x6b6b_6b6b);
 }
@@ -148,49 +150,25 @@ fn stand_ins(e: &mut Engine) {
             e.mem.u32(a[0] + L_CAST)
         })
     });
-    e.register(0x0048_7900, |e, a| {
-        e.mem.set_u32(a[0] + L_NODE, 0);
-        e.mem.set_u32(a[0] + L_NODE + 4, 0);
+    // The lists' emptying (`00487900`) runs: an entry's delete, and the head's removal, which
+    // pulls the next node's item and link into the head.
+    e.register(0x0063_f7b0, |e, a| {
+        let next = e.mem.u32(a[0] + 4);
+        let (item, link) = if next == 0 {
+            (0, 0)
+        } else {
+            (e.mem.u32(next), e.mem.u32(next + 4))
+        };
+        e.mem.set_u32(a[0], item);
+        e.mem.set_u32(a[0] + 4, link);
         Ret::default()
     });
-    e.register(0x0071_7e50, |e, a| {
-        e.mem.set_u32(CONTROL + 4 * C_ARMED, 0);
-        ret(a[0] + L_NODE)
-    });
     e.register(0x0040_1000, |e, a| {
-        // Only an extra data's block may fail: the exe writes through a failed entry's block.
-        let n = count(e, C_ALLOC);
-        let armed = e.mem.u32(CONTROL + 4 * C_ARMED);
-        e.mem.set_u32(CONTROL + 4 * C_ARMED, 0);
-        if armed != 0 && n >= e.mem.u32(CONTROL + 4 * C_FAIL_AT) {
-            count(e, C_FAILED);
+        if count(e, C_ALLOC) == e.mem.u32(CONTROL + 4 * C_FAIL_AT) {
             ret(0)
         } else {
             ret(block(e, a[0]))
         }
-    });
-    e.register(0x0048_7ba0, |e, a| {
-        e.mem.set_u32(a[0] + 8, 0);
-        ret(a[0])
-    });
-    e.register(0x0040_e690, |_, a| ret(a[0]));
-    e.register(0x0040_e9c0, |e, a| {
-        e.mem.set_u32(CONTROL + 4 * C_ARMED, 1);
-        ret(e.mem.u32(a[0]) & 1)
-    });
-    e.register(0x0040_e980, |e, a| {
-        count(e, C_EXTRA_COPY);
-        if a[0] == 0 {
-            return Ret::default();
-        }
-        for i in 0..3 {
-            let w = e.mem.u32(a[1] + 4 * i);
-            e.mem.set_u32(a[0] + 4 * i, w);
-        }
-        Ret::default()
-    });
-    e.register(0x0040_e920, |e, a| {
-        ret((e.mem.u32(a[0] + 4) ^ e.mem.u32(a[1] + 4)) & 1)
     });
     e.register(0x005a_e3d0, |e, a| {
         count(e, C_SET_FIRST);
@@ -208,12 +186,7 @@ fn stand_ins(e: &mut Engine) {
         e.mem.set_u32(a[0] + 4, node);
         Ret::default()
     });
-    e.register(0x0048_77e0, answer_at::<L_GET_77E0>);
-    e.register(0x0048_78a0, answer_at::<L_GET_78A0>);
     e.register(0x0042_e680, keep::<L_SET>);
-    e.register(0x0048_7800, keep::<{ L_SET + 4 }>);
-    e.register(0x0048_7860, keep::<{ L_SET + 8 }>);
-    e.register(0x0048_78c0, keep::<{ L_SET + 12 }>);
     e.register(0x0042_8110, |e, a| {
         let flags = e.mem.u32(a[0] + BUFFER_FLAGS);
         e.mem.set_u32(a[1], flags);
@@ -247,12 +220,14 @@ fn stand_ins(e: &mut Engine) {
 }
 
 /// Doubles a keyframe answers: one rounding up at 24 bits, a signalling NaN, past `f32::MAX`, a
-/// tie that rounds to even.
-const TIMES: [u64; 4] = [
+/// tie that rounds to even, and one whose low word is the float 1.0 that, with no word at +0,
+/// makes an extra data empty (0040e9ca, 0040e9d6).
+const TIMES: [u64; 5] = [
     0x3ff0_0000_1000_0001,
     0x7ff0_0000_0000_0001,
     0x47f0_0000_0000_0000,
     0x3ff0_0000_1000_0000,
+    0x3ff0_0000_3f80_0000,
 ];
 
 /// An entry: form, fields, and an extra data (empty or not, differing word) or keyframe or none.
@@ -267,7 +242,10 @@ fn entry(e: &mut Engine, d: &mut Draw) -> u32 {
             let x = block(e, 0x10);
             e.mem.set_u32(x, d.next(2));
             e.mem.set_u32(x + 4, d.next(2));
-            e.mem.set_u64(x + KEYFRAME_TIME, TIMES[d.next(4) as usize]);
+            e.mem.set_u64(
+                x + KEYFRAME_TIME,
+                TIMES[d.next(TIMES.len() as u32) as usize],
+            );
             x
         }
     };
@@ -285,8 +263,9 @@ fn leveled(e: &mut Engine, d: &mut Draw, vt: u32) -> u32 {
     e.mem
         .set_u32(l + L_SLOT_10, [0, 1, 0x100][d.next(3) as usize]);
     e.mem.set_u32(l + L_SLOT_14, d.next(2));
-    e.mem.set_u32(l + L_GET_77E0, d.next(2));
-    e.mem.set_u32(l + L_GET_78A0, d.next(2));
+    e.mem.set_u8(l + L_FLAGS, d.next(8) as u8);
+    e.mem.set_u32(l + L_SCRIPT_ADDED, 0);
+    e.mem.set_u32(l + L_SCRIPT_ADDED + 4, 0);
     e.mem.set_u32(l + L_CAST, l);
     l
 }
@@ -318,10 +297,8 @@ fn world(e: &mut Engine, seed: u32) -> World {
     let vt = e.mem.alloc(0x20);
     e.mem.set_u32(vt + 0x10, VT_FN + 0x10);
     e.mem.set_u32(vt + 0x14, VT_FN + 0x14);
-    e.mem.set_u32(
-        CONTROL + 4 * C_FAIL_AT,
-        [1, 3, u32::MAX][d.next(3) as usize],
-    );
+    d.next(3);
+    e.mem.set_u32(CONTROL + 4 * C_FAIL_AT, u32::MAX);
     let this = leveled(e, &mut d, vt);
     let n = d.next(6) as usize;
     let mut entries: Vec<u32> = (0..n).map(|_| entry(e, &mut d)).collect();
@@ -358,16 +335,12 @@ fn world(e: &mut Engine, seed: u32) -> World {
     };
     match change {
         0 => e.mem.set_u32(other + L_CAST, 0),
-        1 => e
-            .mem
-            .set_u32(other + L_GET_77E0, 1 - e.mem.u32(this + L_GET_77E0)),
+        1 => e.mem.set_u8(other + L_FLAGS, e.mem.u8(this + L_FLAGS) ^ 1),
         2 => e
             .mem
             .set_u32(other + L_SLOT_14, 1 - e.mem.u32(this + L_SLOT_14)),
         3 => e.mem.set_u32(other + L_SLOT_10, 7),
-        4 => e
-            .mem
-            .set_u32(other + L_GET_78A0, 1 - e.mem.u32(this + L_GET_78A0)),
+        4 => e.mem.set_u8(other + L_FLAGS, e.mem.u8(this + L_FLAGS) ^ 4),
         5 => e.mem.set_u32(other + L_WORD_10, 0x00d0_0000),
         6 => {
             copies.pop();
@@ -385,6 +358,7 @@ fn world(e: &mut Engine, seed: u32) -> World {
                             let x = if e.mem.u32(c + 8) == 0 {
                                 let y = block(e, 0x10);
                                 e.mem.set_u32(y, d.next(2));
+                                e.mem.set_f32(y + KEYFRAME_TIME, 1.0);
                                 y
                             } else {
                                 0
@@ -414,14 +388,64 @@ fn world(e: &mut Engine, seed: u32) -> World {
     World { this, other }
 }
 
-/// Seeds enough that every exit of the compare and every branch of the copy is taken.
+/// Whether an extra data is empty as 0040e9c0 tests it: no word at +0 (0040e9ca) and 1.0 at +8
+/// (0040e9d6).
+fn extra_empty(e: &Engine, extra: u32) -> bool {
+    e.mem.u32(extra) == 0 && e.mem.f32(extra + KEYFRAME_TIME) == 1.0
+}
+
+/// The allocation copying `list` makes for its first extra data, counted from 1: the copy
+/// (004887a0) allocates each entry up to the first null one (00488831), then a copy of its extra
+/// data when it has one that is not empty (004888a5, 004888b3).
+fn first_extra_allocation(e: &Engine, list: u32) -> Option<u32> {
+    let mut allocations = 0;
+    let mut node = list + L_NODE;
+    while node != 0 {
+        let entry = e.mem.u32(node);
+        if entry == 0 {
+            return None;
+        }
+        allocations += 1;
+        let extra = e.mem.u32(entry + 8);
+        if extra != 0 && !extra_empty(e, extra) {
+            return Some(allocations + 1);
+        }
+        node = e.mem.u32(node + 4);
+    }
+    None
+}
+
+/// After `source` was copied into `this`: how many copies got an extra data, and how many got
+/// none though their source entry had one.
+fn extras_copied(e: &Engine, this: u32, source: u32) -> (u32, u32) {
+    let (mut copied, mut skipped) = (0, 0);
+    let (mut to, mut from) = (this + L_NODE, source + L_NODE);
+    while to != 0 && from != 0 {
+        let (copy, entry) = (e.mem.u32(to), e.mem.u32(from));
+        if copy == 0 || entry == 0 {
+            break;
+        }
+        match (e.mem.u32(copy + 8), e.mem.u32(entry + 8)) {
+            (0, 0) => {}
+            (0, _) => skipped += 1,
+            _ => copied += 1,
+        }
+        to = e.mem.u32(to + 4);
+        from = e.mem.u32(from + 4);
+    }
+    (copied, skipped)
+}
+
+/// Seeds enough that every exit of the compare and every branch of the copy is taken. 193 and 205
+/// give the other list's entry an extra data where this one's has none, empty and not, for the
+/// compare's test of it (00488bb0 to 00488bc5); no seed up to 128 does.
 const SEEDS: &[u32] = &[
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
     27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
     51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74,
     75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
     99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117,
-    118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128,
+    118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 193, 205,
 ];
 
 /// A save buffer with change flags: bit 31 alone, all but bit 31, all bits.
@@ -437,6 +461,8 @@ impl Leveled for Diff {
         self.family(&FORMS)
             .family(&leaf::LEAVES)
             .goes_by_address(BY_ADDRESS)
+            // The leveled list's head (`00717e50`) is taken in place.
+            .ignore_calls(&[0x0071_7e50])
             .inputs(&[Input::Of(SEEDS)])
             .setup(|e, case| {
                 let w = world(e, case.word(0));
@@ -627,7 +653,32 @@ fn copy_leveled_list() {
         0x0048_87a0,
         unplaced_members::copy_leveled_list(u32, u32)
     ))
+    .goes_by_address(&[0x0090_5820])
     .leveled()
+    .goes_by_address(&[0x0063_f7b0])
+    .run()
+    .assert_same();
+}
+
+// The failed allocation writes a null destination at 004888f2. The call at
+// 00488902 still copies into it, so neither run can reach the list insertion.
+#[test]
+fn copying_extra_data_stops_when_its_allocation_fails() {
+    Diff::new(entry!(
+        0x0048_87a0,
+        unplaced_members::copy_leveled_list(u32, u32)
+    ))
+    .goes_by_address(&[0x0090_5820])
+    .leveled()
+    .goes_by_address(&[0x0063_f7b0])
+    .inputs(&[Input::Of(&[2, 3, 6])])
+    .setup(|e, case| {
+        let w = world(e, case.word(0));
+        let fail_at = first_extra_allocation(e, w.other).expect("the copy allocates an extra data");
+        e.mem.set_u32(CONTROL + 4 * C_FAIL_AT, fail_at);
+        vec![w.this, w.other]
+    })
+    .expect_stops(|_| true)
     .run()
     .assert_same();
 }
@@ -652,6 +703,7 @@ fn save_leveled_list() {
     .family(&FORMS)
     .family(&leaf::LEAVES)
     .goes_by_address(BY_ADDRESS)
+    .goes_by_address(&[0x0086_5e50, 0x0086_5f20, 0x0086_5ff0])
     .inputs(&[Input::Of(SEEDS), Input::Of(BUFFER_FLAG_WORDS)])
     .max_cases(SEEDS.len() * BUFFER_FLAG_WORDS.len())
     .setup(|e, case| {
@@ -677,23 +729,26 @@ fn save_leveled_list() {
 fn the_seeds_reach_every_branch() {
     let mut inserts = 0;
     let mut set_first = 0;
-    let mut failed_alloc = 0;
-    let mut extra_copies = 0;
+    let (mut copied_extras, mut skipped_extras) = (0, 0);
     let mut null_cast = 0;
     let mut compare = [0u32; 2];
     let mut saved_entries = 0;
     for &seed in SEEDS {
         let mut e = Engine::new();
         let w = world(&mut e, seed);
-        if e.mem.u32(w.other + L_CAST) == 0 {
+        let cast = e.mem.u32(w.other + L_CAST) != 0;
+        if !cast {
             null_cast += 1;
         }
         unplaced_members::copy_leveled_list(&mut e, w.this, w.other);
         let read = |e: &Engine, k: u32| e.mem.u32(CONTROL + 4 * k);
         inserts += read(&e, C_INSERT);
         set_first += read(&e, C_SET_FIRST);
-        extra_copies += read(&e, C_EXTRA_COPY);
-        failed_alloc += read(&e, C_FAILED);
+        if cast {
+            let (copied, skipped) = extras_copied(&e, w.this, w.other);
+            copied_extras += copied;
+            skipped_extras += skipped;
+        }
         let mut e = Engine::new();
         let w = world(&mut e, seed);
         compare[usize::from(unplaced_members::compare_leveled_list(
@@ -714,8 +769,7 @@ fn the_seeds_reach_every_branch() {
     assert!(null_cast > 0);
     assert!(inserts > SEEDS.len() as u32);
     assert!(set_first > 0);
-    assert!(failed_alloc > 0);
-    assert!(extra_copies > 0);
+    assert!(copied_extras > 0 && skipped_extras > 0);
     assert!(compare[0] > 0 && compare[1] > 0, "{compare:?}");
     assert!(saved_entries > SEEDS.len() as u32);
 }

@@ -121,16 +121,10 @@ const SOURCE_LINE: u32 = 0x2251;
 /// `BSCullingProcess`'s constructor (`thiscall(this, 0)`), its culling mode's begin
 /// (`thiscall(this, mode)`) and end (`thiscall(this)`), and the modes of the scene and of the cell's
 /// child 6.
-const CULLING_PROCESS_NEW: u32 = 0x004a_0eb0;
 const CULLING_BEGIN: u32 = 0x00c4_f270;
 const CULLING_END: u32 = 0x00c4_f2d0;
 const CULLING_SCENE: u32 = 3;
 const CULLING_CHILD: u32 = 1;
-/// The render target holder and the texture manager (`cdecl()`), the manager's two textures
-/// (`thiscall(manager, holder, kind, 0, 0, 0)` and `thiscall(manager, holder, kind, 0, 0)`) with
-/// their kinds, and the texture handed back (`thiscall(manager, texture)`).
-const RENDER_TARGET_HOLDER: u32 = 0x004a_0e90;
-const TEXTURE_MANAGER: u32 = 0x004a_0ea0;
 const TEXTURE_MANAGER_CREATE: u32 = 0x00b6_e110;
 const TEXTURE_MANAGER_CREATE_SHARED: u32 = 0x00b6_d370;
 const TEXTURE_MANAGER_RETURN: u32 = 0x00b6_da10;
@@ -142,10 +136,6 @@ const SLOT_SET_CLEAR_COLOR: u32 = 0xac;
 /// The shadow scene node's byte +0x130 read (`thiscall(node)`) and set (`thiscall(node, byte)`).
 const SCENE_NODE_FLAG: u32 = 0x005f_9ad0;
 const SCENE_NODE_SET_FLAG: u32 = 0x005f_9af0;
-/// Whether the water's main pass is on (`cdecl()`, `AL`), the water's node (`cdecl()`), and a node's
-/// flag bit 0 (`00456610`, `thiscall(node)`).
-const WATER_MAIN_PASS: u32 = 0x004e_9510;
-const WATER_NODE: u32 = 0x004e_7ff0;
 const NODE_CULLED: u32 = 0x0045_6610;
 /// The render target group set (`cdecl(7, group)`), the one `0054ede0` sets (`cdecl(group, flag)`),
 /// the slot both pass, and the two ends of the offscreen pass (`cdecl()`, main pass and not).
@@ -162,10 +152,7 @@ const ALLOCATE: u32 = 0x00aa_13e0;
 const ACCUMULATOR_NEW: u32 = 0x00b6_60d0;
 const ACCUMULATOR_SIZE: u32 = 0x280;
 const ACCUMULATOR_WORDS: [u32; 3] = [0x63, 1, 0x2f7];
-const ACCUMULATOR_SET_SCENE_NODE: u32 = 0x004a_1020;
-const ACCUMULATOR_SET_MODE: u32 = 0x004a_1040;
 const ACCUMULATOR_MODE: u32 = 9;
-const ACCUMULATOR_SET_FLAG: u32 = 0x008a_5cf0;
 /// `AccumulateScene` (`cdecl(camera, node, culling)`), and the scene's draw (`cdecl(camera,
 /// accumulator, 0)`): the draw family's typed body takes the two words `00b6c0d0` reads, so the call
 /// goes by address with the three the exe pushes.
@@ -188,7 +175,6 @@ const TEXTURE_SLOT_COUNT: u32 = 4;
 /// `BSFadeNode::bFadeEnabled` (a byte) and its setter (`cdecl(byte)`), the grass node (`011ca438`)
 /// and the counted pointer of the precipitation's node (`011deda4`).
 const FADE_ENABLED: u32 = 0x011a_d7b4;
-const SET_FADE_ENABLED: u32 = 0x004e_20b0;
 const GRASS_NODE: u32 = 0x011c_a438;
 const PRECIPITATION_NODE: u32 = 0x011d_eda4;
 
@@ -197,7 +183,6 @@ const DEFAULT_VECTOR: u32 = 0x011f_426c;
 /// `NiMatrix3::FromEulerAnglesXYZ` (`thiscall(matrix, x, y, z)`), the camera's rotation set
 /// (`thiscall(node, matrix)`), a rotation about z (`thiscall(matrix, angle)`) and the identity.
 const MATRIX_FROM_EULER: u32 = 0x00a5_9540;
-const NODE_SET_ROTATE: u32 = 0x0043_fa80;
 const MATRIX_FROM_ANGLE: u32 = 0x004a_0c90;
 const IDENTITY_MATRIX: u32 = 0x011a_9448;
 const MATRIX_WORDS: u32 = 9;
@@ -236,13 +221,10 @@ const EXTERIOR_OFFSET: i32 = 0x880;
 const INTERIOR_OFFSET: i32 = 0x1080;
 /// The cell's land (`thiscall(cell)`) and its lowest and highest point
 /// (`TESObjectLAND::GetMinMaxLandHeight`, `thiscall(land, out)`, answers the two floats' address).
-const CELL_LAND: u32 = 0x0054_6fb0;
 const LAND_MIN_MAX_HEIGHT: u32 = 0x0053_f440;
 /// `TESObjectCELL::AdjustCoordForNorthRotation` (`thiscall(cell, in, out, 0)`), the cell's first
 /// reference of a base form (`thiscall(cell, form, 1)`) and the base form whose reference turns the
 /// picture (`011ca254`).
-const ADJUST_FOR_NORTH: u32 = 0x0055_5b10;
-const FIRST_REFERENCE_OF: u32 = 0x0054_cf20;
 const NORTH_FORM: u32 = 0x011c_a254;
 /// The z angle among a reference's angles.
 const ANGLE_Z: u32 = 8;
@@ -260,7 +242,6 @@ const CHILD_2: u32 = 2;
 /// The cell's walk of its trees after the trees' picture byte is set and cleared (`thiscall(cell)`),
 /// the object the trees are updated with afterwards (`cdecl()`).
 const CELL_TREE_WALK: u32 = 0x0055_70d0;
-const TREES_RESTORE_CAMERA: u32 = 0x0052_4c90;
 
 /// A local of a frame of `size` bytes by its `ebp` offset.
 fn local(frame: Ptr, size: u32, ebp_offset: u32) -> u32 {
@@ -367,11 +348,19 @@ fn image_space_manager(e: &mut Engine) -> u32 {
 }
 
 fn render_target_holder(e: &mut Engine) -> u32 {
-    e.call(RENDER_TARGET_HOLDER, &args![]).u32()
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_0e90,
+        crate::cell_refs::methods::bgsdecalmanager_read_global_query_texture_format(e)
+    )
 }
 
 fn texture_manager(e: &mut Engine) -> u32 {
-    e.call(TEXTURE_MANAGER, &args![]).u32()
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_0ea0,
+        crate::cell_refs::fields::bgsdecalmanager_read_texture_manager(e)
+    )
 }
 
 /// The texture the counted pointer at `slot` holds made the render target: the group handed over
@@ -504,7 +493,11 @@ pub fn take_local_map_picture(e: &mut Engine, this: u32, camera: u32, out: u32) 
         );
         let current = shader_accumulator(e);
         pointer_init(e, saved, current);
-        e.call(CULLING_PROCESS_NEW, &args![culling, 0u32]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_0eb0,
+            crate::cell_refs::lifecycle::ni_pointer_construct(e, crate::word_as(culling), 0u32)
+        );
         pointer_init(e, unused, 0);
         pointer_init(e, second, 0);
         pointer_init(e, first, 0);
@@ -578,8 +571,16 @@ fn draw_picture(e: &mut Engine, this: u32, camera: u32, frame: Ptr) {
     let scene_node = shadow_scene_node(e, 0);
     let scene_node_flag = e.call(SCENE_NODE_FLAG, &args![scene_node]).u8();
     e.call(SCENE_NODE_SET_FLAG, &args![scene_node, 1u32]);
-    let main_pass = e.call(WATER_MAIN_PASS, &args![]).bool();
-    let water = e.call(WATER_NODE, &args![]).u32();
+    let main_pass = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004e_9510,
+        crate::cell_refs::methods::teswater_test_render_global_object(e)
+    );
+    let water = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004e_7ff0,
+        crate::cell_refs::methods::teswater_read_global_water_root_slot(e)
+    );
     let water_culled = hide(e, water);
     let trees_on = typed_call!(scene::FAMILY, 0x0054_ee20, scene::trees::trees_on(e));
     typed_call!(FAMILY, 0x0054_ee60, set_trees_on(e, 0));
@@ -593,11 +594,27 @@ fn draw_picture(e: &mut Engine, this: u32, camera: u32, frame: Ptr) {
     };
     pointer_init(e, accumulator, made);
     let object = held(e, accumulator);
-    e.call(ACCUMULATOR_SET_SCENE_NODE, &args![object, scene_node]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_1020,
+        crate::cell_refs::fields::bgsdecalmanager_write_u32_at_194(
+            e,
+            crate::word_as(object),
+            crate::word_as(scene_node)
+        )
+    );
     let object = held(e, accumulator);
     set_accumulator(e, culling, object);
     let object = held(e, accumulator);
-    e.call(ACCUMULATOR_SET_MODE, &args![object, ACCUMULATOR_MODE]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_1040,
+        crate::cell_refs::fields::bgsdecalmanager_write_u32_at_19c(
+            e,
+            crate::word_as(object),
+            crate::word_as(ACCUMULATOR_MODE)
+        )
+    );
     e.call(CULLING_BEGIN, &args![culling, CULLING_SCENE]);
     e.call(ACCUMULATE_SCENE, &args![camera, scene_node, culling]);
     e.call(CULLING_END, &args![culling]);
@@ -633,7 +650,11 @@ fn draw_picture(e: &mut Engine, this: u32, camera: u32, frame: Ptr) {
         &args![scene_node, u32::from(scene_node_flag)],
     );
     let current = shader_accumulator(e);
-    e.call(ACCUMULATOR_SET_FLAG, &args![current, 1u32]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x008a_5cf0,
+        crate::ai::actor_alert::set_use_emotion(e, crate::word_as(current), 1u8)
+    );
     let holder = render_target_holder(e);
     e.vcall(holder, SLOT_SET_CLEAR_COLOR, &args![saved_color]);
     release_held(e, accumulator);
@@ -754,7 +775,15 @@ fn place_node(e: &mut Engine, scene_root: u32, node_slot: u32, camera_slot: u32,
 fn aim_camera(e: &mut Engine, slots: [u32; 2], matrix: u32, frustum: u32, updates: [u32; 2]) {
     let [node_slot, camera_slot] = slots;
     let camera = held(e, camera_slot);
-    e.call(NODE_SET_ROTATE, &args![camera, matrix]);
+    engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_fa80,
+        crate::cell_refs::reference_lifecycle::modelloader_initialize_count(
+            e,
+            crate::word_as(camera),
+            crate::word_as(matrix)
+        )
+    );
     let camera = held(e, camera_slot);
     typed_call!(
         culling::FAMILY,
@@ -820,7 +849,15 @@ pub fn take_exterior_local_map_picture(e: &mut Engine, this: u32, out: u32) {
         e.call(MATRIX_FROM_EULER, &args![matrix, back, back, turn]);
         let frustum = at(EXTERIOR_FRUSTUM);
         new_frustum(e, frustum);
-        let land = e.call(CELL_LAND, &args![this]).u32();
+        let land = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_6fb0,
+            crate::cell_refs::reference_lifecycle::tes_object_cell_get_land(
+                e,
+                crate::word_as(this)
+            )
+        )
+        .addr();
         let answer = e
             .call(LAND_MIN_MAX_HEIGHT, &args![land, at(EXTERIOR_LAND_HEIGHTS)])
             .u32();
@@ -909,7 +946,11 @@ pub fn take_exterior_local_map_picture(e: &mut Engine, this: u32, out: u32) {
         show(e, child_0, child_0_culled);
         show(e, child_1, child_1_culled);
         show(e, child_2, child_2_culled);
-        let restore = e.call(TREES_RESTORE_CAMERA, &args![]).u32();
+        let restore = typed_call!(
+            crate::forms::FAMILY,
+            0x0052_4c90,
+            crate::forms::methods::tesobjectweap_read_global(e)
+        );
         typed_call!(
             scene::FAMILY,
             0x0066_52e0,
@@ -925,7 +966,11 @@ pub fn take_exterior_local_map_picture(e: &mut Engine, this: u32, out: u32) {
 /// one at `picture` (made empty first), with fading off for it.
 fn take_picture(e: &mut Engine, this: u32, camera_slot: u32, picture: u32) {
     let fade = typed_call!(FAMILY, 0x0054_f4b0, fade_enabled(e));
-    e.call(SET_FADE_ENABLED, &args![0u32]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004e_20b0,
+        crate::forms::fields::write_water_byte_7b4(e, 0u8)
+    );
     pointer_init(e, picture, 0);
     let camera = held(e, camera_slot);
     typed_call!(
@@ -933,7 +978,11 @@ fn take_picture(e: &mut Engine, this: u32, camera_slot: u32, picture: u32) {
         0x0054_e830,
         take_local_map_picture(e, this, camera, picture)
     );
-    e.call(SET_FADE_ENABLED, &args![u32::from(fade)]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004e_20b0,
+        crate::forms::fields::write_water_byte_7b4(e, crate::word_as(u32::from(fade)))
+    );
 }
 
 // Typed from 0054f4b0
@@ -1040,7 +1089,17 @@ pub fn take_interior_local_map_picture(
         let highest = x87_load32(e.mem.u32(heights + 4));
         let z = x87_add(highest, e.global::<f64>(INTERIOR_HEIGHT));
         e.mem.set_u32(position + 8, x87_store32(z));
-        e.call(ADJUST_FOR_NORTH, &args![this, position, position, 0u32]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_5b10,
+            crate::cell_refs::reference_queries::tes_object_cell_adjust_coord_for_north_rotation(
+                e,
+                crate::word_as(this),
+                crate::word_as(position),
+                crate::word_as(position),
+                crate::word_as(0u32)
+            )
+        );
         frustum_planes(e, frustum);
         frustum_far(e, frustum, position + 8, heights, INTERIOR_DEPTH);
 
@@ -1061,7 +1120,11 @@ pub fn take_interior_local_map_picture(
         let child_1 = cell_child(e, this, CHILD_1);
         let child_1_culled = hide(e, child_1);
         cell_child(e, this, CHILD_DRAWN);
-        let water = e.call(WATER_NODE, &args![]).u32();
+        let water = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004e_7ff0,
+            crate::cell_refs::methods::teswater_read_global_water_root_slot(e)
+        );
         let water_culled = hide(e, water);
 
         let picture = at(INTERIOR_PICTURE);
@@ -1080,7 +1143,7 @@ pub fn take_interior_local_map_picture(
 /// `product`, copied back.
 fn turn_to_north(e: &mut Engine, this: u32, matrix: u32, north: u32, product: u32) {
     let form = e.global::<u32>(NORTH_FORM);
-    let reference = e.call(FIRST_REFERENCE_OF, &args![this, form, 1u32]).u32();
+    let reference = typed_call!(crate::cell_refs::FAMILY, 0x0054_cf20, crate::cell_refs::reference_updates::tesobjectcell_query_in_order(e, crate::word_as(this), crate::word_as(form), 1u8); words this, form, 1u32).addr();
     let mut angle = 0;
     if reference != 0 {
         let angles = typed_call!(

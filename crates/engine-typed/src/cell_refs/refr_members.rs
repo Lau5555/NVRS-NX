@@ -102,14 +102,8 @@ const START_LOCATION_POSITION: u32 = 4;
 /// The visited set of `CheckEnableParentLoop` (16 bytes, built with `0x25`), its add of a link with
 /// 1, its test of a link (a flag byte it writes) and its destructor.
 const VISITED_SIZE: u32 = 0x10;
-const VISITED_BUILD: u32 = 0x0057_c470;
 const VISITED_ARGUMENT: u32 = 0x25;
-const VISITED_ADD: u32 = 0x0084_d310;
-const VISITED_TEST: u32 = 0x0057_c850;
-const VISITED_DROP: u32 = 0x0057_c8d0;
 const SEEN_SIZE: u32 = 4;
-/// The test that decides whether a link is followed as a reference (`004013e0`, form flag 8).
-const LINK_IS_LOADED: u32 = 0x0040_13e0;
 /// `__RTDynamicCast(object, 0, TESForm, TESObjectREFR, 0)`.
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const RTTI_TES_FORM: u32 = 0x0118_3028;
@@ -122,7 +116,6 @@ const FORM_TYPE_CREATURE: u8 = 0x2b;
 const CONTAINER_FLAGS: u32 = 0x98;
 const CONTAINER_RESPAWNS: u8 = 2;
 const ACTOR_BASE_DATA: u32 = 0x30;
-const ACTOR_BASE_FLAG_TEST: u32 = 0x0046_1580;
 const ACTOR_BASE_RESPAWNS: u32 = 8;
 /// The base form's slot 0xf8 (whether it is an actor base).
 const SLOT_BASE_TEST: u32 = 0xf8;
@@ -139,9 +132,6 @@ const RADIO_FLOAT_0: u32 = 0;
 const RADIO_WORD_4: u32 = 4;
 const RADIO_FLOAT_8: u32 = 8;
 const RADIO_WORD_C: u32 = 0xc;
-/// The large object test's other tests and the size it compares with (`700.0`, a double).
-const LARGE_FIRST_TEST: u32 = 0x0056_4e60;
-const LARGE_SECOND_TEST: u32 = 0x0044_4ed0;
 const LARGE_SIZE: u32 = 0x0103_00a8;
 /// `TESForm::iFormFlags` (Xbox PDB, +8) and its flag `0x8000000`.
 const FORM_FLAGS: u32 = 8;
@@ -150,7 +140,6 @@ const FORM_FLAG_8000000: u32 = 0x0800_0000;
 const FADE_NODE_REFERENCE: u32 = 0xcc;
 /// `BSMultiBoundRoom`'s joined multi-bound list (+0xd0) and its add at the tail.
 const JOINED_MULTI_BOUNDS: u32 = 0xd0;
-const LIST_ADD_TAIL: u32 = 0x0057_c590;
 const POINTER_SIZE: u32 = 4;
 /// The reference's `pLoadedData` (+0x64) and `LOADED_REF_DATA::iFlags` (+0x10).
 const LOADED_DATA: u32 = 0x64;
@@ -337,15 +326,36 @@ pub fn check_enable_parent_loop(e: &mut Engine, this: u32) -> bool {
             let visited = visited.addr();
             let seen = seen.addr();
             let mut acyclic = true;
-            e.call(VISITED_BUILD, &args![visited, VISITED_ARGUMENT]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_c470,
+                crate::cell_refs::operations::tesobjectrefr_construct_4(
+                    e,
+                    crate::word_as(visited),
+                    crate::word_as(VISITED_ARGUMENT)
+                )
+            );
             let mut link = typed_call!(FAMILY, 0x0056_a9f0, enable_state_parent(e, this));
             while link != 0 && acyclic {
                 if link == this {
                     acyclic = false;
                     continue;
                 }
-                e.call(VISITED_ADD, &args![visited, link, 1u32]);
-                if e.call(LINK_IS_LOADED, &args![link]).bool() {
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0084_d310,
+                    crate::save::global_data::fn_0084d310(
+                        e,
+                        crate::word_as(visited),
+                        crate::word_as(link),
+                        1u8
+                    )
+                );
+                if typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x0040_13e0,
+                    crate::dispatch::form_words::flag_8(e, Ptr::new(link))
+                ) {
                     link = typed_call!(FAMILY, 0x0056_a9f0, enable_state_parent(e, link));
                 } else {
                     let parent = typed_call!(FAMILY, 0x0056_a9f0, enable_state_parent(e, link));
@@ -366,13 +376,26 @@ pub fn check_enable_parent_loop(e: &mut Engine, this: u32) -> bool {
                 }
                 e.mem.set_u8(seen, 0);
                 if link != 0
-                    && e.call(VISITED_TEST, &args![visited, link, seen]).bool()
+                    && typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0057_c850,
+                        crate::cell_refs::reference_updates::tesobjectrefr_get_slot_2(
+                            e,
+                            crate::word_as(visited),
+                            crate::word_as(link),
+                            crate::word_as(seen)
+                        )
+                    )
                     && e.mem.u8(seen) != 0
                 {
                     link = 0;
                 }
             }
-            e.call(VISITED_DROP, &args![visited]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_c8d0,
+                crate::cell_refs::operations::tesobjectrefr_destruct_5(e, crate::word_as(visited))
+            );
             acyclic
         })
     })
@@ -557,8 +580,15 @@ pub fn base_respawns(e: &mut Engine, this: u32) -> bool {
 // Typed from 0056af00
 /// `thiscall(actor base data)`: its flag 8 (`00461580`).
 pub fn actor_base_respawns(e: &mut Engine, this: u32) -> bool {
-    e.call(ACTOR_BASE_FLAG_TEST, &args![this, ACTOR_BASE_RESPAWNS])
-        .bool()
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0046_1580,
+        crate::forms::methods::tesdatahandler_get_offset(
+            e,
+            crate::word_as(this),
+            crate::word_as(ACTOR_BASE_RESPAWNS)
+        )
+    )
 }
 
 // Typed from 0056af20
@@ -734,10 +764,23 @@ pub fn radio_data_4(e: &mut Engine, this: u32) -> u32 {
 /// when `00444ed0` holds or without a base form, else whether the base form's bound size
 /// (`0050ebf0`) is greater than the double at `010300a8` (700.0).
 pub fn is_large_object(e: &mut Engine, this: u32) -> bool {
-    if e.call(LARGE_FIRST_TEST, &args![this]).bool() {
+    if typed_call!(
+        crate::forms::FAMILY,
+        0x0056_4e60,
+        crate::forms::fallout_shared::flag_8000_or_related(e, crate::word_as(this))
+    ) {
         return true;
     }
-    if is_actor(e, this) || e.call(LARGE_SECOND_TEST, &args![this]).bool() {
+    if is_actor(e, this)
+        || (typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0044_4ed0,
+            crate::cell_refs::methods::modelloader_query_reference_process_slot(
+                e,
+                crate::word_as(this)
+            )
+        ) != 0)
+    {
         return false;
     }
     if base_form(e, this) == 0 {
@@ -789,9 +832,14 @@ pub fn add_joined_multi_bound(e: &mut Engine, this: u32, multi_bound: u32) {
             0x0063_3c90,
             animation::queued::pointer_init(e, pointer, Ptr::new(multi_bound))
         );
-        e.call(
-            LIST_ADD_TAIL,
-            &args![this.wrapping_add(JOINED_MULTI_BOUNDS), pointer.addr()],
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_c590,
+            crate::cell_refs::lifecycle::ni_t_pointer_list_base_add_tail(
+                e,
+                crate::word_as(this.wrapping_add(JOINED_MULTI_BOUNDS)),
+                pointer.addr()
+            )
         );
         typed_call!(
             dispatch::FAMILY,

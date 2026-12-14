@@ -17,7 +17,7 @@
 //! extra data list's lookup, add and remove, the cell's lock and the cast run as their natives and
 //! translations.
 //!
-//! What stands in: the region list, the data list's find, the priority byte, the area's scale, the
+//! What stands in: the region list, the priority byte, the area's scale, the
 //! data handler's groups and their slots, the two query tests, the interior data, the memory
 //! manager's allocation and the type 9 entry's constructor, the actor's process level, the process
 //! lists' add, the editor id's length, set and text, the interior cell's name, the C runtime's
@@ -33,7 +33,7 @@ use engine_core::typed::diff::{Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
 use engine_core::units::crt::set_x87_control_word;
 use engine_typed::cell_refs::{cell_members, CELL_REFS};
-use engine_typed::{ai, dispatch, draw_f, game_update, pathing};
+use engine_typed::{ai, dispatch, draw_f, forms, game_update, pathing};
 
 /// Where the stand-in slots are registered (`M_VT_FN + slot`) and the stand-ins' counts.
 const M_VT_FN: u32 = 0x00ff_e000;
@@ -75,16 +75,10 @@ const PAGES: [u32; 9] = [
     M_CONTROL,
 ];
 
-/// The callees by address.
-const CELL_INTERIOR_DATA: u32 = 0x0054_4600;
 const CELL_EXTERIOR_DATA: u32 = 0x0054_45d0;
-const CELL_GET_REGION_LIST: u32 = 0x0054_7110;
-const REGION_DATA_LIST_FIND: u32 = 0x004f_35b0;
 const REGION_DATA_PRIORITY: u32 = 0x005b_b4d0;
 const REGION_AREA_SCALE: u32 = 0x004f_8560;
 const DATA_HANDLER_GROUPS: u32 = 0x0074_0940;
-const TEST_QUERY: u32 = 0x004f_6e60;
-const TEST_IDS: u32 = 0x004f_5f80;
 const MEMORY_MANAGER_ALLOCATE: u32 = 0x00aa_3e40;
 const MIDDLE_LOW_NEW: u32 = 0x0040_f410;
 /// The cast's two types (`TESObjectREFR`, `Actor`) and where their records go.
@@ -128,9 +122,8 @@ const CELL_REFERENCES: u32 = 0xac;
 const CELL_WORD_C0: u32 = 0xc0;
 const A_NAME: u32 = 0xe0;
 const A_INTERIOR_DATA: u32 = 0xe4;
-const A_REGIONS: u32 = 0xe8;
 const A_INTERIOR_NAME: u32 = 0xec;
-/// A region's data list (+0x18) and areas (+0x1c); a data list's type asked (+0) and data (+4); a
+/// A region's data list (+0x18) and areas (+0x1c); a data list's item (+0) and next (+4); a
 /// data's flag byte (+4), priority byte (+6), and its slots' answers; an area's id (+0x20) and scale
 /// (a double, +0x30); the query's slots' answers; a group's answer; a tested object's answer.
 const REGION_DATA_LIST: u32 = 0x18;
@@ -226,7 +219,6 @@ fn members_stand_ins(e: &mut Engine) {
         e.mem.set_u8(at + s.len() as u32, 0);
     }
     e.register(M_VT_FN + 0x130, answer_at::<A_NAME>);
-    e.register(CELL_INTERIOR_DATA, answer_at::<A_INTERIOR_DATA>);
     e.register(INTERIOR_NAME, answer_at::<A_INTERIOR_NAME>);
 }
 
@@ -746,9 +738,7 @@ fn distance_2d() {
     // Every combination: the double rounding of a square below the float range shows only where
     // the other square is 0 (both `y` the same), which no single-argument variation gives.
     .max_cases(X_FLOATS.len().pow(2) * Y_FLOATS.len().pow(2))
-    // The native square root takes `FSQRT` where the translation calls the C runtime's `sqrt`,
-    // through `004019d0` as a plain Rust call.
-    .ignore_calls(&[CRT_SQRT])
+    .goes_by_address(&[CRT_SQRT])
     .translation_calls_plainly(&[ROOT_ROUNDED])
     .float_sweep(128)
     .setup(|e, case| {
@@ -812,7 +802,7 @@ fn distance_to_square() {
     ))
     .cell_case()
     .family(&pathing::PATHING)
-    .ignore_calls(&[CRT_SQRT])
+    .goes_by_address(&[CRT_SQRT])
     .translation_calls_plainly(&[ROOT_ROUNDED])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5]),
@@ -866,19 +856,11 @@ const SCALES: [u64; 12] = [
 /// An area's word at +0x20 handed on as a float: small, all ones and two that round.
 const AREA_IDS: [u32; 4] = [0x10, u32::MAX, 0x0100_0001, 0x7fff_ffbf];
 
-/// The stand-ins of the regions' world: the region list, the data list's find (its data when the
-/// type asked is the one it holds), the priority byte (high bits of junk), the area's scale, the
-/// data handler's groups and the slots of the data, the query, the groups and what they answer,
-/// and the two tests (each its tested object's word, counted).
+/// The stand-ins of the regions' world: the region list, the priority byte (high bits of junk),
+/// the area's scale, the data handler's groups and the data and query slots. The groups'
+/// getters count the two query paths; the returned lists run the real searches.
 fn region_stand_ins(e: &mut Engine) {
-    e.register(CELL_GET_REGION_LIST, answer_at::<A_REGIONS>);
-    e.register(REGION_DATA_LIST_FIND, |e, a| {
-        ret(if e.mem.u32(a[0]) == a[1] {
-            e.mem.u32(a[0] + 4)
-        } else {
-            0
-        })
-    });
+    crate::locks::install(e);
     e.register(REGION_DATA_PRIORITY, |e, a| {
         count(e, C_PRIORITY);
         ret(0x6b6b_6b00 | u32::from(e.mem.u8(a[0] + DATA_PRIORITY)))
@@ -900,17 +882,12 @@ fn region_stand_ins(e: &mut Engine) {
     for slot in [8, 0x18] {
         e.register(M_VT_FN + slot, |e, a| ret(e.mem.u32(a[1] + D_GROUP)));
     }
-    for slot in [0x28, 0x2c] {
-        e.register(M_VT_FN + slot, answer_at::<G_TESTED>);
+    for (slot, counter) in [(0x28, C_TEST_QUERY), (0x2c, C_TEST_IDS)] {
+        e.register_double(M_VT_FN + slot, move |e, a| {
+            count(e, counter);
+            ret(e.mem.u32(a[0] + G_TESTED))
+        });
     }
-    e.register(TEST_QUERY, |e, a| {
-        count(e, C_TEST_QUERY);
-        ret(e.mem.u32(a[0] + T_ANSWER))
-    });
-    e.register(TEST_IDS, |e, a| {
-        count(e, C_TEST_IDS);
-        ret(e.mem.u32(a[0] + T_ANSWER))
-    });
 }
 
 /// A form with an id of its own.
@@ -933,7 +910,6 @@ fn region(e: &mut Engine, d: &mut Draw, data_type: u32) -> u32 {
     } else {
         data_type
     };
-    e.mem.set_u32(list, asked);
     let data = if d.next(8) == 0 {
         0
     } else {
@@ -943,8 +919,8 @@ fn region(e: &mut Engine, d: &mut Draw, data_type: u32) -> u32 {
         e.mem
             .set_u8(data + DATA_FLAG, [0, 1, 0x6b, 1][d.next(4) as usize]);
         e.mem.set_u8(data + DATA_PRIORITY, d.next(4) as u8);
-        e.mem
-            .set_u32(data + D_TYPE, [2, 6, 2, 6, 4, 0x102][d.next(6) as usize]);
+        d.next(6);
+        e.mem.set_u32(data + D_TYPE, asked);
         e.mem
             .set_u32(data + D_ENABLED, [1, 1, 1, 0, 0x100][d.next(5) as usize]);
         let group = block(e, 0x40);
@@ -959,7 +935,8 @@ fn region(e: &mut Engine, d: &mut Draw, data_type: u32) -> u32 {
         e.mem.set_u32(data + D_GROUP, group);
         data
     };
-    e.mem.set_u32(list + 4, data);
+    e.mem.set_u32(list, data);
+    e.mem.set_u32(list + 4, 0);
     e.mem.set_u32(r + REGION_DATA_LIST, list);
     let n = d.next(5);
     let mut head = 0;
@@ -991,6 +968,11 @@ fn region_world(e: &mut Engine, seed: u32, data_type: u32) -> Vec<u32> {
     region_stand_ins(e);
     let mut d = Draw(seed.wrapping_mul(0x9e37_79b9) ^ 0x0054_fd70);
     let c = cell(e, &mut d);
+    const REGION_LIST: u32 = 4;
+    const PRESENCE: u32 = 8;
+    let extras = c + CELL_LIST;
+    e.mem.set_u32(extras + LIST_ENTRY, 0);
+    e.mem.set_u8(extras + PRESENCE, 0);
     e.mem.set_u8(
         c + CELL_FLAGS,
         [0x6a, 0x10, 0, 0x6a, 0x10, 0, 0x6a, 1][d.next(8) as usize],
@@ -1014,7 +996,13 @@ fn region_world(e: &mut Engine, seed: u32, data_type: u32) -> Vec<u32> {
         }
         list
     };
-    e.mem.set_u32(c + A_REGIONS, regions);
+    if regions != 0 {
+        let entry = extra_data(e, 0, REGION_LIST, 0);
+        const PAYLOAD: u32 = 0xc;
+        e.mem.set_u32(entry + PAYLOAD, regions);
+        e.mem.set_u32(extras + LIST_ENTRY, entry);
+        e.mem.set_u8(extras + PRESENCE, 1 << REGION_LIST);
+    }
     let handler = block(e, 0x20);
     let groups = block(e, 0x20);
     let vt = vtable(e, &[8, 0x18]);
@@ -1035,6 +1023,30 @@ fn region_world(e: &mut Engine, seed: u32, data_type: u32) -> Vec<u32> {
         e.mem.set_u32(q + Q_LINKED, linked);
         q
     };
+    let mut node = if regions == 0 { 0 } else { regions + 4 };
+    while node != 0 && e.mem.u32(node) != 0 {
+        let region = e.mem.u32(node);
+        let list = e.mem.u32(region + REGION_DATA_LIST);
+        let data = e.mem.u32(list);
+        if data != 0 {
+            let group = e.mem.u32(data + D_GROUP);
+            let tested = e.mem.u32(group + G_TESTED);
+            let matches = e.mem.u8(tested + T_ANSWER) != 0 && query != 0;
+            e.mem.set_u32(tested + 4, 0);
+            e.mem.set_u32(tested + 8, 0);
+            if matches && data_type == 2 {
+                e.mem.set_u32(tested + 4, query);
+            } else if matches && data_type == 6 {
+                let item = block(e, 0x40);
+                let vt = vtable(e, &[4, 0xc]);
+                e.mem.set_u32(item, vt);
+                e.mem.set_u32(item + Q_MAIN, e.mem.u32(query + Q_MAIN));
+                e.mem.set_u32(item + Q_LINKED, e.mem.u32(query + Q_LINKED));
+                e.mem.set_u32(tested + 4, item);
+            }
+        }
+        node = e.mem.u32(node + 4);
+    }
     vec![c, 0x7a00_0000 + seed, data_type, query]
 }
 
@@ -1052,6 +1064,11 @@ fn scale_based_on_location() {
     .family(&pathing::PATHING)
     .family(&dispatch::DISPATCH)
     .family(&draw_f::DRAW_F)
+    .family(&forms::FORMS)
+    .goes_by_address(&[0x0074_0940])
+    .goes_by_address(&[0x005b_b4d0])
+    .goes_by_address(&[0x0040_1000, 0x0041_bbd0, 0x0041_bce0])
+    .goes_by_address(&[0x0040_3d30])
     .inputs(&[Input::Of(SEEDS), Input::Of(DATA_TYPES)])
     .max_cases(SEEDS.len() * DATA_TYPES.len())
     .setup(|e, case| region_world(e, case.word(0), case.word(1)))
@@ -1198,6 +1215,8 @@ fn set_lowest_process_to_middle_low() {
     .extra_list_case()
     .family(&game_update::GAME_UPDATE)
     .goes_by_address(MIDDLE_LOW_BY_ADDRESS)
+    .goes_by_address(&[0x0040_f410])
+    .goes_by_address(&[0x0096_04f0])
     .inputs(&[Input::Of(SEEDS), Input::Of(BYTES)])
     .max_cases(SEEDS.len() * BYTES.len())
     .setup(|e, case| vec![middle_low_world(e, case.word(0)), case.word(1)])

@@ -22,9 +22,9 @@ pub fn creature_constructor(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(base + 0xa8, 0x0108_6f9c);
     e.call(0x004f_15a0, &args![this, 0x3cu32]);
     e.mem.set_u8(base + 0x1b4, 0);
-    let first = e.global::<f32>(0x0101_2054);
+    let first = engine_core::x87::x87_quiet(e.global::<f32>(0x0101_2054));
     e.mem.set_f32(base + 0x1b8, first);
-    let second = e.global::<f32>(0x0101_2054);
+    let second = engine_core::x87::x87_quiet(e.global::<f32>(0x0101_2054));
     e.mem.set_f32(base + 0x1bc, second);
     e.mem.set_u32(base + 0x140, 0);
     e.mem.set_u32(base + 0x13c, 0);
@@ -150,7 +150,7 @@ pub fn fn_008d44b0(e: &mut Engine, this: Ptr) -> u8 {
 /// [`fn_008d45f0`], then with flag bit 0 the memory is freed. Returns
 /// `this`.
 pub fn fn_008d44d0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_008d45f0(e, this);
+    e.call(0x008d_45f0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -168,7 +168,7 @@ pub fn fn_008d45f0(e: &mut Engine, this: Ptr) {
         e.mem.set_u32(this.addr() + offset, vtable);
     }
     if !e.call(DESTRUCTOR_TEST_004077C0, &args![this]).bool() {
-        fn_008d47d0(e, this, 0, 0);
+        e.call(0x008d_47d0, &engine_core::args![this, 0u32, 0u8]);
     }
     e.call(ACTOR_DESTRUCTOR, &args![this]);
 }
@@ -679,6 +679,7 @@ mod creature_tests {
             calls(&mut e),
             vec![
                 (DESTRUCTOR_TEST_004077C0, vec![this]),
+                (0x008d_47d0, vec![this, 0, 0]),
                 (REFR_SET_3D, vec![this, 0, 0]),
                 (ACTOR_DESTRUCTOR, vec![this]),
             ]

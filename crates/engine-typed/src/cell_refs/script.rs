@@ -63,12 +63,7 @@ const RTTI_SCRIPTABLE_FORM: u32 = 0x0118_3254;
 /// script)`), the script's event list made (`thiscall(script)`, the xNVSE port's
 /// `CREATE_EVENT_LIST`) and set into the list (`thiscall(list, event list)`).
 const EXTRA_LIST_SET_SCRIPT: u32 = 0x0041_9ed0;
-const SCRIPT_CREATE_EVENT_LIST: u32 = 0x005a_bf60;
 const EXTRA_LIST_SET_EVENT_LIST: u32 = 0x0041_9f80;
-/// The reference's inventory changes (`cdecl(reference)`, made when there are none) and their
-/// scripts' set-up (`thiscall(changes)`).
-const INVENTORY_CHANGES: u32 = 0x004b_f220;
-const INVENTORY_CHANGES_INIT_SCRIPTS: u32 = 0x004d_1960;
 /// The base form types with a container: `TESObjectCONT` (its component at +0x30) and the actor
 /// bases `TESNPC` and `TESCreature` (+0x64).
 const FORM_TYPE_CONTAINER: u8 = 0x1b;
@@ -136,12 +131,28 @@ fn set_up(e: &mut Engine, reference: u32, list: u32) {
     let script = typed_call!(FAMILY, 0x0048_26d0, form_script(e, form));
     if script != 0 {
         e.call(EXTRA_LIST_SET_SCRIPT, &args![list, script]);
-        let events = e.call(SCRIPT_CREATE_EVENT_LIST, &args![script]).u32();
+        let events = typed_call!(
+            crate::scripts::FAMILY,
+            0x005a_bf60,
+            crate::scripts::tesscript::fn_005abf60(e, crate::word_as(script))
+        )
+        .addr();
         e.call(EXTRA_LIST_SET_EVENT_LIST, &args![list, events]);
     }
     if typed_call!(FAMILY, 0x0055_d310, has_container(e, reference)) != 0 {
-        let changes = e.call(INVENTORY_CHANGES, &args![reference]).u32();
-        e.call(INVENTORY_CHANGES_INIT_SCRIPTS, &args![changes]);
+        let changes = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_f220,
+            crate::forms::component_queries::inventory_changes_get_inventory_changes(
+                e,
+                crate::word_as(reference)
+            )
+        );
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004d_1960,
+            crate::forms::inventory_stacks::collect_scripted_stacks(e, crate::word_as(changes))
+        );
     }
 }
 
@@ -172,7 +183,7 @@ pub fn has_container(e: &mut Engine, this: u32) -> u32 {
         return 0;
     }
     let base = base_form(e, this);
-    let kind = e.mem.u8(base.wrapping_add(4));
+    let kind = super::scene::form_type(e, base);
     let offset = match kind {
         FORM_TYPE_CONTAINER => CONTAINER_OF_CONTAINER,
         FORM_TYPE_NPC | FORM_TYPE_CREATURE => CONTAINER_OF_ACTOR_BASE,

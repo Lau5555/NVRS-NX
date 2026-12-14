@@ -1,12 +1,14 @@
 //! The frame's script pass and the walks that reach every running object script: see the family's
 //! documentation ([`super`]) for what is done in place and what stays by address.
 
+use super::tes_helpers::{current_interior, setting_word};
 use super::{
     form_type, node_is_end, node_item, node_next, ref_3d, CELL_LOADED_DATA, CELL_REFERENCES,
     FAMILY, REFERENCE_EXTRA_LIST,
 };
 use crate::{ai_queries, cell_refs, dispatch, extra_data, process, scripts};
 use engine_core::ptr::Ptr;
+use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
 
 /// The three flag bytes the frame's pass clears first, and the `TES` object it runs the pass on.
@@ -26,11 +28,8 @@ const SCRIPT_RUN: u32 = 0x005a_c1e0;
 /// The loaded data's reference list (+0x4c) and child-activate list (+0x54).
 const LOADED_REFERENCES: u32 = 0x4c;
 const LOADED_CHILD_ACTIVATES: u32 = 0x54;
-/// `Interface::IsInMenuMode`, the list's pop of its head (`thiscall(list)`) and removal of the item
-/// after a node (`thiscall(node, &item)`).
+/// `Interface::IsInMenuMode`.
 const INTERFACE_IS_IN_MENU_MODE: u32 = 0x0070_2360;
-const LIST_POP_FRONT: u32 = 0x0063_f7b0;
-const LIST_REMOVE_AFTER: u32 = 0x0090_5330;
 /// A form's flags (+8): deleted (0x20, `00440d80`) and 0x800 (`00440da0`); a reference's base form
 /// (+0x20, `007af430`); an inventory entry's form (+8, `0044ddc0`); a process's level (+0x28,
 /// `0045cd60`).
@@ -55,8 +54,6 @@ const SLOT_MARK_CHANGED: u32 = 0x4c;
 /// What the locals' changed mark and the activating changed mark are told.
 const LOCALS_CHANGED_FLAG: u32 = 0x8000_0000;
 const ACTIVATING_CHANGED_FLAG: u32 = 0x0400_0000;
-/// The inventory changes (`cdecl(reference)`, made when there are none: by address).
-const INVENTORY_CHANGES: u32 = 0x004b_f220;
 /// The frame timer whose float at +0xc is the frame time (`0084d030`, the scripts family's).
 const FRAME_TIMER: u32 = 0x011f_6394;
 /// `TESObjectREFR::Activate` (`thiscall(reference, activator, item, count, flag)`).
@@ -72,11 +69,6 @@ const SCOPE_END: u32 = 0x0040_4ee0;
 const CONTEXT_SCRIPT: u32 = 0x15;
 const INVENTORY_SOURCE: u32 = 0x0102_0778;
 const LINE_RUN_SCRIPTS: u32 = 0x264b;
-const REFERENCE_SET_PARENT_CELL: u32 = 0x0087_ce80;
-const REFERENCE_STORE_OWNER_WORD: u32 = 0x0049_eea0;
-const REFERENCE_SET_EXTRA: u32 = 0x0056_8bb0;
-const REFERENCE_SET_OBJECT_REFERENCE: u32 = 0x0057_5690;
-const SCRIPT_OBJECT_TEST: u32 = 0x0040_13e0;
 /// The inventory's dirty count byte (+0x10) and the script form type.
 const INVENTORY_COUNT_DIRTY: u32 = 0x10;
 const FORM_TYPE_SCRIPT: u32 = 0x11;
@@ -85,7 +77,7 @@ const PROCESS_ARRAY: u32 = 4;
 
 /// The pass's lock taken and given back (`0040fbf0`, `0040fba0`, the dispatch family's).
 #[inline]
-fn lock(e: &mut Engine, lock: u32) {
+pub(super) fn lock(e: &mut Engine, lock: u32) {
     typed_call!(
         dispatch::FAMILY,
         0x0040_fbf0,
@@ -94,7 +86,7 @@ fn lock(e: &mut Engine, lock: u32) {
 }
 
 #[inline]
-fn unlock(e: &mut Engine, lock: u32) {
+pub(super) fn unlock(e: &mut Engine, lock: u32) {
     typed_call!(
         dispatch::FAMILY,
         0x0040_fba0,
@@ -190,11 +182,23 @@ pub fn cell_run_scripts(e: &mut Engine, this: u32, all: u8, _unused: u32) -> u8 
                 previous = node;
                 node = node_next(e, node);
             } else if previous == 0 {
-                e.call(LIST_POP_FRONT, &args![node]);
+                typed_call!(
+                    crate::sky::FAMILY,
+                    0x0063_f7b0,
+                    crate::sky::runs::pop_first_node(e, crate::word_as(node))
+                );
             } else {
                 e.with_stack(4, |e, slot| {
                     e.mem.set_u32(slot.addr(), item);
-                    e.call(LIST_REMOVE_AFTER, &args![previous, slot]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0090_5330,
+                        crate::ai::combat_behavior::remove_list_item_by_pointer(
+                            e,
+                            crate::word_as(previous),
+                            crate::word_as(slot)
+                        )
+                    );
                 });
                 node = node_next(e, previous);
             }
@@ -233,7 +237,14 @@ pub fn reference_run_script(e: &mut Engine, this: u32) -> bool {
             cell_refs::script::has_container(e, this)
         ) != 0
     {
-        let changes = e.call(INVENTORY_CHANGES, &args![this]).u32();
+        let changes = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_f220,
+            crate::forms::component_queries::inventory_changes_get_inventory_changes(
+                e,
+                crate::word_as(this)
+            )
+        );
         if changes != 0 && typed_call!(FAMILY, 0x004d_2480, inventory_run_scripts(e, changes, this))
         {
             ran = true;
@@ -312,7 +323,15 @@ pub fn inventory_run_scripts(e: &mut Engine, this: u32, owner: u32) -> bool {
             ],
         );
         let scratch: u32 = e.global(SCRATCH_REFERENCE);
-        e.call(REFERENCE_SET_PARENT_CELL, &args![scratch, cell]);
+        typed_call!(
+            crate::task_queue::FAMILY,
+            0x0087_ce80,
+            crate::task_queue::interface::fn_0087ce80(
+                e,
+                crate::word_as(scratch),
+                crate::word_as(cell)
+            )
+        );
         let stored = typed_call!(
             dispatch::FAMILY,
             0x0043_6aa0,
@@ -320,7 +339,15 @@ pub fn inventory_run_scripts(e: &mut Engine, this: u32, owner: u32) -> bool {
         )
         .addr();
         let scratch: u32 = e.global(SCRATCH_REFERENCE);
-        e.call(REFERENCE_STORE_OWNER_WORD, &args![scratch, stored]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0049_eea0,
+            crate::cell_refs::reference_lifecycle::bgsautowater_initialize_offset(
+                e,
+                crate::word_as(scratch),
+                crate::word_as(stored)
+            )
+        );
         while node != 0 {
             let entry = node_item(e, node);
             if entry == 0 {
@@ -344,9 +371,21 @@ pub fn inventory_run_scripts(e: &mut Engine, this: u32, owner: u32) -> bool {
             node = node_next(e, node);
         }
         let scratch: u32 = e.global(SCRATCH_REFERENCE);
-        e.call(REFERENCE_SET_PARENT_CELL, &args![scratch, 0u32]);
+        typed_call!(
+            crate::task_queue::FAMILY,
+            0x0087_ce80,
+            crate::task_queue::interface::fn_0087ce80(e, crate::word_as(scratch), 0u32)
+        );
         let scratch: u32 = e.global(SCRATCH_REFERENCE);
-        e.call(REFERENCE_SET_OBJECT_REFERENCE, &args![scratch, 0u32]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_5690,
+            crate::cell_refs::operations::tes_object_refr_set_object_reference(
+                e,
+                crate::word_as(scratch),
+                0u32
+            )
+        );
         e.call(SCOPE_END, &args![guard]);
     });
     unlock(e, INVENTORY_LOCK);
@@ -370,15 +409,37 @@ fn run_entry_script(
         0x0041_8800,
         extra_data::access::script(e, extra)
     );
-    if script == 0 || e.call(SCRIPT_OBJECT_TEST, &args![script]).u8() == 0 {
+    if script == 0
+        || !typed_call!(
+            crate::dispatch::FAMILY,
+            0x0040_13e0,
+            crate::dispatch::form_words::flag_8(e, Ptr::new(script))
+        )
+    {
         return false;
     }
     if form_type(e, script) == FORM_TYPE_SCRIPT {
         let scratch: u32 = e.global(SCRATCH_REFERENCE);
-        e.call(REFERENCE_SET_EXTRA, &args![scratch, extra]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_8bb0,
+            crate::cell_refs::reference_streams::tes_object_refr_set_extra(
+                e,
+                crate::word_as(scratch),
+                crate::word_as(extra)
+            )
+        );
         let form = e.mem.u32(entry.wrapping_add(ENTRY_FORM));
         let scratch: u32 = e.global(SCRATCH_REFERENCE);
-        e.call(REFERENCE_SET_OBJECT_REFERENCE, &args![scratch, form]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_5690,
+            crate::cell_refs::operations::tes_object_refr_set_object_reference(
+                e,
+                crate::word_as(scratch),
+                crate::word_as(form)
+            )
+        );
         let locals = typed_call!(
             extra_data::FAMILY,
             0x0041_8830,
@@ -490,4 +551,85 @@ pub fn run_actor_scripts(e: &mut Engine, this: u32) {
         }
         index = index.wrapping_add(1);
     }
+}
+
+const PASS_RUNNING: u32 = 0x011c_3ed1;
+const PASS_LOCK: u32 = 0x011f_11a0;
+const DATA_HANDLER: u32 = 0x011c_3f2c;
+const QUESTS: u32 = 0x118;
+const RUNNING: u8 = 1;
+const PLAYER: u32 = 0x011d_ea3c;
+
+// Typed from 00455600
+pub fn quest_list(_e: &mut Engine, handler: u32) -> u32 {
+    handler.wrapping_add(QUESTS)
+}
+
+// Typed from 00455620
+pub fn quest_running(e: &mut Engine, quest: u32) -> bool {
+    let flags = typed_call!(
+        crate::multibound::FAMILY,
+        0x005a_8080,
+        crate::multibound::getters::address_3c(e, Ptr::new(quest))
+    );
+    e.mem.u8(flags) & RUNNING != 0
+}
+
+fn run_quests(e: &mut Engine) {
+    let handler = e.global::<u32>(DATA_HANDLER);
+    let mut node = typed_call!(FAMILY, 0x0045_5600, quest_list(e, handler));
+    while node != 0 {
+        let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
+        let quest = e.mem.u32(slot);
+        node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
+        if quest != 0 && typed_call!(FAMILY, 0x0045_5620, quest_running(e, quest)) {
+            typed_call!(FAMILY, 0x0060_d4d0, quest_run_script(e, quest));
+        }
+    }
+}
+
+fn run_loaded_scripts(e: &mut Engine, tes: u32) {
+    if current_interior(e, tes) != 0 {
+        let cell = current_interior(e, tes);
+        typed_call!(FAMILY, 0x0054_c740, cell_run_scripts(e, cell, 0, 0));
+        return;
+    }
+    let mut x = 0;
+    while x < setting_word(e, super::GRIDS_TO_LOAD) {
+        let mut y = 0;
+        while y < setting_word(e, super::GRIDS_TO_LOAD) {
+            let grid = e.mem.u32(tes.wrapping_add(super::TES_GRID));
+            let slot = super::grid_slot(e, grid, x, y);
+            let cell = e.mem.u32(slot);
+            if cell != 0
+                && typed_call!(FAMILY, 0x0045_0ff0, super::cells::cell_is_loaded(e, cell))
+                && typed_call!(FAMILY, 0x0054_c740, cell_run_scripts(e, cell, 0, 0)) != 0
+            {
+                return;
+            }
+            y += 1;
+        }
+        x += 1;
+    }
+}
+
+// Typed from 00455490
+pub fn run_scripts_pass(e: &mut Engine, tes: u32) {
+    if e.global::<u8>(PASS_RUNNING) != 0
+        || !(typed_call!(
+            crate::scripts::FAMILY,
+            0x005a_c740,
+            crate::scripts::tesscript::script_get_process_scripts(e)
+        ) != 0)
+    {
+        return;
+    }
+    e.set_global(PASS_RUNNING, 1u8);
+    lock(e, PASS_LOCK);
+    run_quests(e);
+    run_loaded_scripts(e, tes);
+    let player = e.global::<u32>(PLAYER);
+    typed_call!(FAMILY, 0x0056_5870, reference_run_script(e, player));
+    unlock(e, PASS_LOCK);
+    e.set_global(PASS_RUNNING, 0u8);
 }

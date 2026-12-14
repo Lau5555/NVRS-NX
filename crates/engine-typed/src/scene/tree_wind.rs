@@ -24,9 +24,6 @@ const TIMER: u32 = 0x011f_6394;
 const CANOPY_SHADOW_GRASS: u32 = 0x011d_5d4c;
 const SHADER_CANOPY_SHADOW_GRASS: u32 = 0x011a_dce0;
 const SHADER_CANOPY_SHADOW_SCALE: u32 = 0x011f_d890;
-/// `Sky`'s wind speed and its fog property.
-const SKY_WIND_SPEED: u32 = 0x0045_36e0;
-const SKY_FOG: u32 = 0x0045_0570;
 
 /// The time SpeedTree's clock is given, each wind matrix's phase, and the wind speed of the last
 /// update with the word whose bit 0 says it is set.
@@ -41,11 +38,9 @@ const WIND_MATRICES: u32 = 4;
 const LEAF_MATRIX: u32 = 2;
 /// The two table lookups the wind matrix's angles go through (`cdecl(angle)`, `ST0`).
 const SWAY_FIRST: u32 = 0x0063_c600;
-const SWAY_SECOND: u32 = 0x0057_e960;
 /// Gives the tree shaders a wind matrix (`cdecl(index, angle, angle)`) and the leaves' movement
 /// (`cdecl(rock amount, rustle amount, rock time, rustle time)`).
 const SET_WIND_MATRIX: u32 = 0x00bb_2fc0;
-const SET_LEAF_MOVEMENT: u32 = 0x00bb_1390;
 
 /// `fLeafRockAmountSwayInfluence`, `fLeafRustleAmountSwayInfluence`, `fLeafRockSpeedSwayInfluence` and
 /// `fLeafRustleSpeedSwayInfluence`.
@@ -180,7 +175,11 @@ fn update_from_sky(e: &mut Engine) {
         0.0
     } else {
         let sky = sky(e);
-        f32::from_bits(x87_store32(e.call(SKY_WIND_SPEED, &args![sky]).f64()))
+        f32::from_bits(x87_store32(f64::from(typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_36e0,
+            crate::cell_refs::tes::fn_004536e0(e, crate::word_as(sky))
+        ))))
     };
     let this = manager(e);
     e.set(this, BSTreeManager::fWindSpeed, speed);
@@ -189,11 +188,23 @@ fn update_from_sky(e: &mut Engine) {
         return;
     }
     let sky_now = sky(e);
-    if e.call(SKY_FOG, &args![sky_now]).u32() == 0 {
+    if typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_0570,
+        crate::cell_refs::methods::tes_query_offset(e, crate::word_as(sky_now))
+    )
+    .addr()
+        == 0
+    {
         return;
     }
     let sky_now = sky(e);
-    let fog = e.call(SKY_FOG, &args![sky_now]).ptr();
+    let fog = engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_0570,
+        crate::cell_refs::methods::tes_query_offset(e, crate::word_as(sky_now))
+    ))
+    .ptr();
     let fog_colour = typed_call!(FAMILY, 0x0089_1170, frame::member_at_20(e, fog));
     e.with_stack(0xc, |e, colour| {
         for word in [0, 4, 8] {
@@ -248,9 +259,16 @@ pub fn update_wind(e: &mut Engine, this: Ptr<BSTreeManager>) {
     let rock_time = scaled_time(e, ROCK_TIME_SCALE, rock_speed);
     let rustle = x87_store32(x87_mul(load(e, wind), x87_m32(rustle)));
     let rock = x87_store32(x87_mul(load(e, wind), x87_m32(rock)));
-    e.call(
-        SET_LEAF_MOVEMENT,
-        &args![rock, rustle, rock_time, rustle_time],
+    typed_call!(
+        crate::shader::FAMILY,
+        0x00bb_1390,
+        crate::shader::bs_shader::set_global_floats(
+            e,
+            crate::word_as(rock),
+            crate::word_as(rustle),
+            crate::word_as(rock_time),
+            crate::word_as(rustle_time)
+        )
     );
     let speed = x87_quiet_bits(e.mem.u32(wind));
     e.set_global(LAST_WIND_SPEED, speed);
@@ -269,13 +287,22 @@ fn matrix_angles(e: &mut Engine, wind: u32, matrix: u32) -> [u32; 2] {
         e.set_global(phase, rescaled);
     }
     let amplitude = x87_store32(x87_mul(load(e, wind), e.global(TWENTY)));
-    [(SWAY_FIRST, 0), (SWAY_SECOND, 4)].map(|(sway, frequency)| {
+    [0, 4].map(|frequency| {
         let product = x87_mul(
             x87_load32(amplitude),
             operand(e, FREQUENCIES + 8 * matrix + frequency),
         );
         let angle = x87_store32(x87_mul(product, operand(e, phase)));
-        x87_store32(e.call(sway, &args![angle]).f64())
+        if frequency == 0 {
+            x87_store32(e.call(SWAY_FIRST, &args![angle]).f64())
+        } else {
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0057_e960,
+                crate::forms::fallout_shared::table_value(e, f32::from_bits(angle))
+            )
+            .to_bits()
+        }
     })
 }
 

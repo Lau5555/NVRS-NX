@@ -42,16 +42,17 @@ const INTERIOR_PICTURE: u32 = 0x0054_f500;
 
 /// The control page: the stand-ins' answers, then their counts.
 const MAP: u32 = 0x0310_0000;
-const MAIN_PASS_ANSWER: u32 = MAP;
-const WATER_ANSWER: u32 = MAP + 4;
+const RENDERER: u32 = 0x011f_4748;
+const RENDER_PASS: u32 = 0x200;
+const TEXTURE_HOLDER: u32 = 0x011f_9508;
+const WATER_ROOT: u32 = 0x011c_7c28;
 const FIRST_ANSWER: u32 = MAP + 8;
 const SECOND_ANSWER: u32 = MAP + 0xc;
-const EFFECT_ANSWER: u32 = MAP + 0x10;
 const LAND_ANSWER: u32 = MAP + 0x14;
 const HEIGHTS_ELSEWHERE: u32 = MAP + 0x18;
 const LOWEST: u32 = MAP + 0x1c;
 const HIGHEST: u32 = MAP + 0x20;
-const NORTH_ANSWER: u32 = MAP + 0x24;
+const CELL_REFERENCES: u32 = 0xac;
 const RESTORE_ANSWER: u32 = MAP + 0x28;
 const NO_CAMERA: u32 = MAP + 0x2c;
 const NO_ACCUMULATOR: u32 = MAP + 0x30;
@@ -115,7 +116,8 @@ const DOUBLES: [(u32, f64); 8] = [
     (0x0101_2060, 0.0),
     (0x0101_2070, 1.0),
 ];
-const PAGES: [u32; 15] = [
+const PAGES: [u32; 16] = [
+    0x011c_7000,
     0x011f_4000,
     0x011f_9000,
     0x011a_9000,
@@ -134,38 +136,29 @@ const PAGES: [u32; 15] = [
 ];
 
 /// The callees that stand in.
-const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
-const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
-const CULLING_PROCESS_NEW: u32 = 0x004a_0eb0;
-const RENDER_TARGET_HOLDER: u32 = 0x004a_0e90;
-const TEXTURE_MANAGER: u32 = 0x004a_0ea0;
+const CULLING_BASE_NEW: u32 = 0x00a6_9400;
+
 const TEXTURE_MANAGER_CREATE: u32 = 0x00b6_e110;
 const TEXTURE_MANAGER_CREATE_SHARED: u32 = 0x00b6_d370;
 const TEXTURE_MANAGER_RETURN: u32 = 0x00b6_da10;
-const WATER_MAIN_PASS: u32 = 0x004e_9510;
-const WATER_NODE: u32 = 0x004e_7ff0;
 const SET_RENDER_TARGET: u32 = 0x00b6_b8d0;
 const SET_RENDER_TARGET_GROUP: u32 = 0x00b6_b7d0;
 const END_MAIN_PASS: u32 = 0x00b6_b790;
 const END_PASS: u32 = 0x00b6_b840;
 const ALLOCATE: u32 = 0x00aa_13e0;
 const ACCUMULATOR_NEW: u32 = 0x00b6_60d0;
-const ACCUMULATOR_SET_SCENE_NODE: u32 = 0x004a_1020;
-const ACCUMULATOR_SET_MODE: u32 = 0x004a_1040;
-const ACCUMULATOR_SET_FLAG: u32 = 0x008a_5cf0;
+
 const CULLING_BEGIN: u32 = 0x00c4_f270;
 const CULLING_END: u32 = 0x00c4_f2d0;
 const ACCUMULATE_SCENE: u32 = 0x00b6_bee0;
 const SCENE_DRAW: u32 = 0x00b6_c0d0;
-const IMAGE_SPACE_EFFECT: u32 = 0x004e_bbc0;
 const IMAGE_SPACE_RENDER: u32 = 0x00b8_c830;
 const MATRIX_FROM_EULER: u32 = 0x00a5_9540;
-const NODE_SET_ROTATE: u32 = 0x0043_fa80;
 const MATRIX_FROM_ANGLE: u32 = 0x004a_0c90;
-const CELL_LAND: u32 = 0x0054_6fb0;
 const LAND_MIN_MAX_HEIGHT: u32 = 0x0053_f440;
-const ADJUST_FOR_NORTH: u32 = 0x0055_5b10;
-const FIRST_REFERENCE_OF: u32 = 0x0054_cf20;
+/// The cell's extra list (+0x28, `004610d0`), which the north rotation's lookup asks first.
+const CELL_EXTRA_LIST: u32 = 0x0046_10d0;
+const CELL_EXTRA: u32 = 0x28;
 const CELL_TREE_WALK: u32 = 0x0055_70d0;
 const TREES_RESTORE_CAMERA: u32 = 0x0052_4c90;
 /// The other families' functions where the pictures run: `NiCamera`'s constructor (the culling
@@ -197,6 +190,7 @@ const GRASS_MULTIPLIERS: [u32; 4] = [0x3f40_0000, 0x4010_0000, 0xbe80_0000, 0x7f
 /// tests, which name the two families, and the constructors' and updates' in their own families'
 /// tests.
 const SCENE_AND_CULLING: &[u32] = &[
+    CULLING_BASE_NEW,
     0x0066_b0d0,
     0x004b_c320,
     0x0045_0f90,
@@ -342,6 +336,33 @@ struct Picture {
 }
 
 impl Picture {
+    fn needs_null_object(&self) -> bool {
+        let empty_picture = !self.textures[1] || self.interior && !(self.loaded && self.root);
+        self.no_camera || self.sky_node && !self.precipitation || empty_picture
+    }
+
+    // The two setters dereference the accumulator even after a failed allocation.
+    fn fails_to_draw(&self) -> bool {
+        self.no_accumulator && self.textures[0] && self.accumulator && !self.needs_null_object()
+    }
+    fn fails_exterior_draw(case: &engine_core::typed::diff::Case) -> bool {
+        let p = Self::draw(case.word(0));
+        !p.interior && p.fails_to_draw()
+    }
+    // A refused camera is the null object, and `0043fa80` copies the rotation into it at +0x34 with
+    // no check (`0043fa97 rep movs` to `[ecx+0x34]`); without a second texture the picture is the
+    // null object too, so the getters take a float of it for a texture when they empty its slots.
+    fn empties_the_rotated_null_object(&self) -> bool {
+        self.no_camera && !self.textures[1]
+    }
+    fn exterior_texture_stops(case: &engine_core::typed::diff::Case) -> bool {
+        let p = Self::draw(case.word(0));
+        !p.interior && (p.fails_to_draw() || p.empties_the_rotated_null_object())
+    }
+    fn interior_texture_stops(case: &engine_core::typed::diff::Case) -> bool {
+        let p = Self::draw(case.word(0));
+        p.interior && p.loaded && p.root && p.empties_the_rotated_null_object()
+    }
     fn draw(seed: u32) -> Picture {
         let mut d = Draw(seed.wrapping_mul(0x9e37_79b9) ^ 0x0e83);
         Picture {
@@ -452,17 +473,7 @@ fn stand_ins(e: &mut Engine, parents: bool) {
     for page in PAGES {
         e.map(page, 0x1000);
     }
-    // The reference counts' interlocked imports.
-    e.register(INTERLOCKED_INCREMENT, |e, a| {
-        let n = e.mem.u32(a[0]).wrapping_add(1);
-        e.mem.set_u32(a[0], n);
-        ret(n)
-    });
-    e.register(INTERLOCKED_DECREMENT, |e, a| {
-        let n = e.mem.u32(a[0]).wrapping_sub(1);
-        e.mem.set_u32(a[0], n);
-        ret(n)
-    });
+    super::locks::install(e);
     // Destroyed objects are logged in order.
     e.register(VT_FN + 4, |e, a| {
         let n = e.mem.u32(DESTROYED);
@@ -489,21 +500,9 @@ fn stand_ins(e: &mut Engine, parents: bool) {
     e.register(VT_FN + 0xa4, count::<UPDATED>);
     e.register(VT_FN + 0xdc, count::<ATTACHED>);
     e.register(VT_FN + 0xe8, count::<DETACHED>);
-    e.register(CULLING_PROCESS_NEW, |e, a| {
-        for at in (0..0xc8).step_by(4) {
-            e.mem.set_u32(a[0] + at, 0x5a5a_0000 + at);
-        }
-        // The accumulator's counted pointer, empty.
-        e.mem.set_u32(a[0] + 0xc4, 0);
-        ret(a[0])
-    });
-    e.register(RENDER_TARGET_HOLDER, |e, _| ret(e.mem.u32(MAP + 0x38)));
-    e.register(TEXTURE_MANAGER, |_, _| ret(0x0717_0000));
     e.register(TEXTURE_MANAGER_CREATE, answer::<FIRST_ANSWER>);
     e.register(TEXTURE_MANAGER_CREATE_SHARED, answer::<SECOND_ANSWER>);
     e.register(TEXTURE_MANAGER_RETURN, count::<RETURNED>);
-    e.register(WATER_MAIN_PASS, answer::<MAIN_PASS_ANSWER>);
-    e.register(WATER_NODE, answer::<WATER_ANSWER>);
     e.register(SET_RENDER_TARGET, count::<MAIN_TARGET>);
     e.register(SET_RENDER_TARGET_GROUP, count::<OTHER_TARGET>);
     e.register(END_MAIN_PASS, nothing);
@@ -524,25 +523,6 @@ fn stand_ins(e: &mut Engine, parents: bool) {
         }
         ret(a[0])
     });
-    // The accumulator's scene node and mode, kept in it when there is one.
-    e.register(ACCUMULATOR_SET_SCENE_NODE, |e, a| {
-        if a[0] != 0 {
-            e.mem.set_u32(a[0] + 0x50, a[1]);
-        }
-        Ret::default()
-    });
-    e.register(ACCUMULATOR_SET_MODE, |e, a| {
-        if a[0] != 0 {
-            e.mem.set_u32(a[0] + 0x54, a[1]);
-        }
-        count::<MODE_SET>(e, a)
-    });
-    e.register(ACCUMULATOR_SET_FLAG, |e, a| {
-        if a[0] != 0 {
-            e.mem.set_u32(a[0] + 0x58, a[1]);
-        }
-        Ret::default()
-    });
     e.register(CULLING_BEGIN, |e, a| {
         e.mem.set_u32(a[0] + 0x10, a[1]);
         Ret::default()
@@ -552,8 +532,12 @@ fn stand_ins(e: &mut Engine, parents: bool) {
         Ret::default()
     });
     e.register(ACCUMULATE_SCENE, count::<ACCUMULATED>);
-    e.register(SCENE_DRAW, count::<DRAWN>);
-    e.register(IMAGE_SPACE_EFFECT, answer::<EFFECT_ANSWER>);
+    e.register(SCENE_DRAW, |e, a| {
+        const MODE: u32 = 0x19c;
+        assert_eq!(e.mem.u32(a[1] + MODE), 9);
+        count::<MODE_SET>(e, a);
+        count::<DRAWN>(e, a)
+    });
     e.register(IMAGE_SPACE_RENDER, count::<EFFECT_RENDERED>);
     // The rotation from Euler angles: the angles kept, and a matrix of short floats, so the north
     // rotation's product (the dispatch family's, which sums at 53 bits on either thread) is exact.
@@ -564,21 +548,10 @@ fn stand_ins(e: &mut Engine, parents: bool) {
         matrix(e, a[0], EULER_MATRIX);
         Ret::default()
     });
-    // The camera's rotation kept in the camera (+0x34).
-    e.register(NODE_SET_ROTATE, |e, a| {
-        if a[0] != 0 {
-            for i in 0..9 {
-                let word = e.mem.u32(a[1] + 4 * i);
-                e.mem.set_u32(a[0] + 0x34 + 4 * i, word);
-            }
-        }
-        Ret::default()
-    });
     e.register(MATRIX_FROM_ANGLE, |e, a| {
         matrix(e, a[0], NORTH_MATRIX);
         count::<TURNED_NORTH>(e, a)
     });
-    e.register(CELL_LAND, answer::<LAND_ANSWER>);
     // The land's two points, into the out argument or into a buffer of its own: the address of the
     // two floats answered.
     e.register(LAND_MIN_MAX_HEIGHT, |e, a| {
@@ -592,17 +565,24 @@ fn stand_ins(e: &mut Engine, parents: bool) {
         e.mem.set_u32(at + 4, highest);
         ret(at)
     });
-    // The position turned: x and y swapped, z kept.
-    e.register(ADJUST_FOR_NORTH, |e, a| {
-        let (x, y) = (e.mem.u32(a[1]), e.mem.u32(a[1] + 4));
-        e.mem.set_u32(a[2], y);
-        e.mem.set_u32(a[2] + 4, x);
-        count::<ADJUSTED>(e, a)
+    // `AdjustCoordForNorthRotation` (`00555b10`) runs: the cell's extra list holds no rotation, so
+    // the position is copied.
+    e.register(CELL_EXTRA_LIST, |e, a| {
+        count::<ADJUSTED>(e, a);
+        ret(a[0] + CELL_EXTRA)
     });
-    e.register(FIRST_REFERENCE_OF, answer::<NORTH_ANSWER>);
     e.register(CELL_TREE_WALK, count::<TREE_WALK>);
     e.register(TREES_RESTORE_CAMERA, answer::<RESTORE_ANSWER>);
     if parents {
+        e.register(CULLING_BASE_NEW, |e, a| {
+            for at in (0..0xc8).step_by(4) {
+                e.mem.set_u32(a[0] + at, 0x5a5a_0000 + at);
+            }
+            // The accumulator's counted pointer, empty.
+            e.mem.set_u32(a[0] + 0xc4, 0);
+            ret(a[0])
+        });
+
         e.register(CAMERA_NEW, |e, a| {
             e.mem.set_u32(CAMERA_MADE, a[0]);
             construct(e, a)
@@ -680,16 +660,28 @@ fn picture_world(e: &mut Engine, p: Picture, parents: bool) -> [u32; 2] {
     {
         e.mem.set_u32(holder + HOLDER_COLOR + 4 * i as u32, *w);
     }
-    e.mem.set_u32(MAP + 0x38, holder);
+    e.mem.set_u32(TEXTURE_HOLDER, holder);
 
     let scene_root = object(e, vtable, 1);
     e.mem
         .set_u8(scene_root + SCENE_NODE_FLAG, p.scene_node_flag);
     e.mem.set_u32(SHADOW_SCENE_NODES, scene_root);
-    e.mem.set_u32(IMAGE_SPACE_MANAGER, 0x0718_0000);
+    const EFFECT_KIND: u32 = 0xe;
+    const MANAGER: u32 = 0x0718_0000;
+    const EFFECTS: u32 = MANAGER + 0x100;
+    const EFFECT: u32 = 0x0719_0000;
+    e.map(MANAGER, 0x1000);
+    e.mem.set_u32(MANAGER + 8, EFFECTS);
+    e.mem.set_u32(EFFECTS + 4 * EFFECT_KIND, EFFECT);
+    e.mem.set_u32(IMAGE_SPACE_MANAGER, MANAGER);
     let accumulator = if p.accumulator {
         object(e, vtable, 1)
     } else {
+        // With no accumulator the emotion byte's setter (`008a5cf0`, run as itself) writes to the
+        // null page, as the exe does; a refused node stops first, at its vtable read on page 0.
+        if !p.no_node {
+            e.map(0, 0x1000);
+        }
         0
     };
     e.mem.set_u32(SHADER_ACCUMULATOR, accumulator);
@@ -703,7 +695,7 @@ fn picture_world(e: &mut Engine, p: Picture, parents: bool) -> [u32; 2] {
         }
     };
     let water = node(e, p.water, 1);
-    e.mem.set_u32(WATER_ANSWER, water);
+    e.mem.set_u32(WATER_ROOT, water);
     let grass = node(e, p.grass, 0);
     e.mem.set_u32(GRASS_NODE, grass);
     let precipitation = node(e, p.precipitation, 1);
@@ -728,8 +720,11 @@ fn picture_world(e: &mut Engine, p: Picture, parents: bool) -> [u32; 2] {
     });
     e.mem.set_u32(FIRST_ANSWER, first);
     e.mem.set_u32(SECOND_ANSWER, second);
-    e.mem.set_u32(MAIN_PASS_ANSWER, p.main_pass);
-    e.mem.set_u32(EFFECT_ANSWER, 0x0719_0000);
+    let renderer = e.mem.alloc(RENDER_PASS + 4);
+    e.mem.set_u32(RENDERER, renderer);
+    e.mem
+        .set_u32(renderer + RENDER_PASS, u32::from(p.main_pass & 0xff == 0));
+
     e.mem.set_u32(LAND_ANSWER, 0x071a_0000);
     e.mem.set_u32(HEIGHTS_ELSEWHERE, u32::from(p.elsewhere));
     let (lowest, highest) = HEIGHTS[p.heights];
@@ -740,10 +735,11 @@ fn picture_world(e: &mut Engine, p: Picture, parents: bool) -> [u32; 2] {
         0
     } else {
         let r = junk(e, 0x40);
+        e.mem.set_u32(r + 0x20, e.mem.u32(NORTH_FORM));
+        e.mem.set_u32(r + 8, 0);
         e.mem.set_u32(r + 0x24 + 8, NORTH_ANGLES[p.north - 1]);
         r
     };
-    e.mem.set_u32(NORTH_ANSWER, north);
     // The camera the trees' update gets back: its world rotation and translate distinct floats.
     let restore = object(e, vtable, 1);
     for (word, at) in (0u16..).zip((CAMERA_WORLD..CAMERA_WORLD_END).step_by(4)) {
@@ -758,14 +754,36 @@ fn picture_world(e: &mut Engine, p: Picture, parents: bool) -> [u32; 2] {
     // first word the shared vtable: the refused camera's members and its update's downward pass, the
     // null precipitation node culled when the sky has a node, and the texture slots of an empty
     // picture (no second texture, or an interior without a 3D) emptied by the getters.
-    let empty_picture = !p.textures[1] || (p.interior && !(p.loaded && p.root));
-    if p.no_camera || (p.sky_node && !p.precipitation) || empty_picture {
+    if p.needs_null_object() {
         e.map(0, 0x1000);
         e.mem.set_u32(0, vtable);
     }
 
     let cell = junk(e, 0xe0);
+    const CELL_LOCK: u32 = 0x80;
+    e.mem.set_u32(cell + CELL_LOCK, 0);
+    e.mem.set_u32(cell + CELL_LOCK + 4, 0);
+    e.mem.set_u32(cell + CELL_REFERENCES, north);
+    e.mem.set_u32(cell + CELL_REFERENCES + 4, 0);
     e.mem.set_u8(cell + 0x24, 0x6a | u8::from(p.interior));
+    // The extra list's presence bits, all clear: no extra data, so no lookup takes its lock.
+    const EXTRA_PRESENT: u32 = 8;
+    const EXTRA_PRESENT_LEN: u32 = 0x15;
+    for at in 0..EXTRA_PRESENT_LEN {
+        e.mem.set_u8(cell + CELL_EXTRA + EXTRA_PRESENT + at, 0);
+    }
+    // An exterior cell's land, which `00546fb0` reads at +0x4c; without one the cell is persistent
+    // (form flag 0x400), so `00546fb0` answers none instead of building a land.
+    if !p.interior {
+        const CELL_FORM_FLAGS: u32 = 8;
+        const FORM_PERSISTENT: u32 = 0x400;
+        const CELL_LAND_AT: u32 = 0x4c;
+        let land = e.mem.u32(LAND_ANSWER);
+        let flags = e.mem.u32(cell + CELL_FORM_FLAGS) & !FORM_PERSISTENT;
+        let persistent = if land == 0 { FORM_PERSISTENT } else { 0 };
+        e.mem.set_u32(cell + CELL_FORM_FLAGS, flags | persistent);
+        e.mem.set_u32(cell + CELL_LAND_AT, land);
+    }
     let data = junk(e, 0x10);
     e.mem.set_u32(data, p.grid[0]);
     e.mem.set_u32(data + 4, p.grid[1]);
@@ -838,6 +856,7 @@ impl PictureCase for Diff {
     fn whole_picture_case(self) -> Diff {
         self.picture_families()
             .goes_by_address(SCENE_AND_CULLING)
+            .goes_by_address(&[0x004e_20b0, CELL_EXTRA_LIST])
             .max_cases(SEEDS.len())
     }
 }
@@ -850,7 +869,9 @@ fn exterior_local_map_texture() {
         local_map::exterior_local_map_texture(u32, u32)
     ))
     .whole_picture_case()
+    .goes_by_address(&[0x0052_4c90])
     .inputs(&[Input::Of(SEEDS)])
+    .expect_stops(Picture::exterior_texture_stops)
     .setup(|e, case| picture_world(e, Picture::draw(case.word(0)), true).to_vec())
     .run()
     .assert_same();
@@ -865,6 +886,7 @@ fn interior_local_map_texture() {
     ))
     .whole_picture_case()
     .inputs(&[Input::Of(SEEDS)])
+    .expect_stops(Picture::interior_texture_stops)
     .setup(|e, case| {
         let p = Picture::draw(case.word(0));
         let [cell, out] = picture_world(e, p, true);
@@ -882,7 +904,9 @@ fn take_exterior_local_map_picture() {
         local_map::take_exterior_local_map_picture(u32, u32)
     ))
     .whole_picture_case()
+    .goes_by_address(&[0x0052_4c90])
     .inputs(&[Input::Of(SEEDS)])
+    .expect_stops(Picture::fails_exterior_draw)
     .setup(|e, case| picture_world(e, Picture::draw(case.word(0)), true).to_vec())
     .run()
     .assert_same();
@@ -922,6 +946,7 @@ fn take_local_map_picture() {
     .ignore_calls(&[0x0040_8d60])
     .max_cases(SEEDS.len())
     .inputs(&[Input::Of(SEEDS)])
+    .expect_stops(|case| Picture::draw(case.word(0)).fails_to_draw())
     .setup(|e, case| {
         let [cell, out] = picture_world(e, Picture::draw(case.word(0)), false);
         vec![cell, 0x0713_5790 + case.word(0), out]
@@ -959,6 +984,14 @@ fn the_picture_seeds_reach_every_branch() {
     for &seed in SEEDS {
         let p = Picture::draw(seed);
         for (i, addr) in [EXTERIOR_TEXTURE, INTERIOR_TEXTURE].into_iter().enumerate() {
+            let takes = (i == 1) == p.interior && (i == 0 || p.loaded && p.root);
+            if takes && p.fails_to_draw() {
+                no_accumulator += 1;
+                continue;
+            }
+            if takes && p.empties_the_rotated_null_object() {
+                continue;
+            }
             let (counts, gone) = reached(addr, seed);
             for (sum, n) in steps.iter_mut().zip(counts) {
                 *sum += n;
@@ -966,8 +999,7 @@ fn the_picture_seeds_reach_every_branch() {
             destroyed += gone;
             let taken = counts[DETACHED as usize] != 0;
             assert_eq!(
-                taken,
-                (i == 1) == p.interior && (i == 0 || (p.loaded && p.root)),
+                taken, takes,
                 "seed {seed}: the picture of {addr:08x} taken or not as the cell says"
             );
             if !taken {
@@ -982,7 +1014,6 @@ fn the_picture_seeds_reach_every_branch() {
                 child_drawn += u32::from(counts[ACCUMULATED as usize] == 2);
                 main += u32::from(counts[MAIN_TARGET as usize] == 2);
                 other += u32::from(counts[OTHER_TARGET as usize] == 2);
-                no_accumulator += u32::from(p.no_accumulator);
             } else {
                 undrawn += 1;
             }
@@ -1075,6 +1106,7 @@ fn a_refused_node_stops_at_the_null_node() {
         vec![cell, p.grid[0], p.grid[1], out]
     })
     .expect_stops(|_| true)
+    .goes_by_address(&[CELL_EXTRA_LIST])
     .run()
     .assert_same();
 }
@@ -1118,6 +1150,7 @@ fn far_plane_rounds_by_thread() {
             local_map::take_exterior_local_map_picture(u32, u32)
         ))
         .whole_picture_case()
+        .goes_by_address(&[0x0052_4c90])
         .control_words(&[control])
         .inputs(&[Input::Of(&[0])])
         .setup(move |e, _| picture_world(e, exterior, true).to_vec())

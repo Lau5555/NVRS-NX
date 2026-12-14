@@ -103,21 +103,15 @@ const ENTERED_TEXT: u32 = 0x011d_aed8;
 const SURGERY_STATIC_POINTERS: [u32; 3] = [0x011d_adb4, 0x011d_ade8, 0x011d_ae5c];
 
 /// A healing option's inventory item delete (`004459e0`, thiscall with a flag).
-const ITEM_DELETE: u32 = 0x0044_59e0;
 /// The 8-byte list's destructor and clear (thiscall; its constructor is [`empty_list`]).
 const LIST_DESTRUCT: u32 = 0x0046_ffb0;
 /// The text edit menu's editor destructor, and `BSString`'s set (string, text, length).
-const TEXT_EDITOR_DESTRUCT: u32 = 0x0071_6a10;
-const STRING_SET: u32 = 0x0040_37f0;
 /// The smart pointer's assignment (`NiPointer::operator=`: the old object released, the new one
 /// held) and destructor (the dispatch family's `0045cec0`), and the default constructor the array
 /// constructor is given.
 const POINTER_ASSIGN: u32 = 0x0066_b0d0;
 const POINTER_DESTRUCT: u32 = 0x0045_cec0;
 const POINTER_CONSTRUCT_DEFAULT: u32 = 0x0066_94e0;
-/// The VATS menu's command and destructor.
-const VATS_COMMAND_CONSTRUCT: u32 = 0x009c_a4a0;
-const VATS_MENU_DESTRUCT: u32 = 0x007e_9130;
 
 /// `Tile::GetMenu` (Xbox PDB).
 const TILE_GET_MENU: u32 = 0x00a0_3c90;
@@ -129,14 +123,11 @@ const CONTAINER_MENU_TYPE: u32 = 0x0119_f758;
 const BOOK_MENU_TYPE: u32 = 0x0119_f400;
 const BOUND_OBJECT_TYPE: u32 = 0x0118_3108;
 const BOOK_TYPE: u32 = 0x0118_a650;
-/// The flag `ReloadMenu` reads first (`004a4040`: the object at `011daac0` asked through `004a4080`).
-const RELOAD_FLAG: u32 = 0x004a_4040;
 /// `InterfaceManager::NewTimer` (cdecl: menu, float).
 const NEW_TIMER: u32 = 0x0071_64c0;
 /// The menus' creators `ReloadMenu` calls that no family types.
 const HUD_MAIN_MENU_CREATE: u32 = 0x0076_bfe0;
 const START_MENU_CREATE: u32 = 0x007c_b7d0;
-const LOADING_MENU_CREATE: u32 = 0x0078_8cc0;
 const LEVEL_UP_MENU_CREATE: u32 = 0x0078_4c80;
 const CONTAINER_MENU_CREATE: u32 = 0x0075_b310;
 const BOOK_MENU_CREATE: u32 = 0x0073_ad50;
@@ -494,7 +485,15 @@ pub fn fn_0071f4a0(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn fn_0071f4e0(e: &mut Engine, this: Ptr) {
     let item = e.mem.u32(this.addr().wrapping_add(8));
     if item != 0 {
-        e.call(ITEM_DELETE, &args![item, 1u32]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0044_59e0,
+            crate::cell_refs::destroy::modelloader_scalar_deleting_destructor_12(
+                e,
+                crate::word_as(item),
+                1u32
+            )
+        );
     }
 }
 
@@ -738,7 +737,16 @@ pub fn fn_0071fa80(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(base, TEXT_EDIT_MENU_VTABLE);
     text_editor(e, base.wrapping_add(0x34));
     zero_words(e, base.wrapping_add(0x28), 0xc);
-    e.call(STRING_SET, &args![ENTERED_TEXT, 0u32, 0u32]);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37f0,
+        crate::magic::effect_processing::bs_string_set(
+            e,
+            crate::word_as(ENTERED_TEXT),
+            crate::word_as(0u32),
+            crate::word_as(0u32)
+        )
+    );
     e.mem.set_u32(base.wrapping_add(0x58), 0);
     this
 }
@@ -761,7 +769,14 @@ pub fn fn_0071fb30(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// The `TextEditMenu` destructor: the vtable, the editor (+0x34), the `Menu` base.
 pub fn fn_0071fb60(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), TEXT_EDIT_MENU_VTABLE);
-    e.call(TEXT_EDITOR_DESTRUCT, &args![this.addr().wrapping_add(0x34)]);
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0071_6a10,
+        crate::interface::lifecycle::interfacemanager_destruct(
+            e,
+            crate::word_as(this.addr().wrapping_add(0x34))
+        )
+    );
     e.call(MENU_DESTRUCT, &args![this]);
 }
 
@@ -888,7 +903,11 @@ pub fn fn_00720040(e: &mut Engine, this: Ptr) -> Ptr {
         0x0072_3750,
         fn_00723750(e, Ptr::new(base.wrapping_add(0xb0)))
     );
-    e.call(VATS_COMMAND_CONSTRUCT, &args![base.wrapping_add(0x11c)]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x009c_a4a0,
+        crate::ai::run_009ca4a0::construct(e, crate::word_as(base.wrapping_add(0x11c)))
+    );
     zero_words(e, base.wrapping_add(0x28), 0x80);
     e.mem.set_u8(base.wrapping_add(0xf8), 0);
     e.mem.set_u8(base.wrapping_add(0x104), 0);
@@ -905,7 +924,11 @@ pub fn vats_menu_get_class(_e: &mut Engine, _this: Ptr) -> u32 {
 // Typed from 00720110
 /// `VATSMenu`'s deleting destructor: its destructor (`007e9130`), then `this` freed for bit 0.
 pub fn vats_menu_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(VATS_MENU_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::interface::FAMILY,
+        0x007e_9130,
+        crate::interface::methods::vats_menu_destruct(e, crate::word_as(this))
+    );
     free_if_flagged(e, this, flags);
     this
 }
@@ -1177,7 +1200,7 @@ fn delete_menu(e: &mut Engine, menu: u32) {
 /// deleted, then made again).
 pub fn menu_manager_reload_menu(e: &mut Engine, _this: Ptr, class: u32) -> u32 {
     let open = menu_by_class(e, class as i32);
-    let flag = e.call(RELOAD_FLAG, &args![]).u8();
+    let flag = typed_call!(crate::cell_refs::FAMILY, 0x004a_4040, crate::cell_refs::operations::interface_manager_read_global(e); registers ).u8();
     if open != 0 {
         delete_menu(e, open);
     }
@@ -1216,7 +1239,16 @@ pub fn menu_manager_reload_menu(e: &mut Engine, _this: Ptr, class: u32) -> u32 {
         return menu_by_class(e, START_MENU_CLASS as i32);
     }
     match class {
-        0x3ef => e.call(LOADING_MENU_CREATE, &args![0u32, 1u32, 0u32]).u32(),
+        0x3ef => engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0078_8cc0,
+            crate::interface::menu_navigation::loading_menu_create(
+                e,
+                crate::word_as(0u32),
+                crate::word_as(1u32),
+                crate::word_as(0u32)
+            )
+        ),
         0x403 => e.call(LEVEL_UP_MENU_CREATE, &args![]).u32(),
         0x3f0 => {
             let open = menu_by_class(e, 0x3f0);

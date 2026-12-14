@@ -448,7 +448,8 @@ fn c_str(e: &mut Engine, string: Ptr<BSStringT>) -> u32 {
 fn new_entry(e: &mut Engine) -> Ptr<MessageMenuEntry> {
     let object = e.call(OPERATOR_NEW, &args![0x50u32]).u32();
     if object != 0 {
-        fn_007a8850(e, Ptr::new(object))
+        e.call(0x007a_8850, &engine_core::args![Ptr::<()>::new(object)])
+            .ptr()
     } else {
         Ptr::NULL
     }
@@ -538,7 +539,7 @@ pub fn message_menu_scalar_deleting_destructor(
     this: Ptr<MessageMenu>,
     flags: u32,
 ) -> Ptr<MessageMenu> {
-    fn_007a8b10(e, this);
+    e.call(0x007a_8b10, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -573,7 +574,7 @@ pub fn fn_007a8b10(e: &mut Engine, this: Ptr<MessageMenu>) {
 pub fn message_menu_create(e: &mut Engine) -> bool {
     let singleton = e.call(INTERFACE_SINGLETON, &args![]).u32();
     let mut top_menu_set = false;
-    let class = fn_007a8de0(e);
+    let class = e.call(0x007a_8de0, &[]).u32();
     let old = e.call(TILE_GET_MENU_BY_CLASS, &args![class]).u32();
     if old != 0 {
         e.vcall(old, 0, &args![1u32]);
@@ -588,7 +589,7 @@ pub fn message_menu_create(e: &mut Engine) -> bool {
     if menu_object(e) != 0 {
         let me = menu_object(e);
         let class_of = e.vcall(me, 0x34, &args![]).u32();
-        if class_of == fn_007a8de0(e) {
+        if class_of == e.call(0x007a_8de0, &[]).u32() {
             return create_finish(e, root, top_menu_set);
         }
     }
@@ -626,7 +627,7 @@ fn create_finish(e: &mut Engine, root: u32, top_menu_set: bool) -> bool {
         LIST_BOX_INITIALIZE,
         &args![me + 0x40, container, BUTTON_TEMPLATE],
     );
-    if !fn_007a92a0(e).is_null() {
+    if !e.call(0x007a_92a0, &[]).ptr::<()>().is_null() {
         let me = menu_object(e);
         message_menu_load_next_message(e, Ptr::new(me));
     }
@@ -798,7 +799,7 @@ pub fn fn_007a8e60(
             if !e.call(IN_DIALOG, &args![]).bool() || is_modal {
                 let setting = e.call(SETTING_INT_POINTER, &args![SETTING_011C3EA4]).u32();
                 if e.mem.i32(setting) > 1 {
-                    let not_modal = fn_007a9280(e, entry) == 0;
+                    let not_modal = e.call(0x007a_9280, &engine_core::args![entry]).u8() == 0;
                     e.call(
                         QUEUE_MENU_CREATE,
                         &args![7u32, 0u32, 0u32, 0u32, 1u32, not_modal as u32],
@@ -822,16 +823,28 @@ pub fn fn_007a8e60(
 /// the text (unless it is a single space) is appended to the buttons text;
 /// the caller appends the `;`. `key` is the caller's local for the hotkey.
 fn parse_button_text(e: &mut Engine, entry: Ptr<MessageMenuEntry>, work: u32, key: u32) {
-    let amp = fn_007aafe0(e, work, 0x26, 0);
+    let amp = e
+        .inline_helper()
+        .call(0x007a_afe0, &engine_core::args![work, 0x26u32, 0u32])
+        .u32();
     if amp != e.global::<u32>(NPOS) {
-        let sub = fn_007ab000(e, work, key, amp.wrapping_add(1), 1);
+        let sub = e
+            .inline_helper()
+            .call(
+                0x007a_b000,
+                &engine_core::args![work, key, amp.wrapping_add(1), 1u32],
+            )
+            .u32();
         let key_text = e.call(STD_STRING_C_STR, &args![sub]).u32();
         e.call(
             STRING_APPEND,
             &args![entry.at(MessageMenuEntry::strHotkeys), key_text],
         );
         e.call(STD_STRING_DESTROY, &args![key]);
-        fn_007aaf80(e, work, amp, 1, EMPTY_STRING);
+        e.call(
+            0x007a_af80,
+            &engine_core::args![work, amp, 1u32, EMPTY_STRING],
+        );
     }
     let current = e.call(STD_STRING_C_STR, &args![work]).u32();
     if e.call(COMPARE_C_STRINGS, &args![current, SPACE_STRING])
@@ -859,7 +872,11 @@ fn queue_entry(e: &mut Engine, entry: Ptr<MessageMenuEntry>, slot: u32) {
                 leaf::array_element(e, ENTRY_LIST, index)
             );
             let existing = e.mem.u32(element);
-            if fn_007a9280(e, Ptr::new(existing)) == 0 && fn_007a9280(e, entry) != 0 {
+            if e.call(0x007a_9280, &engine_core::args![Ptr::<()>::new(existing)])
+                .u8()
+                == 0
+                && e.call(0x007a_9280, &engine_core::args![entry]).u8() != 0
+            {
                 e.call(ARRAY_INSERT, &args![ENTRY_LIST, index, slot]);
                 break;
             }
@@ -915,7 +932,7 @@ pub fn fn_007a92a0(e: &mut Engine) -> Ptr<MessageMenuEntry> {
 /// enter stack, the others taken off it.
 // Translation incomplete: 007a92e0 - the C++ exception-unwinding frame (FS:[0]) and the stack cookie check (00ec408c) are not translated
 pub fn message_menu_load_next_message(e: &mut Engine, this: Ptr<MessageMenu>) {
-    let cur = fn_007a92a0(e);
+    let cur = e.call(0x007a_92a0, &[]).ptr();
     if cur.is_null() {
         return;
     }
@@ -1040,7 +1057,10 @@ pub fn message_menu_load_next_message(e: &mut Engine, this: Ptr<MessageMenu>) {
                     )
                     .u32();
                 let piece = local(0x160);
-                fn_007ab000(e, list, piece, position, semicolon.wrapping_sub(position));
+                e.inline_helper().call(
+                    0x007a_b000,
+                    &engine_core::args![list, piece, position, semicolon.wrapping_sub(position)],
+                );
                 if e.call(WORD_AT_0X14, &args![piece]).u32() > 0 {
                     let semicolon = e
                         .call(
@@ -1049,7 +1069,10 @@ pub fn message_menu_load_next_message(e: &mut Engine, this: Ptr<MessageMenu>) {
                         )
                         .u32();
                     let copy = local(0xe8);
-                    fn_007ab000(e, list, copy, position, semicolon.wrapping_sub(position));
+                    e.inline_helper().call(
+                        0x007a_b000,
+                        &engine_core::args![list, copy, position, semicolon.wrapping_sub(position)],
+                    );
                     let item_text = e.call(STD_STRING_C_STR, &args![copy]).u32();
                     let value = (e.get(cur, MessageMenuEntry::cFirstButtonResult) as i8 as i32)
                         .wrapping_add(index as i32);
@@ -1221,7 +1244,7 @@ pub fn message_menu_load_next_message(e: &mut Engine, this: Ptr<MessageMenu>) {
         let menu_tile = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, this));
         set_int(e, menu_tile, TRAIT_VISIBLE, 1);
 
-        if fn_007a9280(e, cur) == 0 {
+        if e.call(0x007a_9280, &engine_core::args![cur]).u8() == 0 {
             place_message(e, this, cur);
         } else {
             let outer = tile_of(e, menu_object(e), 0);
@@ -1309,10 +1332,10 @@ pub fn message_menu_do_click(e: &mut Engine, this: Ptr<MessageMenu>, id: i32, ti
         let singleton = e.call(INTERFACE_SINGLETON, &args![]).u32();
         e.mem.set_u8(singleton + 0xe4, value as u8);
         e.set_global(CHECK_FOR_DELETION, 1u8);
-        if !fn_007a92a0(e).is_null() {
-            let current = fn_007a92a0(e);
+        if !e.call(0x007a_92a0, &[]).ptr::<()>().is_null() {
+            let current = e.call(0x007a_92a0, &[]).ptr();
             if e.get(current, MessageMenuEntry::fpResultCallback) != 0 {
-                let current = fn_007a92a0(e);
+                let current = e.call(0x007a_92a0, &[]).ptr();
                 let callback = e.get(current, MessageMenuEntry::fpResultCallback);
                 e.call(callback, &args![]);
             }
@@ -1321,7 +1344,7 @@ pub fn message_menu_do_click(e: &mut Engine, this: Ptr<MessageMenu>, id: i32, ti
         if e.global::<u8>(DELETED_DURING_CHECK) != 0 {
             e.set_global(DELETED_DURING_CHECK, 0u8);
         } else {
-            message_menu_clear_message_queue_head(e);
+            e.inline_helper().call(0x007a_a530, &[]);
         }
     }
 }
@@ -1336,10 +1359,10 @@ pub fn message_menu_do_click(e: &mut Engine, this: Ptr<MessageMenu>, id: i32, ti
 pub fn message_menu_do_key(e: &mut Engine, this: Ptr<MessageMenu>, key: u32) -> bool {
     let mut handled = false;
     let list = this.addr() + 0x40;
-    if fn_007a92a0(e).is_null() {
+    if e.call(0x007a_92a0, &[]).ptr::<()>().is_null() {
         return handled;
     }
-    let current = fn_007a92a0(e);
+    let current = e.call(0x007a_92a0, &[]).ptr();
     if key == 1 && e.get(current, MessageMenuEntry::iWarningContext) != 0x17 {
         let count = e.call(LIST_BOX_COUNT, &args![list]).u32();
         let item = e
@@ -1353,9 +1376,15 @@ pub fn message_menu_do_key(e: &mut Engine, this: Ptr<MessageMenu>, key: u32) -> 
         e.vcall(this.addr(), 0xc, &args![u32::MAX, item]);
         return true;
     }
-    let hotkeys = fn_007a92a0(e).at(MessageMenuEntry::strHotkeys);
+    let hotkeys = e
+        .call(0x007a_92a0, &[])
+        .ptr()
+        .at(MessageMenuEntry::strHotkeys);
     if e.call(STRING_LENGTH, &args![hotkeys]).u32() > 0 {
-        let hotkeys = fn_007a92a0(e).at(MessageMenuEntry::strHotkeys);
+        let hotkeys = e
+            .call(0x007a_92a0, &[])
+            .ptr()
+            .at(MessageMenuEntry::strHotkeys);
         let text = c_str(e, hotkeys);
         // The exe's frame (`SUB ESP,0x2c` under the exception record, then `ESI` and the
         // record link): the hotkeys at `EBP-0x30` (+0x10).
@@ -1364,7 +1393,7 @@ pub fn message_menu_do_key(e: &mut Engine, this: Ptr<MessageMenu>, key: u32) -> 
             e.call(STD_STRING_FROM_C_STRING, &args![keys, text]);
             let mut index = 0u32;
             while index < e.call(WORD_AT_0X14, &args![keys]).u32() {
-                let at = fn_007aafb0(e, keys, index);
+                let at = e.call(0x007a_afb0, &engine_core::args![keys, index]).u32();
                 let character = e.mem.i8(at) as i32 as u32;
                 let upper = e.call(TO_UPPER, &args![character]).u32();
                 let upper_key = e.call(TO_UPPER, &args![key]).u32();
@@ -1405,12 +1434,12 @@ pub fn message_menu_do_idle(e: &mut Engine, this: Ptr<MessageMenu>) {
     }
     let now = e.call(WORD_AT_0X14, &args![timer]).u32();
     e.set_global(IDLE_LAST_TIME, now);
-    let current = fn_007a92a0(e);
+    let current: Ptr = e.call(0x007a_92a0, &[]).ptr();
     if current.is_null() {
         return;
     }
-    let current = fn_007a92a0(e);
-    if fn_007a9280(e, current) != 0 {
+    let current: Ptr = e.call(0x007a_92a0, &[]).ptr();
+    if e.call(0x007a_9280, &engine_core::args![current]).u8() != 0 {
         return;
     }
     let outer = e.mem.u32(this.addr() + 0x28);
@@ -1421,11 +1450,11 @@ pub fn message_menu_do_idle(e: &mut Engine, this: Ptr<MessageMenu>) {
         if e.get(this, MessageMenu::uiMessageStartTime) == 0 {
             e.call(MENU_START_FADE_IN, &args![this]);
         } else {
-            message_menu_clear_message_queue_head(e);
+            e.inline_helper().call(0x007a_a530, &[]);
             e.set(this, MessageMenu::uiMessageStartTime, 0);
         }
     } else if e.call(WORD_AT_0X24, &args![this]).u32() == 1 {
-        let entry = fn_007a92a0(e);
+        let entry = e.call(0x007a_92a0, &[]).ptr();
         if e.get(this, MessageMenu::uiMessageStartTime) == 0 {
             let now = e.call(WORD_AT_0X14, &args![timer]).u32();
             e.set(this, MessageMenu::uiMessageStartTime, now);
@@ -1440,7 +1469,7 @@ pub fn message_menu_do_idle(e: &mut Engine, this: Ptr<MessageMenu>) {
                     let menu_tile =
                         typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, this));
                     set_int(e, menu_tile, TRAIT_FADE, 1);
-                    message_menu_clear_message_queue_head(e);
+                    e.inline_helper().call(0x007a_a530, &[]);
                 } else {
                     e.call(MENU_START_FADE_OUT, &args![this]);
                 }
@@ -1458,7 +1487,10 @@ pub fn fn_007aa480(e: &mut Engine) {
         let element = e.call(ARRAY_ELEMENT_ALIAS, &args![ENTRY_LIST, index]).u32();
         let entry = e.mem.u32(element);
         if entry != 0 {
-            fn_007aa500(e, Ptr::new(entry), 1);
+            e.call(
+                0x007a_a500,
+                &engine_core::args![Ptr::<()>::new(entry), 1u32],
+            );
         }
         index += 1;
     }
@@ -1474,7 +1506,7 @@ pub fn fn_007aa500(
     this: Ptr<MessageMenuEntry>,
     flags: u32,
 ) -> Ptr<MessageMenuEntry> {
-    fn_007a8960(e, this);
+    e.call(0x007a_8960, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1486,21 +1518,25 @@ pub fn fn_007aa500(
 /// entry and removes it from the queue; then closes the menu when the queue
 /// is empty, else loads the next message.
 pub fn message_menu_clear_message_queue_head(e: &mut Engine) {
-    if !fn_007a92a0(e).is_null() {
+    if !e.call(0x007a_92a0, &[]).ptr::<()>().is_null() {
         let index = e.global::<u32>(START_INDEX);
         let element = e.call(ARRAY_ELEMENT_ALIAS, &args![ENTRY_LIST, index]).u32();
         let entry = e.mem.u32(element);
         if entry != 0 {
-            fn_007aa500(e, Ptr::new(entry), 1);
+            e.call(
+                0x007a_a500,
+                &engine_core::args![Ptr::<()>::new(entry), 1u32],
+            );
         }
         let index = e.global::<u32>(START_INDEX);
         e.call(ARRAY_REMOVE, &args![ENTRY_LIST, index, 1u32]);
     }
-    if fn_007a92a0(e).is_null() {
-        message_menu_close(e);
+    if e.call(0x007a_92a0, &[]).ptr::<()>().is_null() {
+        e.call(0x007a_8df0, &[]);
     } else if menu_object(e) != 0 {
         let me = menu_object(e);
-        message_menu_load_next_message(e, Ptr::new(me));
+        e.inline_helper()
+            .call(0x007a_92e0, &engine_core::args![Ptr::<()>::new(me)]);
     }
 }
 
@@ -1510,14 +1546,14 @@ pub fn message_menu_clear_message_queue_head(e: &mut Engine) {
 /// object behind `01202d74` is told the context first and `fn_007aa6a0`
 /// sets its flag).
 pub fn fn_007aa5c0(e: &mut Engine) {
-    if fn_007a92a0(e).is_null() {
+    if e.call(0x007a_92a0, &[]).ptr::<()>().is_null() {
         return;
     }
-    let current = fn_007a92a0(e);
+    let current = e.call(0x007a_92a0, &[]).ptr();
     let context = e.get(current, MessageMenuEntry::iWarningContext);
     let object: u32 = e.global(OBJECT_POINTER_01202D74);
     e.call(0x00aa_4c40, &args![object, context]);
-    fn_007aa6a0(e, 1);
+    e.call(0x007a_a6a0, &engine_core::args![1u8]);
     let mut index = e.global::<u32>(START_INDEX);
     while index < typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, ENTRY_LIST)) {
         let element = typed_call!(
@@ -1530,7 +1566,10 @@ pub fn fn_007aa5c0(e: &mut Engine) {
             let element = e.call(ARRAY_ELEMENT_ALIAS, &args![ENTRY_LIST, index]).u32();
             let entry = e.mem.u32(element);
             if entry != 0 {
-                fn_007aa500(e, Ptr::new(entry), 1);
+                e.call(
+                    0x007a_a500,
+                    &engine_core::args![Ptr::<()>::new(entry), 1u32],
+                );
             }
             e.call(ARRAY_REMOVE, &args![ENTRY_LIST, index, 1u32]);
             index = index.wrapping_sub(1);
@@ -1552,9 +1591,11 @@ pub fn fn_007aa6a0(e: &mut Engine, value: u8) {
 pub fn message_menu_disable_message_menu(e: &mut Engine, disable: u8) {
     e.set_global(DISABLE_MESSAGE_MENU, disable);
     if menu_object(e) != 0 && e.global::<u8>(DISABLE_MESSAGE_MENU) != 0 {
-        message_menu_close(e);
+        e.call(0x007a_8df0, &[]);
     }
-    if menu_object(e) == 0 && e.global::<u8>(DISABLE_MESSAGE_MENU) == 0 && !fn_007a92a0(e).is_null()
+    if menu_object(e) == 0
+        && e.global::<u8>(DISABLE_MESSAGE_MENU) == 0
+        && !e.call(0x007a_92a0, &[]).ptr::<()>().is_null()
     {
         let setting = e.call(SETTING_INT_POINTER, &args![SETTING_011C3EA4]).u32();
         if e.mem.i32(setting) > 1 {
@@ -1563,7 +1604,7 @@ pub fn message_menu_disable_message_menu(e: &mut Engine, disable: u8) {
                 &args![7u32, 0u32, 0u32, 0u32, 1u32, 0u32],
             );
         } else {
-            message_menu_create(e);
+            e.call(0x007a_8ba0, &[]);
         }
     }
 }
@@ -1743,16 +1784,28 @@ fn copy_table_setting(e: &mut Engine, buffer: u32, target_type: i32) {
 /// `;` follows the text only when the text is appended. `key` is the caller's local for the
 /// hotkey.
 fn parse_activation_text(e: &mut Engine, entry: Ptr<MessageMenuEntry>, work: u32, key: u32) {
-    let amp = fn_007aafe0(e, work, 0x26, 0);
+    let amp = e
+        .inline_helper()
+        .call(0x007a_afe0, &engine_core::args![work, 0x26u32, 0u32])
+        .u32();
     if amp != e.global::<u32>(NPOS) {
-        let sub = fn_007ab000(e, work, key, amp.wrapping_add(1), 1);
+        let sub = e
+            .inline_helper()
+            .call(
+                0x007a_b000,
+                &engine_core::args![work, key, amp.wrapping_add(1), 1u32],
+            )
+            .u32();
         let key_text = e.call(STD_STRING_C_STR, &args![sub]).u32();
         e.call(
             STRING_APPEND,
             &args![entry.at(MessageMenuEntry::strHotkeys), key_text],
         );
         e.call(STD_STRING_DESTROY, &args![key]);
-        fn_007aaf80(e, work, amp, 1, EMPTY_STRING);
+        e.call(
+            0x007a_af80,
+            &engine_core::args![work, amp, 1u32, EMPTY_STRING],
+        );
     }
     let current = e.call(STD_STRING_C_STR, &args![work]).u32();
     if e.call(COMPARE_C_STRINGS, &args![current, SPACE_STRING])
@@ -1822,14 +1875,14 @@ pub fn message_menu_set_pause_menu_mode(e: &mut Engine, pause: u8) {
     if pause != 0 {
         let size = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, ENTRY_LIST));
         e.set_global(START_INDEX, size);
-        message_menu_close(e);
+        e.call(0x007a_8df0, &[]);
         let flag = e.global::<u8>(DISABLE_MESSAGE_MENU);
         e.set_global(SAVED_DISABLE_FLAG, flag);
-        message_menu_disable_message_menu(e, 0);
+        e.call(0x007a_a6b0, &engine_core::args![0u8]);
     } else {
         e.set_global(START_INDEX, 0u32);
         let saved = e.global::<u8>(SAVED_DISABLE_FLAG);
-        message_menu_disable_message_menu(e, saved);
+        e.call(0x007a_a6b0, &engine_core::args![saved]);
     }
 }
 
@@ -1839,7 +1892,11 @@ pub fn message_menu_set_pause_menu_mode(e: &mut Engine, pause: u8) {
 /// length to `fn_007ab0a0`.
 pub fn fn_007aaf80(e: &mut Engine, this: u32, pos: u32, count: u32, text: u32) -> u32 {
     let length = e.call(C_STRING_LENGTH, &args![text]).u32();
-    fn_007ab0a0(e, this, pos, count, text, length)
+    e.call(
+        0x007a_b0a0,
+        &engine_core::args![this, pos, count, text, length],
+    )
+    .u32()
 }
 
 // Translated from 007aafb0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1874,8 +1931,13 @@ pub fn fn_007aafe0(e: &mut Engine, this: u32, character: u32, pos: u32) -> u32 {
 pub fn fn_007ab000(e: &mut Engine, this: u32, out: u32, pos: u32, count: u32) -> u32 {
     // The exe's frame (`SUB ESP,0xc` under `EBP`): the allocator byte at `EBP-0x1` (+0xb).
     e.with_stack(0xc, |e, frame| {
-        let copy = fn_007ab230(e, this, frame.addr() + 0xb);
-        fn_007ab050(e, out, this, pos, count, copy);
+        let copy = e
+            .call(0x007a_b230, &engine_core::args![this, frame.addr() + 0xb])
+            .u32();
+        e.inline_helper().call(
+            0x007a_b050,
+            &engine_core::args![out, this, pos, count, copy],
+        );
     });
     out
 }
@@ -1920,7 +1982,12 @@ fn data_of(e: &mut Engine, string: u32) -> u32 {
 pub fn fn_007ab0a0(e: &mut Engine, this: u32, pos: u32, count: u32, text: u32, length: u32) -> u32 {
     if e.call(STD_STRING_INSIDE, &args![this, text]).bool() {
         let base = data_of(e, this);
-        return fn_007ab250(e, this, pos, count, this, text.wrapping_sub(base), length);
+        return e
+            .call(
+                0x007a_b250,
+                &engine_core::args![this, pos, count, this, text.wrapping_sub(base), length],
+            )
+            .u32();
     }
     let mut count = count;
     if e.mem.u32(this + 0x14) < pos {
@@ -2120,7 +2187,7 @@ pub fn bs_simple_array_message_menu_entry_scalar_deleting_destructor(
     this: u32,
     flags: u32,
 ) -> u32 {
-    fn_007ab5f0(e, this);
+    e.call(0x007a_b5f0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }

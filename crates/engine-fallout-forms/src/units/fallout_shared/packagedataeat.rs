@@ -21,7 +21,7 @@ pub fn tes_eat_package_data_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_0067b9b0(e, this);
+    e.call(0x0067_b9b0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -187,6 +187,7 @@ mod tests {
         assert_eq!(
             log[1..],
             [
+                (0x0067_b9b0, vec![this]),
                 (LOCATION_DELETE, vec![0x6000, 1]),
                 (PACKAGE_DATA_BASE_DESTRUCTOR, vec![this]),
                 (OPERATOR_DELETE, vec![this]),
@@ -197,7 +198,13 @@ mod tests {
         e.call_log = Some(vec![]);
         e.call(0x0067_b980, &args![this, 0u32]);
         let log = e.call_log.take().unwrap();
-        assert_eq!(log[1..], [(PACKAGE_DATA_BASE_DESTRUCTOR, vec![this])]);
+        assert_eq!(
+            log[1..],
+            [
+                (0x0067_b9b0, vec![this]),
+                (PACKAGE_DATA_BASE_DESTRUCTOR, vec![this])
+            ]
+        );
     }
 }
 

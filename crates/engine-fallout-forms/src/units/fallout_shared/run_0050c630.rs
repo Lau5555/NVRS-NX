@@ -135,7 +135,7 @@ pub fn fn_0050c870(e: &mut Engine, this: Ptr) {
 /// at `+0xB0`.
 pub fn fn_0050c990(e: &mut Engine, this: Ptr) {
     let base = this.addr();
-    fn_0050c9e0(e, this, 0);
+    e.call(0x0050_c9e0, &engine_core::args![this, 0u32]);
     e.call(0x0040_3d30, &args![base + 0x9c, 0u32, 0x18u32]);
     e.mem.set_u32(base + 0xb4, 1.0f32.to_bits());
     let value = x87_quiet_bits(e.global::<u32>(0x0102_49d8));
@@ -241,7 +241,10 @@ mod b023_tests {
         e.call(0x0050_c990, &[this]);
         assert_eq!(
             calls(&mut e, 0x0050_c990),
-            vec![(0x0040_3d30, vec![this + 0x9c, 0, 0x18])]
+            vec![
+                (0x0050_c9e0, vec![this, 0]),
+                (0x0040_3d30, vec![this + 0x9c, 0, 0x18])
+            ]
         );
         assert_eq!(e.mem.u32(this + 0xb8), 0);
         assert_eq!(e.mem.f32(this + 0xb4), 1.0);

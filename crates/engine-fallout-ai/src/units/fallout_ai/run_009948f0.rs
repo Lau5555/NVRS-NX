@@ -179,7 +179,10 @@ pub fn fn_009949a0(e: &mut Engine, this: Ptr, buffer: u32) {
         e.call(LOAD_DATA, &args![buffer, byte, 1u32]);
         e.mem.u8(byte.addr())
     });
-    let goal = fn_00994a80(e, u32::from(id));
+    let goal = e
+        .inline_helper()
+        .call(0x0099_4a80, &args![u32::from(id)])
+        .u32();
     e.mem.set_u32(p + 0xc, goal);
 }
 
@@ -205,24 +208,24 @@ pub fn fn_00994a90(e: &mut Engine, this: Ptr) -> u32 {
     while index < 0x14 {
         let key = e.mem.u32(p + 0xe0);
         let value = e.call(WORLD_STATE_VALUE, &args![this, index]).u32();
-        let key = fn_00994bb0(e, value, key);
+        let key = e.call(0x0099_4bb0, &engine_core::args![value, key]).u32();
         e.mem.set_u32(p + 0xe0, key);
         index = index.wrapping_add(1);
     }
     let key = e.mem.u32(p + 0xe0);
     let count = e.mem.u32(p + 0xdc);
-    let key = fn_00994bb0(e, count, key);
+    let key = e.call(0x0099_4bb0, &engine_core::args![count, key]).u32();
     e.mem.set_u32(p + 0xe0, key);
     let mut index = 0u32;
     while index < e.mem.u32(p + 0xdc) {
         let state = e.mem.u32(p.wrapping_add(index.wrapping_mul(8)) + 0x5c);
         let key = e.mem.u32(p + 0xe0);
         let word = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, state));
-        let key = fn_00994bb0(e, word, key);
+        let key = e.call(0x0099_4bb0, &engine_core::args![word, key]).u32();
         e.mem.set_u32(p + 0xe0, key);
         let key = e.mem.u32(p + 0xe0);
         let value = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, state));
-        let key = fn_00994bb0(e, value, key);
+        let key = e.call(0x0099_4bb0, &engine_core::args![value, key]).u32();
         e.mem.set_u32(p + 0xe0, key);
         index = index.wrapping_add(1);
     }
@@ -254,15 +257,21 @@ pub fn fn_00994bd0(e: &mut Engine, this: Ptr, controller: u32, make_debug_window
     e.mem.set_u32(p + 0x2058, controller);
     let data = p + 0x20c8;
     let stored = e.mem.u32(p + 0x2058);
-    fn_00994ef0(e, Ptr::new(stored), data);
+    e.call(
+        0x0099_4ef0,
+        &engine_core::args![Ptr::<()>::new(stored), data],
+    );
     e.call(WORLD_STATE_UPDATE, &args![p + 0x205c, controller]);
     let mut index = 0u32;
     while index < 0x10 {
-        let goal = fn_00994a80(e, index);
+        let goal = e
+            .inline_helper()
+            .call(0x0099_4a80, &engine_core::args![index])
+            .u32();
         let accepts = e.vcall(goal, 0x0, &args![p + 0x205c]).u8() != 0;
         if accepts {
             let plan = e.with_stack(0xe4, |e, node| {
-                fn_00994e60(e, node, p + 0x205c);
+                e.call(0x0099_4e60, &engine_core::args![node, p + 0x205c]);
                 let mut list = e.call(GOAL_LIST, &args![goal]).u32();
                 while has_item(e, list) {
                     let item_slot =
@@ -287,7 +296,10 @@ pub fn fn_00994bd0(e: &mut Engine, this: Ptr, controller: u32, make_debug_window
                                 typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, item));
                             e.call(CONSTRUCT_STATE, &args![placed, state, value]).u32()
                         };
-                        fn_00994ea0(e, node, unsatisfied, node.addr());
+                        e.call(
+                            0x0099_4ea0,
+                            &engine_core::args![node, unsatisfied, node.addr()],
+                        );
                     }
                     list = e.call(NODE_NEXT, &args![list]).u32();
                 }
@@ -360,7 +372,9 @@ pub fn fn_00994f10(
         let nodes = frame.addr() + 0x4;
         let links = frame.addr() + 0x18;
         e.mem.set_u32(start_slot, start);
-        let key = fn_009950a0(e, this, start_slot);
+        let key = e
+            .call(0x0099_50a0, &engine_core::args![this, start_slot])
+            .u32();
         e.call(
             START_SEARCH,
             &args![this, key, start_slot, 0.0f32.to_bits()],
@@ -399,7 +413,8 @@ pub fn fn_00994f10(
 /// (`fn_00994a90`) of the node `*node`.
 pub fn fn_009950a0(e: &mut Engine, _this: Ptr, node: u32) -> u32 {
     let node = e.mem.u32(node);
-    fn_00994a90(e, Ptr::new(node))
+    e.call(0x0099_4a90, &engine_core::args![Ptr::<()>::new(node)])
+        .u32()
 }
 
 /// This unit's translated functions, by exe address.

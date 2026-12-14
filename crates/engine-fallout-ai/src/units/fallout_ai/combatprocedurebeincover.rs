@@ -212,14 +212,10 @@ fn copy_point(e: &mut Engine, from: u32, to: u32) {
 
 /// A random time of the style (`009d32e0`, `009d3310` or `009d3340` on the
 /// controller's style) stored as a `float`.
-fn style_time(
-    e: &mut Engine,
-    this: Ptr<CombatProcedureBeInCover>,
-    getter: fn(&mut Engine, u32) -> f64,
-) -> u32 {
+fn style_time(e: &mut Engine, this: Ptr<CombatProcedureBeInCover>, getter: u32) -> u32 {
     let controller = controller_of(e, this);
     let style = e.call(CONTROLLER_STYLE, &args![controller]).u32();
-    x87_store32(getter(e, style))
+    x87_store32(e.inline_helper().call(getter, &args![style]).f64())
 }
 
 /// Builds a pathing request to `goal` and sets it as the attacker's goal;
@@ -341,7 +337,9 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureBeInCover>) {
         let mut reevaluated = false;
         let mut holding = false;
         let cover = cover_of(e, this);
-        let crouch_cover = fn_009d3370(e, Ptr::new(cover));
+        let crouch_cover = e
+            .call(0x009d_3370, &engine_core::args![Ptr::<()>::new(cover)])
+            .bool();
         let controller = controller_of(e, this);
         let crouching = e.call(CONTROLLER_BYTE_D4, &args![controller]).bool();
         let move_mode = if crouch_cover && crouching { 2u32 } else { 1 };
@@ -432,7 +430,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureBeInCover>) {
                 }
                 e.set(this, CombatProcedureBeInCover::eState, 6);
                 let cover = cover_of(e, this);
-                if fn_009d3390(e, cover) {
+                if e.call(0x009d_3390, &engine_core::args![cover]).bool() {
                     e.call(SET_LOOK_AT_TARGET, &args![t, t + LOOK_AT_POSITION, 3u32]);
                 }
                 e.call(SET_MOVE_MODE, &args![t, 3u32]);
@@ -480,7 +478,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureBeInCover>) {
                     return;
                 }
                 let cover = cover_of(e, this);
-                if fn_009d3390(e, cover) {
+                if e.call(0x009d_3390, &engine_core::args![cover]).bool() {
                     e.call(CLEAR_LOOK_AT_TARGET, &args![t]);
                 }
                 let point = e.vcall(target, SLOT_LOOK_POINT, &args![ebp - 0x358]).u32();
@@ -501,7 +499,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureBeInCover>) {
                 } else if e.call(IS_PATHING_COMPLETE, &args![attacker]).bool() {
                     e.set(this, CombatProcedureBeInCover::eState, 3);
                     e.call(CLEAR_LOOK_AT_TARGET, &args![t]);
-                    let wait = style_time(e, this, fn_009d3310);
+                    let wait = style_time(e, this, 0x009d_3310);
                     e.call(TIMER_START, &args![t + WAITING_OUT_OF_COVER_TIMER, wait]);
                 }
             }
@@ -516,7 +514,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureBeInCover>) {
                 // started before the target was last seen.
                 if waited_since < last_seen {
                     e.set(this, CombatProcedureBeInCover::eState, 4);
-                    let fire = style_time(e, this, fn_009d3340);
+                    let fire = style_time(e, this, 0x009d_3340);
                     e.call(TIMER_START, &args![t + FIRING_OUT_OF_COVER_TIMER, fire]);
                     e.call(TIMER_CLEAR, &args![t + TARGET_BLOCKED_TIMER]);
                 } else if e
@@ -603,7 +601,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureBeInCover>) {
                     e.set(this, CombatProcedureBeInCover::eState, 1);
                     e.call(CLEAR_LOOK_AT_TARGET, &args![t]);
                     e.call(SET_MOVE_MODE, &args![t, 2u32]);
-                    let wait = style_time(e, this, fn_009d32e0);
+                    let wait = style_time(e, this, 0x009d_32e0);
                     e.call(TIMER_START, &args![t + WAIT_BEHIND_COVER_TIMER, wait]);
                     return;
                 }
@@ -619,7 +617,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureBeInCover>) {
                 if x87_load32(squared) < e.global::<f64>(MOVE_IN_DISTANCE_SQUARED_DOUBLE) {
                     e.set(this, CombatProcedureBeInCover::eState, 6);
                     let cover = cover_of(e, this);
-                    if fn_009d3390(e, cover) {
+                    if e.call(0x009d_3390, &engine_core::args![cover]).bool() {
                         e.call(SET_LOOK_AT_TARGET, &args![t, t + LOOK_AT_POSITION, 3u32]);
                     }
                     e.call(SET_MOVE_MODE, &args![t, 1u32]);
@@ -637,7 +635,7 @@ pub fn update(e: &mut Engine, this: Ptr<CombatProcedureBeInCover>) {
                 } else if e.call(IS_PATHING_COMPLETE, &args![attacker]).bool() {
                     e.set(this, CombatProcedureBeInCover::eState, 1);
                     e.call(SET_MOVE_MODE, &args![t, 2u32]);
-                    let wait = style_time(e, this, fn_009d32e0);
+                    let wait = style_time(e, this, 0x009d_32e0);
                     e.call(TIMER_START, &args![t + WAIT_BEHIND_COVER_TIMER, wait]);
                 }
             }
@@ -745,7 +743,7 @@ pub fn fired_projectile(e: &mut Engine, this: Ptr<CombatProcedureBeInCover>, _un
     let t = this.addr();
     match e.get(this, CombatProcedureBeInCover::eState) {
         1 => {
-            let wait = style_time(e, this, fn_009d32e0);
+            let wait = style_time(e, this, 0x009d_32e0);
             e.call(TIMER_START, &args![t + WAIT_BEHIND_COVER_TIMER, wait]);
         }
         2 => {
@@ -753,7 +751,7 @@ pub fn fired_projectile(e: &mut Engine, this: Ptr<CombatProcedureBeInCover>, _un
             e.call(STOP_MOVING_ACTOR, &args![attacker]);
             e.call(CLEAR_LOOK_AT_TARGET, &args![t]);
             e.set(this, CombatProcedureBeInCover::eState, 4);
-            let fire = style_time(e, this, fn_009d3340);
+            let fire = style_time(e, this, 0x009d_3340);
             e.call(TIMER_START, &args![t + FIRING_OUT_OF_COVER_TIMER, fire]);
         }
         _ => {}

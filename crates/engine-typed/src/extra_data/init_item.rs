@@ -36,16 +36,10 @@ const ACTOR_BASE_GET_HEALTH: u32 = 0x005f_0b00;
 const DOOR_TELEPORT_DATA_INIT_ITEM: u32 = 0x0043_a590;
 const DATA_HANDLER: u32 = 0x011c_3f2c;
 const DATA_HANDLER_GET_REPUTATION: u32 = 0x0046_1630;
-const MAP_MARKER_SET_REPUTATION: u32 = 0x0043_7730;
 const DECAL_REFS_INIT_ITEM: u32 = 0x0043_3db0;
 const REFLECTOR_REFS_INIT_ITEM: u32 = 0x0043_3ed0;
 const LIT_WATER_REFS_INIT_ITEM: u32 = 0x0043_4050;
-const REFERENCE_GET_INTERIOR: u32 = 0x0057_5d10;
-const PATROL_REF_DATA_INIT_ITEM: u32 = 0x0067_c6c0;
 const IMPACT_SWAP_INIT_ITEM: u32 = 0x0058_f210;
-const LIST_REMOVE_AFTER: u32 = 0x0090_5330;
-const LIST_REMOVE_HEAD: u32 = 0x0063_f7b0;
-const STRING_LENGTH: u32 = 0x0040_48e0;
 /// The messages.
 const MESSAGE_RAGDOLL_ON_LIVE_ACTOR: u32 = 0x0101_4b88;
 const MESSAGE_LOCK_KEY_MISSING: u32 = 0x0101_5060;
@@ -314,7 +308,15 @@ fn fix_up(e: &mut Engine, this: u32, reference: u32, file: u32, extra: u32, kind
                 e.mem.set_u32(slot, position);
                 if position == 0 {
                     note(e, MESSAGE_RADIO_POSITION_MISSING, &[id]);
-                } else if e.call(REFERENCE_GET_INTERIOR, &args![position]).bool() {
+                } else if (engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0057_5d10,
+                    crate::cell_refs::reference_streams::tes_object_refr_get_interior(
+                        e,
+                        crate::word_as(position)
+                    )
+                ) != 0)
+                {
                     note(e, MESSAGE_RADIO_POSITION_INTERIOR, &[id]);
                 }
             }
@@ -323,7 +325,15 @@ fn fix_up(e: &mut Engine, this: u32, reference: u32, file: u32, extra: u32, kind
         0x6f => {
             let patrol = typed_call!(FAMILY, 0x0041_fe90, rooms::patrol_ref_data(e, this));
             if patrol != 0 {
-                e.call(PATROL_REF_DATA_INIT_ITEM, &args![patrol, reference]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0067_c6c0,
+                    crate::forms::lifecycle::packagedatapatrol_init_item(
+                        e,
+                        crate::word_as(patrol),
+                        crate::word_as(reference)
+                    )
+                );
             }
         }
         0x76 => fix_up_plane_refs(e, this, file, extra),
@@ -371,7 +381,15 @@ fn fix_up_map_marker(e: &mut Engine, marker: u32) {
         let reputation = e
             .call(DATA_HANDLER_GET_REPUTATION, &args![handler, reputation_id])
             .u32();
-        e.call(MAP_MARKER_SET_REPUTATION, &args![marker, reputation]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_7730,
+            crate::cell_refs::records::set_extra_say_to_topic_info_p_topic(
+                e,
+                crate::word_as(marker),
+                crate::word_as(reputation)
+            )
+        );
     }
 }
 
@@ -547,11 +565,23 @@ fn fix_up_activate_ref(e: &mut Engine, this: u32, reference: u32, file: u32, ext
             if previous != 0 {
                 e.with_stack(4, |e, slot| {
                     e.mem.set_u32(slot.addr(), data);
-                    e.call(LIST_REMOVE_AFTER, &args![previous, slot]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0090_5330,
+                        crate::ai::combat_behavior::remove_list_item_by_pointer(
+                            e,
+                            crate::word_as(previous),
+                            crate::word_as(slot)
+                        )
+                    );
                 });
                 node = word_at(e, previous, 4);
             } else {
-                e.call(LIST_REMOVE_HEAD, &args![node]);
+                typed_call!(
+                    crate::sky::FAMILY,
+                    0x0063_f7b0,
+                    crate::sky::runs::pop_first_node(e, crate::word_as(node))
+                );
             }
             e.call(OPERATOR_DELETE, &args![data]);
         } else {
@@ -567,9 +597,14 @@ fn fix_up_activate_ref(e: &mut Engine, this: u32, reference: u32, file: u32, ext
     }
     if list_empty(e, extra.wrapping_add(EXTRA_PAYLOAD))
         && e.mem.u8(extra.wrapping_add(0x14)) == 0
-        && e.call(STRING_LENGTH, &args![extra.wrapping_add(0x18)])
-            .u32()
-            == 0
+        && typed_call!(
+            crate::magic::FAMILY,
+            0x0040_48e0,
+            crate::magic::methods::effectitem_query_offset(
+                e,
+                crate::word_as(extra.wrapping_add(0x18))
+            )
+        ) == 0
     {
         note(e, MESSAGE_EMPTY_ACTIVATE_PARENT, &[]);
         drop_extra(e, this, extra);

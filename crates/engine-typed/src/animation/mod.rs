@@ -84,6 +84,9 @@ pub mod accum;
 pub mod accum_blend;
 pub mod alpha_controller;
 pub mod anim_group;
+pub mod anim_group_sequence;
+pub mod anim_note_receiver;
+pub mod anim_object;
 pub mod animation_key;
 pub mod bhk_blend;
 pub mod bip;
@@ -99,6 +102,7 @@ pub mod bool_interp;
 pub mod bool_interp_controller;
 pub mod bool_timeline;
 pub mod bools;
+pub mod bs_group;
 pub mod bspline;
 pub mod bspline_basis;
 pub mod bspline_color;
@@ -111,6 +115,8 @@ pub mod bspline_float;
 pub mod bspline_interpolator;
 pub mod bspline_point3;
 pub mod bspline_transform;
+pub mod buffers;
+pub mod clear;
 pub mod color_blend;
 pub mod color_data;
 pub mod color_extra_controller;
@@ -135,6 +141,9 @@ pub mod frustum_fov;
 pub mod geom_morpher;
 pub mod geom_morpher_task;
 pub mod grab_ik_note;
+pub mod helpers;
+pub mod idle;
+pub mod idle_save;
 pub mod interp;
 pub mod interp_controller;
 pub mod interpolator;
@@ -155,6 +164,7 @@ pub mod old_animation_converter;
 pub mod path;
 pub mod path_controller;
 pub mod path_interp;
+pub mod play_sounds;
 pub mod point3_blend;
 pub mod point3_interp;
 pub mod point3_interp_controller;
@@ -167,10 +177,13 @@ pub mod roll_controller;
 pub mod rot_accum;
 pub mod rot_data;
 pub mod rtti;
+pub mod save_game;
 pub mod sequence;
+pub mod sequence_map;
 pub mod sequence_native;
 pub mod sequence_update;
 pub mod single_interp_controller;
+pub mod special;
 pub mod string_palette;
 pub mod text_key;
 pub mod text_key_extra;
@@ -201,8 +214,121 @@ pub static ANIMATION: Family = Family {
 #[rustfmt::skip]
 fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
+        entry!(0x004b_0480, anim_note_receiver::destructor(u32)),
+        entry!(0x004b_0550, anim_note_receiver::interface_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x004b_0580, anim_note_receiver::scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x004b_05b0, anim_note_receiver::destroy_array(Ptr)),
+        entry!(0x004b_05d0, anim_note_receiver::add_type(u32, u32, u32) -> bool),
+        entry!(0x004b_0680, anim_note_receiver::construct_type(Ptr, u32, u32) -> Ptr),
+        entry!(0x004b_06b0, anim_note_receiver::find_type(u32, u32, u32) -> u32),
+        entry!(0x004b_0730, anim_note_receiver::update(u32, u32)),
+        entry!(0x004e_ef00, play_sounds::play_sounds(Ptr, Ptr) -> bool),
+        entry!(0x004e_eb00, anim_group_sequence::destructor(u32)),
+        entry!(0x004e_eb60, anim_group_sequence::make_sequence(u32, u32, Ptr)),
+        entry!(0x004e_ec20, anim_group_sequence::create_clone(Ptr, Ptr) -> Ptr),
+        entry!(0x004e_ec40, anim_group_sequence::get_viewer_strings(Ptr, Ptr)),
+        entry!(0x004e_ec60, anim_group_sequence::get_scaled_time(u32, f32) -> f32),
+        entry!(0x004e_ecb0, anim_group_sequence::rebind_by_tags(Ptr)),
+        entry!(0x004e_edd0, anim_group_sequence::id_tag_tread_test(Ptr, u32, u32) -> u32),
+        entry!(0x004e_ee00, anim_group_sequence::rebind_by_names(Ptr)),
+        entry!(0x004e_f970, anim_group_sequence::set_flag_20000(Ptr, u32)),
+        entry!(0x004e_f990, anim_group_sequence::global_word() -> u32),
+        entry!(0x004e_f9a0, anim_group_sequence::get_priority(Ptr, u32, Ptr) -> u8),
+        entry!(0x004e_fa50, anim_group_sequence::clear_interpolators(u32)),
+        entry!(0x004e_faa0, anim_group_sequence::save_size() -> u16),
+        entry!(0x004e_fb10, anim_group_sequence::save_size_this(u32) -> u16),
+        entry!(0x004e_fb20, anim_group_sequence::save(u32, f32)),
+        entry!(0x004e_fbc0, anim_group_sequence::load(u32, f32)),
+        entry!(0x004e_fc90, anim_group_sequence::save_game(Ptr, Ptr, f32)),
+        entry!(0x004e_fd10, anim_group_sequence::load_from_buffer(u32, Ptr, f32)),
+        entry!(0x004e_fdc0, anim_group_sequence::deactivate(Ptr, f32, u32) -> u8),
+        entry!(0x004e_fe80, bip::update_bip_only(Ptr, f32, Ptr)),
+        entry!(0x004f_0020, bip::set_update_state(u32)),
+        entry!(0x004f_00e0, bip::copy_bip_point(Ptr, Ptr)),
+        entry!(0x004f_0110, bip::copy_bip_matrix(Ptr, Ptr)),
+
         entry!(0x0049_3930, queued::update_queued_scenegraph(Ptr) -> bool),
         entry!(0x0049_3bd0, queued::update_scene_graph_no_controller(Ptr)),
+        entry!(0x0049_6470, helpers::rotation_invalidate(Ptr, u8)),
+        entry!(0x0049_64a0, helpers::scale_invalidate(Ptr, u8)),
+        entry!(0x0049_64d0, helpers::reset_accum_root_translate(Ptr<helpers::Animation>)),
+        entry!(0x0049_6500, helpers::get_tes_anim_group(Ptr<helpers::Animation>, u16) -> Ptr),
+        entry!(0x0049_6550, helpers::lowest_parent_value(Ptr, Ptr) -> f32),
+        entry!(0x0049_65d0, idle::anim_idle_constructor(Ptr<helpers::AnimIdle>, Ptr, u32, u32, Ptr, u8, Ptr) -> Ptr),
+        entry!(0x0049_68e0, idle::ref_object_scalar_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x0049_6940, helpers::manager_of(Ptr<helpers::Animation>) -> u32),
+        entry!(0x0049_6960, helpers::actor_add_on_flag(Ptr, u8)),
+        entry!(0x0049_6980, idle::anim_idle_scalar_deleting_destructor(Ptr<helpers::AnimIdle>, u32) -> Ptr),
+        entry!(0x0049_69b0, idle::anim_idle_destruct(Ptr<helpers::AnimIdle>)),
+        entry!(0x0049_6a50, idle::idle_detach(Ptr<helpers::AnimIdle>)),
+        entry!(0x0049_6cd0, idle::anim_idle_loaded(Ptr<helpers::AnimIdle>, Ptr)),
+        entry!(0x0049_6fe0, idle::idle_begin(Ptr<helpers::AnimIdle>, Ptr) -> u8),
+        entry!(0x0049_7040, idle::idle_done(Ptr<helpers::AnimIdle>, Ptr)),
+        entry!(0x0049_70e0, idle::idle_set_sequence(Ptr<helpers::AnimIdle>, Ptr)),
+        entry!(0x0049_7100, idle_save::idle_save_size(Ptr<helpers::AnimIdle>) -> u16),
+        entry!(0x0049_7180, idle_save::idle_save_state(Ptr<helpers::AnimIdle>, f32, Ptr<helpers::Animation>)),
+        entry!(0x0049_7280, idle_save::sequence_map_of(Ptr<helpers::Animation>) -> Ptr),
+        entry!(0x0049_72a0, idle_save::idle_load_state(Ptr<helpers::AnimIdle>, f32, Ptr<helpers::Animation>)),
+        entry!(0x0049_74a0, idle_save::skip_next_blend(Ptr<helpers::Animation>)),
+        entry!(0x0049_74c0, idle_save::idle_save_size_of(u32, Ptr<helpers::AnimIdle>) -> u16),
+        entry!(0x0049_75e0, idle_save::idle_save(u32, Ptr<helpers::AnimIdle>, Ptr<helpers::Animation>, f32)),
+        entry!(0x0049_77e0, idle_save::idle_load(Ptr, Ptr<helpers::Animation>, f32) -> Ptr),
+        entry!(0x0049_7bc0, idle_save::idle_save_buffer(Ptr<helpers::AnimIdle>, Ptr, u32)),
+        entry!(0x0049_7c10, idle_save::idle_load_buffer(Ptr<helpers::AnimIdle>, Ptr, Ptr<helpers::Animation>)),
+        entry!(0x0049_7ca0, special::special_idle_queue(Ptr<helpers::Animation>, Ptr, u32)),
+        entry!(0x0049_7f20, special::idle_queue_for_process(Ptr<helpers::Animation>, Ptr, Ptr, i32, u32)),
+        entry!(0x0049_8030, special::special_idle_replace(Ptr<helpers::Animation>, Ptr, Ptr, u32)),
+        entry!(0x0049_8170, special::special_idle_replace_ov2(Ptr<helpers::Animation>) -> bool),
+        entry!(0x0049_81f0, special::special_idle_loaded(Ptr<helpers::Animation>) -> bool),
+        entry!(0x0049_8230, special::idle_start_on_actor(Ptr<helpers::Animation>, Ptr) -> bool),
+        entry!(0x0049_8290, special::idle_start(Ptr<helpers::Animation>) -> bool),
+        entry!(0x0049_85b0, special::special_idle_playing(Ptr<helpers::Animation>) -> bool),
+        entry!(0x0049_85f0, special::special_idle_done_playing(Ptr<helpers::Animation>) -> bool),
+        entry!(0x0049_8670, special::anim_idle_free(Ptr<helpers::Animation>, Ptr)),
+        entry!(0x0049_8910, special::special_idle_free(Ptr<helpers::Animation>, u8, u8)),
+        entry!(0x0049_8cf0, special::idle_sequence_of(Ptr<helpers::Animation>) -> Ptr),
+        entry!(0x0049_8d30, special::special_idle_working(Ptr<helpers::Animation>, Ptr) -> bool),
+        entry!(0x0049_8ea0, special::special_idle_working_ov2(Ptr<helpers::Animation>, Ptr) -> bool),
+        entry!(0x0049_8f80, special::special_idle_working_ov3(Ptr<helpers::Animation>) -> bool),
+        entry!(0x0049_9080, clear::clear_blend_interps(Ptr<helpers::Animation>)),
+        entry!(0x0049_9160, clear::clear_controllers_interpolators(Ptr)),
+        entry!(0x0049_9240, clear::reload_targets(Ptr<helpers::Animation>, u8)),
+        entry!(0x0049_94f0, clear::blend_out(Ptr<helpers::Animation>, i32, u8)),
+        entry!(0x0049_97f0, save_game::fn_004997f0(Ptr<helpers::Animation>, Ptr) -> u16),
+        entry!(0x0049_9b70, save_game::fn_00499b70() -> u32),
+        entry!(0x0049_9b80, save_game::fn_00499b80() -> u32),
+        entry!(0x0049_9b90, save_game::animation_save_game(Ptr<helpers::Animation>, Ptr)),
+        entry!(0x0049_a1c0, save_game::fn_0049a1c0(Ptr<helpers::Animation>, Ptr)),
+        entry!(0x0049_a920, save_game::fn_0049a920(Ptr<helpers::Animation>, u32)),
+        entry!(0x0049_aa20, save_game::fn_0049aa20(Ptr, Ptr<helpers::Animation>) -> u16),
+        entry!(0x0049_aa80, save_game::animation_save_animation(Ptr, Ptr<helpers::Animation>)),
+        entry!(0x0049_ab00, save_game::fn_0049ab00(Ptr, u32)),
+        entry!(0x0049_ab40, buffers::fn_0049ab40(Ptr<helpers::Animation>, Ptr)),
+        entry!(0x0049_b050, buffers::fn_0049b050(Ptr<helpers::Animation>, Ptr)),
+        entry!(0x0049_baa0, bs_group::fn_0049baa0(Ptr) -> Ptr),
+        entry!(0x0049_bb10, bs_group::bs_anim_group_sequence_get_rtti(Ptr) -> u32),
+        entry!(0x0049_bb20, bs_group::bs_anim_group_sequence_scalar_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x0049_bb50, bs_group::fn_0049bb50(Ptr, u32)),
+        entry!(0x0049_bb70, bs_group::fn_0049bb70(Ptr<helpers::Animation>, u32)),
+        entry!(0x0049_bca0, bs_group::animation_update_bip_only(Ptr<helpers::Animation>, f32, Ptr, u32)),
+        entry!(0x0049_bd30, bs_group::fn_0049bd30(Ptr<helpers::Animation>) -> u32),
+        entry!(0x0049_bd90, helpers::add_on_removed(Ptr<helpers::Animation>, Ptr)),
+        entry!(0x0049_bdc0, bs_group::fn_0049bdc0(Ptr<helpers::Animation>, f32)),
+        entry!(0x0049_bf10, bs_group::fn_0049bf10(f32, Ptr, Ptr)),
+        entry!(0x0049_c050, sequence_map::map_new(Ptr, u32) -> Ptr),
+        entry!(0x0049_c080, sequence_map::map_scalar_deleting_destructor(Ptr<engine_core::types::NiTPointerMap>, u32) -> Ptr<engine_core::types::NiTPointerMap>),
+        entry!(0x0049_c0b0, sequence_map::list_remove_item(Ptr, Ptr) -> u32),
+        entry!(0x0049_c100, sequence_map::map_base_construct(Ptr<engine_core::types::NiTPointerMap>, u32) -> Ptr<engine_core::types::NiTPointerMap>),
+        entry!(0x0049_c170, sequence_map::set_at(Ptr<engine_core::types::NiTPointerMap>, u16, u32)),
+        entry!(0x0049_c390, sequence_map::get_at(Ptr<engine_core::types::NiTPointerMap>, u16, Ptr) -> bool),
+        entry!(0x0049_c410, sequence_map::get_next(Ptr<engine_core::types::NiTPointerMap>, Ptr, Ptr, Ptr)),
+        entry!(0x0049_c4e0, sequence_map::set_value(Ptr, Ptr, u16, u32)),
+        entry!(0x0049_c510, sequence_map::map_destruct(Ptr<engine_core::types::NiTPointerMap>)),
+        entry!(0x0049_c570, sequence_map::map_base_destruct(Ptr<engine_core::types::NiTPointerMap>)),
+        entry!(0x0049_c5a0, sequence_map::map_base_scalar_deleting_destructor(Ptr<engine_core::types::NiTPointerMap>, u32) -> Ptr<engine_core::types::NiTPointerMap>),
+        entry!(0x0058_cb60, sequence_map::transform_get(Ptr, Ptr, Ptr, Ptr) -> u32),
+        entry!(0x008e_eaa0, bs_group::animation_skip_update(Ptr<helpers::Animation>, u8)),
+        entry!(0x00f3_9c20, bs_group::animation_special_idle_auto()),
         entry!(0x004f_0040, bip::update_all_but_bip(Ptr, f32)),
         entry!(0x004f_0380, bip::update_all_but_target(Ptr, f32, u8)),
         entry!(0x004f_05a0, bip::controller_active(Ptr) -> u32),
@@ -1384,5 +1510,85 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x005f_4d00, anim_group::fill_priorities(Ptr, Ptr)),
         entry!(0x005f_3870, anim_group::next_line(Ptr) -> Ptr),
         entry!(0x005f_38d0, anim_group::parse_file_name(Ptr, Ptr, Ptr, Ptr)),
+        entry!(0x0048_ee70, anim_object::single_destructor(Ptr)),
+        entry!(0x0048_ef60, anim_object::base_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x0048_ef90, anim_object::single_sequence(Ptr, u32) -> Ptr),
+        entry!(0x0048_efb0, anim_object::single_sequence_index(Ptr, u32) -> u8),
+        entry!(0x0048_efc0, anim_object::single_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x0048_eff0, anim_object::unload_model(u32, u32)),
+        entry!(0x0048_f010, anim_object::single_set_sequence(Ptr, Ptr, u8)),
+        entry!(0x0048_f080, anim_object::single_remove_sequence(Ptr, Ptr, u8) -> bool),
+        entry!(0x0048_f0c0, anim_object::multiple_from_other(Ptr, Ptr) -> Ptr),
+        entry!(0x0048_f1b0, anim_object::base_construct(Ptr) -> Ptr),
+        entry!(0x0048_f1d0, anim_object::multiple_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x0048_f200, anim_object::list_construct(Ptr) -> Ptr),
+        entry!(0x0048_f220, anim_object::multiple_destructor(Ptr)),
+        entry!(0x0048_f370, anim_object::list_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x0048_f3a0, anim_object::multiple_set_sequence(Ptr, Ptr, u32)),
+        entry!(0x0048_f3d0, anim_object::multiple_remove_sequence(Ptr, Ptr, u32) -> bool),
+        entry!(0x0048_f450, anim_object::multiple_sequence_to_play(Ptr, i8) -> Ptr),
+        entry!(0x0048_f500, anim_object::multiple_corresponding_sequence(Ptr, Ptr, i32) -> Ptr),
+        entry!(0x0048_f720, anim_object::multiple_sequence_index(Ptr, Ptr) -> u8),
+        entry!(0x0048_f790, anim_object::multiple_get_sequence(Ptr, Ptr) -> Ptr),
+        entry!(0x0048_f7f0, anim_object::sequence_group(Ptr) -> Ptr),
+        entry!(0x0048_f810, anim_object::animation_construct(Ptr) -> Ptr),
+        entry!(0x0048_fb50, anim_object::animation_destruct(Ptr)),
+        entry!(0x0048_ffd0, anim_object::animation_setup(Ptr, Ptr, Ptr, Ptr, bool) -> bool),
+        entry!(0x0049_0500, anim_object::add_animation(Ptr, u32, bool) -> bool),
+        entry!(0x0049_1180, anim_object::update(Ptr, Ptr, f32, f32)),
+        entry!(0x0048_fb20, anim_object::set_flag_bits(Ptr, u8, u8, u8)),
+        entry!(0x0049_0d90, anim_object::manager_accum_root(Ptr) -> Ptr),
+        entry!(0x0049_0e10, anim_object::single_construct(Ptr) -> Ptr),
+        entry!(0x0049_0e40, anim_object::idle_sequence(Ptr) -> Ptr),
+        entry!(0x0049_0f80, anim_object::player_pointer_at_69c(Ptr) -> Ptr),
+        entry!(0x0049_02f0, anim_object::node_set_flag(Ptr, u8)),
+        entry!(0x0049_0310, anim_object::find_object(Ptr, Ptr, u32) -> u32),
+        entry!(0x0049_1040, anim_object::current_sequence_of_group(Ptr, u32) -> Ptr),
+        entry!(0x0049_1090, anim_object::sequence_length(Ptr) -> f32),
+        entry!(0x0049_3750, anim_object::interpolator_priority(Ptr) -> i32),
+        entry!(0x0049_3860, anim_object::set_movement_updated(Ptr, u8)),
+        entry!(0x0049_3970, anim_object::scene_graph_pending(Ptr) -> bool),
+        entry!(0x0049_3990, anim_object::flag_test(Ptr, u8) -> bool),
+        entry!(0x0049_3b90, anim_object::movement_updated(Ptr) -> bool),
+        entry!(0x0049_41c0, anim_object::vector_scale_inverse(Ptr, f32) -> Ptr),
+        entry!(0x0049_4210, anim_object::interpolator_target(Ptr, u32) -> u32),
+        entry!(0x0049_4300, anim_object::group_speed_as_int(Ptr, u16) -> i32),
+        entry!(0x0049_5480, anim_object::set_sequence_weight(Ptr, f32)),
+        entry!(0x0049_54c0, anim_object::reset_last_scaled_time(Ptr)),
+        entry!(0x0049_54e0, anim_object::max_blend_byte_a(Ptr) -> u8),
+        entry!(0x0049_5520, anim_object::max_blend_byte_b(Ptr) -> u8),
+        entry!(0x0049_5560, anim_object::process_array_word(Ptr, i32) -> u32),
+        entry!(0x0049_5580, anim_object::setting_byte() -> u8),
+        entry!(0x0049_55a0, anim_object::ragdoll_byte(Ptr) -> u8),
+        entry!(0x0049_5f30, anim_object::text_key_entries(Ptr, Ptr) -> u32),
+        entry!(0x0049_63b0, anim_object::set_transform_translate(Ptr, Ptr)),
+        entry!(0x0049_63e0, anim_object::set_transform_rotate(Ptr, Ptr)),
+        entry!(0x0049_6420, anim_object::set_transform_scale(Ptr, f32)),
+        entry!(0x0049_6440, anim_object::invalidate_translate(Ptr, u8)),
+        entry!(0x0049_3d50, anim_object::init_group_speed(Ptr, Ptr)),
+        entry!(0x0049_46a0, anim_object::add_group(Ptr, Ptr)),
+        entry!(0x0049_4710, anim_object::group_loaded(Ptr, u16) -> bool),
+        entry!(0x0049_4740, anim_object::play_group(Ptr, u16, i32, i32, i32) -> u32),
+        entry!(0x0049_48c0, anim_object::start_group(Ptr, u16, i32) -> Ptr),
+        entry!(0x0049_49a0, anim_object::start_group_ov2(Ptr, Ptr, u16, i32) -> Ptr),
+        entry!(0x0049_6080, anim_object::clear_group(Ptr, i32, f32)),
+        entry!(0x0048_fef0, anim_object::deactivate_all(Ptr, f32)),
+        entry!(0x0048_ff50, anim_object::shutdown_all_anim_idles(Ptr)),
+        entry!(0x0049_55c0, anim_object::force_section(Ptr, i32, u16, i32, f32, u8)),
+        entry!(0x0049_5be0, anim_object::should_be_moving(Ptr) -> bool),
+        entry!(0x0049_5da0, anim_object::sync_sequences(Ptr, Ptr, u16) -> Ptr),
+        entry!(0x0049_5e40, anim_object::text_key_after_a(Ptr, Ptr) -> u8),
+        entry!(0x0049_5f50, anim_object::text_key_after(Ptr, i32, Ptr, Ptr) -> u8),
+        entry!(0x0049_6280, anim_object::reset_accum_root(Ptr)),
+        entry!(0x0049_6340, anim_object::reset_interpolator_transform(Ptr)),
+        entry!(0x0049_0e60, anim_object::should_queue_sequence_cloning(Ptr) -> bool),
+        entry!(0x0049_0fa0, anim_object::queue_kf_model(Ptr, u32)),
+        entry!(0x0049_10d0, anim_object::find_skinned_node(Ptr) -> bool),
+        entry!(0x0049_3900, anim_object::update_movement(Ptr, Ptr)),
+        entry!(0x0049_39d0, anim_object::update_movement_no_world_update(Ptr, Ptr)),
+        entry!(0x0049_4390, anim_object::movement(Ptr, Ptr, Ptr, u8, u8) -> bool),
+        entry!(0x0049_5740, anim_object::pick_best_animation(Ptr, u16, u8) -> u16),
+        entry!(0x0049_0330, anim_object::add_special_animations(Ptr, Ptr, u32)),
+        entry!(0x0049_0400, anim_object::add_animations_from_list(Ptr, Ptr)),
     ]
 }

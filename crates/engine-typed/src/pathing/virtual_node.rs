@@ -40,10 +40,7 @@ image! {
 /// Callees by address.
 const LOCATION_SET_FROM: u32 = 0x006d_d3e0;
 const LOCATION_RESOLVE: u32 = 0x006d_d6f0;
-const SAVE_DATA: u32 = 0x0086_5e50;
 const SAVE_FORM_ID: u32 = 0x0086_5df0;
-const LOAD_DATA: u32 = 0x0086_4980;
-const LOAD_FORM_ID: u32 = 0x0086_48a0;
 const FORM_FOR_ID: u32 = 0x0048_39c0;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 /// The type descriptors of `TESForm` and `TESObjectREFR` (RTTI names at +8).
@@ -53,7 +50,6 @@ const TESOBJECTREFR_TYPE: u32 = 0x0118_41cc;
 const SLOT_SAVE_GAME: u32 = 0x00;
 const SLOT_LOAD_GAME: u32 = 0x04;
 const NI_POINTER_CONSTRUCT: u32 = 0x0063_3c90;
-const TASK_POINTER_CONSTRUCT: u32 = 0x0052_8cb0;
 const NI_POINTER_ASSIGN: u32 = 0x0066_b0d0;
 const TASK_POINTER_ASSIGN: u32 = 0x006f_74f0;
 const FIRST_WORD: u32 = 0x0055_9450;
@@ -66,7 +62,6 @@ const ALLOCATE: u32 = 0x0040_1000;
 const SLOT_TASK_QUEUE: u32 = 0x20;
 /// A counter the teardown decrements once per attached mesh pair.
 const ATTACHED_BLOCKS: u32 = 0x011d_8514;
-const NODE_OWNER: u32 = 0x004e_a9c0;
 const SLOT_DETACH_CHILD: u32 = 0xe8;
 /// The task manager (`01202d98`) and `BSTaskManager<__int64>::CancelTask` (`0044ac40`).
 const TASK_MANAGER: u32 = 0x0120_2d98;
@@ -74,7 +69,6 @@ const CANCEL_TASK: u32 = 0x0044_ac40;
 const RELEASE_NODE: u32 = 0x00c4_5830;
 /// The object `005bb4d0` asks whether textures are purged; `00a61cd0` purges them.
 const PURGE_SETTING_OWNER: u32 = 0x011d_ea0c;
-const SHOULD_PURGE: u32 = 0x005b_b4d0;
 const TASK_POINTER_DESTROY: u32 = 0x0044_cbf0;
 const NI_POINTER_DESTROY: u32 = 0x0045_cec0;
 
@@ -231,7 +225,17 @@ pub fn set_location(e: &mut Engine, this: Ptr, location: u32) {
 /// Saves a `VirtualPathingNode`: its 4-byte flags, the door reference's form id, then the location
 /// through its `SaveGame` slot (`thiscall(this, buffer)`).
 pub fn save_game(e: &mut Engine, this: Ptr<VirtualPathingNode>, buffer: Ptr) {
-    e.call(SAVE_DATA, &args![buffer, this, 4u32, 0u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this),
+            4u32,
+            0u32
+        )
+    );
     let door = e.get(this, VirtualPathingNode::door);
     e.call(SAVE_FORM_ID, &args![buffer, door, 0u32]);
     e.vcall(location_of(this).addr(), SLOT_SAVE_GAME, &args![buffer]);
@@ -242,8 +246,21 @@ pub fn save_game(e: &mut Engine, this: Ptr<VirtualPathingNode>, buffer: Ptr) {
 /// `TESForm` to `TESObjectREFR` into the door reference, then the location through its `LoadGame`
 /// slot (`thiscall(this, buffer)`).
 pub fn load_game(e: &mut Engine, this: Ptr<VirtualPathingNode>, buffer: Ptr) {
-    e.call(LOAD_DATA, &args![buffer, this, 4u32]);
-    let id = e.call(LOAD_FORM_ID, &args![buffer]).u32();
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(this),
+            4u32
+        )
+    );
+    let id = typed_call!(
+        crate::save::FAMILY,
+        0x0086_48a0,
+        crate::save::load_game_buffer::load_form_id(e, crate::word_as(buffer))
+    );
     let form = e.call(FORM_FOR_ID, &args![id]).u32();
     let door = e
         .call(
@@ -282,13 +299,23 @@ pub fn distant_block_new(
     ] {
         e.call(NI_POINTER_CONSTRUCT, &args![base + field.off, 0u32]);
     }
-    e.call(
-        TASK_POINTER_CONSTRUCT,
-        &args![base + DistantObjectBlock::load_task.off, 0u32],
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0052_8cb0,
+        crate::forms::fallout_shared::store_counted(
+            e,
+            crate::word_as(base + DistantObjectBlock::load_task.off),
+            0u32
+        )
     );
-    e.call(
-        TASK_POINTER_CONSTRUCT,
-        &args![base + DistantObjectBlock::load_task_stinger.off, 0u32],
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0052_8cb0,
+        crate::forms::fallout_shared::store_counted(
+            e,
+            crate::word_as(base + DistantObjectBlock::load_task_stinger.off),
+            0u32
+        )
     );
     e.with_stack(4, |e, scope| {
         e.call(
@@ -359,7 +386,14 @@ pub fn distant_block_new(
 fn detach_from_node(e: &mut Engine, base: u32, pointer: u32) {
     let node = e.mem.u32(base + DistantObjectBlock::node.off);
     let node_value = e.call(FIRST_WORD, &args![node]).u32();
-    let owner = e.call(NODE_OWNER, &args![node_value]).u32();
+    let owner = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004e_a9c0,
+        crate::cell_refs::operations::ni_pointer_get_terrain_pointer_b(
+            e,
+            crate::word_as(node_value)
+        )
+    );
     let child = e.call(FIRST_WORD, &args![pointer]).u32();
     e.vcall(owner, SLOT_DETACH_CHILD, &args![child]);
 }
@@ -448,7 +482,12 @@ pub fn distant_block_dtor(e: &mut Engine, this: Ptr) {
         e.call(NI_POINTER_ASSIGN, &args![base + field.off, 0u32]);
     }
     let owner: u32 = e.global(PURGE_SETTING_OWNER);
-    if e.call(SHOULD_PURGE, &args![owner]).bool() {
+    if (typed_call!(
+        crate::scripts::FAMILY,
+        0x005b_b4d0,
+        crate::scripts::fields::tesscriptfunctions_read_u8_at_6(e, crate::word_as(owner))
+    ) != 0)
+    {
         typed_call!(
             crate::render::FAMILY,
             0x00a6_1cd0,

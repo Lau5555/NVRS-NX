@@ -374,7 +374,7 @@ fn half_of(e: &Engine) -> f64 {
 // Translated from 0050e620 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Forwards to `0050e640` with the byte.
 pub fn fn_0050e620(e: &mut Engine, this: Ptr, value: u8) -> bool {
-    fn_0050e640(e, this, value)
+    e.call(0x0050_e640, &engine_core::args![this, value]).bool()
 }
 
 // Translated from 0050e640 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -416,7 +416,12 @@ pub fn fn_0050e6c0(e: &mut Engine) -> bool {
         (MODE_SETTING_TWO, 2),
         (MODE_SETTING_FOUR, 4),
     ] {
-        if fn_0050e620(e, Ptr::new(setting), 1) {
+        if e.call(
+            0x0050_e620,
+            &engine_core::args![Ptr::<()>::new(setting), 1u8],
+        )
+        .bool()
+        {
             let bits = e.mem.u8(LIGHT_MODE_BITS);
             e.mem.set_u8(LIGHT_MODE_BITS, bits | bit);
         }
@@ -520,7 +525,11 @@ pub fn fn_0050e5f0(e: &mut Engine, this: Ptr, argument: u32) {
 /// Thunk: moves `this` back by 0x8C (`SUB ECX,0x8c`) and jumps to
 /// `0050e4f0`, passing its stack word on.
 pub fn fn_0050e680(e: &mut Engine, this: Ptr, argument: u32) -> u16 {
-    fn_0050e4f0(e, Ptr::new(this.addr().wrapping_sub(0x8c)), argument)
+    e.call(
+        0x0050_e4f0,
+        &engine_core::args![Ptr::<()>::new(this.addr().wrapping_sub(0x8c)), argument],
+    )
+    .u16()
 }
 
 // Translated from 0050e690 (decompiled, FalloutNV.exe 1.4.0.525)

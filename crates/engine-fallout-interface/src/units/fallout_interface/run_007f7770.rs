@@ -72,7 +72,7 @@ pub fn fn_007f7790(e: &mut Engine, this: Ptr) {
     if owned != 0 {
         e.vcall(owned, 0, &args![1u32]);
     }
-    fn_007f7770(e, this.byte_add(4));
+    e.call(0x007f_7770, &engine_core::args![this.byte_add(4)]);
     e.call(NI_POINTER_DESTRUCT, &args![this]);
 }
 
@@ -130,7 +130,7 @@ pub fn fn_007f7a70(e: &mut Engine, this: Ptr) -> Ptr {
     for offset in [0x144u32, 0x150, 0x160, 0x161] {
         e.mem.set_u8(t + offset, 0);
     }
-    fn_007f7c90(e, this, 1);
+    e.call(0x007f_7c90, &engine_core::args![this, 1u8]);
     e.mem.set_u8(t + 0x162, 0);
     e.call(NI_POINTER_ASSIGN, &args![t + 0xe0, 0u32]);
     this
@@ -147,7 +147,7 @@ pub fn fn_007f7c90(e: &mut Engine, this: Ptr, value: u8) {
 /// destructor ([`fn_007f7ce0`]) and `operator delete` when `flags & 1`.
 /// Returns `this`.
 pub fn fn_007f7cb0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_007f7ce0(e, this);
+    e.call(0x007f_7ce0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -288,7 +288,10 @@ pub fn fn_007f7970(e: &mut Engine, this: Ptr, now: f32) {
     if done {
         e.mem.set_u8(base + 0x28, 0);
         let zero = x87_store32(0.0);
-        fn_007f7a50(e, f32::from_bits(zero), f32::from_bits(zero));
+        e.call(
+            0x007f_7a50,
+            &engine_core::args![f32::from_bits(zero), f32::from_bits(zero)],
+        );
         return;
     }
     // The fractions left at `EBP - 0xc` and `EBP - 8`.

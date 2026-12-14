@@ -9,12 +9,15 @@
 //! where they are this module's (and doubles in the slots that are not) or doubles in every slot,
 //! so both the calls into the module and the virtual calls compare. The keyframes' functions, the
 //! lock, the settings' address, the clamp and the list getters run as they do in play; `operator
-//! new` and `delete`, the list's node helpers, the random numbers, the chance test, the quaternion,
+//! new` and `delete`, the list's node helpers, the random numbers, the chance test,
 //! the points' compares and the lock's two imports are doubles of the test's own, which answer the
 //! same on both sides.
 //!
 //! Floats: the face runs on main and on loading threads, so each case runs under both control
 //! words; floats compare bit for bit but for NaN payloads (`allow_nan_payloads`).
+
+#[path = "typed_nimain/math_world.rs"]
+mod math_world;
 
 use engine as _;
 use engine_core::prelude::*;
@@ -181,12 +184,14 @@ trait Faces {
 
 impl Faces for Diff {
     fn faces(self) -> Diff {
-        self.family(&facegen::FACEGEN)
+        self.goes_by_address(&[0x0043_8170, 0x0045_0410, 0x005c_5420])
+            .family(&facegen::FACEGEN)
             .family(&leaf::LEAVES)
             .family(&dispatch::DISPATCH)
             .family(&game_update::GAME_UPDATE)
             .family(&scene::SCENE)
             .family(&multibound::MULTIBOUND)
+            .family(&engine_typed::interface::INTERFACE)
             // `Update`'s stack local (`006815c0` answers its `this`): the typed version has none.
             .ignore_calls(&[0x0068_15c0])
             .allow_nan_payloads()
@@ -328,7 +333,7 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0043_8170, |_, a| ret(a[0] ^ 0x10));
     e.register(0x004b_9900, |_, _| Ret::default());
     // A setting's float; `RandomFloat` (three quarters of the way); the chance test (every other
-    // call); the random number; the quaternion of three angles; the points' compares.
+    // call); the random number and the points' compares.
     e.register(0x0045_0410, |e, a| st0(f64::from(e.mem.f32(a[0] + 4))));
     e.register(0x0047_6b70, |_, a| {
         let (min, max) = (f32::from_bits(a[0]), f32::from_bits(a[1]));
@@ -340,13 +345,6 @@ fn stand_ins(e: &mut Engine) {
         ret(n % 2)
     });
     e.register(0x005c_5420, |_, _| st0(0.375));
-    e.register(0x00a6_e1f0, |e, a| {
-        for i in 0..3 {
-            e.mem.set_u32(a[0] + 4 * i, a[1 + i as usize]);
-        }
-        e.mem.set_f32(a[0] + 12, 1.0);
-        ret(a[0])
-    });
     e.register(0x0043_90c0, |e, a| ret(u32::from(points_equal(e, a))));
     e.register(0x0043_9090, |e, a| ret(u32::from(!points_equal(e, a))));
     // The imports the lock reaches: `InterlockedCompareExchange` (`00fdf1bc`) and
@@ -360,7 +358,6 @@ fn stand_ins(e: &mut Engine) {
     });
     e.register(0x00fd_f1d0, |_, _| ret(0x1234));
     // The list's node helpers: the head's element address, remove-head, add-to-tail.
-    e.register(0x0073_ac90, head_element);
     e.register(0x007b_5370, head_element);
     e.register(0x007b_5390, |e, a| {
         let head = e.mem.u32(a[0]);
@@ -624,6 +621,7 @@ fn animation_destructors() {
         animation::scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
     .faces()
+    .goes_by_address(&[0x004a_1a30])
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2]), Input::Flag])
     .setup(move |e, case: &Case| {
         let this = setup(e, case);
@@ -633,6 +631,7 @@ fn animation_destructors() {
     .assert_same();
     Diff::new(entry!(0x0064_9ce0, animation::destructor(Ptr<_>)))
         .faces()
+        .goes_by_address(&[0x004a_1a30])
         .inputs(&[Input::Of(&[0]), Input::Of(&[0, 1, 2]), Input::Flag])
         .setup(move |e, case: &Case| vec![setup(e, case)])
         .run()
@@ -653,6 +652,7 @@ fn animation_sdm() {
         .assert_same();
     Diff::new(entry!(0x0064_9ec0, animation::kill_sdm()))
         .faces()
+        .goes_by_address(&[0x004b_9900])
         .inputs(&[Input::Of(&[0, 0x1234])])
         .setup(|e, case: &Case| {
             stand_ins(e);
@@ -751,6 +751,8 @@ fn animation_rotation() {
         animation::modifier_values_as_rotation(Ptr<_>, Ptr<_>) -> bool
     ))
     .faces()
+    .family(&engine_typed::nimain::NIMAIN)
+    .goes_by_address(&[0x00ec_9f70, 0x00ec_a0a0])
     .inputs(&[
         Input::Of(&ROTATION),
         Input::Of(&ROTATION),
@@ -758,6 +760,8 @@ fn animation_rotation() {
     ])
     .setup(|e, case: &Case| {
         stand_ins(e);
+        math_world::constants(e);
+        math_world::crt(e);
         let this = face(e, false, 0);
         let modifiers = e.mem.u32(this + 0xa8 + 0xc);
         for (i, index) in [16u32, 15, 14].into_iter().enumerate() {
@@ -1247,6 +1251,7 @@ fn animation_head_track_vector() {
         animation::set_head_track_vector(Ptr<_>, f32, f32, f32, u32)
     ))
     .faces()
+    .goes_by_address(&[0x0043_9090])
     .inputs(&[Input::F32, Input::F32, Input::F32, Input::Flag, Input::Flag])
     .max_cases(96)
     .setup(|e, case: &Case| {
@@ -1295,6 +1300,7 @@ fn animation_eyes() {
         animation::modify_eye_heading_and_pitch(Ptr<_>, i32, Ptr<_>, Ptr<_>, f32)
     ))
     .faces()
+    .goes_by_address(&[0x0047_6b70])
     .inputs(&[
         Input::Of(&[
             0xffff_fffe,
@@ -1355,6 +1361,7 @@ fn animation_eyes() {
         animation::update_eye_tracking(Ptr<_>, f32, u32) -> u8
     ))
     .faces()
+    .goes_by_address(&[0x0047_6b70])
     .inputs(&[
         Input::Of(&TIMES),
         Input::Flag,

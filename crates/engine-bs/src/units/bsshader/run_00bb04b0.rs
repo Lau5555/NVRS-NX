@@ -353,7 +353,7 @@ pub fn fn_00bb09b0(e: &mut Engine, this: Ptr) -> bool {
 /// (`00bb0550`) and, when bit 0 of the flags is set, frees the 0xac bytes (`00aa1460`).
 /// Answers `this`.
 pub fn fn_00bb0a50(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00bb0550(e, this);
+    e.call(0x00bb_0550, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(NI_FREE_00AA1460, &args![this, 0xacu32]);
     }
@@ -933,7 +933,7 @@ pub fn fn_00bb0e90(e: &mut Engine, this: Ptr) -> u32 {
 /// slot +0), `thiscall`, `RET 4`. Runs `00bb0de0` and, with bit 0 of the flags, frees the 0xa0
 /// bytes (`00aa1460`). Answers `this`.
 pub fn fn_00bb0ea0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00bb0de0(e, this);
+    e.call(0x00bb_0de0, &args![this]);
     if flags & 1 != 0 {
         e.call(NI_FREE_00AA1460, &args![this, 0xa0u32]);
     }
@@ -1030,7 +1030,7 @@ pub fn fn_00bb1080(e: &mut Engine, this: Ptr, word: u32) -> u32 {
             e.mem.set_u32(block + 0x9c, 0);
             e.mem.set_u32(block + 0x1c, 0x12);
         }
-        fn_00bb0ed0(e, this, block, word);
+        e.call(0x00bb_0ed0, &engine_core::args![this, block, word]);
         block
     })
 }

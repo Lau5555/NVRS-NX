@@ -16,31 +16,22 @@ const NI_POINTER_SET: u32 = 0x0066_b0d0;
 const NI_POINTER_ASSIGN: u32 = 0x006e_5cc0;
 const MAP_FIRST_ITEM: u32 = 0x004b_9ba0;
 const NODE_CONSTRUCT: u32 = 0x00a5_ecb0;
-const ALPHA_PROPERTY_CONSTRUCT: u32 = 0x0043_91c0;
-const ALPHA_PROPERTY_ENABLE: u32 = 0x0049_ed90;
 const MATERIAL_PROPERTY_CONSTRUCT: u32 = 0x00a7_5650;
 const MATERIAL_SET_COLOR: u32 = 0x004b_c450;
-const MATERIAL_SET_ALPHA: u32 = 0x0068_c9f0;
-const ATTACH_PROPERTY: u32 = 0x0043_9410;
 const UPDATE_PROPERTIES: u32 = 0x00a5_a040;
 const UPDATE_DATA_CONSTRUCT: u32 = 0x0043_d410;
 const NODE_UPDATE: u32 = 0x00a5_9c60;
 const NODE_REMOVE_PROPERTIES: u32 = 0x004d_ef90;
 const MAKE_QUAD_BOX: u32 = 0x004b_2eb0;
 const SHAPE_SET_CENTER: u32 = 0x0044_0460;
-const SHAPE_SET_ORIENTATION: u32 = 0x0043_fa80;
 const COLOR_CONSTRUCT: u32 = 0x0041_4430;
-const TASKLET_SET_DATA: u32 = 0x006e_cd40;
 const TASKLET_CTOR: u32 = 0x006c_5e40;
 const TASKLET_DTOR: u32 = 0x006c_5e70;
 const TASKLET_GROUP_ADD: u32 = 0x006c_5ec0;
-const ARRAY_ADD: u32 = 0x007c_b2e0;
 const ARRAY_FIND: u32 = 0x0071_9b20;
-const ARRAY_REMOVE: u32 = 0x006b_f8f0;
 const TASK_COMPARATOR: u32 = 0x009a_3830;
 const SPIN_LOCK_LOCK: u32 = 0x0040_fbf0;
 const SPIN_LOCK_UNLOCK: u32 = 0x0040_fba0;
-const SLEEP: u32 = 0x0040_fca0;
 
 /// Data.
 const TES_POINTER: u32 = 0x011d_ea10;
@@ -246,13 +237,25 @@ fn make_obstacle_root(e: &mut Engine, this: Ptr) {
             crate::crt::ni_file::allocate(e, ALPHA_PROPERTY_SIZE)
         );
         let alpha = if memory != 0 {
-            e.call(ALPHA_PROPERTY_CONSTRUCT, &args![memory]).u32()
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_91c0,
+                crate::cell_refs::operations::ni_alpha_property_construct(
+                    e,
+                    crate::word_as(memory)
+                )
+            )
+            .addr()
         } else {
             0
         };
         pointer_init(e, alpha_slot, alpha);
         let alpha = pointer_get(e, alpha_slot);
-        e.call(ALPHA_PROPERTY_ENABLE, &args![alpha, 1u32]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x0049_ed90,
+            crate::dispatch::forward::bgsautowater_forward(e, crate::word_as(alpha), 1u8)
+        );
         let memory = typed_call!(
             crate::crt::FAMILY,
             0x00aa_13e0,
@@ -273,13 +276,37 @@ fn make_obstacle_root(e: &mut Engine, this: Ptr) {
         e.call(MATERIAL_SET_COLOR, &args![material, magenta]);
         let alpha_value = e.global::<f32>(DEBUG_BOX_ALPHA);
         let material = pointer_get(e, material_slot);
-        e.call(MATERIAL_SET_ALPHA, &args![material, alpha_value]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0068_c9f0,
+            crate::magic::lifecycle::bstempeffectsimpledecal_update_mark_changed(
+                e,
+                crate::word_as(material),
+                crate::word_as(alpha_value)
+            )
+        );
         let alpha = pointer_get(e, alpha_slot);
         let root = pointer_get(e, root_slot);
-        e.call(ATTACH_PROPERTY, &args![root, alpha]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_9410,
+            crate::cell_refs::reference_lifecycle::ni_av_object_attach_property(
+                e,
+                crate::word_as(root),
+                crate::word_as(alpha)
+            )
+        );
         let material = pointer_get(e, material_slot);
         let root = pointer_get(e, root_slot);
-        e.call(ATTACH_PROPERTY, &args![root, material]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_9410,
+            crate::cell_refs::reference_lifecycle::ni_av_object_attach_property(
+                e,
+                crate::word_as(root),
+                crate::word_as(material)
+            )
+        );
         let tes = e.global::<u32>(TES_POINTER);
         let scene_root = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, tes));
         let root = pointer_get(e, root_slot);
@@ -375,7 +402,15 @@ pub fn create_bounding_box3d_node(e: &mut Engine, _this: Ptr, obstacle: u32, nod
         let data = pointer_get(e, obstacle);
         let orientation = data + ORIENTATION;
         let shape_object = pointer_get(e, shape_slot);
-        e.call(SHAPE_SET_ORIENTATION, &args![shape_object, orientation]);
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_fa80,
+            crate::cell_refs::reference_lifecycle::modelloader_initialize_count(
+                e,
+                crate::word_as(shape_object),
+                crate::word_as(orientation)
+            )
+        );
         let data = pointer_get(e, obstacle);
         e.call(NI_POINTER_ASSIGN, &args![data + SP_3D_NODE, shape_slot]);
         e.call(NI_POINTER_ASSIGN, &args![node, shape_slot]);
@@ -449,9 +484,17 @@ pub fn queue_task(e: &mut Engine, this: Ptr, task: u32) -> bool {
         let task_slot = tasklet + 8;
         e.mem.set_u32(task_slot, task);
         e.call(TASKLET_CTOR, &args![tasklet]);
-        e.call(TASKLET_SET_DATA, &args![tasklet, task]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x006e_cd40,
+            crate::ai::fields::combatprocedureattackmelee_write_u32_at_4(
+                e,
+                crate::word_as(tasklet),
+                crate::word_as(task)
+            )
+        );
         e.call(SPIN_LOCK_LOCK, &args![lock, 0u32]);
-        e.call(ARRAY_ADD, &args![tasks, task_slot]);
+        typed_call!(crate::ai::FAMILY, 0x007c_b2e0, crate::ai::components::hitdata_update_array_reserve_slot(e, crate::word_as(tasks), crate::word_as(task_slot)));
         e.call(SPIN_LOCK_UNLOCK, &args![lock]);
         let mut tries = 0;
         loop {
@@ -468,13 +511,17 @@ pub fn queue_task(e: &mut Engine, this: Ptr, task: u32) -> bool {
                     .call(ARRAY_FIND, &args![tasks, task_slot, 0u32, TASK_COMPARATOR])
                     .i32();
                 if index != -1 {
-                    e.call(ARRAY_REMOVE, &args![tasks, index, 1u32]);
+                    typed_call!(crate::ai::FAMILY, 0x006b_f8f0, crate::ai::methods::bs_simple_array_item_change_remove(e, crate::word_as(tasks), crate::word_as(index), true); words tasks, index, 1u32);
                 }
                 e.call(SPIN_LOCK_UNLOCK, &args![lock]);
                 e.call(TASKLET_DTOR, &args![tasklet]);
                 return false;
             }
-            e.call(SLEEP, &args![0u32]);
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x0040_fca0,
+                crate::dispatch::forward::forward_sleep_import(e, 0u32)
+            );
         }
     })
 }

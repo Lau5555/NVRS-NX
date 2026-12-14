@@ -101,31 +101,20 @@ const LOWER_LIMIT: u32 = 0x0101_6408;
 /// Callees outside the family.
 const VIRTUAL_ARRAY_CLEAR: u32 = 0x006c_efa0;
 const CURRENT_ARRAY_CLEAR: u32 = 0x006c_f120;
-const DOOR_IDS_DESTRUCT: u32 = 0x0043_8690;
 const CURRENT_NODE_COUNT: u32 = 0x008b_6800;
-const VIRTUAL_NODE_COUNT: u32 = 0x005a_4320;
 const ARRAY_IS_EMPTY: u32 = 0x0076_b610;
 const NODE_LOCATION: u32 = 0x0071_7e50;
 const LOCATION_POINT: u32 = 0x005c_3420;
-const SEGMENT_DESTRUCT: u32 = 0x0052_d240;
 const CLAMP: u32 = 0x0053_30e0;
 const LAST_CURRENT_NODE: u32 = 0x006b_05a0;
 const CURRENT_ARRAY_REALLOCATE: u32 = 0x006a_21c0;
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
-const SAVE_BYTES: u32 = 0x0086_5e50;
-const SAVE_SIZED_VALUE: u32 = 0x0086_5f60;
-const LOAD_BYTES: u32 = 0x0086_4980;
-const LOAD_SIZED_VALUE: u32 = 0x0086_4a60;
-const LOAD_FORM_ID: u32 = 0x0086_48e0;
 const VIRTUAL_NODE_SAVE: u32 = 0x006f_50b0;
 const VIRTUAL_NODE_LOAD: u32 = 0x006f_5100;
 const INFO_ARRAY_CONSTRUCT: u32 = 0x006e_3850;
 const INFO_ARRAY_DESTRUCT: u32 = 0x006e_38b0;
 const INFO_ARRAY_SET_SIZE: u32 = 0x006e_3ad0;
-const INFO_SAVE: u32 = 0x006d_c890;
-const INFO_LOAD: u32 = 0x006d_c910;
-const POINTER_ARRAY_SET_SIZE: u32 = 0x006f_2290;
 /// The first load buffer virtual function (offset +0): its low byte is compared with 0x12 to
 /// decide whether the door ids were saved.
 const LOAD_BUFFER_VERSION_SLOT: u32 = 0;
@@ -201,7 +190,11 @@ pub fn scalar_deleting_destructor(
 pub fn destructor(e: &mut Engine, this: Ptr<PathingSolution>) {
     e.mem.set_u32(this.addr(), SOLUTION_VTABLE);
     typed_call!(FAMILY, 0x006e_77b0, clear(e, this));
-    e.call(DOOR_IDS_DESTRUCT, &args![this.byte_add(0x30)]);
+    typed_call!(
+        crate::extra_data::FAMILY,
+        0x0043_8690,
+        crate::extra_data::object_templates::fn_00438690(e, crate::word_as(this.byte_add(0x30)))
+    );
     typed_call!(
         FAMILY,
         0x006e_9260,
@@ -243,7 +236,11 @@ pub fn clear(e: &mut Engine, this: Ptr<PathingSolution>) {
 /// set (`thiscall(this) -> float`).
 pub fn virtual_path_length(e: &mut Engine, this: Ptr<PathingSolution>) -> f32 {
     let mut length: f32 = 0.0;
-    let count = e.call(VIRTUAL_NODE_COUNT, &args![this]).u32();
+    let count = typed_call!(
+        crate::scripts::FAMILY,
+        0x005a_4320,
+        crate::scripts::conditions_p2::fn_005a4320(e, crate::word_as(this))
+    );
     e.with_stack(0x30, |e, frame| {
         let previous_position = frame.addr();
         let difference = frame.addr() + 0x0c;
@@ -416,7 +413,14 @@ pub fn point_at(e: &mut Engine, this: Ptr<PathingSolution>, parameter: f32, out:
             curve_point(e, segment, Ptr::new(result_block), start, end)
         );
         copy_words(e, point.addr(), out.addr(), 3);
-        e.call(SEGMENT_DESTRUCT, &args![segment]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0052_d240,
+            crate::forms::lifecycle::tesimagespacemodifier_invoke_tes_form_empty(
+                e,
+                crate::word_as(segment)
+            )
+        );
     });
 }
 
@@ -686,7 +690,14 @@ pub fn walk(
                         let point = node_position(e, node, point_buffer);
                         copy_words(e, point, out_point.addr(), 3);
                     }
-                    e.call(SEGMENT_DESTRUCT, &args![segment]);
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x0052_d240,
+                        crate::forms::lifecycle::tesimagespacemodifier_invoke_tes_form_empty(
+                            e,
+                            crate::word_as(segment)
+                        )
+                    );
                     return false;
                 }
                 let next = typed_call!(
@@ -720,7 +731,14 @@ pub fn walk(
                     to_float(index as f64 + f64::from(reached)),
                 );
             }
-            e.call(SEGMENT_DESTRUCT, &args![segment]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0052_d240,
+                crate::forms::lifecycle::tesimagespacemodifier_invoke_tes_form_empty(
+                    e,
+                    crate::word_as(segment)
+                )
+            );
             return true;
         }
 
@@ -797,7 +815,14 @@ pub fn walk(
                     let point = node_position(e, node.addr(), point_buffer);
                     copy_words(e, point, out_point.addr(), 3);
                 }
-                e.call(SEGMENT_DESTRUCT, &args![segment]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0052_d240,
+                    crate::forms::lifecycle::tesimagespacemodifier_invoke_tes_form_empty(
+                        e,
+                        crate::word_as(segment)
+                    )
+                );
                 return false;
             }
             let next = typed_call!(
@@ -831,7 +856,14 @@ pub fn walk(
                 to_float(index as f64 + f64::from(reached)),
             );
         }
-        e.call(SEGMENT_DESTRUCT, &args![segment]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0052_d240,
+            crate::forms::lifecycle::tesimagespacemodifier_invoke_tes_form_empty(
+                e,
+                crate::word_as(segment)
+            )
+        );
         true
     })
 }
@@ -914,7 +946,14 @@ pub fn length_up_to(e: &mut Engine, this: Ptr<PathingSolution>, parameter: f32) 
             curve_length(e, segment, 0.0, fraction, 2)
         );
         length = to_float(f64::from(part) + f64::from(length));
-        e.call(SEGMENT_DESTRUCT, &args![segment]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0052_d240,
+            crate::forms::lifecycle::tesimagespacemodifier_invoke_tes_form_empty(
+                e,
+                crate::word_as(segment)
+            )
+        );
     });
     length
 }
@@ -1073,11 +1112,25 @@ pub fn point_along(
                 copy_words(e, end_block.addr(), found_point, 3);
             }
             copy_words(e, found_point, out.addr(), 3);
-            e.call(SEGMENT_DESTRUCT, &args![segment]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0052_d240,
+                crate::forms::lifecycle::tesimagespacemodifier_invoke_tes_form_empty(
+                    e,
+                    crate::word_as(segment)
+                )
+            );
         } else {
             let node = e.call(LAST_CURRENT_NODE, &args![this]).u32();
             node_position(e, node, out.addr());
-            e.call(SEGMENT_DESTRUCT, &args![segment]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0052_d240,
+                crate::forms::lifecycle::tesimagespacemodifier_invoke_tes_form_empty(
+                    e,
+                    crate::word_as(segment)
+                )
+            );
         }
     });
     out
@@ -1120,11 +1173,41 @@ pub fn copy_to(e: &mut Engine, this: Ptr<PathingSolution>, other: Ptr<PathingSol
 /// door ids (count, then each as a form id) (`thiscall(this, buffer)`).
 pub fn save_game(e: &mut Engine, this: Ptr<PathingSolution>, buffer: Ptr) {
     let incomplete = this.addr() + INCOMPLETE;
-    e.call(SAVE_BYTES, &args![buffer, incomplete, 1u32, 0u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(incomplete),
+            1u32,
+            0u32
+        )
+    );
     let first = this.addr() + 0x18;
-    e.call(SAVE_BYTES, &args![buffer, first, 4u32, 0u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(first),
+            4u32,
+            0u32
+        )
+    );
     let last = this.addr() + 0x1c;
-    e.call(SAVE_BYTES, &args![buffer, last, 4u32, 0u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5e50,
+        crate::save::savegame_buffer::save_bytes(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(last),
+            4u32,
+            0u32
+        )
+    );
 
     let virtual_nodes = this.at(PathingSolution::virtual_nodes);
     // The array at `+0x08` is tested against null before the size is read; it never is.
@@ -1133,7 +1216,15 @@ pub fn save_game(e: &mut Engine, this: Ptr<PathingSolution>, buffer: Ptr) {
     } else {
         0
     };
-    e.call(SAVE_SIZED_VALUE, &args![buffer, virtual_count]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5f60,
+        crate::save::savegame_buffer::save_variable_sized_value(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(virtual_count)
+        )
+    );
     for index in 0..virtual_count {
         let node = typed_call!(
             FAMILY,
@@ -1149,7 +1240,15 @@ pub fn save_game(e: &mut Engine, this: Ptr<PathingSolution>, buffer: Ptr) {
     } else {
         0
     };
-    e.call(SAVE_SIZED_VALUE, &args![buffer, current_count]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_5f60,
+        crate::save::savegame_buffer::save_variable_sized_value(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(current_count)
+        )
+    );
     for index in 0..current_count {
         let node = typed_call!(
             FAMILY,
@@ -1172,14 +1271,30 @@ pub fn save_game(e: &mut Engine, this: Ptr<PathingSolution>, buffer: Ptr) {
         } else {
             0
         };
-        e.call(SAVE_SIZED_VALUE, &args![buffer, info_count]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5f60,
+            crate::save::savegame_buffer::save_variable_sized_value(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(info_count)
+            )
+        );
         for index in 0..info_count {
             let info = typed_call!(
                 FAMILY,
                 0x006a_1400,
                 super::pov_search::element_24_forward(e, infos, index)
             );
-            e.call(INFO_SAVE, &args![info, buffer]);
+            engine_core::typed_call!(
+                crate::pathing::FAMILY,
+                0x006d_c890,
+                crate::pathing::path_messages::save_path_record(
+                    e,
+                    crate::word_as(info),
+                    crate::word_as(buffer)
+                )
+            );
         }
 
         let door_ids = this.addr() + 0x30;
@@ -1188,7 +1303,15 @@ pub fn save_game(e: &mut Engine, this: Ptr<PathingSolution>, buffer: Ptr) {
         } else {
             0
         };
-        e.call(SAVE_SIZED_VALUE, &args![buffer, door_count]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5f60,
+            crate::save::savegame_buffer::save_variable_sized_value(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(door_count)
+            )
+        );
         for index in 0..door_count {
             let slot = typed_call!(
                 FAMILY,
@@ -1212,14 +1335,45 @@ pub fn save_game(e: &mut Engine, this: Ptr<PathingSolution>, buffer: Ptr) {
 /// function) is at least 0x12 (`thiscall(this, buffer)`).
 pub fn load_game(e: &mut Engine, this: Ptr<PathingSolution>, buffer: Ptr) {
     let incomplete = this.addr() + INCOMPLETE;
-    e.call(LOAD_BYTES, &args![buffer, incomplete, 1u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(incomplete),
+            1u32
+        )
+    );
     let first = this.addr() + 0x18;
-    e.call(LOAD_BYTES, &args![buffer, first, 4u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(first),
+            4u32
+        )
+    );
     let last = this.addr() + 0x1c;
-    e.call(LOAD_BYTES, &args![buffer, last, 4u32]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_4980,
+        crate::save::load_game_buffer::load_raw(
+            e,
+            crate::word_as(buffer),
+            crate::word_as(last),
+            4u32
+        )
+    );
 
     let virtual_nodes = this.at(PathingSolution::virtual_nodes);
-    let virtual_count = e.call(LOAD_SIZED_VALUE, &args![buffer]).u32();
+    let virtual_count = typed_call!(
+        crate::save::FAMILY,
+        0x0086_4a60,
+        crate::save::load_game_buffer::load_variable(e, crate::word_as(buffer))
+    );
     typed_call!(
         FAMILY,
         0x006e_90a0,
@@ -1235,7 +1389,11 @@ pub fn load_game(e: &mut Engine, this: Ptr<PathingSolution>, buffer: Ptr) {
     }
 
     let current_nodes = this.at(PathingSolution::current_nodes);
-    let current_count = e.call(LOAD_SIZED_VALUE, &args![buffer]).u32();
+    let current_count = typed_call!(
+        crate::save::FAMILY,
+        0x0086_4a60,
+        crate::save::load_game_buffer::load_variable(e, crate::word_as(buffer))
+    );
     typed_call!(
         FAMILY,
         0x006e_9280,
@@ -1258,7 +1416,11 @@ pub fn load_game(e: &mut Engine, this: Ptr<PathingSolution>, buffer: Ptr) {
     // EBP-0x24 in the exe.
     e.with_stack(0x18, |e, infos| {
         e.call(INFO_ARRAY_CONSTRUCT, &args![infos]);
-        let info_count = e.call(LOAD_SIZED_VALUE, &args![buffer]).u32();
+        let info_count = typed_call!(
+            crate::save::FAMILY,
+            0x0086_4a60,
+            crate::save::load_game_buffer::load_variable(e, crate::word_as(buffer))
+        );
         e.call(INFO_ARRAY_SET_SIZE, &args![infos, info_count, 1u32]);
         for index in 0..info_count {
             let info = typed_call!(
@@ -1266,21 +1428,41 @@ pub fn load_game(e: &mut Engine, this: Ptr<PathingSolution>, buffer: Ptr) {
                 0x006a_1400,
                 super::pov_search::element_24_forward(e, infos, index)
             );
-            e.call(INFO_LOAD, &args![info, buffer]);
+            engine_core::typed_call!(
+                crate::pathing::FAMILY,
+                0x006d_c910,
+                crate::pathing::path_messages::load_path_record(
+                    e,
+                    crate::word_as(info),
+                    crate::word_as(buffer)
+                )
+            );
         }
 
         let version = e.vcall(buffer.addr(), LOAD_BUFFER_VERSION_SLOT, &[]).u8();
         if u32::from(version) >= DOOR_IDS_VERSION {
             let door_ids = this.addr() + 0x30;
-            let door_count = e.call(LOAD_SIZED_VALUE, &args![buffer]).u32();
-            e.call(POINTER_ARRAY_SET_SIZE, &args![door_ids, door_count, 1u32]);
+            let door_count = typed_call!(
+                crate::save::FAMILY,
+                0x0086_4a60,
+                crate::save::load_game_buffer::load_variable(e, crate::word_as(buffer))
+            );
+            engine_core::typed_call!(crate::ai::FAMILY, 0x006f_2290, crate::ai::process_tasks::bs_simple_array_tes_object_weap_set_size(e, crate::word_as(door_ids), crate::word_as(door_count), 1u8); words door_ids, door_count, 1u32);
             for index in 0..door_count {
                 let slot = typed_call!(
                     FAMILY,
                     0x006a_7ad0,
                     super::search::element(e, Ptr::new(door_ids), index)
                 );
-                e.call(LOAD_FORM_ID, &args![buffer, slot]);
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0086_48e0,
+                    crate::save::load_game_buffer::load_form_id_into(
+                        e,
+                        crate::word_as(buffer),
+                        crate::word_as(slot)
+                    )
+                );
             }
         }
         e.call(INFO_ARRAY_DESTRUCT, &args![infos]);

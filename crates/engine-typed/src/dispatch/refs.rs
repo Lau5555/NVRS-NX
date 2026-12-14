@@ -10,8 +10,6 @@ use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
 
-/// The game's `Sleep` wrapper (`0040fca0`).
-const SLEEP: u32 = 0x0040_fca0;
 /// The spins the lock makes with `Sleep(0)` before it sleeps a millisecond at a time.
 const SPINS_BEFORE_SLEEPING: u32 = 0x2710;
 /// `NiRefObject`'s vtable and the count of live objects.
@@ -19,14 +17,9 @@ const NI_REF_OBJECT_VTABLE: u32 = 0x0101_dce4;
 const NI_REF_OBJECT_COUNT: u32 = 0x011f_4400;
 /// The reaction form's list (`00717e50`).
 const REACTION_LIST: u32 = 0x0071_7e50;
-/// A container's count of a form (`00482a90`), a reference's container (`0055d310`) and an extra
-/// list's reference (`0041c8d0`).
-const CONTAINER_COUNT: u32 = 0x0048_2a90;
+/// A reference's container (`0055d310`) and an extra list's reference (`0041c8d0`).
 const REFERENCE_CONTAINER: u32 = 0x0055_d310;
 const EXTRA_REFERENCE: u32 = 0x0041_c8d0;
-/// A reference's water height (`0057b0a0`), parent cell (`008d6f30`), the cell's water test
-/// (`004518e0`) and an actor's height (`008853a0`).
-const WATER_HEIGHT: u32 = 0x0057_b0a0;
 const PARENT_CELL: u32 = 0x008d_6f30;
 const ACTOR_HEIGHT: u32 = 0x0088_53a0;
 /// The `double`s: no water (`-FLT_MAX`), the margin under the water, the eye height's share.
@@ -43,8 +36,6 @@ const GAME_DAY: u32 = 0x011e_0360;
 const GAME_YEAR: u32 = 0x011e_035c;
 /// The player.
 const PLAYER: u32 = 0x011d_ea3c;
-/// An array's element destructor run and its buffer's free.
-const DESTROY_ELEMENTS: u32 = 0x0072_ba80;
 const FREE_BUFFER: u32 = 0x006a_8500;
 /// The navmesh order array's vtable (`0106b1a4`) and its set-up (`006b3eb0`).
 const ORDER_ARRAY_VTABLE: u32 = 0x0106_b1a4;
@@ -176,7 +167,11 @@ pub fn lock(e: &mut Engine, this: Ptr<LightLock>, _unused: u32) {
     {
         attempts = attempts.wrapping_add(1);
         let millis = u32::from(attempts > SPINS_BEFORE_SLEEPING);
-        e.call(SLEEP, &args![millis]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x0040_fca0,
+            crate::dispatch::forward::forward_sleep_import(e, crate::word_as(millis))
+        );
     }
     typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e));
     e.set(this, LightLock::count, 1);
@@ -289,7 +284,16 @@ pub fn array_item(e: &mut Engine, this: Ptr, index: u32) -> u32 {
 pub fn item_count(e: &mut Engine, this: Ptr, form: u32) -> i32 {
     let container = typed_call!(FAMILY, 0x004b_ffb0, container_of(e, this));
     let mut count = if container != 0 {
-        e.call(CONTAINER_COUNT, &args![container, form]).i32()
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0048_2a90,
+            crate::forms::record_values::tes_container_get_object_count(
+                e,
+                crate::word_as(container),
+                crate::word_as(form)
+            )
+        ))
+        .i32()
     } else {
         0
     };
@@ -365,7 +369,7 @@ pub fn location_on_reference(e: &mut Engine, this: Ptr) -> u32 {
     if typed_call!(FAMILY, 0x005a_2030, byte_14d(e, this)) == 0 {
         return typed_call!(FAMILY, 0x0043_6aa0, position(e, this)).addr();
     }
-    let water = e.call(WATER_HEIGHT, &args![this]).f64();
+    let water = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_b0a0, crate::cell_refs::reference_streams::tes_object_refr_get_relevant_water_height(e, crate::word_as(this)); registers this).f64();
     if water == e.global::<f64>(NO_WATER) {
         return typed_call!(FAMILY, 0x0043_6aa0, position(e, this)).addr();
     }
@@ -386,7 +390,7 @@ pub fn location_on_reference(e: &mut Engine, this: Ptr) -> u32 {
         )
     {
         let ceiling =
-            narrow(e.call(WATER_HEIGHT, &args![this]).f64() - e.global::<f64>(WATER_MARGIN));
+            narrow(engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_b0a0, crate::cell_refs::reference_streams::tes_object_refr_get_relevant_water_height(e, crate::word_as(this)); registers this).f64() - e.global::<f64>(WATER_MARGIN));
         let rise =
             narrow(e.call(ACTOR_HEIGHT, &args![this]).f64() * e.global::<f64>(HEIGHT_FACTOR));
         let z = Ptr::<NiPoint3>::new(slot(e));
@@ -551,7 +555,16 @@ pub fn array_clear(e: &mut Engine, this: Ptr, free: u8) {
         return;
     }
     let count = e.mem.u32(at + 8);
-    e.call(DESTROY_ELEMENTS, &args![this, buffer, count]);
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0072_ba80,
+        crate::interface::fields::recipemenu_empty_callback(
+            e,
+            crate::word_as(this),
+            crate::word_as(buffer),
+            crate::word_as(count)
+        )
+    );
     if free != 0 {
         e.call(FREE_BUFFER, &args![this]);
         e.mem.set_u32(at + 4, 0);

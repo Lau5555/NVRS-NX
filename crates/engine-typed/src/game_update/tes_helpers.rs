@@ -12,7 +12,9 @@
 //! (`00451010`). `TES`'s interior cell is read again after each call that may change it, as the
 //! exe asks for it again.
 
-use super::{cell_frame, cells, grid_slot, readers, FAMILY, TES_GRID, TES_INTERIOR_CELL};
+use super::{
+    cell_frame, cells, grid_slot, readers, tes_buffers, FAMILY, TES_GRID, TES_INTERIOR_CELL,
+};
 use crate::{crt, dispatch, draw, multibound, scene};
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet;
@@ -28,21 +30,14 @@ const LOCK: u32 = 0x011c_3d84;
 const SETTING_VALUE: u32 = 4;
 /// `EnterCriticalSection`'s import slot and the leave function (`0082f1f0`).
 const ENTER_CRITICAL_SECTION: u32 = 0x00fd_f05c;
-const LEAVE_CRITICAL_SECTION: u32 = 0x0082_f1f0;
 /// `TESDataHandler`'s instance pointer.
-const DATA_HANDLER: u32 = 0x011c_3f2c;
+pub(super) const DATA_HANDLER: u32 = 0x011c_3f2c;
 /// The grid's slot `00453940` calls (no stack words) and the two `cdecl` setters after it.
 const GRID_SLOT_8: u32 = 0x08;
-const RESET_FIRST: u32 = 0x0045_1570;
-const SET_FLAG_BYTE: u32 = 0x0045_1520;
 /// The integer setting `00453980` answers.
-const LOADED_CELLS_SETTING: u32 = 0x011c_3c90;
+pub(super) const LOADED_CELLS_SETTING: u32 = 0x011c_3c90;
 /// `004539a0`'s callees by address.
-const RESET_STEP_A: u32 = 0x0045_5200;
-const KEEPS_CELL: u32 = 0x0045_4bd0;
-const UNLOAD_CELL: u32 = 0x0046_2290;
-const RESET_STEP_B: u32 = 0x0045_4d50;
-const CLEAR_ITEM: u32 = 0x008d_7dc0;
+pub(super) const UNLOAD_CELL: u32 = 0x0046_2290;
 /// `TES`'s byte `004539a0` sets last.
 const TES_BYTE_B4: u32 = 0xb4;
 /// The word `00456510` answers.
@@ -50,11 +45,6 @@ const DUMP_WORD: u32 = 0x011f_4500;
 /// `FileFinder`'s instance and its `Exist` (`thiscall`, `RET 0x10`).
 const FILE_FINDER: u32 = 0x011f_81dc;
 const FILE_FINDER_EXIST: u32 = 0x00af_e0d0;
-/// The interior cell's and the grid's members `00456a60` and `00456aa0` dispatch to.
-const CELL_QUERY: u32 = 0x0055_4910;
-const GRID_QUERY: u32 = 0x004b_ad40;
-const CELL_TOGGLE_SETTING: u32 = 0x0055_49d0;
-const GRID_TOGGLE_SETTING: u32 = 0x004b_ae20;
 /// The byte settings `00456aa0` toggles and `00456c90` stores; a byte setting's value is at +4
 /// (`00408d60`).
 const TOGGLE_SETTING: u32 = 0x011c_a2dc;
@@ -66,17 +56,12 @@ const EXTERIOR_WORLD: u32 = 0x011c_a0d8;
 /// The path's buffer of `00456b10`, the string copy and append (`cdecl(to, size, from)`), the
 /// `.hkx` suffix and the world's save (`thiscall(world, path)`).
 const PATH_SIZE: u32 = 0x104;
-const STRING_COPY: u32 = 0x0040_6d30;
-const STRING_APPEND: u32 = 0x0040_6d50;
 const HKX_SUFFIX: u32 = 0x0101_7cec;
 const WORLD_SAVE: u32 = 0x00c6_7430;
-/// The world's toggle (`thiscall(world, byte)`).
-const WORLD_TOGGLE: u32 = 0x0045_4380;
 /// The flag byte `00456c80` stores.
 const WORLD_FLAG: u32 = 0x011c_3c0d;
 /// `TES`'s byte at +0x60 and the grid's member `00456cb0` hands it to.
 const TES_BYTE_60: u32 = 0x60;
-const GRID_SET_BYTE_60: u32 = 0x004b_aca0;
 /// The node kinds' hidden bits (`00457000`).
 const KIND_FLAGS: u32 = 0x011c_a08c;
 /// `00456d00`: the water kind, the last kind the cells take, the kind the grid's cells leave out
@@ -85,12 +70,10 @@ const KIND_FLAGS: u32 = 0x011c_a08c;
 const KIND_WATER: i32 = 0xb;
 const KIND_LAST: i32 = 8;
 const KIND_NOT_ON_GRID: i32 = 6;
-const LISTED_CELLS_SETTING: u32 = 0x011c_3e38;
+pub(super) const LISTED_CELLS_SETTING: u32 = 0x011c_3e38;
 const GRIDS_TO_LOAD: u32 = 0x011c_63cc;
-const TES_CELLS_38: u32 = 0x38;
-const TES_CELLS_3C: u32 = 0x3c;
-const WATER_NODE: u32 = 0x004e_7ff0;
-const CELL_TOGGLE: u32 = 0x0055_7990;
+pub(super) const TES_CELLS_38: u32 = 0x38;
+pub(super) const TES_CELLS_3C: u32 = 0x3c;
 
 fn setting(e: &Engine, setting: u32) -> u32 {
     e.mem.u32(setting.wrapping_add(SETTING_VALUE))
@@ -100,7 +83,7 @@ fn interior_cell(e: &Engine, tes: u32) -> u32 {
     e.mem.u32(tes.wrapping_add(TES_INTERIOR_CELL))
 }
 
-fn tes_grid(e: &Engine, tes: u32) -> u32 {
+pub(super) fn tes_grid(e: &Engine, tes: u32) -> u32 {
     e.mem.u32(tes.wrapping_add(TES_GRID))
 }
 
@@ -133,7 +116,11 @@ pub fn enter_lock(e: &mut Engine, this: Ptr, word: u32) {
 // Typed from 004538c0
 /// (`thiscall`.) Leaves the critical section at `this` (`0082f1f0`).
 pub fn leave_lock(e: &mut Engine, this: Ptr) {
-    e.call(LEAVE_CRITICAL_SECTION, &args![this]);
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x0082_f1f0,
+        crate::main_unit::lifecycle::invoke_leave_critical_section(e, crate::word_as(this))
+    );
 }
 
 // Typed from 004538e0
@@ -162,8 +149,16 @@ pub fn grid_reset(e: &mut Engine, this: Ptr) {
     }
     let grid = tes_grid(e, this.addr());
     e.vcall(grid, GRID_SLOT_8, &[]);
-    e.call(RESET_FIRST, &args![0u32]);
-    e.call(SET_FLAG_BYTE, &args![1u32]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0045_1570,
+        crate::dispatch::forward::tes_forward(e, 0u32)
+    );
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_1520,
+        crate::cell_refs::fields::tes_write_grid_flag_1(e, 1u8)
+    );
 }
 
 // Typed from 00453980
@@ -195,19 +190,39 @@ pub fn reset(e: &mut Engine, this: Ptr, first: u8, second: u8) {
         0x0048_3710,
         dispatch::refs::nothing_1(e, audio)
     );
-    e.call(RESET_STEP_A, &args![this, u32::from(first), 0u32]);
+    typed_call!(
+        FAMILY,
+        0x0045_5200,
+        tes_buffers::unload_exteriors(e, this.addr(), first, 0)
+    );
     let cell = interior_cell(e, this.addr());
     if cell != 0 && first == 0 && {
         let cell = interior_cell(e, this.addr());
-        e.call(KEEPS_CELL, &args![this, cell]).u8() == 0
+        !typed_call!(
+            FAMILY,
+            0x0045_4bd0,
+            tes_buffers::contains_interior(e, this.addr(), cell)
+        )
     } {
         let cell = interior_cell(e, this.addr());
         let handler = e.global::<u32>(DATA_HANDLER);
         e.call(UNLOAD_CELL, &args![handler, cell]);
     }
-    e.call(RESET_STEP_B, &args![this, u32::from(first)]);
+    typed_call!(
+        FAMILY,
+        0x0045_4d50,
+        tes_buffers::unload_interiors(e, this.addr(), first)
+    );
     if first == 0 && second == 0 {
-        e.call(CLEAR_ITEM, &args![this, 0u32]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x008d_7dc0,
+            crate::ai::records::low_process_set_item_being_used(
+                e,
+                crate::word_as(this),
+                engine_core::Ptr::new(0)
+            )
+        );
     }
     e.mem.set_u8(this.addr().wrapping_add(TES_BYTE_B4), 1);
 }
@@ -247,10 +262,15 @@ pub fn file_finder_exist(e: &mut Engine, path: u32, second: u32, third: u32, fou
 pub fn cell_or_grid_query(e: &mut Engine, this: Ptr) -> u32 {
     let cell = interior_cell(e, this.addr());
     if cell != 0 {
-        e.call(CELL_QUERY, &args![cell]).u32()
+        typed_call!(crate::cell_refs::FAMILY, 0x0055_4910, crate::cell_refs::operations::tesobjectcell_query_cell_havok_world(e, crate::word_as(cell)); registers cell).u32()
     } else {
         let grid = tes_grid(e, this.addr());
-        e.call(GRID_QUERY, &args![grid]).u32()
+        typed_call!(
+            crate::game_update::FAMILY,
+            0x004b_ad40,
+            crate::game_update::grid_cell_array::fn_004bad40(e, crate::word_as(grid))
+        );
+        0
     }
 }
 
@@ -264,10 +284,19 @@ pub fn toggle_cell_setting(e: &mut Engine, this: Ptr) -> u32 {
     e.mem.set_u8(value_at, flipped);
     let value = u32::from(e.mem.u8(value_at));
     if cell != 0 {
-        e.call(CELL_TOGGLE_SETTING, &args![cell, value]).u32()
+        typed_call!(crate::cell_refs::FAMILY, 0x0055_49d0, crate::cell_refs::reference_updates::tesobjectcell_invoke_reference_update_for_flag(e, crate::word_as(cell), crate::word_as(value)); registers cell, value).u32()
     } else {
         let grid = tes_grid(e, this.addr());
-        e.call(GRID_TOGGLE_SETTING, &args![grid, value]).u32()
+        typed_call!(
+            crate::game_update::FAMILY,
+            0x004b_ae20,
+            crate::game_update::grid_cell_array::fn_004bae20(
+                e,
+                crate::word_as(grid),
+                crate::word_as(value)
+            )
+        );
+        0
     }
 }
 
@@ -293,8 +322,16 @@ pub fn save_world(e: &mut Engine, _this: Ptr, name: u32) {
         return;
     }
     e.with_stack(PATH_SIZE, |e, path| {
-        e.call(STRING_COPY, &args![path, PATH_SIZE, name]);
-        e.call(STRING_APPEND, &args![path, PATH_SIZE, HKX_SUFFIX]);
+        typed_call!(
+            crate::crt::FAMILY,
+            0x0040_6d30,
+            crate::crt::game_wrappers::strcpy_s(e, path, PATH_SIZE, Ptr::new(name))
+        );
+        typed_call!(
+            crate::crt::FAMILY,
+            0x0040_6d50,
+            crate::crt::game_wrappers::strcat_s(e, path, PATH_SIZE, Ptr::new(HKX_SUFFIX))
+        );
         e.call(WORLD_SAVE, &args![world, path]);
     });
 }
@@ -308,7 +345,7 @@ pub fn toggle_world(e: &mut Engine, _this: Ptr) {
     let world = current_world(e);
     let old = u8::from(flag == 0);
     if world != 0 {
-        e.call(WORLD_TOGGLE, &args![world, u32::from(old)]);
+        typed_call!(FAMILY, 0x0045_4380, set_world_toggle(e, world, old));
     }
     typed_call!(FAMILY, 0x0045_6c90, set_ragdoll_byte(e, old));
 }
@@ -338,7 +375,15 @@ pub fn set_byte_60(e: &mut Engine, this: Ptr, value: u8) {
         return;
     }
     let grid = tes_grid(e, this.addr());
-    e.call(GRID_SET_BYTE_60, &args![grid, u32::from(value)]);
+    typed_call!(
+        crate::game_update::FAMILY,
+        0x004b_aca0,
+        crate::game_update::grid_cell_array::fn_004baca0(
+            e,
+            crate::word_as(grid),
+            crate::word_as(u32::from(value))
+        )
+    );
 }
 
 /// A cell's node of `kind` (`00456fc0`) hidden or shown.
@@ -380,7 +425,11 @@ pub fn show_kind(e: &mut Engine, this: Ptr, kind: i32, on: u8, everything: u8) {
         {
             return;
         }
-        let water = e.call(WATER_NODE, &[]).u32();
+        let water = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004e_7ff0,
+            crate::cell_refs::methods::teswater_read_global_water_root_slot(e)
+        );
         typed_call!(
             scene::FAMILY,
             0x0045_0f90,
@@ -404,7 +453,16 @@ pub fn show_kind(e: &mut Engine, this: Ptr, kind: i32, on: u8, everything: u8) {
         };
         if cell != 0 && (0..=KIND_LAST).contains(&kind) {
             hide_cell_node(e, cell, kind, hide);
-            e.call(CELL_TOGGLE, &args![cell, u32::from(hide), kind]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_7990,
+                crate::cell_refs::reference_queries::tesobjectcell_invoke_cell_child_node(
+                    e,
+                    crate::word_as(cell),
+                    crate::word_as(u32::from(hide)),
+                    crate::word_as(kind)
+                )
+            );
         }
         index += 1;
     }
@@ -452,4 +510,31 @@ pub fn set_kind_flag(e: &mut Engine, kind: u32, set: u8) {
 pub fn grid_cell(e: &mut Engine, this: Ptr, x: u32, y: u32) -> u32 {
     let grid = tes_grid(e, this.addr());
     grid_slot(e, grid, x, y)
+}
+
+pub(super) fn current_interior(e: &mut Engine, tes: u32) -> u32 {
+    typed_call!(
+        crate::ai::FAMILY,
+        0x005f_36f0,
+        crate::ai::movement::word_at_34(e, Ptr::new(tes))
+    )
+}
+
+pub(super) fn setting_address(e: &mut Engine, setting: u32) -> u32 {
+    typed_call!(
+        crate::multibound::FAMILY,
+        0x0043_d4d0,
+        crate::multibound::getters::setting_value(e, Ptr::new(setting))
+    )
+}
+
+pub(super) fn setting_word(e: &mut Engine, setting: u32) -> u32 {
+    let value = setting_address(e, setting);
+    e.mem.u32(value)
+}
+
+// Typed from 00454380
+pub fn set_world_toggle(e: &mut Engine, world: u32, value: u8) {
+    const TOGGLE: u32 = 0x15;
+    e.mem.set_u8(world.wrapping_add(TOGGLE), value);
 }

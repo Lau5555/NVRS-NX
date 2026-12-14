@@ -100,6 +100,8 @@ const DECAL_NODE_RTTI: u32 = 0x011c_7d34;
 /// test, and what `GetRefPersists` asks of other families (`TESForm::GetFile`, `bClearingData`).
 /// Each has its own test; here they go to their stand-ins or translations.
 const BY_ADDRESS: &[u32] = &[
+    // The form flag 8 test (`dispatch`), stood in for below.
+    0x0040_13e0,
     0x0042_1400,
     0x0042_1430,
     0x0041_da10,
@@ -131,6 +133,8 @@ const BY_ADDRESS: &[u32] = &[
     0x0047_c850,
     0x0048_4e60,
     0x0042_26e0,
+    0x0049_fa80,
+    0x006e_5cc0,
 ];
 
 /// Read in place: the reference's extra data list and a form's type.
@@ -190,6 +194,24 @@ fn set_child(e: &mut Engine, a: &[u32]) -> Ret {
 }
 
 fn stand_ins(e: &mut Engine) {
+    super::gamebryo_heap(
+        e,
+        |e, a| {
+            let bytes = e.mem.u32(a[1]).max(4);
+            super::ret(e.mem.alloc(bytes))
+        },
+        super::nothing,
+    );
+    const SLOT_PROCESS: u32 = 0x154;
+    e.register(R_VT_FN + SLOT_PROCESS, answer_of::<A_BASE_TEST>);
+    super::joined_nodes(e);
+    e.register(0x0055_9a70, |e, a| {
+        const NODE_ITEM: u32 = 8;
+        count(e, C_LIST_ADD);
+        let held = e.mem.u32(a[1] + NODE_ITEM);
+        e.mem.set_u32(a[0], held);
+        Ret::default()
+    });
     e.map(R_CONTROL, 0x1000);
     for page in [0x011c_3000, 0x011d_e000, 0x0103_0000] {
         e.map(page, 0x1000);
@@ -238,19 +260,15 @@ fn stand_ins(e: &mut Engine) {
             e.mem.u32(a[0] + A_CAST)
         })
     });
-    e.register(0x0057_c470, |e, a| {
-        e.mem.set_u32(a[0], a[1]);
-        Ret::default()
-    });
     e.register(0x0084_d310, |e, a| {
         count(e, C_VISITED_ADD);
         let n = e.mem.u32(a[0] + 4);
         e.mem.set_u32(a[0] + 4, n.wrapping_add(a[2]));
         Ret::default()
     });
-    e.register(0x0057_c850, visited_test);
-    e.register(0x0057_c8d0, |e, a| {
-        e.mem.set_u32(a[0] + 8, 0xd00d);
+    super::visited_slots(e, visited_test);
+    e.register(0x0043_8af0, |e, a| {
+        e.mem.set_u32(a[0] + 0xc, 0);
         Ret::default()
     });
     e.register(0x0045_bad0, |e, a| {
@@ -277,7 +295,6 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0046_9860, |_, a| ret(u32::from(a[1] >= 0xff00_0000)));
     e.register(0x0050_ebf0, |e, a| float_ret(e.mem.u32(a[0] + B_BOUND)));
     e.register(0x0056_4e60, answer_of::<A_LARGE_1>);
-    e.register(0x0044_4ed0, answer_of::<A_LARGE_2>);
     e.register(0x0063_3c90, |e, a| {
         e.mem.set_u32(a[0], a[1]);
         ret(a[0])
@@ -285,12 +302,6 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0045_cec0, |e, a| {
         let held = e.mem.u32(a[0]);
         e.mem.set_u32(RELEASED, held);
-        Ret::default()
-    });
-    e.register(0x0057_c590, |e, a| {
-        count(e, C_LIST_ADD);
-        let held = e.mem.u32(a[1]);
-        e.mem.set_u32(a[0], held);
         Ret::default()
     });
 }
@@ -309,7 +320,9 @@ fn block(e: &mut Engine, n: u32) -> u32 {
 /// stand-in.
 fn vtable(e: &mut Engine, node: bool, actor_slot: u32) -> u32 {
     let vt = e.mem.alloc(0x200);
-    for slot in [0xc, 0x10, 0x48, 0x4c, 0xf8, 0x100, 0x160, 0x1d0, 0x1f4] {
+    for slot in [
+        0xc, 0x10, 0x48, 0x4c, 0xf8, 0x100, 0x154, 0x160, 0x1d0, 0x1f4,
+    ] {
         e.mem.set_u32(vt + slot, R_VT_FN + slot);
     }
     if node {
@@ -661,6 +674,7 @@ fn set_merchant_container() {
         refr_members::set_merchant_container(u32, u32)
     ))
     .with_other()
+    .goes_by_address(&[0x0047_1c20])
     .run()
     .assert_same();
 }
@@ -680,6 +694,7 @@ fn set_enable_state_parent() {
         refr_members::set_enable_state_parent(u32, u32)
     ))
     .with_other()
+    .goes_by_address(&[0x0047_1c20])
     .run()
     .assert_same();
 }
@@ -710,6 +725,8 @@ fn set_parent_flag_0() {
 fn check_enable_parent_loop() {
     Diff::new(entry!(0x0056_aac0, refr_members::check_enable_parent_loop(u32) -> bool))
         .on_reference()
+        .goes_by_address(&[0x0084_d310, 0x0040_3d30])
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -741,6 +758,7 @@ fn add_dropped_item() {
         refr_members::add_dropped_item(u32, u32)
     ))
     .members_case()
+    .goes_by_address(&[0x0047_1c20])
     .inputs(&[Input::Of(SEEDS), Input::Of(PICKS), Input::Of(PICKS)])
     .max_cases(SEEDS.len() * PICKS.len() * PICKS.len())
     .setup(|e, case| {
@@ -813,6 +831,7 @@ fn set_package_start_location() {
 fn base_respawns() {
     Diff::new(entry!(0x0056_ae60, refr_members::base_respawns(u32) -> bool))
         .on_reference()
+        .goes_by_address(&[0x0046_1580])
         .run()
         .assert_same();
 }
@@ -822,6 +841,7 @@ fn base_respawns() {
 fn actor_base_respawns() {
     Diff::new(entry!(0x0056_af00, refr_members::actor_base_respawns(u32) -> bool))
         .members_case()
+        .goes_by_address(&[0x0046_1580])
         .inputs(&[Input::Of(SEEDS)])
         .setup(|e, case| {
             let w = world(e, case.word(0));
@@ -932,6 +952,8 @@ fn radio_data_4() {
 fn is_large_object() {
     Diff::new(entry!(0x0056_b250, refr_members::is_large_object(u32) -> bool))
         .on_reference()
+        .goes_by_address(&[0x0056_4e60])
+        .goes_by_address(&[0x0089_1170])
         .run()
         .assert_same();
 }

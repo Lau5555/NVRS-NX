@@ -85,33 +85,17 @@ const POOL_CONSTRUCT: u32 = 0x00aa_5410;
 const MEMORY_MANAGER: u32 = 0x0040_1020;
 const THREAD_SCRAP_HEAP: u32 = 0x00aa_42e0;
 const HASH_SLOT: u32 = 0x0099_6840;
-const REALLOC: u32 = 0x009f_6540;
-const DESTROY_TAIL: u32 = 0x0072_ba80;
-const POINTS_SET_SIZE: u32 = 0x006a_8890;
 const TABLE_DTOR: u32 = 0x0048_3710;
-const POOL_DTOR: u32 = 0x0098_2610;
-const DOORS_CTOR: u32 = 0x005e_04c0;
-const DOORS_DTOR: u32 = 0x005e_04f0;
-const LOCATION_DTOR: u32 = 0x004f_f7e0;
 const MAP_DATA: u32 = 0x0058_6400;
 const CURRENT_THREAD: u32 = 0x0040_fc90;
-const YIELD: u32 = 0x0040_fca0;
 const LOCATION_POINT: u32 = 0x005c_3420;
-const WORLDSPACE_DOORS: u32 = 0x0058_8270;
 const FORM_FLAG_800: u32 = 0x0044_0da0;
 const WORD_AT_8: u32 = 0x0044_ddc0;
 const ARRAY_ELEMENT: u32 = 0x0087_7a30;
-const TELEPORT_DATA: u32 = 0x0056_8e50;
-const TELEPORT_WORLDSPACE: u32 = 0x0043_a320;
-const TELEPORT_CELL: u32 = 0x0043_a2b0;
-const LOCK_CTOR: u32 = 0x0050_1d20;
 const LOCK_CAN_UNLOCK: u32 = 0x0050_2450;
-const LOCK_DTOR: u32 = 0x0050_1e50;
 const WORD_AT_20: u32 = 0x007a_f430;
-const MINIMAL_USE: u32 = 0x0051_8000;
 const NODE_HAS_POSITION: u32 = 0x0059_bb30;
 const LINK_POSITION: u32 = 0x0071_7e50;
-const NEIGHBOURS_PUSH: u32 = 0x007c_b2e0;
 const FREE_BLOCK: u32 = 0x0040_1030;
 
 /// The `double` 0.0 (`01012060`).
@@ -123,14 +107,39 @@ const REFERENCE_POSITION_SLOT: u32 = 0x1f4;
 
 /// The door's destination worldspace (`0043a320` on its teleport data, `00568e50`).
 fn teleport_worldspace(e: &mut Engine, door: u32) -> u32 {
-    let data = e.call(TELEPORT_DATA, &args![door]).u32();
-    e.call(TELEPORT_WORLDSPACE, &args![data]).u32()
+    let data = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8e50,
+        crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+            e,
+            crate::word_as(door)
+        )
+    );
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_a320,
+        crate::cell_refs::reference_updates::door_teleport_data_get_teleport_world_space(
+            e,
+            crate::word_as(data)
+        )
+    )
 }
 
 /// The door's destination cell (`0043a2b0` on its teleport data).
 fn teleport_cell(e: &mut Engine, door: u32) -> u32 {
-    let data = e.call(TELEPORT_DATA, &args![door]).u32();
-    e.call(TELEPORT_CELL, &args![data]).u32()
+    let data = engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8e50,
+        crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+            e,
+            crate::word_as(door)
+        )
+    );
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_a2b0,
+        crate::cell_refs::methods::door_teleport_data_get_teleport_cell(e, crate::word_as(data))
+    )
 }
 
 /// The open list of `search`.
@@ -334,7 +343,16 @@ pub fn node_array_set_size(e: &mut Engine, this: Ptr, size: u32, shrink: bool) {
             e.set(array, SimpleArray::capacity, size);
         } else {
             let current = e.get(array, SimpleArray::size);
-            e.call(REALLOC, &args![this, size, current]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x009f_6540,
+                crate::ai::combat_groups::update_move_elements(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(size),
+                    crate::word_as(current)
+                )
+            );
             e.set(array, SimpleArray::capacity, size);
         }
         let current = e.get(array, SimpleArray::size);
@@ -348,13 +366,28 @@ pub fn node_array_set_size(e: &mut Engine, this: Ptr, size: u32, shrink: bool) {
     } else if size < e.get(array, SimpleArray::size) {
         let current = e.get(array, SimpleArray::size);
         let start = (size << 4).wrapping_add(e.get(array, SimpleArray::data));
-        e.call(
-            DESTROY_TAIL,
-            &args![this, start, current.wrapping_sub(size)],
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0072_ba80,
+            crate::interface::fields::recipemenu_empty_callback(
+                e,
+                crate::word_as(this),
+                crate::word_as(start),
+                crate::word_as(current.wrapping_sub(size))
+            )
         );
         e.set(array, SimpleArray::size, size);
         if shrink && size <= e.get(array, SimpleArray::capacity) >> 2 {
-            e.call(REALLOC, &args![this, size, size]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x009f_6540,
+                crate::ai::combat_groups::update_move_elements(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(size),
+                    crate::word_as(size)
+                )
+            );
             e.set(array, SimpleArray::capacity, size);
         }
     } else {
@@ -473,7 +506,16 @@ pub fn write_node_path(e: &mut Engine, _this: Ptr, node: u32, points: Ptr, links
         count = count.wrapping_add(1);
         current = e.mem.u32(current + DoorNode::parent.off);
     }
-    e.call(POINTS_SET_SIZE, &args![points, count, 1u32]);
+    typed_call!(
+        crate::pathing::FAMILY,
+        0x006a_8890,
+        crate::pathing::navmesh_search::link_array_set_size(
+            e,
+            crate::word_as(points),
+            crate::word_as(count),
+            1u8
+        )
+    );
     typed_call!(
         FAMILY,
         0x006f_4480,
@@ -552,9 +594,13 @@ pub fn a_star_base_dtor(e: &mut Engine, this: Ptr) {
         TABLE_DTOR,
         &args![this.addr() + TeleportDoorSearch::hash.off],
     );
-    e.call(
-        POOL_DTOR,
-        &args![this.addr() + TeleportDoorSearch::pool.off],
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0098_2610,
+        crate::dispatch::forward::run_forward_5(
+            e,
+            crate::word_as(this.addr() + TeleportDoorSearch::pool.off)
+        )
     );
 }
 
@@ -571,9 +617,13 @@ pub fn teleport_door_search_new(e: &mut Engine, this: Ptr) -> Ptr {
         0x006d_cbb0,
         super::location::new(e, search.at(TeleportDoorSearch::start_location))
     );
-    e.call(
-        DOORS_CTOR,
-        &args![this.addr() + TeleportDoorSearch::doors.off],
+    typed_call!(
+        crate::scripts::FAMILY,
+        0x005e_04c0,
+        crate::scripts::operations::tesscriptfunctions_construct_6(
+            e,
+            crate::word_as(this.addr() + TeleportDoorSearch::doors.off)
+        )
     );
     this
 }
@@ -585,13 +635,21 @@ pub fn teleport_door_search_new(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn teleport_door_search_dtor(e: &mut Engine, this: Ptr) {
     let search = this.cast::<TeleportDoorSearch>();
     e.set(search, TeleportDoorSearch::vtable, SEARCH_VTABLE);
-    e.call(
-        DOORS_DTOR,
-        &args![this.addr() + TeleportDoorSearch::doors.off],
+    typed_call!(
+        crate::scripts::FAMILY,
+        0x005e_04f0,
+        crate::scripts::operations::bs_simple_array_destruct(
+            e,
+            crate::word_as(this.addr() + TeleportDoorSearch::doors.off)
+        )
     );
-    e.call(
-        LOCATION_DTOR,
-        &args![this.addr() + TeleportDoorSearch::start_location.off],
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(
+            e,
+            crate::word_as(this.addr() + TeleportDoorSearch::start_location.off)
+        )
     );
     typed_call!(FAMILY, 0x006f_3c80, a_star_base_dtor(e, this));
 }
@@ -725,7 +783,11 @@ pub fn search_loop(e: &mut Engine, this: Ptr) -> u32 {
                 steps = steps.wrapping_add(1);
                 if steps == 0x32 {
                     steps = 0;
-                    e.call(YIELD, &args![0u32]);
+                    typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x0040_fca0,
+                        crate::dispatch::forward::forward_sleep_import(e, 0u32)
+                    );
                 }
             }
             previous = e.get(search, TeleportDoorSearch::current_node);
@@ -873,7 +935,15 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: u32, neighbours: Pt
     let node_at = Ptr::<DoorNode>::new(node);
     if e.get(node_at, DoorNode::worldspace_flag) != 0 {
         let worldspace = e.get(node_at, DoorNode::worldspace);
-        e.call(WORLDSPACE_DOORS, &args![worldspace, doors]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0058_8270,
+            crate::cell_refs::methods::tesworldspace_invoke_get_persistent_cell_2(
+                e,
+                crate::word_as(worldspace),
+                crate::word_as(doors)
+            )
+        );
     } else {
         let cell = e.get(node_at, DoorNode::cell);
         typed_call!(
@@ -920,7 +990,15 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: u32, neighbours: Pt
             }
             let lock = local(0x50);
             let key_only = local(0x21);
-            e.call(LOCK_CTOR, &args![lock, door]);
+            typed_call!(
+                crate::door_lock::FAMILY,
+                0x0050_1d20,
+                crate::door_lock::door_lock_door_lock(
+                    e,
+                    crate::word_as(lock),
+                    crate::word_as(door)
+                )
+            );
             let actor = e.get(search, TeleportDoorSearch::actor);
             let unlockable = e
                 .call(LOCK_CAN_UNLOCK, &args![lock, actor, door, key_only])
@@ -929,7 +1007,11 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: u32, neighbours: Pt
             if !unlockable || e.mem.u8(key_only) != 0 {
                 match e.get(search, TeleportDoorSearch::lock_mode) {
                     0 => {
-                        e.call(LOCK_DTOR, &args![lock]);
+                        typed_call!(
+                            crate::door_lock::FAMILY,
+                            0x0050_1e50,
+                            crate::door_lock::door_lock_destructor(e, crate::word_as(lock))
+                        );
                         continue;
                     }
                     2 => penalty = float_global(e, DOOR_PENALTY),
@@ -937,8 +1019,11 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: u32, neighbours: Pt
                 }
             }
             let base = e.call(WORD_AT_20, &args![door]).u32();
-            if e.call(MINIMAL_USE, &args![base]).bool()
-                && e.get(search, TeleportDoorSearch::lock_mode) != 3
+            if typed_call!(
+                crate::forms::FAMILY,
+                0x0051_8000,
+                crate::forms::operations::tes_object_door_is_minimal_use(e, crate::word_as(base))
+            ) && e.get(search, TeleportDoorSearch::lock_mode) != 3
             {
                 penalty = float_global(e, DOOR_PENALTY);
             }
@@ -994,14 +1079,22 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: u32, neighbours: Pt
             let total = if float_precision() {
                 let sum = real::<f32>(node_cost) + real::<f32>(distance);
                 if real::<f32>(cost_limit).wide() != zero && real::<f32>(cost_limit) < sum {
-                    e.call(LOCK_DTOR, &args![lock]);
+                    typed_call!(
+                        crate::door_lock::FAMILY,
+                        0x0050_1e50,
+                        crate::door_lock::door_lock_destructor(e, crate::word_as(lock))
+                    );
                     continue;
                 }
                 float::<f32>(sum + real::<f32>(penalty))
             } else {
                 let sum = real::<f64>(node_cost) + real::<f64>(distance);
                 if real::<f64>(cost_limit).wide() != zero && real::<f64>(cost_limit) < sum {
-                    e.call(LOCK_DTOR, &args![lock]);
+                    typed_call!(
+                        crate::door_lock::FAMILY,
+                        0x0050_1e50,
+                        crate::door_lock::door_lock_destructor(e, crate::word_as(lock))
+                    );
                     continue;
                 }
                 float::<f64>(sum + real::<f64>(penalty))
@@ -1032,16 +1125,35 @@ pub fn get_node_connections(e: &mut Engine, this: Ptr, node: u32, neighbours: Pt
             if result <= 1 {
                 let found_node = e.mem.u32(found);
                 e.mem.set_u32(found_node + DoorNode::door.off, door);
-                let data = e.call(TELEPORT_DATA, &args![door]).u32();
+                let data = engine_core::typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0056_8e50,
+                    crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link(
+                        e,
+                        crate::word_as(door)
+                    )
+                );
                 let position = e.call(LINK_POSITION, &args![data]).u32();
                 let target = found_node + DoorNode::position.off;
                 for i in 0..3 {
                     let value = e.mem.u32(position + 4 * i);
                     e.mem.set_u32(target + 4 * i, value);
                 }
-                e.call(NEIGHBOURS_PUSH, &args![neighbours, found]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(neighbours),
+                        crate::word_as(found)
+                    )
+                );
             }
-            e.call(LOCK_DTOR, &args![lock]);
+            typed_call!(
+                crate::door_lock::FAMILY,
+                0x0050_1e50,
+                crate::door_lock::door_lock_destructor(e, crate::word_as(lock))
+            );
         }
     });
     true

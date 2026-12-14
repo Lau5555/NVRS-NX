@@ -86,7 +86,11 @@ pub fn fn_009942d0(e: &mut Engine, this: Ptr, context: u32) {
         let current = step(e, this, index);
         let action = e.mem.u32(current);
         let value = e.mem.u32(step(e, this, index) + 0xc);
-        if !fn_00994350(e, this, index, action, value, context) {
+        if !e
+            .inline_helper()
+            .call(0x0099_4350, &args![this, index, action, value, context])
+            .bool()
+        {
             index = index.wrapping_sub(1);
         }
         index = index.wrapping_add(1);
@@ -184,7 +188,12 @@ pub fn fn_00994350(
         while has_item(e, node) {
             let wanted = item(e, node);
             let wanted_value = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, wanted));
-            let first = fn_009947f0(e, Ptr::new(context), wanted_value as i32, value as i32);
+            let first = e
+                .call(
+                    0x0099_47f0,
+                    &engine_core::args![Ptr::<()>::new(context), wanted_value as i32, value as i32],
+                )
+                .i32();
             let mut other = e.call(SECOND_LIST, &args![later_action]).u32();
             while has_item(e, other) {
                 let candidate = item(e, other);
@@ -195,12 +204,16 @@ pub fn fn_00994350(
                 {
                     let candidate_value =
                         typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, candidate));
-                    let second = fn_009947f0(
-                        e,
-                        Ptr::new(context),
-                        candidate_value as i32,
-                        later_value as i32,
-                    );
+                    let second = e
+                        .call(
+                            0x0099_47f0,
+                            &engine_core::args![
+                                Ptr::<()>::new(context),
+                                candidate_value as i32,
+                                later_value as i32
+                            ],
+                        )
+                        .i32();
                     if second != -1 && first != second {
                         let mut insert = false;
                         if e.call(ACTION_HAS_FLAG, &args![later_action, 1u32]).u8() != 0 {
@@ -297,7 +310,7 @@ pub fn fn_009947f0(e: &mut Engine, this: Ptr, value: i32, fallback: i32) -> i32 
     if value == -1 {
         value = fallback;
     }
-    if fn_00994830(e, value) {
+    if e.call(0x0099_4830, &engine_core::args![value]).bool() {
         value = e.call(RESOLVE_VALUE, &args![this, value]).i32();
     }
     value

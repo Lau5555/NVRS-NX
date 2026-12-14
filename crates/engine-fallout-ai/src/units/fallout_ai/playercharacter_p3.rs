@@ -1592,7 +1592,7 @@ pub fn fn_0095f530(e: &mut Engine, this: Ptr<PlayerCharacter>, enable: u8, bits:
     } else {
         current & !bits
     };
-    player_character_set_controls_disabled(e, this, value);
+    e.call(0x0095_f590, &engine_core::args![this, value]);
 }
 
 // Translated from 0095f590 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1640,7 +1640,7 @@ pub fn player_character_set_controls_disabled(
 // Translated from 0095f6a0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Forwards to [`fn_00961280`] and returns its result.
 pub fn fn_0095f6a0(e: &mut Engine, this: Ptr<PlayerCharacter>) -> Ptr<PlayerCharacter> {
-    fn_00961280(e, this)
+    e.call(0x0096_1280, &engine_core::args![this]).ptr()
 }
 
 // Translated from 0095f6c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1682,7 +1682,7 @@ pub fn fn_0095f6c0(e: &mut Engine, this: Ptr<PlayerCharacter>, delta: f32) {
             if (e.mem.u8(FLAG_011E0D5C) != 0 && !control_down) || mode_is_2 {
                 fn_00960520(e, this, delta);
             } else {
-                fn_00961280(e, this);
+                e.call(0x0096_1280, &engine_core::args![this]);
                 e.mem.set_u8(FLAG_011E0D5C, 0);
             }
         }
@@ -1903,7 +1903,8 @@ fn create_mouse_spring_in_frame(
         let flags = flags_object(e);
         if e.call(TEST_BIT_2_AT_244, &args![flags]).bool() {
             // Skips the whole search.
-        } else if e.call(FUNCTION_00703430, &args![]).bool() && fn_00960510(e) != 0 {
+        } else if e.call(FUNCTION_00703430, &args![]).bool() && e.call(0x0096_0510, &[]).u32() != 0
+        {
             let vector = f.at(0xffff_fe50);
             e.call(FUNCTION_007033D0, &args![vector]);
             let flags = flags_object(e);
@@ -1918,7 +1919,7 @@ fn create_mouse_spring_in_frame(
                 e.set(this, PlayerCharacter::fGrabDistance, length);
             }
             e.call(FUNCTION_004B4E50, &args![vector_50, vector]);
-            let owner = fn_00960510(e);
+            let owner = e.call(0x0096_0510, &[]).u32();
             hit_object = e.call(BODY_LOOKUP_004AE750, &args![owner]).u32();
             hit_found = true;
         } else {
@@ -2046,7 +2047,7 @@ fn create_mouse_spring_in_frame(
         || e.call(FUNCTION_00517670, &args![hit]).u32() == 5
         || e.call(FUNCTION_00517670, &args![hit]).u32() == 4
     {
-        fn_00961280(e, this);
+        e.call(0x0096_1280, &engine_core::args![this]);
         return;
     }
     let controller = e.call(GET_CHAR_CONTROLLER, &args![this]).u32();
@@ -2100,12 +2101,16 @@ fn create_mouse_spring_in_frame(
             let mut still_matches = true;
             let mut index: i32 = 0;
             loop {
-                let table = fn_009604f0(e, Ptr::new(hit)).addr();
+                let table = e
+                    .call(0x0096_04f0, &engine_core::args![Ptr::<()>::new(hit)])
+                    .u32();
                 let count = e.call(FUNCTION_0096A350, &args![table]).i32();
                 if !(index < count) || !still_matches {
                     break;
                 }
-                let table = fn_009604f0(e, Ptr::new(hit)).addr();
+                let table = e
+                    .call(0x0096_04f0, &engine_core::args![Ptr::<()>::new(hit)])
+                    .u32();
                 let element = e.call(FUNCTION_0096A370, &args![table, index as u32]).u32();
                 let entry = e.mem.u32(element);
                 let form = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, entry));
@@ -2145,7 +2150,8 @@ fn create_mouse_spring_in_frame(
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, anchor_b));
     e.call(FUNCTION_004B4D10, &args![vector_50, anchor_a]);
     let origin = e.call(FUNCTION_004B4EC0, &args![hit]).u32();
-    fn_00961190(e, Ptr::new(anchor_a), Ptr::new(origin));
+    e.inline_helper()
+        .call(0x0096_1190, &args![anchor_a, origin]);
     let transform = e.call(FUNCTION_004B4F00, &args![hit]).u32();
     let transform = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, transform));
     let produced = e.call(FUNCTION_004B4D10, &args![vector_60, anchor_b]).u32();
@@ -2310,7 +2316,7 @@ pub fn player_character_update_drop_spring(
                 e.call(CONTROL_QUERY, &args![controls, 4u32, state]).u32() != 0
             };
             if query(e, 2) || (!query(e, 1) && !query(e, 0)) {
-                fn_00961280(e, this);
+                e.call(0x0096_1280, &engine_core::args![this]);
             } else {
                 fn_00960520(e, this, delta);
             }
@@ -2667,10 +2673,16 @@ pub fn fn_00961e30(e: &mut Engine, this: Ptr<PlayerCharacter>, enable: u8) -> u8
     let main = Ptr::<()>::new(e.global::<u32>(POINTER_011DEA0C));
     let was_on = e.call(FUNCTION_005BB4D0, &args![main]).u8();
     let on = u8::from(was_on == 0);
-    fn_00961f70(e, main, on);
-    fn_00961f50(e, main, u8::from(on != 0 && enable != 0));
+    e.call(0x0096_1f70, &engine_core::args![main, on]);
+    e.call(
+        0x0096_1f50,
+        &engine_core::args![main, u8::from(on != 0 && enable != 0)],
+    );
     let manager = e.call(FUNCTION_00705950, &args![]).u32();
-    fn_00961f30(e, Ptr::new(manager), on);
+    e.call(
+        0x0096_1f30,
+        &engine_core::args![Ptr::<()>::new(manager), on],
+    );
     if on != 0 {
         let position = e.vcall(this.addr(), 0x1f4, &args![]).u32();
         let camera = this.addr() + 0x7e8;
@@ -3188,7 +3200,7 @@ pub fn fn_00962950(e: &mut Engine, this: Ptr<PlayerCharacter>, target: u32) -> b
     if e.global::<u32>(PICKER_POINTER) == 0 {
         e.set_global(PICKER_POINTER, PICKER_OBJECT);
         e.call(FUNCTION_00632D20, &args![PICKER_OBJECT, 0u32]);
-        fn_00962cb0(e, Ptr::new(PICKER_OBJECT), 1);
+        e.call(0x0096_2cb0, &args![PICKER_OBJECT, 1u8]);
         e.call(FUNCTION_00458B30, &args![PICKER_OBJECT, 1u32]);
     }
     let picker = e.global::<u32>(PICKER_POINTER);
@@ -3390,7 +3402,7 @@ fn add_gun_wobble(e: &mut Engine, this: Ptr<PlayerCharacter>, frame: u32) {
             let player = e.global::<u32>(PLAYER_CHARACTER);
             let root = e.call(PLAYER_GET_ROOT_NODE, &args![player, 0u32]).u32();
             let aim_node = e.call(FIND_NODE_BY_NAME, &args![root, AIM_NODE_NAME]).u32();
-            if fn_00963730(e, Ptr::new(player)).addr() != 0 {
+            if e.call(0x0096_3730, &args![player]).u32() != 0 {
                 let limit: f32 = e.global(AIM_LIMIT_0102EFC4);
                 e.call(
                     FUNCTION_00965620,
@@ -3752,7 +3764,7 @@ pub fn fn_00963a50(e: &mut Engine, this: Ptr<PlayerCharacter>, form: Ptr, compan
     let container = e
         .call(EXTRA_LIST_GET_CONTAINER_CHANGES, &args![extra])
         .u32();
-    fn_00963b00(e, Ptr::new(container));
+    e.call(0x0096_3b00, &args![container]);
 }
 
 // Translated from 00963b00 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3981,7 +3993,7 @@ const UPDATE_SPRING_EBP: u32 = 0x6e0;
 
 /// Releases the grab and destroys the ray-hit collector the update built.
 fn release_and_destroy_collector(e: &mut Engine, this: Ptr<PlayerCharacter>, collector: u32) {
-    fn_00961280(e, this);
+    e.call(0x0096_1280, &engine_core::args![this]);
     e.call(HIT_COLLECTOR_DELETE_004A3BC0, &args![collector]);
 }
 
@@ -4013,17 +4025,17 @@ fn update_spring_in_frame(e: &mut Engine, f: Frame, this: Ptr<PlayerCharacter>) 
     let spring_of =
         |e: &mut Engine| typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, spring_slot));
     if e.get(this, PlayerCharacter::pGrabbedObject).is_null() {
-        fn_00961280(e, this);
+        e.call(0x0096_1280, &engine_core::args![this]);
         return;
     }
     let spring = spring_of(e);
     if spring == 0 {
-        fn_00961280(e, this);
+        e.call(0x0096_1280, &engine_core::args![this]);
         return;
     }
     let spring = spring_of(e);
     if e.call(FUNCTION_0082AEB0, &args![spring]).u32() == 0 {
-        fn_00961280(e, this);
+        e.call(0x0096_1280, &engine_core::args![this]);
         return;
     }
     let controller = e.call(GET_CHAR_CONTROLLER, &args![this]).u32();
@@ -4031,8 +4043,12 @@ fn update_spring_in_frame(e: &mut Engine, f: Frame, this: Ptr<PlayerCharacter>) 
         let body = e.call(FUNCTION_00C6FD20, &args![controller]).u32();
         let spring = spring_of(e);
         let spring_body = e.call(FUNCTION_0082AEB0, &args![spring]).u32();
-        if body == spring_body && fn_00961260(e, Ptr::new(controller)) == 1 {
-            fn_00961280(e, this);
+        if body == spring_body
+            && e.call(0x0096_1260, &engine_core::args![Ptr::<()>::new(controller)])
+                .u32()
+                == 1
+        {
+            e.call(0x0096_1280, &engine_core::args![this]);
             return;
         }
     }
@@ -4165,15 +4181,22 @@ fn update_spring_in_frame(e: &mut Engine, f: Frame, this: Ptr<PlayerCharacter>) 
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, anchor_b));
     e.call(FUNCTION_0056DED0, &args![transform]);
     let spring = spring_of(e);
-    fn_00961200(e, Ptr::new(spring), Ptr::new(anchor_b));
+    e.call(
+        0x0096_1200,
+        &engine_core::args![Ptr::<()>::new(spring), Ptr::<()>::new(anchor_b)],
+    );
     let spring = spring_of(e);
-    fn_00961230(e, Ptr::new(spring), Ptr::new(anchor_a));
+    e.call(
+        0x0096_1230,
+        &engine_core::args![Ptr::<()>::new(spring), Ptr::<()>::new(anchor_a)],
+    );
     e.vcall(entity_body, 0xf4, &args![transform]);
     e.call(
         HK_SET_TRANSFORMED_POS,
         &args![transform_a, transform, anchor_a],
     );
-    fn_00961190(e, Ptr::new(transform_a), Ptr::new(anchor_b));
+    e.inline_helper()
+        .call(0x0096_1190, &args![transform_a, anchor_b]);
     let difference = e
         .call(FUNCTION_00630B40, &args![transform_a, f.at(0xffff_fa00)])
         .u32();
@@ -5634,7 +5657,7 @@ pub fn player_character_get_terminal_access(
         return 4;
     }
     let note = e.call(READ_FIELD_A0, &args![form]).u32();
-    if fn_00966c10(e, this, note) {
+    if e.call(0x0096_6c10, &args![this, note]).bool() {
         return 0;
     }
     if e.call(TERMINAL_IS_HACKED, &args![terminal]).bool()
@@ -5771,7 +5794,7 @@ pub fn fn_00966f20(
     if e.vcall(actor, 0x22c, &args![0u32]).bool() {
         return;
     }
-    let entry = player_character_is_actor_perceived(e, this, actor).addr();
+    let entry = e.call(0x0096_7090, &args![this, actor]).u32();
     if entry != 0 {
         e.mem.set_u8(entry + 5, line_of_sight_only);
         e.mem.set_u8(entry + 4, hostile);
@@ -6240,9 +6263,9 @@ pub fn player_character_update_image_space_ironsights(e: &mut Engine, this: Ptr<
     {
         setting_float(e, SETTING_011CE4D4);
         target = setting_float(e, SETTING_011CE6B4);
-        fn_00965240(e, 1);
+        e.call(0x0096_5240, &args![1u8]);
     } else {
-        fn_00965240(e, 0);
+        e.call(0x0096_5240, &args![0u8]);
     }
     if current != target {
         current = approach_image_space(e, current, target, SETTING_011CEDF4, limit);
@@ -6251,7 +6274,7 @@ pub fn player_character_update_image_space_ironsights(e: &mut Engine, this: Ptr<
     e.call(SET_FLOAT_AT_C, &args![instance, current]);
     let value = e.call(SETTING_FLOAT_VALUE, &args![SETTING_011CE4D4]).f32();
     let instance = e.get(this, PlayerCharacter::pIronsightsDOFInstance);
-    fn_00965250(e, instance, value);
+    e.call(0x0096_5250, &args![instance, value]);
 }
 
 // Translated from 00965270 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -6347,7 +6370,7 @@ pub fn player_character_update_image_space_vats(e: &mut Engine, this: Ptr<Player
     let drb_instance = e.get(this, PlayerCharacter::pVatsDRBInstance);
     e.call(SET_FLOAT_AT_C, &args![drb_instance, drb_current]);
     let drb_instance = e.get(this, PlayerCharacter::pVatsDRBInstance);
-    fn_00965580(e, drb_instance, fade);
+    e.call(0x0096_5580, &args![drb_instance, fade]);
 }
 
 /// Plays the sound `name` (`GetSoundHandleByName` flags 0x121) on a local
@@ -6467,7 +6490,7 @@ pub fn player_character_update_menu_mode_button(
         }
     }
     let pipboy = e.call(INTERFACE_GET_PIPBOY, &args![]).u32();
-    if fn_00967700(e, Ptr::new(pipboy)) {
+    if e.call(0x0096_7700, &args![pipboy]).bool() {
         let pipboy = e.call(INTERFACE_GET_PIPBOY, &args![]).u32();
         if e.call(PIPBOY_IS_ACTIVE, &args![pipboy]).u32() == 0 {
             show_pipboy_light_effect(e, 1, 0, 1);
@@ -7349,9 +7372,9 @@ fn aim_offsets_in_frame(
     if !ranged {
         // No node, no weapon or a melee weapon: the offset to the player's
         // targeted actor or to the stored bullet aim point.
-        let targeted = fn_00963730(e, this).addr();
+        let targeted = e.call(0x0096_3730, &args![this]).u32();
         if targeted != 0 {
-            let targeted = fn_00963730(e, this).addr();
+            let targeted = e.call(0x0096_3730, &args![this]).u32();
             let root = e.call(PLAYER_GET_ROOT_NODE, &args![this, 0u32]).u32();
             let root_bound = typed_call!(leaf::FAMILY, 0x0043_d450, leaf::world_bound(e, root));
             let root_bound = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, root_bound));
@@ -7468,9 +7491,9 @@ fn aim_offsets_in_frame(
             jitter_pitch = (sine * (f64::from(radius) / f64::from(hypotenuse))) as f32;
         }
     } else {
-        let targeted = fn_00963730(e, this).addr();
+        let targeted = e.call(0x0096_3730, &args![this]).u32();
         if targeted != 0 {
-            let targeted = fn_00963730(e, this).addr();
+            let targeted = e.call(0x0096_3730, &args![this]).u32();
             let target_node = e.vcall(targeted, 0x1d0, &args![]).u32();
             let bound = typed_call!(leaf::FAMILY, 0x0043_d450, leaf::world_bound(e, target_node));
             let bound = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, bound));
@@ -7535,7 +7558,7 @@ fn aim_offsets_in_frame(
         let mut special = false;
         if in_vats_target && actor != 0 {
             let base = e.call(GET_BASE_FORM, &args![actor]).u32();
-            special = fn_00966980(e, Ptr::new(base)) > 0.0;
+            special = e.call(0x0096_6980, &args![base]).f32() > 0.0;
         }
         if special {
             if e.call(FORM_GET_TYPE, &args![actor]).u32() == 0x3e {
@@ -7628,7 +7651,7 @@ fn aim_offsets_in_frame(
             let arc = e.call(FUNCTION_004B5530, &args![z]).f64();
             pitch_delta = (-arc + f64::from(pitch_delta)) as f32;
             let heading_extra = if actor != 0 {
-                fn_00966a20(e, Ptr::new(actor))
+                e.call(0x0096_6a20, &args![actor]).f32()
             } else {
                 0.0
             };
@@ -7648,7 +7671,7 @@ fn aim_offsets_in_frame(
                 .u8();
             if projectiles > 1 {
                 let heading_extra = if actor != 0 {
-                    fn_00966a20(e, Ptr::new(actor))
+                    e.call(0x0096_6a20, &args![actor]).f32()
                 } else {
                     0.0
                 };
@@ -7702,10 +7725,10 @@ fn find_clear_shot(e: &mut Engine, f: Frame, actor: u32, vats_action: u32) {
     let vec_s = f.at(0xffff_ffe8);
     let player = e.global::<u32>(PLAYER_CHARACTER);
     let length = e.call(VECTOR_LENGTH, &args![vec_v]).f64();
-    let scale = fn_00966a40(e);
+    let scale = e.call(0x0096_6a40, &args![]).f32();
     let scaled = (f64::from(scale) * length) as f32;
     let start = e.call(FUNCTION_004019B0, &args![scaled]).f32();
-    let reach = fn_009669c0(e, Ptr::new(actor));
+    let reach = e.call(0x0096_69c0, &args![actor]).f32();
     let end = (f64::from(reach) * e.global::<f64>(SCALE_ONE_AND_A_QUARTER)) as f32;
     let mut found = 0.0f32;
     let mut pass = 1i32;
@@ -7715,7 +7738,7 @@ fn find_clear_shot(e: &mut Engine, f: Frame, actor: u32, vats_action: u32) {
             let lift: f64 = e.global(AIM_LIFT);
             let z = e.mem.f32(vec_v + 8);
             e.mem.set_f32(vec_v + 8, (f64::from(z) + lift) as f32);
-            let multiplier = fn_00966a40(e);
+            let multiplier = e.call(0x0096_6a40, &args![]).f32();
             let zero = [
                 e.mem.u32(ZERO_VECTOR),
                 e.mem.u32(ZERO_VECTOR + 4),
@@ -7765,7 +7788,7 @@ fn find_clear_shot(e: &mut Engine, f: Frame, actor: u32, vats_action: u32) {
                 .bool();
             let target = e.mem.u32(vats_action + 0xc);
             if !clear || e.mem.u32(hit) == target {
-                let reach = fn_009669c0(e, Ptr::new(actor));
+                let reach = e.call(0x0096_69c0, &args![actor]).f32();
                 found = (f64::from(step) / f64::from(reach)) as f32;
             }
             let fraction: f64 = e.global(STEP_FRACTION);
@@ -7776,7 +7799,7 @@ fn find_clear_shot(e: &mut Engine, f: Frame, actor: u32, vats_action: u32) {
     if f64::from(found) != 0.0 {
         let distance = e.call(READ_FLOAT_AT_D0, &args![actor]).f64();
         let value = (distance * f64::from(found)) as f32;
-        fn_00966a00(e, Ptr::new(actor), value);
+        e.call(0x0096_6a00, &args![actor, value]);
     }
 }
 

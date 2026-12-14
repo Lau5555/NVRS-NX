@@ -75,7 +75,11 @@ pub fn fn_00a25810(e: &mut Engine, this: u32) {
 pub fn fn_00a25920(e: &mut Engine) -> u32 {
     if e.mem.u32(SINGLETON) == 0 {
         let block = e.call(MEMORY_ALLOCATE, &[MEMORY_MANAGER, 0x14280]).u32();
-        let object = if block != 0 { fn_00a259b0(e, block) } else { 0 };
+        let object = if block != 0 {
+            e.call(0x00a2_59b0, &engine_core::args![block]).u32()
+        } else {
+            0
+        };
         e.mem.set_u32(SINGLETON, object);
     }
     e.mem.u32(SINGLETON)
@@ -742,11 +746,15 @@ pub fn fn_00a25870(e: &mut Engine) -> u8 {
 pub fn fn_00a25880(e: &mut Engine) {
     if e.mem.u32(SINGLETON) == 0 {
         let block = e.call(MEMORY_ALLOCATE, &[MEMORY_MANAGER, 0x14280]).u32();
-        let object = if block != 0 { fn_00a259b0(e, block) } else { 0 };
+        let object = if block != 0 {
+            e.call(0x00a2_59b0, &engine_core::args![block]).u32()
+        } else {
+            0
+        };
         e.mem.set_u32(SINGLETON, object);
     }
     let singleton = e.mem.u32(SINGLETON);
-    fn_00a25de0(e, singleton);
+    e.call(0x00a2_5de0, &engine_core::args![singleton]);
 }
 
 // Translated from 00a25b00 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -797,7 +805,7 @@ pub fn fn_00a25bf0(e: &mut Engine, this: u32, _unused_1: u32) -> u8 {
 /// record at the count gets `value` at +4 and the word +0x68 at +0, and the
 /// count grows by one (no caller or vtable in the exe).
 pub fn fn_00a25c20(e: &mut Engine, this: u32, value: u32) {
-    if !fn_00a26010(e, this) || value == 0 {
+    if !e.call(0x00a2_6010, &engine_core::args![this]).bool() || value == 0 {
         return;
     }
     let count = e.mem.u32(this + 0x50);
@@ -823,7 +831,7 @@ pub fn fn_00a25c80(e: &mut Engine, this: u32) {
     if e.mem.u8(this.wrapping_add(index)) == 0 || e.mem.u8(this + 4) == 0 {
         return;
     }
-    if !fn_00a26010(e, this) {
+    if !e.call(0x00a2_6010, &engine_core::args![this]).bool() {
         return;
     }
     let _unused = e.mem.u32(UNUSED_GLOBAL_011F63A8);
@@ -1083,7 +1091,7 @@ pub fn fn_00a261a0(e: &mut Engine, _this: u32, name: u32) -> u32 {
 /// Clears the list at `this` ([`fn_00a26240`]) and passes on its EAX (no
 /// caller or vtable in the exe).
 pub fn fn_00a26220(e: &mut Engine, this: u32) -> u32 {
-    fn_00a26240(e, this)
+    e.call(0x00a2_6240, &engine_core::args![this]).u32()
 }
 
 // Translated from 00a26240 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1337,7 +1345,17 @@ mod n079_tests {
         e.call(0x00a2_5c80, &[this]);
         e.mem.set_u8(this + 4, 0);
         e.call(0x00a2_5c80, &[this]);
-        assert_eq!(e.call_log.as_ref().unwrap().len(), 3);
+        let calls: Vec<_> = e.call_log.unwrap().into_iter().map(|(at, _)| at).collect();
+        assert_eq!(
+            calls,
+            [
+                0x00a2_5c80,
+                0x00a2_6010,
+                0x00a2_5c80,
+                0x00a2_6010,
+                0x00a2_5c80
+            ]
+        );
         let mut expected = before;
         expected[0x87] = 1;
         expected[4] = 0;

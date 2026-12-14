@@ -272,7 +272,7 @@ fn first_node(this: Ptr<ListBox>) -> u32 {
     if this.is_null() {
         0
     } else {
-        this.addr() + 4
+        this.addr().wrapping_add(4)
     }
 }
 
@@ -343,7 +343,7 @@ pub fn fn_00786bb0(e: &mut Engine, this: Ptr<ListBox>) -> Ptr<ListBox> {
 /// box handed to `007211c0`, then the embedded list destroyed (`0046ffb0`).
 pub fn fn_00786c80(e: &mut Engine, this: Ptr<ListBox>) {
     e.mem.set_u32(this.addr(), PERK_LIST_BOX_VTABLE);
-    list_box_bgs_perk_remove_all(e, this);
+    e.call(0x0078_6f90, &engine_core::args![this]);
     e.call(LIST_BOX_UNREGISTER, &args![this]);
     e.call(LIST_DESTRUCT, &args![this.addr() + 4]);
 }
@@ -534,7 +534,7 @@ pub fn list_box_bgs_perk_remove_all(e: &mut Engine, this: Ptr<ListBox>) {
 /// (`0083fd60` on +4 with `compare`), then `Synchronize`.
 pub fn list_box_bgs_perk_sort(e: &mut Engine, this: Ptr<ListBox>, compare: u32) {
     e.call(LIST_SORT, &args![this.addr() + 4, compare]);
-    list_box_bgs_perk_synchronize(e, this);
+    e.call(0x0078_7aa0, &engine_core::args![this]);
 }
 
 // Translated from 007871f0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -543,7 +543,7 @@ pub fn list_box_bgs_perk_sort(e: &mut Engine, this: Ptr<ListBox>, compare: u32) 
 /// `"_enabled"`, makes it `pHighlightedItem`, moves the highlight box and
 /// returns true; otherwise false.
 pub fn list_box_bgs_perk_highlight(e: &mut Engine, this: Ptr<ListBox>, tile: u32) -> bool {
-    if !list_box_bgs_perk_is_enabled(e, this) {
+    if !e.call(0x0078_7b70, &engine_core::args![this]).bool() {
         return false;
     }
     if tile != 0 {
@@ -558,7 +558,7 @@ pub fn list_box_bgs_perk_highlight(e: &mut Engine, this: Ptr<ListBox>, tile: u32
         }
     }
     e.set(this, ListBox::pHighlightedItem, Ptr::new(tile));
-    list_box_bgs_perk_update_highlight_box_pos(e, this);
+    e.call(0x0078_7d80, &engine_core::args![this]);
     true
 }
 
@@ -622,13 +622,13 @@ pub fn list_box_bgs_perk_restore_list_state(e: &mut Engine, this: Ptr<ListBox>, 
 // Translated from 00787760 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map: `00787c40(this, tile, 0)` (select).
 pub fn fn_00787760(e: &mut Engine, this: Ptr<ListBox>, tile: u32) {
-    fn_00787c40(e, this, tile, 0);
+    e.call(0x0078_7c40, &engine_core::args![this, tile, 0u32]);
 }
 
 // Translated from 00787780 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map: `00787c40(this, tile, 2)` (toggle).
 pub fn fn_00787780(e: &mut Engine, this: Ptr<ListBox>, tile: u32) {
-    fn_00787c40(e, this, tile, 2);
+    e.call(0x0078_7c40, &engine_core::args![this, tile, 2u32]);
 }
 
 // Translated from 007877a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -656,7 +656,10 @@ pub fn fn_007878d0(e: &mut Engine, this: Ptr<ListBox>) -> u32 {
     while node != 0 && node_item(e, node) != 0 {
         let item = node_item(e, node);
         let tile = e.mem.u32(item);
-        if fn_007877a0(e, this, tile) {
+        if e.inline_helper()
+            .call(0x0078_77a0, &engine_core::args![this, tile])
+            .bool()
+        {
             count = count.wrapping_add(1);
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
@@ -670,9 +673,12 @@ pub fn fn_007878d0(e: &mut Engine, this: Ptr<ListBox>) -> u32 {
 /// there (`00788260`) and copies the five words at `element` into it.
 /// Returns the slot's index.
 pub fn fn_00787950(e: &mut Engine, this: Ptr<BSSimpleArray>, element: u32) -> u32 {
-    let index = fn_007881d0(e, this);
+    let index = e.call(0x0078_81d0, &engine_core::args![this]).u32();
     let buffer = e.get(this, BSSimpleArray::pBuffer);
-    fn_00788260(e, this, index.wrapping_mul(0x14).wrapping_add(buffer), 1);
+    e.inline_helper().call(
+        0x0078_8260,
+        &engine_core::args![this, index.wrapping_mul(0x14).wrapping_add(buffer), 1u32],
+    );
     let slot = e
         .get(this, BSSimpleArray::pBuffer)
         .wrapping_add(index.wrapping_mul(0x14));
@@ -995,7 +1001,7 @@ pub fn fn_007883b0(e: &mut Engine, this: Ptr<BSSimpleArray>, reserve: u32, size:
     }
     if size > 0 {
         let buffer = e.get(this, BSSimpleArray::pBuffer);
-        fn_00788260(e, this, buffer, size);
+        e.call(0x0078_8260, &engine_core::args![this, buffer, size]);
         e.set(this, BSSimpleArray::iSize, size);
     }
 }
@@ -1284,7 +1290,7 @@ pub fn level_up_menu_attach_tile_by_id(e: &mut Engine, this: Ptr, id: i32, tile:
 /// ([`fn_00784bf0`]), then frees the object (`00401030`) when bit 0 of
 /// `flags` is set. Answers `this`.
 pub fn level_up_menu_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00784bf0(e, this);
+    e.call(0x0078_4bf0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -1302,7 +1308,10 @@ pub fn fn_00784bf0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(base, LEVEL_UP_MENU_VTABLE);
     e.mem.set_u32(LEVEL_UP_MENU_ME, 0);
     e.call(LIST_DESTRUCT, &args![base + AVAILABLE_PERKS]);
-    fn_00786c80(e, Ptr::new(base + PERKS_LIST));
+    e.call(
+        0x0078_6c80,
+        &engine_core::args![Ptr::<()>::new(base + PERKS_LIST)],
+    );
     e.call(SKILL_LIST_DESTROY_00721150, &args![base + SKILLS_LIST]);
     e.call(MENU_DESTROY, &args![base]);
 }
@@ -1345,7 +1354,7 @@ pub fn level_up_menu_create(e: &mut Engine) -> u32 {
     if level_up_me(e) != 0 {
         let me = level_up_me(e);
         let class = e.vcall(me, 0x34, &args![]).u32();
-        if class == fn_00785180(e) {
+        if class == e.call(0x0078_5180, &[]).u32() {
             let me = level_up_me(e);
             e.call(MENU_SET_MENU_TILE, &args![me, tile, 0u32]);
             let me = level_up_me(e);
@@ -1378,7 +1387,7 @@ fn level_up_menu_create_body(e: &mut Engine, tile: u32) {
         let depth = e.call(TILE_GET_MAXIMUM_DEPTH, &args![]).f64();
         set_float(e, tile, 0xfad, x87_store32(depth));
     }
-    let class = fn_00785180(e);
+    let class = e.call(0x0078_5180, &[]).u32();
     let interface = e.call(FOCUS_OWNER_004B7210, &args![]).u32();
     e.call(
         SHOW_TUTORIAL,
@@ -1498,7 +1507,14 @@ fn perk_qualifies(e: &mut Engine, perk: u32) -> bool {
         return true;
     }
     let player = level_up_player(e);
-    if !fn_00785150(e, Ptr::new(perk), player) {
+    if !e
+        .inline_helper()
+        .call(
+            0x0078_5150,
+            &engine_core::args![Ptr::<()>::new(perk), player],
+        )
+        .bool()
+    {
         return false;
     }
     let needed = perk_level(e, perk);
@@ -1777,7 +1793,7 @@ pub fn level_up_menu_set_current_page(e: &mut Engine, this: Ptr, page: i32) {
     let root = menu_root(e, base);
     let last = get_float(e, root, end);
     if last < wanted {
-        level_up_menu_close(e);
+        e.call(0x0078_51d0, &[]);
         return;
     }
     e.mem.set_u32(base + CURRENT_PAGE, page as u32);
@@ -1916,19 +1932,23 @@ pub fn level_up_menu_do_click(e: &mut Engine, this: Ptr, id: u32, tile: u32) {
         0xc => {
             let perks = Ptr::new(base + PERKS_LIST);
             if fn_007877a0(e, perks, tile) {
-                fn_00787780(e, perks, tile);
+                e.call(0x0078_7780, &engine_core::args![perks, tile]);
                 level_up_menu_apply_perk_effects(e, this, tile);
             } else {
                 let alpha_trait = e.mem.u32(UT_TEXT_ALPHA);
                 let alpha = get_float(e, tile, alpha_trait);
                 let full: f64 = e.global(FULL_ALPHA_DOUBLE);
                 if alpha == full {
-                    fn_00787850(e, perks, 1);
-                    fn_00787760(e, perks, tile);
+                    e.inline_helper()
+                        .call(0x0078_7850, &engine_core::args![perks, 1u8]);
+                    e.call(0x0078_7760, &engine_core::args![perks, tile]);
                     level_up_menu_apply_perk_effects(e, this, tile);
                 }
             }
-            let selected = fn_007878d0(e, perks);
+            let selected = e
+                .inline_helper()
+                .call(0x0078_78d0, &engine_core::args![perks])
+                .u32();
             let slot = page_slot(e, base, CURR_POINTS);
             e.mem.set_u32(slot, selected);
             show_current_points(e, base);
@@ -1972,7 +1992,8 @@ pub fn level_up_menu_do_click(e: &mut Engine, this: Ptr, id: u32, tile: u32) {
             let player = level_up_player(e);
             e.vcall(player, 0x394, &args![value, current]);
             let parent = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, tile));
-            level_up_menu_set_display_string(e, this, parent);
+            e.inline_helper()
+                .call(0x0078_66e0, &engine_core::args![this, parent]);
             level_up_menu_update_point_counter(e, this);
         }
         _ => {}
@@ -2118,7 +2139,8 @@ pub fn fn_00786170(e: &mut Engine, tile: u32, value: u32) {
     let added_trait = e.mem.u32(UT_ADDED_VALUE);
     set_float(e, tile, added_trait, 0.0f32.to_bits());
     let me = level_up_me(e);
-    level_up_menu_set_display_string(e, Ptr::new(me), tile);
+    e.inline_helper()
+        .call(0x0078_66e0, &engine_core::args![Ptr::<()>::new(me), tile]);
 }
 
 // Translated from 00786200 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2133,7 +2155,7 @@ pub fn level_up_menu_reset_perks_func(e: &mut Engine, tile: u32, _unused_1: u32)
     let selected = e.mem.u32(UT_SELECTED);
     set_int(e, tile, selected, 0);
     let me = level_up_me(e);
-    level_up_menu_apply_perk_effects(e, Ptr::new(me), tile);
+    e.call(0x0078_67a0, &engine_core::args![Ptr::<()>::new(me), tile]);
 }
 
 // Translated from 00786240 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2239,10 +2261,17 @@ fn perk_update_entry(e: &mut Engine, tile: u32, index: u32) {
 /// not above the player's, else 128.0.
 pub fn fn_007864e0(e: &mut Engine, tile: u32, perk: u32) {
     let player = level_up_player(e);
-    let full = fn_00785150(e, Ptr::new(perk), player) && {
-        let needed = perk_level(e, perk);
-        needed <= player_level(e)
-    };
+    let full = e
+        .inline_helper()
+        .call(
+            0x0078_5150,
+            &engine_core::args![Ptr::<()>::new(perk), player],
+        )
+        .bool()
+        && {
+            let needed = perk_level(e, perk);
+            needed <= player_level(e)
+        };
     let alpha = if full {
         e.mem.u32(FULL_ALPHA_FLOAT)
     } else {
@@ -2258,7 +2287,7 @@ pub fn fn_007864e0(e: &mut Engine, tile: u32, perk: u32) {
 /// ([`level_up_menu_set_display_string`] on `pMe`).
 pub fn fn_00786550(e: &mut Engine, tile: u32, _unused_1: u32) {
     let me = level_up_me(e);
-    level_up_menu_set_display_string(e, Ptr::new(me), tile);
+    e.call(0x0078_66e0, &engine_core::args![Ptr::<()>::new(me), tile]);
 }
 
 // Translated from 00786570 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2425,11 +2454,20 @@ fn perk_effect_element(e: &mut Engine, tile: u32, node: u32, data: u32, previous
     let value = e.mem.i32(data + 0x10);
     let effect = node_item(e, node);
     let setting = e.call(EFFECT_SETTING_00825C00, &args![effect]).u32();
-    if fn_007869e0(e, Ptr::new(setting), value) != 0 {
+    if e.call(
+        0x0078_69e0,
+        &engine_core::args![Ptr::<()>::new(setting), value],
+    )
+    .u8()
+        != 0
+    {
         let negated = e.mem.i32(data).wrapping_mul(-1);
         e.mem.set_u32(data, negated as u32);
     }
-    fn_00787950(e, Ptr::new(PERK_EFFECT_LIST), data);
+    e.inline_helper().call(
+        0x0078_7950,
+        &engine_core::args![Ptr::<()>::new(PERK_EFFECT_LIST), data],
+    );
 }
 
 // Translated from 00786a50 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2639,7 +2677,7 @@ pub fn fn_00787850(e: &mut Engine, this: Ptr<ListBox>, unfiltered: u8) {
         if !skip {
             let item = node_item(e, node);
             let tile = e.mem.u32(item);
-            fn_00787c20(e, this, tile);
+            e.call(0x0078_7c20, &engine_core::args![this, tile]);
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
@@ -2654,7 +2692,7 @@ pub fn list_box_bgs_perk_scalar_deleting_destructor(
     this: Ptr<ListBox>,
     flags: u32,
 ) -> Ptr<ListBox> {
-    fn_00786c80(e, this);
+    e.call(0x0078_6c80, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -2665,7 +2703,8 @@ pub fn list_box_bgs_perk_scalar_deleting_destructor(
 /// Unnamed in the engine map: [`fn_00787c40`] with mode 1 (the code leaves
 /// its `AL` in `EAX`).
 pub fn fn_00787c20(e: &mut Engine, this: Ptr<ListBox>, tile: u32) -> bool {
-    fn_00787c40(e, this, tile, 1)
+    e.call(0x0078_7c40, &engine_core::args![this, tile, 1u32])
+        .bool()
 }
 
 // Translated from 00788360 (decompiled, FalloutNV.exe 1.4.0.525)

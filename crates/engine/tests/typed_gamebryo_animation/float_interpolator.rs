@@ -218,6 +218,7 @@ fn is_equal_compares_the_value_and_the_data() {
     // The base's answer; the values (equal, different, both NaN); data on this (bit 0) and the other
     // (bit 1); the data's own equality answer.
     Diff::new(entry!(0x00a3_c5e0, float_interpolator::is_equal(Ptr, Ptr) -> bool))
+        .goes_by_address(&[0x00c8_5800])
         .inputs(&[
             Input::Of(&[0, 1]),
             Input::Of(&[0, 1, 2]),
@@ -255,6 +256,7 @@ fn get_sequence_interpolator_assigns_the_sequence_data() {
         0x00a3_c640,
         float_interpolator::get_sequence_interpolator(Ptr, f32, f32) -> Ptr
     ))
+    .goes_by_address(&[0x007f_c2b0])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -301,6 +303,7 @@ fn copy_members_copies_the_value_the_data_and_the_index() {
         0x00a3_c780,
         float_interpolator::copy_members(Ptr, Ptr, u32)
     ))
+    .goes_by_address(&[0x00aa_0ab0])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -399,6 +402,8 @@ fn save_binary_writes_the_value_and_links_the_data() {
 fn create_clone_builds_a_copy_or_copies_into_null() {
     // Whether the allocation succeeds; source data or none; cloning.
     Diff::new(entry!(0x00a3_c8d0, float_interpolator::create_clone(Ptr, u32) -> Ptr))
+        .family(&engine_typed::animation::ANIMATION)
+        .goes_by_address(&[0x00aa_0ab0])
         .inputs(&[
             Input::Of(&[0, 1]),
             Input::Of(&[0, 1]),
@@ -408,7 +413,7 @@ fn create_clone_builds_a_copy_or_copies_into_null() {
             world(e);
             // The member copy writes through a null clone when the allocation fails, as in the exe.
             e.map(0, 0x100);
-            e.register(0x00a3_ca10, |_, _| Ret::default());
+            super::interpolator::construct_base(e);
             e.register(0x00aa_0ab0, |_, _| Ret::default());
             let block = block(e, 0x18, &[0; 6]);
             let ok = case.word(0);

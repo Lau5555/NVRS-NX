@@ -160,6 +160,7 @@ fn is_equal_compares_the_counts_and_the_targets() {
         multi_target_transform::is_equal(Ptr, Ptr) -> bool
     ))
     .family(&ANIMATION)
+    .goes_by_address(&[0x00c2_83f0])
     .inputs(&[
         Input::Flag,              // the time-controller comparison
         Input::Of(&[0, 1, 2]),    // our count
@@ -228,6 +229,7 @@ fn destructor_deletes_the_array_and_frees_the_table() {
             e.mem.set_u32(this + 0x38, table);
             vec![this]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -361,6 +363,7 @@ fn array_set_up_builds_the_interpolators_and_targets() {
         vec![this, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1420])
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -432,6 +435,7 @@ fn member_copy_copies_the_base_then_each_interpolator() {
     ))
     .translation_calls_plainly(&[0x00a2_feb0])
     .goes_by_address(&[0x00a2_feb0, 0x00a4_0aa0])
+    .goes_by_address(&[0x00a2_f8a0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         array_doubles(e, true);
@@ -614,6 +618,7 @@ fn create_clone_makes_an_empty_controller_and_copies_into_it() {
     ))
     .translation_calls_plainly(&[0x00a3_0070])
     .goes_by_address(&[0x00a3_0070, 0x00a2_feb0])
+    .goes_by_address(&[0x00a2_f8c0])
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         array_doubles(e, true);
@@ -680,6 +685,7 @@ fn save_binary_writes_the_count_then_each_target_link() {
         multi_target_transform::save_binary(Ptr, Ptr)
     ))
     .family(&ANIMATION)
+    .goes_by_address(&[0x00c2_7120])
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, case| {
         e.register(TIME_CONTROLLER_SAVE_BINARY, |_, _| Ret::default());

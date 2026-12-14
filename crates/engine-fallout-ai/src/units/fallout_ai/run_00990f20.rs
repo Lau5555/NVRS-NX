@@ -188,7 +188,10 @@ pub fn fn_00990ff0(e: &mut Engine) {
     e.call(0x0098_3940, &args![]);
     let manager = e.global::<u32>(COMBAT_MANAGER);
     if manager != 0 {
-        fn_00991050(e, Ptr::new(manager), 1);
+        e.call(
+            0x0099_1050,
+            &engine_core::args![Ptr::<()>::new(manager), 1u32],
+        );
     }
     e.set_global(COMBAT_MANAGER, 0u32);
 }
@@ -198,7 +201,7 @@ pub fn fn_00990ff0(e: &mut Engine) {
 /// the destructor (`00991150`) and frees the block when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn fn_00991050(e: &mut Engine, this: Ptr<CombatManager>, flags: u32) -> Ptr<CombatManager> {
-    fn_00991150(e, this);
+    e.call(0x0099_1150, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -220,7 +223,7 @@ pub fn fn_00991080(e: &mut Engine, this: Ptr<CombatManager>) -> Ptr<CombatManage
     e.call(0x0090_6f60, &args![this.addr() + 0x2c]);
     e.set(this, CombatManager::iNextGroupID, 1);
     e.call(0x0063_3c90, &args![this.addr() + 0x38, 0u32]);
-    fn_009911c0(e, this);
+    e.call(0x0099_11c0, &engine_core::args![this]);
     this
 }
 
@@ -237,9 +240,9 @@ pub fn fn_00991130(e: &mut Engine, this: Ptr<CombatManager>) {
 /// destructor (`00991130`).
 // Translation incomplete: 00991150 - the C++ exception unwinding frame (FS:[0]) is not translated.
 pub fn fn_00991150(e: &mut Engine, this: Ptr<CombatManager>) {
-    fn_00991310(e, this, 0);
+    e.call(0x0099_1310, &engine_core::args![this, 0u8]);
     e.call(0x0045_cec0, &args![this.addr() + 0x38]);
-    fn_00991130(e, this);
+    e.call(0x0099_1130, &engine_core::args![this]);
 }
 
 // Translated from 009911c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -279,7 +282,10 @@ pub fn fn_00991310(e: &mut Engine, this: Ptr<CombatManager>, per_group_call: u8)
             if per_group_call != 0 {
                 e.call(0x0098_6b70, &args![group]);
             }
-            fn_009914d0(e, Ptr::new(group), 1);
+            e.call(
+                0x0099_14d0,
+                &engine_core::args![Ptr::<()>::new(group), 1u32],
+            );
         }
         index += 1;
     }
@@ -326,7 +332,7 @@ pub fn fn_00991500(e: &mut Engine, this: Ptr<CombatManager>, skip_update: u8) {
         );
         if skip_update == 0 {
             let step = e.call(0x0084_d030, &args![STEP_SOURCE]).f32();
-            fn_009915e0(e, step);
+            e.inline_helper().call(0x0099_15e0, &args![step]);
             let manager = this.addr();
             let mut index = 0u32;
             while index < group_count(e, manager) {
@@ -368,7 +374,10 @@ pub fn fn_00991600(e: &mut Engine, this: Ptr<CombatManager>, skip_member_pass: u
         for index in 0..count {
             let group = group_at(e, manager, index);
             if group != 0 && e.call(GROUP_PREDICATE, &args![group]).bool() {
-                fn_009914d0(e, Ptr::new(group), 1);
+                e.call(
+                    0x0099_14d0,
+                    &engine_core::args![Ptr::<()>::new(group), 1u32],
+                );
                 e.with_stack(4, |e, null_slot| {
                     e.mem.set_u32(null_slot.addr(), 0);
                     e.call(0x0096_ae90, &args![manager, index, null_slot]);

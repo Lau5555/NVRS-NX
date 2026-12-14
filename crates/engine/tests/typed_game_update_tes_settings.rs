@@ -173,6 +173,7 @@ fn tes_settings_water_height() {
         };
         vec![tes, position, given]
     })
+    .goes_by_address(&[0x0054_71e0])
     .run()
     .assert_same();
 }
@@ -245,6 +246,7 @@ fn tes_settings_visit_loaded_cells() {
                 .set_u32(tes + 0x34, if case.word(0) != 0 { 0x0430_0000 } else { 0 });
             vec![tes]
         })
+        .goes_by_address(&[0x0055_8c90])
         .run()
         .assert_same();
 }
@@ -398,6 +400,7 @@ fn settings_world(e: &mut Engine, singleton: bool) -> u32 {
 fn tes_settings_setting_constructors() {
     Diff::new(entry!(0x0045_cf30, tes_settings::ini_setting_byte(Ptr, Ptr, u8) -> Ptr))
         .families()
+        .goes_by_address(&[0x0044_f560])
         .inputs(&[Input::Of(&[0x1ff, 0, 0x8000_0001])])
         .setup(|e, case| {
             settings_world(e, true);
@@ -420,6 +423,8 @@ fn tes_settings_setting_constructors() {
 
     Diff::new(entry!(0x0045_cfe0, tes_settings::ini_setting_word(Ptr, Ptr, u32) -> Ptr))
         .families()
+        .goes_by_address(&[0x0040_4920])
+        .goes_by_address(&[0x0044_f560])
         .inputs(&[Input::Of(&[0x1ff, 0, 0x8000_0001])])
         .setup(|e, case| {
             settings_world(e, true);
@@ -434,6 +439,8 @@ fn tes_settings_setting_constructors() {
         tes_settings::renderer_setting_float(Ptr, Ptr, f32) -> Ptr
     ))
     .families()
+    .goes_by_address(&[0x0040_e130])
+    .goes_by_address(&[0x0044_f600])
     .inputs(&[Input::Flag, Input::F32])
     .setup(|e, case| {
         settings_world(e, case.word(0) != 0);
@@ -461,6 +468,7 @@ fn tes_settings_renderer_destructors_and_singleton() {
         settings_world(e, true);
         vec![junk(e, 12), case.word(0)]
     })
+    .goes_by_address(&[0x0040_4950])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -472,11 +480,13 @@ fn tes_settings_renderer_destructors_and_singleton() {
         settings_world(e, true);
         vec![junk(e, 12)]
     })
+    .goes_by_address(&[0x0040_4950])
     .run()
     .assert_same();
     // Word 0: the singleton exists; 1: the allocation fails.
     Diff::new(entry!(0x0045_d180, tes_settings::renderer_collection() -> Ptr))
         .families()
+        .goes_by_address(&[0x0044_f600])
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
             settings_world(e, case.word(0) != 0);
@@ -495,6 +505,7 @@ fn tes_settings_renderer_destructors_and_singleton() {
         tes_settings::make_renderer_collection()
     ))
     .families()
+    .goes_by_address(&[0x0044_f600])
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
         settings_world(e, case.word(0) != 0);
@@ -510,6 +521,7 @@ fn tes_settings_renderer_destructors_and_singleton() {
 
     Diff::new(entry!(0x0045_d220, tes_settings::renderer_collection_construct(Ptr) -> Ptr))
         .families()
+        .goes_by_address(&[0x0044_f600])
         .setup(|e, _| {
             settings_world(e, true);
             vec![junk(e, 0x114)]
@@ -522,6 +534,7 @@ fn tes_settings_renderer_destructors_and_singleton() {
         tes_settings::renderer_collection_destruct(Ptr)
     ))
     .families()
+    .goes_by_address(&[0x0087_7a10])
     .setup(|e, _| {
         settings_world(e, true);
         vec![junk(e, 0x114)]

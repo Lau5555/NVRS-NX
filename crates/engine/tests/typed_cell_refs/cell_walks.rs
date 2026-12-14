@@ -22,7 +22,7 @@
 //! extra data's zone, the parent cell's and the world space's stand in) and the marker's owner set
 //! (`00567ad0`: the extra data's owner set stands in and counts, the reference's slot 0x48 too).
 
-use super::{give_persistence, persistence_stand_ins, ret, Draw, VT_FN};
+use super::{give_persistence, nothing, persistence_stand_ins, ret, Draw, CELL_SET_FLAGS, VT_FN};
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
@@ -69,7 +69,6 @@ const SYNCHRONIZED: u32 = 24;
 const DETACH_CLEARED: u32 = 25;
 const ATEXITS: u32 = 26;
 const DROPS: u32 = 27;
-const CLEARS: u32 = 28;
 const DISTANCES: u32 = 29;
 const ADDED: u32 = 30;
 const OWNED: u32 = 31;
@@ -88,7 +87,8 @@ const ORIGIN: u32 = 0x011f_426c;
 const MARKER_FORM: u32 = 0x011c_3f40;
 const GAME_LOADER: u32 = 0x011d_df38;
 const PLAYER: u32 = 0x011d_ea3c;
-const PAGES: [u32; 9] = [
+const PAGES: [u32; 10] = [
+    0x0101_5000,
     0x0102_3000,
     0x0101_6000,
     0x011c_a000,
@@ -100,13 +100,16 @@ const PAGES: [u32; 9] = [
     W,
 ];
 
-/// A cell: its flags (interior bit), exterior data, land, water height (a double), detach time,
+/// A cell: its flags (interior bit), exterior data, land, water height, detach time,
 /// encounter zone and world space.
 const CELL_SIZE: u32 = 0x100;
 const CELL_FLAGS: u32 = 0x24;
 const CELL_DATA: u32 = 0x48;
-const CELL_LAND: u32 = 0x60;
-const CELL_WATER: u32 = 0x68;
+/// The cell's form flags (0x400: persistent, so no land) and its land, both read by `00546fb0`.
+const CELL_FORM_FLAGS: u32 = 8;
+const FORM_PERSISTENT: u32 = 0x400;
+const CELL_LAND: u32 = 0x4c;
+const CELL_WATER: u32 = 0x50;
 const CELL_DETACH: u32 = 0x70;
 const CELL_ZONE: u32 = 0x74;
 const CELL_LIST: u32 = 0xac;
@@ -127,10 +130,10 @@ const R_START_CELL: u32 = 0x10c;
 const R_START_WORLD: u32 = 0x110;
 const R_SHOULD_DELETE: u32 = 0x114;
 const R_TELEPORT: u32 = 0x118;
-const R_DISTANCE: u32 = 0x120;
+const LOCATION: u32 = 0x30;
 const R_TIME_OK: u32 = 0x12c;
 const R_HELD: u32 = 0x130;
-const R_DESTRUCTIBLE: u32 = 0x134;
+const DESTRUCTIBLE: u32 = 1 << 24;
 const R_ZONE: u32 = 0x138;
 const R_DEAD: u32 = 0x13c;
 const R_WORLD_SPACE: u32 = 0x140;
@@ -168,8 +171,7 @@ const WORLDS: [u32; 2] = [0x0712_0000, 0x0712_0100];
 const KINDS: [u8; 12] = [
     0x1c, 0x1c, 0x1b, 0x1b, 0x1d, 0x26, 0x20, 0x2a, 0x2b, 0x1e, 0x15, 0x29,
 ];
-/// The limits the range walks are given (bits): `FLT_MAX`, ordinary, 2^24 (whose room after a
-/// distance of `0.5 + 2^-40` rounds differently at 24 and 53 bits), a signalling and a quiet NaN.
+/// Range limits include the tie at 2^24, FLT_MAX, and signalling and quiet NaNs.
 const LIMITS: &[u32] = &[
     0x7f7f_ffff,
     0x461c_4000,
@@ -177,13 +179,7 @@ const LIMITS: &[u32] = &[
     0x7f80_0001,
     0x7fc0_0000,
 ];
-/// The distances (`ST0`) the references keep.
-const DISTANCES_BITS: [u64; 4] = [
-    0x3fe0_0000_0000_1000, // 0.5 + 2^-40
-    0x4059_1000_0000_0001,
-    0x4008_0000_0000_0000,
-    0x4202_a05f_2000_0000,
-];
+const REFERENCE_X: [f32; 4] = [0.5, 100.25, 3.0, 1.0e10];
 /// The positions' x and y: inside the cell at grid (1, 2) or not.
 const XS: [u32; 4] = [0x459c_4400, 0x460c_a100, 0xc2c8_0000, 0x4580_0000];
 const YS: [u32; 2] = [0x460c_a300, 0x463b_8000];
@@ -216,7 +212,17 @@ fn count<const K: u32>(e: &mut Engine, a: &[u32]) -> Ret {
 }
 
 fn counted(e: &Engine, k: u32) -> u32 {
-    e.mem.u32(COUNTS + 4 * k)
+    const ADD: u32 = 0x0055_97d0;
+    const DROP: u32 = 0x0055_9810;
+    const ROTATE: u32 = 0x0057_5700;
+    const LOCK: u32 = 0x0056_9250;
+    match k {
+        LIST_ADDS => super::calls_to(e, ADD),
+        DROPS => super::calls_to(e, DROP),
+        ROTATED => super::calls_to(e, ROTATE),
+        LOCKED_AGAIN => super::calls_to(e, LOCK),
+        _ => e.mem.u32(COUNTS + 4 * k),
+    }
 }
 
 /// A stand-in answering the word at `this + AT`.
@@ -240,6 +246,16 @@ fn push_node(e: &mut Engine, list: u32, item: u32) {
 }
 
 fn stand_ins(e: &mut Engine) {
+    super::next_id_lock(e);
+    e.register(0x0040_1030, super::nothing);
+    const TWO_PI: u32 = 0x0101_ff48;
+    e.map(TWO_PI, 8);
+    e.mem.set_f64(TWO_PI, f64::from(std::f32::consts::TAU));
+    super::form_globals(e);
+    const EXTRA_DATA: u32 = 0x28;
+    e.register(0x0042_1820, |e, a| {
+        ret(e.mem.u32(a[0] - EXTRA_DATA + CELL_DETACH))
+    });
     for page in PAGES {
         e.map(page, 0x1000);
     }
@@ -255,6 +271,10 @@ fn stand_ins(e: &mut Engine) {
         };
         e.register(VT_FN + slot, answer);
     }
+    const GET_INVENTORY_CHANGES: u32 = 0x004b_f220;
+    const ANY_INVENTORY: u32 = 0x004d_0360;
+    e.register(GET_INVENTORY_CHANGES, at::<R_CHANGES>);
+    e.register(ANY_INVENTORY, |_, a| ret(u32::from(a[0] != 0)));
     e.register(VT_FN + 0x1f4, |_, a| ret(a[0] + R_POSITION));
     e.register(VT_FN + 0x208, count::<PERSISTENT>);
     e.register(VT_FN + 0xc4, count::<RESETS>);
@@ -278,20 +298,13 @@ fn stand_ins(e: &mut Engine) {
     // The cast object's part (+0x3c) slot 4: its word at +4.
     e.register(VT_FN + 4, at::<4>);
     // Teleport data.
-    e.register(0x0056_8e50, at::<R_TELEPORT>);
+    e.register(0x0041_8460, of_list::<R_TELEPORT>);
     e.register(0x0071_7e50, |_, a| ret(a[0] + T_POSITION));
-    e.register(0x0043_a320, at::<T_WORLD>);
-    e.register(0x0043_a2b0, at::<T_CELL>);
     // The land, its height (`(land, point, out)`) and the cell's water height.
-    e.register(0x0054_6fb0, at::<CELL_LAND>);
     e.register(0x0053_f180, |e, a| {
         let h = e.mem.u32(a[0]);
         e.mem.set_u32(a[2], h);
         Ret::default()
-    });
-    e.register(0x0054_71e0, |e, a| Ret {
-        st0: f64::from_bits(e.mem.u64(a[0] + CELL_WATER)),
-        ..Ret::default()
     });
     // The distance test (`cdecl(position, point, radius)`): out of range (0 or 1) when the x is
     // above the radius; the radius kept.
@@ -312,10 +325,6 @@ fn stand_ins(e: &mut Engine) {
             e.mem.u32(a[0] + 4 * i) == e.mem.u32(a[1] + 4 * i)
         })))
     });
-    e.register(0x0057_2380, |e, a| Ret {
-        st0: f64::from_bits(e.mem.u64(a[0] + R_DISTANCE)),
-        ..Ret::default()
-    });
     e.register(CALLBACK, |e, a| {
         count::<CALLBACKS>(e, a);
         ret(e.mem.u32(a[0] + R_YES) ^ (a[1] & 1))
@@ -325,12 +334,6 @@ fn stand_ins(e: &mut Engine) {
         words(e, a[0], &[0, 0, 0]);
         ret(a[0])
     });
-    e.register(0x0055_97d0, |e, a| {
-        count::<LIST_ADDS>(e, a);
-        let item = e.mem.u32(a[1]);
-        push_node(e, a[0], item);
-        Ret::default()
-    });
     e.register(0x0049_c680, |e, a| {
         let wanted = e.mem.u32(a[1]);
         let mut node = e.mem.u32(a[0]);
@@ -338,16 +341,6 @@ fn stand_ins(e: &mut Engine) {
             node = e.mem.u32(node);
         }
         ret(node)
-    });
-    e.register(0x0055_9c30, |e, a| {
-        count::<CLEARS>(e, a);
-        e.mem.set_u32(a[0], 0);
-        Ret::default()
-    });
-    e.register(0x0055_9810, |e, a| {
-        count::<DROPS>(e, a);
-        e.mem.set_u32(a[0], 0);
-        Ret::default()
     });
     e.register(0x00ec_658f, |e, a| {
         count::<ATEXITS>(e, a);
@@ -365,9 +358,6 @@ fn stand_ins(e: &mut Engine) {
         e.mem.set_u32(a[0] + 8, size + 1);
         Ret::default()
     });
-    e.register(0x0043_7b90, |e, a| {
-        ret(u32::from(e.mem.u32(a[0] + R_FLAGS) & 0x820 != 0))
-    });
     e.register(0x0051_94d0, at::<B_TEST>);
     e.register(0x005a_e3d0, |e, a| {
         count::<FRONT_INSERTS>(e, a);
@@ -377,13 +367,14 @@ fn stand_ins(e: &mut Engine) {
     });
     // The reattach check.
     e.register(0x0086_7e30, |e, _| ret(e.mem.u32(NOW)));
-    e.register(0x0054_6af0, at::<CELL_DETACH>);
-    e.register(0x0054_6b10, |e, a| {
+    // `SetDetachTime` (`00546b10`) runs: the extra list's store of the time, and the cell's flag
+    // setter (slot 0x4c, which a time of 0 reaches).
+    e.register(0x0042_1850, |e, a| {
         count::<DETACH_CLEARED>(e, a);
-        e.mem.set_u32(a[0] + CELL_DETACH, a[1] | a[2]);
+        e.mem.set_u32(a[0] - EXTRA_DATA + CELL_DETACH, a[1]);
         Ret::default()
     });
-    e.register(0x0054_6c20, at::<CELL_ZONE>);
+    e.register(VT_FN + CELL_SET_FLAGS, nothing);
     e.register(0x0052_6100, |e, _| ret(e.mem.u32(DELAY)));
     e.register(0x0052_62a0, at::<0>);
     e.register(0x0052_6120, at::<4>);
@@ -392,16 +383,11 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0088_1c90, |e, a| {
         ret(e.mem.u32(a[0] + R_TIME_OK) & u32::from(a[1] == e.mem.u32(NOW)))
     });
-    e.register(0x0057_7de0, at::<R_HELD>);
-    e.register(0x0045_2370, at::<R_DESTRUCTIBLE>);
     e.register(0x0047_5400, at::<B_DESTRUCTION>);
     e.register(0x0047_7090, count::<DESTROYED>);
     // `GetEncounterZone`'s callees: the extra data's zone (the reference's word), the reference's
-    // world space (its word) and the world space's zone (the world space's first word). The parent
+    // world space (its word). The parent
     // cell's runs as its translation, the cell's zone stands in above.
-    e.register(0x0042_1c30, of_list::<R_ZONE>);
-    e.register(0x0057_5d70, at::<R_WORLD_SPACE>);
-    e.register(0x0045_8400, at::<0>);
     e.register(0x0087_f4a0, at::<R_DEAD>);
     e.register(0x0057_2270, count::<DELETED>);
     e.register(0x0057_5830, |e, a| {
@@ -410,12 +396,6 @@ fn stand_ins(e: &mut Engine) {
         e.mem.set_u32(LAST + 4 * LOCATED, x);
         Ret::default()
     });
-    e.register(0x0057_5700, |e, a| {
-        count::<ROTATED>(e, a);
-        words(e, LAST + 4 * ROTATED, &a[1..4]);
-        Ret::default()
-    });
-    e.register(0x0056_9250, count::<LOCKED_AGAIN>);
     // The dropped item list's pop: the next node's words into the head, or the head emptied.
     e.register(0x0063_f7b0, |e, a| {
         count::<POPPED>(e, a);
@@ -446,28 +426,21 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0041_8770, of_list::<R_COUNT>);
     e.register(0x0048_4610, count::<FLAGGED_2000>);
     e.register(0x0048_4580, count::<EMPTIED>);
-    // The marker reference: its block (one a test reference fills, as the stand-ins keep their
-    // words past the exe's 0x68 bytes), its constructor (the shared vtable, no teleport data or
-    // link), its base form set, the owner set on its extra data list (the owner kept) and its
-    // slot 0x48 (the owner set's mark of the change).
+    // The teleport lookup keeps its answer beyond the constructor's 0x68 bytes.
     e.register(0x0040_1000, |e, a| {
+        const LIST_NODE_BYTES: u32 = 12;
+        if a[0] == LIST_NODE_BYTES {
+            return ret(e.mem.alloc(LIST_NODE_BYTES));
+        }
         let n = e.mem.u32(BLOCKS);
         e.mem.set_u32(BLOCKS, n + 1);
         ret(if n % 3 == 2 {
             0
         } else {
-            junk(e, a[0].max(REF_SIZE))
+            let reference = junk(e, a[0].max(REF_SIZE));
+            e.mem.set_u32(reference + R_TELEPORT, 0);
+            reference
         })
-    });
-    e.register(0x0055_a2f0, |e, a| {
-        let vt = e.mem.u32(REF_VT);
-        e.mem.set_u32(a[0], vt);
-        e.mem.set_u32(a[0] + R_TELEPORT, 0);
-        ret(a[0])
-    });
-    e.register(0x0057_5690, |e, a| {
-        e.mem.set_u32(LAST + 4 * OWNED + 0x80, a[1]);
-        Ret::default()
     });
     e.register(0x0041_9700, count::<OWNED>);
     e.register(VT_FN + 0x48, count::<MARKED_CHANGED>);
@@ -486,8 +459,6 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0043_b4a0, |e, a| ret(e.mem.u32(a[0] + 4 + 4 * a[1])));
     e.register(0x0056_f930, at::<0>);
     e.register(0x0055_2470, at::<4>);
-    e.register(0x0055_2490, at::<0>);
-    e.register(0x0055_24b0, at::<4>);
     e.register(0x0093_3840, at::<R_DIALOGUE>);
     e.register(0x00c6_c3d0, count::<SYNCHRONIZED>);
 }
@@ -502,6 +473,8 @@ struct World {
 fn cell(e: &mut Engine, interior: bool, world: u32) -> u32 {
     let c = junk(e, CELL_SIZE);
     e.mem.set_u8(c + CELL_FLAGS, u8::from(interior) | 0x6a);
+    let flags = e.mem.u32(c + CELL_FORM_FLAGS);
+    e.mem.set_u32(c + CELL_FORM_FLAGS, flags & !FORM_PERSISTENT);
     let data = junk(e, 0x10);
     words(e, data, &[1, 2]);
     e.mem.set_u32(c + CELL_DATA, data);
@@ -509,6 +482,10 @@ fn cell(e: &mut Engine, interior: bool, world: u32) -> u32 {
     // No encounter zone ([`world`] gives the main cell one).
     e.mem.set_u32(c + CELL_ZONE, 0);
     words(e, c + CELL_LIST, &[0, 0]);
+    let vtable = junk(e, CELL_SET_FLAGS + 4);
+    e.mem
+        .set_u32(vtable + CELL_SET_FLAGS, VT_FN + CELL_SET_FLAGS);
+    e.mem.set_u32(c, vtable);
     c
 }
 
@@ -535,7 +512,15 @@ fn base(e: &mut Engine, d: &mut Draw, kind: u8) -> u32 {
     e.mem.set_u32(b, vtable);
     e.mem.set_u8(b + B_TYPE, kind);
     e.mem.set_u32(b + B_TEST, d.next(2));
-    e.mem.set_u32(b + B_DESTRUCTION, 0x0713_0000 + d.next(16));
+    let component = if d.next(16) == 0 {
+        0
+    } else {
+        let component = e.mem.alloc(8);
+        const DATA: u32 = 4;
+        e.mem.set_u32(component + DATA, 0);
+        component
+    };
+    e.mem.set_u32(b + B_DESTRUCTION, component);
     e.mem.set_u32(b + B_ACTOR_FLAG, [0, 8][d.next(2) as usize]);
     e.mem
         .set_u8(b + B_CONTAINER_FLAGS, [0x6d, 2, 0x6f][d.next(3) as usize]);
@@ -582,6 +567,11 @@ fn reference(e: &mut Engine, d: &mut Draw, vt: u32, markers: &[u32], cells: [u32
         base(e, d, kind)
     };
     e.mem.set_u32(r + R_BASE, b);
+    const CELL_FALLBACK: u32 = 0x18;
+    let fallback = e.mem.alloc(4);
+    e.mem.set_u32(fallback, VT_FN + 4);
+    e.mem.set_u32(r + CELL_FALLBACK, fallback);
+    e.mem.set_u32(r + CELL_FALLBACK + 4, 0);
     e.mem
         .set_u32(r + R_CELL, [cells[0], cells[1], 0][d.next(3) as usize]);
     // The extra list's `ScriptLocals`: none, or ones with an action list.
@@ -594,13 +584,16 @@ fn reference(e: &mut Engine, d: &mut Draw, vt: u32, markers: &[u32], cells: [u32
     };
     e.mem.set_u32(r + R_EXTRA + 4, locals);
     let v = [6, 4, 2, 3, 4, 5, 2, 2, 4, 4].map(|n| d.next(n));
+    if v[6] == 1 {
+        e.mem
+            .set_u32(r + R_FLAGS, e.mem.u32(r + R_FLAGS) | DESTRUCTIBLE);
+    }
     for (offset, v) in [
         (R_YES, v[0]),
         (R_DELETED, v[1]),
         (R_SHOULD_DELETE, v[2]),
         (R_TIME_OK, v[4]),
         (R_HELD, v[5]),
-        (R_DESTRUCTIBLE, v[6]),
         (R_DEAD, v[7]),
         (R_DIALOGUE, v[9]),
     ] {
@@ -612,6 +605,12 @@ fn reference(e: &mut Engine, d: &mut Draw, vt: u32, markers: &[u32], cells: [u32
     let file = [0, 2, 6][v[3] as usize];
     give_persistence(e, r, file | u32::from(v[8] == 1));
     // No world space of its own ([`world`] gives the cell's references theirs).
+    const CHILD_CELL: u32 = 0x18;
+    const GET_CELL: u32 = 0x00ff_c880;
+    let table = e.mem.alloc(4);
+    e.mem.set_u32(r + CHILD_CELL, table);
+    e.mem.set_u32(table, GET_CELL);
+    e.register(GET_CELL, at::<{ R_WORLD_SPACE - CHILD_CELL }>);
     e.mem.set_u32(r + R_WORLD_SPACE, 0);
     e.mem.set_u32(r + R_IS_ACTOR, u32::from(d.next(3) == 0));
     e.mem
@@ -624,8 +623,8 @@ fn reference(e: &mut Engine, d: &mut Draw, vt: u32, markers: &[u32], cells: [u32
         r + R_ZONE,
         [0, 0x0714_0000, 0x0714_0100][d.next(3) as usize],
     );
-    e.mem
-        .set_u64(r + R_DISTANCE, DISTANCES_BITS[d.next(4) as usize]);
+    let x = REFERENCE_X[d.next(4) as usize];
+    words(e, r + LOCATION, &[x.to_bits(), 0, 0]);
     words(
         e,
         r + R_POSITION,
@@ -655,8 +654,11 @@ fn reference(e: &mut Engine, d: &mut Draw, vt: u32, markers: &[u32], cells: [u32
     let part = if d.next(4) == 0 {
         0
     } else {
-        let p = junk(e, 8);
-        words(e, p, &[d.next(3).min(1), u32::from(d.next(3) == 0)]);
+        const ENABLED: u32 = 0x41;
+        const SUSPENDED: u32 = 0x8c;
+        let p = junk(e, SUSPENDED + 1);
+        e.mem.set_u8(p + ENABLED, u8::from(d.next(3) != 0));
+        e.mem.set_u8(p + SUSPENDED, u8::from(d.next(3) == 0));
         p
     };
     e.mem.set_u32(r + R_PART, part);
@@ -733,10 +735,21 @@ fn world(e: &mut Engine, seed: u32, interior: bool) -> World {
     let loader = junk(e, 0x250);
     e.mem
         .set_u32(loader + 0x244, [0, 1, 4, 2][d.next(4) as usize] | 0x100);
+    super::empty_changes_map(e, loader);
     e.set_global(GAME_LOADER, loader);
     let main = cell(e, interior, WORLDS[0]);
     let other = cell(e, true, 0);
     let cells = [other, main];
+    const EXTRA_DATA: u32 = 0x28;
+    e.register_double(0x0042_1c30, move |e, a| {
+        let cell = a[0].wrapping_sub(EXTRA_DATA);
+        if cells.contains(&cell) {
+            ret(e.mem.u32(cell + CELL_ZONE))
+        } else {
+            of_list::<R_ZONE>(e, a)
+        }
+    });
+    e.map(WORLDS[0], 0x1000);
     let count = 1 + d.next(7);
     let refs: Vec<u32> = (0..count)
         .map(|_| {
@@ -786,13 +799,17 @@ fn world(e: &mut Engine, seed: u32, interior: bool) -> World {
         l
     };
     e.mem.set_u32(main + CELL_LAND, land);
-    e.mem.set_u64(
+    // A cell without a land is persistent: `00546fb0` makes one for any other exterior cell.
+    if land == 0 {
+        let flags = e.mem.u32(main + CELL_FORM_FLAGS);
+        e.mem
+            .set_u32(main + CELL_FORM_FLAGS, flags | FORM_PERSISTENT);
+    }
+    e.mem.set_f64(0x0102_31b0, -f64::MAX);
+    e.mem.set_f32(0x0101_5f5c, -f32::MAX);
+    e.mem.set_u32(
         main + CELL_WATER,
-        [
-            0x4024_0000_0000_0001,
-            0xc059_0000_0000_0000,
-            0x7ff0_0000_0000_0001,
-        ][d.next(3) as usize],
+        [0x4120_0000, 0xc2c8_0000, 0x7f80_0001][d.next(3) as usize],
     );
     e.mem.set_u32(
         main + CELL_DETACH,
@@ -811,9 +828,10 @@ fn world(e: &mut Engine, seed: u32, interior: bool) -> World {
     e.mem.set_u32(own_zone, d.next(2));
     // A world space `GetEncounterZone` falls back to when a reference's extra data and cell give no
     // zone: its zone the references' own or none.
-    let world_space = junk(e, 8);
+    const WORLD_ZONE: u32 = 0xd0;
+    let world_space = junk(e, WORLD_ZONE + 4);
     e.mem
-        .set_u32(world_space, [own_zone, 0][d.next(2) as usize]);
+        .set_u32(world_space + WORLD_ZONE, [own_zone, 0][d.next(2) as usize]);
     for r in refs.iter().filter(|r| **r != 0) {
         let picked = match e.mem.u32(r + R_ZONE) {
             0x0714_0100 => zone,
@@ -821,8 +839,12 @@ fn world(e: &mut Engine, seed: u32, interior: bool) -> World {
             _ => 0,
         };
         e.mem.set_u32(r + R_ZONE, picked);
-        e.mem
-            .set_u32(r + R_WORLD_SPACE, [0, world_space][d.next(2) as usize]);
+        let fallback = if d.next(2) == 0 {
+            0
+        } else {
+            cell(e, false, world_space)
+        };
+        e.mem.set_u32(r + R_WORLD_SPACE, fallback);
     }
     World {
         cell: main,
@@ -847,14 +869,23 @@ impl WalksCase for Diff {
     fn walks_case(self) -> Diff {
         self.family(&CELL_REFS)
             .family(&leaf::LEAVES)
+            .goes_by_address(&[0x0045_18e0, 0x006b_8310])
             // The other families' functions run as their translations or stand in.
             .goes_by_address(&[
+                // bhkNiCollisionObject::Synchronize, run in typed_havok's world_shapes tests.
+                0x00c6_c3d0,
+                0x0057_2230,
+                0x0057_2270,
+                0x0057_2380,
+                0x0088_1c90,
+                0x0087_f4a0,
                 0x0054_1ac0,
                 0x0054_1ae0,
                 0x0042_5fd0,
                 0x0055_0200,
                 0x0043_0830,
                 0x0042_ce10,
+                0x0042_1850,
                 0x0041_df90,
                 0x0041_de40,
                 0x0041_dfd0,
@@ -877,6 +908,8 @@ impl WalksCase for Diff {
                 0x0048_4580,
                 0x0046_9860,
                 0x008d_6f30,
+                0x0041_8460,
+                0x005d_43c0,
                 0x0093_3840,
                 0x0040_1000,
                 // `GetRefPersists`' file, save object test and data handler test.
@@ -979,6 +1012,8 @@ fn references_in_range_through_doors() {
         cell_walks::references_in_range_through_doors(u32, u32, f32, u32, f32, u32, u32) -> bool
     ))
     .walks_case()
+    .goes_by_address(&[0x0048_f200])
+    .goes_by_address(&[0x0047_05c0, 0x0048_3710])
     .inputs(&[
         Input::Of(SEEDS),
         Input::Of(LIMITS),
@@ -999,25 +1034,30 @@ fn references_in_range_through_doors() {
     .assert_same();
 }
 
-/// The room a door leaves at 2^24 less `0.5 + 2^-40`, under each thread's control word: the native
-/// side stores what the translation stores.
+/// The distance query stores its root as a single. Test both sides of the
+/// half-unit tie below 2^24 with the real position and distance queries.
 #[test]
 fn references_in_range_through_doors_rounds_the_room_by_thread() {
-    for control in [MAIN_THREAD, OTHER_THREADS] {
+    const ROUNDING_BY_THREAD: [u16; 5] = [MAIN_THREAD, OTHER_THREADS, 0x047f, 0x087f, 0x0c7f];
+    for control in ROUNDING_BY_THREAD {
         Diff::new(entry!(
             0x0054_d4b0,
             cell_walks::references_in_range_through_doors(u32, u32, f32, u32, f32, u32, u32) -> bool
         ))
         .walks_case()
+        .goes_by_address(&[0x0048_f200])
+        .goes_by_address(&[0x0047_05c0, 0x0048_3710])
         .control_words(&[control])
-        .inputs(&[Input::Of(SEEDS)])
+        .inputs(&[Input::Of(SEEDS), Input::Flag])
         .setup(|e, case| {
             let w = world(e, case.word(0), false);
             walk_state(e, 0, &w);
-            for r in w.refs.iter().filter(|r| **r != 0) {
-                e.mem.set_u64(r + R_DISTANCE, DISTANCES_BITS[0]);
-            }
             let (a, b) = points(e, 2);
+            words(e, a, &[0; 3]);
+            let x = 0.5f32.to_bits() + case.word(1);
+            for r in w.refs.iter().filter(|r| **r != 0) {
+                words(e, r + LOCATION, &[x, 0, 0]);
+            }
             vec![
                 w.cell,
                 a,
@@ -1037,6 +1077,7 @@ fn references_in_range_through_doors_rounds_the_room_by_thread() {
 fn reached(seed: u32, interior: bool, f: impl Fn(&mut Engine, &World)) -> [u32; STEPS] {
     let mut e = Engine::new_untyped_for_test();
     let w = world(&mut e, seed, interior);
+    e.call_log = Some(Vec::new());
     f(&mut e, &w);
     std::array::from_fn(|k| counted(&e, k as u32))
 }
@@ -1086,10 +1127,11 @@ fn range_walk_seeds_reach_every_branch() {
 fn visited_cells_drop() {
     Diff::new(entry!(0x0054_da00, cell_walks::visited_cells_drop(u32)))
         .walks_case()
+        .goes_by_address(&[0x0048_3710])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             stand_ins(e);
-            let list = junk(e, 12);
+            let list = e.mem.alloc(12);
             if case.word(0) == 1 {
                 push_node(e, list, 0x0717_0000);
             }
@@ -1194,6 +1236,7 @@ fn usable_door_references() {
         cell_walks::usable_door_references(u32, u32)
     ))
     .walks_case()
+    .goes_by_address(&[0x0051_94d0])
     .inputs(&[Input::Of(SEEDS), Input::Of(&[0, 1])])
     .setup(|e, case| {
         let w = world(e, case.word(0), false);
@@ -1349,7 +1392,14 @@ fn jip(e: &mut Engine, mode: u32) {
 #[test]
 fn reattach_references() {
     Diff::new(entry!(0x0054_df30, cell_walks::reattach_references(u32) -> u8))
+        .goes_by_address(&[0x004b_f220])
         .walks_case()
+        .goes_by_address(&[0x0086_7e30])
+        .goes_by_address(&[0x0052_6100, 0x0052_6120, 0x0052_62a0, 0x0063_f7b0])
+        .goes_by_address(&[0x005d_43c0])
+        .goes_by_address(&[0x0042_1820, 0x0046_10d0, 0x0046_1580])
+        .goes_by_address(&[0x0040_1170])
+        .goes_by_address(&[0x0047_1c20])
         .inputs(&[
             Input::Of(SEEDS),
             Input::Of(JIP),
@@ -1363,6 +1413,7 @@ fn reattach_references() {
             jip(e, case.word(1));
             vec![w.cell]
         })
+        .goes_by_address(&[0x004b_1480, 0x004d_0360])
         .run()
         .assert_same();
 }
@@ -1451,11 +1502,29 @@ fn new_marker_reference() {
         cell_walks::new_marker_reference(u32, u32) -> u32
     ))
     .walks_case()
+    .goes_by_address(&[0x005d_43c0])
+    .goes_by_address(&[
+        0x0040_3d30,
+        0x0041_21b0,
+        0x0046_f070,
+        0x0047_53d0,
+        0x0048_3370,
+        0x0048_46a0,
+    ])
     .inputs(&[Input::Of(SEEDS), Input::Of(SOURCES), Input::Flag])
     .expect_stops(|case| case.word(0) % 3 == 2)
     .setup(|e, case| {
         let w = world(e, case.word(0), case.word(2) != 0);
         without_nulls(e, &w);
+        const REFERENCE_VTABLE: u32 = 0x0102_f55c;
+        const CHECK: u32 = 0xfc;
+        const FALSE: u32 = 0x00ff_abf4;
+        e.map(REFERENCE_VTABLE, CHECK + 4);
+        const MARK_CHANGED: u32 = 0x48;
+        e.mem.set_u32(REFERENCE_VTABLE + CHECK, FALSE);
+        e.mem
+            .set_u32(REFERENCE_VTABLE + MARK_CHANGED, VT_FN + MARK_CHANGED);
+        e.register(FALSE, super::nothing);
         e.mem.set_u32(BLOCKS, case.word(0) % 3);
         let source = match case.word(1) {
             0 => 0,
@@ -1484,6 +1553,7 @@ fn marker_takes_items() {
         cell_walks::marker_takes_items(u32, u32)
     ))
     .walks_case()
+    .goes_by_address(&[0x0046_f070])
     .inputs(&[Input::Of(SEEDS), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         let w = world(e, case.word(0), false);

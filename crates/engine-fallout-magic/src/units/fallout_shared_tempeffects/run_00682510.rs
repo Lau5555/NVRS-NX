@@ -40,7 +40,7 @@ pub fn fn_00682510(e: &mut Engine, this: Ptr, argument: u32) -> Ptr {
 /// Unnamed: a constructor body (thiscall, one word, `RET 4`): runs [`fn_00682570`] with 0,
 /// stores 0 at `+0xc` and the argument at `+0x10` and `+0x14`. Returns `this`.
 pub fn fn_00682530(e: &mut Engine, this: Ptr, value: u32) -> Ptr {
-    fn_00682570(e, this, 0);
+    e.call(0x0068_2570, &engine_core::args![this, 0u32]);
     let base = this.addr();
     e.mem.set_u32(base + 0xc, 0);
     e.mem.set_u32(base + 0x10, value);
@@ -51,7 +51,7 @@ pub fn fn_00682530(e: &mut Engine, this: Ptr, value: u32) -> Ptr {
 // Translated from 00682570 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed: a forwarder (thiscall, one word, `RET 4`) to [`fn_00682590`]. Returns `this`.
 pub fn fn_00682570(e: &mut Engine, this: Ptr, count: u32) -> Ptr {
-    fn_00682590(e, this, count);
+    e.call(0x0068_2590, &engine_core::args![this, count]);
     this
 }
 
@@ -83,7 +83,7 @@ pub fn fn_00682600(e: &mut Engine, this: Ptr) {
     if owned != 0 {
         e.call(0x0068_26a0, &args![owned, 1u32]);
     }
-    fn_00682680(e, this);
+    e.call(0x0068_2680, &engine_core::args![this]);
 }
 
 // Translated from 006826d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -119,7 +119,7 @@ const DEALLOCATE: u32 = 0x0040_1030;
 /// [`fn_006826f0`], then frees `this` (`00401030`) when bit 0 of `flags`
 /// is set. Returns `this`.
 pub fn fn_006826a0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_006826f0(e, this);
+    e.call(0x0068_26f0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }
@@ -132,10 +132,10 @@ pub fn fn_006826a0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// same way as this one ([`fn_006826a0`] with 1).
 pub fn fn_006826f0(e: &mut Engine, this: Ptr) {
     let array = e.mem.u32(this.addr());
-    fn_00682740(e, array);
+    e.call(0x0068_2740, &engine_core::args![array]);
     let next = e.mem.u32(this.addr() + 8);
     if next != 0 {
-        fn_006826a0(e, Ptr::new(next), 1);
+        e.call(0x0068_26a0, &engine_core::args![Ptr::<()>::new(next), 1u32]);
     }
 }
 

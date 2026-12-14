@@ -98,18 +98,14 @@ const KEY_BASED_DESTRUCTOR: u32 = 0x00a3_ca30;
 const KEY_BASED_GET_KEY_AT: u32 = 0x00a3_ca80;
 const KEY_BASED_REGISTER_STREAMABLES: u32 = 0x00aa_0ad0;
 const KEY_BASED_LOAD_BINARY: u32 = 0x00aa_0ac0;
-const KEY_BASED_COPY_MEMBERS: u32 = 0x00aa_0ab0;
 const KEY_BASED_SAVE_BINARY: u32 = 0x00a9_5ca0;
 const KEY_BASED_GET_VIEWER_STRINGS: u32 = 0x00a3_cbf0;
 const INTERPOLATOR_GET_SEQUENCE: u32 = 0x00a5_7050;
 const OBJECT_PROCESS_CLONE: u32 = 0x00a5_d430;
-const OBJECT_IS_EQUAL: u32 = 0x00c8_5800;
 const FLOAT_DATA_GUARANTEE_KEYS: u32 = 0x00a3_cc40;
 const FLOAT_DATA_GET_SEQUENCE_DATA: u32 = 0x00a3_ce20;
 const STREAM_READ_LINK_ID: u32 = 0x00a6_45b0;
 const STREAM_GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
-const TABLE_ALLOCATE: u32 = 0x00aa_1070;
-const TABLE_FREE: u32 = 0x00aa_10f0;
 const MEMCPY: u32 = 0x00ec_44d0;
 const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
@@ -408,7 +404,11 @@ pub fn destruct(e: &mut Engine, this: Ptr) {
         }
     }
     let lengths = e.mem.u32(at.wrapping_add(PARTIAL_LENGTHS));
-    e.call(TABLE_FREE, &args![lengths]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(lengths))
+    );
     for field in [PERCENT_DATA, PATH_DATA] {
         let object = e.mem.u32(at.wrapping_add(field));
         if object != 0 {
@@ -866,7 +866,12 @@ pub fn get_sequence_interpolator(e: &mut Engine, this: Ptr, start: f32, end: f32
 /// never equal).
 pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
     let (at, other_at) = (this.addr(), other.addr());
-    if !e.call(OBJECT_IS_EQUAL, &args![this, other]).bool() {
+    if !(engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00c8_5800,
+        crate::havok::world_object::is_equal(e, crate::word_as(this), crate::word_as(other))
+    ) != 0)
+    {
         return false;
     }
     for field in [PATH_DATA, PERCENT_DATA] {
@@ -1115,7 +1120,16 @@ pub fn construct(e: &mut Engine, this: Ptr, path: Ptr, percentage: Ptr) -> Ptr {
 /// total length copied.
 pub fn copy_members(e: &mut Engine, this: Ptr, destination: Ptr, cloning: Ptr) {
     let (at, to) = (this.addr(), destination.addr());
-    e.call(KEY_BASED_COPY_MEMBERS, &args![this, destination, cloning]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_0ab0,
+        crate::dispatch::forward::forward_30(
+            e,
+            crate::word_as(this),
+            crate::word_as(destination),
+            crate::word_as(cloning)
+        )
+    );
     let flags = e.mem.u16(at.wrapping_add(FLAGS));
     e.mem.set_u16(to.wrapping_add(FLAGS), flags);
     for field in [PATH_DATA, PERCENT_DATA] {
@@ -1164,7 +1178,12 @@ pub fn copy_members(e: &mut Engine, this: Ptr, destination: Ptr, cloning: Ptr) {
     copy_bit(e, 1);
     if e.mem.u32(at.wrapping_add(PARTIAL_LENGTHS)) != 0 {
         let bytes = path_key_count(e, at).wrapping_mul(4);
-        let copy = e.call(TABLE_ALLOCATE, &args![bytes]).u32();
+        let copy = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_1070,
+            crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(bytes))
+        ))
+        .u32();
         e.mem.set_u32(to.wrapping_add(PARTIAL_LENGTHS), copy);
         let lengths = e.mem.u32(at.wrapping_add(PARTIAL_LENGTHS));
         e.call(MEMCPY, &args![copy, lengths, bytes]);

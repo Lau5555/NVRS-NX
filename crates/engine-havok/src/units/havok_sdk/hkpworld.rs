@@ -568,7 +568,7 @@ pub fn fn_00c91270(e: &mut Engine, this: Ptr<HkpWorld>, first: u32, second: u32)
 }
 
 // Translated from 00c912e0 (decompiled, FalloutNV.exe 1.4.0.525)
-// Translation incomplete: 00c912e0 - takes EAX (the world) and EDI (a registry object) as register inputs, which have no uniform-ABI form; translated as a Rust function with them as parameters and not registered.
+// Pass the outlined constructor’s register inputs as words in EAX, EDI order.
 /// Unnamed fragment the compiler outlined from the `hkpWorld` constructor (`EAX` = the
 /// world, `EDI` = an object whose `00cfb240` takes `(object, kind)`). Makes three small
 /// helper objects: two of 0xC bytes built by `00cfd450(world)` and `00cfca20(world)`, and one
@@ -1514,7 +1514,7 @@ pub fn fn_00c92760(e: &mut Engine, out: Ptr, world: Ptr<HkpWorld>, system: Ptr) 
 }
 
 // Translated from 00c927c0 (decompiled, FalloutNV.exe 1.4.0.525)
-// Translation incomplete: 00c927c0 - takes ESI (the physics system) and EDI (the world) as register inputs, which have no uniform-ABI form; translated as a Rust function with them as parameters and not registered.
+// The caller passes the physics system in ESI and the world in EDI.
 /// Unnamed fragment outlined from `00c929e0`: runs `00c926a0` and `00c92760` on the world
 /// into a local flag, then stores the second flag (active islands present) in the byte at
 /// +0x40 of the physics system.
@@ -1559,7 +1559,6 @@ pub fn fn_00c927f0(e: &mut Engine, island: Ptr, system: Ptr) {
 }
 
 // Translated from 00c92860 (decompiled, FalloutNV.exe 1.4.0.525)
-// Translation incomplete: 00c92860 - takes ESI (the world) as a register input, which has no uniform-ABI form; translated as a Rust function with it as the first parameter and not registered.
 /// Unnamed fragment outlined from `00c929e0` (`ESI` = the world, the physics system on the
 /// stack): runs `00c927f0` for every active island (+0x28) and then every inactive island
 /// (+0x34).
@@ -1629,7 +1628,6 @@ pub fn fn_00c928c0(e: &mut Engine, world: Ptr<HkpWorld>, system: Ptr) {
 }
 
 // Translated from 00c92950 (decompiled, FalloutNV.exe 1.4.0.525)
-// Translation incomplete: 00c92950 - takes EDI (the world) as a register input, which has no uniform-ABI form; translated as a Rust function with it as the first parameter and not registered.
 /// Unnamed fragment outlined from `00c929e0` (`EDI` = the world, the physics system on the
 /// stack): adds the world's phantoms (array at +0x110, size +0x114) to the physics system
 /// (`00d064f0`), skipping those equal to one of the six words at +0x18..+0x2c of the broad
@@ -1658,9 +1656,9 @@ pub fn fn_00c929e0(e: &mut Engine, this: Ptr<HkpWorld>) -> Ptr {
     let block = router_alloc(e, 0x44);
     e.mem.set_u16(block + 4, 0x44);
     let system = e.call(PHYSICS_SYSTEM_CONSTRUCT, &args![block]).ptr::<()>();
-    fn_00c927c0(e, system, this);
-    fn_00c92950(e, this, system);
-    fn_00c92860(e, this, system);
+    e.call(0x00c9_27c0, &args![system, this]);
+    e.call(0x00c9_2950, &args![this, system]);
+    e.call(0x00c9_2860, &args![this, system]);
     e.call(0x00c9_28c0, &args![this, system]);
     system
 }
@@ -3363,7 +3361,7 @@ pub fn hkp_world_hkp_world(
             &args![input + 0x20, input + 0x30, input + 0x40],
         );
         let collision_dispatcher = e.mem.u32(w + 0x80);
-        fn_00c912e0(e, Ptr::new(w), Ptr::new(collision_dispatcher));
+        e.call(0x00c9_12e0, &args![w, collision_dispatcher]);
         if e.global::<u8>(CTOR_FORCE_MULTITHREADED) != 0 {
             e.mem.set_u8(c + 0xd1, 3);
         }
@@ -4641,8 +4639,8 @@ pub fn fn_00c93b30(e: &mut Engine, this: Ptr<HkpWorld>, systems: u32) {
     e.with_stack(4, |e, flag| {
         e.call(0x00c9_2760, &args![flag, this, Ptr::<()>::new(system)]);
     });
-    fn_00c92950(e, this, Ptr::new(system));
-    fn_00c92860(e, this, Ptr::new(system));
+    e.call(0x00c9_2950, &args![this, system]);
+    e.call(0x00c9_2860, &args![this, system]);
     e.call(0x00c9_28c0, &args![this, Ptr::<()>::new(system)]);
 }
 
@@ -5597,6 +5595,7 @@ pub fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00c9_1230, fn_00c91230(Ptr<HkpWorld>, u32)),
         entry!(0x00c9_1250, fn_00c91250(Ptr<HkpWorld>)),
         entry!(0x00c9_1270, fn_00c91270(Ptr<HkpWorld>, u32, u32)),
+        entry!(0x00c9_12e0, fn_00c912e0(Ptr, Ptr)),
         entry!(
             0x00c9_13b0,
             hkp_world_reenable_collision_between_entity_pair(Ptr<HkpWorld>, Ptr, Ptr)
@@ -5650,8 +5649,11 @@ pub fn funcs() -> Vec<(u32, AbiFn)> {
         ),
         entry!(0x00c9_26a0, fn_00c926a0(Ptr, Ptr<HkpWorld>, Ptr) -> Ptr),
         entry!(0x00c9_2760, fn_00c92760(Ptr, Ptr<HkpWorld>, Ptr) -> Ptr),
+        entry!(0x00c9_27c0, fn_00c927c0(Ptr, Ptr<HkpWorld>)),
         entry!(0x00c9_27f0, fn_00c927f0(Ptr, Ptr)),
+        entry!(0x00c9_2860, fn_00c92860(Ptr<HkpWorld>, Ptr)),
         entry!(0x00c9_28c0, fn_00c928c0(Ptr<HkpWorld>, Ptr)),
+        entry!(0x00c9_2950, fn_00c92950(Ptr<HkpWorld>, Ptr)),
         entry!(0x00c9_29e0, fn_00c929e0(Ptr<HkpWorld>) -> Ptr),
         entry!(0x00c9_2c70, hkp_world_remove_phantom(Ptr<HkpWorld>, u32)),
         entry!(

@@ -15,7 +15,7 @@ const SET_LINEAR_VELOCITY: u32 = 0x00ff_5110;
 const SET_ANGULAR_VELOCITY: u32 = 0x00ff_5120;
 
 const PLAY_COLLISION_SOUND: u32 = 0x0083_7550;
-const RANDOM_INTEGER: u32 = 0x0094_4460;
+const DRAW_UNSIGNED: u32 = 0x00aa_5230;
 const GAME_SCALE: u32 = 0x011c_3d18;
 const PHANTOM_RTTI: u32 = 0x0126_8230;
 
@@ -166,6 +166,10 @@ fn leaves(e: &mut Engine, kind: u32, references: u32) -> u32 {
     e.mem.set_u32(object, vtable);
     let havok_object = dirty(e, 0x80);
     e.mem.set_u32(object + 8, havok_object);
+    let proxy_table = e.mem.alloc(0x48);
+    e.mem.set_u32(havok_object, proxy_table);
+    e.mem.set_u32(havok_object + 8, object);
+    e.mem.set_u32(proxy_table + 0x44, COLLECT);
 
     let collision = counted(e, references);
     let world_object = e.mem.alloc(0x14);
@@ -308,29 +312,21 @@ fn hit(e: &mut Engine, case: &Case, hit: Hit) -> Vec<u32> {
     e.mem.set_u32(process + 0x138, held);
     e.mem.set_u32(reference + 0x68, process);
 
-    let phantom = dirty(e, 0x10);
+    const PROPERTY_REFERENCE: u32 = 1000;
+    const PROPERTY_DATA: u32 = 0x78;
+    const PROPERTY_COUNT: u32 = 0x7c;
+    let property = e.mem.alloc(0x10);
+    e.mem.set_u32(property, PROPERTY_REFERENCE);
     let held = if hit == WithoutReference {
         0
     } else {
         reference
     };
-    e.mem.set_u32(phantom, held);
+    e.mem.set_u32(property + 8, held);
     let mut linear = bits(case, 12..15);
     let mut angular = bits(case, 15..18);
     linear.push(0);
     angular.push(0);
-    let body = body(e, &linear, &angular);
-
-    let phantom = if matches!(hit, Body | Neither) {
-        0
-    } else {
-        phantom
-    };
-    let body = if matches!(hit, Body | CharacterAndBody) {
-        body
-    } else {
-        0
-    };
     (0..4)
         .map(|i| {
             let wrapper = dirty(e, 0x14);
@@ -341,11 +337,29 @@ fn hit(e: &mut Engine, case: &Case, hit: Hit) -> Vec<u32> {
             let transform = dirty(e, 0x40);
             let place = [0x4120_0000, 0xc1c8_0001, 0x7fa0_0003, 0x3f00_0000].map(|word| word + i);
             floats(e, transform + 0x30, &place);
-            let collidable = dirty(e, 0x20);
+            const COLLIDABLE: u32 = 0x10;
+            const OWNER_OFFSET: u32 = 0x10;
+            const TYPE: u32 = 0x18;
+            const PHANTOM: u8 = 2;
+            const RIGID_BODY: u8 = 1;
+            // Each lookup returns a separate collidable. One object cannot be both kinds.
+            let (owner, kind) = match hit {
+                Body => (body(e, &linear, &angular), RIGID_BODY),
+                CharacterAndBody if i % 2 == 1 => (body(e, &linear, &angular), RIGID_BODY),
+                Neither => (dirty(e, 0x80), 0),
+                _ => {
+                    let owner = dirty(e, 0x80);
+                    e.mem.set_u32(owner + PROPERTY_DATA, property);
+                    e.mem.set_u32(owner + PROPERTY_COUNT, 1);
+                    (owner, PHANTOM)
+                }
+            };
+            let collidable = owner + COLLIDABLE;
             e.mem.set_u32(collidable, shape);
             e.mem.set_u32(collidable + 8, transform);
-            e.mem.set_u32(collidable + 0x18, phantom);
-            e.mem.set_u32(collidable + 0x1c, body);
+            e.mem
+                .set_u8(collidable + OWNER_OFFSET, (COLLIDABLE as u8).wrapping_neg());
+            e.mem.set_u8(collidable + TYPE, kind);
             let entry = dirty(e, 0x10);
             e.mem.set_u32(entry + 8, collidable);
             entry
@@ -354,6 +368,8 @@ fn hit(e: &mut Engine, case: &Case, hit: Hit) -> Vec<u32> {
 }
 
 /// The collector and what it finds.
+const COLLECT: u32 = 0x00ff_e168;
+
 fn collector_world(e: &mut Engine, case: &Case) {
     let count = case.word(4);
     let hits: Vec<Vec<u32>> = HITS
@@ -371,7 +387,7 @@ fn collector_world(e: &mut Engine, case: &Case) {
         e.mem.write(a[0], &[0x3c; 0x114]);
         a[0].into_ret()
     });
-    stand_in(e, 0x0062_3150, 1, move |e, a| {
+    stand_in(e, COLLECT, 1, move |e, a| {
         e.mem.set_u32(a[1] + 0xc, size);
         Ret::default()
     });
@@ -383,9 +399,6 @@ fn collector_world(e: &mut Engine, case: &Case) {
         e.mem.set_u32(asked, n + 1);
         hits[a[1] as usize][n as usize % 4].into_ret()
     });
-    stand_in(e, 0x004b_5950, 1, |e, a| e.mem.u32(a[0] + 0x18).into_ret());
-    stand_in(e, 0x004b_59f0, 1, |e, a| e.mem.u32(a[0] + 0x1c).into_ret());
-    stand_in(e, 0x00c6_dec0, 2, |e, a| e.mem.u32(a[1]).into_ret());
 }
 
 fn random_world(e: &mut Engine, case: &Case) {
@@ -400,10 +413,13 @@ fn random_world(e: &mut Engine, case: &Case) {
         });
     }
     let (roll, speed_roll) = (case.word(5), case.word(6));
-    stand_in(e, RANDOM_INTEGER, 2, move |_, a| {
-        match a[..2] {
-            [0, 100] => roll,
-            [0, 20] => speed_roll + 1,
+    const RANDOM_INITIALIZED: u32 = 0x011c_4b4c;
+    e.map(RANDOM_INITIALIZED, 4);
+    e.mem.set_u32(RANDOM_INITIALIZED, 1);
+    stand_in(e, DRAW_UNSIGNED, 2, move |_, a| {
+        match a[1] {
+            100 => roll,
+            20 => speed_roll + 1,
             _ => speed_roll,
         }
         .into_ret()
@@ -502,6 +518,7 @@ const UPDATE_LOCALS: &[(u32, usize, u32)] = &[
     (0x00b0_2c10, 0, 0),
     (0x0062_d350, 0, 0),
     (0x0062_3150, 1, 0x114),
+    (COLLECT, 1, 0x114),
     (0x0041_3f40, 0, 0x114),
     (0x0072_6070, 0, 8),
     (0x0062_e150, 0, 8),
@@ -521,6 +538,7 @@ const UPDATE_LOCALS: &[(u32, usize, u32)] = &[
     (0x0063_0b40, 0, 0x10),
     (0x0063_0b40, 1, 0),
     (0x0045_86d0, 0, 4),
+    (0x0045_8700, 0, 0x10),
     (0x005d_bf20, 0, 0),
     (0x0062_7920, 0, 0x10),
     (0x0062_7920, 1, 0x10),
@@ -596,20 +614,27 @@ fn contacts_update_reaches_every_branch() {
         update_setup,
         update_stops,
         &[
-            ("nothing collected", |e| logged(e, 0x0062_3150).is_empty()),
+            ("nothing collected", |e| logged(e, COLLECT).is_empty()),
             ("no hits", |e| {
-                !logged(e, 0x0062_3150).is_empty() && logged(e, 0x0062_e150).is_empty()
+                !logged(e, COLLECT).is_empty() && logged(e, 0x0062_e150).is_empty()
             }),
             ("four hits", |e| logged(e, 0x0062_e150).contains(&3)),
             ("two characters", |e| {
                 logged(e, CONTACT_ADDED).len() >= 2 * CONTACT_WORDS
             }),
             ("no reference and no controller", |e| {
-                logged(e, 0x00c6_dec0).len() == 4 && logged(e, CONTACT_ADDED).is_empty()
+                e.call_log
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .filter(|(at, _)| *at == 0x00c6_dec0)
+                    .count()
+                    == 2
+                    && logged(e, CONTACT_ADDED).is_empty()
             }),
             ("a body left alone", |e| {
                 let of_characters = logged(e, CONTACT_ADDED).len() / CONTACT_WORDS;
-                !logged(e, RANDOM_INTEGER).is_empty()
+                !logged(e, DRAW_UNSIGNED).is_empty()
                     && logged(e, PLAY_COLLISION_SOUND).len() / SOUND_WORDS == of_characters
             }),
             ("a new linear velocity only", |e| {
@@ -621,7 +646,7 @@ fn contacts_update_reaches_every_branch() {
                     && !logged(e, SET_ANGULAR_VELOCITY).is_empty()
             }),
             ("a thrown body that rests", |e| {
-                logged(e, RANDOM_INTEGER).len() == 2 && !logged(e, PLAY_COLLISION_SOUND).is_empty()
+                logged(e, DRAW_UNSIGNED).len() == 2 && !logged(e, PLAY_COLLISION_SOUND).is_empty()
             }),
             ("a material", |e| {
                 logged(e, PLAY_COLLISION_SOUND)

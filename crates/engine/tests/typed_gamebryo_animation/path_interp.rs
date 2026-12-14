@@ -408,6 +408,7 @@ fn path_interp_destruct() {
                 .set_u32(this + 0x20, if c.word(2) != 0 { 0x4444 } else { 0 });
             vec![this]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -660,6 +661,7 @@ fn path_interp_is_equal() {
         path_interp::is_equal(Ptr, Ptr) -> bool
     ))
     .translation_calls_plainly(&[0x00a3_dd00])
+    .goes_by_address(&[0x00c8_5800])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1, 2, 3]),
@@ -879,6 +881,7 @@ fn path_interp_copy_members() {
         0x00a3_f2f0,
         path_interp::copy_members(Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(&[0x00aa_0ab0])
     .inputs(&[
         Input::Of(&[0x7e, 0x10, 0x11, 0, 0x7f]),
         Input::Of(&[0, 1]),
@@ -914,6 +917,7 @@ fn path_interp_copy_members() {
         e.mem.set_u32(destination + 0x24, (-1.0f32).to_bits());
         vec![this, destination, 0x5555]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }

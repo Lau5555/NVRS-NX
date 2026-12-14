@@ -306,7 +306,10 @@ pub fn fn_00e3cc20(e: &mut Engine, table: u32, base: u32, scale: f32, out: u32, 
 /// and `scale` (a `float` passed through the x87 stack, so a signalling NaN is quieted).
 pub fn fn_00e3cd20(e: &mut Engine, this: Ptr, scale: f32, out: u32, factor: u32) {
     let table = this.addr().wrapping_add(0x10);
-    fn_00e3cc20(e, table, this.addr(), x87_quiet(scale), out, factor);
+    e.call(
+        0x00e3_cc20,
+        &engine_core::args![table, this.addr(), x87_quiet(scale), out, factor],
+    );
 }
 
 /// One corner of `00e3cd50`: the three `u16` at `*(this + 0x10) + 2 * index` as
@@ -361,7 +364,10 @@ pub fn fn_00e3cf40(e: &mut Engine, this: Ptr, out: u32) {
         loop {
             let entry = e.mem.u32(this.wrapping_add(0x78)).wrapping_add(offset);
             let scale = x87_quiet(e.mem.f32(this.wrapping_add(0x90)));
-            fn_00e3cd20(e, Ptr::new(entry), scale, local, this.wrapping_add(0xe0));
+            e.call(
+                0x00e3_cd20,
+                &engine_core::args![Ptr::<()>::new(entry), scale, local, this.wrapping_add(0xe0)],
+            );
             let merged = minps(load_vec(e, out), load_vec(e, local));
             store_vec(e, out, merged);
             index += 1;
@@ -441,7 +447,10 @@ pub fn fn_00e3d250(e: &mut Engine, this: Ptr, record: u32, out: u32) {
             .wrapping_mul(0x50)
             .wrapping_add(e.mem.u32(this.wrapping_add(0x78)))
     };
-    fn_00e3cd20(e, Ptr::new(owner), scale, out, this.wrapping_add(0xe0));
+    e.call(
+        0x00e3_cd20,
+        &engine_core::args![Ptr::<()>::new(owner), scale, out, this.wrapping_add(0xe0)],
+    );
     let second_tag = e.mem.u16(record.wrapping_add(0x46));
     if second_tag == 0xffff {
         return;

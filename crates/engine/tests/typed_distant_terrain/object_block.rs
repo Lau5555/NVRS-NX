@@ -14,7 +14,7 @@ use engine_typed::{
     ai, animation, cell_refs, crt, dispatch, draw, game_update, magic, multibound, scene, setup,
 };
 
-use super::world::{ni_allocator, scene_object, shape, storage, World};
+use super::world::{crt_thread, ni_allocator, scene_object, shape, storage, World};
 use crate::world::free_allocation;
 use crate::world::{GET_CURRENT_THREAD_ID, MEMORY_MANAGER_ALLOCATE, MEMORY_MANAGER_FREE};
 use crate::world::{
@@ -22,13 +22,11 @@ use crate::world::{
 };
 use engine_typed::distant_terrain::calls::{
     ALPHA_PROPERTY_TYPE, BS_SHADER_MANAGER_GET_SHADER, BS_STREAM_DESTRUCT, BS_STREAM_LOAD,
-    BYTE_AT_24, FILE_EXISTS, LOD_OBJECTS_OBJECT, MODEL_LOADER_QUEUE_TEXTURE,
-    NI_ALPHA_PROPERTY_CONSTRUCT, NI_AV_OBJECT_ATTACH_PROPERTY, NI_AV_OBJECT_REMOVE_PROPERTY,
+    BYTE_AT_24, FILE_EXISTS, MODEL_LOADER_QUEUE_TEXTURE, NI_AV_OBJECT_REMOVE_PROPERTY,
     NI_POINTER_DIFFERS, PRINT_WARNING, QUEUED_FILE_CANCEL, QUEUED_FILE_ENTRY_CONSTRUCT,
     QUEUED_FILE_ENTRY_DESTRUCT, QUEUED_FILE_ENTRY_FIND_FILE_ENTRY, QUEUED_FILE_ENTRY_GET_FILE,
-    QUEUED_FILE_ENTRY_SET_FILE_NAME, RENDERER_AFTER_QUEUE, SHADER_PROPERTY_TYPE, SPRINTF_S,
-    STREAM_CONSTRUCT, STREAM_ROOT, TASK_MANAGER_CANCEL_TASK, TASK_PRIORITY,
-    WORLD_GET_CELL_FROM_WORLD_COORD,
+    QUEUED_FILE_ENTRY_SET_FILE_NAME, RENDERER_AFTER_QUEUE, SHADER_PROPERTY_TYPE, STREAM_CONSTRUCT,
+    STREAM_ROOT, TASK_MANAGER_CANCEL_TASK, TASK_PRIORITY, WORLD_GET_CELL,
 };
 use engine_typed::distant_terrain::layout::{
     SLOT_AS_SEGMENTED_TRI_SHAPE, SLOT_ATTACH_CHILD, SLOT_CLONE_PROPERTY, SLOT_DETACH_CHILD,
@@ -168,41 +166,12 @@ const PATH_FORMATS: [(u32, &[u8]); 7] = [
     ),
 ];
 
-fn write_fixture_format(e: &mut Engine, a: &[u32]) -> Ret {
-    let mut format = e.mem.cstr(a[2]).into_iter();
-    let mut words = a[3..].iter();
-    let mut output = Vec::new();
-    while let Some(byte) = format.next() {
-        if byte == b'%' {
-            let word = *words.next().unwrap();
-            match format.next() {
-                Some(b's') => output.extend(e.mem.cstr(word)),
-                Some(b'i') => output.extend((word as i32).to_string().bytes()),
-                other => panic!("unsupported conversion {other:?}"),
-            }
-        } else {
-            output.push(byte);
-        }
-    }
-    assert!(words.next().is_none());
-    if output.len() >= a[1] as usize {
-        e.mem.set_u8(a[0], 0);
-        return (-1i32).into_ret();
-    }
-    e.mem.set_cstr(a[0], &output);
-    (output.len() as u32).into_ret()
-}
-
 fn path_world(e: &mut Engine) -> u32 {
     path_world_named(e, b"FileWS", b"DirWS", 0x0302_0000)
 }
 
 fn path_world_named(e: &mut Engine, file_name: &[u8], dir_name: &[u8], name_slot: u32) -> u32 {
-    e.register(SPRINTF_S, write_fixture_format);
-    for (address, format) in PATH_FORMATS {
-        e.map(address, format.len() as u32 + 1);
-        e.mem.set_cstr(address, format);
-    }
+    crt_thread(e, &PATH_FORMATS);
     let file = storage(e, file_name.len() as u32 + 1);
     let directory = storage(e, dir_name.len() as u32 + 1);
     e.mem.set_cstr(file, file_name);
@@ -441,6 +410,7 @@ fn updates_stinger_visibility_for_loaded_cells_and_skips_empty_children() {
     .family(&multibound::MULTIBOUND)
     .family(&draw::DRAW)
     .family(&cell_refs::CELL_REFS)
+    .goes_by_address(&[0x0040_6d90])
     .setup(move |e, _| {
         let world = World::new(e);
         let children = std::array::from_fn::<_, 3, _>(|_| shape(e));
@@ -466,10 +436,12 @@ fn updates_stinger_visibility_for_loaded_cells_and_skips_empty_children() {
         let replacement = storage(e, 0xa0);
         e.mem.set_u32(replacement + 0x88, space);
         let seen = seen.clone();
-        e.register_double(WORLD_GET_CELL_FROM_WORLD_COORD, move |e, a| {
-            assert_eq!(a[0], space);
-            let point = std::array::from_fn(|i| e.mem.u32(a[1] + 4 * i as u32));
-            let i = POSITIONS.iter().position(|&bits| bits == point).unwrap();
+        let mut next = 0;
+        e.register_double(WORLD_GET_CELL, move |e, a| {
+            let i = next;
+            next += 1;
+            let [x, y] = [[1i32, -1i32], [1, 4], [1, -1]][i];
+            assert_eq!(a, &[space, x as u32, y as u32]);
             let mut visits = seen.get();
             visits[i] += 1;
             seen.set(visits);
@@ -1252,12 +1224,13 @@ fn describes_the_load_task_using_full_signed_words_and_the_buffer_size() {
         e.set(task, BGSDistantObjectBlockLoadTask::x, (-70_003i32) as u32);
         e.set(task, BGSDistantObjectBlockLoadTask::y, 165_543);
         e.set(task, BGSDistantObjectBlockLoadTask::level, 32);
-        e.map(0x0106_dcbc, 54);
-        e.mem.set_cstr(
-            0x0106_dcbc,
-            b"Object LOD Task for block ( %i, %i ) at level ( %i )",
+        crt_thread(
+            e,
+            &[(
+                0x0106_dcbc,
+                b"Object LOD Task for block ( %i, %i ) at level ( %i )",
+            )],
         );
-        e.register(SPRINTF_S, write_fixture_format);
         vec![task.addr(), storage(e, 100), case.word(0)]
     })
     .run()
@@ -1547,7 +1520,8 @@ fn detaches_normal_and_stinger_children_and_unlists_the_block() {
             BGSTerrainNode::manager,
             replacement_manager,
         );
-        e.register_double(LOD_OBJECTS_OBJECT, move |_, _| parent.into_ret());
+        const LOD_OBJECTS: u32 = 0x011d_8690;
+        e.set_global(LOD_OBJECTS, parent.addr());
         e.register_double(DETACH_CHILD, move |e, words| {
             if words[1] != 0 {
                 e.mem.set_u32(words[1] + 0x18, 0);
@@ -1567,6 +1541,7 @@ fn detaches_normal_and_stinger_children_and_unlists_the_block() {
         seed_loaded_list(e, &[block.addr(), world.blocks[1].addr(), block.addr()]);
         vec![block.addr()]
     })
+    .goes_by_address(&[0x0040_1030])
     .run()
     .assert_same();
 }
@@ -1582,6 +1557,8 @@ fn attaches_replacements_and_moves_priority_counts() {
     .family(&ai::AI)
     .family(&scene::SCENE)
     .family(&dispatch::DISPATCH)
+    // `operator new` under the AI family's list append (`00905876`), the C runtime's.
+    .goes_by_address(&[0x0040_1000])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8]), Input::Flag])
     .setup(|e, case| {
         let world = World::new(e);
@@ -1633,6 +1610,7 @@ fn attaches_replacements_and_moves_priority_counts() {
         );
         vec![block.addr()]
     })
+    .goes_by_address(&[0x0040_1030])
     .run()
     .assert_same();
 }
@@ -1720,22 +1698,14 @@ fn install_prepare_services(e: &mut Engine, rendered: Rc<Cell<usize>>) {
     });
     e.register(PROPERTY_KIND, |e, a| e.mem.u32(a[0] + 0x10).into_ret());
     e.register(CLONE_PROPERTY, clone_fixture_property);
-    e.register(NI_ALPHA_PROPERTY_CONSTRUCT, |e, a| {
-        let vtable = storage(e, 0x90);
-        e.mem.set_u32(vtable + SLOT_PROPERTY_KIND, PROPERTY_KIND);
-        e.mem.set_u32(a[0], vtable);
+    const ALPHA_VTABLE: u32 = 0x0101_62dc;
+    const OBJECT_NET_CONSTRUCT: u32 = 0x00a5_c200;
+    e.map(ALPHA_VTABLE + SLOT_PROPERTY_KIND, 4);
+    e.mem
+        .set_u32(ALPHA_VTABLE + SLOT_PROPERTY_KIND, PROPERTY_KIND);
+    e.register(OBJECT_NET_CONSTRUCT, |e, a| {
         e.mem.set_u32(a[0] + 0x10, 0);
-        e.mem.set_u16(a[0] + 0x18, 0);
         a[0].into_ret()
-    });
-    e.register(NI_AV_OBJECT_ATTACH_PROPERTY, |e, a| {
-        let item = storage(e, 0xc);
-        let head = e.mem.u32(a[0] + 0x24);
-        e.mem.set_u32(item, head);
-        e.mem.set_u32(item + 8, a[1]);
-        e.mem.set_u32(a[0] + 0x24, item);
-        e.mem.set_u32(a[0] + 0x2c, e.mem.u32(a[0] + 0x2c) + 1);
-        Ret::default()
     });
     e.register(NI_AV_OBJECT_REMOVE_PROPERTY, |e, a| {
         let mut link = a[0] + 0x24;
@@ -1800,13 +1770,16 @@ fn prepares_regular_and_stinger_geometry_when_needed() {
     ))
     .family(&DISTANT_TERRAIN)
     .family(&leaf::LEAVES)
-    .family(&cell_refs::CELL_REFS)
+    .goes_by_address(&[SHADER_PROPERTY_TYPE])
     .family(&dispatch::DISPATCH)
     .family(&game_update::GAME_UPDATE)
-    .family(&magic::MAGIC)
+    .goes_by_address(&[ALPHA_PROPERTY_TYPE])
     .family(&multibound::MULTIBOUND)
     .family(&scene::SCENE)
     .family(&setup::SETUP)
+    .goes_by_address(&[0x0040_30b0, 0x00a5_9d30])
+    .goes_by_address(&[0x0063_3ba0])
+    .goes_by_address(&[0x0094_db80])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
     .setup(move |e, case| {
         let world = World::new(e);
@@ -1814,6 +1787,7 @@ fn prepares_regular_and_stinger_geometry_when_needed() {
         let node = e.get(block, BGSDistantObjectBlock::node);
         e.set(node, BGSTerrainNode::object_block, Ptr::NULL);
         install_prepare_services(e, seen.clone());
+        crate::node_pool(e);
         let seed = case.word(0);
         if seed == 6 {
             ni_allocator(e, |_, _| 0);
@@ -1908,6 +1882,7 @@ fn prepares_regular_and_stinger_geometry_when_needed() {
     })
     .expect_stops(|case| case.word(0) == 6)
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x0043_a010, 0x0063_3c90, 0x006e_5cc0])
     .run();
     report.assert_same();
     assert_eq!(rendered.get(), 18 * report.control_words.len());
@@ -1932,6 +1907,7 @@ fn prepares_stinger_leaf_geometry_and_skips_empty_children() {
     .family(&multibound::MULTIBOUND)
     .family(&scene::SCENE)
     .family(&setup::SETUP)
+    .goes_by_address(&[0x0063_3ba0, 0x0094_db80])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(move |e, case| {
         let world = World::new(e);
@@ -1939,6 +1915,7 @@ fn prepares_stinger_leaf_geometry_and_skips_empty_children() {
         let node = e.get(block, BGSDistantObjectBlock::node);
         e.set(node, BGSTerrainNode::object_block, Ptr::NULL);
         install_prepare_services(e, seen.clone());
+        crate::node_pool(e);
         let seed = case.word(0);
         if seed == 4 {
             ni_allocator(e, |_, _| 0);
@@ -1963,6 +1940,8 @@ fn prepares_stinger_leaf_geometry_and_skips_empty_children() {
     })
     .expect_stops(|case| case.word(0) == 4)
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x0043_a010, 0x0063_3c90, 0x006e_5cc0])
+    .goes_by_address(&[0x0049_fa20])
     .run();
     report.assert_same();
     assert_eq!(rendered.get(), 9 * report.control_words.len());

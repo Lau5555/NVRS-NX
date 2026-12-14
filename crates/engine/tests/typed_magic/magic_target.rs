@@ -73,8 +73,9 @@ const ACTOR_360_FN: u32 = 0x00ff_2108;
 const ACTOR_3E4_FN: u32 = 0x00ff_210c;
 const CASTER_CAST_FN: u32 = 0x00ff_2110;
 const PLAYER_VALUE_FN: u32 = 0x00ff_2114;
-/// The upper bytes of `EAX` that the stand-ins returning a byte leave behind.
-const BYTE_NOISE: u32 = 0x5a5a_5a00;
+/// `TESCondition`'s list comparison (the scripts family's), which the effect items' comparison
+/// asks.
+const CONDITIONS_DIFFER: u32 = 0x0068_0b70;
 const SPELL_1C_FN: u32 = 0x00ff_2118;
 const SPELL_20_FN: u32 = 0x00ff_211c;
 const EFFECT_COPY_FN: u32 = 0x00ff_2120;
@@ -127,7 +128,6 @@ const DISPLACEMENT: u32 = 0x44;
 /// The limb of an effect that keeps one.
 const LIMB: u32 = 0x4c;
 const ON_UPDATE: u32 = 0x50;
-const DISPELS: u32 = 0x54;
 /// The type descriptor an effect's cast succeeds for.
 const CLASS: u32 = 0x58;
 const MARKED: u32 = 0x8000_0000;
@@ -187,6 +187,8 @@ fn answers<const WORD: u32>(e: &mut Engine, function: u32) {
 
 /// The exe's pages and words, the vtables and the stand-ins.
 fn world(e: &mut Engine) {
+    super::settings::thread_data(e);
+    super::settings::thread_data(e);
     for page in [
         0x0101_2000,
         0x0101_3000,
@@ -198,6 +200,7 @@ fn world(e: &mut Engine) {
         0x011d_3000,
         0x011d_4000,
         0x011d_8000,
+        0x011d_9000,
         0x011d_a000,
         0x011d_e000,
         0x011d_f000,
@@ -303,36 +306,9 @@ fn world(e: &mut Engine) {
     e.register(0x0040_1030, |_, _| ret(0));
     // The active effect's update: the seconds kept as elapsed, then done (bit 0), marked for removal
     // (bit 1) or a dispel asked of its target (bit 2).
-    e.register(0x0080_4560, |e, a| {
-        let effect = a[0];
-        e.mem.set_u32(effect + ELAPSED, a[1]);
-        let does = e.mem.u32(effect + ON_UPDATE);
-        if does & 1 != 0 {
-            e.mem.set_u8(effect + DONE, 1);
-        }
-        if does & 2 != 0 {
-            let flags = e.mem.u32(effect + FLAGS);
-            e.mem.set_u32(effect + FLAGS, flags | MARKED);
-        }
-        if does & 4 != 0 {
-            let spell = e.mem.u32(DISPEL_DURING_UPDATE);
-            let target = e.mem.u32(effect + TARGET);
-            e.call(0x0082_4400, &args![target, spell, 0u32, 0u32]);
-        }
-        ret(0)
-    });
-    e.register(0x0080_4210, |e, a| {
-        e.mem.set_u8(a[0] + DONE, 1);
-        let n = e.mem.u32(a[0] + DISPELS);
-        e.mem.set_u32(a[0] + DISPELS, n + 1 + 0x100 * (a[1] & 0xff));
-        ret(0)
-    });
-    e.register(0x0080_43f0, |_, _| ret(0));
-    // Two effect items differ when their first words do. The answer is a byte (`AL`): the rest of
-    // `EAX` is noise, so a reader of the whole word differs.
-    e.register(0x0040_42a0, |e, a| {
-        ret(BYTE_NOISE | u32::from(e.mem.u32(a[0]) != e.mem.u32(a[1])))
-    });
+    // The effect items' comparison (`004042a0`, native) asks whether their conditions differ: the
+    // items here have none.
+    e.register_double(CONDITIONS_DIFFER, |_, _| ret(0));
     // The format writes its words, so that the message shows which text and name it was.
     e.register(0x0040_6d00, |e, a| {
         e.mem.set_u32(a[0], a[2]);
@@ -340,7 +316,6 @@ fn world(e: &mut Engine) {
         e.mem.set_u32(a[0] + 8, a[1]);
         ret(1)
     });
-    e.register(0x0070_52f0, |_, _| ret(1));
     // `sprintf`: its words, so that the comparison of the texts shows them.
     e.register(0x00ec_623a, |e, a| {
         for (k, &word) in a[1..8].iter().enumerate() {
@@ -348,26 +323,10 @@ fn world(e: &mut Engine) {
         }
         ret(1)
     });
-    e.register(0x0046_fd30, |e, a| {
-        ret(e.mem.u32(a[0] + 8).wrapping_sub(e.mem.u32(a[1] + 8)))
-    });
     // An effect item's name: its first word, in the string given. The string's destructor clears it.
-    e.register(0x0040_4670, |e, a| {
-        let name = 0x4e00_0000 | e.mem.u32(a[0]);
-        e.mem.set_u32(a[1], name);
-        ret(a[1])
-    });
-    e.register(0x0040_37d0, |e, a| {
-        e.mem.set_u32(a[0], 0);
-        ret(0)
-    });
     e.register(0x0055_d520, |_, a| ret(a[0] ^ 0x4e4e_0000));
     e.register(0x005a_c750, |_, _| ret(0));
     // Two effect items exclude each other when their first words are the same (a byte, as above).
-    e.register(0x0040_dfa0, |e, a| {
-        ret(BYTE_NOISE | u32::from(e.mem.u32(a[0]) == e.mem.u32(a[1])))
-    });
-    e.register(0x0080_4bc0, |_, _| ret(0));
     e.register(0x005e_58f0, |e, a| {
         let bits = e.mem.u32(ENTRY_POINT);
         if bits != 0 {
@@ -375,7 +334,9 @@ fn world(e: &mut Engine) {
         }
         ret(0)
     });
-    e.register(0x0048_7f50, |e, _| ret(e.mem.u32(ROLL)));
+    // The random number's generator (`00476c00`) and its next value (`00476be0`), the roll.
+    e.register(0x0047_6c00, |_, _| ret(0x0047_6c01));
+    e.register(0x00aa_5230, |e, _| ret(e.mem.u32(ROLL)));
     e.register(0x004d_5c60, |_, _| ret(0));
     e.register(0x0058_db10, |e, _| ret(e.mem.u32(FOUND_FORM)));
     e.register(0x0048_39c0, |e, _| ret(e.mem.u32(FOUND_FORM)));
@@ -456,11 +417,10 @@ fn alchemy(e: &mut Engine, word_a0: u32) -> u32 {
     item
 }
 
-/// An effect item: its first word (what the comparison reads) and its setting of `flags`.
+/// An effect item: its magnitude (where two of the tests' items differ) and its setting of `flags`.
 fn item(e: &mut Engine, word: u32, flags: u32) -> u32 {
     let setting = block(e, 0xb0, &[]);
     e.mem.set_u32(setting + SETTING_FLAGS, flags);
-    // The magnitude is also the word the stand-ins read.
     block(e, 0x24, &[word, 0x11, 0x22, 0, 0x33, setting])
 }
 
@@ -541,6 +501,9 @@ fn matching_list(e: &mut Engine, spell_item: u32, variant: u32) -> u32 {
     given
 }
 
+/// The CRT's float to integer conversion.
+const FLOAT_TO_INTEGER: u32 = 0x00ec_62c0;
+
 /// The effect setting's getter, which the interface family's functions read in place.
 const IN_PLACE: &[u32] = &[0x0082_5c00];
 
@@ -568,7 +531,10 @@ impl TargetFamilies for Diff {
             .family(&multibound::MULTIBOUND)
             .family(&process::PROCESS)
             // The allocator and the form lookup: their families' own tests run them.
-            .goes_by_address(&[0x0040_1000, 0x0040_1030, 0x0048_39c0])
+            .goes_by_address(&[0x0040_1000, 0x0040_1030, 0x0048_39c0, 0x004f_5d90])
+            .goes_by_address(&[CONDITIONS_DIFFER])
+            // The float conversion an effect item's cost floors through.
+            .goes_by_address(&[FLOAT_TO_INTEGER])
     }
 
     fn target(self) -> Diff {
@@ -657,6 +623,54 @@ fn magic_target_usage_monitor_magnitude() {
     .assert_same();
 }
 
+const NO_HIT_EFFECTS: u32 = 2 | 4;
+fn updating_effect(e: &mut Engine, target: u32, spell: u32, item: u32) -> u32 {
+    const PERSISTENT_SOUND: u32 = 0x30;
+    let effect = effect(e, spell, item);
+    e.mem.set_u32(effect + PERSISTENT_SOUND, u32::MAX);
+    e.mem.set_u32(effect + FLAGS, NO_HIT_EFFECTS);
+    e.mem.set_u32(effect + TARGET, target);
+    effect
+}
+
+fn update_world(e: &mut Engine) -> u32 {
+    world(e);
+    let this = actor(e);
+    const UPDATE: u32 = 0x00ff_2134;
+    const START: u32 = 0x00ff_2138;
+    const FINISH: u32 = 0x00ff_213c;
+    const ACTOR_TEST: u32 = 0x00ff_2140;
+    const ACTOR_SLOT: u32 = 0x22c;
+    e.mem.set_u32(ACTOR_VTABLE + ACTOR_SLOT, ACTOR_TEST);
+    e.register(ACTOR_TEST, |_, _| ret(0));
+    e.mem.set_u32(EFFECT_VTABLE + 0xc, UPDATE);
+    e.mem.set_u32(EFFECT_VTABLE + 0x50, START);
+    e.mem.set_u32(EFFECT_VTABLE + 0x58, FINISH);
+    e.register(START, |_, _| ret(0));
+    e.register(FINISH, |_, _| ret(0));
+    e.register(UPDATE, |e, a| {
+        let effect = a[0];
+        let does = e.mem.u32(effect + ON_UPDATE);
+        if does & 1 != 0 {
+            e.mem.set_u8(effect + DONE, 1);
+        }
+        if does & 2 != 0 {
+            let flags = e.mem.u32(effect + FLAGS);
+            e.mem.set_u32(effect + FLAGS, flags | MARKED);
+        }
+        if does & 4 != 0 {
+            let spell = e.mem.u32(DISPEL_DURING_UPDATE);
+            let target = e.mem.u32(effect + TARGET);
+            e.call(0x0082_4400, &args![target, spell, 0u32, 0u32]);
+        }
+        ret(0)
+    });
+    e.register(0x0058_cba0, |e, a| {
+        ret(u32::from(e.mem.u32(a[0] + 0x8) & a[1] != 0))
+    });
+    this
+}
+
 /// `UpdateTarget`'s walk: one effect's every state (marked already, its spell type, its setting's
 /// flag 2, started, flag 0x80, a displacement spell, what its update does) alone, first, in the middle
 /// or last in the list, beside a null effect and one that is removed as well.
@@ -667,6 +681,11 @@ fn magic_target_update_walk() {
         target::update_target(Ptr<target::MagicTarget>, f32)
     ))
     .target()
+    .goes_by_address(&[0x0040_6cc0, 0x006b_9130, 0x0083_3c20])
+    .goes_by_address(&[0x0063_9b40])
+    .goes_by_address(&[0x0082_4340])
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[
         // Where the effect is.
         Input::Of(&[0, 1, 2, 3]),
@@ -685,24 +704,23 @@ fn magic_target_update_walk() {
     ])
     .max_cases(800)
     .setup(|e, case| {
-        world(e);
-        let this = actor(e);
+        let this = update_world(e);
         let s = spell(e, 3);
         let its_item = item(e, 1, case.word(3));
-        let fx = effect(e, s, its_item);
-        e.mem.set_u32(fx + FLAGS, case.word(1) | case.word(5));
+        let fx = updating_effect(e, this, s, its_item);
+        e.mem
+            .set_u32(fx + FLAGS, NO_HIT_EFFECTS | case.word(1) | case.word(5));
         e.mem.set_u32(fx + KIND, case.word(2));
         e.mem.set_u8(fx + STARTED, u8::from(case.word(4) != 0));
         e.mem.set_u32(fx + DISPLACEMENT, case.word(6));
         e.mem.set_u32(fx + ON_UPDATE, case.word(7));
-        e.mem.set_u32(fx + TARGET, this);
         // Dispelled by the update when it asks: done during the next update.
         let other_spell = spell(e, 0);
         e.mem.set_u32(DISPEL_DURING_UPDATE, other_spell);
         let other_item = item(e, 2, 0);
-        let removed = effect(e, other_spell, other_item);
-        e.mem.set_u32(removed + FLAGS, MARKED);
-        let stays = effect(e, other_spell, other_item);
+        let removed = updating_effect(e, this, other_spell, other_item);
+        e.mem.set_u32(removed + FLAGS, MARKED | NO_HIT_EFFECTS);
+        let stays = updating_effect(e, this, other_spell, other_item);
         let head = match case.word(0) {
             0 => list(e, &[fx], false),
             1 => list(e, &[fx, removed, stays], false),
@@ -725,6 +743,9 @@ fn magic_target_update_gate() {
         target::update_target(Ptr<target::MagicTarget>, f32)
     ))
     .target()
+    .goes_by_address(&[0x006b_9130, 0x0083_3c20])
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[
         Input::Of(&[1, 0]),
         Input::Of(&[1, 0]),
@@ -732,13 +753,12 @@ fn magic_target_update_gate() {
         Input::F32,
     ])
     .setup(|e, case| {
-        world(e);
-        let this = actor(e);
+        let this = update_world(e);
         e.mem.set_u32(IS_ACTOR, case.word(0));
         e.mem.set_u32(this - 0x94 + 0x68, case.word(1));
         let s = spell(e, 3);
         let its_item = item(e, 1, 0);
-        let fx = effect(e, s, its_item);
+        let fx = updating_effect(e, this, s, its_item);
         let head = match case.word(2) {
             0 => 0,
             1 => list(e, &[], false),
@@ -761,6 +781,11 @@ fn magic_target_update_wear_off() {
         target::update_target(Ptr<target::MagicTarget>, f32)
     ))
     .target()
+    .goes_by_address(&[0x0040_6cc0, 0x006b_9130, 0x0083_3c20])
+    .goes_by_address(&[0x0058_db10])
+    .goes_by_address(&[0x0058_db10])
+    .goes_by_address(&[0x0040_8da0, 0x0058_cba0])
+    .goes_by_address(&[0x0040_8da0, 0x0058_cba0])
     .inputs(&[
         // The player: the target's actor, another, none.
         Input::Of(&[0, 1, 2]),
@@ -780,8 +805,7 @@ fn magic_target_update_wear_off() {
     ])
     .max_cases(800)
     .setup(|e, case| {
-        world(e);
-        let this = actor(e);
+        let this = update_world(e);
         let player = match case.word(0) {
             0 => this - 0x94,
             1 => block(e, 0x200, &[ACTOR_VTABLE]),
@@ -789,25 +813,32 @@ fn magic_target_update_wear_off() {
         };
         e.mem.set_u32(PLAYER, player);
         let chem = alchemy(e, 0);
+        const ALCH_EFFECTS: u32 = 0x3c;
+        const SKIP_HIT: u32 = 0x00ff_2144;
+        let effect_vt = block(e, 8, &[0, SKIP_HIT]);
+        e.register(SKIP_HIT, |_, _| ret(0));
         e.mem.set_u32(chem + 0xc0, case.word(7) * 0x0abc);
         let s = match case.word(3) {
             0 => chem + 0x30,
             1 => spell(e, 7),
             _ => spell(e, 6),
         };
+        const MAGIC_ITEM: u32 = 0x30;
+        if case.word(3) != 2 {
+            e.mem.set_u32(s + (ALCH_EFFECTS - MAGIC_ITEM), effect_vt);
+        }
         let its_item = item(e, 1, 0);
-        let fx = effect(e, s, its_item);
-        e.mem.set_u32(fx + TARGET, this);
+        let fx = updating_effect(e, this, s, its_item);
         e.mem.set_u8(fx + ACTIVE, u8::from(case.word(1) != 0));
-        e.mem.set_u32(fx + FLAGS, case.word(2));
+        e.mem.set_u32(fx + FLAGS, NO_HIT_EFFECTS | case.word(2));
         e.mem.set_u32(fx + ON_UPDATE, 1);
         let mut effects = vec![fx];
         if case.word(4) != 0 {
-            effects.push(effect(e, s, its_item));
+            effects.push(updating_effect(e, this, s, its_item));
         }
         if case.word(5) != 0 {
             let withdrawal = spell(e, 10);
-            let running = effect(e, withdrawal, its_item);
+            let running = updating_effect(e, this, withdrawal, its_item);
             let displaced_by = if case.word(5) == 1 { s } else { s + 4 };
             e.mem.set_u32(running + DISPLACEMENT, displaced_by);
             effects.push(running);
@@ -835,6 +866,8 @@ fn magic_target_dispel() {
         target::dispel(Ptr<target::MagicTarget>, u32, u32, u32)
     ))
     .target()
+    .goes_by_address(&[0x0063_9b40])
+    .goes_by_address(&[0x0082_4340])
     .inputs(&[
         Input::Of(MATCH_LISTS),
         Input::Of(&[0, CASTER_A, CASTER_B]),
@@ -863,6 +896,8 @@ fn magic_target_dispel_type_effects() {
         target::dispel_type(Ptr<target::MagicTarget>, u32)
     ))
     .target()
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[
         Input::Of(&[0, 3, 5, 7, 0xffff_ffff]),
         Input::Of(&[!0, 0]),
@@ -901,8 +936,6 @@ fn magic_target_dispel_type_actor_spells() {
         target::dispel_type(Ptr<target::MagicTarget>, u32)
     ))
     .target()
-    // The base form's getter (`004181e0`) reads it in place.
-    .ignore_calls(&[0x007a_f430])
     .inputs(&[Input::Of(&[2, 0, 1]), Input::Of(&[2, 0, 1, 3])])
     .setup(|e, case| {
         world(e);
@@ -1036,6 +1069,7 @@ fn magic_target_extend_matching_durations() {
         target::extend_matching(Ptr<target::MagicTarget>, u32, u32, u32) -> bool
     ))
     .target()
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[Input::F32, Input::F32, Input::Of(NAN_CHOICES)])
     .max_cases(700)
     .float_sweep(200)
@@ -1112,6 +1146,11 @@ fn magic_target_check_addiction() {
         target::check_addiction(Ptr<target::MagicTarget>, u32) -> bool
     ))
     .target()
+    .goes_by_address(&[0x0048_7f50])
+    .goes_by_address(&[0x0064_4a50])
+    .goes_by_address(&[0x0040_8da0])
+    .goes_by_address(&[0x0040_8da0])
+    .goes_by_address(&[0x004d_5c60])
     .inputs(&[
         // The item, a withdrawal effect, a chance, an actor: one missing, or none.
         Input::Of(&[0, 1, 2, 3, 4]),
@@ -1179,6 +1218,8 @@ fn magic_target_check_addiction_chance() {
         target::check_addiction(Ptr<target::MagicTarget>, u32) -> bool
     ))
     .target()
+    .goes_by_address(&[0x0048_7f50])
+    .goes_by_address(&[0x0064_4a50])
     .inputs(&[
         Input::Of(CHANCES),
         Input::Of(&[0, 0x3d8f_5c29, 0x3e94_7ae1, 0x7f80_0001]),
@@ -1210,6 +1251,8 @@ fn magic_target_check_addiction_usage() {
         target::check_addiction(Ptr<target::MagicTarget>, u32) -> bool
     ))
     .target()
+    .goes_by_address(&[0x0048_7f50])
+    .goes_by_address(&[0x0064_4a50])
     .inputs(&[Input::F32, Input::F32])
     .max_cases(700)
     .float_sweep(400)
@@ -1238,6 +1281,7 @@ fn magic_target_remove_effect() {
         target::remove_effect(Ptr<target::MagicTarget>, u32, bool)
     ))
     .target()
+    .goes_by_address(&[0x0087_b890])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4]),
         Input::Of(&[1, 0]),
@@ -1268,48 +1312,31 @@ fn magic_target_remove_effect() {
     .assert_same();
 }
 
-/// The address of `RemoveEffect`'s argument, as the list's removal got it, and what the removal and then
-/// `EffectRemoved` store there.
-const ARGUMENT_AT: u32 = CONFIG + 0x68;
-const KEPT_ARGUMENT: u32 = CONFIG + 0x6c;
-const NEW_ARGUMENT: u32 = CONFIG + 0x70;
-
-/// `RemoveEffect` reads its argument again after each call: the list's removal has its address, and
-/// clears it or not, and `EffectRemoved` then stores another effect or none.
+/// `RemoveEffect` with the list's removal (`00905330`) running: the effect unlinked from the head
+/// or after another, then deleted directly or by a task. The removed node goes to `004702f0`.
 #[test]
-fn magic_target_remove_effect_reads_its_argument_again() {
+fn magic_target_remove_effect_unlinks_the_effect() {
     Diff::new(entry!(
         0x0082_51c0,
         target::remove_effect(Ptr<target::MagicTarget>, u32, bool)
     ))
     .target()
-    .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1]), Input::Of(&[0, 1])])
+    .goes_by_address(&[0x0087_b890])
+    .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         world(e);
         let this = actor(e);
-        e.register(0x0090_5330, |e, a| {
-            let effect = e.mem.u32(KEPT_ARGUMENT);
-            e.mem.set_u32(a[1], effect);
-            e.mem.set_u32(ARGUMENT_AT, a[1]);
-            ret(0)
-        });
-        e.register(TARGET_FN + 0x18, |e, _| {
-            let argument = e.mem.u32(ARGUMENT_AT);
-            let effect = e.mem.u32(NEW_ARGUMENT);
-            e.mem.set_u32(argument, effect);
-            ret(0)
-        });
+        e.register(TARGET_FN + 0x18, |_, _| ret(0));
         let s = spell(e, 3);
         let its_item = item(e, 1, 0);
         let fx = effect(e, s, its_item);
-        if case.word(1) != 0 {
-            e.mem.set_u32(KEPT_ARGUMENT, fx);
-        }
-        if case.word(2) != 0 {
-            let other = effect(e, s, its_item);
-            e.mem.set_u32(NEW_ARGUMENT, other);
-        }
-        let head = list(e, &[fx], false);
+        let other = effect(e, s, its_item);
+        let order = if case.word(1) == 0 {
+            [fx, other]
+        } else {
+            [other, fx]
+        };
+        let head = list(e, &order, false);
         e.mem.set_u32(EFFECT_LIST, head);
         e.mem.set_u32(TASK_SETTING + 4, 2);
         e.mem.set_u8(TASKS_ENABLED, case.word(0) as u8);
@@ -1366,6 +1393,7 @@ fn magic_target_is_spell_target() {
         target::is_spell_target(Ptr<target::MagicTarget>, u32, bool) -> bool
     ))
     .target()
+    .goes_by_address(&[0x0083_3c20])
     .inputs(&[
         Input::Of(CHOICES_64),
         Input::Of(ENDS),
@@ -1392,6 +1420,7 @@ fn magic_target_is_last_effect() {
         target::is_last_effect(Ptr<target::MagicTarget>, u32, u32) -> bool
     ))
     .target()
+    .goes_by_address(&[0x0083_3c20])
     .inputs(&[
         Input::Of(CHOICES_64),
         Input::Of(ENDS),
@@ -1419,6 +1448,7 @@ fn magic_target_has_archetype() {
         target::has_archetype(Ptr<target::MagicTarget>, u32, bool) -> bool
     ))
     .target()
+    .goes_by_address(&[0x0083_3c20])
     .inputs(&[Input::Of(CHOICES_32), Input::Of(ENDS), Input::Of(&[0, 1])])
     .setup(|e, case| {
         world(e);
@@ -1481,6 +1511,8 @@ fn magic_target_loses_health() {
         target::loses_health(Ptr<target::MagicTarget>) -> bool
     ))
     .target()
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[Input::Of(CHOICES_64), Input::Of(ENDS)])
     .setup(|e, case| {
         world(e);
@@ -1517,6 +1549,8 @@ fn magic_target_has_value_effect() {
         target::has_value_effect(Ptr<target::MagicTarget>, u32) -> bool
     ))
     .target()
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[
         Input::Of(&[1, 0]),
         Input::Of(&[0x12, 0x14, 0xffff_ffff, 0x4d]),
@@ -1617,6 +1651,10 @@ fn magic_target_add_target() {
         adding::add_target(Ptr<target::MagicTarget>, u32, u32, u32, u32) -> bool
     ))
     .adding_target()
+    .goes_by_address(&[0x0063_9b40])
+    .goes_by_address(&[0x005b_9210, 0x005d_43c0])
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[
         Input::Of(&[1, 0, 2]),
         Input::Of(&[0, ARCHETYPE_40]),
@@ -1638,6 +1676,7 @@ fn magic_target_add_target() {
         e.mem.set_u32(ABSORBS, case.word(5));
         vec![this, CASTER_C, s, added, 0x7777_7777]
     })
+    .goes_by_address(&[0x0040_4040])
     .run()
     .assert_same();
 }
@@ -1653,6 +1692,10 @@ fn magic_target_check_add_effect_refusals() {
         adding::check_add_effect(Ptr<target::MagicTarget>, u32, u32, u32) -> bool
     ))
     .adding_target()
+    .goes_by_address(&[0x0063_9b40])
+    .goes_by_address(&[0x005b_9210, 0x005d_43c0])
+    .goes_by_address(&[0x0040_8da0, 0x0058_cba0])
+    .goes_by_address(&[0x0040_8da0, 0x0058_cba0])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 6]),
         // The spell type, the archetype's flags and the spell's slot 0x1c.
@@ -1687,6 +1730,7 @@ fn magic_target_check_add_effect_refusals() {
         e.mem.set_u8(LOG_IS_ON, case.word(8) as u8);
         vec![this, CASTER_C, s, added]
     })
+    .goes_by_address(&[0x0040_4040])
     .run()
     .assert_same();
 }
@@ -1709,6 +1753,10 @@ fn magic_target_check_add_effect_usage_monitor() {
         adding::check_add_effect(Ptr<target::MagicTarget>, u32, u32, u32) -> bool
     ))
     .adding_target()
+    .goes_by_address(&[0x0063_9b40])
+    .goes_by_address(&[0x005b_9210, 0x005d_43c0])
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[
         Input::Of(CHOICES_16),
         Input::Of(ENDS),
@@ -1734,6 +1782,7 @@ fn magic_target_check_add_effect_usage_monitor() {
         set_effects(e, &effects, case.word(0) | runs, case.word(1));
         vec![this, CASTER_C, s, added]
     })
+    .goes_by_address(&[0x0040_4040])
     .run()
     .assert_same();
 }
@@ -1746,6 +1795,7 @@ fn magic_target_check_add_effect_usage_sum() {
         adding::check_add_effect(Ptr<target::MagicTarget>, u32, u32, u32) -> bool
     ))
     .adding_target()
+    .goes_by_address(&[0x005d_43c0])
     .inputs(&[Input::F32, Input::F32, Input::Of(NAN_CHOICES)])
     .max_cases(700)
     .float_sweep(200)
@@ -1786,6 +1836,10 @@ fn magic_target_check_add_effect_duration() {
         adding::check_add_effect(Ptr<target::MagicTarget>, u32, u32, u32) -> bool
     ))
     .adding_target()
+    .goes_by_address(&[0x0063_9b40])
+    .goes_by_address(&[0x005b_9210, 0x005d_43c0])
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3]),
         Input::Of(&[0, 1]),
@@ -1821,6 +1875,7 @@ fn magic_target_check_add_effect_duration() {
         }
         vec![this, CASTER_C, s, added]
     })
+    .goes_by_address(&[0x0040_4040])
     .run()
     .assert_same();
 }
@@ -1843,6 +1898,11 @@ fn magic_target_check_add_effect_limb() {
         adding::check_add_effect(Ptr<target::MagicTarget>, u32, u32, u32) -> bool
     ))
     .adding_target()
+    .goes_by_address(&[0x0063_9b40])
+    .goes_by_address(&[0x005b_9210, 0x005d_43c0])
+    .goes_by_address(&[0x0058_9f50])
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[
         Input::Of(&[0x22, 0x23, 0x21, 0x24]),
         Input::Of(&[0x011a_13d0, 0x011a_118c, 0]),
@@ -1860,6 +1920,7 @@ fn magic_target_check_add_effect_limb() {
         }
         vec![this, CASTER_C, s, added]
     })
+    .goes_by_address(&[0x0040_4040])
     .run()
     .assert_same();
 }
@@ -1887,8 +1948,14 @@ fn magic_target_add_target_takes_the_picked_limb() {
     ))
     .target()
     .ignore_calls(&[0x0081_0fd0, 0x0040_3c80, 0x0070_ed80, 0x0055_9450])
+    .goes_by_address(&[0x0063_9b40])
+    .goes_by_address(&[0x005b_9210, 0x005d_43c0])
+    .goes_by_address(&[0x0058_9f50])
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _| adding_limb(e).0)
+    .goes_by_address(&[0x0040_4040])
     .run()
     .assert_same();
     let mut e = Engine::new_untyped_for_test();
@@ -1907,6 +1974,11 @@ fn magic_target_check_add_effect_replaces() {
         adding::check_add_effect(Ptr<target::MagicTarget>, u32, u32, u32) -> bool
     ))
     .adding_target()
+    .goes_by_address(&[0x0063_9b40])
+    .goes_by_address(&[0x005b_9210, 0x005d_43c0])
+    .goes_by_address(&[0x0082_4340])
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[
         Input::Of(&[0, 5, 6, 7, 8, 9, 4]),
         Input::Of(&[0x4120_0000, 0, 0x8000_0000, 0xbf80_0000, 0x7fc0_0000]),
@@ -1940,6 +2012,7 @@ fn magic_target_check_add_effect_replaces() {
         e.mem.set_u8(this + 5, case.word(5) as u8);
         vec![this, CASTER_C, s, added]
     })
+    .goes_by_address(&[0x0040_4040])
     .run()
     .assert_same();
 }
@@ -1953,6 +2026,10 @@ fn magic_target_check_add_effect_excludes() {
         adding::check_add_effect(Ptr<target::MagicTarget>, u32, u32, u32) -> bool
     ))
     .adding_target()
+    .goes_by_address(&[0x0063_9b40])
+    .goes_by_address(&[0x005b_9210, 0x005d_43c0])
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[
         Input::Of(CHOICES_16),
         Input::Of(ENDS),
@@ -1979,6 +2056,7 @@ fn magic_target_check_add_effect_excludes() {
         set_effects(e, &effects, case.word(0), case.word(1));
         vec![this, CASTER_C, s, added]
     })
+    .goes_by_address(&[0x0040_4040])
     .run()
     .assert_same();
 }
@@ -1992,6 +2070,9 @@ fn magic_target_check_add_effect_copy() {
         adding::check_add_effect(Ptr<target::MagicTarget>, u32, u32, u32) -> bool
     ))
     .adding_target()
+    .goes_by_address(&[0x005b_9210, 0x005d_43c0])
+    .goes_by_address(&[0x0040_8da0, 0x0058_cba0])
+    .goes_by_address(&[0x0040_8da0, 0x0058_cba0])
     .inputs(&[
         Input::Of(&[1, 0]),
         Input::Of(&[1, 0]),
@@ -2025,6 +2106,7 @@ fn magic_target_check_add_effect_copy() {
         e.mem.set_u8(LOG_IS_ON, case.word(4) as u8);
         vec![this, CASTER_C, s, added]
     })
+    .goes_by_address(&[0x0040_4040])
     .run()
     .assert_same();
 }
@@ -2038,6 +2120,9 @@ fn magic_target_check_add_effect_inserts_in_order() {
         adding::check_add_effect(Ptr<target::MagicTarget>, u32, u32, u32) -> bool
     ))
     .adding_target()
+    .goes_by_address(&[0x005b_9210, 0x005d_43c0])
+    .goes_by_address(&[0x0058_cba0])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[
         // The first word of the copy's item, which its name and so its order come from.
         Input::Of(&[5, 1, 3, 7, 9]),
@@ -2059,6 +2144,7 @@ fn magic_target_check_add_effect_inserts_in_order() {
         set_effects(e, &effects, case.word(1), case.word(2));
         vec![this, CASTER_C, s, added]
     })
+    .goes_by_address(&[0x0040_4040])
     .run()
     .assert_same();
 }
@@ -2137,6 +2223,7 @@ fn magic_target_queue_dispel() {
         target::queue_dispel(Ptr<target::MagicTarget>, u32, u32, u32)
     ))
     .target()
+    .goes_by_address(&[0x0082_4340])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .expect_stops(|case| case.word(1) != 0)
     .setup(|e, case| {
@@ -2162,6 +2249,8 @@ fn magic_target_dispel_queued_spells() {
         target::dispel_queued_spells(Ptr<target::MagicTarget>)
     ))
     .target()
+    .goes_by_address(&[0x0063_9b40])
+    .goes_by_address(&[0x0058_cba0])
     .inputs(&[Input::Of(CHOICES_16), Input::Of(&[0, 1])])
     .setup(|e, case| {
         world(e);
@@ -2282,6 +2371,7 @@ fn magic_target_dispel_source() {
         target::dispel_source(Ptr<target::MagicTarget>, u32, bool)
     ))
     .target()
+    .goes_by_address(&[0x0063_9b40])
     .inputs(&[
         Input::Of(CHOICES_64),
         Input::Of(&[0x50_0001, 0]),
@@ -2420,6 +2510,8 @@ fn magic_target_compare_effects() {
     Diff::new(entry!(0x0082_5270, adding::compare_effects(u32, u32) -> i32))
         .adding_target()
         .stack_bytes(0x240)
+        .goes_by_address(&[0x0058_cba0])
+        .goes_by_address(&[0x0058_cba0])
         .inputs(&[
             Input::Of(SETTING_FLAG_WORDS),
             Input::Of(SETTING_FLAG_WORDS),
@@ -2494,6 +2586,7 @@ fn magic_target_withdrawal_runs() {
         target::withdrawal_runs(Ptr<target::MagicTarget>, u32, bool) -> bool
     ))
     .target()
+    .goes_by_address(&[0x0083_3c20])
     .inputs(&[
         Input::Of(CHOICES_128),
         Input::Of(&[0x50_5555, 0]),

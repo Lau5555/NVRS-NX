@@ -140,7 +140,7 @@ pub fn tes_description_load_description(e: &mut Engine, this: Ptr, form: Ptr, ch
             let size = e.call(FILE_CHUNK_SIZE, &args![file]).u32();
             e.with_stack(size, |e, buffer| {
                 e.call(FILE_GET_CHUNK_DATA, &args![file, buffer, 0u32]);
-                fn_00483080(e, this, buffer);
+                e.call(0x0048_3080, &engine_core::args![this, buffer]);
             });
             found = true;
         }
@@ -156,15 +156,15 @@ pub fn tes_description_load_description(e: &mut Engine, this: Ptr, form: Ptr, ch
 /// (when null, this object cast to the form class by `__RTDynamicCast`)
 /// from `chunk`; answers the shared text (`""` when it has none).
 pub fn tes_description_get_description(e: &mut Engine, this: Ptr, form: Ptr, chunk: u32) -> Ptr {
-    let handler = Ptr::new(e.mem.u32(DATA_HANDLER));
-    if fn_00482f20(e, handler) == 0 {
+    let handler: Ptr = Ptr::new(e.mem.u32(DATA_HANDLER));
+    if e.call(0x0048_2f20, &engine_core::args![handler]).u8() == 0 {
         let mut source = form;
         if source.is_null() {
             source = e
                 .call(DYNAMIC_CAST, &args![this, 0u32, CAST_FROM, CAST_TO, 0u32])
                 .ptr();
         }
-        tes_description_load_description(e, this, source, chunk);
+        e.call(0x0048_2f40, &engine_core::args![this, source, chunk]);
     }
     if typed_call!(
         leaf::FAMILY,
@@ -215,8 +215,11 @@ pub fn tes_description_save_description_data(e: &mut Engine, description: Ptr, c
     if description.is_null() {
         return;
     }
-    if fn_00482d30(e, description) != 0 {
-        let size = fn_00482d30(e, description).wrapping_add(1);
+    if e.call(0x0048_2d30, &engine_core::args![description]).u32() != 0 {
+        let size = e
+            .call(0x0048_2d30, &engine_core::args![description])
+            .u32()
+            .wrapping_add(1);
         let text = e
             .vcall(description.addr(), 0x10, &args![0u32, CHUNK_DESC])
             .u32();
@@ -232,7 +235,7 @@ pub fn tes_description_save_description_data(e: &mut Engine, description: Ptr, c
 // Translated from 00482cb0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `TESDescription::Save` (Xbox PDB): `SaveDescriptionData(this, DESC)`.
 pub fn tes_description_save(e: &mut Engine, this: Ptr) {
-    tes_description_save_description_data(e, this, CHUNK_DESC);
+    e.call(0x0048_2cd0, &engine_core::args![this, CHUNK_DESC]);
 }
 
 // Translated from 00482d80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -263,7 +266,7 @@ pub fn tes_description_copy_component(e: &mut Engine, this: Ptr, other: Ptr) {
 /// are 0; otherwise true when the lengths differ or `StrCmp` of the shared
 /// text with `other`'s text (slot `+0x10`, form 0, `DESC`) is non-zero.
 pub fn tes_description_compare_component(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
-    let source = e
+    let source: Ptr = e
         .call(
             DYNAMIC_CAST,
             &args![other, 0u32, TYPE_BASE_FORM_COMPONENT, CAST_FROM, 0u32],
@@ -272,11 +275,13 @@ pub fn tes_description_compare_component(e: &mut Engine, this: Ptr, other: Ptr) 
     if source.is_null() {
         return true;
     }
-    if fn_00482d30(e, this) == 0 && fn_00482d30(e, source) == 0 {
+    if e.call(0x0048_2d30, &engine_core::args![this]).u32() == 0
+        && e.call(0x0048_2d30, &engine_core::args![source]).u32() == 0
+    {
         return false;
     }
-    let own = fn_00482d30(e, this);
-    if own != fn_00482d30(e, source) {
+    let own = e.call(0x0048_2d30, &engine_core::args![this]).u32();
+    if own != e.call(0x0048_2d30, &engine_core::args![source]).u32() {
         return true;
     }
     let text = e.vcall(source.addr(), 0x10, &args![0u32, CHUNK_DESC]).u32();

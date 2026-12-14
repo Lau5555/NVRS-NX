@@ -37,16 +37,8 @@ const ENQUEUE_OPERATION: u32 = 0x00c9_1160;
 const ADD_REFERENCE: u32 = 0x00c9_0510;
 const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
 const REMOVE_ENTITY_SI: u32 = 0x00cb_5c10;
-const FIRE_WORLD_ENTITY_REMOVED: u32 = 0x00d0_05a0;
-const FIRE_ENTITY_REMOVED: u32 = 0x00cf_fab0;
-const REMOVE_ENTITY_BP: u32 = 0x00cb_4740;
-const ENTITY_RELEASE_BOUNDING_DATA: u32 = 0x00d0_1a80;
-const ACTION_LIST_GROW: u32 = 0x00d0_6cb0;
-const ISLAND_ADD_ACTION: u32 = 0x00d0_7470;
+
 const ISLAND_REMOVE_ACTION: u32 = 0x00d0_7130;
-const MERGE_ISLANDS: u32 = 0x00cb_5570;
-const FIRE_ACTION_ADDED: u32 = 0x00d0_03c0;
-const FIRE_ACTION_REMOVED: u32 = 0x00d0_0460;
 
 /// The plain ray cast's stacked caster object and its cast.
 const SIMPLE_RAY_CASTER_VTABLE: u32 = 0x010c_647c;
@@ -124,10 +116,15 @@ fn end_critical_section(e: &mut Engine, this: Ptr) {
 }
 
 /// Hands an operation record (built by `fill`, kind byte first) to the pending queue.
-fn queue_operation(e: &mut Engine, this: Ptr, kind: u8, fill: impl FnOnce(&mut Engine, u32)) {
+fn queue_operation(
+    e: &mut Engine,
+    this: Ptr,
+    kind: u8,
+    store_fields: impl FnOnce(&mut Engine, u32),
+) {
     e.with_stack(0x20, |e, operation| {
         e.mem.set_u8(operation.addr(), kind);
-        fill(e, operation.addr());
+        store_fields(e, operation.addr());
         e.call(ENQUEUE_OPERATION, &args![this, operation.addr()]);
     });
 }
@@ -159,20 +156,40 @@ pub fn remove_entity(e: &mut Engine, this: Ptr, result: Ptr, entity: Ptr) -> Ptr
     e.mem
         .set_i32(world.wrapping_add(WORLD_CRITICAL_OPERATIONS_LOCK_COUNT), 1);
     e.call(REMOVE_ENTITY_SI, &args![this, entity]);
-    e.call(FIRE_WORLD_ENTITY_REMOVED, &args![this, entity]);
-    e.call(FIRE_ENTITY_REMOVED, &args![entity]);
+    typed_call!(
+        FAMILY,
+        0x00d0_05a0,
+        super::listeners::world_entity_removed(e, this, entity.addr())
+    );
+    typed_call!(
+        FAMILY,
+        0x00cf_fab0,
+        super::listeners::entity_removed(e, entity)
+    );
     e.mem
         .set_u8(world.wrapping_add(WORLD_CRITICAL_OPERATIONS_ALLOWED), 0);
-    e.call(REMOVE_ENTITY_BP, &args![this, entity]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00cb_4740,
+        crate::havok::methods::hkp_world_operation_util_remove_entity_si(
+            e,
+            crate::word_as(this),
+            crate::word_as(entity)
+        )
+    );
     if e.mem.u32(
         entity
             .addr()
             .wrapping_add(ENTITY_BOUNDING_VOLUME_CHILD_DATA),
     ) != 0
     {
-        e.call(
-            ENTITY_RELEASE_BOUNDING_DATA,
-            &args![entity.addr().wrapping_add(ENTITY_BOUNDING_DATA)],
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00d0_1a80,
+            crate::havok::methods::hkp_collidable_bounding_volume_data_deallocate(
+                e,
+                crate::word_as(entity.addr().wrapping_add(ENTITY_BOUNDING_DATA))
+            )
         );
     }
     if e.mem
@@ -267,7 +284,15 @@ pub fn add_action(e: &mut Engine, this: Ptr, action: u32) -> u32 {
             let list = entity.wrapping_add(0x208);
             let capacity = u32::from(e.mem.u16(list.wrapping_add(6))) & 0x3fff;
             if u32::from(e.mem.u16(list.wrapping_add(4))) == capacity {
-                e.call(ACTION_LIST_GROW, &args![list, 4u32]);
+                engine_core::typed_call!(
+                    crate::havok::FAMILY,
+                    0x00d0_6cb0,
+                    crate::havok::entity_simulation::update_offset(
+                        e,
+                        crate::word_as(list),
+                        crate::word_as(4u32)
+                    )
+                );
             }
             let size = e.mem.u16(list.wrapping_add(4));
             let data = e.mem.u32(list);
@@ -282,10 +307,27 @@ pub fn add_action(e: &mut Engine, this: Ptr, action: u32) -> u32 {
             let island = e.mem.u32(entity.wrapping_add(0xcc));
             if e.mem.u16(island.wrapping_add(0x20)) != 0xffff {
                 if first_entity == 0 {
-                    e.call(ISLAND_ADD_ACTION, &args![island, action]);
+                    typed_call!(
+                        crate::havok::FAMILY,
+                        0x00d0_7470,
+                        crate::havok::components::hkp_simulation_island_add_action(
+                            e,
+                            crate::word_as(island),
+                            crate::word_as(action)
+                        )
+                    );
                     first_entity = entity;
                 } else if e.mem.u32(first_entity.wrapping_add(0xcc)) != island {
-                    e.call(MERGE_ISLANDS, &args![this, first_entity, entity]);
+                    engine_core::typed_call!(
+                        crate::havok::FAMILY,
+                        0x00cb_5570,
+                        crate::havok::entity_simulation::hkp_world_operation_util_merge_islands(
+                            e,
+                            crate::word_as(this),
+                            crate::word_as(first_entity),
+                            crate::word_as(entity)
+                        )
+                    );
                 }
             }
             index += 1;
@@ -293,10 +335,22 @@ pub fn add_action(e: &mut Engine, this: Ptr, action: u32) -> u32 {
         if first_entity == 0 {
             let first = e.mem.u32(e.mem.u32(entities));
             let island = e.mem.u32(first.wrapping_add(0xcc));
-            e.call(ISLAND_ADD_ACTION, &args![island, action]);
+            typed_call!(
+                crate::havok::FAMILY,
+                0x00d0_7470,
+                crate::havok::components::hkp_simulation_island_add_action(
+                    e,
+                    crate::word_as(island),
+                    crate::word_as(action)
+                )
+            );
         }
         end_critical_section(e, this);
-        e.call(FIRE_ACTION_ADDED, &args![this, action]);
+        typed_call!(
+            FAMILY,
+            0x00d0_03c0,
+            super::listeners::world_action_added(e, this, action)
+        );
         array_release(e, entities, 4, 0x10);
     });
     action
@@ -314,7 +368,11 @@ pub fn add_action(e: &mut Engine, this: Ptr, action: u32) -> u32 {
 pub fn remove_action_immediately(e: &mut Engine, this: Ptr, action: u32) {
     e.call(ADD_REFERENCE, &args![action]);
     begin_critical_section(e, this);
-    e.call(FIRE_ACTION_REMOVED, &args![this, action]);
+    typed_call!(
+        FAMILY,
+        0x00d0_0460,
+        super::listeners::world_action_removed(e, this, action)
+    );
     e.with_stack(0x20, |e, frame| {
         let entities = frame.addr();
         e.mem.set_u32(entities, entities.wrapping_add(0x10));

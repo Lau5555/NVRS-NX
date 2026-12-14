@@ -16,6 +16,7 @@
 //! **Threads and floats.** The family's rule applies ([`super`]): these run on both threads.
 //! These functions do no float arithmetic.
 
+use super::hkpworld_h::queue_operation;
 use super::FAMILY;
 use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
@@ -72,30 +73,16 @@ const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
 const MEMORY_ROUTER: u32 = 0x00c8_5750;
 const ARRAY_RESERVE: u32 = 0x00c9_08c0;
 const ARRAY_GROW: u32 = 0x00c9_0940;
-const ENQUEUE_OPERATION: u32 = 0x00c9_1160;
 const FLUSH_PENDING: u32 = 0x00c9_1120;
 const FLUSH_BODY_PENDING: u32 = 0x00c9_1140;
-const REMOVE_PAIRS: u32 = 0x00cf_70f0;
-const ADD_PAIRS: u32 = 0x00cf_7080;
-const FIRE_WORLD_ENTITY_REMOVED: u32 = 0x00d0_05a0;
-const FIRE_ENTITY_REMOVED: u32 = 0x00cf_fab0;
-const REMOVE_ENTITY_BP: u32 = 0x00cb_4740;
-const ENTITY_RELEASE_BOUNDING_DATA: u32 = 0x00d0_1a80;
 const COLLIDABLE_RESET_AGENTS: u32 = 0x00d0_8210;
-const COLLIDABLE_AGENT_ENTRIES: u32 = 0x00d0_81e0;
 const REMOVE_DUPLICATE_PAIRS: u32 = 0x00cf_7130;
-const REMOVE_AGENT: u32 = 0x00cc_1160;
 const UPDATE_SHAPE_COLLECTION_FILTER: u32 = 0x00cf_eba0;
 const UPDATE_COLLISION_FILTER_ON_PHANTOM: u32 = 0x00c9_44a0;
 const DELETE_CRITICAL_SECTION: u32 = 0x00fd_f058;
 const REMOVE_ALL: u32 = 0x00c9_3580;
 const REMOVE_ENTITY: u32 = 0x00c9_1620;
-const REMOVE_ISLAND_FROM_DIRTY_LIST: u32 = 0x00cb_3fd0;
-const FIRE_WORLD_DELETED: u32 = 0x00d0_0e80;
-const DISPATCH_RECORD_DESTRUCT: u32 = 0x00cf_7060;
-const OPERATION_QUEUE_DESTRUCT: u32 = 0x00cf_75f0;
-const GET_ALLOCATED_SIZE: u32 = 0x00d0_6f80;
-const ADD_NORMAL_CHUNK: u32 = 0x00d0_6fb0;
+
 const TLS_GET_VALUE: u32 = 0x00fd_f044;
 const PROFILE_INDEX: u32 = 0x0126_835c;
 
@@ -199,16 +186,6 @@ fn profile_record_pair(e: &mut Engine, label: u32, second: u32) {
 /// `m_criticalOperationsLockCount != 0`: the request has to be queued.
 fn operations_locked(e: &Engine, this: Ptr) -> bool {
     e.mem.i32(this.addr().wrapping_add(WORLD_CRITICAL_LOCK)) != 0
-}
-
-/// Builds an operation record on a 0x20-byte stack frame and hands it to the pending queue.
-fn queue_operation(e: &mut Engine, this: Ptr, kind: u8, fill: impl FnOnce(&mut Engine, u32)) {
-    e.with_stack(0x20, |e, operation| {
-        let operation = operation.addr();
-        e.mem.set_u8(operation, kind);
-        fill(e, operation);
-        e.call(ENQUEUE_OPERATION, &args![this, operation]);
-    });
 }
 
 /// A count stored as the operation's 16-bit word (the exe's `MOV word ptr`).
@@ -471,7 +448,14 @@ fn update_filter_on_island(e: &mut Engine, this: Ptr, island: u32, collected: u3
         let agent = e
             .mem
             .u32(e.mem.u32(collected).wrapping_add(size.wrapping_mul(4)));
-        e.call(REMOVE_AGENT, &args![agent]);
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00cc_1160,
+            crate::havok::components::hkp_world_agent_util_remove_agent_and_its_toi_events(
+                e,
+                crate::word_as(agent)
+            )
+        );
     }
 }
 
@@ -481,7 +465,15 @@ fn report_array(e: &mut Engine, collector: u32, array: u32, name: u32, element_s
     if (capacity as i32) >= 0 || e.mem.u8(collector.wrapping_add(0x10)) != 0 {
         let data = e.mem.u32(array);
         let bytes = (capacity & 0x3fff_ffff).wrapping_mul(element_size);
-        let allocated = e.call(GET_ALLOCATED_SIZE, &args![data, bytes]).u32();
+        let allocated = typed_call!(
+            crate::havok::FAMILY,
+            0x00d0_6f80,
+            crate::havok::methods::hk_statistics_collector_get_allocated_size(
+                e,
+                crate::word_as(data),
+                crate::word_as(bytes)
+            )
+        );
         let data = e.mem.u32(array);
         let used = e.mem.u32(array.wrapping_add(4)).wrapping_mul(element_size);
         e.vcall(collector, 0x14, &args![3u32, name, data, used, allocated]);
@@ -490,9 +482,17 @@ fn report_array(e: &mut Engine, collector: u32, array: u32, name: u32, element_s
 
 /// `collector.addNormalChunk(name, pointer, size, 0)`.
 fn add_normal_chunk(e: &mut Engine, collector: u32, name: u32, pointer: u32, size: u32) {
-    e.call(
-        ADD_NORMAL_CHUNK,
-        &args![collector, name, pointer, size, 0u32],
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00d0_6fb0,
+        crate::havok::components::hk_statistics_collector_add_normal_chunk(
+            e,
+            crate::word_as(collector),
+            crate::word_as(name),
+            crate::word_as(pointer),
+            crate::word_as(size),
+            0u32
+        )
     );
 }
 
@@ -509,6 +509,18 @@ fn router_free(e: &mut Engine, block: u32, size: u32) {
 }
 
 /// Empties the `hkArray` of 4-byte elements at `array` and gives its storage back.
+fn agent_entries(e: &mut Engine, entity: u32) -> u32 {
+    let shape = Ptr::new(entity.wrapping_add(ENTITY_SHAPE));
+    typed_call!(
+        FAMILY,
+        0x00d0_81e0,
+        super::lifecycle::hkp_linked_collidable_get_collision_entries_deterministic_unchecked_ov2(
+            e, shape
+        )
+    )
+    .addr()
+}
+
 fn reset_array(e: &mut Engine, array: u32) {
     array_release(e, array, 4, 0x10);
     e.mem.set_u32(array, 0);
@@ -616,12 +628,7 @@ pub fn update_collision_filter_on_entity(
                 }
                 index += 1;
             }
-            let entries = e
-                .call(
-                    COLLIDABLE_AGENT_ENTRIES,
-                    &args![entity.wrapping_add(ENTITY_SHAPE)],
-                )
-                .u32();
+            let entries = agent_entries(e, entity);
             e.mem.set_u32(second, second_storage);
             e.mem.set_u32(second.wrapping_add(4), 0);
             e.mem.set_u32(second.wrapping_add(8), 0x8000_0080);
@@ -651,12 +658,7 @@ pub fn update_collision_filter_on_entity(
         }
         profile_record(e, PROFILE_CHECK_AGENTS);
         let family = e.mem.i8(entity.wrapping_add(ENTITY_FAMILY));
-        let entries = e
-            .call(
-                COLLIDABLE_AGENT_ENTRIES,
-                &args![entity.wrapping_add(ENTITY_SHAPE)],
-            )
-            .u32();
+        let entries = agent_entries(e, entity);
         let mut index = 0i32;
         while index < e.mem.i32(entries.wrapping_add(4)) {
             let element = e
@@ -669,7 +671,14 @@ pub fn update_collision_filter_on_entity(
             let partner_group = e.mem.i8(partner.wrapping_add(0x1a));
             if !accepted || !group_pair_enabled(e, world, family, partner_group) {
                 let agent = e.mem.u32(element);
-                e.call(REMOVE_AGENT, &args![agent]);
+                typed_call!(
+                    crate::havok::FAMILY,
+                    0x00cc_1160,
+                    crate::havok::components::hkp_world_agent_util_remove_agent_and_its_toi_events(
+                        e,
+                        crate::word_as(agent)
+                    )
+                );
                 let island = e.mem.u32(entity.wrapping_add(ENTITY_ISLAND));
                 let marks = e.mem.u8(island.wrapping_add(0x25));
                 e.mem.set_u8(island.wrapping_add(0x25), (marks & 0xfd) | 1);
@@ -693,7 +702,17 @@ pub fn update_collision_filter_on_entity(
             let data = e.mem.u32(pairs);
             let size = e.mem.u32(pairs.wrapping_add(4));
             let base = filter_base(e, world);
-            e.call(ADD_PAIRS, &args![dispatcher, data, size, base]);
+            engine_core::typed_call!(
+                crate::havok::FAMILY,
+                0x00cf_7080,
+                crate::havok::inertia_vectors::hkp_typed_broad_phase_dispatcher_add_pairs(
+                    e,
+                    crate::word_as(dispatcher),
+                    crate::word_as(data),
+                    crate::word_as(size),
+                    crate::word_as(base)
+                )
+            );
         }
         end_critical_section(e, this);
         array_release(e, pairs, 8, 0x10);
@@ -759,7 +778,16 @@ pub fn remove_entity_batch(e: &mut Engine, this: Ptr, entities: u32, count: i32)
             let dispatcher = e.mem.u32(world.wrapping_add(WORLD_DISPATCHER));
             let data = e.mem.u32(found);
             let size = e.mem.u32(found.wrapping_add(4));
-            e.call(REMOVE_PAIRS, &args![dispatcher, data, size]);
+            engine_core::typed_call!(
+                crate::havok::FAMILY,
+                0x00cf_70f0,
+                crate::havok::inertia_vectors::hkp_typed_broad_phase_dispatcher_remove_pairs(
+                    e,
+                    crate::word_as(dispatcher),
+                    crate::word_as(data),
+                    crate::word_as(size)
+                )
+            );
             bump_array_release(e, found, saved, 8);
         }
         array_release(e, handles, 4, 0xc);
@@ -769,16 +797,36 @@ pub fn remove_entity_batch(e: &mut Engine, this: Ptr, entities: u32, count: i32)
     let mut at = entities;
     while at != end {
         let entity = e.mem.u32(at);
-        e.call(FIRE_WORLD_ENTITY_REMOVED, &args![this, entity]);
+        typed_call!(
+            FAMILY,
+            0x00d0_05a0,
+            super::listeners::world_entity_removed(e, this, entity)
+        );
         let entity = e.mem.u32(at);
-        e.call(FIRE_ENTITY_REMOVED, &args![entity]);
+        typed_call!(
+            FAMILY,
+            0x00cf_fab0,
+            super::listeners::entity_removed(e, Ptr::new(entity))
+        );
         let entity = e.mem.u32(at);
-        e.call(REMOVE_ENTITY_BP, &args![this, entity]);
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00cb_4740,
+            crate::havok::methods::hkp_world_operation_util_remove_entity_si(
+                e,
+                crate::word_as(this),
+                crate::word_as(entity)
+            )
+        );
         let entity = e.mem.u32(at);
         if e.mem.u32(entity.wrapping_add(ENTITY_BOUNDING_FLAG)) != 0 {
-            e.call(
-                ENTITY_RELEASE_BOUNDING_DATA,
-                &args![entity.wrapping_add(ENTITY_BOUNDING_DATA)],
+            typed_call!(
+                crate::havok::FAMILY,
+                0x00d0_1a80,
+                crate::havok::methods::hkp_collidable_bounding_volume_data_deallocate(
+                    e,
+                    crate::word_as(entity.wrapping_add(ENTITY_BOUNDING_DATA))
+                )
             );
         }
         let entity = e.mem.u32(at);
@@ -1121,10 +1169,22 @@ pub fn destructor(e: &mut Engine, this: Ptr) {
     });
     e.mem.set_u32(t.wrapping_add(WORLD_FIXED_BODY), 0);
     let fixed_island = e.mem.u32(t.wrapping_add(WORLD_FIXED_ISLAND));
-    e.call(REMOVE_ISLAND_FROM_DIRTY_LIST, &args![this, fixed_island]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cb_3fd0,
+        crate::havok::entity_simulation::hkp_world_operation_util_remove_island_from_dirty_list(
+            e,
+            crate::word_as(this),
+            crate::word_as(fixed_island)
+        )
+    );
     delete_object_at(e, t.wrapping_add(WORLD_FIXED_ISLAND));
     e.mem.set_u32(t.wrapping_add(WORLD_FIXED_ISLAND), 0);
-    e.call(FIRE_WORLD_DELETED, &args![this]);
+    typed_call!(
+        FAMILY,
+        0x00d0_0e80,
+        super::listeners::world_deleted(e, this)
+    );
     drop_reference_at(e, t.wrapping_add(WORLD_BROAD_PHASE));
     let held = e.mem.u32(t.wrapping_add(WORLD_COLLISION_DISPATCHER));
     e.mem.set_u32(t.wrapping_add(WORLD_BROAD_PHASE), 0);
@@ -1132,7 +1192,11 @@ pub fn destructor(e: &mut Engine, this: Ptr) {
     let dispatch = e.mem.u32(t.wrapping_add(WORLD_DISPATCHER));
     e.mem.set_u32(t.wrapping_add(WORLD_COLLISION_DISPATCHER), 0);
     if dispatch != 0 {
-        e.call(DISPATCH_RECORD_DESTRUCT, &args![dispatch]);
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00cf_7060,
+            crate::havok::lifecycle::install_table(e, crate::word_as(dispatch))
+        );
         router_free(e, dispatch, 0x10c);
     }
     if e.mem.u32(t.wrapping_add(WORLD_BROAD_PHASE_BORDER)) != 0 {
@@ -1159,7 +1223,11 @@ pub fn destructor(e: &mut Engine, this: Ptr) {
     drop_reference_at(e, t.wrapping_add(WORLD_SIMULATION));
     let operations = e.mem.u32(t.wrapping_add(WORLD_OPERATION_QUEUE));
     if operations != 0 {
-        e.call(OPERATION_QUEUE_DESTRUCT, &args![operations]);
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00cf_75f0,
+            crate::havok::components::destruct(e, crate::word_as(operations))
+        );
         router_free(e, operations, 0x28);
     }
     if e.mem.u32(t.wrapping_add(WORLD_KD_TREE_MANAGER)) != 0 {

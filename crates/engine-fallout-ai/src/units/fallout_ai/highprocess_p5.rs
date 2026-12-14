@@ -299,7 +299,9 @@ pub fn high_process_evaluate_combat_detection_lists(
         if group != entry_group.addr() {
             let mut aggressor = 0u8;
             if !entry_group.is_null() {
-                let member = fn_00903600(e, entry_group, 0);
+                let member = e
+                    .call(0x0090_3600, &engine_core::args![entry_group, 0u32])
+                    .u32();
                 if member != 0 {
                     let member_process =
                         typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, member));
@@ -606,7 +608,7 @@ pub fn high_process_start_new_package(
 ) {
     let process = this.addr();
     if !package.is_null() {
-        let script = fn_00903bd0(e, package);
+        let script: Ptr = e.call(0x0090_3bd0, &engine_core::args![package]).ptr();
         if !script.is_null() {
             run_package_script(e, script.addr(), actor);
         }
@@ -623,7 +625,7 @@ pub fn high_process_start_new_package(
                 }
             }
         }
-        let topic = fn_00903bb0(e, package);
+        let topic: Ptr = e.call(0x0090_3bb0, &engine_core::args![package]).ptr();
         if !topic.is_null() {
             e.vcall(process, 0x2a4, &args![actor, topic, 0u32, 0u32, 1u32, 1u32]);
         }
@@ -673,7 +675,7 @@ pub fn high_process_change_package(
 ) -> u32 {
     let process = this.addr();
     if !package.is_null() {
-        let script = fn_00903cf0(e, package);
+        let script: Ptr = e.call(0x0090_3cf0, &engine_core::args![package]).ptr();
         if !script.is_null() {
             let first = typed_call!(leaf::FAMILY, 0x0067_1d10, leaf::word_at_30(e, script));
             if first != 0 || e.call(0x0055_b980, &args![script]).u32() != 0 {
@@ -684,7 +686,7 @@ pub fn high_process_change_package(
         if idle != 0 {
             e.vcall(process, 0x44, &args![actor, idle, 2u32, 1u32, 0u32, 1u32]);
         }
-        let topic = fn_00903cd0(e, package);
+        let topic: Ptr = e.call(0x0090_3cd0, &engine_core::args![package]).ptr();
         if !topic.is_null() {
             e.vcall(process, 0x2a4, &args![actor, topic, 0u32, 0u32, 1u32, 1u32]);
         }
@@ -729,18 +731,18 @@ pub fn high_process_package_done(e: &mut Engine, this: Ptr<HighProcess>, actor: 
     if package.is_null() {
         return;
     }
-    let script = fn_00903e20(e, package);
+    let script: Ptr = e.call(0x0090_3e20, &engine_core::args![package]).ptr();
     if !script.is_null() {
         run_package_script(e, script.addr(), actor);
     }
-    let idle = fn_00903de0(e, package);
+    let idle: Ptr = e.call(0x0090_3de0, &engine_core::args![package]).ptr();
     if !idle.is_null() {
         e.vcall(process, 0x44, &args![actor, idle, 2u32, 1u32, 0u32, 1u32]);
         if e.call(0x0067_efd0, &args![package]).bool() {
             e.vcall(process, 0x590, &args![1u32]);
         }
     }
-    let topic = fn_00903e00(e, package);
+    let topic: Ptr = e.call(0x0090_3e00, &engine_core::args![package]).ptr();
     if !topic.is_null() {
         e.vcall(process, 0x2a4, &args![actor, topic, 0u32, 0u32, 1u32, 1u32]);
     }
@@ -967,7 +969,7 @@ pub fn high_process_remove_avoid_pathing_node(
             let list = e.get(this, HighProcess::pListOfAvoidAreas);
             let freed = e.with_stack(4, |e, slot| {
                 e.mem.set_u32(slot.addr(), area);
-                fn_00905330(e, list, slot);
+                e.inline_helper().call(0x0090_5330, &args![list, slot]);
                 e.mem.u32(slot.addr())
             });
             operator_delete_block(e, freed);
@@ -1045,7 +1047,7 @@ pub fn high_process_add_avoid_pathing_area(
         e.mem.set_u32(slot.addr(), area.addr());
         e.call(0x005a_e3d0, &args![list, slot]);
     });
-    if fn_00904430(e, this) <= 0.0 {
+    if e.call(0x0090_4430, &engine_core::args![this]).f32() <= 0.0 {
         let mut delay = 0.0f32;
         if time_expire != f32::MAX && !e.call(0x008b_3bd0, &args![actor]).bool() {
             delay = time_expire;
@@ -1085,7 +1087,8 @@ pub fn high_process_create_avoid_array(e: &mut Engine, this: Ptr<HighProcess>, a
         };
     }
     let area = node_item(e, list);
-    bs_simple_array_pathing_avoid_node_add(e, array, Ptr::new(area));
+    e.inline_helper()
+        .call(0x0090_5450, &engine_core::args![array, area]);
     node_next(e, list);
     array
 }
@@ -1494,7 +1497,12 @@ pub fn high_process_process_sandman(e: &mut Engine, this: Ptr<HighProcess>, acto
             return;
         }
         let player_reference = player(e);
-        let count = fn_00905230(e, Ptr::new(player_reference));
+        let count = e
+            .call(
+                0x0090_5230,
+                &engine_core::args![Ptr::<()>::new(player_reference)],
+            )
+            .i32();
         if count > 0 {
             e.call(0x0089_d900, &args![victim, actor, 0.0f32]);
         } else {
@@ -1730,7 +1738,7 @@ const MESSAGE_HOLDER_DESTRUCT: u32 = 0x009b_c890;
 /// node at +0xc and the tail pointer at +0x10 aiming at the head slot.
 /// Returns `this`.
 pub fn fn_00905580(e: &mut Engine, this: Ptr, free_list: u32) -> Ptr {
-    fn_00905990(e, this);
+    e.call(0x0090_5990, &engine_core::args![this]);
     let base = this.addr();
     e.mem.set_u32(base, LL_QUEUE_VTABLE);
     e.mem.set_u32(base + 8, free_list);
@@ -1752,7 +1760,7 @@ pub fn bst_common_ll_message_queue_actor_pathing_message_destructor(e: &mut Engi
         while e.call(QUEUE_TRY_POP, &args![this, message]).bool() {}
         e.call(MESSAGE_DESTRUCT, &args![message]);
     });
-    fn_00905650(e, this);
+    e.call(0x0090_5650, &engine_core::args![this]);
 }
 
 // Translated from 00905650 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1761,7 +1769,7 @@ pub fn bst_common_ll_message_queue_actor_pathing_message_destructor(e: &mut Engi
 /// Returns `this`.
 pub fn fn_00905650(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), COMMON_QUEUE_VTABLE);
-    fn_00905670(e, this)
+    e.call(0x0090_5670, &engine_core::args![this]).ptr()
 }
 
 // Translated from 00905670 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1777,7 +1785,7 @@ pub fn fn_00905670(e: &mut Engine, this: Ptr) -> Ptr {
 /// (unnamed in the map): the destructor (`00905650`), then `operator delete`
 /// when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_00905690(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00905650(e, this);
+    e.call(0x0090_5650, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1793,7 +1801,7 @@ pub fn bst_message_queue_actor_pathing_message_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00905670(e, this);
+    e.call(0x0090_5670, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1817,7 +1825,12 @@ pub fn bst_common_ll_message_queue_actor_pathing_message_do_try_push(
         return false;
     }
     let taken = e.with_stack(4, |e, out| {
-        if fn_00905aa0(e, Ptr::new(free_list), out, message) {
+        if e.call(
+            0x0090_5aa0,
+            &engine_core::args![Ptr::<()>::new(free_list), out, message],
+        )
+        .bool()
+        {
             Some(e.mem.u32(out.addr()))
         } else {
             None
@@ -1859,7 +1872,10 @@ pub fn bst_common_ll_message_queue_actor_pathing_message_do_try_pop(
     let free_list = e.mem.u32(base + 8);
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), node);
-        bst_free_list_actor_pathing_message_deallocate(e, Ptr::new(free_list), slot);
+        e.call(
+            0x0090_59c0,
+            &engine_core::args![Ptr::<()>::new(free_list), slot],
+        );
     });
     true
 }
@@ -1946,7 +1962,7 @@ pub fn bst_common_ll_message_queue_actor_pathing_message_scalar_deleting_destruc
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    bst_common_ll_message_queue_actor_pathing_message_destructor(e, this);
+    e.call(0x0090_55c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1962,7 +1978,7 @@ pub fn bs_simple_array_tes_idle_form_p_1024_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00905910(e, this);
+    e.call(0x0090_5910, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1974,7 +1990,7 @@ pub fn bs_simple_array_tes_idle_form_p_1024_scalar_deleting_destructor(
 /// the map): the base constructor (`009059f0`), then its vtable and a zero
 /// at +4 (the lock word). Returns `this`.
 pub fn fn_00905990(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_009059f0(e, this);
+    e.call(0x0090_59f0, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), COMMON_QUEUE_VTABLE);
     e.mem.set_u32(this.addr() + 4, 0);
     this
@@ -1986,7 +2002,7 @@ pub fn fn_00905990(e: &mut Engine, this: Ptr) -> Ptr {
 /// to the free list (`006ecc70`, which zeroes the slot).
 pub fn bst_free_list_actor_pathing_message_deallocate(e: &mut Engine, this: Ptr, node_slot: Ptr) {
     let node = e.mem.u32(node_slot.addr());
-    fn_00905ae0(e, Ptr::new(node));
+    e.call(0x0090_5ae0, &engine_core::args![Ptr::<()>::new(node)]);
     e.call(FREE_LIST_GIVE, &args![this, node_slot]);
 }
 

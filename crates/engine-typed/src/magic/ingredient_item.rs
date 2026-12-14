@@ -15,30 +15,18 @@ use engine_core::{args, entry, typed_call, AbiFn, Engine};
 
 /// Where the `MagicItem` subobject sits in the object.
 const MAGIC_ITEM: u32 = 0x30;
-/// The form's flag 8 (`004013e0`, thiscall): `InitItem` does nothing when it is set.
-const FORM_FLAG_8: u32 = 0x0040_13e0;
-/// The components' `InitItem`s (thiscall on the component, the form): script, destructible data,
-/// model texture swap; and `MagicItemObject::InitItem` (thiscall).
-const SCRIPT_INIT: u32 = 0x0048_cd90;
 const DESTRUCTIBLE_INIT: u32 = 0x0047_8be0;
 const MODEL_INIT: u32 = 0x0048_aa80;
-const MAGIC_ITEM_OBJECT_INIT: u32 = 0x0040_c9d0;
 /// The components' saves (thiscall on the component): `TESModelTextureSwap::Save` (three tags,
 /// `RET 0xc`), `TESTexture::Save` (a tag), `TESScriptableForm::Save`,
 /// `BGSDestructibleObjectForm::Save`, `BGSEquipType::Save`.
-const MODEL_SAVE: u32 = 0x0048_a520;
-const TEXTURE_SAVE: u32 = 0x0048_e370;
 const SCRIPT_SAVE: u32 = 0x0048_cca0;
 const DESTRUCTIBLE_SAVE: u32 = 0x0047_7f20;
-const EQUIP_TYPE_SAVE: u32 = 0x0047_9350;
 /// The chunk tags `MODL`, `MODT`, `MODS` and `ICON`.
 const TAG_MODL: u32 = 0x4c44_4f4d;
 const TAG_MODT: u32 = 0x5444_4f4d;
 const TAG_MODS: u32 = 0x5344_4f4d;
 const TAG_ICON: u32 = 0x4e4f_4349;
-/// Whether saved data is byte-swapped (`00401500`, the byte at `011c54ba`), and the swap of one
-/// word in place (`00503210`, thiscall).
-const SAVE_SWAPS_BYTES: u32 = 0x0040_1500;
 const SWAP_WORD: u32 = 0x0050_3210;
 /// The `MagicItem` slot of the chunk tag (`GetChunkID`).
 const SLOT_CHUNK_ID: u32 = 0x24;
@@ -52,14 +40,33 @@ const DATA_SIZE: u32 = 8;
 /// script (+0x48), the destructible data (+0x64), the equip type (+0x5c), then the form's
 /// `SaveData` on the object.
 pub fn save_components(e: &mut Engine, this: u32) {
-    e.call(
-        MODEL_SAVE,
-        &args![this.wrapping_add(0x1c), TAG_MODL, TAG_MODT, TAG_MODS],
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_a520,
+        crate::forms::file_records::tes_model_texture_swap_save(
+            e,
+            crate::word_as(this.wrapping_add(0x1c)),
+            crate::word_as(TAG_MODL),
+            crate::word_as(TAG_MODT),
+            crate::word_as(TAG_MODS)
+        )
     );
-    e.call(TEXTURE_SAVE, &args![this.wrapping_add(0x3c), TAG_ICON]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0048_e370,
+        crate::forms::methods::tes_texture_save(
+            e,
+            crate::word_as(this.wrapping_add(0x3c)),
+            crate::word_as(TAG_ICON)
+        )
+    );
     e.call(SCRIPT_SAVE, &args![this.wrapping_add(0x48)]);
     e.call(DESTRUCTIBLE_SAVE, &args![this.wrapping_add(0x64)]);
-    e.call(EQUIP_TYPE_SAVE, &args![this.wrapping_add(0x5c)]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0047_9350,
+        crate::forms::bgs_equip_type::save(e, crate::word_as(this.wrapping_add(0x5c)))
+    );
     typed_call!(
         forms::FAMILY,
         0x0048_5e00,
@@ -73,7 +80,12 @@ pub fn save_components(e: &mut Engine, this: u32) {
 /// asked before and after) the first word is swapped (`00503210`) before the write and back after.
 pub fn save_data(e: &mut Engine, this: u32) {
     let data = this.wrapping_add(DATA_IN_MAGIC_ITEM);
-    if e.call(SAVE_SWAPS_BYTES, &[]).bool() {
+    if (typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1500,
+        crate::forms::fields::read_byte_order_flag(e)
+    ) != 0)
+    {
         e.call(SWAP_WORD, &args![data]);
     }
     let tag = e.vcall(this, SLOT_CHUNK_ID, &[]).u32();
@@ -82,7 +94,12 @@ pub fn save_data(e: &mut Engine, this: u32) {
         0x0048_5990,
         forms::tesform::add_chunk_data(e, tag, data, DATA_SIZE)
     );
-    if e.call(SAVE_SWAPS_BYTES, &[]).bool() {
+    if (typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1500,
+        crate::forms::fields::read_byte_order_flag(e)
+    ) != 0)
+    {
         e.call(SWAP_WORD, &args![data]);
     }
 }
@@ -92,13 +109,29 @@ pub fn save_data(e: &mut Engine, this: u32) {
 /// otherwise the script's (+0x78), the destructible data's (+0x94) and the model texture swap's
 /// (+0x4c) `InitItem`, each given the form, then `MagicItemObject::InitItem`.
 pub fn init_item(e: &mut Engine, this: u32) {
-    if e.call(FORM_FLAG_8, &args![this]).bool() {
+    if typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_13e0,
+        crate::dispatch::form_words::flag_8(e, engine_core::Ptr::new(this))
+    ) {
         return;
     }
-    e.call(SCRIPT_INIT, &args![this.wrapping_add(0x78), this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0048_cd90,
+        crate::forms::inventory_updates::tes_scriptable_form_init_item(
+            e,
+            crate::word_as(this.wrapping_add(0x78)),
+            crate::word_as(this)
+        )
+    );
     e.call(DESTRUCTIBLE_INIT, &args![this.wrapping_add(0x94), this]);
     e.call(MODEL_INIT, &args![this.wrapping_add(0x4c), this]);
-    e.call(MAGIC_ITEM_OBJECT_INIT, &args![this]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_c9d0,
+        crate::magic::methods::magic_item_object_init_item(e, crate::word_as(this))
+    );
 }
 
 /// The unit's functions, by exe address.

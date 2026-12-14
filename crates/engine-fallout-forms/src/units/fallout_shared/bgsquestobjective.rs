@@ -126,8 +126,8 @@ pub fn fn_005ec210(e: &mut Engine, this: Ptr<BGSQuestObjective>, quest: u32) {
 pub fn bgs_quest_objective_save(e: &mut Engine, this: Ptr<BGSQuestObjective>) {
     let index = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, this));
     e.call(ADD_CHUNK_WORD, &args![CHUNK_QOBJ, index]);
-    let length = fn_005ec310(e, this);
-    let text = fn_005ec330(e, this);
+    let length = e.call(0x005e_c310, &engine_core::args![this]).u32();
+    let text = e.call(0x005e_c330, &engine_core::args![this]).u32();
     e.call(
         ADD_CHUNK_ARRAY,
         &args![CHUNK_NNAM, text, length.wrapping_add(1)],
@@ -191,10 +191,10 @@ pub fn bgs_quest_objective_load(e: &mut Engine, this: Ptr<BGSQuestObjective>, fi
                 let size = e.call(CHUNK_SIZE, &args![file]).u32();
                 e.with_stack(size, |e, buffer| {
                     e.call(GET_CHUNK_DATA, &args![file, buffer, 0u32]);
-                    fn_005ec440(e, this, buffer.addr());
+                    e.call(0x005e_c440, &engine_core::args![this, buffer.addr()]);
                 });
             } else {
-                fn_005ec440(e, this, 0);
+                e.call(0x005e_c440, &engine_core::args![this, 0u32]);
             }
             return;
         }

@@ -72,8 +72,6 @@ const HAS_TEMP_DATA: u8 = 0x10;
 const CELL_EXTRA_LIST: u32 = 0x28;
 /// `pWorldSpace` (+0xc0): an exterior cell's world space, an interior cell's own word.
 const CELL_WORLD_SPACE: u32 = 0xc0;
-/// The interior cell's data (`thiscall(cell)`) and its word at +0x28.
-const CELL_INTERIOR_DATA: u32 = 0x0054_4600;
 const INTERIOR_DATA_WORD: u32 = 0x28;
 /// A form's persistent flag (`iFormFlags`, +8).
 const FORM_PERSISTENT: u32 = 0x400;
@@ -85,13 +83,7 @@ const CELL_SHIFT: u32 = 12;
 /// The cell's width in world units (`01017a10`, the double 4096.0).
 const CELL_WIDTH: u32 = 0x0101_7a10;
 
-/// `TESObjectCELL::GetRegionList` (`thiscall(cell, create)`), whose list starts at +4.
-const CELL_GET_REGION_LIST: u32 = 0x0054_7110;
 const REGION_LIST_HEAD: u32 = 4;
-/// `TESRegionDataList::Find` (`thiscall(list, type)`), and the region data's priority byte (+6,
-/// `thiscall(data)`).
-const REGION_DATA_LIST_FIND: u32 = 0x004f_35b0;
-const REGION_DATA_PRIORITY: u32 = 0x005b_b4d0;
 /// The region data's virtual slots: its type (0x10) and whether it is enabled (0x20).
 const SLOT_DATA_TYPE: u32 = 0x10;
 const SLOT_DATA_ENABLED: u32 = 0x20;
@@ -111,15 +103,12 @@ const SLOT_QUERY_LINKED: u32 = 0xc;
 /// The data handler (a global), its object at +0x624 (`thiscall(handler)`), that object's slots 8
 /// and 0x18 (`(data)`), and the slots 0x2c and 0x28 of what they answer.
 const DATA_HANDLER_POINTER: u32 = 0x011c_3f2c;
-const DATA_HANDLER_GROUPS: u32 = 0x0074_0940;
 const SLOT_GROUP_KIND_0: u32 = 8;
 const SLOT_GROUP_KIND_1: u32 = 0x18;
 const SLOT_TESTED_KIND_0: u32 = 0x2c;
 const SLOT_TESTED_KIND_1: u32 = 0x28;
 /// The two tests: `(tested, query, 1, 0)` and `(tested, main id, linked id)`, the linked id -1
 /// without a linked form.
-const TEST_QUERY: u32 = 0x004f_6e60;
-const TEST_IDS: u32 = 0x004f_5f80;
 const NO_LINKED_ID: u32 = u32::MAX;
 
 /// The static the unit keeps a cell in (`011c7a60`), and its word at `011d5c44`.
@@ -134,9 +123,6 @@ const EXTRA_MIDDLE_LOW: u8 = 9;
 const MIDDLE_LOW_COUNT: u32 = 0xc;
 /// The entry's size and constructor (`thiscall(block)`).
 const MIDDLE_LOW_SIZE: u32 = 0x10;
-const MIDDLE_LOW_NEW: u32 = 0x0040_f410;
-/// The cell's list of references (`thiscall(cell)`).
-const CELL_REFERENCES: u32 = 0x0096_04f0;
 /// `__RTDynamicCast(object, 0, TESObjectREFR, Actor, 0)`.
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const RTTI_TES_OBJECT_REFR: u32 = 0x0118_41cc;
@@ -225,7 +211,12 @@ pub fn set_interior_word_c0(e: &mut Engine, this: u32, value: u32) {
 /// cell or a cell without the data.
 pub fn interior_data_word_28(e: &mut Engine, this: u32) -> u32 {
     if is_interior(e, this) {
-        let data = e.call(CELL_INTERIOR_DATA, &args![this]).u32();
+        let data = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_4600,
+            crate::cell_refs::components::tesobjectcell_query_p_cell_data(e, crate::word_as(this))
+        )
+        .addr();
         if data != 0 {
             return e.mem.u32(data.wrapping_add(INTERIOR_DATA_WORD));
         }
@@ -238,7 +229,12 @@ pub fn interior_data_word_28(e: &mut Engine, this: u32) -> u32 {
 /// the data.
 pub fn set_interior_data_word_28(e: &mut Engine, this: u32, value: u32) {
     if is_interior(e, this) {
-        let data = e.call(CELL_INTERIOR_DATA, &args![this]).u32();
+        let data = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_4600,
+            crate::cell_refs::components::tesobjectcell_query_p_cell_data(e, crate::word_as(this))
+        )
+        .addr();
         if data != 0 {
             e.mem.set_u32(data.wrapping_add(INTERIOR_DATA_WORD), value);
         }
@@ -340,10 +336,18 @@ fn data_passes_query(e: &mut Engine, data: u32, query: u32) -> bool {
         && e.vcall(query, SLOT_QUERY_KIND, &args![]).u32() == 0
     {
         let handler = e.global::<u32>(DATA_HANDLER_POINTER);
-        let groups = e.call(DATA_HANDLER_GROUPS, &args![handler]).u32();
+        let groups = typed_call!(
+            crate::interface::FAMILY,
+            0x0074_0940,
+            crate::interface::caravan_menu::fn_00740940(e, crate::word_as(handler))
+        );
         let group = e.vcall(groups, SLOT_GROUP_KIND_0, &args![data]).u32();
         let tested = e.vcall(group, SLOT_TESTED_KIND_0, &args![]).u32();
-        return e.call(TEST_QUERY, &args![tested, query, 1u32, 0u32]).bool();
+        return typed_call!(
+            forms::FAMILY,
+            0x004f_6e60,
+            forms::region::contains_form(e, Ptr::new(tested), query, 1, 0)
+        );
     }
     if e.vcall(data, SLOT_DATA_TYPE, &args![]).u32() == DATA_TYPE_QUERY_KIND_1
         && query != 0
@@ -351,7 +355,11 @@ fn data_passes_query(e: &mut Engine, data: u32, query: u32) -> bool {
         && e.vcall(query, SLOT_QUERY_KIND, &args![]).u32() == 1
     {
         let handler = e.global::<u32>(DATA_HANDLER_POINTER);
-        let groups = e.call(DATA_HANDLER_GROUPS, &args![handler]).u32();
+        let groups = typed_call!(
+            crate::interface::FAMILY,
+            0x0074_0940,
+            crate::interface::caravan_menu::fn_00740940(e, crate::word_as(handler))
+        );
         let group = e.vcall(groups, SLOT_GROUP_KIND_1, &args![data]).u32();
         let linked_id = if e.vcall(query, SLOT_QUERY_LINKED, &args![]).u32() != 0 {
             let linked = e.vcall(query, SLOT_QUERY_LINKED, &args![]).u32();
@@ -362,7 +370,11 @@ fn data_passes_query(e: &mut Engine, data: u32, query: u32) -> bool {
         let main = e.vcall(query, SLOT_QUERY_MAIN, &args![]).u32();
         let main_id = form_id(e, main);
         let tested = e.vcall(group, SLOT_TESTED_KIND_1, &args![]).u32();
-        return e.call(TEST_IDS, &args![tested, main_id, linked_id]).u32() != 0;
+        return typed_call!(
+            forms::FAMILY,
+            0x004f_5f80,
+            forms::region::find_grass(e, Ptr::new(tested), main_id, linked_id as i32)
+        ) != 0;
     }
     true
 }
@@ -384,7 +396,7 @@ pub fn scale_based_on_location(
     data_type: u32,
     query: u32,
 ) -> f32 {
-    let regions = e.call(CELL_GET_REGION_LIST, &args![this, 1u32]).u32();
+    let regions = typed_call!(crate::cell_refs::FAMILY, 0x0054_7110, crate::cell_refs::components::tes_object_cell_get_region_list(e, crate::word_as(this), true); words this, 1u32).addr();
     let mut node = if regions != 0 {
         regions.wrapping_add(REGION_LIST_HEAD)
     } else {
@@ -408,15 +420,21 @@ pub fn scale_based_on_location(
             0x0096_11e0,
             ai::actor_frame::word_at_18(e, Ptr::new(region))
         );
-        let data = e
-            .call(REGION_DATA_LIST_FIND, &args![data_list, data_type])
-            .u32();
+        let data = typed_call!(
+            forms::FAMILY,
+            0x004f_35b0,
+            forms::region::find_data(e, Ptr::new(data_list), data_type)
+        );
         if data == 0 || !e.vcall(data, SLOT_DATA_ENABLED, &args![]).bool() {
             node = node_next(e, node);
             continue;
         }
         if has_priority(e, data) {
-            let priority = i32::from(e.call(REGION_DATA_PRIORITY, &args![data]).u8());
+            let priority = i32::from(typed_call!(
+                crate::scripts::FAMILY,
+                0x005b_b4d0,
+                crate::scripts::fields::tesscriptfunctions_read_u8_at_6(e, crate::word_as(data))
+            ));
             if priority <= best_priority {
                 node = node_next(e, node);
                 continue;
@@ -450,7 +468,11 @@ pub fn scale_based_on_location(
         }
         if has_priority(e, data) {
             best = x87_quiet(e.global::<f32>(FLOAT_MAX));
-            best_priority = i32::from(e.call(REGION_DATA_PRIORITY, &args![data]).u8());
+            best_priority = i32::from(typed_call!(
+                crate::scripts::FAMILY,
+                0x005b_b4d0,
+                crate::scripts::fields::tesscriptfunctions_read_u8_at_6(e, crate::word_as(data))
+            ));
         }
         if !data_passes_query(e, data, query) {
             node = node_next(e, node);
@@ -536,7 +558,11 @@ pub fn set_lowest_process_to_middle_low(e: &mut Engine, this: u32, flag: u8) {
         )
         .addr();
         entry = if raw != 0 {
-            e.call(MIDDLE_LOW_NEW, &args![raw]).u32()
+            typed_call!(
+                crate::extra_data::FAMILY,
+                0x0040_f410,
+                crate::extra_data::cell_objects::fn_0040f410(e, crate::word_as(raw))
+            )
         } else {
             0
         };
@@ -546,7 +572,12 @@ pub fn set_lowest_process_to_middle_low(e: &mut Engine, this: u32, flag: u8) {
             0x0054_1ac0,
             game_update::cells::cell_lock_enter(e, this)
         );
-        let mut node = e.call(CELL_REFERENCES, &args![this]).u32();
+        let mut node = typed_call!(
+            crate::ai::FAMILY,
+            0x0096_04f0,
+            crate::ai::fields::playercharacter_member_address_at_ac(e, crate::word_as(this))
+        )
+        .addr();
         while node != 0 && node_item(e, node) != 0 {
             let item = node_item(e, node);
             let actor = e

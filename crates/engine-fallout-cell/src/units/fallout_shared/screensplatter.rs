@@ -29,7 +29,7 @@ pub fn bs_splatter_extra_data_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_004deb10(e, this);
+    e.call(0x004d_eb10, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DELETE_SIZED, &args![this, 0x1cu32]);
     }
@@ -94,6 +94,7 @@ mod tests_n042 {
         assert_eq!(
             log[1..],
             [
+                (0x004d_eb10, vec![0x5000]),
                 (0x00a7_b300, vec![0x5000]),
                 (DELETE_SIZED, vec![0x5000, 0x1c])
             ]

@@ -995,15 +995,20 @@ pub fn start_menu_prep_save_load(e: &mut Engine, this: Ptr<StartMenu>) {
         set_int(e, item, enabled_trait, 0);
         e.call(SAVE_LOAD_LIST_SET_ENABLED, &args![list, true]);
         let fade_value = e.global::<f32>(FADE_TARGET_VALUE);
-        start_menu_fade(
-            e,
-            this,
-            TILE_SAVE_LOAD_CONTAINER,
-            true,
-            TRAIT_DEFAULT,
-            fade_value,
+        e.inline_helper().call(
+            0x007d_61e0,
+            &engine_core::args![
+                this,
+                TILE_SAVE_LOAD_CONTAINER,
+                true,
+                TRAIT_DEFAULT,
+                fade_value
+            ],
         );
-        start_menu_fade(e, this, TILE_BACK_BUTTON, true, TRAIT_DEFAULT, fade_value);
+        e.inline_helper().call(
+            0x007d_61e0,
+            &engine_core::args![this, TILE_BACK_BUTTON, true, TRAIT_DEFAULT, fade_value],
+        );
         let text = setting_text(e, SETTING_011D29E8);
         let defaults_button = tile_of(e, this, TILE_DEFAULTS_BUTTON);
         set_string(e, defaults_button, TRAIT_0FC4, text, true);
@@ -1012,7 +1017,8 @@ pub fn start_menu_prep_save_load(e: &mut Engine, this: Ptr<StartMenu>) {
         set_flag(e, this, FLAG_LOADING_SAVEGAMES, true);
     } else {
         e.call(SAVE_LOAD_LIST_FILTER, &args![list, 0u32]);
-        start_menu_finish_prep_save_load(e, this);
+        e.inline_helper()
+            .call(0x007d_3c70, &engine_core::args![this]);
     }
 }
 
@@ -1115,15 +1121,20 @@ pub fn start_menu_finish_prep_save_load(e: &mut Engine, this: Ptr<StartMenu>) {
         set_int(e, back_button, TRAIT_0FAF, 1);
     } else {
         let fade_value = e.global::<f32>(FADE_TARGET_VALUE);
-        start_menu_fade(
-            e,
-            this,
-            TILE_SAVE_LOAD_CONTAINER,
-            true,
-            TRAIT_DEFAULT,
-            fade_value,
+        e.inline_helper().call(
+            0x007d_61e0,
+            &engine_core::args![
+                this,
+                TILE_SAVE_LOAD_CONTAINER,
+                true,
+                TRAIT_DEFAULT,
+                fade_value
+            ],
         );
-        start_menu_fade(e, this, TILE_BACK_BUTTON, true, TRAIT_DEFAULT, fade_value);
+        e.inline_helper().call(
+            0x007d_61e0,
+            &engine_core::args![this, TILE_BACK_BUTTON, true, TRAIT_DEFAULT, fade_value],
+        );
         let text = setting_text(e, SETTING_011D29E8);
         let defaults_button = tile_of(e, this, TILE_DEFAULTS_BUTTON);
         set_string(e, defaults_button, TRAIT_0FC4, text, true);
@@ -1207,7 +1218,10 @@ pub fn fn_007d40a0(e: &mut Engine, this: Ptr<StartMenu>) {
     let container = tile_of(e, this, TILE_SAVE_LOAD_CONTAINER);
     let offset = tile_value(e, container, trait_id);
     let second = float_to_int(e, offset + total);
-    fn_007d4950(e, this, question_mode, second as u32, first as u32, buttons);
+    e.call(
+        0x007d_4950,
+        &engine_core::args![this, question_mode, second as u32, first as u32, buttons],
+    );
 }
 
 // Translated from 007d42b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1227,13 +1241,15 @@ pub fn start_menu_populate_options_list_box(e: &mut Engine, this: Ptr<StartMenu>
     e.vcall(options.addr(), 0x1c, &[]);
     e.call(OPTION_LIST_SET_ENABLED, &args![options, true]);
     let fade_value = e.global::<f32>(FADE_TARGET_VALUE);
-    start_menu_fade(
-        e,
-        this,
-        TILE_OPTIONS_CONTAINER,
-        true,
-        TRAIT_DEFAULT,
-        fade_value,
+    e.inline_helper().call(
+        0x007d_61e0,
+        &engine_core::args![
+            this,
+            TILE_OPTIONS_CONTAINER,
+            true,
+            TRAIT_DEFAULT,
+            fade_value
+        ],
     );
     let text = setting_text(e, SETTING_011D42F4);
     let defaults_button = tile_of(e, this, TILE_DEFAULTS_BUTTON);
@@ -1330,7 +1346,8 @@ pub fn start_menu_populate_options_list_box(e: &mut Engine, this: Ptr<StartMenu>
             e.call(TILE_SET_INTEGER_VALUE, &args![item, TRAIT_1008, spacing]);
         }
         let option = array_item(e, USER_OPTIONS_ARRAY, index);
-        start_menu_display_option(e, this, option, item.addr());
+        e.inline_helper()
+            .call(0x007d_4ce0, &engine_core::args![this, option, item.addr()]);
         index += 1;
     }
 
@@ -1400,14 +1417,16 @@ pub fn fn_007d48a0(e: &mut Engine, this: Ptr<StartMenu>, dialog_mode: u32, layou
     let tile = list_highlighted(e, main_list);
     let sum = e.call(TILE_CHAIN_SUM_FA2, &args![tile]).f64();
     let second = float_to_int(e, sum).wrapping_sub(0x3c);
-    fn_007d49a0(
-        e,
-        this,
-        dialog_mode,
-        first as u32,
-        second as u32,
-        top as u32,
-        layout & 2 != 0,
+    e.inline_helper().call(
+        0x007d_49a0,
+        &args![
+            this,
+            dialog_mode,
+            first as u32,
+            second as u32,
+            top as u32,
+            layout & 2 != 0
+        ],
     );
 }
 
@@ -1423,14 +1442,16 @@ pub fn fn_007d4950(
     layout: u8,
 ) {
     let spacing = if layout & 1 != 0 { 0xA8 } else { 0x55 };
-    fn_007d49a0(
-        e,
-        this,
-        dialog_mode,
-        x_value,
-        y_value,
-        spacing,
-        layout & 2 != 0,
+    e.call(
+        0x007d_49a0,
+        &engine_core::args![
+            this,
+            dialog_mode,
+            x_value,
+            y_value,
+            spacing,
+            layout & 2 != 0
+        ],
     );
 }
 
@@ -1454,13 +1475,15 @@ pub fn fn_007d49a0(
     e.vcall(confirm.addr(), 0x1c, &[]);
     e.call(OPTION_LIST_SET_ENABLED, &args![confirm, true]);
     let fade_value = e.global::<f32>(FADE_TARGET_VALUE);
-    start_menu_fade(
-        e,
-        this,
-        TILE_CONFIRM_CONTAINER,
-        true,
-        TRAIT_DEFAULT,
-        fade_value,
+    e.inline_helper().call(
+        0x007d_61e0,
+        &engine_core::args![
+            this,
+            TILE_CONFIRM_CONTAINER,
+            true,
+            TRAIT_DEFAULT,
+            fade_value
+        ],
     );
 
     let container = tile_of(e, this, TILE_CONFIRM_CONTAINER);
@@ -1504,7 +1527,10 @@ pub fn fn_007d49a0(
             .bool()
         {
             let data = array_item(e, OPTIONS_ARRAY, index);
-            let item = list_box_option_add_item(e, confirm, data, 0, 0, 0);
+            let item = e
+                .inline_helper()
+                .call(0x007d_6ff0, &args![confirm, data, 0u32, 0u32, 0u32])
+                .ptr::<()>();
             let text_option = Ptr::<StartMenuOption>::new(array_item(e, OPTIONS_ARRAY, index));
             let text = e.get(text_option, StartMenuOption::pDisplayText);
             set_string(e, item, TRAIT_0FC4, text, true);
@@ -1559,8 +1585,14 @@ pub fn fn_007d4bc0(e: &mut Engine, this: Ptr<StartMenu>) {
     }
     e.call(DOWNLOADS_LIST_SET_ENABLED, &args![downloads, true]);
     let fade_value = e.global::<f32>(FADE_TARGET_VALUE);
-    start_menu_fade(e, this, TILE_DLC_CONTAINER, true, TRAIT_DEFAULT, fade_value);
-    start_menu_fade(e, this, TILE_BACK_BUTTON, true, TRAIT_DEFAULT, fade_value);
+    e.call(
+        0x007d_61e0,
+        &engine_core::args![this, TILE_DLC_CONTAINER, true, TRAIT_DEFAULT, fade_value],
+    );
+    e.call(
+        0x007d_61e0,
+        &engine_core::args![this, TILE_BACK_BUTTON, true, TRAIT_DEFAULT, fade_value],
+    );
 }
 
 // Translated from 007d4c50 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1576,7 +1608,7 @@ pub fn fn_007d4c50(e: &mut Engine, index: i32, count: i32, _unused_3: u32, name:
     if index == -1 && count == -1 {
         e.call(CLOSE_MESSAGE_MENU, &[]);
         let menu = instance(e);
-        fn_007d4bc0(e, menu);
+        e.call(0x007d_4bc0, &engine_core::args![menu]);
     } else {
         let wide_name = e.call(STRING_CHARACTERS, &args![name]).u32();
         e.with_stack(0x80, |e, narrow| {
@@ -1676,11 +1708,14 @@ pub fn start_menu_update_highlighted_save_game_info(e: &mut Engine, this: Ptr<St
                 .bool()
         {
             let timer = e.call(IDLE_TIMER_GET, &[]).u32();
-            fn_007d5120(e, Ptr::new(timer));
+            e.call(0x007d_5120, &engine_core::args![Ptr::<()>::new(timer)]);
             screenshot_shown = true;
             set_float(e, screenshot_tile, TRAIT_0FA9, 0.0, true);
         } else {
-            screenshot_shown = start_menu_set_save_game_screenshot(e, this, entry);
+            screenshot_shown = e
+                .inline_helper()
+                .call(0x007d_51a0, &engine_core::args![this, entry])
+                .bool();
         }
         if e.call(FILE_ENTRY_IS_CORRUPT, &args![entry]).bool() {
             let text = setting_text(e, SETTING_011D1F14);
@@ -1705,8 +1740,12 @@ pub fn start_menu_update_highlighted_save_game_info(e: &mut Engine, this: Ptr<St
                 let blank_text = frame.addr() + 8;
                 e.mem.write(blank_text, &blank);
                 e.call(STRING_CONSTRUCT, &args![text_object]);
-                let title = fn_007d5140(e, Ptr::new(entry));
-                let level = fn_007d5160(e, Ptr::new(entry));
+                let title = e
+                    .call(0x007d_5140, &engine_core::args![Ptr::<()>::new(entry)])
+                    .u32();
+                let level = e
+                    .call(0x007d_5160, &engine_core::args![Ptr::<()>::new(entry)])
+                    .u32();
                 let level_text = setting_text(e, SETTING_011D3B2C);
                 e.call(
                     STRING_FORMAT,
@@ -1724,7 +1763,9 @@ pub fn start_menu_update_highlighted_save_game_info(e: &mut Engine, this: Ptr<St
                     typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, text_object));
                 set_string(e, level_tile, TRAIT_0FC4, characters, true);
                 level_shown = true;
-                let play_time = fn_007d5180(e, Ptr::new(entry));
+                let play_time = e
+                    .call(0x007d_5180, &engine_core::args![Ptr::<()>::new(entry)])
+                    .u32();
                 let play_time_text = setting_text(e, SETTING_011D3954);
                 e.call(
                     STRING_FORMAT,
@@ -1845,14 +1886,14 @@ pub fn start_menu_set_save_game_screenshot(
     e.call(TILE_SET_INTEGER_VALUE, &args![tile, TRAIT_0FB0, width]);
     let height = e.vcall(screenshot, 0x94, &[]).u32();
     e.call(TILE_SET_INTEGER_VALUE, &args![tile, TRAIT_0FB1, height]);
-    let image_slot = fn_007d5280(e, tile);
+    let image_slot = e.call(0x007d_5280, &engine_core::args![tile]).u32();
     if e.call(IMAGE_ALPHA_MAP, &args![image_slot]).u32() == 0 {
         let alpha_map = typed_call!(
             leaf::FAMILY,
             0x0055_9450,
             leaf::word_at_0(e, this.byte_add(0x1b8))
         );
-        let image_slot = fn_007d5280(e, tile);
+        let image_slot = e.call(0x007d_5280, &engine_core::args![tile]).u32();
         e.call(IMAGE_SET_ALPHA_MAP, &args![image_slot, alpha_map]);
     }
     true
@@ -1905,7 +1946,10 @@ pub fn fn_007d52a0(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
         e.call(FN_007D01B0, &args![this]);
         let alpha = user_trait(e, TRAIT_NAME_ALPHA);
         let confirm_value = e.global::<f32>(FADE_CONFIRM_VALUE);
-        start_menu_fade(e, this, TILE_OPTIONS_CONTAINER, true, alpha, confirm_value);
+        e.inline_helper().call(
+            0x007d_61e0,
+            &engine_core::args![this, TILE_OPTIONS_CONTAINER, true, alpha, confirm_value],
+        );
         let active = e.call(INTERFACE_ACTIVE, &[]).bool();
         let device_button = tile_of(e, this, TILE_DEVICE_BUTTON);
         set_int(e, device_button, TRAIT_1004, !active as i32);
@@ -2146,10 +2190,13 @@ pub fn fn_007d5830(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
             let alpha = tile_value(e, title, TRAIT_0FA9) as f32;
             let one: f64 = e.global(COMPARE_ONE);
             if f64::from(alpha) == zero {
-                start_menu_fade(e, this, TILE_MAIN_TITLE, true, TRAIT_0FA9, 1.0);
+                e.inline_helper().call(
+                    0x007d_61e0,
+                    &engine_core::args![this, TILE_MAIN_TITLE, true, TRAIT_0FA9, 1.0f32],
+                );
                 e.call(FN_0078D2D0, &args![1u32]);
             } else if f64::from(alpha) == one {
-                fn_007d6550(e, this);
+                e.inline_helper().call(0x007d_6550, &args![this]);
                 let cell = e.call(SEED_CELL, &args![SEED_CELL_OBJECT]).u32();
                 let seed = e.mem.u32(cell);
                 let count = e
@@ -2192,7 +2239,7 @@ pub fn fn_007d5830(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
             if e.call(DLC_ENUMERATION_STATE, &args![tile_menu]).u32() == 1 {
                 set_flag(e, this, FLAG_DLC_WAIT_MESSAGE, false);
                 e.call(DLC_FINISH, &[]);
-                fn_007d69f0(e);
+                e.inline_helper().call(0x007d_69f0, &args![]);
             }
         }
     }
@@ -2310,7 +2357,8 @@ pub fn start_menu_save_load_idle(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
             .call(TILE_HAS_FADE_CONTROL, &args![container, alpha])
             .bool()
         {
-            start_menu_populate_save_load_list_box(e, this);
+            e.inline_helper()
+                .call(0x007d_4b40, &engine_core::args![this]);
             start_menu_finish_prep_save_load(e, this);
             set_flag(e, this, FLAG_LOADING_SAVEGAMES, false);
             return true;
@@ -2321,7 +2369,8 @@ pub fn start_menu_save_load_idle(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
             .call(LIST_CONTAINER_VALID, &args![list_at(this, LIST_CONFIRM)])
             .bool()
     {
-        fn_007d62e0(e, this);
+        e.inline_helper()
+            .call(0x007d_62e0, &engine_core::args![this]);
         return true;
     }
     if e.call(SAVE_LOAD_LIST_IS_ENABLED, &args![list]).bool() {
@@ -2349,10 +2398,19 @@ pub fn start_menu_save_load_idle(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
     }
     if e.call(INTERFACE_ACTIVE, &[]).bool() {
         let timer = e.call(IDLE_TIMER_GET, &[]).u32();
-        if fn_007d5eb0(e, Ptr::new(timer)) >= 0x1f4 {
-            if start_menu_set_save_game_screenshot(e, this, 0) {
+        if e.call(0x007d_5eb0, &engine_core::args![Ptr::<()>::new(timer)])
+            .u32()
+            >= 0x1f4
+        {
+            if e.inline_helper()
+                .call(0x007d_51a0, &engine_core::args![this, 0u32])
+                .bool()
+            {
                 let fade_value = e.global::<f32>(FADE_TARGET_VALUE);
-                start_menu_fade(e, this, TILE_SCREENSHOT, true, TRAIT_0FA9, fade_value);
+                e.inline_helper().call(
+                    0x007d_61e0,
+                    &engine_core::args![this, TILE_SCREENSHOT, true, TRAIT_0FA9, fade_value],
+                );
             }
             let timer = e.call(IDLE_TIMER_GET, &[]).u32();
             e.call(IDLE_TIMER_RESET, &args![timer]);
@@ -2366,10 +2424,10 @@ pub fn start_menu_save_load_idle(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
 /// otherwise the end tick (`[+4]`) when it has one, or the ticks since the
 /// start tick (`[+0]`), minus the start tick.
 pub fn fn_007d5eb0(e: &mut Engine, this: Ptr) -> u32 {
-    if !fn_007d5f10(e, this) {
+    if !e.call(0x007d_5f10, &engine_core::args![this]).bool() {
         return 0;
     }
-    if fn_007d5f30(e, this) {
+    if e.call(0x007d_5f30, &engine_core::args![this]).bool() {
         e.mem
             .u32(this.addr() + 4)
             .wrapping_sub(e.mem.u32(this.addr()))
@@ -2417,13 +2475,15 @@ pub fn start_menu_hide_options_container(e: &mut Engine, this: Ptr<StartMenu>) {
         &args![list_at(this, LIST_OPTIONS), false],
     );
     let fade_value = e.global::<f32>(FADE_TARGET_VALUE);
-    start_menu_fade(
-        e,
-        this,
-        TILE_OPTIONS_CONTAINER,
-        false,
-        TRAIT_DEFAULT,
-        fade_value,
+    e.inline_helper().call(
+        0x007d_61e0,
+        &engine_core::args![
+            this,
+            TILE_OPTIONS_CONTAINER,
+            false,
+            TRAIT_DEFAULT,
+            fade_value
+        ],
     );
     if get_flag(e, this, FLAG_ACTION_MAPPING) {
         e.call(
@@ -2459,7 +2519,13 @@ pub fn fn_007d6030(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
     if selector != 3 {
         let controls_object = controls(e);
         let selector = e.get(this, StartMenu::field_1c8);
-        if fn_007d60b0(e, Ptr::new(controls_object), selector) != 0 {
+        if e.call(
+            0x007d_60b0,
+            &engine_core::args![Ptr::<()>::new(controls_object), selector],
+        )
+        .u32()
+            != 0
+        {
             return true;
         }
     }
@@ -2471,9 +2537,9 @@ pub fn fn_007d6030(e: &mut Engine, this: Ptr<StartMenu>) -> bool {
 /// `007d6140`, 2 `007d6100`; any other device gives 0.
 pub fn fn_007d60b0(e: &mut Engine, this: Ptr, device: i32) -> u32 {
     match device {
-        0 => fn_007d6120(e, this),
-        1 => fn_007d6140(e, this),
-        2 => fn_007d6100(e, this),
+        0 => e.call(0x007d_6120, &engine_core::args![this]).u32(),
+        1 => e.call(0x007d_6140, &engine_core::args![this]).u32(),
+        2 => e.call(0x007d_6100, &engine_core::args![this]).u32(),
         _ => 0,
     }
 }
@@ -2502,8 +2568,8 @@ pub fn fn_007d6140(e: &mut Engine, this: Ptr) -> u32 {
 pub fn fn_007d6160(e: &mut Engine, this: Ptr<StartMenu>) {
     let mut remaining = 4u8;
     while remaining != 0 {
-        fn_007d61b0(e, this.byte_add(0x1c8));
-        if fn_007d6030(e, this) {
+        e.call(0x007d_61b0, &engine_core::args![this.byte_add(0x1c8)]);
+        if e.call(0x007d_6030, &engine_core::args![this]).bool() {
             break;
         }
         remaining -= 1;
@@ -2682,7 +2748,7 @@ pub fn start_menu_user_option_scalar_deleting_destructor(
     this: Ptr<StartMenuUserOption>,
     flags: u32,
 ) -> Ptr<StartMenuUserOption> {
-    fn_007d64d0(e, this);
+    e.call(0x007d_64d0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -2735,11 +2801,14 @@ pub fn fn_007d6550(e: &mut Engine, this: Ptr<StartMenu>) {
     if !get_flag(e, this, FLAG_SHOWING_CREDITS) {
         e.vcall(list_at(this, LIST_SAVE_LOAD).addr(), 0x1c, &[]);
         if !get_flag(e, this, FLAG_IIS_PREFADE) {
-            fn_007d6730(e, this);
+            e.inline_helper()
+                .call(0x007d_6730, &engine_core::args![this]);
         }
         if !get_flag(e, this, FLAG_INGAME) {
             let utility = e.call(SYSTEM_UTILITY_INSTANCE, &[]).u32();
-            let content_source = fn_007d6720(e, Ptr::new(utility));
+            let content_source = e
+                .call(0x007d_6720, &engine_core::args![Ptr::<()>::new(utility)])
+                .u32();
             let has_content = e.call(FIRST_BYTE, &args![content_source]).bool();
             let menu = instance(e);
             if has_content && !menu.is_null() && !get_flag(e, menu, FLAG_DLC_WAIT_MESSAGE) {
@@ -2750,7 +2819,7 @@ pub fn fn_007d6550(e: &mut Engine, this: Ptr<StartMenu>) {
             set_flag(e, this, FLAG_DLC_NEEDS_UPDATE, true);
             e.call(UPDATE_CAN_LOAD_STATUS, &args![this]);
         }
-        fn_007d3aa0(e, this);
+        e.inline_helper().call(0x007d_3aa0, &args![this]);
         set_flag(e, this, FLAG_OPTIONS_DIRTY, false);
     }
     if get_flag(e, this, FLAG_DONT_FORCE_BACK) {
@@ -2762,13 +2831,9 @@ pub fn fn_007d6550(e: &mut Engine, this: Ptr<StartMenu>) {
     if global == 0 || !(e.call(TES_GLOBAL_GET_VALUE, &args![global]).f64() > zero) {
         e.mem.set_u8(FLAG_BYTE_MAIN_LIST, 0);
         let fade_value = e.global::<f32>(FADE_TARGET_VALUE);
-        start_menu_fade(
-            e,
-            this,
-            TILE_MAIN_CONTAINER,
-            true,
-            TRAIT_DEFAULT,
-            fade_value,
+        e.inline_helper().call(
+            0x007d_61e0,
+            &engine_core::args![this, TILE_MAIN_CONTAINER, true, TRAIT_DEFAULT, fade_value],
         );
         e.call(
             OPTION_LIST_SET_ENABLED,
@@ -2812,7 +2877,8 @@ pub fn fn_007d6730(e: &mut Engine, this: Ptr<StartMenu>) {
     while !e.call(OPTION_LIST_IS_ENABLED, &args![main_list]).bool() {
         e.call(START_MENU_CHOOSE_BACK, &[]);
         if get_flag(e, this, FLAG_SAVELOAD_BACKOUT) {
-            fn_007d62e0(e, this);
+            e.inline_helper()
+                .call(0x007d_62e0, &engine_core::args![this]);
             set_flag(e, this, FLAG_SAVELOAD_BACKOUT, false);
         }
     }
@@ -2850,7 +2916,7 @@ pub fn start_menu_initialize_save_load_list_item(e: &mut Engine, tile: Ptr, entr
         e.with_stack(0x1c, |e, frame| {
             let text_object = frame.addr() + 8;
             e.call(STRING_CONSTRUCT, &args![text_object]);
-            let number = fn_007d6950(e, entry);
+            let number = e.call(0x007d_6950, &engine_core::args![entry]).u32();
             e.call(
                 STRING_FORMAT,
                 &args![text_object, FORMAT_SAVE_NUMBER, number],
@@ -2864,7 +2930,7 @@ pub fn start_menu_initialize_save_load_list_item(e: &mut Engine, tile: Ptr, entr
     let location = if e.call(FILE_ENTRY_IS_CORRUPT, &args![entry]).bool() {
         setting_text(e, SETTING_011D46E4)
     } else {
-        fn_007d6970(e, entry)
+        e.call(0x007d_6970, &engine_core::args![entry]).u32()
     };
     set_string(e, tile, TRAIT_1005, location, true);
     let initialized = user_trait(e, TRAIT_NAME_INITIALIZED);
@@ -2930,14 +2996,14 @@ pub fn fn_007d69f0(e: &mut Engine) {
     e.call(DLC_UTILITY_FN_AF2B10, &args![dlc, 0u32, 0u32]);
     let handler = e.global::<u32>(DATA_HANDLER_OBJECT);
     if e.call(DATA_HANDLER_IS_LOADED, &args![handler]).u32() != 0 {
-        let form = Ptr::new(e.global::<u32>(FLAGGED_FORM_OBJECT));
-        let saved = fn_007d6bd0(e, form, false);
+        let form: Ptr = Ptr::new(e.global::<u32>(FLAGGED_FORM_OBJECT));
+        let saved = e.call(0x007d_6bd0, &engine_core::args![form, false]).bool();
         let handler = e.global::<u32>(DATA_HANDLER_OBJECT);
         e.call(DATA_HANDLER_FN_463070, &args![handler, 1u32]);
         let handler = e.global::<u32>(DATA_HANDLER_OBJECT);
         e.call(DATA_HANDLER_FN_465040, &args![handler]);
-        let form = Ptr::new(e.global::<u32>(FLAGGED_FORM_OBJECT));
-        fn_007d6bd0(e, form, saved);
+        let form: Ptr = Ptr::new(e.global::<u32>(FLAGGED_FORM_OBJECT));
+        e.call(0x007d_6bd0, &engine_core::args![form, saved]);
         e.call(PROCESS_LISTS_FN_970D50, &args![PROCESS_LISTS_OBJECT]);
         let handler = e.global::<u32>(DATA_HANDLER_OBJECT);
         e.call(DATA_HANDLER_FN_4614E0, &args![handler]);
@@ -3151,7 +3217,7 @@ fn construct_list_box(e: &mut Engine, this: Ptr<ListBoxLayout>, vtable: u32) -> 
 /// translated.
 pub fn list_box_option_ptr_destruct(e: &mut Engine, this: Ptr<ListBoxLayout>) {
     e.mem.set_u32(this.addr(), OPTION_LIST_BOX_VTABLE);
-    list_box_option_remove_all(e, this);
+    e.call(0x007d_7290, &engine_core::args![this]);
     e.call(LIST_BOX_FN_7211C0, &args![this]);
     e.call(EMBEDDED_LIST_DESTRUCT, &args![this.byte_add(4)]);
 }
@@ -3460,8 +3526,6 @@ type ListBoxQuery = fn(&mut Engine, Ptr<ListBoxLayout>) -> bool;
 type ListBoxAction = fn(&mut Engine, Ptr<ListBoxLayout>);
 /// A list box's `NumUnfiltered`.
 type ListBoxCount = fn(&mut Engine, Ptr<ListBoxLayout>) -> i32;
-/// A list box's selection function `(list, tile) -> bool`.
-type ListBoxTileAction = fn(&mut Engine, Ptr<ListBoxLayout>, Ptr) -> bool;
 
 /// The trait id of a function-local static: `Tile::AddUserTrait(name, -1)`
 /// the first time (the guard bit is set before the call), the cached id
@@ -3592,9 +3656,14 @@ fn highlight_target(
                     .call(TILE_TEXT_TO_TRAIT, &args![TRAIT_NAME_SCROLL_DELTA])
                     .u32();
                 let delta = tile_value(e, container, delta_trait);
-                let pages = (visible / delta) as f32;
-                let rounded = e.call(ROUND_UP_TO_MULTIPLE, &args![pages, 1.0f32]).f32();
-                float_to_int(e, f64::from(rounded))
+                let pages = x87_store32(x87_div(visible, delta));
+                let rounded = e
+                    .call(
+                        ROUND_UP_TO_MULTIPLE,
+                        &args![x87_quiet_bits(pages), 1.0f32.to_bits()],
+                    )
+                    .f64();
+                float_to_int(e, rounded)
             }
         }
         _ => 0,
@@ -3730,12 +3799,7 @@ fn select(
 
 /// `DeselectAll`: runs `deselect` on the tile of every item; with
 /// `skip_filtered` set the items the filter dropped are left alone.
-fn deselect_all(
-    e: &mut Engine,
-    this: Ptr<ListBoxLayout>,
-    skip_filtered: u8,
-    deselect: ListBoxTileAction,
-) {
+fn deselect_all(e: &mut Engine, this: Ptr<ListBoxLayout>, skip_filtered: u8, deselect: u32) {
     let mut node = first_node(this);
     while node != 0 {
         if node_item(e, node) == 0 {
@@ -3747,7 +3811,7 @@ fn deselect_all(
         };
         if !skip {
             let tile = node_tile(e, node);
-            deselect(e, this, Ptr::new(tile));
+            e.call(deselect, &args![this, tile]);
         }
         node = node_next(e, node);
     }
@@ -3898,6 +3962,26 @@ fn set_total_list_height(e: &mut Engine, this: Ptr<ListBoxLayout>, unfiltered: L
     }
 }
 
+/// `ListBox<StartMenu::Option*>::IsEnabled` (`007d7580`), called by address.
+fn option_list_enabled(e: &mut Engine, this: Ptr<ListBoxLayout>) -> bool {
+    e.call(OPTION_LIST_IS_ENABLED, &args![this]).bool()
+}
+
+/// `ListBox<StartMenu::Option*>::UpdateHighlightBoxPos` (`007d9140`), called by address.
+fn option_list_update_highlight_box(e: &mut Engine, this: Ptr<ListBoxLayout>) {
+    e.call(OPTION_LIST_UPDATE_HIGHLIGHT_BOX_POS, &args![this]);
+}
+
+/// `ListBox<BGSSaveLoadFileEntry*>::IsEnabled` (`007d88a0`), called by address.
+fn file_entry_list_enabled(e: &mut Engine, this: Ptr<ListBoxLayout>) -> bool {
+    e.call(SAVE_LOAD_LIST_IS_ENABLED, &args![this]).bool()
+}
+
+/// `ListBox<BGSSaveLoadFileEntry*>::UpdateHighlightBoxPos` (`007d97a0`), called by address.
+fn file_entry_list_update_highlight_box(e: &mut Engine, this: Ptr<ListBoxLayout>) {
+    e.call(FILE_ENTRY_LIST_UPDATE_HIGHLIGHT_BOX_POS, &args![this]);
+}
+
 // Translated from 007d74f0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `ListBox<StartMenu::Option*>::SetEnabled` (Xbox PDB): sets the container
 /// tile's `_enabled` trait to `enabled` (zero-extended byte). The trait id is
@@ -3929,8 +4013,8 @@ pub fn list_box_option_highlight(e: &mut Engine, this: Ptr<ListBoxLayout>, tile:
         e,
         this,
         tile,
-        list_box_option_is_enabled,
-        list_box_option_update_highlight_box_pos,
+        option_list_enabled,
+        option_list_update_highlight_box,
     )
 }
 
@@ -3942,14 +4026,15 @@ pub fn list_box_option_get_highlight_target(
     this: Ptr<ListBoxLayout>,
     direction: u32,
 ) -> u32 {
-    highlight_target(e, this, direction, list_box_option_is_enabled)
+    highlight_target(e, this, direction, option_list_enabled)
 }
 
 // Translated from 007d7a80 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Selects the tile (`007d9000` with mode 0). Its twin `007d8d60` is named
 /// `ListBox<BGSSaveLoadFileEntry*>::SetSelection` in the Xbox PDB.
 pub fn fn_007d7a80(e: &mut Engine, this: Ptr<ListBoxLayout>, tile: Ptr) -> bool {
-    fn_007d9000(e, this, tile, 0)
+    e.call(0x007d_9000, &engine_core::args![this, tile, 0u32])
+        .bool()
 }
 
 // Translated from 007d7aa0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3966,7 +4051,7 @@ pub fn list_box_option_is_selected(e: &mut Engine, _unused_this: Ptr, tile: Ptr)
 /// the tile of every item; with `skip_filtered` nonzero the items the filter
 /// dropped are left alone.
 pub fn list_box_option_deselect_all(e: &mut Engine, this: Ptr<ListBoxLayout>, skip_filtered: u8) {
-    deselect_all(e, this, skip_filtered, fn_007d8fe0);
+    deselect_all(e, this, skip_filtered, 0x007d_8fe0);
 }
 
 // Translated from 007d7bd0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3996,7 +4081,7 @@ pub fn list_box_file_entry_construct(
 // Translation incomplete: 007d7d30 - the exception-unwinding frame is not translated.
 pub fn list_box_file_entry_destruct(e: &mut Engine, this: Ptr<ListBoxLayout>) {
     e.mem.set_u32(this.addr(), FILE_ENTRY_LIST_BOX_VTABLE);
-    list_box_file_entry_remove_all(e, this);
+    e.call(0x007d_81f0, &engine_core::args![this]);
     e.call(LIST_BOX_FN_7211C0, &args![this]);
     e.call(EMBEDDED_LIST_DESTRUCT, &args![this.byte_add(4)]);
 }
@@ -4114,7 +4199,7 @@ pub fn list_box_file_entry_remove_all(e: &mut Engine, this: Ptr<ListBoxLayout>) 
 /// (`007d9590`).
 pub fn list_box_file_entry_sort(e: &mut Engine, this: Ptr<ListBoxLayout>, argument: u32) {
     e.call(LIST_SORT, &args![this.byte_add(4), argument]);
-    list_box_file_entry_synchronize(e, this);
+    e.call(0x007d_9590, &engine_core::args![this]);
 }
 
 // Translated from 007d8450 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4186,10 +4271,10 @@ pub fn list_box_file_entry_filter(e: &mut Engine, this: Ptr<ListBoxLayout>, filt
         e.set(this, ListBoxLayout::pHighlightedItem, Ptr::new(tile));
     }
     if e.get(this, ListBoxLayout::pHighlightedItem).is_null() && remembered_index >= 0 {
-        let tile = fn_007d8ee0(e, this);
+        let tile = e.call(0x007d_8ee0, &engine_core::args![this]).u32();
         e.set(this, ListBoxLayout::pHighlightedItem, Ptr::new(tile));
     }
-    list_box_file_entry_update_highlight_box_pos(e, this);
+    file_entry_list_update_highlight_box(e, this);
 }
 
 // Translated from 007d86c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4250,8 +4335,8 @@ pub fn list_box_file_entry_highlight(e: &mut Engine, this: Ptr<ListBoxLayout>, t
         e,
         this,
         tile,
-        list_box_file_entry_is_enabled,
-        list_box_file_entry_update_highlight_box_pos,
+        file_entry_list_enabled,
+        file_entry_list_update_highlight_box,
     )
 }
 
@@ -4263,7 +4348,7 @@ pub fn list_box_file_entry_get_highlight_target(
     this: Ptr<ListBoxLayout>,
     direction: u32,
 ) -> u32 {
-    highlight_target(e, this, direction, list_box_file_entry_is_enabled)
+    highlight_target(e, this, direction, file_entry_list_enabled)
 }
 
 // Translated from 007d8d60 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4274,13 +4359,15 @@ pub fn list_box_file_entry_set_selection(
     this: Ptr<ListBoxLayout>,
     tile: Ptr,
 ) -> bool {
-    fn_007d9660(e, this, tile, 0)
+    e.call(0x007d_9660, &engine_core::args![this, tile, 0u32])
+        .bool()
 }
 
 // Translated from 007d8d80 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Deselects the tile (`007d9660` with mode 1).
 pub fn fn_007d8d80(e: &mut Engine, this: Ptr<ListBoxLayout>, tile: Ptr) -> bool {
-    fn_007d9660(e, this, tile, 1)
+    e.call(0x007d_9660, &engine_core::args![this, tile, 1u32])
+        .bool()
 }
 
 // Translated from 007d8da0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4292,7 +4379,7 @@ pub fn list_box_file_entry_deselect_all(
     this: Ptr<ListBoxLayout>,
     skip_filtered: u8,
 ) {
-    deselect_all(e, this, skip_filtered, fn_007d8d80);
+    deselect_all(e, this, skip_filtered, 0x007d_8d80);
 }
 
 // Translated from 007d8e20 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4307,7 +4394,10 @@ pub fn fn_007d8e20(e: &mut Engine, this: Ptr<BSSimpleArray>, free_buffer: u8) {
         return;
     }
     let size = e.get(this, BSSimpleArray::iSize);
-    fn_007d9e80(e, this.cast(), buffer, size);
+    e.call(
+        0x007d_9e80,
+        &engine_core::args![this.cast::<()>(), buffer, size],
+    );
     if free_buffer != 0 {
         e.call(ARRAY_BUFFER_RELEASE, &args![this]);
         e.set(this, BSSimpleArray::pBuffer, 0);
@@ -4321,7 +4411,7 @@ pub fn fn_007d8e20(e: &mut Engine, this: Ptr<BSSimpleArray>, free_buffer: u8) {
 /// the destructor body `007d6f80`): frees the object when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn fn_007d8e80(e: &mut Engine, this: Ptr<ListBoxLayout>, flags: u32) -> Ptr<ListBoxLayout> {
-    list_box_option_ptr_destruct(e, this);
+    e.call(0x007d_6f80, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -4337,7 +4427,7 @@ pub fn list_box_file_entry_scalar_deleting_destructor(
     this: Ptr<ListBoxLayout>,
     flags: u32,
 ) -> Ptr<ListBoxLayout> {
-    list_box_file_entry_destruct(e, this);
+    e.call(0x007d_7d30, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -4350,7 +4440,7 @@ pub fn list_box_file_entry_scalar_deleting_destructor(
 /// PDB name the map gives this address, `NumUnfiltered`, does not describe the
 /// body.)
 pub fn fn_007d8ee0(e: &mut Engine, this: Ptr<ListBoxLayout>) -> u32 {
-    let count = fn_007d8700(e, this);
+    let count = e.call(0x007d_8700, &engine_core::args![this]).i32();
     list_tile_at(e, this, count.wrapping_sub(1))
 }
 
@@ -4362,7 +4452,7 @@ pub fn list_box_option_synchronize(e: &mut Engine, this: Ptr<ListBoxLayout>) {
         this,
         (
             list_box_option_set_total_list_height,
-            list_box_option_update_highlight_box_pos,
+            option_list_update_highlight_box,
         ),
     );
 }
@@ -4370,7 +4460,8 @@ pub fn list_box_option_synchronize(e: &mut Engine, this: Ptr<ListBoxLayout>) {
 // Translated from 007d8fe0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Deselects the tile (`007d9000` with mode 1).
 pub fn fn_007d8fe0(e: &mut Engine, this: Ptr<ListBoxLayout>, tile: Ptr) -> bool {
-    fn_007d9000(e, this, tile, 1)
+    e.call(0x007d_9000, &engine_core::args![this, tile, 1u32])
+        .bool()
 }
 
 // Translated from 007d9000 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4383,7 +4474,7 @@ pub fn fn_007d9000(e: &mut Engine, this: Ptr<ListBoxLayout>, tile: Ptr, mode: u3
         this,
         tile,
         mode,
-        (list_box_option_is_enabled, OPTION_SELECT_TRAIT),
+        (option_list_enabled, OPTION_SELECT_TRAIT),
     )
 }
 
@@ -4403,7 +4494,7 @@ pub fn list_box_option_update_highlight_box_pos(e: &mut Engine, this: Ptr<ListBo
 /// `ListBox<StartMenu::Option*>::SetTotalListHeight` (Xbox PDB): see
 /// [`set_total_list_height`].
 pub fn list_box_option_set_total_list_height(e: &mut Engine, this: Ptr<ListBoxLayout>) {
-    set_total_list_height(e, this, list_box_option_num_unfiltered);
+    set_total_list_height(e, this, |e, this| e.call(0x007d_9ee0, &args![this]).i32());
 }
 
 // Translated from 007d9590 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4415,7 +4506,7 @@ pub fn list_box_file_entry_synchronize(e: &mut Engine, this: Ptr<ListBoxLayout>)
         this,
         (
             list_box_file_entry_set_total_list_height,
-            list_box_file_entry_update_highlight_box_pos,
+            file_entry_list_update_highlight_box,
         ),
     );
 }
@@ -4430,7 +4521,7 @@ pub fn fn_007d9660(e: &mut Engine, this: Ptr<ListBoxLayout>, tile: Ptr, mode: u3
         this,
         tile,
         mode,
-        (list_box_file_entry_is_enabled, FILE_ENTRY_SELECT_TRAIT),
+        (file_entry_list_enabled, FILE_ENTRY_SELECT_TRAIT),
     )
 }
 
@@ -4540,7 +4631,7 @@ pub fn fn_007d9ac0(e: &mut Engine, this: Ptr<ListBoxLayout>, node: u32, previous
 /// `ListBox<BGSSaveLoadFileEntry*>::SetTotalListHeight` (Xbox PDB): see
 /// [`set_total_list_height`].
 pub fn list_box_file_entry_set_total_list_height(e: &mut Engine, this: Ptr<ListBoxLayout>) {
-    set_total_list_height(e, this, fn_007d8700);
+    set_total_list_height(e, this, |e, this| e.call(0x007d_8700, &args![this]).i32());
 }
 
 // Translated from 007d9e80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4587,7 +4678,7 @@ pub fn bs_simple_array_option_ptr_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_007d9ff0(e, this);
+    e.call(0x007d_9ff0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -5129,11 +5220,24 @@ mod tests {
         }
     }
 
+    /// The list methods the start menu lists call by address: their translations run, so a
+    /// test of a caller sees the enabled check and the highlight box move as the game does.
+    const LIST_METHODS: &[u32] = &[
+        OPTION_LIST_IS_ENABLED,
+        OPTION_LIST_UPDATE_HIGHLIGHT_BOX_POS,
+        SAVE_LOAD_LIST_IS_ENABLED,
+        FILE_ENTRY_LIST_UPDATE_HIGHLIGHT_BOX_POS,
+    ];
+
     /// An engine with the data pages this file reads mapped, the game's
     /// constants set to distinct values, every callee replaced by a double
     /// that returns zero, working menu flag accessors, a truncating
     /// `_ftol2_sse`, and the call log on.
     fn engine() -> Engine {
+        engine_with(&[])
+    }
+
+    fn engine_with(real: &[u32]) -> Engine {
         let mut e = Engine::new();
         e.map(0x00fd_f000, 0x1000);
         e.map(0x0100_0000, 0x0006_0000);
@@ -5141,7 +5245,7 @@ mod tests {
         e.map(0x011c_3000, 0x1000);
         e.map(0x011c_b000, 0x1000);
         e.map(0x011d_0000, 0x0012_0000);
-        for &addr in CALLEES {
+        for &addr in CALLEES.iter().filter(|a| !real.contains(a)) {
             e.register(addr, |_, _| Ret::default());
         }
         e.register(MENU_GET_FLAG, |e, a| {
@@ -7936,7 +8040,7 @@ mod tests {
         highlight: fn(&mut Engine, Ptr<ListBoxLayout>, Ptr) -> bool,
         is_enabled_guard: u32,
     ) {
-        let mut e = engine();
+        let mut e = engine_with(LIST_METHODS);
         let (list, _) = list_with_container(&mut e);
         install_traits(&mut e, &[], &[tile(41)]);
         stub(&mut e, LIST_CONTAINS_TILE, 1);
@@ -7966,7 +8070,7 @@ mod tests {
     }
 
     fn check_highlight_target(target: fn(&mut Engine, Ptr<ListBoxLayout>, u32) -> u32) {
-        let mut e = engine();
+        let mut e = engine_with(LIST_METHODS);
         let (list, container, tiles) = four_item_list(&mut e);
         install_traits(&mut e, &[], &[tiles[2]]);
         // no highlight: +1 starts at the first tile
@@ -8017,7 +8121,7 @@ mod tests {
         select: fn(&mut Engine, Ptr<ListBoxLayout>, Ptr, u32) -> bool,
         which: StaticTrait,
     ) {
-        let mut e = engine();
+        let mut e = engine_with(LIST_METHODS);
         let (list, _) = list_with_container(&mut e);
         let (chosen, other) = (tile(40), tile(41));
         install_traits(&mut e, &[other], &[]);
@@ -8053,7 +8157,11 @@ mod tests {
     }
 
     fn check_deselect_all(deselect_all: fn(&mut Engine, Ptr<ListBoxLayout>, u8)) {
-        let mut e = engine();
+        let mut e = engine_with(&[
+            SAVE_LOAD_LIST_SELECT_HIGHLIGHT,
+            OPTION_LIST_IS_ENABLED,
+            SAVE_LOAD_LIST_IS_ENABLED,
+        ]);
         let (list, _) = list_with_container(&mut e);
         let tiles: Vec<u32> = (40..43).map(tile).collect();
         let placed = fill_list(&mut e, list, &tiles);
@@ -8300,7 +8408,7 @@ mod tests {
 
     #[test]
     fn selecting_in_the_options_list_is_mode_zero() {
-        let mut e = engine();
+        let mut e = engine_with(LIST_METHODS);
         let (list, _) = list_with_container(&mut e);
         install_traits(&mut e, &[], &[]);
         stub(&mut e, LIST_CONTAINS_TILE, 1);
@@ -8627,7 +8735,7 @@ mod tests {
 
     #[test]
     fn sorting_the_file_entry_list_synchronizes_its_tiles() {
-        let mut e = engine();
+        let mut e = engine_with(&[FILE_ENTRY_LIST_SYNCHRONIZE]);
         let (list, _) = list_with_container(&mut e);
         fill_list(&mut e, list, &[]);
         install_traits(&mut e, &[], &[]);
@@ -8780,7 +8888,7 @@ mod tests {
 
     #[test]
     fn file_entry_list_set_selection_is_mode_zero() {
-        let mut e = engine();
+        let mut e = engine_with(LIST_METHODS);
         let (list, _) = list_with_container(&mut e);
         install_traits(&mut e, &[tile(41)], &[]);
         stub(&mut e, LIST_CONTAINS_TILE, 1);
@@ -8802,7 +8910,7 @@ mod tests {
 
     #[test]
     fn deselecting_in_the_file_entry_list_is_mode_one() {
-        let mut e = engine();
+        let mut e = engine_with(LIST_METHODS);
         let (list, _) = list_with_container(&mut e);
         install_traits(&mut e, &[tile(41)], &[]);
         stub(&mut e, LIST_CONTAINS_TILE, 1);
@@ -8896,7 +9004,7 @@ mod tests {
 
     #[test]
     fn deselecting_in_the_options_list_is_mode_one() {
-        let mut e = engine();
+        let mut e = engine_with(LIST_METHODS);
         let (list, _) = list_with_container(&mut e);
         install_traits(&mut e, &[tile(41)], &[]);
         stub(&mut e, LIST_CONTAINS_TILE, 1);

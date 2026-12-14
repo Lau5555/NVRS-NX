@@ -172,7 +172,7 @@ pub fn tes_biped_model_form_add_to_biped(
     if e.call(MODEL_HAS_NAME, &args![base + 0xc4]).u32() == 0 {
         return;
     }
-    let name = tes_biped_model_form_constraint_template_name(e, this);
+    let name = e.inline_helper().call(0x0048_0ce0, &args![this]).u32();
     e.with_stack(4, |e, pointer| {
         e.call(0x0063_3c90, &args![pointer, 0u32]);
         let loader = e.global::<u32>(MODEL_LOADER);
@@ -249,7 +249,8 @@ pub fn tes_biped_model_form_get_world_tes_model(e: &mut Engine, form: u32, refer
     if owner != 0 && e.call(FORM_TYPE_BYTE, &args![owner]).u32() == 0x2a {
         sex = e.call(0x005f_0cc0, &args![owner]).u32();
     }
-    tes_biped_model_form_get_world_tes_model_ov2(e, Ptr::new(biped), sex)
+    e.call(0x0048_1110, &engine_core::args![Ptr::<()>::new(biped), sex])
+        .u32()
 }
 
 // Translated from 00481110 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -462,7 +463,9 @@ pub fn tes_biped_model_form_get_icon(e: &mut Engine, form: u32, reference: u32) 
         return e.vcall(biped + 0x4c, 0x14, &args![]).u32();
     }
     let sex = owner_sex(e, reference);
-    tes_biped_model_form_get_icon_ov2(e, Ptr::new(biped), sex)
+    e.inline_helper()
+        .call(0x0048_1190, &args![biped, sex])
+        .u32()
 }
 
 // Translated from 00480ef0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -514,7 +517,8 @@ pub fn tes_biped_model_form_get_biped_tes_model(e: &mut Engine, form: u32, refer
         return biped + 0xc;
     }
     let sex = owner_sex(e, reference);
-    tes_biped_model_form_get_biped_tes_model_ov2(e, Ptr::new(biped), sex)
+    e.call(0x0048_1150, &engine_core::args![Ptr::<()>::new(biped), sex])
+        .u32()
 }
 
 // Translated from 00481190 (decompiled, FalloutNV.exe 1.4.0.525)

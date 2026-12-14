@@ -18,8 +18,6 @@ const DATA_HANDLER: u32 = 0x011c_3f2c;
 const SAVE_LOAD_GAME: u32 = 0x011d_df38;
 /// The game's `operator new` (`00401000`, cdecl: size).
 const ALLOCATE: u32 = 0x0040_1000;
-/// The save buffer's append (`00865570`, `thiscall`: source, size, a byte flag).
-const APPEND: u32 = 0x0086_5570;
 
 /// The word map's vtable slots, by the functions `NiTMap<unsigned int, unsigned int>` holds there.
 const WORD_MAP_HASH: u32 = 0x006c_6a60;
@@ -250,7 +248,17 @@ fn append_index(e: &mut Engine, this: Ptr, id: u32) {
     e.with_stack(4, |e, index| {
         typed_call!(FAMILY, 0x0084_eaf0, index_new(e, index));
         typed_call!(FAMILY, 0x0085_3570, set_numeric_id(e, index, id));
-        e.call(APPEND, &args![this, index, 3u32, 0u8]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5570,
+            crate::save::load_game_sub_buffer::append_bytes(
+                e,
+                crate::word_as(this),
+                crate::word_as(index),
+                3u32,
+                crate::word_as(0u8)
+            )
+        );
     });
 }
 
@@ -271,4 +279,143 @@ pub fn save_form_id(e: &mut Engine, this: Ptr, form: Ptr, _unused: u32) {
         typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, form))
     };
     append_index(e, this, id);
+}
+
+/// `00438af0`: empties a hash map (`thiscall` on the map).
+const CLEAR_MAP: u32 = 0x0043_8af0;
+/// The global pointer to the object `00846de0` is called on.
+const LOAD_ORDER_TABLE: u32 = 0x011d_df38;
+
+// Typed from 00846c50
+pub fn clear_form_id_map(e: &mut Engine, this: Ptr) {
+    e.call(CLEAR_MAP, &args![this]);
+    e.call(CLEAR_MAP, &args![this.addr().wrapping_add(0x10)]);
+    e.mem.set_u32(this.addr().wrapping_add(0x20), 0);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0084_6c90,
+        crate::save::refs::get_or_add_index(e, crate::word_as(this), 0u32)
+    );
+}
+
+// Typed from 00846d80
+pub fn translate_form_id(e: &mut Engine, _this: Ptr, form_id: u32) -> u32 {
+    let top_byte = (form_id >> 24) as u8;
+    if top_byte == 0xff {
+        return form_id;
+    }
+    let table = e.global::<u32>(LOAD_ORDER_TABLE);
+    let mapped = typed_call!(
+        crate::save::FAMILY,
+        0x0084_6de0,
+        crate::save::misc_small::fn_00846de0(e, crate::word_as(table), crate::word_as(top_byte))
+    );
+    if mapped == 0xff {
+        0
+    } else {
+        (form_id & 0x00ff_ffff) | (u32::from(mapped) << 24)
+    }
+}
+
+// Typed from 00846e00
+pub fn form_id_map_save(e: &mut Engine, this: Ptr, file: Ptr) {
+    let count = e.mem.u32(this.addr().wrapping_add(0x20));
+    e.with_stack(4, |e, word| {
+        e.mem.set_u32(word.addr(), count.wrapping_sub(1));
+        typed_call!(
+            crate::save::FAMILY,
+            0x0084_5d00,
+            crate::save::defines::save_game_data_to_file_function(
+                e,
+                crate::word_as(file),
+                crate::word_as(word),
+                4u32
+            )
+        );
+        let mut index = 1u32;
+        while index < e.mem.u32(this.addr().wrapping_add(0x20)) {
+            let form_id = typed_call!(
+                crate::save::FAMILY,
+                0x0084_6d20,
+                crate::save::refs::resolve_index(e, crate::word_as(this), crate::word_as(index))
+            );
+            e.mem.set_u32(word.addr(), form_id);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0084_5d00,
+                crate::save::defines::save_game_data_to_file_function(
+                    e,
+                    crate::word_as(file),
+                    crate::word_as(word),
+                    4u32
+                )
+            );
+            index = index.wrapping_add(1);
+        }
+    });
+}
+
+// Typed from 00846e70
+pub fn form_id_map_load(e: &mut Engine, this: Ptr, file: Ptr) {
+    engine_core::typed_call!(crate::save::FAMILY, 0x0084_6c50, clear_form_id_map(e, this));
+    e.with_stack(4, |e, word| {
+        e.mem.set_u32(word.addr(), 0);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0084_5d20,
+            crate::save::defines::load_game_data_from_file_function(
+                e,
+                crate::word_as(file),
+                crate::word_as(word),
+                4u32
+            )
+        );
+        let count = e.mem.u32(word.addr());
+        let mut entry = 0u32;
+        while entry < count {
+            e.mem.set_u32(word.addr(), 0);
+            typed_call!(
+                crate::save::FAMILY,
+                0x0084_5d20,
+                crate::save::defines::load_game_data_from_file_function(
+                    e,
+                    crate::word_as(file),
+                    crate::word_as(word),
+                    4u32
+                )
+            );
+            let saved = e.mem.u32(word.addr());
+            let form_id = engine_core::typed_call!(
+                crate::save::FAMILY,
+                0x0084_6d80,
+                translate_form_id(e, this, saved)
+            );
+            let index = e.mem.u32(this.addr().wrapping_add(0x20));
+            if form_id != 0 {
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0084_4700,
+                    crate::save::refs::set_at(
+                        e,
+                        crate::word_as(this),
+                        crate::word_as(form_id),
+                        crate::word_as(index)
+                    )
+                );
+            }
+            typed_call!(
+                crate::save::FAMILY,
+                0x0084_4700,
+                crate::save::refs::set_at(
+                    e,
+                    crate::word_as(this.addr().wrapping_add(0x10)),
+                    crate::word_as(index),
+                    crate::word_as(form_id)
+                )
+            );
+            e.mem
+                .set_u32(this.addr().wrapping_add(0x20), index.wrapping_add(1));
+            entry = entry.wrapping_add(1);
+        }
+    });
 }

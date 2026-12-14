@@ -57,7 +57,6 @@ const KIND_ENCOUNTER_ZONE: u8 = 0x74;
 /// property (with its `float`), the saved animation and havok data.
 const MERCHANT_CONTAINER_INIT: u32 = 0x0043_4fc0;
 const LEV_CREA_MOD_INIT: u32 = 0x0043_5040;
-const NO_RUMORS_INIT: u32 = 0x0043_6090;
 const LEVELED_CREATURE_INIT: u32 = 0x0043_11f0;
 const SEEN_DATA_INIT: u32 = 0x0040_f590;
 const X_TARGET_INIT: u32 = 0x0043_5370;
@@ -69,13 +68,9 @@ const MULTIBOUND_INIT: u32 = 0x0043_5690;
 const OCCLUSION_PLANE_INIT: u32 = 0x0043_57a0;
 const FOLLOWER_INIT: u32 = 0x0043_0dd0;
 const FRIEND_HITS_INIT: u32 = 0x0043_5c40;
-const REFRACTION_PROPERTY_INIT: u32 = 0x0043_5f20;
 const SAVED_ANIMATION_INIT: u32 = 0x0043_5a60;
 const SAVED_HAVOK_DATA_INIT: u32 = 0x0043_5b50;
 
-/// The friend hits' `AddHit` and `GetHitCount` (`thiscall(extra)`).
-const FRIEND_HITS_ADD_HIT: u32 = 0x0043_5d40;
-const FRIEND_HITS_HIT_COUNT: u32 = 0x0043_5e20;
 /// `NiPointer<T>::operator=(T*)` (`thiscall(at, object)`).
 const NI_POINTER_ASSIGN: u32 = 0x0066_b0d0;
 /// `SaveGameWarning` (`cdecl(message)`), its two messages, and `ExtraSavedAnimation::DeleteBuffer`
@@ -83,7 +78,6 @@ const NI_POINTER_ASSIGN: u32 = 0x0066_b0d0;
 const SAVE_GAME_WARNING: u32 = 0x0084_5cc0;
 const MESSAGE_SAVED_ANIMATION_EXISTS: u32 = 0x0101_5220;
 const MESSAGE_SAVED_HAVOK_DATA_EXISTS: u32 = 0x0101_5278;
-const DELETE_SAVED_BUFFER: u32 = 0x0043_5c10;
 /// `BGSLoadGameSubBuffer::LoadAnimation` and `LoadHavokData` (`thiscall(buffer, destination)`).
 const LOAD_ANIMATION: u32 = 0x0086_4b00;
 const LOAD_HAVOK_DATA: u32 = 0x0086_4d80;
@@ -246,7 +240,14 @@ fn set_saved_buffer(
         }
         extra => {
             e.call(SAVE_GAME_WARNING, &args![warning]);
-            e.call(DELETE_SAVED_BUFFER, &args![extra]);
+            engine_core::typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_5c10,
+                crate::cell_refs::reference_lifecycle::extra_saved_animation_delete_buffer(
+                    e,
+                    crate::word_as(extra)
+                )
+            );
             extra
         }
     };
@@ -332,7 +333,7 @@ pub fn set_no_rumors(e: &mut Engine, this: u32, flag: u8) {
     match first_of_kind(e, this, KIND_NO_RUMORS) {
         0 => {
             let extra = new_object(e, 0x10, |e, block| {
-                e.call(NO_RUMORS_INIT, &args![block, u32::from(flag)]).u32()
+                typed_call!(crate::cell_refs::FAMILY, 0x0043_6090, crate::cell_refs::components::extradataobjects_construct_14(e, crate::word_as(block), crate::word_as(u32::from(flag))); words block, u32::from(flag)).addr()
             });
             list_add(e, this, extra);
         }
@@ -667,8 +668,16 @@ pub fn add_friend_hit(e: &mut Engine, this: u32) -> u32 {
         }
         extra => extra,
     };
-    e.call(FRIEND_HITS_ADD_HIT, &args![extra]);
-    e.call(FRIEND_HITS_HIT_COUNT, &args![extra]).u32()
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_5d40,
+        crate::cell_refs::reference_queries::extra_friend_hits_add_hit(e, crate::word_as(extra))
+    );
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_5e20,
+        crate::cell_refs::operations::extra_friend_hits_get_hit_count(e, crate::word_as(extra))
+    )
 }
 
 // Typed from 00422640
@@ -676,7 +685,11 @@ pub fn add_friend_hit(e: &mut Engine, this: u32) -> u32 {
 pub fn friend_hit_count(e: &mut Engine, this: u32) -> u32 {
     match first_of_kind(e, this, KIND_FRIEND_HITS) {
         0 => 0,
-        extra => e.call(FRIEND_HITS_HIT_COUNT, &args![extra]).u32(),
+        extra => typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_5e20,
+            crate::cell_refs::operations::extra_friend_hits_get_hit_count(e, crate::word_as(extra))
+        ),
     }
 }
 
@@ -728,8 +741,16 @@ pub fn set_refraction_property(e: &mut Engine, this: u32, enable: u8, value: f32
     }
     let extra = if extra == 0 {
         let made = new_object(e, 0x10, |e, block| {
-            e.call(REFRACTION_PROPERTY_INIT, &args![block, stored(value)])
-                .u32()
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_5f20,
+                crate::cell_refs::components::extradataobjects_construct_13(
+                    e,
+                    crate::word_as(block),
+                    crate::word_as(stored(value))
+                )
+            )
+            .addr()
         });
         list_add(e, this, made);
         made

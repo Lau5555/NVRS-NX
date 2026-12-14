@@ -1352,10 +1352,10 @@ pub fn fn_0045d970(e: &mut Engine, this: Ptr<TESDataHandler>) {
     if !barter_container.is_null() {
         e.call(INVENTORY_CHANGES_DELETE, &args![barter_container, 1u32]);
     }
-    fn_0045dfa0(e, this);
+    e.call(0x0045_dfa0, &engine_core::args![this]);
     let object_list = e.get(this, TESDataHandler::pObjectList);
     if !object_list.is_null() {
-        fn_0045df10(e, object_list, 1);
+        e.call(0x0045_df10, &engine_core::args![object_list, 1u32]);
     }
     let region_list = e.get(this, TESDataHandler::pRegionList);
     if !region_list.is_null() {
@@ -1365,12 +1365,18 @@ pub fn fn_0045d970(e: &mut Engine, this: Ptr<TESDataHandler>) {
     e.call(OPERATOR_DELETE, &args![region_data_manager]);
     let idle_manager: u32 = e.global(IDLE_MANAGER);
     if idle_manager != 0 {
-        fn_0045df40(e, Ptr::new(idle_manager), 1);
+        e.call(
+            0x0045_df40,
+            &engine_core::args![Ptr::<()>::new(idle_manager), 1u32],
+        );
     }
     e.set_global(IDLE_MANAGER, 0u32);
     let camera_path_manager: u32 = e.global(CAMERA_PATH_MANAGER);
     if camera_path_manager != 0 {
-        fn_0045df70(e, Ptr::new(camera_path_manager), 1);
+        e.call(
+            0x0045_df70,
+            &engine_core::args![Ptr::<()>::new(camera_path_manager), 1u32],
+        );
     }
     e.set_global(CAMERA_PATH_MANAGER, 0u32);
     let all_forms: u32 = e.global(ALL_FORMS_MAP);
@@ -1382,8 +1388,14 @@ pub fn fn_0045d970(e: &mut Engine, this: Ptr<TESDataHandler>) {
         BAD_FORM_LIST_DESTRUCT,
         &args![this.at(TESDataHandler::listBadForms)],
     );
-    fn_0045d950(e, this.at(TESDataHandler::arrayAddonNodes).cast());
-    fn_0045d930(e, this.at(TESDataHandler::arrayInteriorCells).cast());
+    e.call(
+        0x0045_d950,
+        &engine_core::args![this.at(TESDataHandler::arrayAddonNodes).cast::<()>()],
+    );
+    e.call(
+        0x0045_d930,
+        &engine_core::args![this.at(TESDataHandler::arrayInteriorCells).cast::<()>()],
+    );
     for offset in (FIRST_LIST..=LAST_LIST).rev().step_by(8) {
         e.call(LIST_DESTRUCT, &args![this.byte_add(offset)]);
     }
@@ -1426,7 +1438,7 @@ pub fn fn_0045df70(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Translated from 0045dfa0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Calls `00473270` (cdecl) with the address of `listFiles`.
 pub fn fn_0045dfa0(e: &mut Engine, this: Ptr<TESDataHandler>) {
-    let files = fn_0045dfc0(e, this);
+    let files: Ptr = e.call(0x0045_dfc0, &engine_core::args![this]).ptr();
     e.call(FILES_LIST_DESTROY, &args![files]);
 }
 
@@ -1491,7 +1503,7 @@ pub fn tes_data_handler_clear_data(e: &mut Engine, this: Ptr<TESDataHandler>) ->
     e.call(0x0086_3db0, &args![object]);
     let tes: u32 = e.global(TES_SINGLETON);
     e.call(0x0045_39a0, &args![tes, 0u32, 0u32]);
-    fn_00460170(e, Ptr::new(tes));
+    e.call(0x0046_0170, &engine_core::args![Ptr::<()>::new(tes)]);
     let tes_object = e.call(TES_GET_EMBEDDED_OBJECT, &args![tes]).u32();
     e.call(EMBEDDED_OBJECT_RESET, &args![tes_object]);
     e.call(GARBAGE_COLLECTOR_CLEAR_ALL, &args![0u32]);
@@ -1501,7 +1513,7 @@ pub fn tes_data_handler_clear_data(e: &mut Engine, this: Ptr<TESDataHandler>) ->
     e.call(0x004c_1c40, &args![]);
     e.call(0x0059_3210, &args![]);
     e.call(0x0058_d710, &args![]);
-    fn_00460190(e);
+    e.call(0x0046_0190, &[]);
     drain_list(e, this.at(TESDataHandler::listScripts));
     drain_list(e, this.at(TESDataHandler::listListForms));
     drain_list(e, this.at(TESDataHandler::listMenuIcons));
@@ -1553,11 +1565,11 @@ pub fn tes_data_handler_clear_data(e: &mut Engine, this: Ptr<TESDataHandler>) ->
     drain_list(e, this.at(TESDataHandler::listWorldSpaces));
     e.call(GARBAGE_COLLECTOR_CLEAR_ALL, &args![0u32]);
     drain_list(e, this.at(TESDataHandler::listSounds));
-    let list = fn_00460090(e, this);
+    let list = e.call(0x0046_0090, &engine_core::args![this]).ptr();
     drain_list(e, list);
-    let list = fn_004600b0(e, this);
+    let list = e.call(0x0046_00b0, &engine_core::args![this]).ptr();
     drain_list(e, list);
-    let list = fn_004600d0(e, this);
+    let list = e.call(0x0046_00d0, &engine_core::args![this]).ptr();
     drain_list(e, list);
     drain_list(e, this.at(TESDataHandler::listAcousticSpaces));
     drain_list(e, this.at(TESDataHandler::listLandTexts));
@@ -1637,17 +1649,17 @@ pub fn tes_data_handler_clear_data(e: &mut Engine, this: Ptr<TESDataHandler>) ->
 
     let active_file = e.get(this, TESDataHandler::pActiveFile);
     if !e.get(this, TESDataHandler::bSaveLoadGame) && !active_file.is_null() {
-        if fn_004600f0(e, this) == 0 {
+        if e.call(0x0046_00f0, &engine_core::args![this]).u8() == 0 {
             e.call(FILE_CLOSE_ACTIVE, &args![active_file, 0u32]);
         }
         let active_file = e.get(this, TESDataHandler::pActiveFile);
         if !active_file.is_null() {
-            fn_004601a0(e, active_file, 1);
+            e.call(0x0046_01a0, &engine_core::args![active_file, 1u32]);
         }
         e.set(this, TESDataHandler::pActiveFile, Ptr::NULL);
         e.set(this, TESDataHandler::iNextID, 0x800);
     }
-    fn_00460160(e);
+    e.call(0x0046_0160, &[]);
     for word in CLEARED_WORDS {
         e.set_global(word, 0u32);
     }
@@ -1682,7 +1694,7 @@ fn report_leaked_forms(e: &mut Engine, all_forms: u32) {
                 continue;
             }
             if e.call(FORM_GET_TYPE, &args![form]).u32() == 3 {
-                fn_00460110(e, Ptr::new(form));
+                e.call(0x0046_0110, &engine_core::args![Ptr::<()>::new(form)]);
                 e.vcall(form, FORM_VTABLE_SLOT_128, &args![0u32, 1u32]);
                 continue;
             }
@@ -1794,7 +1806,7 @@ pub fn fn_004601a0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// marks the form altered (virtual `0xc8`, argument 1) when the file is the
 /// active one. Returns the load's result.
 pub fn tes_data_handler_load_form(e: &mut Engine, form: Ptr, file: Ptr) -> u8 {
-    let had_master_flag = fn_00460250(e, form);
+    let had_master_flag = e.call(0x0046_0250, &engine_core::args![form]).bool();
     let loaded = e.vcall(form.addr(), FORM_VTABLE_LOAD, &args![file]).u8();
     if had_master_flag {
         e.call(FORM_SET_FLAG_BIT_0, &args![form, 1u32]);
@@ -1836,10 +1848,10 @@ pub fn tes_data_handler_save_form(
     let file = e.call(FORM_GET_FILE, &args![form, -1i32]).ptr::<()>();
     let in_active_file =
         file == active_file && !e.call(FILE_GET_MASTER, &args![active_file]).bool();
-    if !in_active_file && !fn_00460340(e, form) {
+    if !in_active_file && !e.call(0x0046_0340, &engine_core::args![form]).bool() {
         return 0;
     }
-    if fn_00460250(e, form) {
+    if e.call(0x0046_0250, &engine_core::args![form]).bool() {
         return e
             .vcall(form.addr(), FORM_VTABLE_SAVE_EDIT, &args![active_file])
             .u8();
@@ -1861,7 +1873,7 @@ pub fn fn_00460340(e: &mut Engine, this: Ptr) -> bool {
 /// Calls `TESFile::CloseTES` on every file in `listFiles`, stopping at the
 /// first node whose item is null.
 pub fn fn_00460360(e: &mut Engine, this: Ptr<TESDataHandler>) {
-    let mut node = fn_0045dfc0(e, this).addr();
+    let mut node = e.call(0x0045_dfc0, &engine_core::args![this]).u32();
     while node != 0 {
         let head_item = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         if e.mem.u32(head_item) == 0 {
@@ -1891,7 +1903,13 @@ fn list_add(e: &mut Engine, list: Ptr, form: Ptr) {
 /// accessors of other units are called by address.
 fn list_for_form_type(e: &mut Engine, this: Ptr<TESDataHandler>, form_type: u32) -> Option<Ptr> {
     let accessor = match form_type {
-        0x05 => return Some(fn_00461210(e, this).cast()),
+        0x05 => {
+            return Some(
+                e.call(0x0046_1210, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x06 => 0x0046_1190,
         0x07 => 0x0061_30e0,
         0x08 => 0x0087_1a30,
@@ -1900,13 +1918,31 @@ fn list_for_form_type(e: &mut Engine, this: Ptr<TESDataHandler>, form_type: u32)
         0x0b => 0x0043_c490,
         0x0c => 0x004e_a950,
         0x0d => 0x0045_c650,
-        0x0e => return Some(fn_00461170(e, this).cast()),
+        0x0e => {
+            return Some(
+                e.call(0x0046_1170, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x11 => 0x0063_77e0,
         0x12 => 0x0046_10f0,
         0x13 => 0x0041_d8a0,
         0x14 => 0x0087_eaa0,
-        0x31 => return Some(fn_004611f0(e, this).cast()),
-        0x33 => return Some(fn_00461010(e, this).cast()),
+        0x31 => {
+            return Some(
+                e.call(0x0046_11f0, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
+        0x33 => {
+            return Some(
+                e.call(0x0046_1010, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x35 => 0x0043_6aa0,
         0x36 => 0x0050_0940,
         0x37 => {
@@ -1917,41 +1953,113 @@ fn list_for_form_type(e: &mut Engine, this: Ptr<TESDataHandler>, form_type: u32)
         0x41 => return Some(fn_00460140(e, this).cast()),
         0x47 => 0x0045_5600,
         0x49 => 0x0041_3f40,
-        0x4a => return Some(fn_004610b0(e, this).cast()),
+        0x4a => {
+            return Some(
+                e.call(0x0046_10b0, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x4b => 0x0046_1070,
-        0x4d => return Some(fn_00461090(e, this).cast()),
+        0x4d => {
+            return Some(
+                e.call(0x0046_1090, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x4e => 0x0045_a730,
         0x4f => 0x0087_4670,
         0x51 => 0x0046_0ff0,
-        0x52 => return Some(fn_00460fd0(e, this).cast()),
+        0x52 => {
+            return Some(
+                e.call(0x0046_0fd0, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x53 => 0x0089_1170,
         0x54 => 0x0046_10d0,
-        0x55 => return Some(fn_00461230(e, this).cast()),
+        0x55 => {
+            return Some(
+                e.call(0x0046_1230, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x56 => 0x0046_0fb0,
         0x57 => 0x0045_a330,
-        0x5a => return Some(fn_00461030(e, this).cast()),
+        0x5a => {
+            return Some(
+                e.call(0x0046_1030, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x5b => 0x0046_1110,
-        0x5d => return Some(fn_004611b0(e, this).cast()),
-        0x5e => return Some(fn_004611d0(e, this).cast()),
+        0x5d => {
+            return Some(
+                e.call(0x0046_11b0, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
+        0x5e => {
+            return Some(
+                e.call(0x0046_11d0, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x5f => 0x004a_0d10,
         0x61 => 0x0046_1130,
-        0x62 => return Some(fn_00461250(e, this).cast()),
+        0x62 => {
+            return Some(
+                e.call(0x0046_1250, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x63 => 0x009d_9f40,
         0x65 => 0x0046_1270,
-        0x66 => return Some(fn_00460090(e, this).cast()),
+        0x66 => {
+            return Some(
+                e.call(0x0046_0090, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x68 => 0x009c_1a50,
         0x6a => 0x0040_77e0,
         0x6b => 0x0050_3650,
         0x6d => 0x0098_4250,
         0x6e => 0x0046_1290,
-        0x6f => return Some(fn_004600b0(e, this).cast()),
-        0x70 => return Some(fn_004600d0(e, this).cast()),
+        0x6f => {
+            return Some(
+                e.call(0x0046_00b0, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
+        0x70 => {
+            return Some(
+                e.call(0x0046_00d0, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         0x71 => 0x0046_1150,
         0x72 => 0x0098_4230,
         0x75 => 0x0051_4f30,
         0x76 => 0x0050_6390,
         0x77 => 0x0062_d2f0,
-        0x78 => return Some(fn_00461050(e, this).cast()),
+        0x78 => {
+            return Some(
+                e.call(0x0046_1050, &engine_core::args![this])
+                    .ptr::<()>()
+                    .cast(),
+            )
+        }
         _ => return None,
     };
     Some(e.call(accessor, &args![this]).ptr())
@@ -2327,7 +2435,10 @@ pub fn fn_004614e0(e: &mut Engine, this: Ptr<TESDataHandler>) {
                 ],
             )
             .u32();
-        if npc != 0 && fn_00461560(e, Ptr::new(npc + 0x30)) {
+        if npc != 0
+            && e.call(0x0046_1560, &engine_core::args![Ptr::<()>::new(npc + 0x30)])
+                .bool()
+        {
             e.call(NPC_INIT_VALUES, &args![npc, 0u32]);
         }
         object = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, object));
@@ -2338,7 +2449,8 @@ pub fn fn_004614e0(e: &mut Engine, this: Ptr<TESDataHandler>) {
 /// Whether bit `0x80` of the word at `this + 4` is set (`00461580` with
 /// `0x80`).
 pub fn fn_00461560(e: &mut Engine, this: Ptr) -> bool {
-    fn_00461580(e, this, 0x80)
+    e.call(0x0046_1580, &engine_core::args![this, 0x80u32])
+        .bool()
 }
 
 // Translated from 00461580 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2688,7 +2800,11 @@ pub fn tes_data_handler_get_cell_from_world_coord(
 ) -> Ptr {
     let cell_x = e.call(FLOAT_TO_INT, &args![x]).i32() >> 12;
     let cell_y = e.call(FLOAT_TO_INT, &args![y]).i32() >> 12;
-    fn_00461c20(e, this, cell_x, cell_y, world, create)
+    e.call(
+        0x0046_1c20,
+        &engine_core::args![this, cell_x, cell_y, world, create],
+    )
+    .ptr()
 }
 
 // Translated from 00461c20 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2726,7 +2842,11 @@ pub fn fn_00461c20(
         return Ptr::new(cell);
     }
     if !e.call(HANDLER_IS_SAVE_LOAD, &args![this]).bool() && create != 0 {
-        tes_data_handler_new_cell(e, this, EMPTY_STRING, x, y, world)
+        e.call(
+            0x0046_1330,
+            &engine_core::args![this, EMPTY_STRING, x, y, world],
+        )
+        .ptr()
     } else {
         Ptr::NULL
     }
@@ -2833,13 +2953,13 @@ fn scan_file_for_cell(
     out_y: Ptr,
     world: &mut u32,
 ) -> bool {
-    let file_ptr = Ptr::new(file);
+    let file_ptr: Ptr = Ptr::new(file);
     let group_type: u32 = e.global(GROUP_TYPE_WORD);
     let world_type: u32 = e.global(WORLD_TYPE_WORD);
     let cell_type: u32 = e.global(CELL_TYPE_WORD);
 
     // Move over the groups to the one of the world records.
-    let mut form = fn_00462270(e, file_ptr).addr();
+    let mut form = e.call(0x0046_2270, &engine_core::args![file_ptr]).u32();
     let mut found_group = false;
     while form != 0 && !found_group {
         let advanced;
@@ -2854,7 +2974,7 @@ fn scan_file_for_cell(
             advanced = e.call(FILE_NEXT_FORM, &args![file, 1u32]).bool();
         }
         form = if advanced {
-            fn_00462270(e, file_ptr).addr()
+            e.call(0x0046_2270, &engine_core::args![file_ptr]).u32()
         } else {
             0
         };
@@ -2863,7 +2983,7 @@ fn scan_file_for_cell(
         return false;
     }
 
-    form = fn_00462270(e, file_ptr).addr();
+    form = e.call(0x0046_2270, &engine_core::args![file_ptr]).u32();
     let mut found = false;
     while form != 0 && !found {
         let mut advanced = false;
@@ -2898,7 +3018,7 @@ fn scan_file_for_cell(
                                 e.call(MEMSET, &args![coordinates, 0u32, 12u32]);
                                 e.call(FILE_GET_CHUNK_DATA, &args![file, coordinates, 12u32]);
                                 if e.call(FILE_MUST_ENDIAN_CONVERT, &args![file]).bool() {
-                                    fn_00462230(e, coordinates);
+                                    e.call(0x0046_2230, &engine_core::args![coordinates]);
                                 }
                                 let x = e.mem.u32(coordinates.addr());
                                 let y = e.mem.u32(coordinates.addr() + 4);
@@ -2938,7 +3058,7 @@ fn scan_file_for_cell(
             }
         }
         form = if advanced {
-            fn_00462270(e, file_ptr).addr()
+            e.call(0x0046_2270, &engine_core::args![file_ptr]).u32()
         } else {
             0
         };
@@ -2957,7 +3077,7 @@ pub fn fn_00462230(e: &mut Engine, this: Ptr) {
 /// The address `this + 0x240` of a `TESFile`: its `m_currentform` (Xbox
 /// PDB).
 pub fn fn_00462270(_e: &mut Engine, this: Ptr) -> Ptr {
-    Ptr::new(this.addr() + 0x240)
+    Ptr::new(this.addr().wrapping_add(0x240))
 }
 
 // Translated from 00462290 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2982,7 +3102,10 @@ pub fn tes_data_handler_unload_cell(e: &mut Engine, _this: Ptr<TESDataHandler>, 
     let mut remembered = 0u8;
     let object: u32 = e.global(OBJECT_011DDF38);
     if e.call(OBJECT_011DDF38_TEST, &args![object]).bool() {
-        remembered = fn_004623f0(e, Ptr::new(object), 0);
+        remembered = e
+            .inline_helper()
+            .call(0x0046_23f0, &args![object, 0u8])
+            .u8();
     }
     e.call(CELL_DETACH, &args![cell, 1u32]);
     e.call(OBJECT_011E0E80_STEP, &args![OBJECT_011E0E80, cell]);
@@ -3010,7 +3133,8 @@ pub fn tes_data_handler_unload_cell(e: &mut Engine, _this: Ptr<TESDataHandler>, 
     }
     let object: u32 = e.global(OBJECT_011DDF38);
     if e.call(OBJECT_011DDF38_TEST, &args![object]).bool() {
-        fn_004623f0(e, Ptr::new(object), remembered);
+        e.inline_helper()
+            .call(0x0046_23f0, &args![object, remembered]);
     }
     e.call(SET_FLAG_01202DF0, &args![0u32]);
 }
@@ -3096,7 +3220,7 @@ fn scan_data_directory(e: &mut Engine, this: Ptr<TESDataHandler>, directory: Ptr
     e.call(STRING_COPY_S, &args![search_directory, 0x104u32, directory]);
 
     // 1. Reopen the files already listed; drop the ones that fail.
-    let mut node = fn_0045dfc0(e, this).addr();
+    let mut node = e.call(0x0045_dfc0, &engine_core::args![this]).u32();
     while node != 0 {
         let file = list_item(e, node);
         if file != 0 {
@@ -3141,12 +3265,14 @@ fn scan_data_directory(e: &mut Engine, this: Ptr<TESDataHandler>, directory: Ptr
     }
 
     // 3. Drop the listed files that are not on disk any more.
-    let mut node = fn_0045dfc0(e, this).addr();
+    let mut node = e.call(0x0045_dfc0, &engine_core::args![this]).u32();
     let mut last = 0;
     while node != 0 && list_item(e, node) != 0 {
         let file = list_item(e, node);
         e.mem.set_u32(file_slot, file);
-        let path = fn_00462e80(e, Ptr::new(file));
+        let path: Ptr = e
+            .call(0x0046_2e80, &engine_core::args![Ptr::<()>::new(file)])
+            .ptr();
         e.call(LSTRCPY_A, &args![find_path, path]);
         let name = e.call(FILE_NAME, &args![file]).u32();
         e.call(LSTRCAT_A, &args![find_path, name]);
@@ -3161,7 +3287,7 @@ fn scan_data_directory(e: &mut Engine, this: Ptr<TESDataHandler>, directory: Ptr
                 node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, last));
             }
             if file != 0 {
-                fn_004601a0(e, Ptr::new(file), 1);
+                e.call(0x0046_01a0, &engine_core::args![Ptr::<()>::new(file), 1u32]);
             }
         } else {
             last = node;
@@ -3185,12 +3311,12 @@ fn scan_data_directory(e: &mut Engine, this: Ptr<TESDataHandler>, directory: Ptr
     // 5. Masters first: move each master of a master file up, then build the
     // index tables and close every file.
     let other_slot = frame + SCAN_OTHER_SLOT;
-    let mut node = fn_0045dfc0(e, this).addr();
+    let mut node = e.call(0x0045_dfc0, &engine_core::args![this]).u32();
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
         let mut moved = false;
         let file = list_item(e, node);
         if e.call(FILE_GET_MASTER, &args![file]).bool() {
-            let files = fn_0045dfc0(e, this);
+            let files: Ptr = e.call(0x0045_dfc0, &engine_core::args![this]).ptr();
             e.call(FILE_GEN_INDEX_TABLE, &args![file, files, 0u32]);
             let mut index = 0;
             while index < e.call(FILE_INDEX_COUNT, &args![file]).u32() {
@@ -3208,14 +3334,14 @@ fn scan_data_directory(e: &mut Engine, this: Ptr<TESDataHandler>, directory: Ptr
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
         }
     }
-    let mut node = fn_0045dfc0(e, this).addr();
+    let mut node = e.call(0x0045_dfc0, &engine_core::args![this]).u32();
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
         let file = list_item(e, node);
-        let files = fn_0045dfc0(e, this);
+        let files: Ptr = e.call(0x0045_dfc0, &engine_core::args![this]).ptr();
         e.call(FILE_GEN_INDEX_TABLE, &args![file, files, 0u32]);
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
-    fn_00460360(e, this);
+    e.inline_helper().call(0x0046_0360, &args![this]);
 }
 
 /// Part 2 of `004624b0` for one file found by `FindFirstFileA` /
@@ -3240,17 +3366,19 @@ fn add_plugin_file(e: &mut Engine, this: Ptr<TESDataHandler>, directory: Ptr, fr
     };
     e.mem.set_u32(file_slot, file);
     e.call(FILE_CLOSE, &args![file]);
-    fn_00462d40(
-        e,
-        Ptr::new(file_name),
-        Ptr::NULL,
-        0,
-        Ptr::NULL,
-        0,
-        Ptr::new(base_name),
-        0x104,
-        Ptr::new(frame + SCAN_EXTENSION),
-        0x10,
+    e.call(
+        0x0046_2d40,
+        &engine_core::args![
+            Ptr::<()>::new(file_name),
+            Ptr::<()>::NULL,
+            0u32,
+            Ptr::<()>::NULL,
+            0u32,
+            Ptr::<()>::new(base_name),
+            0x104u32,
+            Ptr::<()>::new(frame + SCAN_EXTENSION),
+            0x10u32
+        ],
     );
     e.call(
         FORMAT_S,
@@ -3262,21 +3390,27 @@ fn add_plugin_file(e: &mut Engine, this: Ptr<TESDataHandler>, directory: Ptr, fr
     );
     if e.call(BSFILE_EXIST, &args![stream]).bool() && e.call(BSFILE_FLAG_2C, &args![stream]).bool()
     {
-        let length = fn_00462d80(e, Ptr::new(stream), Ptr::new(summary), 0x100);
+        let length = e
+            .inline_helper()
+            .call(0x0046_2d80, &engine_core::args![stream, summary, 0x100u32])
+            .u32();
         e.mem.set_u8(summary + length, 0);
-        fn_00462ec0(e, Ptr::new(file), Ptr::new(summary));
+        e.call(
+            0x0046_2ec0,
+            &engine_core::args![Ptr::<()>::new(file), Ptr::<()>::new(summary)],
+        );
         e.call(FILE_SET_FLAG_BIT_2, &args![file, 1u32]);
-        fn_00462e60(e, Ptr::new(file), 1);
+        e.call(0x0046_2e60, &engine_core::args![Ptr::<()>::new(file), 1u8]);
     }
     let package = e.call(IS_DLC_PACKAGE_NAME, &args![this, base_name]).u32();
     if package != 0 {
         let mask = 1u32.wrapping_shl(package.wrapping_sub(1));
-        fn_00462e10(e, this, mask as u8, true);
+        e.call(0x0046_2e10, &engine_core::args![this, mask as u8, true]);
     }
 
     // Put the file in the list: before the first listed file it is not
     // "after" (see `004624b0`), else at the end.
-    let mut node = fn_0045dfc0(e, this).addr();
+    let mut node = e.call(0x0045_dfc0, &engine_core::args![this]).u32();
     let mut previous = 0;
     let mut inserted = false;
     while node != 0 && list_item(e, node) != 0 {
@@ -3291,7 +3425,9 @@ fn add_plugin_file(e: &mut Engine, this: Ptr<TESDataHandler>, directory: Ptr, fr
             !e.call(FILE_GET_MASTER, &args![file]).bool()
         };
         if compare {
-            let other_info = fn_00462ea0(e, Ptr::new(other)).addr();
+            let other_info = e
+                .call(0x0046_2ea0, &engine_core::args![Ptr::<()>::new(other)])
+                .u32();
             let order = e
                 .call(
                     COMPARE_FILE_TIME,
@@ -3318,7 +3454,7 @@ fn add_plugin_file(e: &mut Engine, this: Ptr<TESDataHandler>, directory: Ptr, fr
         if previous != 0 {
             e.call(LIST_APPEND, &args![previous, file_slot]);
         } else {
-            let files = fn_0045dfc0(e, this);
+            let files: Ptr = e.call(0x0045_dfc0, &engine_core::args![this]).ptr();
             e.call(LIST_APPEND, &args![files, file_slot]);
         }
     }
@@ -3366,7 +3502,9 @@ pub fn fn_00462d40(
 pub fn fn_00462d80(e: &mut Engine, this: Ptr, buffer: Ptr, size: u32) -> u32 {
     e.with_stack(4, |e, component| {
         e.mem.set_u32(component.addr(), 1);
-        fn_00462dc0(e, this, buffer, size, component, 1)
+        e.inline_helper()
+            .call(0x0046_2dc0, &args![this, buffer, size, component, 1u32])
+            .u32()
     })
 }
 
@@ -3414,14 +3552,14 @@ pub fn fn_00462e60(e: &mut Engine, this: Ptr, value: u8) {
 // Translated from 00462e80 (decompiled, FalloutNV.exe 1.4.0.525)
 /// The address `this + 0x124` of a `TESFile`: its `m_Path` (Xbox PDB).
 pub fn fn_00462e80(_e: &mut Engine, this: Ptr) -> Ptr {
-    Ptr::new(this.addr() + 0x124)
+    Ptr::new(this.addr().wrapping_add(0x124))
 }
 
 // Translated from 00462ea0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// The address `this + 0x29c` of a `TESFile`: its `m_FileInfo`, a
 /// `WIN32_FIND_DATAA` (Xbox PDB).
 pub fn fn_00462ea0(_e: &mut Engine, this: Ptr) -> Ptr {
-    Ptr::new(this.addr() + 0x29c)
+    Ptr::new(this.addr().wrapping_add(0x29c))
 }
 
 // Translated from 00462ec0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3440,7 +3578,7 @@ pub fn fn_00462ec0(e: &mut Engine, this: Ptr, text: Ptr) -> Ptr {
 /// stopping at the first empty node, and calls `TESFile::GetThreadSafeFile`
 /// (`004739b0`) on every file whose bit 2 of `m_Flags` is set (`00471cd0`).
 pub fn tes_data_handler_create_thread_safe_files(e: &mut Engine, this: Ptr<TESDataHandler>) {
-    let mut node = fn_0045dfc0(e, this).addr();
+    let mut node = e.call(0x0045_dfc0, &engine_core::args![this]).u32();
     while node != 0 {
         if typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
             break;
@@ -3459,7 +3597,7 @@ pub fn tes_data_handler_create_thread_safe_files(e: &mut Engine, this: Ptr<TESDa
 /// Null when `name` is null; the walk stops at the first node with a null
 /// item.
 pub fn tes_data_handler_get_list_file(e: &mut Engine, this: Ptr<TESDataHandler>, name: Ptr) -> Ptr {
-    let mut node = fn_0045dfc0(e, this).addr();
+    let mut node = e.call(0x0045_dfc0, &engine_core::args![this]).u32();
     if name.is_null() {
         return Ptr::NULL;
     }
@@ -3552,7 +3690,7 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
     let tes = e.global::<u32>(TES_SINGLETON);
     e.call(TES_STEP_4539A0, &args![tes, 0u32, 0u32]);
     if flag == 0 {
-        fn_00460170(e, Ptr::new(tes));
+        e.call(0x0046_0170, &engine_core::args![Ptr::<()>::new(tes)]);
     }
     let tes = e.global::<u32>(TES_SINGLETON);
     e.call(TES_STEP_8D7DC0, &args![tes, 0u32]);
@@ -3561,18 +3699,18 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
     e.set_global(BAD_FORMS_FLAG, 0u8);
 
     // 1. Header and index table of every selected file.
-    let mut node = fn_0045dfc0(e, this).addr();
+    let mut node = e.call(0x0045_dfc0, &engine_core::args![this]).u32();
     if e.get(this, TESDataHandler::bSaveLoadGame) {
         let active = e.get(this, TESDataHandler::pActiveFile).addr();
         e.call(FILE_OPEN_HEADER, &args![active]);
-        let files = fn_0045dfc0(e, this);
+        let files: Ptr = e.call(0x0045_dfc0, &engine_core::args![this]).ptr();
         e.call(FILE_GEN_INDEX_TABLE, &args![active, files, 1u32]);
     }
     while node != 0 && list_item(e, node) != 0 {
         let file = list_item(e, node);
         if e.call(FILE_IS_SELECTED, &args![file]).bool() {
             e.call(FILE_OPEN_HEADER, &args![file]);
-            let files = fn_0045dfc0(e, this);
+            let files: Ptr = e.call(0x0045_dfc0, &engine_core::args![this]).ptr();
             e.call(FILE_GEN_INDEX_TABLE, &args![file, files, 1u32]);
             if !e.call(FILE_VERSION_TOO_HIGH, &args![file]).bool() {
                 let count = e.call(FILE_INDEX_COUNT, &args![file]).u32();
@@ -3608,7 +3746,7 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
     // 2. The files to compile.
     let mut warned = false;
     e.call(DISABLE_WARNING_COUNT, &args![1u32]);
-    let mut node = fn_0045dfc0(e, this).addr();
+    let mut node = e.call(0x0045_dfc0, &engine_core::args![this]).u32();
     let mut previous = 0u32;
     while node != 0 && list_item(e, node) != 0 {
         let file = list_item(e, node);
@@ -3622,7 +3760,7 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
             {
                 warned = true;
                 let name = e.call(FILE_NAME, &args![file]).u32();
-                let name = fn_00464f30(e, name);
+                let name = e.call(0x0046_4f30, &engine_core::args![name]).u32();
                 let message = e.call(TEXT_OF, &args![MASTER_WARNING_TEXT]).u32();
                 e.call(LOG_MESSAGE, &args![message, name]);
             }
@@ -3638,7 +3776,7 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
         } else {
             if file != 0 {
-                fn_004601a0(e, Ptr::new(file), 1);
+                e.call(0x0046_01a0, &engine_core::args![Ptr::<()>::new(file), 1u32]);
             }
             if previous == 0 {
                 e.call(LIST_REMOVE_HEAD, &args![node]);
@@ -3668,7 +3806,9 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
         if !e.call(FILE_OPEN, &args![file, 0u32, 0u32]).bool() {
             e.call(HANDLER_REPORT_ERROR, &args![this, 4u32]);
         } else {
-            let forms = fn_00464dd0(e, Ptr::new(file));
+            let forms = e
+                .call(0x0046_4dd0, &engine_core::args![Ptr::<()>::new(file)])
+                .u32();
             let total = e.global::<u32>(LOAD_FORM_TOTAL);
             e.set_global(LOAD_FORM_TOTAL, forms.wrapping_add(total));
         }
@@ -3678,7 +3818,9 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
     while index < e.get(this, TESDataHandler::iNumCompile) {
         let scope = scope_enter(e, 0x13, 0x1532);
         let file = compiled_file(e, this, index);
-        let masters = fn_00464df0(e, Ptr::new(file));
+        let masters: Ptr = e
+            .call(0x0046_4df0, &engine_core::args![Ptr::<()>::new(file)])
+            .ptr();
         if !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, masters)) {
             open_file_archives(e, file);
         }
@@ -3687,27 +3829,31 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
     }
 
     // 4. Load the records of every file.
-    fn_00464d30(e, this, 1);
+    e.call(0x0046_4d30, &engine_core::args![this, 1u8]);
     if flag == 0 {
         e.call(GENERATE_DEFAULT_OBJECTS, &args![this]);
     }
     e.set_global(LOAD_FORM_DONE, 0u32);
-    tes_data_handler_set_master_file_large_buffer(e, this, 0xffff_fffd);
+    e.inline_helper()
+        .call(0x0046_50a0, &args![this, 0xffff_fffdu32]);
     let mut index = 0u32;
     while index < e.get(this, TESDataHandler::iNumCompile) {
         let file = compiled_file(e, this, index);
         let first = index == 0;
         let wanted = flag == 0
             || (e.call(FILE_STEP_44EDB0, &args![file]).u32() != 0
-                && fn_00464db0(e, Ptr::new(file)) != 0);
+                && e.call(0x0046_4db0, &engine_core::args![Ptr::<()>::new(file)])
+                    .u8()
+                    != 0);
         if wanted && !fn_00467780(e, this, Ptr::new(file), first as u8) {
             e.call(HANDLER_REPORT_ERROR, &args![this, 3u32]);
         }
         index += 1;
     }
     let singleton = e.global::<u32>(DATA_HANDLER_SINGLETON);
-    tes_data_handler_set_master_file_large_buffer(e, Ptr::new(singleton), 0xffff_ffff);
-    fn_00464d30(e, this, 0);
+    e.inline_helper()
+        .call(0x0046_50a0, &args![singleton, 0xffff_ffffu32]);
+    e.call(0x0046_4d30, &engine_core::args![this, 0u8]);
 
     // 5. Virtual 0x88 on the loaded forms.
     for getter in POST_LOAD_LISTS_1 {
@@ -3719,7 +3865,9 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
     call_slot_88(e, list, NullItem::Stop);
     e.call(STEP_61BA10, &args![0u32]);
     let player = e.global::<u32>(PLAYER_SINGLETON);
-    let player_part = fn_00464e30(e, Ptr::new(player));
+    let player_part: Ptr = e
+        .call(0x0046_4e30, &engine_core::args![Ptr::<()>::new(player)])
+        .ptr();
     e.call(STEP_61A5A0, &args![1u32, player_part]);
     let object_list = e.get(this, TESDataHandler::pObjectList).addr();
     let mut object = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, object_list));
@@ -3777,10 +3925,10 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
     call_slot_88(e, list, NullItem::Stop);
     let manager = e.call(DEFAULT_OBJECT_MANAGER_INSTANCE, &args![]).u32();
     e.vcall(manager, VTABLE_SLOT_88, &args![]);
-    let shader_setters: [(u32, ShaderSetter); 3] = [
-        (0x1f, fn_00464d50),
-        (0x20, fn_00464d70),
-        (0x21, fn_00464d90),
+    let shader_setters: [(u32, u32); 3] = [
+        (0x1f, 0x0046_4d50),
+        (0x20, 0x0046_4d70),
+        (0x21, 0x0046_4d90),
     ];
     for (default_object, setter) in shader_setters {
         e.call(DEFAULT_OBJECT_MANAGER_INSTANCE, &args![]);
@@ -3789,7 +3937,7 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
             .ptr::<()>();
         if !object.is_null() {
             let singleton = e.global::<u32>(DATA_HANDLER_SINGLETON);
-            setter(e, Ptr::new(singleton), object);
+            e.call(setter, &args![singleton, object]);
         }
     }
     let list = list_of(e, this, 0x009d_9f40);
@@ -3809,7 +3957,9 @@ pub fn fn_00463070(e: &mut Engine, this: Ptr<TESDataHandler>, flag: u8) -> bool 
     e.call(HANDLER_STEP_46FB50, &args![this]);
     e.set_global(LOADING_CELL, 0u32);
     let player = e.global::<u32>(PLAYER_SINGLETON);
-    let player_part = fn_00464e10(e, Ptr::new(player));
+    let player_part: Ptr = e
+        .call(0x0046_4e10, &engine_core::args![Ptr::<()>::new(player)])
+        .ptr();
     e.call(PLAYER_STEP_8D50E0, &args![player_part]);
     e.set(this, TESDataHandler::bSaveLoad, false);
     scope_leave(e, scope);
@@ -3867,9 +4017,6 @@ const POST_LOAD_LISTS_2: [u32; 8] = [
     0x0041_3f40,
 ];
 
-/// A setter of one of the default shader pointers of the handler.
-type ShaderSetter = fn(&mut Engine, Ptr<TESDataHandler>, Ptr);
-
 /// What a loop over a form list does with a node whose item is null.
 #[derive(Clone, Copy, PartialEq)]
 enum NullItem {
@@ -3883,22 +4030,22 @@ enum NullItem {
 /// getters in this file are called directly, the others by address.
 fn list_of(e: &mut Engine, this: Ptr<TESDataHandler>, getter: u32) -> u32 {
     match getter {
-        0x0046_0090 => fn_00460090(e, this).addr(),
-        0x0046_00b0 => fn_004600b0(e, this).addr(),
-        0x0046_00d0 => fn_004600d0(e, this).addr(),
+        0x0046_0090 => e.call(0x0046_0090, &engine_core::args![this]).u32(),
+        0x0046_00b0 => e.call(0x0046_00b0, &engine_core::args![this]).u32(),
+        0x0046_00d0 => e.call(0x0046_00d0, &engine_core::args![this]).u32(),
         0x0046_0140 => fn_00460140(e, this).addr(),
-        0x0046_1010 => fn_00461010(e, this).addr(),
-        0x0046_1030 => fn_00461030(e, this).addr(),
-        0x0046_1050 => fn_00461050(e, this).addr(),
-        0x0046_1090 => fn_00461090(e, this).addr(),
-        0x0046_10b0 => fn_004610b0(e, this).addr(),
-        0x0046_1170 => fn_00461170(e, this).addr(),
-        0x0046_11d0 => fn_004611d0(e, this).addr(),
-        0x0046_11f0 => fn_004611f0(e, this).addr(),
-        0x0046_1230 => fn_00461230(e, this).addr(),
-        0x0046_1250 => fn_00461250(e, this).addr(),
-        0x0046_1270 => fn_00461270(e, this).addr(),
-        0x0046_1290 => fn_00461290(e, this).addr(),
+        0x0046_1010 => e.call(0x0046_1010, &engine_core::args![this]).u32(),
+        0x0046_1030 => e.call(0x0046_1030, &engine_core::args![this]).u32(),
+        0x0046_1050 => e.call(0x0046_1050, &engine_core::args![this]).u32(),
+        0x0046_1090 => e.call(0x0046_1090, &engine_core::args![this]).u32(),
+        0x0046_10b0 => e.call(0x0046_10b0, &engine_core::args![this]).u32(),
+        0x0046_1170 => e.call(0x0046_1170, &engine_core::args![this]).u32(),
+        0x0046_11d0 => e.call(0x0046_11d0, &engine_core::args![this]).u32(),
+        0x0046_11f0 => e.call(0x0046_11f0, &engine_core::args![this]).u32(),
+        0x0046_1230 => e.call(0x0046_1230, &engine_core::args![this]).u32(),
+        0x0046_1250 => e.call(0x0046_1250, &engine_core::args![this]).u32(),
+        0x0046_1270 => e.call(0x0046_1270, &engine_core::args![this]).u32(),
+        0x0046_1290 => e.call(0x0046_1290, &engine_core::args![this]).u32(),
         _ => e.call(getter, &args![this]).u32(),
     }
 }
@@ -4040,21 +4187,21 @@ pub fn fn_00464dd0(e: &mut Engine, this: Ptr) -> u32 {
 // Translated from 00464df0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// The address `this + 0x3EC` of a `TESFile`: its `listMasters`.
 pub fn fn_00464df0(_e: &mut Engine, this: Ptr) -> Ptr {
-    Ptr::new(this.addr() + 0x3ec)
+    Ptr::new(this.addr().wrapping_add(0x3ec))
 }
 
 // Translated from 00464e10 (decompiled, FalloutNV.exe 1.4.0.525)
 /// The address `this + 0x878` (an embedded object of the player; the
 /// linker folded this accessor with others).
 pub fn fn_00464e10(_e: &mut Engine, this: Ptr) -> Ptr {
-    Ptr::new(this.addr() + 0x878)
+    Ptr::new(this.addr().wrapping_add(0x878))
 }
 
 // Translated from 00464e30 (decompiled, FalloutNV.exe 1.4.0.525)
 /// The address `this + 0x6A8` (an embedded object of the player; folded like
 /// `00464e10`).
 pub fn fn_00464e30(_e: &mut Engine, this: Ptr) -> Ptr {
-    Ptr::new(this.addr() + 0x6a8)
+    Ptr::new(this.addr().wrapping_add(0x6a8))
 }
 
 // Translated from 00464e50 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4115,7 +4262,7 @@ pub fn nav_mesh_array_get_nav_mesh_by_index(
 ) -> Ptr {
     let size = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, this));
     if index >= size {
-        fn_00464fc0(e, out, 0);
+        e.call(0x0046_4fc0, &engine_core::args![out, 0u32]);
     } else {
         let element = typed_call!(
             leaf::FAMILY,
@@ -4131,7 +4278,7 @@ pub fn nav_mesh_array_get_nav_mesh_by_index(
 /// Sets the smart pointer `out` to `value` (`fn_00464ff0`); returns `out`
 /// (cdecl).
 pub fn fn_00464fc0(e: &mut Engine, out: Ptr, value: u32) -> Ptr {
-    fn_00464ff0(e, out, value);
+    e.call(0x0046_4ff0, &engine_core::args![out, value]);
     out
 }
 
@@ -4170,7 +4317,7 @@ pub fn fn_00465040(e: &mut Engine, this: Ptr<TESDataHandler>) {
         e.vcall(item, VTABLE_SLOT_88, &args![]);
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
-    fn_00462fb0(e, this);
+    e.inline_helper().call(0x0046_2fb0, &args![this]);
 }
 
 // Translated from 004650a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4182,7 +4329,7 @@ pub fn tes_data_handler_set_master_file_large_buffer(
     this: Ptr<TESDataHandler>,
     size: u32,
 ) {
-    let mut node = fn_0045dfc0(e, this).addr();
+    let mut node = e.call(0x0045_dfc0, &engine_core::args![this]).u32();
     while node != 0 && list_item(e, node) != 0 {
         let file = list_item(e, node);
         if e.call(FILE_GET_MASTER, &args![file]).bool() {
@@ -4406,7 +4553,7 @@ pub fn fn_00467780(e: &mut Engine, this: Ptr<TESDataHandler>, file: Ptr, first: 
         let mut advance = true;
         let mut more = true;
         if e.call(FILE_GET_RECORD_TYPE, &args![file]).u32() == FORM_TYPE_GRUP {
-            let header = fn_00462270(e, file);
+            let header = e.call(0x0046_2270, &engine_core::args![file]).ptr();
             if !fn_004695a0(e, this, file, header) {
                 advance = false;
                 if !e.call(FILE_SKIP_GROUP, &args![file]).bool() {
@@ -4414,15 +4561,18 @@ pub fn fn_00467780(e: &mut Engine, this: Ptr<TESDataHandler>, file: Ptr, first: 
                 }
             }
         } else if e.call(FILE_GET_RECORD_TYPE, &args![file]).u32() == FORM_TYPE_TOFT {
-            let header = fn_00462270(e, file);
+            let header: Ptr = e.call(0x0046_2270, &engine_core::args![file]).ptr();
             let id = e.mem.u32(header.addr() + 0xc);
             if id == 0xffff_ffff {
                 advance = false;
                 more = false;
             } else if id == 0xffff_fffe {
-                let header = fn_00462270(e, file);
+                let header: Ptr = e.call(0x0046_2270, &engine_core::args![file]).ptr();
                 let length = e.mem.u32(header.addr() + 4);
-                let offset = fn_00467bb0(e, file).wrapping_add(0x18);
+                let offset = e
+                    .call(0x0046_7bb0, &engine_core::args![file])
+                    .u32()
+                    .wrapping_add(0x18);
                 e.call(FILE_SEEK, &args![file, offset, length]);
                 advance = false;
                 more = false;
@@ -4430,13 +4580,15 @@ pub fn fn_00467780(e: &mut Engine, this: Ptr<TESDataHandler>, file: Ptr, first: 
                 let topic_info = e.global::<u32>(LOADING_TOPIC_INFO);
                 e.call(WORLD_STEP_589F50, &args![topic_info, id]);
             } else if e.global::<u32>(LOADING_WORLD_SPACE) != 0 {
-                let offset = id.wrapping_sub(fn_00467bb0(e, file)).wrapping_add(0x18);
+                let offset = id
+                    .wrapping_sub(e.call(0x0046_7bb0, &engine_core::args![file]).u32())
+                    .wrapping_add(0x18);
                 let world_space = e.global::<u32>(LOADING_WORLD_SPACE);
                 e.call(WORLD_STEP_5857B0, &args![world_space, file, offset]);
             } else if e.global::<u32>(LOADING_CELL) != 0 {
                 let cell = e.global::<u32>(LOADING_CELL);
                 if e.call(CELL_IS_INTERIOR, &args![cell]).bool() {
-                    let masters = fn_00464df0(e, file);
+                    let masters: Ptr = e.call(0x0046_4df0, &engine_core::args![file]).ptr();
                     if typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, masters)) {
                         let cell = e.global::<u32>(LOADING_CELL);
                         e.call(CELL_STEP_54DE80, &args![cell, id]);
@@ -4649,13 +4801,13 @@ fn load_record(
     // A partial record of a plugin that is not a master (or has masters).
     let mut partial = false;
     let has_masters = if e.call(FILE_GET_MASTER, &args![file]).bool() {
-        let masters = fn_00464df0(e, file);
+        let masters: Ptr = e.call(0x0046_4df0, &engine_core::args![file]).ptr();
         !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, masters))
     } else {
         true
     };
     if has_masters && form != 0 && e.vcall(form, FORM_VTABLE_IS_PARTIAL, &args![]).bool() {
-        let header = fn_00462270(e, file);
+        let header: Ptr = e.call(0x0046_2270, &engine_core::args![file]).ptr();
         if e.mem.u32(header.addr() + 8) & RECORD_FLAG_PARTIAL != 0 {
             partial = true;
         }
@@ -4676,7 +4828,7 @@ fn load_record(
         return true;
     }
     if form == 0 {
-        let header = fn_00462270(e, file);
+        let header: Ptr = e.call(0x0046_2270, &engine_core::args![file]).ptr();
         if e.mem.u32(header.addr() + 8) & RECORD_FLAG_PARTIAL != 0 {
             let id = e.call(FILE_GET_FORM_ID, &args![file]).u32();
             e.call(LOG_MESSAGE, &args![PARTIAL_FORM_FORMAT, id]);
@@ -4686,14 +4838,14 @@ fn load_record(
                 return false;
             }
             e.call(LOG_MESSAGE, &args![PARTIAL_FORM_CLEARED_MESSAGE]);
-            let header = fn_00462270(e, file);
+            let header: Ptr = e.call(0x0046_2270, &engine_core::args![file]).ptr();
             let flags = e.mem.u32(header.addr() + 8);
             e.mem
                 .set_u32(header.addr() + 8, flags & !RECORD_FLAG_PARTIAL);
         }
     }
     if form != 0 {
-        let header = fn_00462270(e, file);
+        let header: Ptr = e.call(0x0046_2270, &engine_core::args![file]).ptr();
         if e.mem.u32(header.addr() + 8) & RECORD_FLAG_DELETED == 0 {
             e.call(FORM_STEP_483870, &args![form]);
             e.vcall(form, FORM_VTABLE_BEFORE_LOAD, &args![]);
@@ -4727,7 +4879,10 @@ fn load_record(
                     .u32();
                 if skill != 0 {
                     e.call(SKILL_STEP_617EA0, &args![skill]);
-                    tes_data_handler_load_form(e, Ptr::new(skill), file);
+                    e.call(
+                        0x0046_01d0,
+                        &engine_core::args![Ptr::<()>::new(skill), file],
+                    );
                 }
             }
             true
@@ -4745,12 +4900,15 @@ fn load_record(
                 } else {
                     e.call(WORLD_SPACE_CONSTRUCT, &args![memory]).u32()
                 };
-                tes_data_handler_load_form(e, Ptr::new(world_space), file);
+                e.call(
+                    0x0046_01d0,
+                    &engine_core::args![Ptr::<()>::new(world_space), file],
+                );
                 let world_spaces = this.at(TESDataHandler::listWorldSpaces);
                 list_add_item(e, world_spaces.addr(), world_space);
                 e.set_global(LOADING_WORLD_SPACE, world_space);
             } else {
-                tes_data_handler_load_form(e, Ptr::new(form), file);
+                e.call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(form), file]);
                 e.set_global(LOADING_WORLD_SPACE, form);
             }
             true
@@ -4771,7 +4929,7 @@ fn load_record(
                     let cell = e.global::<u32>(LOADING_CELL);
                     e.call(CELL_SET_LAND, &args![cell, land]);
                 }
-                tes_data_handler_load_form(e, Ptr::new(land), file);
+                e.call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(land), file]);
             }
             true
         }
@@ -4785,10 +4943,13 @@ fn load_record(
                 } else {
                     e.call(TOPIC_CONSTRUCT, &args![memory, 0u32]).u32()
                 };
-                tes_data_handler_load_form(e, Ptr::new(topic), file);
-                fn_00461780(e, this, topic);
+                e.call(
+                    0x0046_01d0,
+                    &engine_core::args![Ptr::<()>::new(topic), file],
+                );
+                e.call(0x0046_1780, &engine_core::args![this, topic]);
             } else {
-                tes_data_handler_load_form(e, Ptr::new(form), file);
+                e.call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(form), file]);
             }
             scope_leave(e, scope);
             true
@@ -4806,10 +4967,12 @@ fn load_record(
                 };
             }
             e.set_global(LOADING_TOPIC_INFO, form);
-            let loaded = tes_data_handler_load_form(e, Ptr::new(form), file);
+            let loaded = e
+                .call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(form), file])
+                .u8();
             if !existed {
                 let topic_info = e.global::<u32>(LOADING_TOPIC_INFO);
-                fn_004617b0(e, this, topic_info);
+                e.call(0x0046_17b0, &engine_core::args![this, topic_info]);
             }
             scope_leave(e, scope);
             loaded != 0
@@ -4817,28 +4980,31 @@ fn load_record(
         FORM_TYPE_IDLE | FORM_TYPE_CAMERA_PATH => {
             if form == 0 {
                 let created = tes_data_handler_create_form_of_type(e, record_type as u8);
-                tes_data_handler_load_form(e, created, file);
+                e.call(0x0046_01d0, &engine_core::args![created, file]);
             } else {
-                tes_data_handler_load_form(e, Ptr::new(form), file);
+                e.call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(form), file]);
             }
             true
         }
         FORM_TYPE_ACTOR_VALUE => {
-            tes_data_handler_load_form(e, Ptr::new(form), file);
+            e.call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(form), file]);
             true
         }
         FORM_TYPE_DEFAULT_OBJECTS => {
             let manager = e.call(DEFAULT_OBJECT_MANAGER_INSTANCE, &args![]).u32();
-            tes_data_handler_load_form(e, Ptr::new(manager), file);
+            e.call(
+                0x0046_01d0,
+                &engine_core::args![Ptr::<()>::new(manager), file],
+            );
             true
         }
         t if is_generic_form_type(t) => {
             if form == 0 {
                 let created = tes_data_handler_create_form_of_type(e, record_type as u8);
-                tes_data_handler_load_form(e, created, file);
+                e.call(0x0046_01d0, &engine_core::args![created, file]);
                 tes_data_handler_add_form_to_data_handler(e, this, created);
             } else {
-                tes_data_handler_load_form(e, Ptr::new(form), file);
+                e.call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(form), file]);
             }
             true
         }
@@ -4933,9 +5099,9 @@ fn load_nav_mesh_info_map(e: &mut Engine, file: Ptr, form: u32) -> bool {
         };
         let tes = e.global::<u32>(TES_SINGLETON);
         e.call(TES_SET_NAV_MESH_INFO_MAP, &args![tes, map]);
-        tes_data_handler_load_form(e, Ptr::new(map), file);
+        e.call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(map), file]);
     } else {
-        tes_data_handler_load_form(e, Ptr::new(form), file);
+        e.call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(form), file]);
     }
     scope_leave(e, scope);
     true
@@ -4961,7 +5127,7 @@ fn load_cell(e: &mut Engine, this: Ptr<TESDataHandler>, file: Ptr, form: u32) ->
         };
         created = true;
     }
-    tes_data_handler_load_form(e, Ptr::new(cell), file);
+    e.call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(cell), file]);
     if e.get(this, TESDataHandler::bSaveLoadGame) {
         e.vcall(cell, FORM_VTABLE_SET_ALTERED, &args![1u32]);
     }
@@ -5027,9 +5193,9 @@ fn load_nav_mesh(e: &mut Engine, file: Ptr, form: u32) -> bool {
             e.call(NAV_MESH_CONSTRUCT, &args![memory]).u32()
         };
         e.with_stack(4, |e, pointer| {
-            fn_00464fc0(e, pointer, nav_mesh);
+            e.call(0x0046_4fc0, &engine_core::args![pointer, nav_mesh]);
             let mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, pointer));
-            tes_data_handler_load_form(e, Ptr::new(mesh), file);
+            e.call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(mesh), file]);
             let mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, pointer));
             if e.call(NAV_MESH_MEMBER, &args![mesh]).u32() != 0 {
                 let mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, pointer));
@@ -5039,7 +5205,8 @@ fn load_nav_mesh(e: &mut Engine, file: Ptr, form: u32) -> bool {
                     let holder = if memory == 0 {
                         0
                     } else {
-                        fn_004694e0(e, Ptr::new(memory)).addr()
+                        e.call(0x0046_94e0, &engine_core::args![Ptr::<()>::new(memory)])
+                            .u32()
                     };
                     let mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, pointer));
                     let member = e.call(NAV_MESH_MEMBER, &args![mesh]).u32();
@@ -5051,13 +5218,14 @@ fn load_nav_mesh(e: &mut Engine, file: Ptr, form: u32) -> bool {
                     let mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, pointer));
                     let member = e.call(NAV_MESH_MEMBER, &args![mesh]).u32();
                     let target = e.call(NAV_MESH_MEMBER_STATE, &args![member]).u32();
-                    fn_00469500(e, Ptr::new(target), value);
+                    e.inline_helper()
+                        .call(0x0046_9500, &engine_core::args![target, value]);
                 });
             }
             e.call(SMART_POINTER_DESTROY, &args![pointer]);
         });
     } else {
-        tes_data_handler_load_form(e, Ptr::new(form), file);
+        e.call(0x0046_01d0, &engine_core::args![Ptr::<()>::new(form), file]);
     }
     scope_leave(e, scope);
     true
@@ -5107,7 +5275,13 @@ fn load_reference(
             e.call(CELL_REMOVE_REFERENCE, &args![parent, reference]);
         }
     }
-    if tes_data_handler_load_form(e, Ptr::new(reference), file) == 0 {
+    if e.call(
+        0x0046_01d0,
+        &engine_core::args![Ptr::<()>::new(reference), file],
+    )
+    .u8()
+        == 0
+    {
         if typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference)) == 0 {
             e.call(REFERENCE_SET_BASE_TYPE, &args![reference, record_type]);
         }
@@ -5156,7 +5330,7 @@ fn load_reference(
         }
     }
     if typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference)) != 0 {
-        let flag_bit = fn_00469570(e);
+        let flag_bit = e.inline_helper().call(0x0046_9570, &[]).bool();
         if flag_bit {
             is_new = false;
         }
@@ -5201,7 +5375,7 @@ fn load_reference(
             e.vcall(reference, REFERENCE_VTABLE_SET_EXTRA, &args![0u32, 1u32]);
         }
         if e.call(REFERENCE_GET_PERSISTS, &args![reference]).bool() {
-            let version = fn_004694c0(e, file);
+            let version = e.call(0x0046_94c0, &engine_core::args![file]).f32();
             if (version as f64) < e.global::<f64>(OLD_FILE_VERSION_LIMIT) {
                 report_persistent_reference(e, file, reference);
                 let flags = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, reference));
@@ -5225,10 +5399,14 @@ fn report_persistent_reference(e: &mut Engine, file: Ptr, reference: u32) {
     let y = e.call(CELL_GET_DATA_Y, &args![cell]).u32();
     let x = e.call(CELL_GET_DATA_X, &args![cell]).u32();
     let cell_editor_id = e.vcall(cell, FORM_VTABLE_GET_EDITOR_ID, &args![]).u32();
-    let cell_editor_id = fn_00464f30(e, cell_editor_id);
+    let cell_editor_id = e
+        .call(0x0046_4f30, &engine_core::args![cell_editor_id])
+        .u32();
     let base_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, base));
     let base_editor_id = e.vcall(base, FORM_VTABLE_GET_EDITOR_ID, &args![]).u32();
-    let base_editor_id = fn_00464f30(e, base_editor_id);
+    let base_editor_id = e
+        .call(0x0046_4f30, &engine_core::args![base_editor_id])
+        .u32();
     let reference_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, reference));
     e.call(
         LOG_MESSAGE,
@@ -5267,7 +5445,7 @@ fn load_other_record(
         created = tes_data_handler_create_form_of_type(e, record_type as u8).addr();
     }
     if created == 0 {
-        let header = fn_00462270(e, file);
+        let header: Ptr = e.call(0x0046_2270, &engine_core::args![file]).ptr();
         let tag = e.mem.u32(header.addr());
         if tag != 0 {
             e.with_stack(8, |e, text| {
@@ -5284,7 +5462,13 @@ fn load_other_record(
         return false;
     }
     e.call(DISABLE_WARNING_COUNT, &args![0u32]);
-    if tes_data_handler_load_form(e, Ptr::new(created), file) != 0 {
+    if e.call(
+        0x0046_01d0,
+        &engine_core::args![Ptr::<()>::new(created), file],
+    )
+    .u8()
+        != 0
+    {
         if is_new {
             let object_list = e.get(this, TESDataHandler::pObjectList).addr();
             e.call(OBJECT_LIST_ADD, &args![object_list, created]);
@@ -5434,11 +5618,17 @@ pub fn tes_data_handler_get_next_id(e: &mut Engine, this: Ptr<TESDataHandler>) -
         FUNCTION_TIMER_ENTER,
         &args![FUNCTION_TIMER, GET_NEXT_ID_NAME],
     );
-    while fn_00469760(e, this, e.get(this, TESDataHandler::iNextID)) {
-        fn_004697a0(e, this);
+    while e
+        .call(
+            0x0046_9760,
+            &engine_core::args![this, e.get(this, TESDataHandler::iNextID)],
+        )
+        .bool()
+    {
+        e.call(0x0046_97a0, &engine_core::args![this]);
     }
     let id = e.get(this, TESDataHandler::iNextID);
-    fn_004697a0(e, this);
+    e.call(0x0046_97a0, &engine_core::args![this]);
     e.call(FUNCTION_TIMER_LEAVE, &args![FUNCTION_TIMER]);
     id
 }
@@ -5583,7 +5773,9 @@ pub fn fn_004698a0(
                 )
                 .u32();
             if light != 0 {
-                let bit = fn_0046a060(e, Ptr::new(light));
+                let bit = e
+                    .call(0x0046_a060, &engine_core::args![Ptr::<()>::new(light)])
+                    .bool();
                 e.call(FORM_SET_FIRE_OFF, &args![reference, bit as u32]);
             }
         }
@@ -5750,7 +5942,7 @@ fn finish_placed_reference(e: &mut Engine, reference: u32, existing: u32) -> u32
         e.vcall(actor, ACTOR_VTABLE_SLOT_46C, &args![]);
     }
     if actor != 0 && existing == 0 {
-        fn_0046a010(e, Ptr::new(actor), 0);
+        e.call(0x0046_a010, &engine_core::args![Ptr::<()>::new(actor), 0u8]);
     }
     reference
 }
@@ -6382,7 +6574,12 @@ pub fn fn_0046fd50(e: &mut Engine, this: Ptr<TESDataHandler>, value: u32, skip: 
         if item == 0 {
             return 0;
         }
-        if fn_0046fdd0(e, Ptr::new(item), value) {
+        if e.call(
+            0x0046_fdd0,
+            &engine_core::args![Ptr::<()>::new(item), value],
+        )
+        .bool()
+        {
             if skip == 0 {
                 return item;
             }
@@ -6411,7 +6608,7 @@ pub fn fn_0046fdf0(_e: &mut Engine, _this: Ptr) -> u32 {
 pub fn fn_0046fe10(e: &mut Engine, this: Ptr) -> u32 {
     [1u8, 2, 4, 8]
         .iter()
-        .filter(|&&mask| fn_0046fe90(e, this, mask))
+        .filter(|&&mask| e.call(0x0046_fe90, &engine_core::args![this, mask]).bool())
         .count() as u32
 }
 
@@ -6520,7 +6717,10 @@ fn sort_list_by_name(e: &mut Engine, list: u32) {
                 if first != 0 && second != 0 {
                     let second_name = e.call(ITEM_NAME_TEXT, &args![second + 0x18]).u32();
                     let first_name = e.call(ITEM_NAME_TEXT, &args![first + 0x18]).u32();
-                    if fn_0046fd30(e, first_name, second_name) > 0 {
+                    if e.call(0x0046_fd30, &engine_core::args![first_name, second_name])
+                        .i32()
+                        > 0
+                    {
                         e.with_stack(8, |e, slots| {
                             e.mem.set_u32(slots.addr(), first);
                             e.mem.set_u32(slots.addr() + 4, second);
@@ -6558,7 +6758,7 @@ pub fn tes_data_handler_check_textures_recurse(
     if e.vcall(node, 0x1c, &args![]).u32() != 0 {
         let alpha = e.call(NODE_GET_PROPERTY, &args![node, 3u32]).u32();
         let property = e.call(NODE_GET_PROPERTY, &args![node, 5u32]).u32();
-        let texturing = Ptr::new(
+        let texturing = Ptr::<()>::new(
             e.call(PROPERTY_CAST, &args![TEXTURING_PROPERTY_RTTI, property])
                 .u32(),
         );
@@ -6566,29 +6766,28 @@ pub fn tes_data_handler_check_textures_recurse(
             return;
         }
         let has_alpha = (alpha != 0) as u32;
-        let maps = [
-            (fn_0046eb20(e, texturing), DETAIL_MAP_NAME),
-            (fn_0046eb80(e, texturing), BUMP_MAP_NAME),
-            (fn_0046eb60(e, texturing), GLOW_MAP_NAME),
-            (fn_0046eb40(e, texturing), GLOSS_MAP_NAME),
-            (fn_0046eb00(e, texturing), DARK_MAP_NAME),
-        ];
-        // The game reads each map just before it hands it over.
-        let _ = maps;
         for (read, name) in [
-            (fn_0046eb20 as fn(&mut Engine, Ptr) -> u32, DETAIL_MAP_NAME),
-            (fn_0046eb80, BUMP_MAP_NAME),
-            (fn_0046eb60, GLOW_MAP_NAME),
-            (fn_0046eb40, GLOSS_MAP_NAME),
-            (fn_0046eb00, DARK_MAP_NAME),
+            (0x0046_eb20, DETAIL_MAP_NAME),
+            (0x0046_eb80, BUMP_MAP_NAME),
+            (0x0046_eb60, GLOW_MAP_NAME),
+            (0x0046_eb40, GLOSS_MAP_NAME),
+            (0x0046_eb00, DARK_MAP_NAME),
         ] {
-            let map = read(e, texturing);
-            fn_0046e8e0(e, this, map, node, name, path, has_alpha);
+            let map = e.call(read, &args![texturing]).u32();
+            e.call(
+                0x0046_e8e0,
+                &engine_core::args![this, map, node, name, path, has_alpha],
+            );
         }
         let mut index = 0u32;
         while index < fn_0046ebd0(e, texturing) as u32 {
-            let map = fn_0046eba0(e, texturing, index);
-            fn_0046e8e0(e, this, map, node, DECAL_MAP_NAME, path, has_alpha);
+            let map = e
+                .call(0x0046_eba0, &engine_core::args![texturing, index])
+                .u32();
+            e.call(
+                0x0046_e8e0,
+                &engine_core::args![this, map, node, DECAL_MAP_NAME, path, has_alpha],
+            );
             index += 1;
         }
     } else if e.vcall(node, 0xc, &args![]).u32() != 0 {
@@ -6744,7 +6943,11 @@ fn check_form_icon(e: &mut Engine, form: u32, icon: u32, buffer: u32) {
     if !setting_is_set(e, SETTING_011C3F80) {
         return;
     }
-    if e.call(FORM_GET_TYPE, &args![form]).u32() == 0x1e && !fn_0046f070(e, Ptr::new(form)) {
+    if e.call(FORM_GET_TYPE, &args![form]).u32() == 0x1e
+        && !e
+            .call(0x0046_f070, &engine_core::args![Ptr::<()>::new(form)])
+            .bool()
+    {
         return;
     }
     if e.call(MODEL_HAS_NAME, &args![icon]).u32() == 0 {
@@ -6814,7 +7017,7 @@ fn check_biped_icon(e: &mut Engine, form: u32, biped: u32, buffer: u32) {
         e.call(LOG_MESSAGE, &args![ICON_MISSING_FORMAT, label, editor_id]);
         return;
     }
-    let directory = fn_0046f090(e, Ptr::new(biped));
+    let directory = e.inline_helper().call(0x0046_f090, &args![biped]).u32();
     e.call(
         FORMAT_S,
         &args![buffer, 0x104u32, TWO_STRINGS_FORMAT, directory, icon],
@@ -6882,7 +7085,7 @@ pub fn tes_data_handler_check_models(e: &mut Engine, this: Ptr<TESDataHandler>, 
     if setting_is_set(e, SETTING_SKIP_MODEL_CHECK) {
         return;
     }
-    fn_0046e880(e, this, 1);
+    e.call(0x0046_e880, &engine_core::args![this, 1u8]);
     if setting_is_set(e, SETTING_011C3FA8) {
         let menu = e.global::<u32>(OBJECT_011DEA0C);
         e.call(MAIN_RENDER_MENU_BACKGROUND, &args![menu]);
@@ -6902,7 +7105,7 @@ pub fn tes_data_handler_check_models(e: &mut Engine, this: Ptr<TESDataHandler>, 
             node = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, node));
         }
     });
-    fn_0046e880(e, this, 0);
+    e.call(0x0046_e880, &engine_core::args![this, 0u8]);
 }
 
 /// One object of `CheckModels`.
@@ -7001,7 +7204,9 @@ fn check_model_step(
         if check.kind != 0xc && check.kind != 6 && setting_is_set(e, SETTING_011C4054) {
             let expected_empty = match check.kind {
                 0 => true,
-                0xb => fn_0046e8c0(e, Ptr::new(check.form)),
+                0xb => e
+                    .call(0x0046_e8c0, &engine_core::args![Ptr::<()>::new(check.form)])
+                    .bool(),
                 _ => false,
             };
             if !expected_empty {
@@ -7053,17 +7258,19 @@ fn report_missing_model(
     let directory = frame + MODEL_FRAME_DIRECTORY;
     let extension = frame + MODEL_FRAME_EXTENSION;
     let model_path = e.vcall(model, 0x14, &args![]).u32();
-    fn_00462d40(
-        e,
-        Ptr::new(model_path),
-        Ptr::new(drive),
-        3,
-        Ptr::new(directory),
-        0x104,
-        Ptr::new(name),
-        0x200,
-        Ptr::new(extension),
-        0x100,
+    e.call(
+        0x0046_2d40,
+        &engine_core::args![
+            Ptr::<()>::new(model_path),
+            Ptr::<()>::new(drive),
+            3u32,
+            Ptr::<()>::new(directory),
+            0x104u32,
+            Ptr::<()>::new(name),
+            0x200u32,
+            Ptr::<()>::new(extension),
+            0x100u32
+        ],
     );
     e.call(
         FORMAT_S,
@@ -7075,14 +7282,16 @@ fn report_missing_model(
         &args![path, 0x104u32, MODEL_MESHES_FORMAT, directory],
     );
     e.call(STRING_COPY_S, &args![directory, 0x104u32, path]);
-    fn_0046e850(
-        e,
-        Ptr::new(path),
-        0x104,
-        Ptr::new(drive),
-        Ptr::new(directory),
-        Ptr::new(name),
-        Ptr::new(extension),
+    e.call(
+        0x0046_e850,
+        &engine_core::args![
+            Ptr::<()>::new(path),
+            0x104u32,
+            Ptr::<()>::new(drive),
+            Ptr::<()>::new(directory),
+            Ptr::<()>::new(name),
+            Ptr::<()>::new(extension)
+        ],
     );
     if !file_exists(e, path) {
         let editor_id = e.vcall(check.form, FORM_VTABLE_SLOT_130, &args![]).u32();
@@ -7167,9 +7376,9 @@ fn load_and_check_model(
         }
     }
     if !skip_load {
-        let warnings_before = fn_0046e8a0(e);
+        let warnings_before = e.inline_helper().call(0x0046_e8a0, &[]).u32();
         e.vcall(reference, REFERENCE_VTABLE_SLOT_1C8, &args![0u32]);
-        let warnings_after = fn_0046e8a0(e);
+        let warnings_after = e.inline_helper().call(0x0046_e8a0, &[]).u32();
         if warnings_before != warnings_after {
             let editor_id = e.vcall(bound, FORM_VTABLE_SLOT_130, &args![]).u32();
             let model_path = e.vcall(model, 0x14, &args![]).u32();
@@ -7284,7 +7493,7 @@ pub fn fn_0046f310(e: &mut Engine, this: Ptr<TESDataHandler>, reference: u32) {
         let container = new_object(e, 0x14, INVENTORY_CHANGES_CONSTRUCT, Some(0));
         e.set(this, TESDataHandler::pBarterContainer, container);
     } else {
-        tes_data_handler_clear_barter_container(e, this);
+        e.call(0x0046_faf0, &engine_core::args![this]);
     }
     let barter = e.get(this, TESDataHandler::pBarterContainer).addr();
     let extra_list = e.call(REFERENCE_EXTRA_DATA_LIST, &args![reference]).u32();
@@ -8296,7 +8505,9 @@ fn make_default_form(e: &mut Engine, this: Ptr<TESDataHandler>, spec: &DefaultFo
                 e.vcall(form + offset, 0x18, &args![path]);
             }
         }
-        Extra::WeaponByteZero => fn_0046dcc0(e, Ptr::new(form), 0),
+        Extra::WeaponByteZero => {
+            e.call(0x0046_dcc0, &engine_core::args![Ptr::<()>::new(form), 0u8]);
+        }
     }
     match spec.listing {
         Listing::ObjectList => add_default_form_to_object_list(e, this, form),
@@ -8370,7 +8581,10 @@ fn make_global_value_form(e: &mut Engine, this: Ptr<TESDataHandler>, spec: &Glob
         GameValue::One => 1.0f32,
         GameValue::Zero => 0.0f32,
     };
-    fn_0046dce0(e, Ptr::new(form), value);
+    e.call(
+        0x0046_dce0,
+        &engine_core::args![Ptr::<()>::new(form), value],
+    );
     add_form_to_list(e, this, GLOBAL_LIST_ACCESSOR, form, spec.global);
     // JohnnyGuitar NVSE's seam at the call (its no-op there: its setter registered the name).
     if e.site(spec.site, &[]).is_none() {
@@ -9465,19 +9679,26 @@ mod tests {
 
         let mut expected: Vec<(u32, Vec<u32>)> = vec![
             (INVENTORY_CHANGES_DELETE, vec![0xb0b, 1]),
+            (0x0045_dfa0, vec![this.addr()]),
+            (0x0045_dfc0, vec![this.addr()]),
             (FILES_LIST_DESTROY, vec![this.addr() + 0x210]),
+            (0x0045_df10, vec![0x0b1, 1]),
             (OBJECT_LIST_DESTRUCT, vec![0x0b1]),
             (OPERATOR_DELETE, vec![0x0b1]),
             (region_destroy, vec![region_list, 1]),
             (OPERATOR_DELETE, vec![0xd0d]),
+            (0x0045_df40, vec![0x1d1e, 1]),
             (IDLE_MANAGER_DESTRUCT, vec![0x1d1e]),
             (OPERATOR_DELETE, vec![0x1d1e]),
+            (0x0045_df70, vec![0xca4, 1]),
             (CAMERA_PATH_MANAGER_DESTRUCT, vec![0xca4]),
             (OPERATOR_DELETE, vec![0xca4]),
             (ALL_FORMS_CLEAR, vec![0xa11]),
             (LIST_DESTRUCT, vec![this.addr() + 0x210]),
             (BAD_FORM_LIST_DESTRUCT, vec![this.addr() + 0x1fc]),
+            (0x0045_d950, vec![this.addr() + 0x1ec]),
             (ADDON_NODE_ARRAY_DESTRUCT, vec![this.addr() + 0x1ec]),
+            (0x0045_d930, vec![this.addr() + 0x1dc]),
             (CELL_ARRAY_DESTRUCT, vec![this.addr() + 0x1dc]),
         ];
         for offset in (0x08..=0x1d0).rev().step_by(8) {
@@ -9498,10 +9719,12 @@ mod tests {
         let log = e.call_log.clone().unwrap()[1..].to_vec();
         // Only the unconditional calls remain: the files list, the delete of
         // the (null) region data manager, and the member destructors.
-        assert_eq!(log[0], (FILES_LIST_DESTROY, vec![this.addr() + 0x210]));
-        assert_eq!(log[1], (OPERATOR_DELETE, vec![0]));
-        assert_eq!(log[2], (LIST_DESTRUCT, vec![this.addr() + 0x210]));
-        assert_eq!(log.len(), 64, "6 calls and the 58 list destructors");
+        assert_eq!(log[0], (0x0045_dfa0, vec![this.addr()]));
+        assert_eq!(log[1], (0x0045_dfc0, vec![this.addr()]));
+        assert_eq!(log[2], (FILES_LIST_DESTROY, vec![this.addr() + 0x210]));
+        assert_eq!(log[3], (OPERATOR_DELETE, vec![0]));
+        assert_eq!(log[4], (LIST_DESTRUCT, vec![this.addr() + 0x210]));
+        assert_eq!(log.len(), 68, "10 calls and the 58 list destructors");
         for skipped in [
             INVENTORY_CHANGES_DELETE,
             OBJECT_LIST_DESTRUCT,
@@ -9849,6 +10072,7 @@ mod tests {
             (CLEAN_UP_BAD_FORMS, vec![this.addr()]),
             (0x0086_3db0, vec![0x0c54c4]),
             (0x0045_39a0, vec![tes, 0, 0]),
+            (0x0046_0170, vec![tes]),
             (TES_GET_EMBEDDED_OBJECT, vec![tes]),
             (EMBEDDED_OBJECT_RESET, vec![0x1e1e]),
             (GARBAGE_COLLECTOR_CLEAR_ALL, vec![0]),
@@ -9857,12 +10081,16 @@ mod tests {
             (0x004c_1c40, vec![]),
             (0x0059_3210, vec![]),
             (0x0058_d710, vec![]),
+            (0x0046_0190, vec![]),
             (0x0061_a270, vec![]),
             (ARRAY_SIZE, vec![cells]),
             (ARRAY_AT, vec![cells, 0]),
             (ARRAY_AT, vec![cells, 1]),
             (ARRAY_RESET, vec![cells, 0]),
             (GARBAGE_COLLECTOR_CLEAR_ALL, vec![0]),
+            (0x0046_0090, vec![this.addr()]),
+            (0x0046_00b0, vec![this.addr()]),
+            (0x0046_00d0, vec![this.addr()]),
             (OBJECT_LIST_CLEAR, vec![0x0b1]),
             (ADDON_NODE_ARRAY_CLEAR, vec![this.addr() + 0x1ec]),
             (REGION_LIST_CLEAR, vec![0x0e6]),
@@ -9873,6 +10101,7 @@ mod tests {
             (CAMERA_PATH_MANAGER_DESTROY_ROOT_PATHS, vec![camera]),
             (0x0040_8de0, vec![]),
             (0x0066_f110, vec![]),
+            (0x0046_0160, vec![]),
         ];
         assert_eq!(other_calls, expected);
 
@@ -12798,13 +13027,13 @@ mod tests {
         assert_eq!(e.call(0x0046_9800, &args![this]).u32(), 0xff00_0802);
         assert_eq!(e.get(this, TESDataHandler::iNextID), 0xff00_0803);
         let log = log_without(&e, &[FORM_BY_ID, FORM_ID_IN_USE]);
-        assert_eq!(
-            log,
-            vec![
-                (FUNCTION_TIMER_ENTER, vec![FUNCTION_TIMER, GET_NEXT_ID_NAME]),
-                (FUNCTION_TIMER_LEAVE, vec![FUNCTION_TIMER]),
-            ]
-        );
+        let mut expected = vec![(FUNCTION_TIMER_ENTER, vec![FUNCTION_TIMER, GET_NEXT_ID_NAME])];
+        for id in 0xff00_0800..0xff00_0803 {
+            expected.push((0x0046_9760, vec![this.addr(), id]));
+            expected.push((0x0046_97a0, vec![this.addr()]));
+        }
+        expected.push((FUNCTION_TIMER_LEAVE, vec![FUNCTION_TIMER]));
+        assert_eq!(log, expected);
     }
 
     #[test]

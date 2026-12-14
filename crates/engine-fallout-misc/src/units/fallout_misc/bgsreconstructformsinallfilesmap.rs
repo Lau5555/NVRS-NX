@@ -40,7 +40,7 @@ pub fn fn_00844db0(e: &mut Engine, this: Ptr, bucket_count: u32) -> Ptr {
 /// Unnamed in the engine map: `00844db0(this, bucket_count)`, then the vtable
 /// `0107ec48` is stored. Returns `this`.
 pub fn fn_00844130(e: &mut Engine, this: Ptr, bucket_count: u32) -> Ptr {
-    fn_00844db0(e, this, bucket_count);
+    e.call(0x0084_4db0, &engine_core::args![this, bucket_count]);
     e.mem.set_u32(this.addr(), 0x0107_ec48);
     this
 }
@@ -59,8 +59,11 @@ pub fn fn_00844a90(e: &mut Engine, this: Ptr) -> Ptr {
 /// +0x10. Returns `this`.
 // Translation incomplete: 00843470 - SEH exception unwinding is unsupported.
 pub fn fn_00843470(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_00844a90(e, this);
-    fn_00844a90(e, this.byte_add(0x10).cast());
+    e.call(0x0084_4a90, &engine_core::args![this]);
+    e.call(
+        0x0084_4a90,
+        &engine_core::args![this.byte_add(0x10).cast::<()>()],
+    );
     this
 }
 
@@ -70,9 +73,12 @@ pub fn fn_00843470(e: &mut Engine, this: Ptr) -> Ptr {
 /// member at +0x10 through `00843470`, and 0 at +0x30. Returns `this`.
 // Translation incomplete: 008433d0 - SEH exception unwinding is unsupported.
 pub fn bgsreconstructformsinallfilesmap_constructor(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_00844130(e, this, BUCKET_COUNT);
+    e.call(0x0084_4130, &engine_core::args![this, BUCKET_COUNT]);
     e.mem.set_u32(this.addr(), 0x0107_ea74);
-    fn_00843470(e, this.byte_add(0x10).cast());
+    e.call(
+        0x0084_3470,
+        &engine_core::args![this.byte_add(0x10).cast::<()>()],
+    );
     e.mem.set_u32(this.addr() + 0x30, 0);
     this
 }
@@ -143,8 +149,11 @@ pub fn fn_00843170(e: &mut Engine, this: Ptr) {
 /// Empties both arrays (at `+0` and `+0x10`) and frees their memory
 /// (`00844ae0` with 0 and 1).
 pub fn fn_00843240(e: &mut Engine, this: Ptr) {
-    fn_00844ae0(e, this, 0, 1);
-    fn_00844ae0(e, this.byte_add(0x10), 0, 1);
+    e.call(0x0084_4ae0, &engine_core::args![this, 0u32, 1u8]);
+    e.call(
+        0x0084_4ae0,
+        &engine_core::args![this.byte_add(0x10), 0u32, 1u8],
+    );
 }
 
 // Translated from 00843440 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -156,7 +165,7 @@ pub fn bgs_reconstruct_forms_in_all_files_map_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    bgs_reconstruct_forms_in_all_files_map_destructor(e, this);
+    e.call(0x0084_34d0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -171,17 +180,17 @@ pub fn bgs_reconstruct_forms_in_all_files_map_scalar_deleting_destructor(
 /// the `NiTMap` destructor (`00844e20`).
 pub fn bgs_reconstruct_forms_in_all_files_map_destructor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), ALL_FILES_MAP_VTABLE);
-    fn_008435a0(e, this);
-    fn_00843540(e, this.byte_add(0x10));
-    fn_00844e20(e, this);
+    e.call(0x0084_35a0, &engine_core::args![this]);
+    e.call(0x0084_3540, &engine_core::args![this.byte_add(0x10)]);
+    e.call(0x0084_4e20, &engine_core::args![this]);
 }
 
 // Translated from 00843540 (decompiled, FalloutNV.exe 1.4.0.525)
 // Translation incomplete: 00843540 - the exception-unwinding frame (FS:[0]) is not translated.
 /// Destroys the two arrays: `00844ac0` on `+0x10`, then on `+0`.
 pub fn fn_00843540(e: &mut Engine, this: Ptr) {
-    fn_00844ac0(e, this.byte_add(0x10));
-    fn_00844ac0(e, this);
+    e.call(0x0084_4ac0, &engine_core::args![this.byte_add(0x10)]);
+    e.call(0x0084_4ac0, &engine_core::args![this]);
 }
 
 // Translated from 008435a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -208,7 +217,7 @@ pub fn fn_008435a0(e: &mut Engine, this: Ptr) {
         }
     });
     e.call(MAP_REMOVE_ALL, &args![this]);
-    fn_00843240(e, this.byte_add(0x10));
+    e.call(0x0084_3240, &engine_core::args![this.byte_add(0x10)]);
     e.mem.set_u32(this.addr() + 0x30, 0);
 }
 
@@ -231,7 +240,7 @@ pub fn fn_008439e0(e: &mut Engine, this: Ptr) {
     let tls_owner = Ptr::new(e.global::<u32>(0x011d_df38));
     fn_00843c10(e, tls_owner, true);
     let reserve = e.mem.u32(this.addr() + 0x30);
-    fn_00843be0(e, arrays, reserve);
+    e.call(0x0084_3be0, &engine_core::args![arrays, reserve]);
     let setting_owner = e.global::<u32>(0x011c_3f2c);
     let saved = e.call(0x0045_16b0, &args![setting_owner]).u8();
     let setting_owner = e.global::<u32>(0x011c_3f2c);
@@ -255,7 +264,7 @@ pub fn fn_008439e0(e: &mut Engine, this: Ptr) {
     let setting_owner = e.global::<u32>(0x011c_3f2c);
     e.call(0x0055_0890, &args![setting_owner, u32::from(saved)]);
     let mut index = 0u32;
-    while index < fn_00843bb0(e, arrays) {
+    while index < e.call(0x0084_3bb0, &engine_core::args![arrays]).u32() {
         let entry = e.call(0x0084_32e0, &args![arrays, index]).u32();
         let form = e.mem.u32(entry);
         if e.vcall(form, 0xf0, &args![]).bool() {
@@ -267,7 +276,7 @@ pub fn fn_008439e0(e: &mut Engine, this: Ptr) {
         }
         index = index.wrapping_add(1);
     }
-    let count = fn_00843bb0(e, arrays);
+    let count = e.call(0x0084_3bb0, &engine_core::args![arrays]).u32();
     for index in 0..count {
         let entry = e.call(0x0084_32e0, &args![arrays, index]).u32();
         let form = e.mem.u32(entry);
@@ -300,8 +309,8 @@ pub fn fn_00843bb0(e: &mut Engine, this: Ptr) -> u32 {
 /// Sets the allocated size of both arrays (`00844c20` on `+0` and
 /// `+0x10`); `RET 4`.
 pub fn fn_00843be0(e: &mut Engine, this: Ptr, size: u32) {
-    fn_00844c20(e, this, size);
-    fn_00844c20(e, this.byte_add(0x10), size);
+    e.call(0x0084_4c20, &engine_core::args![this, size]);
+    e.call(0x0084_4c20, &engine_core::args![this.byte_add(0x10), size]);
 }
 
 // Translated from 00843c10 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -668,22 +677,28 @@ fn member_or_new(
 }
 
 fn make_forms_map(e: &mut Engine, block: u32) -> u32 {
-    bgs_reconstruct_forms_map_constructor(e, Ptr::new(block)).addr()
+    e.call(0x0084_1190, &engine_core::args![Ptr::<()>::new(block)])
+        .u32()
 }
 fn make_cells_map(e: &mut Engine, block: u32) -> u32 {
-    fn_00841340(e, Ptr::new(block)).addr()
+    e.call(0x0084_1340, &engine_core::args![Ptr::<()>::new(block)])
+        .u32()
 }
 fn make_sub_blocks_map(e: &mut Engine, block: u32) -> u32 {
-    fn_008416c0(e, Ptr::new(block)).addr()
+    e.call(0x0084_16c0, &engine_core::args![Ptr::<()>::new(block)])
+        .u32()
 }
 fn make_interior_blocks_map(e: &mut Engine, block: u32) -> u32 {
-    bgs_reconstruct_cell_blocks_map_constructor(e, Ptr::new(block), 0).addr()
+    e.call(0x0084_19f0, &engine_core::args![Ptr::<()>::new(block), 0u8])
+        .u32()
 }
 fn make_exterior_blocks_map(e: &mut Engine, block: u32) -> u32 {
-    bgs_reconstruct_cell_blocks_map_constructor(e, Ptr::new(block), 1).addr()
+    e.call(0x0084_19f0, &engine_core::args![Ptr::<()>::new(block), 1u8])
+        .u32()
 }
 fn make_world_spaces_map(e: &mut Engine, block: u32) -> u32 {
-    fn_00841ea0(e, Ptr::new(block)).addr()
+    e.call(0x0084_1ea0, &engine_core::args![Ptr::<()>::new(block)])
+        .u32()
 }
 
 /// Walks the map (`004b9ba0`, `006b7f20` with a cleared key and value) and runs vtable slot
@@ -770,7 +785,7 @@ pub fn bs_scrap_array_offset_data_allocate(e: &mut Engine, this: Ptr, count: u32
 /// ReconstructFormData>` constructor (`00844040` with 0x25 buckets), its vtable and 0 in the
 /// flags at +0x10. Answers `this`.
 pub fn bgs_reconstruct_forms_map_constructor(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_00844040(e, this, BUCKET_COUNT);
+    e.call(0x0084_4040, &engine_core::args![this, BUCKET_COUNT]);
     e.mem.set_u32(this.addr(), FORMS_MAP_VTABLE);
     e.mem.set_u32(this.addr() + 0x10, 0);
     this
@@ -784,7 +799,7 @@ pub fn bgs_reconstruct_forms_map_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_008411f0(e, this);
+    e.call(0x0084_11f0, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -830,15 +845,15 @@ pub fn bgs_reconstruct_forms_map_add_form(
         e.call(FORM_DATA_SET_AT, &args![this, key, first, second]);
     });
     if form == 0 {
-        fn_00841320(e, this, 6);
+        e.call(0x0084_1320, &engine_core::args![this, 6u32]);
     } else if e.vcall(form, 0xf0, &args![]).bool() {
         if e.call(FORM_TEST_00565450, &args![form]).bool() {
-            fn_00841320(e, this, 2);
+            e.call(0x0084_1320, &engine_core::args![this, 2u32]);
         } else {
-            fn_00841320(e, this, 4);
+            e.call(0x0084_1320, &engine_core::args![this, 4u32]);
         }
     } else if e.call(FORM_TYPE, &args![form]).u32() == 0x43 {
-        fn_00841320(e, this, 4);
+        e.call(0x0084_1320, &engine_core::args![this, 4u32]);
     }
 }
 
@@ -854,7 +869,7 @@ pub fn fn_00841320(e: &mut Engine, this: Ptr, bits: u32) {
 /// The `BGSReconstructCellsMap` constructor (unnamed in the engine map; the vtable's RTTI names
 /// the class): `00844070` with 0x25 buckets, then the vtable. Answers `this`.
 pub fn fn_00841340(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_00844070(e, this, BUCKET_COUNT);
+    e.call(0x0084_4070, &engine_core::args![this, BUCKET_COUNT]);
     e.mem.set_u32(this.addr(), CELLS_MAP_VTABLE);
     this
 }
@@ -867,7 +882,7 @@ pub fn bgs_reconstruct_cells_map_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_008413a0(e, this);
+    e.call(0x0084_13a0, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -900,8 +915,8 @@ pub fn fn_00841460(e: &mut Engine, this: Ptr, cell: u32, form: u32, form_id: u32
     };
     let map = value_or_new(e, this.addr(), key, FORMS_MAP_SIZE, make_forms_map);
     if cell == form {
-        fn_00841320(e, Ptr::new(map), 1);
-        fn_00841320(e, Ptr::new(map), data);
+        e.call(0x0084_1320, &engine_core::args![Ptr::<()>::new(map), 1u32]);
+        e.call(0x0084_1320, &engine_core::args![Ptr::<()>::new(map), data]);
     } else {
         bgs_reconstruct_forms_map_add_form(e, Ptr::new(map), form, form_id, data);
     }
@@ -945,7 +960,7 @@ pub fn fn_00841660(e: &mut Engine, this: Ptr, mask: u32) -> bool {
 /// engine map's `NiTMapBase<..BGSReconstructCellsMap *>` name is a folded one): `008440a0`
 /// with 0x25 buckets, then the vtable. Answers `this`.
 pub fn fn_008416c0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_008440a0(e, this, BUCKET_COUNT);
+    e.call(0x0084_40a0, &engine_core::args![this, BUCKET_COUNT]);
     e.mem.set_u32(this.addr(), SUB_BLOCKS_MAP_VTABLE);
     this
 }
@@ -958,7 +973,7 @@ pub fn bgs_reconstruct_cell_sub_blocks_map_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00841720(e, this);
+    e.call(0x0084_1720, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -969,7 +984,7 @@ pub fn bgs_reconstruct_cell_sub_blocks_map_scalar_deleting_destructor(
 pub fn fn_00841720(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), SUB_BLOCKS_MAP_VTABLE);
     delete_values(e, this);
-    fn_008447e0(e, this);
+    e.call(0x0084_47e0, &engine_core::args![this]);
 }
 
 // Translated from 008417e0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1018,7 +1033,7 @@ pub fn fn_00841990(e: &mut Engine, this: Ptr, mask: u32) -> bool {
 /// with 0x25 buckets, the vtable, 0 at +0x10 and the byte at +0x14 (1 from the world-space
 /// maps, 0 from `BGSReconstructFormsInFileMap::AddCellForm`). Answers `this`.
 pub fn bgs_reconstruct_cell_blocks_map_constructor(e: &mut Engine, this: Ptr, exterior: u8) -> Ptr {
-    fn_008440d0(e, this, BUCKET_COUNT);
+    e.call(0x0084_40d0, &engine_core::args![this, BUCKET_COUNT]);
     e.mem.set_u32(this.addr(), CELL_BLOCKS_MAP_VTABLE);
     e.mem.set_u32(this.addr() + 0x10, 0);
     e.mem.set_u8(this.addr() + 0x14, exterior);
@@ -1033,7 +1048,7 @@ pub fn bgs_reconstruct_cell_blocks_map_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00841a60(e, this);
+    e.call(0x0084_1a60, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -1045,7 +1060,7 @@ pub fn bgs_reconstruct_cell_blocks_map_scalar_deleting_destructor(
 pub fn fn_00841a60(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), CELL_BLOCKS_MAP_VTABLE);
     delete_values(e, this);
-    fn_008448e0(e, this);
+    e.call(0x0084_48e0, &engine_core::args![this]);
 }
 
 // Translated from 00841b20 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1129,7 +1144,7 @@ pub fn fn_00841e20(e: &mut Engine, this: Ptr, mask: u32) -> bool {
 /// engine map's `NiTMapBase<..BGSReconstructCellBlocksMap *>` name is a folded one):
 /// `00844100` with 0x25 buckets, then the vtable. Answers `this`.
 pub fn fn_00841ea0(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_00844100(e, this, BUCKET_COUNT);
+    e.call(0x0084_4100, &engine_core::args![this, BUCKET_COUNT]);
     e.mem.set_u32(this.addr(), WORLD_SPACES_MAP_VTABLE);
     this
 }
@@ -1142,7 +1157,7 @@ pub fn bgs_reconstruct_world_spaces_map_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00841f00(e, this);
+    e.call(0x0084_1f00, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -1153,7 +1168,7 @@ pub fn bgs_reconstruct_world_spaces_map_scalar_deleting_destructor(
 pub fn fn_00841f00(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), WORLD_SPACES_MAP_VTABLE);
     delete_values(e, this);
-    fn_008449e0(e, this);
+    e.call(0x0084_49e0, &engine_core::args![this]);
 }
 
 // Translated from 00841fc0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1224,7 +1239,7 @@ pub fn bgs_reconstruct_world_spaces_map_add_cell_form_ov2(
 /// 0x25 buckets, the vtable, and 0 in the interior blocks map (+0x10), the world-spaces map
 /// (+0x14) and the count (+0x18). Answers `this`.
 pub fn bgs_reconstruct_forms_in_file_map_constructor(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_00844070(e, this, BUCKET_COUNT);
+    e.call(0x0084_4070, &engine_core::args![this, BUCKET_COUNT]);
     let t = this.addr();
     e.mem.set_u32(t, FORMS_IN_FILE_MAP_VTABLE);
     e.mem.set_u32(t + 0x10, 0);
@@ -1241,7 +1256,7 @@ pub fn bgs_reconstruct_forms_in_file_map_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_008421f0(e, this);
+    e.call(0x0084_21f0, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -1580,7 +1595,7 @@ pub fn bgs_reconstruct_forms_in_file_map_reconstruct_forms(
         e.set_global(RECONSTRUCT_CELL, 0u32);
         let optimized = e.call(FILE_GET_OPTIMIZED, &args![file]).u8() != 0;
         let mut done = 0u32;
-        fn_00843190(e, Ptr::new(offsets));
+        e.call(0x0084_3190, &engine_core::args![Ptr::<()>::new(offsets)]);
         let mut index = 0u32;
         let mut end = 0u32;
         while e.mem.u32(header) != 0 && done < e.mem.u32(t + 0x18) {
@@ -1708,7 +1723,11 @@ pub fn bgs_reconstruct_forms_in_file_map_reconstruct_forms(
                     cell_id = e.mem.u32(header + 0xc);
                     let mut key = cell_id;
                     let blocks = e.mem.u32(blocks_at);
-                    if blocks != 0 && fn_00843150(e, Ptr::new(blocks)) != 0 {
+                    if blocks != 0
+                        && e.call(0x0084_3150, &engine_core::args![Ptr::<()>::new(blocks)])
+                            .u8()
+                            != 0
+                    {
                         e.call(CHUNK_BUFFER_CONSTRUCT, &args![chunk_buffer]);
                         e.call(MEMSET, &args![chunk_buffer, 0u32, 0xcu32]);
                         let mut chunk = e.call(FILE_GET_CHUNK, &args![file]).u32();
@@ -1744,7 +1763,10 @@ pub fn bgs_reconstruct_forms_in_file_map_reconstruct_forms(
                                 let forms = e.mem.u32(forms_at);
                                 let flags = e.call(WORD_GETTER_0044EDB0, &args![forms]).u32();
                                 e.call(FORM_DATA_MAKE, &args![cell_data, cell, flags]);
-                                fn_00843270(e, Ptr::new(arrays), cell_data);
+                                e.call(
+                                    0x0084_3270,
+                                    &engine_core::args![Ptr::<()>::new(arrays), cell_data],
+                                );
                             } else {
                                 e.call(SAVE_GAME_WARNING, &args![CELL_NOT_RECONSTRUCTED, cell_id]);
                             }
@@ -1767,7 +1789,12 @@ pub fn bgs_reconstruct_forms_in_file_map_reconstruct_forms(
                 let value = e.mem.u32(header + 0xc);
                 if value == u32::MAX || value == 0xffff_fffe {
                     if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, offsets)) != 0 {
-                        let entry = fn_00844160(e, Ptr::new(offsets), index);
+                        let entry = e
+                            .call(
+                                0x0084_4160,
+                                &engine_core::args![Ptr::<()>::new(offsets), index],
+                            )
+                            .u32();
                         let offset = e.mem.u32(entry);
                         let map = e.mem.u32(entry + 4);
                         e.mem.set_u32(pair, offset);
@@ -1784,7 +1811,10 @@ pub fn bgs_reconstruct_forms_in_file_map_reconstruct_forms(
                 e.call(PAIR_CONSTRUCT, &args![record]);
                 let id = e.mem.u32(header + 0xc);
                 let forms = e.mem.u32(forms_at);
-                fn_00841320(e, Ptr::new(forms), 0x10000);
+                e.call(
+                    0x0084_1320,
+                    &engine_core::args![Ptr::<()>::new(forms), 0x10000u32],
+                );
                 if e.call(FORM_DATA_GET_AT, &args![forms, id, record]).bool() {
                     if cell_id != 0 {
                         let current = e.global::<u32>(RECONSTRUCT_CELL);
@@ -1805,7 +1835,10 @@ pub fn bgs_reconstruct_forms_in_file_map_reconstruct_forms(
                         e.mem.set_u32(record, form);
                     }
                     if e.mem.u32(record) != 0 {
-                        fn_00843270(e, Ptr::new(arrays), record);
+                        e.call(
+                            0x0084_3270,
+                            &engine_core::args![Ptr::<()>::new(arrays), record],
+                        );
                     } else {
                         let tag = e.mem.u32(header);
                         let kind = e.call(FORM_TYPE_FROM_TAG, &args![tag]).u32();
@@ -1819,7 +1852,12 @@ pub fn bgs_reconstruct_forms_in_file_map_reconstruct_forms(
             }
             if end != 0 && end <= e.call(FILE_POSITION, &args![file]).u32() {
                 if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, offsets)) > index {
-                    let entry = fn_00844160(e, Ptr::new(offsets), index);
+                    let entry = e
+                        .call(
+                            0x0084_4160,
+                            &engine_core::args![Ptr::<()>::new(offsets), index],
+                        )
+                        .u32();
                     let offset = e.mem.u32(entry);
                     let map = e.mem.u32(entry + 4);
                     e.mem.set_u32(pair, offset);
@@ -1856,14 +1894,14 @@ pub fn bgs_reconstruct_forms_in_file_map_reconstruct_forms(
                     e.mem.set_u32(forms_at, map);
                     cell_id = e.mem.u32(header + 8);
                 }
-                fn_00843170(e, Ptr::new(pair));
+                e.call(0x0084_3170, &engine_core::args![Ptr::<()>::new(pair)]);
                 if world_id != 0 && e.mem.u32(header + 0xc) == 9 {
                     skip(e);
                 }
             }
         }
         e.set_global(RECONSTRUCT_CELL, 0u32);
-        fn_00843220(e, Ptr::new(offsets));
+        e.call(0x0084_3220, &engine_core::args![Ptr::<()>::new(offsets)]);
     });
 }
 
@@ -1932,7 +1970,7 @@ const OBJECT_SET_00693EF0: u32 = 0x0069_3ef0;
 /// the class): the `BSScrapArray<OffsetData,1024>` constructor `00844f00(0x20, 0, 0)`, then
 /// the vtable. Answers `this`.
 pub fn fn_00843190(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_00844f00(e, this, 0x20, 0, 0);
+    e.call(0x0084_4f00, &engine_core::args![this, 0x20u32, 0u32, 0u32]);
     e.mem.set_u32(this.addr(), OFFSET_DATA_ARRAY_VTABLE);
     this
 }
@@ -1944,7 +1982,8 @@ pub fn fn_00843190(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn fn_008431c0(e: &mut Engine, this: Ptr, first: u32, second: u32) -> u32 {
     e.with_stack(8, |e, entry| {
         e.call(FORM_DATA_MAKE, &args![entry, first, second]);
-        fn_00844eb0(e, this, entry.addr())
+        e.call(0x0084_4eb0, &engine_core::args![this, entry.addr()])
+            .u32()
     })
 }
 
@@ -1952,7 +1991,7 @@ pub fn fn_008431c0(e: &mut Engine, this: Ptr, first: u32, second: u32) -> u32 {
 /// The `BGSOffsetDataArray` scalar deleting destructor (unnamed in the engine map): `00843220`,
 /// then frees `this` with bit 0 of `flags`. Answers `this`.
 pub fn fn_008431f0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00843220(e, this);
+    e.call(0x0084_3220, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -1967,9 +2006,10 @@ pub fn fn_00843270(e: &mut Engine, this: Ptr, entry: u32) -> u32 {
         || e.call(FORM_TYPE, &args![e.mem.u32(entry)]).u32() == 0x39
         || e.call(FORM_TYPE, &args![e.mem.u32(entry)]).u32() == 0x41;
     if second {
-        fn_00844eb0(e, this.byte_add(0x10), entry)
+        e.call(0x0084_4eb0, &engine_core::args![this.byte_add(0x10), entry])
+            .u32()
     } else {
-        fn_00844eb0(e, this, entry)
+        e.call(0x0084_4eb0, &engine_core::args![this, entry]).u32()
     }
 }
 
@@ -1980,9 +2020,13 @@ pub fn fn_00843270(e: &mut Engine, this: Ptr, entry: u32) -> u32 {
 pub fn fn_008432e0(e: &mut Engine, this: Ptr, index: u32) -> u32 {
     let count = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, this));
     if index < count {
-        fn_00844160(e, this, index)
+        e.call(0x0084_4160, &engine_core::args![this, index]).u32()
     } else {
-        fn_00844160(e, this.byte_add(0x10), index.wrapping_sub(count))
+        e.call(
+            0x0084_4160,
+            &engine_core::args![this.byte_add(0x10), index.wrapping_sub(count)],
+        )
+        .u32()
     }
 }
 
@@ -1992,9 +2036,13 @@ pub fn fn_008432e0(e: &mut Engine, this: Ptr, index: u32) -> u32 {
 pub fn fn_00843330(e: &mut Engine, this: Ptr, index: u32) -> u32 {
     let count = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, this));
     let entry = if index < count {
-        fn_00844160(e, this, index)
+        e.call(0x0084_4160, &engine_core::args![this, index]).u32()
     } else {
-        fn_00844160(e, this.byte_add(0x10), index.wrapping_sub(count))
+        e.call(
+            0x0084_4160,
+            &engine_core::args![this.byte_add(0x10), index.wrapping_sub(count)],
+        )
+        .u32()
     };
     e.mem.u32(entry)
 }
@@ -2038,7 +2086,9 @@ pub fn bgs_reconstruct_forms_in_all_files_map_add_reference_ov2(
         return;
     }
     let key = e.call(FORM_KEY_00460140, &args![world]).u32();
-    let file = bgs_reconstruct_forms_in_all_files_map_get_file_for_form_id(e, this, key, form_id);
+    let file = e
+        .call(0x0084_3fe0, &engine_core::args![this, key, form_id])
+        .u32();
     if file == 0 {
         let name = e.vcall(world, FORM_NAME_SLOT, &args![]).u32();
         let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, world));
@@ -2194,7 +2244,7 @@ pub fn bgs_reconstruct_forms_in_all_files_map_get_file_for_form_id(
 /// `NiTMapBase<..>::NiTMapBase` name is the base's; `RET 4`): `008442a0(count)`, then the
 /// vtable. Answers `this`.
 pub fn fn_00844040(e: &mut Engine, this: Ptr, bucket_count: u32) -> Ptr {
-    fn_008442a0(e, this, bucket_count);
+    e.call(0x0084_42a0, &engine_core::args![this, bucket_count]);
     e.mem.set_u32(this.addr(), FORM_DATA_NITMAP_VTABLE);
     this
 }
@@ -2221,7 +2271,7 @@ pub fn fn_008440a0(e: &mut Engine, this: Ptr, bucket_count: u32) -> Ptr {
 /// The `NiTMap<unsigned int, BGSReconstructCellSubBlocksMap *>` constructor (`RET 4`):
 /// `00844870(count)`, then the vtable. Answers `this`.
 pub fn fn_008440d0(e: &mut Engine, this: Ptr, bucket_count: u32) -> Ptr {
-    fn_00844870(e, this, bucket_count);
+    e.call(0x0084_4870, &engine_core::args![this, bucket_count]);
     e.mem.set_u32(this.addr(), SUB_BLOCKS_MAP_NITMAP_VTABLE);
     this
 }
@@ -2230,7 +2280,7 @@ pub fn fn_008440d0(e: &mut Engine, this: Ptr, bucket_count: u32) -> Ptr {
 /// The `NiTMap<unsigned int, BGSReconstructCellBlocksMap *>` constructor (`RET 4`):
 /// `00844970(count)`, then the vtable. Answers `this`.
 pub fn fn_00844100(e: &mut Engine, this: Ptr, bucket_count: u32) -> Ptr {
-    fn_00844970(e, this, bucket_count);
+    e.call(0x0084_4970, &engine_core::args![this, bucket_count]);
     e.mem.set_u32(this.addr(), CELL_BLOCKS_MAP_NITMAP_VTABLE);
     this
 }
@@ -2262,7 +2312,7 @@ pub fn ni_t_map_forms_map_scalar_deleting_destructor(e: &mut Engine, this: Ptr, 
 /// `NiTMap<unsigned int,BGSReconstructCellsMap *>::_scalar_deleting_destructor_` (Xbox PDB):
 /// `008447e0`, then frees `this` with bit 0 of `flags`. Answers `this`.
 pub fn ni_t_map_cells_map_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_008447e0(e, this);
+    e.call(0x0084_47e0, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -2274,7 +2324,7 @@ pub fn ni_t_map_sub_blocks_map_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_008448e0(e, this);
+    e.call(0x0084_48e0, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -2286,7 +2336,7 @@ pub fn ni_t_map_cell_blocks_map_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_008449e0(e, this);
+    e.call(0x0084_49e0, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -2294,7 +2344,7 @@ pub fn ni_t_map_cell_blocks_map_scalar_deleting_destructor(
 /// `NiTMap<TESFile *,BGSReconstructFormsInFileMap *>::_scalar_deleting_destructor_` (Xbox PDB):
 /// `00844e20`, then frees `this` with bit 0 of `flags`. Answers `this`.
 pub fn ni_t_map_file_map_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00844e20(e, this);
+    e.call(0x0084_4e20, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -2477,7 +2527,7 @@ pub fn bs_simple_array_form_data_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00844ac0(e, this);
+    e.call(0x0084_4ac0, &engine_core::args![this]);
     free_if(e, this, flags)
 }
 
@@ -2718,8 +2768,10 @@ mod tests {
         let r = e.call(0x00843470, &args![this]);
         assert_eq!(r.u32(), this);
         let log = e.call_log.take().unwrap();
-        assert_eq!(log[1], (MAP_INITIALIZER, vec![this, 0, 0]));
-        assert_eq!(log[2], (MAP_INITIALIZER, vec![this + 0x10, 0, 0]));
+        assert_eq!(log[1], (0x0084_4a90, vec![this]));
+        assert_eq!(log[2], (MAP_INITIALIZER, vec![this, 0, 0]));
+        assert_eq!(log[3], (0x0084_4a90, vec![this + 0x10]));
+        assert_eq!(log[4], (MAP_INITIALIZER, vec![this + 0x10, 0, 0]));
         assert_eq!(e.mem.u32(this), 0x0107_ed08);
         assert_eq!(e.mem.u32(this + 0x10), 0x0107_ed08);
     }

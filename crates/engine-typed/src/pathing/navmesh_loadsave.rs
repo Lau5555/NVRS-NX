@@ -23,6 +23,7 @@
 
 use super::layout::{NavMesh, NavMeshInfo, NavMeshTriangle, SimpleArray};
 use super::FAMILY;
+use crate::crt;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -104,26 +105,10 @@ const INFO_ARRAY_24: u32 = 0x24;
 const INFO_ARRAY_34: u32 = 0x34;
 
 // Callees outside this unit.
-/// `TESFile`: the chunk's data size (`+0x25c`).
-const FILE_CHUNK_SIZE: u32 = 0x0040_1660;
-/// `TESFile`: whether the file's data must be byte-swapped (`+0x299`).
-const FILE_NEEDS_SWAP: u32 = 0x0040_1680;
-/// `TESFile::GetTESForm` (engine map): the form type byte of the record.
-const FILE_GET_FORM_TYPE: u32 = 0x0047_2660;
-/// `TESFile::GetTESChunk` (engine map): the current chunk's type.
-const FILE_GET_CHUNK: u32 = 0x0047_26b0;
-/// `TESFile`: moves to the next chunk, false at the end of the record.
-const FILE_NEXT_CHUNK: u32 = 0x0047_26f0;
 /// `TESFile::GetChunkData` (engine map, `_ov3`): `(buffer, size)`.
 const FILE_GET_CHUNK_DATA: u32 = 0x0047_2890;
-/// `TESFile::GetMaster` (engine map).
-const FILE_GET_MASTER: u32 = 0x0047_1c20;
-/// Byte-swaps the `u32` at the address (cdecl, second word unused).
-const SWAP_U32: u32 = 0x0040_1080;
 /// Byte-swaps the `u16` at the address (cdecl, second word unused).
 const SWAP_U16: u32 = 0x0040_7a90;
-/// Byte-swaps three `u32` (a point).
-const SWAP_POINT: u32 = 0x005a_6b10;
 /// Byte-swaps a door portal (a `u32`, then a `u16` at +4).
 const SWAP_DOOR_PORTAL: u32 = 0x0041_41e0;
 /// The allocator (cdecl, size) and its free (cdecl, block).
@@ -175,21 +160,9 @@ const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 /// Debug print (cdecl, format, ...).
 const PRINT: u32 = 0x005b_5e40;
 /// `BSStringT` constructor, destructor, `sprintf`.
-const STRING_CONSTRUCT: u32 = 0x0040_37b0;
-const STRING_DESTRUCT: u32 = 0x0040_37d0;
 const STRING_PRINTF: u32 = 0x0040_6f60;
-/// `TES::GetNavMeshInfoMap` (engine map).
-const TES_GET_NAV_MESH_INFO_MAP: u32 = 0x0045_af00;
 /// `BSSimpleArray` element addresses: 2-byte (`005eeda0`).
 const ELEMENT_2: u32 = 0x005e_eda0;
-/// `BSSimpleArray<BGSBodyPart *>::AddUninitialized` (engine map): appends `*value`.
-const ARRAY_APPEND_4: u32 = 0x007c_b2e0;
-/// `BSSimpleArray<BGSBodyPart *>::_MoveItems` (engine map), here `(index, 1)`: removes an element.
-const ARRAY_REMOVE_4: u32 = 0x009a_4320;
-/// Removes element `index` of the door portal array (`(index, 1)`).
-const DOOR_PORTALS_REMOVE: u32 = 0x0084_4c90;
-/// Clears the given bits of a triangle's flags.
-const TRIANGLE_CLEAR_FLAGS: u32 = 0x0051_9270;
 /// `NavMesh`: `pNavMeshInfo` is at +0x104; `NavMesh::GetParentSpace` (engine map).
 const MESH_GET_PARENT_SPACE: u32 = 0x0068_ef70;
 /// `NavMesh::CheckNavMesh` (engine map).
@@ -225,8 +198,6 @@ const POINTER_CONSTRUCT: u32 = 0x0063_3c90;
 const POINTER_COPY: u32 = 0x0055_9a40;
 /// `00408d60`: the byte at the object it returns decides whether `NavMesh::Load` checks.
 const LOAD_CHECK: u32 = 0x0040_8d60;
-/// `00460340`: the byte `00693e60` passes to the info map's slot `+0xc8`.
-const MAP_FLAG_BYTE: u32 = 0x0046_0340;
 /// `00544210`: the cell's key the group records compare a label with.
 const CELL_KEY: u32 = 0x0054_4210;
 /// `NavMeshInfo`: stores `value` in the float at +0x20.
@@ -255,10 +226,6 @@ const POV_MAP_SET_AT: u32 = 0x0069_4c50;
 const POV_MAP_GET_NEXT: u32 = 0x0069_4d30;
 /// The vtable slot of a `BSSimpleArray`'s allocation.
 const SLOT_ALLOCATE: u32 = 0x4;
-/// The `SetSize` callees of `BSSimpleArray<unsigned short, 1024>`.
-const U16_REALLOCATE: u32 = 0x005e_f6a0;
-const U16_CONSTRUCT: u32 = 0x005e_f650;
-const U16_DESTRUCT: u32 = 0x0072_ba80;
 
 /// The word at `address`.
 fn word(e: &Engine, address: u32) -> u32 {
@@ -273,7 +240,12 @@ fn array_size(e: &mut Engine, array: u32) -> u32 {
 /// The `NavMeshInfoMap` of the `TES` singleton.
 fn nav_mesh_info_map(e: &mut Engine) -> u32 {
     let tes: u32 = e.global(TES_INSTANCE);
-    e.call(TES_GET_NAV_MESH_INFO_MAP, &args![tes]).u32()
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_af00,
+        crate::cell_refs::tes_p2::tes_get_nav_mesh_info_map(e, crate::word_as(tes))
+    )
+    .addr()
 }
 
 /// The form id of `form` (the word at +0xc).
@@ -286,11 +258,19 @@ fn form_id(e: &mut Engine, form: u32) -> u32 {
 fn with_detailed_string(e: &mut Engine, mesh: u32, f: impl FnOnce(&mut Engine, u32)) {
     e.with_stack(8, |e, text| {
         let text = text.addr();
-        e.call(STRING_CONSTRUCT, &args![text]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_37b0,
+            crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(text))
+        );
         e.vcall(mesh, 0x90, &args![text]);
         let chars = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, text));
         f(e, chars);
-        e.call(STRING_DESTRUCT, &args![text]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_37d0,
+            crate::magic::lifecycle::destruct(e, crate::word_as(text))
+        );
     });
 }
 
@@ -317,29 +297,74 @@ pub fn unsigned_short_set_size(e: &mut Engine, this: Ptr<SimpleArray>, count: u3
             e.set(this, SimpleArray::data, buffer);
         } else {
             let size = e.get(this, SimpleArray::size);
-            e.call(U16_REALLOCATE, &args![this, count, size]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x005e_f6a0,
+                crate::forms::run_005e::resize_short_array(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(count),
+                    crate::word_as(size)
+                )
+            );
         }
         e.set(this, SimpleArray::capacity, count);
         let size = e.get(this, SimpleArray::size);
         let buffer = e.get(this, SimpleArray::data);
         let first = buffer.wrapping_add(size.wrapping_mul(STRIDE));
-        e.call(U16_CONSTRUCT, &args![this, first, count.wrapping_sub(size)]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x005e_f650,
+            crate::forms::run_005e::construct_short_elements(
+                e,
+                crate::word_as(this),
+                crate::word_as(first),
+                crate::word_as(count.wrapping_sub(size))
+            )
+        );
         e.set(this, SimpleArray::size, count);
     } else if count < e.get(this, SimpleArray::size) {
         let size = e.get(this, SimpleArray::size);
         let buffer = e.get(this, SimpleArray::data);
         let first = buffer.wrapping_add(count.wrapping_mul(STRIDE));
-        e.call(U16_DESTRUCT, &args![this, first, size.wrapping_sub(count)]);
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0072_ba80,
+            crate::interface::fields::recipemenu_empty_callback(
+                e,
+                crate::word_as(this),
+                crate::word_as(first),
+                crate::word_as(size.wrapping_sub(count))
+            )
+        );
         e.set(this, SimpleArray::size, count);
         if shrink && count <= e.get(this, SimpleArray::capacity) >> 2 {
-            e.call(U16_REALLOCATE, &args![this, count, count]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x005e_f6a0,
+                crate::forms::run_005e::resize_short_array(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(count),
+                    crate::word_as(count)
+                )
+            );
             e.set(this, SimpleArray::capacity, count);
         }
     } else {
         let size = e.get(this, SimpleArray::size);
         let buffer = e.get(this, SimpleArray::data);
         let first = buffer.wrapping_add(size.wrapping_mul(STRIDE));
-        e.call(U16_CONSTRUCT, &args![this, first, count.wrapping_sub(size)]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x005e_f650,
+            crate::forms::run_005e::construct_short_elements(
+                e,
+                crate::word_as(this),
+                crate::word_as(first),
+                crate::word_as(count.wrapping_sub(size))
+            )
+        );
         e.set(this, SimpleArray::size, count);
     }
 }
@@ -364,7 +389,12 @@ fn load_data_chunk(
     } else {
         e.call(FILE_GET_CHUNK_DATA, &args![file, data, 0x18u32]);
     }
-    if e.call(FILE_NEEDS_SWAP, &args![file]).bool() {
+    if (typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1680,
+        crate::forms::lifecycle::tes_file_get_b_must_endian_convert(e, crate::word_as(file))
+    ) != 0)
+    {
         typed_call!(
             FAMILY,
             0x0069_3dc0,
@@ -444,7 +474,12 @@ fn load_door_portals_chunk(e: &mut Engine, this: Ptr<NavMesh>, file: Ptr) {
     );
     let mut index = 0i32;
     while index < count {
-        if e.call(FILE_NEEDS_SWAP, &args![file]).bool() {
+        if (typed_call!(
+            crate::forms::FAMILY,
+            0x0040_1680,
+            crate::forms::lifecycle::tes_file_get_b_must_endian_convert(e, crate::word_as(file))
+        ) != 0)
+        {
             let portal = typed_call!(
                 FAMILY,
                 0x0069_50d0,
@@ -495,9 +530,13 @@ fn load_door_portals_chunk(e: &mut Engine, this: Ptr<NavMesh>, file: Ptr) {
                             triangle
                         )
                     );
-                    e.call(TRIANGLE_CLEAR_FLAGS, &args![record, 0x400u32]);
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x0051_9270,
+                        crate::forms::methods::clear_step(e, crate::word_as(record), 0x400u32)
+                    );
                 }
-                e.call(DOOR_PORTALS_REMOVE, &args![portals, index, true]);
+                typed_call!(crate::dispatch::FAMILY, 0x0084_4c90, crate::dispatch::methods::update_should_shrink(e, crate::word_as(portals), crate::word_as(index), crate::word_as(true)); words portals, index, true);
             });
             index -= 1;
             count -= 1;
@@ -519,7 +558,11 @@ fn load_extra_edge_info_chunk(
     old_portals: u32,
 ) {
     let infos = this.addr() + MESH_EXTRA_EDGE_INFO;
-    let size = e.call(FILE_CHUNK_SIZE, &args![file]).u32();
+    let size = typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1660,
+        crate::forms::records::get_tes_file_m_actual_chunk_size(e, crate::word_as(file))
+    );
     let buffer = e.call(ALLOCATE, &args![size]).u32();
     e.call(FILE_GET_CHUNK_DATA, &args![file, buffer, size]);
     let mut cursor = buffer;
@@ -533,7 +576,15 @@ fn load_extra_edge_info_chunk(
                 if word(e, record + 8) != 0 {
                     e.with_stack(4, |e, value| {
                         e.mem.set_u32(value.addr(), index);
-                        e.call(ARRAY_APPEND_4, &args![old_portals, value]);
+                        typed_call!(
+                            crate::ai::FAMILY,
+                            0x007c_b2e0,
+                            crate::ai::components::hitdata_update_array_reserve_slot(
+                                e,
+                                crate::word_as(old_portals),
+                                crate::word_as(value)
+                            )
+                        );
                     });
                 }
                 e.with_stack(8, |e, converted| {
@@ -604,12 +655,26 @@ fn load_chunk(
     unresolved: &mut bool,
 ) {
     let mesh = this.addr();
-    let chunk = e.call(FILE_GET_CHUNK, &args![file]).u32();
+    let chunk = typed_call!(
+        crate::forms::FAMILY,
+        0x0047_26b0,
+        crate::forms::operations::tes_file_get_tes_chunk(e, crate::word_as(file))
+    );
     let version = e.mem.i32(frame.version);
-    let swap = |e: &mut Engine| e.call(FILE_NEEDS_SWAP, &args![file]).bool();
+    let swap = |e: &mut Engine| {
+        (typed_call!(
+            crate::forms::FAMILY,
+            0x0040_1680,
+            crate::forms::lifecycle::tes_file_get_b_must_endian_convert(e, crate::word_as(file))
+        ) != 0)
+    };
     match chunk {
         CHUNK_EDID => {
-            let size = e.call(FILE_CHUNK_SIZE, &args![file]).u32();
+            let size = typed_call!(
+                crate::forms::FAMILY,
+                0x0040_1660,
+                crate::forms::records::get_tes_file_m_actual_chunk_size(e, crate::word_as(file))
+            );
             // `_alloca_probe_16`: the block is padded so that its size is 4 modulo 16 (the
             // return address completes the 16).
             let padded = size.wrapping_add(4u32.wrapping_sub(size) & 0xf);
@@ -624,7 +689,11 @@ fn load_chunk(
         CHUNK_NVER => {
             e.call(FILE_GET_CHUNK_DATA, &args![file, frame.version, 4u32]);
             if swap(e) {
-                e.call(SWAP_U32, &args![frame.version, 0u32]);
+                typed_call!(
+                    crt::FAMILY,
+                    0x0040_1080,
+                    crt::game_wrappers::swap_word_in_place(e, Ptr::new(frame.version), 0u32)
+                );
             }
         }
         CHUNK_DATA => {
@@ -647,7 +716,14 @@ fn load_chunk(
                         0x006a_1440,
                         super::navmesh::entry_12(e, Ptr::<SimpleArray>::new(vertices), index)
                     );
-                    e.call(SWAP_POINT, &args![vertex]);
+                    engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x005a_6b10,
+                        crate::forms::actor_forms::tesloadscreen_call_member_swap_word_in_place(
+                            e,
+                            crate::word_as(vertex)
+                        )
+                    );
                 }
             }
         }
@@ -693,7 +769,11 @@ fn load_chunk(
             }
         }
         CHUNK_NVGD => {
-            let size = e.call(FILE_CHUNK_SIZE, &args![file]).u32();
+            let size = typed_call!(
+                crate::forms::FAMILY,
+                0x0040_1660,
+                crate::forms::records::get_tes_file_m_actual_chunk_size(e, crate::word_as(file))
+            );
             let buffer = e.call(ALLOCATE, &args![size]).u32();
             e.call(FILE_GET_CHUNK_DATA, &args![file, buffer, size]);
             let loaded = e
@@ -880,9 +960,26 @@ fn load_upgrade(e: &mut Engine, this: Ptr<NavMesh>, version: i32, old_portals: u
                     );
                     if word(e, item) == word(e, edge_info + 4) {
                         let info = e.get(this, NavMesh::info);
-                        e.call(ARRAY_REMOVE_4, &args![info + INFO_ARRAY_24, position, 1u32]);
+                        typed_call!(
+                            crate::ai::FAMILY,
+                            0x009a_4320,
+                            crate::ai::methods::bs_simple_array_body_part_move_items(
+                                e,
+                                crate::word_as(info + INFO_ARRAY_24),
+                                crate::word_as(position),
+                                1u32
+                            )
+                        );
                         let info = e.get(this, NavMesh::info);
-                        e.call(ARRAY_APPEND_4, &args![info + INFO_ARRAY_34, edge_info + 4]);
+                        typed_call!(
+                            crate::ai::FAMILY,
+                            0x007c_b2e0,
+                            crate::ai::components::hitdata_update_array_reserve_slot(
+                                e,
+                                crate::word_as(info + INFO_ARRAY_34),
+                                crate::word_as(edge_info + 4)
+                            )
+                        );
                         break;
                     }
                     position += 1;
@@ -904,7 +1001,11 @@ fn load_record(e: &mut Engine, this: Ptr<NavMesh>, file: Ptr, frame: &LoadFrame)
     if !typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, mesh)) {
         loop {
             load_chunk(e, this, file, frame, &mut unresolved);
-            if !e.call(FILE_NEXT_CHUNK, &args![file]).bool() {
+            if !typed_call!(
+                crate::forms::FAMILY,
+                0x0047_26f0,
+                crate::forms::components::tes_file_next_chunk(e, crate::word_as(file))
+            ) {
                 break;
             }
         }
@@ -936,7 +1037,12 @@ fn load_record(e: &mut Engine, this: Ptr<NavMesh>, file: Ptr, frame: &LoadFrame)
             return false;
         }
         let check = e.call(LOAD_CHECK, &args![LOAD_CHECK_OBJECT]).u32();
-        let checked = e.mem.u8(check) != 0 || !e.call(FILE_GET_MASTER, &args![file]).bool();
+        let checked = e.mem.u8(check) != 0
+            || !typed_call!(
+                crate::forms::FAMILY,
+                0x0047_1c20,
+                crate::forms::operations::tes_file_get_master(e, crate::word_as(file))
+            );
         if checked && !typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, mesh)) {
             e.call(MESH_CHECK, &args![mesh, false]);
         }
@@ -976,7 +1082,14 @@ pub fn nav_mesh_load(e: &mut Engine, this: Ptr<NavMesh>, file: Ptr) -> bool {
         let result = if typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, mesh)) {
             e.call(REF_OBJECT_ENTRY_CALL, &args![mesh + MESH_REF_OBJECT_BASE]);
             false
-        } else if e.call(FILE_GET_FORM_TYPE, &args![file]).u8() != NAV_MESH_FORM_TYPE {
+        } else if engine_core::abi::RetVal::into_ret(typed_call!(
+            crate::forms::FAMILY,
+            0x0047_2660,
+            crate::forms::operations::tes_file_get_tes_form(e, crate::word_as(file))
+        ))
+        .u8()
+            != NAV_MESH_FORM_TYPE
+        {
             false
         } else {
             load_record(e, this, file, &frame)
@@ -1015,7 +1128,11 @@ pub fn set_bits_13_15(e: &mut Engine, this: Ptr<NavMeshTriangle>, value: u16) {
 /// slots (three vertices, three neighbours).
 pub fn triangle_byte_swap(e: &mut Engine, this: Ptr<NavMeshTriangle>) {
     let triangle = this.addr();
-    e.call(SWAP_U32, &args![triangle + 0xc, 0u32]);
+    typed_call!(
+        crt::FAMILY,
+        0x0040_1080,
+        crt::game_wrappers::swap_word_in_place(e, Ptr::new(triangle + 0xc), 0u32)
+    );
     for offset in [0u32, 2, 4, 6, 8, 10] {
         e.call(SWAP_U16, &args![triangle + offset, 0u32]);
     }
@@ -1060,7 +1177,11 @@ pub fn entry_size_old(_e: &mut Engine) -> u32 {
 /// Byte-swaps the six words of a `DATA` chunk (`thiscall(this)`).
 pub fn data_chunk_byte_swap(e: &mut Engine, this: Ptr) {
     for offset in [0u32, 4, 8, 0xc, 0x10, 0x14] {
-        e.call(SWAP_U32, &args![this.addr() + offset, 0u32]);
+        typed_call!(
+            crt::FAMILY,
+            0x0040_1080,
+            crt::game_wrappers::swap_word_in_place(e, Ptr::new(this.addr() + offset), 0u32)
+        );
     }
 }
 
@@ -1081,7 +1202,11 @@ pub fn flags_800_20_follow_up(e: &mut Engine, this: Ptr<NavMesh>) {
     }
     if typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, mesh)) {
         let map = nav_mesh_info_map(e);
-        let flag = e.call(MAP_FLAG_BYTE, &args![map]).u8();
+        let flag = u8::from(typed_call!(
+            crate::forms::FAMILY,
+            0x0046_0340,
+            crate::forms::fields::tesdatahandler_test_bit_1_at_8(e, crate::word_as(map))
+        ));
         e.call(MESH_CLEAR, &args![mesh, false]);
         let map = nav_mesh_info_map(e);
         e.vcall(map, 0xc8, &args![flag]);
@@ -1116,7 +1241,11 @@ pub fn get_form_detailed_string(e: &mut Engine, this: Ptr<NavMesh>, result: Ptr)
     let mesh = this.addr();
     e.with_stack(8, |e, text| {
         let text = text.addr();
-        e.call(STRING_CONSTRUCT, &args![text]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_37b0,
+            crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(text))
+        );
         let cell = e.call(GET_PARENT_CELL, &args![mesh]).u32();
         if cell != 0 {
             e.vcall(cell, 0x90, &args![text]);
@@ -1128,7 +1257,11 @@ pub fn get_form_detailed_string(e: &mut Engine, this: Ptr<NavMesh>, result: Ptr)
             STRING_PRINTF,
             &args![result, DETAILED_STRING_FORMAT, id, triangles, chars],
         );
-        e.call(STRING_DESTRUCT, &args![text]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_37d0,
+            crate::magic::lifecycle::destruct(e, crate::word_as(text))
+        );
     });
 }
 
@@ -1148,7 +1281,14 @@ pub fn set_flag_20(e: &mut Engine, this: Ptr<NavMesh>, value: u8) {
     if value != current {
         let mut altered = 1u8;
         let source = e.call(FORM_GET_FILE, &args![mesh, 0u32]).u32();
-        if value != 0 && (source == 0 || !e.call(FILE_GET_MASTER, &args![source]).bool()) {
+        if value != 0
+            && (source == 0
+                || !typed_call!(
+                    crate::forms::FAMILY,
+                    0x0047_1c20,
+                    crate::forms::operations::tes_file_get_master(e, crate::word_as(source))
+                ))
+        {
             altered = 0;
         }
         e.call(FORM_SET_DELETE, &args![mesh, value]);
@@ -1171,7 +1311,7 @@ pub fn set_listed(e: &mut Engine, this: Ptr<NavMesh>, value: u8) {
     typed_call!(
         crate::forms::FAMILY,
         0x0048_4730,
-        crate::forms::tesform::set_listed_flag(e, mesh, value != 0)
+        crate::forms::tesform::set_listed_flag(e, mesh, value)
     );
     if value != 0 {
         let cell = word(e, mesh + MESH_PARENT_CELL);

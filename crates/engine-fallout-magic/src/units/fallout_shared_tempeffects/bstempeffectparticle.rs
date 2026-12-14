@@ -229,7 +229,11 @@ pub fn fn_006890b0(
     let effect = if block == 0 {
         0
     } else {
-        fn_00688fc0(e, Ptr::new(block), cell, lifetime, filename, follow).addr()
+        e.call(
+            0x0068_8fc0,
+            &engine_core::args![Ptr::<()>::new(block), cell, lifetime, filename, follow],
+        )
+        .u32()
     };
     // The frame below `EBP`: `local(n)` is `EBP - n`.
     e.with_stack(0x90, |e, frame| {
@@ -484,7 +488,7 @@ pub fn bs_temp_effect_particle_detach(e: &mut Engine, this: Ptr) {
 pub fn bs_temp_effect_particle_destructor(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base, VTABLE);
-    bs_temp_effect_particle_stop_sounds(e, this);
+    e.call(0x0068_a850, &engine_core::args![this]);
     let filename = e.mem.u32(base + 0x1c);
     if filename != 0 {
         let loader = e.global::<u32>(MODEL_LOADER);
@@ -772,7 +776,11 @@ pub fn fn_00689210(
     let effect = if block == 0 {
         0
     } else {
-        fn_00688fc0(e, Ptr::new(block), cell, lifetime, filename, follow).addr()
+        e.call(
+            0x0068_8fc0,
+            &engine_core::args![Ptr::<()>::new(block), cell, lifetime, filename, follow],
+        )
+        .u32()
     };
     let node = e.call(CELL_NODE_00456FC0, &args![cell, 4u32]).u32();
     let r = rotation;
@@ -1156,9 +1164,11 @@ const SAVE_LOAD_GAME: u32 = 0x011d_e45c;
 /// The impact data's first (`0068a810`) or second (`0068a830`) sound.
 fn impact_sound(e: &mut Engine, data: u32, second: bool) -> u32 {
     if second {
-        fn_0068a830(e, Ptr::new(data))
+        e.call(0x0068_a830, &engine_core::args![Ptr::<()>::new(data)])
+            .u32()
     } else {
-        fn_0068a810(e, Ptr::new(data))
+        e.call(0x0068_a810, &engine_core::args![Ptr::<()>::new(data)])
+            .u32()
     }
 }
 
@@ -1172,7 +1182,7 @@ fn impact_sound(e: &mut Engine, data: u32, second: bool) -> u32 {
 /// made to follow the object and played (`Sound1` +0x5C, `Sound2` +0x68).
 pub fn fn_0068a600(e: &mut Engine, this: Ptr) {
     let base = this.addr();
-    bs_temp_effect_particle_stop_sounds(e, this);
+    e.inline_helper().call(0x0068_a850, &args![this]);
     if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x18)) == 0 {
         return;
     }
@@ -1204,7 +1214,10 @@ pub fn fn_0068a600(e: &mut Engine, this: Ptr) {
         });
         let object = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x18));
         let position = e.call(WORLD_POSITION_0045BB80, &args![object]).u32();
-        fn_0068a7d0(e, Ptr::new(base + handle_offset), position);
+        e.call(
+            0x0068_a7d0,
+            &engine_core::args![Ptr::<()>::new(base + handle_offset), position],
+        );
         let object = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x18));
         e.call(
             BS_SOUND_HANDLE_SET_OBJECT_TO_FOLLOW,

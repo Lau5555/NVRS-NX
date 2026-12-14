@@ -628,7 +628,7 @@ pub fn bstempeffectsimpledecal_scalar_deleting_destructor(
     this: Ptr<Decal>,
     flags: u32,
 ) -> Ptr<Decal> {
-    bstempeffectsimpledecal_destructor(e, this);
+    e.call(0x0068_b080, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(SIZED_DELETE, &args![this, OBJECT_SIZE]);
     }
@@ -674,7 +674,10 @@ pub fn fn_0068ad20(
             PLANE_ELEMENT_CONSTRUCTOR
         ],
     );
-    fn_0068eb00(e, Ptr::new(t + Decal::pNewIndexMap.off));
+    e.call(
+        0x0068_eb00,
+        &engine_core::args![Ptr::<()>::new(t + Decal::pNewIndexMap.off)],
+    );
     e.call(
         NI_POINTER_CONSTRUCT,
         &args![t + Decal::spTargetNode.off, 0u32],
@@ -797,7 +800,10 @@ pub fn bstempeffectsimpledecal_destructor(e: &mut Engine, this: Ptr<Decal>) {
         e.set_global(VALID_DECAL_COUNT, count);
     }
     e.call(NI_POINTER_RELEASE, &args![t + Decal::spTargetNode.off]);
-    fn_0068eb30(e, Ptr::new(t + Decal::pNewIndexMap.off));
+    e.call(
+        0x0068_eb30,
+        &engine_core::args![Ptr::<()>::new(t + Decal::pNewIndexMap.off)],
+    );
     e.call(NI_POINTER_RELEASE, &args![t + Decal::sp3D.off]);
     e.call(NI_POINTER_RELEASE, &args![t + Decal::spQueryTexture.off]);
     e.call(BASE_DESTRUCT, &args![this]);
@@ -1271,14 +1277,19 @@ pub fn bstempeffectsimpledecal_finalize_geometry(e: &mut Engine, this: Ptr<Decal
                 let scale = e.get(this, Decal::fParallaxOcclusionScale);
                 e.call(LIGHTING_SET_PARALLAX_SCALE, &args![lighting, scale]);
                 let passes = e.get(this, Decal::ucParallaxOcclusionMaxPasses) as f32;
-                fn_0068c8b0(e, Ptr::new(lighting), passes);
+                e.call(
+                    0x0068_c8b0,
+                    &engine_core::args![Ptr::<()>::new(lighting), passes],
+                );
             }
         }
         e.call(SHADER_SET_FLAG, &args![lighting, 0x1bu32, 1u32]);
         let target = ni_pointer_get(e, t + Decal::spTargetNode.off);
         let first = e.call(TARGET_LINK_A, &args![target]).u32();
         let second = e.call(TARGET_LINK_B, &args![first]).u32();
-        if fn_0068c870(e, Ptr::new(second)) {
+        if e.call(0x0068_c870, &engine_core::args![Ptr::<()>::new(second)])
+            .bool()
+        {
             e.call(SHADER_SET_FLAG, &args![lighting, 0x35u32, 1u32]);
         }
         let shape = ni_pointer_get(e, t + Decal::sp3D.off);
@@ -1306,7 +1317,9 @@ pub fn bstempeffectsimpledecal_finalize_geometry(e: &mut Engine, this: Ptr<Decal
         let target = ni_pointer_get(e, t + Decal::spTargetNode.off);
         let first = e.call(TARGET_LINK_A, &args![target]).u32();
         let second = e.call(TARGET_LINK_B, &args![first]).u32();
-        if fn_0068c870(e, Ptr::new(second)) {
+        if e.call(0x0068_c870, &engine_core::args![Ptr::<()>::new(second)])
+            .bool()
+        {
             e.call(SHADER_SET_FLAG, &args![no_lighting, 0x35u32, 1u32]);
         }
         let shape = ni_pointer_get(e, t + Decal::sp3D.off);
@@ -1334,7 +1347,7 @@ pub fn bstempeffectsimpledecal_finalize_geometry(e: &mut Engine, this: Ptr<Decal
 
     // Name the shape.
     let name = if e.get(this, Decal::bPermanent) {
-        fn_0068c8d0(e)
+        e.call(0x0068_c8d0, &[]).u32()
     } else {
         e.call(TRANSIENT_NAME_WORD_GETTER, &args![]).u32()
     };
@@ -1449,7 +1462,7 @@ pub fn bstempeffectsimpledecal_finalize_geometry(e: &mut Engine, this: Ptr<Decal
 /// Tests bit 0 of the 16-bit word at `+0x18` of `this` (calls `0068c890`
 /// with mask 1).
 pub fn fn_0068c870(e: &mut Engine, this: Ptr) -> bool {
-    fn_0068c890(e, this, 1)
+    e.call(0x0068_c890, &engine_core::args![this, 1u16]).bool()
 }
 
 // Translated from 0068c890 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1506,7 +1519,10 @@ pub fn bstempeffectsimpledecal_update(e: &mut Engine, this: Ptr<Decal>, delta: f
         if property != 0 {
             let current = e.call(MATERIAL_GET_ALPHA, &args![property]).f64();
             if alpha as f64 != current {
-                fn_0068c9f0(e, Ptr::new(property), alpha);
+                e.call(
+                    0x0068_c9f0,
+                    &engine_core::args![Ptr::<()>::new(property), alpha],
+                );
             }
         }
         return true;
@@ -1524,6 +1540,7 @@ pub fn bstempeffectsimpledecal_update(e: &mut Engine, this: Ptr<Decal>, delta: f
 /// property's alpha, from `Update`) and calls `004bc480` with 1 (which
 /// increments the word at `+0x44`).
 pub fn fn_0068c9f0(e: &mut Engine, this: Ptr, value: f32) {
+    let value = engine_core::x87::x87_quiet(value);
     e.mem.set_f32(this.addr() + 0x3c, value);
     e.call(MARK_CHANGED, &args![this, 1u32]);
 }
@@ -2377,7 +2394,7 @@ pub fn bstempeffectsimpledecal_create_debug_box(
         e.call(NODE_SET_ROTATE, &args![shape, result]);
         e.call(NODE_SET_TRANSLATE, &args![shape, t + Decal::pOrigin.off]);
     }
-    fn_0068e740(e, Ptr::new(root));
+    e.call(0x0068_e740, &engine_core::args![Ptr::<()>::new(root)]);
 
     let alpha = new_object(e, 0x1c, ALPHA_PROPERTY_CONSTRUCT, &[]);
     e.call(ALPHA_SET_BLENDING, &args![alpha, 1u32]);
@@ -2512,7 +2529,7 @@ pub fn fn_0068eb30(e: &mut Engine, this: Ptr) {
 /// PDB name of this address): the destructor, then `operator delete` when
 /// bit 0 of `flags` is set.
 pub fn fn_0068eb50(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0068eb30(e, this);
+    e.call(0x0068_eb30, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(RUNTIME_DELETE, &args![this]);
     }

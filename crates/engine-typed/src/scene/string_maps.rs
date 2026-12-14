@@ -26,14 +26,8 @@ const ITEM_VALUE: u32 = 8;
 const SLOT_HASH: u32 = 0x4;
 const SLOT_EQUAL: u32 = 0x8;
 const SLOT_SET_VALUE: u32 = 0xc;
-/// The allocator (`cdecl(size)`), `strcpy_s` (`cdecl(dest, size, src)`), one step of the string
-/// hash (`thiscall(byte, hash)`), the map's removal of every item (`thiscall`) and the block free
-/// (`cdecl(block)`).
-const ALLOCATE: u32 = 0x00aa_1070;
-const COPY_STRING: u32 = 0x0040_4d80;
 const HASH_STEP: u32 = 0x0065_9210;
 const REMOVE_ALL: u32 = 0x0043_8af0;
-const FREE: u32 = 0x00aa_10f0;
 /// The vtables (RTTI): `NiTStringTemplateMap<NiTMap<const char*,TESForm*>,TESForm*>`,
 /// `NiTMap<const char*,TESForm*>`, its `NiTMapBase`, `NiTMap<NiTexture*,TEX_USER_DATA*>`, its
 /// `NiTMapBase`, and `NiTMapBase<DFALL<NiTMapItem<TESObjectCELL*,bool>>,...>`.
@@ -57,7 +51,11 @@ fn map_base_destruct(e: &mut Engine, this: Ptr, vtable: u32) {
     e.mem.set_u32(this.addr(), vtable);
     e.call(REMOVE_ALL, &args![this]);
     let buckets = e.mem.u32(this.addr() + BUCKETS);
-    e.call(FREE, &args![buckets]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(buckets))
+    );
 }
 
 // Typed from 00470200
@@ -114,10 +112,24 @@ pub fn set_value(e: &mut Engine, this: Ptr, item: u32, key: u32, value: u32) {
     if e.mem.u8(this.addr() + OWNS_KEYS) != 0 {
         let size =
             typed_call!(crt::FAMILY, 0x00ec_6130, crt::string::strlen(e, key)).wrapping_add(1);
-        let copy = e.call(ALLOCATE, &args![size]).u32();
+        let copy = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00aa_1070,
+            crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(size))
+        ))
+        .u32();
         e.mem.set_u32(item + ITEM_KEY, copy);
         let dest = e.mem.u32(item + ITEM_KEY);
-        e.call(COPY_STRING, &args![dest, size, key]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_4d80,
+            crate::magic::lifecycle::effectitem_query(
+                e,
+                crate::word_as(dest),
+                crate::word_as(size),
+                crate::word_as(key)
+            )
+        );
     } else {
         e.mem.set_u32(item + ITEM_KEY, key);
     }
@@ -143,7 +155,11 @@ pub fn string_map_destruct(e: &mut Engine, this: Ptr) {
             while item != 0 {
                 let next = e.mem.u32(item);
                 let key = e.mem.u32(item + ITEM_KEY);
-                e.call(FREE, &args![key]);
+                engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00aa_10f0,
+                    crate::dispatch::object_callbacks::release(e, crate::word_as(key))
+                );
                 item = next;
             }
             bucket += 1;

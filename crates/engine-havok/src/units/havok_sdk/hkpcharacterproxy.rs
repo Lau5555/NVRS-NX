@@ -567,7 +567,7 @@ pub fn fn_00cac980(e: &mut Engine, this: Ptr<HkpCharacterProxy>) -> Ptr {
 pub fn fn_00cac9a0(e: &mut Engine, this: Ptr<HkpCharacterProxy>, cinfo: Ptr) {
     let out = cinfo.addr();
     let me = this.addr();
-    let position = hkp_character_proxy_get_position(e, this);
+    let position: Ptr = e.call(0x00ca_c910, &engine_core::args![this]).ptr();
     copy_bytes(e, out, position.addr(), 16);
     copy_bytes(e, out + 0x10, me + 0x10, 16);
     let phantom = e.mem.u32(me + 0x30);
@@ -1157,7 +1157,7 @@ pub fn fn_00cad500(e: &mut Engine, this: Ptr<HkpCharacterProxy>, cinfo: Ptr) {
     store4(e, me + 0x40, up);
     let in_world = e.mem.u32(phantom + 8);
     if in_world != 0 {
-        hkp_character_proxy_set_position(e, this, cinfo);
+        e.inline_helper().call(0x00ca_c920, &args![this, cinfo]);
     }
     store4(e, me + 0x20, [0.0; 4]);
     let mut index = 0;
@@ -1329,7 +1329,7 @@ pub fn fn_00cada70(
     e.mem.set_u32(me + 0xa0, NO_STORAGE);
     e.mem.set_u32(me + 0x98, 0);
     e.mem.set_u32(me + 0x9c, 0);
-    fn_00cad500(e, this, cinfo);
+    e.call(0x00ca_d500, &engine_core::args![this, cinfo]);
     this
 }
 
@@ -1474,7 +1474,7 @@ fn integrate_rounds(
     let c2 = start_collector.addr();
     profile_record_wide(e);
     let has_out = out.addr() != 0;
-    let position = hkp_character_proxy_get_position(e, this);
+    let position: Ptr = e.call(0x00ca_c910, &engine_core::args![this]).ptr();
     copy_bytes(e, f + 0x30, position.addr(), 16);
     let mut time_left = x87_quiet(e.mem.f32(step.addr() + 8));
     e.mem.set_u32(f + 0x48, 0);
@@ -1888,15 +1888,17 @@ pub fn hkp_character_proxy_integrate_with_collectors(
     cast_collector: Ptr,
     start_collector: Ptr,
 ) {
-    hkp_character_proxy_integrate_implementation(
-        e,
-        this,
-        step,
-        velocity,
-        cast_collector,
-        start_collector,
-        Ptr::new(0),
-        0,
+    e.call(
+        0x00ca_de20,
+        &engine_core::args![
+            this,
+            step,
+            velocity,
+            cast_collector,
+            start_collector,
+            Ptr::<()>::new(0),
+            0i32
+        ],
     );
 }
 

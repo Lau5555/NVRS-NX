@@ -25,6 +25,20 @@ use engine_core::typed::leaf;
 
 use engine_typed::facegen::{self, vectors};
 
+/// Natives of other families this file's typed code reaches with `typed_call!`; their own
+/// differential tests run them.
+const BATCH_NATIVES: &[u32] = &[
+    0x0040_6ce0,
+    0x0040_6d30,
+    0x0040_6d50,
+    0x0044_10f0,
+    0x0044_d670,
+    0x0044_d6c0,
+    0x0043_b1d0,
+    0x0044_dee0,
+    0x00ec_7894,
+];
+
 /// The counters: `_invalid_parameter_noinfo` (+0), `_CxxThrowException` (+4), the memory
 /// manager's free (+8, the last block at +0xc), and the size `operator new` was last asked for
 /// (+0x10).
@@ -261,24 +275,28 @@ fn range(kind: u32, count: u32) -> (u32, u32) {
 #[test]
 fn facegen_vectors_counts() {
     Diff::new(entry!(0x0065_f2e0, vectors::capacity_six(Ptr) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
         .setup(|e, case: &Case| vec![raw_state(e, case.word(0), 6)])
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_f4b0, vectors::capacity_bytes(Ptr) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
         .setup(|e, case: &Case| vec![raw_state(e, case.word(0), 1)])
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_7bc0, vectors::size_six(Ptr) -> i32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
         .setup(|e, case: &Case| vec![raw_state(e, case.word(0), 6)])
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_7c00, vectors::size_morphs(Ptr) -> i32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
         .setup(|e, case: &Case| vec![raw_state(e, case.word(0), 0x1c)])
@@ -286,6 +304,7 @@ fn facegen_vectors_counts() {
         .assert_same();
     // The index: the first, the last of three, one past, far past, and -1.
     Diff::new(entry!(0x0065_7c20, vectors::morph_at(Ptr, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4, 5, 6]),
@@ -302,26 +321,31 @@ fn facegen_vectors_counts() {
 #[test]
 fn facegen_vectors_max_sizes() {
     Diff::new(entry!(0x0065_f7c0, vectors::allocator_max_size_six(Ptr) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Word])
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_f7f0, vectors::allocator_max_size_bytes(Ptr) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Word])
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_f580, vectors::max_size_six(Ptr) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0x1000, 0x0700_0000])])
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_f6e0, vectors::max_size_bytes(Ptr) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0x1000, 0x0700_0000])])
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_fd70, vectors::first_word(u32, u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Word, Input::Of(&[0, 7]), Input::Of(&[0, 9])])
         .run()
@@ -341,6 +365,7 @@ fn iterator_in_memory(e: &mut Engine, proxy: bool, index: u32) -> u32 {
 #[test]
 fn facegen_vectors_unwraps() {
     Diff::new(entry!(0x0065_fe40, vectors::unwrap(u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag, Input::Of(&[0, 2, 3])])
         .setup(|e, case: &Case| {
@@ -350,6 +375,7 @@ fn facegen_vectors_unwraps() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0066_0250, vectors::unwrap_checked(u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag, Input::Of(&[0, 2, 3])])
         .setup(|e, case: &Case| {
@@ -359,6 +385,7 @@ fn facegen_vectors_unwraps() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0066_0400, vectors::iterator_word(u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag, Input::Of(&[0, 0x5a])])
         .setup(|e, case: &Case| {
@@ -373,6 +400,7 @@ fn facegen_vectors_unwraps() {
 fn facegen_vectors_iterators() {
     // The vectors: none, empty storage, some elements; the result's place.
     Diff::new(entry!(0x0065_f550, vectors::end_iterator(Ptr, Ptr) -> Ptr))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case: &Case| {
@@ -384,6 +412,7 @@ fn facegen_vectors_iterators() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_fd10, vectors::begin_a(Ptr, Ptr) -> Ptr))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case: &Case| {
@@ -395,6 +424,7 @@ fn facegen_vectors_iterators() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_fd40, vectors::end_a(Ptr, Ptr) -> Ptr))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case: &Case| {
@@ -433,18 +463,21 @@ const ADVANCES: [u32; 6] = [0, 2, 3, 4, u32::MAX, 0xffff_fffe];
 #[test]
 fn facegen_vectors_advances() {
     Diff::new(entry!(0x00ab_2150, vectors::advance_six(Ptr, u32) -> Ptr))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag, Input::Of(&ADVANCES)])
         .setup(|e, case: &Case| vec![advance_world(e, case.word(0) != 0, 6), case.word(1)])
         .run()
         .assert_same();
     Diff::new(entry!(0x00ab_43d0, vectors::advance_bytes(Ptr, u32) -> Ptr))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag, Input::Of(&ADVANCES)])
         .setup(|e, case: &Case| vec![advance_world(e, case.word(0) != 0, 1), case.word(1)])
         .run()
         .assert_same();
     Diff::new(entry!(0x00ab_4310, vectors::advance_texture_morphs(Ptr, u32) -> Ptr))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag, Input::Of(&ADVANCES)])
         .setup(|e, case: &Case| vec![advance_world(e, case.word(0) != 0, 0x58), case.word(1)])
@@ -473,6 +506,7 @@ fn word_vector(e: &mut Engine, state: u32, size: u32) -> u32 {
 #[test]
 fn facegen_vectors_tidy_words() {
     Diff::new(entry!(0x0065_f240, vectors::tidy_words(Ptr)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 8])])
         .setup(|e, case: &Case| {
@@ -493,6 +527,7 @@ fn six_range(e: &mut Engine, count: u32) -> (u32, u32) {
 fn facegen_vectors_destroys() {
     // `this`'s allocator and a range the empty destroy only passes on.
     Diff::new(entry!(0x0065_f2b0, vectors::destroy_a(Ptr, u32, u32)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[
             Input::Of(&[0x0700_0000, 0x0700_1000]),
@@ -506,6 +541,7 @@ fn facegen_vectors_destroys() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_f960, vectors::destroy_range_a(u32, u32, u32)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[
             Input::Of(&[0, 0x100]),
@@ -520,6 +556,7 @@ fn facegen_vectors_destroys() {
         .assert_same();
     // Ranges of none, one and three elements: one destroy an element.
     Diff::new(entry!(0x0065_f400, vectors::destroy_b(Ptr, u32, u32)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 3])])
         .setup(|e, case: &Case| {
@@ -531,6 +568,7 @@ fn facegen_vectors_destroys() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_f9a0, vectors::destroy_range_b(u32, u32, u32)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 3])])
         .setup(|e, case: &Case| {
@@ -545,6 +583,7 @@ fn facegen_vectors_destroys() {
         0x0065_ff00,
         vectors::destroy_each_b(u32, u32, u32, u32)
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 3]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -566,6 +605,7 @@ const ALLOCATIONS: [u32; 7] = [0, 1, 7, 0x2aaa_aaaa, 0x2aaa_aaab, 0x3000_0000, u
 #[test]
 fn facegen_vectors_allocate() {
     Diff::new(entry!(0x0065_f9e0, vectors::allocate_six_elements(u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&ALLOCATIONS), Input::Of(&[0, 0x1234])])
         .setup(|e, case: &Case| {
@@ -575,6 +615,7 @@ fn facegen_vectors_allocate() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_f6c0, vectors::allocate_six(Ptr, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0x0700_0000]), Input::Of(&ALLOCATIONS)])
         .setup(|e, case: &Case| {
@@ -584,6 +625,7 @@ fn facegen_vectors_allocate() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_f7a0, vectors::allocate_bytes(Ptr, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0x0700_0000]), Input::Of(&ALLOCATIONS)])
         .setup(|e, case: &Case| {
@@ -605,6 +647,7 @@ fn dirty_vector(e: &mut Engine) -> u32 {
 fn facegen_vectors_buy_and_reserve() {
     // The count: none, one, some, the most, one past it (the length error, which comes back here).
     Diff::new(entry!(0x0065_f380, vectors::buy_six(Ptr, u32) -> bool))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 5, 0x2aaa_aaaa, 0x2aaa_aaab, u32::MAX])])
         .setup(|e, case: &Case| {
@@ -614,6 +657,7 @@ fn facegen_vectors_buy_and_reserve() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_7ee0, vectors::reserve_bytes(Ptr, u32) -> u8))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 0x100, 0x8000_0000, u32::MAX])])
         .setup(|e, case: &Case| {
@@ -627,6 +671,7 @@ fn facegen_vectors_buy_and_reserve() {
 #[test]
 fn facegen_vectors_length_error() {
     Diff::new(entry!(0x0065_f640, vectors::length_error()))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .setup(|e, _| {
             world(e);
@@ -657,6 +702,7 @@ fn facegen_vectors_erase_and_clear() {
         0x0065_f5a0,
         vectors::erase_b(Ptr, Ptr, u32, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[
         Input::Of(&[2, 0, 1, 3, 4, 5]),
@@ -669,6 +715,7 @@ fn facegen_vectors_erase_and_clear() {
         0x0065_f700,
         vectors::erase_a(Ptr, Ptr, u32, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[
         Input::Of(&[2, 0, 1, 3, 4, 5]),
@@ -678,6 +725,7 @@ fn facegen_vectors_erase_and_clear() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0065_f320, vectors::clear_b(Ptr)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case: &Case| {
@@ -688,6 +736,7 @@ fn facegen_vectors_erase_and_clear() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_f4f0, vectors::clear_a(Ptr)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case: &Case| {
@@ -725,6 +774,7 @@ fn facegen_vectors_copies() {
     // A backward range runs the element loop (`00660030`) on until it writes past memory, as the
     // exe's does.
     Diff::new(entry!(0x0065_f820, vectors::copy_b(u32, u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
         .expect_stops(|case| case.word(0) == 5)
@@ -735,6 +785,7 @@ fn facegen_vectors_copies() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_f8c0, vectors::copy_a(u32, u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case: &Case| {
@@ -747,6 +798,7 @@ fn facegen_vectors_copies() {
         0x0065_fd80,
         vectors::copy_b_elements(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -760,6 +812,7 @@ fn facegen_vectors_copies() {
         0x0065_fe60,
         vectors::move_a(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -772,6 +825,7 @@ fn facegen_vectors_copies() {
         0x0066_0270,
         vectors::move_bytes(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -784,6 +838,7 @@ fn facegen_vectors_copies() {
         0x0066_0030,
         vectors::copy_six_elements(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -798,6 +853,7 @@ fn facegen_vectors_copies() {
 fn facegen_vectors_uninitialized_copies() {
     // Into storage of a 6-byte vector (its allocator) from a block of elements.
     Diff::new(entry!(0x0065_f890, vectors::ucopy_a(Ptr, u32, u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, case: &Case| {
@@ -807,6 +863,7 @@ fn facegen_vectors_uninitialized_copies() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_f930, vectors::ucopy_b(Ptr, u32, u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, case: &Case| {
@@ -819,6 +876,7 @@ fn facegen_vectors_uninitialized_copies() {
         0x0065_fde0,
         vectors::uninitialized_copy_a(u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case: &Case| {
@@ -831,6 +889,7 @@ fn facegen_vectors_uninitialized_copies() {
         0x0065_fea0,
         vectors::uninitialized_copy_b(u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case: &Case| {
@@ -843,6 +902,7 @@ fn facegen_vectors_uninitialized_copies() {
         0x0066_0070,
         vectors::construct_six_elements(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -862,6 +922,7 @@ fn facegen_vectors_uninitialized_copies() {
         0x00ab_2260,
         vectors::copy_six_past_end(u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case: &Case| {
@@ -903,6 +964,7 @@ fn facegen_vectors_checked_copies() {
         0x0066_0130,
         vectors::checked_uninitialized_copy_a(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case: &Case| {
@@ -915,6 +977,7 @@ fn facegen_vectors_checked_copies() {
         0x0066_0190,
         vectors::checked_uninitialized_copy_bytes(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case: &Case| {
@@ -927,6 +990,7 @@ fn facegen_vectors_checked_copies() {
         0x0065_ff30,
         vectors::ucopy_checked_a(Ptr, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case: &Case| {
@@ -942,6 +1006,7 @@ fn facegen_vectors_checked_copies() {
         0x0065_ff60,
         vectors::ucopy_checked_bytes(Ptr, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case: &Case| {
@@ -959,6 +1024,7 @@ fn facegen_vectors_checked_copies() {
 fn facegen_vectors_construct_six() {
     // The place: a block, or 0 (placement `new` answers it, so nothing is copied).
     Diff::new(entry!(0x0066_02b0, vectors::construct_six_at(u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag])
         .setup(|e, case: &Case| {
@@ -970,6 +1036,7 @@ fn facegen_vectors_construct_six() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0066_01f0, vectors::construct_six(Ptr, u32, u32)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag])
         .setup(|e, case: &Case| {
@@ -988,6 +1055,7 @@ fn facegen_vectors_construct_six() {
 fn facegen_vectors_copy_constructors() {
     // The other vector: none, empty storage, some, full.
     Diff::new(entry!(0x0065_fb10, vectors::copy_construct_a(Ptr, Ptr) -> Ptr))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case: &Case| {
@@ -999,6 +1067,7 @@ fn facegen_vectors_copy_constructors() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_fc10, vectors::copy_construct_bytes(Ptr, Ptr) -> Ptr))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case: &Case| {
@@ -1010,6 +1079,7 @@ fn facegen_vectors_copy_constructors() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0065_fa80, vectors::copy_construct_morph(Ptr, Ptr) -> Ptr))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case: &Case| {
@@ -1023,6 +1093,7 @@ fn facegen_vectors_copy_constructors() {
         0x0065_fab0,
         vectors::copy_construct_texture_morph(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case: &Case| {
@@ -1049,6 +1120,7 @@ fn record_construct_world(e: &mut Engine, texture: bool, place: bool, seed: u32)
 #[test]
 fn facegen_vectors_record_constructs() {
     Diff::new(entry!(0x0066_0410, vectors::construct_morph_at(u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag, Input::Of(&[0, 1, 2])])
         .setup(|e, case: &Case| {
@@ -1058,6 +1130,7 @@ fn facegen_vectors_record_constructs() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0066_0490, vectors::construct_texture_morph_at(u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag, Input::Of(&[0, 1, 2])])
         .setup(|e, case: &Case| {
@@ -1067,6 +1140,7 @@ fn facegen_vectors_record_constructs() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0066_0300, vectors::construct_morph(Ptr, u32, u32)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag, Input::Of(&[0, 1])])
         .setup(|e, case: &Case| {
@@ -1079,6 +1153,7 @@ fn facegen_vectors_record_constructs() {
         0x0066_0320,
         vectors::construct_texture_morph(Ptr, u32, u32)
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Flag, Input::Of(&[0, 1])])
     .setup(|e, case: &Case| {
@@ -1109,6 +1184,7 @@ fn facegen_vectors_record_copies() {
         0x0065_ff90,
         vectors::uninitialized_copy_morphs(u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, case: &Case| records_world(e, false, case.word(0)))
@@ -1118,6 +1194,7 @@ fn facegen_vectors_record_copies() {
         0x0065_ffe0,
         vectors::uninitialized_copy_texture_morphs(u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, case: &Case| records_world(e, true, case.word(0)))
@@ -1127,6 +1204,7 @@ fn facegen_vectors_record_copies() {
         0x0066_0340,
         vectors::uninitialized_copy_morph_records(u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, case: &Case| records_world(e, false, case.word(0)))
@@ -1136,6 +1214,7 @@ fn facegen_vectors_record_copies() {
         0x0066_03a0,
         vectors::uninitialized_copy_texture_morph_records(u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, case: &Case| records_world(e, true, case.word(0)))
@@ -1145,6 +1224,7 @@ fn facegen_vectors_record_copies() {
         0x0066_0210,
         vectors::forward_morphs(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 3]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -1158,6 +1238,7 @@ fn facegen_vectors_record_copies() {
         0x0066_0230,
         vectors::forward_texture_morphs(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 3]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -1171,6 +1252,7 @@ fn facegen_vectors_record_copies() {
         0x0066_0510,
         vectors::construct_morphs(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 3]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -1184,6 +1266,7 @@ fn facegen_vectors_record_copies() {
         0x0066_05d0,
         vectors::construct_texture_morphs(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 3]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -1222,6 +1305,7 @@ fn facegen_vectors_fills() {
         0x00ab_23c0,
         vectors::fill_six(u32, u32, u32, u32, u32, u32)
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 3])])
     .setup(|e, case: &Case| fill_world(e, 6, case.word(0) != 0, case.word(1)))
@@ -1231,6 +1315,7 @@ fn facegen_vectors_fills() {
         0x00ab_2490,
         vectors::fill_morphs(u32, u32, u32, u32, u32, u32)
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2])])
     .setup(|e, case: &Case| fill_world(e, 0x1c, case.word(0) != 0, case.word(1)))
@@ -1240,6 +1325,7 @@ fn facegen_vectors_fills() {
         0x00ab_45f0,
         vectors::fill_texture_morphs(u32, u32, u32, u32, u32, u32)
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2])])
     .setup(|e, case: &Case| fill_world(e, 0x58, case.word(0) != 0, case.word(1)))
@@ -1275,6 +1361,7 @@ fn backward_world(e: &mut Engine, kind: u32, size: u32) -> Vec<u32> {
 #[test]
 fn facegen_vectors_backward_copies() {
     Diff::new(entry!(0x00ab_2210, vectors::move_back_six(u32, u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case: &Case| backward_world(e, case.word(0), 6))
@@ -1284,6 +1371,7 @@ fn facegen_vectors_backward_copies() {
         0x00ab_22e0,
         vectors::copy_back_six(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -1295,6 +1383,7 @@ fn facegen_vectors_backward_copies() {
     .assert_same();
     // The bytes: a negative count moves nothing.
     Diff::new(entry!(0x00ab_4490, vectors::move_back_bytes(u32, u32, u32) -> u32))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case: &Case| backward_world(e, case.word(0), 1))
@@ -1305,6 +1394,7 @@ fn facegen_vectors_backward_copies() {
         0x00ab_2380,
         vectors::move_back_morphs(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 0x1234_565a])])
     .setup(|e, case: &Case| {
@@ -1318,6 +1408,7 @@ fn facegen_vectors_backward_copies() {
         0x00ab_2580,
         vectors::copy_back_morphs(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -1331,6 +1422,7 @@ fn facegen_vectors_backward_copies() {
         0x00ab_4520,
         vectors::copy_back_texture_morphs(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
@@ -1356,12 +1448,14 @@ fn proxy_world(e: &mut Engine, fail: bool) -> Vec<u32> {
 #[test]
 fn facegen_vectors_constructors() {
     Diff::new(entry!(0x00ab_0a80, vectors::construct_six_vector(Ptr) -> Ptr))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag])
         .setup(|e, case: &Case| proxy_world(e, case.word(0) != 0))
         .run()
         .assert_same();
     Diff::new(entry!(0x00ab_2e70, vectors::construct_byte_vector(Ptr) -> Ptr))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[Input::Flag])
         .setup(|e, case: &Case| proxy_world(e, case.word(0) != 0))
@@ -1371,6 +1465,7 @@ fn facegen_vectors_constructors() {
         0x00ab_2e40,
         vectors::construct_texture_morph_planes(Ptr) -> Ptr
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[Input::Flag])
     .setup(|e, _| {
@@ -1432,6 +1527,7 @@ fn facegen_vectors_inserts() {
         0x00ab_0fd0,
         vectors::insert_six(Ptr, u32, u32, u32, u32)
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .inputs(&[
         Input::Of(&[2, 0, 1, 3, 4, 5]),
@@ -1446,6 +1542,7 @@ fn facegen_vectors_inserts() {
         0x00ab_3370,
         vectors::insert_bytes(Ptr, u32, u32, u32, u32)
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     // Into an empty byte vector every count fits under `max_size`, so the largest asks
     // `operator new` for 4 GiB, past what the heap here can give: both sides stop there.
@@ -1463,6 +1560,7 @@ fn facegen_vectors_inserts() {
         0x00ab_1800,
         vectors::insert_morphs(Ptr, u32, u32, u32, u32)
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .ignore_calls(&TIDY_DESTROY)
     .inputs(&[
@@ -1478,6 +1576,7 @@ fn facegen_vectors_inserts() {
         0x00ab_3a40,
         vectors::insert_texture_morphs(Ptr, u32, u32, u32, u32)
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .ignore_calls(&TIDY_DESTROY)
     .inputs(&[
@@ -1505,6 +1604,7 @@ fn value_words(e: &mut Engine, words: u32, make: fn(&mut Engine, u32, u32), seed
 #[test]
 fn facegen_vectors_resizes() {
     Diff::new(entry!(0x00ab_0b60, vectors::resize_six(Ptr, u32, u32, u32)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[
             Input::Of(&[2, 0, 1, 3, 4, 5]),
@@ -1520,6 +1620,7 @@ fn facegen_vectors_resizes() {
         .run()
         .assert_same();
     Diff::new(entry!(0x00ab_2f50, vectors::resize_bytes(Ptr, u32, u32)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .inputs(&[
             Input::Of(&[2, 0, 1, 3, 4, 5]),
@@ -1535,6 +1636,7 @@ fn facegen_vectors_resizes() {
         .run()
         .assert_same();
     Diff::new(entry!(0x00ab_0a30, vectors::resize_morphs(Ptr, u32)))
+        .goes_by_address(BATCH_NATIVES)
         .vectors()
         .ignore_calls(&TIDY_DESTROY)
         .inputs(&[Input::Of(&[2, 0, 1, 3, 4, 5]), Input::Of(&RESIZES)])
@@ -1550,6 +1652,7 @@ fn facegen_vectors_resizes() {
         0x00ab_0d50,
         vectors::resize_morphs_by_value(Ptr, u32, vectors::ByValue<7>)
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .ignore_calls(&TIDY_DESTROY)
     .inputs(&[
@@ -1571,6 +1674,7 @@ fn facegen_vectors_resizes() {
         0x00ab_3130,
         vectors::resize_texture_morphs(Ptr, u32, vectors::ByValue<22>)
     ))
+    .goes_by_address(BATCH_NATIVES)
     .vectors()
     .ignore_calls(&TIDY_DESTROY)
     .inputs(&[

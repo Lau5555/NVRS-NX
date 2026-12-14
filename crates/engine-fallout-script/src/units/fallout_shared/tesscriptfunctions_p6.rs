@@ -1213,12 +1213,12 @@ pub fn fn_005d26b0(e: &mut Engine, a: ScriptArgs) -> bool {
         let flag = (flag_value != 0) as u32;
         let base_form = e.call(GET_BASE_FORM_OF_REFERENCE, &args![actor]).u32();
         // The actor base data inside the base form, `+0x30` on PC.
-        let current = fn_005d2780(e, Ptr::new(base_form + 0x30)) as u32;
+        let current = e.call(0x005d_2780, &args![base_form + 0x30]).u8() as u32;
         if flag == current {
-            let list = fn_005d43c0(e, actor);
+            let list = e.call(0x005d_43c0, &engine_core::args![actor]).u32();
             e.call(EXTRA_DATA_LIST_CLEAR, &args![list]);
         } else {
-            let list = fn_005d43c0(e, actor);
+            let list = e.call(0x005d_43c0, &engine_core::args![actor]).u32();
             e.call(EXTRA_DATA_LIST_SET, &args![list, flag]);
         }
         e.vcall(actor, MARK_CHANGED_SLOT, &args![0x8000_0000u32]);
@@ -1331,7 +1331,7 @@ pub fn script_is_in_dangerous_water_function(e: &mut Engine, a: ScriptArgs) -> b
 pub fn script_toggle_water_system(e: &mut Engine, _args: ScriptArgs) -> bool {
     let tes = e.global::<u32>(TES_SINGLETON);
     e.call(TES_GET_WATER_SYSTEM, &args![tes]);
-    if fn_005d2a40(e) != 0 {
+    if e.call(0x005d_2a40, &args![]).u8() != 0 {
         console_print(e, &args![MSG_WATER_SYSTEM_OFF]);
         let tes = e.global::<u32>(TES_SINGLETON);
         let water = e.call(TES_GET_WATER_SYSTEM, &args![tes]).u32();
@@ -1358,7 +1358,7 @@ pub fn fn_005d2a40(e: &mut Engine) -> u8 {
 pub fn fn_005d2a50(e: &mut Engine, _args: ScriptArgs) -> bool {
     let tes = e.global::<u32>(TES_SINGLETON);
     e.call(TES_GET_WATER_SYSTEM, &args![tes]);
-    if fn_005d2a40(e) != 0 {
+    if e.call(0x005d_2a40, &args![]).u8() != 0 {
         e.set_global(WATER_FLAG_011C7A64, 1u8);
     }
     true
@@ -1715,7 +1715,7 @@ fn time_water_generation(e: &mut Engine) {
         );
         typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words text, 0u32);
     });
-    if fn_005d2a40(e) == 0 {
+    if e.call(0x005d_2a40, &args![]).u8() == 0 {
         let tes = e.global::<u32>(TES_SINGLETON);
         let water_system = e.call(TES_GET_WATER_SYSTEM, &args![tes]).u32();
         e.call(WATER_SYSTEM_ENABLE, &args![water_system]);
@@ -1792,9 +1792,13 @@ pub fn fn_005d3930(e: &mut Engine, a: ScriptArgs) -> bool {
 pub fn script_reset_3d_state_function(e: &mut Engine, a: ScriptArgs) -> bool {
     if !a.this_obj.is_null() {
         e.call(REFERENCE_UNLOAD_3D, &args![a.this_obj]);
-        let list = fn_005d43c0(e, a.this_obj.addr());
+        let list = e
+            .call(0x005d_43c0, &engine_core::args![a.this_obj.addr()])
+            .u32();
         e.call(EXTRA_DATA_LIST_REMOVE_SAVED_ANIMATION, &args![list]);
-        let list = fn_005d43c0(e, a.this_obj.addr());
+        let list = e
+            .call(0x005d_43c0, &engine_core::args![a.this_obj.addr()])
+            .u32();
         e.call(EXTRA_DATA_LIST_REMOVE_SAVED_HAVOK_DATA, &args![list]);
     }
     true
@@ -1845,7 +1849,7 @@ pub fn fn_005d3b90(e: &mut Engine, a: ScriptArgs) -> bool {
             &args![owner, EVENT_CODE_1156, a.this_obj, f64::from(value)],
         );
     } else {
-        fn_005d3c20(e, a.this_obj, value);
+        e.call(0x005d_3c20, &args![a.this_obj, value]);
     }
     true
 }
@@ -1880,8 +1884,8 @@ pub fn fn_005d3c70(e: &mut Engine, entity: u32, block: Ptr) {
     let registered = e.call(LOOKUP_BY_KEY, &args![ENTITY_TABLE, key]).u32();
     if registered != 0 {
         let value = e.mem.f32(block.addr() + 0xc);
-        fn_005d3ce0(e, registered, value);
-        let object = fn_005d3d10(e, registered);
+        e.call(0x005d_3ce0, &args![registered, value]);
+        let object = e.call(0x005d_3d10, &args![registered]).u32();
         if object != 0 {
             let value = e.mem.f32(block.addr() + 0xc);
             e.vcall(object, PROXY_OBJECT_SLOT_C, &args![value]);
@@ -2008,7 +2012,7 @@ pub fn fn_005d3f10(e: &mut Engine, a: ScriptArgs) -> bool {
     }
     let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, actor));
     e.vcall(process, PROCESS_SET_REFRACTION_SLOT, &args![value]);
-    if fn_005b9b00(e) {
+    if e.call(0x005b_9b00, &[]).bool() {
         // The two locals of the code; neither is written again.
         let first_local = 0.0f32;
         let second_local = limit_to(e, 0.0, 1.0);
@@ -2100,7 +2104,7 @@ pub fn script_complete_all_quest_stages(e: &mut Engine, a: ScriptArgs) -> bool {
         }
         let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, quest_node));
         let quest = e.mem.u32(slot);
-        let mut stage_node = fn_005d43c0(e, quest);
+        let mut stage_node = e.call(0x005d_43c0, &engine_core::args![quest]).u32();
         while stage_node != 0 {
             if typed_call!(
                 leaf::FAMILY,
@@ -2114,7 +2118,7 @@ pub fn script_complete_all_quest_stages(e: &mut Engine, a: ScriptArgs) -> bool {
             e.call(QUEST_STAGE_SET_DONE, &args![stage, quest, 1u32]);
             stage_node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, stage_node));
         }
-        let mut target_node = fn_005d43e0(e, quest);
+        let mut target_node = e.call(0x005d_43e0, &args![quest]).u32();
         while target_node != 0 {
             if typed_call!(
                 leaf::FAMILY,
@@ -2228,9 +2232,9 @@ pub fn script_toggle_fog_of_war(e: &mut Engine, _args: ScriptArgs) -> bool {
 /// succeeds.
 pub fn fn_005d4580(e: &mut Engine, _args: ScriptArgs) -> bool {
     e.mem.set_u8(MAP_MENU_BUSY_FLAG, 1);
-    fn_005d45c0(e);
+    e.call(0x005d_45c0, &args![]);
     for _ in 0..0x19 {
-        fn_005d45e0(e);
+        e.call(0x005d_45e0, &args![]);
     }
     e.mem.set_u8(MAP_MENU_BUSY_FLAG, 0);
     true
@@ -2377,7 +2381,7 @@ pub fn fn_005d49c0(e: &mut Engine, a: ScriptArgs) -> bool {
         return false;
     };
     let flag = (value != 0) as u8;
-    fn_005d4a30(e, flag);
+    e.call(0x005d_4a30, &args![flag]);
     e.mem.set_u8(SWITCH_FLAG_005D49C0, flag);
     true
 }
@@ -2451,7 +2455,7 @@ pub fn fn_005d4b90(e: &mut Engine, a: ScriptArgs) -> bool {
             &args![owner, EVENT_CODE_116C, a.this_obj, f64::from(value)],
         );
     } else {
-        fn_005d4c20(e, a.this_obj, value);
+        e.call(0x005d_4c20, &engine_core::args![a.this_obj, value]);
     }
     true
 }
@@ -2528,7 +2532,7 @@ pub fn script_add_perk_function(e: &mut Engine, a: ScriptArgs) -> bool {
         let rank = e
             .vcall(actor, ACTOR_GET_PERK_RANK_SLOT, &args![perk, flag])
             .u8() as u32;
-        let highest = fn_005d4ee0(e, perk) as u32;
+        let highest = e.call(0x005d_4ee0, &engine_core::args![perk]).u8() as u32;
         if highest > rank {
             e.vcall(
                 actor,
@@ -2608,7 +2612,7 @@ pub fn script_send_sherlock_debug_page(e: &mut Engine, a: ScriptArgs) -> bool {
                 let visible = e.call(INTERFACE_IS_DEBUG_TEXT_VISIBLE, &args![]).bool();
                 let page_name = if visible && !has_name {
                     let table = e.call(DEBUG_TEXT_TABLE_GETTER, &args![]).u32();
-                    fn_005d5120(e, table)
+                    e.call(0x005d_5120, &engine_core::args![table]).u32()
                 } else {
                     buffer
                 };
@@ -2831,7 +2835,10 @@ pub fn script_set_global_time_multiplier_function(e: &mut Engine, a: ScriptArgs)
     // The game pushes the flag before the singleton getter, which takes no
     // argument: the setter below pops it.
     let audio_manager = e.call(AUDIO_MANAGER_QUERY_INSTANCE, &args![]).u32();
-    fn_005d5610(e, audio_manager, (flag != 0) as u8);
+    e.call(
+        0x005d_5610,
+        &engine_core::args![audio_manager, (flag != 0) as u8],
+    );
     if echo_enabled(e) {
         console_print(e, &args![MSG_GLOBAL_TIME_MULTIPLIER, f64::from(multiplier)]);
     }
@@ -3419,7 +3426,9 @@ pub fn script_push_actor_away_function(e: &mut Engine, a: ScriptArgs) -> bool {
 /// (mark changed). Always true.
 pub fn fn_005d6d10(e: &mut Engine, a: ScriptArgs) -> bool {
     if !a.this_obj.is_null() {
-        let list = fn_005d43c0(e, a.this_obj.addr());
+        let list = e
+            .call(0x005d_43c0, &engine_core::args![a.this_obj.addr()])
+            .u32();
         e.call(EXTRA_DATA_LIST_REMOVE_OWNERSHIP, &args![list]);
         e.vcall(a.this_obj.addr(), MARK_CHANGED_SLOT, &args![0x40u32]);
     }
@@ -3796,10 +3805,10 @@ pub fn fn_005d78c0(e: &mut Engine, a: ScriptArgs) -> bool {
         return false;
     };
     if value == 0 {
-        fn_005d7930(e, 0);
+        e.call(0x005d_7930, &engine_core::args![0u8]);
     }
     if value == 1 {
-        fn_005d7930(e, 1);
+        e.call(0x005d_7930, &engine_core::args![1u8]);
     }
     true
 }

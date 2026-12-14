@@ -1080,7 +1080,8 @@ pub fn bhk_ragdoll_controller_set_sg_pose_local_space(e: &mut Engine, this: Ptr)
         let output = e.mem.u32(pose + 4) + offset;
         e.with_stack(0x34, |e, transform| {
             let transform = transform.addr();
-            fn_00c74d50(e, Ptr::new(transform), Ptr::new(output));
+            e.inline_helper()
+                .call(0x00c7_4d50, &args![transform, output]);
             let x = x87_quiet(e.mem.f32(transform + 0x24));
             let y = x87_quiet(e.mem.f32(transform + 0x28));
             let z = x87_quiet(e.mem.f32(transform + 0x2c));
@@ -1377,10 +1378,15 @@ pub fn bhk_ragdoll_controller_update_debug_lines(e: &mut Engine, this: Ptr, stag
                     .u32(entries.wrapping_add((slot as u32).wrapping_mul(4)))
                     != 0
             {
-                let body = fn_00c76220(e, Ptr::new(list), bone);
+                let body = e
+                    .call(0x00c7_6220, &engine_core::args![Ptr::<()>::new(list), bone])
+                    .u32();
                 let active = e.with_stack(4, |e, out| {
                     let out = out.addr();
-                    fn_00c761f0(e, Ptr::new(body), Ptr::new(out));
+                    e.call(
+                        0x00c7_61f0,
+                        &engine_core::args![Ptr::<()>::new(body), Ptr::<()>::new(out)],
+                    );
                     e.mem.u8(out) != 0
                 });
                 if active {
@@ -1804,7 +1810,7 @@ pub fn fn_00c77ac0(e: &mut Engine, this: Ptr, record: u32, setup: u32) -> bool {
         let object = e.mem.u32(second_address);
         let cast = e.call(CAST_TYPED, &args![TYPE_THIRD, object]).u32();
         let holder = if cast != 0 {
-            let answer = fn_00c747b0(e, Ptr::new(cast));
+            let answer = e.inline_helper().call(0x00c7_47b0, &args![cast]).u32();
             e.mem.u32(answer + 4)
         } else {
             0
@@ -3539,7 +3545,7 @@ pub fn bhk_ragdoll_controller_init(e: &mut Engine, this: Ptr, node: u32, name: u
                 let second_buffer = frame + 0x104;
                 e.call(MAPPING_BUFFER_CONSTRUCT, &args![first_buffer]);
                 e.call(MAPPING_BUFFER_CONSTRUCT, &args![second_buffer]);
-                fn_00c7bfd0(e, Ptr::new(params));
+                e.inline_helper().call(0x00c7_bfd0, &args![params]);
                 let share = e.mem.u32(share_slot);
                 let word = e.mem.u32(share + 0xc);
                 e.mem.set_u32(params, word);
@@ -3547,7 +3553,7 @@ pub fn bhk_ragdoll_controller_init(e: &mut Engine, this: Ptr, node: u32, name: u
                 e.mem.set_u32(params + 4, word);
                 e.mem.set_u8(params + 0x39, 0);
                 e.call(CREATE_MAPPING, &args![params, first_buffer, second_buffer]);
-                fn_00c7c2b0(e, Ptr::new(params));
+                e.call(0x00c7_c2b0, &engine_core::args![Ptr::<()>::new(params)]);
                 bhk_ragdoll_controller_check_mappers_for_warnings(e, this);
                 let block = allocate_from_router(e, 0x80);
                 e.mem.set_u16(block + 4, 0x80);
@@ -3760,7 +3766,8 @@ pub fn fn_00c75b40(e: &mut Engine, this: Ptr) {
             .u32(table.wrapping_add((index as u32).wrapping_mul(4)));
         e.with_stack(0x34, |e, block| {
             let b = block.addr();
-            fn_00c74d50(e, block, Ptr::new(transform));
+            e.inline_helper()
+                .call(0x00c7_4d50, &args![block, transform]);
             let scaled = [0x24, 0x28, 0x2c]
                 .map(|offset| (f64::from(e.mem.f32(b + offset)) * f64::from(inverse)) as f32);
             for (offset, value) in [0x24, 0x28, 0x2c].into_iter().zip(scaled) {
@@ -4025,7 +4032,8 @@ pub fn fn_00c76180(e: &mut Engine, this: Ptr, count: u32, used: u32) {
     } else {
         let block = e.vcall(array, 4, &args![count]).u32();
         let old = e.mem.u32(array + 4);
-        fn_00c749f0(e, block, old, used);
+        e.inline_helper()
+            .call(0x00c7_49f0, &args![block, old, used]);
         let old = e.mem.u32(array + 4);
         e.vcall(array, 8, &args![old]);
         e.mem.set_u32(array + 4, block);
@@ -4080,7 +4088,7 @@ pub fn bhk_ragdoll_share_data_destruct(e: &mut Engine, this: Ptr) {
     }
     let block = e.mem.u32(object + 0x1c);
     if block != 0 {
-        fn_00c75100(e, Ptr::new(block));
+        e.inline_helper().call(0x00c7_5100, &args![block]);
         let distance = u32::from(e.mem.u8(block.wrapping_sub(1)));
         e.call(
             MEMORY_DEALLOCATE,
@@ -4395,7 +4403,7 @@ pub fn ni_t_map_pose_array_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00c75d90(e, this);
+    e.call(0x00c7_5d90, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }
@@ -4410,7 +4418,7 @@ pub fn ni_t_map_ragdoll_share_data_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00c75ed0(e, this);
+    e.call(0x00c7_5ed0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }
@@ -4425,7 +4433,7 @@ pub fn ni_t_map_ni_av_object_short_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00c75fa0(e, this);
+    e.call(0x00c7_5fa0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }
@@ -4502,7 +4510,7 @@ pub fn bs_simple_array_bone_transf_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00c7a630(e, this);
+    e.call(0x00c7_a630, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }
@@ -4517,7 +4525,7 @@ pub fn bs_simple_array_bhk_skeleton_bone_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00c7a660(e, this);
+    e.call(0x00c7_a660, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }
@@ -4547,7 +4555,7 @@ pub fn fn_00c7a730(e: &mut Engine, this: Ptr) -> u32 {
         } else {
             capacity.wrapping_add(capacity)
         };
-        fn_00c76180(e, this, grown, size);
+        e.call(0x00c7_6180, &engine_core::args![this, grown, size]);
         e.mem.set_u32(array + 0xc, grown);
     }
     let used = e.mem.u32(array + 8).wrapping_add(1);
@@ -4808,7 +4816,7 @@ pub fn bhk_ragdoll_controller_enable_ragdoll_feedback(e: &mut Engine, this: Ptr,
         return;
     }
     if e.mem.u8(base + 0x28e) != 0 {
-        bhk_ragdoll_controller_set_ragdoll_feedback_active(e, this, 0);
+        e.call(0x00c7_b6a0, &engine_core::args![this, 0u8]);
     }
     e.mem.set_u8(base + 0x28d, 0);
 }
@@ -5009,7 +5017,7 @@ pub fn bhk_ragdoll_controller_disable_ragdoll_anim(e: &mut Engine, this: Ptr, ad
     e.mem.set_u8(base + 0x28f, 0);
     e.mem.set_u32(base + 0x294, 0);
     if add_to_world != 0 {
-        bhk_ragdoll_controller_update_constraints_world(e, this, 1);
+        e.inline_helper().call(0x00c7_a230, &args![this, 1]);
     }
 }
 
@@ -5091,7 +5099,7 @@ pub fn bhk_ragdoll_controller_set_ragdoll_feedback_active(e: &mut Engine, this: 
         e.call(TIMER_RESET, &args![base + 0x2a8, seconds]);
         return;
     }
-    bhk_ragdoll_controller_update_constraints_world(e, this, active);
+    e.inline_helper().call(0x00c7_a230, &args![this, active]);
     let ticks_low = if active != 0 {
         let seconds = f32::from_bits(x87_quiet_bits(e.mem.u32(TIMER_SECONDS)));
         let timer = e.call(GET_TIMER, &args![]);
@@ -5425,7 +5433,8 @@ pub fn fn_00c7b4f0(e: &mut Engine, this: Ptr, node: u32, records: u32, map: u32)
         }
     }
     let number = u32::from(e.mem.u16(records + 8));
-    fn_00c74910(e, Ptr::new(map), node, number);
+    e.inline_helper()
+        .call(0x00c7_4910, &args![map, node, number]);
     let slot = e.call(ARRAY_APPEND, &args![records]).u32();
     let data = e.mem.u32(records + 4);
     e.mem
@@ -5622,12 +5631,12 @@ pub fn bhk_ragdoll_controller_copy_pose_to_3d_rec(
             for index in 0..13 {
                 record.push(e.mem.u32(found + 0x34 + 4 * index));
             }
-            let slot = fn_00c7a730(e, transforms);
+            let slot = e.call(0x00c7_a730, &engine_core::args![transforms]).u32();
             let element = e
                 .mem
                 .u32(transforms.addr() + 4)
                 .wrapping_add(slot.wrapping_mul(0x38));
-            fn_00c760f0(e, element, 1);
+            e.inline_helper().call(0x00c7_60f0, &args![element, 1]);
             let element = e
                 .mem
                 .u32(transforms.addr() + 4)
@@ -5785,12 +5794,15 @@ pub fn bhk_ragdoll_controller_sync_ragdoll_to_3d(e: &mut Engine, this: Ptr) {
             }
         });
         e.mem.set_f32(record + 0x30, 1.0);
-        ni2hk_ov2(e, Ptr::new(base + 0x10), Ptr::new(record));
+        e.inline_helper().call(
+            0x00c7_4dd0,
+            &args![Ptr::<()>::new(base + 0x10), Ptr::<()>::new(record)],
+        );
     });
-    bhk_ragdoll_controller_get_sg_pose_local_space(e, this);
+    e.inline_helper().call(0x00c7_9680, &args![this]);
     let saved = e.mem.u32(base + 0xc);
     e.mem.set_u32(base + 0xc, 1);
-    bhk_ragdoll_controller_update_ragdoll_rigid_bodies(e, this, 0);
+    e.inline_helper().call(0x00c7_d030, &args![this, 0]);
     e.mem.set_u32(base + 0xc, saved);
     let controller = e.mem.u32(base + 0x4c);
     if controller != 0 {
@@ -5866,7 +5878,7 @@ pub fn fn_00c7d900(e: &mut Engine, this: Ptr) {
     for field in [0x54, 0x88] {
         let object = e.mem.u32(base + field);
         if object != 0 {
-            fn_00c7c030(e, Ptr::new(object));
+            e.call(0x00c7_c030, &engine_core::args![Ptr::<()>::new(object)]);
             let router = e.call(MEMORY_ROUTER, &args![]).u32();
             let allocator = e.mem.u32(router + 0x10);
             e.vcall(allocator, 8, &args![object, 0x38u32]);
@@ -5998,7 +6010,7 @@ pub fn bhk_ragdoll_controller_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_00c7d900(e, this);
+    e.inline_helper().call(0x00c7_d900, &args![this]);
     if flags & 1 != 0 && this.addr() != 0 {
         let pad = u32::from(e.mem.u8(this.addr().wrapping_sub(1)));
         e.call(

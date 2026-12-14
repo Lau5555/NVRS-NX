@@ -38,9 +38,6 @@ const INVALID_LINK_INDEX: u32 = 0x0109_6320;
 /// (+0xC4).
 const SLOT_IS_TRANSFORM_VALUE_SUPPORTED: u32 = 0xb8;
 const SLOT_GUARANTEE_TIME_RANGE: u32 = 0xc4;
-/// The Ni allocator, the base constructor and the base member copy.
-const BASE_CONSTRUCTOR: u32 = 0x00a2_f8c0;
-const BASE_COPY_MEMBERS: u32 = 0x00a2_f8a0;
 /// `NiTimeController`'s flags byte (+8).
 const FLAGS: u32 = 0x8;
 /// The memory manager (`011f6238`) with its allocate (`00aa3e40`) and free (`00aa4060`); the
@@ -51,8 +48,6 @@ const FLAGS: u32 = 0x8;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_MANAGER_ALLOCATE: u32 = 0x00aa_3e40;
 const MEMORY_MANAGER_FREE: u32 = 0x00aa_4060;
-const ALLOCATE: u32 = 0x00aa_1070;
-const FREE: u32 = 0x00aa_10f0;
 const MEMSET: u32 = 0x00ec_61c0;
 const VECTOR_CONSTRUCTOR_ITERATOR: u32 = 0x0040_1050;
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
@@ -187,7 +182,11 @@ pub fn destruct(e: &mut Engine, this: Ptr) {
         index = index.wrapping_add(1);
     }
     let links = e.mem.u32(object.wrapping_add(LINKS));
-    e.call(FREE, &args![links]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(links))
+    );
     e.call(TIME_CONTROLLER_DESTRUCTOR, &args![object]);
 }
 
@@ -212,7 +211,11 @@ pub fn create(e: &mut Engine) -> Ptr {
     if object == 0 {
         return Ptr::NULL;
     }
-    e.call(BASE_CONSTRUCTOR, &args![object]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a2_f8c0,
+        crate::dispatch::methods::ni_interp_controller_construct(e, crate::word_as(object))
+    );
     init_controller(e, object);
     Ptr::new(object)
 }
@@ -228,16 +231,38 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> Ptr {
         crate::crt::ni_file::allocate(e, MULTI_TARGET_SIZE)
     );
     if object == 0 {
-        e.call(BASE_COPY_MEMBERS, &args![this, 0u32, cloning]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a2_f8a0,
+            crate::dispatch::forward::forward_27(
+                e,
+                crate::word_as(this),
+                engine_core::Ptr::new(0),
+                crate::word_as(cloning)
+            )
+        );
         return Ptr::NULL;
     }
-    e.call(BASE_CONSTRUCTOR, &args![object]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a2_f8c0,
+        crate::dispatch::methods::ni_interp_controller_construct(e, crate::word_as(object))
+    );
     e.mem.set_u16(object + NUM_LINKS, 0);
     e.mem.set_u32(object, MULTI_TARGET_VTABLE);
     e.mem.set_u32(object + BLEND_INTERPS, 0);
     e.mem.set_u16(object + NUM_INTERPS, 0);
     e.mem.set_u32(object + LINKS, 0);
-    e.call(BASE_COPY_MEMBERS, &args![this, object, cloning]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a2_f8a0,
+        crate::dispatch::forward::forward_27(
+            e,
+            crate::word_as(this),
+            crate::word_as(object),
+            crate::word_as(cloning)
+        )
+    );
     Ptr::new(object)
 }
 
@@ -296,7 +321,12 @@ pub fn create_interps_and_links(e: &mut Engine, this: Ptr, interps: u16, links: 
     }
     let link_count = u32::from(links);
     let bytes = link_count * 4;
-    let array = e.call(ALLOCATE, &args![bytes]).u32();
+    let array = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(bytes))
+    ))
+    .u32();
     e.mem.set_u32(object.wrapping_add(LINKS), array);
     e.call(MEMSET, &args![array, 0u32, bytes]);
     for i in 0..link_count {
@@ -338,7 +368,7 @@ pub fn blend_vector_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -
             typed_call!(
                 crate::crt::FAMILY,
                 0x00aa_1490,
-                crate::crt::ni_file::free(e, block); words block, BLEND_INTERPOLATOR_SIZE);
+                crate::crt::ni_file::free(e, block); words block; unused BLEND_INTERPOLATOR_SIZE);
         }
         return Ptr::new(block);
     }

@@ -149,6 +149,7 @@ fn find_link_answers_the_first_matching_target() {
 fn factory_builds_the_controller() {
     Diff::new(entry!(0x00a3_59d0, multi_target::create() -> Ptr))
         .family(&ANIMATION)
+        .goes_by_address(&[0x00a2_f8c0])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             if case.word(0) == 0 {
@@ -174,6 +175,8 @@ fn factory_builds_the_controller() {
 fn clone_copies_the_base_members() {
     Diff::new(entry!(0x00a3_5a10, multi_target::create_clone(Ptr, Ptr) -> Ptr))
         .family(&ANIMATION)
+        .goes_by_address(&[0x00a2_f8a0])
+        .goes_by_address(&[0x00a2_f8c0])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             if case.word(0) == 0 {
@@ -355,6 +358,7 @@ fn destructor_frees_the_arrays_then_runs_the_base() {
             e.register(0x00a6_d290, |_, _| Ret::default());
             vec![this]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -410,6 +414,7 @@ fn array_set_up_builds_interpolators_and_links() {
         vec![e.mem.alloc(0x44), case.word(0), case.word(1)]
     })
     .goes_by_address(&[0x00aa_1420])
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -551,6 +556,7 @@ fn scalar_deleting_destructor_deletes_only_with_bit_0() {
         vec![this, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }

@@ -104,13 +104,13 @@ pub fn hk_class_get_parent_ov2(e: &mut Engine, this: Ptr) -> u32 {
 pub fn fn_00d46d80(e: &mut Engine, this: Ptr, out: Ptr, other: Ptr) -> u32 {
     let mut candidate = other;
     while !candidate.is_null() {
-        let own_name = hk_class_get_name(e, this);
-        let candidate_name = hk_class_get_name(e, candidate);
+        let own_name = e.call(0x00d4_6d40, &engine_core::args![this]).u32();
+        let candidate_name = e.call(0x00d4_6d40, &engine_core::args![candidate]).u32();
         if e.call(STR_CMP, &args![candidate_name, own_name]).i32() == 0 {
             e.mem.set_u8(out.addr(), 1);
             return out.addr();
         }
-        candidate = Ptr::new(hk_class_get_parent(e, candidate));
+        candidate = Ptr::new(e.call(0x00d4_6d50, &engine_core::args![candidate]).u32());
     }
     e.mem.set_u8(out.addr(), 0);
     out.addr()
@@ -242,7 +242,7 @@ pub fn hk_class_get_member(e: &mut Engine, this: Ptr, index: i32) -> u32 {
 // Translated from 00d46f60 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `hkClass::getMember` (the second overload, Xbox PDB): a jump to [`hk_class_get_member`].
 pub fn hk_class_get_member_ov2(e: &mut Engine, this: Ptr, index: i32) -> u32 {
-    hk_class_get_member(e, this, index)
+    e.call(0x00d4_6f20, &engine_core::args![this, index]).u32()
 }
 
 // Translated from 00d46f70 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -265,17 +265,17 @@ pub fn hk_class_get_declared_member(e: &mut Engine, this: Ptr, index: i32) -> u3
 /// member records whose name (its first word) equals `name` under `hkString::strCmp`, or 0.
 pub fn fn_00d46f90(e: &mut Engine, this: Ptr, name: u32) -> u32 {
     let mut index = 0i32;
-    if hk_class_get_num_declared_members(e, this) <= 0 {
+    if e.call(0x00d4_6f70, &engine_core::args![this]).i32() <= 0 {
         return 0;
     }
     loop {
-        let member = hk_class_get_declared_member(e, this, index);
+        let member = e.call(0x00d4_6f80, &engine_core::args![this, index]).u32();
         let member_name = e.mem.u32(member);
         if e.call(STR_CMP, &args![member_name, name]).i32() == 0 {
             return member;
         }
         index = index.wrapping_add(1);
-        if index >= hk_class_get_num_declared_members(e, this) {
+        if index >= e.call(0x00d4_6f70, &engine_core::args![this]).i32() {
             return 0;
         }
     }
@@ -330,17 +330,17 @@ pub fn hk_class_get_member_index_by_name(e: &mut Engine, this: Ptr, name: u32) -
 /// `name`, or -1.
 pub fn hk_class_get_declared_member_index_by_name(e: &mut Engine, this: Ptr, name: u32) -> i32 {
     let mut index = 0i32;
-    if hk_class_get_num_declared_members(e, this) <= 0 {
+    if e.call(0x00d4_6f70, &engine_core::args![this]).i32() <= 0 {
         return -1;
     }
     loop {
-        let member = hk_class_get_declared_member(e, this, index);
+        let member = e.call(0x00d4_6f80, &engine_core::args![this, index]).u32();
         let member_name = e.mem.u32(member);
         if e.call(STR_CMP, &args![member_name, name]).i32() == 0 {
             return index;
         }
         index = index.wrapping_add(1);
-        if index >= hk_class_get_num_declared_members(e, this) {
+        if index >= e.call(0x00d4_6f70, &engine_core::args![this]).i32() {
             return -1;
         }
     }
@@ -365,10 +365,12 @@ pub fn fn_00d470e0(e: &mut Engine, this: Ptr, size: i32) {
 /// Answers `out`.
 pub fn hk_class_has_vtable(e: &mut Engine, this: Ptr, out: Ptr) -> u32 {
     let mut top = this.addr();
-    let mut parent = hk_class_get_parent(e, this);
+    let mut parent = e.call(0x00d4_6d50, &engine_core::args![this]).u32();
     while parent != 0 {
         top = parent;
-        parent = hk_class_get_parent(e, Ptr::new(top));
+        parent = e
+            .call(0x00d4_6d50, &engine_core::args![Ptr::<()>::new(top)])
+            .u32();
     }
     let flag = e.mem.u32(top + 0xc) != 0;
     e.mem.set_u8(out.addr(), u8::from(flag));
@@ -394,7 +396,7 @@ pub fn hk_class_retrieve_member(
     out_default: Ptr,
     out_member: Ptr,
 ) -> u32 {
-    let total = hk_class_get_num_members(e, this);
+    let total = e.inline_helper().call(0x00d4_6f00, &args![this]).i32();
     let mut rest = index.wrapping_sub(total);
     let mut class = this.addr();
     if class == 0 {
@@ -440,7 +442,10 @@ pub fn hk_class_get_default(e: &mut Engine, this: Ptr, index: i32, writer: Ptr) 
     e.with_stack(8, |e, frame| {
         let default_slot = frame;
         let member_slot = frame.byte_add(4);
-        let failed = hk_class_retrieve_member(e, this, index, default_slot, member_slot);
+        let failed = e
+            .inline_helper()
+            .call(0x00d4_7130, &args![this, index, default_slot, member_slot])
+            .u32();
         if failed != 0 {
             return failed;
         }
@@ -461,14 +466,18 @@ pub fn hk_class_get_attribute(e: &mut Engine, this: Ptr, name: u32) -> u32 {
     if attributes == 0 {
         return 0;
     }
-    hk_custom_attributes_get_attribute(e, Ptr::new(attributes), name)
+    e.call(
+        0x00d4_6cf0,
+        &engine_core::args![Ptr::<()>::new(attributes), name],
+    )
+    .u32()
 }
 
 // Translated from 00d47280 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `hkClass::getFlags` (Xbox PDB): the address of the flags word inside the record
 /// (`this + 0x28`).
 pub fn hk_class_get_flags(_e: &mut Engine, this: Ptr) -> u32 {
-    this.addr() + 0x28
+    this.addr().wrapping_add(0x28)
 }
 
 // Translated from 00d47300 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -477,17 +486,17 @@ pub fn hk_class_get_flags(_e: &mut Engine, this: Ptr) -> u32 {
 /// equals `name` under `hkString::strCmp`, or 0.
 pub fn fn_00d47300(e: &mut Engine, this: Ptr, name: u32) -> u32 {
     let mut index = 0i32;
-    if fn_00d46ef0(e, this) <= 0 {
+    if e.call(0x00d4_6ef0, &engine_core::args![this]).i32() <= 0 {
         return 0;
     }
     loop {
-        let record = fn_00d46ee0(e, this, index);
+        let record = e.call(0x00d4_6ee0, &engine_core::args![this, index]).u32();
         let record_name = e.mem.u32(record);
         if e.call(STR_CMP, &args![record_name, name]).i32() == 0 {
             return record;
         }
         index = index.wrapping_add(1);
-        if index >= fn_00d46ef0(e, this) {
+        if index >= e.call(0x00d4_6ef0, &engine_core::args![this]).i32() {
             return 0;
         }
     }
@@ -566,7 +575,9 @@ pub fn hk_class_write_signature(e: &mut Engine, this: Ptr, stream: u32) {
                     let mut class = e.call(MEMBER_GET_CLASS, &args![member]).u32();
                     while class != 0 {
                         hk_class_write_signature(e, Ptr::new(class), stream);
-                        class = hk_class_get_parent(e, Ptr::new(class));
+                        class = e
+                            .call(0x00d4_6d50, &engine_core::args![Ptr::<()>::new(class)])
+                            .u32();
                     }
                 }
                 if enum_record != 0 {
@@ -608,11 +619,12 @@ pub fn hk_class_get_signature(e: &mut Engine, this: Ptr, flag: u32) -> u32 {
         let continue_to_parents = flag & 1 == 0;
         let mut class = this;
         while !class.is_null() {
-            hk_class_write_signature(e, class, writer.addr());
+            e.inline_helper()
+                .call(0x00d4_7490, &args![class, writer.addr()]);
             if !continue_to_parents {
                 break;
             }
-            class = Ptr::new(hk_class_get_parent(e, class));
+            class = Ptr::new(e.call(0x00d4_6d50, &engine_core::args![class]).u32());
         }
         e.call(CRC_WRITER_GET_CRC, &args![writer]).u32()
     })
@@ -1108,6 +1120,7 @@ mod tests {
                 (OARCHIVE_WRITE32, vec![archive[index], 0]),
                 (OARCHIVE_WRITE32, vec![archive[index], 0]),
                 (OARCHIVE_DESTRUCT, vec![archive[index]]),
+                (0x00d4_6d50, vec![class_record]),
             ]);
         }
         expected.extend([

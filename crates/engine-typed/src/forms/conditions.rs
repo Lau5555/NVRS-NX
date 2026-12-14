@@ -19,13 +19,9 @@
 use super::FAMILY;
 use crate::scene;
 use core::cmp::Ordering::{Equal, Greater, Less};
+use engine_core::typed::leaf;
 use engine_core::Ptr;
 use engine_core::{args, typed_call, Engine};
-
-/// An item's deleting destructor (`007b3fa0`: flags), the list's first node's removal
-/// (`0063f7b0`) and the list's destructor (`0046ffb0`), each with `ECX` = the item or list.
-const ITEM_DELETING_DESTRUCTOR: u32 = 0x007b_3fa0;
-const LIST_POP_FRONT: u32 = 0x0063_f7b0;
 
 fn at(this: u32, offset: u32) -> u32 {
     this.wrapping_add(offset)
@@ -55,15 +51,22 @@ pub fn destruct(e: &mut Engine, this: u32) {
 /// A condition list emptied: while the list is set and not empty, its first item deleted (with
 /// flag 1) when there is one and its first node removed.
 pub fn clear(e: &mut Engine, this: u32) {
-    if this == 0 {
-        return;
-    }
-    while e.mem.u32(at(this, 4)) != 0 || e.mem.u32(this) != 0 {
-        let item = e.mem.u32(this);
+    let list = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, this));
+    while list != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, list)) {
+        let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, list));
+        let item = e.mem.u32(slot);
         if item != 0 {
-            e.call(ITEM_DELETING_DESTRUCTOR, &args![item, 1u32]);
+            typed_call!(
+                crate::interface::FAMILY,
+                0x007b_3fa0,
+                crate::interface::methods::racesexmenu_destruct_2(e, crate::word_as(item), 1u32)
+            );
         }
-        e.call(LIST_POP_FRONT, &args![this]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_f7b0,
+            crate::sky::runs::pop_first_node(e, crate::word_as(list))
+        );
     }
 }
 

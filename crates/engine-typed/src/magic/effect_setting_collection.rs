@@ -23,26 +23,32 @@ const USAGE_MONITOR_EFFECT: u32 = 0x011c_33f4;
 /// The allocator (`cdecl(size)`) and the `EffectSetting` constructor (`thiscall`, 0xb0 bytes).
 const ALLOCATE: u32 = 0x0040_1000;
 const EFFECT_SETTING_SIZE: u32 = 0xb0;
-const EFFECT_SETTING_CONSTRUCT: u32 = 0x0040_7020;
 /// The setters [`create_effect`] calls on the new effect setting (`thiscall`, one word each,
 /// folded code of other classes), by the `EffectSetting` word each stores: the flags at +0x58
 /// (`005a8060`), the base cost float at +0x5c (`004ee4b0`), the actor value at +0x9c (`00810570`),
 /// the words at +0x64 (`008d8500`) and +0x68 (`00407800`), and the archetype at +0x98
 /// (`004078a0`).
-const SET_FLAGS: u32 = 0x005a_8060;
-const SET_BASE_COST: u32 = 0x004e_e4b0;
-const SET_ACTOR_VALUE: u32 = 0x0081_0570;
-const SET_WORD_64: u32 = 0x008d_8500;
-const SET_WORD_68: u32 = 0x0040_7800;
-const SET_ARCHETYPE: u32 = 0x0040_78a0;
 /// Adds an effect setting to the list (`cdecl(effect)`).
-const ADD_EFFECT_SETTING: u32 = 0x0040_9060;
 /// Virtual slots: the deleting destructor, the slot the walk calls, the form id setter and the editor
 /// id setter.
 const SLOT_DELETE: u32 = 0x10;
 const SLOT_88: u32 = 0x88;
 const SLOT_SET_FORM_ID: u32 = 0x128;
 const SLOT_SET_EDITOR_ID: u32 = 0x134;
+/// The save size: the save-load object, its `UseSaveGameBlocks`, the block header (tag and size,
+/// 4 + 2) and the count (4); an effect setting's saved flag (`00403e60`, `thiscall(item, mask)`).
+const SAVE_LOAD_GAME: u32 = 0x011d_e45c;
+const BLOCK_HEADER_SIZE: u32 = 4 + 2;
+const COUNT_SIZE: u32 = 4;
+const SAVED_FLAG: u32 = 0x0020_0000;
+/// The debug switches setting, a record's flags (+5) and name slot, and the report's messages.
+const DEBUG_SWITCH: u32 = 0x011d_e4e8;
+const RECORD_FLAGS: u32 = 5;
+const SLOT_NAME: u32 = 0x130;
+const SIZE_FORMAT: u32 = 0x0101_2cb0;
+const SIZE_SHORT_FORMAT: u32 = 0x0101_2c78;
+const SIZE_LINE: u32 = 0x77;
+const SOURCE_FILE: u32 = 0x0101_2d08;
 /// The word passed for "none" to the built-in effects' setters.
 const NONE: u32 = 0xffff_ffff;
 
@@ -154,26 +160,76 @@ pub fn create_effect(
     let setting = if block == 0 {
         0
     } else {
-        e.call(EFFECT_SETTING_CONSTRUCT, &args![block]).u32()
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_7020,
+            crate::magic::methods::create_form_of_type_construct(e, crate::word_as(block))
+        )
+        .addr()
     };
     e.vcall(setting, SLOT_SET_FORM_ID, &args![form_id, 1u32]);
     e.vcall(setting, SLOT_SET_EDITOR_ID, &args![editor_id]);
-    e.call(SET_FLAGS, &args![setting, word_7]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x005a_8060,
+        crate::ai::lifecycle::low_process_set_number_of_items_activated(
+            e,
+            crate::word_as(setting),
+            crate::word_as(word_7)
+        )
+    );
     let effect: Ptr<EffectSetting> = Ptr::new(setting);
     typed_call!(
         FAMILY,
         0x0040_8570,
         effect_setting::set_full_name(e, effect, name)
     );
-    e.call(
-        SET_BASE_COST,
-        &args![setting, x87_quiet_bits(value.to_bits())],
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x004e_e4b0,
+        crate::dispatch::decal_node::set_property_float(
+            e,
+            crate::word_as(setting),
+            crate::word_as(x87_quiet_bits(value.to_bits()))
+        )
     );
-    e.call(SET_ACTOR_VALUE, &args![setting, word_6]);
-    e.call(SET_WORD_64, &args![setting, word_4]);
-    e.call(SET_WORD_68, &args![setting, word_8]);
-    e.call(SET_ARCHETYPE, &args![setting, word_9]);
-    e.call(ADD_EFFECT_SETTING, &args![setting]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0081_0570,
+        crate::magic::magic_ball_projectile::fn_00810570(
+            e,
+            crate::word_as(setting),
+            crate::word_as(word_6)
+        )
+    );
+    typed_call!(
+        crate::ai::FAMILY,
+        0x008d_8500,
+        crate::ai::fields::middle_high_process_set_acquire_object(
+            e,
+            crate::word_as(setting),
+            crate::word_as(word_4)
+        )
+    );
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0040_7800,
+        crate::ai::fields::middle_high_process_set_saved_acquire_object(
+            e,
+            crate::word_as(setting),
+            crate::word_as(word_8)
+        )
+    );
+    typed_call!(
+        super::FAMILY,
+        0x0040_78a0,
+        super::effect_setting::set_word_98(e, Ptr::new(setting), word_9)
+    );
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_9060,
+        crate::magic::effect_processing::update_list_add(e, crate::word_as(setting))
+    );
     setting
 }
 
@@ -214,9 +270,84 @@ pub fn create_default_effects(e: &mut Engine) {
     e.mem.set_u32(USAGE_MONITOR_EFFECT, last);
 }
 
+// Typed from 00408c30
+/// The collection's save size (`cdecl()`; `GetSaveSize` in its messages): 6 with save-game blocks
+/// (`TESSaveLoadGame::UseSaveGameBlocks`), 4, and 4 for each effect setting, up to the first null
+/// item, with flag 0x200000 (`00403e60`). With the debug switch's byte set (`00408d60` on
+/// `011de4e8`), the size is reported through `Error` at line 0x77, with the record being saved
+/// (`004fd3e0`) when there is one. The exe subtracts the low half of the size at the start, 0.
+pub fn save_size(e: &mut Engine) -> u32 {
+    let mut size: u32 = 0;
+    let save = e.mem.u32(SAVE_LOAD_GAME);
+    if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0086_2110,
+        crate::forms::record_streams::tes_save_load_game_use_save_game_blocks(
+            e,
+            crate::word_as(save)
+        )
+    ))
+    .u8()
+        != 0
+    {
+        size += BLOCK_HEADER_SIZE;
+    }
+    size += COUNT_SIZE;
+    let mut node = EFFECT_SETTINGS;
+    while node != 0 {
+        let at = node_item(e, node);
+        let item = e.mem.u32(at);
+        if item == 0 {
+            break;
+        }
+        if u8::from(typed_call!(
+            crate::dispatch::FAMILY,
+            0x0040_3e60,
+            crate::dispatch::forward::effectitem_forward(
+                e,
+                crate::word_as(item),
+                crate::word_as(SAVED_FLAG)
+            )
+        )) != 0
+        {
+            size = size.wrapping_add(4);
+        }
+        node = node_next(e, node);
+    }
+    let switch = typed_call!(
+        crate::game_update::FAMILY,
+        0x0040_8d60,
+        crate::game_update::readers::setting_byte(e, DEBUG_SWITCH)
+    );
+    if e.mem.u8(switch) == 0 {
+        return size;
+    }
+    let save = e.mem.u32(SAVE_LOAD_GAME);
+    let record = typed_call!(
+        crate::multibound::FAMILY,
+        0x004f_d3e0,
+        crate::multibound::getters::world_space(e, Ptr::new(save))
+    );
+    if record != 0 {
+        let id = e.mem.u32(record);
+        let form = typed_call!(
+            forms::FAMILY,
+            0x0048_39c0,
+            forms::tesform::form_by_id(e, id)
+        );
+        let flags = e.mem.u32(record.wrapping_add(RECORD_FLAGS));
+        let name = e.vcall(form, SLOT_NAME, &args![]).u32();
+        typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words SIZE_FORMAT, size, id, name, flags, SIZE_LINE, SOURCE_FILE);
+    } else {
+        typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words SIZE_SHORT_FORMAT, size, SIZE_LINE, SOURCE_FILE);
+    }
+    size
+}
+
 /// The unit's functions, by exe address.
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
+        entry!(0x0040_8c30, save_size() -> u32),
         entry!(0x0040_8b50, usage_monitor_effect() -> u32),
         entry!(0x0040_8b60, destroy(Ptr)),
         entry!(0x0040_8bc0, clear_data(Ptr)),

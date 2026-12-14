@@ -11,6 +11,8 @@
 //! world-space getters, the heap, the scrap heap) and the interlocked imports. Everything else runs
 //! translated.
 
+#[path = "speedtree/trig_fixture.rs"]
+mod trig_fixture;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
@@ -25,19 +27,20 @@ use engine_typed::pathing::{
     info_search, loadsave, location, lock_free_queue, los, los_grid, los_map, los_request,
     manager_arrays, manager_events, manager_messages, manager_result, manager_state, mark_set,
     max_cost, mesh_util, navmesh, navmesh_arrays, navmesh_bounds, navmesh_info_map,
-    navmesh_loadsave, navmesh_members, navmesh_misc, navmesh_records, navmesh_util_edges,
-    navmesh_util_grid, navmesh_util_maps, navmesh_util_repair, navmeshmath, navsearch,
-    ni_pointer_map, obstacle, obstacle_callbacks, obstacle_containers, obstacle_cutter,
-    obstacle_data, obstacle_debug, obstacle_geometry, obstacle_listener_ctors, obstacle_listeners,
-    obstacle_lists, obstacle_manager, obstacle_maps, obstacle_ops, obstacle_space, obstacle_task,
-    obstacle_update, path_arrays, path_holders, pathbuilder, pathfind, pathfind_accessors,
-    pathfind_array_deleters, pathfind_array_entries, pathfind_cover, pathfind_cover_arrays,
-    pathfind_cover_objects, pathfind_dispatch, pathfind_los_fields, pathfind_misc, pathfind_paths,
-    pathfind_points, pathfind_query, pathfind_request_fields, pathfind_solvers, pathfind_solvers_a,
-    pathfind_solvers_b, pathfind_solvers_c, point, portal_edge_swap, pov, pov_arrays, pov_search,
-    pov_search_misc, raycast, request, requests, scrap_records, search, search_variants,
-    simple_arrays, slpoint, smoother, smoother_arrays, smoother_pov, solution, task_messages,
-    tasklet, teleport, teleport_door, triangle, vertex_map, virtual_node,
+    navmesh_loadsave, navmesh_members, navmesh_misc, navmesh_records, navmesh_search,
+    navmesh_util_edges, navmesh_util_grid, navmesh_util_maps, navmesh_util_repair, navmeshmath,
+    navmeshrender, navsearch, ni_pointer_map, obstacle, obstacle_callbacks, obstacle_containers,
+    obstacle_cutter, obstacle_data, obstacle_debug, obstacle_geometry, obstacle_listener_ctors,
+    obstacle_listeners, obstacle_lists, obstacle_manager, obstacle_maps, obstacle_ops,
+    obstacle_space, obstacle_task, obstacle_update, path_arrays, path_holders, pathbuilder,
+    pathfind, pathfind_accessors, pathfind_array_deleters, pathfind_array_entries, pathfind_cover,
+    pathfind_cover_arrays, pathfind_cover_objects, pathfind_dispatch, pathfind_los_fields,
+    pathfind_misc, pathfind_paths, pathfind_points, pathfind_query, pathfind_request_fields,
+    pathfind_solvers, pathfind_solvers_a, pathfind_solvers_b, pathfind_solvers_c, point,
+    portal_edge_swap, pov, pov_arrays, pov_search, pov_search_misc, raycast, request, requests,
+    scrap_records, search, search_variants, simple_arrays, slpoint, smoother, smoother_arrays,
+    smoother_pov, solution, task_messages, tasklet, teleport, teleport_door, triangle, vertex_map,
+    virtual_node,
 };
 
 use std::cell::Cell;
@@ -48,6 +51,8 @@ const VT_FN: u32 = 0x00ff_2000;
 /// The log the stand-ins write (a count, then `(tag, word)` pairs).
 const LOG: u32 = 0x0300_0000;
 /// The most calls one run makes here is a few hundred.
+const EMPTY_ARRAY_CALLBACK: u32 = 0x0072_ba80;
+const RESET_VTABLE: u32 = 0x004f_f7e0;
 const MAX_CALLS: usize = 5_000;
 /// Swept cases per float test.
 const FLOAT_SWEEP: usize = 32;
@@ -55,6 +60,7 @@ const FLOAT_SWEEP: usize = 32;
 const ONE: u32 = 0x3f80_0000;
 const TWO: u32 = 0x4000_0000;
 const TEN: u32 = 0x4120_0000;
+const TES_NAVMESH_INFO_MAP: u32 = 0xbc;
 const HALF: u32 = 0x3f00_0000;
 const MINUS_ONE: u32 = 0xbf80_0000;
 const FOUR: u32 = 0x4080_0000;
@@ -85,7 +91,7 @@ fn gamebryo_heap(e: &mut Engine, allocate: AbiFn, free: AbiFn) {
 fn task_data_delete_args(e: &mut Engine, case: &Case) -> Vec<u32> {
     // `006ac010` (`array_clear_sized`) and the edge array's destructor `006cf230` are pathing
     // members now: they run for real, and on the zeroed array (no data) they return at once.
-    for callee in [0x004f_f7e0, 0x0040_1030] {
+    for callee in [RESET_VTABLE, 0x0040_1030] {
         e.register(callee, |_, _| ret(0));
     }
     vec![e.mem.alloc(0x60), case.word(0)]
@@ -94,7 +100,9 @@ fn task_data_delete_args(e: &mut Engine, case: &Case) -> Vec<u32> {
 #[test]
 fn task_data_request_delete() {
     Diff::new(entry!(0x006e_9f60, pathing::task_data::request_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
+        .goes_by_address(&[RESET_VTABLE])
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(task_data_delete_args)
         .run()
@@ -104,6 +112,7 @@ fn task_data_request_delete() {
 #[test]
 fn task_data_ray_cast_path_delete() {
     Diff::new(entry!(0x006e_9f90, pathing::task_data::ray_cast_path_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(task_data_delete_args)
@@ -211,7 +220,9 @@ fn stand_ins_maps(e: &mut Engine) {
         0x0102_f000,
         0x0103_5000,
         0x0106_b000,
+        0x0109_b000,
         0x010a_2000,
+        0x010f_2000,
         0x011d_e000,
         0x011c_1000,
         0x011c_4000,
@@ -227,6 +238,12 @@ fn stand_ins_maps(e: &mut Engine) {
     ] {
         e.map(page, 0x1000);
     }
+    const BODY_CONTROL_WORD: u32 = 0x010f_2a98;
+    const SECOND_CONTROL_WORD: u32 = 0x010f_2a9a;
+    const EMPTY_NAME: u32 = 0x0109_b220;
+    e.mem.set_u16(BODY_CONTROL_WORD, 0x027f);
+    e.mem.set_u16(SECOND_CONTROL_WORD, 0x137f);
+    e.mem.set_u32(EMPTY_NAME, 0);
     let doubles: [(u32, f64); 9] = [
         (0x0103_56e8, 19.0),
         (0x0101_7a40, 100.0),
@@ -255,14 +272,18 @@ fn stand_ins_maps(e: &mut Engine) {
     e.mem.set_u32(0x010a_2720, 4);
     // The pathing singleton and its info map.
     let map = e.mem.alloc(0x40);
-    let pathing = e.mem.alloc(0x40);
-    e.mem.set_u32(pathing + 0x10, map);
+    let pathing = e.mem.alloc(0x100);
+    e.mem.set_u32(pathing + TES_NAVMESH_INFO_MAP, map);
+    e.map(0x011c_3000, 0x1000);
+    e.mem.set_f32(0x011c_3d18, 1.0 / 7.0);
     e.mem.set_u32(0x011d_ea10, pathing);
 }
 
 fn stand_ins(e: &mut Engine) {
     stand_ins_maps(e);
-    e.register(0x0045_af00, |e, a| ret(e.mem.u32(a[0] + 0x10)));
+    e.register(0x00fd_f0b4, |_, _| ret(1));
+    e.register(0x0050_1e50, |_, _| ret(0));
+    e.register(0x00aa_5460, |_, _| ret(0));
     // `0068f2e0` (an info's mesh into a slot) is native now: it reads the flags at +8 and the
     // navmesh at +0x54 itself.
     // The heights in and near a triangle: a float from the triangle's index, found for all but every
@@ -287,7 +308,6 @@ fn stand_ins(e: &mut Engine) {
     });
     e.register(0x0054_4c60, |_, a| ret(a[0] & 0xff));
     e.register(0x0054_4c30, |_, a| ret(a[0] >> 8 & 0xff));
-    e.register(0x0058_7410, |_, a| ret(a[0] << 16 | a[1] | 1));
     e.register(0x0042_5fd0, |e, a| ret(e.mem.u32(a[0] + 0x24) & 1));
     // The scrap heap and the open list's heap. `006dd280` (the location set-up) is
     // `location::setup_data` already, so it is not stood in.
@@ -338,12 +358,6 @@ fn stand_ins(e: &mut Engine) {
     // The C runtime's square root, sine and cosine (their tables aren't mapped here).
     e.register(0x00ec_6054, |_, a| {
         ret_f(f64::from_bits(u64::from(a[0]) | u64::from(a[1]) << 32).sqrt())
-    });
-    e.register(0x004e_4470, |_, a| {
-        ret_f(f64::from(f32::from_bits(a[0])).sin())
-    });
-    e.register(0x004e_44b0, |_, a| {
-        ret_f(f64::from(f32::from_bits(a[0])).cos())
     });
     // The request's radius.
     e.register(0x009b_0bd0, |e, a| {
@@ -1087,9 +1101,6 @@ const PLAIN: &[(u32, &[u32])] = &[
             0x0068_f2c0,
         ],
     ),
-    // The `NavMeshSearchSLPoint` constructor's translation reaches the node heap `006a8380`
-    // plainly (through the `NavMeshSearch` base).
-    (0x006a_c0e0, &[0x006a_8380]),
     // The POV search's translation reaches the POV array's set-up `006b3eb0` plainly.
     (0x006a_d4c0, &[0x006b_3eb0]),
     // The node scrap array's base constructor `006abf60`: the translation's base calls the
@@ -1113,11 +1124,6 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0069_6cf0, &[0x0055_82d0, 0x0055_82f0]),
     (0x0069_d370, &[]),
     (0x006a_79c0, &[0x006a_6eb0]),
-    (0x006a_7b10, &[0x006a_8380]),
-    (0x006a_9cb0, &[0x006a_8380]),
-    (0x006a_9200, &[0x006a_8380]),
-    (0x006a_6a40, &[0x006a_8380]),
-    (0x006a_a620, &[0x006a_8380]),
     // `006b40f0`'s translation calls the element constructor `006aeb70` by address; the typed
     // one does too, so neither side's log filters it.
     (0x006b_40f0, &[]),
@@ -1147,7 +1153,6 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0069_6c60, &[]),
     (0x0069_0860, &[]),
     (0x006c_d1f0, &[0x006a_1920]),
-    (0x006e_9c90, &[0x006e_9e20]),
     (0x006c_9170, &[]),
     (0x006c_93f0, &[0x006a_1920]),
     // Batch 26a: each reaches the solution's virtual nodes through `006e78b0`, whose
@@ -1183,6 +1188,89 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0068_f6d0, &[0x0068_f200, 0x0068_f230, 0x0069_0800]),
     (0x0069_10a0, &[0x0069_1140, 0x0069_1820]),
     (0x0069_1350, &[0x0068_f0a0]),
+];
+
+/// The other families' natives the pathing code calls with `typed_call!` and these tests stand in
+/// for: the form type (`dispatch`) and the C runtime's byte swap and `floor` wrappers.
+const OTHER_FAMILIES: &[u32] = &[
+    0x0040_1080,
+    0x0040_1170,
+    0x0040_6cc0,
+    0x0040_6ce0,
+    0x0043_9f50,
+    0x0043_8660,
+    0x0043_8690,
+    0x004b_0680,
+    0x004e_4450,
+    0x004e_4490,
+    0x004e_44d0,
+    0x004e_44f0,
+    0x004e_8880,
+    0x0054_71e0,
+    0x0055_3380,
+    0x004e_e360,
+    0x004e_e810,
+    0x004e_e840,
+    0x0050_1d20,
+    0x0050_1e50,
+    0x0050_1e80,
+    0x0050_2630,
+    0x005e_0ad0,
+    0x005e_0b60,
+    0x005e_f650,
+    0x005e_f6a0,
+    0x005e_fdd0,
+    0x0063_9aa0,
+    0x0082_2780,
+    0x0082_2820,
+    0x0082_2860,
+    0x0082_28f0,
+    0x008c_dd90,
+    0x0040_1500,
+    0x0044_b4b0,
+    0x0044_d7f0,
+    0x0044_dee0,
+    0x0046_0340,
+    0x0046_4f30,
+    RESET_VTABLE,
+    0x0050_5c00,
+    0x0050_7e10,
+    0x0050_8050,
+    0x0055_2ba0,
+    0x0055_4650,
+    0x005b_b4d0,
+    0x005d_43c0,
+    0x0061_3fb0,
+    0x006e_cd40,
+    EMPTY_ARRAY_CALLBACK,
+    0x0097_9260,
+    0x0098_4230,
+    0x0099_62d0,
+    0x0099_e040,
+    0x009a_cce0,
+    0x009b_0bd0,
+    0x0040_fca0,
+    0x0042_5fd0,
+    0x0043_d410,
+    0x0044_fb00,
+    0x0045_7070,
+    0x0047_6be0,
+    0x0049_ed90,
+    0x004a_7bd0,
+    0x004b_7580,
+    0x004f_f7e0,
+    0x0050_0a20,
+    0x0054_4c30,
+    0x0054_4c60,
+    0x0054_ddd0,
+    0x0055_2bb0,
+    0x005b_9e80,
+    0x0070_ec90,
+    0x0072_ba80,
+    0x008d_7dc0,
+    0x0098_2610,
+    0x00a5_9c60,
+    0x00a5_a040,
 ];
 
 trait Common {
@@ -1259,13 +1347,17 @@ impl Common for Diff {
         REAL_QUEUES.with(|p| p.set(false));
         self.family(&pathing::PATHING)
             .family(&leaf::LEAVES)
-            // The native square root takes `FSQRT` where the translation calls the C runtime's `sqrt`.
-            .ignore_calls(&[0x00ec_6054])
-            // The array clear the pathing family's typed calls reach is in the dispatch family.
-            .goes_by_address(&[0x0084_54f0])
+            // The CRT square root runs against the same stand-in on both sides.
+            .goes_by_address(&[0x00ec_6054])
+            // The array clear the pathing family's typed calls reach is in the dispatch family,
+            // and map removal and the float getter are in the AI family.
+            .goes_by_address(&[0x0084_54f0, 0x0040_5430, 0x009a_7c40])
             // The queues' lock-free callees (the thread interface, the compare-and-swap and the
             // interface manager's constructor) stand in here; the queue tests run them ([`Common::queues`]).
             .goes_by_address(&[0x0044_9f80, 0x0044_91c0, 0x006c_73b0])
+            .goes_by_address(OTHER_FAMILIES)
+            // Forms natives whose direct branches typed_forms runs.
+            .goes_by_address(&[0x005f_65d0])
             .max_calls(MAX_CALLS)
     }
 
@@ -1321,6 +1413,7 @@ fn subtract() {
             0x0043_9ef0,
             point::subtract(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0043_9ef0)
@@ -1348,6 +1441,7 @@ fn add() {
             0x0043_9e90,
             point::add(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0043_9e90)
@@ -1375,6 +1469,7 @@ fn scaled() {
             0x004a_3760,
             point::scaled(Ptr<_>, f32, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x004a_3760)
@@ -1394,6 +1489,7 @@ fn scaled() {
 fn scale_by() {
     for base in BY_THREAD {
         Diff::new(entry!(0x0043_9180, point::scale_by(Ptr<_>, f32) -> Ptr<_>))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0043_9180)
@@ -1412,6 +1508,7 @@ fn scale_by() {
 fn add_to() {
     for base in BY_THREAD {
         Diff::new(entry!(0x0063_c8a0, point::add_to(Ptr<_>, Ptr<_>) -> Ptr<_>))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0063_c8a0)
@@ -1438,6 +1535,7 @@ fn add_to() {
 fn length_xy_squared() {
     for base in BY_THREAD {
         Diff::new(entry!(0x0059_5c80, point::length_xy_squared(Ptr<_>) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0059_5c80)
@@ -1456,6 +1554,7 @@ fn length_xy_squared() {
 fn length_squared() {
     for base in BY_THREAD {
         Diff::new(entry!(0x004a_7290, point::length_squared(Ptr<_>) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x004a_7290)
@@ -1474,6 +1573,7 @@ fn length_squared() {
 fn length() {
     for base in BY_THREAD {
         Diff::new(entry!(0x0045_7990, point::length(Ptr<_>) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0045_7990)
@@ -1492,6 +1592,7 @@ fn length() {
 fn length_2d() {
     for base in BY_THREAD {
         Diff::new(entry!(0x0058_9850, point::length_2d(Ptr<_>) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0058_9850)
@@ -1510,6 +1611,7 @@ fn length_2d() {
 fn abs() {
     for base in BY_THREAD {
         Diff::new(entry!(0x0040_8840, point::abs(f32) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0040_8840)
@@ -1527,6 +1629,7 @@ fn abs() {
 fn root() {
     for base in BY_THREAD {
         Diff::new(entry!(0x0040_19b0, point::root(f32) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0040_19b0)
@@ -1544,6 +1647,7 @@ fn root() {
 fn root_of() {
     for base in BY_THREAD {
         Diff::new(entry!(0x0045_79e0, point::root_of(f32) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0045_79e0)
@@ -1561,6 +1665,7 @@ fn root_of() {
 fn root_rounded() {
     for base in BY_THREAD {
         Diff::new(entry!(0x0040_19d0, point::root_rounded(f32) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0040_19d0)
@@ -1581,6 +1686,7 @@ fn negated() {
             0x004a_0bd0,
             point::negated(Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x004a_0bd0)
@@ -1602,6 +1708,7 @@ fn on_circle() {
             0x0069_e0c0,
             point::on_circle(Ptr<_>, Ptr<_>, f32) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_e0c0)
@@ -1628,6 +1735,7 @@ fn triangle() {
         0x0055_82f0,
         navmesh::triangle(Ptr<_>, u16) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0055_82f0)
     .inputs(&[Input::Of(TRIANGLES)])
@@ -1642,6 +1750,7 @@ fn triangle_at() {
         0x0055_8dd0,
         navmesh::triangle_at(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0055_8dd0)
     .inputs(&[Input::Word])
@@ -1653,6 +1762,7 @@ fn triangle_at() {
 #[test]
 fn vertex() {
     Diff::new(entry!(0x0055_82d0, navmesh::vertex(Ptr<_>, u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0055_82d0)
         .inputs(&[Input::Of(TRIANGLES), Input::Of(&[0, 1, 2, 4, 5])])
@@ -1668,6 +1778,7 @@ fn vertex() {
 #[test]
 fn edge_info_count() {
     Diff::new(entry!(0x0069_5370, navmesh::edge_info_count(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Word])
@@ -1684,6 +1795,7 @@ fn edge_info_count() {
 #[test]
 fn fill_bytes() {
     Diff::new(entry!(0x0069_5390, navmesh::fill_bytes(Ptr, i32, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .family(&engine_typed::crt::CRT)
         .inputs(&[Input::Of(&[0, 1, 7, 32]), Input::Of(&[0, 0x1234, u32::MAX])])
@@ -1701,6 +1813,7 @@ fn fill_bytes() {
 #[test]
 fn triangle_count() {
     Diff::new(entry!(0x0055_8200, navmesh::triangle_count(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0055_8200)
         .inputs(&[Input::Flag])
@@ -1729,6 +1842,7 @@ fn center() {
             0x0055_8220,
             navmesh::center(Ptr<_>, Ptr<_>, u16) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0055_8220)
@@ -1751,6 +1865,7 @@ fn vertex_point() {
         0x0068_f0a0,
         navmesh::vertex_point(Ptr<_>, u16) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_f0a0)
     .inputs(&[Input::Word])
@@ -1762,6 +1877,7 @@ fn vertex_point() {
 #[test]
 fn entry_12() {
     Diff::new(entry!(0x006a_1440, navmesh::entry_12(Ptr<_>, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1440)
         .inputs(&[Input::Word])
@@ -1776,6 +1892,7 @@ fn entry_12_of() {
         0x006a_7af0,
         navmesh::entry_12_of(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_7af0)
     .inputs(&[Input::Word])
@@ -1811,6 +1928,7 @@ const FLAGS: &[u32] = &[
 #[test]
 fn has_flags() {
     Diff::new(entry!(0x0069_1140, navmesh::has_flags(Ptr<_>, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_1140)
         .inputs(&[Input::Of(FLAGS), Input::Of(FLAGS)])
@@ -1825,6 +1943,7 @@ fn add_edge_triangle() {
         0x006b_cfe0,
         navmesh::add_edge_triangle(Ptr<_>, u16, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 0x8001, 0xffff])])
     .setup(|e, case| {
@@ -1844,6 +1963,7 @@ fn add_edge_triangle() {
 #[test]
 fn edge_flag() {
     Diff::new(entry!(0x0068_f1d0, navmesh::edge_flag(Ptr<_>, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0068_f1d0)
         .inputs(&[Input::Of(FLAGS), Input::Of(&[0, 1, 2, 31, 32, 33])])
@@ -1855,6 +1975,7 @@ fn edge_flag() {
 #[test]
 fn flag_40() {
     Diff::new(entry!(0x0069_3b70, navmesh::flag_40(Ptr<_>) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_3b70)
         .inputs(&[Input::Of(FLAGS)])
@@ -1866,6 +1987,7 @@ fn flag_40() {
 #[test]
 fn flag_10() {
     Diff::new(entry!(0x0069_3b90, navmesh::flag_10(Ptr<_>) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_3b90)
         .inputs(&[Input::Of(FLAGS)])
@@ -1877,6 +1999,7 @@ fn flag_10() {
 #[test]
 fn flag_200() {
     Diff::new(entry!(0x006a_5ec0, navmesh::flag_200(Ptr<_>) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_5ec0)
         .inputs(&[Input::Of(FLAGS)])
@@ -1888,6 +2011,7 @@ fn flag_200() {
 #[test]
 fn has_link() {
     Diff::new(entry!(0x0068_f200, navmesh::has_link(Ptr<_>, i32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0068_f200)
         .inputs(&[Input::Of(TRIANGLES), Input::Of(&[0, 1, 2])])
@@ -1903,6 +2027,7 @@ fn has_link() {
 #[test]
 fn link() {
     Diff::new(entry!(0x0068_f2c0, navmesh::link(Ptr<_>, i32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0068_f2c0)
         .inputs(&[Input::Of(TRIANGLES), Input::Of(&[0, 1, 2, 0xffff_fffd])])
@@ -1921,6 +2046,7 @@ fn edge_info() {
         0x0068_f230,
         navmesh::edge_info(Ptr<_>, u16, i32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_f230)
     .inputs(&[Input::Of(TRIANGLES), Input::Of(&[0, 1, 2])])
@@ -1935,6 +2061,7 @@ fn edge_info_at() {
         0x0069_3d30,
         navmesh::edge_info_at(Ptr<_>, u16) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_3d30)
     .inputs(&[Input::Word])
@@ -1946,6 +2073,7 @@ fn edge_info_at() {
 #[test]
 fn info() {
     Diff::new(entry!(0x0068_efb0, navmesh::info(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0068_efb0)
         .inputs(&[Input::Flag])
@@ -1972,6 +2100,7 @@ fn matching_edge() {
         0x0068_f460,
         navmesh::matching_edge(Ptr<_>, u16, i32, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_f460)
     .inputs(&[
@@ -1995,6 +2124,7 @@ fn matching_edge_of() {
         0x0068_f670,
         navmesh::matching_edge_of(Ptr<_>, Ptr<_>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_f670)
     .inputs(&[Input::Of(TRIANGLES), Input::Of(&[0, 1, 2])])
@@ -2016,8 +2146,10 @@ fn matching_edge_held() {
         0x0068_f3b0,
         navmesh::matching_edge_held(Ptr<_>, u16, i32, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_f3b0)
+    .goes_by_address(&[0x0046_4fc0])
     .inputs(&[Input::Of(TRIANGLES), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         let w = world(e);
@@ -2035,6 +2167,7 @@ fn edge_points() {
         0x0068_f0c0,
         navmesh::edge_points(Ptr<_>, u16, i32, Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_f0c0)
     .inputs(&[Input::Of(TRIANGLES), Input::Of(&[0, 1, 2])])
@@ -2053,6 +2186,7 @@ fn edge() {
         0x0068_efd0,
         navmesh::edge(Ptr<_>, Ptr, u16, i32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_efd0)
     .inputs(&[Input::Of(TRIANGLES), Input::Of(EDGES)])
@@ -2071,6 +2205,7 @@ fn edge_vertices() {
         0x0068_f040,
         navmesh::edge_vertices(Ptr<_>, Ptr, u16, i32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_f040)
     .inputs(&[Input::Of(TRIANGLES), Input::Of(&[0, 1, 2])])
@@ -2103,6 +2238,7 @@ fn triangle_z() {
             0x0069_7980,
             navmesh::triangle_z(Ptr<_>, u16, Ptr<_>, f32, f32, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_7980)
@@ -2128,6 +2264,7 @@ fn crossed_edge() {
             0x0069_8320,
             navmesh::crossed_edge(Ptr<_>, u16, i32, Ptr<_>, Ptr<_>) -> i32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_8320)
@@ -2157,6 +2294,7 @@ fn triangle_edge() {
             0x0069_8060,
             navmesh::triangle_edge(Ptr<_>, u16, i32, Ptr<_>, Ptr<_>, Ptr<_>) -> i32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_8060)
@@ -2191,9 +2329,7 @@ fn triangle_for() {
         // by address (their own tests run them native), as in `obstacle_footprint_scan`: the
         // now-native `00697810` subtree's `typed_call!`s would otherwise have to be dropped from
         // the typed side's calls at one depth and kept at another, which no listing does.
-        .family(&leaf::LEAVES)
-        .ignore_calls(&[0x00ec_6054])
-        .max_calls(MAX_CALLS)
+        .leaves_only()
         .by(base)
         .plain(0x0069_6a50)
         .goes_by_address(&[
@@ -2241,9 +2377,7 @@ fn closest_triangle() {
         // the typed side's calls at one depth and kept at another, which no listing does. For the
         // same reason `.plain`'s `005582d0`/`005582f0` entries are left off: the `00697730`
         // translation reaches both by address, so they are logged on both sides now.
-        .family(&leaf::LEAVES)
-        .ignore_calls(&[0x00ec_6054])
-        .max_calls(MAX_CALLS)
+        .leaves_only()
         .by(base)
         .translation_calls_plainly(&[0x0040_19d0])
         .goes_by_address(&[
@@ -2286,6 +2420,7 @@ fn grid_range() {
             0x0069_69e0,
             navmesh::grid_range(Ptr<_>, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_69e0)
@@ -2309,6 +2444,7 @@ fn grid_cell() {
         0x0069_67c0,
         navmesh::grid_cell(Ptr<_>, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_67c0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 7])])
@@ -2324,6 +2460,7 @@ fn grid_cell_at() {
             0x0069_d370,
             navmesh::grid_cell_at(Ptr<_>, Ptr<_>, Ptr)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_d370)
@@ -2350,6 +2487,7 @@ fn plane_normal() {
             0x0069_71e0,
             navmesh::plane_normal(Ptr<_>, Ptr<_>, u16) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_71e0)
@@ -2372,6 +2510,7 @@ fn water_can_cross() {
         0x006c_d5c0,
         navmesh::water_can_cross(Ptr, u32, u32, u32, Ptr<_>, u16, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_d5c0)
     .inputs(&[Input::Of(FLAGS), Input::Flag])
@@ -2393,6 +2532,7 @@ fn referenced_triangle() {
         0x006a_78d0,
         navmesh::referenced_triangle(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_78d0)
     .inputs(&[Input::Of(TRIANGLES)])
@@ -2415,8 +2555,10 @@ fn holder(e: &mut Engine) -> u32 {
 #[test]
 fn resolve() {
     Diff::new(entry!(0x0069_ad00, navmesh::resolve(Ptr<_>, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_ad00)
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&[Input::Of(&[0, 0x10]), Input::Flag])
         .setup(|e, case| {
             let w = world(e);
@@ -2434,8 +2576,10 @@ fn resolve() {
 #[test]
 fn hold() {
     Diff::new(entry!(0x0069_0890, navmesh::hold(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_0890)
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             let w = world(e);
@@ -2452,6 +2596,7 @@ fn info_world_space() {
         0x0069_0830,
         navmesh::info_world_space(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_0830)
     .inputs(&[Input::Flag])
@@ -2473,6 +2618,7 @@ fn parent_world_space() {
         0x0069_0800,
         navmesh::parent_world_space(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_0800)
     .inputs(&[Input::Flag])
@@ -2491,6 +2637,7 @@ fn parent_world_space() {
 #[test]
 fn is_loaded() {
     Diff::new(entry!(0x0069_dfb0, navmesh::is_loaded(Ptr<_>) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_dfb0)
         .inputs(&[Input::Word])
@@ -2506,6 +2653,7 @@ fn is_loaded() {
 #[test]
 fn info_mesh() {
     Diff::new(entry!(0x006a_1b60, navmesh::info_mesh(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1b60)
         .inputs(&[Input::Word])
@@ -2521,6 +2669,7 @@ fn info_mesh() {
 #[test]
 fn reference_by_id() {
     Diff::new(entry!(0x0069_3d70, navmesh::reference_by_id(Ptr, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_3d70)
         .inputs(&[Input::Word])
@@ -2565,6 +2714,7 @@ fn cell(e: &mut Engine, interior: bool) -> u32 {
 #[test]
 fn info_for_cell() {
     Diff::new(entry!(0x006b_77e0, navmesh::info_for_cell(Ptr, Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .cell_refs()
         .plain(0x006b_77e0)
@@ -2589,6 +2739,7 @@ fn info_for_cell() {
 #[test]
 fn info_in_world() {
     Diff::new(entry!(0x006b_7850, navmesh::info_in_world(Ptr, Ptr, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_7850)
         .inputs(&[Input::Of(&[0x3c01, 0x3c02]), Input::Word])
@@ -2609,6 +2760,7 @@ fn info_in_world() {
 #[test]
 fn potential_info() {
     Diff::new(entry!(0x006d_6f40, navmesh::potential_info(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .cell_refs()
         .plain(0x006d_6f40)
@@ -2616,7 +2768,7 @@ fn potential_info() {
         .setup(|e, case| {
             stand_ins(e);
             let pathing = e.mem.u32(0x011d_ea10);
-            let map = e.mem.u32(pathing + 0x10);
+            let map = e.mem.u32(pathing + TES_NAVMESH_INFO_MAP);
             let inner = e.mem.alloc(0x40);
             e.mem.set_u32(map + 0x2c + 0x10, inner);
             let c = match case.word(0) {
@@ -2633,13 +2785,15 @@ fn potential_info() {
 #[test]
 fn potential_info_in_world() {
     Diff::new(entry!(0x006d_6f60, navmesh::potential_info_in_world(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_6f60)
+        .goes_by_address(&[0x0045_af00])
         .inputs(&[Input::Of(&[0x3c01, 0x3c02]), Input::Word])
         .setup(|e, case| {
             stand_ins(e);
             let pathing = e.mem.u32(0x011d_ea10);
-            let map = e.mem.u32(pathing + 0x10);
+            let map = e.mem.u32(pathing + TES_NAVMESH_INFO_MAP);
             let inner = e.mem.alloc(0x40);
             e.mem.set_u32(map + 0x2c + 0x10, inner);
             let world_space = e.mem.alloc(0x20);
@@ -2666,6 +2820,7 @@ const F2: [Input; 2] = [Input::F32, Input::F32Swept(HALF)];
 fn sort_key() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006b_9710, search::sort_key(Ptr<_>) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006b_9710)
@@ -2684,6 +2839,7 @@ fn sort_key() {
 fn second_float() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006b_9130, search::second_float(Ptr<_>) -> f64))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006b_9130)
@@ -2701,6 +2857,7 @@ fn second_float() {
 fn first_float() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006a_7f50, search::first_float(Ptr<_>) -> f64))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006a_7f50)
@@ -2718,6 +2875,7 @@ fn first_float() {
 fn request_radius() {
     for base in BY_THREAD {
         Diff::new(entry!(0x0069_ef80, search::request_radius(Ptr) -> f64))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0069_ef80)
@@ -2736,6 +2894,7 @@ fn request_radius() {
 #[test]
 fn keys_equal() {
     Diff::new(entry!(0x006b_81d0, search::keys_equal(Ptr, u32, u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_81d0)
         .inputs(&[Input::Word, Input::Word])
@@ -2747,6 +2906,7 @@ fn keys_equal() {
 #[test]
 fn keys_equal_16() {
     Diff::new(entry!(0x0069_1e50, search::keys_equal_16(Ptr, u16, u16) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_1e50)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 0x1_0001, 0xffff])])
@@ -2758,6 +2918,7 @@ fn keys_equal_16() {
 #[test]
 fn hash() {
     Diff::new(entry!(0x006c_6a60, search::hash(Ptr<_>, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6a60)
         .inputs(&[Input::Word, Input::Of(&[1, 7, 0x25, 0xffff_ffff])])
@@ -2774,6 +2935,7 @@ fn hash() {
 #[test]
 fn hash_16() {
     Diff::new(entry!(0x0049_c4c0, search::hash_16(Ptr<_>, u16) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0049_c4c0)
         .inputs(&[Input::Word, Input::Of(&[1, 7, 0x25, 0xffff_ffff])])
@@ -2804,6 +2966,7 @@ fn interlocked_imports(e: &mut Engine) {
 #[test]
 fn assign_token() {
     Diff::new(entry!(0x006e_bfb0, search::assign_token(Ptr, Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .family(&engine_typed::dispatch::DISPATCH)
         .inputs(&[
@@ -2841,6 +3004,7 @@ fn assign_token() {
 #[test]
 fn node_key() {
     Diff::new(entry!(0x006a_94f0, search::node_key(Ptr, Ptr, u16) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_94f0)
         .inputs(&[Input::Word, Input::Word])
@@ -2857,6 +3021,7 @@ fn node_key() {
 #[test]
 fn first_word_at_94() {
     Diff::new(entry!(0x0069_e390, search::first_word_at_94(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_e390)
         .inputs(&[Input::Word])
@@ -2874,6 +3039,7 @@ fn first_word_at_94() {
 fn scaled_cost() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006f_4790, search::scaled_cost(Ptr, Ptr<_>) -> u32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006f_4790)
@@ -2893,6 +3059,7 @@ fn scaled_cost() {
 #[test]
 fn scrap_new() {
     Diff::new(entry!(0x006a_1f90, search::scrap_new(u32, Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1f90)
         .inputs(&[Input::Of(&[0, 4, 0x24])])
@@ -2908,6 +3075,7 @@ fn scrap_new() {
 fn is_goal() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006a_79c0, search::is_goal(Ptr<_>, Ptr) -> bool))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .family(&engine_typed::extra_data::EXTRA_DATA)
             .by(base)
@@ -2943,6 +3111,7 @@ fn is_goal() {
 #[test]
 fn info_is_goal() {
     Diff::new(entry!(0x006b_8c20, search::info_is_goal(Ptr, Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_8c20)
         .inputs(&[Input::Of(&[0, 5, 6])])
@@ -2965,6 +3134,7 @@ fn location_center() {
             0x006a_6eb0,
             search::location_center(Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_6eb0)
@@ -2984,6 +3154,7 @@ fn location_center() {
 #[test]
 fn first_element() {
     Diff::new(entry!(0x006d_f160, search::first_element(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .family(&leaf::LEAVES)
         .inputs(&[Input::Of(&[0, 1, 2])])
@@ -3001,6 +3172,7 @@ fn first_element() {
 #[test]
 fn element() {
     Diff::new(entry!(0x006a_7ad0, search::element(Ptr, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_7ad0)
         .inputs(&[Input::Word])
@@ -3015,6 +3187,7 @@ fn element() {
 #[test]
 fn list_element() {
     Diff::new(entry!(0x0069_dec0, search::list_element(Ptr, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_dec0)
         .inputs(&[Input::Word])
@@ -3029,6 +3202,7 @@ fn list_element() {
 #[test]
 fn entry_8() {
     Diff::new(entry!(0x0069_50d0, search::entry_8(Ptr<_>, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_50d0)
         .inputs(&[Input::Word])
@@ -3040,6 +3214,7 @@ fn entry_8() {
 #[test]
 fn entry_14() {
     Diff::new(entry!(0x006b_3160, search::entry_14(Ptr<_>, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3160)
         .inputs(&[Input::Word])
@@ -3051,6 +3226,7 @@ fn entry_14() {
 #[test]
 fn entry_14_of() {
     Diff::new(entry!(0x006d_ad90, search::entry_14_of(Ptr<_>, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_ad90)
         .inputs(&[Input::Word])
@@ -3062,6 +3238,7 @@ fn entry_14_of() {
 #[test]
 fn build_pending() {
     Diff::new(entry!(0x006e_a350, pathing::ray_build::build_pending(Ptr) -> i32))
+        .goes_by_address(LOCKFREE_HELPERS)
         // PATHING is not named: the 006e61a0 / 006e6320 / 006e62b0 the loop drives are pathing
         // members now and run for real on both sides; they have their own Diffs.
         .family(&leaf::LEAVES)
@@ -3106,7 +3283,7 @@ fn build_pending() {
             let setting = e.mem.alloc(4);
             e.register_double(0x0040_3e20, move |_, _| ret(setting));
             e.register(0x0040_4010, |_, a| ret(a[0].max(a[1])));
-            e.register(0x004f_f7e0, |_, _| ret(0));
+            e.register(RESET_VTABLE, |_, _| ret(0));
             let origin = e.mem.alloc(0x30);
             e.register_double(0x0048_d150, move |_, _| ret(origin));
             // The ray cast's construct, build and destructor (`006e61a0` / `006e6320` /
@@ -3120,6 +3297,7 @@ fn build_pending() {
 #[test]
 fn free_data() {
     Diff::new(entry!(0x006a_8500, search::free_data(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_8500)
         .inputs(&[Input::Word])
@@ -3139,6 +3317,7 @@ fn smoother_path_edge_array() {
         0x006f_30e0,
         search::smoother_path_edge_array(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .setup(|e, _| vec![array(e, 0xfeed, 3, 7)])
     .run()
@@ -3151,6 +3330,7 @@ fn smoother_unique_vertex_array() {
         0x006f_3110,
         search::smoother_unique_vertex_array(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .setup(|e, _| vec![array(e, 0xfeed, 3, 7)])
     .run()
@@ -3163,6 +3343,7 @@ fn smoother_bounds_edge_array() {
         0x006f_3140,
         search::smoother_bounds_edge_array(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .setup(|e, _| vec![array(e, 0xfeed, 3, 7)])
     .run()
@@ -3175,6 +3356,7 @@ fn smoother_array_should_shrink() {
         0x006f_3170,
         search::smoother_array_should_shrink(Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[
         Input::Of(&[0, 7, 0x400, 0x401, 0x7ff, 0x800, 0x801, u32::MAX]),
@@ -3188,6 +3370,7 @@ fn smoother_array_should_shrink() {
 #[test]
 fn init_vertices() {
     Diff::new(entry!(0x006b_3eb0, search::init_vertices(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0072_6bf0])
         .plain(0x006b_3eb0)
@@ -3203,6 +3386,7 @@ fn init_vertices() {
 #[test]
 fn init_nodes() {
     Diff::new(entry!(0x006b_3f40, search::init_nodes(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3f40)
         .inputs(&[Input::Of(SIZES), Input::Of(SIZES)])
@@ -3217,6 +3401,7 @@ fn init_nodes() {
 #[test]
 fn init_indices() {
     Diff::new(entry!(0x0069_2290, search::init_indices(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_2290)
         .inputs(&[Input::Of(SIZES), Input::Of(SIZES)])
@@ -3239,6 +3424,7 @@ fn growing(e: &mut Engine, case: &Case) -> u32 {
 #[test]
 fn next_index() {
     Diff::new(entry!(0x0069_2200, search::next_index(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_2200)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -3253,6 +3439,7 @@ fn next_index() {
 #[test]
 fn next_slot() {
     Diff::new(entry!(0x006b_4060, search::next_slot(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&DISTANT_TERRAIN)
         .plain(0x006b_4060)
@@ -3271,6 +3458,7 @@ fn next_slot() {
 #[test]
 fn push_index() {
     Diff::new(entry!(0x0069_1820, search::push_index(Ptr<_>, Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_1820)
         .inputs(&[Input::Of(&[0, 1, 2]), Input::Word])
@@ -3291,6 +3479,7 @@ fn copy_indices() {
         0x0069_18a0,
         search::copy_indices(Ptr<_>, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f5d0])
     .plain(0x0069_18a0)
@@ -3310,6 +3499,7 @@ fn allocate_indices() {
         0x0069_1870,
         search::allocate_indices(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1870)
     .inputs(&[Input::Of(&[0, 1, 3])])
@@ -3324,6 +3514,7 @@ fn allocate_indices() {
 #[test]
 fn copy_entry_12() {
     Diff::new(entry!(0x0069_1c60, search::copy_entry_12(Ptr, Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
@@ -3344,8 +3535,10 @@ fn remove_entries_12() {
         0x0069_1c90,
         search::remove_entries_12(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&engine_typed::crt::CRT)
+    .goes_by_address(&[EMPTY_ARRAY_CALLBACK])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::Flag])
     .setup(|e, case| {
         let data = e.mem.alloc(8 * 12);
@@ -3362,7 +3555,7 @@ fn remove_entries_12() {
         ][case.word(0) as usize];
         if case.word(1) != 0 {
             // Change the header at each call boundary to exercise the original's reloads.
-            e.register(0x0072_ba80, |e, args| {
+            e.register(EMPTY_ARRAY_CALLBACK, |e, args| {
                 let replacement = e.mem.alloc(10 * 12);
                 e.mem.set_u32(args[0] + 4, replacement);
                 e.mem.set_u32(args[0] + 8, 10);
@@ -3383,6 +3576,7 @@ fn reallocate_entries_12() {
         0x0069_1d20,
         search::reallocate_entries_12(Ptr<_>, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .goes_by_address(&[0x0042_f5d0])
     .inputs(&[Input::Of(&[0, 1, 3, 0x1555_5556, u32::MAX])])
@@ -3400,6 +3594,7 @@ fn allocate_entries() {
         0x0069_af80,
         search::allocate_entries(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_af80)
     .inputs(&[Input::Of(&[0, 1, 3])])
@@ -3445,9 +3640,11 @@ fn render_map(e: &mut Engine, shape: u32, vtable: u32) -> Vec<u32> {
 #[test]
 fn mesh_node_map_drop() {
     Diff::new(entry!(0x006a_64b0, search::mesh_node_map_drop(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| render_map(e, case.word(0), 0x0106_b56c))
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -3455,9 +3652,11 @@ fn mesh_node_map_drop() {
 #[test]
 fn cell_node_map_drop() {
     Diff::new(entry!(0x006a_65b0, search::cell_node_map_drop(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| render_map(e, case.word(0), 0x0106_b58c))
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -3465,6 +3664,7 @@ fn cell_node_map_drop() {
 #[test]
 fn free_block() {
     Diff::new(entry!(0x006d_b090, search::free_block(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_b090)
         .inputs(&[Input::Of(&[0x10, 0x40])])
@@ -3483,6 +3683,7 @@ fn search_node_array_new() {
         0x006a_bf60,
         search::search_node_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     // The native constructor clears the three words itself (009a3d00 with no buffer and no size).
     .ignore_calls(&[0x009a_3d00])
@@ -3497,6 +3698,7 @@ fn search_link_array_new() {
         0x006a_bf90,
         search::search_link_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .setup(|e, _| vec![array(e, 0xfeed, 3, 7)])
     .run()
@@ -3506,14 +3708,16 @@ fn search_link_array_new() {
 #[test]
 fn location_array_drop() {
     Diff::new(entry!(0x006a_bfc0, search::location_array_drop(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
+        .goes_by_address(&[RESET_VTABLE])
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
             // Observe the frees through the vtable installed by the destructor.
             e.mem.set_u32(0x0106_b91c + 8, VT_FN + 8);
-            e.register(0x004f_f7e0, |e, args| {
-                log(e, 0x004f_f7e0, args[0]);
+            e.register(RESET_VTABLE, |e, args| {
+                log(e, RESET_VTABLE, args[0]);
                 ret(0)
             });
             let buffer = if case.word(0) == 0 {
@@ -3538,6 +3742,7 @@ fn index_array_new() {
         0x0069_17d0,
         search::index_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_17d0)
     .inputs(&[Input::Flag])
@@ -3552,6 +3757,7 @@ fn index_array_new() {
 #[test]
 fn index_array_drop() {
     Diff::new(entry!(0x0069_1800, search::index_array_drop(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0084_54f0])
         .plain(0x0069_1800)
@@ -3570,6 +3776,7 @@ fn edge_array_new() {
         0x0069_b2c0,
         search::edge_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b2c0)
     .inputs(&[Input::Flag])
@@ -3584,6 +3791,7 @@ fn edge_array_new() {
 #[test]
 fn edge_array_drop() {
     Diff::new(entry!(0x0069_b2f0, search::edge_array_drop(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0084_54f0])
         .plain(0x0069_b2f0)
@@ -3599,6 +3807,7 @@ fn edge_array_drop() {
 #[test]
 fn construct_20s() {
     Diff::new(entry!(0x006a_8a30, search::construct_20s(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_8a30)
         .inputs(&[Input::Of(SIZES)])
@@ -3614,6 +3823,7 @@ fn construct_20s() {
 #[test]
 fn construct_12s() {
     Diff::new(entry!(0x006d_03d0, search::construct_12s(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_03d0)
         .inputs(&[Input::Of(SIZES)])
@@ -3649,6 +3859,7 @@ fn construct_virtual_nodes() {
         0x006e_95d0,
         search::construct_virtual_nodes(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 3]), Input::Flag])
     .setup(|e, case| node_array_storage(e, case, 0x30))
@@ -3662,6 +3873,7 @@ fn construct_current_nodes() {
         0x006e_9700,
         search::construct_current_nodes(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 3]), Input::Flag])
     .setup(|e, case| node_array_storage(e, case, 0x3c))
@@ -3672,6 +3884,7 @@ fn construct_current_nodes() {
 #[test]
 fn construct_32s() {
     Diff::new(entry!(0x006b_40f0, search::construct_32s(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_40f0)
         .inputs(&[Input::Of(SIZES)])
@@ -3701,6 +3914,7 @@ fn static_queue_push() {
         0x006e_c4b0,
         pathing::static_queue::try_push(Ptr<_>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[
         Input::Of(&[0, 255, 256, u32::MAX]),
@@ -3730,7 +3944,9 @@ fn static_queue_pop() {
         0x006e_c5b0,
         pathing::static_queue::try_pop(Ptr<_>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
+    .goes_by_address(&[0x0082_28f0])
     .inputs(&[
         Input::Of(&[0, 1, 256]),
         Input::Of(&[0, 255, 0x4000_0000]),
@@ -3760,6 +3976,7 @@ fn static_queue_pop() {
 #[test]
 fn task_group_initialize() {
     Diff::new(entry!(0x006e_abe0, pathing::task_group::initialize(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0x100, 0xff]), Input::Of(&[0x100, 0xff])])
         .setup(|e, case| {
@@ -3783,6 +4000,7 @@ fn task_group_initialize() {
 #[test]
 fn task_group_destroy() {
     Diff::new(entry!(0x006e_ac40, pathing::task_group::destroy(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .setup(|e, _| {
             // The native `006c09d0` flush runs for real: it calls `00b00bc0` on the manager.
@@ -3799,6 +4017,7 @@ fn task_group_destroy() {
 #[test]
 fn slots_new() {
     Diff::new(entry!(0x006b_3de0, search::slots_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0040_3d30])
         .plain(0x006b_3de0)
@@ -3821,6 +4040,7 @@ fn linked_message_queue_push() {
         0x006e_c260,
         pathing::message_queue::try_push(Ptr<_>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1])])
     .setup(|e, case| {
@@ -3836,10 +4056,12 @@ fn linked_message_queue_push() {
         e.mem
             .set_u32(queue + 12, if case.word(1) == 0 { 0 } else { head });
         e.mem.set_u32(queue + 16, head + 8);
-        e.register(0x006e_cd00, |e, a| {
+        // The node allocation's free list pop (006ecd0e) and message copy (006ecd23).
+        e.register(0x006e_cd60, |e, a| {
             e.mem.set_u32(a[1], e.mem.u32(a[0]));
             ret(e.mem.u32(a[0] + 4))
         });
+        e.register(0x006e_ce00, |_, _| ret(0));
         vec![queue, 0x1234]
     })
     .run()
@@ -3852,10 +4074,21 @@ fn linked_message_queue_pop() {
         0x006e_c2e0,
         pathing::message_queue::try_pop(Ptr<_>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&leaf::LEAVES)
+    // The node recycle's compare-and-swap (the dispatch family's) and its message thunk.
+    .goes_by_address(&[0x0043_b460, 0x007b_3fa0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
+        // `InterlockedCompareExchange(target, new, expected)`, under the free list's spin lock.
+        e.register(0x00fd_f1bc, |e, a| {
+            let old = e.mem.u32(a[0]);
+            if old == a[2] {
+                e.mem.set_u32(a[0], a[1]);
+            }
+            ret(old)
+        });
         let queue = e.mem.alloc(0x14);
         let head = e.mem.alloc(12);
         let next = if case.word(0) == 2 {
@@ -3863,7 +4096,8 @@ fn linked_message_queue_pop() {
         } else {
             0
         };
-        let pool = e.mem.alloc(4);
+        // The free list: its spin lock at +4 (006ecc87) and head at +8 (006ecca4).
+        let pool = e.mem.alloc(0xc);
         e.mem.set_u32(queue + 8, pool);
         e.mem
             .set_u32(queue + 12, if case.word(0) == 0 { 0 } else { head });
@@ -3871,10 +4105,6 @@ fn linked_message_queue_pop() {
         e.mem.set_u32(head, 0x87654321);
         e.mem.set_u32(head + 4, 0x12345678);
         e.mem.set_u32(head + 8, next);
-        e.register(0x006e_cb10, |e, a| {
-            e.mem.set_u32(a[0], e.mem.u32(a[1]));
-            ret(0)
-        });
         vec![queue, e.mem.alloc(8)]
     })
     .run()
@@ -3885,6 +4115,7 @@ fn linked_message_queue_pop() {
 fn queue_new() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006b_9470, search::queue_new(Ptr<_>) -> Ptr<_>))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .goes_by_address(&[0x0040_3d30])
             .by(base)
@@ -3909,10 +4140,11 @@ fn max_cost_search_new() {
         0x006a_b410,
         search::max_cost_search_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0040_3d30])
     // The translated A* base constructor calls its heap constructor directly.
-    .translation_calls_plainly(&[0x006a_8380])
+    .goes_by_address(&[0x0050_1cd0])
     .inputs(&[Input::Flag])
     .setup(|e, _| {
         stand_ins(e);
@@ -3930,6 +4162,7 @@ fn max_cost_search_new() {
 #[test]
 fn all_paths_ready() {
     Diff::new(entry!(0x006e_a490, search::all_paths_ready(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .family(&leaf::LEAVES)
         .family(&engine_typed::dispatch::DISPATCH)
@@ -3958,6 +4191,7 @@ fn all_paths_ready() {
 #[test]
 fn search_new() {
     Diff::new(entry!(0x006a_7b10, search::search_new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0040_3d30])
         .plain(0x006a_7b10)
@@ -3980,9 +4214,11 @@ fn nav_search_new() {
         0x006a_6a40,
         search::nav_search_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0040_3d30])
     .plain(0x006a_6a40)
+    .goes_by_address(&[0x0050_1cd0])
     .inputs(&[Input::Flag])
     .setup(|e, _| {
         stand_ins(e);
@@ -4002,6 +4238,7 @@ fn los_search_new() {
         0x006a_a620,
         search::los_search_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0040_3d30])
     .plain(0x006a_a620)
@@ -4023,6 +4260,7 @@ fn los_search_new() {
 #[test]
 fn segment_point() {
     Diff::new(entry!(0x006e_9ab0, search::segment_point(Ptr, Ptr, f32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_9ab0)
         .inputs(&[Input::Word, Input::Word, Input::F32])
@@ -4051,6 +4289,7 @@ fn segment_point() {
 #[test]
 fn free_item() {
     Diff::new(entry!(0x006b_8310, search::free_item(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_8310)
         .inputs(&[Input::Word, Input::Word])
@@ -4069,9 +4308,11 @@ fn info_search_new() {
         0x006b_8340,
         search::info_search_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0040_3d30])
     .plain(0x006b_8340)
+    .goes_by_address(&[0x0050_1cd0])
     .inputs(&[Input::Flag])
     .setup(|e, _| {
         stand_ins(e);
@@ -4088,6 +4329,7 @@ fn info_search_new() {
 #[test]
 fn at_5c() {
     Diff::new(entry!(0x006c_9900, search::at_5c(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_9900)
         .inputs(&[Input::Word])
@@ -4099,6 +4341,7 @@ fn at_5c() {
 #[test]
 fn at_34() {
     Diff::new(entry!(0x006a_9540, search::at_34(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_9540)
         .inputs(&[Input::Word])
@@ -4110,6 +4353,7 @@ fn at_34() {
 #[test]
 fn byte_at_40() {
     Diff::new(entry!(0x006b_05d0, search::byte_at_40(Ptr) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_05d0)
         .inputs(&[Input::Word])
@@ -4129,6 +4373,7 @@ fn edges_equal() {
         0x006d_4ca0,
         search::edges_equal(Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_4ca0)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1, 0x1_0000])])
@@ -4148,11 +4393,13 @@ fn edges_equal() {
 #[test]
 fn append_edge() {
     Diff::new(entry!(0x006d_b4f0, search::append_edge(Ptr<_>, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // `006dbbb0` (`tri_fan_assign`) is a pathing member now: it runs for real in the typed
         // run, so the translation's call to it (and the calls under it) are left out.
         .ignore_calls(&[0x006d_bbb0, 0x0069_a690])
         .plain(0x006d_b4f0)
+        .goes_by_address(&[0x0097_8bc0])
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
@@ -4170,6 +4417,7 @@ fn append_edge() {
 #[test]
 fn solution_node() {
     Diff::new(entry!(0x006e_78b0, search::solution_node(Ptr, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_78b0)
         .inputs(&[Input::Of(&[0, 1, 2])])
@@ -4189,6 +4437,7 @@ fn solution_node() {
 #[test]
 fn tagged_new() {
     Diff::new(entry!(0x006e_cba0, search::tagged_new(Ptr, u8, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_cba0)
         .inputs(&[Input::Of(&[0, 1, 0x101]), Input::Word])
@@ -4209,6 +4458,7 @@ fn copy_pair() {
         0x0069_85f0,
         pov::copy_pair(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_85f0)
     .inputs(&F2)
@@ -4228,6 +4478,7 @@ fn relative() {
             0x0069_8620,
             pov::relative(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_8620)
@@ -4250,6 +4501,7 @@ fn rotated() {
             0x006a_0e90,
             pov::rotated(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_0e90)
@@ -4269,6 +4521,7 @@ fn rotated() {
 fn quadrant() {
     for base in BY_THREAD {
         Diff::new(entry!(0x0069_8680, pov::quadrant(Ptr<_>) -> u32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0069_8680)
@@ -4289,6 +4542,7 @@ fn arc_contains() {
             0x006a_0660,
             pov::arc_contains(Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_0660)
@@ -4315,6 +4569,7 @@ fn sphere_new() {
             0x006a_04b0,
             pov::sphere_new(Ptr<_>, Ptr<_>, f32) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_04b0)
@@ -4334,12 +4589,15 @@ fn sphere_new() {
 fn angle_new() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006a_04e0, pov::angle_new(Ptr<_>, f32) -> Ptr<_>))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006a_04e0)
+            .goes_by_address(&[0x004e_4470, 0x004e_44b0])
             .inputs(&[Input::F32])
             .setup(|e, case| {
                 stand_ins(e);
+                trig_fixture::install_trig(e);
                 let a = e.mem.alloc(8);
                 vec![a, bits(case, 0)]
             })
@@ -4354,6 +4612,7 @@ fn arc_new() {
         0x006a_05e0,
         pov::arc_new(Ptr<_>, Ptr<_>, Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_05e0)
     .inputs(&inputs(&[&F2, &[Input::Word]]))
@@ -4373,6 +4632,7 @@ fn arc_assign() {
         0x006a_0620,
         pov::arc_assign(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_0620)
     .inputs(&inputs(&[&F2, &[Input::Word]]))
@@ -4392,6 +4652,7 @@ fn arc_assign() {
 #[test]
 fn vertex_new() {
     Diff::new(entry!(0x006a_0480, pov::vertex_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_0480)
         .inputs(&[Input::Flag])
@@ -4406,6 +4667,7 @@ fn vertex_new() {
 #[test]
 fn tangents_new() {
     Diff::new(entry!(0x006a_0870, pov::tangents_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_0870)
         .inputs(&[Input::Flag])
@@ -4433,6 +4695,7 @@ fn mesh_edge_new() {
         0x006c_4350,
         pov::mesh_edge_new(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_4350)
     .inputs(&[Input::Word])
@@ -4451,6 +4714,7 @@ fn mesh_edge_copy() {
         0x006b_c870,
         pov::mesh_edge_copy(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_c870)
     .inputs(&[Input::Word])
@@ -4469,6 +4733,7 @@ fn triangle_ref_copy() {
         0x0069_a690,
         pov::triangle_ref_copy(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_a690)
     .inputs(&[Input::Word])
@@ -4487,6 +4752,7 @@ fn triangle_ref_set() {
         0x0069_a660,
         pov::triangle_ref_set(Ptr<_>, u32, u16) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_a660)
     .inputs(&[Input::Word, Input::Word])
@@ -4505,6 +4771,7 @@ fn mesh_edge_set() {
         0x0069_a6c0,
         pov::mesh_edge_set(Ptr<_>, u32, u16, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_a6c0)
     .inputs(&[Input::Word, Input::Word])
@@ -4523,6 +4790,7 @@ fn edge_pair_copy() {
         0x006b_39a0,
         pov::edge_pair_copy(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_39a0)
     .inputs(&[Input::Word])
@@ -4546,6 +4814,7 @@ fn edge_location_new() {
             0x006a_0c10,
             pov::edge_location_new(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_0c10)
@@ -4567,6 +4836,7 @@ fn edge_location_copy() {
             0x006a_0e50,
             pov::edge_location_copy(Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_0e50)
@@ -4594,6 +4864,7 @@ fn distance_to_segment() {
             0x006b_9b10,
             pov::distance_to_segment(Ptr<_>, Ptr<_>, Ptr<_>, Ptr) -> f32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9b10)
@@ -4624,6 +4895,7 @@ fn intersection() {
             0x006b_a240,
             pov::intersection(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a240)
@@ -4654,6 +4926,7 @@ fn crossing() {
             0x006b_9e90,
             pov::crossing(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9e90)
@@ -4684,6 +4957,7 @@ fn height_in() {
             0x006b_9cf0,
             pov::height_in(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr, f32, f32) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9cf0)
@@ -4711,6 +4985,7 @@ fn segment_within() {
             0x006b_ab00,
             pov::segment_within(Ptr<_>, f32, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_ab00)
@@ -4736,9 +5011,11 @@ fn sphere_tangents() {
             0x006b_b570,
             pov::sphere_tangents(Ptr<_>, Ptr<_>, u32, Ptr) -> u32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_b570)
+        .goes_by_address(&[0x0049_41c0])
         .inputs(&inputs(&[
             &P3,
             &[Input::F32Swept(ONE), Input::F32Swept(HALF)],
@@ -4767,6 +5044,7 @@ fn sphere_tangents() {
 #[test]
 fn world_space() {
     Diff::new(entry!(0x0044_1110, location::world_space(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0044_1110)
         .inputs(&[Input::Flag])
@@ -4778,6 +5056,7 @@ fn world_space() {
 #[test]
 fn is_valid() {
     Diff::new(entry!(0x006a_9520, location::is_valid(Ptr<_>) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_9520)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 0x82])])
@@ -4808,8 +5087,10 @@ fn mesh_and_triangle() {
         0x006d_d640,
         location::mesh_and_triangle(Ptr<_>, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_d640)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         let w = located(e, case);
@@ -4823,8 +5104,10 @@ fn mesh_and_triangle() {
 #[test]
 fn location_mesh() {
     Diff::new(entry!(0x006d_d610, location::mesh(Ptr<_>, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_d610)
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             let w = located(e, case);
@@ -4838,6 +5121,7 @@ fn location_mesh() {
 #[test]
 fn has_triangle() {
     Diff::new(entry!(0x006d_d6a0, location::has_triangle(Ptr<_>) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_d6a0)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -4849,6 +5133,7 @@ fn has_triangle() {
 #[test]
 fn location_cell() {
     Diff::new(entry!(0x006d_d4f0, location::cell(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_d4f0)
         .inputs(&[
@@ -4868,7 +5153,7 @@ fn location_cell() {
 }
 
 fn ray_array_storage(e: &mut Engine, case: &Case) -> u32 {
-    e.register(0x0072_ba80, |_, _| ret(0));
+    e.register(EMPTY_ARRAY_CALLBACK, |_, _| ret(0));
     // The arrays' vtables live in the exe's data.
     e.map(0x0106_d000, 0x1000);
     for vtable in [0x0106_d650, 0x0106_d664] {
@@ -4890,6 +5175,7 @@ fn ray_request_array_new() {
         0x006e_be90,
         pathing::ray_arrays::ray_request_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&engine_typed::dispatch::DISPATCH)
     .inputs(&[Input::Flag])
@@ -4904,8 +5190,10 @@ fn ray_request_array_destruct() {
         0x006e_bec0,
         pathing::ray_arrays::ray_request_array_destruct(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&engine_typed::dispatch::DISPATCH)
+    .goes_by_address(&[EMPTY_ARRAY_CALLBACK])
     .inputs(&[Input::Flag])
     .setup(|e, case| vec![ray_array_storage(e, case)])
     .run()
@@ -4918,8 +5206,10 @@ fn ray_request_array_delete() {
         0x006e_ca20,
         pathing::ray_arrays::ray_request_array_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&engine_typed::dispatch::DISPATCH)
+    .goes_by_address(&[EMPTY_ARRAY_CALLBACK])
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| vec![ray_array_storage(e, case), case.word(1)])
     .run()
@@ -4932,6 +5222,7 @@ fn ray_result_array_new() {
         0x006e_bee0,
         pathing::ray_arrays::ray_result_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&engine_typed::dispatch::DISPATCH)
     .inputs(&[Input::Flag])
@@ -4946,8 +5237,10 @@ fn ray_result_array_destruct() {
         0x006e_bf10,
         pathing::ray_arrays::ray_result_array_destruct(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&engine_typed::dispatch::DISPATCH)
+    .goes_by_address(&[EMPTY_ARRAY_CALLBACK])
     .inputs(&[Input::Flag])
     .setup(|e, case| vec![ray_array_storage(e, case)])
     .run()
@@ -4960,8 +5253,10 @@ fn ray_result_array_delete() {
         0x006e_ca50,
         pathing::ray_arrays::ray_result_array_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&engine_typed::dispatch::DISPATCH)
+    .goes_by_address(&[EMPTY_ARRAY_CALLBACK])
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| vec![ray_array_storage(e, case), case.word(1)])
     .run()
@@ -4991,6 +5286,7 @@ fn virtual_node_new() {
         0x006f_4cd0,
         location::virtual_node_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .setup(|e, _| {
         stand_ins(e);
@@ -5006,6 +5302,7 @@ fn virtual_node_from_location() {
         0x006f_4d00,
         location::virtual_node_from_location(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
@@ -5027,6 +5324,7 @@ fn virtual_node_from_location() {
 #[test]
 fn location_new() {
     Diff::new(entry!(0x006d_cbb0, location::new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_cbb0)
         .inputs(&[Input::Flag])
@@ -5044,8 +5342,10 @@ fn location_new_at() {
         0x006d_cee0,
         location::new_at(Ptr<_>, u32, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_cee0)
+    .goes_by_address(&[0x0045_af00])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         world(e);
@@ -5054,7 +5354,7 @@ fn location_new_at() {
         // `potential_info_in_world`.
         e.register(0x0058_7440, |_, _| ret(0x3c01));
         let pathing = e.mem.u32(0x011d_ea10);
-        let map = e.mem.u32(pathing + 0x10);
+        let map = e.mem.u32(pathing + TES_NAVMESH_INFO_MAP);
         let inner = e.mem.alloc(0x40);
         e.mem.set_u32(map + 0x2c + 0x10, inner);
         let p = point(e, [case.word(0), ONE, TWO]);
@@ -5073,6 +5373,7 @@ fn location_new_in() {
             0x006d_cf20,
             location::new_in(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         // `006d_cf20`'s translation reaches `006d_cfe0` plainly (the chosen-by-position setter
@@ -5102,6 +5403,7 @@ fn location_copy() {
             0x006d_cc40,
             location::copy(Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006d_cc40)
@@ -5127,6 +5429,7 @@ fn location_assign() {
             0x006d_cce0,
             location::assign(Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006d_cce0)
@@ -5148,6 +5451,7 @@ fn location_assign() {
 #[test]
 fn world_location_new() {
     Diff::new(entry!(0x006d_5320, location::world_location_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_5320)
         .inputs(&[Input::Flag])
@@ -5174,6 +5478,7 @@ fn rounding_length_xy_squared() {
     // 1.533 squared plus 1.888 squared: 0x40bd398a rounded each step, 0x40bd3989 once.
     for base in ROUNDING_BY_THREAD {
         Diff::new(entry!(0x0059_5c80, point::length_xy_squared(Ptr<_>) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x0059_5c80)
@@ -5193,6 +5498,7 @@ fn rounding_length_squared() {
     // 0x40d5df05.
     for base in ROUNDING_BY_THREAD {
         Diff::new(entry!(0x004a_7290, point::length_squared(Ptr<_>) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x004a_7290)
@@ -5207,6 +5513,31 @@ fn rounding_length_squared() {
 }
 
 #[test]
+fn length_passes_the_combined_nan_payload_to_sqrt() {
+    const NAN_PAIRS: [[u32; 3]; 3] = [
+        [0x7fc0_0000, 0x7f80_0001, 0x4f00_0000],
+        [0x7fc1_2345, 0xffc0_0001, 0x7fc3_4567],
+        [0x7f80_0001, 0x7f80_0000, 0xffc0_5678],
+    ];
+    for base in ROUNDING_BY_THREAD {
+        for axes in NAN_PAIRS {
+            Diff::new(entry!(0x0045_7990, point::length(Ptr<_>) -> f32))
+                .goes_by_address(LOCKFREE_HELPERS)
+                .common()
+                .by(base)
+                .plain(0x0045_7990)
+                .inputs(&FIXED)
+                .setup(move |e, _| {
+                    stand_ins(e);
+                    vec![point(e, axes)]
+                })
+                .run()
+                .assert_same();
+        }
+    }
+}
+
+#[test]
 fn rounding_rotated() {
     // Both components part: (0x3da186e0, 0x40b0060e) rounded each step, (0x3da186d9, 0x40b0060d)
     // once. The same pair parts in both of the relative direction's components too (the shared body).
@@ -5215,6 +5546,7 @@ fn rounding_rotated() {
             0x006a_0e90,
             pov::rotated(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_0e90)
@@ -5245,6 +5577,7 @@ fn rounding_segment_within() {
             0x006b_ab00,
             pov::segment_within(Ptr<_>, f32, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_ab00)
@@ -5267,6 +5600,7 @@ fn rounding_scaled_cost() {
     // first, 16 (16.9999...) when the quotient rounds once.
     for base in ROUNDING_BY_THREAD {
         Diff::new(entry!(0x006f_4790, search::scaled_cost(Ptr, Ptr<_>) -> u32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006f_4790)
@@ -5294,6 +5628,7 @@ fn rounding_intersection() {
             0x006b_a240,
             pov::intersection(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a240)
@@ -5321,6 +5656,7 @@ fn rounding_height_in() {
             0x006b_9cf0,
             pov::height_in(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr, f32, f32) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9cf0)
@@ -5348,6 +5684,7 @@ fn rounding_sphere_tangents() {
             0x006b_b570,
             pov::sphere_tangents(Ptr<_>, Ptr<_>, u32, Ptr) -> u32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_b570)
@@ -5374,6 +5711,7 @@ fn rounding_is_goal() {
     // goal).
     for base in ROUNDING_BY_THREAD {
         Diff::new(entry!(0x006a_79c0, search::is_goal(Ptr<_>, Ptr) -> bool))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .family(&engine_typed::extra_data::EXTRA_DATA)
             .by(base)
@@ -5414,6 +5752,7 @@ fn rounding_crossing() {
             0x006b_9e90,
             pov::crossing(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9e90)
@@ -5511,9 +5850,7 @@ fn closest_triangle_by_centre() {
             navmesh::closest_triangle(Ptr<_>, Ptr<_>, Ptr, Ptr) -> bool
         ))
         // As `closest_triangle`: the leaves' family only, the pathing members by address.
-        .family(&leaf::LEAVES)
-        .ignore_calls(&[0x00ec_6054])
-        .max_calls(MAX_CALLS)
+        .leaves_only()
         .by(base)
         .translation_calls_plainly(&[0x0040_19d0])
         .goes_by_address(&[
@@ -5555,9 +5892,7 @@ fn triangle_for_under_water() {
             navmesh::triangle_for(Ptr<_>, Ptr<_>, u32) -> u16
         ))
         // As `triangle_for`: the leaves' family only, the pathing members by address.
-        .family(&leaf::LEAVES)
-        .ignore_calls(&[0x00ec_6054])
-        .max_calls(MAX_CALLS)
+        .leaves_only()
         .by(base)
         .plain(0x0069_6a50)
         .goes_by_address(&[
@@ -5595,6 +5930,7 @@ fn intersection_far_end_on_line() {
             0x006b_a240,
             pov::intersection(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a240)
@@ -5624,6 +5960,7 @@ fn crossing_measured_again() {
             0x006b_9e90,
             pov::crossing(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9e90)
@@ -5656,6 +5993,7 @@ fn triangle_z_one_sided() {
             0x0069_7980,
             navmesh::triangle_z(Ptr<_>, u16, Ptr<_>, f32, f32, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_7980)
@@ -5681,6 +6019,7 @@ fn crossed_edge_end_on_corner() {
             0x0069_8320,
             navmesh::crossed_edge(Ptr<_>, u16, i32, Ptr<_>, Ptr<_>) -> i32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_8320)
@@ -5759,6 +6098,7 @@ fn crossed_edge_rounding() {
             0x0069_8320,
             navmesh::crossed_edge(Ptr<_>, u16, i32, Ptr<_>, Ptr<_>) -> i32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_8320)
@@ -5804,6 +6144,7 @@ fn rounding_geo_dot_2d() {
     // x*x' + y*y': 0x40a7dbbd rounded each step, 0x40a7dbbc once.
     for base in ROUNDING_BY_THREAD {
         Diff::new(entry!(0x006b_99e0, geometry::dot_2d(Ptr<_>, Ptr<_>) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006b_99e0)
@@ -5828,6 +6169,7 @@ fn rounding_geo_barycentric_2d() {
             0x006b_9820,
             geometry::barycentric_2d(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9820)
@@ -5856,6 +6198,7 @@ fn rounding_geo_barycentric_copied() {
             0x006b_9790,
             geometry::barycentric_copied(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         // The 2D point constructor `00452dc0` (dispatch family) goes by address.
@@ -5891,6 +6234,7 @@ fn rounding_geo_distance_to_line() {
             0x006b_9940,
             geometry::distance_to_line(Ptr<_>, Ptr<_>, Ptr<_>) -> f32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9940)
@@ -5916,6 +6260,7 @@ fn rounding_geo_segment_plane() {
             0x006b_9a10,
             geometry::segment_plane(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> i32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9a10)
@@ -5949,6 +6294,7 @@ fn rounding_geo_closest_on_segment() {
             0x006b_9c20,
             geometry::closest_on_segment(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9c20)
@@ -5976,6 +6322,7 @@ fn rounding_geo_segments_cross() {
             0x006b_a010,
             geometry::segments_cross(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a010)
@@ -6003,6 +6350,7 @@ fn rounding_geo_crossing_at() {
             0x006b_a100,
             geometry::crossing_at(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a100)
@@ -6031,9 +6379,11 @@ fn rounding_nm_segment_line_2d() {
             0x006b_a3d0,
             navmeshmath::segment_line_2d(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a3d0)
+        .goes_by_address(&[0x0053_2fd0])
         .inputs(&FIXED)
         .setup(|e, _| {
             stand_ins(e);
@@ -6059,6 +6409,7 @@ fn rounding_nm_segment_line() {
             0x006b_a550,
             navmeshmath::segment_line(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a550)
@@ -6087,6 +6438,7 @@ fn rounding_nm_line_hit_by_segment() {
             0x006b_a6e0,
             navmeshmath::line_hit_by_segment(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a6e0)
@@ -6117,6 +6469,7 @@ fn rounding_nm_segment_hit_by_line() {
             0x006b_a7e0,
             navmeshmath::segment_hit_by_line(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a7e0)
@@ -6148,6 +6501,7 @@ fn rounding_nm_circle_tangents() {
             0x006b_a8c0,
             navmeshmath::circle_tangents(Ptr<_>, f32, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a8c0)
@@ -6177,6 +6531,7 @@ fn rounding_nm_segment_circle_intersection() {
             0x006b_a9e0,
             navmeshmath::segment_circle_intersection(Ptr<_>, Ptr<_>, Ptr<_>, f32) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a9e0)
@@ -6204,9 +6559,11 @@ fn rounding_circle_segment_circle() {
             0x006b_ac20,
             circle::segment_circle(Ptr<_>, Ptr<_>, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_ac20)
+        .goes_by_address(&[0x0049_41c0])
         .inputs(&FIXED)
         .setup(|e, _| {
             stand_ins(e);
@@ -6234,6 +6591,7 @@ fn rounding_circle_circle_test() {
             0x006b_b8b0,
             circle::circle_test(Ptr<_>, Ptr, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_b8b0)
@@ -6265,11 +6623,13 @@ fn rounding_circle_random_in_triangle() {
             0x006b_bad0,
             circle::random_in_triangle(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         // The `0045bb20` scaler's `typed_call!` (dispatch family) goes by address.
         .goes_by_address(&[0x0045_bb20])
         .plain(0x006b_bad0)
+        .goes_by_address(&[0x005c_5420])
         .inputs(&FIXED)
         .setup(|e, _| {
             stand_ins(e);
@@ -6298,6 +6658,7 @@ fn rounding_circle_add_offset() {
     // under both bit for bit.
     for base in ROUNDING_BY_THREAD {
         Diff::new(entry!(0x006b_b510, circle::add_offset(Ptr<_>, Ptr<_>)))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006b_b510)
@@ -6324,6 +6685,7 @@ fn rounding_circle_direction() {
             0x006b_b540,
             circle::direction(Ptr<_>, Ptr<_>) -> Ptr
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_b540)
@@ -6354,6 +6716,7 @@ fn triangle_for_game_size() {
             0x0069_6a50,
             navmesh::triangle_for(Ptr<_>, Ptr<_>, u32) -> u16
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_6a50)
@@ -6387,9 +6750,7 @@ fn closest_triangle_game_size() {
             navmesh::closest_triangle(Ptr<_>, Ptr<_>, Ptr, Ptr) -> bool
         ))
         // As `closest_triangle`: the leaves' family only, the pathing members by address.
-        .family(&leaf::LEAVES)
-        .ignore_calls(&[0x00ec_6054])
-        .max_calls(MAX_CALLS)
+        .leaves_only()
         .by(base)
         .translation_calls_plainly(&[0x0040_19d0])
         .goes_by_address(&[
@@ -6437,6 +6798,7 @@ fn crossing_game_size() {
             0x006b_9e90,
             pov::crossing(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9e90)
@@ -6486,6 +6848,7 @@ fn is_goal_game_size() {
     for t in [0x4843_5030u32, 0x4843_502f] {
         for base in ROUNDING_BY_THREAD {
             Diff::new(entry!(0x006a_79c0, search::is_goal(Ptr<_>, Ptr) -> bool))
+                .goes_by_address(LOCKFREE_HELPERS)
                 .common()
                 .family(&engine_typed::extra_data::EXTRA_DATA)
                 .by(base)
@@ -6524,6 +6887,7 @@ fn crossed_edge_rounding_main_thread() {
 #[test]
 fn member_b4() {
     Diff::new(entry!(0x006a_b360, point::member_b4(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Word])
         .run()
@@ -6536,6 +6900,7 @@ fn copy_member_point() {
         0x006a_b380,
         point::copy_member_point(Ptr, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     // Disjoint, self-copy, and partial overlaps in both directions.
     .inputs(&[Input::Of(&[0x10, 0x3c, 0x38, 0x40])])
@@ -6580,6 +6945,7 @@ fn avoid_node_cost_for_point() {
             0x006d_c780,
             avoid_node::cost_for_point(Ptr, Ptr) -> f32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006d_c780)
@@ -6621,6 +6987,7 @@ fn avoid_node_array_cost_for_point() {
             0x006d_c990,
             avoid_node::array_cost_for_point(Ptr, Ptr) -> f32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006d_c990)
@@ -6663,6 +7030,7 @@ fn avoid_node_boundary_cost() {
     ];
     for &(kind, end, x, y) in cases {
         Diff::new(entry!(0x006d_c780, avoid_node::cost_for_point(Ptr, Ptr) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .family(&pathing::PATHING)
             .family(&leaf::LEAVES)
             .setup(move |e, _| {
@@ -6692,6 +7060,7 @@ fn avoid_array_cost_rounding() {
         0x006d_c990,
         avoid_node::array_cost_for_point(Ptr, Ptr) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
@@ -6714,6 +7083,7 @@ fn avoid_array_cost_rounding() {
 #[test]
 fn los_flag_byte() {
     Diff::new(entry!(0x006a_abf0, los::flag_byte(Ptr) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Word])
         .setup(|e, case| {
@@ -6728,6 +7098,7 @@ fn los_flag_byte() {
 #[test]
 fn los_location_position() {
     Diff::new(entry!(0x006a_abd0, los::location_position(Ptr, Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Word, Input::Word, Input::Word])
         .setup(|e, case| {
@@ -6751,6 +7122,7 @@ fn los_location_position() {
 #[test]
 fn los_copy_member_c8() {
     Diff::new(entry!(0x006a_b150, los::copy_member_c8(Ptr, Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         // Disjoint, self-copy, and partial overlaps in both directions.
         .inputs(&[Input::Of(&[0, 0xc4, 0xc8, 0xcc])])
@@ -6766,6 +7138,7 @@ fn los_copy_member_c8() {
 #[test]
 fn los_score() {
     Diff::new(entry!(0x006a_b3b0, los::los_score(Ptr, u32, u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[
             Input::Of(&[7, 8, 0xdead]),
@@ -6812,7 +7185,9 @@ fn ssl_scalar_deleting_destructor() {
         0x006e_5fd0,
         request::scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
+    .goes_by_address(&[RESET_VTABLE])
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         e.register(0x00aa_1460, |_, _| Ret::default());
@@ -6827,9 +7202,11 @@ fn ssl_scalar_deleting_destructor() {
 #[test]
 fn ssl_new() {
     Diff::new(entry!(0x006e_5fa0, request::new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         // The base constructor's `typed_call!`s of the leaf family (the members' `same_word`).
         .family(&leaf::LEAVES)
+        .goes_by_address(&[0x0054_0720])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             // `006e3f30` (`close_point_new`) is a pathing member now: it runs for real on the
@@ -6856,9 +7233,14 @@ fn ssl_copy_new() {
             0x006e_6010,
             request::copy_new(Ptr<_>, Ptr) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         // The base copy constructor's `typed_call!`s of the leaf family.
         .family(&leaf::LEAVES)
+        .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
+        .goes_by_address(&[0x0050_2630])
+        .goes_by_address(&[0x009b_0bd0])
+        .goes_by_address(&[0x0054_0720])
         .inputs(&[Input::Word])
         .setup(move |e, case| {
             // `006e3fb0` (`close_point_copy_new`) is a pathing member now: it runs for real; its
@@ -6880,6 +7262,7 @@ fn ssl_copy_new() {
             e.mem.set_u32(other + 0xb4, max);
             vec![this, other]
         })
+        .goes_by_address(&[0x009a_7c40])
         .run()
         .assert_same();
     }
@@ -6888,8 +7271,12 @@ fn ssl_copy_new() {
 #[test]
 fn ssl_copy_to() {
     Diff::new(entry!(0x006e_6080, request::copy_to(Ptr<_>, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .family(&leaf::LEAVES)
+        .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
+        .goes_by_address(&[0x0050_2630])
+        .goes_by_address(&[0x009b_0bd0])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             vec![
@@ -6897,6 +7284,7 @@ fn ssl_copy_to() {
                 safe_straight_line(e, 0),
             ]
         })
+        .goes_by_address(&[0x009a_7c40])
         .run()
         .assert_same();
 }
@@ -6904,6 +7292,7 @@ fn ssl_copy_to() {
 #[test]
 fn ssl_set_target() {
     Diff::new(entry!(0x006e_60c0, request::set_target(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Word, Input::Word])
         .setup(|e, case| vec![safe_straight_line(e, case.word(0)), case.word(1)])
@@ -6914,9 +7303,11 @@ fn ssl_set_target() {
 #[test]
 fn ssl_save_game() {
     Diff::new(entry!(0x006e_60e0, request::save_game(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         // The request save's `typed_call!`s of the leaf family (`word_at_0`).
         .family(&leaf::LEAVES)
+        .goes_by_address(&[0x0086_5e50, 0x0086_5f60])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             // `006e5f00` (`opt_save`) is a pathing member now: it runs for real; the byte-save
@@ -6942,7 +7333,9 @@ fn ssl_save_game() {
 #[test]
 fn ssl_load_game() {
     Diff::new(entry!(0x006e_6110, request::load_game(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
+        .goes_by_address(&[0x0086_48e0, 0x0086_4980, 0x0086_4a60])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             // `006e5f50` (`opt_load`) is a pathing member now: it runs for real; the byte-load
@@ -6976,6 +7369,7 @@ fn ssl_load_game() {
 #[test]
 fn ssl_init_load_game() {
     Diff::new(entry!(0x006e_6140, request::init_load_game(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 0x1234, 0xffff_ffff]), Input::Word])
         .setup(|e, case| {
@@ -7032,7 +7426,7 @@ fn los_request_external_stubs(e: &mut Engine) {
         0x0049_f1f0,
         0x0069_cfe0,
         0x0049_f8f0,
-        0x0072_ba80,
+        EMPTY_ARRAY_CALLBACK,
         0x0086_5e50,
         0x0086_5f60,
         0x0086_4980,
@@ -7057,6 +7451,7 @@ fn los_common(d: Diff) -> Diff {
 #[test]
 fn los_request_new() {
     Diff::new(entry!(0x006e_57e0, los_request::new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .by(los_common)
         .inputs(&[Input::Word])
         .setup(|e, case| {
@@ -7077,8 +7472,10 @@ fn los_request_scalar_deleting_destructor() {
         0x006e_5890,
         los_request::scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&leaf::LEAVES)
+    .goes_by_address(&[RESET_VTABLE])
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         req_stand_ins(e);
@@ -7095,6 +7492,7 @@ fn los_request_scalar_deleting_destructor() {
 #[test]
 fn los_request_destructor() {
     Diff::new(entry!(0x006e_58d0, los_request::destructor(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .by(los_common)
         .inputs(&[Input::Flag])
         .setup(|e, _| {
@@ -7112,8 +7510,14 @@ fn los_request_copy_new() {
         0x006e_5940,
         los_request::copy_new(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .goes_by_address(AI_ARRAY_COPY)
     .family(&pathing::PATHING)
     .family(&leaf::LEAVES)
+    .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
+    .goes_by_address(&[0x0050_2630])
+    .goes_by_address(&[0x0097_9260, 0x009b_0bd0])
+    .goes_by_address(&[0x0054_0720])
     .inputs(&[Input::Word, Input::Word, Input::Word, Input::Word])
     .setup(|e, case| {
         req_stand_ins(e);
@@ -7136,6 +7540,7 @@ fn los_request_set_search_center() {
         0x006e_5a40,
         los_request::set_search_center(Ptr<_>, u32, u32, u32, f32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&leaf::LEAVES)
     .inputs(&[
@@ -7162,6 +7567,8 @@ fn los_request_set_search_center() {
 #[test]
 fn los_request_copy_to() {
     Diff::new(entry!(0x006e_5a80, los_request::copy_to(Ptr<_>, Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .goes_by_address(AI_ARRAY_COPY)
         .by(los_common)
         .inputs(&[Input::Word, Input::Word, Input::Word, Input::Word])
         .setup(|e, case| {
@@ -7179,7 +7586,9 @@ fn los_request_copy_to() {
 #[test]
 fn los_request_save_game() {
     Diff::new(entry!(0x006e_5b20, los_request::save_game(Ptr<_>, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .by(los_common)
+        .goes_by_address(&[0x0086_5e50, 0x0086_5f60])
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             los_request_stubs(e);
@@ -7195,8 +7604,10 @@ fn los_request_save_game() {
 #[test]
 fn los_request_load_game() {
     Diff::new(entry!(0x006e_5c00, los_request::load_game(Ptr<_>, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .by(los_common)
         .goes_by_address(&[0x0084_54f0, 0x0069_cea0])
+        .goes_by_address(&[0x0086_4980, 0x0086_4a60])
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
@@ -7224,7 +7635,9 @@ fn cover_scalar_deleting_destructor() {
         0x006e_41e0,
         cover_request::scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
+    .goes_by_address(&[RESET_VTABLE])
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         e.register(0x00aa_1460, |_, _| Ret::default());
@@ -7245,6 +7658,7 @@ fn cover_set_max_cover_distance() {
         0x006e_4320,
         cover_request::set_max_cover_distance(Ptr<_>, f32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .allow_nan_payloads()
     .inputs(&[Input::F32])
@@ -7263,6 +7677,7 @@ fn cover_set_max_height_change() {
         0x006e_4340,
         cover_request::set_max_height_change(Ptr<_>, f32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .allow_nan_payloads()
     .inputs(&[Input::F32])
@@ -7281,6 +7696,7 @@ fn cover_set_find_both_sides() {
         0x006e_4360,
         cover_request::set_find_both_sides(Ptr<_>, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[Input::Of(&[0, 1, 0x80, 0xff])])
     .setup(|e, case| {
@@ -7298,6 +7714,7 @@ fn cover_set_find_behind_target() {
         0x006e_4380,
         cover_request::set_find_behind_target(Ptr<_>, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[Input::Of(&[0, 1, 0x80, 0xff])])
     .setup(|e, case| {
@@ -7315,6 +7732,7 @@ fn cover_set_sort_farthest_first() {
         0x006e_43a0,
         cover_request::set_sort_farthest_first(Ptr<_>, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[Input::Of(&[0, 1, 0x80, 0xff])])
     .setup(|e, case| {
@@ -7332,6 +7750,7 @@ fn cover_set_sort_distance_from_target() {
         0x006e_43c0,
         cover_request::set_sort_distance_from_target(Ptr<_>, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[Input::Of(&[0, 1, 0x80, 0xff])])
     .setup(|e, case| {
@@ -7349,6 +7768,7 @@ fn cover_set_hide_cover() {
         0x006e_43e0,
         cover_request::set_hide_cover(Ptr<_>, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[Input::Of(&[0, 1, 0x80, 0xff])])
     .setup(|e, case| {
@@ -7365,6 +7785,7 @@ fn cover_set_projection_vector() {
         0x006e_4400,
         cover_request::set_projection_vector(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[Input::Word, Input::Word, Input::Word])
     .setup(|e, case| {
@@ -7383,16 +7804,14 @@ fn cover_set_projection_vector() {
 #[test]
 fn max_cost_dtor_body() {
     Diff::new(entry!(0x006a_b480, max_cost::dtor_body(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_b480)
+        .goes_by_address(&[0x0048_3710])
         .inputs(&[Input::Of(&[0, 0x0106_b650, 0xdead_beef])])
         .setup(|e, case| {
             stand_ins(e);
             // The `NavMeshSearch` base constructor, logged.
-            e.register(0x006a_6b00, |e, a| {
-                log(e, 0x6b00, a[0]);
-                ret(a[0])
-            });
             let this = e.mem.alloc(0x2100);
             e.mem.set_u32(this, case.word(0));
             vec![this]
@@ -7404,6 +7823,7 @@ fn max_cost_dtor_body() {
 #[test]
 fn max_cost_simple_array_dtor() {
     Diff::new(entry!(0x006a_bc30, max_cost::simple_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_bc30)
         .inputs(&[Input::Of(&[0, 0x0106_abe4, 0xdead_beef])])
@@ -7426,6 +7846,7 @@ fn max_cost_simple_array_dtor() {
 #[test]
 fn max_cost_scrap_array_dtor() {
     Diff::new(entry!(0x006a_bc50, max_cost::scrap_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_bc50)
         .inputs(&[Input::Of(&[0, 0x0106_b1e0, 0xdead_beef])])
@@ -7450,15 +7871,13 @@ fn max_cost_scalar_deleting_dtor() {
         0x006a_b450,
         max_cost::scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_b450)
+    .goes_by_address(&[0x0048_3710])
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006a_6b00, |e, a| {
-            log(e, 0x6b00, a[0]);
-            ret(a[0])
-        });
         // `operator delete`, logged.
         e.register(0x0040_1030, |e, a| {
             log(e, 0x1030, a[0]);
@@ -7475,6 +7894,7 @@ fn max_cost_scalar_deleting_dtor() {
 #[test]
 fn max_cost_is_goal_node() {
     Diff::new(entry!(0x006a_bb60, max_cost::is_goal_node(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&engine_typed::extra_data::EXTRA_DATA)
         .plain(0x006a_bb60)
@@ -7501,6 +7921,7 @@ fn max_cost_is_goal_node() {
 #[test]
 fn max_cost_best_node_so_far() {
     Diff::new(entry!(0x006a_bb90, max_cost::best_node_so_far(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_bb90)
         .inputs(&[Input::Word])
@@ -7546,6 +7967,7 @@ fn map_stubs(e: &mut Engine) {
 #[test]
 fn los_map_construct_base() {
     Diff::new(entry!(0x006e_20e0, los_map::construct_base(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_20e0)
         .inputs(&[
@@ -7559,6 +7981,7 @@ fn los_map_construct_base() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -7566,6 +7989,7 @@ fn los_map_construct_base() {
 #[test]
 fn los_map_construct() {
     Diff::new(entry!(0x006e_2080, los_map::construct(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2080)
         .inputs(&[
@@ -7579,6 +8003,7 @@ fn los_map_construct() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -7586,6 +8011,7 @@ fn los_map_construct() {
 #[test]
 fn los_map_ni_t_map_dtor() {
     Diff::new(entry!(0x006e_2150, los_map::ni_t_map_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2150)
         .inputs(&[Input::Word])
@@ -7597,6 +8023,7 @@ fn los_map_ni_t_map_dtor() {
             e.mem.set_u32(this + 8, case.word(0).wrapping_mul(2));
             vec![this]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -7604,6 +8031,7 @@ fn los_map_ni_t_map_dtor() {
 #[test]
 fn los_map_ni_t_map_base_dtor() {
     Diff::new(entry!(0x006e_21b0, los_map::ni_t_map_base_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_21b0)
         .inputs(&[Input::Word])
@@ -7615,6 +8043,7 @@ fn los_map_ni_t_map_base_dtor() {
             e.mem.set_u32(this + 8, case.word(0).wrapping_mul(2));
             vec![this]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -7625,6 +8054,7 @@ fn los_map_ni_t_map_scalar_deleting_dtor() {
         0x006e_20b0,
         los_map::ni_t_map_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_20b0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -7636,6 +8066,7 @@ fn los_map_ni_t_map_scalar_deleting_dtor() {
         e.mem.set_u32(this + 8, case.word(0).wrapping_mul(2));
         vec![this, case.word(1)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -7646,6 +8077,7 @@ fn los_map_ni_t_map_base_scalar_deleting_dtor() {
         0x006e_21e0,
         los_map::ni_t_map_base_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_21e0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -7657,6 +8089,7 @@ fn los_map_ni_t_map_base_scalar_deleting_dtor() {
         e.mem.set_u32(this + 8, case.word(0).wrapping_mul(2));
         vec![this, case.word(1)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -7664,6 +8097,7 @@ fn los_map_ni_t_map_base_scalar_deleting_dtor() {
 #[test]
 fn los_map_min_byte() {
     Diff::new(entry!(0x006e_1f80, los_map::min_byte(i8, i8) -> i8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_1f80)
         .inputs(&[
@@ -7677,6 +8111,7 @@ fn los_map_min_byte() {
 #[test]
 fn los_map_max_byte() {
     Diff::new(entry!(0x006e_1fb0, los_map::max_byte(i8, i8) -> i8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_1fb0)
         .inputs(&[
@@ -7690,8 +8125,10 @@ fn los_map_max_byte() {
 #[test]
 fn los_map_children_set_size() {
     Diff::new(entry!(0x006e_1fe0, los_map::children_set_size(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_1fe0)
+        .goes_by_address(&[0x0060_bef0])
         .inputs(&[Input::Of(&[0, 1, 0xa, 0xffffffff])])
         .setup(|e, case| {
             stand_ins(e);
@@ -7714,11 +8151,6 @@ fn los_map_children_set_size() {
 /// and clear, removing every item, freeing the table, `operator delete`, the array release, and
 /// the char array's init.
 fn grid_stubs(e: &mut Engine) {
-    e.register(0x006a_62f0, |e, a| {
-        log(e, 0x62f0, a[0]);
-        log(e, 0x62f1, a[1]);
-        ret(e.mem.u32(a[0] + 4).wrapping_add(a[1]))
-    });
     e.register(0x00aa_1070, |e, a| {
         log(e, 0x1070, a[0]);
         ret(e.mem.alloc(a[0].max(4)))
@@ -7751,6 +8183,7 @@ fn grid_stubs(e: &mut Engine) {
 #[test]
 fn los_grid_element_at() {
     Diff::new(entry!(0x006e_0ed0, los_grid::element_at(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_0ed0)
         .inputs(&[Input::Of(&[0, 1, 0x10]), Input::Word])
@@ -7768,6 +8201,7 @@ fn los_grid_element_at() {
 #[test]
 fn los_grid_table_base_ctor() {
     Diff::new(entry!(0x006e_0f20, los_grid::table_base_ctor(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_0f20)
         .inputs(&[
@@ -7781,6 +8215,7 @@ fn los_grid_table_base_ctor() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -7788,6 +8223,7 @@ fn los_grid_table_base_ctor() {
 #[test]
 fn los_grid_table_ctor() {
     Diff::new(entry!(0x006e_0ea0, los_grid::table_ctor(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_0ea0)
         .inputs(&[
@@ -7801,6 +8237,7 @@ fn los_grid_table_ctor() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -7808,6 +8245,7 @@ fn los_grid_table_ctor() {
 #[test]
 fn los_grid_table_dtor() {
     Diff::new(entry!(0x006e_0f90, los_grid::table_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_0f90)
         .inputs(&[Input::Word])
@@ -7819,6 +8257,7 @@ fn los_grid_table_dtor() {
             e.mem.set_u32(this + 8, case.word(0).wrapping_mul(2));
             vec![this]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -7826,6 +8265,7 @@ fn los_grid_table_dtor() {
 #[test]
 fn los_grid_table_base_dtor() {
     Diff::new(entry!(0x006e_0ff0, los_grid::table_base_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_0ff0)
         .inputs(&[Input::Word])
@@ -7837,6 +8277,7 @@ fn los_grid_table_base_dtor() {
             e.mem.set_u32(this + 8, case.word(0).wrapping_mul(2));
             vec![this]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -7847,6 +8288,7 @@ fn los_grid_table_scalar_deleting_dtor() {
         0x006e_0ef0,
         los_grid::table_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_0ef0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -7858,6 +8300,7 @@ fn los_grid_table_scalar_deleting_dtor() {
         e.mem.set_u32(this + 8, case.word(0).wrapping_mul(2));
         vec![this, case.word(1)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -7865,6 +8308,7 @@ fn los_grid_table_scalar_deleting_dtor() {
 #[test]
 fn los_grid_char_array_ctor() {
     Diff::new(entry!(0x006e_1070, los_grid::char_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_1070)
         .inputs(&[Input::Of(&[0, 0x0106_cef8, 0xdead_beef])])
@@ -7882,6 +8326,7 @@ fn los_grid_char_array_ctor() {
 #[test]
 fn los_grid_word_array_dtor() {
     Diff::new(entry!(0x006e_10a0, los_grid::word_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_10a0)
         .inputs(&[Input::Of(&[0, 0x0106_cef8, 0xdead_beef])])
@@ -7899,6 +8344,7 @@ fn los_grid_word_array_dtor() {
 #[test]
 fn los_grid_cell_array_dtor() {
     Diff::new(entry!(0x006e_1050, los_grid::cell_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_1050)
         .inputs(&[Input::Of(&[0, 0x0106_cf0c, 0xdead_beef])])
@@ -7937,6 +8383,7 @@ fn obstacle_stubs(e: &mut Engine) {
 #[test]
 fn obstacle_timer_byte() {
     Diff::new(entry!(0x006c_85c0, obstacle::timer_byte(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_85c0)
         .inputs(&[Input::Word])
@@ -7947,6 +8394,7 @@ fn obstacle_timer_byte() {
 #[test]
 fn obstacle_tasklet_vtable() {
     Diff::new(entry!(0x006c_78f0, obstacle::tasklet_vtable(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_78f0)
         .inputs(&[Input::Word])
@@ -7966,6 +8414,7 @@ fn obstacle_tasklet_data_scalar_deleting_dtor() {
         0x006c_7910,
         obstacle::tasklet_data_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7910)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -7986,6 +8435,7 @@ fn obstacle_task_base_deleting_dtor() {
         0x006c_7940,
         obstacle::task_base_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7940)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -8003,6 +8453,7 @@ fn obstacle_task_base_deleting_dtor() {
 #[test]
 fn obstacle_operations_array_ctor() {
     Diff::new(entry!(0x006c_87c0, obstacle::operations_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_87c0)
         .inputs(&[Input::Word])
@@ -8020,6 +8471,7 @@ fn obstacle_operations_array_ctor() {
 #[test]
 fn obstacle_operations_array_dtor() {
     Diff::new(entry!(0x006c_87f0, obstacle::operations_array_dtor(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_87f0)
         .inputs(&[Input::Word])
@@ -8040,6 +8492,7 @@ fn obstacle_operations_array_scalar_deleting_dtor() {
         0x006c_89b0,
         obstacle::operations_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_89b0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -8057,6 +8510,7 @@ fn obstacle_operations_array_scalar_deleting_dtor() {
 #[test]
 fn obstacle_task_data_dtor() {
     Diff::new(entry!(0x006c_79a0, obstacle::obstacle_task_data_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_79a0)
         .inputs(&[Input::Word])
@@ -8077,6 +8531,7 @@ fn obstacle_task_data_scalar_deleting_dtor() {
         0x006c_7970,
         obstacle::obstacle_task_data_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7970)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -8123,6 +8578,7 @@ fn smoother_stubs(e: &mut Engine) {
 #[test]
 fn smoother_pov_array_ctor() {
     Diff::new(entry!(0x006b_3570, smoother_pov::pov_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3570)
         .inputs(&[Input::Word])
@@ -8140,6 +8596,7 @@ fn smoother_pov_array_ctor() {
 #[test]
 fn smoother_pov_array_dtor() {
     Diff::new(entry!(0x006b_35a0, smoother_pov::pov_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_35a0)
         .inputs(&[Input::Word])
@@ -8157,6 +8614,7 @@ fn smoother_pov_array_dtor() {
 #[test]
 fn smoother_node_array_ctor() {
     Diff::new(entry!(0x006b_35c0, smoother_pov::node_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_35c0)
         .inputs(&[Input::Word])
@@ -8174,6 +8632,7 @@ fn smoother_node_array_ctor() {
 #[test]
 fn smoother_node_array_dtor() {
     Diff::new(entry!(0x006b_35f0, smoother_pov::node_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_35f0)
         .inputs(&[Input::Word])
@@ -8191,6 +8650,7 @@ fn smoother_node_array_dtor() {
 #[test]
 fn smoother_link_array_ctor() {
     Diff::new(entry!(0x006b_3610, smoother_pov::link_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3610)
         .inputs(&[Input::Word])
@@ -8208,6 +8668,7 @@ fn smoother_link_array_ctor() {
 #[test]
 fn smoother_link_array_dtor() {
     Diff::new(entry!(0x006b_3640, smoother_pov::link_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3640)
         .inputs(&[Input::Word])
@@ -8228,6 +8689,7 @@ fn smoother_link_buffer_allocate() {
         0x006b_36b0,
         smoother_pov::link_buffer_allocate(Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_36b0)
     .inputs(&[Input::Of(&[0, 1, 3, 0x100, 0x0400_0000])])
@@ -8247,6 +8709,7 @@ fn smoother_edge_vert_buffer_allocate() {
         0x006b_3780,
         smoother_pov::edge_vert_buffer_allocate(Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3780)
     .inputs(&[Input::Of(&[0, 1, 3, 0x100, 0x0800_0000])])
@@ -8263,6 +8726,7 @@ fn smoother_edge_vert_buffer_allocate() {
 #[test]
 fn smoother_holder_new() {
     Diff::new(entry!(0x006b_37b0, smoother_pov::holder_new(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_37b0)
         .inputs(&[Input::Word, Input::Of(&[0, 0x2000])])
@@ -8281,6 +8745,7 @@ fn smoother_holder_new() {
 #[test]
 fn smoother_holder_drop() {
     Diff::new(entry!(0x006b_37e0, smoother_pov::holder_drop(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_37e0)
         .inputs(&[Input::Word])
@@ -8302,16 +8767,14 @@ fn smoother_holder_drop() {
 #[test]
 fn hide_ctor_body() {
     Diff::new(entry!(0x006a_9d60, search_variants::hide_ctor_body(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_9d60)
+        .goes_by_address(&[0x0048_3710])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             stand_ins(e);
             // The `NavMeshSearch` base constructor, logged.
-            e.register(0x006a_6b00, |e, a| {
-                log(e, 0x6b00, a[0]);
-                ret(a[0])
-            });
             let this = e.mem.alloc(0x2100);
             e.mem.set_u32(this, case.word(0));
             vec![this]
@@ -8326,15 +8789,13 @@ fn hide_scalar_deleting_dtor() {
         0x006a_9d30,
         search_variants::hide_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_9d30)
+    .goes_by_address(&[0x0048_3710])
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006a_6b00, |e, a| {
-            log(e, 0x6b00, a[0]);
-            ret(a[0])
-        });
         e.register(0x0040_1030, |e, a| {
             log(e, 0x1030, a[0]);
             ret(0)
@@ -8350,18 +8811,16 @@ fn hide_scalar_deleting_dtor() {
 #[test]
 fn los_dtor_body() {
     Diff::new(entry!(0x006a_a710, search_variants::los_dtor_body(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_a710)
+        .goes_by_address(&[0x0048_3710])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             stand_ins(e);
             // Releasing the held LOS map and the `AStarSearch` base, logged.
             e.register(0x0045_cec0, |e, a| {
                 log(e, 0xcec0, a[0]);
-                ret(0)
-            });
-            e.register(0x006a_7bc0, |e, a| {
-                log(e, 0x7bc0, a[0]);
                 ret(0)
             });
             let this = e.mem.alloc(0x2100);
@@ -8378,17 +8837,15 @@ fn los_scalar_deleting_dtor() {
         0x006a_a6e0,
         search_variants::los_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_a6e0)
+    .goes_by_address(&[0x0048_3710])
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
         e.register(0x0045_cec0, |e, a| {
             log(e, 0xcec0, a[0]);
-            ret(0)
-        });
-        e.register(0x006a_7bc0, |e, a| {
-            log(e, 0x7bc0, a[0]);
             ret(0)
         });
         e.register(0x0040_1030, |e, a| {
@@ -8409,6 +8866,7 @@ fn flee_allow_incomplete_path() {
         0x006a_9560,
         search_variants::allow_incomplete_path(Ptr) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_9560)
     .inputs(&[Input::Word])
@@ -8427,6 +8885,7 @@ fn flee_allow_incomplete_path() {
 #[test]
 fn pov_search_low_14() {
     Diff::new(entry!(0x0069_ef40, pov_search::low_14(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_ef40)
         .inputs(&[Input::Word])
@@ -8443,6 +8902,7 @@ fn pov_search_low_14() {
 #[test]
 fn pov_search_top_2() {
     Diff::new(entry!(0x0069_ef60, pov_search::top_2(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_ef60)
         .inputs(&[Input::Word])
@@ -8462,6 +8922,7 @@ fn pov_search_wrapping_add() {
         0x0069_f900,
         pov_search::wrapping_add(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_f900)
     .inputs(&[Input::Word, Input::Word, Input::Word])
@@ -8476,6 +8937,7 @@ fn pov_search_wrapping_add() {
 #[test]
 fn pov_search_element_24() {
     Diff::new(entry!(0x006a_1490, pov_search::element_24(Ptr, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1490)
         .inputs(&[Input::Word, Input::Word])
@@ -8495,6 +8957,7 @@ fn pov_search_element_24_forward() {
         0x006a_1400,
         pov_search::element_24_forward(Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1400)
     .inputs(&[Input::Word, Input::Word])
@@ -8511,6 +8974,7 @@ fn pov_search_element_24_forward() {
 #[test]
 fn pov_search_first_triangle() {
     Diff::new(entry!(0x006a_1420, pov_search::first_triangle(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1420)
         .inputs(&[Input::Word])
@@ -8528,6 +8992,7 @@ fn pov_search_first_triangle() {
 #[test]
 fn pov_search_scrap_init() {
     Diff::new(entry!(0x006a_1f70, pov_search::scrap_init(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1f70)
         .inputs(&[Input::Word])
@@ -8548,6 +9013,7 @@ fn pov_search_byte_span() {
         0x006a_28b0,
         pov_search::byte_span(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_28b0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 0x100])])
@@ -8569,6 +9035,7 @@ fn pov_search_byte_span() {
 #[test]
 fn pov_search_node_array_dtor() {
     Diff::new(entry!(0x006a_2580, pov_search::node_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_2580)
         .inputs(&[Input::Word])
@@ -8590,6 +9057,7 @@ fn pov_search_node_array_dtor() {
 #[test]
 fn pov_search_vert_handle_array_dtor() {
     Diff::new(entry!(0x006a_2900, pov_search::vert_handle_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_2900)
         .inputs(&[Input::Word])
@@ -8627,6 +9095,7 @@ fn pov_array_stubs(e: &mut Engine) {
 #[test]
 fn pov_array_dtor() {
     Diff::new(entry!(0x006a_14e0, pov_arrays::pov_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_14e0)
         .inputs(&[Input::Word])
@@ -8644,8 +9113,10 @@ fn pov_array_dtor() {
 #[test]
 fn pov_list_array_dtor() {
     Diff::new(entry!(0x006a_1700, pov_arrays::pov_list_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1700)
+        .goes_by_address(&[0x0049_faf0])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             stand_ins(e);
@@ -8661,6 +9132,7 @@ fn pov_list_array_dtor() {
 #[test]
 fn pov_arrays_search_node_array_dtor() {
     Diff::new(entry!(0x006a_1890, pov_arrays::search_node_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1890)
         .inputs(&[Input::Word])
@@ -8678,6 +9150,7 @@ fn pov_arrays_search_node_array_dtor() {
 #[test]
 fn pov_search_link_array_dtor() {
     Diff::new(entry!(0x006a_18e0, pov_arrays::search_link_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_18e0)
         .inputs(&[Input::Word])
@@ -8698,8 +9171,10 @@ fn pov_vert_handle_list_array_dtor() {
         0x006a_19e0,
         pov_arrays::vert_handle_list_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_19e0)
+    .goes_by_address(&[0x0049_faf0])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -8718,6 +9193,7 @@ fn pov_remove_index_array_dtor() {
         0x006a_1a30,
         pov_arrays::remove_index_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1a30)
     .inputs(&[Input::Word])
@@ -8735,6 +9211,7 @@ fn pov_remove_index_array_dtor() {
 #[test]
 fn pov_release_member() {
     Diff::new(entry!(0x0069_efd0, pov_arrays::release_member(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_efd0)
         .inputs(&[Input::Of(&[0, 1])])
@@ -8766,6 +9243,7 @@ fn triangle_has_cover_flags() {
         0x0069_0770,
         triangle::has_cover_flags(Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_0770)
     .inputs(&[Input::Word])
@@ -8782,6 +9260,7 @@ fn triangle_has_cover_flags() {
 #[test]
 fn triangle_has_edge_info() {
     Diff::new(entry!(0x0069_0e10, triangle::has_edge_info(Ptr<_>) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_0e10)
         .inputs(&[Input::Word])
@@ -8798,6 +9277,7 @@ fn triangle_has_edge_info() {
 #[test]
 fn triangle_flag_0x400() {
     Diff::new(entry!(0x0069_0e70, triangle::flag_0x400(Ptr<_>) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_0e70)
         .inputs(&[Input::Word])
@@ -8814,6 +9294,7 @@ fn triangle_flag_0x400() {
 #[test]
 fn triangle_set_vertex() {
     Diff::new(entry!(0x0069_0df0, triangle::set_vertex(Ptr<_>, u32, u16)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_0df0)
         .inputs(&[Input::Of(&[0, 1, 2, 0x20]), Input::Word])
@@ -8829,6 +9310,7 @@ fn triangle_set_vertex() {
 #[test]
 fn triangle_clear_edge_info() {
     Diff::new(entry!(0x0069_0790, triangle::clear_edge_info(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_0790)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 31, 32])])
@@ -8849,6 +9331,7 @@ fn triangle_clear_edge_info_to() {
         0x0069_07d0,
         triangle::clear_edge_info_to(Ptr<_>, u32, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_07d0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 31, 32]), Input::Word])
@@ -8868,6 +9351,7 @@ fn triangle_set_edge_info() {
         0x0069_0e30,
         triangle::set_edge_info(Ptr<_>, u32, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_0e30)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 31, 32]), Input::Word])
@@ -8887,8 +9371,10 @@ fn navmesh_add_vertex() {
         0x0069_0fe0,
         triangle::add_vertex(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_0fe0)
+    .goes_by_address(&[0x0097_8bc0])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -8912,6 +9398,7 @@ fn mesh_util_has_packed_edge_bits() {
         0x0069_57d0,
         mesh_util::has_packed_edge_bits(Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_57d0)
     .inputs(&[Input::Word])
@@ -8931,6 +9418,7 @@ fn mesh_util_packed_edge_bits() {
         0x0069_8030,
         mesh_util::packed_edge_bits(Ptr<_>, u16) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_8030)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3, 0xffff])])
@@ -8947,6 +9435,7 @@ fn mesh_util_packed_edge_bits() {
 #[test]
 fn mesh_util_max_word() {
     Diff::new(entry!(0x0069_9760, mesh_util::max_word(u32, u16) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_9760)
         .inputs(&[Input::Word, Input::Word])
@@ -8957,6 +9446,7 @@ fn mesh_util_max_word() {
 #[test]
 fn mesh_util_triangle_type() {
     Diff::new(entry!(0x0069_9790, mesh_util::triangle_type(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_9790)
         .inputs(&[Input::Word])
@@ -8973,6 +9463,7 @@ fn mesh_util_triangle_type() {
 #[test]
 fn mesh_util_undo_remove() {
     Diff::new(entry!(0x0069_9590, mesh_util::undo_remove(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // `0069b120` (`simple_arrays::remove_dwords`) is a family member now and runs for real;
         // its `0042f5a0`/`0042fb60` typed_calls (extra_data family) go by address.
@@ -9004,6 +9495,7 @@ fn mesh_util_undo_remove() {
 #[test]
 fn mesh_util_drop_embedded_lists() {
     Diff::new(entry!(0x0069_a7d0, mesh_util::drop_embedded_lists(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0084_54f0])
         .plain(0x0069_a7d0)
@@ -9025,6 +9517,7 @@ fn edge_vert_array_new() {
         0x006b_36e0,
         smoother_arrays::edge_vert_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_36e0)
     .inputs(&[Input::Flag])
@@ -9043,6 +9536,7 @@ fn edge_vert_array_drop() {
         0x006b_3710,
         smoother_arrays::edge_vert_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3710)
     .inputs(&[Input::Of(&[0, 1, 2])])
@@ -9060,6 +9554,7 @@ fn navmesh_array_new() {
         0x006b_3800,
         smoother_arrays::navmesh_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3800)
     .inputs(&[Input::Flag])
@@ -9077,6 +9572,7 @@ fn navmesh_array_drop() {
         0x006b_3830,
         smoother_arrays::navmesh_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3830)
     .inputs(&[Input::Of(&[0, 1, 2])])
@@ -9098,6 +9594,7 @@ fn link_array_append() {
         0x006b_3660,
         smoother_arrays::link_array_append(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3660)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Word])
@@ -9123,6 +9620,7 @@ fn vert_array_append() {
         0x006b_3730,
         smoother_arrays::vert_array_append(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&DISTANT_TERRAIN)
     .plain(0x006b_3730)
@@ -9151,6 +9649,7 @@ fn pov_array_scalar_delete() {
         0x006b_3880,
         smoother_arrays::pov_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3880)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2, 0xffff_fffe])])
@@ -9168,6 +9667,7 @@ fn node_array_scalar_delete() {
         0x006b_38b0,
         smoother_arrays::node_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_38b0)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2, 0xffff_fffe])])
@@ -9185,6 +9685,7 @@ fn link_array_scalar_delete() {
         0x006b_38e0,
         smoother_arrays::link_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_38e0)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2, 0xffff_fffe])])
@@ -9202,6 +9703,7 @@ fn grid_bounds_copy() {
         0x0069_6a10,
         navmesh_misc::grid_bounds_copy(Ptr<_>, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_6a10)
     .inputs(&[Input::Word])
@@ -9224,6 +9726,7 @@ fn grid_forward() {
         0x0069_6c00,
         navmesh_misc::grid_forward(Ptr<_>, u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_6c00)
     .goes_by_address(&[0x00ec_62c0])
@@ -9245,6 +9748,7 @@ fn grid_forward() {
         let list = array(e, data, 0, 4);
         vec![w.mesh, case.word(0), case.word(1), list]
     })
+    .goes_by_address(&[0x0064_7ba0])
     .run()
     .assert_same();
 }
@@ -9264,6 +9768,7 @@ fn copy_assign_54() {
         0x0069_6c30,
         navmesh_misc::copy_assign_54(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_6c30)
     // The now-native `00696ca0` (`copy_20`) typed_call!s the dispatch family's `copy_16`
@@ -9282,6 +9787,7 @@ fn copy_assign_54() {
 #[test]
 fn copy_44() {
     Diff::new(entry!(0x0069_6c60, navmesh_misc::copy_44(Ptr, Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_6c60)
         // The now-native `00696ca0` (`copy_20`) typed_call!s the dispatch family's `copy_16`
@@ -9303,6 +9809,7 @@ fn obstacle_map_lookup() {
         0x0069_97b0,
         navmesh_misc::obstacle_map_lookup(Ptr, u16, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_97b0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 3])])
@@ -9331,6 +9838,7 @@ fn embedded_lists_new() {
         0x0069_a730,
         navmesh_misc::embedded_lists_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_a730)
     .inputs(&[Input::Flag])
@@ -9348,6 +9856,7 @@ fn pack_edge_descriptor() {
         0x0069_a700,
         navmesh_misc::pack_edge_descriptor(Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_a700)
     .inputs(&[Input::Word])
@@ -9370,6 +9879,7 @@ fn compare_keys() {
         0x0069_ae60,
         navmesh_misc::compare_keys(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_ae60)
     .inputs(&[Input::Word, Input::Word])
@@ -9404,6 +9914,7 @@ fn get_save_parent_cell() {
         0x0068_ef50,
         navmesh_records::get_save_parent_cell(Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_ef50)
     .inputs(&[Input::Flag])
@@ -9425,8 +9936,10 @@ fn info_get_mesh() {
         0x0069_0860,
         navmesh_records::info_get_mesh(Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_0860)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         let w = world(e);
@@ -9445,6 +9958,7 @@ fn append_triangle() {
         0x0069_1000,
         navmesh_records::append_triangle(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1000)
     .inputs(&[Input::Word])
@@ -9458,6 +9972,8 @@ fn append_triangle() {
         }
         vec![record_mesh(e), t]
     })
+    .goes_by_address(&[0x009f_6540])
+    .goes_by_address(&[0x0064_4490])
     .run()
     .assert_same();
 }
@@ -9468,8 +9984,10 @@ fn append_edge_info() {
         0x0069_1020,
         navmesh_records::append_edge_info(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1020)
+    .goes_by_address(&[0x0097_8bc0])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -9492,6 +10010,7 @@ fn delete_extra_edge_info() {
         0x0069_0e90,
         navmesh_records::delete_extra_edge_info(Ptr<_>, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
     .plain(0x0069_0e90)
@@ -9510,6 +10029,7 @@ fn set_embedded_location() {
         0x006d_1bc0,
         pathfind_accessors::set_embedded_location(Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_1bc0)
     .inputs(&[Input::Word])
@@ -9541,6 +10061,7 @@ fn first_ignored_goal() {
         0x006d_1be0,
         pathfind_accessors::first_ignored_goal(Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_1be0)
     .inputs(&[Input::Word])
@@ -9558,6 +10079,7 @@ fn last_valid_node() {
         0x006d_1c00,
         pathfind_accessors::last_valid_node(Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_1c00)
     .inputs(&[Input::Word])
@@ -9575,6 +10097,7 @@ fn closest_node() {
         0x006d_1c20,
         pathfind_accessors::closest_node(Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_1c20)
     .inputs(&[Input::Word])
@@ -9592,6 +10115,7 @@ fn los_map() {
         0x006d_1c40,
         pathfind_accessors::los_map(Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_1c40)
     .inputs(&[Input::Word])
@@ -9613,6 +10137,7 @@ fn location_set_flag_2() {
         0x006d_2c00,
         pathfind_accessors::location_set_flag_2(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_2c00)
     .inputs(&[Input::Of(&[0, 1, 2, 0xfd, 0xff])])
@@ -9632,6 +10157,7 @@ fn min_distance() {
         0x006d_2c20,
         pathfind_accessors::min_distance(Ptr) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_2c20)
     .inputs(&[Input::F32])
@@ -9652,6 +10178,7 @@ fn max_distance() {
         0x006d_2c40,
         pathfind_accessors::max_distance(Ptr) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_2c40)
     .inputs(&[Input::F32])
@@ -9672,6 +10199,7 @@ fn set_cost_limit() {
         0x006d_2c60,
         pathfind_accessors::set_cost_limit(Ptr, f32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_2c60)
     .inputs(&[Input::F32])
@@ -9701,6 +10229,7 @@ fn find_both_sides() {
         0x006d_6dd0,
         pathfind_los_fields::find_both_sides(Ptr<_>) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6dd0)
     .inputs(&[Input::Of(&[0, 1, 2, 0xfd, 0xff])])
@@ -9718,6 +10247,7 @@ fn find_behind_target() {
         0x006d_6df0,
         pathfind_los_fields::find_behind_target(Ptr<_>) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6df0)
     .inputs(&[Input::Of(&[0, 1, 2, 0xfd, 0xff])])
@@ -9735,6 +10265,7 @@ fn sort_farthest_first() {
         0x006d_6e10,
         pathfind_los_fields::sort_farthest_first(Ptr<_>) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6e10)
     .inputs(&[Input::Of(&[0, 1, 2, 0xfd, 0xff])])
@@ -9752,6 +10283,7 @@ fn hide_cover() {
         0x006d_6e30,
         pathfind_los_fields::hide_cover(Ptr<_>) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6e30)
     .inputs(&[Input::Of(&[0, 1, 2, 0xfd, 0xff])])
@@ -9783,6 +10315,7 @@ fn triangle_score() {
         0x006d_7ee0,
         pathfind_los_fields::triangle_score(Ptr<_>, u32) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_7ee0)
     .inputs(&[Input::Of(&[0, 1, 0x7f, 0x100, 0x3ff])])
@@ -9800,6 +10333,7 @@ fn set_triangle_score() {
         0x006d_8970,
         pathfind_los_fields::set_triangle_score(Ptr<_>, u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_8970)
     .inputs(&[
@@ -9821,6 +10355,7 @@ fn radius_above_zero() {
             0x006d_7f00,
             pathfind_los_fields::radius_above_zero(Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006d_7f00)
@@ -9843,6 +10378,7 @@ fn navmesh_count() {
         0x006d_8990,
         pathfind_los_fields::navmesh_count(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_8990)
     .inputs(&[Input::Of(&[0, 1, 3, 0x7f, 0xffff_ffff])])
@@ -9862,6 +10398,7 @@ fn request_set_actor_radius() {
         0x006d_3ae0,
         pathfind_request_fields::set_actor_radius(Ptr<_>, f32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3ae0)
     .inputs(&[Input::F32])
@@ -9883,6 +10420,7 @@ fn request_set_target_radius() {
         0x006d_3b00,
         pathfind_request_fields::set_target_radius(Ptr<_>, f32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3b00)
     .inputs(&[Input::F32])
@@ -9904,6 +10442,7 @@ fn pathfind_copy_search_point() {
         0x006d_3ff0,
         pathfind_request_fields::copy_search_point(Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3ff0)
     .inputs(&[Input::Word])
@@ -9930,6 +10469,7 @@ fn pathfind_store_point() {
         0x006d_61b0,
         pathfind_request_fields::store_point(Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_61b0)
     .inputs(&[Input::F32, Input::F32, Input::F32])
@@ -9956,8 +10496,10 @@ fn pathfind_compute_path() {
         0x006d_62c0,
         pathfind_request_fields::compute_path(Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&engine_typed::extra_data::EXTRA_DATA)
+    .goes_by_address(&[0x005e_0510, 0x005e_0540])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -9991,6 +10533,7 @@ fn pathfind_copy_threat() {
         0x006d_6d60,
         pathfind_request_fields::copy_threat(Ptr<_>, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6d60)
     .inputs(&[Input::F32, Input::F32, Input::F32])
@@ -10018,6 +10561,7 @@ fn pathfind_crouch_height() {
         0x006d_6d90,
         pathfind_request_fields::crouch_height(Ptr<_>) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6d90)
     .inputs(&[Input::F32])
@@ -10038,6 +10582,7 @@ fn pathfind_can_crouch() {
         0x006d_6db0,
         pathfind_request_fields::can_crouch(Ptr<_>) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6db0)
     .inputs(&[Input::Of(&[0, 1, 0x80, 0xff])])
@@ -10069,6 +10614,7 @@ fn set_cover_location_point() {
         0x006d_30b0,
         pathfind_cover::set_cover_location_point(Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_30b0)
     .inputs(&[Input::Word])
@@ -10088,6 +10634,7 @@ fn set_cover_search_info() {
         0x006d_30e0,
         pathfind_cover::set_cover_search_info(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_30e0)
     .inputs(&[Input::Word, Input::Word])
@@ -10105,6 +10652,7 @@ fn set_cover_location() {
         0x006d_3100,
         pathfind_cover::set_cover_location(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3100)
     .inputs(&[Input::Word, Input::Word])
@@ -10119,6 +10667,7 @@ fn set_cover_location() {
 #[test]
 fn clear_cover() {
     Diff::new(entry!(0x006d_3120, pathfind_cover::clear_cover(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_3120)
         .inputs(&[Input::Word])
@@ -10136,6 +10685,7 @@ fn combat_cover_location_new() {
         0x006d_3150,
         pathfind_cover::combat_cover_location_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3150)
     .inputs(&[Input::Word])
@@ -10166,6 +10716,7 @@ fn cover_reservation_info_new() {
         0x006d_3280,
         pathfind_cover::cover_reservation_info_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3280)
     .inputs(&[Input::Word])
@@ -10187,13 +10738,14 @@ fn combat_cover_location_destruct() {
         0x006d_33a0,
         pathfind_cover::combat_cover_location_destruct(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_33a0)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x004f_f7e0, |e, a| {
-            log(e, 0x004f_f7e0, a[0]);
+        e.register(RESET_VTABLE, |e, a| {
+            log(e, RESET_VTABLE, a[0]);
             ret(0)
         });
         let this = e.mem.alloc(0x78);
@@ -10212,6 +10764,7 @@ fn set_cover_points() {
         0x006d_6ee0,
         pathfind_cover::set_cover_points(Ptr<_>, Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6ee0)
     .inputs(&[Input::Word])
@@ -10253,7 +10806,7 @@ fn cover_array_stubs(e: &mut Engine) {
         ret(e.mem.alloc(a[1].max(4)))
     });
     // 0072ba80: destroy a range of path entries.
-    e.register(0x0072_ba80, |e, a| {
+    e.register(EMPTY_ARRAY_CALLBACK, |e, a| {
         log(e, 0xba80, a[0]);
         log(e, 0xba81, a[1]);
         log(e, 0xba82, a[2]);
@@ -10282,6 +10835,7 @@ fn add_entry_16() {
         0x006d_ae00,
         pathfind_cover_arrays::add_entry_16(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_ae00)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -10309,6 +10863,7 @@ fn cover_location_array_ctor() {
         0x006d_ae60,
         pathfind_cover_arrays::cover_location_array_ctor(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_ae60)
     .inputs(&[Input::Word])
@@ -10331,6 +10886,7 @@ fn cover_location_array_dtor() {
         0x006d_ae90,
         pathfind_cover_arrays::cover_location_array_dtor(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_ae90)
     .inputs(&[Input::Word])
@@ -10353,6 +10909,7 @@ fn cover_location_array_set_reserved_size() {
         0x006d_aeb0,
         pathfind_cover_arrays::cover_location_array_set_reserved_size(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
     .plain(0x006d_aeb0)
@@ -10388,6 +10945,7 @@ fn cover_location_array_allocate() {
         0x006d_b060,
         pathfind_cover_arrays::cover_location_array_allocate(Ptr<_>, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b060)
     .inputs(&[Input::Of(&[0, 1, 3, 0x100])])
@@ -10406,6 +10964,7 @@ fn cover_location_array_reallocate() {
         0x006d_b0b0,
         pathfind_cover_arrays::cover_location_array_reallocate(Ptr<_>, Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b0b0)
     .inputs(&[Input::Of(&[0, 1, 2, 5, 0x10])])
@@ -10425,6 +10984,7 @@ fn path_array_set_reserved_size() {
         0x006d_b0d0,
         pathfind_cover_arrays::path_array_set_reserved_size(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b0d0)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 8, 10, u32::MAX])])
@@ -10437,6 +10997,7 @@ fn path_array_set_reserved_size() {
         }
         vec![array(e, buffer, 3, 4), case.word(0)]
     })
+    .goes_by_address(&[0x009a_3c50])
     .run()
     .assert_same();
 }
@@ -10447,6 +11008,7 @@ fn candidate_array_ctor() {
         0x006d_b3b0,
         pathfind_cover_arrays::candidate_array_ctor(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b3b0)
     .inputs(&[Input::Word])
@@ -10469,6 +11031,7 @@ fn candidate_array_dtor() {
         0x006d_b3e0,
         pathfind_cover_arrays::candidate_array_dtor(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b3e0)
     .inputs(&[Input::Word])
@@ -10488,6 +11051,7 @@ fn tri_fan_array_ctor() {
         0x006d_b4a0,
         pathfind_cover_arrays::tri_fan_array_ctor(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b4a0)
     .inputs(&[Input::Word])
@@ -10512,6 +11076,7 @@ fn navmesh_slot() {
         0x006d_89b0,
         pathfind_misc::navmesh_slot(Ptr<_>, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_89b0)
     .inputs(&[Input::Of(&[0, 1, 0x100, u32::MAX])])
@@ -10537,6 +11102,7 @@ fn fill_score_entry() {
         0x006d_89d0,
         pathfind_misc::fill_score_entry(Ptr, u32, u8) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_89d0)
     .inputs(&[
@@ -10578,6 +11144,7 @@ fn boxes_overlap_misc() {
         0x006d_93d0,
         pathfind_misc::boxes_overlap(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_93d0)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
@@ -10597,6 +11164,7 @@ fn check_line_of_sight_misc() {
         0x006d_7490,
         pathfind_misc::check_line_of_sight(Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_7490)
     .goes_by_address(&[0x0042_fa40, 0x0042_fb00])
@@ -10626,8 +11194,10 @@ fn collect_navmeshes_misc() {
         0x006d_8a00,
         pathfind_misc::collect_navmeshes(Ptr, f32, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_8a00)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _case| {
         stand_ins(e);
@@ -10652,6 +11222,7 @@ fn collect_own_navmesh() {
         0x006d_8a20,
         pathfind_misc::collect_own_navmesh(Ptr, f32, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_8a20)
     .inputs(&[Input::Of(&[0])])
@@ -10678,6 +11249,7 @@ fn copy_point_to_b0() {
         0x006d_ad40,
         pathfind_misc::copy_point_to_b0(Ptr, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_ad40)
     .inputs(&[Input::Word])
@@ -10728,6 +11300,7 @@ fn tri_fan_array_dtor() {
         0x006d_b4d0,
         pathfind_array_deleters::tri_fan_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b4d0)
     .inputs(&[Input::Word])
@@ -10745,6 +11318,7 @@ fn crossed_triangle_scrap_array_dtor() {
         0x006d_b950,
         pathfind_array_deleters::crossed_triangle_scrap_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b950)
     .inputs(&[Input::Word])
@@ -10762,6 +11336,7 @@ fn tri_handle_array_ctor() {
         0x006d_b9e0,
         pathfind_array_deleters::tri_handle_array_ctor(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b9e0)
     .inputs(&[Input::Word])
@@ -10779,6 +11354,7 @@ fn tri_handle_array_dtor() {
         0x006d_ba10,
         pathfind_array_deleters::tri_handle_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_ba10)
     .inputs(&[Input::Word])
@@ -10796,6 +11372,7 @@ fn pathing_cover_location_array_delete() {
         0x006d_ba80,
         pathfind_array_deleters::pathing_cover_location_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_ba80)
     .inputs(&[Input::Flag])
@@ -10814,6 +11391,7 @@ fn pathing_node_array_delete() {
         0x006d_bab0,
         pathfind_array_deleters::pathing_node_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_bab0)
     .inputs(&[Input::Flag])
@@ -10832,6 +11410,7 @@ fn pathing_node_scrap_array_delete() {
         0x006d_bae0,
         pathfind_array_deleters::pathing_node_scrap_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_bae0)
     .inputs(&[Input::Flag])
@@ -10850,6 +11429,7 @@ fn fast_navmesh_edge_proxy_array_delete() {
         0x006d_bb10,
         pathfind_array_deleters::fast_navmesh_edge_proxy_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_bb10)
     .inputs(&[Input::Flag])
@@ -10868,6 +11448,7 @@ fn navmesh_tri_handle_array_delete() {
         0x006d_bcc0,
         pathfind_array_deleters::navmesh_tri_handle_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_bcc0)
     .inputs(&[Input::Flag])
@@ -10886,6 +11467,7 @@ fn candidate_entry_assign() {
         0x006d_bb40,
         pathfind_array_deleters::candidate_entry_assign(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_bb40)
     .inputs(&[Input::Word])
@@ -10912,13 +11494,14 @@ fn cover_location_destruct() {
         0x006d_32c0,
         pathfind_cover_objects::cover_location_destruct(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_32c0)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x004f_f7e0, |e, a| {
-            log(e, 0x004f_f7e0, a[0]);
+        e.register(RESET_VTABLE, |e, a| {
+            log(e, RESET_VTABLE, a[0]);
             ret(0)
         });
         let this = e.mem.alloc(0x54);
@@ -10937,6 +11520,7 @@ fn cover_location_new() {
         0x006d_3200,
         pathfind_cover_objects::cover_location_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3200)
     .inputs(&[Input::Word])
@@ -10958,8 +11542,10 @@ fn combat_cover_search_info_new() {
         0x006d_32e0,
         pathfind_cover_objects::combat_cover_search_info_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_32e0)
+    .goes_by_address(&[0x0043_5de0])
     .inputs(&[Input::Word, Input::F32])
     .setup(|e, case| {
         stand_ins(e);
@@ -10995,13 +11581,14 @@ fn combat_cover_location_scalar_deleting_dtor() {
         0x006d_3370,
         pathfind_cover_objects::combat_cover_location_scalar_deleting_dtor(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3370)
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x004f_f7e0, |e, a| {
-            log(e, 0x004f_f7e0, a[0]);
+        e.register(RESET_VTABLE, |e, a| {
+            log(e, RESET_VTABLE, a[0]);
             ret(0)
         });
         e.register(0x0040_1030, |e, a| {
@@ -11024,6 +11611,7 @@ fn cover_location_new_at() {
         0x006d_6e50,
         pathfind_cover_objects::cover_location_new_at(Ptr<_>, u32, u32, u16) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6e50)
     .inputs(&[Input::Word, Input::Word, Input::Word, Input::Word])
@@ -11051,6 +11639,7 @@ fn open_edge_count() {
         0x006d_8910,
         pathfind_cover_objects::open_edge_count(Ptr, u16) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_8910)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -11079,6 +11668,7 @@ fn holder_differs_cover_objects() {
         0x006d_7a20,
         pathfind_cover_objects::holder_differs(Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_7a20)
     .inputs(&[Input::Word, Input::Word])
@@ -11100,6 +11690,7 @@ fn assign_triangle_record() {
         0x006d_4ce0,
         pathfind_cover_objects::assign_triangle_record(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_4ce0)
     .inputs(&[Input::Word, Input::Word])
@@ -11123,6 +11714,7 @@ fn set_avoid_node_array() {
         0x006d_61e0,
         pathfind_cover_objects::set_avoid_node_array(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_61e0)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -11165,6 +11757,7 @@ fn avoid_node_array_assign() {
         0x006d_adb0,
         pathfind_cover_objects::avoid_node_array_assign(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_adb0)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -11204,6 +11797,7 @@ fn append_node() {
         0x0069_f920,
         pov_search_misc::append_node(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_f920)
     .inputs(&[
@@ -11276,9 +11870,11 @@ fn queue_obstacle_add() {
         0x006c_1c70,
         obstacle_listeners::queue_obstacle_add(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .queues()
     .plain(0x006c_1c70)
+    .goes_by_address(&[0x0096_a2d0])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -11297,9 +11893,11 @@ fn queue_obstacle_remove() {
         0x006c_1c90,
         obstacle_listeners::queue_obstacle_remove(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .queues()
     .plain(0x006c_1c90)
+    .goes_by_address(&[0x0096_a2d0])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -11318,6 +11916,7 @@ fn add_entity_listener() {
         0x006c_1da0,
         obstacle_listeners::add_entity_listener(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1da0)
     .inputs(&[Input::Of(&[0, 1]), Input::Word])
@@ -11338,6 +11937,7 @@ fn add_activation_listener() {
         0x006c_1dd0,
         obstacle_listeners::add_activation_listener(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1dd0)
     .inputs(&[Input::Of(&[0, 1]), Input::Word])
@@ -11358,6 +11958,7 @@ fn remove_entity_listener() {
         0x006c_1e40,
         obstacle_listeners::remove_entity_listener(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1e40)
     .inputs(&[Input::Of(&[0, 1]), Input::Word])
@@ -11378,6 +11979,7 @@ fn remove_activation_listener() {
         0x006c_1e70,
         obstacle_listeners::remove_activation_listener(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1e70)
     .inputs(&[Input::Of(&[0, 1]), Input::Word])
@@ -11406,6 +12008,7 @@ fn register_listeners() {
         0x006c_1d60,
         obstacle_listeners::register_listeners(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1d60)
     .inputs(&[Input::Of(&[0, 1]), Input::Word])
@@ -11427,6 +12030,7 @@ fn unregister_listeners() {
         0x006c_1e00,
         obstacle_listeners::unregister_listeners(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1e00)
     .inputs(&[Input::Of(&[0, 1]), Input::Word])
@@ -11448,6 +12052,7 @@ fn message_new() {
         0x006e_9c00,
         task_messages::message_new(Ptr, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_9c00)
     .inputs(&[Input::Word, Input::Word])
@@ -11471,6 +12076,7 @@ fn message_copy() {
         0x006e_9c30,
         task_messages::message_copy(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_9c30)
     .inputs(&[Input::Word])
@@ -11496,6 +12102,7 @@ fn debug_data_copy() {
         0x006e_9c60,
         task_messages::debug_data_copy(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_9c60)
     .inputs(&[Input::Word])
@@ -11521,6 +12128,7 @@ fn task_data_set_cancelled() {
         0x006e_a330,
         task_messages::task_data_set_cancelled(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_a330)
     .inputs(&[Input::Of(&[0, 1, 0xff])])
@@ -11540,6 +12148,7 @@ fn set_incomplete() {
         0x006c_9fa0,
         builder_accessors::set_incomplete(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_9fa0)
     .inputs(&[Input::Of(&[0, 1, 0xff])])
@@ -11559,6 +12168,7 @@ fn first_tangent_uses_heading() {
         0x006c_a4c0,
         builder_accessors::first_tangent_uses_heading(u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_a4c0)
     .inputs(&[Input::Of(&[0, 1, 0xff])])
@@ -11578,6 +12188,7 @@ fn initial_heading() {
         0x006c_a4e0,
         builder_accessors::initial_heading(u32) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_a4e0)
     .inputs(&[Input::F32])
@@ -11598,6 +12209,7 @@ fn node_has_flag_1() {
         0x006c_a830,
         builder_accessors::node_has_flag_1(u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_a830)
     .inputs(&[Input::Word])
@@ -11617,6 +12229,7 @@ fn request_byte_a1() {
         0x006c_aa20,
         builder_accessors::request_byte_a1(u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_aa20)
     .inputs(&[Input::Of(&[0, 1, 0xff])])
@@ -11636,6 +12249,7 @@ fn ray_cast_request_drop() {
         0x006c_b410,
         builder_accessors::ray_cast_request_drop(u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_b410)
     .inputs(&[Input::Flag])
@@ -11643,8 +12257,8 @@ fn ray_cast_request_drop() {
         stand_ins(e);
         // The edge array's destructor `006cf230` is a pathing member now: it runs for real, and
         // on the zeroed array (no data) its release `008454f0` returns at once.
-        e.register(0x004f_f7e0, |e, a| {
-            log(e, 0x004f_f7e0, a[0]);
+        e.register(RESET_VTABLE, |e, a| {
+            log(e, RESET_VTABLE, a[0]);
             ret(0)
         });
         vec![e.mem.alloc(0x60)]
@@ -11659,6 +12273,7 @@ fn ray_cast_path_new() {
         0x006c_b480,
         builder_accessors::ray_cast_path_new(u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_b480)
     .inputs(&[Input::Flag])
@@ -11676,6 +12291,7 @@ fn ray_cast_path_drop() {
         0x006c_b4a0,
         builder_accessors::ray_cast_path_drop(u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_b4a0)
     .inputs(&[Input::Flag])
@@ -11709,6 +12325,7 @@ fn lock_stubs(e: &mut Engine) {
 #[test]
 fn manager_pause() {
     Diff::new(entry!(0x006e_b310, manager_state::pause(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_b310)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 7])])
@@ -11725,6 +12342,7 @@ fn manager_pause() {
 #[test]
 fn manager_is_paused() {
     Diff::new(entry!(0x006e_b390, manager_state::is_paused(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_b390)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -11739,6 +12357,7 @@ fn manager_is_paused() {
 #[test]
 fn manager_resume() {
     Diff::new(entry!(0x006e_b3b0, manager_state::resume(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_b3b0)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 7])])
@@ -11755,6 +12374,7 @@ fn manager_resume() {
 #[test]
 fn manager_is_running() {
     Diff::new(entry!(0x006e_b420, manager_state::is_running(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_b420)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -11772,6 +12392,7 @@ fn cancel_unless_complete() {
         0x006e_b670,
         manager_state::cancel_unless_complete(Ptr, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_b670)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 0xff])])
@@ -11811,6 +12432,7 @@ fn try_read_lock() {
         0x006e_b790,
         manager_state::try_read_lock(Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_b790)
     .inputs(&[Input::Of(&[0, 1])])
@@ -11833,6 +12455,7 @@ fn try_read_lock() {
 #[test]
 fn read_unlock() {
     Diff::new(entry!(0x006e_b7b0, manager_messages::read_unlock(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_b7b0)
         .inputs(&[Input::Flag])
@@ -11854,6 +12477,7 @@ fn cancel_flag() {
         0x006e_b7d0,
         manager_messages::cancel_flag(Ptr) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_b7d0)
     .inputs(&[Input::Of(&[0, 1, 0xff])])
@@ -11873,6 +12497,7 @@ fn enqueue_message() {
         0x006e_b7f0,
         manager_messages::enqueue_message(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_b7f0)
     .inputs(&[Input::Word])
@@ -11899,6 +12524,7 @@ fn build_path_message_new() {
         0x006e_b820,
         manager_messages::build_path_message_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_b820)
     .inputs(&[Input::Word])
@@ -11920,21 +12546,38 @@ fn build_path_message_new() {
 #[test]
 fn stop_task() {
     Diff::new(entry!(0x006e_b850, manager_messages::stop_task(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_b850)
+        // The impl destructor's task map, message and message array destructors, the lock-free,
+        // dispatch and CRT families'.
+        .goes_by_address(&[0x006e_c870, 0x0048_3710, 0x00ec_5fce])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_b890, |e, a| {
-                log(e, 0x006e_b890, a[0]);
-                log(e, 0x006e_b890 + 1, a[1]);
-                ret(a[0])
-            });
             let m = e.mem.alloc(4);
-            let task = if case.word(0) == 0 { 0 } else { e.mem.alloc(4) };
+            // `DeleteCriticalSection`, which the request lock's release calls (0044fb0b).
+            e.register(0x00fd_f058, |_, _| ret(0));
+            // `InterlockedCompareExchange(target, new, expected)`, under the queues' spin locks.
+            e.register(0x00fd_f1bc, |e, a| {
+                let old = e.mem.u32(a[0]);
+                if old == a[2] {
+                    e.mem.set_u32(a[0], a[1]);
+                }
+                ret(old)
+            });
+            // The completion queue's locked pop (006ec17b), empty: its own pop is a vtable call.
+            e.register(0x006e_c390, |_, _| ret(0));
+            // A whole manager implementation, as 006eb905 allocates it: the delete destroys it.
+            let task = if case.word(0) == 0 {
+                0
+            } else {
+                e.mem.alloc(0x14c0)
+            };
             e.mem.set_u32(m, task);
             vec![m]
         })
+        .goes_by_address(&[0x006e_c390])
         .run()
         .assert_same();
 }
@@ -11945,6 +12588,7 @@ fn deactivation_listener_new() {
         0x006c_00b0,
         obstacle_listener_ctors::deactivation_listener_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_00b0)
     .inputs(&[Input::Word])
@@ -11964,6 +12608,7 @@ fn removal_listener_new() {
         0x006c_0210,
         obstacle_listener_ctors::removal_listener_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_0210)
     .inputs(&[Input::Word])
@@ -11987,15 +12632,12 @@ fn removal_listener_drop() {
         0x006c_0260,
         obstacle_listener_ctors::removal_listener_drop(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_0260)
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x0055_4650, |e, a| {
-            log(e, 0x0055_4650, a[0]);
-            ret(0)
-        });
         let o = e.mem.alloc(0x10);
         e.mem.set_u32(o, case.word(0));
         vec![o]
@@ -12010,15 +12652,12 @@ fn removal_listener_scalar_delete() {
         0x006c_0230,
         obstacle_listener_ctors::removal_listener_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_0230)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 0xffff_fffe])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x0055_4650, |e, a| {
-            log(e, 0x0055_4650, a[0]);
-            ret(0)
-        });
         let o = e.mem.alloc(0x10);
         e.mem.set_u32(o, case.word(0));
         vec![o, case.word(1)]
@@ -12068,6 +12707,7 @@ fn obstacle_data_new() {
         0x006c_23c0,
         obstacle_data::obstacle_data_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_23c0)
     .inputs(&[Input::Word])
@@ -12085,6 +12725,7 @@ fn obstacle_data_new() {
 #[test]
 fn obstacle_data_drop() {
     Diff::new(entry!(0x006c_24d0, obstacle_data::obstacle_data_drop(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_24d0)
         .inputs(&[Input::Word])
@@ -12105,6 +12746,7 @@ fn obstacle_data_scalar_delete() {
         0x006c_2490,
         obstacle_data::obstacle_data_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_2490)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 0xffff_fffe])])
@@ -12126,6 +12768,7 @@ fn cell_array_base_new() {
         0x006c_7530,
         search::cell_array_base_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7530)
     .inputs(&[Input::Flag])
@@ -12140,6 +12783,7 @@ fn cell_array_base_new() {
 #[test]
 fn construct_16s() {
     Diff::new(entry!(0x006d_bcf0, search::construct_16s(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_bcf0)
         .inputs(&[Input::Of(SIZES)])
@@ -12155,9 +12799,11 @@ fn construct_16s() {
 #[test]
 fn hide_search_new() {
     Diff::new(entry!(0x006a_9cb0, search::hide_search_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0040_3d30])
         .plain(0x006a_9cb0)
+        .goes_by_address(&[0x0050_1cd0])
         .inputs(&[Input::Flag])
         .setup(|e, _| {
             stand_ins(e);
@@ -12186,6 +12832,7 @@ fn dtor_body_object(e: &mut Engine) -> u32 {
 #[test]
 fn array_dtor() {
     Diff::new(entry!(0x0069_19a0, search::array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_19a0)
         .inputs(&[Input::Flag])
@@ -12193,6 +12840,7 @@ fn array_dtor() {
             stand_ins(e);
             vec![dtor_body_object(e)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -12200,6 +12848,7 @@ fn array_dtor() {
 #[test]
 fn array_dtor_body() {
     Diff::new(entry!(0x0069_1a00, search::array_dtor_body(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_1a00)
         .inputs(&[Input::Flag])
@@ -12207,6 +12856,7 @@ fn array_dtor_body() {
             stand_ins(e);
             vec![dtor_body_object(e)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -12508,16 +13158,8 @@ fn obstacle_container_stubs(e: &mut Engine) {
             ret(a[0])
         });
     }
-    e.register(0x006c_75c0, |e, a| {
-        log(e, 0x75c0, a[0]);
-        log(e, 0x75c0 + 1, a[1]);
-        ret(0)
-    });
-    e.register(0x006c_7610, |e, a| {
-        log(e, 0x7610, a[0]);
-        ret(0)
-    });
-    e.register(0x0044_e360, |e, a| {
+    // `TlsFree`, which the manager release (`0044e360`, the lock-free family's) calls.
+    e.register(0x00fd_f050, |e, a| {
         log(e, 0xe360, a[0]);
         ret(0)
     });
@@ -12528,24 +13170,6 @@ fn obstacle_container_stubs(e: &mut Engine) {
         ret(0)
     });
     // The `InterfacedClass` base constructor and destructor of the queue.
-    e.register(0x0044_d7f0, |e, a| {
-        log(e, 0xd7f0, a[0]);
-        ret(0)
-    });
-    e.register(0x0044_b4b0, |e, a| {
-        log(e, 0xb4b0, a[0]);
-        ret(0)
-    });
-    e.register(0x0044_cd00, |e, a| {
-        log(e, 0xcd00, a[0]);
-        log(e, 0xcd00 + 1, a[1]);
-        log(e, 0xcd00 + 2, a[2]);
-        log(e, 0xcd00 + 3, a[3]);
-        e.mem.set_u32(a[0], a[1]);
-        e.mem.set_u32(a[0] + 4, a[2]);
-        e.mem.set_u32(a[0] + 8, a[3]);
-        ret(a[0])
-    });
 }
 
 /// A map in place at `m` (the `NiTMapBase` layout: vtable, bucket count, bucket array, count), its
@@ -12592,7 +13216,14 @@ fn om_queue_at(e: &mut Engine, q: u32) {
 }
 
 /// The case's cells the deep (now-native) obstacle functions' stand-ins read.
-const OM_CELL_CURRENT: u32 = 0x0300_2e00;
+const CURRENT_CELL: u32 = 0x34;
+const GRID_X: u32 = 0x24;
+
+fn install_current_cell(e: &mut Engine, cell: u32) {
+    let tes = e.mem.u32(0x011d_ea10);
+    e.mem.set_u32(tes + CURRENT_CELL, cell);
+    e.mem.set_u32(tes + GRID_X, i32::MAX as u32);
+}
 const OM_CELL_COORD: u32 = 0x0300_2e04;
 const OM_STATE6: u32 = 0x0300_2e08;
 const OM_BOX: u32 = 0x0300_2e0c;
@@ -12754,10 +13385,6 @@ fn om_deep_stubs(e: &mut Engine) {
         e.mem.set_u32(a[0] + 8, index + 1);
         ret(0)
     });
-    e.register(0x0045_8b50, |e, a| {
-        log(e, 0x0045_8b50, a[0]);
-        ret(e.mem.u32(a[0]))
-    });
     e.register(0x006c_85e0, |e, a| {
         log(e, 0x006c_85e0, a[0]);
         ret(e.mem.u32(OM_FINISH))
@@ -12773,10 +13400,6 @@ fn om_deep_stubs(e: &mut Engine) {
         ret(0)
     });
     // The cell and world walk of `006c1ea0`/`006c2050`.
-    e.register(0x0045_7070, |e, a| {
-        log(e, 0x0045_7070, a[0]);
-        ret(e.mem.u32(OM_CELL_CURRENT))
-    });
     e.register(0x0058_75a0, |e, a| {
         log(e, 0x0058_75a0, a[0]);
         log(e, 0x0058_75a0 + 1, a[1]);
@@ -12843,19 +13466,6 @@ fn om_deep_stubs(e: &mut Engine) {
         log(e, 0x00a5_92c0 + 1, a[1]);
         ret(0)
     });
-    e.register(0x0043_7c10, |e, a| {
-        log(e, 0x0043_7c10, a[0]);
-        ret(0)
-    });
-    e.register(0x0045_8620, |e, a| {
-        log(e, 0x0045_8620, a[0]);
-        log(e, 0x0045_8620 + 1, a[1]);
-        for i in 0..3 {
-            let w = e.mem.u32(a[1] + 4 * i);
-            e.mem.set_u32(a[0] + 4 * i, w);
-        }
-        ret(a[0])
-    });
     e.register(0x0040_1050, |e, a| {
         log(e, 0x0040_1050, a[0]);
         log(e, 0x0040_1050 + 1, a[1]);
@@ -12896,12 +13506,6 @@ fn om_deep_stubs(e: &mut Engine) {
         log(e, 0x0047_69c0, a[0]);
         log(e, 0x0047_69c0 + 1, a[1]);
         log(e, 0x0047_69c0 + 2, a[2]);
-        ret(0)
-    });
-    e.register(0x0043_9f50, |e, a| {
-        log(e, 0x0043_9f50, a[0]);
-        log(e, 0x0043_9f50 + 1, a[1]);
-        log(e, 0x0043_9f50 + 2, a[2]);
         ret(0)
     });
     e.register(0x004b_3ae0, |e, a| {
@@ -13071,11 +13675,6 @@ fn om_deep_stubs(e: &mut Engine) {
         log(e, 0x0044_0460 + 1, a[1]);
         ret(0)
     });
-    e.register(0x0043_fa80, |e, a| {
-        log(e, 0x0043_fa80, a[0]);
-        log(e, 0x0043_fa80 + 1, a[1]);
-        ret(0)
-    });
     e.register(0x00a5_a040, |e, a| {
         log(e, 0x00a5_a040, a[0]);
         ret(0)
@@ -13097,10 +13696,6 @@ fn om_deep_stubs(e: &mut Engine) {
         log(e, 0x00a5_ecb0 + 1, a[1]);
         ret(a[0])
     });
-    e.register(0x0043_91c0, |e, a| {
-        log(e, 0x0043_91c0, a[0]);
-        ret(a[0])
-    });
     e.register(0x0049_ed90, |e, a| {
         log(e, 0x0049_ed90, a[0]);
         log(e, 0x0049_ed90 + 1, a[1]);
@@ -13118,11 +13713,6 @@ fn om_deep_stubs(e: &mut Engine) {
     e.register(0x0068_c9f0, |e, a| {
         log(e, 0x0068_c9f0, a[0]);
         log(e, 0x0068_c9f0 + 1, a[1]);
-        ret(0)
-    });
-    e.register(0x0043_9410, |e, a| {
-        log(e, 0x0043_9410, a[0]);
-        log(e, 0x0043_9410 + 1, a[1]);
         ret(0)
     });
     e.register(0x004d_ef90, |e, a| {
@@ -13148,19 +13738,6 @@ fn om_deep_stubs(e: &mut Engine) {
     });
     // The path manager and the navmesh display.
     e.register(0x0047_d0b0, |_, _| ret(0x5a5a));
-    e.register(0x006e_bc50, |e, a| {
-        log(e, 0x006e_bc50, a[0]);
-        ret(0)
-    });
-    e.register(0x0055_2ba0, |_, _| ret(0x6a6a));
-    e.register(0x0055_2bb0, |e, a| {
-        log(e, 0x0055_2bb0, a[0]);
-        ret(0)
-    });
-    e.register(0x006a_5ca0, |e, a| {
-        log(e, 0x006a_5ca0, a[0]);
-        ret(0)
-    });
     // The reference array of `006c45e0`'s handled list.
     e.register(0x005e_04c0, |e, a| {
         log(e, 0x005e_04c0, a[0]);
@@ -13182,10 +13759,6 @@ fn om_deep_stubs(e: &mut Engine) {
     e.register(0x0061_f580, |e, a| {
         log(e, 0x0061_f580, a[0]);
         ret(a[0])
-    });
-    e.register(0x0055_4650, |e, a| {
-        log(e, 0x0055_4650, a[0]);
-        ret(0)
     });
     e.register(0x0090_5820, |e, a| {
         log(e, 0x0090_5820, a[0]);
@@ -13247,9 +13820,12 @@ fn obstacle_manager_stubs(e: &mut Engine) {
         let memory = e.mem.alloc(a[0]);
         ret(memory)
     });
-    e.register(0x0056_09b0, |e, a| {
-        log(e, 0x0056_09b0, a[0]);
-        ret(e.mem.u32(OM_CELL_ACTIVE))
+    // `hkpEntity::isActive` under the rigid body's activity check (`005609b0`): the flag byte the
+    // case gives, through the result address it answers.
+    e.register(0x00c9_bff0, |e, a| {
+        log(e, 0x00c9_bff0, a[0]);
+        e.mem.set_u8(a[1], e.mem.u8(OM_CELL_ACTIVE));
+        ret(a[1])
     });
     e.register(0x0076_b610, |e, a| {
         log(e, 0x0076_b610, a[0]);
@@ -13365,6 +13941,7 @@ fn queue_navmesh_enable() {
         0x006c_1130,
         obstacle_manager::queue_navmesh_enable(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1130)
     .inputs(&[Input::Word])
@@ -13387,6 +13964,7 @@ fn queue_navmesh_disable() {
         0x006c_1150,
         obstacle_manager::queue_navmesh_disable(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1150)
     .inputs(&[Input::Word])
@@ -13409,6 +13987,7 @@ fn request_update_all() {
         0x006c_1170,
         obstacle_manager::request_update_all(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1170)
     .inputs(&[Input::Of(&[0, 1])])
@@ -13428,8 +14007,10 @@ fn add_reference_obstacles() {
         0x006c_1190,
         obstacle_manager::add_reference_obstacles(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1190)
+    .goes_by_address(&[0x006c_6200])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -13463,6 +14044,7 @@ fn remove_reference_obstacles() {
         0x006c_1590,
         obstacle_manager::remove_reference_obstacles(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1590)
     // The task constructor's translation calls the operations array's init plainly
@@ -13471,6 +14053,7 @@ fn remove_reference_obstacles() {
     // The navmesh holder constructor the operations element's constructor reaches: another
     // family's member, doubled by `obstacle_manager_stubs` here.
     .goes_by_address(&[0x0042_fb00])
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1, 2]),
@@ -13503,6 +14086,7 @@ fn reregister_obstacle() {
         0x006c_1760,
         obstacle_manager::reregister_obstacle(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1760)
     // The task constructor's translation calls the operations array's init plainly
@@ -13511,6 +14095,7 @@ fn reregister_obstacle() {
     // The navmesh holder constructor the operations element's constructor reaches: another
     // family's member, doubled by `obstacle_manager_stubs` here.
     .goes_by_address(&[0x0042_fb00])
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1, 2]),
@@ -13533,6 +14118,7 @@ fn reregister_obstacle() {
         e.mem.set_u32(slot, o);
         vec![manager, slot]
     })
+    .goes_by_address(&[0x0043_fa80])
     .run()
     .assert_same();
 }
@@ -13540,6 +14126,7 @@ fn reregister_obstacle() {
 #[test]
 fn flee_search_new() {
     Diff::new(entry!(0x006a_9200, search::flee_search_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0040_3d30])
         .plain(0x006a_9200)
@@ -13559,13 +14146,14 @@ fn flee_search_new() {
 #[test]
 fn flee_dtor() {
     Diff::new(entry!(0x006a_92c0, search::flee_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_92c0)
+        .goes_by_address(&[0x0048_3710])
         .inputs(&[Input::Flag])
         .setup(|e, _| {
             stand_ins(e);
             // The `AStarSearch` destructor the body calls runs as a logged stand-in.
-            e.register(0x006a_7bc0, |_, a| ret(a[0]));
             let s = e.mem.alloc(0x10);
             e.mem.set_u32(s, 0x6b6b_6b6b);
             vec![s]
@@ -13580,12 +14168,13 @@ fn flee_deleting_dtor() {
         0x006a_9290,
         search::flee_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_9290)
+    .goes_by_address(&[0x0048_3710])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006a_7bc0, |_, a| ret(a[0]));
         e.register(0x0040_1030, |_, _| ret(0));
         let s = e.mem.alloc(0x10);
         e.mem.set_u32(s, 0x6b6b_6b6b);
@@ -13686,9 +14275,12 @@ fn obstacle_ops_stubs(e: &mut Engine) {
         log(e, 0x00aa_1460 + 1, a[1]);
         ret(0)
     });
-    e.register(0x0056_09b0, |e, a| {
-        log(e, 0x0056_09b0, a[0]);
-        ret(e.mem.u32(OP_ACTIVE))
+    // `hkpEntity::isActive` under the rigid body's activity check (`005609b0`): the flag byte the
+    // case gives, through the result address it answers.
+    e.register(0x00c9_bff0, |e, a| {
+        log(e, 0x00c9_bff0, a[0]);
+        e.mem.set_u8(a[1], e.mem.u8(OP_ACTIVE));
+        ret(a[1])
     });
     e.register(0x0076_1540, |e, a| {
         log(e, 0x0076_1540, a[0]);
@@ -13849,8 +14441,10 @@ fn ops_node(e: &mut Engine, children: bool) -> u32 {
 #[test]
 fn door_opened() {
     Diff::new(entry!(0x006c_0dc0, obstacle_ops::door_opened(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_0dc0)
+        .goes_by_address(&[0x0051_8080])
         .inputs(&[
             Input::Of(&[0, 0x1c]),
             Input::Of(&[0, 1]),
@@ -13875,8 +14469,10 @@ fn door_opened() {
 #[test]
 fn door_gone() {
     Diff::new(entry!(0x006c_1060, obstacle_ops::door_gone(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_1060)
+        .goes_by_address(&[0x0051_8080])
         .inputs(&[
             Input::Of(&[0, 0x1c]),
             Input::Of(&[0, 1]),
@@ -13901,6 +14497,7 @@ fn replace_reference_obstacles() {
         0x006c_1920,
         obstacle_ops::replace_reference_obstacles(Ptr, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1920)
     // The task constructor's translation calls the operations array's init plainly
@@ -13909,6 +14506,7 @@ fn replace_reference_obstacles() {
     // The navmesh holder constructor the operations element's constructor reaches: another
     // family's member, doubled by `obstacle_ops_stubs` here.
     .goes_by_address(&[0x0042_fb00])
+    .goes_by_address(&[0x0046_4ff0, 0x006c_6200])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1, 2]),
@@ -13931,6 +14529,7 @@ fn replace_reference_obstacles() {
         vec![manager, 0x44, ops_reference(e)]
     })
     .goes_by_address(&[0x006e_5cc0])
+    .goes_by_address(&[0x0043_fa80])
     .run()
     .assert_same();
 }
@@ -13941,6 +14540,7 @@ fn collect_node_obstacles() {
         0x006c_2210,
         obstacle_ops::collect_node_obstacles(u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_2210)
     .family(&DISTANT_TERRAIN)
@@ -13988,6 +14588,7 @@ fn fill_obstacle_from_node() {
         0x006c_2550,
         obstacle_ops::fill_obstacle_from_node(u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_2550)
     .family(&DISTANT_TERRAIN)
@@ -14049,6 +14650,7 @@ fn add_virtual_node_info() {
         0x006c_9920,
         builder_nodes::add_virtual_node_info(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_9920)
     .translation_calls_plainly(VPN_PLAIN)
@@ -14070,6 +14672,7 @@ fn add_virtual_node_point_info() {
         0x006c_99c0,
         builder_nodes::add_virtual_node_point_info(u32, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_99c0)
     .translation_calls_plainly(VPN_PLAIN)
@@ -14092,6 +14695,7 @@ fn add_virtual_node_info_point_door() {
         0x006c_9a70,
         builder_nodes::add_virtual_node_info_point_door(u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_9a70)
     .translation_calls_plainly(VPN_PLAIN)
@@ -14115,6 +14719,7 @@ fn virtual_node_is_door() {
         0x006c_a0c0,
         builder_nodes::virtual_node_is_door(u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_a0c0)
     .inputs(&[Input::Word])
@@ -14131,8 +14736,10 @@ fn virtual_node_is_door() {
 #[test]
 fn info_new() {
     Diff::new(entry!(0x006b_46a0, navmesh::info_new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_46a0)
+        .goes_by_address(&[0x005e_04c0])
         .inputs(&[Input::Flag])
         .setup(|e, _| {
             stand_ins(e);
@@ -14197,8 +14804,10 @@ fn find_virtual_node_run() {
         0x006c_9fc0,
         builder_run::find_virtual_node_run(Ptr, i32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_9fc0)
+    .goes_by_address(&[0x005a_4320])
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 4, 5])])
     .setup(|e, case| {
         stand_ins(e);
@@ -14218,6 +14827,7 @@ fn request_byte_0xa3() {
         0x006c_d1d0,
         builder_run::request_byte_0xa3(u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_d1d0)
     .inputs(&[Input::Of(&[0, 1])])
@@ -14270,6 +14880,7 @@ fn random_angle_on_args(e: &mut Engine, case: &Case) -> Vec<u32> {
 fn random_angle_on() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006d_1620, pathfind::random_angle_on(Ptr) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006d_1620)
@@ -14286,6 +14897,7 @@ fn rounding_random_angle_on() {
     // 0x80000001 gives +0.0 against 1.46291823e-09, 0xc0000003 1.57079625 against 1.57079637.
     for base in ROUNDING_BY_THREAD {
         Diff::new(entry!(0x006d_1620, pathfind::random_angle_on(Ptr) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006d_1620)
@@ -14307,8 +14919,10 @@ fn rounding_random_angle_on() {
 #[test]
 fn random_angle() {
     Diff::new(entry!(0x006d_1600, pathfind::random_angle() -> f32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_1600)
+        .goes_by_address(&[0x0047_6c00])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             stand_ins(e);
@@ -14339,6 +14953,7 @@ fn compare_path_points() {
             0x006d_4020,
             pathfind_array_entries::compare_path_points(Ptr, Ptr) -> i32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006d_4020)
@@ -14365,6 +14980,7 @@ fn compare_path_points() {
 fn pathing_init_array_entries() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006d_0870, pathfind_array_entries::pathing_init() -> bool))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006d_0870)
@@ -14406,6 +15022,7 @@ fn set_origin() {
         0x006d_3ac0,
         pathfind_array_entries::set_origin(Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3ac0)
     .inputs(&[Input::Word])
@@ -14434,6 +15051,7 @@ fn assign_tri_fan() {
         0x006d_bbb0,
         pathfind_array_entries::assign_tri_fan(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_bbb0)
     .inputs(&[Input::Word])
@@ -14462,8 +15080,10 @@ fn parent_space_node_add() {
         0x0049_f210,
         pathfind_array_entries::parent_space_node_add(Ptr<_>, Ptr) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0049_f210)
+    .goes_by_address(&[0x0097_8bc0])
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -14501,6 +15121,7 @@ fn parent_space_node_add() {
         });
         vec![array, item]
     })
+    .goes_by_address(&[0x0049_f8f0])
     .run()
     .assert_same();
 }
@@ -14511,6 +15132,7 @@ fn tri_fan_array_scalar_deleting_dtor() {
         0x006d_bb80,
         pathfind_array_entries::tri_fan_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_bb80)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -14538,6 +15160,7 @@ fn float_simple_array_scalar_deleting_dtor() {
         0x006d_bc00,
         pathfind_array_entries::float_simple_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_bc00)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -14565,6 +15188,7 @@ fn float_scrap_array_scalar_deleting_dtor() {
         0x006d_bc30,
         pathfind_array_entries::float_scrap_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The destructor body `006db740` is a pathing member and runs for real: it ends with the
     // float array's destructor body `006db720`, a scene member.
@@ -14595,6 +15219,7 @@ fn crossed_triangle_array_scalar_deleting_dtor() {
         0x006d_bc60,
         pathfind_array_entries::crossed_triangle_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_bc60)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -14624,6 +15249,7 @@ fn crossed_triangle_scrap_array_scalar_deleting_dtor() {
         0x006d_bc90,
         pathfind_array_entries::crossed_triangle_scrap_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_bc90)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -14668,11 +15294,6 @@ fn manager_events_stubs(e: &mut Engine) {
         }
         ret(0)
     });
-    e.register(0x006e_b890, |e, a| {
-        log(e, 0x006e_b890, a[0]);
-        log(e, 0x006e_b890 + 1, a[1]);
-        ret(0)
-    });
     // The task-data destructor's callees (it runs for real on the typed side). Its two pathing
     // array destructors (`006ebf10`, `006ebec0`) run for real; their array clear stands in.
     e.register(0x0084_54f0, |e, a| {
@@ -14696,10 +15317,13 @@ fn task_data_scalar_delete() {
         0x006e_9c90,
         manager_events::task_data_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_9c90)
     // The array destructors' array clear (the dispatch family's, run in the ray array tests).
     .goes_by_address(&[0x0084_54f0])
+    // The task data's held reference releases, the dispatch family's.
+    .goes_by_address(&[0x0045_cec0])
     .inputs(&[Input::Of(&[0, 1, 2, 0xffff_fffe])])
     .setup(|e, case| {
         stand_ins(e);
@@ -14726,6 +15350,7 @@ fn completion_init() {
         0x006e_a9d0,
         manager_result::completion_init(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_a9d0)
     .inputs(&[Input::Word, Input::Word])
@@ -14746,6 +15371,7 @@ fn completion_copy() {
         0x006e_aa00,
         manager_result::completion_copy(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_aa00)
     .inputs(&[Input::Word, Input::Word, Input::Word, Input::Word])
@@ -14777,6 +15403,7 @@ fn linked_queue_new() {
         0x006e_cb40,
         pathing::queue::linked_queue_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&FIXED)
     .setup(queue_storage)
@@ -14790,6 +15417,7 @@ fn static_queue_new() {
         0x006e_cb70,
         pathing::queue::static_queue_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&FIXED)
     .setup(queue_storage)
@@ -14810,6 +15438,7 @@ fn free_list_base_destruct() {
         0x006e_bda0,
         pathing::storage::free_list_base_destruct(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&FIXED)
     .setup(|e, _| vec![storage_base(e)])
@@ -14820,6 +15449,7 @@ fn free_list_base_destruct() {
 #[test]
 fn free_list_base_delete() {
     Diff::new(entry!(0x006e_be30, pathing::storage::free_list_base_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
@@ -14840,6 +15470,7 @@ fn task_stack_base_destruct() {
         0x006e_bdc0,
         pathing::storage::task_stack_base_destruct(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&FIXED)
     .setup(|e, _| vec![storage_base(e)])
@@ -14850,6 +15481,7 @@ fn task_stack_base_destruct() {
 #[test]
 fn task_stack_base_delete() {
     Diff::new(entry!(0x006e_be60, pathing::storage::task_stack_base_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
@@ -14872,6 +15504,7 @@ fn request_scan_match_item() {
         0x006e_c900,
         pathing::request_scan::match_item(Ptr<_>, u32) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&engine_typed::dispatch::DISPATCH)
     .family(&leaf::LEAVES)
@@ -14925,6 +15558,7 @@ fn message_routing_args(e: &mut Engine, case: &Case, through_owner: bool) -> Vec
 #[test]
 fn message_routing_enqueue() {
     Diff::new(entry!(0x006e_b200, pathing::routing::enqueue(Ptr, u32, u8) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[
             Input::Of(&[0, 0x8123_4567]),
@@ -14938,6 +15572,7 @@ fn message_routing_enqueue() {
 #[test]
 fn message_routing_enqueue_from_owner() {
     Diff::new(entry!(0x006e_bbd0, pathing::routing::enqueue_from_owner(Ptr, u32, u8) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[
             Input::Of(&[0, 0x8123_4567]),
@@ -14966,6 +15601,7 @@ fn ray_lookup_args(e: &mut Engine, case: &Case) -> Vec<u32> {
 #[test]
 fn ray_lookup_path() {
     Diff::new(entry!(0x006e_b2b0, pathing::ray_lookup::ray_path(Ptr, u32, Ptr, Ptr, u32) -> i32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 0x80])])
         .setup(ray_lookup_args)
@@ -14976,6 +15612,7 @@ fn ray_lookup_path() {
 #[test]
 fn ray_lookup_to_navmesh() {
     Diff::new(entry!(0x006e_b250, pathing::ray_lookup::ray_to_navmesh(Ptr, u32, Ptr, Ptr, u32, u8) -> i32))
+.goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 0x80]), Input::Of(&[0, 1, 0x1fe])])
         .setup(|e, case| {
@@ -14992,6 +15629,7 @@ fn get_ray_path() {
     Diff::new(
         entry!(0x006e_bc20, pathing::ray_query::get_ray_path(Ptr, u32, Ptr, Ptr, u32) -> i32),
     )
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[Input::Of(&[0, 0x8123_4567])])
     .setup(|e, case| {
@@ -15009,6 +15647,7 @@ fn get_ray_path() {
 #[test]
 fn get_ray_path_to_navmesh() {
     Diff::new(entry!(0x006e_bbf0, pathing::ray_query::get_ray_path_to_navmesh(Ptr, u32, Ptr, Ptr, u32, u8) -> i32))
+.goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 0x8123_4567]), Input::Of(&[0, 1, 0x1fe])])
         .setup(|e, case| {
@@ -15038,6 +15677,7 @@ fn pause_control_args(e: &mut Engine, case: &Case) -> Vec<u32> {
 #[test]
 fn pause_control_pause() {
     Diff::new(entry!(0x006e_bc70, pathing::pause_control::pause(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(pause_control_args)
@@ -15049,6 +15689,7 @@ fn pause_control_pause() {
 #[test]
 fn pause_control_is_paused() {
     Diff::new(entry!(0x006e_bc90, pathing::pause_control::is_paused(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(pause_control_args)
@@ -15059,6 +15700,7 @@ fn pause_control_is_paused() {
 #[test]
 fn pause_control_is_running() {
     Diff::new(entry!(0x006e_bcb0, pathing::pause_control::is_running(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(pause_control_args)
@@ -15069,6 +15711,7 @@ fn pause_control_is_running() {
 #[test]
 fn pause_control_resume() {
     Diff::new(entry!(0x006e_bcd0, pathing::pause_control::resume(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
         .setup(pause_control_args)
@@ -15080,6 +15723,7 @@ fn pause_control_resume() {
 #[test]
 fn navmesh_portal_constructor() {
     Diff::new(entry!(0x0069_2870, navmesh::portal_new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .setup(|e, _| {
             let portal = e.mem.alloc(8);
@@ -15094,6 +15738,7 @@ fn navmesh_portal_constructor() {
 #[test]
 fn delete_from_secondary_base() {
     Diff::new(entry!(0x0069_2940, navmesh::delete_from_secondary_base(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .goes_by_address(&[0x0084_54f0])
         .plain(0x0069_2940)
@@ -15107,6 +15752,7 @@ fn delete_from_secondary_base() {
             vec![w.mesh + 0x1c, case.word(0)]
         })
         .goes_by_address(&[0x00aa_1460])
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -15118,6 +15764,7 @@ fn move_elements_40() {
             0x0069_28a0,
             search::move_elements_40(Ptr<_>, u32, u32, u32)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .family(&engine_typed::crt::CRT)
         .setup(move |e, _| {
@@ -15145,6 +15792,7 @@ fn record_member_setup(e: &mut Engine) -> u32 {
 #[test]
 fn allocate_record() {
     Diff::new(entry!(0x006c_72f0, search::allocate_record(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -15160,6 +15808,7 @@ fn allocate_record() {
 #[test]
 fn construct_record() {
     Diff::new(entry!(0x006c_7370, search::construct_record(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .setup(|e, _| vec![record_member_setup(e)])
         .run()
@@ -15169,6 +15818,7 @@ fn construct_record() {
 #[test]
 fn construct_record_member() {
     Diff::new(entry!(0x006c_7390, search::construct_record_member(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .setup(|e, _| vec![record_member_setup(e)])
         .run()
@@ -15183,6 +15833,7 @@ fn search_link_array_drop() {
         0x006a_bdc0,
         array_destructors::search_link_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_bdc0)
     .inputs(&[Input::Of(&[0, 0x0106_b8c8])])
@@ -15203,6 +15854,7 @@ fn search_link_scrap_array_drop() {
         0x006a_bde0,
         array_destructors::search_link_scrap_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_bde0)
     .inputs(&[Input::Of(&[0, 0x0106_b8b4])])
@@ -15223,6 +15875,7 @@ fn obstacle_vertex_array_drop() {
         0x006b_f870,
         array_destructors::obstacle_vertex_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_f870)
     .inputs(&[Input::Of(&[0, 0x0106_c324])])
@@ -15243,6 +15896,7 @@ fn obstacle_edge_array_drop() {
         0x006b_fab0,
         array_destructors::obstacle_edge_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_fab0)
     .inputs(&[Input::Of(&[0, 0x0106_c34c])])
@@ -15260,6 +15914,7 @@ fn obstacle_edge_array_drop() {
 #[test]
 fn any_element_contains() {
     Diff::new(entry!(0x006b_f2d0, area_point_test::any_element_contains(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_f2d0)
         .inputs(&[
@@ -15351,6 +16006,7 @@ fn scrap_block(e: &mut Engine, this: u32, null: u32) {
 #[test]
 fn obstacle_vertex_new() {
     Diff::new(entry!(0x006b_f480, scrap_records::vertex_new(Ptr, u16, u8, u8, u8) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_f480)
         .inputs(&[
@@ -15377,6 +16033,7 @@ fn obstacle_vertex_new() {
 #[test]
 fn vertex_alloc() {
     Diff::new(entry!(0x006b_f3c0, scrap_records::vertex_alloc(Ptr, u16, u8, u8, u8) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .plain(0x006b_f3c0)
@@ -15401,6 +16058,7 @@ fn vertex_alloc() {
 #[test]
 fn edge_new() {
     Diff::new(entry!(0x006b_f570, scrap_records::edge_new(Ptr, u32, u32, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_f570)
         .inputs(&[
@@ -15425,6 +16083,7 @@ fn edge_new() {
 #[test]
 fn edge_alloc() {
     Diff::new(entry!(0x006b_f4d0, scrap_records::edge_alloc(Ptr, u32, u32, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_f4d0)
         .inputs(&[
@@ -15450,6 +16109,7 @@ fn portal_edge_swap_element_at() {
         0x006b_f670,
         portal_edge_swap::element_at(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_f670)
     .inputs(&[Input::Word])
@@ -15467,6 +16127,7 @@ fn portal_edge_swap_append() {
         0x006b_f730,
         portal_edge_swap::append(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_f730)
     .inputs(&[Input::Of(&[0, 2, 0x4000_0001]), Input::Word])
@@ -15500,6 +16161,7 @@ fn portal_edge_swap_append() {
 #[test]
 fn portal_edge_swap_allocate() {
     Diff::new(entry!(0x006b_f780, portal_edge_swap::allocate(Ptr, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_f780)
         .inputs(&[Input::Word])
@@ -15518,6 +16180,7 @@ fn portal_edge_swap_allocate() {
 #[test]
 fn portal_edge_swap_reallocate() {
     Diff::new(entry!(0x006b_f7b0, portal_edge_swap::reallocate(Ptr, u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_f7b0)
         .inputs(&[Input::Of(&[0, 0x1000]), Input::Word])
@@ -15538,6 +16201,7 @@ fn portal_edge_swap_reallocate() {
 #[test]
 fn compare_words() {
     Diff::new(entry!(0x006b_fb30, portal_edge_swap::compare_words(u32, u32) -> i32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_fb30)
         .inputs(&[
@@ -15575,6 +16239,7 @@ fn handles(e: &mut Engine, case: &Case) -> Vec<u32> {
 #[test]
 fn handles_equal_callback() {
     Diff::new(entry!(0x006b_fb70, portal_edge_swap::handles_equal_callback(u32, u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_fb70)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -15586,6 +16251,7 @@ fn handles_equal_callback() {
 #[test]
 fn handles_equal() {
     Diff::new(entry!(0x006b_fb90, portal_edge_swap::handles_equal(Ptr, Ptr) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_fb90)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -15600,6 +16266,7 @@ fn pointer_array_add() {
         0x006c_61b0,
         ni_pointer_map::array_add(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_61b0)
     .inputs(&[Input::Of(&[0, 3, 0x4000_0001]), Input::Word])
@@ -15630,6 +16297,7 @@ fn pointer_array_add() {
 #[test]
 fn pointer_map_get() {
     Diff::new(entry!(0x006c_62d0, ni_pointer_map::map_get(Ptr, u32, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_62d0)
         .inputs(&[Input::Of(&[5, 9, 13, 17, 6, 8, 0])])
@@ -15682,6 +16350,7 @@ fn pointer_map_get() {
 #[test]
 fn pointer_map_drop() {
     Diff::new(entry!(0x006c_63b0, ni_pointer_map::map_drop(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_63b0)
         .inputs(&[Input::Of(&[0, 0x0106_c654]), Input::Word])
@@ -15700,6 +16369,7 @@ fn pointer_map_drop() {
             e.mem.set_u32(this + 8, case.word(1));
             vec![this]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -15707,6 +16377,7 @@ fn pointer_map_drop() {
 #[test]
 fn pointer_map_member_allocate_record() {
     Diff::new(entry!(0x006c_63e0, ni_pointer_map::member_allocate_record(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&pathing::PATHING)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -15839,7 +16510,9 @@ fn array_drop_with_base() {
         0x006c_f340,
         path_arrays::array_drop_with_base(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .array_dtor(0x006c_f340, |e| logged_stubs!(e, [0x005e_0540]))
+    .goes_by_address(&[0x005e_0540])
     .run()
     .assert_same();
 }
@@ -15850,6 +16523,7 @@ fn scrap_bool_array_drop() {
         0x006c_f610,
         path_arrays::scrap_bool_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .array_dtor(0x006c_f610, |_| {})
     .run()
     .assert_same();
@@ -15861,6 +16535,7 @@ fn virtual_node_segment_array_drop() {
         0x006c_f820,
         path_arrays::virtual_node_segment_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .array_dtor(0x006c_f820, |_| {})
     .run()
     .assert_same();
@@ -15872,6 +16547,7 @@ fn tri_handle_array_drop() {
         0x006c_faa0,
         path_arrays::tri_handle_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .array_dtor(0x006c_faa0, |_| {})
     .run()
     .assert_same();
@@ -15883,6 +16559,7 @@ fn pathing_node_array_drop() {
         0x006d_b330,
         path_arrays::pathing_node_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .array_dtor(0x006d_b330, |_| {})
     .run()
     .assert_same();
@@ -15894,6 +16571,7 @@ fn crossed_triangle_array_drop() {
         0x006d_b930,
         path_arrays::crossed_triangle_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .array_dtor(0x006d_b930, |_| {})
     .run()
     .assert_same();
@@ -15905,6 +16583,7 @@ fn scrap_float_array_drop() {
         0x006d_b740,
         path_arrays::scrap_float_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&engine_typed::scene::SCENE)
     .plain(0x006d_b740)
@@ -15925,6 +16604,7 @@ fn scrap_float_array_new() {
         0x006d_b680,
         path_arrays::scrap_float_array_new(Ptr<_>, u32, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b680)
     // The float array constructor `006dc2f0` (a pathing member, run for real) reaches the
@@ -15984,7 +16664,9 @@ fn append_12() {
         0x006c_f4c0,
         path_arrays::append_12(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .append(0x006c_f4c0, 3)
+    .goes_by_address(&[0x0097_8bc0])
     .run()
     .assert_same();
 }
@@ -15995,7 +16677,9 @@ fn append_8() {
         0x006d_b840,
         path_arrays::append_8(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .append(0x006d_b840, 2)
+    .goes_by_address(&[0x0084_5460])
     .run()
     .assert_same();
 }
@@ -16006,8 +16690,10 @@ fn append_triangle_ref() {
         0x006d_ba30,
         path_arrays::append_triangle_ref(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_ba30)
+    .goes_by_address(&[0x0084_5460])
     .inputs(&[Input::Of(&[0, 1, 3]), Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -16028,6 +16714,7 @@ fn byte_array_find() {
         0x006c_f700,
         path_arrays::byte_array_find(Ptr<_>, u32, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f700)
     .inputs(&[
@@ -16054,6 +16741,7 @@ fn byte_array_find() {
 #[test]
 fn bytes_equal() {
     Diff::new(entry!(0x006c_f760, path_arrays::bytes_equal(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_f760)
         .inputs(&[Input::Of(&[0, 1, 0x80]), Input::Of(&[0, 1, 0x80])])
@@ -16071,6 +16759,7 @@ fn bytes_equal() {
 #[test]
 fn path_point_assign() {
     Diff::new(entry!(0x006c_f900, path_arrays::path_point_assign(Ptr, Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_f900)
         .inputs(&[Input::Word])
@@ -16099,6 +16788,7 @@ fn copy_path_points() {
         0x006c_f8a0,
         path_arrays::copy_path_points(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .copy(0x006c_f8a0)
     .run()
     .assert_same();
@@ -16110,6 +16800,7 @@ fn copy_locations() {
         0x006c_f940,
         path_arrays::copy_locations(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .copy(0x006c_f940)
     .run()
     .assert_same();
@@ -16134,6 +16825,7 @@ fn held_object(e: &mut Engine, count: u32) -> u32 {
 #[test]
 fn holder_new() {
     Diff::new(entry!(0x006e_bf60, path_holders::holder_new(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&engine_typed::dispatch::DISPATCH)
         .plain(0x006e_bf60)
@@ -16151,6 +16843,7 @@ fn holder_new() {
 #[test]
 fn holder_copy() {
     Diff::new(entry!(0x006e_bf30, path_holders::holder_copy(Ptr, Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&engine_typed::dispatch::DISPATCH)
         .plain(0x006e_bf30)
@@ -16170,6 +16863,7 @@ fn holder_copy() {
 #[test]
 fn holder_drop() {
     Diff::new(entry!(0x006e_bf90, path_holders::holder_drop(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&engine_typed::dispatch::DISPATCH)
         .plain(0x006e_bf90)
@@ -16191,6 +16885,7 @@ fn pathing_message_queue_drop() {
         0x006e_c1c0,
         path_holders::pathing_message_queue_drop(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .queue_dtor(0x006e_c1c0)
     .run()
     .assert_same();
@@ -16202,6 +16897,7 @@ fn pathing_message_queue_base_drop() {
         0x006e_c1e0,
         path_holders::pathing_message_queue_base_drop(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .queue_dtor(0x006e_c1e0)
     .run()
     .assert_same();
@@ -16213,6 +16909,7 @@ fn pathing_message_queue_scalar_delete() {
         0x006e_c200,
         path_holders::pathing_message_queue_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .queue_delete(0x006e_c200)
     .run()
     .assert_same();
@@ -16221,6 +16918,7 @@ fn pathing_message_queue_scalar_delete() {
 #[test]
 fn av_object_queue_drop() {
     Diff::new(entry!(0x006e_c410, path_holders::av_object_queue_drop(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .queue_dtor(0x006e_c410)
         .run()
         .assert_same();
@@ -16232,6 +16930,7 @@ fn av_object_queue_base_drop() {
         0x006e_c430,
         path_holders::av_object_queue_base_drop(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .queue_dtor(0x006e_c430)
     .run()
     .assert_same();
@@ -16243,6 +16942,7 @@ fn av_object_queue_scalar_delete() {
         0x006e_c450,
         path_holders::av_object_queue_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .queue_delete(0x006e_c450)
     .run()
     .assert_same();
@@ -16254,6 +16954,7 @@ fn av_object_queue_base_scalar_delete() {
         0x006e_c480,
         path_holders::av_object_queue_base_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .queue_delete(0x006e_c480)
     .run()
     .assert_same();
@@ -16327,7 +17028,7 @@ fn bounds_stubs(e: &mut Engine) {
             0x0049_f990,
             0x0084_54f0,
             0x005e_fc90,
-            0x0072_ba80,
+            EMPTY_ARRAY_CALLBACK,
             0x0049_f8f0,
             0x0069_cfe0,
             0x0040_1030,
@@ -16475,6 +17176,7 @@ impl Reached for Diff {
 #[test]
 fn door_entry_new() {
     Diff::new(entry!(0x0069_b920, navmesh_arrays::door_entry_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .setup(|e, _| {
             bounds_stubs(e);
@@ -16496,6 +17198,7 @@ fn byte_array_init() {
         0x0069_b940,
         navmesh_arrays::byte_array_init(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 4]), Input::Of(&[0, 2, 5])])
     .setup(array_init_args)
@@ -16509,6 +17212,7 @@ fn entry_array_init() {
         0x0069_ba70,
         navmesh_arrays::entry_array_init(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 4]), Input::Of(&[0, 2, 5])])
     .setup(array_init_args)
@@ -16522,6 +17226,7 @@ fn construct_entries() {
         0x0069_b9d0,
         navmesh_arrays::construct_entries(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 4])])
     .setup(|e, case| {
@@ -16559,6 +17264,7 @@ fn navmesh_array_find() {
         0x0069_bb90,
         navmesh_arrays::find(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .reached()
     .inputs(&[Input::Of(&[0, 3]), Input::Of(&[0, 1, 2, 3, 4])])
@@ -16573,6 +17279,7 @@ fn navmesh_array_find() {
 #[test]
 fn navmesh_array_remove() {
     Diff::new(entry!(0x0069_bb00, navmesh_arrays::remove(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .inputs(&[Input::Of(&[0, 3]), Input::Of(&[0, 2, 3, 4])])
@@ -16587,6 +17294,7 @@ fn navmesh_array_remove() {
 #[test]
 fn navmesh_array_remove_at() {
     Diff::new(entry!(0x0069_bc50, navmesh_arrays::remove_at(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[3, 16])])
@@ -16601,6 +17309,7 @@ fn navmesh_array_remove_at() {
 #[test]
 fn navmesh_array_clear() {
     Diff::new(entry!(0x0069_bca0, navmesh_arrays::clear(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .inputs(&[Input::Of(&[0, 3])])
@@ -16615,8 +17324,10 @@ fn navmesh_array_clear() {
 #[test]
 fn bounds_new() {
     Diff::new(entry!(0x0069_bcf0, navmesh_bounds::new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
+        .goes_by_address(&[0x0049_f990])
         .setup(|e, _| {
             bounds_stubs(e);
             vec![e.mem.alloc(0x38)]
@@ -16628,6 +17339,7 @@ fn bounds_new() {
 #[test]
 fn bounds_destroy() {
     Diff::new(entry!(0x0069_bda0, navmesh_bounds::destroy(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .setup(|e, _| {
@@ -16641,6 +17353,7 @@ fn bounds_destroy() {
 #[test]
 fn bounds_reset() {
     Diff::new(entry!(0x0069_be00, navmesh_bounds::reset(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .inputs(&[Input::Flag])
@@ -16659,6 +17372,7 @@ fn bounds_contains() {
             0x0069_bea0,
             navmesh_bounds::contains(Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .by(base)
@@ -16682,6 +17396,7 @@ fn bounds_contains_fixed() {
             0x0069_bea0,
             navmesh_bounds::contains(Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .by(base)
@@ -16703,6 +17418,7 @@ fn bounds_offset() {
             0x0069_c070,
             navmesh_bounds::offset(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .by(base)
@@ -16727,6 +17443,7 @@ fn bounds_offset_fixed() {
             0x0069_c070,
             navmesh_bounds::offset(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .by(base)
@@ -16759,6 +17476,7 @@ fn bounds_contains_at_the_margins() {
             0x0069_bea0,
             navmesh_bounds::contains(Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .by(base)
@@ -16782,6 +17500,7 @@ fn bounds_offset_over_its_position() {
             0x0069_c070,
             navmesh_bounds::offset(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .by(base)
@@ -16805,6 +17524,7 @@ fn bounds_save_size() {
         0x0069_c460,
         navmesh_bounds::save_size(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Flag])
     .setup(|e, case| {
@@ -16818,6 +17538,7 @@ fn bounds_save_size() {
 #[test]
 fn bounds_save() {
     Diff::new(entry!(0x0069_c4c0, navmesh_bounds::save(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .inputs(&[Input::Flag, Input::Flag])
@@ -16864,8 +17585,10 @@ fn bounds_load() {
         0x0069_c8f0,
         navmesh_bounds::load(Ptr<_>, u32, Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .reached()
+    .goes_by_address(&[0x0040_1680])
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
         bounds_stubs(e);
@@ -16883,6 +17606,8 @@ fn bounds_load() {
 #[test]
 fn bounds_copy() {
     Diff::new(entry!(0x0069_cc80, navmesh_bounds::copy(Ptr<_>, Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .goes_by_address(AI_ARRAY_COPY)
         .common()
         .reached()
         .inputs(&[Input::Flag])
@@ -16902,6 +17627,7 @@ fn bounds_triangle_at() {
         0x0069_ccf0,
         navmesh_bounds::triangle_at(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 5, 0x8000_0000])])
     .setup(|e, case| {
@@ -16918,6 +17644,7 @@ fn bounds_triangle_array_new() {
         0x0069_cd10,
         navmesh_bounds::triangle_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .setup(|e, _| {
         bounds_stubs(e);
@@ -16933,6 +17660,7 @@ fn bounds_triangle_array_drop() {
         0x0069_cd40,
         navmesh_bounds::triangle_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .reached()
     .inputs(&[Input::Flag])
@@ -16978,6 +17706,7 @@ fn bounds_triangle_array_set_size() {
         0x0069_cd60,
         navmesh_bounds::triangle_array_set_size(Ptr<_>, u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .reached()
     .inputs(&SET_SIZE_INPUTS)
@@ -16992,6 +17721,7 @@ fn bounds_vertex_array_set_size() {
         0x0069_cea0,
         navmesh_bounds::vertex_array_set_size(Ptr<_>, u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .reached()
     // The reallocation `006dc590` moves the old elements with the C runtime's `memmove`.
@@ -17008,6 +17738,7 @@ fn bounds_triangle_array_copy() {
         0x0069_d050,
         navmesh_bounds::triangle_array_copy(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .reached()
     .inputs(&[Input::Of(&[0, 1, 2])])
@@ -17027,6 +17758,7 @@ fn bounds_triangle_array_copy() {
 #[test]
 fn obstacle_edge_has_room() {
     Diff::new(entry!(0x006b_e0c0, obstacle_geometry::edge_has_room(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[
             Input::Of(&[0, 0xffff]),
@@ -17050,6 +17782,7 @@ fn obstacle_set_three() {
         0x006b_e630,
         obstacle_geometry::set_three(Ptr, u16, u16, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Word, Input::Of(&[0, 0x1_8001]), Input::Of(&[7])])
     .setup(|e, case| vec![e.mem.alloc(8), case.word(0), case.word(1), case.word(2)])
@@ -17060,6 +17793,7 @@ fn obstacle_set_three() {
 #[test]
 fn obstacle_hand_range() {
     Diff::new(entry!(0x006b_ebd0, obstacle_geometry::hand_range(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The range goes to the grid's removal `006967f0` (a pathing member), which shifts words
         // with `0042f5a0` (`min_word`), an extra-data member, and whose translation reaches the
@@ -17078,6 +17812,7 @@ fn obstacle_hand_range() {
             e.mem.set_u32(this + 8, record);
             vec![this]
         })
+        .goes_by_address(&[0x0064_7ba0])
         .run()
         .assert_same();
 }
@@ -17250,6 +17985,7 @@ fn obstacle_centroid_on_mesh_fixed() {
             0x006b_ede0,
             obstacle_geometry::centroid_on_mesh(Ptr, Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .by(base)
@@ -17273,6 +18009,7 @@ fn obstacle_triangle_is_clear_fixed() {
             0x006b_ec40,
             obstacle_geometry::triangle_is_clear(Ptr, Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .by(base)
@@ -17297,6 +18034,7 @@ fn obstacle_triangle_is_clear() {
             0x006b_ec40,
             obstacle_geometry::triangle_is_clear(Ptr, Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .by(base)
@@ -17321,6 +18059,7 @@ fn obstacle_centroid_on_mesh() {
             0x006b_ede0,
             obstacle_geometry::centroid_on_mesh(Ptr, Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .by(base)
@@ -17377,6 +18116,7 @@ fn edge_case_args(e: &mut Engine, case: &Case) -> Vec<u32> {
 #[test]
 fn obstacle_edge_is_clear() {
     Diff::new(entry!(0x006b_eea0, obstacle_geometry::edge_is_clear(Ptr, Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .plain(0x006b_eea0)
@@ -17398,6 +18138,7 @@ fn obstacle_edge_is_clear() {
 fn obstacle_edge_is_clear_swept() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006b_eea0, obstacle_geometry::edge_is_clear(Ptr, Ptr, Ptr) -> bool))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .reached()
             .by(base)
@@ -17423,6 +18164,7 @@ fn obstacle_edge_is_clear_swept() {
 #[test]
 fn obstacle_record_index() {
     Diff::new(entry!(0x006b_f170, obstacle_geometry::record_index(Ptr, u16) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::Of(&[0, 3, 4, 9, 0x1_0002])])
         .setup(|e, case| {
@@ -17436,6 +18178,7 @@ fn obstacle_record_index() {
 #[test]
 fn obstacle_record_is_settled() {
     Diff::new(entry!(0x006b_f1d0, obstacle_geometry::record_is_settled(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .reached()
         .plain(0x006b_f1d0)
@@ -17452,6 +18195,7 @@ fn obstacle_record_is_settled() {
 #[test]
 fn obstacle_on_listed_triangle() {
     Diff::new(entry!(0x006b_f220, obstacle_geometry::on_listed_triangle(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
@@ -17531,6 +18275,10 @@ use engine_typed::pathing::layout::SimpleArray;
 
 /// The game update and scene families' functions these tests reach through `typed_call!`: their own
 /// tests run them, so here they go by address.
+/// The AI family's array copy `0069cfe0`, which the copies here reach and typed_ai's
+/// `combat_roster::group_copy_search_doors` runs.
+const AI_ARRAY_COPY: &[u32] = &[0x0069_cfe0];
+
 const NATIVES_BY_ADDRESS: &[u32] = &[
     0x0045_38a0,
     0x0045_38c0,
@@ -17541,7 +18289,38 @@ const NATIVES_BY_ADDRESS: &[u32] = &[
     0x0049_f1c0,
     0x0049_f1f0,
     0x004b_0460,
+    0x009a_7c40,
 ];
+
+/// The open queue's pop of its best entry (`00996ce0`), native in the AI family, which the info
+/// searches reach by `typed_call!`.
+const OPEN_QUEUE_POP: &[u32] = &[0x0099_6ce0];
+
+/// The lock-free family's helpers this file's typed code reaches with `typed_call!`; their own
+/// differential tests are in `typed_lockfree.rs`.
+const LOCKFREE_HELPERS: &[u32] = &[
+    0x0044_ccd0,
+    0x0044_cd00,
+    0x0044_d580,
+    0x0044_d600,
+    0x0044_e010,
+    0x0044_e360,
+];
+
+/// The comparison with only the leaves' family named and the lock-free helpers by address.
+trait LeavesOnly {
+    fn leaves_only(self) -> Diff;
+}
+
+impl LeavesOnly for Diff {
+    fn leaves_only(self) -> Diff {
+        self.goes_by_address(LOCKFREE_HELPERS)
+            .goes_by_address(OTHER_FAMILIES)
+            .family(&leaf::LEAVES)
+            .goes_by_address(&[0x00ec_6054])
+            .max_calls(MAX_CALLS)
+    }
+}
 
 /// The scalar deleting destructor runs the array's destructor body, then frees only with bit 0.
 #[test]
@@ -17550,6 +18329,7 @@ fn bounds_triangle_array_delete() {
         0x0069_d0c0,
         search::bounds_triangle_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_d0c0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3, 0xffff_ffff])])
@@ -17571,6 +18351,7 @@ fn location_array_delete() {
         0x006a_bfe0,
         search::location_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_bfe0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3, 0xffff_ffff])])
@@ -17586,6 +18367,7 @@ fn location_array_delete() {
 #[test]
 fn tasklet_data_new() {
     Diff::new(entry!(0x006c_78d0, search::tasklet_data_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_78d0)
         .inputs(&[Input::Word])
@@ -17602,6 +18384,7 @@ fn tasklet_data_new() {
 #[test]
 fn win32_tasklet_data_new() {
     Diff::new(entry!(0x006c_7850, search::win32_tasklet_data_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_7850)
         .inputs(&[Input::Word])
@@ -17622,6 +18405,7 @@ fn win32_tasklet_data_new() {
 #[test]
 fn thread_heap_alloc() {
     Diff::new(entry!(0x006e_7620, search::thread_heap_alloc(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_7620)
         .inputs(&[
@@ -17641,6 +18425,7 @@ fn thread_heap_alloc() {
 #[test]
 fn cache_new() {
     Diff::new(entry!(0x006e_7650, search::cache_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&engine_typed::dispatch::DISPATCH)
         .plain(0x006e_7650)
@@ -17662,6 +18447,7 @@ fn cache_new() {
 #[test]
 fn queue_pair_new() {
     Diff::new(entry!(0x006b_c8b0, pov::queue_pair_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_c8b0)
         .inputs(&[Input::Word])
@@ -17677,6 +18463,7 @@ fn queue_pair_new() {
 #[test]
 fn fwd_68d0() {
     Diff::new(entry!(0x006a_68b0, search::fwd_68d0(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0045_cec0])
         .plain(0x006a_68b0)
@@ -17693,6 +18480,7 @@ fn fwd_68d0() {
 #[test]
 fn member_8_ctor() {
     Diff::new(entry!(0x006a_68d0, search::member_8_ctor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0045_cec0])
         .plain(0x006a_68d0)
@@ -17712,6 +18500,7 @@ fn construct_zeroed_fours() {
         0x006a_68f0,
         search::construct_zeroed_fours(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0041_4430])
     .plain(0x006a_68f0)
@@ -17731,6 +18520,7 @@ fn placement_new_ones() {
         0x006e_1280,
         search::placement_new_ones(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_1280)
     .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -17746,6 +18536,7 @@ fn placement_new_ones() {
 #[test]
 fn array_grow() {
     Diff::new(entry!(0x006e_12c0, search::array_grow(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006e_12c0)
@@ -17774,6 +18565,7 @@ fn los_map_new() {
         0x006e_1370,
         search::los_map_new(Ptr, u32, u32, u32, f32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_1370)
     .inputs(&[
@@ -17796,6 +18588,7 @@ fn los_map_new() {
         vec![this, case.word(1), case.word(2), case.word(3), case.word(4)]
     })
     .goes_by_address(&[0x0049_68b0, 0x0042_f800])
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -17803,6 +18596,7 @@ fn los_map_new() {
 #[test]
 fn delete_fwd_3a50() {
     Diff::new(entry!(0x006e_3f10, search::delete_fwd_3a50(Ptr, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_3f10)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -17819,6 +18613,7 @@ fn delete_fwd_3a50() {
 #[test]
 fn delete_fwd_3880() {
     Diff::new(entry!(0x006e_3f20, search::delete_fwd_3880(Ptr, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_3f20)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -17847,6 +18642,7 @@ fn move_elements_24() {
         0x006e_3e70,
         search::move_elements_24(Ptr, u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
     .plain(0x006e_3e70)
@@ -17876,6 +18672,7 @@ fn move_elements_24() {
 #[test]
 fn array_push() {
     Diff::new(entry!(0x006f_31f0, search::array_push(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_31f0)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 4])])
@@ -17891,6 +18688,7 @@ fn array_push() {
             let a = array(e, u32::from(capacity > 0) * 0x2000, 2, capacity);
             vec![a]
         })
+        .goes_by_address(&[0x009f_6540])
         .run()
         .assert_same();
 }
@@ -17901,6 +18699,7 @@ fn construct_elements_10() {
         0x006f_3280,
         search::construct_elements_10(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_3280)
     .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -17920,6 +18719,7 @@ fn array_init_sized() {
         0x006f_3320,
         search::array_init_sized(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_3320)
     .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
@@ -17939,6 +18739,7 @@ fn construct_elements_24() {
         0x006e_3c90,
         search::construct_elements_24(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_3c90)
     .inputs(&[
@@ -17965,6 +18766,7 @@ fn array_grow_3d30() {
         0x006e_3d30,
         search::array_grow_3d30(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
     .plain(0x006e_3d30)
@@ -17990,6 +18792,7 @@ fn construct_small_elements() {
         0x006927d0,
         search::construct_small_elements(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006927d0)
     .inputs(&[
@@ -18012,12 +18815,13 @@ fn construct_small_elements() {
 #[test]
 fn element_28_delete() {
     Diff::new(entry!(0x006a_c0b0, search::element_28_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_c0b0)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(RESET_VTABLE, |_, _| Ret::default());
             e.register(0x0040_1030, |_, _| Ret::default());
             vec![e.mem.alloc(0x28), case.word(1)]
         })
@@ -18031,12 +18835,13 @@ fn destruct_elements_28() {
         0x006a_c070,
         search::destruct_elements_28(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_c070)
     .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x004f_f7e0, |_, _| Ret::default());
+        e.register(RESET_VTABLE, |_, _| Ret::default());
         e.register(0x0040_1030, |_, _| Ret::default());
         vec![case.word(0), case.word(1), case.word(2)]
     })
@@ -18048,12 +18853,13 @@ fn destruct_elements_28() {
 #[test]
 fn array_clear_sized() {
     Diff::new(entry!(0x006a_c010, search::array_clear_sized(Ptr<_>, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_c010)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 0x2000])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(RESET_VTABLE, |_, _| Ret::default());
             e.register(0x0040_1030, |_, _| Ret::default());
             let a = array(e, case.word(1), 2, 4);
             vec![a, case.word(0)]
@@ -18065,13 +18871,14 @@ fn array_clear_sized() {
 #[test]
 fn sl_point_search_new() {
     Diff::new(entry!(0x006a_c0e0, search::sl_point_search_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&engine_typed::crt::CRT)
         .plain(0x006a_c0e0)
+        .goes_by_address(&[0x0050_1cd0])
         .inputs(&[Input::Word])
         .setup(|e, _| {
             stand_ins_maps(e);
-            e.register(0x0045_af00, |e, a| ret(e.mem.u32(a[0] + 0x10)));
             e.register(0x00aa_5410, |e, a| {
                 log(e, 0x5410, a[1]);
                 ret(a[0])
@@ -18097,6 +18904,7 @@ fn sl_point_search_new() {
 #[test]
 fn move_8bd0() {
     Diff::new(entry!(0x006c_8bd0, arrays::move_8bd0(Ptr, u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006c_8bd0)
@@ -18125,6 +18933,7 @@ fn move_8bd0() {
 #[test]
 fn element_ctor_8b30() {
     Diff::new(entry!(0x006c_8b30, arrays::element_ctor_8b30(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&EXTRA_DATA)
         // The native `0042fb00` writes the null directly where its translation calls `0042fd70`.
@@ -18144,6 +18953,7 @@ fn element_ctor_8b30() {
 #[test]
 fn construct_8a90() {
     Diff::new(entry!(0x006c_8a90, arrays::construct_8a90(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&EXTRA_DATA)
         // The native `0042fb00` writes the null directly where its translation calls `0042fd70`.
@@ -18172,6 +18982,7 @@ fn construct_8a90() {
 #[test]
 fn destruct_8b90() {
     Diff::new(entry!(0x006c_8b90, arrays::destruct_8b90(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_8b90)
         .inputs(&[
@@ -18195,6 +19006,7 @@ fn destruct_8b90() {
 #[test]
 fn array_a_new() {
     Diff::new(entry!(0x006d_03a0, arrays::array_a_new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_03a0)
         .inputs(&[Input::Word])
@@ -18210,6 +19022,7 @@ fn array_a_new() {
 #[test]
 fn array_b_new() {
     Diff::new(entry!(0x006d_0420, arrays::array_b_new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_0420)
         .inputs(&[Input::Word])
@@ -18228,6 +19041,7 @@ fn array_b_new() {
 #[test]
 fn next_slot_0450() {
     Diff::new(entry!(0x006d_0450, arrays::next_slot_0450(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006d_0450)
@@ -18255,12 +19069,13 @@ fn next_slot_0450() {
 #[test]
 fn element_delete_0510() {
     Diff::new(entry!(0x006d_0510, arrays::element_delete_0510(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_0510)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(RESET_VTABLE, |_, _| Ret::default());
             e.register(0x0040_1030, |_, _| Ret::default());
             vec![e.mem.alloc(0x18), case.word(1)]
         })
@@ -18275,6 +19090,7 @@ fn array_dtor_04e0() {
         0x006d_04e0,
         arrays::array_dtor_04e0(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_04e0)
     .inputs(&[Input::Word])
@@ -18290,6 +19106,7 @@ fn array_dtor_04e0() {
 #[test]
 fn move_0540() {
     Diff::new(entry!(0x006d_0540, arrays::move_0540(Ptr, u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006d_0540)
@@ -18318,6 +19135,7 @@ fn move_0540() {
 #[test]
 fn construct_05e0() {
     Diff::new(entry!(0x006d_05e0, arrays::construct_05e0(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_05e0)
         .inputs(&[
@@ -18338,6 +19156,7 @@ fn construct_05e0() {
 #[test]
 fn grow_0680() {
     Diff::new(entry!(0x006d_0680, arrays::grow_0680(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006d_0680)
@@ -18364,6 +19183,7 @@ fn grow_0680() {
 #[test]
 fn move_0730() {
     Diff::new(entry!(0x006d_0730, arrays::move_0730(Ptr, u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006d_0730)
@@ -18392,6 +19212,7 @@ fn move_0730() {
 #[test]
 fn move_07d0() {
     Diff::new(entry!(0x006d_07d0, arrays::move_07d0(Ptr, u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006d_07d0)
@@ -18420,6 +19241,7 @@ fn move_07d0() {
 #[test]
 fn construct_2320() {
     Diff::new(entry!(0x0069_2320, arrays::construct_2320(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_2320)
         .inputs(&[
@@ -18443,6 +19265,7 @@ fn construct_2320() {
 #[test]
 fn element_ctor_23c0() {
     Diff::new(entry!(0x0069_23c0, arrays::element_ctor_23c0(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_23c0)
         .inputs(&[Input::Word])
@@ -18459,6 +19282,7 @@ fn element_ctor_23c0() {
 #[test]
 fn init_23f0() {
     Diff::new(entry!(0x0069_23f0, arrays::init_23f0(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_23f0)
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
@@ -18475,6 +19299,7 @@ fn init_23f0() {
 #[test]
 fn move_2480() {
     Diff::new(entry!(0x0069_2480, arrays::move_2480(Ptr, u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x0069_2480)
@@ -18504,6 +19329,7 @@ fn move_2480() {
 #[test]
 fn init_2520() {
     Diff::new(entry!(0x0069_2520, arrays::init_2520(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_2520)
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
@@ -18521,6 +19347,7 @@ fn init_2520() {
 #[test]
 fn push_25b0() {
     Diff::new(entry!(0x0069_25b0, arrays::push_25b0(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_25b0)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 4])])
@@ -18543,6 +19370,7 @@ fn push_25b0() {
 #[test]
 fn element_ctor_2710() {
     Diff::new(entry!(0x0069_2710, arrays::element_ctor_2710(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_2710)
         .inputs(&[Input::Word])
@@ -18558,6 +19386,7 @@ fn element_ctor_2710() {
 #[test]
 fn construct_2640() {
     Diff::new(entry!(0x0069_2640, arrays::construct_2640(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_2640)
         .inputs(&[
@@ -18581,6 +19410,7 @@ fn construct_2640() {
 #[test]
 fn element_ctor_26e0() {
     Diff::new(entry!(0x0069_26e0, arrays::element_ctor_26e0(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_26e0)
         .inputs(&[Input::Word])
@@ -18605,6 +19435,7 @@ fn load_bytes(e: &mut Engine, a: &[u32]) -> Ret {
 #[test]
 fn clear_54() {
     Diff::new(entry!(0x006d_bde0, arrays::clear_54(Ptr<_>, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_bde0)
         .inputs(&[Input::Of(&[0, 0x2000]), Input::Of(&[0, 1])])
@@ -18623,6 +19454,7 @@ fn clear_54() {
 #[test]
 fn construct_bde0() {
     Diff::new(entry!(0x006d_be40, arrays::construct_bde0(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_be40)
         .inputs(&[
@@ -18643,6 +19475,7 @@ fn construct_bde0() {
 #[test]
 fn destruct_bde0() {
     Diff::new(entry!(0x006d_bee0, arrays::destruct_bde0(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_bee0)
         .inputs(&[
@@ -18664,6 +19497,7 @@ fn destruct_bde0() {
 #[test]
 fn move_bf20() {
     Diff::new(entry!(0x006d_bf20, arrays::move_bf20(Ptr, u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006d_bf20)
@@ -18692,6 +19526,7 @@ fn move_bf20() {
 #[test]
 fn grow_bfc0() {
     Diff::new(entry!(0x006d_bfc0, arrays::grow_bfc0(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006d_bfc0)
@@ -18718,6 +19553,7 @@ fn grow_bfc0() {
 #[test]
 fn ref_is_set() {
     Diff::new(entry!(0x0069_e090, pov::ref_is_set(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_e090)
         .inputs(&[
@@ -18739,6 +19575,7 @@ fn ref_is_set() {
 #[test]
 fn pov_search_new() {
     Diff::new(entry!(0x0069_e110, pov::pov_search_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_e110)
         .goes_by_address(&[0x0040_3d30])
@@ -18755,12 +19592,13 @@ fn pov_search_new() {
 #[test]
 fn destruct_22d0() {
     Diff::new(entry!(0x006e_22d0, requests::destruct_22d0(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_22d0)
         .inputs(&[Input::Word])
         .setup(|e, _| {
             stand_ins(e);
-            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(RESET_VTABLE, |_, _| Ret::default());
             vec![e.mem.alloc(0x3c)]
         })
         .run()
@@ -18771,6 +19609,7 @@ fn destruct_22d0() {
 #[test]
 fn construct_2280() {
     Diff::new(entry!(0x006e_2280, requests::construct_2280(Ptr, u32, Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2280)
         .inputs(&[Input::Word, Input::Word, Input::Word])
@@ -18794,6 +19633,7 @@ fn construct_2280() {
 #[test]
 fn activate_22f0() {
     Diff::new(entry!(0x006e_22f0, requests::activate_22f0(Ptr, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_22f0)
         .inputs(&[Input::Of(&[0x14]), Input::Of(&[2, 3, 7])])
@@ -18813,6 +19653,7 @@ fn activate_22f0() {
 #[test]
 fn flags_2330() {
     Diff::new(entry!(0x006e_2330, requests::flags_2330(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2330)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 7])])
@@ -18830,9 +19671,11 @@ fn flags_2330() {
 #[test]
 fn save_2350() {
     Diff::new(entry!(0x006e_2350, requests::save_2350(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0086_5df0])
         .plain(0x006e_2350)
+        .goes_by_address(&[0x0086_5e50])
         .inputs(&[Input::Word])
         .setup(|e, _| {
             stand_ins(e);
@@ -18855,6 +19698,7 @@ fn save_2350() {
 #[test]
 fn default_new_2210() {
     Diff::new(entry!(0x006e_2210, requests::default_new_2210(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2210)
         .inputs(&[Input::Word])
@@ -18870,9 +19714,11 @@ fn default_new_2210() {
 #[test]
 fn load_23b0() {
     Diff::new(entry!(0x006e_23b0, requests::load_23b0(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0048_39c0])
         .plain(0x006e_23b0)
+        .goes_by_address(&[0x0086_48a0, 0x0086_4980])
         .inputs(&[Input::Word])
         .setup(|e, _| {
             stand_ins(e);
@@ -18900,8 +19746,10 @@ fn close_point_new() {
             0x006e_3f30,
             requests::close_point_new(Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_3f30)
+        .goes_by_address(&[0x0054_0720])
         .inputs(&[Input::Word])
         .setup(move |e, _| {
             req_stand_ins(e);
@@ -18922,6 +19770,7 @@ fn close_point_delete() {
         0x006e_3f70,
         requests::close_point_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_3f70)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -18945,8 +19794,11 @@ fn close_point_copy_new() {
         0x006e_3fb0,
         requests::close_point_copy_new(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_3fb0)
+    .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
+    .goes_by_address(&[0x0054_0720])
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, _| {
         stand_ins(e);
@@ -18964,8 +19816,10 @@ fn close_point_copy_to() {
             0x006e_4030,
             requests::close_point_copy_to(Ptr<_>, Ptr<_>)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_4030)
+        .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
         .inputs(&[Input::Word, Input::Word])
         .setup(move |e, _| {
             stand_ins(e);
@@ -18984,6 +19838,7 @@ fn close_point_copy_to() {
 #[test]
 fn flee_delete() {
     Diff::new(entry!(0x006e_53c0, requests::flee_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_53c0)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -19005,8 +19860,10 @@ fn flee_delete() {
 fn flee_new() {
     for bits in [0x4300_0000u32, 0x7f80_0001] {
         Diff::new(entry!(0x006e_5390, requests::flee_new(Ptr<_>) -> Ptr<_>))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .plain(0x006e_5390)
+            .goes_by_address(&[0x0054_0720])
             .inputs(&[Input::Word])
             .setup(move |e, _| {
                 req_stand_ins(e);
@@ -19025,8 +19882,11 @@ fn flee_copy_new() {
         0x006e_5400,
         requests::flee_copy_new(Ptr<_>, Ptr) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_5400)
+    .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
+    .goes_by_address(&[0x0054_0720])
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, _| {
         stand_ins(e);
@@ -19055,8 +19915,6 @@ fn derived_request_io(e: &mut Engine, size: u32, version: u32) -> (u32, u32) {
     e.register(0x0086_4a60, |_, _| ret(0)); // no serialized avoid nodes
     e.register(0x0086_5e50, |_, _| Ret::default());
     e.register(0x0086_4980, |e, a| load_bytes(e, &[a[0] + 4, a[1], a[2]]));
-    e.register(0x006d_c890, |_, _| Ret::default());
-    e.register(0x006d_c910, |_, _| Ret::default());
     (this, buffer)
 }
 
@@ -19065,8 +19923,10 @@ fn derived_request_io(e: &mut Engine, size: u32, version: u32) -> (u32, u32) {
 fn flee_copy_to() {
     for bits in [0x4300_0000u32, 0x7f80_0001] {
         Diff::new(entry!(0x006e_5470, requests::flee_copy_to(Ptr<_>, Ptr)))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .plain(0x006e_5470)
+            .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
             .inputs(&[Input::Word, Input::Word])
             .setup(move |e, _| {
                 stand_ins(e);
@@ -19083,8 +19943,10 @@ fn flee_copy_to() {
 #[test]
 fn flee_save() {
     Diff::new(entry!(0x006e_54b0, requests::flee_save(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_54b0)
+        .goes_by_address(&[0x0086_5e50, 0x0086_5f60])
         .inputs(&[Input::Word, Input::Of(&[0, 0x20])])
         .setup(|e, case| {
             let (this, buffer) = derived_request_io(e, 0xb4, case.word(1));
@@ -19099,8 +19961,10 @@ fn flee_save() {
 #[test]
 fn flee_load() {
     Diff::new(entry!(0x006e_54e0, requests::flee_load(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_54e0)
+        .goes_by_address(&[0x0086_4980, 0x0086_4a60])
         .inputs(&[Input::Word, Input::Of(&[0, 0x20])])
         .setup(|e, case| {
             let (this, buffer) = derived_request_io(e, 0xb4, case.word(1));
@@ -19120,12 +19984,13 @@ fn alloc_28(e: &mut Engine, _: &[u32]) -> Ret {
 #[test]
 fn hide_delete() {
     Diff::new(entry!(0x006e_55a0, requests::hide_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_55a0)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(RESET_VTABLE, |_, _| Ret::default());
             e.register(0x00aa_1460, |_, _| Ret::default());
             vec![e.mem.alloc(0xdc), case.word(1)]
         })
@@ -19139,8 +20004,10 @@ fn hide_delete() {
 fn hide_new() {
     for bits in [0x4300_0000u32, 0x7f80_0001] {
         Diff::new(entry!(0x006e_5510, requests::hide_new(Ptr<_>) -> Ptr<_>))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .plain(0x006e_5510)
+            .goes_by_address(&[0x0054_0720])
             .inputs(&[Input::Word])
             .setup(move |e, _| {
                 req_stand_ins(e);
@@ -19156,12 +20023,13 @@ fn hide_new() {
 #[test]
 fn hide_dtor() {
     Diff::new(entry!(0x006e_55e0, requests::hide_dtor(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_55e0)
         .inputs(&[Input::Word])
         .setup(|e, _| {
             stand_ins(e);
-            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(RESET_VTABLE, |_, _| Ret::default());
             vec![e.mem.alloc(0xdc)]
         })
         .run()
@@ -19176,8 +20044,12 @@ fn hide_copy_new() {
         0x006e_5640,
         requests::hide_copy_new(Ptr<_>, Ptr) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .goes_by_address(&[0x0088_5bd0])
     .common()
     .plain(0x006e_5640)
+    .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
+    .goes_by_address(&[0x0054_0720])
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, _| {
         stand_ins(e);
@@ -19194,8 +20066,10 @@ fn hide_copy_new() {
 fn hide_copy_to() {
     for bits in [0x4300_0000u32, 0x7f80_0001] {
         Diff::new(entry!(0x006e_56f0, requests::hide_copy_to(Ptr<_>, Ptr)))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .plain(0x006e_56f0)
+            .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
             .inputs(&[Input::Word, Input::Word])
             .setup(move |e, _| {
                 stand_ins(e);
@@ -19212,8 +20086,10 @@ fn hide_copy_to() {
 #[test]
 fn hide_save() {
     Diff::new(entry!(0x006e_5740, requests::hide_save(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_5740)
+        .goes_by_address(&[0x0086_5e50, 0x0086_5f60])
         .inputs(&[Input::Word, Input::Of(&[0, 0x20])])
         .setup(|e, case| {
             let (this, buffer) = derived_request_io(e, 0xdc, case.word(1));
@@ -19230,8 +20106,10 @@ fn hide_save() {
 #[test]
 fn hide_load() {
     Diff::new(entry!(0x006e_5790, requests::hide_load(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_5790)
+        .goes_by_address(&[0x0086_4980, 0x0086_4a60])
         .inputs(&[Input::Word, Input::Of(&[0, 0x20])])
         .setup(|e, case| {
             let (this, buffer) = derived_request_io(e, 0xdc, case.word(1));
@@ -19248,6 +20126,7 @@ fn hide_load() {
 #[test]
 fn opt_delete() {
     Diff::new(entry!(0x006e_5d70, requests::opt_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_5d70)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -19268,6 +20147,7 @@ fn opt_delete() {
 #[test]
 fn opt_set_max() {
     Diff::new(entry!(0x006e_5ee0, requests::opt_set_max(Ptr, f32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_5ee0)
         .inputs(&[Input::Word, Input::Of(&[0x3f80_0000, 0x7f80_0001, 0])])
@@ -19284,8 +20164,10 @@ fn opt_set_max() {
 fn opt_new() {
     for bits in [0x4300_0000u32, 0x7f80_0001] {
         Diff::new(entry!(0x006e_5d10, requests::opt_new(Ptr<_>) -> Ptr<_>))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .plain(0x006e_5d10)
+            .goes_by_address(&[0x0054_0720])
             .inputs(&[Input::Word])
             .setup(move |e, _| {
                 req_stand_ins(e);
@@ -19306,16 +20188,24 @@ fn opt_copy_new() {
         0x006e_5db0,
         requests::opt_copy_new(Ptr<_>, Ptr) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
+    .goes_by_address(&[0x0048_ee50, 0x0099_e040])
     .plain(0x006e_5db0)
+    .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
+    .goes_by_address(&[0x009b_0bd0])
+    .goes_by_address(&[0x0054_0720])
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, _| {
         stand_ins(e);
         // `006d2c20`/`006d2c40` (the min/max distance getters) are pathing members now: they run
-        // for real, reading the other's +0xb0/+0xb4.
-        e.register(0x0048_ee50, |_, _| ret_f(3.5));
-        e.register(0x0099_e040, |_, _| ret_f(4.5));
-        vec![e.mem.alloc(0xc0), e.mem.alloc(0xc0)]
+        // for real, reading the other's +0xb0/+0xb4. The +0xb8 getter (`0048ee50`) runs its
+        // translation, reading the float planted there.
+        const NEXT_DISTANCE: u32 = 0xbc;
+        let other = e.mem.alloc(0xc0);
+        e.mem.set_u32(other + 0xb8, 3.5f32.to_bits());
+        e.mem.set_f32(other + NEXT_DISTANCE, 4.5);
+        vec![e.mem.alloc(0xc0), other]
     })
     .run()
     .assert_same();
@@ -19326,8 +20216,10 @@ fn opt_copy_new() {
 fn opt_copy_to() {
     for bits in [0x4300_0000u32, 0x7f80_0001] {
         Diff::new(entry!(0x006e_5e60, requests::opt_copy_to(Ptr<_>, Ptr)))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .plain(0x006e_5e60)
+            .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
             .inputs(&[Input::Word, Input::Word])
             .setup(move |e, _| {
                 stand_ins(e);
@@ -19348,8 +20240,10 @@ fn opt_copy_to() {
 #[test]
 fn opt_save() {
     Diff::new(entry!(0x006e_5f00, requests::opt_save(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_5f00)
+        .goes_by_address(&[0x0086_5e50, 0x0086_5f60])
         .inputs(&[Input::Word, Input::Of(&[0, 0x20])])
         .setup(|e, case| {
             let (this, buffer) = derived_request_io(e, 0xc0, case.word(1));
@@ -19365,8 +20259,10 @@ fn opt_save() {
 #[test]
 fn opt_load() {
     Diff::new(entry!(0x006e_5f50, requests::opt_load(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_5f50)
+        .goes_by_address(&[0x0086_4980, 0x0086_4a60])
         .inputs(&[Input::Word, Input::Of(&[0, 0x20])])
         .setup(|e, case| {
             let (this, buffer) = derived_request_io(e, 0xc0, case.word(1));
@@ -19382,6 +20278,7 @@ fn opt_load() {
 #[test]
 fn init_1c() {
     Diff::new(entry!(0x006b_fe70, arrays::init_1c(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_fe70)
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
@@ -19402,6 +20299,7 @@ fn obstacle_vertex_array_dtor() {
         0x006b_ff00,
         arrays::obstacle_vertex_array_dtor(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_ff00)
     .inputs(&[Input::Word])
@@ -19420,6 +20318,7 @@ fn obstacle_edge_array_dtor() {
         0x006b_ff30,
         arrays::obstacle_edge_array_dtor(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_ff30)
     .inputs(&[Input::Word])
@@ -19436,6 +20335,7 @@ fn obstacle_edge_array_dtor() {
 #[test]
 fn push_bfd40() {
     Diff::new(entry!(0x006b_fd40, arrays::push_bfd40(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_fd40)
         .goes_by_address(&[0x00ec_7230])
@@ -19463,6 +20363,7 @@ fn push_bfd40() {
 #[test]
 fn construct_1c() {
     Diff::new(entry!(0x006b_fdd0, arrays::construct_1c(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_fdd0)
         .inputs(&[
@@ -19483,6 +20384,7 @@ fn construct_1c() {
 #[test]
 fn grow_bff60() {
     Diff::new(entry!(0x006b_ff60, arrays::grow_bff60(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006b_ff60)
@@ -19509,6 +20411,7 @@ fn grow_bff60() {
 #[test]
 fn move_c0010() {
     Diff::new(entry!(0x006c_0010, arrays::move_c0010(Ptr, u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006c_0010)
@@ -19537,6 +20440,7 @@ fn move_c0010() {
 #[test]
 fn destruct_fe30() {
     Diff::new(entry!(0x006c_fe30, arrays::destruct_fe30(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_fe30)
         .inputs(&[
@@ -19546,7 +20450,7 @@ fn destruct_fe30() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(RESET_VTABLE, |_, _| Ret::default());
             vec![case.word(0), case.word(1), case.word(2)]
         })
         .run()
@@ -19557,6 +20461,7 @@ fn destruct_fe30() {
 #[test]
 fn grow_fe70() {
     Diff::new(entry!(0x006c_fe70, arrays::grow_fe70(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006c_fe70)
@@ -19583,6 +20488,7 @@ fn grow_fe70() {
 #[test]
 fn destruct_ff20() {
     Diff::new(entry!(0x006c_ff20, arrays::destruct_ff20(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_ff20)
         .inputs(&[
@@ -19592,7 +20498,7 @@ fn destruct_ff20() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(RESET_VTABLE, |_, _| Ret::default());
             vec![case.word(0), case.word(1), case.word(2)]
         })
         .run()
@@ -19603,6 +20509,7 @@ fn destruct_ff20() {
 #[test]
 fn construct_d00a0() {
     Diff::new(entry!(0x006d_00a0, arrays::construct_d00a0(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_00a0)
         .inputs(&[
@@ -19626,6 +20533,7 @@ fn construct_d00a0() {
 #[test]
 fn init_d0140() {
     Diff::new(entry!(0x006d_0140, arrays::init_d0140(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_0140)
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
@@ -19643,6 +20551,7 @@ fn init_d0140() {
 #[test]
 fn set_size_cff60() {
     Diff::new(entry!(0x006c_ff60, arrays::set_size_cff60(Ptr<_>, u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_ff60)
         .inputs(&[
@@ -19653,7 +20562,7 @@ fn set_size_cff60() {
         .setup(|e, case| {
             stand_ins(e);
             e.register(0x005e_fa80, |_, _| Ret::default());
-            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(RESET_VTABLE, |_, _| Ret::default());
             e.map(0x2000, 0x1000);
             for i in 0..0x400 {
                 e.mem.set_u32(0x2000 + 4 * i, 0x2828_0000 + i);
@@ -19671,6 +20580,7 @@ fn set_size_cff60() {
 #[test]
 fn set_size_d01d0() {
     Diff::new(entry!(0x006d_01d0, arrays::set_size_d01d0(Ptr<_>, u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0084_54f0, 0x00ec_7230])
         // The empty path's `typed_call!` at `008454f0` (dispatch family) goes by address.
@@ -19683,7 +20593,7 @@ fn set_size_d01d0() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x0072_ba80, |_, _| Ret::default());
+            e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
             e.register(0x00ec_7230, memmove);
             e.map(0x2000, 0x1000);
             for i in 0..0x400 {
@@ -19705,6 +20615,7 @@ fn node_array_new() {
         0x006d_c100,
         arrays::node_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_c100)
     .inputs(&[Input::Word])
@@ -19720,6 +20631,7 @@ fn node_array_new() {
 #[test]
 fn construct_dc130() {
     Diff::new(entry!(0x006d_c130, arrays::construct_dc130(Ptr, Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_c130)
         .inputs(&[
@@ -19739,6 +20651,7 @@ fn construct_dc130() {
 #[test]
 fn init_dc1d0() {
     Diff::new(entry!(0x006d_c1d0, arrays::init_dc1d0(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_c1d0)
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
@@ -19756,6 +20669,7 @@ fn init_dc1d0() {
 #[test]
 fn add_slot_dc260() {
     Diff::new(entry!(0x006d_c260, arrays::add_slot_dc260(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_c260)
         .goes_by_address(&[0x00ec_7230])
@@ -19786,6 +20700,7 @@ fn float_array_new() {
         0x006d_c2f0,
         arrays::float_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_c2f0)
     .inputs(&[Input::Word])
@@ -19802,6 +20717,7 @@ fn float_array_new() {
 #[test]
 fn push_float() {
     Diff::new(entry!(0x006d_c320, arrays::push_float(Ptr<_>, Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_c320)
         .goes_by_address(&[0x0072_6bf0])
@@ -19827,6 +20743,7 @@ fn crossed_triangle_array_new() {
         0x006d_c370,
         arrays::crossed_triangle_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_c370)
     .inputs(&[Input::Word])
@@ -19842,6 +20759,7 @@ fn crossed_triangle_array_new() {
 #[test]
 fn construct_dc3a0() {
     Diff::new(entry!(0x006d_c3a0, arrays::construct_dc3a0(Ptr, Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_c3a0)
         .inputs(&[
@@ -19861,6 +20779,7 @@ fn construct_dc3a0() {
 #[test]
 fn init_dc440() {
     Diff::new(entry!(0x006d_c440, arrays::init_dc440(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_c440)
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
@@ -19877,6 +20796,7 @@ fn init_dc440() {
 #[test]
 fn element_dc4d0_delete() {
     Diff::new(entry!(0x006d_c4d0, arrays::element_dc4d0_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_c4d0)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -19894,6 +20814,7 @@ fn element_dc4d0_delete() {
 #[test]
 fn add_slot_dc500() {
     Diff::new(entry!(0x006d_c500, arrays::add_slot_dc500(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_c500)
         .goes_by_address(&[0x00ec_7230])
@@ -19921,6 +20842,7 @@ fn add_slot_dc500() {
 #[test]
 fn grow_dc590() {
     Diff::new(entry!(0x006d_c590, arrays::grow_dc590(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006d_c590)
@@ -19947,6 +20869,7 @@ fn grow_dc590() {
 #[test]
 fn move_dc640() {
     Diff::new(entry!(0x006d_c640, arrays::move_dc640(Ptr, u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006d_c640)
@@ -19975,6 +20898,7 @@ fn move_dc640() {
 #[test]
 fn move_dc6e0() {
     Diff::new(entry!(0x006d_c6e0, arrays::move_dc6e0(Ptr, u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006d_c6e0)
@@ -20007,8 +20931,10 @@ fn cm_new() {
         0x006e_4a50,
         covered_move::covered_move_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4a50)
+    .goes_by_address(&[0x0054_0720])
     .inputs(&[Input::Word])
     .setup(|e, _| {
         req_stand_ins(e);
@@ -20032,6 +20958,7 @@ fn cm_get_type() {
         0x006e_4ba0,
         covered_move::get_type_4ba0(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4ba0)
     .inputs(&[Input::Word])
@@ -20051,6 +20978,7 @@ fn cm_delete() {
         0x006e_4bb0,
         covered_move::covered_move_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4bb0)
     .inputs(&[
@@ -20086,6 +21014,7 @@ fn cm_delete() {
 #[test]
 fn cm_dtor() {
     Diff::new(entry!(0x006e_4bf0, covered_move::covered_move_dtor(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_4bf0)
         .inputs(&[
@@ -20120,6 +21049,7 @@ fn cm_search_info_delete() {
         0x006e_4cd0,
         covered_move::search_info_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4cd0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -20136,6 +21066,7 @@ fn cm_search_info_delete() {
 #[test]
 fn cm_search_info_dtor() {
     Diff::new(entry!(0x006e_4d00, covered_move::search_info_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_4d00)
         .inputs(&[Input::Word])
@@ -20154,10 +21085,14 @@ fn cm_copy_new() {
         0x006e_4d20,
         covered_move::covered_move_copy_new(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .goes_by_address(AI_ARRAY_COPY)
     .common()
     // The location-index setter `00705b10` (interface family) goes by address.
     .goes_by_address(&[0x0070_5b10])
     .plain(0x006e_4d20)
+    .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
+    .goes_by_address(&[0x0054_0720])
     .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -20177,6 +21112,7 @@ fn cm_copy_new() {
         vec![e.mem.alloc(0x10c), source]
     })
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x006f_2290])
     .run()
     .assert_same();
 }
@@ -20189,10 +21125,13 @@ fn cm_copy_to() {
         0x006e_4dd0,
         covered_move::covered_move_copy_to(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .goes_by_address(AI_ARRAY_COPY)
     .common()
     // The location-index setter `00705b10` (interface family) goes by address.
     .goes_by_address(&[0x0070_5b10])
     .plain(0x006e_4dd0)
+    .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
     .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -20220,6 +21159,7 @@ fn cm_copy_to() {
         e.mem.set_u32(this + 0xf4, targets);
         vec![this, e.mem.alloc(0x10c)]
     })
+    .goes_by_address(&[0x006f_2290])
     .run()
     .assert_same();
 }
@@ -20231,6 +21171,7 @@ fn cm_set_height() {
         0x006e_4ef0,
         covered_move::set_height_4ef0(Ptr<_>, f32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4ef0)
     .inputs(&[Input::Word, Input::Of(&[0x3f80_0000, 0x7f80_0001, 0])])
@@ -20249,6 +21190,7 @@ fn cm_set_target() {
         0x006e_4f10,
         covered_move::set_target_4f10(Ptr<_>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4f10)
     .inputs(&[Input::Word, Input::Of(&[0x4000, 0x5000])])
@@ -20268,6 +21210,7 @@ fn cm_set_target() {
 #[test]
 fn cm_reset_target() {
     Diff::new(entry!(0x006e_4f50, covered_move::reset_target_4f50(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_4f50)
         .inputs(&[Input::Word])
@@ -20290,6 +21233,7 @@ fn cm_unreachable_array() {
         0x006e_4f90,
         covered_move::unreachable_array_4f90(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4f90)
     .inputs(&[Input::Word])
@@ -20308,6 +21252,7 @@ fn cm_target_array() {
         0x006e_4fb0,
         covered_move::target_array_4fb0(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4fb0)
     .inputs(&[Input::Word])
@@ -20327,8 +21272,10 @@ fn cm_save() {
         0x006e_4fd0,
         covered_move::save_game_4fd0(Ptr<_>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4fd0)
+    .goes_by_address(&[0x0086_5e50, 0x0086_5f60])
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, _| {
         stand_ins(e);
@@ -20361,8 +21308,10 @@ fn cm_load() {
         0x006e_51a0,
         covered_move::load_game_51a0(Ptr<_>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_51a0)
+    .goes_by_address(&[0x0086_4980, 0x0086_4a60])
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, _| {
         req_stand_ins(e);
@@ -20388,6 +21337,7 @@ fn cm_load() {
         vec![this, buffer]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x006f_2290])
     .run()
     .assert_same();
 }
@@ -20399,6 +21349,7 @@ fn cm_uint_array_copy_to() {
         0x006e_5330,
         covered_move::uint_array_copy_to(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_5330)
     .inputs(&[Input::Word, Input::Word])
@@ -20412,6 +21363,7 @@ fn cm_uint_array_copy_to() {
         }
         vec![array(e, 0x2000, 3, 8), array(e, 0x3000, 0, 8)]
     })
+    .goes_by_address(&[0x006f_2290])
     .run()
     .assert_same();
 }
@@ -20420,6 +21372,7 @@ fn cm_uint_array_copy_to() {
 #[test]
 fn sm_avoid_dtor_2e00() {
     Diff::new(entry!(0x006f_2e00, smoother::avoid_array_dtor_2e00(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The release `008454f0` (dispatch family) goes by address.
         .goes_by_address(&[0x0084_54f0])
@@ -20440,6 +21393,7 @@ fn sm_realloc_2e20() {
         0x006f_2e20,
         smoother::avoid_buffer_realloc_2e20(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The reallocate `0042f5d0` (extra-data family) goes by address.
     .goes_by_address(&[0x0042_f5d0])
@@ -20460,10 +21414,13 @@ fn sm_realloc_2e20() {
 #[test]
 fn sm_dtor_d220() {
     Diff::new(entry!(0x006e_d220, smoother::smoother_dtor_d220(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The releases `008454f0` (dispatch family) go by address.
         .goes_by_address(&[0x0084_54f0])
         .plain(0x006e_d220)
+        .goes_by_address(&[0x009a_4320])
+        .goes_by_address(&[0x006f_25d0, 0x006f_26f0, 0x006f_2810])
         .inputs(&[Input::Word])
         .setup(|e, _| {
             stand_ins(e);
@@ -20504,6 +21461,7 @@ fn sm_element_delete_ed4e0() {
         0x006e_d4e0,
         smoother::element_delete_ed4e0(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_d4e0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -20525,6 +21483,7 @@ fn sm_loc_alloc_2c10() {
         0x006f_2c10,
         smoother::location_scrap_allocate_2c10(Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_2c10)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 5])])
@@ -20548,6 +21507,7 @@ fn sm_loc_realloc_2c40() {
         0x006f_2c40,
         smoother::location_scrap_realloc_2c40(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The copy `00401460` and the runtime `memcpy` `00ec44d0` (crt family) go by address.
     .goes_by_address(&[0x0040_1460, 0x00ec_44d0])
@@ -20585,6 +21545,7 @@ fn sm_bool_new_2ca0() {
         0x006f_2ca0,
         smoother::bool_scrap_array_new_2ca0(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_2ca0)
     .inputs(&[Input::Word, Input::Of(&[0, 4])])
@@ -20606,6 +21567,7 @@ fn sm_bool_new_2ca0() {
 #[test]
 fn sm_avoid_push_2d20() {
     Diff::new(entry!(0x006f_2d20, smoother::avoid_push_2d20(Ptr, Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_2d20)
         .inputs(&[Input::Word, Input::Word])
@@ -20634,6 +21596,7 @@ fn sm_avoid_push_2d20() {
 #[test]
 fn sm_avoid_scrap_new_2d80() {
     Diff::new(entry!(0x006f_2d80, smoother::avoid_scrap_array_new_2d80(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_2d80)
         .inputs(&[Input::Word])
@@ -20655,6 +21618,7 @@ fn sm_avoid_scrap_dtor_2e40() {
         0x006f_2e40,
         smoother::avoid_scrap_array_dtor_2e40(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The release `008454f0` (dispatch family) goes by address.
     .goes_by_address(&[0x0084_54f0])
@@ -20675,6 +21639,7 @@ fn sm_avoid_alloc_2ea0() {
         0x006f_2ea0,
         smoother::avoid_scrap_allocate_2ea0(Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_2ea0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 5])])
@@ -20698,6 +21663,7 @@ fn sm_avoid_realloc_2ed0() {
         0x006f_2ed0,
         smoother::avoid_scrap_realloc_2ed0(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The copy `00401460` and the runtime `memcpy` `00ec44d0` (crt family) go by address.
     .goes_by_address(&[0x0040_1460, 0x00ec_44d0])
@@ -20735,6 +21701,7 @@ fn sm_avoid_simple_delete_3080() {
         0x006f_3080,
         smoother::avoid_simple_delete_3080(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The release `008454f0` (dispatch family) goes by address.
     .goes_by_address(&[0x0084_54f0])
@@ -20757,6 +21724,7 @@ fn sm_avoid_scrap_delete_30b0() {
         0x006f_30b0,
         smoother::avoid_scrap_delete_30b0(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The release `008454f0` (dispatch family) goes by address.
     .goes_by_address(&[0x0084_54f0])
@@ -20778,6 +21746,7 @@ fn sm_avoid_simple_new_31c0() {
         0x006f_31c0,
         smoother::avoid_simple_array_new_31c0(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_31c0)
     .inputs(&[Input::Word])
@@ -20796,6 +21765,7 @@ fn tp_new() {
         0x006f_48b0,
         teleport::teleport_path_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_48b0)
     .inputs(&[Input::Word])
@@ -20811,6 +21781,7 @@ fn tp_new() {
 #[test]
 fn tp_dtor() {
     Diff::new(entry!(0x006f_4930, teleport::teleport_path_dtor(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The release `008454f0` (dispatch family) goes by address.
         .goes_by_address(&[0x0084_54f0])
@@ -20828,6 +21799,7 @@ fn tp_dtor() {
 #[test]
 fn tp_clear() {
     Diff::new(entry!(0x006f_4990, teleport::teleport_path_clear(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The release `008454f0` (dispatch family) goes by address.
         .goes_by_address(&[0x0084_54f0])
@@ -20849,6 +21821,7 @@ fn tp_length() {
         0x006f_49c0,
         teleport::teleport_path_compute_length(Ptr<_>) -> f64
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_49c0)
     .inputs(&[Input::Word, Input::Of(&[0, 1]), Input::Of(&[0, 2])])
@@ -20888,6 +21861,7 @@ fn tp_spaces_new() {
         0x006f_4b10,
         teleport::spaces_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4b10)
     .inputs(&[Input::Word])
@@ -20903,6 +21877,7 @@ fn tp_spaces_new() {
 #[test]
 fn tp_spaces_dtor() {
     Diff::new(entry!(0x006f_4b40, teleport::spaces_array_dtor(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The release `008454f0` (dispatch family) goes by address.
         .goes_by_address(&[0x0084_54f0])
@@ -20923,6 +21898,7 @@ fn tp_doors_new() {
         0x006f_4b60,
         teleport::doors_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4b60)
     .inputs(&[Input::Word])
@@ -20938,6 +21914,7 @@ fn tp_doors_new() {
 #[test]
 fn tp_doors_dtor() {
     Diff::new(entry!(0x006f_4b90, teleport::doors_array_dtor(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The release `008454f0` (dispatch family) goes by address.
         .goes_by_address(&[0x0084_54f0])
@@ -20955,6 +21932,7 @@ fn tp_doors_dtor() {
 #[test]
 fn tp_doors_alloc() {
     Diff::new(entry!(0x006f_4bb0, teleport::doors_allocate_4bb0(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_4bb0)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 5])])
@@ -20975,6 +21953,7 @@ fn tp_spaces_delete() {
         0x006f_4be0,
         teleport::spaces_delete_4be0(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The release `008454f0` (dispatch family) goes by address.
     .goes_by_address(&[0x0084_54f0])
@@ -20997,6 +21976,7 @@ fn tp_doors_delete() {
         0x006f_4c10,
         teleport::doors_delete_4c10(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The release `008454f0` (dispatch family) goes by address.
     .goes_by_address(&[0x0084_54f0])
@@ -21016,6 +21996,7 @@ fn tp_doors_delete() {
 #[test]
 fn tp_doors_init() {
     Diff::new(entry!(0x006f_4c40, teleport::doors_init(Ptr<_>, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_4c40)
         .inputs(&[Input::Word, Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
@@ -21031,6 +22012,8 @@ fn tp_doors_init() {
 #[test]
 fn tp_copy_to() {
     Diff::new(entry!(0x009d_9ee0, teleport::copy_to_9d9ee0(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .goes_by_address(AI_ARRAY_COPY)
         .common()
         .plain(0x009d_9ee0)
         .inputs(&[Input::Word, Input::Word])
@@ -21050,6 +22033,7 @@ fn sm_path_edge_simple_delete_2f30() {
         0x006f_2f30,
         smoother::path_edge_simple_delete_2f30(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_2f30)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -21071,6 +22055,7 @@ fn sm_path_edge_scrap_delete_2f60() {
         0x006f_2f60,
         smoother::path_edge_scrap_delete_2f60(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_2f60)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -21092,6 +22077,7 @@ fn sm_unique_vert_simple_delete_2f90() {
         0x006f_2f90,
         smoother::unique_vert_simple_delete_2f90(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_2f90)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -21113,6 +22099,7 @@ fn sm_unique_vert_scrap_delete_2fc0() {
         0x006f_2fc0,
         smoother::unique_vert_scrap_delete_2fc0(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_2fc0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -21134,6 +22121,7 @@ fn sm_bounds_edge_simple_delete_2ff0() {
         0x006f_2ff0,
         smoother::bounds_edge_simple_delete_2ff0(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_2ff0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -21155,6 +22143,7 @@ fn sm_bounds_edge_scrap_delete_3020() {
         0x006f_3020,
         smoother::bounds_edge_scrap_delete_3020(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_3020)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -21176,6 +22165,7 @@ fn sm_location_scrap_delete_3050() {
         0x006f_3050,
         smoother::location_scrap_delete_3050(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_3050)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -21197,6 +22187,7 @@ fn ns_node_scrap_new() {
         0x006a_d1b0,
         navsearch::node_scrap_array_new(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     // The base constructor `006abf60` is typed in its own test (`search_node_array_new`): here
     // it goes by address, so its translation's `009a3d00(this, 0, 0)` runs on both sides.
     .goes_by_address(&[0x006a_bf60])
@@ -21225,6 +22216,7 @@ fn ns_link_scrap_new() {
         0x006a_d250,
         navsearch::link_scrap_array_new(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_d250)
     .inputs(&[
@@ -21254,6 +22246,7 @@ fn ns_side_field() {
         0x006a_d2f0,
         navsearch::side_field_pack(Ptr, u16, u16, u8, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_d2f0)
     .inputs(&[
@@ -21281,8 +22274,10 @@ fn ns_quantize() {
         0x006a_d3b0,
         navsearch::quantize_scaled(f32, bool, bool) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_d3b0)
+    .goes_by_address(&[0x004e_4430])
     .inputs(&[
         Input::Of(&[0x3f86_6666, 0x3f99_999a, 0x4220_0000, 0xc040_0000]),
         Input::Of(&[0, 1]),
@@ -21311,6 +22306,7 @@ fn ns_quantize() {
 #[test]
 fn ns_pov_search_new() {
     Diff::new(entry!(0x006a_d4c0, navsearch::pov_search_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The base constructor's `memset` (`00403d30`) is a CRT member the direct run does not
         // name: by address on every run (another test runs it direct).
@@ -21333,6 +22329,7 @@ fn ns_pov_search_new() {
 #[test]
 fn ns_scale_point() {
     Diff::new(entry!(0x006a_d180, navsearch::scale_point_2d(Ptr, f32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_d180)
         .inputs(&[Input::Word, Input::Of(&[0x4000_0000, 0x3f80_0000])])
@@ -21422,7 +22419,6 @@ fn ms_case(
     });
     e.register_double(0x0076_b610, move |_, _| u32::from(flag).into_ret());
     e.register(0x0042_f5a0, |_, a| a[0].min(a[1]).into_ret());
-    e.register(0x006a_62f0, |e, a| (e.mem.u32(a[0] + 4) + a[1]).into_ret());
     // `0069dec0` (`search::list_element`) runs native and calls `005eeda0` for the slot.
     e.register(0x005e_eda0, |e, a| {
         (e.mem.u32(a[0] + 4) + 2 * a[1]).into_ret()
@@ -21436,7 +22432,7 @@ fn ms_case(
         log(e, 0x54f1, a[1]);
         ret(0)
     });
-    e.register(0x0072_ba80, |e, a| {
+    e.register(EMPTY_ARRAY_CALLBACK, |e, a| {
         log(e, 0xba80, a[0]);
         ret(0)
     });
@@ -21447,6 +22443,7 @@ fn ms_case(
 #[test]
 fn ms_init() {
     Diff::new(entry!(0x006d_f200, mark_set::mark_set_init(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_f200)
         .inputs(&[
@@ -21470,10 +22467,12 @@ fn ms_init() {
 #[test]
 fn ms_write() {
     Diff::new(entry!(0x006d_f230, mark_set::mark_set_write(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The local's and the smaller's `typed_call!`s (extra-data family) go by address.
         .goes_by_address(&[0x0042_fb00, 0x0042_fa40, 0x0042_f5a0])
         .plain(0x006d_f230)
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&[
             Input::Of(&[0, 1]), // the 0076b610 flag
             Input::Of(&[0, 1]), // the byte at +0
@@ -21508,11 +22507,13 @@ fn ms_write() {
 #[test]
 fn ms_read() {
     Diff::new(entry!(0x006d_f440, mark_set::mark_set_read(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The resets' `typed_call!` at `008454f0` (dispatch family) and the local's and the
         // smaller's (extra-data family) go by address.
         .goes_by_address(&[0x0042_fb00, 0x0042_fa40, 0x0042_f5a0, 0x0084_54f0])
         .plain(0x006d_f440)
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&[
             Input::Of(&[0, 1]),                      // 0069ad00 fills
             Input::Of(&[0, 1]),                      // 006911f0 has an index array
@@ -21545,10 +22546,12 @@ fn ms_read() {
 #[test]
 fn ms_is_marked() {
     Diff::new(entry!(0x006d_f5f0, mark_set::mark_set_is_marked(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The local's `typed_call!`s (extra-data family) go by address.
         .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
         .plain(0x006d_f5f0)
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&[
             Input::Of(&[0, 1]),          // the byte at +0
             Input::Of(&[0, 1]),          // 0069ad00 fills
@@ -21571,6 +22574,7 @@ fn ms_is_marked() {
 #[test]
 fn ms_index() {
     Diff::new(entry!(0x006d_f760, mark_set::index_getter_f760(Ptr) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_f760)
         .inputs(&[Input::Of(&[0, 1, 0x1234, 0x8000, 0xffff, 0xaaaa_0000])])
@@ -21590,10 +22594,12 @@ fn ms_index() {
 #[test]
 fn ms_mark() {
     Diff::new(entry!(0x006d_f780, mark_set::mark_set_mark(Ptr, Ptr, u8) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The local's `typed_call!`s (extra-data family) go by address.
         .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
         .plain(0x006d_f780)
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&[
             Input::Of(&[0, 1]),        // the byte at +0
             Input::Of(&[0, 1, 0x100]), // on
@@ -21635,7 +22641,7 @@ fn pb_builder(e: &mut Engine) -> (u32, u32, u32) {
 fn pb_teleport_search(e: &mut Engine, found: u32) {
     pb_vtables(e);
     e.register(0x00aa_5460, |_, _| Ret::default()); // release the test scrap heap
-    let map = e.mem.u32(e.mem.u32(0x011d_ea10) + 0x10);
+    let map = e.mem.u32(e.mem.u32(0x011d_ea10) + TES_NAVMESH_INFO_MAP);
     im_place_map(e, map + 0x2c, &[]);
     e.put_vtable(IM_MAP_VTABLE, &[0, IM_BUCKET_OF_KEY]);
     e.register(IM_BUCKET_OF_KEY, |_, _| ret(0));
@@ -21704,6 +22710,7 @@ fn pb_delete() {
         0x006c_8d00,
         pathbuilder::builder_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_8d00)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -21725,10 +22732,12 @@ fn pb_new() {
         0x006c_8d30,
         pathbuilder::builder_new(Ptr<_>, Ptr, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The detailed-meshes array constructor `0042f800` (extra-data family) goes by address.
     .goes_by_address(&[0x0042_f800])
     .plain(0x006c_8d30)
+    .goes_by_address(&[0x005e_0510])
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -21746,6 +22755,7 @@ fn pb_new() {
 #[test]
 fn pb_water_filter_new() {
     Diff::new(entry!(0x006c_8dd0, pathbuilder::water_filter_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_8dd0)
         .inputs(&[Input::Word])
@@ -21761,6 +22771,7 @@ fn pb_water_filter_new() {
 #[test]
 fn pb_filter_new() {
     Diff::new(entry!(0x006c_8df0, pathbuilder::filter_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_8df0)
         .inputs(&[Input::Word])
@@ -21778,8 +22789,10 @@ fn pb_filter_new() {
 #[test]
 fn pb_prepare() {
     Diff::new(entry!(0x006c_8e10, pathbuilder::prepare(Ptr<_>) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_8e10)
+        .goes_by_address(&[0x005a_4320])
         .inputs(&[
             Input::Of(&[0, 3]),    // the virtual-node count
             Input::Of(&[0, 0x77]), // the best navmesh info
@@ -21815,8 +22828,11 @@ fn pb_build() {
         0x006c_8f50,
         pathbuilder::build_between_infos(Ptr<_>, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .goes_by_address(OPEN_QUEUE_POP)
     .common()
     .cell_refs()
+    .goes_by_address(&[0x00ec_7595, 0x00ec_75b1, 0x0040_6d90])
     .plain(0x006c_8f50)
     .translation_calls_plainly(&tds_plain(0x006f_3460))
     // `006b7850` is reached both plainly (`006b77e0`, unlogged, so its callee `0084e3a0` stays
@@ -21825,6 +22841,9 @@ fn pb_build() {
     // subtree goes.
     .ignore_calls(&[0x006b_7850, 0x0084_e3a0, 0x0085_3130, 0x0046_4f30])
     .goes_by_address(&[0x0040_3d30, 0x0040_fc90, 0x0048_3710])
+    .goes_by_address(&[0x0073_cb80])
+    .goes_by_address(&[0x0050_1cd0])
+    .goes_by_address(&[0x005e_04c0, 0x005e_04f0, 0x005e_0540])
     .inputs(&[
         Input::Of(&[0, 7]),    // from info
         Input::Of(&[0, 7]),    // to info
@@ -21852,6 +22871,7 @@ fn pb_build() {
         vec![this, case.word(0), case.word(1)]
     })
     .goes_by_address(&[0x00b0_0a00])
+    .goes_by_address(&[0x009f_6540])
     .run()
     .assert_same();
 }
@@ -21864,6 +22884,7 @@ fn pb_add_node() {
         0x006c_90d0,
         pathbuilder::add_virtual_node(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_90d0)
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -21889,6 +22910,7 @@ fn pb_update() {
         0x006c_9170,
         pathbuilder::update_from_node(Ptr<_>, u32, Ptr) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_9170)
     .inputs(&[
@@ -21906,7 +22928,7 @@ fn pb_update() {
         pb26_search(e, 1);
         let count = case.word(2);
         e.register_double(0x008b_6800, move |_, _| ret(count));
-        for addr in [0x006d_d0d0, 0x004f_f7e0] {
+        for addr in [0x006d_d0d0, RESET_VTABLE] {
             e.register(addr, |_, _| Ret::default());
         }
         // The virtual nodes' buffer: the element accessor `006e8f40` runs for real (the
@@ -21928,14 +22950,16 @@ fn pb_remove_last() {
         0x006c_9350,
         pathbuilder::remove_last_current_node(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_9350)
+    .goes_by_address(&[0x0086_9600])
     .inputs(&[Input::Of(&[0, 6])])
     .setup(|e, case| {
         stand_ins(e);
         // `006cf000` is a pathing member now: it runs for real. The array has the test vtable;
         // the element destructor `006d32c0` and the range move `006a2270` stand in.
-        e.register(0x004f_f7e0, |_, _| Ret::default());
+        e.register(RESET_VTABLE, |_, _| Ret::default());
         let solution = e.mem.alloc(0x44);
         let vt = vtable(e);
         e.mem.set_u32(solution + 0x20, vt);
@@ -21953,13 +22977,14 @@ fn pb_remove_at() {
         0x006c_9380,
         pathbuilder::remove_current_node_at(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_9380)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         stand_ins(e);
         // Remove the first, middle or last element of a populated pathing-node array.
-        e.register(0x004f_f7e0, |_, _| Ret::default());
+        e.register(RESET_VTABLE, |_, _| Ret::default());
         let solution = e.mem.alloc(0x44);
         let vt = vtable(e);
         e.mem.set_u32(solution + 0x20, vt);
@@ -21977,6 +23002,7 @@ fn pb_remove_at() {
 #[test]
 fn pb_clear_range() {
     Diff::new(entry!(0x006c_93a0, pathbuilder::clear_loaded_range(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_93a0)
         .inputs(&[Input::Word])
@@ -22002,6 +23028,7 @@ fn pb_reset_loaded() {
         0x006c_93d0,
         pathbuilder::reset_loaded_range(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_93d0)
     .inputs(&[Input::Word])
@@ -22023,6 +23050,7 @@ fn pb_reset_nodes() {
         0x006c_93f0,
         pathbuilder::reset_nodes(Ptr<_>, u32) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_93f0)
     .inputs(&[
@@ -22066,23 +23094,23 @@ const RC_LOCALS: [LocalAt; 8] = [
 fn rc_ins(e: &mut Engine) {
     stand_ins(e);
     for addr in [
-        0x004f_f7e0, // the location destructor
-        0x0040_1030, // operator delete
-        0x006d_d6f0, // the location's navmesh-info resolve
-        0x004a_39f0, // the filter's mark with 0x26
-        0x0059_ce80, // the filter's mark with 3
-        0x0055_3380, // the aligned free
-        0x004a_3f70, // the pick data's filter
-        0x0050_0a20, // the pick data's cache
-        0x0059_ceb0, // the pick data's collector
-        0x0062_a2b0, // the pick result's reset
-        0x0062_a290, // the collector's reset
-        0x004a_3da0, // the cast's from
-        0x004a_3eb0, // the cast's to
-        0x0043_7c10, // the AABB constructor
-        0x0055_33c0, // the world's lock
-        0x005e_0b60, // the cache's free
-        0x0072_ba80, // the edges' destroy
+        RESET_VTABLE,         // the location destructor
+        0x0040_1030,          // operator delete
+        0x006d_d6f0,          // the location's navmesh-info resolve
+        0x004a_39f0,          // the filter's mark with 0x26
+        0x0059_ce80,          // the filter's mark with 3
+        0x0055_3380,          // the aligned free
+        0x004a_3f70,          // the pick data's filter
+        0x0050_0a20,          // the pick data's cache
+        0x0059_ceb0,          // the pick data's collector
+        0x0062_a2b0,          // the pick result's reset
+        0x0062_a290,          // the collector's reset
+        0x004a_3da0,          // the cast's from
+        0x004a_3eb0,          // the cast's to
+        0x0043_7c10,          // the AABB constructor
+        0x0055_33c0,          // the world's lock
+        0x005e_0b60,          // the cache's free
+        EMPTY_ARRAY_CALLBACK, // the edges' destroy
     ] {
         e.register(addr, |_, _| Ret::default());
     }
@@ -22176,7 +23204,7 @@ fn rc_ins(e: &mut Engine) {
         let buffer = e.mem.u32(a[0] + 4);
         if buffer != 0 {
             let count = e.mem.u32(a[0] + 8);
-            e.call(0x0072_ba80, &[a[0], buffer, count]);
+            e.call(EMPTY_ARRAY_CALLBACK, &[a[0], buffer, count]);
             if a[1] != 0 {
                 e.vcall(a[0], 8, &[buffer]);
                 e.mem.set_u32(a[0] + 4, 0);
@@ -22227,6 +23255,7 @@ fn rc_construct() {
                 Ptr<raycast::PathingSearchRayCast>,
             ) -> Ptr<raycast::PathingSearchRayCast>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006e_61a0)
@@ -22256,6 +23285,7 @@ fn rc_scalar_delete() {
             u32,
         ) -> Ptr<raycast::PathingSearchRayCast>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_6280)
     .inputs(&[Input::Word, Input::Flag])
@@ -22277,6 +23307,7 @@ fn rc_destruct() {
         0x006e_62b0,
         raycast::destruct(Ptr<raycast::PathingSearchRayCast>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_62b0)
     .inputs(&[Input::Word])
@@ -22306,6 +23337,7 @@ fn rc_build_path() {
                 Ptr<raycast::RayCastPath>,
             ) -> u32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .by(base)
@@ -22322,6 +23354,15 @@ fn rc_build_path() {
             0x00ec_62c0,
         ])
         .plain(0x006e_6320)
+        .goes_by_address(&[0x0045_7910, 0x0059_ce80, 0x0059_ceb0])
+        .goes_by_address(&[
+            0x0043_7c10,
+            0x0046_4ff0,
+            0x004a_39f0,
+            0x0055_33c0,
+            0x0062_86d0,
+        ])
+        .goes_by_address(&[0x0054_1c80])
         .inputs(&[
             Input::Of(&[0, 1, 2, 3]),                               // the request's type
             Input::Of(&[0, 1]),                                     // a cast hits
@@ -22391,6 +23432,7 @@ fn rc_build_path() {
             e.mem.set_u32(path + 8 + 8, 0);
             vec![this, request, path]
         })
+        .goes_by_address(&[0x004a_3f70])
         .run()
         .assert_same();
     }
@@ -22403,9 +23445,12 @@ fn rc_build_cache() {
         0x006e_6ae0,
         raycast::build_cache(Ptr<raycast::PathingSearchRayCast>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x004a_3e00])
     .plain(0x006e_6ae0)
+    .goes_by_address(&[0x0043_7c10, 0x0055_33c0, 0x0062_86d0])
+    .goes_by_address(&[0x0054_1c80])
     .inputs(&[Input::Word])
     .setup(|e, _| {
         rc_ins(e);
@@ -22429,6 +23474,7 @@ fn rc_free_cache() {
         0x006e_6bd0,
         raycast::free_cache(Ptr<raycast::PathingSearchRayCast>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_6bd0)
     .inputs(&[Input::Word, Input::Of(&[0, 0xcac0])])
@@ -22450,9 +23496,13 @@ fn rc_init_ray_casts() {
         0x006e_6c00,
         raycast::init_ray_casts(Ptr<raycast::PathingSearchRayCast>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x008c_71b0, 0x004a_3e00])
     .plain(0x006e_6c00)
+    .goes_by_address(&[0x0059_ce80, 0x0059_ceb0])
+    .goes_by_address(&[0x0043_7c10, 0x004a_39f0, 0x0055_33c0, 0x0062_86d0])
+    .goes_by_address(&[0x0054_1c80])
     .inputs(&[
         Input::Word,
         Input::Of(&[0, 1, 2]), // the origin's cell: none, without a world, with one
@@ -22471,6 +23521,7 @@ fn rc_init_ray_casts() {
         e.mem.set_u32(this + 0x54, initial);
         vec![this]
     })
+    .goes_by_address(&[0x004a_3f70])
     .run()
     .assert_same();
 }
@@ -22483,6 +23534,7 @@ fn rc_release() {
         0x006e_6db0,
         raycast::release_ray_casts(Ptr<raycast::PathingSearchRayCast>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_6db0)
     .inputs(&[Input::Word, Input::Flag])
@@ -22514,10 +23566,12 @@ fn rc_stepped_cast() {
             0x006e_6e40,
             raycast::stepped_cast(Ptr<raycast::PathingSearchRayCast>, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .goes_by_address(&[0x0045_bb20, 0x00ec_62c0])
         .plain(0x006e_6e40)
+        .goes_by_address(&[0x0045_7910])
         .inputs(&[
             Input::Word,
             Input::Of(&[0, 1]), // a fixed quotient near the rounding boundary
@@ -22564,6 +23618,7 @@ fn rc_single_cast() {
         0x006e_7190,
         raycast::single_cast(Ptr<raycast::PathingSearchRayCast>, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_7190)
     .inputs(&[Input::Word, Input::Flag])
@@ -22590,6 +23645,7 @@ fn rc_edge_bounds() {
             0x006e_7230,
             raycast::edge_bounds(Ptr<raycast::PathingSearchRayCast>, Ptr<SimpleArray>)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .goes_by_address(&[0x0040_4010, 0x0040_ebd0])
@@ -22637,9 +23693,11 @@ fn rc_remove_edge() {
         0x006e_7500,
         raycast::remove_edge(Ptr<SimpleArray>, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
     .plain(0x006e_7500)
+    .goes_by_address(&[0x0086_9600])
     .inputs(&[
         Input::Word,
         Input::Of(&[0, 1, 2, 4]),
@@ -22683,6 +23741,7 @@ fn geo_barycentric_copied() {
             0x006b_9790,
             geometry::barycentric_copied(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         // The 2D point constructor `00452dc0` (dispatch family) goes by address.
@@ -22721,6 +23780,7 @@ fn geo_barycentric_2d() {
             0x006b_9820,
             geometry::barycentric_2d(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9820)
@@ -22752,6 +23812,7 @@ fn geo_distance_to_line() {
             0x006b_9940,
             geometry::distance_to_line(Ptr<_>, Ptr<_>, Ptr<_>) -> f32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9940)
@@ -22776,6 +23837,7 @@ fn geo_distance_to_line() {
 fn geo_dot_2d() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006b_99e0, geometry::dot_2d(Ptr<_>, Ptr<_>) -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006b_99e0)
@@ -22800,6 +23862,7 @@ fn geo_segment_plane() {
             0x006b_9a10,
             geometry::segment_plane(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> i32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9a10)
@@ -22834,6 +23897,7 @@ fn geo_closest_on_segment() {
             0x006b_9c20,
             geometry::closest_on_segment(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_9c20)
@@ -22863,6 +23927,7 @@ fn geo_segments_cross() {
             0x006b_a010,
             geometry::segments_cross(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a010)
@@ -22893,6 +23958,7 @@ fn geo_crossing_at() {
             0x006b_a100,
             geometry::crossing_at(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a100)
@@ -22927,9 +23993,11 @@ fn nm_segment_line_2d() {
             0x006b_a3d0,
             navmeshmath::segment_line_2d(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a3d0)
+        .goes_by_address(&[0x0053_2fd0])
         .inputs(&inputs(&[
             &P3,
             &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
@@ -22959,6 +24027,7 @@ fn nm_segment_line() {
             0x006b_a550,
             navmeshmath::segment_line(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a550)
@@ -22996,6 +24065,7 @@ fn nm_line_hit_by_segment() {
             0x006b_a6e0,
             navmeshmath::line_hit_by_segment(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a6e0)
@@ -23035,6 +24105,7 @@ fn nm_segment_hit_by_line() {
             0x006b_a7e0,
             navmeshmath::segment_hit_by_line(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a7e0)
@@ -23075,6 +24146,7 @@ fn nm_circle_tangents() {
             0x006b_a8c0,
             navmeshmath::circle_tangents(Ptr<_>, f32, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a8c0)
@@ -23103,6 +24175,7 @@ fn nm_segment_circle_intersection() {
             0x006b_a9e0,
             navmeshmath::segment_circle_intersection(Ptr<_>, Ptr<_>, Ptr<_>, f32) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_a9e0)
@@ -23131,6 +24204,7 @@ fn ea_construct() {
         0x0069_d0f0,
         element_array::construct_elements(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_d0f0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3, 7])])
@@ -23153,6 +24227,7 @@ fn ea_init() {
         0x0069_d140,
         element_array::init_element_array(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_d140)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 5]), Input::Of(&[0, 1, 3, 4, 6])])
@@ -23174,8 +24249,13 @@ fn ea_load() {
         0x0069_d1d0,
         element_array::edge_extra_info_load(Ptr, Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_d1d0)
+    .goes_by_address(&[0x0045_af00])
+    .goes_by_address(&[0x0040_1680])
+    // The edge portal load's form id and triangle reads, the forms and magic families'.
+    .goes_by_address(&[0x0048_5d50, 0x0040_7a90])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[2, 0x11223344, 0x0a0b0c0d])])
     .setup(|e, case| {
         stand_ins(e);
@@ -23186,7 +24266,6 @@ fn ea_load() {
             e.mem.set_u32(a[0], v.swap_bytes());
             ret(0)
         });
-        e.register(0x0069_dfd0, |_, _| Ret::default());
         let info = e.mem.alloc(0xc);
         e.mem.set_u32(info, 9);
         let file = e.mem.alloc(8);
@@ -23206,12 +24285,15 @@ fn ea_load_old() {
         0x0069_d240,
         element_array::edge_extra_info_load_old(Ptr, Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_d240)
+    .goes_by_address(&[0x0045_af00])
+    // The edge portal load's form id reads, the forms family's.
+    .goes_by_address(&[0x0040_1680, 0x0048_5d50])
     .inputs(&[Input::Of(&[0, 0x11223344, 0x7f800001])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x0069_dfd0, |_, _| Ret::default());
         let info = e.mem.alloc(0xc);
         e.mem.set_u32(info, 9);
         let file = e.mem.alloc(8);
@@ -23231,6 +24313,7 @@ fn ea_grid_new() {
         0x0069_d280,
         element_array::grid_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_d280)
     .inputs(&[Input::Word])
@@ -23252,6 +24335,7 @@ fn ea_grid_new() {
 #[test]
 fn ea_grid_reset() {
     Diff::new(entry!(0x0069_d2d0, element_array::grid_reset(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_d2d0)
         .inputs(&[Input::Of(&[0, 1, 2])])
@@ -23292,6 +24376,7 @@ fn ea_collect() {
             0x0069_d4b0,
             element_array::grid_collect_triangles(Ptr<_>, Ptr<_>, u32, Ptr<_>)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The `_ftol2` `typed_call!` (crt family) goes by address; the sort (`0069aeb0`) and remove
         // (`0069add0`) are family members now and run for real, their `0042f5a0`/`0042fb60`
@@ -23323,7 +24408,7 @@ fn ea_collect() {
                 Ret::default()
             });
             // The word-element destroy and move `0069add0` calls, stood in.
-            e.register(0x0072_ba80, |e, a| {
+            e.register(EMPTY_ARRAY_CALLBACK, |e, a| {
                 log(e, 0xba80, a[1]);
                 log(e, 0xba81, a[2]);
                 Ret::default()
@@ -23356,6 +24441,7 @@ fn ea_collect() {
             let list = array(e, data, 0, 0x40);
             vec![grid, p, case.word(2), list]
         })
+        .goes_by_address(&[0x0064_7ba0])
         .run()
         .assert_same();
     }
@@ -23370,6 +24456,7 @@ fn ea_corner() {
             0x0069_d790,
             element_array::grid_cell_corner(Ptr<_>, Ptr<_>, u32, u32) -> Ptr
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_d790)
@@ -23409,9 +24496,11 @@ fn ea_setup() {
             0x0069_d800,
             element_array::grid_setup(Ptr<_>, Ptr, Ptr, u32)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_d800)
+        .goes_by_address(&[0x0049_41c0])
         .inputs(&inputs(&[
             &[Input::Of(&[0, 1, 16, 17, 100, 150, 2000, 0xffff_ffff])],
             &[Input::Of(&[0, 1])],
@@ -23435,6 +24524,7 @@ fn ea_setup() {
             let max = case_point(e, case, 2);
             vec![g, min, max, case.word(0)]
         })
+        .goes_by_address(&[0x0064_7bd0])
         .run()
         .assert_same();
     }
@@ -23513,6 +24603,7 @@ fn ls_bounds(e: &mut Engine, vertices: u32) -> u32 {
 #[test]
 fn ls_delete() {
     Diff::new(entry!(0x006b_4850, loadsave::scalar_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_4850)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 0xffff_ffff])])
@@ -23537,6 +24628,7 @@ fn ls_load() {
         0x006b_4b50,
         loadsave::load_fixed_part(Ptr, u32, Ptr, i32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The compile index `00485d50` (forms family), the CRT copy and the bounds' emptiness test
     // `0076b610` (the scene family's, which the bounds tests run) go by address.
@@ -23545,6 +24637,7 @@ fn ls_load() {
     // With bit 0x20 and the allocation failing, the exe loads the bounds through the null it
     // stored (006b4d7a..006b4d8f has no check): the real load `0069c8f0` faults on both sides.
     .expect_stops(|case| case.word(1) & 0x20 != 0 && case.word(2) != 0)
+    .goes_by_address(&[0x0040_1680])
     .inputs(&[
         Input::Of(&[0, 1]),                 // the file's byte
         Input::Of(&[0x1, 0x20, 0x21, 0x0]), // the flags word read to +8
@@ -23576,6 +24669,7 @@ fn ls_load() {
 #[test]
 fn ls_fixed_size() {
     Diff::new(entry!(0x006b_4880, loadsave::fixed_part_size(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_4880)
         .inputs(&[
@@ -23608,6 +24702,7 @@ fn ls_fixed_size() {
 #[test]
 fn ls_save() {
     Diff::new(entry!(0x006b_48f0, loadsave::save_fixed_part(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The CRT copy, and the bounds' emptiness test `0076b610` (the scene family's, which the
         // bounds tests run), go by address.
@@ -23653,6 +24748,7 @@ fn ls_save() {
 #[test]
 fn ls_connections_size() {
     Diff::new(entry!(0x006b_4e10, loadsave::connections_size(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_4e10)
         .inputs(&[
@@ -23685,11 +24781,13 @@ fn ls_connections_size() {
 #[test]
 fn ls_save_connections() {
     Diff::new(entry!(0x006b_4e80, loadsave::save_connections(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The local's constructor and destructor (`0042fb00` / `0042fa40`, extra-data family) go
         // by address.
         .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
         .plain(0x006b_4e80)
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&[
             Input::Of(&[0, 1]),    // the save flag
             Input::Of(&[0, 1, 2]), // the first array's count
@@ -23748,13 +24846,14 @@ fn ls_save_connections() {
 #[test]
 fn slp_dtor_c1b0() {
     Diff::new(entry!(0x006a_c1b0, slpoint::sl_point_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_c1b0)
+        .goes_by_address(&[0x0048_3710])
         .inputs(&[Input::Word])
         .setup(|e, _| {
             stand_ins(e);
-            e.register(0x004f_f7e0, |_, _| Ret::default());
-            e.register(0x006a_6b00, |_, _| Ret::default());
+            e.register(RESET_VTABLE, |_, _| Ret::default());
             vec![e.mem.alloc(0x2110)]
         })
         .run()
@@ -23766,13 +24865,14 @@ fn slp_dtor_c1b0() {
 #[test]
 fn slp_delete_c180() {
     Diff::new(entry!(0x006a_c180, slpoint::sl_point_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_c180)
+        .goes_by_address(&[0x0048_3710])
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x004f_f7e0, |_, _| Ret::default());
-            e.register(0x006a_6b00, |_, _| Ret::default());
+            e.register(RESET_VTABLE, |_, _| Ret::default());
             e.register(0x0040_1030, |_, _| Ret::default());
             vec![e.mem.alloc(0x2110), case.word(1)]
         })
@@ -23780,33 +24880,32 @@ fn slp_delete_c180() {
         .assert_same();
 }
 
-/// The two request-taking search runs' environment: the search at `this`, a request whose goal
-/// (+0x34), radius (+0x68) and base float (+0x74) are set, the scrap arrays' bases and set-ups,
-/// the search run `006a6b70` answering the case, the scrap dtors, and the request's outer and
-/// inner floats (`006d2c40`, `006d2c20`).
-fn slp_request_case(e: &mut Engine, case: &Case) -> (u32, u32) {
-    stand_ins(e);
+const SLP_RUN_INPUTS: &[Input] = &[
+    Input::Of(&[ONE, TWO, TEN, 0]),
+    Input::Of(&[TWO, ONE]),
+    Input::Of(&[TEN, 0xc000_0000]),
+    Input::Of(&[0, 1]),
+];
+
+fn slp_request_case(e: &mut Engine, case: &Case) -> [u32; 6] {
+    const GOAL: u32 = 0x34;
+    const RADIUS: u32 = 0x68;
+    const BASE: u32 = 0x74;
+    const MIN_DISTANCE: u32 = 0xb0;
+    const MAX_DISTANCE: u32 = 0xb4;
+    let [this, request, start, end, nodes, links, _] = search_run_case(e, case.word(3));
     e.register(0x009a_3d00, |_, _| Ret::default());
-    e.register(0x0040_1020, |_, _| ret(0x4400));
-    e.register(0x00aa_42e0, |_, _| ret(0x4401));
-    // The link scrap array's vtable: its constructor's set-up allocates through slot 1, and its
-    // destructor `006abde0` (a pathing member, run for real) frees through slot 2 (`006a8500`).
-    e.mem.set_u32(0x0106_b8b4 + 4, VT_FN + 4);
-    e.mem.set_u32(0x0106_b8b4 + 8, VT_FN + 8);
-    let _outer = f64::from(f32::from_bits(case.word(5)));
-    let _inner = f64::from(f32::from_bits(case.word(6)));
-    let run = case.word(7);
-    e.register_double(0x006a_6b70, move |_, _| ret(run));
-    let this = e.mem.alloc(0x2110);
-    let request = e.mem.alloc(0x80);
+    search_scrap_arrays(e);
     let goal = e.mem.alloc(0x28);
     for i in 0..10u32 {
         e.mem.set_u32(goal + 4 * i, 0x5a5a_0000 + i);
     }
-    e.mem.set_u32(request + 0x34, goal);
-    e.mem.set_u32(request + 0x68, TEN);
-    e.mem.set_u32(request + 0x74, case.word(4));
-    (this, request)
+    e.mem.set_u32(request + GOAL, goal);
+    e.mem.set_u32(request + RADIUS, TEN);
+    e.mem.set_u32(request + BASE, case.word(0));
+    e.mem.set_u32(request + MAX_DISTANCE, case.word(1));
+    e.mem.set_u32(request + MIN_DISTANCE, case.word(2));
+    [this, request, start, end, nodes, links]
 }
 
 /// The run `006ac220` (`RET 0xC`): takes the request, builds the local node and link scrap arrays
@@ -23815,25 +24914,16 @@ fn slp_request_case(e: &mut Engine, case: &Case) -> (u32, u32) {
 #[test]
 fn slp_run_c220() {
     Diff::new(entry!(0x006a_c220, slpoint::sl_point_run(Ptr, u32, u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The typed node array's base constructor clears its three words itself, where the
         // translation calls `009a3d00` for them (twice with 0, 0).
         .ignore_calls(&[0x009a_3d00])
-        .plain(0x006a_c220)
-        .inputs(&[
-            Input::Word,                             // 0: first
-            Input::Word,                             // 1: second
-            Input::Word,                             // 2: (unused here)
-            Input::Word,                             // 3: (unused here)
-            Input::Of(&[ONE, TWO, TEN, 0]),          // 4: the request's base float (+0x74)
-            Input::Of(&[0x4000_0000, 0x3f80_0000]),  // 5: outer (006d2c40)
-            Input::Of(&[0x4120_0000, 0xc000_0000]),  // 6: inner (006d2c20)
-            Input::Of(&[0, 1, 0x1234, 0xffff_ffff]), // 7: the run's result
-        ])
-        .setup(|e, case| {
-            let (this, request) = slp_request_case(e, case);
-            vec![this, request, case.word(0), case.word(1)]
-        })
+        .translation_calls_plainly(&[0x0040_19d0, 0x006a_6eb0])
+        .goes_by_address(&[0x0040_1020, 0x0040_3d30, 0x0040_fc90, 0x00b0_0a00])
+        .goes_by_address(&[0x0052_ce20, 0x0099_6800])
+        .inputs(SLP_RUN_INPUTS)
+        .setup(|e, case| slp_request_case(e, case)[..4].to_vec())
         .run()
         .assert_same();
 }
@@ -23845,29 +24935,13 @@ fn slp_run_word_c340() {
         0x006a_c340,
         slpoint::sl_point_run_word(Ptr, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
-    .plain(0x006a_c340)
-    .inputs(&[
-        Input::Word,                             // 0: a
-        Input::Word,                             // 1: b
-        Input::Word,                             // 2: c
-        Input::Word,                             // 3: d
-        Input::Of(&[ONE, TWO, TEN, 0]),          // 4: the request's base float (+0x74)
-        Input::Of(&[0x4000_0000, 0x3f80_0000]),  // 5: outer (006d2c40)
-        Input::Of(&[0x4120_0000, 0xc000_0000]),  // 6: inner (006d2c20)
-        Input::Of(&[0, 1, 0x1234, 0xffff_ffff]), // 7: the run's result
-    ])
-    .setup(|e, case| {
-        let (this, request) = slp_request_case(e, case);
-        vec![
-            this,
-            request,
-            case.word(0),
-            case.word(1),
-            case.word(2),
-            case.word(3),
-        ]
-    })
+    .translation_calls_plainly(&[0x0040_19d0, 0x006a_6eb0])
+    .goes_by_address(&[0x0040_1020, 0x0040_3d30, 0x0040_fc90, 0x00b0_0a00])
+    .goes_by_address(&[0x0052_ce20, 0x0099_6800])
+    .inputs(SLP_RUN_INPUTS)
+    .setup(|e, case| slp_request_case(e, case).to_vec())
     .run()
     .assert_same();
 }
@@ -24011,10 +25085,14 @@ fn slp_test_c8b0() {
         0x006a_c8b0,
         slpoint::sl_point_test(Ptr, Ptr, Ptr, u32, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // As `util_query_circumcenter_flat`: the triangle height's translation is plain `f64`, so
     // it is compared under the other threads' word only (the main thread's 24-bit rounding is
     // what the typed code models and the translation does not).
+    .goes_by_address(&[0x0045_78c0])
+    .goes_by_address(&[0x0046_4ff0])
+    .goes_by_address(&[0x0046_4fc0])
     .control_words(&[OTHER_THREADS])
     // The holder and the dispatch/crt `typed_call!`s go by address (`0042_fa20` and
     // `0042_f4c0` are extra_data's, which this test does not name).
@@ -24058,10 +25136,14 @@ fn slp_test_c8b0() {
 #[test]
 fn slp_is_goal_c3f0() {
     Diff::new(entry!(0x006a_c3f0, slpoint::sl_point_is_goal(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // As `util_query_circumcenter_flat`: the triangle height's translation is plain `f64`,
         // so it is compared under the other threads' word only (the main thread's 24-bit
         // rounding is what the typed code models and the translation does not).
+        .goes_by_address(&[0x0045_78c0, 0x0045_7910, 0x0053_2fd0])
+        .goes_by_address(&[0x0046_4ff0])
+        .goes_by_address(&[0x0046_4fc0])
         .control_words(&[OTHER_THREADS])
         // The holder and the dispatch/crt `typed_call!`s go by address (`0042_fa20` and
         // `0042_f4c0` are extra_data's, which this test does not name).
@@ -24124,6 +25206,7 @@ fn al_new() {
         0x006c_0100,
         activation_listener::activation_listener_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_0100)
     .inputs(&[Input::Word])
@@ -24142,6 +25225,7 @@ fn al_destructor() {
         0x006c_0150,
         activation_listener::activation_listener_destructor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_0150)
     .inputs(&[Input::Word])
@@ -24160,6 +25244,7 @@ fn al_forwarder() {
         0x006c_0170,
         activation_listener::activation_listener_forwarder(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_0170)
     .inputs(&[Input::Word])
@@ -24179,6 +25264,7 @@ fn al_delete_00d0() {
         0x006c_00d0,
         activation_listener::deleting_destructor_00d0(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_00d0)
     .inputs(&[
@@ -24202,6 +25288,7 @@ fn al_delete_0120() {
         0x006c_0120,
         activation_listener::deleting_destructor_0120(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_0120)
     .inputs(&[
@@ -24251,6 +25338,7 @@ fn segment_at(e: &mut Engine, case: &Case, i: usize) -> u32 {
 fn circle_add_offset() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006b_b510, circle::add_offset(Ptr<_>, Ptr<_>)))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006b_b510)
@@ -24276,6 +25364,7 @@ fn circle_direction() {
             0x006b_b540,
             circle::direction(Ptr<_>, Ptr<_>) -> Ptr
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_b540)
@@ -24302,9 +25391,11 @@ fn segment_circle() {
             0x006b_ac20,
             circle::segment_circle(Ptr<_>, Ptr<_>, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_ac20)
+        .goes_by_address(&[0x0049_41c0])
         .inputs(&inputs(&[&P3, &[Input::F32], &P3, &P3]))
         .max_cases(256)
         .float_sweep(FLOAT_SWEEP)
@@ -24330,11 +25421,13 @@ fn circle_random_in_triangle() {
             0x006b_bad0,
             circle::random_in_triangle(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         // The `0045bb20` scaler's `typed_call!` (dispatch family) goes by address.
         .goes_by_address(&[0x0045_bb20])
         .plain(0x006b_bad0)
+        .goes_by_address(&[0x005c_5420])
         .inputs(&inputs(&[&P3, &P3, &P3, &[Input::Of(&[0, 1, 2, 3])]]))
         .max_cases(256)
         .float_sweep(FLOAT_SWEEP)
@@ -24374,6 +25467,7 @@ fn circle_test() {
             0x006b_b8b0,
             circle::circle_test(Ptr<_>, Ptr, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_b8b0)
@@ -24511,11 +25605,11 @@ fn sol_stubs(e: &mut Engine) {
         },
     );
     // Placement new answers its second word.
-    e.register(0x004f_f7e0, |e, a| {
+    e.register(RESET_VTABLE, |e, a| {
         log(e, 0x4ff7e0, a[0]);
         ret(0)
     });
-    e.register(0x0072_ba80, |e, a| {
+    e.register(EMPTY_ARRAY_CALLBACK, |e, a| {
         log(e, 0x72ba80, a[0]);
         ret(0)
     });
@@ -24621,9 +25715,10 @@ fn sol_cpts() -> (Vec<[u32; 3]>, Vec<[u32; 3]>) {
     )
 }
 
-/// The families a `solution` test reaches beyond `common`'s: the CRT's truncation.
+/// The CRT handles truncation and roots. Its native sqrt inlines the ordinary finite path.
 fn sol_crt(d: Diff) -> Diff {
     d.family(&engine_typed::crt::CRT)
+        .ignore_calls(&[0x00ed_27c5, 0x00ec_605d])
 }
 
 /// The families for the destructor tests: the dispatch family's array clear and ref-object drop.
@@ -24637,6 +25732,7 @@ fn sol_scalar_delete() {
         0x006e_76f0,
         solution::scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .by(sol_dispatch)
     .translation_calls_plainly(&[0x006e_7720, 0x006e_77b0, 0x006e_9260, 0x006e_9080])
@@ -24659,6 +25755,7 @@ fn sol_scalar_delete() {
 #[test]
 fn sol_destructor() {
     Diff::new(entry!(0x006e_7720, solution::destructor(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(sol_dispatch)
         .translation_calls_plainly(&[0x006e_77b0, 0x006e_9260, 0x006e_9080])
@@ -24677,6 +25774,7 @@ fn sol_destructor() {
 #[test]
 fn sol_clear() {
     Diff::new(entry!(0x006e_77b0, solution::clear(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(sol_dispatch)
         .inputs(&[Input::Of(&[0])])
@@ -24697,8 +25795,10 @@ fn sol_virtual_path_length() {
         0x006e_7800,
         solution::virtual_path_length(Ptr<_>) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_78b0, 0x004019d0])
+    .goes_by_address(&[0x005a_4320])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         stand_ins(e);
@@ -24722,6 +25822,7 @@ fn sol_current_path_length() {
         0x006e_78d0,
         solution::current_path_length(Ptr<_>) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_7970, 0x006e_8f80, 0x004019d0])
     .inputs(&[Input::Of(&[0, 1])])
@@ -24747,6 +25848,7 @@ fn sol_current_node() {
         0x006e_7970,
         solution::current_node(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_8f80])
     .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
@@ -24770,6 +25872,7 @@ fn sol_distance_to_next() {
         0x006e_7990,
         solution::distance_to_next(Ptr<_>, i32) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_7970, 0x006e_8f80, 0x004019d0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
@@ -24790,8 +25893,10 @@ fn sol_distance_to_next() {
 #[test]
 fn sol_point_at() {
     Diff::new(entry!(0x006e_7a10, solution::point_at(Ptr<_>, f32, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(sol_crt)
+        .goes_by_address(&[0x0052_d240])
         .max_calls(100_000)
         .translation_calls_plainly(&[
             0x006e_7970,
@@ -24831,6 +25936,7 @@ fn sol_point_at() {
 #[test]
 fn sol_curve_new() {
     Diff::new(entry!(0x006e_7b60, solution::curve_new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .translation_calls_plainly(&[0x006e_7bd0])
         .inputs(&[Input::Of(&[0])])
@@ -24848,6 +25954,7 @@ fn sol_curve_new() {
 #[test]
 fn sol_zero_block() {
     Diff::new(entry!(0x006e_7bd0, solution::zero_block(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
@@ -24864,6 +25971,7 @@ fn sol_zero_block() {
 #[test]
 fn sol_set_parameter() {
     Diff::new(entry!(0x006e_7c20, solution::set_parameter(Ptr<_>, f32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .translation_calls_plainly(&[0x006e_7c40])
         .inputs(&[Input::F32])
@@ -24882,6 +25990,7 @@ fn sol_set_parameter() {
 #[test]
 fn sol_set_weights() {
     Diff::new(entry!(0x006e_7c40, solution::set_weights(Ptr<_>, f32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::F32])
         .float_sweep(FLOAT_SWEEP)
@@ -24902,6 +26011,7 @@ fn sol_curve_point() {
         0x006e_7cc0,
         solution::curve_point(Ptr<_>, Ptr, Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_7d10, 0x006e_7d60, 0x006e_9000])
     .inputs(&[Input::Of(&[0])])
@@ -24931,6 +26041,7 @@ fn sol_curve_point() {
 #[test]
 fn sol_copy_block() {
     Diff::new(entry!(0x006e_7d10, solution::copy_block(Ptr, Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
@@ -24951,6 +26062,7 @@ fn sol_blend() {
         0x006e_7d60,
         solution::blend(Ptr<_>, Ptr, Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_9000])
     .inputs(&[Input::Of(&[0])])
@@ -24982,6 +26094,7 @@ fn sol_node_block() {
         0x006e_7e10,
         solution::node_block(Ptr<_>, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_7bd0, 0x006e_7d10])
     .inputs(&[Input::Of(&[0])])
@@ -25006,8 +26119,10 @@ fn sol_walk() {
         0x006e_7e70,
         solution::walk(Ptr<_>, f32, f32, bool, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .by(sol_crt)
+    .goes_by_address(&[0x0052_d240])
     .max_calls(100_000)
     .translation_calls_plainly(&[
         0x006e_8f80,
@@ -25061,6 +26176,7 @@ fn sol_walk() {
 #[test]
 fn sol_load_blocks() {
     Diff::new(entry!(0x006e_8450, solution::load_blocks(Ptr<_>, Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .translation_calls_plainly(&[0x006e_7d10])
         .inputs(&[Input::Of(&[0])])
@@ -25086,6 +26202,7 @@ fn sol_first_current_node() {
         0x006e_8480,
         solution::first_current_node(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_8fc0, 0x006e_8f80])
     .inputs(&[Input::Of(&[0, 1])])
@@ -25111,8 +26228,10 @@ fn sol_length_up_to() {
         0x006e_84b0,
         solution::length_up_to(Ptr<_>, f32) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .by(sol_crt)
+    .goes_by_address(&[0x0052_d240])
     .max_calls(100_000)
     .translation_calls_plainly(&[
         0x006e_78d0,
@@ -25154,6 +26273,7 @@ fn sol_segment_at_fraction() {
         0x006e_8680,
         solution::segment_at_fraction(Ptr<_>, f32, f32, Ptr) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_7990, 0x006e_7970, 0x006e_8f80, 0x004019d0])
     .inputs(&[
@@ -25186,8 +26306,10 @@ fn sol_point_along() {
         0x006e_8790,
         solution::point_along(Ptr<_>, Ptr, f32, f32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .by(sol_crt)
+    .goes_by_address(&[0x0052_d240])
     .max_calls(100_000)
     .translation_calls_plainly(&[
         0x006e_7970,
@@ -25230,6 +26352,7 @@ fn sol_point_along() {
 #[test]
 fn sol_copy_to() {
     Diff::new(entry!(0x006e_8ab0, solution::copy_to(Ptr<_>, Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .translation_calls_plainly(&[
             0x006e_9410,
@@ -25277,14 +26400,8 @@ fn sol_save_stubs(e: &mut Engine) {
         log(e, 0x865db0, a[1]);
         ret(0)
     });
-    // The virtual node's save, the info array's constructor and destructor, the info's save.
-    e.register(0x006d_c890, |e, a| {
-        log(e, 0x6dc890, a[0]);
-        log(e, 0x6dc890 + 1, a[1]);
-        ret(0)
-    });
-    // `LoadBytes`, `LoadSizedValue` (always 2), `LoadFormID`, the info array's `SetSize`, the
-    // pointer array's `SetSize` and the info's load.
+    // `LoadBytes`, `LoadSizedValue` (always 2), `LoadFormID`, the info array's `SetSize` and the
+    // pointer array's `SetSize`.
     e.register(0x0086_4980, |e, a| {
         for (i, w) in a.iter().enumerate() {
             log(e, 0x864980 + i as u32, *w);
@@ -25323,11 +26440,6 @@ fn sol_save_stubs(e: &mut Engine) {
         e.mem.set_u32(a[0] + 0xc, a[1]);
         ret(0)
     });
-    e.register(0x006d_c910, |e, a| {
-        log(e, 0x6dc910, a[0]);
-        log(e, 0x6dc910 + 1, a[1]);
-        ret(0)
-    });
     // The buffer's first virtual function (the version byte: 0x12 reads the door ids, 0 does
     // not) and the location vtable's slot 4.
     e.register(VT_FN, |e, a| {
@@ -25347,10 +26459,12 @@ fn sol_save_stubs(e: &mut Engine) {
 #[test]
 fn sol_save_game() {
     Diff::new(entry!(0x006e_8b10, solution::save_game(Ptr<_>, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The save family stays off: `SaveFormID` `00865db0` and `00865df0` go by address, stubbed.
         .goes_by_address(&[0x0086_5db0, 0x0086_5df0])
         .translation_calls_plainly(&[0x006e_8f60, 0x006e_8fa0, 0x006e_8f80])
+        .goes_by_address(&[0x0086_5e50, 0x0086_5f60])
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
             stand_ins(e);
@@ -25371,6 +26485,7 @@ fn sol_save_game() {
 #[test]
 fn sol_load_game() {
     Diff::new(entry!(0x006e_8d50, solution::load_game(Ptr<_>, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .translation_calls_plainly(&[
             0x006e_90a0,
@@ -25380,6 +26495,7 @@ fn sol_load_game() {
             0x006e_8f80,
         ])
         .goes_by_address(&[0x0048_39c0])
+        .goes_by_address(&[0x0086_48a0, 0x0086_48e0, 0x0086_4980, 0x0086_4a60])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             stand_ins(e);
@@ -25407,6 +26523,7 @@ fn sol_load_game() {
             e.mem.set_u32(buffer, bvt);
             vec![sol, buffer]
         })
+        .goes_by_address(&[0x006f_2290])
         .run()
         .assert_same();
 }
@@ -25417,6 +26534,7 @@ fn sol_virtual_element() {
         0x006e_8f40,
         solution::virtual_element(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
     .setup(|e, case| {
@@ -25435,6 +26553,7 @@ fn sol_virtual_element_at() {
         0x006e_8f60,
         solution::virtual_element_at(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[])
     .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
@@ -25453,6 +26572,7 @@ fn sol_current_element() {
         0x006e_8f80,
         solution::current_element(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
     .setup(|e, case| {
@@ -25470,6 +26590,7 @@ fn sol_current_element_at() {
         0x006e_8fa0,
         solution::current_element_at(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_8f80])
     .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
@@ -25488,6 +26609,7 @@ fn sol_current_first() {
         0x006e_8fc0,
         solution::current_first(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_8f80])
     .inputs(&[Input::Of(&[0])])
@@ -25506,6 +26628,7 @@ fn sol_current_last() {
         0x006e_8fe0,
         solution::current_last(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_8f80])
     .inputs(&[Input::Of(&[0, 1, 5])])
@@ -25524,6 +26647,7 @@ fn sol_curve_sum() {
         0x006e_9000,
         solution::curve_sum(Ptr<_>, Ptr, Ptr, Ptr, Ptr) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[
         Input::F32Swept(ONE),
@@ -25560,6 +26684,7 @@ fn sol_virtual_array_new() {
         0x006e_9050,
         solution::virtual_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_9670])
     .inputs(&[Input::Of(&[0])])
@@ -25574,6 +26699,7 @@ fn sol_virtual_array_new() {
 #[test]
 fn sol_virtual_array_dtor() {
     Diff::new(entry!(0x006e_9080, solution::virtual_array_dtor(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
@@ -25591,6 +26717,7 @@ fn sol_virtual_set_size() {
         0x006e_90a0,
         solution::virtual_set_size(Ptr<_>, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&engine_typed::crt::CRT)
     .inputs(&[
@@ -25619,6 +26746,7 @@ fn sol_virtual_allocate() {
         0x006e_91e0,
         solution::virtual_allocate(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 0x100])])
     .setup(|e, case| {
@@ -25636,6 +26764,7 @@ fn sol_virtual_reallocate() {
         0x006e_9210,
         solution::virtual_reallocate(Ptr<_>, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f5d0])
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2, 0x100])])
@@ -25656,6 +26785,7 @@ fn sol_current_array_new() {
         0x006e_9230,
         solution::current_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_97a0])
     .inputs(&[Input::Of(&[0])])
@@ -25670,6 +26800,7 @@ fn sol_current_array_new() {
 #[test]
 fn sol_current_array_dtor() {
     Diff::new(entry!(0x006e_9260, solution::current_array_dtor(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
@@ -25687,6 +26818,7 @@ fn sol_current_set_size() {
         0x006e_9280,
         solution::current_set_size(Ptr<_>, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 5, 8]),
@@ -25715,6 +26847,7 @@ fn sol_current_allocate() {
         0x006e_93c0,
         solution::current_allocate(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 0x100])])
     .setup(|e, case| {
@@ -25732,6 +26865,7 @@ fn sol_current_reallocate() {
         0x006e_93f0,
         solution::current_reallocate(Ptr<_>, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f5d0])
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2, 0x100])])
@@ -25752,6 +26886,7 @@ fn sol_copy_virtual_array() {
         0x006e_9410,
         solution::copy_virtual_array(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_90a0, 0x006e_9530])
     .inputs(&[Input::Of(&[0])])
@@ -25780,6 +26915,7 @@ fn sol_copy_current_array() {
         0x006e_9470,
         solution::copy_current_array(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_9280, 0x006e_8f80, 0x006e_9570])
     .inputs(&[Input::Of(&[0])])
@@ -25809,6 +26945,7 @@ fn sol_virtual_array_scalar_delete() {
         0x006e_94d0,
         solution::virtual_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_9080])
     .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
@@ -25827,6 +26964,7 @@ fn sol_current_array_scalar_delete() {
         0x006e_9500,
         solution::current_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_9260])
     .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
@@ -25845,6 +26983,7 @@ fn sol_virtual_node_assign() {
         0x006e_9530,
         solution::virtual_node_assign(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _| {
@@ -25867,6 +27006,7 @@ fn sol_current_node_assign() {
         0x006e_9570,
         solution::current_node_assign(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _| {
@@ -25890,6 +27030,7 @@ fn sol_virtual_array_init() {
         0x006e_9670,
         solution::virtual_array_init(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 2, 4]), Input::Of(&[0, 1, 2, 4])])
     .setup(|e, case| {
@@ -25911,6 +27052,7 @@ fn sol_current_array_init() {
         0x006e_97a0,
         solution::current_array_init(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 2, 4]), Input::Of(&[0, 1, 2, 4])])
     .setup(|e, case| {
@@ -25932,6 +27074,7 @@ fn sol_find_on_curve() {
         0x006e_9830,
         solution::find_on_curve(Ptr<_>, f32, f32, bool, Ptr, Ptr, f32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_7c40, 0x006e_9000, 0x004019d0])
     .max_calls(20_000)
@@ -25974,6 +27117,7 @@ fn sol_curve_length() {
         0x006e_9af0,
         solution::curve_length(Ptr<_>, f32, f32, u32) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_7c40, 0x006e_9000, 0x004019d0])
     .max_calls(100_000)
@@ -26009,7 +27153,6 @@ const TDS_PLAIN: &[u32] = &[
     0x006f_3bd0,
     0x006f_3c80,
     0x006f_3d00,
-    0x006f_3d90,
     0x006f_3e30,
     0x006f_3fb0,
     0x006f_4230,
@@ -26048,30 +27191,17 @@ fn tds_stand_ins(e: &mut Engine) {
     e.register(0x00aa_42e0, |_, a| ret(a[0].wrapping_add(1)));
     e.register(0x0099_6840, |_, _| ret(0));
     e.register(0x009f_6540, |_, _| ret(0));
-    e.register(0x0072_ba80, |_, _| ret(0));
-    e.register(0x006a_8890, |e, a| {
-        let array = a[0];
-        if e.mem.u32(array + 4) == 0 {
-            let data = e.mem.alloc(0xc * a[1].max(1));
-            e.mem.set_u32(array + 4, data);
-            e.mem.set_u32(array + 0xc, a[1]);
-        }
-        e.mem.set_u32(array + 8, a[1]);
-        ret(0)
-    });
+    e.register(EMPTY_ARRAY_CALLBACK, |_, _| ret(0));
     e.register(0x0048_3710, |_, _| ret(0));
-    e.register(0x0098_2610, |_, _| ret(0));
+    e.register(0x00aa_5460, |_, _| ret(0));
     e.register(0x005e_04c0, |_, _| ret(0));
     e.register(0x005e_04f0, |_, _| ret(0));
-    e.register(0x004f_f7e0, |_, _| ret(0));
+    e.register(RESET_VTABLE, |_, _| ret(0));
     e.register(0x0058_6400, |_, _| ret(0));
     e.register(0x0040_fc90, |_, _| ret(5));
     e.register(0x0040_fca0, |_, _| ret(0));
     e.register(0x005c_3420, |_, a| ret(a[0].wrapping_add(4)));
-    e.register(0x0058_8270, |_, _| ret(0));
-    e.register(0x0056_8e50, |_, _| ret(0));
-    e.register(0x0043_a320, |_, _| ret(0));
-    e.register(0x0043_a2b0, |_, _| ret(0));
+    e.register(0x0041_8460, |_, _| ret(0));
     e.register(0x0050_1d20, |_, _| ret(0));
     e.register(0x0050_2450, |_, _| ret(0));
     e.register(0x0050_1e50, |_, _| ret(0));
@@ -26112,6 +27242,7 @@ fn tds_simple_array_node_dtor() {
         0x006f_4640,
         teleport_door::simple_array_node_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4640)
     .translation_calls_plainly(&tds_plain(0x006f_4640))
@@ -26127,6 +27258,7 @@ fn tds_simple_array_node_dtor() {
 #[test]
 fn tds_node_pool_new() {
     Diff::new(entry!(0x006f_4320, teleport_door::node_pool_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_4320)
         .translation_calls_plainly(&tds_plain(0x006f_4320))
@@ -26142,6 +27274,7 @@ fn tds_node_pool_new() {
 #[test]
 fn tds_node_array_base_new() {
     Diff::new(entry!(0x006f_4880, teleport_door::node_array_base_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_4880)
         .translation_calls_plainly(&tds_plain(0x006f_4880))
@@ -26157,6 +27290,7 @@ fn tds_node_array_base_new() {
 #[test]
 fn tds_search_node_new() {
     Diff::new(entry!(0x006f_47f0, teleport_door::search_node_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_47f0)
         .translation_calls_plainly(&tds_plain(0x006f_47f0))
@@ -26176,6 +27310,7 @@ fn tds_search_node_new() {
 #[test]
 fn tds_pool_node_new() {
     Diff::new(entry!(0x006f_4340, teleport_door::pool_node_new(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_4340)
         .translation_calls_plainly(&tds_plain(0x006f_4340))
@@ -26197,6 +27332,7 @@ fn tds_open_list_remove() {
         0x006f_4430,
         teleport_door::open_list_remove(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4430)
     .translation_calls_plainly(&tds_plain(0x006f_4430))
@@ -26232,6 +27368,7 @@ fn tds_open_list_insert() {
             0x006f_4390,
             teleport_door::open_list_insert(Ptr, u32)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006f_4390)
@@ -26271,6 +27408,7 @@ fn tds_open_list_insert() {
 #[test]
 fn tds_open_list_pop() {
     Diff::new(entry!(0x006f_46f0, teleport_door::open_list_pop(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_46f0)
         .translation_calls_plainly(&tds_plain(0x006f_46f0))
@@ -26306,6 +27444,7 @@ fn tds_open_list_pop() {
 #[test]
 fn tds_scrap_node_array_new() {
     Diff::new(entry!(0x006f_45c0, teleport_door::scrap_node_array_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_45c0)
         .translation_calls_plainly(&tds_plain(0x006f_45c0))
@@ -26324,6 +27463,7 @@ fn tds_scrap_node_array_dtor() {
         0x006f_4690,
         teleport_door::scrap_node_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4690)
     .translation_calls_plainly(&tds_plain(0x006f_4690))
@@ -26342,6 +27482,7 @@ fn tds_node_array_set_size() {
         0x006f_4480,
         teleport_door::node_array_set_size(Ptr, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4480)
     .translation_calls_plainly(&tds_plain(0x006f_4480))
@@ -26354,6 +27495,7 @@ fn tds_node_array_set_size() {
         let array = array(e, data, size, capacity);
         vec![array, case.word(0), u32::from(case.word(1) != 0)]
     })
+    .goes_by_address(&[0x009f_6540])
     .run()
     .assert_same();
 }
@@ -26365,6 +27507,7 @@ fn tds_find_or_make_node() {
             0x006f_3e30,
             teleport_door::find_or_make_node(Ptr, u32, f32, Ptr) -> u32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006f_3e30)
@@ -26395,6 +27538,7 @@ fn tds_add_start_node() {
             0x006f_3d00,
             teleport_door::add_start_node(Ptr, u32, Ptr, f32) -> u32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006f_3d00)
@@ -26451,6 +27595,7 @@ fn tds_write_node_path() {
         0x006f_4230,
         teleport_door::write_node_path(Ptr, u32, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4230)
     .translation_calls_plainly(&tds_plain(0x006f_4230))
@@ -26475,6 +27620,7 @@ fn tds_write_node_path() {
 #[test]
 fn tds_a_star_base_new() {
     Diff::new(entry!(0x006f_3bd0, teleport_door::a_star_base_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0040_3d30])
         .plain(0x006f_3bd0)
@@ -26493,6 +27639,7 @@ fn tds_a_star_base_new() {
 #[test]
 fn tds_a_star_base_dtor() {
     Diff::new(entry!(0x006f_3c80, teleport_door::a_star_base_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_3c80)
         .translation_calls_plainly(&tds_plain(0x006f_3c80))
@@ -26511,12 +27658,14 @@ fn tds_search_new() {
         0x006f_33b0,
         teleport_door::teleport_door_search_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The base constructor's `memset` (`00403d30`) is a CRT member this test's setup can't name
     // (it doubles the CRT square root): by address on every run (another test runs it direct).
     .goes_by_address(&[0x0040_3d30])
     .plain(0x006f_33b0)
     .translation_calls_plainly(&tds_plain(0x006f_33b0))
+    .goes_by_address(&[0x005e_04c0])
     .inputs(&[Input::Word])
     .setup(|e, _| {
         tds_stand_ins(e);
@@ -26532,10 +27681,12 @@ fn tds_search_dtor() {
         0x006f_3460,
         teleport_door::teleport_door_search_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_3460)
     .translation_calls_plainly(&tds_plain(0x006f_3460))
     .goes_by_address(&[0x0040_3d30, 0x0040_fc90, 0x0048_3710])
+    .goes_by_address(&[0x005e_04f0])
     .inputs(&[Input::Word])
     .setup(|e, _| {
         tds_stand_ins(e);
@@ -26548,6 +27699,7 @@ fn tds_search_dtor() {
 #[test]
 fn tds_is_goal_node() {
     Diff::new(entry!(0x006f_3b00, teleport_door::is_goal_node(Ptr, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_3b00)
         .translation_calls_plainly(&tds_plain(0x006f_3b00))
@@ -26585,6 +27737,33 @@ fn tds_search_vtable(e: &mut Engine, search: u32, gather: u32, goal: u32) {
 }
 
 /// A tasklet manager whose slot +0xC answers `sliced`.
+fn search_scrap_arrays(e: &mut Engine) {
+    const NODES: u32 = 0x0106_b88c;
+    const LINKS: u32 = 0x0106_b8b4;
+    for vt in [NODES, LINKS] {
+        e.mem.set_u32(vt + 4, VT_FN + 4);
+        e.mem.set_u32(vt + 8, VT_FN + 8);
+    }
+}
+
+fn single_node_search(e: &mut Engine, this: u32, goal: u32) {
+    const GET_THREAD: u32 = 0x0040_fc90;
+    const GATHER: u32 = 0x00ff_2104;
+    const IS_GOAL: u32 = 0x00ff_2108;
+    b22_scrap_heap(e);
+    search_scrap_arrays(e);
+    tds_manager(e, 0);
+    e.register(GET_THREAD, |_, _| ret(0x1234));
+    let vt = navmesh_search_search_vtable(e, 0x00ff_2100);
+    e.mem.set_u32(this, vt);
+    e.register(GATHER, |_, _| Ret::default());
+    e.register_double(IS_GOAL, move |_, _| ret(goal));
+    navmesh_search_constants(e);
+    navmesh_search_vtables(e);
+    e.register(0x009a_3c50, |e, a| ret(e.mem.alloc(a[1].max(1) * 0x14)));
+    e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+}
+
 fn tds_manager(e: &mut Engine, sliced: u32) {
     let manager = e.mem.alloc(4);
     let vt = e.mem.alloc(0x10);
@@ -26652,6 +27831,7 @@ fn tds_loop_case(e: &mut Engine, _case: &Case, variant: u32) -> (u32, u32, u32) 
 #[test]
 fn tds_search_loop() {
     Diff::new(entry!(0x006f_3fb0, teleport_door::search_loop(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_3fb0)
         .translation_calls_plainly(&tds_plain(0x006f_3fb0))
@@ -26670,6 +27850,7 @@ fn tds_search_run() {
         0x006f_3d90,
         teleport_door::search_run(Ptr, Ptr, Ptr, bool) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_3d90)
     .translation_calls_plainly(&tds_plain(0x006f_3d90))
@@ -26690,6 +27871,7 @@ fn tds_build_node_path() {
             0x006f_34e0,
             teleport_door::build_node_path(Ptr, Ptr, Ptr, Ptr, u32, f32, u32, u32) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006f_34e0)
@@ -26722,6 +27904,7 @@ fn tds_build_node_path() {
                 }
             }
             let path = e.mem.alloc(0x40);
+            embed_array(e, path, 0, 0, 0);
             tds_link_vtable(e, path + 0x10);
             vec![
                 search,
@@ -26751,9 +27934,12 @@ fn tds_door(e: &mut Engine, locked: bool, worldspace: u32) -> u32 {
     point_at(e, position, [0x4120_0000, 0x4120_0000, 0x4120_0000]);
     e.register_double(0x0300_0160, move |_, _| ret(position));
     let data = e.mem.alloc(0xc);
-    e.register_double(0x0056_8e50, move |_, _| ret(data));
-    e.register_double(0x0043_a320, move |_, _| ret(worldspace));
-    e.register_double(0x0043_a2b0, |_, _| ret(0x7000));
+    e.register_double(0x0041_8460, move |_, _| ret(data));
+    let destination = e.mem.alloc(0x44);
+    let cell = e.mem.alloc(0xc4);
+    e.mem.set_u32(data, destination);
+    e.mem.set_u32(destination + 0x40, cell);
+    e.mem.set_u32(cell + 0xc0, worldspace);
     e.register_double(0x0050_2450, move |e, a| {
         e.mem.set_u8(a[3], 0);
         ret(u32::from(!locked))
@@ -26769,13 +27955,18 @@ fn tds_get_node_connections() {
             0x006f_36d0,
             teleport_door::get_node_connections(Ptr, u32, Ptr) -> bool
         ))
+        .goes_by_address(&[0x0041_8460])
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .cell_refs()
+        .goes_by_address(&[0x008d_6f30])
         // The door walk reads the cell's list in place where its translation asks `009604f0`.
         .ignore_calls(&[0x0096_04f0])
         .by(base)
         .plain(0x006f_36d0)
         .translation_calls_plainly(&tds_plain(0x006f_36d0))
+        .goes_by_address(&[0x005f_36f0])
+        .goes_by_address(&[0x0051_8000, 0x007c_b2e0])
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4, 5]),
             Input::F32Swept(0x4080_0000),
@@ -26788,6 +27979,7 @@ fn tds_get_node_connections() {
             tds_stand_ins(e);
             let search = tds_search(e, 100.0);
             let variant = case.word(0);
+            let world = e.mem.alloc(0x38);
             let node = tds_node(e, f32::from_bits(bits(case, 1)), 0.0);
             e.mem
                 .set_f32(search + 0x209c, f32::from_bits(bits(case, 2)));
@@ -26796,7 +27988,7 @@ fn tds_get_node_connections() {
                 // Gather only: no actor and lock mode 0, worldspace node.
                 0 => {
                     e.mem.set_u8(node + 8, 1);
-                    e.mem.set_u32(node + 0xc, 0x4000);
+                    e.mem.set_u32(node + 0xc, world);
                 }
                 // Gather only, cell node: a cell without doors.
                 1 => {
@@ -26808,12 +28000,12 @@ fn tds_get_node_connections() {
                 // A full door run in lock mode 2 (locked: the penalty applies).
                 2..=5 => {
                     e.mem.set_u8(node + 8, 1);
-                    e.mem.set_u32(node + 0xc, 0x4000);
+                    e.mem.set_u32(node + 0xc, world);
                     e.mem.set_u32(node + 0x18, 0x4120_0000);
                     point_at(e, node + 0x18, [0x4120_0000, 0x4120_0000, 0x4120_0000]);
                     e.register(0x0059_bb30, |_, _| ret(1));
                     let locked = variant == 3;
-                    let worldspace = if variant == 4 { 0x4000 } else { 0 };
+                    let worldspace = if variant == 4 { world } else { 0 };
                     let door = tds_door(e, locked, worldspace);
                     let doors = search + 0x20a4;
                     let data = e.mem.alloc(8);
@@ -26845,9 +28037,11 @@ fn tds_search_delete_3430() {
         0x006f_3430,
         teleport_door::teleport_door_search_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_3430)
     .translation_calls_plainly(&tds_plain(0x006f_3430))
+    .goes_by_address(&[0x005e_04f0])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         tds_stand_ins(e);
@@ -26863,6 +28057,7 @@ fn tds_a_star_delete_3f80() {
         0x006f_3f80,
         teleport_door::a_star_base_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_3f80)
     .translation_calls_plainly(&tds_plain(0x006f_3f80))
@@ -26881,6 +28076,7 @@ fn tds_simple_array_delete_4660() {
         0x006f_4660,
         teleport_door::simple_array_node_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4660)
     .translation_calls_plainly(&tds_plain(0x006f_4660))
@@ -26899,6 +28095,7 @@ fn tds_scrap_array_delete_4850() {
         0x006f_4850,
         teleport_door::scrap_node_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4850)
     .translation_calls_plainly(&tds_plain(0x006f_4850))
@@ -26934,6 +28131,7 @@ fn vpn_from_location() {
         0x006f_4da0,
         virtual_node::from_location(Ptr, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4da0)
     .translation_calls_plainly(&vpn_plain(0x006f_4da0))
@@ -26952,6 +28150,7 @@ fn vpn_from_location() {
 #[test]
 fn vpn_from_object() {
     Diff::new(entry!(0x006f_4e40, virtual_node::from_object(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_4e40)
         .translation_calls_plainly(&vpn_plain(0x006f_4e40))
@@ -26979,6 +28178,7 @@ fn vpn_copy_point_to_location() {
             0x006f_4ed0,
             virtual_node::copy_point_to_location(Ptr, u32)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006f_4ed0)
@@ -27003,6 +28203,7 @@ fn vpn_from_object_point_door() {
         0x006f_4f00,
         virtual_node::from_object_point_door(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4f00)
     .translation_calls_plainly(&vpn_plain(0x006f_4f00))
@@ -27025,6 +28226,7 @@ fn vpn_from_point_object() {
         0x006f_4f90,
         virtual_node::from_point_object(Ptr, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_4f90)
     .translation_calls_plainly(&vpn_plain(0x006f_4f90))
@@ -27044,6 +28246,7 @@ fn vpn_from_point_object() {
 #[test]
 fn vpn_resolve_navmesh() {
     Diff::new(entry!(0x006f_5020, virtual_node::resolve_navmesh(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_5020)
         .translation_calls_plainly(&vpn_plain(0x006f_5020))
@@ -27059,6 +28262,7 @@ fn vpn_resolve_navmesh() {
 #[test]
 fn vpn_set_location() {
     Diff::new(entry!(0x006f_5060, virtual_node::set_location(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006f_5060)
         .translation_calls_plainly(&vpn_plain(0x006f_5060))
@@ -27126,8 +28330,10 @@ fn r6f5_save_game() {
         0x006f_50b0,
         virtual_node::save_game(Ptr<pathing::layout::VirtualPathingNode>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_50b0)
+    .goes_by_address(&[0x0086_5e50])
     .inputs(&[Input::Of(&[0, 0x4444, 0xffff_ffff])])
     .setup(|e, case| {
         r6f5_stand_ins(e);
@@ -27146,8 +28352,10 @@ fn r6f5_load_game() {
         0x006f_5100,
         virtual_node::load_game(Ptr<pathing::layout::VirtualPathingNode>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006f_5100)
+    .goes_by_address(&[0x0086_48a0, 0x0086_4980])
     .inputs(&[Input::Word])
     .setup(|e, _case| {
         r6f5_stand_ins(e);
@@ -27174,10 +28382,12 @@ fn r6f5_distant_block_new() {
         0x006f_5160,
         virtual_node::distant_block_new(Ptr, Ptr, u32, u32, u32, u8) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&DISTANT_TERRAIN)
     .goes_by_address(&[0x0063_3c90])
     .plain(0x006f_5160)
+    .goes_by_address(&[0x0052_8cb0])
     .inputs(&[
         Input::Of(&[0x77, 0]),
         Input::Of(&[0, 0xffff, 5]),
@@ -27248,10 +28458,12 @@ fn r6f5_distant_block_new() {
 #[test]
 fn r6f5_distant_block_dtor() {
     Diff::new(entry!(0x006f_5370, virtual_node::distant_block_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&DISTANT_TERRAIN)
         .plain(0x006f_5370)
         .goes_by_address(&[0x00a6_1cd0])
+        .goes_by_address(&[0x004e_a9c0])
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7]), Input::Flag])
         .setup(|e, case| {
             r6f5_stand_ins(e);
@@ -27306,6 +28518,7 @@ fn pnew_placement_new() {
         0x006e_6da0,
         pathing::placement_new::placement_new(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&[Input::Word, Input::Word])
     .run()
@@ -27320,6 +28533,7 @@ fn mlist_item_base_new() {
         0x006e_cc00,
         pathing::manager_lists::item_base_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&FIXED)
     .setup(|e, _| {
@@ -27340,6 +28554,7 @@ fn mlist_node_base_new() {
         0x006e_cc20,
         pathing::manager_lists::node_base_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&FIXED)
     .setup(|e, _| {
@@ -27361,6 +28576,7 @@ fn mlist_free_list_new() {
         0x006e_cc40,
         pathing::manager_lists::free_list_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .inputs(&FIXED)
     .setup(|e, _| {
@@ -27384,6 +28600,7 @@ fn mlist_free_list_prepend() {
         0x006e_cc70,
         pathing::manager_lists::free_list_prepend(Ptr<_>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
     .family(&leaf::LEAVES)
     .goes_by_address(&[0x0043_b460])
@@ -27426,7 +28643,9 @@ fn mlist_tls_data_init() {
         0x006e_cce0,
         pathing::manager_lists::tls_data_init(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&pathing::PATHING)
+    .goes_by_address(&[0x007b_3fa0])
     .inputs(&FIXED)
     .setup(|e, _| {
         let this = e.mem.alloc(0x10);
@@ -27678,10 +28897,10 @@ fn los22_stubs(e: &mut Engine) {
         (0x00aa_62c0, 0x62c0),
         (0x0049_68b0, 0x68b0),
         (0x0049_6910, 0x6910),
-        (0x004f_f7e0, 0xf7e0),
+        (RESET_VTABLE, 0xf7e0),
         (0x0060_0ab0, 0x0ab0),
         (0x0084_b5c0, 0xb5c0),
-        (0x0072_ba80, 0xba80),
+        (EMPTY_ARRAY_CALLBACK, 0xba80),
         (0x005e_f650, 0xf650),
     ] {
         e.register_double(addr, move |e, a| {
@@ -27708,10 +28927,6 @@ fn los22_stubs(e: &mut Engine) {
     e.register(VT_FN + 0xdc, |e, a| {
         log(e, 0xdc, a[1]);
         ret(0)
-    });
-    e.register(0x0043_91c0, |e, a| {
-        log(e, 0x91c0, a[0]);
-        ret(a[0])
     });
     e.register(0x0063_3c90, |e, a| {
         log(e, 0x3c90, a[0]);
@@ -27997,6 +29212,7 @@ fn losm_scalar_deleting_dtor() {
         0x006e_1440,
         los_map::scalar_deleting_dtor(Ptr<los_map::LosMap>, u32) -> Ptr<los_map::LosMap>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_1470])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -28011,6 +29227,7 @@ fn losm_scalar_deleting_dtor() {
         vec![map, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -28018,6 +29235,7 @@ fn losm_scalar_deleting_dtor() {
 #[test]
 fn losm_dtor() {
     Diff::new(entry!(0x006e_1470, los_map::dtor(Ptr<los_map::LosMap>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -28030,6 +29248,7 @@ fn losm_dtor() {
             e.mem.set_u32(map + 8 + 8, table);
             vec![map]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -28040,6 +29259,7 @@ fn losm_set_up() {
         0x006e_1500,
         los_map::set_up(Ptr<los_map::LosMap>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
@@ -28065,6 +29285,7 @@ fn losm_first_score() {
         0x006e_1610,
         los_map::first_score(Ptr<los_map::LosMap>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[9, 8, 1])])
     .setup(|e, case| {
@@ -28083,6 +29304,7 @@ fn losm_offset_lookup() {
         0x006e_1650,
         los_map::offset_lookup(Ptr<los_map::LosMap>, u32, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[5, 6]), Input::Of(&[0, 1])])
     .setup(|e, case| {
@@ -28120,6 +29342,7 @@ fn losm_locate() {
         0x006e_1670,
         los_map::locate(Ptr<los_map::LosMap>, u32, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 2, 4, 6]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
@@ -28139,6 +29362,7 @@ fn losm_first_unseen() {
         0x006e_1770,
         los_map::first_unseen(Ptr<los_map::LosMap>, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_1670])
     .inputs(&[Input::Of(&[0, 1, 2])])
@@ -28173,9 +29397,13 @@ fn losm_debug_geometry() {
             0x006e_1800,
             los_map::debug_geometry(Ptr<los_map::LosMap>) -> u32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .translation_calls_plainly(&[0x006e_1670])
+        .goes_by_address(&[0x0060_bef0])
+        .goes_by_address(&[0x0068_c9f0])
+        .goes_by_address(&[0x0043_91c0])
         .inputs(&[Input::Of(&[0, 0x4416_0000, 0x7fc0_0000])])
         .setup(|e, case| {
             los22_stubs(e);
@@ -28210,6 +29438,7 @@ fn losm_debug_geometry() {
             vec![map]
         })
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x0043_9410])
         .run()
         .assert_same();
     }
@@ -28221,6 +29450,7 @@ fn losm_clear_scores() {
         0x006e_2000,
         los_map::clear_scores(Ptr<los_map::LosMap>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
@@ -28241,6 +29471,7 @@ fn losm_has_key() {
         0x006e_2050,
         los_map::has_key(Ptr<los_map::LosMap>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[4, 5])])
     .setup(|e, case| {
@@ -28259,7 +29490,9 @@ fn losm_add_to_key_array() {
         0x0085_2950,
         los_map::add_to_key_array(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[
         Input::Of(&[1, 2]),
         Input::Of(&[0x55, 0x66]),
@@ -28286,7 +29519,9 @@ fn losg_cell_save_game() {
         0x006d_f9c0,
         los_grid::cell_save_game(Ptr<los_grid::LosGridCell>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
+    .goes_by_address(&[0x0086_5e50, 0x0086_5f60])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -28310,8 +29545,10 @@ fn losg_cell_load_game() {
         0x006d_fa70,
         los_grid::cell_load_game(Ptr<los_grid::LosGridCell>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_10c0])
+    .goes_by_address(&[0x0086_4980, 0x0086_4a60])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -28335,8 +29572,10 @@ fn losg_set_nav_mesh_info() {
         0x006d_fb00,
         los_grid::set_nav_mesh_info(Ptr<los_grid::LosGrid>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .los22_holder_locals()
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -28373,6 +29612,7 @@ fn losg_cell_pass_a() {
         0x006d_fd20,
         los_grid::cell_pass_a(Ptr<los_grid::LosGrid>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .los22_holder_locals()
     .inputs(&[Input::Of(&[0, 1])])
@@ -28387,6 +29627,7 @@ fn losg_cell_pass_b() {
         0x006d_fd70,
         los_grid::cell_pass_b(Ptr<los_grid::LosGrid>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .los22_holder_locals()
     .inputs(&[Input::Of(&[0, 1])])
@@ -28401,8 +29642,10 @@ fn losg_cell_test_location() {
         0x006d_fdc0,
         los_grid::cell_test_location(Ptr<los_grid::LosGrid>, Ptr) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .los22_holder_locals()
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -28426,6 +29669,7 @@ fn losg_cell_test_location() {
         );
         vec![grid, loc]
     })
+    .goes_by_address(&[0x0064_7ba0])
     .run()
     .assert_same();
 }
@@ -28473,6 +29717,7 @@ fn losg_update_location() {
         0x006d_fe90,
         los_grid::update_location(Ptr<los_grid::LosGrid>, Ptr, u8) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .los22_holder_locals()
     // The cell update's local `typed_call!`s (extra-data family) go by address.
@@ -28480,6 +29725,7 @@ fn losg_update_location() {
     // `00691350`'s translation reaches the vertex position with a plain Rust call, where the
     // typed one calls it by address.
     .translation_calls_plainly(&[0x0068_f0a0])
+    .goes_by_address(&[0x0040_3940, 0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -28502,6 +29748,7 @@ fn losg_update_location() {
         e.mem.set_u32(LOS_WORD_STUB + 0x14, indices);
         vec![grid, loc, case.word(1)]
     })
+    .goes_by_address(&[0x0064_7ba0])
     .run()
     .assert_same();
 }
@@ -28512,8 +29759,10 @@ fn losg_grid_save_game() {
         0x006d_ffc0,
         los_grid::grid_save_game(Ptr<los_grid::LosGrid>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_f9c0])
+    .goes_by_address(&[0x0086_5e50, 0x0086_5f60])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -28539,8 +29788,10 @@ fn losg_grid_load_game() {
         0x006e_0070,
         los_grid::grid_load_game(Ptr<los_grid::LosGrid>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_0190, 0x006d_fa70, 0x006e_10c0])
+    .goes_by_address(&[0x0045_af00, 0x0086_48e0, 0x0086_4980, 0x0086_4a60])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -28560,6 +29811,7 @@ fn losg_grid_load_game() {
         let buf = e.mem.alloc(0x40);
         vec![grid, buf]
     })
+    .goes_by_address(&[0x006f_2290])
     .run()
     .assert_same();
 }
@@ -28570,6 +29822,7 @@ fn losg_cell_ctor() {
         0x006e_0190,
         los_grid::cell_ctor(Ptr<los_grid::LosGridCell>) -> Ptr<los_grid::LosGridCell>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, _case| {
@@ -28588,6 +29841,7 @@ fn losg_grid_map_ctor() {
         0x006e_01d0,
         los_grid::grid_map_ctor(Ptr<los_grid::LosGridMap>) -> Ptr<los_grid::LosGridMap>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, _case| {
@@ -28596,6 +29850,7 @@ fn losg_grid_map_ctor() {
         e.mem.write(map, &[0xaa; 0x54]);
         vec![map]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -28609,6 +29864,7 @@ fn losg_grid_map_scalar_deleting_dtor() {
             u32,
         ) -> Ptr<los_grid::LosGridMap>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[
         0x006e_02a0,
@@ -28626,6 +29882,7 @@ fn losg_grid_map_scalar_deleting_dtor() {
         vec![map, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -28636,6 +29893,7 @@ fn losg_grid_map_dtor() {
         0x006e_02a0,
         los_grid::grid_map_dtor(Ptr<los_grid::LosGridMap>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[
         0x006e_03e0,
@@ -28653,6 +29911,7 @@ fn losg_grid_map_dtor() {
         let map = los22_grid_map(e, &[(0x41, grid)]);
         vec![map]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -28664,6 +29923,7 @@ fn losg_set_up() {
             0x006e_0320,
             los_grid::set_up(Ptr<los_grid::LosGridMap>, Ptr, f32)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .translation_calls_plainly(&[0x006e_05f0])
@@ -28687,6 +29947,7 @@ fn losg_clear_grids() {
         0x006e_03e0,
         los_grid::clear_grids(Ptr<los_grid::LosGridMap>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_0480, 0x006e_04b0, 0x006e_0560, 0x006e_0590])
     .inputs(&[Input::Of(&[0, 1])])
@@ -28709,6 +29970,7 @@ fn losg_grid_scalar_deleting_dtor() {
         0x006e_0480,
         los_grid::grid_scalar_deleting_dtor(Ptr<los_grid::LosGrid>, u32) -> Ptr<los_grid::LosGrid>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_04b0, 0x006e_0560, 0x006e_0590])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -28729,6 +29991,7 @@ fn losg_grid_dtor() {
         0x006e_04b0,
         los_grid::grid_dtor(Ptr<los_grid::LosGrid>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_0560, 0x006e_0590])
     .inputs(&[Input::Of(&[0, 1])])
@@ -28752,6 +30015,7 @@ fn losg_cell_scalar_deleting_dtor() {
             u32,
         ) -> Ptr<los_grid::LosGridCell>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_0590])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -28770,6 +30034,7 @@ fn losg_cell_dtor() {
         0x006e_0590,
         los_grid::cell_dtor(Ptr<los_grid::LosGridCell>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, _case| {
@@ -28787,6 +30052,7 @@ fn losg_reset() {
         0x006e_05b0,
         los_grid::reset(Ptr<los_grid::LosGridMap>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[
         0x006e_03e0,
@@ -28820,6 +30086,7 @@ fn losg_add_grids() {
         0x006e_05f0,
         los_grid::add_grids(Ptr<los_grid::LosGridMap>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_0730, 0x006e_1020])
     .inputs(&[Input::Of(&[0, 1])])
@@ -28836,6 +30103,7 @@ fn losg_add_grids() {
         let _ = case;
         vec![map, nav_meshes]
     })
+    .goes_by_address(&[0x0084_b5c0])
     .run()
     .assert_same();
 }
@@ -28846,6 +30114,7 @@ fn losg_grid_ctor_from_nav_mesh() {
         0x006e_0730,
         los_grid::grid_ctor_from_nav_mesh(Ptr<los_grid::LosGrid>, Ptr) -> Ptr<los_grid::LosGrid>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_1020])
     .inputs(&[Input::Of(&[0, 1])])
@@ -28858,6 +30127,7 @@ fn losg_grid_ctor_from_nav_mesh() {
         e.mem.set_u32(holder, mesh);
         vec![grid, holder]
     })
+    .goes_by_address(&[0x0084_b5c0])
     .run()
     .assert_same();
 }
@@ -28868,9 +30138,11 @@ fn losg_fill_los_map() {
         0x006e_07a0,
         los_grid::fill_los_map(Ptr<los_grid::LosGridMap>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .los22_holder_locals()
     .translation_calls_plainly(&[0x006e_08f0, 0x006d_fd20])
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -28899,8 +30171,10 @@ fn losg_grid_nav_mesh() {
         0x006e_08f0,
         los_grid::grid_nav_mesh(Ptr<los_grid::LosGrid>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .los22_holder_locals()
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -28924,6 +30198,7 @@ fn losg_update_from_los_map() {
         0x006e_0920,
         los_grid::update_from_los_map(Ptr<los_grid::LosGridMap>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .los22_holder_locals()
     .translation_calls_plainly(&[
@@ -28933,6 +30208,7 @@ fn losg_update_from_los_map() {
         0x006e_1020,
         0x006d_fb00,
     ])
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -28960,9 +30236,11 @@ fn losg_grid_ctor_from_info() {
         0x006e_0a90,
         los_grid::grid_ctor_from_info(Ptr<los_grid::LosGrid>, Ptr) -> Ptr<los_grid::LosGrid>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .los22_holder_locals()
     .translation_calls_plainly(&[0x006e_1020, 0x006d_fb00])
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -28981,6 +30259,7 @@ fn losg_grid_ctor_from_info() {
 #[test]
 fn losg_percent_seen() {
     Diff::new(entry!(0x006e_0b00, los_grid::percent_seen(Ptr) -> f32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[
             Input::Of(&[0, 1, 3, 0x8000_0000, 0xffff_ffff, 0x7fff_ffff]),
@@ -29040,15 +30319,18 @@ fn losg_location_test() {
         0x006e_0b50,
         los_grid::location_test(Ptr<los_grid::LosGridMap>, Ptr) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .los22_holder_locals()
     // The translation reaches `006dfdc0` plainly; the typed one `typed_call!`s it.
     .translation_calls_plainly(&[0x006d_fdc0])
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         let args = losg_location_setup(e, case);
         vec![args[0], args[1]]
     })
+    .goes_by_address(&[0x0064_7ba0])
     .run()
     .assert_same();
 }
@@ -29059,6 +30341,7 @@ fn losg_location_update() {
         0x006e_0bc0,
         los_grid::location_update(Ptr<los_grid::LosGridMap>, Ptr, u8) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .los22_holder_locals()
     // The cell update's local `typed_call!`s (extra-data family) go by address.
@@ -29066,6 +30349,8 @@ fn losg_location_update() {
     // The translation reaches `006dfe90` plainly, and `00691350`'s reaches `0068f0a0`; the
     // typed ones `typed_call!` them.
     .translation_calls_plainly(&[0x006d_fe90, 0x0068_f0a0])
+    .goes_by_address(&[0x0040_3940, 0x0046_4ff0])
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         let args = losg_location_setup(e, case);
@@ -29074,6 +30359,7 @@ fn losg_location_update() {
         e.mem.set_u32(LOS_WORD_STUB + 8, 0);
         args
     })
+    .goes_by_address(&[0x0064_7ba0])
     .run()
     .assert_same();
 }
@@ -29084,8 +30370,10 @@ fn losg_grid_map_save_game() {
         0x006e_0c40,
         los_grid::grid_map_save_game(Ptr<los_grid::LosGridMap>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_ffc0, 0x006d_f9c0])
+    .goes_by_address(&[0x0086_5e50, 0x0086_5f20, 0x0086_5f60, 0x0086_5ff0])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -29107,6 +30395,7 @@ fn losg_grid_map_load_game() {
         0x006e_0d20,
         los_grid::grid_map_load_game(Ptr<los_grid::LosGridMap>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[
         0x006e_0e80,
@@ -29120,6 +30409,7 @@ fn losg_grid_map_load_game() {
         0x006d_fa70,
         0x006e_10c0,
     ])
+    .goes_by_address(&[0x0045_af00, 0x0086_48e0, 0x0086_4980, 0x0086_4a60])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         los22_stubs(e);
@@ -29138,6 +30428,7 @@ fn losg_grid_map_load_game() {
         let buf = e.mem.alloc(0x40);
         vec![map, buf]
     })
+    .goes_by_address(&[0x006f_2290])
     .run()
     .assert_same();
 }
@@ -29148,6 +30439,7 @@ fn losg_grid_ctor() {
         0x006e_0e80,
         los_grid::grid_ctor(Ptr<los_grid::LosGrid>) -> Ptr<los_grid::LosGrid>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006e_1020])
     .inputs(&[Input::Of(&[0, 1])])
@@ -29167,6 +30459,7 @@ fn losg_char_array_set_size() {
         0x006e_10c0,
         los_grid::char_array_set_size(Ptr, u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
     .inputs(&[Input::Of(&[0, 8, 12, 4, 2, 5]), Input::Of(&[0, 1, 0x100])])
@@ -29194,6 +30487,7 @@ fn losg_table_base_scalar_deleting_dtor() {
         0x006e_11f0,
         los_grid::table_base_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
@@ -29203,6 +30497,7 @@ fn losg_table_base_scalar_deleting_dtor() {
         e.mem.set_u32(this + 8, case.word(0).wrapping_mul(2));
         vec![this, case.word(1)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -29213,6 +30508,7 @@ fn losg_cell_array_scalar_deleting_dtor() {
         0x006e_1220,
         los_grid::cell_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
@@ -29231,6 +30527,7 @@ fn losg_char_array_scalar_deleting_dtor() {
         0x006e_1250,
         los_grid::char_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
@@ -29246,6 +30543,7 @@ fn losg_char_array_scalar_deleting_dtor() {
 #[test]
 fn losg_cell_array_ctor() {
     Diff::new(entry!(0x006e_1020, los_grid::cell_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, _case| {
@@ -29338,6 +30636,7 @@ fn infos_simple_array_dtor_body() {
         0x006b_9610,
         info_search::simple_array_dtor_body(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_9610)
     .inputs(&[Input::Of(&[0, 0x0106_c264, 0xdead_beef])])
@@ -29355,6 +30654,7 @@ fn infos_simple_array_dtor_body() {
 #[test]
 fn infos_node_ctor() {
     Diff::new(entry!(0x006b_96c0, info_search::node_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_96c0)
         .inputs(&[Input::Of(&[0xcd, 0xa5])])
@@ -29371,6 +30671,7 @@ fn infos_node_ctor() {
 #[test]
 fn infos_node_new() {
     Diff::new(entry!(0x006b_9420, info_search::node_new(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_9420)
         .inputs(&[Input::Of(&[0, 1])])
@@ -29395,6 +30696,7 @@ fn infos_node_new() {
 #[test]
 fn infos_heap_ctor() {
     Diff::new(entry!(0x006b_9400, info_search::heap_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_9400)
         .inputs(&[Input::Of(&[0, 0xa5a5_a5a5])])
@@ -29411,6 +30713,7 @@ fn infos_heap_ctor() {
 #[test]
 fn infos_queue_remove() {
     Diff::new(entry!(0x006b_9540, info_search::queue_remove(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_9540)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
@@ -29435,6 +30738,7 @@ fn infos_queue_remove() {
 #[test]
 fn infos_queue_insert() {
     Diff::new(entry!(0x006b_94a0, info_search::queue_insert(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_94a0)
         // 3.0: stops before the node in the bucket; 7.0: goes past it to the tail.
@@ -29462,6 +30766,7 @@ fn infos_node_for_key() {
         0x006b_8fe0,
         info_search::node_for_key(Ptr, u32, f32, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_8fe0)
     .allow_nan_payloads()
@@ -29492,6 +30797,7 @@ fn infos_add_start_node() {
         0x006b_8ec0,
         info_search::add_start_node(Ptr, u32, Ptr, f32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_8ec0)
     .allow_nan_payloads()
@@ -29527,6 +30833,7 @@ fn infos_add_start_node() {
 #[test]
 fn infos_simple_array_ctor() {
     Diff::new(entry!(0x006b_9760, info_search::simple_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_9760)
         .inputs(&[Input::Of(&[0, 0xdead_beef])])
@@ -29543,6 +30850,7 @@ fn infos_simple_array_ctor() {
 #[test]
 fn infos_scrap_array_ctor() {
     Diff::new(entry!(0x006b_9590, info_search::scrap_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_9590)
         .inputs(&[Input::Of(&[0, 0xdead_beef])])
@@ -29560,6 +30868,7 @@ fn infos_scrap_array_ctor() {
 #[test]
 fn infos_scrap_array_dtor_body() {
     Diff::new(entry!(0x006b_9660, info_search::scrap_array_dtor_body(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_9660)
         .inputs(&[Input::Of(&[0, 0x0106_c250, 0xdead_beef])])
@@ -29577,6 +30886,7 @@ fn infos_scrap_array_dtor_body() {
 #[test]
 fn infos_astar_ctor() {
     Diff::new(entry!(0x006b_8d90, info_search::astar_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0040_3d30])
         .plain(0x006b_8d90)
@@ -29596,13 +30906,14 @@ fn infos_astar_ctor() {
 #[test]
 fn infos_astar_dtor_body() {
     Diff::new(entry!(0x006b_8e40, info_search::astar_dtor_body(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0048_3710])
         .plain(0x006b_8e40)
         .inputs(&[Input::Of(&[0, 0x0106_c240, 0xdead_beef])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x0098_2610, |e, a| {
+            e.register(0x00aa_5460, |e, a| {
                 log(e, 0x2610, a[0]);
                 ret(0)
             });
@@ -29617,6 +30928,7 @@ fn infos_astar_dtor_body() {
 #[test]
 fn infos_info_search_dtor_body() {
     Diff::new(entry!(0x006b_8420, info_search::info_search_dtor_body(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0048_3710])
         .plain(0x006b_8420)
@@ -29627,7 +30939,7 @@ fn infos_info_search_dtor_body() {
                 log(e, 0x1e50, a[0]);
                 ret(0)
             });
-            e.register(0x0098_2610, |_, _| ret(0));
+            e.register(0x00aa_5460, |_, _| ret(0));
             let this = e.mem.alloc(0x2088);
             e.mem.set_u32(this, case.word(0));
             vec![this]
@@ -29697,6 +31009,8 @@ fn infos_search_case(e: &mut Engine, case: &Case) -> u32 {
 #[test]
 fn infos_search() {
     Diff::new(entry!(0x006b_9180, info_search::search(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .goes_by_address(OPEN_QUEUE_POP)
         .common()
         .plain(0x006b_9180)
         .inputs(&[Input::Of(&[0, 1, 2])])
@@ -29711,6 +31025,8 @@ fn infos_run() {
         0x006b_8f40,
         info_search::run(Ptr, u32, u32, u8) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .goes_by_address(OPEN_QUEUE_POP)
     .common()
     .goes_by_address(&[0x0040_fc90])
     .plain(0x006b_8f40)
@@ -29756,6 +31072,8 @@ fn infos_run_from_locations() {
         0x006b_8c50,
         info_search::run_from_locations(Ptr, u32, Ptr, u32, Ptr, u32, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .goes_by_address(OPEN_QUEUE_POP)
     .common()
     .goes_by_address(&[0x0040_fc90])
     .plain(0x006b_8c50)
@@ -29915,10 +31233,15 @@ fn infos_get_node_connections() {
         0x006b_8490,
         info_search::get_node_connections(Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(&[0x0056_8e50])
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x007d_f1f0, 0x0042_e2a0])
     .plain(0x006b_8490)
     .allow_nan_payloads()
+    .goes_by_address(&[0x0045_af00])
+    .goes_by_address(&[0x0051_8000, 0x007c_b2e0])
+    .goes_by_address(&[0x0057_b4b0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         let (this, node, out) = infos_connections_case(e, case);
@@ -29934,6 +31257,7 @@ fn infos_info_search_scalar_deleting_dtor() {
         0x006b_83f0,
         info_search::info_search_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0048_3710])
     .plain(0x006b_83f0)
@@ -29941,7 +31265,7 @@ fn infos_info_search_scalar_deleting_dtor() {
     .setup(|e, case| {
         stand_ins(e);
         e.register(0x0050_1e50, |_, _| ret(0));
-        e.register(0x0098_2610, |_, _| ret(0));
+        e.register(0x00aa_5460, |_, _| ret(0));
         e.register(0x0040_1030, |e, a| {
             log(e, 0x1030, a[0]);
             ret(0)
@@ -29960,13 +31284,14 @@ fn infos_astar_scalar_deleting_dtor() {
         0x006b_9150,
         info_search::astar_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0048_3710])
     .plain(0x006b_9150)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x0098_2610, |_, _| ret(0));
+        e.register(0x00aa_5460, |_, _| ret(0));
         e.register(0x0040_1030, |e, a| {
             log(e, 0x1030, a[0]);
             ret(0)
@@ -29985,6 +31310,7 @@ fn infos_simple_array_scalar_deleting_dtor() {
         0x006b_9630,
         info_search::simple_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_9630)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -30009,6 +31335,7 @@ fn infos_scrap_array_scalar_deleting_dtor() {
         0x006b_9730,
         info_search::scrap_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_9730)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -30040,6 +31367,7 @@ fn mc_search(e: &mut Engine) -> u32 {
 #[test]
 fn mc_scrap_node_array_ctor() {
     Diff::new(entry!(0x006a_bbb0, max_cost::scrap_node_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_bbb0)
         // The typed base constructor (`006abf60`) clears the three words itself, where the
@@ -30060,6 +31388,7 @@ fn mc_scrap_node_array_ctor() {
 #[test]
 fn mc_scrap_link_array_ctor() {
     Diff::new(entry!(0x006a_bd40, max_cost::scrap_link_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_bd40)
         .inputs(&[Input::Of(&[0, 0xdead_beef])])
@@ -30080,6 +31409,7 @@ fn mc_scrap_node_array_allocate() {
         0x006a_bcb0,
         max_cost::scrap_node_array_allocate(Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_bcb0)
     .inputs(&[Input::Of(&[0, 1, 3, 0x100])])
@@ -30104,6 +31434,7 @@ fn mc_scrap_node_array_reallocate() {
         0x006a_bce0,
         max_cost::scrap_node_array_reallocate(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_bce0)
     .inputs(&[Input::Of(&[0, 1, 3, 0x100])])
@@ -30139,6 +31470,7 @@ fn mc_simple_node_array_scalar_dtor() {
         0x006a_bea0,
         max_cost::simple_node_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_bea0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -30167,6 +31499,7 @@ fn mc_simple_link_array_scalar_dtor() {
         0x006a_bed0,
         max_cost::simple_link_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_bed0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -30197,6 +31530,7 @@ fn mc_scrap_node_array_scalar_dtor() {
         0x006a_bf00,
         max_cost::scrap_node_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_bf00)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -30225,6 +31559,7 @@ fn mc_scrap_link_array_scalar_dtor() {
         0x006a_bf30,
         max_cost::scrap_link_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_bf30)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -30260,24 +31595,10 @@ fn mc_build_node_path_case(e: &mut Engine, case: &Case) -> (u32, u32, u32, u32, 
         ret(a[0])
     });
     e.register(0x0042_fa40, |_, _| ret(0));
-    e.register(0x006a_7c40, |e, a| {
-        log(e, 0x7c40, a[0]);
-        ret(0)
-    });
     e.register(0x006d_d6f0, |_, _| ret(1));
-    e.register(0x006a_7c90, |e, a| {
-        log(e, 0x7c90, a[0]);
-        log(e, 0x7c91, a[1]);
-        log(e, 0x7c92, a[2]);
-        log(e, 0x7c93, a[3]);
-        ret(0)
-    });
     e.mem.set_u32(LOG + 0x500, case.word(0));
-    e.register(0x006a_7d60, |e, a| {
-        log(e, 0x7d60, a[0]);
-        ret(e.mem.u32(LOG + 0x500) & 1)
-    });
     let this = mc_search(e);
+    single_node_search(e, this, case.word(0));
     let request = e.mem.alloc(0x80);
     // The start node data: mesh, triangle, center.
     let start = e.mem.alloc(0x14);
@@ -30294,8 +31615,8 @@ fn mc_build_node_path_case(e: &mut Engine, case: &Case) -> (u32, u32, u32, u32, 
     e.mem.set_u16(goal + 0x24, 1);
     e.mem
         .set_u8(goal + 0x26, if case.word(0) == 0 { 2 } else { 0 });
-    let nodes = e.mem.alloc(0x10);
-    let links = e.mem.alloc(0x10);
+    let nodes = array(e, 0, 0, 0);
+    let links = array(e, 0, 0, 0);
     (this, request, start, goal, nodes, links)
 }
 
@@ -30305,6 +31626,7 @@ fn mc_build_node_path() {
         0x006a_b4a0,
         max_cost::build_node_path(Ptr, u32, Ptr, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
     .plain(0x006a_b4a0)
@@ -30319,6 +31641,8 @@ fn mc_build_node_path() {
     .local_at(0x0042_fdc0, 1, 4)
     .local_at(0x0042_fd70, 0, 4)
     .local_at(0x0042_fda0, 0, 4)
+    .goes_by_address(&[0x0040_1020, 0x0040_3d30, 0x0040_fc90, 0x00b0_0a00])
+    .goes_by_address(&[0x0046_4ff0, 0x0099_6800])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         let (this, request, start, goal, nodes, links) = mc_build_node_path_case(e, case);
@@ -30334,25 +31658,17 @@ fn mc_search_point_case(e: &mut Engine, case: &Case) -> (u32, u32, u32, u32, u32
     let w = world(e);
     b22_globals(e);
     b22_array_release(e);
-    b22_scrap_heap(e);
-    e.register(0x006a_7c90, |e, a| {
-        log(e, 0x7c90, a[0]);
-        ret(0)
-    });
     e.mem.set_u32(LOG + 0x500, case.word(1));
-    e.register(0x006a_7d60, |e, a| {
-        log(e, 0x7d60, a[0]);
-        ret(u32::from(e.mem.u32(LOG + 0x500) != 0))
-    });
     e.register(0x009a_3d00, |_, _| ret(0));
     let this = mc_search(e);
+    single_node_search(e, this, case.word(0) & 1);
     let out = e.mem.alloc(0xc);
     let start = e.mem.alloc(0x14);
     e.mem.set_u32(start, w.mesh);
     e.mem.set_u16(start + 4, 2);
     point_at(e, start + 8, [ONE, TWO, HALF]);
     let point = point(e, [TEN, EIGHT, TWO]);
-    let goal = e.mem.alloc(8);
+    let goal = e.mem.alloc(0x14);
     if case.word(0) == 0 {
         e.mem.set_u32(goal, w.other);
         e.mem.set_u16(goal + 4, 0);
@@ -30373,6 +31689,7 @@ fn mc_search_point() {
         0x006a_b670,
         max_cost::search_point(Ptr, Ptr, u32, Ptr, Ptr, Ptr, f32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
     .plain(0x006a_b670)
@@ -30383,6 +31700,7 @@ fn mc_search_point() {
     // `GetCenter`'s translation calls `GetTriangle`/`GetVertex` plainly, where the typed one
     // calls them by address; in this chain they are only reached through `GetCenter`.
     .ignore_calls(&[0x0055_82f0, 0x0055_82d0, 0x0055_8dd0])
+    .goes_by_address(&[0x0040_1020, 0x0040_fc90, 0x00b0_0a00])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1]), Input::F32])
     .setup(|e, case| {
         let (this, out, unused, start, point, goal, max_dist) = mc_search_point_case(e, case);
@@ -30414,19 +31732,6 @@ fn mc_get_node_connections_case(e: &mut Engine, case: &Case) -> (u32, u32, u32) 
     e.register(0x0050_1e50, |_, _| ret(0));
     e.register(0x0051_8000, |_, _| ret(0));
     e.mem.set_u32(LOG + 0x600, case.word(0));
-    e.register(0x006a_7e00, |e, a| {
-        log(e, 0x7e00, a[0]);
-        log(e, 0x7e01, a[1]);
-        log(e, 0x7e02, a[2]);
-        let made = e.mem.alloc(0x28);
-        e.mem.set_u32(a[3], made);
-        ret(if e.mem.u32(LOG + 0x600) == 0 { 0 } else { 2 })
-    });
-    e.register(0x006a_6ef0, |e, a| {
-        log(e, 0x6ef0, a[0]);
-        log(e, 0x6ef1, a[1]);
-        ret(0)
-    });
     e.register(0x007c_b2e0, |e, a| {
         log(e, 0xb2e0, a[0]);
         ret(0)
@@ -30440,6 +31745,7 @@ fn mc_get_node_connections() {
         0x006a_b8e0,
         max_cost::get_node_connections(Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0048_39c0])
     .plain(0x006a_b8e0)
@@ -30479,8 +31785,10 @@ fn cov_request_new() {
         0x006e_4080,
         cover_request::cover_request_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4080)
+    .goes_by_address(&[0x0054_0720])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -30502,9 +31810,11 @@ fn cov_copy_to() {
         0x006e_4220,
         cover_request::cover_copy_to(Ptr<_>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4220)
     .allow_nan_payloads()
+    .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
     .inputs(&[
         Input::F32,
         Input::F32,
@@ -30549,6 +31859,7 @@ fn cov_location_assign() {
         0x006e_4430,
         cover_request::cover_location_assign(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4430)
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -30572,6 +31883,7 @@ fn cov_location_set_heights() {
         0x006e_4500,
         cover_request::cover_location_set_heights(Ptr<_>, u16, u16, u16, u8, u8, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4500)
     .inputs(&[
@@ -30603,6 +31915,7 @@ fn cov_location_set_heights() {
 #[test]
 fn cov_key() {
     Diff::new(entry!(0x006e_4630, cover_request::cover_key(u32, u16, u8) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_4630)
         .inputs(&[
@@ -30646,6 +31959,7 @@ fn cov_location_key() {
         0x006e_4570,
         cover_request::cover_location_key(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
     .plain(0x006e_4570)
@@ -30657,6 +31971,7 @@ fn cov_location_key() {
     .local_at(0x0042_fdc0, 1, 4)
     .local_at(0x0042_fd70, 0, 4)
     .local_at(0x0042_fda0, 0, 4)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _case| vec![cov_key_case(e)])
     .run()
@@ -30711,6 +32026,7 @@ fn cov_owner_is() {
         0x006e_4650,
         cover_request::cover_owner_is(Ptr<_>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_fb00, 0x0042_fa40, 0x0045_cec0])
     .plain(0x006e_4650)
@@ -30722,6 +32038,7 @@ fn cov_owner_is() {
     .local_at(0x0042_fdc0, 1, 4)
     .local_at(0x0042_fd70, 0, 4)
     .local_at(0x0042_fda0, 0, 4)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         let (this, owner) = cov_owner_case(e, case);
@@ -30737,6 +32054,7 @@ fn cov_owner_word() {
         0x006e_4740,
         cover_request::cover_owner_word(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_fb00, 0x0042_fa40, 0x0045_cec0])
     .plain(0x006e_4740)
@@ -30748,6 +32066,7 @@ fn cov_owner_word() {
     .local_at(0x0042_fdc0, 1, 4)
     .local_at(0x0042_fd70, 0, 4)
     .local_at(0x0042_fda0, 0, 4)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         let (this, _) = cov_owner_case(e, case);
@@ -30763,6 +32082,7 @@ fn cov_height_is_2() {
         0x006e_4820,
         cover_request::cover_height_is_2(Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4820)
     .inputs(&[Input::Of(&[0, 1, 2, 0xff])])
@@ -30783,6 +32103,7 @@ fn cov_right_vertex_farther() {
             0x006e_4840,
             cover_request::right_vertex_farther(Ptr<_>, u32) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006e_4840)
@@ -30817,8 +32138,10 @@ fn cov_location_save() {
         0x006e_48a0,
         cover_request::cover_location_save(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_48a0)
+    .goes_by_address(&[0x0086_5e50])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -30851,8 +32174,10 @@ fn cov_location_load() {
         0x006e_4980,
         cover_request::cover_location_load(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_4980)
+    .goes_by_address(&[0x0086_4980])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -30906,6 +32231,7 @@ fn bs_simple_array_parent_space_node_add() {
         0x0049_f210,
         pathfind_dispatch::bs_simple_array_parent_space_node_add(Ptr<_>, Ptr<_>) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0049_f210)
     .inputs(&inputs1(&[Input::Of(&[0, 1, 2, 3, 7, 0xffff_ffff])]))
@@ -30967,6 +32293,7 @@ fn pathing_init_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
 fn pathing_init_dispatch() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006d_0870, pathfind_dispatch::pathing_init() -> bool))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006d_0870)
@@ -31030,6 +32357,7 @@ fn fn_006d0900_unsolved_types() {
         0x006d_0900,
         pathfind_dispatch::fn_006d0900(Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_0900)
     .inputs(&inputs1(&[Input::Of(&[1, 2, 9, 100, u32::MAX])]))
@@ -31059,6 +32387,7 @@ fn fn_006d0900_type_0() {
         0x006d_0900,
         pathfind_solvers_a::solve_request(Ptr<_>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f800])
     .plain(0x006d_0900)
@@ -31078,6 +32407,7 @@ fn fn_006d0b10() {
         0x006d_0b10,
         pathfind_solvers_a::solve_base(Ptr<_>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f800])
     .plain(0x006d_0b10)
@@ -31099,6 +32429,7 @@ fn fn_006d0b10() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn fn_006d0b80() {
     Diff::new(entry!(0x006d_0b80, pathfind_dispatch::fn_006d0b80(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&EXTRA_DATA)
         .plain(0x006d_0b80)
@@ -31145,7 +32476,7 @@ fn fn_006d0b80() {
 /// getters (`0099e040`, `0048ee50`, floats in ST0).
 fn solver_stubs(e: &mut Engine) {
     scope_stubs(e);
-    e.register_double(0x004f_f7e0, |e, a| {
+    e.register_double(RESET_VTABLE, |e, a| {
         e.map(0, 0x1000); // a null pointer's read at +4 lands here and both sides continue
         log(e, 0x4ff7e0, a[0]);
         ret(0)
@@ -31179,10 +32510,6 @@ fn solver_stubs(e: &mut Engine) {
     // The virtual node array: add-slot bumps the size and returns the old, the element is
     // `data + index * 0x30`.
     e.register_double(0x0071_7e50, |_, a| ret(a[0] + 4));
-    e.register_double(0x006a_8290, |e, a| {
-        log(e, 0x6a8290, a[1]);
-        ret(e.mem.u32(SOLVER_FLAG) >> 3 & 1)
-    });
     e.register_double(0x005a_4320, |e, a| ret(e.mem.u32(a[0] + 8 + 8)));
     e.register_double(0x0099_d480, |e, a| {
         log(e, 0x99d480, a[0]);
@@ -31329,14 +32656,6 @@ fn flee_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
     let m = solver_mesh(e);
     e.mem.set_u32(SOLVER_MESH, m);
     // The holder getter answers the mesh (the holder's word).
-    e.register_double(0x0045_8b50, |e, a| {
-        let v = if e.mem.u32(a[0]) == 0 {
-            e.mem.u32(SOLVER_MESH)
-        } else {
-            e.mem.u32(a[0])
-        };
-        ret(v)
-    });
     // The point search `006d4570` (batch, translated on both sides) answers flag bit 9.
     // its internals stay off this path
     let request = solver_request(e, case);
@@ -31354,10 +32673,14 @@ fn fn_006d0be0_flee() {
         0x006d_0be0,
         pathfind_solvers::fn_006d0be0(Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&EXTRA_DATA)
     .plain(0x006d_0be0)
     .ignore_calls(&[0x0042_fd70])
+    .goes_by_address(&[0x0045_af00])
+    .goes_by_address(&[0x0047_6c00])
+    .goes_by_address(&[0x004e_4470, 0x004e_44b0])
     .inputs(&inputs(&[
         &SOLVER_POINTS,
         &[
@@ -31386,11 +32709,15 @@ fn fn_006d12a0_flee_fallback() {
             0x006d_12a0,
             pathfind_solvers::fn_006d12a0(Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .family(&EXTRA_DATA)
         .plain(0x006d_12a0)
         .ignore_calls(&[0x0042_fd70])
+        .goes_by_address(&[0x0045_af00])
+        .goes_by_address(&[0x0047_6c00, 0x0055_47c0])
+        .goes_by_address(&[0x004e_4470, 0x004e_44b0])
         .inputs(&inputs(&[
             &SOLVER_POINTS,
             &[
@@ -31442,6 +32769,7 @@ fn fn_006d1520_append_virtual_node() {
         0x006d_1520,
         pathfind_solvers_c::append_virtual_node(Ptr, Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&EXTRA_DATA)
     .plain(0x006d_1520)
@@ -31476,14 +32804,6 @@ fn los_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
     solver_stubs(e);
     let m = solver_mesh(e);
     e.mem.set_u32(SOLVER_MESH, m);
-    e.register_double(0x0045_8b50, |e, a| {
-        let v = if e.mem.u32(a[0]) == 0 {
-            e.mem.u32(SOLVER_MESH)
-        } else {
-            e.mem.u32(a[0])
-        };
-        ret(v)
-    });
     let request = solver_request(e, case);
     let solution = solver_solution(e);
     vec![request, solution]
@@ -31500,6 +32820,7 @@ fn fn_006d1660_los() {
         0x006d_1660,
         pathfind_solvers::fn_006d1660(Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&EXTRA_DATA)
     .plain(0x006d_1660)
@@ -31536,6 +32857,7 @@ fn fn_006d1c60_close_point() {
         0x006d_1c60,
         pathfind_solvers::fn_006d1c60(Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&EXTRA_DATA)
     .plain(0x006d_1c60)
@@ -31554,14 +32876,6 @@ fn fn_006d1c60_close_point() {
         e.register_double(0x006a_9d80, |e, a| build_node_path_stub(e, a, 0));
         let m = solver_mesh(e);
         e.mem.set_u32(SOLVER_MESH, m);
-        e.register_double(0x0045_8b50, |e, a| {
-            let v = if e.mem.u32(a[0]) == 0 {
-                e.mem.u32(SOLVER_MESH)
-            } else {
-                e.mem.u32(a[0])
-            };
-            ret(v)
-        });
         let request = solver_request(e, case);
         if case.word(8) & (1 << 7) == 0 {
             e.mem.set_u8(request + 0x0c + 0x26, 0); // origin's flags: mesh-and-triangle fails
@@ -31582,6 +32896,7 @@ fn fn_006d1f80_hide() {
         0x006d_1f80,
         pathfind_solvers::fn_006d1f80(Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&EXTRA_DATA)
     .plain(0x006d_1f80)
@@ -31599,14 +32914,6 @@ fn fn_006d1f80_hide() {
         solver_stubs(e);
         let m = solver_mesh(e);
         e.mem.set_u32(SOLVER_MESH, m);
-        e.register_double(0x0045_8b50, |e, a| {
-            let v = if e.mem.u32(a[0]) == 0 {
-                e.mem.u32(SOLVER_MESH)
-            } else {
-                e.mem.u32(a[0])
-            };
-            ret(v)
-        });
         let request = solver_request(e, case);
         if case.word(8) & (1 << 7) != 0 {
             e.mem.set_u8(request + 0x34 + 0x26, 0); // destination's flags: its mesh fails
@@ -31629,6 +32936,7 @@ fn fn_006d23d0_optimal_location() {
             0x006d_23d0,
             pathfind_solvers::fn_006d23d0(Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .family(&EXTRA_DATA)
@@ -31652,14 +32960,6 @@ fn fn_006d23d0_optimal_location() {
             e.register_double(0x0076_b610, |e, a| ret(u32::from(e.mem.u32(a[0] + 8) == 0)));
             let m = solver_mesh(e);
             e.mem.set_u32(SOLVER_MESH, m);
-            e.register_double(0x0045_8b50, |e, a| {
-                let v = if e.mem.u32(a[0]) == 0 {
-                    e.mem.u32(SOLVER_MESH)
-                } else {
-                    e.mem.u32(a[0])
-                };
-                ret(v)
-            });
             e.register_double(0x0045_7910, |_, _| {
                 ret_f(f64::from(f32::from_bits(0x4120_0000)))
             });
@@ -31683,6 +32983,7 @@ fn fn_006d2c80_covered_move() {
         0x006d_2c80,
         pathfind_solvers::fn_006d2c80(Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&EXTRA_DATA)
     .plain(0x006d_2c80)
@@ -31705,7 +33006,6 @@ fn fn_006d2c80_covered_move() {
         0x006f_4430,
         0x006f_4390,
         0x006f_4230,
-        0x006f_3d90,
         0x006f_3fb0,
         0x006f_4880,
         0x006f_4640,
@@ -31713,6 +33013,8 @@ fn fn_006d2c80_covered_move() {
         0x006f_3c80,
     ])
     .ignore_calls(&[0x0042_fd70])
+    .goes_by_address(&[0x005a_4320, 0x0073_cb80])
+    .goes_by_address(&[0x005e_04c0, 0x005e_04f0, 0x005e_0510, 0x005e_0540])
     .inputs(&inputs(&[
         &SOLVER_POINTS,
         &[
@@ -31734,7 +33036,6 @@ fn fn_006d2c80_covered_move() {
             ret(0)
         });
         e.register_double(VT_FN + 0x10, |_, _| ret(0)); // GetType 0: the base solver
-        e.register_double(0x0043_8660, |_, a| ret(a[0]));
         e.register_double(0x0049_f1c0, |_, a| ret(a[0]));
         e.register_double(0x0050_7610, |_, _| ret(0));
 
@@ -31774,6 +33075,7 @@ fn fn_006d2c80_covered_move() {
         vec![request, solution]
     })
     .goes_by_address(&[0x00b0_0a00])
+    .goes_by_address(&[0x009f_6540])
     .run()
     .assert_same();
 }
@@ -31800,9 +33102,6 @@ fn cover_stand_ins(e: &mut Engine, angle: f64, radius: f64) {
     e.map(0, 0x1000); // a null pointer's read at +4 lands here and both sides continue
     e.register_double(0x0048_d150, |_, a| ret(a[0] + 0xc));
     e.register_double(0x006d_dc00, |e, _| ret(e.mem.u32(CTRL) & 1));
-    e.register_double(0x0045_8b50, |e, a| ret(e.mem.u32(a[0])));
-    e.register_double(0x006a_8a80, |_, _| ret(0));
-    e.register_double(0x006a_8b40, |_, _| ret(0));
     e.register_double(0x0046_4ff0, |e, a| {
         e.map(0, 0x1000); // a null pointer's read at +4 lands here and both sides continue
         e.mem.set_u32(a[0], a[1]);
@@ -31875,6 +33174,7 @@ fn cover_point_30b0() {
         0x006d_30b0,
         pathfind_cover::fn_006d30b0(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_30b0)
     .inputs(&[Input::Word, Input::Word, Input::Word])
@@ -31895,6 +33195,7 @@ fn cover_search_info_30e0() {
         0x006d_30e0,
         pathfind_cover::fn_006d30e0(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_30e0)
     .inputs(&inputs1(&[Input::Of(&[0, 1, 2, 3, 0x1000, u32::MAX])]))
@@ -31915,6 +33216,7 @@ fn cover_location_ptr_3100() {
         0x006d_3100,
         pathfind_cover::fn_006d3100(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3100)
     .inputs(&inputs1(&[Input::Of(&[0, 1, 2, 3, 0x1000, u32::MAX])]))
@@ -31932,6 +33234,7 @@ fn cover_location_ptr_3100() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn cover_clear_ptrs_3120() {
     Diff::new(entry!(0x006d_3120, pathfind_cover::fn_006d3120(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_3120)
         .inputs(&[Input::Flag])
@@ -31953,6 +33256,7 @@ fn combat_cover_location_new_3150() {
         0x006d_3150,
         pathfind_cover::fn_006d3150(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3150)
     .inputs(&[Input::Flag])
@@ -31976,6 +33280,7 @@ fn pathing_cover_location_new_3200() {
         0x006d_3200,
         pathfind_cover::fn_006d3200(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3200)
     .inputs(&[Input::Flag])
@@ -31998,6 +33303,7 @@ fn cover_reservation_info_new_3280() {
         0x006d_3280,
         pathfind_cover::fn_006d3280(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3280)
     .inputs(&[Input::Flag])
@@ -32016,13 +33322,14 @@ fn cover_reservation_info_new_3280() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn pathing_cover_location_dtor_32c0() {
     Diff::new(entry!(0x006d_32c0, pathfind_cover::fn_006d32c0(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_32c0)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             stand_ins(e);
-            e.register_double(0x004f_f7e0, |e, a| {
-                log(e, 0x004f_f7e0, a[0]);
+            e.register_double(RESET_VTABLE, |e, a| {
+                log(e, RESET_VTABLE, a[0]);
                 ret(0)
             });
             let this = e.mem.alloc(0x54);
@@ -32040,6 +33347,7 @@ fn combat_cover_search_info_new_32e0() {
         0x006d_32e0,
         pathfind_cover::fn_006d32e0(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_32e0)
     .inputs(&[Input::Flag])
@@ -32067,13 +33375,14 @@ fn combat_cover_location_delete_3370() {
         0x006d_3370,
         pathfind_cover::fn_006d3370(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3370)
     .inputs(&inputs1(&[Input::Of(&[0, 1, 2, 3, u32::MAX])]))
     .setup(|e, case| {
         stand_ins(e);
-        e.register_double(0x004f_f7e0, |e, a| {
-            log(e, 0x004f_f7e0, a[0]);
+        e.register_double(RESET_VTABLE, |e, a| {
+            log(e, RESET_VTABLE, a[0]);
             ret(0)
         });
         e.register_double(0x0040_1030, |e, a| {
@@ -32091,13 +33400,14 @@ fn combat_cover_location_delete_3370() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn combat_cover_location_dtor_33a0() {
     Diff::new(entry!(0x006d_33a0, pathfind_cover::fn_006d33a0(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_33a0)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             stand_ins(e);
-            e.register_double(0x004f_f7e0, |e, a| {
-                log(e, 0x004f_f7e0, a[0]);
+            e.register_double(RESET_VTABLE, |e, a| {
+                log(e, RESET_VTABLE, a[0]);
                 ret(0)
             });
             let this = e.mem.alloc(0x78);
@@ -32119,6 +33429,7 @@ fn cover_path_point_34d0() {
         0x006d_34d0,
         pathfind_cover::fn_006d34d0(Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .family(&engine_typed::extra_data::EXTRA_DATA)
     .common()
     .plain(0x006d_34d0)
@@ -32154,6 +33465,7 @@ fn cover_random_point_33c0() {
             0x006d_33c0,
             pathfind_cover::fn_006d33c0(Ptr<_>, Ptr<_>)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .family(&engine_typed::extra_data::EXTRA_DATA)
         .common()
         .by(base)
@@ -32200,6 +33512,7 @@ fn safe_line_origin_assign() {
         0x006d_3ac0,
         pathfind_points::fn_006d3ac0(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3ac0)
     .inputs(&[Input::Word])
@@ -32228,6 +33541,7 @@ fn safe_line_actor_radius() {
         0x006d_3ae0,
         pathfind_points::fn_006d3ae0(Ptr<_>, f32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3ae0)
     .inputs(&[Input::F32])
@@ -32247,6 +33561,7 @@ fn safe_line_target_radius() {
         0x006d_3b00,
         pathfind_points::fn_006d3b00(Ptr<_>, f32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3b00)
     .inputs(&[Input::F32])
@@ -32267,6 +33582,7 @@ fn safe_line_target_radius() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn safe_line_destruct() {
     Diff::new(entry!(0x006d_3b20, pathfind_points::fn_006d3b20(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_3b20)
         .inputs(&[Input::Word])
@@ -32290,6 +33606,7 @@ fn search_point_copy_out() {
         0x006d_3ff0,
         pathfind_points::fn_006d3ff0(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_3ff0)
     .inputs(&[Input::Word])
@@ -32318,6 +33635,7 @@ fn height_band_compare() {
         0x006d_4020,
         pathfind_points::fn_006d4020(Ptr<_>, Ptr<_>) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_4020)
     // Two swept floats: the distance at +0x18 and the height at +0x1c of each candidate.
@@ -32352,6 +33670,7 @@ fn candidate_path_point_construct() {
         0x006d_4550,
         pathfind_points::fn_006d4550(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_4550)
     .inputs(&[Input::Word])
@@ -32383,6 +33702,7 @@ fn nearby_points_of_location() {
         0x006d_4120,
         pathfind_points::fn_006d4120(Ptr<_>, u32, Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&EXTRA_DATA)
     .plain(0x006d_4120)
@@ -32427,6 +33747,7 @@ fn find_point_for_location() {
         0x006d_4570,
         pathfind_points::fn_006d4570(Ptr<_>, f32, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&EXTRA_DATA)
     .plain(0x006d_4570)
@@ -32449,7 +33770,6 @@ fn find_point_for_location() {
         e.register_double(0x006d_d6f0, |_, _| ret(0));
         e.register_double(0x0076_b610, |e, a| ret(u32::from(e.mem.u32(a[0] + 8) == 0)));
         e.register_double(0x0062_40d0, |_, a| ret(a[0]));
-        e.register_double(0x0045_8b50, |e, a| ret(e.mem.u32(a[0])));
         // fn_006d4120's callees (reached through the no-info branch).
         let radius_cell = e.mem.alloc(4);
         e.mem.set_u32(radius_cell, TEN);
@@ -32476,6 +33796,7 @@ fn safe_line_find_point() {
         0x006d_3b40,
         pathfind_points::fn_006d3b40(Ptr<_>, Ptr<_>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&EXTRA_DATA)
     .plain(0x006d_3b40)
@@ -32489,7 +33810,6 @@ fn safe_line_find_point() {
         e.register_double(0x0048_d150, |_, a| ret(a[0] + 0xc));
         let resolve = case.word(0) & 1;
         e.register_double(0x006d_dc00, move |_, _| ret(resolve));
-        e.register_double(0x0045_8b50, |e, a| ret(e.mem.u32(a[0])));
 
         e.register_double(0x008b_6800, |_, _| ret(0));
         e.register_double(0x0050_7610, |e, a| {
@@ -32521,12 +33841,14 @@ fn safe_straight_line_path_point() {
             Ptr<_>,
         ) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&EXTRA_DATA)
     .plain(0x006d_3780)
     .ignore_calls(&[0x0042_fd70])
     // `TESObjectREFR::GetScale`, the cell references' (their test runs it).
     .goes_by_address(&[0x0056_7400])
+    .goes_by_address(&[0x0054_0720])
     .inputs(&inputs1(&[Input::F32, Input::Of(&[0, 1])]))
     .float_sweep(FLOAT_SWEEP)
     .setup(|e, case| {
@@ -32561,7 +33883,7 @@ fn safe_straight_line_path_point() {
         // its own address), the location destruct, the scale (1.0), the minimum-distance
         // store, the request origin, and the resolve that fails the solver's origin.
         e.register_double(0x006d_cd70, |_, a| ret(a[0]));
-        e.register_double(0x004f_f7e0, |_, _| ret(0));
+        e.register_double(RESET_VTABLE, |_, _| ret(0));
         e.register_double(0x0056_7400, |_, _| ret_f(1.0));
         e.register_double(0x0050_7610, |e, a| {
             e.mem.set_f32(a[0] + 0xb0, f32::from_bits(a[1]));
@@ -32570,7 +33892,6 @@ fn safe_straight_line_path_point() {
         e.register_double(0x0048_d150, |_, a| ret(a[0] + 0xc));
         let resolve = case.word(1) & 1;
         e.register_double(0x006d_dc00, move |_, _| ret(resolve));
-        e.register_double(0x0045_8b50, |e, a| ret(e.mem.u32(a[0])));
 
         e.register_double(0x008b_6800, |_, _| ret(0));
         let out = e.mem.alloc(0x20);
@@ -32726,9 +34047,6 @@ fn paths_stand_ins(e: &mut Engine) {
         0x0056_8e50, // REFERENCE_GET_POSITION_OWNER
         0x0071_7e50, // NODE_LOCATION
         0x006d_dc00, // LOCATION_RESOLVE_CLOSEST
-        0x0045_8b50, // NAV_HOLDER_GET
-        0x006a_6b70, // NAVMESH_SEARCH_RUN
-        0x006a_6b00, // NAVMESH_SEARCH_DESTRUCT
         0x0049_f3c0, // NODE_ARRAY_REMOVE
         0x0048_d150, // REQUEST_ORIGIN
         0x005c_3420, // LOCATION_COPY_POSITION
@@ -32766,7 +34084,6 @@ fn paths_stand_ins(e: &mut Engine) {
     e.register_double(0x0048_d150, |_, a| ret(a[0] + 0xc));
     // The navmesh list fill: one entry whose holder word points at the mesh stored in ARGS+8.
     // The holder's navmesh pointer: the word itself.
-    e.register_double(0x0045_8b50, |e, a| ret(e.mem.u32(a[0])));
     // Resolve-to-closest: the flag in ARGS+12 for `from`, ARGS+16 for `to` (matched by address).
     e.register_double(0x006d_dc00, |e, a| {
         let which = if a[0] == e.mem.u32(ARGS + 20) { 12 } else { 16 };
@@ -32809,6 +34126,7 @@ fn pathfind_paths_triangle_record_assign() {
         0x006d_4ce0,
         pathfind_paths::fn_006d4ce0(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_4ce0)
     .inputs(&[Input::Word, Input::Word])
@@ -32837,6 +34155,7 @@ fn pathfind_paths_build_teleport_door_path() {
         0x006d_4d20,
         pathfind_solvers_c::build_teleport_door_path(Ptr, Ptr, Ptr, u32, f32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006f_3bd0, 0x006f_3c80, 0x006f_4320])
     .goes_by_address(&[0x0040_3d30])
@@ -32895,6 +34214,7 @@ fn pathfind_paths_compute_teleport_door_path_length() {
         0x006d_4eb0,
         pathfind_solvers_b::compute_teleport_door_path_length(Ptr, Ptr, f32, u32, u32) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006f_3bd0, 0x006f_3c80, 0x006f_4320])
     .goes_by_address(&[0x0040_3d30])
@@ -32946,6 +34266,8 @@ fn pathfind_paths_build_low_path() {
         0x006d_4f70,
         pathfind_paths::pathing_build_low_path(Ptr<_>, Ptr<_>, Ptr<_>, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .goes_by_address(OPEN_QUEUE_POP)
     .common()
     // The memset (`00403d30`), the thread id (`0040fc90`) and the empty destructor (`00483710`)
     // are dispatch/CRT members, but the shared `stand_ins` doubles other members of those
@@ -32957,6 +34279,9 @@ fn pathfind_paths_build_low_path() {
     // destructor (`006f3c80`) are plain Rust calls in the translation, while the typed version
     // calls them by address.
     .translation_calls_plainly(&[0x006f_3bd0, 0x006f_4320, 0x006f_3c80])
+    .goes_by_address(&[0x0097_8bc0])
+    .goes_by_address(&[0x0050_1cd0])
+    .goes_by_address(&[0x005e_04c0, 0x005e_04f0, 0x005e_0510, 0x005e_0540])
     .inputs(&inputs1(&[
         Input::Of(&[1, 0]),
         Input::Of(&[1, 0]),
@@ -33008,6 +34333,7 @@ fn pathfind_paths_solver_method_5340() {
         0x006d_5340,
         pathfind_paths::fn_006d5340(Ptr<_>, Ptr<_>, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_5340)
     .family(&EXTRA_DATA)
@@ -33033,6 +34359,7 @@ fn pathfind_paths_solver_method_53b0() {
         0x006d_53b0,
         pathfind_paths::fn_006d53b0(Ptr<_>, Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_53b0)
     .family(&EXTRA_DATA)
@@ -33053,6 +34380,7 @@ fn pathfind_paths_solver_method_5420() {
         0x006d_5420,
         pathfind_paths::fn_006d5420(Ptr<_>, Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_5420)
     .family(&EXTRA_DATA)
@@ -33073,6 +34401,7 @@ fn pathfind_paths_store_point_61b0() {
         0x006d_61b0,
         pathfind_paths::fn_006d61b0(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_61b0)
     .inputs(&P3)
@@ -33092,6 +34421,7 @@ fn pathfind_paths_avoid_node_assign_61e0() {
         0x006d_61e0,
         pathfind_paths::fn_006d61e0(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_61e0)
     .inputs(&[Input::Word, Input::Word])
@@ -33115,34 +34445,6 @@ fn pathfind_paths_avoid_node_assign_61e0() {
 /// ARGS+48.
 fn navmesh_path_stand_ins(e: &mut Engine) {
     paths_stand_ins(e);
-    e.register_double(0x006a_6b70, |e, a| {
-        let n = e.mem.u32(ARGS + 40).min(4);
-        let nodes_data = e.mem.alloc(0x20 * n.max(1));
-        let path_data = e.mem.alloc(0x14 * n.max(1));
-        for i in 0..n {
-            let node = path_data + 0x14 * i;
-            let portal = nodes_data + 0x20 * i;
-            // The node: mesh word, triangle at +4, point at +8.
-            e.mem.set_u32(node, e.mem.u32(ARGS + 8));
-            e.mem.set_u16(node + 4, i as u16);
-            for j in 0..3 {
-                e.mem
-                    .set_u32(node + 8 + 4 * j, e.mem.u32(ARGS + 0x30 + 4 * j) + 4 * i);
-            }
-            // The portal entry: navmesh, triangle, edge.
-            e.mem.set_u32(portal, e.mem.u32(ARGS + 8));
-            e.mem.set_u16(portal + 4, i as u16);
-            e.mem.set_u32(portal + 8, 0);
-        }
-        e.mem.set_u32(a[4] + 4, path_data);
-        e.mem.set_u32(a[4] + 8, n);
-        e.mem.set_u32(a[4] + 0xc, 0x20);
-        e.mem.set_u32(a[5] + 4, nodes_data);
-        e.mem.set_u32(a[5] + 8, n);
-        e.mem.set_u32(a[5] + 0xc, 0x20);
-        log(e, 0x6b70, n);
-        ret(e.mem.u32(ARGS + 44))
-    });
     e.register_double(0x0049_f3c0, |e, a| {
         let data = e.mem.u32(a[0] + 4);
         let size = e.mem.u32(a[0] + 8);
@@ -33170,12 +34472,14 @@ fn pathfind_paths_navmesh_path_5490() {
         0x006d_5490,
         pathfind_paths::fn_006d5490(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&engine_typed::extra_data::EXTRA_DATA)
     // The navmesh holder's constructor: the translation calls the pointer set (`0042fd70`)
     // inside it, while the typed version does that work in its own body.
     .ignore_calls(&[0x0042_fd70])
     .plain(0x006d_5490)
+    .goes_by_address(&[0x005e_0510, 0x005e_0540])
     .inputs(&inputs1(&[
         Input::Of(&[1, 0]),
         Input::Of(&[1, 0]),
@@ -33229,6 +34533,7 @@ fn pathfind_paths_compute_low_path_distance() {
         0x006d_6200,
         pathfind_solvers_b::compute_low_path_distance(Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006f_3bd0, 0x006f_3c80, 0x006f_4320])
     .goes_by_address(&[0x0040_3d30, 0x0040_fc90, 0x0048_3710])
@@ -33272,6 +34577,7 @@ fn pathfind_paths_62c0() {
         0x006d_62c0,
         pathfind_paths::fn_006d62c0(Ptr<_>, Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_62c0)
     .goes_by_address(&[0x0042_f800, 0x0042_fb00, 0x0042_fa40, 0x0042_f830])
@@ -33322,6 +34628,7 @@ fn pathfind_paths_cover_search_62e0() {
         0x006d_62e0,
         pathfind_paths::fn_006d62e0(Ptr<_>, Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&engine_typed::extra_data::EXTRA_DATA)
     // The navmesh holder's constructor: the translation calls the pointer set (`0042fd70`)
@@ -33423,7 +34730,7 @@ fn query_stand_ins(e: &mut Engine, info: u32) {
     });
     // `ResolveToClosestNavmeshAndTriangle`: QFLAGS bit 1.
     e.register_double(0x006d_dc00, |e, _| ret((e.mem.u32(QFLAGS) >> 1) & 1));
-    e.register_double(0x004f_f7e0, |_, _| ret(0));
+    e.register_double(RESET_VTABLE, |_, _| ret(0));
     // Copies the position (+4) to `out`.
     e.register_double(0x005c_3420, |e, a| {
         for i in 0..3 {
@@ -33472,6 +34779,7 @@ fn query_threat() {
         0x006d_6d60,
         pathfind_query::fn_006d6d60(Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6d60)
     .inputs(&[Input::Word])
@@ -33490,6 +34798,7 @@ fn query_actor_crouch_height() {
         0x006d_6d90,
         pathfind_query::fn_006d6d90(Ptr<_>) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6d90)
     .inputs(&[Input::Word])
@@ -33509,6 +34818,7 @@ fn query_flag_bytes() {
         0x006d_6db0,
         pathfind_query::fn_006d6db0(Ptr<_>) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6db0)
     .inputs(&[Input::Word])
@@ -33522,6 +34832,7 @@ fn query_flag_bytes() {
         0x006d_6dd0,
         pathfind_query::fn_006d6dd0(Ptr<_>) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6dd0)
     .inputs(&[Input::Word])
@@ -33535,6 +34846,7 @@ fn query_flag_bytes() {
         0x006d_6df0,
         pathfind_query::fn_006d6df0(Ptr<_>) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6df0)
     .inputs(&[Input::Word])
@@ -33548,6 +34860,7 @@ fn query_flag_bytes() {
         0x006d_6e10,
         pathfind_query::fn_006d6e10(Ptr<_>) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6e10)
     .inputs(&[Input::Word])
@@ -33561,6 +34874,7 @@ fn query_flag_bytes() {
         0x006d_6e30,
         pathfind_query::fn_006d6e30(Ptr<_>) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6e30)
     .inputs(&[Input::Word])
@@ -33579,6 +34893,7 @@ fn query_cover_location_new() {
         0x006d_6e50,
         pathfind_query::fn_006d6e50(Ptr<_>, u32, u32, u16) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6e50)
     .inputs(&[Input::Word, Input::Word])
@@ -33603,6 +34918,7 @@ fn query_cover_location_points() {
         0x006d_6ee0,
         pathfind_query::fn_006d6ee0(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_6ee0)
     .inputs(&inputs(&[&P3, &P3, &P3]))
@@ -33635,11 +34951,13 @@ fn find_closest_point_on_navmesh() {
             0x006d_6f80,
             pathfind_solvers_c::find_closest_point_on_navmesh(u32, u32, Ptr<_>, Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&engine_typed::extra_data::EXTRA_DATA)
         .by(base)
         .plain(0x006d_6f80)
         .ignore_calls(&[0x0042_fd70])
+        .goes_by_address(&[0x0045_af00])
         .inputs(&inputs(&[&[Input::Of(&[0, 1, 2, 3])], &[Input::Word], &P3]))
         .max_cases(64)
         .float_sweep(FLOAT_SWEEP)
@@ -33675,9 +34993,7 @@ fn find_point_on_nav_mesh() {
         ))
         // Run the query against the translated pathing callees, as in closest_triangle:
         // their nested helpers are reached both directly and by address.
-        .family(&leaf::LEAVES)
-        .ignore_calls(&[0x00ec_6054])
-        .max_calls(MAX_CALLS)
+        .leaves_only()
         .goes_by_address(&[
             0x0040_f6e0,
             0x0040_1970,
@@ -33694,6 +35010,7 @@ fn find_point_on_nav_mesh() {
         // navmesh_ptr_null initializes the holder in place.
         .ignore_calls(&[0x0042_fd70])
         .local_at(0x0046_4ff0, 0, 0x10)
+        .goes_by_address(&[0x0047_6b70])
         .inputs(&inputs(&[
             &[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 9, 13])],
             &P3,
@@ -33754,6 +35071,7 @@ fn check_line_of_sight_query() {
         0x006d_7350,
         pathfind_solvers_c::check_line_of_sight(Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_fa20, 0x0042_fa40, 0x0042_fb00])
     .by(other_threads)
@@ -33796,6 +35114,7 @@ fn check_line_of_sight_ov2() {
         0x006d_7490,
         pathfind_misc::check_line_of_sight(Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_fa20, 0x0042_fa40, 0x0042_fb00])
     .by(other_threads)
@@ -33843,6 +35162,7 @@ fn check_line_of_sight_walk() {
         0x006d_74c0,
         pathfind_query::fn_006d74c0(Ptr<_>, Ptr<_>, u32, u32, Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The typed `navmesh_ptr_null` inlines `0042fd70`, and the typed triangle element
     // accessor inlines `00558dd0`: ignored as the harness's inlined-callee rule says.
@@ -33851,6 +35171,9 @@ fn check_line_of_sight_walk() {
     .goes_by_address(&[0x0040_f6e0, 0x0040_1970])
     .by(other_threads)
     .plain(0x006d_74c0)
+    .goes_by_address(&[0x0053_2fd0])
+    .goes_by_address(&[0x0046_4ff0])
+    .goes_by_address(&[0x0046_4fc0])
     .inputs(&inputs(&[
         &[Input::Of(&[
             0, 1, 2, 3, 4, 8, 0x10, 0x20, 0x21, 0x22, 0x24, 0x28, 0x2c, 0x30, 0x38, 0x3f,
@@ -33961,6 +35284,7 @@ fn reference_map_get_next() {
         0x0055_9120,
         obstacle_containers::reference_map_get_next(Ptr, Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0055_9120)
     .inputs(&[
@@ -34009,6 +35333,7 @@ fn obstacle_list_remove() {
         0x0063_1620,
         obstacle_containers::obstacle_list_remove(Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0063_1620)
     .inputs(&[
@@ -34070,6 +35395,7 @@ fn reference_map_delete_item() {
         0x0069_1a30,
         obstacle_containers::reference_map_delete_item(Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1a30)
     .inputs(&[Input::Word])
@@ -34101,6 +35427,7 @@ fn rigid_body_map_set_value() {
         0x006a_63e0,
         obstacle_containers::rigid_body_map_set_value(Ptr, Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_63e0)
     .inputs(&[Input::Word, Input::Word])
@@ -34175,10 +35502,15 @@ fn entity_deactivated() {
         0x006c_0190,
         obstacle_callbacks::entity_deactivated(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_0190)
+    .goes_by_address(&[0x0096_a2d0])
+    .goes_by_address(&[0x0044_fae0])
+    .goes_by_address(&[0x004b_5a80])
     .inputs(&[Input::Of(&[0, 0x5000]), Input::Of(&[0, 1])])
     .setup(|e, case| callback_setup(e, case, false))
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -34189,10 +35521,15 @@ fn entity_activated() {
         0x006c_01d0,
         obstacle_callbacks::entity_activated(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_01d0)
+    .goes_by_address(&[0x0096_a2d0])
+    .goes_by_address(&[0x0044_fae0])
+    .goes_by_address(&[0x004b_5a80])
     .inputs(&[Input::Of(&[0, 0x5000]), Input::Of(&[0, 1])])
     .setup(|e, case| callback_setup(e, case, false))
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -34203,8 +35540,12 @@ fn entity_removed() {
         0x006c_0280,
         obstacle_callbacks::entity_removed(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_0280)
+    .goes_by_address(&[0x0096_a2d0])
+    .goes_by_address(&[0x0044_fae0])
+    .goes_by_address(&[0x004b_5a80])
     .inputs(&[
         Input::Of(&[0, 0x5000]),
         Input::Of(&[0, 1]),
@@ -34214,6 +35555,7 @@ fn entity_removed() {
     ])
     .setup(|e, case| callback_setup(e, case, true))
     .goes_by_address(&[0x006e_5cc0])
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -34224,6 +35566,7 @@ fn reference_obstacle_array_new() {
         0x006c_1480,
         obstacle_data::reference_obstacle_array_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1480)
     .inputs(&[Input::Flag])
@@ -34243,8 +35586,10 @@ fn reference_obstacle_array_scalar_delete() {
         0x006c_14f0,
         obstacle_data::reference_obstacle_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_14f0)
+    .goes_by_address(&[0x006c_6200])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         batch24c_stubs(e);
@@ -34262,8 +35607,10 @@ fn reference_obstacle_array_drop() {
         0x006c_1520,
         obstacle_data::reference_obstacle_array_drop(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1520)
+    .goes_by_address(&[0x006c_6200])
     .inputs(&[Input::Flag])
     .setup(|e, _| {
         batch24c_stubs(e);
@@ -34279,6 +35626,7 @@ fn add_obstacle_for_reference() {
         0x006c_0c30,
         obstacle_ops::add_obstacle_for_reference(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_0c30)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1, 2, 3])])
@@ -34298,6 +35646,7 @@ fn remove_obstacle_for_reference() {
         0x006c_0c80,
         obstacle_ops::remove_obstacle_for_reference(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_0c80)
     .inputs(&[
@@ -34323,6 +35672,7 @@ fn remove_obstacle_for_reference() {
 #[test]
 fn on_door_close() {
     Diff::new(entry!(0x006c_0f10, obstacle_ops::on_door_close(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_0f10)
         .inputs(&[
@@ -34358,6 +35708,7 @@ fn on_obstacle_lost3d() {
         0x006c_1cb0,
         obstacle_ops::on_obstacle_lost3d(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_1cb0)
     .inputs(&[
@@ -34397,8 +35748,10 @@ fn fill_reference_obstacles() {
         0x006c_34f0,
         obstacle_ops::fill_reference_obstacles(u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_34f0)
+    .goes_by_address(&[0x006c_6200])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         batch24c_stubs(e);
@@ -34435,8 +35788,10 @@ fn rebuild_reference_obstacles() {
         0x006c_3520,
         obstacle_ops::rebuild_reference_obstacles(u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_3520)
+    .goes_by_address(&[0x006c_6200])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         batch24c_stubs(e);
@@ -34470,13 +35825,17 @@ fn rebuild_reference_obstacles() {
 #[test]
 fn manager_new() {
     Diff::new(entry!(0x006c_02c0, obstacle_manager::manager_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_02c0)
+        .goes_by_address(&[0x0096_a2d0])
+        .goes_by_address(&[0x0044_fae0])
         .inputs(&[Input::Flag])
         .setup(|e, _| {
             batch24c_stubs(e);
             vec![e.mem.alloc(0x1a4)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -34521,8 +35880,11 @@ fn fill_form_id_map(e: &mut Engine, at: u32, value: u32, first: bool) {
 #[test]
 fn manager_delete() {
     Diff::new(entry!(0x006c_0510, obstacle_manager::manager_delete(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_0510)
+        .goes_by_address(&[0x0096_a2d0])
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1]), Input::Of(&[0, 1])])
         .setup(|e, case| {
             batch24c_stubs(e);
@@ -34533,6 +35895,7 @@ fn manager_delete() {
             vec![m]
         })
         .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -34540,14 +35903,18 @@ fn manager_delete() {
 #[test]
 fn manager_instance() {
     Diff::new(entry!(0x006c_0720, obstacle_manager::instance() -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_0720)
+        .goes_by_address(&[0x0096_a2d0])
+        .goes_by_address(&[0x0044_fae0])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             batch24c_stubs(e);
             e.mem.set_u32(0x011d_73a0, case.word(0) & 1);
             vec![]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -34555,6 +35922,7 @@ fn manager_instance() {
 #[test]
 fn manager_initialize() {
     Diff::new(entry!(0x006c_07d0, obstacle_manager::initialize(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_07d0)
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1]), Input::Of(&[0, 1])])
@@ -34579,6 +35947,7 @@ fn manager_initialize() {
 #[test]
 fn check_tasklet_group() {
     Diff::new(entry!(0x006c_08e0, obstacle_manager::check_tasklet_group(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_08e0)
         .inputs(&[Input::Of(&[0, 1])])
@@ -34596,8 +35965,11 @@ fn check_tasklet_group() {
 #[test]
 fn manager_release() {
     Diff::new(entry!(0x006c_0900, obstacle_manager::release(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_0900)
+        .goes_by_address(&[0x0096_a2d0])
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
         .setup(|e, case| {
             batch24c_stubs(e);
@@ -34618,6 +35990,7 @@ fn flush_tasklet_group() {
         0x006c_09d0,
         obstacle_manager::flush_tasklet_group(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_09d0)
     .inputs(&[Input::Word])
@@ -34636,8 +36009,11 @@ fn clear_all_obstacles() {
         0x006c_09f0,
         obstacle_manager::clear_all_obstacles(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_09f0)
+    .goes_by_address(&[0x0096_a2d0])
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1, 2, 3]),
@@ -34670,12 +36046,15 @@ fn handle_queued_refs_to_add() {
         0x006c_45e0,
         obstacle_manager::handle_queued_refs_to_add(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_45e0)
     .translation_calls_plainly(&[0x006c_8c70])
     // The navmesh holder constructor the operations element's constructor reaches: another
     // family's member, doubled by `obstacle_manager_stubs` here.
     .goes_by_address(&[0x0042_fb00])
+    .goes_by_address(&[0x0046_4ff0, 0x006c_6200])
+    .goes_by_address(&[0x005e_04c0, 0x005e_04f0, 0x007c_b2e0])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1, 2]),
@@ -34704,12 +36083,14 @@ fn handle_queued_refs_to_remove() {
         0x006c_47e0,
         obstacle_manager::handle_queued_refs_to_remove(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_47e0)
     .translation_calls_plainly(&[0x006c_8c70])
     // The navmesh holder constructor the operations element's constructor reaches: another
     // family's member, doubled by `obstacle_manager_stubs` here.
     .goes_by_address(&[0x0042_fb00])
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -34737,11 +36118,13 @@ fn enable_queued_navmeshes() {
         0x006c_4900,
         obstacle_manager::enable_queued_navmeshes(Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_4900)
     // The navmesh lookup's translation runs as a plain call inside `SetDisableNavMesh`'s, while
     // the typed one calls it by address.
     .translation_calls_plainly(&[0x0069_3d70])
+    .goes_by_address(&[0x0045_af00])
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
     .setup(|e, case| {
         batch24c_stubs(e);
@@ -34762,11 +36145,13 @@ fn disable_queued_navmeshes() {
         0x006c_4970,
         obstacle_manager::disable_queued_navmeshes(Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_4970)
     // The navmesh lookup's translation runs as a plain call inside `SetDisableNavMesh`'s, while
     // the typed one calls it by address.
     .translation_calls_plainly(&[0x0069_3d70])
+    .goes_by_address(&[0x0045_af00])
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
     .setup(|e, case| {
         batch24c_stubs(e);
@@ -34784,6 +36169,7 @@ fn disable_queued_navmeshes() {
 #[test]
 fn drain_add_queue() {
     Diff::new(entry!(0x006c_49e0, obstacle_manager::drain_add_queue(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .queues()
         .plain(0x006c_49e0)
@@ -34849,9 +36235,11 @@ fn drain_remove_queue() {
         0x006c_4ad0,
         obstacle_manager::drain_remove_queue(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .queues()
     .plain(0x006c_4ad0)
+    .goes_by_address(&[0x0045_8620])
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1]), Input::Word])
     .setup(|e, case| {
         batch24c_stubs(e);
@@ -34873,6 +36261,7 @@ fn drain_remove_queue() {
 #[test]
 fn reregister_all() {
     Diff::new(entry!(0x006c_4c30, obstacle_manager::reregister_all(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_4c30)
         // The task constructor's translation calls the operations array's init plainly
@@ -34881,6 +36270,7 @@ fn reregister_all() {
         // The navmesh holder constructor the operations element's constructor reaches: the
         // extra_data family's `navmesh_ptr_null`, doubled by `obstacle_manager_stubs` here.
         .goes_by_address(&[0x0042_fb00])
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&[
             Input::Of(&[0, 1]),
             Input::Of(&[0, 1, 2]),
@@ -34900,6 +36290,7 @@ fn reregister_all() {
             fill_form_id_map(e, manager + 0x1c, parr, case.word(0) != 0);
             vec![manager]
         })
+        .goes_by_address(&[0x0043_fa80])
         .run()
         .assert_same();
 }
@@ -34907,8 +36298,10 @@ fn reregister_all() {
 #[test]
 fn reregister_moved() {
     Diff::new(entry!(0x006c_4d30, obstacle_manager::reregister_moved(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_4d30)
+        .goes_by_address(&[0x0045_8620])
         .inputs(&[Input::Of(&[0, 1]), Input::Word, Input::Word, Input::Word])
         .setup(|e, case| {
             batch24c_stubs(e);
@@ -34938,9 +36331,11 @@ fn reregister_moved() {
 #[test]
 fn reregister_moved_delay_at_thread_precision() {
     Diff::new(entry!(0x006c_4d30, obstacle_manager::reregister_moved(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_4d30)
         // Both words stated here, not left to the family's default.
+        .goes_by_address(&[0x0045_8620])
         .control_words(&[OTHER_THREADS, MAIN_THREAD])
         // As in `reregister_obstacle`, which a due obstacle reaches: the task constructor's
         // translation calls the operations array's init plainly, and the navmesh holder
@@ -34970,8 +36365,10 @@ fn reregister_moved_delay_at_thread_precision() {
 #[test]
 fn hand_tasks_on() {
     Diff::new(entry!(0x006c_4ec0, obstacle_manager::hand_tasks_on(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_4ec0)
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
         .setup(|e, case| {
             batch24c_stubs(e);
@@ -35015,6 +36412,7 @@ fn add_processed_task() {
         0x006c_4f70,
         obstacle_manager::add_processed_task(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_4f70)
     .inputs(&[Input::Word])
@@ -35032,6 +36430,7 @@ fn handle_doors_to_remove() {
         0x006c_4fb0,
         obstacle_manager::handle_doors_to_remove(Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_4fb0)
     // The task constructor's translation calls the operations array's init plainly
@@ -35087,6 +36486,7 @@ fn handle_doors_to_add() {
         0x006c_5190,
         obstacle_manager::handle_doors_to_add(Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_5190)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
@@ -35137,9 +36537,11 @@ fn get_cell_list_for_obstacle() {
         0x006c_1ea0,
         obstacle_space::get_cell_list_for_obstacle(u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .cell_refs()
     .plain(0x006c_1ea0)
+    .goes_by_address(&[0x005f_36f0])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -35154,8 +36556,7 @@ fn get_cell_list_for_obstacle() {
         e.mem.set_u32(cell + 0x24, case.word(1));
         let world = e.mem.alloc(8);
         e.mem.set_u32(cell + CELL_WORLD_SPACE, world);
-        e.mem
-            .set_u32(OM_CELL_CURRENT, if case.word(0) == 0 { 0 } else { cell });
+        install_current_cell(e, if case.word(0) == 0 { 0 } else { cell });
         let coord_cell = e.mem.alloc(0x30);
         e.mem.set_u32(OM_CELL_COORD, coord_cell);
         e.mem.set_u32(OM_STATE6, case.word(2));
@@ -35176,8 +36577,10 @@ fn overlapping_navmeshes() {
         0x006c_2050,
         obstacle_space::overlapping_navmeshes(u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_2050)
+    .goes_by_address(&[0x0045_7070])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -35202,8 +36605,7 @@ fn overlapping_navmeshes() {
         e.mem.set_u32(cell + 0x24, 1); // interior: the current cell alone is added
         let world = e.mem.alloc(8);
         e.mem.set_u32(cell + 0x20, world);
-        e.mem
-            .set_u32(OM_CELL_CURRENT, if case.word(0) == 0 { 0 } else { cell });
+        install_current_cell(e, if case.word(0) == 0 { 0 } else { cell });
         let navs = e.mem.alloc(0x10);
         e.mem.set_u32(navs + 8, case.word(2)); // the cell's navmesh count
         e.mem.set_u32(OM_CELL_NAV, navs);
@@ -35224,6 +36626,7 @@ fn point_in_obstacle_box() {
         0x006c_3570,
         obstacle_space::point_in_obstacle_box(u32, u32, f32, f32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_3570)
     .inputs(&[Input::F32, Input::F32, Input::F32, Input::F32, Input::F32])
@@ -35244,8 +36647,12 @@ fn point_in_obstacle_box() {
 #[test]
 fn prepare_obstacle() {
     Diff::new(entry!(0x006c_2650, obstacle_space::prepare_obstacle(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_2650)
+        .goes_by_address(&[0x0045_8620])
+        .goes_by_address(&[0x0043_7c10])
+        .goes_by_address(&[0x004b_1500])
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1]), Input::Word])
         .setup(|e, case| {
             batch24c_stubs(e);
@@ -35268,6 +36675,7 @@ fn prepare_obstacle() {
 #[test]
 fn refresh_obstacle() {
     Diff::new(entry!(0x006c_3440, obstacle_space::refresh_obstacle(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_3440)
         .inputs(&[
@@ -35307,6 +36715,7 @@ fn processed_task_count() {
         0x006c_3920,
         obstacle_update::processed_task_count(Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_3920)
     .inputs(&[Input::Word])
@@ -35326,6 +36735,7 @@ fn background_task_count() {
         0x006c_3970,
         obstacle_update::background_task_count(Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_3970)
     .inputs(&[Input::Word])
@@ -35356,8 +36766,10 @@ fn update_manager(e: &mut Engine, case: &Case) -> u32 {
 #[test]
 fn manager_update() {
     Diff::new(entry!(0x006c_3640, obstacle_update::update(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_3640)
+        .goes_by_address(&[0x005e_04c0, 0x005e_04f0])
         .inputs(&[
             Input::Of(&[0, 1]),
             Input::Of(&[0, 1, 2]),
@@ -35377,11 +36789,26 @@ fn manager_update() {
 #[test]
 fn run_update_cycle() {
     Diff::new(entry!(0x006c_39c0, obstacle_update::run_update_cycle(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_39c0)
-        .inputs(&[Input::Of(&[0, 1]), Input::Word])
+        .goes_by_address(&[
+            0x0042_5fd0,
+            0x0043_d410,
+            0x0045_7070,
+            0x0054_4c30,
+            0x0054_4c60,
+            0x0054_ddd0,
+            0x0055_2bb0,
+            0x0070_ec90,
+            0x00a5_9c60,
+            0x00a5_a040,
+        ])
+        .goes_by_address(&[0x005e_04c0, 0x005e_04f0])
+        .inputs(&[Input::Of(&[0, 1]), Input::Word, Input::Flag])
         .setup(|e, case| {
             batch24c_stubs(e);
+            render_for_update(e, case.word(0), case.word(2) != 0);
             e.mem.set_u8(0x011d_73e8, case.word(0) as u8);
             e.mem.set_u32(OM_FRAME_TIME, case.word(1));
             e.mem.set_u32(OM_QUEUE_COUNT, 0);
@@ -35422,6 +36849,7 @@ fn finish_processed_tasks() {
         0x006c_44d0,
         obstacle_update::finish_processed_tasks(Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_44d0)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1])])
@@ -35442,6 +36870,7 @@ fn free_processed_tasks() {
         0x006c_4540,
         obstacle_update::free_processed_tasks(Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_4540)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1])])
@@ -35484,11 +36913,13 @@ fn reconnect_portals() {
         0x006c_3ba0,
         obstacle_update::reconnect_portals(Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_3ba0)
     // The portal walk reaches `0068f040`, whose translation calls its edge helpers plainly.
     .translation_calls_plainly(&[0x0068_efd0, 0x0068_f0a0])
     .local_at(0x0068_efd0, 1, 4)
+    .goes_by_address(&[0x0045_8b50, 0x0097_8bc0])
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 8])])
     .setup(|e, case| {
         batch24c_stubs(e);
@@ -35517,8 +36948,10 @@ fn join_portal_ends() {
         0x006c_4390,
         obstacle_update::join_portal_ends(Ptr, u32, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_4390)
+    .goes_by_address(&[0x0097_8bc0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         batch24c_stubs(e);
@@ -35547,8 +36980,10 @@ fn link_one_portal_side() {
         0x006c_4460,
         obstacle_update::link_one_portal_side(Ptr, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_4460)
+    .goes_by_address(&[0x0097_8bc0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         batch24c_stubs(e);
@@ -35572,11 +37007,22 @@ fn link_one_portal_side() {
 #[test]
 fn draw_obstacles() {
     Diff::new(entry!(0x006c_5460, obstacle_debug::draw_obstacles(Ptr, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_5460)
+        .goes_by_address(&[0x0068_c9f0])
+        .goes_by_address(&[0x0043_91c0])
+        .goes_by_address(&[0x0043_9410])
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1]), Input::Of(&[0, 1])])
         .setup(|e, case| {
             batch24c_stubs(e);
+            // The alpha and material properties here are bare blocks: `AttachProperty` (`00439410`)
+            // would call their slot 0x8c (00439440), so it stands in and logs what it is given.
+            e.register(0x0043_9410, |e, a| {
+                log(e, 0x0043_9410, a[0]);
+                log(e, 0x0043_9410 + 1, a[1]);
+                ret(0)
+            });
             // The TES object's scene root (word at +0xc of `011d_ea10`).
             let scene = e.mem.alloc(0x20);
             let vt = vtable(e);
@@ -35596,6 +37042,7 @@ fn draw_obstacles() {
             vec![manager, case.word(0)]
         })
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x0043_fa80])
         .run()
         .assert_same();
 }
@@ -35606,6 +37053,7 @@ fn create_bounding_box3d_node() {
         0x006c_5840,
         obstacle_debug::create_bounding_box3d_node(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_5840)
     .inputs(&[Input::F32, Input::F32, Input::F32, Input::F32])
@@ -35618,6 +37066,7 @@ fn create_bounding_box3d_node() {
         e.mem.set_u32(obstacle, data);
         vec![e.mem.alloc(4), obstacle, e.mem.alloc(4)]
     })
+    .goes_by_address(&[0x0043_fa80])
     .run()
     .assert_same();
 }
@@ -35628,6 +37077,7 @@ fn add_bounding_box_node() {
         0x006c_5b20,
         obstacle_debug::add_bounding_box_node(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_5b20)
     .inputs(&[Input::Of(&[0, 1])])
@@ -35645,6 +37095,7 @@ fn add_bounding_box_node() {
         e.mem.set_u32(obstacle, data);
         vec![manager, obstacle]
     })
+    .goes_by_address(&[0x0043_fa80])
     .run()
     .assert_same();
 }
@@ -35655,6 +37106,7 @@ fn remove_bounding_box_node() {
         0x006c_5c50,
         obstacle_debug::remove_bounding_box_node(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_5c50)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
@@ -35682,8 +37134,10 @@ fn remove_bounding_box_node() {
 #[test]
 fn queue_task() {
     Diff::new(entry!(0x006c_5ce0, obstacle_debug::queue_task(Ptr, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_5ce0)
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&[Input::Of(&[0, 1]), Input::Word])
         .setup(|e, case| {
             batch24c_stubs(e);
@@ -35711,6 +37165,7 @@ fn queue_task() {
 #[test]
 fn tasklet_new() {
     Diff::new(entry!(0x006c_5e40, tasklet::new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_5e40)
         .inputs(&[Input::Flag])
@@ -35725,6 +37180,7 @@ fn tasklet_new() {
 #[test]
 fn tasklet_dtor() {
     Diff::new(entry!(0x006c_5e70, tasklet::dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_5e70)
         .inputs(&[Input::Flag])
@@ -35741,6 +37197,7 @@ fn tasklet_dtor() {
 #[test]
 fn tasklet_scalar_deleting_dtor() {
     Diff::new(entry!(0x006c_5e90, tasklet::scalar_deleting_dtor(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_5e90)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -35761,6 +37218,7 @@ fn tasklet_scalar_deleting_dtor() {
 #[test]
 fn tasklet_group_add() {
     Diff::new(entry!(0x006c_5ec0, tasklet::group_add(Ptr, u32, u8) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_5ec0)
         .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -35784,6 +37242,7 @@ fn tasklet_group_add() {
 #[test]
 fn obstacle_task_for_navmesh() {
     Diff::new(entry!(0x006c_5ef0, obstacle_task::task_for_navmesh(Ptr, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_5ef0)
         // The key (the info's first word); odd keys are found by the `00853130` stand-in, even
@@ -35804,6 +37263,7 @@ fn obstacle_task_for_navmesh() {
 #[test]
 fn obstacle_task_new() {
     Diff::new(entry!(0x006c_77a0, obstacle_task::new(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_77a0)
         .inputs(&[Input::Word])
@@ -35848,6 +37308,7 @@ fn set_at_pointer_stubs(e: &mut Engine) {
 #[test]
 fn reference_map_new() {
     Diff::new(entry!(0x006c_5fc0, obstacle_maps::reference_map_new(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_5fc0)
         .inputs(&[
@@ -35861,6 +37322,7 @@ fn reference_map_new() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -35868,6 +37330,7 @@ fn reference_map_new() {
 #[test]
 fn rigid_body_map_new() {
     Diff::new(entry!(0x006c_6070, obstacle_maps::rigid_body_map_new(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6070)
         .inputs(&[
@@ -35881,6 +37344,7 @@ fn rigid_body_map_new() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -35888,6 +37352,7 @@ fn rigid_body_map_new() {
 #[test]
 fn task_map_new() {
     Diff::new(entry!(0x006c_60a0, obstacle_maps::task_map_new(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_60a0)
         .inputs(&[
@@ -35901,6 +37366,7 @@ fn task_map_new() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -35911,6 +37377,7 @@ fn reference_map_base_new() {
         0x006c_6260,
         obstacle_maps::reference_map_base_new(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6260)
     .inputs(&[
@@ -35924,6 +37391,7 @@ fn reference_map_base_new() {
         e.mem.set_u32(this, case.word(0));
         vec![this, case.word(1)]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -35934,6 +37402,7 @@ fn rigid_body_map_base_new() {
         0x006c_68b0,
         obstacle_maps::rigid_body_map_base_new(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_68b0)
     .inputs(&[
@@ -35947,6 +37416,7 @@ fn rigid_body_map_base_new() {
         e.mem.set_u32(this, case.word(0));
         vec![this, case.word(1)]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -35957,6 +37427,7 @@ fn task_map_base_new() {
         0x006c_6b10,
         obstacle_maps::task_map_base_new(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6b10)
     .inputs(&[
@@ -35970,6 +37441,7 @@ fn task_map_base_new() {
         e.mem.set_u32(this, case.word(0));
         vec![this, case.word(1)]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -35991,6 +37463,7 @@ fn dtor_map(e: &mut Engine) -> u32 {
 #[test]
 fn reference_map_dtor() {
     Diff::new(entry!(0x006c_6350, obstacle_maps::reference_map_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6350)
         .inputs(&[Input::Flag])
@@ -35998,6 +37471,7 @@ fn reference_map_dtor() {
             stand_ins(e);
             vec![dtor_map(e)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -36005,6 +37479,7 @@ fn reference_map_dtor() {
 #[test]
 fn rigid_body_map_dtor() {
     Diff::new(entry!(0x006c_6a80, obstacle_maps::rigid_body_map_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6a80)
         .inputs(&[Input::Flag])
@@ -36012,6 +37487,7 @@ fn rigid_body_map_dtor() {
             stand_ins(e);
             vec![dtor_map(e)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -36022,6 +37498,7 @@ fn rigid_body_map_base_dtor() {
         0x006c_6ae0,
         obstacle_maps::rigid_body_map_base_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6ae0)
     .inputs(&[Input::Flag])
@@ -36029,6 +37506,7 @@ fn rigid_body_map_base_dtor() {
         stand_ins(e);
         vec![dtor_map(e)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -36036,6 +37514,7 @@ fn rigid_body_map_base_dtor() {
 #[test]
 fn task_map_dtor() {
     Diff::new(entry!(0x006c_6b80, obstacle_maps::task_map_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6b80)
         .inputs(&[Input::Flag])
@@ -36043,6 +37522,7 @@ fn task_map_dtor() {
             stand_ins(e);
             vec![dtor_map(e)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -36050,6 +37530,7 @@ fn task_map_dtor() {
 #[test]
 fn task_map_base_dtor() {
     Diff::new(entry!(0x006c_6be0, obstacle_maps::task_map_base_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6be0)
         .inputs(&[Input::Flag])
@@ -36057,6 +37538,7 @@ fn task_map_base_dtor() {
             stand_ins(e);
             vec![dtor_map(e)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -36067,6 +37549,7 @@ fn reference_map_set_at() {
         0x006c_6920,
         obstacle_maps::reference_map_set_at(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6920)
     // Key 5 matches the pre-inserted item (the assign branch); 7 and 0x25 make a new item.
@@ -36087,6 +37570,7 @@ fn reference_map_scalar_deleting_dtor() {
         0x006c_60d0,
         obstacle_maps::reference_map_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_60d0)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36095,6 +37579,7 @@ fn reference_map_scalar_deleting_dtor() {
         let this = dtor_map(e);
         vec![this, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -36105,6 +37590,7 @@ fn rigid_body_map_scalar_deleting_dtor() {
         0x006c_6100,
         obstacle_maps::rigid_body_map_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6100)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36113,6 +37599,7 @@ fn rigid_body_map_scalar_deleting_dtor() {
         let this = dtor_map(e);
         vec![this, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -36123,6 +37610,7 @@ fn task_map_scalar_deleting_dtor() {
         0x006c_6130,
         obstacle_maps::task_map_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6130)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36131,6 +37619,7 @@ fn task_map_scalar_deleting_dtor() {
         let this = dtor_map(e);
         vec![this, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -36141,6 +37630,7 @@ fn reference_map_base_scalar_deleting_dtor() {
         0x006c_7140,
         obstacle_maps::reference_map_base_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7140)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36149,6 +37639,7 @@ fn reference_map_base_scalar_deleting_dtor() {
         let this = dtor_map(e);
         vec![this, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -36159,6 +37650,7 @@ fn rigid_body_map_base_scalar_deleting_dtor() {
         0x006c_71d0,
         obstacle_maps::rigid_body_map_base_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_71d0)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36167,6 +37659,7 @@ fn rigid_body_map_base_scalar_deleting_dtor() {
         let this = dtor_map(e);
         vec![this, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -36177,6 +37670,7 @@ fn task_map_base_scalar_deleting_dtor() {
         0x006c_7200,
         obstacle_maps::task_map_base_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7200)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36185,6 +37679,7 @@ fn task_map_base_scalar_deleting_dtor() {
         let this = dtor_map(e);
         vec![this, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -36195,6 +37690,7 @@ fn obstacle_list_contains() {
         0x006c_6400,
         obstacle_lists::obstacle_list_contains(Ptr, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6400)
     // The list head holds 0x10, its next node 0x20; 0x30 is in no node.
@@ -36234,6 +37730,7 @@ fn array_clear_stand_in(e: &mut Engine) {
 #[test]
 fn obstacle_array_new() {
     Diff::new(entry!(0x006c_6160, manager_arrays::obstacle_array_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6160)
         .inputs(&[Input::Flag])
@@ -36254,8 +37751,10 @@ fn obstacle_array_dtor() {
         0x006c_6190,
         manager_arrays::obstacle_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6190)
+    .goes_by_address(&[0x006c_6200])
     .inputs(&[Input::Flag])
     .setup(|e, _| {
         stand_ins(e);
@@ -36271,6 +37770,7 @@ fn obstacle_array_dtor() {
 #[test]
 fn task_array_new() {
     Diff::new(entry!(0x006c_6c10, manager_arrays::task_array_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6c10)
         .inputs(&[Input::Flag])
@@ -36288,6 +37788,7 @@ fn task_array_new() {
 #[test]
 fn task_array_dtor() {
     Diff::new(entry!(0x006c_6c40, manager_arrays::task_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6c40)
         .inputs(&[Input::Flag])
@@ -36309,6 +37810,7 @@ fn navmesh_holder_array_new() {
         0x006c_6c60,
         manager_arrays::navmesh_holder_array_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6c60)
     .inputs(&[Input::Flag])
@@ -36329,6 +37831,7 @@ fn navmesh_holder_array_dtor() {
         0x006c_6ce0,
         manager_arrays::navmesh_holder_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6ce0)
     .inputs(&[Input::Flag])
@@ -36349,6 +37852,7 @@ fn cell_array_new() {
         0x006c_6d40,
         manager_arrays::cell_array_new(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6d40)
     // The allocator argument 0 takes the pool's allocator; 0x777 is used as it is.
@@ -36378,6 +37882,7 @@ fn cell_array_base_dtor() {
         0x006c_6de0,
         manager_arrays::cell_array_base_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_6de0)
     .inputs(&[Input::Flag])
@@ -36395,6 +37900,7 @@ fn cell_array_base_dtor() {
 #[test]
 fn cell_array_dtor() {
     Diff::new(entry!(0x006c_6e00, manager_arrays::cell_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6e00)
         .inputs(&[Input::Flag])
@@ -36415,8 +37921,10 @@ fn obstacle_array_scalar_deleting_dtor() {
         0x006c_7110,
         manager_arrays::obstacle_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7110)
+    .goes_by_address(&[0x006c_6200])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
@@ -36435,6 +37943,7 @@ fn task_array_scalar_deleting_dtor() {
         0x006c_7230,
         manager_arrays::task_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7230)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36456,6 +37965,7 @@ fn navmesh_holder_array_scalar_deleting_dtor() {
         0x006c_7260,
         manager_arrays::navmesh_holder_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7260)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36476,6 +37986,7 @@ fn cell_array_scalar_deleting_dtor() {
         0x006c_7290,
         manager_arrays::cell_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7290)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36497,6 +38008,7 @@ fn scrap_cell_array_scalar_deleting_dtor() {
         0x006c_72c0,
         manager_arrays::scrap_cell_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_72c0)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36543,9 +38055,11 @@ fn queue_interface(e: &mut Engine, q: u32) {
 #[test]
 fn lock_free_queue_new() {
     Diff::new(entry!(0x006c_6450, lock_free_queue::new(Ptr, u32, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6450)
         // `0x8000_0000 << 1` is 0, so its node array is 0 bytes.
+        .goes_by_address(&[0x0096_a2d0])
         .inputs(&[Input::Of(&[0, 1, 7, 0x8000_0000]), Input::Of(&[8, 1])])
         .setup(|e, case| {
             stand_ins(e);
@@ -36564,6 +38078,7 @@ fn queue_allocate_interface() {
         0x006c_65b0,
         lock_free_queue::allocate_interface(Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_65b0)
     .inputs(&[Input::Of(&[0, 1, 3])])
@@ -36579,9 +38094,11 @@ fn queue_allocate_interface() {
 #[test]
 fn queue_push() {
     Diff::new(entry!(0x006c_5ff0, lock_free_queue::push(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .queues()
         .plain(0x006c_5ff0)
+        .goes_by_address(&[0x0096_a2d0])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             stand_ins(e);
@@ -36613,6 +38130,7 @@ fn queue_pop_setup(e: &mut Engine, full: bool) -> (u32, u32) {
 #[test]
 fn queue_pop() {
     Diff::new(entry!(0x006c_6030, lock_free_queue::pop(Ptr, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .queues()
         .plain(0x006c_6030)
@@ -36630,6 +38148,7 @@ fn queue_pop() {
 #[test]
 fn queue_dtor() {
     Diff::new(entry!(0x006c_6680, lock_free_queue::dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6680)
         .inputs(&[Input::Flag])
@@ -36645,8 +38164,10 @@ fn queue_dtor() {
 #[test]
 fn queue_clear() {
     Diff::new(entry!(0x006c_6700, lock_free_queue::clear(Ptr, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_6700)
+        .goes_by_address(&[0x0096_a2d0])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             stand_ins(e);
@@ -36663,9 +38184,11 @@ fn queue_interface_push() {
         0x006c_6e60,
         lock_free_queue::interface_push(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .queues()
     .plain(0x006c_6e60)
+    .goes_by_address(&[0x0096_a2d0])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -36684,6 +38207,7 @@ fn queue_interface_push() {
 #[test]
 fn queue_interface_pop() {
     Diff::new(entry!(0x006c_6fe0, lock_free_queue::interface_pop(Ptr, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .queues()
         .plain(0x006c_6fe0)
@@ -36717,6 +38241,7 @@ fn interface_manager_delete() {
         0x006c_71a0,
         lock_free_queue::interface_manager_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_71a0)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36735,6 +38260,7 @@ fn interface_manager_dtor() {
         0x006c_74a0,
         lock_free_queue::interface_manager_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_74a0)
     .inputs(&[Input::Flag])
@@ -36753,6 +38279,7 @@ fn queue_scalar_deleting_dtor() {
         0x006c_7170,
         lock_free_queue::scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7170)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -36768,8 +38295,18 @@ fn queue_scalar_deleting_dtor() {
 #[test]
 fn queue_retire_node() {
     Diff::new(entry!(0x006c_7560, lock_free_queue::retire_node(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_7560)
+        // The work list prune's scope, thread count, allocation and copy, the other families'.
+        .goes_by_address(&[
+            0x0040_4eb0,
+            0x0044_f3e0,
+            0x0040_1000,
+            0x0040_1460,
+            0x0040_1030,
+            0x0040_4ee0,
+        ])
         // The queue's delete batch size: 1 makes the first retired node free the batch.
         .inputs(&[Input::Of(&[1, 2, 8])])
         .setup(|e, case| {
@@ -36955,16 +38492,16 @@ fn pb26_search(e: &mut Engine, found: u32) {
     e.register(VT_FN + 0x2108, |_, _| Ret::default());
     e.register_double(VT_FN + 0x210c, move |_, _| ret(found));
     // The info scrap array's destructor `006cf340` is a pathing member: it runs for real.
-    e.register(0x006a_6b00, |_, _| Ret::default()); // NAVMESH_SEARCH_DESTRUCT
+    // NAVMESH_SEARCH_DESTRUCT
     e.register(0x006e_d100, |_, _| Ret::default()); // PATH_SMOOTHER_CONSTRUCT
     e.register_double(0x006e_d530, |_, _| ret(1)); // PATH_SMOOTHER_RUN
                                                    // POV_SMOOTHER_RUN
                                                    // TELEPORT_DOOR_SEARCH_BUILD_NODE_PATH
-    e.register_double(0x006a_6b70, |_, _| ret(1)); // NAVMESH_SEARCH_RUN
+                                                   // NAVMESH_SEARCH_RUN
     e.register(0x0073_cb80, |_, _| ret(1)); // REQUEST_BYTE_98
-    e.register(0x006a_79a0, |_, _| ret(0)); // REQUEST_BYTE_A4
+                                            // REQUEST_BYTE_A4
     e.register(0x0050_5c00, |_, _| ret(0)); // REQUEST_BYTE_99
-    e.register(0x006a_7980, |_, _| ret(0)); // REQUEST_BYTE_A2
+                                            // REQUEST_BYTE_A2
     e.register(0x008c_dd90, |_, _| ret(2)); // REQUEST_WORD_A8
     e.register(0x0050_7e10, |_, _| ret_f(0.0)); // REQUEST_FLOAT_8C
     e.register(0x005c_3420, |e, a| {
@@ -37000,7 +38537,7 @@ fn pb26_search(e: &mut Engine, found: u32) {
         ret(a[0])
     }); // construct from point and location
     e.register(0x006d_d460, |_, _| Ret::default()); // set position
-    e.register(0x004f_f7e0, |_, _| Ret::default()); // location destruct
+    e.register(RESET_VTABLE, |_, _| Ret::default()); // location destruct
     e.register(0x0071_9b20, |_, _| ret(u32::MAX)); // array find: none
                                                    // The bool array find `006cf700` is a pathing member: it runs for real.
     e.register(0x0084_54f0, |_, _| Ret::default()); // array clear
@@ -37070,12 +38607,12 @@ fn pb26_search(e: &mut Engine, found: u32) {
         // last tangent
         // node set position
     e.register(0x0055_b980, |e, a| ret(e.mem.u32(a[0] + 0x2c))); // virtual node door
-    e.register(0x0056_8fa0, |e, _| {
-        let p = e.mem.alloc(0xc);
-        point_at(e, p, [ONE, TWO, HALF]);
-        ret(p)
-    }); // linked door position
-    e.register(0x0056_8e50, |_, _| ret(0x8888)); // position owner
+                                                                 // linked door position
+    const LINKED_DOOR: u32 = 0x0041_8460;
+    let link = e.mem.alloc(0x20);
+    let linked_door = e.mem.alloc(0x20);
+    e.mem.set_u32(link, linked_door);
+    e.register_double(LINKED_DOOR, move |_, _| ret(link));
     e.register(0x0045_cbc0, |_, _| ret_f(0.0)); // ground height
     e.register(0x0045_0ff0, |_, _| ret(1)); // cell test
                                             // The tasklet manager as a vtable whose slot +0xc answers 0: not on the tasklet thread.
@@ -37093,7 +38630,7 @@ fn pb26_search(e: &mut Engine, found: u32) {
     e.register(0x009a_3910, |e, a| ret(e.mem.u32(a[0] + 0xc) * 2 + 4)); // grown capacity
     e.register(0x0086_9600, |e, a| ret(e.mem.u32(a[0] + 0xc) / 2 + 1)); // shrunk capacity
                                                                         // pathing node range move
-    e.register(0x0072_ba80, |_, _| Ret::default()); // space range destruct
+    e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default()); // space range destruct
     e.register(0x009f_6540, |_, _| Ret::default()); // link array reallocate
                                                     // The segment array's append `006cf4c0` is a pathing member: it runs for real.
                                                     // bool scrap array add
@@ -37135,11 +38672,16 @@ fn pb26_build_nav_mesh_info_path() {
         0x006c_94c0,
         builder_build::build_nav_mesh_info_path(Ptr<_>, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .goes_by_address(OPEN_QUEUE_POP)
     .common()
     .plain(0x006c_94c0)
     // The cross-family calls the info search reaches: the memset wrapper, the thread query and
     // the performance timer step.
     .goes_by_address(&[0x0040_3d30, 0x0040_fc90, 0x0048_3710])
+    .goes_by_address(&[0x0073_cb80])
+    .goes_by_address(&[0x0050_1cd0])
+    .goes_by_address(&[0x005e_0540])
     .inputs(&[
         Input::Of(&[0, 0x2222]), // the start info
         Input::Of(&[0, 0x3333]), // the goal info
@@ -37171,10 +38713,15 @@ fn pb26_build_teleport_door_path() {
         0x006c_9b20,
         builder_build::build_teleport_door_path(Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .goes_by_address(OPEN_QUEUE_POP)
     .common()
     .plain(0x006c_9b20)
     .translation_calls_plainly(&tds_plain(0x006f_3460))
     .goes_by_address(&[0x0040_3d30, 0x0040_fc90, 0x0048_3710])
+    .goes_by_address(&[0x0045_af00, 0x0073_cb80])
+    .goes_by_address(&[0x0050_1cd0])
+    .goes_by_address(&[0x005e_04c0, 0x005e_04f0, 0x005e_0540])
     .inputs(&[Input::Of(&[1, 0])]) // the door search's answer
     .setup(|e, case| {
         let (this, request, _) = pb26_builder(e, &[0, 0], 0, 1);
@@ -37187,6 +38734,7 @@ fn pb26_build_teleport_door_path() {
         vec![this]
     })
     .goes_by_address(&[0x00b0_0a00])
+    .goes_by_address(&[0x009f_6540])
     .run()
     .assert_same();
 }
@@ -37199,8 +38747,10 @@ fn pb26_add_virtual_pathing_node() {
         0x006c_e7e0,
         builder_build::add_virtual_pathing_node(u32, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_e7e0)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 0x555])]) // the door
     .setup(|e, case| {
         let (_, request, solution) = pb26_builder(e, &[0, 0], 0, 1);
@@ -37228,6 +38778,8 @@ fn pb26_build_nav_mesh_info_path_in_space() {
         0x006c_e8b0,
         builder_build::build_nav_mesh_info_path_in_space(Ptr<_>, u32, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .goes_by_address(OPEN_QUEUE_POP)
     .common()
     .plain(0x006c_e8b0)
     // The virtual node's position copy: the translation of `006f4e40` calls it plainly, the
@@ -37236,6 +38788,9 @@ fn pb26_build_nav_mesh_info_path_in_space() {
     // The cross-family calls the search reaches: the memset wrapper, the thread query and the
     // performance timer step.
     .goes_by_address(&[0x0040_3d30, 0x0040_fc90, 0x0048_3710])
+    .goes_by_address(&[0x0045_af00])
+    .goes_by_address(&[0x0050_1cd0])
+    .goes_by_address(&[0x005e_0540, 0x007c_b2e0])
     .inputs(&[
         Input::Of(&[1, 0]),     // the info search's answer
         Input::Of(&[0, 9]),     // the request's byte +0x9B
@@ -37280,10 +38835,12 @@ fn pb26_build_detailed_path() {
         0x006c_a0e0,
         builder_segments::build_detailed_path(Ptr<_>, u32, i32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // As `plain(0x006c_a0e0)` without its `006a1920` entry: the translation reaches the array
     // reserve by address here, so the call shows on both sides.
     .translation_calls_plainly(&[0x0040_19d0])
+    .goes_by_address(&[0x005a_4320, 0x0097_8bc0])
     .inputs(&[Input::Of(&[0, 1, 3])]) // the virtual node index
     .setup(|e, case| {
         let (this, _, solution) = pb26_builder(e, &[0, 0, 0], 0, 2);
@@ -37306,10 +38863,12 @@ fn pb26_split_segments() {
         0x006c_a500,
         builder_segments::split_segments(Ptr<_>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // As `plain(0x006c_a500)` without its `006e8f40` entry: the translation reaches the
     // virtual-node slot by address here, so the call shows on both sides.
     .translation_calls_plainly(&[0x0040_19d0])
+    .goes_by_address(&[0x0097_8bc0])
     .inputs(&[Input::Word])
     .setup(|e, _| {
         let (this, _, _) = pb26_builder(e, &[0, 0, 0], 0, 2);
@@ -37330,10 +38889,12 @@ fn pb26_build_segments() {
         0x006c_a850,
         builder_segments::build_segments(Ptr<_>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // As `plain(0x006c_a850)` without its `006a1920` entry: the translation reaches the array
     // reserve by address here, so the call shows on both sides.
     .translation_calls_plainly(&[0x0040_19d0])
+    .goes_by_address(&[0x0097_8bc0])
     .inputs(&[Input::Word])
     .setup(|e, _| {
         let (this, _, solution) = pb26_builder(e, &[0, 0, 0], 0, 2);
@@ -37356,6 +38917,7 @@ fn pb26_segment_start_location() {
         0x006c_aa40,
         builder_segments::segment_start_location(Ptr<_>, i32, u32, u32) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_aa40)
     .inputs(&[Input::Of(&[0, 1, 2])]) // the virtual node index
@@ -37380,6 +38942,7 @@ fn pb26_segment_start_location() {
 #[test]
 fn pb26_node_has_flag_2() {
     Diff::new(entry!(0x006c_ac70, builder_segments::node_has_flag_2(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_ac70)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 6])])
@@ -37400,11 +38963,14 @@ fn pb26_segment_end_location() {
         0x006c_ac90,
         builder_segments::segment_end_location(Ptr<_>, i32, u32, u32) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_ac90)
     // The cross-family calls the navmesh collection reaches (the navmesh holder array's
     // constructor, add and clear), doubled by `pb26_search` here.
     .goes_by_address(&[0x0042_f800, 0x0042_f830, 0x0070_ec90])
+    .goes_by_address(&[0x005a_4320])
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1, 2])]) // the virtual node index
     .setup(|e, case| {
         let (this, request, solution) = pb26_builder(e, &[0, 0, 0], 0, 2);
@@ -37437,8 +39003,10 @@ fn pb26_build_path_to_valid_triangle() {
         0x006c_b050,
         builder_segments::build_path_to_valid_nav_mesh_triangle(Ptr<_>, u32, u32, bool, u32) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_b050)
+    .goes_by_address(&[0x005e_0510, 0x005e_0540])
     .inputs(&[
         Input::Of(&[0, 1]), // the edge search's answer
         Input::Of(&[0, 1]), // the flag
@@ -37467,6 +39035,7 @@ fn pb26_ray_cast_request_new() {
         0x006c_b3a0,
         builder_segments::ray_cast_request_new(u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_b3a0)
     .inputs(&[Input::Word])
@@ -37485,6 +39054,7 @@ fn pb26_build_straight_path_using_ray_casts() {
         0x006c_b4c0,
         builder_segments::build_straight_path_using_ray_casts(Ptr<_>, u32, u32, u32) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_b4c0)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1]), Input::Of(&[0, 1])])
@@ -37506,6 +39076,7 @@ fn pb26_pull_end_onto_edge() {
         0x006c_b6a0,
         builder_segments::pull_end_onto_edge(Ptr<_>, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_b6a0)
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1]), Input::Of(&[0, 1])])
@@ -37530,6 +39101,7 @@ fn pb26_pull_end_onto_edge() {
 #[test]
 fn pb26_edge_copy() {
     Diff::new(entry!(0x006c_b900, builder_segments::edge_copy(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_b900)
         .inputs(&[Input::Word, Input::Word])
@@ -37554,6 +39126,7 @@ fn pb26_build_segment() {
         0x006c_b950,
         builder_path::build_segment(Ptr<_>, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_b950)
     .inputs(&[Input::Of(&[0, 1])]) // the first loaded index
@@ -37578,8 +39151,10 @@ fn pb26_set_teleport_door() {
         0x006c_c560,
         builder_path::set_teleport_door(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_c560)
+    .goes_by_address(&[0x0056_8fa0])
     .inputs(&[Input::Word, Input::Of(&[0, 0x555])]) // the door
     .setup(|e, case| {
         pb26_search(e, 1);
@@ -37597,6 +39172,7 @@ fn pb26_set_teleport_door() {
 #[test]
 fn pb26_set_door_flag() {
     Diff::new(entry!(0x006c_c5a0, builder_path::set_door_flag(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_c5a0)
         .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -37617,12 +39193,15 @@ fn pb26_build_navmesh_part() {
         0x006c_c5e0,
         builder_path::build_navmesh_part(Ptr<_>, u32, u32, u32, u32) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_c5e0)
     // `006e8f40` (the virtual-node slot) is reached by address on both sides (through
     // `006e78b0`), but PLAIN lists it for this function, so the harness drops the typed side's
     // call only; ignore it so the two logs line up.
     .ignore_calls(&[0x006e_8f40])
+    .goes_by_address(&[0x005a_4320])
+    .goes_by_address(&[0x009a_3d00])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -37642,6 +39221,7 @@ fn pb26_build_navmesh_part() {
         vec![this, start, goal, case.word(2), case.word(3)]
     })
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0064_7ba0])
     .run()
     .assert_same();
 }
@@ -37653,6 +39233,7 @@ fn pb26_build_plain_segment() {
         0x006c_ec40,
         builder_path::build_plain_segment(Ptr<_>, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_ec40)
     .inputs(&[Input::Of(&[0, 1])]) // the first index
@@ -37676,6 +39257,7 @@ fn pb26_direct_line() {
         0x006c_d1f0,
         builder_detail::direct_line(Ptr<_>, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
     .plain(0x006c_d1f0)
@@ -37696,6 +39278,7 @@ fn pb26_water_filter_new() {
         0x006c_d5a0,
         builder_detail::water_filter_new(u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_d5a0)
     .inputs(&[Input::Word])
@@ -37714,6 +39297,7 @@ fn pb26_los_filter_new() {
         0x006c_d650,
         builder_detail::los_filter_new(u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_d650)
     .inputs(&[Input::Word])
@@ -37733,6 +39317,7 @@ fn pb26_run_navmesh_search() {
         0x006c_d670,
         builder_detail::run_navmesh_search(Ptr<_>, u32, u32, u32, u32, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_d670)
     .inputs(&[
@@ -37769,6 +39354,7 @@ fn pb26_set_search_word() {
         0x006c_d880,
         builder_detail::set_search_word(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_d880)
     .inputs(&[Input::Word, Input::Of(&[0, 0x1234])])
@@ -37787,8 +39373,10 @@ fn pb26_smooth() {
         0x006c_d8a0,
         builder_detail::smooth(Ptr<_>, u32, u32, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_d8a0)
+    .goes_by_address(&[0x006f_25d0, 0x006f_26f0, 0x006f_2810])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -37831,8 +39419,10 @@ fn pb26_closest_triangle_point() {
         0x006c_db40,
         builder_detail::closest_triangle_point_entry as AbiFn,
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_db40)
+    .goes_by_address(&[0x005e_0510, 0x005e_0540])
     .inputs(&[
         Input::Word, // this
         Input::Word, // the location's 10 words
@@ -37872,8 +39462,10 @@ fn pb26_entry_location() {
         0x006c_de50,
         builder_detail::entry_location(Ptr<_>, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_de50)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         let (this, request, _) = pb26_builder(e, &[0, 0], 0, 1);
@@ -37882,6 +39474,7 @@ fn pb26_entry_location() {
         let out = e.mem.alloc(0x28);
         vec![this, request + 0xc, out, case.word(2)]
     })
+    .goes_by_address(&[0x006f_2290, 0x0084_b5c0])
     .run()
     .assert_same();
 }
@@ -37893,8 +39486,10 @@ fn pb26_exit_location() {
         0x006c_e2d0,
         builder_detail::exit_location(Ptr<_>, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_e2d0)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         let (this, request, _) = pb26_builder(e, &[0, 0], 0, 1);
@@ -37903,6 +39498,7 @@ fn pb26_exit_location() {
         let out = e.mem.alloc(0x28);
         vec![this, request + 0x34, out, case.word(2)]
     })
+    .goes_by_address(&[0x006f_2290, 0x0084_b5c0])
     .run()
     .assert_same();
 }
@@ -37914,6 +39510,7 @@ fn pb26_ret_true() {
         0x006c_ed60,
         builder_arrays::ret_true(u32, u32, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_ed60)
     .inputs(&[
@@ -37934,6 +39531,7 @@ fn pb26_first_space() {
         0x006c_ed70,
         builder_arrays::first_space(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_ed70)
     .inputs(&[Input::Word])
@@ -37954,6 +39552,7 @@ fn pb26_last_space() {
         0x006c_ed90,
         builder_arrays::last_space(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_ed90)
     .inputs(&[Input::Word])
@@ -37973,6 +39572,7 @@ fn pb26_last_link() {
         0x006c_edb0,
         builder_arrays::last_link(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_edb0)
     .inputs(&[Input::Word])
@@ -37989,6 +39589,7 @@ fn pb26_last_link() {
 #[test]
 fn pb26_last_location() {
     Diff::new(entry!(0x006c_edd0, builder_arrays::last_location(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_edd0)
         .inputs(&[Input::Word])
@@ -38008,6 +39609,7 @@ fn pb26_first_edge() {
         0x006c_edf0,
         builder_arrays::first_edge(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_edf0)
     .inputs(&[Input::Word])
@@ -38027,6 +39629,7 @@ fn pb26_edge_element() {
         0x006c_ee10,
         builder_arrays::edge_element(Ptr<_>, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_ee10)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 5])])
@@ -38047,13 +39650,14 @@ fn pb26_reserve_spaces() {
         0x006c_ee30,
         builder_arrays::reserve_spaces(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
     .plain(0x006c_ee30)
     .inputs(&[Input::Word, Input::Of(&[2, 4, 5])]) // the count
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x0072_ba80, |_, _| Ret::default()); // SPACE_RANGE_DESTRUCT
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default()); // SPACE_RANGE_DESTRUCT
         let data = e.mem.alloc(0xc * 4);
         vec![array(e, data, 3, 4), case.word(1)]
     })
@@ -38068,16 +39672,18 @@ fn pb26_reserve_links() {
         0x006c_eea0,
         builder_arrays::reserve_links(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_eea0)
     .inputs(&[Input::Word, Input::Of(&[2, 4, 5])]) // the count
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x0072_ba80, |_, _| Ret::default()); // SPACE_RANGE_DESTRUCT
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default()); // SPACE_RANGE_DESTRUCT
         e.register(0x009f_6540, |_, _| Ret::default()); // LINK_ARRAY_REALLOCATE
         let data = e.mem.alloc(0x10 * 4);
         vec![array(e, data, 3, 4), case.word(1)]
     })
+    .goes_by_address(&[0x009f_6540])
     .run()
     .assert_same();
 }
@@ -38090,6 +39696,7 @@ fn pb26_virtual_node_add_slot() {
         0x006c_ef10,
         builder_arrays::virtual_node_add_slot(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_ef10)
     .inputs(&[Input::Of(&[0, 1])]) // empty or not
@@ -38114,6 +39721,7 @@ fn pb26_clear_virtual_nodes() {
         0x006c_efa0,
         builder_arrays::clear_virtual_nodes(Ptr<_>, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_efa0)
     .inputs(&[Input::Word, Input::Of(&[0, 1])]) // free
@@ -38151,8 +39759,10 @@ fn pb_remove_node() {
         0x006c_f000,
         pathbuilder::remove_pathing_node(Ptr<_>, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f000)
+    .goes_by_address(&[0x0086_9600])
     .inputs(&[
         Input::Of(&[0, 1, 2]),  // the index
         Input::Flag,            // shrink
@@ -38162,7 +39772,7 @@ fn pb_remove_node() {
         stand_ins(e);
         // The element destructor `006d32c0` stands in; the range move `006a2270` runs
         // translated, its moves through the stand-in `memmove`.
-        e.register(0x004f_f7e0, |_, _| Ret::default());
+        e.register(RESET_VTABLE, |_, _| Ret::default());
         e.register(0x00ec_7230, memmove);
         e.map(0x2000, 0x1000);
         for i in 0..0x400 {
@@ -38182,6 +39792,7 @@ fn pb_clear_nodes() {
         0x006c_f120,
         pathbuilder::clear_pathing_nodes(Ptr<_>, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f120)
     .inputs(&[Input::Of(&[0, 0x2000]), Input::Flag])
@@ -38189,7 +39800,7 @@ fn pb_clear_nodes() {
         stand_ins(e);
         // The element destructor `006d32c0` stands in (the range destructor `006cff20` runs for
         // real and reaches it).
-        e.register(0x004f_f7e0, |_, _| Ret::default());
+        e.register(RESET_VTABLE, |_, _| Ret::default());
         e.map(0x2000, 0x1000);
         for i in 0..0x400 {
             e.mem.set_u32(0x2000 + 4 * i, 0x2c2c_0000 + i);
@@ -38208,6 +39819,7 @@ fn pb_location_array_new() {
         0x006c_f180,
         pathbuilder::location_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f180)
     .inputs(&[Input::Word])
@@ -38227,6 +39839,7 @@ fn pb_location_array_add() {
         0x006c_f1b0,
         pathbuilder::location_array_add(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f1b0)
     .inputs(&[Input::Word, Input::Of(&[0, 4])])
@@ -38267,6 +39880,7 @@ fn pb_edge_array_new() {
         0x006c_f200,
         pathbuilder::edge_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f200)
     .inputs(&[Input::Word])
@@ -38282,6 +39896,7 @@ fn pb_edge_array_new() {
 #[test]
 fn pb_edge_array_dtor() {
     Diff::new(entry!(0x006c_f230, pathbuilder::edge_array_dtor(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_f230)
         .inputs(&[Input::Of(&[0, 0x2000])])
@@ -38307,6 +39922,7 @@ fn pb_edge_allocate() {
         0x006c_f250,
         pathbuilder::edge_array_allocate(Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f250)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 5])])
@@ -38325,6 +39941,7 @@ fn pb_edge_reallocate() {
         0x006c_f280,
         pathbuilder::edge_array_reallocate(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f280)
     .inputs(&[
@@ -38364,6 +39981,7 @@ fn pb_info_scrap_new() {
         0x006c_f2a0,
         pathbuilder::info_scrap_array_new(Ptr<_>, u32, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f2a0)
     .goes_by_address(&[0x0072_6bf0])
@@ -38386,6 +40004,7 @@ fn pb_reference_scrap_new() {
         0x006c_f3a0,
         pathbuilder::reference_scrap_array_new(Ptr<_>, u32, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f3a0)
     .goes_by_address(&[0x0072_6bf0])
@@ -38408,6 +40027,7 @@ fn pb_reference_scrap_dtor() {
         0x006c_f440,
         pathbuilder::reference_scrap_array_dtor(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f440)
     .inputs(&[Input::Of(&[0, 0x2000])])
@@ -38431,6 +40051,7 @@ fn pb_bool_array_add() {
         0x006c_f520,
         pathbuilder::bool_array_add(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f520)
     .inputs(&[Input::Word, Input::Of(&[0, 4])])
@@ -38469,6 +40090,7 @@ fn pb_bool_scrap_new() {
         0x006c_f570,
         pathbuilder::bool_scrap_array_new(Ptr<_>, u32, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f570)
     .inputs(&[
@@ -38490,6 +40112,7 @@ fn pb_bool_scrap_allocate() {
         0x006c_f670,
         pathbuilder::bool_scrap_array_allocate(Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f670)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 5])])
@@ -38511,6 +40134,7 @@ fn pb_bool_scrap_reallocate() {
         0x006c_f6a0,
         pathbuilder::bool_scrap_array_reallocate(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f6a0)
     .inputs(&[
@@ -38544,6 +40168,7 @@ fn pb_segment_scrap_new() {
         0x006c_f780,
         pathbuilder::segment_scrap_array_new(Ptr<_>, u32, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f780)
     .inputs(&[
@@ -38565,6 +40190,7 @@ fn pb_segment_scrap_dtor() {
         0x006c_f840,
         pathbuilder::segment_scrap_array_dtor(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f840)
     .inputs(&[Input::Of(&[0, 0x2000])])
@@ -38588,6 +40214,7 @@ fn pb_search_link_array_new() {
         0x006c_f9a0,
         pathbuilder::search_link_array_new(Ptr<_>, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f9a0)
     .inputs(&[Input::Word, Input::Of(&[0, 4]), Input::Of(&[0, 1])])
@@ -38608,8 +40235,10 @@ fn pb_search_node_array_new() {
         0x006c_f9d0,
         pathbuilder::search_node_array_new(Ptr<_>, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_f9d0)
+    .goes_by_address(&[0x009a_3d00])
     .inputs(&[Input::Word, Input::Of(&[0, 4]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -38628,6 +40257,7 @@ fn pb_tri_handle_scrap_new() {
         0x006c_fa00,
         pathbuilder::tri_handle_scrap_array_new(Ptr<_>, u32, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fa00)
     .inputs(&[
@@ -38649,6 +40279,7 @@ fn pb_tri_handle_scrap_dtor() {
         0x006c_fac0,
         pathbuilder::tri_handle_scrap_array_dtor(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fac0)
     .inputs(&[Input::Of(&[0, 0x2000])])
@@ -38672,6 +40303,7 @@ fn pb_int_scrap_new() {
         0x006c_fb20,
         pathbuilder::int_scrap_array_new(Ptr<_>, u32, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fb20)
     .goes_by_address(&[0x0072_6bf0])
@@ -38694,6 +40326,7 @@ fn pb_int_scrap_dtor() {
         0x006c_fbc0,
         pathbuilder::int_scrap_array_dtor(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fbc0)
     .inputs(&[Input::Of(&[0, 0x2000])])
@@ -38728,6 +40361,7 @@ fn pb_edge_array_delete() {
         0x006c_fc80,
         pathbuilder::edge_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fc80)
     .inputs(PB_DELETE_INPUTS)
@@ -38743,8 +40377,10 @@ fn pb_info_scrap_array_delete() {
         0x006c_fcb0,
         pathbuilder::info_scrap_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fcb0)
+    .goes_by_address(&[0x005e_0540])
     .inputs(PB_DELETE_INPUTS)
     .setup(pb_delete_args)
     .run()
@@ -38759,6 +40395,7 @@ fn pb_reference_scrap_array_delete() {
         0x006c_fce0,
         pathbuilder::reference_scrap_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fce0)
     .inputs(PB_DELETE_INPUTS)
@@ -38774,6 +40411,7 @@ fn pb_segment_array_delete() {
         0x006c_fd10,
         pathbuilder::segment_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fd10)
     .inputs(PB_DELETE_INPUTS)
@@ -38789,6 +40427,7 @@ fn pb_bool_scrap_array_delete() {
         0x006c_fd40,
         pathbuilder::bool_scrap_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fd40)
     .inputs(PB_DELETE_INPUTS)
@@ -38804,6 +40443,7 @@ fn pb_segment_scrap_array_delete() {
         0x006c_fd70,
         pathbuilder::segment_scrap_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fd70)
     .inputs(PB_DELETE_INPUTS)
@@ -38820,6 +40460,7 @@ fn pb_tri_handle_array_delete() {
         0x006c_fda0,
         pathbuilder::tri_handle_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fda0)
     .inputs(PB_DELETE_INPUTS)
@@ -38836,6 +40477,7 @@ fn pb_tri_handle_scrap_array_delete() {
         0x006c_fdd0,
         pathbuilder::tri_handle_scrap_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fdd0)
     .inputs(PB_DELETE_INPUTS)
@@ -38851,6 +40493,7 @@ fn pb_int_scrap_array_delete() {
         0x006c_fe00,
         pathbuilder::int_scrap_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_fe00)
     .inputs(PB_DELETE_INPUTS)
@@ -38867,6 +40510,7 @@ fn pb_edge_array_init() {
         0x006d_0310,
         pathbuilder::edge_array_init(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_0310)
     .inputs(&[Input::Of(SIZES), Input::Of(SIZES)])
@@ -38911,7 +40555,7 @@ fn mesh_member_stubs(e: &mut Engine) {
 }
 
 /// The grid lookups' stand-ins: `floor`, the `f64` truncation, the clamp and the two word
-/// comparisons, plus the cell-contains scan and the word append of the triangle list.
+/// comparisons, plus the word append of the triangle list.
 fn navmesh_grid_stubs(e: &mut Engine) {
     e.register(0x0040_6ce0, |_, a| {
         ret_f(f64::from(f32::from_bits(a[0])).floor())
@@ -38934,19 +40578,6 @@ fn navmesh_grid_stubs(e: &mut Engine) {
     });
     e.register(0x0040_3940, |_, a| ret(a[0].max(a[1])));
     e.register(0x0042_f5a0, |_, a| ret(a[0].min(a[1])));
-    e.register(0x0069_da10, |e, a| {
-        let cells = e.mem.u32(a[0] + 0x24);
-        let list = cells + 0x10 * a[2];
-        let data = e.mem.u32(list + 4);
-        let size = e.mem.u32(list + 8);
-        let mut found = 0;
-        for i in 0..size {
-            if e.mem.u16(data + 2 * i) == a[1] as u16 {
-                found = 1;
-            }
-        }
-        ret(found)
-    });
     e.register(0x007c_b2e0, |e, a| {
         let size = e.mem.u32(a[0] + 8);
         let data = e.mem.u32(a[0] + 4);
@@ -38984,8 +40615,10 @@ fn map_base_stubs(e: &mut Engine) {
 #[test]
 fn navmesh_constructor() {
     Diff::new(entry!(0x0068_eb80, navmesh::mesh_new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0068_eb80)
+        .goes_by_address(&[0x0053_3240])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             stand_ins(e);
@@ -39006,6 +40639,7 @@ fn navmesh_constructor() {
             }
             vec![mesh]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -39016,6 +40650,7 @@ fn navmesh_scalar_delete() {
         0x0068_ed30,
         navmesh::mesh_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_ed30)
     .inputs(&[Input::Of(&[0, 1, 0xffff_fffe])])
@@ -39028,6 +40663,7 @@ fn navmesh_scalar_delete() {
         vec![w.mesh, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -39035,6 +40671,7 @@ fn navmesh_scalar_delete() {
 #[test]
 fn navmesh_destroy() {
     Diff::new(entry!(0x0068_ed70, navmesh::mesh_destroy(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .setup(|e, _| {
             stand_ins(e);
@@ -39043,6 +40680,7 @@ fn navmesh_destroy() {
             e.mem.set_u32(w.mesh + 0xa8 + 0x24, 0);
             vec![w.mesh]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -39050,6 +40688,7 @@ fn navmesh_destroy() {
 #[test]
 fn navmesh_parent_space() {
     Diff::new(entry!(0x0068_ef70, navmesh::parent_space(Ptr<_>) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .cell_refs()
         .inputs(&[Input::Flag, Input::Word])
@@ -39072,6 +40711,7 @@ fn navmesh_triangle_vertex_points() {
         0x0068_f160,
         navmesh::triangle_vertex_points(Ptr<_>, u16, Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_f160)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 9])])
@@ -39091,6 +40731,7 @@ fn navmesh_triangle_vertex_points() {
 #[test]
 fn info_formless() {
     Diff::new(entry!(0x0068_f320, navmesh::info_formless(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::Of(&[0, 0x10, 0x11, 0xffff_ffff])])
         .setup(|e, case| {
@@ -39106,6 +40747,7 @@ fn info_formless() {
 #[test]
 fn info_to_mesh() {
     Diff::new(entry!(0x0068_f2e0, navmesh::info_to_mesh(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0068_f2e0)
         .inputs(&[Input::Of(&[0, 0x10]), Input::Flag])
@@ -39129,6 +40771,7 @@ fn navmesh_matching_edge_ref() {
         0x0068_f340,
         navmesh::matching_edge_ref(Ptr<_>, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0068_f340)
     .inputs(&[
@@ -39157,7 +40800,9 @@ fn navmesh_door_portal() {
         0x0068_f6b0,
         navmesh::door_portal(Ptr<_>, u16) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
+    .goes_by_address(&[0x0084_4160])
     .inputs(&[Input::Of(&[0, 1, 3, 0xffff])])
     .setup(|e, case| {
         stand_ins(e);
@@ -39221,9 +40866,11 @@ fn navmesh_check_mesh() {
         0x0068_f6d0,
         navmesh::check_mesh(Ptr<_>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .cell_refs()
     .plain(0x0068_f6d0)
+    .goes_by_address(&[0x0040_37b0, 0x0040_37d0, 0x0046_4ff0])
     .inputs(&[
         Input::Flag, // the parent cell's world space matches the portal's (0x04000000)
         Input::Flag, // vertex 0's x is a NaN
@@ -39275,8 +40922,10 @@ fn navmesh_check_neighbour_cells() {
         0x0069_08f0,
         navmesh::check_neighbour_cells(Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .cell_refs()
+    .goes_by_address(&[0x0046_4f60])
     .inputs(&[Input::Flag, Input::Flag, Input::Flag])
     .setup(|e, case| {
         stand_ins(e);
@@ -39303,7 +40952,6 @@ fn navmesh_check_neighbour_cells() {
             e.mem.set_u32(a[1], 0x8000 + 4 * a[2]);
             ret(a[1])
         });
-        e.register(0x0045_8b50, |e, a| ret(e.mem.u32(a[0])));
         let accept = case.word(1) != 0;
         e.register_double(0x005d_4a40, move |_, _| ret(u32::from(accept)));
         e.register(0x0042_fa40, |_, _| Ret::default());
@@ -39316,7 +40964,10 @@ fn navmesh_check_neighbour_cells() {
 #[test]
 fn navmesh_clear() {
     Diff::new(entry!(0x0069_0d50, navmesh::clear_mesh(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
+        .goes_by_address(&[0x0045_af00])
+        .goes_by_address(&[0x006c_6200])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             stand_ins(e);
@@ -39338,6 +40989,7 @@ fn triangle_unpack_edge_bits() {
         0x0069_1040,
         navmesh::unpack_edge_bits(Ptr<_>, u16, Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3, 5, 6, 0xffff])])
     .setup(|e, case| {
@@ -39359,6 +41011,7 @@ fn triangle_unpack_edge_bits() {
 #[test]
 fn navmesh_rebuild_cover() {
     Diff::new(entry!(0x0069_10a0, navmesh::rebuild_cover(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_10a0)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -39395,6 +41048,7 @@ fn navmesh_rebuild_cover() {
 #[test]
 fn triangle_new() {
     Diff::new(entry!(0x0069_1160, navmesh::triangle_new(Ptr<_>) -> Ptr<_>))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .setup(|e, _| {
             stand_ins(e);
@@ -39411,6 +41065,7 @@ fn triangle_new() {
 #[test]
 fn navmesh_grid_cell_count() {
     Diff::new(entry!(0x0069_11c0, navmesh::grid_cell_count(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::Of(&[0, 1, 2, 5, 0x1000])])
         .setup(|e, case| {
@@ -39426,6 +41081,7 @@ fn navmesh_grid_cell_count() {
 #[test]
 fn navmesh_mesh_cell() {
     Diff::new(entry!(0x0069_11f0, navmesh::mesh_cell(Ptr<_>, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_11f0)
         .inputs(&[Input::Of(&[0, 1, 3, 4, 9, u32::MAX])])
@@ -39444,6 +41100,7 @@ fn grid_cell_at_index() {
         0x0069_1210,
         navmesh::cell_at_index(Ptr<_>, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 3, 4, 9, u32::MAX])])
     .setup(|e, case| {
@@ -39462,6 +41119,7 @@ fn navmesh_mesh_cell_number() {
             0x0069_1240,
             navmesh::mesh_cell_number(Ptr<_>, Ptr) -> u32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_1240)
@@ -39475,6 +41133,7 @@ fn navmesh_mesh_cell_number() {
             let p = case_point(e, case, 0);
             vec![w.mesh, p]
         })
+        .goes_by_address(&[0x0064_7ba0])
         .run()
         .assert_same();
     }
@@ -39487,6 +41146,7 @@ fn grid_cell_number() {
             0x0069_1260,
             navmesh::grid_cell_number(Ptr<_>, Ptr) -> u32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_1260)
@@ -39500,6 +41160,7 @@ fn grid_cell_number() {
             let p = case_point(e, case, 0);
             vec![w.mesh + 0xa8, p]
         })
+        .goes_by_address(&[0x0064_7ba0])
         .run()
         .assert_same();
     }
@@ -39512,6 +41173,7 @@ fn grid_cell_of_point() {
             0x0069_12a0,
             navmesh::grid_cell_of_point(Ptr<_>, Ptr, Ptr, Ptr)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .inputs(&inputs(&[&P3]))
@@ -39528,6 +41190,7 @@ fn grid_cell_of_point() {
             e.mem.set_u32(column, 0xdead_beef);
             vec![w.mesh + 0xa8, p, row, column]
         })
+        .goes_by_address(&[0x0064_7ba0])
         .run()
         .assert_same();
     }
@@ -39539,8 +41202,11 @@ fn navmesh_cells_touching_triangle() {
         0x0069_1350,
         navmesh::cells_touching_triangle(Ptr<_>, u16, Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1350)
+    .goes_by_address(&[0x0040_3940])
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 9])])
     .setup(|e, case| {
         stand_ins(e);
@@ -39558,6 +41224,7 @@ fn navmesh_cells_touching_triangle() {
         let out = array(e, data, 0, 4);
         vec![w.mesh, case.word(0), out]
     })
+    .goes_by_address(&[0x0064_7ba0])
     .run()
     .assert_same();
 }
@@ -39568,6 +41235,7 @@ fn grid_cell_contains() {
         0x0069_14e0,
         navmesh::cell_contains_triangle(Ptr<_>, u16, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 0xffff]),
@@ -39600,6 +41268,7 @@ fn navmesh_add_avoid_node() {
             0x0069_1510,
             navmesh::add_avoid_node(Ptr<_>, Ptr, u16, f32, f32) -> u32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_1510)
@@ -39636,6 +41305,7 @@ fn triangle_set_flags() {
         0x0069_1570,
         navmesh::set_triangle_flags(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
@@ -39655,6 +41325,7 @@ fn avoid_node_new() {
             0x0069_1590,
             navmesh::avoid_node_new(Ptr<_>, Ptr, u16, f32, f32) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_1590)
@@ -39693,6 +41364,7 @@ fn avoid_node_base_new() {
             0x0069_15d0,
             navmesh::avoid_node_base_new(Ptr<_>, Ptr, f32, f32) -> Ptr<_>
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .inputs(&inputs(&[&P3, &[Input::F32], &[Input::F32]]))
@@ -39718,6 +41390,7 @@ fn navmesh_avoid_node_count() {
         0x0069_1620,
         navmesh::avoid_node_count(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
@@ -39737,6 +41410,7 @@ fn navmesh_avoid_node_at() {
         0x0069_1640,
         navmesh::avoid_node_at(Ptr<_>, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1640)
     .inputs(&[Input::Of(&[0, 1, 2, 7, u32::MAX])])
@@ -39756,8 +41430,10 @@ fn navmesh_avoid_nodes_for_triangle() {
         0x0069_1660,
         navmesh::avoid_nodes_for_triangle(Ptr<_>, u16, Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1660)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[1, 2, 3, 9])])
     .setup(|e, case| {
         stand_ins(e);
@@ -39779,6 +41455,7 @@ fn obstacle_map_new() {
         0x0069_16f0,
         navmesh::obstacle_map_new(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_16f0)
     .inputs(&[Input::Of(&[0, 1, 0x25, 0x100])])
@@ -39791,6 +41468,7 @@ fn obstacle_map_new() {
         }
         vec![map, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -39801,6 +41479,7 @@ fn pov_map_new() {
         0x0069_1720,
         navmesh::pov_map_new(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 0x25, 0x100])])
     .setup(|e, case| {
@@ -39812,6 +41491,7 @@ fn pov_map_new() {
         }
         vec![map, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -39819,6 +41499,7 @@ fn pov_map_new() {
 #[test]
 fn avoid_node_element() {
     Diff::new(entry!(0x0069_1750, navmesh::element_28(Ptr<_>, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .inputs(&[Input::Of(&[0, 1, 2, 7, u32::MAX])])
         .setup(|e, case| {
@@ -39836,6 +41517,7 @@ fn obstacle_map_delete() {
         0x0069_1770,
         navmesh::obstacle_map_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 0xffff_fffe])])
     .setup(|e, case| {
@@ -39851,6 +41533,7 @@ fn obstacle_map_delete() {
         e.mem.set_u32(map + 8, table);
         vec![map, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -39861,6 +41544,7 @@ fn pov_map_delete() {
         0x0069_17a0,
         navmesh::pov_map_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 0xffff_fffe])])
     .setup(|e, case| {
@@ -39870,6 +41554,7 @@ fn pov_map_delete() {
         e.mem.set_u32(map, 0x0106_abc4);
         vec![map, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -39918,6 +41603,7 @@ fn nm_map_base_new() {
         0x0069_18c0,
         navmesh_members::map_base_new(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_18c0)
     .inputs(&[Input::Of(&[0, 1, 0x25])])
@@ -39926,6 +41612,7 @@ fn nm_map_base_new() {
         map_stubs(e);
         vec![e.mem.alloc(0x10), case.word(0)]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -39938,6 +41625,7 @@ fn nm_obstacle_map_set_value() {
         0x0069_1930,
         navmesh_members::obstacle_map_set_value(Ptr<_>, Ptr, u16, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1930)
     .inputs(&[Input::Word, Input::Word])
@@ -39975,6 +41663,7 @@ fn nm_vertex_array_new() {
         0x0069_1a60,
         navmesh_members::vertex_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1a60)
     .inputs(&[Input::Word])
@@ -39994,6 +41683,7 @@ fn nm_vertex_array_drop() {
         0x0069_1a90,
         navmesh_members::vertex_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1a90)
     .inputs(&[Input::Of(&[0, 0x2000])])
@@ -40015,8 +41705,10 @@ fn nm_vertex_array_add() {
         0x0069_1ab0,
         navmesh_members::vertex_array_add(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1ab0)
+    .goes_by_address(&[0x0097_8bc0])
     .inputs(&[Input::Word, Input::Of(&[0, 4])])
     .setup(|e, case| {
         stand_ins(e);
@@ -40043,6 +41735,7 @@ fn nm_triangle_array_new() {
         0x0069_1b10,
         navmesh_members::triangle_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1b10)
     .inputs(&[Input::Word])
@@ -40061,6 +41754,7 @@ fn nm_triangle_array_drop() {
         0x0069_1b40,
         navmesh_members::triangle_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1b40)
     .inputs(&[Input::Of(&[0, 0x2000])])
@@ -40082,6 +41776,7 @@ fn nm_triangle_array_add() {
         0x0069_1b60,
         navmesh_members::triangle_array_add(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1b60)
     .inputs(&[Input::Word, Input::Of(&[0, 4])])
@@ -40097,6 +41792,8 @@ fn nm_triangle_array_add() {
         }
         vec![a, value]
     })
+    .goes_by_address(&[0x009f_6540])
+    .goes_by_address(&[0x0064_4490])
     .run()
     .assert_same();
 }
@@ -40109,6 +41806,7 @@ fn nm_edge_info_array_new() {
         0x0069_1bc0,
         navmesh_members::edge_info_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1bc0)
     .inputs(&[Input::Word])
@@ -40127,6 +41825,7 @@ fn nm_edge_info_array_drop() {
         0x0069_1bf0,
         navmesh_members::edge_info_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1bf0)
     .inputs(&[Input::Of(&[0, 0x2000])])
@@ -40148,8 +41847,10 @@ fn nm_edge_info_array_add() {
         0x0069_1c10,
         navmesh_members::edge_info_array_add(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1c10)
+    .goes_by_address(&[0x0097_8bc0])
     .inputs(&[Input::Word, Input::Of(&[0, 4])])
     .setup(|e, case| {
         stand_ins(e);
@@ -40174,6 +41875,7 @@ fn nm_door_portal_array_new() {
         0x0069_1d40,
         navmesh_members::door_portal_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1d40)
     .inputs(&[Input::Word])
@@ -40192,6 +41894,7 @@ fn nm_door_portal_array_drop() {
         0x0069_1d70,
         navmesh_members::door_portal_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1d70)
     .inputs(&[Input::Of(&[0, 0x2000])])
@@ -40212,6 +41915,7 @@ fn nm_closed_door_array_new() {
         0x0069_1d90,
         navmesh_members::closed_door_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1d90)
     .inputs(&[Input::Word])
@@ -40230,6 +41934,7 @@ fn nm_closed_door_array_drop() {
         0x0069_1dc0,
         navmesh_members::closed_door_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1dc0)
     .inputs(&[Input::Of(&[0, 0x2000])])
@@ -40250,6 +41955,7 @@ fn nm_pov_map_base_new() {
         0x0069_1de0,
         navmesh_members::pov_map_base_new(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1de0)
     .inputs(&[Input::Of(&[0, 1, 0x25])])
@@ -40258,6 +41964,7 @@ fn nm_pov_map_base_new() {
         map_stubs(e);
         vec![e.mem.alloc(0x10), case.word(0)]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -40269,6 +41976,7 @@ fn nm_pov_map_set_value() {
         0x0069_1e70,
         navmesh_members::pov_map_set_value(Ptr<_>, Ptr, u16, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1e70)
     .inputs(&[Input::Word, Input::Word])
@@ -40304,10 +42012,12 @@ fn nm_pov_map(e: &mut Engine, case: &Case) -> Vec<u32> {
 #[test]
 fn nm_pov_map_drop() {
     Diff::new(entry!(0x0069_1ea0, navmesh_members::pov_map_drop(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_1ea0)
         .inputs(&[Input::Of(&[0, 0x4444])])
         .setup(nm_pov_map)
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -40320,10 +42030,12 @@ fn nm_pov_map_base_drop() {
         0x0069_1f00,
         navmesh_members::pov_map_base_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1f00)
     .inputs(&[Input::Of(&[0, 0x4444])])
     .setup(nm_pov_map)
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -40336,6 +42048,7 @@ fn nm_pov_map_release_item() {
         0x0069_1f30,
         navmesh_members::pov_map_release_item(Ptr<_>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1f30)
     .inputs(&[Input::Word])
@@ -40360,6 +42073,7 @@ fn nm_obstacle_array_new() {
         0x0069_1f60,
         navmesh_members::obstacle_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1f60)
     .inputs(&[Input::Word])
@@ -40379,6 +42093,7 @@ fn nm_obstacle_array_drop() {
         0x0069_1f90,
         navmesh_members::obstacle_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1f90)
     .inputs(&[Input::Of(&[0, 0x2000])])
@@ -40401,6 +42116,7 @@ fn nm_avoid_node_array_new() {
         0x0069_1fb0,
         navmesh_members::avoid_node_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1fb0)
     .inputs(&[Input::Word])
@@ -40419,6 +42135,7 @@ fn nm_avoid_node_array_drop() {
         0x0069_1fe0,
         navmesh_members::avoid_node_array_drop(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_1fe0)
     .inputs(&[Input::Of(&[0, 0x2000])])
@@ -40441,6 +42158,7 @@ fn nm_avoid_node_array_add() {
         0x0069_2000,
         navmesh_members::avoid_node_array_add(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_2000)
     .inputs(&[Input::Word, Input::Of(&[0, 4])])
@@ -40478,6 +42196,7 @@ fn nm_avoid_node_array_init() {
         0x0069_2740,
         navmesh_members::avoid_node_array_init(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_2740)
     .inputs(&[Input::Of(&[0, 2, 6]), Input::Of(&[0, 2, 6])])
@@ -40502,6 +42221,7 @@ fn nm_obstacle_map_scalar_delete() {
         0x0069_2050,
         navmesh_members::obstacle_map_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_2050)
     .inputs(&[Input::Of(&[0, 0x4444]), Input::Of(&[0, 1, 2, 3])])
@@ -40514,6 +42234,7 @@ fn nm_obstacle_map_scalar_delete() {
         e.mem.set_u32(map + 0xc, 1);
         vec![map, case.word(1)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -40535,6 +42256,7 @@ fn nm_vertex_array_scalar_delete() {
         0x0069_2080,
         navmesh_members::vertex_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_2080)
     .inputs(&[Input::Of(&[0, 0x2000]), Input::Of(&[0, 1, 2, 3])])
@@ -40550,6 +42272,7 @@ fn nm_triangle_array_scalar_delete() {
         0x0069_20b0,
         navmesh_members::triangle_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_20b0)
     .inputs(&[Input::Of(&[0, 0x2000]), Input::Of(&[0, 1, 2, 3])])
@@ -40565,6 +42288,7 @@ fn nm_edge_info_array_scalar_delete() {
         0x0069_20e0,
         navmesh_members::edge_info_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_20e0)
     .inputs(&[Input::Of(&[0, 0x2000]), Input::Of(&[0, 1, 2, 3])])
@@ -40580,6 +42304,7 @@ fn nm_door_portal_array_scalar_delete() {
         0x0069_2110,
         navmesh_members::door_portal_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_2110)
     .inputs(&[Input::Of(&[0, 0x2000]), Input::Of(&[0, 1, 2, 3])])
@@ -40595,6 +42320,7 @@ fn nm_closed_door_array_scalar_delete() {
         0x0069_2140,
         navmesh_members::closed_door_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_2140)
     .inputs(&[Input::Of(&[0, 0x2000]), Input::Of(&[0, 1, 2, 3])])
@@ -40611,6 +42337,7 @@ fn nm_pov_map_base_scalar_delete() {
         0x0069_2170,
         navmesh_members::pov_map_base_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_2170)
     .inputs(&[Input::Of(&[0, 0x4444]), Input::Of(&[0, 1, 2, 3])])
@@ -40623,6 +42350,7 @@ fn nm_pov_map_base_scalar_delete() {
         e.mem.set_u32(map + 0xc, 1);
         vec![map, case.word(1)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -40634,6 +42362,7 @@ fn nm_obstacle_array_scalar_delete() {
         0x0069_21a0,
         navmesh_members::obstacle_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_21a0)
     .inputs(&[Input::Of(&[0, 0x2000]), Input::Of(&[0, 1, 2, 3])])
@@ -40656,6 +42385,7 @@ fn nm_avoid_node_array_scalar_delete() {
         0x0069_21d0,
         navmesh_members::avoid_node_array_scalar_delete(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_21d0)
     .inputs(&[Input::Of(&[0, 0x2000]), Input::Of(&[0, 1, 2, 3])])
@@ -40877,6 +42607,7 @@ fn holder_list(e: &mut Engine, mesh: u32) -> u32 {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn holder_differs() {
     Diff::new(entry!(0x006d_7a20, pathfind::holder_differs(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_7a20)
@@ -40898,6 +42629,7 @@ fn holder_differs() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn los_triangle_score() {
     Diff::new(entry!(0x006d_7ee0, pathfind::los_triangle_score(Ptr, u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_7ee0)
@@ -40919,6 +42651,7 @@ fn los_triangle_score() {
         0x006d_8970,
         pathfind::set_los_triangle_score(Ptr, u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_8970)
@@ -40939,6 +42672,7 @@ fn los_triangle_score() {
 fn los_grid_radius_positive() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006d_7f00, pathfind::los_grid_radius_positive(Ptr) -> bool))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .goes_by_address(BATCH24B_BY_ADDRESS)
             .by(base)
@@ -40962,6 +42696,7 @@ fn los_grid_radius_positive() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn los_navmeshes() {
     Diff::new(entry!(0x006d_8990, pathfind::los_navmesh_count(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_8990)
@@ -40975,6 +42710,7 @@ fn los_navmeshes() {
         .run()
         .assert_same();
     Diff::new(entry!(0x006d_89b0, pathfind::los_navmesh_slot(Ptr, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_89b0)
@@ -40995,6 +42731,7 @@ fn los_navmeshes() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn score_entry() {
     Diff::new(entry!(0x006d_89d0, pathfind::score_entry(Ptr, u32, u8) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_89d0)
@@ -41015,6 +42752,7 @@ fn edge_neighbour_count() {
         0x006d_8910,
         pathfind::edge_neighbour_count(Ptr<_>, u16) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_8910)
@@ -41036,6 +42774,7 @@ fn boxes_overlap() {
             0x006d_93d0,
             pathfind::boxes_overlap(Ptr, Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .by(base)
@@ -41083,7 +42822,7 @@ fn batch24b_location_stubs(e: &mut Engine, resolve_ok: u32) {
         }
         ret(a[0])
     });
-    e.register(0x004f_f7e0, |_, _| ret(0));
+    e.register(RESET_VTABLE, |_, _| ret(0));
     e.register(0x0046_4ff0, |e, a| {
         e.mem.set_u32(a[0], a[1]);
         ret(a[0])
@@ -41114,6 +42853,7 @@ fn find_closest_reachable_location() {
             0x006d_7a40,
             pathfind::find_closest_reachable_location(Ptr, Ptr, Ptr, f32) -> Ptr
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         // `00413f40` is an extra-data member, but that family can't be named here: the
@@ -41125,7 +42865,8 @@ fn find_closest_reachable_location() {
         // translation calls `009a3d00` for them (twice with 0, 0).
         .ignore_calls(&[0x009a_3d00])
         // The translated search constructor reaches the A* base's heap constructor plainly.
-        .translation_calls_plainly(&[0x006a_8380])
+        .goes_by_address(&[0x0040_1020, 0x0040_fc90, 0x0048_3710, 0x00b0_0a00])
+        .goes_by_address(&[0x0046_4ff0, 0x0050_1cd0])
         .inputs(&inputs(&[&[Input::Of(&[0, 1])], &[Input::F32], &P3]))
         .max_cases(32)
         .float_sweep(FLOAT_SWEEP)
@@ -41187,6 +42928,7 @@ fn refresh_los_grid_map() {
             0x006d_7ca0,
             pathfind::refresh_los_grid_map(Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .by(base)
@@ -41236,6 +42978,7 @@ fn refresh_los_grid_map() {
             vec![slot, locations, 0]
         })
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
     }
@@ -41249,6 +42992,7 @@ fn score_los_map() {
             0x006d_7f40,
             pathfind::score_los_map(Ptr, Ptr, bool, f32, f32) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .by(base)
@@ -41334,10 +43078,14 @@ fn collect_navmeshes() {
             0x006d_8a40,
             pathfind::collect_navmeshes(Ptr, f32, Ptr, bool) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .by(base)
         .plain(0x006d_8a40)
+        .goes_by_address(&[0x0046_4ff0])
+        .goes_by_address(&[0x007c_b2e0])
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&[Input::Of(&[0, 1]), Input::F32, Input::Flag, Input::Flag])
         .max_cases(32)
         .float_sweep(FLOAT_SWEEP)
@@ -41393,9 +43141,11 @@ fn collect_navmeshes() {
         0x006d_8a00,
         pathfind::nearby_navmeshes(Ptr, f32, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_8a00)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1]), Input::F32])
     .setup(batch24b_collect_setup)
     .run()
@@ -41404,9 +43154,11 @@ fn collect_navmeshes() {
         0x006d_8a20,
         pathfind::single_navmesh(Ptr, f32, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_8a20)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1]), Input::F32])
     .setup(batch24b_collect_setup)
     .run()
@@ -41421,6 +43173,7 @@ fn navmesh_normal_for_location() {
         0x006d_9100,
         pathfind::navmesh_normal_for_location(Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_9100)
@@ -41439,6 +43192,7 @@ fn navmesh_normal_for_location() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn loaded_cells_navmeshes() {
     Diff::new(entry!(0x006d_91d0, pathfind::loaded_cells_navmeshes(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_91d0)
@@ -41490,6 +43244,7 @@ fn form_cell_query() {
             0x006d_9350,
             pathfind::form_cell_query(Ptr, u32, f32, Ptr) -> u32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .by(base)
@@ -41532,12 +43287,15 @@ fn form_cell_query() {
 fn no_open_edge_near() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006d_9480, pathfind::no_open_edge_near(Ptr, f32) -> bool))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .goes_by_address(BATCH24B_BY_ADDRESS)
             .by(base)
             .plain(0x006d_9480)
             // GetEdgeVertices reaches its edge and vertex helpers with plain Rust calls.
             .translation_calls_plainly(&[0x0068_efd0, 0x0068_f0a0])
+            .goes_by_address(&[0x0084_5460])
+            .goes_by_address(&[0x0046_4ff0])
             .inputs(&[Input::Of(&[0, 1]), Input::F32])
             .max_cases(32)
             .float_sweep(FLOAT_SWEEP)
@@ -41580,6 +43338,7 @@ fn no_open_edge_near() {
                 let _ = case.word(0);
                 vec![w.location, case.f32(1).to_bits()]
             })
+            .goes_by_address(&[0x0064_7ba0])
             .run()
             .assert_same();
     }
@@ -41595,6 +43354,7 @@ fn navmesh_z_for_location() {
             0x006d_9830,
             pathfind_solvers_c::nav_mesh_z_for_location(Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .by(base)
@@ -41616,6 +43376,7 @@ fn navmesh_z_for_location() {
         0x006d_97b0,
         pathfind_solvers_b::get_nav_mesh_z_for_location(Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_97b0)
@@ -41685,10 +43446,12 @@ fn build_first_tangent() {
             0x006d_99a0,
             pathfind::build_first_tangent(Ptr, f32, Ptr, Ptr, f32) -> Ptr
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .by(base)
         .plain(0x006d_99a0)
+        .goes_by_address(&[0x0045_78c0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -41729,6 +43492,7 @@ fn first_tangent_back() {
             0x006d_a420,
             pathfind::first_tangent_back(Ptr, f32, Ptr, f32) -> Ptr
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .by(base)
@@ -41774,12 +43538,14 @@ fn profile_pathing() {
             0x006d_a7c0,
             pathfind::profile_pathing(Ptr, Ptr, u32, u32) -> f32
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .by(base)
         .plain(0x006d_a7c0)
         // Modes 0 and 3 only: modes 1 and 2 launch the cover search and the base solve, whose
         // real translations need the memory manager (covered by their own units' tests).
+        .goes_by_address(&[0x0047_6b70, 0x0049_f990])
         .inputs(&inputs(&[
             &[Input::Of(&[0, 3])],
             &[Input::Of(&[1, 2, 3])],
@@ -41792,6 +43558,9 @@ fn profile_pathing() {
             let w = world(e);
             batch24b_globals(e);
             batch24b_location_stubs(e, 1);
+            const POINT_ARRAY_VTABLE: u32 = 0x0101_e114;
+            e.mem.set_u32(POINT_ARRAY_VTABLE + 4, VT_FN + 4);
+            e.mem.set_u32(POINT_ARRAY_VTABLE + 8, VT_FN + 8);
             let cell = e.mem.alloc(0x80);
             e.mem.set_u32(cell + 0x24, 1); // interior
             let position = case_point(e, case, 2);
@@ -41804,16 +43573,6 @@ fn profile_pathing() {
                 ret_f(f64::from(
                     f32::from_bits(a[0]) + (f32::from_bits(a[1]) - f32::from_bits(a[0])) * f,
                 ))
-            });
-            e.register(0x006a_65e0, |e, a| {
-                // Constructs the point array in place at `a[0]`.
-                let data = e.mem.alloc(0xc * a[1].max(1));
-                let vt = vtable(e);
-                e.mem.set_u32(a[0], vt);
-                e.mem.set_u32(a[0] + 4, data);
-                e.mem.set_u32(a[0] + 8, 0);
-                e.mem.set_u32(a[0] + 0xc, a[1]);
-                ret(a[0])
             });
             e.register(0x0049_f1f0, |_, _| ret(0));
             e.register(0x006d_ce60, |e, a| {
@@ -41850,6 +43609,7 @@ fn profile_pathing() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn request_helpers() {
     Diff::new(entry!(0x006d_ad40, pathfind::set_request_point(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_ad40)
@@ -41863,6 +43623,7 @@ fn request_helpers() {
         .run()
         .assert_same();
     Diff::new(entry!(0x006d_ad70, pathfind::request_base_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_ad70)
@@ -41877,6 +43638,7 @@ fn request_helpers() {
         0x006d_adb0,
         pathfind::avoid_array_assign(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_adb0)
@@ -41910,7 +43672,7 @@ fn batch24b_array_stubs(e: &mut Engine, _case: &Case) {
     e.register(0x009a_3910, |_, _| ret(8));
     e.register(0x009f_6540, |_, _| Ret::default());
     e.register(0x0086_9600, |_, _| ret(2));
-    e.register(0x0072_ba80, |e, a| {
+    e.register(EMPTY_ARRAY_CALLBACK, |e, a| {
         log(e, 0xba80, a[2]);
         Ret::default()
     });
@@ -41953,6 +43715,7 @@ fn batch24b_data(e: &mut Engine, page: u32, tag: u32) {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn door_array_add() {
     Diff::new(entry!(0x006d_ae00, pathfind::door_array_add(Ptr, Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_ae00)
@@ -41981,6 +43744,7 @@ fn door_array_add() {
 #[test]
 fn cover_array_lifecycle() {
     Diff::new(entry!(0x006d_ae60, pathfind::cover_array_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_ae60)
@@ -41994,6 +43758,7 @@ fn cover_array_lifecycle() {
         .run()
         .assert_same();
     Diff::new(entry!(0x006d_ae90, pathfind::cover_array_clear(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_ae90)
@@ -42016,6 +43781,7 @@ fn cover_array_lifecycle() {
         0x006d_c070,
         pathfind::cover_array_init(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_c070)
@@ -42036,6 +43802,7 @@ fn cover_array_lifecycle() {
 #[test]
 fn cover_array_reserve_insert() {
     Diff::new(entry!(0x006d_aeb0, pathfind::cover_array_reserve(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_aeb0)
@@ -42068,6 +43835,7 @@ fn cover_array_reserve_insert() {
         0x006d_af20,
         pathfind::cover_array_insert(Ptr, u32, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_af20)
@@ -42101,6 +43869,7 @@ fn cover_array_allocate() {
         0x006d_b060,
         pathfind::cover_array_allocate(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_b060)
@@ -42116,6 +43885,7 @@ fn cover_array_allocate() {
         0x006d_b0b0,
         pathfind::cover_array_reallocate(Ptr, Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_b0b0)
@@ -42140,6 +43910,7 @@ fn cover_array_allocate() {
 #[test]
 fn path_array_reserve_remove() {
     Diff::new(entry!(0x006d_b0d0, pathfind::path_array_reserve(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_b0d0)
@@ -42161,12 +43932,14 @@ fn path_array_reserve_remove() {
             );
             vec![a, case.word(1)]
         })
+        .goes_by_address(&[0x009a_3c50])
         .run()
         .assert_same();
     Diff::new(entry!(
         0x006d_b140,
         pathfind::path_array_remove(Ptr, u32, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_b140)
@@ -42198,6 +43971,7 @@ fn node_candidate_point_arrays() {
         0x006d_b290,
         pathfind::node_array_c_new(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_b290)
@@ -42215,6 +43989,7 @@ fn node_candidate_point_arrays() {
     .run()
     .assert_same();
     Diff::new(entry!(0x006d_b350, pathfind::node_array_c_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_b350)
@@ -42236,6 +44011,7 @@ fn node_candidate_point_arrays() {
         .run()
         .assert_same();
     Diff::new(entry!(0x006d_b3b0, pathfind::candidate_array_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_b3b0)
@@ -42249,6 +44025,7 @@ fn node_candidate_point_arrays() {
         .run()
         .assert_same();
     Diff::new(entry!(0x006d_b3e0, pathfind::candidate_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_b3e0)
@@ -42273,6 +44050,7 @@ fn node_candidate_point_arrays() {
         0x006d_b400,
         pathfind::candidate_array_add(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_b400)
@@ -42299,6 +44077,7 @@ fn node_candidate_point_arrays() {
         0x006d_b450,
         pathfind::path_point_array_add(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_b450)
@@ -42329,6 +44108,7 @@ fn node_candidate_point_arrays() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn tri_fan_key_scrap_arrays() {
     Diff::new(entry!(0x006d_b4a0, pathfind::tri_fan_array_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_b4a0)
@@ -42342,6 +44122,7 @@ fn tri_fan_key_scrap_arrays() {
         .run()
         .assert_same();
     Diff::new(entry!(0x006d_b4d0, pathfind::tri_fan_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_b4d0)
@@ -42366,6 +44147,7 @@ fn tri_fan_key_scrap_arrays() {
         0x006d_b540,
         pathfind::key_array_insert(Ptr, u32, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     // The interface family's `00726bf0` is an empty body; it goes by address here.
@@ -42391,6 +44173,7 @@ fn tri_fan_key_scrap_arrays() {
         0x006d_b7a0,
         pathfind::float_scrap_array_new(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_b7a0)
@@ -42411,6 +44194,7 @@ fn tri_fan_key_scrap_arrays() {
         0x006d_b890,
         pathfind::crossed_triangle_scrap_array_new(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_b890)
@@ -42431,6 +44215,7 @@ fn tri_fan_key_scrap_arrays() {
         0x006d_b950,
         pathfind::crossed_triangle_scrap_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_b950)
@@ -42452,6 +44237,7 @@ fn tri_fan_key_scrap_arrays() {
     .run()
     .assert_same();
     Diff::new(entry!(0x006d_b9e0, pathfind::tri_handle_array_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_b9e0)
@@ -42465,6 +44251,7 @@ fn tri_fan_key_scrap_arrays() {
         .run()
         .assert_same();
     Diff::new(entry!(0x006d_ba10, pathfind::tri_handle_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(BATCH24B_BY_ADDRESS)
         .plain(0x006d_ba10)
@@ -42513,6 +44300,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_ba80,
         pathfind::cover_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_ba80)
@@ -42529,6 +44317,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bab0,
         pathfind::node_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bab0)
@@ -42544,6 +44333,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bae0,
         pathfind::node_scrap_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bae0)
@@ -42560,6 +44350,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bb10,
         pathfind::candidate_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bb10)
@@ -42576,6 +44367,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bb40,
         pathfind::candidate_assign(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bb40)
@@ -42598,6 +44390,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bb80,
         pathfind::tri_fan_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bb80)
@@ -42614,6 +44407,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bbb0,
         pathfind::tri_fan_assign(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bbb0)
@@ -42638,6 +44432,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bc00,
         pathfind::float_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bc00)
@@ -42653,6 +44448,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bc30,
         pathfind::float_scrap_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bc30)
@@ -42668,6 +44464,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bc60,
         pathfind::crossed_triangle_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bc60)
@@ -42683,6 +44480,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bc90,
         pathfind::crossed_triangle_scrap_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bc90)
@@ -42699,6 +44497,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bcc0,
         pathfind::tri_handle_array_scalar_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bcc0)
@@ -42715,6 +44514,7 @@ fn scalar_dtors_and_assigns() {
         0x006d_bd90,
         pathfind::cover_locations_add(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(BATCH24B_BY_ADDRESS)
     .plain(0x006d_bd90)
@@ -42752,22 +44552,10 @@ const CASE_BLK: u32 = 0x0300_4000;
 fn loc_stubs(e: &mut Engine) {
     e.map(CASE_BLK, 0x1000);
     // The worldspace's key for a coord, and its cell for a coord.
-    e.register(0x0058_7440, |e, a| {
-        log(e, 0x7440, a[0]);
-        ret(e.mem.u32(CASE_BLK))
-    });
-    e.register(0x0058_7550, |e, a| {
-        log(e, 0x7550, a[0]);
-        ret(e.mem.u32(CASE_BLK + 4))
-    });
     // The reference's cell and worldspace.
     e.register(0x008d_6f30, |e, a| {
         log(e, 0x8d6f30, a[0]);
         ret(e.mem.u32(CASE_BLK + 8))
-    });
-    e.register(0x0057_5d70, |e, a| {
-        log(e, 0x575d70, a[0]);
-        ret(e.mem.u32(CASE_BLK + 0xc))
     });
     // The `TES` singleton's interior cell and worldspace.
     e.register(0x005f_36f0, |e, a| {
@@ -42798,10 +44586,6 @@ fn loc_stubs(e: &mut Engine) {
         ret(e.mem.u32(CASE_BLK + 0x30))
     });
     // The `NiPointer` mesh test.
-    e.register(0x0045_8b50, |e, a| {
-        log(e, 0x458b50, a[0]);
-        ret(u32::from(e.mem.u32(a[0]) != 0))
-    });
     // The reference count add and release, as `smoother_stubs` sets them: the real release calls
     // the object's destructor slot when the count reaches zero.
     e.register(0x0040_f6e0, |e, a| {
@@ -43044,10 +44828,14 @@ fn loc_mesh_branch(d: Diff) -> Diff {
 /// A reference with a vtable whose `+0x1f4` slot answers the position the case sets.
 fn loc_reference(e: &mut Engine, point: u32) -> u32 {
     let vt = e.mem.alloc(0x200);
+    const CHILD_CELL: u32 = 0x18;
+    e.mem.set_u32(vt, VT_FN);
+    e.register(VT_FN, |_, _| ret(0));
     e.mem.set_u32(vt + 0x1f4, VT_FN + 0x1f4);
     e.register_double(VT_FN + 0x1f4, move |_, _| ret(point));
     let r = e.mem.alloc(0x40);
     e.mem.set_u32(r, vt);
+    e.mem.set_u32(r + CHILD_CELL, vt);
     r
 }
 
@@ -43152,7 +44940,7 @@ fn loc_double_globals(e: &mut Engine) {
 /// The pathing singleton's info map gets its inner table, as in `potential_info_in_world`.
 fn loc_map_inner(e: &mut Engine) {
     let pathing = e.mem.u32(0x011d_ea10);
-    let map = e.mem.u32(pathing + 0x10);
+    let map = e.mem.u32(pathing + TES_NAVMESH_INFO_MAP);
     let inner = e.mem.alloc(0x40);
     e.mem.set_u32(map + 0x2c + 0x10, inner);
 }
@@ -43163,10 +44951,13 @@ fn loc_new_from_reference() {
         0x006d_cd70,
         location::new_from_reference(Ptr<_>, Ptr) -> Ptr<_>
     ))
+    .goes_by_address(&[0x0057_5d70])
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_cd70)
     .family(&EXTRA_DATA)
+    .goes_by_address(&[0x0045_af00])
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43205,10 +44996,12 @@ fn loc_new_from_reference_cell() {
         0x006d_cd70,
         location::new_from_reference(Ptr<_>, Ptr) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_cd70)
     .by(loc_cell_branch)
+    .goes_by_address(&[0x008d_6f30])
     .family(&EXTRA_DATA)
     .inputs(&[Input::Of(&[2])])
     .setup(|e, case| {
@@ -43234,10 +45027,13 @@ fn loc_new_at_reference() {
         0x006d_ce10,
         location::new_at_reference(Ptr<_>, u32, Ptr) -> Ptr<_>
     ))
+    .goes_by_address(&[0x0057_5d70])
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_ce10)
     .family(&EXTRA_DATA)
+    .goes_by_address(&[0x0045_af00])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43265,6 +45061,7 @@ fn loc_new_at_cell() {
         0x006d_ce60,
         location::new_at_cell(Ptr<_>, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_ce60)
     .translation_calls_plainly(&[0x006d_d280])
@@ -43290,10 +45087,12 @@ fn loc_new_at_world_space() {
         0x006d_cea0,
         location::new_at_world_space(Ptr<_>, u32, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_cea0)
     .family(&EXTRA_DATA)
+    .goes_by_address(&[0x0045_af00])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43319,6 +45118,7 @@ fn loc_set_chosen_by_position() {
         0x006d_cfe0,
         location::set_chosen_by_position(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_cfe0)
     .inputs(&[Input::Of(&[0, 1, 2, 0xff])])
@@ -43337,6 +45137,7 @@ fn loc_new_in_triangle() {
         0x006d_d010,
         location::new_in_triangle(Ptr<_>, u32, u32, u16) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_cfe0])
     .plain(0x006d_d010)
@@ -43362,12 +45163,14 @@ fn loc_new_from_location() {
         0x006d_d0d0,
         location::new_from_location(Ptr<_>, u32, Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_d610, 0x006d_d4f0, 0x006d_d280])
     .plain(0x006d_d0d0)
     .by(loc_cell_branch)
     .by(loc_mesh_branch)
     .family(&EXTRA_DATA)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43408,10 +45211,12 @@ fn loc_new_from_world_location() {
         0x006d_d220,
         location::new_from_world_location(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_d220)
     .family(&EXTRA_DATA)
+    .goes_by_address(&[0x0045_af00])
     .inputs(&[Input::Of(&[1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43427,6 +45232,7 @@ fn loc_new_from_world_location() {
         let _ = case;
         vec![raw_location(e), wl]
     })
+    .goes_by_address(&[0x0052_7990])
     .run()
     .assert_same();
 }
@@ -43438,6 +45244,7 @@ fn loc_new_from_world_location_cell() {
         0x006d_d220,
         location::new_from_world_location(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_d220)
@@ -43456,6 +45263,7 @@ fn loc_new_from_world_location_cell() {
         e.mem.set_u32(CASE_BLK + 0x1c, 0);
         vec![raw_location(e), wl]
     })
+    .goes_by_address(&[0x0052_7990])
     .run()
     .assert_same();
 }
@@ -43466,10 +45274,12 @@ fn loc_setup_data() {
         0x006d_d280,
         location::setup_data(Ptr<_>, u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_cfe0])
     .plain(0x006d_d280)
     .family(&EXTRA_DATA)
+    .goes_by_address(&[0x0045_af00])
     .inputs(&[Input::Of(&[0, 3])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43493,6 +45303,7 @@ fn loc_setup_data_cell() {
         0x006d_d280,
         location::setup_data(Ptr<_>, u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_cfe0])
     .plain(0x006d_d280)
@@ -43515,6 +45326,7 @@ fn loc_setup_data_cell() {
 #[test]
 fn loc_set_info() {
     Diff::new(entry!(0x006d_d3e0, location::set_info(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .translation_calls_plainly(&[0x006d_cfe0])
         .plain(0x006d_d3e0)
@@ -43536,10 +45348,12 @@ fn loc_set_info() {
 #[test]
 fn loc_set_location() {
     Diff::new(entry!(0x006d_d460, location::set_location(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .translation_calls_plainly(&[0x006d_d280])
         .plain(0x006d_d460)
         .family(&EXTRA_DATA)
+        .goes_by_address(&[0x0045_af00])
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
@@ -43571,6 +45385,7 @@ fn loc_set_location() {
 #[test]
 fn loc_set_triangle() {
     Diff::new(entry!(0x006d_d4d0, location::set_triangle(Ptr<_>, u16)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_d4d0)
         .inputs(&[Input::Of(&[0, 1, 0xffff])])
@@ -43588,6 +45403,7 @@ fn loc_set_triangle() {
 #[test]
 fn loc_best_info() {
     Diff::new(entry!(0x006d_d540, location::best_info(Ptr<_>) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .translation_calls_plainly(&[0x006d_d5a0])
         .plain(0x006d_d540)
@@ -43624,6 +45440,7 @@ fn loc_chosen_by_position() {
         0x006d_d5a0,
         location::chosen_by_position(Ptr<_>) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_d5a0)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 0xff])])
@@ -43651,8 +45468,10 @@ fn loc_nav_mesh_infos() {
         0x006d_d5c0,
         location::nav_mesh_infos(Ptr<_>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_d5c0)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43670,6 +45489,7 @@ fn loc_nav_mesh_infos() {
             out,
         ]
     })
+    .goes_by_address(&[0x006f_2290])
     .run()
     .assert_same();
 }
@@ -43680,13 +45500,15 @@ fn loc_resolve_info() {
         0x006d_d6f0,
         location::resolve_info(Ptr<_>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The bounds' emptiness test `0076b610` is the scene family's: the bounds tests run it.
     .goes_by_address(&[0x0076_b610])
-    .translation_calls_plainly(&[0x006d_d4f0, 0x006d_cfe0])
+    .translation_calls_plainly(&[0x006d_cfe0])
     .plain(0x006d_d6f0)
     .by(loc_mesh_branch)
     .family(&EXTRA_DATA)
+    .goes_by_address(&[0x0046_4ff0, 0x0062_86d0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43735,6 +45557,7 @@ fn loc_resolve_info() {
 #[test]
 fn loc_clear_triangle() {
     Diff::new(entry!(0x006d_dbe0, location::clear_triangle(Ptr<_>)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_dbe0)
         .inputs(&[Input::Flag])
@@ -43753,6 +45576,7 @@ fn loc_resolve_closest() {
         0x006d_dc00,
         location::resolve_closest(Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_d280])
     .plain(0x006d_dc00)
@@ -43761,6 +45585,7 @@ fn loc_resolve_closest() {
     .by(loc_cell_branch)
     .by(loc_mesh_branch)
     .family(&EXTRA_DATA)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43787,7 +45612,7 @@ fn loc_resolve_closest() {
             info
         };
         let two = loc_list(e, &[info, second]);
-        let map = e.mem.u32(e.mem.u32(0x011d_ea10) + 0x10);
+        let map = e.mem.u32(e.mem.u32(0x011d_ea10) + TES_NAVMESH_INFO_MAP);
         let inner = e.mem.u32(map + 0x2c + 0x10);
         e.mem.set_u32(inner + 0x10, two);
         e.register(0x0045_cbc0, |e, a| {
@@ -43829,6 +45654,7 @@ fn loc_resolve_by_position() {
         0x006d_e250,
         location::resolve_by_position(Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The bounds' emptiness test `0076b610` is the scene family's: the bounds tests run it.
     .goes_by_address(&[0x0076_b610])
@@ -43836,6 +45662,8 @@ fn loc_resolve_by_position() {
     .plain(0x006d_e250)
     .by(loc_mesh_branch)
     .family(&EXTRA_DATA)
+    .goes_by_address(&[0x0046_4ff0, 0x0062_86d0, 0x009a_4320])
+    .goes_by_address(&[0x005e_0510, 0x005e_0540, 0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43875,6 +45703,7 @@ fn loc_resolve_by_position() {
             flags,
         )]
     })
+    .goes_by_address(&[0x006f_2290])
     .run()
     .assert_same();
 }
@@ -43885,10 +45714,12 @@ fn loc_neighbours_reach_all() {
         0x006d_e490,
         location::neighbours_reach_all(Ptr<_>) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006d_f180])
     .plain(0x006d_e490)
     .family(&EXTRA_DATA)
+    .goes_by_address(&[0x005e_0540, 0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
@@ -43925,6 +45756,7 @@ fn loc_print_debug_text() {
         0x006d_e790,
         location::print_debug_text(Ptr<_>, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_e790)
     .goes_by_address(&[0x00ec_62c0])
@@ -43936,6 +45768,11 @@ fn loc_print_debug_text() {
         e.mem.set_u32(name, 0x4141_4141);
         let cell_obj = loc_named(e, name);
         let world_obj = loc_named(e, name);
+        const CELL_MAP: u32 = 0x30;
+        const VALUE: u32 = 0x10;
+        let map = e.mem.alloc(VALUE + 4);
+        e.mem.set_u32(map + VALUE, cell_obj);
+        e.mem.set_u32(world_obj + CELL_MAP, map);
         e.mem
             .set_u32(CASE_BLK + 4, if case.word(0) == 3 { cell_obj } else { 0 });
         let info = e.mem.alloc(0x58);
@@ -43983,6 +45820,7 @@ fn loc_is_valid_location() {
             0x006d_ed70,
             location::is_valid_location(Ptr<_>, f32) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006d_ed70)
@@ -44033,6 +45871,7 @@ fn loc_within() {
             0x006d_eeb0,
             location::within(Ptr<_>, Ptr<_>, f32) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006d_eeb0)
@@ -44073,8 +45912,10 @@ fn loc_within() {
 #[test]
 fn loc_save_game() {
     Diff::new(entry!(0x006d_ef40, location::save_game(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_ef40)
+        .goes_by_address(&[0x0086_5e50])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             stand_ins(e);
@@ -44100,9 +45941,11 @@ fn loc_save_game() {
 #[test]
 fn loc_load_game() {
     Diff::new(entry!(0x006d_f010, location::load_game(Ptr<_>, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_f010)
         .family(&EXTRA_DATA)
+        .goes_by_address(&[0x0045_af00, 0x0086_48a0, 0x0086_48e0, 0x0086_4980])
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
@@ -44130,8 +45973,10 @@ fn loc_load_game() {
 #[test]
 fn loc_scrap_array_new() {
     Diff::new(entry!(0x006d_f180, location::scrap_array_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_f180)
+        .goes_by_address(&[0x005e_0510])
         .inputs(&[Input::Flag])
         .setup(|e, _| {
             stand_ins(e);
@@ -44200,10 +46045,6 @@ fn obt_stubs(e: &mut Engine) {
         ret(u32::from(e.mem.u32(a[0]) == e.mem.u32(a[1])))
     });
     // The holder's mesh test.
-    e.register(0x0045_8b50, |e, a| {
-        log(e, 0x458b50, a[0]);
-        ret(u32::from(e.mem.u32(a[0]) != 0))
-    });
     // The navmesh sort key of an element: its `eType`.
     // The capacity to shrink to: half the capacity.
     e.register(0x0086_9600, |e, a| {
@@ -44351,6 +46192,7 @@ fn obt_add_operation() {
         0x006c_7a30,
         obstacle::add_operation(Ptr, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
     .translation_calls_plainly(&[0x006c_8860, 0x006c_7d70, 0x006c_8810])
@@ -44386,6 +46228,7 @@ fn obt_operation_new() {
         0x006c_7d70,
         obstacle::operation_new(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7d70)
     .by(loc_mesh_branch)
@@ -44409,6 +46252,7 @@ fn obt_operation_new() {
 #[ignore = "targets a function the kept layout does not register"]
 fn obt_operation_dtor() {
     Diff::new(entry!(0x006c_7e00, obstacle::operation_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_7e00)
         .by(loc_mesh_branch)
@@ -44433,6 +46277,7 @@ fn obt_compare_operations() {
         0x006c_7e60,
         obstacle::compare_operations(u32, u32) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_7e60)
     .by(loc_mesh_branch)
@@ -44474,6 +46319,7 @@ fn obt_compare_operations() {
 #[ignore = "targets a function the kept layout does not register"]
 fn obt_sort_operations() {
     Diff::new(entry!(0x006c_8150, obstacle::sort_operations(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .translation_calls_plainly(&[0x006c_8980])
         .plain(0x006c_8150)
@@ -44504,6 +46350,7 @@ fn obt_sort_operations() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn obt_process() {
     Diff::new(entry!(0x006c_8170, obstacle::process(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The translation reaches the grid cell address plainly while the typed side `typed_call!`s it.
         .translation_calls_plainly(&[0x006c_8150, 0x0069_67c0])
@@ -44577,6 +46424,7 @@ fn obt_process() {
 #[ignore = "superseded by #1352's pathfind layout"]
 fn obt_finish() {
     Diff::new(entry!(0x006c_85e0, obstacle::finish(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0048_5c10])
         .plain(0x006c_85e0)
@@ -44624,6 +46472,7 @@ fn obt_array_push_operation() {
         0x006c_8810,
         obstacle::array_push_operation(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x006c_89e0])
     .plain(0x006c_8810)
@@ -44653,6 +46502,7 @@ fn obt_array_push_operation() {
 #[ignore = "targets a function the kept layout does not register"]
 fn obt_array_remove() {
     Diff::new(entry!(0x006c_8860, obstacle::array_remove(Ptr, u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x00ec_7230])
         .plain(0x006c_8860)
@@ -44686,6 +46536,7 @@ fn obt_array_remove() {
 #[ignore = "targets a function the kept layout does not register"]
 fn obt_array_sort() {
     Diff::new(entry!(0x006c_8980, obstacle::array_sort(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_8980)
         .inputs(&[Input::Flag])
@@ -44713,6 +46564,7 @@ fn obt_operation_assign() {
         0x006c_89e0,
         obstacle::operation_assign(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006c_89e0)
     .by(loc_mesh_branch)
@@ -44734,6 +46586,7 @@ fn obt_operation_assign() {
 #[ignore = "targets a function the kept layout does not register"]
 fn obt_array_clear() {
     Diff::new(entry!(0x006c_8a30, obstacle::array_clear(Ptr, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_8a30)
         .family(&EXTRA_DATA)
@@ -44759,6 +46612,7 @@ fn obt_array_clear() {
 #[ignore = "targets a function the kept layout does not register"]
 fn obt_array_init() {
     Diff::new(entry!(0x006c_8c70, obstacle::array_init(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006c_8c70)
         .by(loc_mesh_branch)
@@ -44836,15 +46690,15 @@ fn req_stand_ins(e: &mut Engine) {
 /// The request base's untyped callees, stubbed.
 fn req_base_stubs(e: &mut Engine) {
     for a in [
-        0x0049_68b0, // NiRefObject ctor
-        0x0054_0720, // ActorLockData ctor
-        0x0050_2630, // lock data copy
-        0x0050_2670, // lock data from actor
-        0x004f_f7e0, // PathingLocation dtor body
-        0x0049_6910, // NiRefObject dtor body
-        0x0084_54f0, // BSSimpleArray release
-        0x00aa_1460, // sized operator delete
-        0x0040_1030, // operator delete
+        0x0049_68b0,  // NiRefObject ctor
+        0x0054_0720,  // ActorLockData ctor
+        0x0050_2630,  // lock data copy
+        0x0050_2670,  // lock data from actor
+        RESET_VTABLE, // PathingLocation dtor body
+        0x0049_6910,  // NiRefObject dtor body
+        0x0084_54f0,  // BSSimpleArray release
+        0x00aa_1460,  // sized operator delete
+        0x0040_1030,  // operator delete
     ] {
         e.register(a, |_, _| ret(0));
     }
@@ -44860,15 +46714,6 @@ fn req_copy_stubs(e: &mut Engine) {
     e.register(0x0051_b840, |_, _| ret(0));
     e.register(0x009b_0bd0, |e, _| {
         ret_f(f64::from(f32::from_bits(e.mem.u32(CASE0 + 4))))
-    });
-    e.register(0x006a_7910, |e, a| {
-        for i in 0..3u32 {
-            e.mem.set_u32(a[1] + 4 * i, e.mem.u32(a[0] + 0x7c + 4 * i));
-        }
-        ret(a[1])
-    });
-    e.register(0x006a_78f0, |e, _| {
-        ret_f(f64::from(f32::from_bits(e.mem.u32(CASE0 + 8))))
     });
     e.register(0x0051_b860, |e, _| {
         ret_f(f64::from(f32::from_bits(e.mem.u32(CASE0 + 12))))
@@ -44897,8 +46742,10 @@ fn req_request(e: &mut Engine, case: &Case) -> u32 {
 #[test]
 fn req_construct() {
     Diff::new(entry!(0x006e_2420, requests::request_construct(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2420)
+        .goes_by_address(&[0x0054_0720])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             req_stand_ins(e);
@@ -44914,6 +46761,7 @@ fn req_construct() {
 fn req_default_target_radius() {
     for bits in [0x4140_0000u32, 0x7f80_0001, 0xffc0_0000, 0x3f80_0000] {
         Diff::new(entry!(0x006e_25d0, requests::default_target_radius() -> f32))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .plain(0x006e_25d0)
             .inputs(&[])
@@ -44930,6 +46778,7 @@ fn req_default_target_radius() {
 #[test]
 fn req_scalar_delete() {
     Diff::new(entry!(0x006e_25e0, requests::request_scalar_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_25e0)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -44946,6 +46795,7 @@ fn req_scalar_delete() {
 #[test]
 fn req_dtor() {
     Diff::new(entry!(0x006e_2620, requests::request_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2620)
         .inputs(&[Input::Word])
@@ -44964,8 +46814,11 @@ fn req_copy_construct() {
         0x006e_26a0,
         requests::request_copy_construct(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_26a0)
+    .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
+    .goes_by_address(&[0x0054_0720])
     .inputs(&[Input::Word, Input::Word, Input::Word])
     .setup(|e, case| {
         req_stand_ins(e);
@@ -44983,8 +46836,10 @@ fn req_copy_construct() {
 #[test]
 fn req_copy_to() {
     Diff::new(entry!(0x006e_2750, requests::request_copy_to(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2750)
+        .goes_by_address(&[0x0051_b840, 0x0051_b860, 0x0051_b8e0])
         .inputs(&[
             Input::Word,
             Input::Word,
@@ -45019,6 +46874,7 @@ fn req_copy_to() {
 #[test]
 fn req_set_goal_z_delta() {
     Diff::new(entry!(0x006e_2960, requests::set_goal_z_delta(Ptr, f32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2960)
         .inputs(&[Input::Word, Input::F32])
@@ -45036,6 +46892,7 @@ fn req_set_goal_z_delta() {
 #[test]
 fn req_set_center() {
     Diff::new(entry!(0x006e_2980, requests::set_center(Ptr, u32, f32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2980)
         .inputs(&[Input::Word, Input::Word, Input::Word, Input::F32])
@@ -45054,6 +46911,7 @@ fn req_set_center() {
 #[test]
 fn req_set_lock_data() {
     Diff::new(entry!(0x006e_29b0, requests::set_lock_data(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_29b0)
         .inputs(&[Input::Word, Input::Word])
@@ -45072,6 +46930,7 @@ fn req_set_smoothing_randomness() {
         0x006e_29d0,
         requests::set_smoothing_randomness(Ptr, f32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_29d0)
     .inputs(&[Input::Word, Input::F32])
@@ -45096,6 +46955,8 @@ fn big_vtable(e: &mut Engine) -> u32 {
 #[test]
 fn req_fill_from_actor() {
     Diff::new(entry!(0x006e_29f0, requests::fill_from_actor(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .goes_by_address(&[0x008b_e280, 0x0087_f390])
         .common()
         .plain(0x006e_29f0)
         .inputs(&[Input::Word, Input::Flag, Input::Flag, Input::F32])
@@ -45144,6 +47005,7 @@ fn req_set_lock_data_from_actor() {
         0x006e_2b20,
         requests::set_lock_data_from_actor(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_2b20)
     .inputs(&[Input::Word, Input::Word])
@@ -45160,6 +47022,7 @@ fn req_set_lock_data_from_actor() {
 #[test]
 fn req_set_cant_open_doors() {
     Diff::new(entry!(0x006e_2b50, requests::set_cant_open_doors(Ptr, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2b50)
         .inputs(&[Input::Word, Input::Flag])
@@ -45176,6 +47039,7 @@ fn req_set_cant_open_doors() {
 #[test]
 fn req_set_can_swim() {
     Diff::new(entry!(0x006e_2b70, requests::set_can_swim(Ptr, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2b70)
         .inputs(&[Input::Word, Input::Flag])
@@ -45192,6 +47056,7 @@ fn req_set_can_swim() {
 #[test]
 fn req_set_can_fly() {
     Diff::new(entry!(0x006e_2b90, requests::set_can_fly(Ptr, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2b90)
         .inputs(&[Input::Word, Input::Flag])
@@ -45208,6 +47073,7 @@ fn req_set_can_fly() {
 #[test]
 fn req_set_initial_heading() {
     Diff::new(entry!(0x006e_2bb0, requests::set_initial_heading(Ptr, f32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2bb0)
         .inputs(&[Input::Word, Input::F32])
@@ -45225,6 +47091,7 @@ fn req_set_initial_heading() {
 #[test]
 fn req_print_debug_text() {
     Diff::new(entry!(0x006e_2be0, requests::print_debug_text(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_2be0)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 0x4080_0000, 0x7f80_0001])])
@@ -45267,8 +47134,10 @@ fn req_create_pathing_request() {
         0x006e_2f80,
         requests::create_pathing_request(u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_2f80)
+    .goes_by_address(&[0x0054_0720])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0xffff_ffff])])
     .setup(|e, case| {
         req_stand_ins(e);
@@ -45297,15 +47166,16 @@ fn req_create_pathing_request() {
 #[test]
 fn req_save_game() {
     Diff::new(entry!(0x006e_3230, requests::request_save_game(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_3230)
+        .goes_by_address(&[0x0086_5e50, 0x0086_5f60])
         .inputs(&[Input::Word, Input::Of(&[0, 2, 3])])
         .setup(|e, case| {
             req_stand_ins(e);
             req_base_stubs(e);
             e.register(0x0086_5e50, |_, _| ret(0));
             e.register(0x0086_5f60, |e, _a| ret(e.mem.u32(CASE0)));
-            e.register(0x006d_c890, |_, _| ret(0));
             e.register(VT_FN, |_, _| ret(0)); // the locations' save vcall
             let this = req_request(e, case);
             // The avoid-node array pointer at +0x94: a holder of an array when the case says so.
@@ -45327,8 +47197,10 @@ fn req_save_game() {
 #[test]
 fn req_load_game() {
     Diff::new(entry!(0x006e_34f0, requests::request_load_game(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_34f0)
+        .goes_by_address(&[0x0086_4980, 0x0086_4a60])
         .inputs(&[
             Input::Word,
             Input::Of(&[0, 0xd, 0xf, 0x12, 0x14, 0x15, 0x20]),
@@ -45340,7 +47212,6 @@ fn req_load_game() {
             e.register(0x0086_4980, load_bytes);
             e.register(0x0086_4a60, |e, _| ret(e.mem.u32(CASE0 + 4)));
             e.register(0x00aa_13e0, |e, a| ret(e.mem.alloc(a[0].max(1))));
-            e.register(0x006d_c910, |_, _| ret(0));
             e.register(0x0040_f6e0, |_, _| ret(0));
             e.register(0x0040_1970, |_, _| ret(0));
             // The typed 006e3c90/006e3d30 run for real: placement new, memmove, a wide allocate slot.
@@ -45368,6 +47239,7 @@ fn req_load_game() {
 #[test]
 fn req_init_load_game() {
     Diff::new(entry!(0x006e_38d0, requests::init_load_game(Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_38d0)
         .inputs(&[
@@ -45404,6 +47276,7 @@ fn req_avoid_array_derived_new() {
         0x006e_3850,
         requests::avoid_array_derived_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_3850)
     .inputs(&[Input::Word])
@@ -45422,6 +47295,7 @@ fn req_avoid_array_derived_delete() {
         0x006e_3880,
         requests::avoid_array_derived_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_3880)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -45438,6 +47312,7 @@ fn req_avoid_array_derived_delete() {
 #[test]
 fn req_avoid_array_derived_dtor() {
     Diff::new(entry!(0x006e_38b0, requests::avoid_array_derived_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_38b0)
         .inputs(&[Input::Word])
@@ -45453,6 +47328,7 @@ fn req_avoid_array_derived_dtor() {
 #[test]
 fn req_avoid_array_new() {
     Diff::new(entry!(0x006e_3960, requests::avoid_array_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_3960)
         .inputs(&[Input::Word])
@@ -45468,6 +47344,7 @@ fn req_avoid_array_new() {
 #[test]
 fn req_avoid_array_dtor() {
     Diff::new(entry!(0x006e_39d0, requests::avoid_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_39d0)
         .inputs(&[Input::Word])
@@ -45483,6 +47360,7 @@ fn req_avoid_array_dtor() {
 #[test]
 fn req_scalar_delete_3a50() {
     Diff::new(entry!(0x006e_3a50, requests::scalar_delete_3a50(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_3a50)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -45502,6 +47380,7 @@ fn req_avoid_array_base_new() {
         0x006e_3a80,
         requests::avoid_array_base_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_3a80)
     .inputs(&[Input::Word])
@@ -45516,6 +47395,7 @@ fn req_avoid_array_base_new() {
 #[test]
 fn req_avoid_array_base_dtor() {
     Diff::new(entry!(0x006e_3ab0, requests::avoid_array_base_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006e_3ab0)
         .inputs(&[Input::Word])
@@ -45534,6 +47414,7 @@ fn req_avoid_array_set_size() {
         0x006e_3ad0,
         requests::avoid_array_set_size(Ptr, u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
     .plain(0x006e_3ad0)
@@ -45544,7 +47425,7 @@ fn req_avoid_array_set_size() {
     ])
     .setup(|e, case| {
         req_stand_ins(e);
-        for a in [0x0072_ba80, 0x0084_54f0] {
+        for a in [EMPTY_ARRAY_CALLBACK, 0x0084_54f0] {
             e.register(a, |_, _| ret(0));
         }
         // The typed 006e3c90/006e3d30 run for real: placement new answers its slot, memmove copies.
@@ -45577,6 +47458,7 @@ fn req_avoid_array_allocate() {
         0x006e_3c10,
         requests::avoid_array_allocate(Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_3c10)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 0x100])])
@@ -45595,6 +47477,7 @@ fn req_avoid_array_reallocate() {
         0x006e_3c40,
         requests::avoid_array_reallocate(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_3c40)
     .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 3])])
@@ -45613,6 +47496,7 @@ fn req_avoid_array_base_scalar_delete() {
         0x006e_3c60,
         requests::avoid_array_base_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_3c60)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
@@ -45632,6 +47516,7 @@ fn req_avoid_array_init() {
         0x006e_3de0,
         requests::avoid_array_init(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006e_3de0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 4]), Input::Of(&[0, 1, 3])])
@@ -45714,6 +47599,7 @@ fn slos_set_node_data() {
         0x006a_ac10,
         los::los_set_node_data(Ptr, Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_ac10)
     .translation_calls_plainly(&[0x0068_f1d0, 0x0068_f200, 0x0068_f2c0])
@@ -45774,18 +47660,23 @@ fn slos_build_stubs(e: &mut Engine) {
         }
         ret(a[1])
     });
-    e.register(0x006a_7c90, |_, _| ret(0));
     e.register(0x006d_d6f0, |e, _| ret(e.mem.u32(CASE0 + 28) & 1));
     e.register(0x004a_8f20, |e, a| {
         ret((a[0] & 0xff) & e.mem.u32(CASE0 + 32))
     });
-    e.register(0x006a_7d60, |e, _| ret(e.mem.u32(CASE0 + 36) & 1));
-    e.register(0x004f_f7e0, |_, _| ret(0));
+    e.register(RESET_VTABLE, |_, _| ret(0));
     // For the goal-node resolution: not formless, and a holder-new that stores its object.
     e.register(0x0046_4ff0, |e, a| {
         e.mem.set_u32(a[0], a[1]);
         ret(a[1])
     });
+}
+
+fn search_result_array(e: &mut Engine, present: u32) -> u32 {
+    const NODE_SIZE: u32 = 0x14;
+    let size = present & 1;
+    let data = if size == 0 { 0 } else { e.mem.alloc(NODE_SIZE) };
+    array(e, data, size, size)
 }
 
 #[test]
@@ -45794,6 +47685,7 @@ fn slos_build_node_path() {
         0x006a_a780,
         los::los_build_node_path(Ptr, u32, Ptr, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&engine_typed::extra_data::EXTRA_DATA)
     .goes_by_address(&[0x0049_68b0])
@@ -45805,9 +47697,10 @@ fn slos_build_node_path() {
     .local_at(0x0046_4ff0, 0, 4)
     .local_at(0x0042_f4c0, 1, 4)
     .local_at(0x0042_fa40, 0, 4)
+    .goes_by_address(&[0x0040_1020, 0x0040_fc90, 0x00b0_0a00])
     .inputs(&[
-        Input::Word,
-        Input::Word,
+        Input::Flag,
+        Input::Flag,
         Input::Word,
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -45820,6 +47713,7 @@ fn slos_build_node_path() {
         let w = world(e);
         slos_build_stubs(e);
         let this = slos_search(e, case, &w);
+        single_node_search(e, this, cw(case, 5) & 1);
         // The request's target member at +0xb0: an object whose location sits at +0x1c, or null.
         let request = e.mem.u32(this + 0x2058);
         let target = e.mem.alloc(0x30);
@@ -45846,9 +47740,12 @@ fn slos_build_node_path() {
         e.mem.set_u32(request + 0x34, goal_vt);
         // `006a9540` answers the destination (+0x34); give it the goal location's fields.
         point_at(e, request + 0x38, [TWO, TWO, TWO]);
-        vec![this, request, start, cw(case, 0), cw(case, 1)]
+        let nodes = search_result_array(e, cw(case, 0));
+        let links = search_result_array(e, cw(case, 1));
+        vec![this, request, start, nodes, links]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -45873,14 +47770,6 @@ fn slos_conn_stubs(e: &mut Engine) {
         let y = f64::from(f32::from_bits(a[1]));
         ret_f(x.max(y))
     });
-    e.register(0x006a_7e00, |e, a| {
-        let status = e.mem.u32(CASE0 + 76);
-        if status <= 1 {
-            let node = e.mem.alloc(0x28);
-            e.mem.set_u32(a[3], node);
-        }
-        ret(status)
-    });
     e.register(0x007c_b2e0, |_, _| ret(0));
 }
 
@@ -45890,12 +47779,14 @@ fn slos_get_node_connections() {
         0x006a_acb0,
         los::los_get_node_connections(Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&engine_typed::extra_data::EXTRA_DATA)
     .plain(0x006a_acb0)
     .translation_calls_plainly(&[0x0068_f1d0, 0x0068_f200, 0x0068_f2c0])
     .allow_nan_payloads() // 004579e0 picks another NaN than the x87
     .float_ulps(1) // the typed length rounds to f32 where the exe keeps the sqrt ST0 wider
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[
         Input::Word,
         Input::Word,
@@ -45933,6 +47824,7 @@ fn slos_get_node_connections() {
 #[test]
 fn slos_is_goal_node() {
     Diff::new(entry!(0x006a_b180, los::los_is_goal_node(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_b180)
         .translation_calls_plainly(&[0x0068_f1d0, 0x0068_f200, 0x0068_f2c0])
@@ -46017,11 +47909,7 @@ fn sflee_stubs(e: &mut Engine) {
         ret(a[1])
     });
     e.register(0x006d_c9f0, |_, _| ret(0));
-    e.register(0x006a_7c90, |e, _| {
-        let node = e.mem.alloc(0x3c);
-        ret(node)
-    });
-    e.register(0x006a_7d60, |e, _| ret(e.mem.u32(CASE0 + 84) & 1)); // Search
+    // Search
     e.register(0x0076_b610, |e, a| ret(u32::from(e.mem.u32(a[0] + 8) == 0))); // array empty?
                                                                               // the path's last element
     e.register(0x0040_ebd0, |_, a| {
@@ -46051,20 +47939,21 @@ fn sflee_stubs(e: &mut Engine) {
     e.register(0x0040_4010, |_, a| {
         ret_f(f64::from(f32::from_bits(a[0])).max(f64::from(f32::from_bits(a[1]))))
     });
-    e.register(0x006a_7e00, |e, a| {
-        let status = e.mem.u32(CASE0 + 112);
-        if status <= 1 {
-            let node = e.mem.alloc(0x3c);
-            e.mem.set_u32(a[3], node);
-        }
-        ret(status)
-    });
     e.register(0x007c_b2e0, |_, _| ret(0));
     e.register(0x0099_62d0, |e, a| ret(e.mem.u32(a[0] + 0x2050)));
     e.register(0x0046_4ff0, |e, a| {
         e.mem.set_u32(a[0], a[1]);
         ret(a[1])
     });
+}
+
+fn flee_avoid_node(e: &mut Engine, request: u32) {
+    const AVOID_NODES: u32 = 0x94;
+    avoid_node_constants(e);
+    let data = e.mem.alloc(0x24);
+    avoid_node_at(e, data, [0, 0, 0], [TEN, 0, 0], FOUR, EIGHT, 1);
+    let arr = array(e, data, 1, 1);
+    e.mem.set_u32(request + AVOID_NODES, arr);
 }
 
 #[test]
@@ -46079,14 +47968,16 @@ fn sflee_build_node_path() {
             u32,
         ) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&engine_typed::extra_data::EXTRA_DATA)
     .plain(0x006a_92e0)
     .translation_calls_plainly(&[0x0068_f1d0, 0x0068_f200, 0x0068_f2c0])
     .allow_nan_payloads() // 004579e0 picks another NaN than the x87
     .float_ulps(1) // the typed length rounds to f32 where the exe keeps the sqrt ST0 wider
+    .goes_by_address(&[0x0040_1020, 0x0040_fc90, 0x00b0_0a00])
     .inputs(&[
-        Input::Word,
+        Input::Flag,
         Input::Word,
         Input::Word,
         Input::Of(&[0, 1]),
@@ -46100,14 +47991,11 @@ fn sflee_build_node_path() {
         req_stand_ins(e);
         sflee_stubs(e);
         let this = sflee_search(e, case);
+        single_node_search(e, this, cw(case, 4) & 1);
         let request = e.mem.u32(this + 0x2058);
         // The avoid nodes array at +0x94 when the case says so.
         if cw(case, 3) & 1 != 0 {
-            let arr_data = e.mem.alloc(0x40);
-            let arr = array(e, arr_data, 1, 1);
-            let holder = e.mem.alloc(4);
-            e.mem.set_u32(holder, arr);
-            e.mem.set_u32(request + 0x94, holder);
+            flee_avoid_node(e, request);
         }
         e.mem.set_u32(CASE0 + 84, cw(case, 4)); // Search found?
         let start = e.mem.alloc(0x20);
@@ -46116,7 +48004,8 @@ fn sflee_build_node_path() {
         point_at(e, start + 8, [ONE, ONE, ONE]);
         let path_data = e.mem.alloc(0x40);
         let path = array(e, path_data, cw(case, 7), 4);
-        vec![this, request, start, path, cw(case, 0)]
+        let links = search_result_array(e, cw(case, 0));
+        vec![this, request, start, path, links]
     })
     .run()
     .assert_same();
@@ -46133,6 +48022,7 @@ fn sflee_set_node_data() {
             u16,
         )
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_9580)
     .translation_calls_plainly(&[0x0068_f1d0, 0x0068_f200, 0x0068_f2c0])
@@ -46168,12 +48058,14 @@ fn sflee_get_node_connections() {
             Ptr,
         ) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&engine_typed::extra_data::EXTRA_DATA)
     .plain(0x006a_9620)
     .translation_calls_plainly(&[0x0068_f1d0, 0x0068_f200, 0x0068_f2c0])
     .allow_nan_payloads() // 004579e0 picks another NaN than the x87
     .float_ulps(1) // the typed length rounds to f32 where the exe keeps the sqrt ST0 wider
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[
         Input::Word,
         Input::Word,
@@ -46196,11 +48088,7 @@ fn sflee_get_node_connections() {
         let list = array(e, list_data, 0, 4);
         let request = e.mem.u32(this + 0x2058);
         if cw(case, 4) & 1 != 0 {
-            let arr_data = e.mem.alloc(0x40);
-            let arr = array(e, arr_data, 1, 1);
-            let holder = e.mem.alloc(4);
-            e.mem.set_u32(holder, arr);
-            e.mem.set_u32(request + 0x94, holder);
+            flee_avoid_node(e, request);
         }
         e.mem.set_u32(CASE0 + 88, cw(case, 5));
         e.mem.set_u32(CASE0 + 92, 0x8000);
@@ -46224,6 +48112,7 @@ fn sflee_is_goal_node() {
             Ptr<pathing::search_flee::AStarNode>,
         ) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&engine_typed::extra_data::EXTRA_DATA)
     .plain(0x006a_9a70)
@@ -46287,6 +48176,7 @@ fn fix_portals_from_nav_mesh_deletion() {
         0x006953b0,
         navmesh_util_repair::nav_mesh_fix_portals_from_nav_mesh_deletion(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006953b0)
     // The holder locals: the `00690890` translation's temporary frame is 8 bytes where the native
@@ -46297,13 +48187,17 @@ fn fix_portals_from_nav_mesh_deletion() {
     .local_at(0x0042_f4c0, 1, 4)
     .local_at(0x0042_fa40, 0, 4)
     .local_at(0x0042_fda0, 0, 4)
+    .goes_by_address(&[0x0045_8b50, 0x0045_af00])
+    .goes_by_address(&[0x0046_4ff0, 0x006b_f8f0])
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, case| {
         let w = world(e);
         // The info map: a real `NavMeshInfoMap` (its maps, arrays and form vtable doubled by
         // the filing fixture) so `list_all` (`006b7910`) can collect the infos below.
         let info_map = im_world(e);
-        e.mem.set_u32(e.mem.u32(0x011d_ea10) + 0x10, info_map);
+        e.mem
+            .set_u32(e.mem.u32(0x011d_ea10) + TES_NAVMESH_INFO_MAP, info_map);
         // The mesh's reference count, which the smart-pointer release reads at `+0x1c + 4`: kept
         // high so the holder's final release (`0042fa40`) never reaches zero and deletes the mesh
         // through the null word at `+0x1c`.
@@ -46362,6 +48256,7 @@ fn fix_portals_from_nav_mesh_deletion() {
         };
         vec![deleted]
     })
+    .goes_by_address(&[0x006f_2290, 0x0084_b5c0])
     .run()
     .assert_same();
 }
@@ -46374,6 +48269,7 @@ fn flip_triangle() {
         0x00695660,
         navmesh_util_repair::flip_triangle(Ptr<_>, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x00695660)
     .inputs(&[
@@ -46408,6 +48304,7 @@ fn mesh_bounds() {
             0x006957f0,
             navmesh_util_repair::mesh_bounds(Ptr<_>, Ptr, Ptr)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006957f0)
@@ -46445,6 +48342,7 @@ fn rebuild_grid() {
             0x006959b0,
             navmesh_util_repair::rebuild_grid(Ptr<_>)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006959b0)
@@ -46452,6 +48350,7 @@ fn rebuild_grid() {
         // names it here (`stand_ins` registers a dispatch member, so `DISPATCH` can't be
         // named), so the `typed_call!`s at it go by address.
         .goes_by_address(&[0x0045_2dc0])
+        .goes_by_address(&[0x0049_41c0])
         .inputs(&inputs(&[
             &P3,
             &P3,
@@ -46526,6 +48425,7 @@ fn grid_cell_insert() {
         0x0069_6500,
         navmesh_util_grid::grid_cell_insert(Ptr<_>, u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_6500)
     .inputs(&[Input::Word, Input::Of(&[0, 1]), Input::Of(&[0, 1])])
@@ -46544,6 +48444,7 @@ fn segments_intersect_2d() {
             0x0069_6540,
             navmesh_util_grid::segments_intersect_2d(Ptr, Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         // The 2D point constructor `00452dc0` is the dispatch family's `point2_new`; no `stand_ins`
@@ -46577,6 +48478,7 @@ fn grid_range_insert() {
             0x0069_65d0,
             navmesh_util_grid::grid_range_insert(Ptr<_>, u16, u16) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_65d0)
@@ -46594,6 +48496,7 @@ fn grid_range_insert() {
             vertex_from(e, w.mesh, 0, case, 2);
             vec![w.mesh, case.word(0), case.word(1)]
         })
+        .goes_by_address(&[0x0064_7ba0])
         .run()
         .assert_same();
     }
@@ -46606,6 +48509,7 @@ fn grid_range_remove() {
             0x0069_67f0,
             navmesh_util_grid::grid_range_remove(Ptr<_>, u16, u16) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The removal shifts words with `0042f5a0` (`min_word`), an extra-data family member.
         .family(&engine_typed::extra_data::EXTRA_DATA)
@@ -46641,6 +48545,7 @@ fn grid_range_remove() {
             }
             vec![w.mesh, case.word(0), case.word(1)]
         })
+        .goes_by_address(&[0x0064_7ba0])
         .run()
         .assert_same();
     }
@@ -46649,6 +48554,7 @@ fn grid_range_remove() {
 #[test]
 fn copy_20() {
     Diff::new(entry!(0x0069_6ca0, navmesh_util_grid::copy_20(Ptr, Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The 16-byte copy `004a3c90` is the dispatch family's `copy_16`; no `stand_ins` here, it
         // registers a dispatch member (`00853130`).
@@ -46778,6 +48684,7 @@ fn util_query_closest_edge() {
             0x0069_7010,
             pathing::navmesh_util_query::fn_00697010(Ptr<_>, Ptr, f32, Ptr, Ptr, bool) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // `0045bb20` (the midpoint scale) is the dispatch family's; no family names it here, so it
         // goes by address on the stand-in.
@@ -46819,6 +48726,7 @@ fn util_query_circumcenter() {
             0x0069_7290,
             pathing::navmesh_util_query::fn_00697290(Ptr<_>, Ptr, u16) -> Ptr
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_7290)
@@ -46850,6 +48758,7 @@ fn util_query_circumcenter_flat() {
             0x0069_7440,
             pathing::navmesh_util_query::fn_00697440(Ptr<_>, u16, Ptr)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_7440)
@@ -46877,8 +48786,10 @@ fn util_query_portal_triangles() {
         0x0069_7590,
         pathing::navmesh_util_query::nav_mesh_find_portal_triangles(Ptr<_>, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_7590)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         let w = world(e);
@@ -46893,6 +48804,7 @@ fn util_query_portal_triangles() {
         let result = array(e, result_data, 0, 0);
         vec![w.mesh, info, result]
     })
+    .goes_by_address(&[0x006f_2290, 0x0084_b5c0])
     .run()
     .assert_same();
 }
@@ -46905,6 +48817,7 @@ fn util_query_has_triangle() {
             0x0069_7670,
             pathing::navmesh_util_query::fn_00697670(Ptr<_>, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_7670)
@@ -46942,11 +48855,13 @@ fn util_query_edge_info() {
         0x0069_76a0,
         pathing::navmesh_util_query::fn_006976a0(Ptr<_>, u16, i32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_76a0)
     // The `0068f230` translation reaches `0068f1d0` and `0068f2c0` plainly; the typed one
     // `typed_call!`s them.
     .translation_calls_plainly(&[0x0068_f1d0, 0x0068_f2c0])
+    .goes_by_address(&[0x0097_8bc0])
     .inputs(&inputs(&[
         &[Input::Of(TRIANGLES)],
         &[Input::Of(&[0, 1, 2])],
@@ -46977,6 +48892,7 @@ fn util_query_ray_test() {
             0x0069_7730,
             pathing::navmesh_util_query::fn_00697730(Ptr<_>, u16, Ptr, Ptr, f32, f32) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_7730)
@@ -47012,6 +48928,7 @@ fn util_query_height_callback() {
             0x0069_7810,
             pathing::navmesh_util_query::fn_00697810(Ptr<_>, u16, Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_7810)
@@ -47053,6 +48970,7 @@ fn util_query_cell_height() {
             0x0069_7b70,
             pathing::navmesh_util_query::fn_00697b70(Ptr<_>, Ptr, f32, f32, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_7b70)
@@ -47092,6 +49010,7 @@ fn util_query_random_point() {
             0x0069_7c10,
             pathing::navmesh_util_query::fn_00697c10(Ptr<_>, Ptr, f32, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The push reaches `0045bb20` and `004a0c10`, the dispatch family's; no family names it
         // here, so they go by address on the stand-ins.
@@ -47101,6 +49020,7 @@ fn util_query_random_point() {
         // The translation computes the disc's `radius² - x²` in plain `f64`, so under the main
         // thread's 24-bit word it parts from the exe by more than a ulp in the extreme cases (a
         // `MAIN_WORD_DIFFERS` function): run under the other threads' word only.
+        .goes_by_address(&[0x0047_6b70])
         .control_words(&[OTHER_THREADS])
         // The translation reaches `00697670` and `00697d40` by address (`e.call`), but through them
         // `00696a50` and `006971e0` plainly, and `0068f040`'s translation reaches `0068efd0`
@@ -47159,6 +49079,7 @@ fn util_query_push_from_border() {
             0x0069_7d40,
             pathing::navmesh_util_query::fn_00697d40(Ptr<_>, Ptr, Ptr, f32) -> Ptr
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // `0045bb20` and `004a0c10` are the dispatch family's; no family names it here, so they go
         // by address on the stand-ins.
@@ -47235,6 +49156,7 @@ fn intersecting_edge2() {
                 Ptr,
             ) -> Ptr
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_8160)
@@ -47277,6 +49199,7 @@ fn intersection_result_new() {
         0x0069_8300,
         navmesh_util_edges::fn_00698300(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_8300)
     .inputs(&[Input::Word])
@@ -47301,6 +49224,7 @@ fn segment_new() {
         0x0069_8580,
         navmesh_util_edges::fn_00698580(Ptr, Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_8580)
     .inputs(&inputs(&[&P3, &P3]))
@@ -47324,6 +49248,7 @@ fn pair_array_new() {
         0x0069_85c0,
         navmesh_util_edges::fn_006985c0(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_85c0)
     .inputs(&[Input::Word])
@@ -47359,6 +49284,7 @@ fn ensure_info() {
         0x0069_86d0,
         navmesh_util_edges::fn_006986d0(Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_86d0)
     // The map lookup's found slot sits in another frame than its translation's.
@@ -47366,6 +49292,8 @@ fn ensure_info() {
     // An allocation failure leaves a null info, which the map insert reads at +0: the exe
     // would fault there too.
     .expect_stops(|case| case.word(0) & 3 == 3)
+    .goes_by_address(&[0x0045_af00])
+    .goes_by_address(&[0x005e_04c0, 0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         let w = world(e);
@@ -47377,7 +49305,8 @@ fn ensure_info() {
         // The info map: the filing fixture's `NavMeshInfoMap`, with its maps, arrays, form
         // vtable (slot +0xC8) and lookup/insert doubles.
         let map = im_filing(e);
-        e.mem.set_u32(e.mem.u32(0x011d_ea10) + 0x10, map);
+        e.mem
+            .set_u32(e.mem.u32(0x011d_ea10) + TES_NAVMESH_INFO_MAP, map);
         e.mem.set_u32(B25D_CELL, case.word(0));
         // The heap: null when the case's bit 1 says so.
         e.register(0x0040_1000, |e, a| {
@@ -47405,6 +49334,7 @@ fn ensure_info() {
         }
         vec![mesh]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -47415,6 +49345,7 @@ fn add_obstacle() {
         0x0069_8f40,
         navmesh_util_edges::nav_mesh_add_obstacle(Ptr<_>, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_8f40)
     // `006987d0`'s translation reaches the grid cell address `006967c0` as a plain Rust call while
@@ -47430,6 +49361,9 @@ fn add_obstacle() {
     // members; `stand_ins` (through `world`) doubles another dispatch member, so that family
     // can't be named here and these go by address (their own tests run them).
     .goes_by_address(&[0x0040_1050, 0x004b_4500, 0x0045_2dc0, 0x0045_bb20])
+    .goes_by_address(&[0x0097_8bc0])
+    .goes_by_address(&[0x0051_9270, 0x0099_0a60, 0x009a_4320])
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         let w = world(e);
@@ -47494,6 +49428,8 @@ fn add_obstacle() {
     })
     .family(&engine_typed::animation::ANIMATION)
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00aa_1070])
+    .goes_by_address(&[0x0064_7ba0])
     .run()
     .assert_same();
 }
@@ -47532,9 +49468,7 @@ fn obstacle_footprint_scan() {
         // `005582d0` with plain Rust calls: with the pathing family named, the same address would
         // have to be dropped from the typed side's calls at one depth and kept at another, which
         // no listing does, so the family is left off and the addresses are listed here.
-        .family(&leaf::LEAVES)
-        .ignore_calls(&[0x00ec_6054])
-        .max_calls(MAX_CALLS)
+        .leaves_only()
         .by(base)
         .plain(0x0069_87d0)
         .goes_by_address(&[
@@ -47671,12 +49605,14 @@ fn remove_undo_record() {
         0x0069_9000,
         pathing::navmesh_util_doors::remove_undo_record(Ptr<_>, u32, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_9000)
     // The reference pair the undo data's construction reaches (`0042f5a0`, `0042fb60`) runs by
     // address.
     .goes_by_address(&[0x0042_f5a0, 0x0042_fb60])
     // The translation reaches `00699690` by address (`e.call`), so its words compare.
+    .goes_by_address(&[0x0051_9270])
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, case| {
         let w = world(e);
@@ -47735,6 +49671,7 @@ fn obstacle_record_max_type() {
         0x0069_9690,
         pathing::navmesh_util_doors::obstacle_record_max_type(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_9690)
     .inputs(&[
@@ -47782,6 +49719,7 @@ fn collect_closed_door_triangles() {
             0x0069_97e0,
             pathing::navmesh_util_doors::collect_closed_door_triangles(Ptr<_>, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_97e0)
@@ -47881,6 +49819,7 @@ fn collect_closed_door_triangles() {
             e.mem.set_u32(w.mesh + 0x74, 16);
             vec![w.mesh, door, bounds]
         })
+        .goes_by_address(&[0x0064_7ba0])
         .run()
         .assert_same();
     }
@@ -47892,6 +49831,7 @@ fn closed_door_info_for_triangle() {
         0x0069_9af0,
         pathing::navmesh_util_doors::nav_mesh_get_closed_door_info_for_triangle(Ptr<_>, u16) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_9af0)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 0xffff])])
@@ -47921,6 +49861,7 @@ fn remove_closed_door_records() {
         0x0069_9a30,
         pathing::navmesh_util_doors::remove_closed_door_records(Ptr<_>, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_9a30)
     .inputs(&[Input::Of(&[0x111, 0x222, 0x333, 0x444])])
@@ -47955,6 +49896,7 @@ fn add_triangle_unique_edges() {
         0x0069_a830,
         pathing::navmesh_util_doors::add_triangle_unique_edges(Ptr<_>, u16, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_a830)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag, Input::Flag])
@@ -47995,6 +49937,7 @@ fn add_triangle_map_edges() {
         0x0069_a940,
         pathing::navmesh_util_doors::add_triangle_map_edges(Ptr<_>, u16, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_a940)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -48015,6 +49958,7 @@ fn obstacle_map_insert() {
         0x0069_a9d0,
         pathing::navmesh_util_doors::obstacle_map_insert(Ptr, u16, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_a9d0)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 0xffff]), Input::Flag])
@@ -48047,6 +49991,7 @@ fn destruct_and_delete() {
         0x0069_a7a0,
         pathing::navmesh_util_doors::destruct_and_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_a7a0)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 0x8000_0001])])
@@ -48069,6 +50014,7 @@ fn repair_neighbour_portal_record() {
             0x0069_aa20,
             pathing::navmesh_util_doors::repair_neighbour_portal_record(Ptr<_>) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_aa20)
@@ -48076,6 +50022,7 @@ fn repair_neighbour_portal_record() {
         // translation (reached by address) calls `0068f0a0` plainly; `006976a0` is called by
         // address, so its words compare.
         .translation_calls_plainly(&[0x0069_ad00, 0x0068_f0a0])
+        .goes_by_address(&[0x0046_4ff0])
         .inputs(&inputs(&[
             &P3,
             &P3,
@@ -48196,6 +50143,7 @@ fn vertex_map_new() {
         0x0069_ad40,
         navmesh_util_maps::vertex_map_new(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_ad40)
     // The base constructor's zero fill (`00403d30`) is reached through the map constructor.
@@ -48230,6 +50178,7 @@ fn vertex_map_new() {
         let this = e.mem.alloc(0x20);
         vec![this, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -48240,6 +50189,7 @@ fn obstacle_map_clear() {
         0x0069_93c0,
         navmesh_util_maps::obstacle_map_clear(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f5a0, 0x0042_fb60])
     .plain(0x0069_93c0)
@@ -48276,6 +50226,7 @@ fn obstacle_map_clear() {
 #[test]
 fn map_pair_new() {
     Diff::new(entry!(0x0069_9450, navmesh_util_maps::map_pair_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_9450)
         .inputs(&[Input::Flag])
@@ -48291,6 +50242,7 @@ fn map_pair_new() {
 #[test]
 fn map_pair_drop() {
     Diff::new(entry!(0x0069_94b0, navmesh_util_maps::map_pair_drop(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_94b0)
         .inputs(&[Input::Flag])
@@ -48309,6 +50261,7 @@ fn obstacle_map_copy() {
         0x0069_9510,
         navmesh_util_maps::obstacle_map_copy(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_9510)
     .inputs(&[Input::Of(&[0, 1, 2, 5]), Input::Word])
@@ -48365,6 +50318,7 @@ fn undo_apply_for_key() {
         0x0069_8fc0,
         navmesh_util_maps::undo_apply_for_key(Ptr<_>, Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_8fc0)
     // The reference pair the undo data's construction reaches (`0042f5a0`, `0042fb60`) runs by
@@ -48398,6 +50352,7 @@ fn undo_index_of_form() {
         0x0069_95c0,
         navmesh_util_maps::undo_index_of_form(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_95c0)
     .inputs(&[
@@ -48422,6 +50377,7 @@ fn undo_record_for_key() {
         0x0069_9630,
         navmesh_util_maps::undo_record_for_key(Ptr<_>, Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_9630)
     // The translation reaches `006995c0` with `e.call`, so its words compare.
@@ -48458,7 +50414,7 @@ fn heap(e: &mut Engine) {
 /// exe's array vtables the clear's vtable call reads (`0106b1a4`, `0106b1b8`, `0106b1cc`, not in
 /// `stand_ins`' list).
 fn array_clear_stand_ins(e: &mut Engine) {
-    e.register(0x0072_ba80, |e, a| {
+    e.register(EMPTY_ARRAY_CALLBACK, |e, a| {
         log(e, 0xba80, a[1]);
         log(e, 0xba81, a[2]);
         ret(0)
@@ -48584,6 +50540,7 @@ fn sa_vector_delete() {
         0x0069_ada0,
         simple_arrays::vector_delete(Ptr, Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_ada0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2])])
@@ -48606,13 +50563,14 @@ fn sa_remove_words() {
         0x0069_add0,
         simple_arrays::remove_words(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f5a0, 0x0042_fb60])
     .plain(0x0069_add0)
     .inputs(&[Input::Of(&[0, 1, 2, 5]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x0072_ba80, |e, a| {
+        e.register(EMPTY_ARRAY_CALLBACK, |e, a| {
             log(e, 0xba80, a[1]);
             log(e, 0xba81, a[2]);
             ret(0)
@@ -48637,6 +50595,7 @@ fn sa_remove_words() {
 #[test]
 fn sa_sort_words() {
     Diff::new(entry!(0x0069_aeb0, simple_arrays::sort_words(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_aeb0)
         .inputs(&[Input::Word])
@@ -48672,6 +50631,7 @@ fn sa_edge_handle_array_new() {
         0x0069_af30,
         simple_arrays::edge_handle_array_new(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_af30)
     .inputs(&[Input::Flag])
@@ -48689,6 +50649,7 @@ fn sa_edge_handle_array_drop() {
         0x0069_af60,
         simple_arrays::edge_handle_array_drop(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0084_54f0, 0x0069_af10])
     .plain(0x0069_af60)
@@ -48709,11 +50670,13 @@ fn sa_append_edge_handle() {
         0x0069_b030,
         simple_arrays::append_edge_handle(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The translation copies the handle with a plain Rust call to `0069a690`; the typed side
     // `typed_call!`s it (the pathing family), which the comparison logs.
     .translation_calls_plainly(&[0x0069_a690])
     .plain(0x0069_b030)
+    .goes_by_address(&[0x0084_5460])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -48734,6 +50697,7 @@ fn sa_remove_dwords() {
         0x0069_b120,
         simple_arrays::remove_dwords(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f5a0, 0x0042_fb60])
     .plain(0x0069_b120)
@@ -48758,6 +50722,7 @@ fn sa_remove_dwords() {
 #[test]
 fn sa_words_equal() {
     Diff::new(entry!(0x0069_b1b0, simple_arrays::words_equal(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_b1b0)
         .inputs(&[Input::Word, Input::Word])
@@ -48776,6 +50741,7 @@ fn sa_words_equal() {
 #[test]
 fn sa_boolean_array_drop() {
     Diff::new(entry!(0x0069_b1d0, simple_arrays::boolean_array_drop(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0084_54f0, 0x0069_af10])
         .plain(0x0069_b1d0)
@@ -48796,6 +50762,7 @@ fn sa_allocate_bools() {
         0x0069_b1f0,
         simple_arrays::allocate_bools(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b1f0)
     .inputs(&[Input::Of(&[0, 1, 4, 0x10])])
@@ -48814,6 +50781,7 @@ fn sa_reallocate_buffer() {
         0x0069_b220,
         simple_arrays::reallocate_buffer(Ptr, Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The `0042f5d0` reallocation typed_call (extra_data family) goes by address.
     .goes_by_address(&[0x0042_f5d0])
@@ -48839,6 +50807,7 @@ fn sa_find_word() {
         0x0069_b240,
         simple_arrays::find_word(Ptr, Ptr, u32, u32) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b240)
     .inputs(&[
@@ -48877,6 +50846,7 @@ fn sa_word_equals_dword() {
         0x0069_b2a0,
         simple_arrays::word_equals_dword(Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b2a0)
     .inputs(&[Input::Word, Input::Word])
@@ -48898,8 +50868,10 @@ fn sa_append_fast_edge() {
         0x0069_b310,
         simple_arrays::append_fast_edge(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b310)
+    .goes_by_address(&[0x0097_8bc0])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -48922,6 +50894,7 @@ fn sa_info_array_delete() {
         0x0069_b7b0,
         simple_arrays::info_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The translation calls the destructor `0069af10` with a plain Rust call; the typed side
     // `typed_call!`s it, which the comparison logs.
@@ -48946,6 +50919,7 @@ fn sa_edge_handle_array_delete() {
         0x0069_b7e0,
         simple_arrays::edge_handle_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The translation calls the destructor `0069af60` with a plain Rust call; the typed side
     // `typed_call!`s it, which the comparison logs.
@@ -48970,6 +50944,7 @@ fn sa_boolean_array_delete_flags() {
         0x0069_b810,
         simple_arrays::boolean_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The translation calls the destructor `0069b1d0` with a plain Rust call; the typed side
     // `typed_call!`s it, which the comparison logs.
@@ -48994,6 +50969,7 @@ fn sa_fast_edge_array_delete() {
         0x0069_b840,
         simple_arrays::fast_edge_array_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The translation calls the destructor `0069b2f0` with a plain Rust call; the typed side
     // `typed_call!`s it (the pathing family's `search::edge_array_drop`), which the comparison logs.
@@ -49015,6 +50991,7 @@ fn sa_fast_edge_array_delete() {
 #[test]
 fn vm_map_delete() {
     Diff::new(entry!(0x0069_ad70, vertex_map::map_delete(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_ad70)
         .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
@@ -49027,6 +51004,7 @@ fn vm_map_delete() {
             e.mem.set_u32(map + 8, buckets);
             vec![map, case.word(0)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -49037,6 +51015,7 @@ fn vm_obstacle_map_get_at() {
         0x0069_afb0,
         vertex_map::obstacle_map_get_at(Ptr, u16, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_afb0)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 5, 7])])
@@ -49053,6 +51032,7 @@ fn vm_obstacle_map_get_at() {
 #[test]
 fn vm_map_is_empty() {
     Diff::new(entry!(0x0069_b080, vertex_map::map_is_empty(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_b080)
         .inputs(&[Input::Of(&[0, 1, 2])])
@@ -49072,6 +51052,7 @@ fn vm_map_get_at() {
         0x0069_b0a0,
         vertex_map::map_get_at(Ptr, u16, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b0a0)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 5, 7])])
@@ -49090,6 +51071,7 @@ fn vm_vertex_map_base_new() {
         0x0069_b360,
         vertex_map::vertex_map_base_new(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0040_3d30])
     .plain(0x0069_b360)
@@ -49099,6 +51081,7 @@ fn vm_vertex_map_base_new() {
         e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(4))));
         vec![e.mem.alloc(0x10), case.word(0)]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -49109,6 +51092,7 @@ fn vm_vertex_map_set_at() {
         0x0069_b3d0,
         vertex_map::vertex_map_set_at(Ptr, u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b3d0)
     .inputs(&[
@@ -49136,6 +51120,7 @@ fn vm_vertex_map_get_at() {
         0x0069_b4d0,
         vertex_map::vertex_map_get_at(Ptr, u32, u32, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b4d0)
     .inputs(&[Input::Of(&[0x1234, 7, 99]), Input::Of(&[0x56, 8, 0])])
@@ -49158,6 +51143,7 @@ fn vm_vertex_map_next() {
         0x0069_b560,
         vertex_map::vertex_map_next(Ptr, Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b560)
     .inputs(&[Input::Of(&[0, 1, 2])])
@@ -49190,6 +51176,7 @@ fn vm_vertex_key_hash_index() {
         0x0069_b620,
         vertex_map::vertex_key_hash_index(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b620)
     .inputs(&[Input::Word, Input::Word, Input::Of(&[1, 2, 4, 8])])
@@ -49206,6 +51193,7 @@ fn vm_vertex_key_hash_index() {
 #[test]
 fn vm_vertex_key_hash() {
     Diff::new(entry!(0x0069_b640, vertex_map::vertex_key_hash(Ptr) -> u64))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_b640)
         .inputs(&[Input::Word, Input::Word])
@@ -49226,6 +51214,7 @@ fn vm_vertex_keys_equal() {
         0x0069_b680,
         vertex_map::vertex_keys_equal(Ptr, u32, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b680)
     .inputs(&[Input::Word, Input::Word, Input::Word, Input::Word])
@@ -49249,6 +51238,7 @@ fn vm_vertex_map_set_value() {
         0x0069_b6a0,
         vertex_map::vertex_map_set_value(Ptr, Ptr, u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b6a0)
     .inputs(&[Input::Word, Input::Word, Input::Word])
@@ -49269,6 +51259,7 @@ fn vm_vertex_map_set_value() {
 #[test]
 fn vm_map_destroy() {
     Diff::new(entry!(0x0069_b6d0, vertex_map::map_destroy(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_b6d0)
         .inputs(&[Input::Flag])
@@ -49280,6 +51271,7 @@ fn vm_map_destroy() {
             e.mem.set_u32(map + 8, buckets);
             vec![map]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -49287,6 +51279,7 @@ fn vm_map_destroy() {
 #[test]
 fn vm_map_base_destroy() {
     Diff::new(entry!(0x0069_b730, vertex_map::map_base_destroy(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_b730)
         .inputs(&[Input::Flag])
@@ -49298,6 +51291,7 @@ fn vm_map_base_destroy() {
             e.mem.set_u32(map + 8, buckets);
             vec![map]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -49305,6 +51299,7 @@ fn vm_map_base_destroy() {
 #[test]
 fn vm_map_item_alloc() {
     Diff::new(entry!(0x0069_b760, vertex_map::map_item_alloc(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_b760)
         .inputs(&[Input::Of(&[0, 1])])
@@ -49326,6 +51321,7 @@ fn vm_map_item_alloc() {
 #[test]
 fn vm_map_item_release() {
     Diff::new(entry!(0x0069_b780, vertex_map::map_item_release(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_b780)
         .inputs(&[Input::Word])
@@ -49346,6 +51342,7 @@ fn vm_vertex_map_base_delete() {
         0x0069_b870,
         vertex_map::vertex_map_base_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_b870)
     .inputs(&[Input::Of(&[0, 1, 2, 3, u32::MAX])])
@@ -49358,6 +51355,7 @@ fn vm_vertex_map_base_delete() {
         e.mem.set_u32(map + 8, buckets);
         vec![map, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -49365,6 +51363,7 @@ fn vm_vertex_map_base_delete() {
 #[test]
 fn vm_map_item_new() {
     Diff::new(entry!(0x0069_b8a0, vertex_map::map_item_new(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_b8a0)
         .inputs(&[Input::Of(&[0, 1])])
@@ -49388,6 +51387,7 @@ fn oc_cutter_prepare() {
         0x006b_c8e0,
         obstacle_cutter::cutter_prepare(Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_c8e0)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2, 3])])
@@ -49501,10 +51501,13 @@ fn oc_cutter_add_obstacle() {
             0x006b_d040,
             obstacle_cutter::cutter_add_obstacle(Ptr)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0040_1050, 0x004b_4500])
         .by(base)
         .plain(0x006b_d040)
+        .goes_by_address(&[0x0097_8bc0])
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&inputs(&[
             &[Input::F32, Input::F32Swept(ONE), Input::F32Swept(TEN)],
             &[Input::F32, Input::F32Swept(FOUR)],
@@ -49745,6 +51748,7 @@ fn oc_undo_scalar_delete() {
         0x006b_c300,
         obstacle_cutter::obstacle_undo_data_scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_c300)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -49765,6 +51769,7 @@ fn oc_undo_scalar_delete() {
         vec![undo, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -49777,6 +51782,7 @@ fn oc_bounds_triangle_array_dtor() {
         0x006b_f6c0,
         obstacle_cutter::bounds_triangle_info_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_f6c0)
     .inputs(&[Input::Of(&[0, 1])])
@@ -49796,6 +51802,7 @@ fn oc_portal_edge_swap_array_dtor() {
         0x006b_f710,
         obstacle_cutter::portal_edge_swap_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_f710)
     .inputs(&[Input::Of(&[0, 1])])
@@ -49812,6 +51819,7 @@ fn oc_portal_edge_swap_array_dtor() {
 #[test]
 fn oc_scrap_heap_ctor() {
     Diff::new(entry!(0x006b_bc30, obstacle_cutter::scrap_heap_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_bc30)
         .inputs(&[Input::Of(&[0, 1])])
@@ -49832,6 +51840,7 @@ fn oc_vertex_scrap_array_ctor() {
         0x006b_f7d0,
         obstacle_cutter::vertex_scrap_array_ctor(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0072_6bf0])
     .plain(0x006b_f7d0)
@@ -49860,6 +51869,7 @@ fn oc_edge_scrap_array_ctor() {
         0x006b_fa10,
         obstacle_cutter::edge_scrap_array_ctor(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0072_6bf0])
     .plain(0x006b_fa10)
@@ -49889,6 +51899,7 @@ fn oc_vertex_scrap_array_dtor() {
         0x006b_f890,
         obstacle_cutter::vertex_scrap_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_f890)
     .inputs(&[Input::Of(&[0, 1])])
@@ -49909,6 +51920,7 @@ fn oc_edge_scrap_array_dtor() {
         0x006b_fad0,
         obstacle_cutter::edge_scrap_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_fad0)
     .inputs(&[Input::Of(&[0, 1])])
@@ -49928,6 +51940,7 @@ fn oc_simple_array_ctors() {
         0x006b_f690,
         obstacle_cutter::bounds_triangle_info_array_ctor(Ptr, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_f690)
     .inputs(&[Input::Of(&[0, 0x20]), Input::Of(&[0, 2])])
@@ -49943,6 +51956,7 @@ fn oc_simple_array_ctors() {
         0x006b_f6e0,
         obstacle_cutter::portal_edge_swap_array_ctor(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_f6e0)
     .inputs(&[Input::Of(&[0, 1])])
@@ -49963,6 +51977,7 @@ fn oc_cutter_ctor() {
         0x006b_bb80,
         obstacle_cutter::cutter_ctor(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_bb80)
     .inputs(&[Input::Of(&[0, 1])])
@@ -49983,6 +51998,7 @@ fn oc_cutter_ctor() {
 #[test]
 fn oc_cutter_dtor() {
     Diff::new(entry!(0x006b_bc50, obstacle_cutter::cutter_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_bc50)
         .inputs(&[Input::Of(&[0, 1])])
@@ -49992,7 +52008,7 @@ fn oc_cutter_dtor() {
             oc_array_doubles(e);
             // The scrap-array base destructors `006bf870`/`006bfab0` are pathing members: they run
             // for real over the release `008454f0`, which stands in.
-            for address in [0x0084_54f0u32, 0x0098_2610, 0x0045_cec0] {
+            for address in [0x0084_54f0u32, 0x0098_2610, 0x00aa_5460] {
                 e.register(address, |_, _| ret(0));
             }
             e.register(0x0040_1970, |_, _| ret(0));
@@ -50015,6 +52031,7 @@ fn oc_cutter_dtor() {
 #[test]
 fn oc_undo_ctor() {
     Diff::new(entry!(0x006b_c230, obstacle_cutter::undo_data_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_c230)
         .inputs(&[Input::Of(&[0, 1])])
@@ -50027,6 +52044,7 @@ fn oc_undo_ctor() {
             }
             vec![e.mem.alloc(0x70)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -50036,6 +52054,7 @@ fn oc_undo_ctor() {
 #[test]
 fn oc_undo_dtor() {
     Diff::new(entry!(0x006b_c330, obstacle_cutter::undo_data_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_c330)
         .inputs(&[Input::Of(&[0, 1])])
@@ -50048,6 +52067,7 @@ fn oc_undo_dtor() {
             e.register(0x0084_54f0, |_, _| ret(0));
             vec![oc_undo(e)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -50059,6 +52079,7 @@ fn oc_edge_should_drop() {
         0x006b_f340,
         obstacle_cutter::edge_should_drop(Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_f340)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
@@ -50089,6 +52110,7 @@ fn oc_vertex_inside_cut() {
         0x006b_f2a0,
         obstacle_cutter::vertex_inside_cut(Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_f2a0)
     .inputs(&[Input::Of(&[0, 1])])
@@ -50108,6 +52130,7 @@ fn oc_vertex_inside_cut() {
 #[test]
 fn oc_reset_navmesh() {
     Diff::new(entry!(0x006b_ec20, obstacle_cutter::reset_navmesh(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_ec20)
         .inputs(&[Input::Of(&[0, 1])])
@@ -50129,6 +52152,7 @@ fn oc_restore_added_triangles() {
         0x006b_eb80,
         obstacle_cutter::restore_added_triangles(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .translation_calls_plainly(&[0x0069_67c0])
     .plain(0x006b_eb80)
@@ -50157,6 +52181,7 @@ fn oc_restore_added_triangles() {
         e.mem.set_u32(undo + 0x1c, case.word(0));
         vec![this]
     })
+    .goes_by_address(&[0x0064_7ba0])
     .run()
     .assert_same();
 }
@@ -50169,6 +52194,7 @@ fn oc_record_flagged_vertices() {
         0x006b_e660,
         obstacle_cutter::record_flagged_vertices(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_e660)
     .inputs(&[Input::Of(&[0, 1])])
@@ -50206,6 +52232,7 @@ fn oc_remove_recorded_entries() {
         0x006b_e6f0,
         obstacle_cutter::remove_recorded_entries(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_e6f0)
     .inputs(&[Input::Of(&[4, 5, 99])])
@@ -50229,6 +52256,7 @@ fn oc_set_triangle_levels() {
         0x006b_e770,
         obstacle_cutter::set_triangle_levels(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_e770)
     .inputs(&[Input::Of(&[0, 2]), Input::Of(&[0, 1])])
@@ -50260,6 +52288,7 @@ fn oc_link_triangles() {
         0x006b_e830,
         obstacle_cutter::link_triangles_across_edges(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_e830)
     .inputs(&[Input::Of(&[0, 1])])
@@ -50296,6 +52325,7 @@ fn oc_fold_levels() {
         0x006b_c940,
         obstacle_cutter::fold_triangle_levels(Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_c940)
     .inputs(&[Input::Of(&[0, 1])])
@@ -50326,9 +52356,11 @@ fn oc_join_flagged_vertices() {
         0x006b_de50,
         obstacle_cutter::join_flagged_vertices(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .reached()
     .plain(0x006b_de50)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -50362,8 +52394,10 @@ fn oc_remove_invalid_edges() {
         0x006b_dcb0,
         obstacle_cutter::remove_invalid_edges(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_dcb0)
+    .goes_by_address(&[0x009a_4320])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -50395,9 +52429,11 @@ fn oc_close_triangles() {
         0x006b_df50,
         obstacle_cutter::close_triangles_between_open_edges(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .reached()
     .plain(0x006b_df50)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -50438,8 +52474,10 @@ fn oc_save_new_neighbours() {
         0x006b_ca20,
         obstacle_cutter::save_new_neighbours(Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_ca20)
+    .goes_by_address(&[0x0051_9270])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -50457,10 +52495,6 @@ fn oc_save_new_neighbours() {
         let (this, undo) = oc_cutter(e, mesh);
         oc_set_indices(e, undo + 0x20, &[1]);
         // The search finds index 1 (the cut triangle) in the index array.
-        e.register(0x006a_8890, |e, a| {
-            e.mem.set_u32(a[0] + 8, a[1]);
-            ret(0)
-        });
         e.register(0x0051_9270, |_, _| ret(0));
         let saved = undo + 0x30;
         if case.word(0) == 1 {
@@ -50484,8 +52518,10 @@ fn oc_build_border_edges() {
         0x006b_cc60,
         obstacle_cutter::build_border_edges(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_cc60)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -50535,9 +52571,13 @@ fn oc_collect_outer_portals() {
         0x006b_e950,
         obstacle_cutter::collect_outer_portals(Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
     .plain(0x006b_e950)
+    .goes_by_address(&[0x0097_8bc0])
+    .goes_by_address(&[0x0072_9970])
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
@@ -50589,7 +52629,7 @@ fn oc_collect_outer_portals() {
         e.register(0x0076_b610, |e, a| ret(u32::from(e.mem.u32(a[0] + 8) == 0)));
         e.register(0x0072_9970, |_, _| ret(0));
         e.register(0x0086_9600, |_, _| ret(8));
-        e.register(0x0072_ba80, |_, _| ret(0));
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| ret(0));
         vec![this, list]
     })
     .run()
@@ -50604,14 +52644,16 @@ fn oc_edge_handle_remove() {
         0x0061_bf70,
         obstacle_cutter::edge_handle_array_remove(Ptr, u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x00ec_7230])
     .plain(0x0061_bf70)
+    .goes_by_address(&[0x0086_9600])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Flag])
     .setup(|e, case| {
         stand_ins(e);
         e.register(0x0086_9600, |_, _| ret(8));
-        e.register(0x0072_ba80, |_, _| ret(0));
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| ret(0));
         let array = e.mem.alloc(0x10);
         let array_vt = vtable(e);
         e.mem.set_u32(array, array_vt);
@@ -50639,6 +52681,7 @@ fn oc_obstacle_map_remove() {
         0x0049_c250,
         obstacle_cutter::obstacle_map_remove_at(Ptr, u16) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0049_c250)
     .inputs(&[Input::Of(&[1, 5, 9, 13, 2])])
@@ -50685,6 +52728,7 @@ fn oc_fill_cut() {
             0x006b_e120,
             obstacle_cutter::fill_cut_with_triangles(Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .goes_by_address(&[0x0045_bb20, 0x0045_2dc0])
         .by(base)
@@ -50759,6 +52803,7 @@ fn oc_fill_cut() {
             // `006ad2f0` (the side field pack) runs for real into the triangle block.
             vec![this]
         })
+        .goes_by_address(&[0x0064_4490])
         .run()
         .assert_same();
     }
@@ -50771,9 +52816,13 @@ fn oc_fill_cut() {
 fn oc_split_edges() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006b_d540, obstacle_cutter::split_edges(Ptr)))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006b_d540)
+            .goes_by_address(&[0x0097_8bc0])
+            .goes_by_address(&[0x006b_f8f0])
+            .goes_by_address(&[0x007c_b2e0])
             .inputs(&[Input::Of(&[0, 1, 2, 3])])
             .setup(|e, case| {
                 stand_ins(e);
@@ -50835,6 +52884,7 @@ fn oc_split_nav_mesh() {
             0x006b_bd30,
             obstacle_cutter::split_nav_mesh_from_obstacle(Ptr, Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006b_bd30)
@@ -50953,7 +53003,7 @@ fn oc_split_nav_mesh() {
                 0x0071_9b20,
                 0x0072_9970,
                 0x0086_9600,
-                0x0072_ba80,
+                EMPTY_ARRAY_CALLBACK,
                 0x0040_1970,
             ] {
                 e.register(address, |_, _| ret(0));
@@ -50962,10 +53012,6 @@ fn oc_split_nav_mesh() {
                 let buffer = e.mem.alloc(0x100);
                 e.mem.set_u32(a[0] + 4, buffer);
                 e.mem.set_u32(a[0] + 8, 0);
-                ret(0)
-            });
-            e.register(0x006a_8890, |e, a| {
-                e.mem.set_u32(a[0] + 8, a[1]);
                 ret(0)
             });
             // The open test `006be0c0`, the triangle tests `006bec40`/`006bede0`, the edge test
@@ -50981,6 +53027,8 @@ fn oc_split_nav_mesh() {
             vec![this, mesh, obstacle_slot, portals]
         })
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00aa_1070])
+        .goes_by_address(&[0x0064_7ba0])
         .run()
         .assert_same();
     }
@@ -50996,9 +53044,11 @@ fn oc_undo_nav_mesh() {
         0x006b_c3e0,
         obstacle_cutter::undo_nav_mesh_from_obstacle_undo_data(Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_c3e0)
     .goes_by_address(&[0x0045_cec0])
+    .goes_by_address(&[0x0051_9270])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, _case| {
         stand_ins(e);
@@ -51119,6 +53169,7 @@ fn oc_bounds_triangle_array_scalar_delete() {
         0x006b_fbe0,
         obstacle_cutter::bounds_triangle_info_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_fbe0)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -51138,6 +53189,7 @@ fn oc_portal_edge_swap_array_scalar_delete() {
         0x006b_fc10,
         obstacle_cutter::portal_edge_swap_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_fc10)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -51157,6 +53209,7 @@ fn oc_vertex_simple_array_scalar_delete() {
         0x006b_fc80,
         obstacle_cutter::vertex_simple_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_fc80)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -51176,6 +53229,7 @@ fn oc_vertex_scrap_array_scalar_delete() {
         0x006b_fcb0,
         obstacle_cutter::vertex_scrap_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_fcb0)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -51195,6 +53249,7 @@ fn oc_edge_simple_array_scalar_delete() {
         0x006b_fce0,
         obstacle_cutter::edge_simple_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_fce0)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -51214,6 +53269,7 @@ fn oc_edge_scrap_array_scalar_delete() {
         0x006b_fd10,
         obstacle_cutter::edge_scrap_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_fd10)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -51235,6 +53291,7 @@ fn oc_copy_portal_pair() {
         0x006b_fc40,
         obstacle_cutter::copy_portal_pair(Ptr, Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_fc40)
     .inputs(&[Input::Of(&[0, 1])])
@@ -51266,6 +53323,7 @@ fn b28_angle(e: &mut Engine) {
 fn b28_angle_of() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006a_0840, pov_search::angle_of(Ptr) -> f64))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006a_0840)
@@ -51291,6 +53349,7 @@ fn b28_arc_cost() {
             0x006a_0940,
             pov_search::arc_cost(Ptr, u32, u32, u32, u32, u32, u32, u32) -> f64
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_0940)
@@ -51339,6 +53398,7 @@ fn b28_arc_cost() {
 #[test]
 fn b28_array_ctor_link() {
     Diff::new(entry!(0x006a_18b0, pov_search::array_ctor_link(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_18b0)
         .inputs(&[Input::Word])
@@ -51357,6 +53417,7 @@ fn b28_array_ctor_link() {
 #[test]
 fn b28_array_ctor_node() {
     Diff::new(entry!(0x006a_1860, pov_search::array_ctor_node(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1860)
         .inputs(&[Input::Word])
@@ -51374,6 +53435,7 @@ fn b28_array_ctor_node() {
 #[test]
 fn b28_array_ctor_pov() {
     Diff::new(entry!(0x006a_14b0, pov_search::array_ctor_pov(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_14b0)
         .inputs(&[Input::Word])
@@ -51391,6 +53453,7 @@ fn b28_array_ctor_pov() {
 #[test]
 fn b28_array_ctor_pov_array() {
     Diff::new(entry!(0x006a_16d0, pov_search::array_ctor_pov_array(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_16d0)
         .inputs(&[Input::Word])
@@ -51412,6 +53475,7 @@ fn b28_array_ctor_remove_index() {
         0x006a_1a00,
         pov_search::array_ctor_remove_index(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1a00)
     .inputs(&[Input::Word])
@@ -51433,6 +53497,7 @@ fn b28_array_ctor_vert_array() {
         0x006a_19b0,
         pov_search::array_ctor_vert_array(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_19b0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2])])
@@ -51451,6 +53516,7 @@ fn b28_array_ctor_vert_array() {
 #[test]
 fn b28_astar_ctor() {
     Diff::new(entry!(0x006a_1500, pov_search::astar_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1500)
         .goes_by_address(&[0x0040_3d30])
@@ -51468,12 +53534,13 @@ fn b28_astar_ctor() {
 #[test]
 fn b28_astar_dtor() {
     Diff::new(entry!(0x006a_15b0, pov_search::astar_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_15b0)
         .inputs(&[Input::Word])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x0098_2610, |e, a| {
+            e.register(0x00aa_5460, |e, a| {
                 log(e, 0x982610, a[0]);
                 ret(0)
             });
@@ -51491,6 +53558,7 @@ fn b28_build_pov_list() {
         0x0069_e3b0,
         pov_search::build_pov_list_for_triangles(Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_e3b0)
     .translation_calls_plainly(&[0x0069_ef80, 0x006a_1aa0, 0x006a_1a50])
@@ -51501,6 +53569,9 @@ fn b28_build_pov_list() {
     // The array releases the dtors run (`008454f0`, the dispatch family's) go by address, as the
     // translations call them.
     .goes_by_address(&[0x0084_54f0, 0x0040_3d30])
+    .goes_by_address(&[0x0084_5460])
+    .goes_by_address(&[0x0049_faf0, 0x006b_f8f0])
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Flag, Input::F32])
     .setup(|e, case| {
         stand_ins(e);
@@ -51536,6 +53607,7 @@ fn b28_build_pov_list() {
         }
         vec![this, triangles, this + 0x2068]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -51546,6 +53618,7 @@ fn b28_byte_span_40() {
         0x006a_1900,
         pov_search::byte_span_40(Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1900)
     .inputs(&[Input::Word, Input::Of(&[0, 1]), Input::Of(&[0, 1, 3])])
@@ -51566,9 +53639,11 @@ fn b28_check_arc2() {
             0x006a_0c50,
             pov_search::check_arc_against_navmesh2(Ptr, Ptr, Ptr, u32, u32, u32, u32, u32, Ptr) -> bool
         ))
+.goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_0c50)
+        .goes_by_address(&[0x004e_4470, 0x004e_44b0])
         .inputs(&[
             Input::Flag,
             Input::F32,
@@ -51624,6 +53699,7 @@ fn b28_check_segment() {
             0x006a_0ef0,
             pov_search::check_segment_against_navmesh(Ptr, Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_0ef0)
@@ -51659,6 +53735,7 @@ fn b28_check_segment() {
 #[test]
 fn b28_contains_key() {
     Diff::new(entry!(0x006a_1460, pov_search::contains_key(Ptr, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1460)
         .inputs(&[Input::Word])
@@ -51687,6 +53764,7 @@ fn b28_draw_arc() {
             0x006a_1180,
             pov_search::draw_arc(Ptr, f32, Ptr, Ptr, u32, u32)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_1180)
@@ -51696,6 +53774,7 @@ fn b28_draw_arc() {
         // The native stores the rotation's products as floats where the exe keeps the x87's
         // double in the local: 1 ulp apart under the other threads' 53 bits.
         .float_ulps(1)
+        .goes_by_address(&[0x004e_4470, 0x004e_44b0])
         .inputs(&[
             Input::F32,
             Input::F32,
@@ -51783,6 +53862,7 @@ fn b28_draw_ins(e: &mut Engine) {
 #[test]
 fn b28_draw_line() {
     Diff::new(entry!(0x006a_1330, pov_search::draw_line(Ptr, Ptr, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1330)
         .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 0xff00ff])])
@@ -51803,12 +53883,14 @@ fn b28_draw_line() {
 #[test]
 fn b28_dtor_body() {
     Diff::new(entry!(0x0069_e200, pov_search::dtor_body(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_e200)
+        .goes_by_address(&[0x0049_faf0])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x0098_2610, |e, a| {
+            e.register(0x00aa_5460, |e, a| {
                 log(e, 0x982610, a[0]);
                 ret(0)
             });
@@ -51831,6 +53913,7 @@ fn b28_get_node_connections() {
             0x0069_f9d0,
             pov_search::get_node_connections(Ptr, Ptr, Ptr) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_f9d0)
@@ -51886,6 +53969,7 @@ fn b28_get_node_connections() {
 #[test]
 fn b28_is_goal_node() {
     Diff::new(entry!(0x006a_08a0, pov_search::is_goal_node(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_08a0)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 4, 5])])
@@ -51956,6 +54040,7 @@ fn b28_new_delete(e: &mut Engine) {
 fn b28_orders_by_angle() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006a_06f0, pov_search::orders_by_angle(Ptr, Ptr) -> bool))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006a_06f0)
@@ -52042,6 +54127,7 @@ fn b28_pov(e: &mut Engine, kind: u32, center: [u32; 3], radius: u32) -> u32 {
 #[test]
 fn b28_pov_ctor() {
     Diff::new(entry!(0x0069_e2c0, pov_search::pov_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_e2c0)
         .inputs(&[Input::Word])
@@ -52065,6 +54151,7 @@ fn b28_pov_sdd() {
         0x0069_efa0,
         pov_search::pov_scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_efa0)
     .inputs(&[Input::Flag, Input::Of(&[0, 1])])
@@ -52116,6 +54203,7 @@ fn b28_remove(e: &mut Engine, a: &[u32]) -> Ret {
 #[test]
 fn b28_reserve_one() {
     Diff::new(entry!(0x006a_1920, pov_search::reserve_one(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1920)
         .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 2, 4])])
@@ -52143,6 +54231,7 @@ fn b28_resolve(e: &mut Engine, a: &[u32]) -> Ret {
 fn b28_rotate() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006a_0520, pov_search::rotate(Ptr, Ptr) -> Ptr))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006a_0520)
@@ -52168,6 +54257,7 @@ fn b28_rotate() {
 fn b28_rotate_back() {
     for base in BY_THREAD {
         Diff::new(entry!(0x006a_0580, pov_search::rotate_back(Ptr, Ptr) -> Ptr))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006a_0580)
@@ -52195,6 +54285,7 @@ fn b28_run_pov_search() {
             0x0069_f010,
             pov_search::run_pov_search(Ptr, Ptr, Ptr, Ptr, u32, u32) -> bool
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x0069_f010)
@@ -52203,6 +54294,9 @@ fn b28_run_pov_search() {
         .ignore_calls(&[0x006a_1aa0, 0x006a_1a50])
         .translation_calls_plainly(&[0x0069_ef80, 0x006a_1aa0, 0x006a_1a50])
         .goes_by_address(&[0x0084_54f0, 0x0040_3d30])
+        .goes_by_address(&[0x0084_5460])
+        .goes_by_address(&[0x0049_faf0])
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&[Input::Flag, Input::F32, Input::Word])
         .float_sweep(FLOAT_SWEEP)
         .setup(|e, case| {
@@ -52282,6 +54376,7 @@ fn b28_run_pov_search() {
             vec![this, start, goal, triangles, request, solution]
         })
         .goes_by_address(&[0x00b0_0a00])
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
     }
@@ -52293,6 +54388,7 @@ fn b28_run_search() {
         0x006a_1630,
         pov_search::run_search(Ptr, u32, u32, u8) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1630)
     .inputs(&[
@@ -52351,13 +54447,15 @@ fn b28_scalar_deleting_destructor() {
         0x0069_e1d0,
         pov_search::scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_e1d0)
+    .goes_by_address(&[0x0049_faf0])
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         stand_ins(e);
         b28_new_delete(e);
-        e.register(0x0098_2610, |e, a| {
+        e.register(0x00aa_5460, |e, a| {
             log(e, 0x982610, a[0]);
             ret(0)
         });
@@ -52371,6 +54469,7 @@ fn b28_scalar_deleting_destructor() {
 fn b28_segment_angle() {
     for base in ROUNDING_BY_THREAD {
         Diff::new(entry!(0x006a_07a0, pov_search::segment_angle(Ptr, f32) -> f64))
+            .goes_by_address(LOCKFREE_HELPERS)
             .common()
             .by(base)
             .plain(0x006a_07a0)
@@ -52410,6 +54509,7 @@ fn b28_segment_cost() {
             0x006a_0ac0,
             pov_search::segment_cost(Ptr, u32, u32, u32, u32) -> f64
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_0ac0)
@@ -52445,6 +54545,7 @@ fn b28_set_node_data() {
             0x006a_08d0,
             pov_search::set_node_data(Ptr, Ptr, u32, u32, u32)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006a_08d0)
@@ -52484,9 +54585,11 @@ fn b28_set_node_data() {
 #[test]
 fn b28_set_size() {
     Diff::new(entry!(0x006a_1720, pov_search::set_size(Ptr, u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1720)
         .goes_by_address(&[0x00ec_7230])
+        .goes_by_address(&[0x0049_faf0])
         .inputs(&[
             Input::Of(&[0, 1, 2, 4, 8]),
             Input::Of(&[0, 2, 4]),
@@ -52501,6 +54604,7 @@ fn b28_set_size() {
             let a = array(e, buf, case.word(0), case.word(1));
             vec![a, case.word(0), case.word(2)]
         })
+        .goes_by_address(&[0x009f_6540])
         .run()
         .assert_same();
 }
@@ -52696,8 +54800,10 @@ fn edge_vertex_array_vtable(e: &mut Engine) -> u32 {
 #[test]
 fn ps_append_value() {
     Diff::new(entry!(0x006a_1a50, pov_search::append_value(Ptr, Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1a50)
+        .goes_by_address(&[0x0084_5460])
         .inputs(&[Input::Word, Input::Word])
         .setup(|e, case| {
             stand_ins(e);
@@ -52726,6 +54832,7 @@ fn ps_append_value() {
 #[test]
 fn ps_compare_words() {
     Diff::new(entry!(0x006a_1b80, pov_search::compare_words(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1b80)
         .inputs(&[Input::Of(&[0, 1, 2]), Input::Word])
@@ -52757,6 +54864,7 @@ fn ps_construct_40s() {
         0x006a_2630,
         pov_search::construct_40s(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_2630)
     .inputs(&[Input::Of(&[0, 1, 3])])
@@ -52771,6 +54879,7 @@ fn ps_construct_handle_arrays() {
         0x006a_26d0,
         pov_search::construct_handle_arrays(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_26d0)
     .inputs(&[Input::Of(&[0, 1, 3])])
@@ -52785,6 +54894,7 @@ fn ps_construct_pov_arrays() {
         0x006a_2000,
         pov_search::construct_pov_arrays(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_2000)
     .inputs(&[Input::Of(&[0, 1, 3])])
@@ -52799,6 +54909,7 @@ fn ps_construct_words() {
         0x006a_23a0,
         pov_search::construct_words(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_23a0)
     .inputs(&[Input::Of(&[0, 1, 3])])
@@ -52811,6 +54922,7 @@ fn ps_construct_words() {
 #[test]
 fn ps_element_ffff() {
     Diff::new(entry!(0x006a_2440, pov_search::element_ffff(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_2440)
         .inputs(&[Input::Word])
@@ -52830,6 +54942,7 @@ fn ps_element_ffff() {
 #[test]
 fn ps_find_from() {
     Diff::new(entry!(0x006a_1aa0, pov_search::find_from(Ptr, u32, u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1aa0)
         .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2, 5]), Input::Flag])
@@ -52861,8 +54974,10 @@ fn ps_handle_list_scalar_delete() {
         0x006a_1c90,
         pov_search::handle_list_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1c90)
+    .goes_by_address(&[0x0049_faf0])
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
     .setup(scalar_delete_setup)
     .run()
@@ -52872,6 +54987,7 @@ fn ps_handle_list_scalar_delete() {
 #[test]
 fn ps_init_40s() {
     Diff::new(entry!(0x006a_2130, pov_search::init_40s(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_2130)
         .inputs(&[Input::Of(&[0, 2, 3]), Input::Of(&[0, 1, 2])])
@@ -52886,6 +55002,7 @@ fn ps_init_handle_lists() {
         0x006a_2310,
         pov_search::init_handle_lists(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_2310)
     .inputs(&[Input::Of(&[0, 2, 3]), Input::Of(&[0, 1, 2])])
@@ -52900,6 +55017,7 @@ fn ps_init_pov_arrays() {
         0x006a_20a0,
         pov_search::init_pov_arrays(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_20a0)
     .inputs(&[Input::Of(&[0, 2, 3]), Input::Of(&[0, 1, 2])])
@@ -52911,6 +55029,7 @@ fn ps_init_pov_arrays() {
 #[test]
 fn ps_init_words() {
     Diff::new(entry!(0x006a_2470, pov_search::init_words(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_2470)
         .inputs(&[Input::Of(&[0, 2, 3]), Input::Of(&[0, 1, 2])])
@@ -52924,6 +55043,7 @@ fn ps_init_words() {
 #[test]
 fn ps_move_3c() {
     Diff::new(entry!(0x006a_2270, pov_search::move_3c(Ptr, u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_2270)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -52950,6 +55070,7 @@ fn ps_move_3c() {
 #[test]
 fn ps_node_array_ctor() {
     Diff::new(entry!(0x006a_2850, pov_search::node_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_2850)
         .inputs(&[Input::Word])
@@ -52964,6 +55085,7 @@ fn ps_node_array_scalar_delete() {
         0x006a_25a0,
         pov_search::node_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_25a0)
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -52978,6 +55100,7 @@ fn ps_pov_array_scalar_delete() {
         0x006a_1ba0,
         pov_search::pov_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1ba0)
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -52992,8 +55115,10 @@ fn ps_pov_list_scalar_delete() {
         0x006a_1c00,
         pov_search::pov_list_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1c00)
+    .goes_by_address(&[0x0049_faf0])
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
     .setup(scalar_delete_setup)
     .run()
@@ -53006,6 +55131,7 @@ fn ps_remove_index_scalar_delete() {
         0x006a_1cc0,
         pov_search::remove_index_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1cc0)
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -53017,6 +55143,7 @@ fn ps_remove_index_scalar_delete() {
 #[test]
 fn ps_reserve_3c() {
     Diff::new(entry!(0x006a_21c0, pov_search::reserve_3c(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_21c0)
         .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[2, 4, 8])])
@@ -53031,6 +55158,7 @@ fn ps_reserve_moved() {
         0x006a_2770,
         pov_search::reserve_moved(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_2770)
     .goes_by_address(&[0x00ec_7230])
@@ -53045,6 +55173,7 @@ fn ps_reserve_moved() {
 #[test]
 fn ps_scrap_array_ctor() {
     Diff::new(entry!(0x006a_2500, pov_search::scrap_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_2500)
         .inputs(&[Input::Word])
@@ -53072,6 +55201,7 @@ fn ps_scrap_array_ctor() {
 #[test]
 fn ps_scrap_array_dtor() {
     Diff::new(entry!(0x006a_25d0, pov_search::scrap_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_25d0)
         .inputs(&[Input::Word])
@@ -53091,6 +55221,7 @@ fn ps_scrap_array_scalar_delete() {
         0x006a_2820,
         pov_search::scrap_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_2820)
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -53105,6 +55236,7 @@ fn ps_search_link_scalar_delete() {
         0x006a_1c60,
         pov_search::search_link_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1c60)
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -53119,6 +55251,7 @@ fn ps_search_link_scalar_delete() {
 #[test]
 fn ps_search_loop() {
     Diff::new(entry!(0x006a_1cf0, pov_search::search_loop(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1cf0)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
@@ -53212,6 +55345,7 @@ fn ps_search_node_scalar_delete() {
         0x006a_1c30,
         pov_search::search_node_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1c30)
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -53226,6 +55360,7 @@ fn ps_search_scalar_delete() {
         0x006a_1bd0,
         pov_search::search_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_1bd0)
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -53238,6 +55373,7 @@ fn ps_search_scalar_delete() {
 #[test]
 fn ps_unlink() {
     Diff::new(entry!(0x006a_1fb0, pov_search::unlink(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1fb0)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -53263,6 +55399,7 @@ fn ps_unlink() {
 #[test]
 fn ps_vert_handle_array_ctor() {
     Diff::new(entry!(0x006a_2880, pov_search::vert_handle_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_2880)
         .inputs(&[Input::Word])
@@ -53277,6 +55414,7 @@ fn ps_vert_handle_scalar_delete() {
         0x006a_28d0,
         pov_search::vert_handle_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_28d0)
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
@@ -53288,6 +55426,7 @@ fn ps_vert_handle_scalar_delete() {
 #[test]
 fn ps_words_equal() {
     Diff::new(entry!(0x006a_1b20, pov_search::words_equal(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1b20)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Word])
@@ -53303,6 +55442,7 @@ fn ps_words_equal() {
 #[test]
 fn ps_words_equal_forward() {
     Diff::new(entry!(0x006a_1b00, pov_search::words_equal_forward(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_1b00)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Word])
@@ -53340,7 +55480,7 @@ fn scalar_delete_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
         log(e, 0x1030, a[0]);
         ret(0)
     });
-    e.register(0x0098_2610, |e, a| {
+    e.register(0x00aa_5460, |e, a| {
         log(e, 0x2610, a[0]);
         ret(0)
     });
@@ -53396,6 +55536,7 @@ fn pov29_add_left_vert() {
         0x006a_ea90,
         smoother_pov::add_left_vert(Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_ea90)
     .inputs(&inputs(&[
@@ -53417,6 +55558,7 @@ fn pov29_add_right_vert() {
         0x006a_eb00,
         smoother_pov::add_right_vert(Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_eb00)
     .inputs(&inputs(&[
@@ -53486,8 +55628,10 @@ fn pov29_avoid_cost() {
         0x006b_2c00,
         smoother_pov::avoid_cost(Ptr, Ptr, Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_2c00)
+    .goes_by_address(&[0x0049_41c0])
     .inputs(&inputs(&[
         &[Input::F32],
         &[Input::F32],
@@ -53523,11 +55667,13 @@ fn pov29_avoid_cost() {
 #[test]
 fn pov29_avoid_node_povs() {
     Diff::new(entry!(0x006a_f2b0, smoother_pov::avoid_node_povs(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_f2b0)
         // The array constructor reaches `006b3eb0` plainly in the translation (PLAIN's
         // `006b_3800` entry) while the typed one `typed_call!`s it.
         .translation_calls_plainly(&[0x006b_3eb0])
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -53545,6 +55691,7 @@ fn pov29_avoid_node_povs() {
 #[test]
 fn pov29_build_povs() {
     Diff::new(entry!(0x006a_dcb0, smoother_pov::build_povs(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .family(&DISTANT_TERRAIN)
         .plain(0x006a_dcb0)
@@ -53565,6 +55712,7 @@ fn pov29_build_povs() {
         // `side_povs` reaches the navmesh arrays' constructor and destructor
         // (`0042f800`/`0042f830`) with `typed_call!`s.
         .family(&engine_typed::extra_data::EXTRA_DATA)
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -53585,6 +55733,7 @@ fn pov29_check_segment() {
         0x006b_2060,
         smoother_pov::check_segment(Ptr, Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_2060)
     .ignore_calls(&[0x0068_f0a0, 0x006a_1440])
@@ -53642,8 +55791,10 @@ fn pov29_corner_pov() {
         0x006a_eba0,
         smoother_pov::corner_pov(Ptr, Ptr, u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_eba0)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&inputs(&[
         &[Input::F32],
         &[Input::F32],
@@ -53664,6 +55815,7 @@ fn pov29_corner_pov() {
 #[test]
 fn pov29_edge_vert_ctor() {
     Diff::new(entry!(0x006a_eb70, smoother_pov::edge_vert_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_eb70)
         .inputs(&[Input::Word])
@@ -53682,8 +55834,10 @@ fn pov29_edge_vert_ctor() {
 #[test]
 fn pov29_edge_verts() {
     Diff::new(entry!(0x006a_e370, smoother_pov::edge_verts(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_e370)
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -53718,6 +55872,7 @@ fn pov29_get_node_connections() {
         0x006b_0ad0,
         smoother_pov::get_node_connections(Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_0ad0)
     .ignore_calls(&[
@@ -53728,6 +55883,8 @@ fn pov29_get_node_connections() {
         0x006a_1440,
         0x0068_f230,
     ])
+    .goes_by_address(&[0x0045_7910, 0x0049_41c0])
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&inputs(&[
         &[Input::F32],
         &[Input::F32],
@@ -53825,8 +55982,10 @@ fn pov29_globals(e: &mut Engine) {
 #[test]
 fn pov29_goal_pov() {
     Diff::new(entry!(0x006a_e280, smoother_pov::goal_pov(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_e280)
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -53856,6 +56015,7 @@ fn pov29_inline_array(e: &mut Engine, at: u32, elem: u32) {
 #[test]
 fn pov29_is_goal_node() {
     Diff::new(entry!(0x006b_1dc0, smoother_pov::is_goal_node(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_1dc0)
         .inputs(&inputs(&[
@@ -53889,6 +56049,7 @@ fn pov29_is_goal_node() {
 #[test]
 fn pov29_last_node() {
     Diff::new(entry!(0x006b_05a0, smoother_pov::last_node(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_05a0)
         .inputs(&[Input::Word, Input::Of(&[0, 1, 2])])
@@ -53913,6 +56074,7 @@ fn pov29_last_node() {
 #[test]
 fn pov29_link_ctor() {
     Diff::new(entry!(0x006b_1d80, smoother_pov::link_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_1d80)
         .inputs(&[Input::Word])
@@ -53931,8 +56093,10 @@ fn pov29_link_ctor() {
 #[test]
 fn pov29_link_to_goal() {
     Diff::new(entry!(0x006b_1970, smoother_pov::link_to_goal(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_1970)
+        .goes_by_address(&[0x0049_41c0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -53962,8 +56126,11 @@ fn pov29_link_to_goal() {
 #[test]
 fn pov29_link_to_goal_under_water() {
     Diff::new(entry!(0x006b_1970, smoother_pov::link_to_goal(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_1970)
+        .goes_by_address(&[0x0045_78c0, 0x0049_41c0, 0x0097_8bc0])
+        .goes_by_address(&[0x004e_4470, 0x004e_44b0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -54038,8 +56205,10 @@ fn pov29_links_args(e: &mut Engine, case: &Case) -> (u32, u32, u32) {
 #[test]
 fn pov29_narrow_edges() {
     Diff::new(entry!(0x006b_2fc0, smoother_pov::narrow_edges(Ptr, Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_2fc0)
+        .goes_by_address(&[0x0097_8bc0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -54104,8 +56273,10 @@ fn pov29_obstacle_args(e: &mut Engine, case: &Case) -> Vec<u32> {
 #[test]
 fn pov29_obstacle_povs() {
     Diff::new(entry!(0x006a_efc0, smoother_pov::obstacle_povs(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_efc0)
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -54133,6 +56304,7 @@ fn pov29_pov(e: &mut Engine, kind: u32, center: [u32; 3], radius: u32, cost: u32
 #[test]
 fn pov29_pov_ctor() {
     Diff::new(entry!(0x006a_e120, smoother_pov::pov_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_e120)
         .inputs(&[Input::Word])
@@ -54154,6 +56326,7 @@ fn pov29_run() {
         0x006a_d770,
         smoother_pov::run(Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .family(&DISTANT_TERRAIN)
     .plain(0x006a_d770)
@@ -54172,6 +56345,7 @@ fn pov29_run() {
     // `side_povs` reaches the navmesh arrays' constructor and destructor
     // (`0042f800`/`0042f830`) with `typed_call!`s.
     .family(&engine_typed::extra_data::EXTRA_DATA)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&inputs(&[
         &[Input::F32],
         &[Input::F32],
@@ -54189,6 +56363,7 @@ fn pov29_run() {
     .setup(pov29_run_args)
     .goes_by_address(&[0x00b0_0a00])
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0084_b5c0])
     .run()
     .assert_same();
 }
@@ -54289,6 +56464,7 @@ fn pov29_search(e: &mut Engine, case: &Case, w: &World, tri: u32, edge_count: u3
 #[test]
 fn pov29_search_dtor_body() {
     Diff::new(entry!(0x006a_d690, smoother_pov::search_dtor_body(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_d690)
         .inputs(&inputs(&[
@@ -54311,6 +56487,7 @@ fn pov29_search_scalar_deleting_dtor() {
         0x006a_d660,
         smoother_pov::search_scalar_deleting_dtor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006a_d660)
     .inputs(&inputs(&[
@@ -54344,6 +56521,7 @@ fn pov29_set_node_data() {
         0x006b_1df0,
         smoother_pov::set_node_data(Ptr, Ptr, Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_1df0)
     .inputs(&inputs(&[
@@ -54374,6 +56552,7 @@ fn pov29_set_node_data() {
 #[test]
 fn pov29_set_node_point() {
     Diff::new(entry!(0x006b_0570, smoother_pov::set_node_point(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_0570)
         .inputs(&inputs(&[&P3]))
@@ -54412,6 +56591,7 @@ fn pov29_side_direction() {
         0x006b_0a60,
         smoother_pov::side_direction(Ptr, Ptr, Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_0a60)
     .inputs(&inputs(&[
@@ -54437,6 +56617,7 @@ fn pov29_side_direction() {
 #[test]
 fn pov29_side_povs() {
     Diff::new(entry!(0x006a_f500, smoother_pov::side_povs(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The navmesh arrays' constructor and destructor (`0042f800`/`0042f830`) are
         // `typed_call!`s in `side_povs`; their family is EXTRA_DATA.
@@ -54461,8 +56642,10 @@ fn pov29_side_povs() {
 #[test]
 fn pov29_start_pov() {
     Diff::new(entry!(0x006a_e190, smoother_pov::start_pov(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_e190)
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -54559,7 +56742,7 @@ fn pov29_stubs(e: &mut Engine, _found: &Cell<bool>) {
         log(e, 0xd010, a[0]);
         ret(a[0])
     });
-    e.register(0x004f_f7e0, |_, _| ret(0));
+    e.register(RESET_VTABLE, |_, _| ret(0));
     e.register(0x009a_3830, |e, a| {
         ret(u32::from(e.mem.u32(a[0]) == e.mem.u32(a[1])))
     });
@@ -54576,9 +56759,6 @@ fn pov29_stubs(e: &mut Engine, _found: &Cell<bool>) {
     e.register(0x0050_7e10, |e, a| ret_f(f64::from(e.mem.f32(a[0] + 0x8c))));
     e.register(0x0050_5c00, |e, a| {
         ret(u32::from(e.mem.u8(a[0] + 0x99) != 0))
-    });
-    e.register(0x006a_7980, |e, a| {
-        ret(u32::from(e.mem.u8(a[0] + 0xa2) != 0))
     });
     // The angle wrap (`BSWrap`: nothing when `high < low`, a remainder otherwise) and the
     // clamp. The stand-in runs on both sides, so its exact remainder need not be the exe's.
@@ -54650,6 +56830,7 @@ fn pov29_triple_check_segment() {
         0x006b_25f0,
         smoother_pov::triple_check_segment(Ptr, Ptr, Ptr, Ptr, u8, u8, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_25f0)
     .ignore_calls(&[0x0068_f0a0, 0x0068_f230, 0x006a_1440])
@@ -54689,6 +56870,7 @@ fn pov29_try_connection() {
         0x006b_0f40,
         smoother_pov::try_connection(Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_0f40)
     // The point argument of the edge-location record constructor is a frame local; its own
@@ -54697,6 +56879,8 @@ fn pov29_try_connection() {
     // Under the main thread's 24-bit control word the native ops round every step to an f32
     // (a denormal loses bits the exe's x87 keeps); ADR-0014's per-thread rule makes this the
     // other threads' word.
+    .goes_by_address(&[0x0045_7910, 0x0049_41c0])
+    .goes_by_address(&[0x007c_b2e0])
     .control_words(&[OTHER_THREADS])
     .ignore_calls(&[
         0x0068_f0a0,
@@ -54753,9 +56937,11 @@ fn pov29_vert_args(e: &mut Engine, case: &Case) -> Vec<u32> {
 #[test]
 fn pov29_walk_arc() {
     Diff::new((0x006b_1e50, smoother_pov::walk_arc_entry as AbiFn))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_1e50)
         .ignore_calls(&[0x0068_f0a0, 0x006a_1440, 0x0068_15c0])
+        .goes_by_address(&[0x004e_4470, 0x004e_44b0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -54780,6 +56966,7 @@ fn pov29_walk_arc() {
 #[test]
 fn pov29_walk_arc_fits() {
     Diff::new((0x006b_23d0, smoother_pov::walk_arc_fits_entry as AbiFn))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_23d0)
         // The edge-location record constructor's destination and point argument are frame
@@ -54796,6 +56983,7 @@ fn pov29_walk_arc_fits() {
             0x0068_15c0,
             0x0068_f230,
         ])
+        .goes_by_address(&[0x004e_4470, 0x004e_44b0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -54827,6 +57015,7 @@ fn pov29_walk_segment() {
         0x006b_05f0,
         smoother_pov::walk_segment(Ptr, u32, u16, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_05f0)
     .ignore_calls(&[0x0068_f0a0, 0x006a_1440])
@@ -54858,6 +57047,7 @@ fn pov29_walk_segment() {
 #[test]
 fn pov29_write_solution() {
     Diff::new(entry!(0x006a_fcc0, smoother_pov::write_solution(Ptr, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006a_fcc0)
         .ignore_calls(&[0x0043_8b90])
@@ -54868,6 +57058,7 @@ fn pov29_write_solution() {
         // but plainly by `006e8fe0`, and the typed side `typed_call!`s it both times: the call
         // counts differ either way, so its words are left out on both sides.
         .ignore_calls(&[0x006e_8f80])
+        .goes_by_address(&[0x004b_13c0, 0x004e_4470, 0x004e_44b0])
         .inputs(&inputs(&[
             &[Input::F32],
             &[Input::F32],
@@ -55213,6 +57404,7 @@ fn smoother_add_start_node() {
         0x006b_32f0,
         smoother_pov::add_start_node(Ptr, u32, Ptr, f32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_32f0)
     .inputs(&[
@@ -55241,6 +57433,7 @@ fn smoother_add_start_node() {
 #[test]
 fn smoother_astar_ctor() {
     Diff::new(entry!(0x006b_31c0, smoother_pov::astar_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The ctor's `memset` through the C runtime wrapper `00403d30` goes by address.
         .goes_by_address(&[0x0040_3d30])
@@ -55259,6 +57452,7 @@ fn smoother_astar_ctor() {
 #[test]
 fn smoother_astar_dtor() {
     Diff::new(entry!(0x006b_3270, smoother_pov::astar_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3270)
         .inputs(&[Input::Word])
@@ -55275,6 +57469,7 @@ fn smoother_astar_dtor() {
 #[test]
 fn smoother_astar_node_array_ctor() {
     Diff::new(entry!(0x006b_4670, smoother_pov::astar_node_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_4670)
         .inputs(&[Input::Word])
@@ -55294,6 +57489,7 @@ fn smoother_astar_node_array_dtor() {
         0x006b_42a0,
         smoother_pov::astar_node_array_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_42a0)
     .inputs(&[Input::Word])
@@ -55314,6 +57510,7 @@ fn smoother_astar_scalar_delete() {
         0x006b_3850,
         smoother_pov::astar_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3850)
     .inputs(&[Input::Of(&[0, 1, 2, 0xffff_fffe])])
@@ -55332,6 +57529,7 @@ fn smoother_build_path() {
         0x006b_3cb0,
         smoother_pov::build_path(Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3cb0)
     .inputs(&[Input::Of(&[0, 1]), Input::Word])
@@ -55362,6 +57560,7 @@ fn smoother_edge_vert_array_scalar_delete() {
         0x006b_3970,
         smoother_pov::edge_vert_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3970)
     .inputs(&[Input::Of(&[0, 1, 2, 0xffff_fffe])])
@@ -55376,6 +57575,7 @@ fn smoother_edge_vert_array_scalar_delete() {
 #[test]
 fn smoother_edge_vert_at() {
     Diff::new(entry!(0x006b_3120, smoother_pov::edge_vert_at(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3120)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 0x20, 0x7ff_ffff])])
@@ -55393,6 +57593,7 @@ fn smoother_edge_vert_init() {
         0x006b_4190,
         smoother_pov::edge_vert_init(Ptr, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_4190)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 3, 5])])
@@ -55407,6 +57608,7 @@ fn smoother_edge_vert_init() {
 #[test]
 fn smoother_edge_vert_last() {
     Diff::new(entry!(0x006b_3140, smoother_pov::edge_vert_last(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3140)
         .inputs(&[Input::Of(&[1, 2, 3, 4, 0])])
@@ -55424,6 +57626,7 @@ fn smoother_find_or_add_node() {
         0x006b_3420,
         smoother_pov::find_or_add_node(Ptr, u32, f32, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3420)
     .inputs(&[
@@ -55446,6 +57649,7 @@ fn smoother_find_or_add_node() {
 #[test]
 fn smoother_heap_new_node() {
     Diff::new(entry!(0x006b_3d90, smoother_pov::heap_new_node(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3d90)
         .inputs(&[Input::Word])
@@ -55462,6 +57666,7 @@ fn smoother_heap_new_node() {
 #[test]
 fn smoother_link_at() {
     Diff::new(entry!(0x006b_30e0, smoother_pov::link_at(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_30e0)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 0x40, 0x3ff_ffff])])
@@ -55476,6 +57681,7 @@ fn smoother_link_at() {
 #[test]
 fn smoother_link_copy() {
     Diff::new(entry!(0x006b_3910, smoother_pov::link_copy(Ptr, Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3910)
         .inputs(&[Input::Word])
@@ -55493,6 +57699,7 @@ fn smoother_link_copy() {
 #[test]
 fn smoother_link_grow() {
     Diff::new(entry!(0x006b_4590, smoother_pov::link_grow(Ptr, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_4590)
         .inputs(&[
@@ -55516,6 +57723,7 @@ fn smoother_link_grow() {
 #[test]
 fn smoother_link_index_of_new() {
     Diff::new(entry!(0x006b_3fd0, smoother_pov::link_index_of_new(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3fd0)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
@@ -55532,6 +57740,7 @@ fn smoother_link_index_of_new() {
 #[test]
 fn smoother_link_last() {
     Diff::new(entry!(0x006b_3100, smoother_pov::link_last(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3100)
         .inputs(&[Input::Of(&[1, 2, 3, 4, 0])])
@@ -55549,6 +57758,7 @@ fn smoother_link_set_size() {
         0x006b_4450,
         smoother_pov::link_set_size(Ptr, u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_4450)
     .inputs(&[
@@ -55573,6 +57783,7 @@ fn smoother_navmesh_array_scalar_delete() {
         0x006b_3a00,
         smoother_pov::navmesh_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3a00)
     .inputs(&[Input::Of(&[0, 1, 2, 0xffff_fffe])])
@@ -55591,6 +57802,7 @@ fn smoother_node_array_scalar_delete() {
         0x006b_42c0,
         smoother_pov::node_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_42c0)
     .inputs(&[Input::Of(&[0, 1, 2, 0xffff_fffe])])
@@ -55606,6 +57818,7 @@ fn smoother_node_array_scalar_delete() {
 #[test]
 fn smoother_node_ctor() {
     Diff::new(entry!(0x006b_43f0, smoother_pov::node_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_43f0)
         .inputs(&[Input::Word])
@@ -55625,6 +57838,7 @@ fn smoother_node_ctor() {
 #[test]
 fn smoother_queue_pop() {
     Diff::new(entry!(0x006b_4350, smoother_pov::queue_pop(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_4350)
         .inputs(&[Input::Of(&[0, 1, 2])])
@@ -55652,6 +57866,7 @@ fn smoother_queue_pop() {
 #[test]
 fn smoother_queue_push() {
     Diff::new(entry!(0x006b_3e10, smoother_pov::queue_push(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3e10)
         .inputs(&[Input::Of(&[
@@ -55680,6 +57895,7 @@ fn smoother_run_search() {
         0x006b_3380,
         smoother_pov::run_search(Ptr, Ptr, Ptr, u8) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_3380)
     .inputs(&[
@@ -55705,6 +57921,7 @@ fn smoother_run_search() {
 #[test]
 fn smoother_scrap_array_ctor() {
     Diff::new(entry!(0x006b_4220, smoother_pov::scrap_array_ctor(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_4220)
         .inputs(&[Input::Word])
@@ -55721,6 +57938,7 @@ fn smoother_scrap_array_ctor() {
 #[test]
 fn smoother_scrap_array_dtor() {
     Diff::new(entry!(0x006b_42f0, smoother_pov::scrap_array_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_42f0)
         .inputs(&[Input::Word])
@@ -55741,6 +57959,7 @@ fn smoother_scrap_array_scalar_delete() {
         0x006b_4640,
         smoother_pov::scrap_array_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_4640)
     .inputs(&[Input::Of(&[0, 1, 2, 0xffff_fffe])])
@@ -55755,6 +57974,7 @@ fn smoother_scrap_array_scalar_delete() {
 #[test]
 fn smoother_search_loop() {
     Diff::new(entry!(0x006b_3a30, smoother_pov::search_loop_entry(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3a30)
         .inputs(&[
@@ -55773,6 +57993,7 @@ fn smoother_search_loop() {
 #[test]
 fn smoother_triangle_first() {
     Diff::new(entry!(0x006b_3180, smoother_pov::triangle_first(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_3180)
         .inputs(&[Input::Word])
@@ -55789,6 +58010,7 @@ fn smoother_triangle_first() {
 #[test]
 fn smoother_triangle_last() {
     Diff::new(entry!(0x006b_31a0, smoother_pov::triangle_last(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_31a0)
         .inputs(&[Input::Of(&[1, 2, 3, 4, 0])])
@@ -55898,7 +58120,7 @@ fn nls_load_doubles(e: &mut Engine) {
         0x0040_1460, // free, memcpy
         0x005a_8040,
         // 0x006b6990 (the info map's attach/remove) is a batch-32a native member now.
-        0x0072_ba80, // the element destructor
+        EMPTY_ARRAY_CALLBACK, // the element destructor
         0x009f_6540,
         0x005e_f6a0, // the reallocate calls
         0x0064_4490,
@@ -55991,7 +58213,6 @@ fn nls_info_map(e: &mut Engine, id: u32, info: u32) -> u32 {
         ret(0)
     });
     e.register(0x0076_b610, |e, a| ret(u32::from(e.mem.u32(a[0] + 8) == 0)));
-    e.register(0x006b_6390, |_, _| ret(0));
     e.register_double(0x0042_fb00, |e, a| {
         e.mem.set_u32(a[0], 0);
         ret(a[0])
@@ -56008,7 +58229,7 @@ fn nls_info_map(e: &mut Engine, id: u32, info: u32) -> u32 {
     e.register(0x0042_fa40, |_, _| ret(0));
     // The map object the pathing singleton points at, with the info filed in both maps.
     let pathing = e.mem.u32(0x011d_ea10);
-    let map = e.mem.u32(pathing + 0x10);
+    let map = e.mem.u32(pathing + TES_NAVMESH_INFO_MAP);
     e.mem.set_u32(map, IM_FORM_VTABLE);
     im_place_map(e, map + 0x1c, &[(id, info)]);
     let array = e.mem.alloc(0x10);
@@ -56027,6 +58248,7 @@ fn nls_u16_set_size() {
         0x005e_ee80,
         navmesh_loadsave::unsigned_short_set_size(Ptr<_>, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The empty path's `typed_call!` at `008454f0` (dispatch family) goes by address.
     .goes_by_address(&[0x0084_54f0])
@@ -56038,7 +58260,7 @@ fn nls_u16_set_size() {
     ])
     .setup(|e, case| {
         stand_ins(e);
-        for a in [0x0072_ba80, 0x005e_f6a0, 0x005e_f650] {
+        for a in [EMPTY_ARRAY_CALLBACK, 0x005e_f6a0, 0x005e_f650] {
             e.register(a, |_, _| Ret::default());
         }
         e.map(0x2000, 0x1000);
@@ -56138,6 +58360,7 @@ fn nls_mesh_set_altered() {
         0x0069_4620,
         navmesh_loadsave::mesh_set_altered(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_4620)
     .inputs(&[
@@ -56169,6 +58392,7 @@ fn nls_nav_mesh_load() {
         0x0069_2950,
         navmesh_loadsave::nav_mesh_load(Ptr<_>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The compile index `00485d50` (forms family) and the empty cover array's clear `008454f0`
     // (dispatch family) go by address.
@@ -56181,6 +58405,15 @@ fn nls_nav_mesh_load() {
         0x0069_3d50,
         0x0069_3d70,
     ])
+    .goes_by_address(&[0x0045_af00])
+    .goes_by_address(&[
+        0x0040_1680,
+        0x0040_37b0,
+        0x0040_37d0,
+        0x006b_f8f0,
+        0x006c_6200,
+    ])
+    .goes_by_address(&[0x0047_1c20, 0x0047_2660, 0x0047_26b0, 0x0047_26f0])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3]), // the case: load, flag 0x20 on entry, wrong form type, unresolved
         Input::Of(&[0, 1]),       // byte-swap the file
@@ -56255,6 +58488,7 @@ fn nls_nav_mesh_load() {
         e.mem.set_u32(file + 0x90, 1); // a master file: the check is skipped
         vec![mesh, file]
     })
+    .goes_by_address(&[0x005a_6b10])
     .run()
     .assert_same();
 }
@@ -56267,6 +58501,7 @@ fn nls_clamp_u16() {
         0x0069_4660,
         navmesh_loadsave::clamp_u16(Ptr, u16, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_4660)
     .inputs(&[
@@ -56291,6 +58526,7 @@ fn nls_toggle_flag_10() {
         0x0069_3bb0,
         navmesh_loadsave::toggle_flag_10(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_3bb0)
     .inputs(&[Input::Of(FLAGS)])
@@ -56310,6 +58546,7 @@ fn nls_obstacle_map_set_at() {
         0x006946a0,
         navmesh_loadsave::obstacle_map_set_at(Ptr, u16, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The pointer release `0045cec0` (dispatch family) goes by address.
     .goes_by_address(&[0x0045_cec0])
@@ -56345,6 +58582,7 @@ fn nls_set_bits_13_15() {
         0x0069_3bd0,
         navmesh_loadsave::set_bits_13_15(Ptr<_>, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_3bd0)
     .inputs(&[Input::Of(FLAGS), Input::Of(&[0, 3, 7, 8, 0x20, 0xffff])])
@@ -56364,6 +58602,7 @@ fn nls_obstacle_map_get_next() {
         0x006947e0,
         navmesh_loadsave::obstacle_map_get_next(Ptr, Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006947e0)
     .inputs(&[Input::Of(&[0, 1, 2])]) // which item `*position` starts at
@@ -56387,6 +58626,7 @@ fn nls_triangle_byte_swap() {
         0x0069_3c10,
         navmesh_loadsave::triangle_byte_swap(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_3c10)
     .inputs(&[Input::Of(FLAGS)])
@@ -56408,6 +58648,7 @@ fn nls_pov_map_set_at() {
         0x00694c50,
         navmesh_loadsave::pov_map_set_at(Ptr, u16, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x00694c50)
     .inputs(&[
@@ -56434,6 +58675,7 @@ fn nls_pov_map_set_at() {
 #[test]
 fn nls_entry_size_v9() {
     Diff::new(entry!(0x0069_3cd0, navmesh_loadsave::entry_size_v9(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_3cd0)
         .inputs(&[Input::Word])
@@ -56449,6 +58691,7 @@ fn nls_entry_size_v9() {
 #[test]
 fn nls_entry_size_tail() {
     Diff::new(entry!(0x0069_3cf0, navmesh_loadsave::entry_size_tail(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_3cf0)
         .inputs(&[Input::Word])
@@ -56461,6 +58704,7 @@ fn nls_entry_size_tail() {
 #[test]
 fn nls_entry_size_v5() {
     Diff::new(entry!(0x0069_3d10, navmesh_loadsave::entry_size_v5(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_3d10)
         .inputs(&[Input::Word])
@@ -56476,6 +58720,7 @@ fn nls_entry_size_v5() {
 #[test]
 fn nls_entry_size_old() {
     Diff::new(entry!(0x0069_3db0, navmesh_loadsave::entry_size_old() -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x0069_3db0)
         .inputs(&[Input::Word])
@@ -56491,6 +58736,7 @@ fn nls_data_chunk_byte_swap() {
         0x0069_3dc0,
         navmesh_loadsave::data_chunk_byte_swap(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_3dc0)
     .inputs(&[Input::Word])
@@ -56511,10 +58757,13 @@ fn nls_flags_800_20_follow_up() {
         0x0069_3e60,
         navmesh_loadsave::flags_800_20_follow_up(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The `00699b60` member (navmesh_edges family) goes by address.
     .goes_by_address(&[0x0069_9b60])
     .plain(0x0069_3e60)
+    .goes_by_address(&[0x0045_af00])
+    .goes_by_address(&[0x006c_6200])
     .inputs(&[Input::Of(&[0, 0x20, 0x800, 0x820])]) // the mesh's form flags
     .setup(|e, case| {
         stand_ins(e);
@@ -56526,7 +58775,7 @@ fn nls_flags_800_20_follow_up() {
         let mesh = nls_mesh(e, case.word(0), 0x0005_0505, 0, info);
         // The info map's vtable and its slot +0xc8.
         let pathing = e.mem.u32(0x011d_ea10);
-        let map = e.mem.u32(pathing + 0x10);
+        let map = e.mem.u32(pathing + TES_NAVMESH_INFO_MAP);
         let vt = nls_vtable(e);
         e.mem.set_u32(map, vt);
         e.register(VT_FN + 0xc8, |_, _| Ret::default());
@@ -56544,6 +58793,7 @@ fn nls_pov_map_get_next() {
         0x00694d30,
         navmesh_loadsave::pov_map_get_next(Ptr, Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x00694d30)
     .inputs(&[Input::Of(&[0, 1, 2])]) // which item `*position` starts at
@@ -56571,6 +58821,7 @@ fn nls_info_flag_10() {
         0x0069_3ef0,
         navmesh_loadsave::info_flag_10(Ptr, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_3ef0)
     .inputs(&[Input::Of(FLAGS), Input::Of(&[0, 1])])
@@ -56592,8 +58843,10 @@ fn nls_detailed_string() {
         0x0069_3f30,
         navmesh_loadsave::get_form_detailed_string(Ptr<_>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_3f30)
+    .goes_by_address(&[0x0040_37b0, 0x0040_37d0])
     .inputs(&[Input::Of(&[0, 1])]) // a parent cell or not
     .setup(|e, case| {
         stand_ins(e);
@@ -56652,6 +58905,7 @@ fn nls_vertex_set_size() {
         0x0069_4890,
         navmesh_loadsave::vertex_array_set_size(Ptr<_>, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The clear `008454f0` (dispatch family) goes by address.
     .goes_by_address(&[0x0084_54f0, 0x00ec_7230])
@@ -56661,7 +58915,7 @@ fn nls_vertex_set_size() {
         Input::Of(&[0, 1]),
         Input::Of(&[0, 4, 8]),
     ])
-    .setup(|e, case| nls_set_size_setup(e, case, &[0x0072_ba80], false))
+    .setup(|e, case| nls_set_size_setup(e, case, &[EMPTY_ARRAY_CALLBACK], false))
     .run()
     .assert_same();
 }
@@ -56675,8 +58929,14 @@ fn nls_set_flag_20() {
         0x0069_3fe0,
         navmesh_loadsave::set_flag_20(Ptr<_>, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_3fe0)
+    .goes_by_address(&[0x0045_af00])
+    .goes_by_address(&[0x0046_4ff0, 0x006b_f8f0])
+    // The navmesh info destructor's array drops and free, the scripts, dispatch and draw families'.
+    .goes_by_address(&[0x005e_04f0, 0x0069_af10, 0x0040_1030])
+    .goes_by_address(&[0x0047_1c20, 0x007c_b2e0])
     .inputs(&[
         Input::Of(&[0, 1]),    // value
         Input::Of(&[0, 0x20]), // the current flag 0x20
@@ -56708,6 +58968,7 @@ fn nls_set_flag_20() {
         let mesh = nls_mesh(e, case.word(1), 0x0005_0505, 0, info);
         vec![mesh, case.word(0)]
     })
+    .goes_by_address(&[0x006f_2290, 0x0084_b5c0])
     .run()
     .assert_same();
 }
@@ -56720,6 +58981,7 @@ fn nls_triangle_set_size() {
         0x0069_49d0,
         navmesh_loadsave::triangle_array_set_size(Ptr<_>, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0084_54f0])
     .plain(0x0069_49d0)
@@ -56728,7 +58990,14 @@ fn nls_triangle_set_size() {
         Input::Of(&[0, 1]),
         Input::Of(&[0, 4, 8]),
     ])
-    .setup(|e, case| nls_set_size_setup(e, case, &[0x009f_6540, 0x0064_4490, 0x0072_ba80], false))
+    .setup(|e, case| {
+        nls_set_size_setup(
+            e,
+            case,
+            &[0x009f_6540, 0x0064_4490, EMPTY_ARRAY_CALLBACK],
+            false,
+        )
+    })
     .run()
     .assert_same();
 }
@@ -56741,6 +59010,7 @@ fn nls_set_listed() {
         0x0069_4090,
         navmesh_loadsave::set_listed(Ptr<_>, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // `00484730` (forms family) goes by address.
     .goes_by_address(&[0x0048_4730])
@@ -56774,6 +59044,7 @@ fn nls_edge_info_set_size() {
         0x0069_4b10,
         navmesh_loadsave::edge_info_array_set_size(Ptr<_>, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0084_54f0, 0x00ec_7230])
     .plain(0x0069_4b10)
@@ -56782,7 +59053,7 @@ fn nls_edge_info_set_size() {
         Input::Of(&[0, 1]),
         Input::Of(&[0, 4, 8]),
     ])
-    .setup(|e, case| nls_set_size_setup(e, case, &[0x0072_ba80], true))
+    .setup(|e, case| nls_set_size_setup(e, case, &[EMPTY_ARRAY_CALLBACK], true))
     .run()
     .assert_same();
 }
@@ -56795,6 +59066,7 @@ fn nls_group_record_matches() {
         0x0069_40e0,
         navmesh_loadsave::group_record_matches(Ptr<_>, Ptr, u8, u8) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // `00485be0` (forms family) goes by address.
     .goes_by_address(&[0x0048_5be0])
@@ -56842,6 +59114,7 @@ fn nls_door_portal_set_size() {
         0x0069_50f0,
         navmesh_loadsave::door_portal_array_set_size(Ptr<_>, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0084_54f0, 0x00ec_7230])
     .plain(0x0069_50f0)
@@ -56850,7 +59123,7 @@ fn nls_door_portal_set_size() {
         Input::Of(&[0, 1]),
         Input::Of(&[0, 4, 8]),
     ])
-    .setup(|e, case| nls_set_size_setup(e, case, &[0x0072_ba80], true))
+    .setup(|e, case| nls_set_size_setup(e, case, &[EMPTY_ARRAY_CALLBACK], true))
     .run()
     .assert_same();
 }
@@ -56863,6 +59136,7 @@ fn nls_group_record_for() {
         0x0069_41c0,
         navmesh_loadsave::group_record_for(Ptr<_>, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_41c0)
     .inputs(&[
@@ -56910,6 +59184,7 @@ fn nls_obstacle_set_size() {
         0x0069_5230,
         navmesh_loadsave::obstacle_array_set_size(Ptr<_>, u32, bool)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The clear `006c6200` is no member; the reallocation `0042fc00` (extra-data family) goes by
     // address.
@@ -56932,6 +59207,7 @@ fn nls_mesh_set_form_id() {
         0x0069_42c0,
         navmesh_loadsave::mesh_set_form_id(Ptr<_>, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // `00485c10` (forms family) goes by address.
     .goes_by_address(&[0x0048_5c10])
@@ -56954,6 +59230,7 @@ fn nls_int_array_new() {
         0x0069_4de0,
         navmesh_loadsave::int_array_new(Ptr<_>) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_4de0)
     .inputs(&[Input::Word])
@@ -56973,6 +59250,7 @@ fn nls_copy_into_other() {
         0x0069_42e0,
         navmesh_loadsave::copy_into_other(Ptr<_>, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The holder's release `0045cec0` and the empty arrays' clear `008454f0` (dispatch
     // family, through the now-native array copies and `SetSize` instances) go by address.
@@ -56986,7 +59264,7 @@ fn nls_copy_into_other() {
         for a in [
             0x0069_dd50, // the grid copy
             0x0063_3c90, // the NiPointer construct
-            0x0072_ba80,
+            EMPTY_ARRAY_CALLBACK,
             0x009f_6540,
             0x0064_4490,
             0x005e_f650, // the constructs
@@ -57055,6 +59333,7 @@ fn nls_int_array_dtor() {
         0x0069_4e10,
         navmesh_loadsave::int_array_dtor(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0084_54f0])
     .plain(0x0069_4e10)
@@ -57064,7 +59343,7 @@ fn nls_int_array_dtor() {
     ])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x0072_ba80, |_, _| Ret::default());
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
         e.map(0x2000, 0x1000);
         let data = if case.word(0) == 0 { 0 } else { 0x2000 };
         let size = case.word(1);
@@ -57083,12 +59362,15 @@ fn nls_set_disable_nav_mesh() {
         0x0069_4500,
         navmesh_loadsave::set_disable_nav_mesh(u32, u8) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The pointer holder's construct/destruct (`0042fb00`/`0042fa40`, extra-data family) go by
     // address.
     .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
     .plain(0x0069_4500)
     .translation_calls_plainly(&[0x0069_3d70])
+    .goes_by_address(&[0x0045_af00])
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[
         Input::Of(&[0x55, 0x56]), // the id (odd: the info is found)
         Input::Of(&[0, 1]),       // disable
@@ -57118,7 +59400,7 @@ fn nls_set_disable_nav_mesh() {
         // and answers with its word at +0x10, so the info sits at the map's +0x2c, found for an
         // odd key.
         let pathing = e.mem.u32(0x011d_ea10);
-        let map = e.mem.u32(pathing + 0x10);
+        let map = e.mem.u32(pathing + TES_NAVMESH_INFO_MAP);
         let info = e.mem.alloc(0x60);
         e.mem.set_u32(map + 0x2c, info);
         let mesh = nls_mesh(e, case.word(3), case.word(0), 0, info);
@@ -57139,6 +59421,7 @@ fn nls_int_array_delete() {
         0x006950a0,
         navmesh_loadsave::int_array_scalar_deleting_dtor(Ptr<_>, u32) -> Ptr<_>
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0084_54f0])
     .plain(0x006950a0)
@@ -57150,7 +59433,7 @@ fn nls_int_array_delete() {
     .setup(|e, case| {
         stand_ins(e);
         e.register(0x0040_1030, |_, _| Ret::default());
-        e.register(0x0072_ba80, |_, _| Ret::default());
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
         e.map(0x2000, 0x1000);
         let data = if case.word(1) == 0 { 0 } else { 0x2000 };
         let size = case.word(2);
@@ -57221,6 +59504,7 @@ fn nim_map_step() {
         0x006b_7f20,
         navmesh_info_map::map_step(Ptr, Ptr, Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_7f20)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -57324,6 +59608,8 @@ fn im_world(e: &mut Engine) -> u32 {
         ret(a[0])
     });
     e.register(0x0069_af10, |_, _| ret(0));
+    // The door array's destructor, which the info's destructor calls at 006b4813.
+    e.register(0x005e_04f0, |_, _| ret(0));
     e.register(0x007c_b2e0, |e, a| {
         if a[0] == 0 {
             return ret(0);
@@ -57355,7 +59641,6 @@ fn im_world(e: &mut Engine) -> u32 {
         ret(0)
     });
     e.register(0x0076_b610, |e, a| ret(u32::from(e.mem.u32(a[0] + 8) == 0)));
-    e.register(0x006b_6390, |_, _| ret(0));
     e.register(0x0046_4f30, |_, a| ret(a[0].wrapping_add(1)));
     e.register(0x00ec_43fb, |_, a| ret(a[0]));
     e.register(0x0048_39c0, |_, _| ret(0));
@@ -57397,6 +59682,7 @@ fn im_info_map_ctor() {
         0x006b_7d90,
         navmesh_info_map::info_map_ctor(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_7d90)
     .inputs(&[Input::Of(&[0x67, 0x2719, 0, 1])])
@@ -57408,6 +59694,7 @@ fn im_info_map_ctor() {
         e.mem.set_u32(this + 0xc, 0x55);
         vec![this, case.word(0)]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -57415,6 +59702,7 @@ fn im_info_map_ctor() {
 #[test]
 fn im_construct() {
     Diff::new(entry!(0x006b_5c30, navmesh_info_map::construct(Ptr) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_5c30)
         .setup(|e, _| {
@@ -57427,6 +59715,7 @@ fn im_construct() {
             e.mem.write(this, &[0xcd; 0x40]);
             vec![this]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -57443,6 +59732,7 @@ fn nim_map_object(e: &mut Engine, case: &Case) -> u32 {
 #[test]
 fn nim_info_map_base_new() {
     Diff::new(entry!(0x006b_7eb0, navmesh_info_map::info_map_base_new(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_7eb0)
         .inputs(&[
@@ -57456,6 +59746,7 @@ fn nim_info_map_base_new() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -57463,6 +59754,7 @@ fn nim_info_map_base_new() {
 #[test]
 fn nim_world_map_base_new() {
     Diff::new(entry!(0x006b_8060, navmesh_info_map::world_map_base_new(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_8060)
         .inputs(&[
@@ -57476,6 +59768,7 @@ fn nim_world_map_base_new() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -57483,6 +59776,7 @@ fn nim_world_map_base_new() {
 #[test]
 fn nim_cell_map_base_new() {
     Diff::new(entry!(0x006b_8160, navmesh_info_map::cell_map_base_new(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_8160)
         .inputs(&[
@@ -57496,6 +59790,7 @@ fn nim_cell_map_base_new() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -57503,6 +59798,7 @@ fn nim_cell_map_base_new() {
 #[test]
 fn im_cast_cell() {
     Diff::new(entry!(0x006b_77b0, navmesh_info_map::cast_cell(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_77b0)
         .inputs(&[Input::Of(&[0x4040, 0]), Input::Of(&[0, 1, 0x777])])
@@ -57525,6 +59821,7 @@ fn im_cast_cell() {
 
 fn nim_world_map_new() {
     Diff::new(entry!(0x006b_7dc0, navmesh_info_map::world_map_new(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_7dc0)
         .inputs(&[
@@ -57538,6 +59835,7 @@ fn nim_world_map_new() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -57545,6 +59843,7 @@ fn nim_world_map_new() {
 #[test]
 fn im_cell_key_of() {
     Diff::new(entry!(0x006b_7b30, navmesh_info_map::cell_key_of(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_7b30)
         .inputs(&[Input::Of(&[0x4040, 0]), Input::Of(&[0x0c0c, 0x30])])
@@ -57566,6 +59865,7 @@ fn im_cell_key_of() {
 
 fn nim_cell_map_new() {
     Diff::new(entry!(0x006b_7df0, navmesh_info_map::cell_map_new(Ptr, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_7df0)
         .inputs(&[
@@ -57579,6 +59879,7 @@ fn nim_cell_map_new() {
             e.mem.set_u32(this, case.word(0));
             vec![this, case.word(1)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -57589,6 +59890,7 @@ fn im_interior_array() {
         0x006b_78b0,
         navmesh_info_map::interior_array(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_78b0)
     .inputs(&[Input::Of(&[0x600, 0x500])])
@@ -57609,6 +59911,7 @@ fn nim_info_map_base_dtor() {
         0x006b_8030,
         navmesh_info_map::info_map_base_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_8030)
     .inputs(&[Input::Word])
@@ -57617,6 +59920,7 @@ fn nim_info_map_base_dtor() {
         map_stubs(e);
         vec![nim_map_object(e, case)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -57647,11 +59951,12 @@ fn nls_copy_vertices() {
         0x0069_4e30,
         navmesh_loadsave::copy_vertices(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0084_54f0])
     .plain(0x0069_4e30)
     .inputs(&[Input::Of(&[0, 2, 5])]) // the element count
-    .setup(|e, case| nls_copy_setup(e, case, &[0x0072_ba80]))
+    .setup(|e, case| nls_copy_setup(e, case, &[EMPTY_ARRAY_CALLBACK]))
     .run()
     .assert_same();
 }
@@ -57662,8 +59967,10 @@ fn im_add_to_cell_key_map() {
         0x006b_7980,
         navmesh_info_map::add_to_cell_key_map(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_7980)
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[
         Input::Of(&[0x0100_0001, 0]), // the worldspace id at info + 4
         Input::Of(&[0, 1]),           // the worldspace flag byte
@@ -57697,6 +60004,7 @@ fn im_add_to_cell_key_map() {
         e.mem.set_u32(info + 0xc, 0x42);
         vec![this, info]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -57707,6 +60015,7 @@ fn nim_world_map_base_dtor() {
         0x006b_8130,
         navmesh_info_map::world_map_base_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_8130)
     .inputs(&[Input::Word])
@@ -57715,6 +60024,7 @@ fn nim_world_map_base_dtor() {
         map_stubs(e);
         vec![nim_map_object(e, case)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -57727,11 +60037,12 @@ fn nls_copy_triangles() {
         0x0069_4ea0,
         navmesh_loadsave::copy_triangles(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0084_54f0])
     .plain(0x0069_4ea0)
     .inputs(&[Input::Of(&[0, 2, 5])]) // the element count
-    .setup(|e, case| nls_copy_setup(e, case, &[0x009f_6540, 0x0064_4490, 0x0072_ba80]))
+    .setup(|e, case| nls_copy_setup(e, case, &[0x009f_6540, 0x0064_4490, EMPTY_ARRAY_CALLBACK]))
     .run()
     .assert_same();
 }
@@ -57742,6 +60053,7 @@ fn nim_cell_map_base_dtor() {
         0x006b_8250,
         navmesh_info_map::cell_map_base_dtor(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_8250)
     .inputs(&[Input::Word])
@@ -57750,6 +60062,7 @@ fn nim_cell_map_base_dtor() {
         map_stubs(e);
         vec![nim_map_object(e, case)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -57757,8 +60070,10 @@ fn nim_cell_map_base_dtor() {
 #[test]
 fn im_check_arrays() {
     Diff::new(entry!(0x006b_7cb0, navmesh_info_map::check_arrays(Ptr) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_7cb0)
+        .goes_by_address(&[0x0062_86d0])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let this = im_world(e);
@@ -57795,6 +60110,7 @@ fn im_check_arrays() {
 
 fn nim_info_map_dtor() {
     Diff::new(entry!(0x006b_7fd0, navmesh_info_map::info_map_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_7fd0)
         .inputs(&[Input::Word])
@@ -57803,6 +60119,7 @@ fn nim_info_map_dtor() {
             map_stubs(e);
             vec![nim_map_object(e, case)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -57810,6 +60127,7 @@ fn nim_info_map_dtor() {
 #[test]
 fn im_form_step() {
     Diff::new(entry!(0x006b_68b0, navmesh_info_map::form_step(Ptr, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_68b0)
         .inputs(&[Input::Flag])
@@ -57827,8 +60145,11 @@ fn im_form_step() {
 #[test]
 fn im_clear() {
     Diff::new(entry!(0x006b_6b20, navmesh_info_map::clear(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_6b20)
+        // The info destructor's array drops and free, the scripts, dispatch and draw families'.
+        .goes_by_address(&[0x005e_04f0, 0x0069_af10, 0x0040_1030])
         .setup(|e, _| {
             let this = im_world(e);
             e.register(0x0043_8af0, |_, _| ret(0));
@@ -57837,7 +60158,9 @@ fn im_clear() {
             let cells = e.mem.alloc(0x10);
             im_place_map(e, cells, &[(1, array), (2, 0)]);
             e.mem.set_u32(cells, IM_OBJECT_VTABLE);
-            im_place_map(e, this + 0x1c, &[(1, 0x1111), (2, 0)]);
+            // A real info: the clear deletes each one (006b6b6b), and its destructor reads +0x54 (006b47c2).
+            let info = im_info(e, 1, 0);
+            im_place_map(e, this + 0x1c, &[(1, info), (2, 0)]);
             im_place_map(e, this + 0x2c, &[(9, cells)]);
             vec![this]
         })
@@ -57849,6 +60172,7 @@ fn im_clear() {
 
 fn nim_world_map_dtor() {
     Diff::new(entry!(0x006b_80d0, navmesh_info_map::world_map_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_80d0)
         .inputs(&[Input::Word])
@@ -57857,6 +60181,7 @@ fn nim_world_map_dtor() {
             map_stubs(e);
             vec![nim_map_object(e, case)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -57864,8 +60189,12 @@ fn nim_world_map_dtor() {
 #[test]
 fn im_init_item() {
     Diff::new(entry!(0x006b_63c0, navmesh_info_map::init_item(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_63c0)
+        // The info destructor's array drops and free, the scripts, dispatch and draw families'.
+        .goes_by_address(&[0x005e_04f0, 0x0069_af10, 0x0040_1030])
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&[Input::Of(&[0, 1])]) // the byte at +0x3C (InitDoorPointers runs when clear)
         .setup(|e, case| {
             let this = im_filing(e);
@@ -57873,9 +60202,9 @@ fn im_init_item() {
             e.register(0x0048_39c0, |_, a| {
                 ret(if a[0] < 0x1000 { a[0] + 0x10_0000 } else { 0 })
             });
-            e.register(0x006b_5490, |_, _| ret(0));
+            // A whole info: InitDoorPointers counts its door array at +0x44 (006b549d).
             let info = |e: &mut Engine, id: u32, parent: u32, location: f32| {
-                let info = e.mem.alloc(0x20);
+                let info = e.mem.alloc(0x5c);
                 e.mem.set_u32(info, id);
                 e.mem.set_u32(info + 4, parent);
                 e.mem.set_u32(info + 0xc, 0x42);
@@ -57895,6 +60224,7 @@ fn im_init_item() {
             e.mem.set_u8(this + 0x3c, case.word(0) as u8);
             vec![this]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -57902,6 +60232,7 @@ fn im_init_item() {
 #[test]
 fn nim_cell_map_dtor() {
     Diff::new(entry!(0x006b_81f0, navmesh_info_map::cell_map_dtor(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_81f0)
         .inputs(&[Input::Word])
@@ -57910,6 +60241,7 @@ fn nim_cell_map_dtor() {
             map_stubs(e);
             vec![nim_map_object(e, case)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -57920,6 +60252,7 @@ fn im_compare_form() {
         0x006b_6910,
         navmesh_info_map::compare_form(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_6910)
     .inputs(&[Input::Of(&[0x43, 0x42])])
@@ -57942,8 +60275,10 @@ fn im_add_nav_mesh_info() {
         0x006b_6940,
         navmesh_info_map::add_nav_mesh_info(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_6940)
+    .goes_by_address(&[0x007c_b2e0])
     .setup(|e, _| {
         let this = im_filing(e);
         let info = im_info(e, 0x77, 0);
@@ -57974,10 +60309,12 @@ fn nim_info_map_scalar_delete() {
         0x006b_7e20,
         navmesh_info_map::info_map_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_7e20)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(nim_map_delete_args)
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -57990,11 +60327,12 @@ fn nls_copy_edge_infos() {
         0x0069_4f20,
         navmesh_loadsave::copy_edge_infos(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0084_54f0, 0x00ec_7230])
     .plain(0x0069_4f20)
     .inputs(&[Input::Of(&[0, 2, 5])]) // the element count
-    .setup(|e, case| nls_copy_setup(e, case, &[0x0072_ba80]))
+    .setup(|e, case| nls_copy_setup(e, case, &[EMPTY_ARRAY_CALLBACK]))
     .run()
     .assert_same();
 }
@@ -58005,10 +60343,12 @@ fn nim_world_map_scalar_delete() {
         0x006b_7e50,
         navmesh_info_map::world_map_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_7e50)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(nim_map_delete_args)
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -58019,6 +60359,7 @@ fn im_remove_nav_mesh_info() {
         0x006b_6990,
         navmesh_info_map::remove_nav_mesh_info(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_6990)
     .inputs(&[Input::Of(&[0x77, 0x78]), Input::Of(&[0, 1])])
@@ -58046,10 +60387,12 @@ fn nim_cell_map_scalar_delete() {
         0x006b_7e80,
         navmesh_info_map::cell_map_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_7e80)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(nim_map_delete_args)
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -58062,6 +60405,7 @@ fn nls_copy_unsigned_shorts() {
         0x0069_4f80,
         navmesh_loadsave::copy_unsigned_shorts(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The empty destination's clear `008454f0` (dispatch family) goes by address: the
     // `005eee80` SetSize it comes through is a batch-31a native member now.
@@ -58072,7 +60416,7 @@ fn nls_copy_unsigned_shorts() {
         stand_ins(e);
         e.register(0x005e_f6a0, |_, _| Ret::default());
         e.register(0x005e_f650, |_, _| Ret::default());
-        e.register(0x0072_ba80, |_, _| Ret::default());
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
         e.register(0x005e_eda0, |e, a| ret(e.mem.u32(a[0] + 4) + a[1] * 2));
         let src_data = e.mem.alloc(0x100);
         for i in 0..0x40u32 {
@@ -58094,10 +60438,12 @@ fn nim_info_map_base_scalar_delete() {
         0x006b_8280,
         navmesh_info_map::info_map_base_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_8280)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(nim_map_delete_args)
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -58108,8 +60454,13 @@ fn im_delete_nav_mesh_info() {
         0x006b_6a00,
         navmesh_info_map::delete_nav_mesh_info(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_6a00)
+    // The info destructor's array drops and free, the scripts, dispatch and draw families'.
+    .goes_by_address(&[0x005e_04f0, 0x0069_af10, 0x0040_1030])
+    .goes_by_address(&[0x0046_4ff0])
+    .goes_by_address(&[0x0047_1c20])
     .inputs(&[
         Input::Of(&[0x77, 0x78]), // the id
         Input::Of(&[0, 1]),       // the file is a master
@@ -58136,7 +60487,9 @@ fn im_delete_nav_mesh_info() {
         let master = case.word(1);
         e.register_double(0x0047_1c20, move |_, _| ret(master));
         let info = im_info(e, 0x77, 0);
-        e.mem.set_u32(info + 0x54, 0x7000);
+        // The loaded mesh, whose cover location the info's destructor clears (006d310d writes +0x104).
+        let mesh = e.mem.alloc(0x108);
+        e.mem.set_u32(info + 0x54, mesh);
         im_place_map(e, this + 0x1c, &[(0x77, info)]);
         vec![this, case.word(0)]
     })
@@ -58150,10 +60503,12 @@ fn nim_world_map_base_scalar_delete() {
         0x006b_82b0,
         navmesh_info_map::world_map_base_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_82b0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(nim_map_delete_args)
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -58166,6 +60521,7 @@ fn nls_copy_obstacles() {
         0x0069_4fe0,
         navmesh_loadsave::copy_obstacles(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x0069_4fe0)
     .inputs(&[Input::Of(&[0, 2, 5])]) // the element count
@@ -58195,10 +60551,12 @@ fn nim_cell_map_base_scalar_delete() {
         0x006b_82e0,
         navmesh_info_map::cell_map_base_scalar_delete(Ptr, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_82e0)
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(nim_map_delete_args)
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -58206,6 +60564,7 @@ fn nim_cell_map_base_scalar_delete() {
 #[test]
 fn im_cell_of() {
     Diff::new(entry!(0x006b_7770, navmesh_info_map::cell_of(Ptr) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_7770)
         .inputs(&[Input::Of(&[0x100, 0])])
@@ -58233,8 +60592,10 @@ fn im_cell_of() {
 #[test]
 fn im_list_all() {
     Diff::new(entry!(0x006b_7910, navmesh_info_map::list_all(Ptr, Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_7910)
+        .goes_by_address(&[0x007c_b2e0])
         .setup(|e, _| {
             let this = im_world(e);
             e.register(0x006f_2290, |_, _| ret(0));
@@ -58244,6 +60605,7 @@ fn im_list_all() {
             im_place_array(e, out, &[]);
             vec![this, out]
         })
+        .goes_by_address(&[0x006f_2290, 0x0084_b5c0])
         .run()
         .assert_same();
 }
@@ -58253,6 +60615,7 @@ fn im_list_all() {
 #[test]
 fn nim_info_item_new() {
     Diff::new(entry!(0x006d_fcb0, navmesh_info_map::info_item_new(Ptr, u32, u32) -> Ptr))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006d_fcb0)
         .inputs(&[Input::Word, Input::Word])
@@ -58272,8 +60635,10 @@ fn im_remove_from_cell_key_map() {
         0x006b_7b70,
         navmesh_info_map::remove_from_cell_key_map(Ptr, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006b_7b70)
+    .goes_by_address(&[0x006b_f8f0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         let this = im_filing(e);
@@ -58312,11 +60677,12 @@ fn nls_copy_closed_doors() {
         0x0069_5040,
         navmesh_loadsave::copy_closed_doors(Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0084_54f0])
     .plain(0x0069_5040)
     .inputs(&[Input::Of(&[0, 2, 5])]) // the element count
-    .setup(|e, case| nls_copy_setup(e, case, &[0x0072_ba80]))
+    .setup(|e, case| nls_copy_setup(e, case, &[EMPTY_ARRAY_CALLBACK]))
     .run()
     .assert_same();
 }
@@ -58331,6 +60697,7 @@ fn nim_info_array_rebuild() {
         0x006d_fba0,
         navmesh_info_map::info_array_rebuild(Ptr, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_fba0)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2, 3])])
@@ -58391,6 +60758,7 @@ fn nim_info_array_rebuild() {
         );
         vec![this, holder]
     })
+    .goes_by_address(&[0x0084_b5c0])
     .run()
     .assert_same();
 }
@@ -58405,7 +60773,6 @@ fn im_check_map_world(e: &mut Engine) -> u32 {
         e.mem.set_u16(a[2], a[0] as u16);
         ret(0)
     });
-    e.register(0x0058_7410, |_, a| ret((a[0] << 16) | a[1]));
     e.register_double(0x0042_fb00, |e, a| {
         e.mem.set_u32(a[0], 0);
         ret(a[0])
@@ -58422,7 +60789,6 @@ fn im_check_map_world(e: &mut Engine) -> u32 {
     });
     // `00694de0` and `00694e10` (the int array's constructor and destructor) are batch-31b
     // native members now: they run for real on both sides.
-    e.register(0x006b_5a90, |e, a| ret(e.mem.u32(a[0] + 0x10)));
     e.register(0x006b_5560, |_, _| ret(0));
     // The int array's vtable (`0106b0dc`, in `stand_ins`' list): the alloc and free slots the
     // triangle array's set-up and clear read.
@@ -58437,11 +60803,16 @@ fn im_check_map_world(e: &mut Engine) -> u32 {
 #[test]
 fn im_check_map() {
     Diff::new(entry!(0x006b_6c60, navmesh_info_map::check_map(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The int array destructor's clear `008454f0` (dispatch family, through the
         // batch-31b native `00694e10`) goes by address.
         .goes_by_address(&[0x0084_54f0])
         .plain(0x006b_6c60)
+        // The info destructor's array drops and free, the scripts, dispatch and draw families'.
+        .goes_by_address(&[0x005e_04f0, 0x0069_af10, 0x0040_1030])
+        .goes_by_address(&[0x0046_4ff0, 0x006b_f8f0, 0x0084_4160])
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
             let this = im_check_map_world(e);
@@ -58499,6 +60870,7 @@ fn im_check_map() {
             }
             vec![this]
         })
+        .goes_by_address(&[0x006f_2290, 0x0084_b5c0])
         .run()
         .assert_same();
 }
@@ -58506,9 +60878,15 @@ fn im_check_map() {
 #[test]
 fn im_update() {
     Diff::new(entry!(0x006b_6580, navmesh_info_map::update(Ptr) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .plain(0x006b_6580)
+        // The info destructor's array drops and free, the scripts, dispatch and draw families'.
+        .goes_by_address(&[0x005e_04f0, 0x0069_af10, 0x0040_1030])
         .local_at(0x0085_3130, 2, 4)
+        .goes_by_address(&[0x0045_af00])
+        .goes_by_address(&[0x0046_4ff0])
+        .goes_by_address(&[0x007c_b2e0])
         .inputs(&[
             Input::Of(&[0x42, 0x43]), // the listed form's type
             Input::Of(&[0, 1]),       // 0047c850's answer on an info
@@ -58559,6 +60937,7 @@ fn im_update() {
 #[test]
 fn im_save() {
     Diff::new(entry!(0x006b_6740, navmesh_info_map::save(Ptr)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         // The load/save members' `00401460` byte copy is a crt member: its direct branch runs
         // in the crt family's own tests.
@@ -58597,6 +60976,7 @@ fn pathfind_solve_request() {
         0x006d_0900,
         pathfind_solvers_a::solve_request(Ptr<_>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // Kinds 3 to 8 run whole translated solvers as plain Rust calls; they need the pathing
     // world, so only the base solver's kind and the kinds that do nothing are run here.
@@ -58627,8 +61007,11 @@ fn pathfind_solve_base() {
         0x006d_0b10,
         pathfind_solvers_a::solve_base(Ptr<_>, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f800])
+    .goes_by_address(&[0x005a_4320])
+    .goes_by_address(&[0x005e_0510, 0x005e_0540])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         let (_, request, solution) = pb26_builder(e, &[0, 0], 0, 1);
@@ -58648,7 +61031,9 @@ fn pathfind_base_solver_destruct() {
         0x006d_0b80,
         pathfind_solvers_a::base_solver_destruct(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
+    .goes_by_address(&[0x005e_0540])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -58676,6 +61061,7 @@ fn pathfind_safe_straight_line_destruct() {
         0x006d_3b20,
         pathfind_solvers_a::safe_straight_line_destruct(Ptr<_>)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -58696,6 +61082,7 @@ fn pathfind_path_point_construct() {
         0x006d_4550,
         pathfind_solvers_a::path_point_construct(Ptr) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -58720,6 +61107,7 @@ fn pathfind_scrap_array_destruct() {
         0x006d_b350,
         pathfind_solvers_a::scrap_array_destruct(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -58744,8 +61132,10 @@ fn pathfind_solve_base_with_arguments() {
         0x006d_5340,
         pathfind_solvers_a::solve_base_with_arguments(Ptr<_>, Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f800])
+    .goes_by_address(&[0x005e_0510, 0x005e_0540])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
@@ -58769,8 +61159,10 @@ fn pathfind_solve_base_no_arguments() {
         0x006d_53b0,
         pathfind_solvers_a::solve_base_no_arguments(Ptr<_>, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f800])
+    .goes_by_address(&[0x005e_0510, 0x005e_0540])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         let (_, request, solution) = pb26_builder(e, &[0, 0], 0, 1);
@@ -58790,6 +61182,7 @@ fn pathfind_request_base_destruct() {
         0x006d_ad70,
         pathfind_solvers_a::request_base_destruct(Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Word])
     .setup(|e, case| {
@@ -58810,6 +61203,7 @@ fn pathfind_path_point_array_add() {
         0x006d_b450,
         pathfind_solvers_a::path_point_array_add(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case| {
@@ -58841,9 +61235,11 @@ fn base_solver_run_with_word() {
         0x006d_5420,
         pathfind_solvers_c::base_solver_run_with_word(Ptr, Ptr, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0042_f800])
     .plain(0x006d_5420)
+    .goes_by_address(&[0x005e_0510, 0x005e_0540])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         let (_, request, solution) = pb26_builder(e, &[0, 0], 0, 1);
@@ -58871,7 +61267,10 @@ fn fill_navmesh_list() {
         0x006d_91d0,
         pathfind_solvers_c::fill_navmesh_list(Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
+    .goes_by_address(&[0x0045_9470])
+    .goes_by_address(&[0x0046_4f60])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
@@ -58934,7 +61333,9 @@ fn append_virtual_node() {
         0x006d_1520,
         pathfind_solvers_c::append_virtual_node(Ptr, Ptr, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
+    .goes_by_address(&[0x0045_af00])
     .inputs(&[
         Input::Of(&[0, 1]),
         Input::Of(&[0]),
@@ -58962,7 +61363,7 @@ fn append_virtual_node() {
             log(e, 0xd6f0, a[1]);
             ret(1)
         });
-        e.register(0x004f_f7e0, |e, a| {
+        e.register(RESET_VTABLE, |e, a| {
             log(e, 0xf7e0, a[0]);
             ret(0)
         });
@@ -58978,8 +61379,10 @@ fn pathing_check_line_of_sight() {
         0x006d_7350,
         pathfind_solvers_c::check_line_of_sight(Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_7350)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
@@ -59041,11 +61444,13 @@ fn build_teleport_door_path() {
         0x006d_4d20,
         pathfind_solvers_c::build_teleport_door_path(Ptr, Ptr, Ptr, u32, f32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The A* base and node-pool constructors are plain Rust calls in the translation (TDS_PLAIN)
     // and `typed_call!`s here; the queue's memset (`00403d30`) is the C runtime's, no family holds it.
     .translation_calls_plainly(&[0x006f_3bd0, 0x006f_3c80, 0x006f_4320])
     .goes_by_address(&[0x0040_3d30])
+    .goes_by_address(&[0x005e_04c0, 0x005e_04f0])
     .inputs(&[
         Input::Of(&[0]),
         Input::Of(&[0]),
@@ -59088,6 +61493,7 @@ fn build_teleport_door_path() {
             case.word(3),
         ]
     })
+    .goes_by_address(&[0x009f_6540])
     .run()
     .assert_same();
 }
@@ -59098,8 +61504,10 @@ fn nav_mesh_z_for_location() {
         0x006d_9830,
         pathfind_solvers_c::nav_mesh_z_for_location(Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_9830)
+    .goes_by_address(&[0x0046_4ff0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case| {
         let w = world(e);
@@ -59154,9 +61562,12 @@ fn random_point_near_origin() {
             0x006d_33c0,
             pathfind_solvers_c::random_point_near_origin(Ptr, Ptr)
         ))
+        .goes_by_address(LOCKFREE_HELPERS)
         .common()
         .by(base)
         .plain(0x006d_33c0)
+        .goes_by_address(&[0x0055_47c0])
+        .goes_by_address(&[0x0047_6b70, 0x004a_4240])
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             stand_ins(e);
@@ -59207,6 +61618,7 @@ fn float_array_insert() {
         0x006d_b540,
         pathfind_solvers_c::float_array_insert(Ptr, u32, Ptr)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .goes_by_address(&[0x0072_6bf0])
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 3]), Input::Word])
@@ -59254,12 +61666,14 @@ fn solver_compute_teleport_door_path_length() {
         0x006d_4eb0,
         pathfind_solvers_b::compute_teleport_door_path_length(Ptr, Ptr, f32, u32, u32) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The A* base and node-pool constructors are plain Rust calls in the translation (TDS_PLAIN)
     // and `typed_call!`s here; the queue's memset (`00403d30`) is the C runtime's, no family holds it.
     .translation_calls_plainly(&[0x006f_3bd0, 0x006f_3c80, 0x006f_4320])
     .goes_by_address(&[0x0040_3d30])
     .plain(0x006d_4eb0)
+    .goes_by_address(&[0x005e_04c0, 0x005e_04f0])
     .inputs(&[
         Input::Flag,
         Input::Flag,
@@ -59298,6 +61712,7 @@ fn solver_compute_teleport_door_path_length() {
         });
         vec![from, to, bits(case, 2), case.word(3), case.word(4)]
     })
+    .goes_by_address(&[0x009f_6540])
     .run()
     .assert_same();
 }
@@ -59308,12 +61723,14 @@ fn solver_compute_low_path_distance() {
         0x006d_6200,
         pathfind_solvers_b::compute_low_path_distance(Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     // The A* base and node-pool constructors are plain Rust calls in the translation (TDS_PLAIN)
     // and `typed_call!`s here; the queue's memset (`00403d30`) is the C runtime's, no family holds it.
     .translation_calls_plainly(&[0x006f_3bd0, 0x006f_3c80, 0x006f_4320])
     .goes_by_address(&[0x0040_3d30])
     .plain(0x006d_6200)
+    .goes_by_address(&[0x005e_04c0, 0x005e_04f0])
     .inputs(&[
         Input::Word,
         Input::Word,
@@ -59342,6 +61759,7 @@ fn solver_get_navmesh_normal_for_location() {
         0x006d_9100,
         pathfind_solvers_b::get_navmesh_normal_for_location(Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_9100)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -59360,6 +61778,7 @@ fn solver_query_cell_form() {
         0x006d_9350,
         pathfind_solvers_b::query_cell_form(Ptr, u32, f32, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .cell_refs()
     // The door query reads the cell's list in place where its translation asks `009604f0`.
@@ -59412,6 +61831,7 @@ fn solver_query_cell_form() {
         });
         vec![form, case.word(1), bits(case, 2), results]
     })
+    .goes_by_address(&[0x0084_b5c0])
     .run()
     .assert_same();
 }
@@ -59422,8 +61842,10 @@ fn solver_get_nav_mesh_z_for_location() {
         0x006d_97b0,
         pathfind_solvers_b::get_nav_mesh_z_for_location(Ptr, Ptr, Ptr, Ptr) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_97b0)
+    .goes_by_address(&[0x0045_af00])
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _| {
         let w = world(e);
@@ -59439,7 +61861,7 @@ fn solver_get_nav_mesh_z_for_location() {
             e.mem.write(a[1], &bytes);
             ret(a[1])
         });
-        e.register(0x004f_f7e0, |_, _| ret(0));
+        e.register(RESET_VTABLE, |_, _| ret(0));
         vec![w.location + 4, cell, world_space, out]
     })
     .run()
@@ -59452,6 +61874,7 @@ fn solver_scrap_array_ctor() {
         0x006d_b290,
         pathfind_solvers_b::scrap_array_ctor(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b290)
     .inputs(&[
@@ -59490,6 +61913,7 @@ fn solver_candidate_array_add() {
         0x006d_b400,
         pathfind_solvers_b::candidate_array_add(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b400)
     .inputs(&[Input::Word, Input::Word])
@@ -59516,6 +61940,7 @@ fn solver_float_scrap_array_ctor() {
         0x006d_b7a0,
         pathfind_solvers_b::float_scrap_array_ctor(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b7a0)
     .inputs(&[Input::Word, Input::Word, Input::Word, Input::Of(&[0, 1, 2])])
@@ -59552,6 +61977,7 @@ fn solver_crossed_triangle_scrap_array_ctor() {
         0x006d_b890,
         pathfind_solvers_b::crossed_triangle_scrap_array_ctor(Ptr, u32, u32, u32) -> Ptr
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_b890)
     // Capacity and size are small like the other scrap-array constructor tests: an arbitrary word
@@ -59589,6 +62015,7 @@ fn solver_cover_location_array_add() {
         0x006d_bd90,
         pathfind_solvers_b::cover_location_array_add(Ptr, Ptr) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .common()
     .plain(0x006d_bd90)
     .inputs(&[Input::Word, Input::Word])
@@ -59608,3 +62035,2468 @@ fn solver_cover_location_array_add() {
     .run()
     .assert_same();
 }
+
+// ---------------------------------------------------------------------------
+// navmeshrender: NavMeshRender's debug drawing (the navmesh view)
+// ---------------------------------------------------------------------------
+
+use engine_typed::pathing::navmeshrender::NavMeshRender;
+
+/// The navmeshrender functions the translation reaches as plain Rust functions: the typed side
+/// calls them with `typed_call!`, which the comparison leaves out.
+const NAVMESH_RENDER_PLAIN: &[u32] = &[
+    // The x87 helper the translations reach plainly.
+    0x0040_19d0,
+];
+
+/// The plain-call list without the function under test: its own call by address is the
+/// harness's, and both sides have it.
+fn navmesh_render_plain(tested: u32) -> Vec<u32> {
+    NAVMESH_RENDER_PLAIN
+        .iter()
+        .copied()
+        .filter(|c| *c != tested)
+        .collect()
+}
+
+#[test]
+fn navmeshrender_cover_height() {
+    Diff::new(entry!(0x006a_5af0, navmeshrender::cover_height(u32) -> f32))
+        .common()
+        .inputs(&[Input::Word])
+        .setup(|e, case| {
+            e.map(0x0106_b000, 0x1000);
+            e.mem.set_f32(0x0106_b4b8, 16.0);
+            vec![case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmeshrender_triangle_vertices() {
+    Diff::new(entry!(
+        0x006a_5b30,
+        navmeshrender::triangle_vertices(Ptr, Ptr, Ptr, Ptr)
+    ))
+    .common()
+    .inputs(&[Input::Word])
+    .setup(|e, case| {
+        let triangle = e.mem.alloc(16);
+        for i in 0..8u32 {
+            e.mem.set_u16(triangle + 2 * i, (case.word(0) ^ i) as u16);
+        }
+        let first = e.mem.alloc(2);
+        let second = e.mem.alloc(2);
+        let third = e.mem.alloc(2);
+        vec![triangle, first, second, third]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_triangle_links() {
+    Diff::new(entry!(
+        0x006a_5b70,
+        navmeshrender::triangle_links(Ptr, Ptr, Ptr, Ptr)
+    ))
+    .common()
+    .inputs(&[Input::Word])
+    .setup(|e, case| {
+        let triangle = e.mem.alloc(16);
+        for i in 0..8u32 {
+            e.mem.set_u16(triangle + 2 * i, (case.word(0) ^ i) as u16);
+        }
+        let first = e.mem.alloc(2);
+        let second = e.mem.alloc(2);
+        let third = e.mem.alloc(2);
+        vec![triangle, first, second, third]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_triangle_style() {
+    Diff::new(entry!(
+        0x006a_5da0,
+        navmeshrender::triangle_style(Ptr<NavMeshRender>, Ptr) -> u32
+    ))
+    .common()
+    .translation_calls_plainly(&navmesh_render_plain(0x006a_5da0))
+    .inputs(&[
+        Input::Of(&[0]),
+        Input::Of(&[
+            0,
+            0x10,
+            0x40,
+            0x100,
+            0x200,
+            0x400,
+            0x1000,
+            0x2000,
+            0x8000_0000,
+        ]),
+        Input::Of(&[
+            0,
+            0x10,
+            0x40,
+            0x100,
+            0x200,
+            0x400,
+            0x1000,
+            0x2000,
+            0x8000_0000,
+        ]),
+    ])
+    .setup(|e, case| {
+        let triangle = e.mem.alloc(16);
+        e.mem.set_u32(triangle + 0xc, case.word(1) | case.word(2));
+        vec![0, triangle]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_byte_array_at() {
+    Diff::new(entry!(0x006a_62f0, navmeshrender::byte_array_at(Ptr, u32) -> u32))
+        .common()
+        .inputs(&[Input::Word, Input::Word])
+        .setup(|e, case| {
+            let array = e.mem.alloc(0x10);
+            e.mem.set_u32(array + 4, case.word(0));
+            vec![array, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmeshrender_nav_mesh_map_base_constructor() {
+    Diff::new(entry!(
+        0x006a_6370,
+        navmeshrender::nav_mesh_map_base_new(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .goes_by_address(&[0x0040_3d30])
+    .inputs(&[Input::Of(&[0, 1, 2, 0x25, 0x4000_0000])])
+    .setup(|e, case| {
+        e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(4))));
+        e.register(0x0040_3d30, |e, a| {
+            let bytes = vec![a[1] as u8; a[2] as usize];
+            e.mem.write(a[0], &bytes);
+            Ret::default()
+        });
+        let this = e.mem.alloc(0x10);
+        vec![this, case.word(0)]
+    })
+    .goes_by_address(&[0x00aa_1070])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_cell_map_base_constructor() {
+    Diff::new(entry!(
+        0x006a_64e0,
+        navmeshrender::cell_map_base_new(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .goes_by_address(&[0x0040_3d30])
+    .inputs(&[Input::Of(&[0, 1, 2, 0x25, 0x4000_0000])])
+    .setup(|e, case| {
+        e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(4))));
+        e.register(0x0040_3d30, |e, a| {
+            let bytes = vec![a[1] as u8; a[2] as usize];
+            e.mem.write(a[0], &bytes);
+            Ret::default()
+        });
+        let this = e.mem.alloc(0x10);
+        vec![this, case.word(0)]
+    })
+    .goes_by_address(&[0x00aa_1070])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_nav_mesh_map_constructor() {
+    Diff::new(entry!(
+        0x006a_6290,
+        navmeshrender::nav_mesh_map_new(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .goes_by_address(&[0x0040_3d30])
+    .inputs(&[Input::Of(&[1, 2, 0x25])])
+    .setup(|e, case| {
+        e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(4))));
+        e.register(0x0040_3d30, |_, _| Ret::default());
+        let this = e.mem.alloc(0x10);
+        vec![this, case.word(0)]
+    })
+    .goes_by_address(&[0x00aa_1070])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_cell_map_constructor() {
+    Diff::new(entry!(
+        0x006a_62c0,
+        navmeshrender::cell_map_new(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .goes_by_address(&[0x0040_3d30])
+    .inputs(&[Input::Of(&[1, 2, 0x25])])
+    .setup(|e, case| {
+        e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(4))));
+        e.register(0x0040_3d30, |_, _| Ret::default());
+        let this = e.mem.alloc(0x10);
+        vec![this, case.word(0)]
+    })
+    .goes_by_address(&[0x00aa_1070])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_nav_mesh_map_destructor() {
+    Diff::new(entry!(0x006a_6450, navmeshrender::nav_mesh_map_dtor(Ptr)))
+        .common()
+        .inputs(&[Input::Word])
+        .setup(|e, case| {
+            e.register(0x0043_8af0, |_, _| Ret::default());
+            e.register(0x00aa_10f0, |_, _| Ret::default());
+            let map = e.mem.alloc(0x10);
+            e.mem.set_u32(map + 8, case.word(0));
+            vec![map]
+        })
+        .goes_by_address(&[0x00aa_10f0])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmeshrender_cell_map_destructor() {
+    Diff::new(entry!(0x006a_6550, navmeshrender::cell_map_dtor(Ptr)))
+        .common()
+        .inputs(&[Input::Word])
+        .setup(|e, case| {
+            e.register(0x0043_8af0, |_, _| Ret::default());
+            e.register(0x00aa_10f0, |_, _| Ret::default());
+            let map = e.mem.alloc(0x10);
+            e.mem.set_u32(map + 8, case.word(0));
+            vec![map]
+        })
+        .goes_by_address(&[0x00aa_10f0])
+        .run()
+        .assert_same();
+}
+
+/// The map a deleting destructor test runs on, with its base destructor's callees stood in.
+fn map_for_deleting_destructor(e: &mut Engine, case: &Case) -> Vec<u32> {
+    e.register(0x0043_8af0, |_, _| Ret::default());
+    e.register(0x00aa_10f0, |_, _| Ret::default());
+    e.register(0x0040_1030, |_, a| ret(a[0]));
+    let map = e.mem.alloc(0x10);
+    e.mem.set_u32(map + 8, case.word(0));
+    vec![map, case.word(1)]
+}
+
+#[test]
+fn navmeshrender_nav_mesh_map_scalar_deleting_destructor() {
+    Diff::new(entry!(
+        0x006a_6310,
+        navmeshrender::nav_mesh_map_scalar_deleting_dtor(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .translation_calls_plainly(&navmesh_render_plain(0x006a_6310))
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2])])
+    .setup(map_for_deleting_destructor)
+    .goes_by_address(&[0x00aa_10f0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_cell_map_scalar_deleting_destructor() {
+    Diff::new(entry!(
+        0x006a_6340,
+        navmeshrender::cell_map_scalar_deleting_dtor(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .translation_calls_plainly(&navmesh_render_plain(0x006a_6340))
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2])])
+    .setup(map_for_deleting_destructor)
+    .goes_by_address(&[0x00aa_10f0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_nav_mesh_map_base_scalar_deleting_destructor() {
+    Diff::new(entry!(
+        0x006a_67f0,
+        navmeshrender::nav_mesh_map_base_scalar_deleting_dtor(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2])])
+    .setup(map_for_deleting_destructor)
+    .goes_by_address(&[0x00aa_10f0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_cell_map_base_scalar_deleting_destructor() {
+    Diff::new(entry!(
+        0x006a_6820,
+        navmeshrender::cell_map_base_scalar_deleting_dtor(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2])])
+    .setup(map_for_deleting_destructor)
+    .goes_by_address(&[0x00aa_10f0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_point_array_constructor() {
+    Diff::new(entry!(
+        0x006a_65e0,
+        navmeshrender::point_array_new(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .goes_by_address(&[0x0049_f990])
+    .inputs(&[Input::Of(&[0, 1, 3, 0x25])])
+    .setup(|e, case| {
+        e.register(0x0049_f990, |e, a| {
+            e.mem.set_u32(a[0] + 4, 0x4000);
+            e.mem.set_u32(a[0] + 8, a[2]);
+            e.mem.set_u32(a[0] + 0xc, a[1]);
+            ret(a[0])
+        });
+        let this = e.mem.alloc(0x10);
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The vtable of a `BSSimpleArray` built in a test, its allocate slot a stand-in.
+fn array_vtable(e: &mut Engine) -> u32 {
+    let vt = vtable(e);
+    e.register(VT_FN + 4, |e, a| {
+        ret(e.mem.alloc(a.last().copied().unwrap_or(1).max(1) * 16))
+    });
+    vt
+}
+
+#[test]
+fn navmeshrender_colour_array_base_constructor() {
+    Diff::new(entry!(
+        0x006a_69b0,
+        navmeshrender::colour_array_base_new(Ptr, u32, u32)
+    ))
+    .common()
+    .goes_by_address(&[0x0041_4430])
+    .inputs(&[Input::Of(&[0, 1, 2, 4]), Input::Of(&[0, 1, 2, 4])])
+    .setup(|e, case| {
+        let vt = array_vtable(e);
+        e.map(0x0106_b000, 0x1000);
+        e.register(0x0041_4430, |_, a| ret(a[0]));
+        let this = e.mem.alloc(0x10);
+        e.mem.set_u32(this, vt);
+        vec![this, case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_colour_array_constructor() {
+    Diff::new(entry!(
+        0x006a_6610,
+        navmeshrender::colour_array_new(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .goes_by_address(&[0x0041_4430])
+    .translation_calls_plainly(&navmesh_render_plain(0x006a_6610))
+    .inputs(&[Input::Of(&[0, 1, 2, 4])])
+    .setup(|e, case| {
+        let vt = array_vtable(e);
+        e.map(0x0106_b000, 0x1000);
+        e.mem.set_u32(0x0106_b5ac + 4, VT_FN + 4);
+        e.register(0x0041_4430, |_, a| ret(a[0]));
+        let this = e.mem.alloc(0x10);
+        e.mem.set_u32(this, vt);
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_byte_array_constructor() {
+    Diff::new(entry!(
+        0x006a_67a0,
+        navmeshrender::byte_array_new(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .inputs(&[Input::Of(&[0, 1, 2, 4])])
+    .setup(|e, case| {
+        let vt = vtable(e);
+        e.register(VT_FN + 4, |e, a| ret(e.mem.alloc(a[1].max(1))));
+        e.map(0x0106_b000, 0x1000);
+        e.mem.set_u32(0x0106_b5c0 + 4, VT_FN + 4);
+        let this = e.mem.alloc(0x10);
+        e.mem.set_u32(this, vt);
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// A `BSSimpleArray` header with a buffer, for the destructor tests.
+fn array_with_buffer(e: &mut Engine) -> u32 {
+    // The array vtable's free slot.
+    e.register(VT_FN + 8, |_, _| Ret::default());
+    e.map(0x0106_b000, 0x1000);
+    for array_vtable in [0x0106_b5acu32, 0x0106_b5c0] {
+        e.mem.set_u32(array_vtable + 8, VT_FN + 8);
+    }
+    let vt = vtable(e);
+    let this = e.mem.alloc(0x10);
+    let buffer = e.mem.alloc(0x40);
+    e.mem.set_u32(this, vt);
+    e.mem.set_u32(this + 4, buffer);
+    e.mem.set_u32(this + 8, 3);
+    e.mem.set_u32(this + 0xc, 4);
+    this
+}
+
+#[test]
+fn navmeshrender_colour_array_destructor() {
+    Diff::new(entry!(0x006a_6640, navmeshrender::colour_array_dtor(Ptr)))
+        .common()
+        .inputs(&[Input::Flag])
+        .setup(|e, case| {
+            e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+            let this = array_with_buffer(e);
+            if case.word(0) == 0 {
+                e.mem.set_u32(this + 4, 0);
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmeshrender_byte_array_destructor() {
+    Diff::new(entry!(0x006a_67d0, navmeshrender::byte_array_dtor(Ptr)))
+        .common()
+        .inputs(&[Input::Flag])
+        .setup(|e, case| {
+            e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+            let this = array_with_buffer(e);
+            if case.word(0) == 0 {
+                e.mem.set_u32(this + 4, 0);
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmeshrender_colour_array_scalar_deleting_destructor() {
+    Diff::new(entry!(
+        0x006a_6850,
+        navmeshrender::colour_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .translation_calls_plainly(&navmesh_render_plain(0x006a_6850))
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, a| ret(a[0]));
+        vec![array_with_buffer(e), case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_byte_array_scalar_deleting_destructor() {
+    Diff::new(entry!(
+        0x006a_6880,
+        navmeshrender::byte_array_scalar_deleting_dtor(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .translation_calls_plainly(&navmesh_render_plain(0x006a_6880))
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, a| ret(a[0]));
+        vec![array_with_buffer(e), case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_colour_array_set_size() {
+    Diff::new(entry!(
+        0x006a_6660,
+        navmeshrender::colour_array_set_size(Ptr, u32, bool)
+    ))
+    .common()
+    .goes_by_address(&[0x0041_4430])
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 4]),
+        Input::Of(&[0, 1, 2, 4]),
+        Input::Of(&[0, 1, 2, 4]),
+        Input::Flag,
+    ])
+    .setup(|e, case| {
+        let vt = vtable(e);
+        e.register(VT_FN + 4, |e, a| ret(e.mem.alloc(a[1].max(1) * 16)));
+        e.register(VT_FN + 8, |_, _| Ret::default());
+        e.register(0x009f_6540, |e, a| ret(e.mem.alloc(a[1].max(1) * 16)));
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        e.register(0x0041_4430, |_, a| ret(a[0]));
+        let this = e.mem.alloc(0x10);
+        let buffer = e.mem.alloc(0x100);
+        e.mem.set_u32(this, vt);
+        e.mem.set_u32(this + 4, buffer);
+        // The array's invariant: the size never exceeds the capacity.
+        let capacity = case.word(1);
+        e.mem.set_u32(this + 8, case.word(0).min(capacity));
+        e.mem.set_u32(this + 0xc, capacity);
+        vec![this, case.word(2), case.word(3)]
+    })
+    .goes_by_address(&[0x009f_6540])
+    .run()
+    .assert_same();
+}
+
+/// The doubles `NavMeshRender`'s constructor and destructor run with: the heap, the scene objects'
+/// constructors, the array helpers and the exe constants they read. The renderer's own functions
+/// run for real; so do `NiPointer`'s (the pathing family's) and `deref` (the leaf family's).
+fn navmeshrender_doubles(e: &mut Engine, fail_alloc: bool) {
+    stand_ins(e);
+    for page in [0x0119_c000, 0x011a_9000, 0x0102_6000, 0x011d_6000] {
+        e.map(page, 0x1000);
+    }
+    e.mem.set_u32(0x0119_cb84, ONE);
+    e.mem.set_u32(0x0119_cb90, 0x40e0_0000);
+    e.mem.set_u32(0x0119_cb94, 0x4000_0000);
+    e.mem.set_u32(0x0119_cb98, 0x4120_0000);
+    e.mem.set_u32(0x0119_cb9c, 0x40a0_0000);
+    e.mem.set_u32(0x0102_6994, HALF);
+    e.mem.set_u32(0x0101_6248, HALF);
+    e.mem.set_u32(0x0101_622c, 0x3e80_0000);
+    e.mem.set_u32(0x0101_6264, 0x3f40_0000);
+    e.mem.set_u32(0x0101_7718, 0x4040_0000);
+    e.mem.set_u32(0x0106_b524, HALF);
+    e.mem.set_u32(0x0101_7870, 0x3e80_0000);
+    e.mem.set_u32(0x0106_b4b8, 0x4180_0000);
+    e.mem.set_u32(0x011a_9b7c, ONE);
+    for offset in [
+        0x4ec, 0x4f0, 0x4f4, 0x4f8, 0x4fc, 0x500, 0x504, 0x508, 0x50c,
+    ] {
+        e.mem.set_u32(0x0106_b000 + offset, HALF);
+    }
+    // The two arrays' allocate slots (the colour one is called with a capacity only).
+    e.register(VT_FN + 4, |e, a| {
+        ret(e.mem.alloc(a.last().copied().unwrap_or(1).max(1) * 16))
+    });
+    e.mem.set_u32(0x0106_b5ac + 4, VT_FN + 4);
+    e.mem.set_u32(0x0106_b5c0 + 4, VT_FN + 4);
+    e.register_double(0x00aa_13e0, move |e, a| {
+        if fail_alloc {
+            ret(0)
+        } else {
+            ret(e.mem.alloc(a[0].max(4)))
+        }
+    });
+    e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(4))));
+    e.register(0x0040_3d30, |e, a| {
+        let bytes = vec![a[1] as u8; a[2] as usize];
+        e.mem.write(a[0], &bytes);
+        Ret::default()
+    });
+    e.register(0x00ec_782f, |_, _| Ret::default());
+    e.register(0x004b_29b0, |e, _| ret(e.mem.alloc(0x40)));
+    e.register(0x0063_3c90, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        Ret::default()
+    });
+    e.register(0x0066_b0d0, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        Ret::default()
+    });
+    e.register(0x0045_cec0, |_, _| Ret::default());
+    for address in [
+        0x0049_ed90,
+        0x004b_c450,
+        0x0068_c9f0,
+        0x0044_1130,
+        0x0043_9410,
+        0x00a5_b230,
+        0x00a7_5650,
+        0x0043_91c0,
+        0x00b6_fc90,
+    ] {
+        e.register(address, |_, a| ret(a.first().copied().unwrap_or(0)));
+    }
+}
+
+#[test]
+fn navmeshrender_render_constructor() {
+    Diff::new(entry!(
+        0x006a_2a20,
+        navmeshrender::nav_mesh_render_new(Ptr<NavMeshRender>) -> Ptr<NavMeshRender>
+    ))
+    .common()
+    .translation_calls_plainly(&navmesh_render_plain(0x006a_2a20))
+    .goes_by_address(&[
+        0x0040_1050,
+        0x0040_3d30,
+        0x0045_cec0,
+        0x0063_3c90,
+        0x0066_b0d0,
+        0x00aa_13e0,
+    ])
+    .goes_by_address(&[0x0068_c9f0])
+    .goes_by_address(&[0x0043_91c0])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        navmeshrender_doubles(e, case.word(0) == 0);
+        vec![e.new_object::<NavMeshRender>().addr()]
+    })
+    .goes_by_address(&[0x00aa_1070])
+    .goes_by_address(&[0x0043_9410])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_init_sdm() {
+    Diff::new(entry!(0x006a_2920, navmeshrender::init_sdm()))
+        .common()
+        .translation_calls_plainly(&navmesh_render_plain(0x006a_2920))
+        .goes_by_address(&[
+            0x0040_1000,
+            0x0040_1050,
+            0x0040_3d30,
+            0x0045_cec0,
+            0x0063_3c90,
+            0x0066_b0d0,
+            0x00aa_13e0,
+        ])
+        .goes_by_address(&[0x0068_c9f0])
+        .goes_by_address(&[0x0043_91c0])
+        .inputs(&[Input::Flag])
+        .setup(|e, case| {
+            navmeshrender_doubles(e, false);
+            e.mem.set_u32(0x011d_6e2c, 0xdead_beef);
+            // `operator new` (the CRT family's) allocates from the memory manager here.
+            let fail = case.word(0) == 0;
+            e.register_double(0x0040_1000, move |e, a| {
+                if fail {
+                    ret(0)
+                } else {
+                    ret(e.mem.alloc(a[0].max(4)))
+                }
+            });
+            vec![]
+        })
+        .goes_by_address(&[0x00aa_1070])
+        .goes_by_address(&[0x0043_9410])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmeshrender_shutdown() {
+    Diff::new(entry!(0x006a_29a0, navmeshrender::shutdown()))
+        .common()
+        .translation_calls_plainly(&navmesh_render_plain(0x006a_29a0))
+        .goes_by_address(&[0x0040_1030, 0x0045_cec0, 0x0066_b0d0, 0x00ec_5fce])
+        .inputs(&[Input::Flag])
+        .setup(|e, case| {
+            navmeshrender_doubles(e, false);
+            e.register(0x0040_1030, |_, a| ret(a[0]));
+            e.register(0x0043_8af0, |_, _| Ret::default());
+            e.register(0x00aa_10f0, |_, _| Ret::default());
+            let render = e.new_object::<NavMeshRender>();
+            e.mem.set_u32(
+                0x011d_6e2c,
+                if case.word(0) == 0 { 0 } else { render.addr() },
+            );
+            vec![]
+        })
+        .goes_by_address(&[0x00aa_10f0])
+        .run()
+        .assert_same();
+}
+
+/// Every pointer slot a `NavMeshRender` owns, filled with a heap object, and its maps' buckets.
+fn filled_render(e: &mut Engine, filled: bool) -> Ptr<NavMeshRender> {
+    let render = e.new_object::<NavMeshRender>();
+    if !filled {
+        return render;
+    }
+    let address = render.addr();
+    for off in [0u32, 4, 8, 0x1e8, 0x1ec] {
+        let object = e.mem.alloc(0x10);
+        e.mem.set_u32(address + off, object);
+    }
+    for base in [0x0c, 0x50, 0x94] {
+        for index in 0..0x11 {
+            let object = e.mem.alloc(0x10);
+            e.mem.set_u32(address + base + 4 * index, object);
+        }
+    }
+    let node_buckets = e.mem.alloc(0x94);
+    e.mem.set_u32(address + 0x1f0 + 8, node_buckets);
+    let cell_buckets = e.mem.alloc(0x94);
+    e.mem.set_u32(address + 0x200 + 8, cell_buckets);
+    render
+}
+
+#[test]
+fn navmeshrender_render_destructor() {
+    Diff::new(entry!(
+        0x006a_3580,
+        navmeshrender::render_dtor(Ptr<NavMeshRender>)
+    ))
+    .common()
+    .translation_calls_plainly(&navmesh_render_plain(0x006a_3580))
+    .goes_by_address(&[0x0045_cec0, 0x0066_b0d0, 0x00ec_5fce])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        navmeshrender_doubles(e, false);
+        e.register(0x0043_8af0, |_, _| Ret::default());
+        e.register(0x00aa_10f0, |_, _| Ret::default());
+        vec![filled_render(e, case.word(0) == 1).addr()]
+    })
+    .goes_by_address(&[0x00aa_10f0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_render_scalar_deleting_destructor() {
+    Diff::new(entry!(
+        0x006a_29f0,
+        navmeshrender::render_scalar_deleting_dtor(Ptr<NavMeshRender>, u32) -> Ptr<NavMeshRender>
+    ))
+    .common()
+    .translation_calls_plainly(&navmesh_render_plain(0x006a_29f0))
+    .goes_by_address(&[0x0040_1030, 0x0045_cec0, 0x0066_b0d0, 0x00ec_5fce])
+    .inputs(&[Input::Flag, Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        navmeshrender_doubles(e, false);
+        e.register(0x0043_8af0, |_, _| Ret::default());
+        e.register(0x00aa_10f0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, a| ret(a[0]));
+        vec![filled_render(e, case.word(0) == 1).addr(), case.word(1)]
+    })
+    .goes_by_address(&[0x00aa_10f0])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_set_draw() {
+    Diff::new(entry!(
+        0x006a_36e0,
+        navmeshrender::set_draw(Ptr<NavMeshRender>, u8)
+    ))
+    .common()
+    .goes_by_address(&[0x0043_d410, 0x00a5_9c60, 0x00a5_a040])
+    .inputs(&[Input::Of(&[0, 1])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.map(0x011d_6000, 0x1000);
+        let root = e.mem.alloc(4);
+        e.mem.set_u32(0x011d_6e5c, root);
+        e.mem.set_u32(root, 0x1234);
+        for address in [
+            0x00a5_a040,
+            0x00a5_9c60,
+            0x0043_d410,
+            0x004d_ef90,
+            0x0043_8af0,
+        ] {
+            e.register(address, |_, _| Ret::default());
+        }
+        let render = e.new_object::<NavMeshRender>();
+        vec![render.addr(), case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_set_transparent_overlay() {
+    Diff::new(entry!(
+        0x006a_5ee0,
+        navmeshrender::set_transparent_overlay(Ptr<NavMeshRender>, bool)
+    ))
+    .common()
+    .goes_by_address(&[0x0068_c9f0])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.map(0x011d_6000, 0x1000);
+        let root = e.mem.alloc(4);
+        e.mem.set_u32(0x011d_6e5c, root);
+        e.mem.set_u32(root, 0x1234);
+        e.register(0x0068_c9f0, |_, _| Ret::default());
+        e.register(0x00ba_91a0, |_, _| Ret::default());
+        let render = e.new_object::<NavMeshRender>();
+        for slot in [
+            0x94u32, 0xb0, 0xb4, 0xa4, 0xa8, 0x50, 0x68, 0x58, 0x6c, 0x74, 0x78,
+        ] {
+            e.mem.set_u32(render.addr() + slot, 0x1000 + slot);
+        }
+        vec![render.addr(), case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_remove_draw_only_nav_meshes() {
+    Diff::new(entry!(
+        0x006a_5bb0,
+        navmeshrender::remove_draw_only_nav_meshes(Ptr<NavMeshRender>, Ptr)
+    ))
+    .common()
+    .goes_by_address(&[
+        0x0043_d410,
+        0x0045_cec0,
+        0x0063_3c90,
+        0x006e_5cc0,
+        0x00a5_9c60,
+        0x00a5_a040,
+    ])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.map(0x011d_6000, 0x1000);
+        let root = e.mem.alloc(4);
+        let root_vtable = e.mem.alloc(0x100);
+        e.mem.set_u32(0x011d_6e5c, root);
+        e.mem.set_u32(root, root_vtable);
+        e.mem.set_u32(root_vtable + 0xe8, VT_FN + 0xe8);
+        e.register(VT_FN + 0xe8, |_, _| Ret::default());
+        e.register(0x0066_b0d0, |e, a| {
+            e.mem.set_u32(a[0], a[1]);
+            Ret::default()
+        });
+        e.register(0x0045_cec0, |_, _| Ret::default());
+        e.register(0x0040_5430, |_, _| Ret::default());
+        e.register(0x00a5_a040, |_, _| Ret::default());
+        e.register(0x0043_d410, |_, _| Ret::default());
+        e.register(0x00a5_9c60, |_, _| Ret::default());
+        let render = e.new_object::<NavMeshRender>();
+        let map_vtable = e.mem.alloc(0x20);
+        e.mem.set_u32(map_vtable + 4, VT_FN + 0x104);
+        e.mem.set_u32(map_vtable + 8, VT_FN + 0x108);
+        e.register(VT_FN + 0x104, |_, _| ret(0));
+        e.register(VT_FN + 0x108, |_, a| ret(u32::from(a[1] == 0x1234)));
+        e.mem.set_u32(render.addr() + 0x200, map_vtable);
+        let table = e.mem.alloc(8);
+        e.mem.set_u32(render.addr() + 0x200 + 8, table);
+        let item = e.mem.alloc(0x10);
+        e.mem.set_u32(item + 4, 0x1234);
+        e.mem.set_u32(table, item);
+        vec![
+            render.addr(),
+            if case.word(0) == 0 { 0x1234 } else { 0x5678 },
+        ]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmeshrender_detach_geometry() {
+    Diff::new(entry!(
+        0x006a_61b0,
+        navmeshrender::detach_geometry(Ptr<NavMeshRender>)
+    ))
+    .common()
+    .goes_by_address(&[0x0066_b0d0, 0x0096_11e0])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0096_11e0, |e, a| ret(e.mem.u32(a[0] + 0x18)));
+        e.register(0x0066_b0d0, |e, a| {
+            e.mem.set_u32(a[0], a[1]);
+            Ret::default()
+        });
+        let render = e.new_object::<NavMeshRender>();
+        let geometry = e.mem.alloc(0x20);
+        e.mem.set_u32(render.addr() + 4, geometry);
+        e.mem.set_u32(render.addr() + 8, geometry);
+        if case.word(0) == 1 {
+            let parent = e.mem.alloc(4);
+            let parent_vtable = e.mem.alloc(0x100);
+            e.mem.set_u32(geometry + 0x18, parent);
+            e.mem.set_u32(parent, parent_vtable);
+            e.mem.set_u32(parent_vtable + 0xe8, VT_FN + 0xe8);
+            e.register(VT_FN + 0xe8, |_, _| Ret::default());
+        }
+        vec![render.addr()]
+    })
+    .run()
+    .assert_same();
+}
+
+fn render_for_update(e: &mut Engine, interior: u32, draw: bool) -> Ptr<NavMeshRender> {
+    const RENDERER: u32 = 0x011d_6e2c;
+    e.map(0x011d_6000, 0x1000);
+    let root = e.mem.alloc(4);
+    e.mem.set_u32(0x011d_6e5c, root);
+    e.mem.set_u32(root, 0x1234);
+    for address in [
+        0x00a5_a040,
+        0x00a5_9c60,
+        0x0043_d410,
+        0x004d_ef90,
+        0x0043_8af0,
+        0x0042_5fd0,
+        0x0043_d4d0,
+        0x0054_4c30,
+        0x0054_4c60,
+        0x0054_ddd0,
+        0x0058_75a0,
+    ] {
+        e.register(address, |_, _| ret(0));
+    }
+    let tes = e.mem.alloc(0x80);
+    e.mem.set_u32(0x011d_ea10, tes);
+    let cell = e.mem.alloc(0x30);
+    install_current_cell(e, cell);
+    e.register(0x0042_5fd0, |e, a| ret(e.mem.u32(a[0] + 0x24) & 1));
+    e.mem.set_u32(cell + 0x24, interior);
+    e.register(0x0043_d4d0, |_, _| ret(0x011c_63cc));
+    e.map(0x011c_6000, 0x1000);
+    e.mem.set_u32(0x011c_63cc, 3);
+    e.register(0x0054_4c30, |_, _| ret(0u32));
+    e.register(0x0054_4c60, |_, _| ret(0u32));
+    e.register(0x0054_ddd0, |_, _| ret(0x1000));
+    e.register(0x0058_75a0, |_, _| ret(0u32));
+    let render = e.new_object::<NavMeshRender>();
+    e.mem
+        .set_u8(render.addr() + NavMeshRender::bDraw.off, u8::from(draw));
+    e.mem.set_u32(RENDERER, render.addr());
+    render
+}
+
+#[test]
+fn navmeshrender_redraw() {
+    Diff::new(entry!(
+        0x006a_5ca0,
+        navmeshrender::redraw(Ptr<NavMeshRender>)
+    ))
+    .common()
+    .translation_calls_plainly(&navmesh_render_plain(0x006a_5ca0))
+    .goes_by_address(&[0x0043_d410, 0x0045_7070, 0x00a5_9c60, 0x00a5_a040])
+    .goes_by_address(&[
+        0x0042_5fd0,
+        0x0054_4c30,
+        0x0054_4c60,
+        0x0054_ddd0,
+        0x0070_ec90,
+    ])
+    .inputs(&[Input::Flag, Input::Flag])
+    .setup(|e, case| {
+        stand_ins(e);
+        let render = render_for_update(e, case.word(1), false);
+        vec![render.addr()]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `NiTMap` vtable a renderer's map uses in the builder test: hash, key equals, set value and
+/// new item, each a stand-in.
+fn render_map_vtable(e: &mut Engine) -> u32 {
+    // Past the array slots at `VT_FN`, which the same run also uses.
+    let base = VT_FN + 0x100;
+    let vt = e.mem.alloc(0x40);
+    for slot in (0..0x40).step_by(4) {
+        e.mem.set_u32(vt + slot, base + slot);
+    }
+    e.register(base + 4, |_, _| ret(0));
+    e.register(base + 8, |_, a| ret(u32::from(a[0] == a[1])));
+    e.register(base + 0xc, |e, a| {
+        e.mem.set_u32(a[0] + 8, a[2]);
+        Ret::default()
+    });
+    e.register(base + 0x14, |e, _| ret(e.mem.alloc(0x10)));
+    vt
+}
+
+#[test]
+fn navmeshrender_add_draw_only_nav_meshes() {
+    Diff::new(entry!(
+        0x006a_37a0,
+        navmeshrender::add_draw_only_nav_meshes(Ptr<NavMeshRender>, Ptr, bool)
+    ))
+    .common()
+    .translation_calls_plainly(&navmesh_render_plain(0x006a_37a0))
+    .goes_by_address(&[0x0041_4430])
+    .goes_by_address(&[
+        0x0040_1000,
+        0x0040_1050,
+        0x0040_1460,
+        0x0042_f4c0,
+        0x0042_fa20,
+        0x0042_fa40,
+        0x0042_fb00,
+        0x0043_d410,
+        0x0044_0460,
+        0x0045_bb20,
+        0x0045_cec0,
+        0x0049_f1f0,
+        0x004a_0c10,
+        0x0055_9a40,
+        0x0062_0b80,
+        0x0063_3c90,
+        0x0066_b0d0,
+        0x0070_ec90,
+        0x00a5_9c60,
+        0x00a5_a040,
+        0x00a5_ecb0,
+        0x00aa_13e0,
+    ])
+    .goes_by_address(&[0x0043_8170, 0x0046_4ff0, 0x0099_0a60])
+    .goes_by_address(&[0x0043_81b0, 0x0049_f990])
+    .inputs(&[
+        Input::Flag,            // the cell already has a node
+        Input::Flag,            // update
+        Input::Flag,            // the connection lines
+        Input::Flag,            // the cover boxes
+        Input::Of(&[1, 2, 15]), // the border kind
+    ])
+    .max_cases(48)
+    .setup(|e, case| {
+        let w = world(e);
+        e.map(0x011d_6000, 0x1000);
+        for page in [0x0102_6000, 0x0119_c000] {
+            e.map(page, 0x1000);
+        }
+        e.mem.set_u32(0x0102_6994, HALF);
+        e.mem.set_u32(0x0119_cb84, ONE);
+        e.mem.set_u32(0x0119_cb90, 0x40e0_0000);
+        e.mem.set_u32(0x0119_cb94, 0x4000_0000);
+        e.mem.set_u32(0x0119_cb98, 0x4120_0000);
+        e.mem.set_u32(0x0119_cb9c, 0x40a0_0000);
+        e.mem.set_u32(0x0106_b4b8, 0x4180_0000);
+        // The arrays' allocate slots, called with a capacity only.
+        e.register(VT_FN + 4, |e, a| {
+            ret(e.mem.alloc(a.last().copied().unwrap_or(1).max(1) * 16))
+        });
+        e.mem.set_u32(0x0106_b5ac + 4, VT_FN + 4);
+        e.mem.set_u32(0x0106_b5c0 + 4, VT_FN + 4);
+        for slot in [4u32, 8, 0xc] {
+            e.mem.set_u32(0x0101_e114 + slot, VT_FN + slot);
+        }
+        // The renderer and the root draw node.
+        let render = e.new_object::<NavMeshRender>();
+        let root = e.mem.alloc(4);
+        let root_vtable = e.mem.alloc(0x100);
+        e.mem.set_u32(0x011d_6e5c, root);
+        e.mem.set_u32(root, root_vtable);
+        e.mem.set_u32(root_vtable + 0xdc, VT_FN + 0xdc);
+        e.register(VT_FN + 0xdc, |_, _| Ret::default());
+        // The two drawing switches.
+        e.mem.set_u8(0x011d_6e29, case.word(2) as u8);
+        e.mem.set_u8(0x011d_6e28, case.word(3) as u8);
+        // One cell whose navmesh array holds the world's first mesh.
+        let array = e.mem.alloc(0x10);
+        e.mem.set_u32(array + 4, w.mesh);
+        let cell = e.mem.alloc(8);
+        e.register_double(0x0070_ec90, move |_, _| ret(array));
+        e.register(0x0062_0b80, |_, _| ret(1));
+        e.register_double(0x0046_4f60, move |e, a| {
+            e.mem.set_u32(a[1], w.mesh);
+            ret(a[1])
+        });
+        // The cell map inside the renderer.
+        let map = render.addr() + 0x200;
+        let map_vtable = render_map_vtable(e);
+        let map_table = e.mem.alloc(8);
+        e.mem.set_u32(map, map_vtable);
+        e.mem.set_u32(map + 8, map_table);
+        if case.word(0) == 1 {
+            let item = e.mem.alloc(0x10);
+            e.mem.set_u32(item + 4, cell);
+            let table = e.mem.u32(map + 8);
+            e.mem.set_u32(table, item);
+            e.register(VT_FN + 8, |_, _| ret(1));
+        }
+        // The heap and the scene objects.
+        e.register(0x00aa_13e0, |e, a| ret(e.mem.alloc(a[0].max(4))));
+        e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(4))));
+        e.register(0x0040_3d30, |e, a| {
+            let bytes = vec![a[1] as u8; a[2] as usize];
+            e.mem.write(a[0], &bytes);
+            Ret::default()
+        });
+        e.register_double(0x00a5_ecb0, move |e, a| {
+            e.mem.set_u32(a[0], root_vtable);
+            ret(a[0])
+        });
+        e.register(0x00a7_46e0, |_, a| ret(a[0]));
+        e.register(0x00a7_4410, |_, a| ret(a[0]));
+        e.register(0x0043_8170, |_, _| Ret::default());
+        e.register(0x0043_81b0, |_, _| Ret::default());
+        for address in [
+            0x00a5_b950,
+            0x0044_0460,
+            0x0043_9410,
+            0x00a5_b230,
+            0x0044_1130,
+            0x00a5_a040,
+            0x00a5_9c60,
+            0x0043_d410,
+            0x00ba_91a0,
+            0x004b_6e90,
+            0x00b5_7e30,
+            0x004b_29b0,
+        ] {
+            e.register(address, |_, _| Ret::default());
+        }
+        e.register(0x00c5_5d50, |e, _| ret(e.mem.alloc(0x20)));
+        e.register(0x00c5_6680, |e, _| ret(e.mem.alloc(0x20)));
+        e.register(0x00b6_fc90, |_, a| ret(a[0]));
+        e.register(0x004a_7bd0, |_, _| ret_f(1.0));
+        e.register(0x004a_7800, |_, _| Ret::default());
+        e.register(0x0041_4430, |_, a| ret(a[0]));
+        e.register(0x0040_1050, |_, _| Ret::default());
+        e.register(0x0049_f990, |e, a| {
+            let data = e.mem.alloc(a[1].max(1) * 12);
+            e.mem.set_u32(a[0] + 4, data);
+            e.mem.set_u32(a[0] + 8, a[2]);
+            e.mem.set_u32(a[0] + 0xc, a[1]);
+            ret(a[0])
+        });
+        e.register(0x0049_f1f0, |_, _| Ret::default());
+        e.register(0x009f_6540, |e, a| ret(e.mem.alloc(a[1].max(1) * 16)));
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        e.register(0x0049_f8f0, |_, _| Ret::default());
+        e.register(0x0084_54f0, |_, _| Ret::default());
+        e.register(0x00ec_5fce, |_, _| Ret::default());
+        // The `NiPointer` and `NiPointer<NavMesh>` members' dependencies.
+        e.register(0x0063_3c90, |e, a| {
+            e.mem.set_u32(a[0], a[1]);
+            Ret::default()
+        });
+        e.register(0x0066_b0d0, |e, a| {
+            e.mem.set_u32(a[0], a[1]);
+            Ret::default()
+        });
+        e.register(0x0045_cec0, |_, _| Ret::default());
+        e.register(0x0055_9a40, |e, a| {
+            let value = e.mem.u32(a[1]);
+            e.mem.set_u32(a[0], value);
+            Ret::default()
+        });
+        e.register(0x0042_fb00, |e, a| {
+            e.mem.set_u32(a[0], 0);
+            Ret::default()
+        });
+        e.register(0x0042_f4c0, |e, a| {
+            let value = e.mem.u32(a[1]);
+            e.mem.set_u32(a[0], value);
+            Ret::default()
+        });
+        e.register(0x0046_4ff0, |e, a| {
+            e.mem.set_u32(a[0], a[1]);
+            ret(a[0])
+        });
+        e.register(0x0042_fa40, |_, _| Ret::default());
+        e.register(0x0099_0a60, |e, a| ret(e.mem.u32(a[0] + 0x28 + 8)));
+        // The triangle whose border edges the cover boxes need.
+        let triangles = e.mem.u32(w.mesh + 0x3c);
+        let last = triangles + 3 * 0x10;
+        e.mem
+            .set_u32(last + 0xc, case.word(4) << 22 | 0x30 << 22 | 1);
+        vec![render.addr(), cell, case.word(1)]
+    })
+    .goes_by_address(&[0x0043_9410, 0x009f_6540])
+    .run()
+    .assert_same();
+}
+// ---- NavMeshSearch: the `navmeshsearch` unit (pathfinding-010) ----
+
+#[test]
+fn navmesh_search_center_radius_is_the_float_at_78() {
+    for base in BY_THREAD {
+        Diff::new(entry!(0x006a_78f0, navmesh_search::center_radius(Ptr) -> f32))
+            .common()
+            .by(base)
+            .plain(0x006a_78f0)
+            .inputs(&[Input::F32])
+            .setup(|e, case| {
+                stand_ins(e);
+                let request = e.mem.alloc(0x80);
+                e.mem.set_u32(request + 0x78, bits(case, 0));
+                vec![request]
+            })
+            .run()
+            .assert_same();
+    }
+}
+
+#[test]
+fn navmesh_search_request_center_copies_three_words() {
+    Diff::new(entry!(0x006a_7910, navmesh_search::request_center(Ptr, Ptr) -> Ptr))
+        .common()
+        .plain(0x006a_7910)
+        .inputs(&[Input::Word, Input::Word, Input::Word])
+        .setup(|e, case| {
+            let request = e.mem.alloc(0x80);
+            for i in 0..3u32 {
+                e.mem.set_u32(request + 0x7c + 4 * i, case.word(i as usize));
+            }
+            let out = e.mem.alloc(0xc);
+            vec![request, out]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmesh_search_can_swim_is_the_byte_at_9d() {
+    Diff::new(entry!(0x006a_7940, navmesh_search::can_swim(Ptr) -> u8))
+        .common()
+        .plain(0x006a_7940)
+        .inputs(&[Input::Of(&[0, 1, 2, 0x80, 0xff])])
+        .setup(|e, case| {
+            let request = e.mem.alloc(0x80);
+            e.mem.set_u8(request + 0x9d, case.word(0) as u8);
+            vec![request]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmesh_search_can_fly_is_the_byte_at_9e() {
+    Diff::new(entry!(0x006a_7960, navmesh_search::can_fly(Ptr) -> u8))
+        .common()
+        .plain(0x006a_7960)
+        .inputs(&[Input::Of(&[0, 1, 2, 0x80, 0xff])])
+        .setup(|e, case| {
+            let request = e.mem.alloc(0x80);
+            e.mem.set_u8(request + 0x9e, case.word(0) as u8);
+            vec![request]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmesh_search_try_curved_path_is_the_byte_at_a2() {
+    Diff::new(entry!(0x006a_7980, navmesh_search::try_curved_path(Ptr) -> u8))
+        .common()
+        .plain(0x006a_7980)
+        .inputs(&[Input::Of(&[0, 1, 2, 0x80, 0xff])])
+        .setup(|e, case| {
+            let request = e.mem.alloc(0x80);
+            e.mem.set_u8(request + 0xa2, case.word(0) as u8);
+            vec![request]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmesh_search_ignore_locks_is_the_byte_at_a4() {
+    Diff::new(entry!(0x006a_79a0, navmesh_search::ignore_locks(Ptr) -> u8))
+        .common()
+        .plain(0x006a_79a0)
+        .inputs(&[Input::Of(&[0, 1, 2, 0x80, 0xff])])
+        .setup(|e, case| {
+            let request = e.mem.alloc(0x80);
+            e.mem.set_u8(request + 0xa4, case.word(0) as u8);
+            vec![request]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmesh_search_static_avoid_array_new_is_empty() {
+    Diff::new(entry!(
+        0x006a_7f60,
+        navmesh_search::static_avoid_array_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .setup(|e, _| {
+        stand_ins(e);
+        let array = e.mem.alloc(0x10);
+        for i in 0..4 {
+            e.mem.set_u32(array + 4 * i, 0xdead_beef);
+        }
+        vec![array]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The exe's float and double constants this unit reads, with their values.
+fn navmesh_search_constants(e: &mut Engine) {
+    for page in [0x0102_3000u32, 0x0102_b000, 0x0119_c000] {
+        e.map(page, 0x1000);
+    }
+    e.mem.set_f32(0x0102_31a0, 512.0);
+    e.mem.set_f32(0x0119_cdf8, 1.0);
+    e.mem.set_f32(0x0101_6410, 100.0);
+    e.mem.set_u64(0x0101_6408, (0.01f32 as f64).to_bits());
+    e.mem.set_f32(0x0101_712c, 5.0);
+    e.mem.set_f32(0x0101_e570, 4.0);
+    e.mem.set_f32(0x0102_b3c8, std::f32::consts::PI);
+    e.mem.set_f32(0x0106_b648, -std::f32::consts::PI);
+    e.mem.set_u64(0x0101_ff40, std::f64::consts::PI.to_bits());
+    e.mem.set_u64(0x0101_1588, 0.5f64.to_bits());
+    e.mem.set_u64(0x0102_90b0, 0.25f64.to_bits());
+    e.mem.set_u64(0x0101_2060, 0f64.to_bits());
+    e.mem.set_u64(0x0101_7a40, 100f64.to_bits());
+}
+
+/// The exe's array vtables this unit's constructors store, each slot a stand-in.
+fn navmesh_search_vtables(e: &mut Engine) {
+    for vt in [0x0106_b660u32, 0x0106_b674, 0x0106_b688] {
+        for slot in (0..0x20).step_by(4) {
+            e.mem.set_u32(vt + slot, VT_FN + slot);
+        }
+    }
+}
+
+/// An array with a stand-in vtable, a 0x20-byte buffer, `size` used and `capacity` reserved.
+fn navmesh_search_array(e: &mut Engine, size: u32, capacity: u32) -> u32 {
+    let data = e.mem.alloc(0x20);
+    array(e, data, size, capacity)
+}
+
+#[test]
+fn navmesh_search_static_avoid_array_dtor_frees_the_buffer() {
+    Diff::new(entry!(
+        0x006a_7f90,
+        navmesh_search::static_avoid_array_dtor(Ptr<_>)
+    ))
+    .common()
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        stand_ins(e);
+        navmesh_search_vtables(e);
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        vec![navmesh_search_array(
+            e,
+            if case.word(0) == 0 { 0 } else { 2 },
+            2,
+        )]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_static_avoid_array_deleting_dtor_frees_on_bit_0() {
+    Diff::new(entry!(
+        0x006a_7fe0,
+        navmesh_search::static_avoid_array_deleting_dtor(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .common()
+    .translation_calls_plainly(&[0x0040_19d0])
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        navmesh_search_vtables(e);
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![navmesh_search_array(e, 1, 1), case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_node_array_dtor_frees_the_buffer() {
+    Diff::new(entry!(0x006a_85b0, navmesh_search::node_array_dtor(Ptr<_>)))
+        .common()
+        .inputs(&[Input::Flag])
+        .setup(|e, case| {
+            stand_ins(e);
+            navmesh_search_vtables(e);
+            e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+            vec![navmesh_search_array(
+                e,
+                if case.word(0) == 0 { 0 } else { 2 },
+                2,
+            )]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmesh_search_node_array_deleting_dtor_frees_on_bit_0() {
+    Diff::new(entry!(
+        0x006a_85d0,
+        navmesh_search::node_array_deleting_dtor(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .common()
+    .translation_calls_plainly(&[0x0040_19d0])
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        navmesh_search_vtables(e);
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![navmesh_search_array(e, 1, 1), case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_scrap_array_dtor_clears_twice() {
+    Diff::new(entry!(
+        0x006a_8600,
+        navmesh_search::scrap_array_dtor(Ptr<_>)
+    ))
+    .common()
+    .translation_calls_plainly(&[0x0040_19d0])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        stand_ins(e);
+        navmesh_search_vtables(e);
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        vec![navmesh_search_array(
+            e,
+            if case.word(0) == 0 { 0 } else { 2 },
+            2,
+        )]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_scrap_array_deleting_dtor_frees_on_bit_0() {
+    Diff::new(entry!(
+        0x006a_89d0,
+        navmesh_search::scrap_array_deleting_dtor(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .common()
+    .translation_calls_plainly(&[0x0040_19d0])
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        navmesh_search_vtables(e);
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![navmesh_search_array(e, 1, 1), case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_node_new_zeroes_the_node() {
+    Diff::new(entry!(
+        0x006a_8700,
+        navmesh_search::node_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .setup(|e, _| {
+        let node = e.mem.alloc(0x3c);
+        for i in 0..15 {
+            e.mem.set_u32(node + 4 * i, 0xffff_ffff);
+        }
+        vec![node]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_queue_clear_zeroes_the_buckets() {
+    Diff::new(entry!(0x006a_84e0, navmesh_search::queue_clear(Ptr<_>)))
+        .common()
+        .goes_by_address(&[0x0040_3d30])
+        .setup(|e, _| {
+            stand_ins(e);
+            let queue = e.mem.alloc(0x54);
+            for i in 0..0x15 {
+                e.mem.set_u32(queue + 4 * i, 0x6b6b_6b6b);
+            }
+            vec![queue]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmesh_search_queue_pop_takes_the_first_bucket_head() {
+    Diff::new(entry!(
+        0x006a_8660,
+        navmesh_search::queue_pop(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        let queue = e.mem.alloc(0x54);
+        if case.word(0) > 0 {
+            let node = e.mem.alloc(0x3c);
+            let next = if case.word(0) > 1 {
+                let next = e.mem.alloc(0x3c);
+                e.mem.set_u32(next + 0x2c, queue + 8);
+                next
+            } else {
+                0
+            };
+            e.mem.set_u32(node + 0x30, next);
+            e.mem.set_u32(node + 0x2c, queue + 8);
+            e.mem.set_u32(queue + 8, node);
+        }
+        vec![queue]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_unlink_node_takes_it_out_of_the_list() {
+    Diff::new(entry!(
+        0x006a_8490,
+        navmesh_search::unlink_node(Ptr<_>, Ptr<_>)
+    ))
+    .common()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        let queue = e.mem.alloc(0x54);
+        let first = e.mem.alloc(0x3c);
+        let middle = e.mem.alloc(0x3c);
+        let last = e.mem.alloc(0x3c);
+        e.mem.set_u32(first + 0x30, middle);
+        e.mem.set_u32(middle + 0x2c, first + 0x30);
+        e.mem.set_u32(middle + 0x30, last);
+        e.mem.set_u32(last + 0x2c, middle + 0x30);
+        let node = match case.word(0) {
+            0 => middle,            // both links
+            1 => first,             // no previous
+            2 => last,              // no next
+            _ => e.mem.alloc(0x3c), // neither
+        };
+        vec![queue, node]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_node_heap_new_is_a_7800_scrap_heap() {
+    Diff::new(entry!(0x006a_8380, navmesh_search::node_heap_new(Ptr) -> Ptr))
+        .common()
+        .setup(|e, _| {
+            stand_ins(e);
+            let heap = e.mem.alloc(0x10);
+            vec![heap]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmesh_search_node_allocate_makes_and_initialises_a_node() {
+    Diff::new(entry!(
+        0x006a_83a0,
+        navmesh_search::node_allocate(Ptr) -> Ptr<_>
+    ))
+    .common()
+    .translation_calls_plainly(&[0x0040_19d0])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        stand_ins(e);
+        if case.word(0) == 1 {
+            e.register(0x00aa_54a0, |_, _| ret(0));
+        }
+        let heap = e.mem.alloc(0x10);
+        vec![heap]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_queue_add_node_keeps_the_bucket_sorted() {
+    Diff::new(entry!(
+        0x006a_83f0,
+        navmesh_search::queue_add_node(Ptr<_>, Ptr<_>)
+    ))
+    .common()
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 3]),
+        Input::F32Swept(ONE),
+        Input::F32Swept(TWO),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        let queue = e.mem.alloc(0x54);
+        e.mem.set_f32(queue, 100.0);
+        // A list of two nodes in bucket 2 (fitness 10 and 20).
+        let low = e.mem.alloc(0x3c);
+        let high = e.mem.alloc(0x3c);
+        e.mem.set_f32(low, 10.0);
+        e.mem.set_f32(high, 20.0);
+        e.mem.set_u32(queue + 4 + 4 * 2, low);
+        e.mem.set_u32(low + 0x30, high);
+        e.mem.set_u32(high + 0x2c, low + 0x30);
+        let node = e.mem.alloc(0x3c);
+        e.mem.set_f32(node, case.f32(1));
+        e.mem.set_f32(node + 4, case.f32(2));
+        // Bucket 2 when the fitness is 10 to 14.9: variants 0 and 1 land there.
+        if case.word(0) == 1 {
+            e.mem.set_f32(node, 12.0);
+        } else if case.word(0) == 0 {
+            e.mem.set_f32(node, 14.0);
+        } else if case.word(0) == 2 {
+            e.mem.set_f32(node, 5.0);
+        } else {
+            e.mem.set_f32(node, 200.0);
+        }
+        vec![queue, node]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_array_new_is_empty() {
+    Diff::new(entry!(
+        0x006a_8a00,
+        navmesh_search::array_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .setup(|e, _| {
+        stand_ins(e);
+        let array = e.mem.alloc(0x10);
+        for i in 0..4 {
+            e.mem.set_u32(array + 4 * i, 0xdead_beef);
+        }
+        vec![array]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_scrap_array_new_takes_the_thread_heap() {
+    Diff::new(entry!(
+        0x006a_8530,
+        navmesh_search::scrap_array_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .translation_calls_plainly(&[0x0040_19d0])
+    .goes_by_address(&[0x0040_1020])
+    .setup(|e, _| {
+        stand_ins(e);
+        e.register(0x0040_1020, |_, _| ret(0x011f_6238));
+        e.register(0x00aa_42e0, |_, a| ret(a[0] + 1));
+        let array = e.mem.alloc(0x14);
+        for i in 0..5 {
+            e.mem.set_u32(array + 4 * i, 0xdead_beef);
+        }
+        vec![array]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_set_max_fitness_goes_to_the_queue() {
+    Diff::new(entry!(
+        0x006a_7d30,
+        navmesh_search::set_max_fitness(Ptr<_>, f32)
+    ))
+    .common()
+    .goes_by_address(&[0x0052_ce20])
+    .inputs(&[Input::F32])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0052_ce20, |_, _| Ret::default());
+        let queue = e.mem.alloc(0x20a4);
+        vec![queue, bits(case, 0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_search_reset_empties_the_map_and_queue() {
+    Diff::new(entry!(0x006a_7c40, navmesh_search::search_reset(Ptr<_>)))
+        .common()
+        .goes_by_address(&[0x0040_3d30])
+        .translation_calls_plainly(&[0x0040_19d0])
+        .goes_by_address(&[0x0099_6800])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x0099_6800, |_, _| Ret::default());
+            let this = e.mem.alloc(0x20a4);
+            for offset in [0x2048u32, 0x204c, 0x2050] {
+                e.mem.set_u32(this + offset, 5);
+            }
+            for i in 0..0x15 {
+                e.mem.set_u32(this + 0x1ff4 + 4 * i, 0x6b6b_6b6b);
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmesh_search_search_dtor_destroys_queue_map_and_heap() {
+    Diff::new(entry!(0x006a_7bc0, navmesh_search::search_dtor(Ptr<_>)))
+        .common()
+        .goes_by_address(&[0x0048_3710])
+        .inputs(&[Input::Flag])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x00aa_5460, |_, _| Ret::default());
+            let this = e.mem.alloc(0x20a4);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmesh_search_search_deleting_dtor_frees_on_bit_0() {
+    Diff::new(entry!(
+        0x006a_7fb0,
+        navmesh_search::search_deleting_dtor(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .common()
+    .goes_by_address(&[0x0048_3710])
+    .translation_calls_plainly(&[0x0040_19d0])
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x00aa_5460, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        let this = e.mem.alloc(0x20a4);
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_nav_search_dtor_destroys_the_door_lock_then_the_base() {
+    Diff::new(entry!(0x006a_6b00, navmesh_search::nav_search_dtor(Ptr<_>)))
+        .common()
+        .goes_by_address(&[0x0048_3710])
+        .translation_calls_plainly(&[0x0040_19d0])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x0050_1e50, |_, _| Ret::default());
+            e.register(0x00aa_5460, |_, _| Ret::default());
+            let this = e.mem.alloc(0x20a4);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn navmesh_search_nav_search_deleting_dtor_frees_on_bit_0() {
+    Diff::new(entry!(
+        0x006a_6ad0,
+        navmesh_search::nav_search_deleting_dtor(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .common()
+    .goes_by_address(&[0x0048_3710])
+    .translation_calls_plainly(&[0x0040_19d0])
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0050_1e50, |_, _| Ret::default());
+        e.register(0x00aa_5460, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        let this = e.mem.alloc(0x20a4);
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_get_or_create_node_creates_updates_or_leaves() {
+    Diff::new(entry!(
+        0x006a_7e00,
+        navmesh_search::get_or_create_node(Ptr<_>, u32, f32, Ptr) -> u32
+    ))
+    .common()
+    .translation_calls_plainly(&[0x0040_19d0])
+    .inputs(&[Input::Of(&[0, 5, 7, 9]), Input::F32])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0099_6840, |_, _| ret(0));
+        let this = e.mem.alloc(0x20a4);
+        // Bucket 0 at +0x14: a chain of two nodes (keys 5 then 7, cost 10).
+        let a = e.mem.alloc(0x3c);
+        let b = e.mem.alloc(0x3c);
+        e.mem.set_f32(a, 1.0);
+        e.mem.set_u32(a + 0x34, 5);
+        e.mem.set_u32(a + 0x38, b);
+        e.mem.set_f32(b, 1.0);
+        e.mem.set_u32(b + 0x34, 7);
+        e.mem.set_u32(this + 0x14, a);
+        // The queue list holds `a`, so the cheaper branch unlinks it.
+        e.mem.set_u32(this + 0x1ff8, a);
+        e.mem.set_u32(a + 0x2c, this + 0x1ff8);
+        let out = e.mem.alloc(4);
+        vec![this, case.word(0), bits(case, 1), out]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_add_start_node_creates_queues_and_remembers_it() {
+    Diff::new(entry!(
+        0x006a_7c90,
+        navmesh_search::add_start_node(Ptr<_>, u32, Ptr, f32) -> Ptr<_>
+    ))
+    .common()
+    .translation_calls_plainly(&[0x0040_19d0])
+    .inputs(&[Input::Of(&[0, 5]), Input::F32])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0099_6840, |_, _| ret(0));
+        let this = e.mem.alloc(0x20a4);
+        e.mem.set_f32(this + 0x1ff4, 100.0);
+        let existing = e.mem.alloc(0x3c);
+        e.mem.set_f32(existing, 0.5);
+        e.mem.set_u32(existing + 0x34, case.word(0));
+        e.mem.set_u32(this + 0x14, existing);
+        let data = e.mem.alloc(0x14);
+        for i in 0..5 {
+            e.mem.set_u32(data + 4 * i, 0x100 + i);
+        }
+        vec![this, case.word(0), data, bits(case, 1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_build_path_fills_backwards() {
+    Diff::new(entry!(
+        0x006a_8290,
+        navmesh_search::build_path(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0])
+    .translation_calls_plainly(&[0x0040_19d0])
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x009a_3c50, |e, a| ret(e.mem.alloc(a[1].max(1) * 0x14)));
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        let this = e.mem.alloc(0x20a4);
+        let count = match case.word(0) {
+            0 => 1,
+            1 => 2,
+            2 => 3,
+            _ => 2,
+        };
+        let mut last = 0;
+        for i in 0..count {
+            let node = e.mem.alloc(0x3c);
+            e.mem.set_u32(node + 0x8, 0xa000 + i);
+            e.mem.set_u16(node + 0xc, i as u16);
+            e.mem.set_u32(node + 0x1c, 0xb000 + i);
+            e.mem.set_u32(node + 0x28, last);
+            last = node;
+        }
+        let nodes_buffer = e.mem.alloc(0x40);
+        let nodes = array(e, nodes_buffer, 0, 4);
+        let links_buffer = e.mem.alloc(0x40);
+        let links = array(e, links_buffer, 0, 4);
+        vec![this, last, nodes, links]
+    })
+    .run()
+    .assert_same();
+}
+
+/// An array of `size` elements with room for `reserved`, a buffer, and a stand-in vtable.
+fn navmesh_search_sized_array(e: &mut Engine, size: u32, reserved: u32) -> u32 {
+    let buffer = if reserved == 0 {
+        0
+    } else {
+        e.mem.alloc(reserved.max(1) * 0x14)
+    };
+    array(e, buffer, size, reserved)
+}
+
+#[test]
+fn navmesh_search_node_array_set_size_grows_and_shrinks() {
+    Diff::new(entry!(
+        0x006a_8750,
+        navmesh_search::node_array_set_size(Ptr<_>, u32, u8)
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0])
+    .inputs(&[
+        Input::Of(&[0, 2, 5, 3]),
+        Input::Of(&[0, 3, 8]),
+        Input::Of(&[0, 1]),
+        Input::Flag,
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x009a_3c50, |e, a| ret(e.mem.alloc(a[1].max(1) * 0x14)));
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        let size = if case.word(1) == 8 { 6 } else { case.word(2) };
+        let array = navmesh_search_sized_array(e, size, case.word(1));
+        vec![array, case.word(0), case.word(3)]
+    })
+    .goes_by_address(&[0x009a_3c50])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_link_array_set_size_uses_12_byte_elements() {
+    Diff::new(entry!(
+        0x006a_8890,
+        navmesh_search::link_array_set_size(Ptr<_>, u32, u8)
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0])
+    .goes_by_address(&[0x00ec_7230])
+    .inputs(&[
+        Input::Of(&[0, 2, 5, 3]),
+        Input::Of(&[0, 3, 8]),
+        Input::Of(&[0, 1]),
+        Input::Flag,
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        let size = if case.word(1) == 8 { 6 } else { case.word(2) };
+        let array = navmesh_search_sized_array(e, size, case.word(1));
+        vec![array, case.word(0), case.word(3)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_set_node_data_stores_the_triangle_and_the_scaled_distance() {
+    Diff::new(entry!(
+        0x006a_6ef0,
+        navmesh_search::set_node_data(Ptr<_>, Ptr<_>, Ptr, u16)
+    ))
+    .common()
+    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .translation_calls_plainly(&[0x0040_19d0, 0x006a_6eb0])
+    .goes_by_address(&[0x004f_5d90])
+    .inputs(&[
+        Input::F32,
+        Input::F32,
+        Input::F32,
+        Input::F32Swept(ONE),
+        Input::F32Swept(MINUS_ONE),
+        Input::Of(&[0, 1, 2, 3]),
+    ])
+    .setup(|e, case| {
+        let w = world(e);
+        let this = e.mem.alloc(0x20a4);
+        point_at(
+            e,
+            this + 0x2078,
+            [bits(case, 0), bits(case, 1), bits(case, 2)],
+        );
+        let node = e.mem.alloc(0x3c);
+        e.register(0x004f_5d90, |_, _| Ret::default());
+        vec![this, node, w.mesh, u32::from((case.word(5) & 3) as u16)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// A fresh 0x20-byte vtable whose slots 4 and 8 hold registered stand-ins.
+fn navmesh_search_search_vtable(e: &mut Engine, address: u32) -> u32 {
+    let vt = e.mem.alloc(0x20);
+    e.mem.set_u32(vt + 4, address + 4);
+    e.mem.set_u32(vt + 8, address + 8);
+    vt
+}
+
+#[test]
+fn navmesh_search_search_loop_expands_until_a_goal() {
+    Diff::new(entry!(
+        0x006a_8010,
+        navmesh_search::search_loop(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .goes_by_address(&[0x0040_3d30, 0x0084_54f0])
+    .translation_calls_plainly(&[0x0040_19d0])
+    .goes_by_address(&[0x0040_1020])
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
+    .max_cases(6)
+    .setup(|e, case| {
+        stand_ins(e);
+        navmesh_search_vtables(e);
+        e.register(0x0040_1020, |_, _| ret(0x011f_6238));
+        e.register(0x00aa_42e0, |_, a| ret(a[0] + 1));
+        e.register(0x0040_fca0, |_, _| Ret::default());
+        let variant = case.word(0);
+        let this = e.mem.alloc(0x20a4);
+        e.mem.set_f32(this + 0x1ff4, 100.0);
+        let start = e.mem.alloc(0x3c);
+        e.mem.set_f32(start + 4, 9.0);
+        let child = e.mem.alloc(0x3c);
+        e.mem.set_f32(child + 4, 2.0);
+        let goal = e.mem.alloc(0x3c);
+        let vt = navmesh_search_search_vtable(e, 0x00ff_2100);
+        e.mem.set_u32(this, vt);
+        e.register(0x00ff_2104, |_, _| Ret::default());
+        e.register(0x00ff_2108, |_, _| ret(0));
+        match variant {
+            0 => {}
+            1 => {
+                e.register_double(0x00ff_2108, move |_, a| ret((a[1] == goal) as u32));
+                e.mem.set_u32(this + 0x1ff8, goal);
+            }
+            2 => {
+                e.mem.set_u32(this + 0x1ff8, start);
+            }
+            3 => {
+                e.mem.set_u32(start + 0x28, child);
+                e.register_double(0x00ff_2104, move |e, a| {
+                    let buffer = e.mem.alloc(4);
+                    e.mem.set_u32(buffer, child);
+                    e.mem.set_u32(a[2] + 4, buffer);
+                    e.mem.set_u32(a[2] + 8, 1);
+                    Ret::default()
+                });
+                e.mem.set_u32(this + 0x1ff8, start);
+            }
+            4 => {
+                e.register_double(0x00ff_2104, move |e, a| {
+                    let buffer = e.mem.alloc(4);
+                    e.mem.set_u32(buffer, child);
+                    e.mem.set_u32(a[2] + 4, buffer);
+                    e.mem.set_u32(a[2] + 8, 1);
+                    Ret::default()
+                });
+                e.mem.set_u32(this + 0x1ff8, start);
+            }
+            _ => {
+                // 51 queued nodes: the tasklet loop sleeps once.
+                e.mem.set_u8(this + 0x2054, 1);
+                let mut previous = 0u32;
+                for i in 0..51 {
+                    let node = e.mem.alloc(0x3c);
+                    e.mem.set_f32(node + 4, i as f32);
+                    if previous != 0 {
+                        e.mem.set_u32(previous + 0x30, node);
+                        e.mem.set_u32(node + 0x2c, previous + 0x30);
+                    } else {
+                        e.mem.set_u32(node + 0x2c, this + 0x1ff8);
+                        e.mem.set_u32(this + 0x1ff8, node);
+                    }
+                    previous = node;
+                }
+            }
+        }
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_search_returns_the_goal_and_builds_its_path() {
+    Diff::new(entry!(
+        0x006a_7d60,
+        navmesh_search::search(Ptr<_>, Ptr, Ptr, bool) -> bool
+    ))
+    .common()
+    .goes_by_address(&[0x0040_3d30, 0x0084_54f0, 0x0040_fc90, 0x00b0_0a00])
+    .translation_calls_plainly(&[0x0040_19d0])
+    .goes_by_address(&[0x0040_1020])
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0040_fc90, |_, _| ret(0x1234));
+        e.register(0x0040_1020, |_, _| ret(0x011f_6238));
+        e.register(0x00aa_42e0, |_, a| ret(a[0] + 1));
+        e.register(0x009a_3c50, |e, a| ret(e.mem.alloc(a[1].max(1) * 0x14)));
+        e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+        let variant = case.word(0);
+        let this = e.mem.alloc(0x20a4);
+        e.mem.set_f32(this + 0x1ff4, 100.0);
+        let vt = navmesh_search_search_vtable(e, 0x00ff_2100);
+        e.mem.set_u32(this, vt);
+        // The tasklet manager: slot 0xc answers "not in a tasklet".
+        let manager_vt = e.mem.alloc(0x20);
+        e.mem.set_u32(manager_vt + 0xc, 0x00ff_220c);
+        e.register(0x00ff_220c, |_, _| ret(0));
+        let manager = e.mem.alloc(4);
+        e.mem.set_u32(manager, manager_vt);
+        e.register_double(0x00b0_0a00, move |_, _| ret(manager));
+        let node = e.mem.alloc(0x3c);
+        e.mem.set_f32(node + 4, 1.0);
+        if variant != 0 {
+            e.mem.set_u32(this + 0x1ff8, node);
+        }
+        if variant == 1 || variant == 3 {
+            e.register_double(0x00ff_2108, move |_, a| ret((a[1] == node) as u32));
+        } else {
+            e.register(0x00ff_2108, |_, _| ret(0));
+        }
+        e.register(0x00ff_2104, |_, _| Ret::default());
+        let nodes_buffer = e.mem.alloc(0x40);
+        let nodes = array(e, nodes_buffer, 0, 4);
+        let links_buffer = e.mem.alloc(0x40);
+        let links = array(e, links_buffer, 0, 4);
+        let allow_partial = u32::from(variant == 2 || variant == 3);
+        vec![this, nodes, links, allow_partial]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_search_get_node_connections_expands_edges() {
+    Diff::new(entry!(
+        0x006a_6fa0,
+        navmesh_search::get_node_connections(Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+    ))
+    .common()
+    .family(&engine_typed::extra_data::EXTRA_DATA)
+    .goes_by_address(&[0x0040_3e20, 0x0048_39c0, 0x0049_5460, 0x0071_9b20])
+    .translation_calls_plainly(&[
+        0x0040_19d0,
+        0x006a_78d0,
+        0x006a_6eb0,
+        0x006a_7f50,
+        0x006a_7af0,
+    ])
+    .goes_by_address(&[0x004f_5d90, 0x0053_30e0, 0x0073_cb80])
+    .goes_by_address(&[0x004b_13c0, 0x0051_8000, 0x007c_b2e0])
+    .goes_by_address(&[0x0057_b460])
+    .inputs(&[Input::Of(&[
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+    ])])
+    .max_cases(21)
+    .setup(|e, case| {
+        let w = world(e);
+        navmesh_search_constants(e);
+        navmesh_search_vtables(e);
+        e.register(0x004e_44f0, |e, a| {
+            let mut value = e.mem.f32(a[0]);
+            let (minimum, maximum) = (f32::from_bits(a[1]), f32::from_bits(a[2]));
+            if value < minimum {
+                value += maximum - minimum;
+            } else if value > maximum {
+                value -= maximum - minimum;
+            }
+            e.mem.set_f32(a[0], value);
+            Ret::default()
+        });
+        e.register(0x004b_13c0, |_, _| ret_f(0.5));
+        e.register(0x0040_8860, |_, a| ret(a[0] & 0x7fff_ffff));
+        let variant = case.word(0);
+        let search = e.mem.alloc(0x20a4);
+        let request = e.mem.alloc(0xb0);
+        e.mem.set_u32(search + 0x2058, request);
+        let node = e.mem.alloc(0x3c);
+        e.mem.set_u32(node + 8, w.mesh);
+        e.mem.set_u16(node + 0xc, 1);
+        point_at(e, node + 0x10, [ONE, TWO, HALF]);
+        let list = e.mem.alloc(0x10);
+        let list_buffer = e.mem.alloc(0x40);
+        e.mem.set_u32(list + 4, list_buffer);
+        e.register(0x007c_b2e0, |e, a| {
+            let mut buffer = e.mem.u32(a[0] + 4);
+            if buffer == 0 {
+                buffer = e.mem.alloc(0x40);
+                e.mem.set_u32(a[0] + 4, buffer);
+            }
+            let size = e.mem.u32(a[0] + 8);
+            let item = e.mem.u32(a[1]);
+            e.mem.set_u32(buffer + 4 * size, item);
+            e.mem.set_u32(a[0] + 8, size + 1);
+            Ret::default()
+        });
+        e.register(0x0076_b610, |e, a| ret((e.mem.u32(a[0] + 8) == 0) as u32));
+        // The closed door array at +0x68: one record (door id, triangle 2).
+        let door_data = e.mem.alloc(8);
+        e.mem.set_u32(door_data, 0x500);
+        e.mem.set_u16(door_data + 4, 2);
+        let door_vt = vtable(e);
+        e.mem.set_u32(w.mesh + 0x68, door_vt);
+        e.mem.set_u32(w.mesh + 0x68 + 4, door_data);
+        e.mem.set_u32(w.mesh + 0x68 + 8, 1);
+        e.mem.set_u32(w.mesh + 0x68 + 0xc, 1);
+        // Edge info entries (4), so the high-level solution's link lookup stays in bounds.
+        let edge_data = e.mem.alloc(0x30);
+        for i in 0..4 {
+            e.mem.set_u32(edge_data + 0xc * i + 4, w.other_info);
+            e.mem.set_u16(edge_data + 0xc * i + 8, i as u16);
+        }
+        if variant == 17 {
+            // The extra info of edge 0 has type 1.
+            e.mem.set_u32(edge_data + 0xc * 2, 1);
+        }
+        let triangles = e.mem.u32(w.mesh + 0x38 + 4);
+        e.mem.set_u32(w.mesh + 0x48 + 4, edge_data);
+        e.mem.set_u32(w.mesh + 0x48 + 8, 4);
+        e.mem.set_u32(w.mesh + 0x48 + 0xc, 4);
+        // The request: radius, centre, swim/fly/locks/curved flags, lock data, avoid nodes.
+        e.mem.set_f32(
+            request + 0x78,
+            if variant == 3 || variant == 4 {
+                5.0
+            } else {
+                0.0
+            },
+        );
+        let request_center = if variant == 3 {
+            [100f32, 100.0, 0.0]
+        } else {
+            [13.0, 3.0, 0.0]
+        };
+        point_at(e, request + 0x7c, request_center.map(f32::to_bits));
+        e.mem.set_f32(request + 0x68, 5.0);
+        e.mem
+            .set_u8(request + 0x9d, u8::from(variant == 11 || variant == 12));
+        e.mem.set_u8(request + 0x9e, 0);
+        e.mem.set_u8(request + 0xa2, u8::from(variant == 15));
+        e.mem.set_u8(
+            request + 0xa4,
+            u8::from(variant != 6 && variant != 7 && variant != 8),
+        );
+        // The neighbour record: flags per variant.
+        let neighbour_flags = match variant {
+            5..=8 => 0x1000u32,
+            9 => 0x10,
+            10 | 11 => 0x200,
+            12 => 0x200,
+            14 => 0x8000_0000,
+            _ => 0,
+        };
+        e.mem.set_u32(triangles + 2 * 0x10 + 0xc, neighbour_flags);
+        if variant == 12 {
+            e.mem.set_u32(triangles + 0x10 + 0xc, 0x200);
+        } else {
+            let flagged = u32::from(matches!(variant, 1 | 2 | 16 | 17));
+            e.mem.set_u32(triangles + 0x10 + 0xc, 0x20 | flagged);
+        }
+        if variant == 20 {
+            // Triangle 1's edge 2 links to itself.
+            e.mem.set_u16(triangles + 0x10 + 6 + 2 * 2, 1);
+        }
+        // Water on the neighbour's mesh and on its own (triangle 1's record is the same mesh).
+        e.mem.set_u32(
+            w.mesh + 0x24,
+            u32::from(variant == 10 || variant == 11 || variant == 12),
+        );
+        // The static avoid node of variant 14: a 0x28-byte element on triangle 2.
+        if variant == 14 {
+            let avoid_data = e.mem.alloc(0x28);
+            e.mem.set_f32(avoid_data + 0x1c, 2.5);
+            e.mem.set_u16(avoid_data + 0x24, 2);
+            let avoid_vt = vtable(e);
+            e.mem.set_u32(w.mesh + 0xf4, avoid_vt);
+            e.mem.set_u32(w.mesh + 0xf4 + 4, avoid_data);
+            e.mem.set_u32(w.mesh + 0xf4 + 8, 1);
+            e.mem.set_u32(w.mesh + 0xf4 + 0xc, 1);
+        }
+        // The high-level solution (variants 1, 2 and 16): one entry, the neighbour's key, another
+        // word, or the key the edge's entry holds.
+        if variant == 1 || variant == 2 || variant == 16 {
+            let solution = e.mem.alloc(0x10);
+            let data = e.mem.alloc(8);
+            let key = if variant == 16 {
+                w.other_info
+            } else if variant == 1 {
+                (0x3456u32 << 16) | 2
+            } else {
+                ((0x3456u32 << 16) | 2) ^ 1
+            };
+            e.mem.set_u32(data, key);
+            e.mem.set_u32(solution + 4, data);
+            e.mem.set_u32(solution + 8, 1);
+            e.mem.set_u32(search + 0x2088, solution);
+        }
+        // An existing node for the neighbour's key (variants 18 and 19): cheaper (left) or dearer
+        // (taken out of the queue and updated).
+        if variant == 18 || variant == 19 {
+            let existing = e.mem.alloc(0x3c);
+            e.mem
+                .set_f32(existing, if variant == 18 { 0.5 } else { 1000.0 });
+            e.mem.set_u32(existing + 0x34, (0x3456u32 << 16) | 2);
+            e.mem.set_u32(search + 0x14, existing);
+            e.mem.set_u32(search + 0x1ff8, existing);
+            e.mem.set_u32(existing + 0x2c, search + 0x1ff8);
+        }
+        // Bad links matching the node's first edge (variant 13).
+        if variant == 13 {
+            let bad = e.mem.alloc(0x10);
+            let link = e.mem.alloc(0xc);
+            e.mem.set_u32(link, w.mesh);
+            e.mem.set_u16(link + 4, 1);
+            e.mem.set_u32(link + 8, 0);
+            e.mem.set_u32(bad + 4, link);
+            e.mem.set_u32(bad + 8, 1);
+            e.mem.set_u32(search + 0x2084, bad);
+        }
+        // The setting the actor radius is compared with: 1.0.
+        let limit = e.mem.alloc(4);
+        e.mem.set_f32(limit, 1.0);
+        e.register_double(0x0040_3e20, move |_, _| ret(limit));
+        let door_object = e.mem.alloc(0x40);
+        e.register_double(0x0048_39c0, move |_, _| ret(door_object));
+        e.register_double(0x0057_b460, move |_, _| ret(u32::from(variant == 6)));
+        e.register(0x0050_1e80, |_, _| Ret::default());
+        e.register_double(0x0050_2450, move |_, _| {
+            ret(u32::from(variant == 8 || variant == 9))
+        });
+        e.register_double(0x0051_8000, move |_, _| ret(u32::from(variant == 8)));
+        vec![search, node, list]
+    })
+    .run()
+    .assert_same();
+}
+
+fn search_run_case(e: &mut Engine, variant: u32) -> [u32; 7] {
+    let w = world(e);
+    navmesh_search_constants(e);
+    navmesh_search_vtables(e);
+    e.register(0x0040_fc90, |_, _| ret(0x1234));
+    e.register(0x0040_1020, |_, _| ret(0x011f_6238));
+    e.register(0x00aa_42e0, |_, a| ret(a[0] + 1));
+    let this = e.mem.alloc(0x2110);
+    let request = e.mem.alloc(0xb8);
+    let start = e.mem.alloc(8);
+    e.mem.set_u32(start, w.mesh);
+    e.mem.set_u16(start + 4, 1);
+    let goal = e.mem.alloc(8);
+    e.mem.set_u32(goal, w.mesh);
+    e.mem.set_u16(goal + 4, 2);
+    e.mem.set_f32(this + 0x1ff4, 100.0);
+    // The search's vtable: slot +4 does nothing, slot +8 finds the goal on variant 1 or 3.
+    let vt = navmesh_search_search_vtable(e, 0x00ff_2100);
+    e.mem.set_u32(this, vt);
+    e.register(0x00ff_2104, |_, _| Ret::default());
+    e.register_double(0x00ff_2108, move |_, _| {
+        ret(u32::from(variant == 1 || variant == 3))
+    });
+    // The tasklet manager: slot 0xc answers "not in a tasklet".
+    let manager_vt = e.mem.alloc(0x20);
+    e.mem.set_u32(manager_vt + 0xc, 0x00ff_220c);
+    e.register(0x00ff_220c, |_, _| ret(0));
+    let manager = e.mem.alloc(4);
+    e.mem.set_u32(manager, manager_vt);
+    e.register_double(0x00b0_0a00, move |_, _| ret(manager));
+    e.register(0x0052_ce20, |_, _| Ret::default());
+    // The local array and pointer the high-level solution fills.
+    e.register(0x0042_f7d0, |_, _| Ret::default());
+    e.register(0x0042_fb00, |e, a| {
+        e.mem.set_u32(a[0], 0);
+        Ret::default()
+    });
+    e.register(0x0042_f4c0, |e, a| {
+        e.mem.set_u32(a[0], e.mem.u32(a[1]));
+        Ret::default()
+    });
+    e.register(0x0042_fa40, |_, _| Ret::default());
+    e.register(0x0042_f830, |_, _| Ret::default());
+    e.register(0x009a_3c50, |e, a| ret(e.mem.alloc(a[1].max(1) * 0x14)));
+    e.register(EMPTY_ARRAY_CALLBACK, |_, _| Ret::default());
+    // The output arrays and the high-level solution.
+    let nodes_buffer = e.mem.alloc(0x40);
+    let nodes = array(e, nodes_buffer, 0, 4);
+    let links_buffer = e.mem.alloc(0x40);
+    let links = array(e, links_buffer, 0, 4);
+    let solution = if variant >= 2 {
+        let solution = e.mem.alloc(0x10);
+        let data = e.mem.alloc(4);
+        let info = e.mem.alloc(0x58);
+        e.mem.set_u32(data, info);
+        e.mem.set_u32(solution + 4, data);
+        e.mem.set_u32(solution + 8, 1);
+        solution
+    } else {
+        0
+    };
+    [this, request, start, goal, nodes, links, solution]
+}
+
+#[test]
+fn navmesh_search_run_search_fills_start_and_goal_and_builds_the_path() {
+    Diff::new(entry!(
+        0x006a_6b70,
+        navmesh_search::run_search(Ptr<_>, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr) -> bool
+    ))
+    .common()
+    .goes_by_address(&[
+        0x0084_54f0,
+        0x0040_3d30,
+        0x0040_fc90,
+        0x00b0_0a00,
+        0x0052_ce20,
+    ])
+    .translation_calls_plainly(&[0x0040_19d0, 0x006a_6eb0])
+    .goes_by_address(&[
+        0x0040_1020,
+        0x0042_f7d0,
+        0x0042_f830,
+        0x0042_fa40,
+        0x0042_fb00,
+    ])
+    .goes_by_address(&[0x0046_4ff0, 0x0099_6800])
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| search_run_case(e, case.word(0)).to_vec())
+    .run()
+    .assert_same();
+}
+
+// === navmesh_search tests ===
+
+#[path = "typed_pathing/path_messages.rs"]
+mod path_messages;

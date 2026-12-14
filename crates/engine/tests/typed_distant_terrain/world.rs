@@ -1,5 +1,4 @@
 use engine_core::prelude::*;
-use engine_typed::distant_terrain::calls::{LIST_APPEND, LIST_REMOVE_ITEM};
 use engine_typed::distant_terrain::layout::*;
 
 pub const GET_CURRENT_THREAD_ID: u32 = 0x00fd_f1d0;
@@ -26,11 +25,14 @@ pub const TREE_ID: u32 = 0x459;
 /// The formats of a chunk's diffuse and normal map paths.
 pub const DIFFUSE_PATH: u32 = 0x0106_e100;
 pub const NORMAL_MAP_PATH: u32 = 0x0106_e140;
-pub const APPEND_WORD: u32 = 0x007c_b2e0;
+/// The chunk's mesh path format (`0106e0c8`, read from the exe).
+pub const MESH_PATH: u32 = 0x0106_e0c8;
+pub const MESH_PATH_FORMAT: &[u8] = b"Data\\Meshes\\Landscape\\LOD\\%s\\%s.Level%i.X%i.Y%i.NIF";
+pub use engine_typed::distant_terrain::calls::ARRAY_APPEND_WORD as APPEND_WORD;
 
 /// The C runtime's thread block in the C locale, for the crt natives that read it (`sprintf`,
 /// `_ismbblead`): the FLS getter in the TLS slot hands it out, and `GetLastError` and
-/// `SetLastError` keep nothing. Its locale info is the global one with `sprintf`'s state table
+/// `SetLastError` keep nothing, and the invalid parameter handler returns. Its locale info is the global one with `sprintf`'s state table
 /// ([`super::printf_fixture::install_printf`]), and its multibyte info the global one, whose table
 /// has no lead byte, so `_LocaleUpdate` brings neither up to date. Each of `formats` is written at
 /// its address.
@@ -49,6 +51,8 @@ pub fn crt_thread(e: &mut Engine, formats: &[(u32, &[u8])]) {
     e.register(SET_LAST_ERROR, |_, _| Ret::default());
     e.register(TLS_GET_VALUE, |_, _| CRT_FLS_GETTER.into_ret());
     e.register_double(CRT_FLS_GETTER, move |_, _| thread.into_ret());
+    // A buffer too small for `sprintf_s` reaches the invalid parameter handler, which returns.
+    super::invalid_parameter_fixture::install_invalid_parameter(e, |_, _| Ret::default());
     for &(at, text) in formats {
         e.map(at, text.len() as u32 + 1);
         e.mem.set_cstr(at, text);
@@ -542,55 +546,6 @@ fn append_list(e: &mut Engine, mut at: u32, value: u32) {
     e.mem.set_u32(at, value);
 }
 
-fn remove_list(e: &mut Engine, head: u32, value: u32) {
-    if value == 0 {
-        return;
-    }
-    let mut previous = 0;
-    let mut at = head;
-    while at != 0 {
-        let next = e.mem.u32(at + 4);
-        if e.mem.u32(at) == value {
-            if previous != 0 {
-                e.mem.set_u32(previous + 4, next);
-                e.mem.free(at);
-            } else if next != 0 {
-                e.mem.set_u32(head, e.mem.u32(next));
-                e.mem.set_u32(head + 4, e.mem.u32(next + 4));
-                e.mem.free(next);
-            } else {
-                e.mem.set_u32(head, 0);
-            }
-            return;
-        }
-        previous = at;
-        at = next;
-    }
-}
-
-pub fn append_word(e: &mut Engine, a: &[u32]) -> Ret {
-    let array = Ptr::new(a[0]);
-    let len = e.get(array, SimpleArray::size);
-    let capacity = e.get(array, SimpleArray::capacity);
-    let mut data = e.get(array, SimpleArray::data);
-    if len == capacity {
-        let new_capacity = capacity.saturating_mul(2).max(1);
-        let new_data = storage(e, 4 * new_capacity);
-        for i in 0..len {
-            e.mem.set_u32(new_data + 4 * i, e.mem.u32(data + 4 * i));
-        }
-        if data != 0 {
-            e.mem.free(data);
-        }
-        e.set(array, SimpleArray::data, new_data);
-        e.set(array, SimpleArray::capacity, new_capacity);
-        data = new_data;
-    }
-    e.mem.set_u32(data + 4 * len, e.mem.u32(a[1]));
-    e.set(array, SimpleArray::size, len + 1);
-    len.into_ret()
-}
-
 pub fn decrement(e: &mut Engine, a: &[u32]) -> Ret {
     let count = e.mem.u32(a[0]).wrapping_sub(1);
     e.mem.set_u32(a[0], count);
@@ -613,15 +568,6 @@ fn install_services(e: &mut Engine) {
     });
     e.register(MEMORY_MANAGER_ALLOCATE, |e, a| storage(e, a[1]).into_ret());
     ni_allocator(e, storage);
-    e.register(LIST_APPEND, |e, a| {
-        append_list(e, a[0], e.mem.u32(a[1]));
-        Ret::default()
-    });
-    e.register(LIST_REMOVE_ITEM, |e, a| {
-        remove_list(e, a[0], e.mem.u32(a[1]));
-        Ret::default()
-    });
-    e.register(APPEND_WORD, append_word);
     e.register(AS_NODE, |_, a| a[0].into_ret());
     e.register(AS_SHAPE, |_, a| a[0].into_ret());
     e.register(NOT_NODE, |_, _| 0u32.into_ret());
@@ -837,4 +783,12 @@ pub fn slot_index(offset: u32) -> usize {
 pub fn free_allocation(e: &mut Engine, a: &[u32]) -> Ret {
     e.mem.free(a[1]);
     Ret::default()
+}
+
+pub const GET_TEXTURE_BY_PATH: u32 = 0x00a6_1b90;
+
+pub fn no_texture_files(e: &mut Engine) {
+    const FILE_FINDER: u32 = 0x011f_81dc;
+    e.map(FILE_FINDER, 4);
+    e.mem.set_u32(FILE_FINDER, 0);
 }

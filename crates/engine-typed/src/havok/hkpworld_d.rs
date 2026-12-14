@@ -26,9 +26,6 @@ const INACTIVE_ISLANDS_SIZE: u32 = 0x38;
 const KD_TREE_MANAGER: u32 = 0x5c;
 const CRITICAL_OPERATIONS_LOCK_COUNT: u32 = 0x94;
 
-/// `00d064a0(system, body)` and `00d06590(system, action)`.
-const PHYSICS_SYSTEM_ADD_RIGID_BODY: u32 = 0x00d0_64a0;
-const PHYSICS_SYSTEM_ADD_ACTION: u32 = 0x00d0_6590;
 /// `00c91180` / `00c91190`: the world's lock and unlock.
 const LOCK_WORLD: u32 = 0x00c9_1180;
 const UNLOCK_WORLD: u32 = 0x00c9_1190;
@@ -37,7 +34,6 @@ const QUEUE_ENQUEUE_PREPARED: u32 = 0x00c9_1160;
 /// `00c92a80`: the simulation's time-span call.
 const SPAN_CALL: u32 = 0x00c9_2a80;
 /// The ray casters' destructor and free.
-const RAY_CASTER_BASE_DESTRUCT: u32 = 0x00cf_a860;
 const FREE_OBJECT: u32 = 0x0040_1030;
 /// The base vtable the simple world ray caster's destructor stores.
 const RAY_CASTER_BASE_VTABLE: u32 = 0x010c_3bb8;
@@ -60,7 +56,15 @@ fn add_island_bodies(e: &mut Engine, island: u32, system: u32) {
     while index < e.mem.i32(island + 0x4c) {
         let data = e.mem.u32(island + 0x48);
         let body = array_entry(e, data, index);
-        e.call(PHYSICS_SYSTEM_ADD_RIGID_BODY, &args![system, body]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00d0_64a0,
+            crate::havok::components::physics_system_add_rigid_body(
+                e,
+                crate::word_as(system),
+                crate::word_as(body)
+            )
+        );
         index += 1;
     }
 }
@@ -71,7 +75,15 @@ fn add_island_actions(e: &mut Engine, island: u32, system: u32) {
     while index < e.mem.i32(island + 0x3c) {
         let data = e.mem.u32(island + 0x38);
         let action = array_entry(e, data, index);
-        e.call(PHYSICS_SYSTEM_ADD_ACTION, &args![system, action]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00d0_6590,
+            crate::havok::components::physics_system_add_action(
+                e,
+                crate::word_as(system),
+                crate::word_as(action)
+            )
+        );
         index += 1;
     }
 }
@@ -320,7 +332,11 @@ fn free_if_flagged(e: &mut Engine, object: Ptr, flags: u32) {
 /// `flags`. Runs `00cfa860` on the object; when bit 0 of `flags` is set it is freed through the
 /// router (size: the 16-bit word at +4). Returns `this`.
 pub fn ray_caster_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(RAY_CASTER_BASE_DESTRUCT, &args![this]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cf_a860,
+        crate::havok::lifecycle::destruct_4(e, crate::word_as(this))
+    );
     free_if_flagged(e, this, flags);
     this
 }

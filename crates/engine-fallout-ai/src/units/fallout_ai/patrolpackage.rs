@@ -105,7 +105,7 @@ pub fn patrol_actor_package_data_scalar_deleting_destructor(
     this: Ptr<PatrolActorPackageData>,
     flags: u32,
 ) -> Ptr<PatrolActorPackageData> {
-    fn_009f2a70(e, this);
+    e.call(0x009f_2a70, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -123,7 +123,7 @@ pub fn fn_009f2a70(e: &mut Engine, this: Ptr<PatrolActorPackageData>) {
     e.mem.set_u32(this.addr(), 0x0109_3418);
     let data_handler = e.mem.u32(0x011c_3f2c);
     if !e.call(0x0042_26e0, &args![data_handler]).bool() {
-        fn_009f2b30(e, this);
+        e.call(0x009f_2b30, &engine_core::args![this]);
     }
     e.call(ARRAY_SET_SIZE, &args![references(this), 0u32, 1u32]);
     e.set(this, PatrolActorPackageData::eState, 4);
@@ -171,12 +171,12 @@ pub fn patrol_actor_package_data_init(
     e.set(this, PatrolActorPackageData::iCurrentReference, 0);
     e.set(this, PatrolActorPackageData::bPatrolDirection, 1);
     e.set(this, PatrolActorPackageData::iLoopAroundIndex, 0);
-    let built = patrol_actor_package_data_build_reference_array(e, this) as u8;
+    let built = e.call(0x009f_2da0, &engine_core::args![this]).u32() as u8;
     if built != 0 {
         let data = e.get(this, PatrolActorPackageData::pPackageData);
         if e.call(PATROL_REPEATS, &args![data]).bool() {
             let position = e.vcall(actor, GET_POSITION_SLOT, &args![]).u32();
-            patrol_actor_package_data_resume_repeatable_patrol(e, this, position);
+            e.call(0x009f_31c0, &engine_core::args![this, position]);
         }
     }
     built
@@ -196,7 +196,7 @@ pub fn patrol_actor_package_data_handle_deleted_reference(
     reference: u32,
 ) {
     if reference == e.get(this, PatrolActorPackageData::pActor) {
-        fn_009f2b30(e, this);
+        e.call(0x009f_2b30, &engine_core::args![this]);
         e.set(this, PatrolActorPackageData::eState, 3);
         e.set(this, PatrolActorPackageData::pActor, 0);
         e.set(this, PatrolActorPackageData::pPackage, 0);
@@ -227,12 +227,16 @@ pub fn patrol_actor_package_data_handle_deleted_reference(
         return;
     }
     let current = e.get(this, PatrolActorPackageData::iCurrentReference);
-    if patrol_actor_package_data_set_current_reference(e, this, current) != 0 {
+    if e.inline_helper()
+        .call(0x009f_30d0, &args![this, current])
+        .u8()
+        != 0
+    {
         return;
     }
     let actor = e.get(this, PatrolActorPackageData::pActor);
     let position = e.vcall(actor, GET_POSITION_SLOT, &args![]).u32();
-    patrol_actor_package_data_resume_repeatable_patrol(e, this, position);
+    e.inline_helper().call(0x009f_31c0, &args![this, position]);
 }
 
 // Translated from 009f2d40 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -277,7 +281,9 @@ pub fn patrol_actor_package_data_build_reference_array(
 ) -> u32 {
     let actor = e.get(this, PatrolActorPackageData::pActor);
     let package = e.get(this, PatrolActorPackageData::pPackage);
-    let first = patrol_actor_package_data_get_initial_reference_for_setup(e, actor, package);
+    let first = e
+        .call(0x009f_2d40, &engine_core::args![actor, package])
+        .u32();
     e.with_stack(4, |e, slot| {
         let slot = slot.addr();
         e.mem.set_u32(slot, first);
@@ -387,7 +393,7 @@ pub fn patrol_actor_package_data_set_next_reference_for_patrol(
     if next == e.get(this, PatrolActorPackageData::iCurrentReference) {
         return result;
     }
-    if patrol_actor_package_data_set_current_reference(e, this, next) != 0 {
+    if e.inline_helper().call(0x009f_30d0, &args![this, next]).u8() != 0 {
         return result;
     }
     let size = array_size(e, this);
@@ -444,7 +450,7 @@ pub fn patrol_actor_package_data_set_current_reference(
             if e.call(PATROL_REF_CAN_BE_USED_BY, &args![extra, actor])
                 .bool()
             {
-                fn_009f2b30(e, this);
+                e.call(0x009f_2b30, &engine_core::args![this]);
                 let actor = e.get(this, PatrolActorPackageData::pActor);
                 e.call(SET_PATROL_REF_USER, &args![extra, actor]);
                 let clamped = e.mem.u32(slot);
@@ -477,9 +483,9 @@ pub fn patrol_actor_package_data_resume_repeatable_patrol(
         return;
     }
     let steps = array_size(e, this) as i32;
-    patrol_actor_package_data_set_current_reference(e, this, 0);
+    e.inline_helper().call(0x009f_30d0, &args![this, 0u32]);
     e.set(this, PatrolActorPackageData::bPatrolDirection, 1);
-    let mut current = patrol_actor_package_data_get_current_reference(e, this);
+    let mut current = e.call(0x009f_3390, &engine_core::args![this]).u32();
     if current == 0 {
         return;
     }
@@ -496,8 +502,8 @@ pub fn patrol_actor_package_data_resume_repeatable_patrol(
             let index = e.get(this, PatrolActorPackageData::iCurrentReference);
             let direction = e.get(this, PatrolActorPackageData::bPatrolDirection);
             let previous_position = current_position;
-            patrol_actor_package_data_set_next_reference_for_patrol(e, this, 0);
-            let reached = patrol_actor_package_data_get_current_reference(e, this);
+            e.inline_helper().call(0x009f_2ea0, &args![this, 0u32]);
+            let reached = e.call(0x009f_3390, &engine_core::args![this]).u32();
             let extra = extra_data(e, reached);
             let usable = extra == 0 || {
                 let actor = e.get(this, PatrolActorPackageData::pActor);
@@ -505,7 +511,7 @@ pub fn patrol_actor_package_data_resume_repeatable_patrol(
                     .bool()
             };
             if usable {
-                current = patrol_actor_package_data_get_current_reference(e, this);
+                current = e.call(0x009f_3390, &engine_core::args![this]).u32();
                 if current == 0 {
                     break;
                 }
@@ -527,7 +533,8 @@ pub fn patrol_actor_package_data_resume_repeatable_patrol(
         }
     });
     if found {
-        patrol_actor_package_data_set_current_reference(e, this, best_index);
+        e.inline_helper()
+            .call(0x009f_30d0, &args![this, best_index]);
         e.set(
             this,
             PatrolActorPackageData::bPatrolDirection,
@@ -722,10 +729,14 @@ pub fn patrol_actor_package_data_init_load_game(
         e.set(this, PatrolActorPackageData::pPackageData, data);
     }
     let current = e.get(this, PatrolActorPackageData::iCurrentReference);
-    if patrol_actor_package_data_set_current_reference(e, this, current) == 0 {
+    if e.inline_helper()
+        .call(0x009f_30d0, &args![this, current])
+        .u8()
+        == 0
+    {
         let actor = e.get(this, PatrolActorPackageData::pActor);
         let position = e.vcall(actor, GET_POSITION_SLOT, &args![]).u32();
-        patrol_actor_package_data_resume_repeatable_patrol(e, this, position);
+        e.inline_helper().call(0x009f_31c0, &args![this, position]);
     }
     if array_is_empty(e, this) || e.get(this, PatrolActorPackageData::bCircularArray) == 0 {
         return;

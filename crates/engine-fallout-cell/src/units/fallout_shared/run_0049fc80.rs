@@ -121,7 +121,10 @@ pub fn fn_0049fe20(e: &mut Engine, this: Ptr<BGSDecalManager>) {
     e.call(NI_POINTER_RELEASE, &args![base + 0x24]);
     e.call(NI_POINTER_RELEASE, &args![base + 0x20]);
     e.call(0x004a_1a30, &args![base + 0x14]);
-    fn_0049fe00(e, Ptr::new(base + 0x08));
+    e.call(
+        0x0049_fe00,
+        &engine_core::args![Ptr::<()>::new(base + 0x08)],
+    );
     e.call(NI_POINTER_RELEASE, &args![base]);
 }
 
@@ -135,7 +138,8 @@ pub fn fn_0049fef0(e: &mut Engine) -> Ptr<BGSDecalManager> {
         let instance = if block == 0 {
             0
         } else {
-            fn_0049fcd0(e, Ptr::new(block)).addr()
+            e.call(0x0049_fcd0, &engine_core::args![Ptr::<()>::new(block)])
+                .u32()
         };
         e.set_global(INSTANCE, instance);
     }
@@ -148,7 +152,10 @@ pub fn fn_0049fef0(e: &mut Engine) -> Ptr<BGSDecalManager> {
 pub fn fn_0049ff80(e: &mut Engine) {
     let instance: u32 = e.global(INSTANCE);
     if instance != 0 {
-        fn_0049ffc0(e, Ptr::new(instance), 1);
+        e.call(
+            0x0049_ffc0,
+            &engine_core::args![Ptr::<()>::new(instance), 1u32],
+        );
     }
     e.set_global(INSTANCE, 0u32);
 }
@@ -157,7 +164,7 @@ pub fn fn_0049ff80(e: &mut Engine) {
 /// The manager's deleting destructor: the destructor (`0049fe20`), then
 /// `00401030` frees `this` when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_0049ffc0(e: &mut Engine, this: Ptr<BGSDecalManager>, flags: u32) -> Ptr<BGSDecalManager> {
-    fn_0049fe20(e, this);
+    e.call(0x0049_fe20, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }
@@ -169,7 +176,7 @@ pub fn fn_0049ffc0(e: &mut Engine, this: Ptr<BGSDecalManager>, flags: u32) -> Pt
 /// then `BGSDecalManager::UpdateSimpleDecals` (`004a0030`) and `004a03f0`
 /// on `this`.
 pub fn fn_0049fff0(e: &mut Engine, this: Ptr<BGSDecalManager>) {
-    fn_004a0010(e);
+    e.call(0x004a_0010, &[]);
     e.call(0x004a_0030, &args![this]);
     e.call(0x004a_03f0, &args![this]);
 }
@@ -334,6 +341,7 @@ mod tests {
             (NI_POINTER_RELEASE, vec![b + 0x24]),
             (NI_POINTER_RELEASE, vec![b + 0x20]),
             (0x004a_1a30, vec![b + 0x14]),
+            (0x0049_fe00, vec![b + 8]),
             (0x004a_44a0, vec![b + 8]),
             (NI_POINTER_RELEASE, vec![b]),
         ];
@@ -397,7 +405,9 @@ mod tests {
         e.call_log = Some(vec![]);
         fn_0049ff80(&mut e);
         let log = calls(&mut e);
-        assert_eq!(log.first().unwrap().0, 0x0062_2bc0);
+        assert_eq!(log[0], (0x0049_ffc0, vec![0x0300_0000, 1]));
+        assert_eq!(log[1], (0x0049_fe20, vec![0x0300_0000]));
+        assert_eq!(log[2].0, 0x0062_2bc0);
         assert_eq!(log.last().unwrap(), &(DEALLOCATE, vec![0x0300_0000]));
         assert_eq!(e.global::<u32>(INSTANCE), 0);
     }
@@ -414,7 +424,11 @@ mod tests {
         fn_0049fff0(&mut e, Ptr::new(0x700));
         assert_eq!(
             calls(&mut e),
-            vec![(0x004a_0030, vec![0x700]), (0x004a_03f0, vec![0x700])]
+            vec![
+                (0x004a_0010, vec![]),
+                (0x004a_0030, vec![0x700]),
+                (0x004a_03f0, vec![0x700])
+            ]
         );
         assert_eq!(e.global::<u32>(COUNTER_011C57E4), 0);
         assert_eq!(e.global::<u32>(COUNTER_011C57E8), 0);

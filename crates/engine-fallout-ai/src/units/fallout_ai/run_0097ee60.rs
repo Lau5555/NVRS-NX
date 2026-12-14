@@ -105,7 +105,7 @@ pub fn fn_0097efe0(e: &mut Engine, this: Ptr, target: u32, state: u32) {
     let at = this.addr();
     if state == 0 {
         e.mem.set_u8(at + 0xe4, 0);
-        fn_0097f200(e, this);
+        e.call(0x0097_f200, &engine_core::args![this]);
         let object = e.mem.u32(at + 0x9c);
         let held = e.call(0x0066_2a80, &args![object]).u8() != 0;
         let actor = e.mem.u32(at + 0xbc);
@@ -113,8 +113,11 @@ pub fn fn_0097efe0(e: &mut Engine, this: Ptr, target: u32, state: u32) {
         e.vcall(process, 0x450, &args![u32::from(!held)]);
         if held {
             let clock = e.call(CLOCK_VALUE, &[]).f64();
-            let object = Ptr::new(e.mem.u32(at + 0x9c));
-            fn_0097f240(e, object, f32::from_bits(x87_store32(clock)));
+            let object: Ptr = Ptr::new(e.mem.u32(at + 0x9c));
+            e.inline_helper().call(
+                0x0097_f240,
+                &engine_core::args![object, f32::from_bits(x87_store32(clock))],
+            );
         }
         let actor = e.mem.u32(at + 0xbc);
         if e.vcall(actor, 0x1d0, &[]).u32() != 0 {
@@ -169,7 +172,7 @@ pub fn fn_0097efe0(e: &mut Engine, this: Ptr, target: u32, state: u32) {
 // Translated from 0097f200 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `fn_0097f220` on the member at +0xB4.
 pub fn fn_0097f200(e: &mut Engine, this: Ptr) {
-    fn_0097f220(e, this.byte_add(0xb4));
+    e.call(0x0097_f220, &engine_core::args![this.byte_add(0xb4)]);
 }
 
 // Translated from 0097f220 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -207,8 +210,8 @@ pub fn fn_0097f270(e: &mut Engine, this: Ptr, form: u32) {
 // Translated from 0097f2d0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `fn_0097f2f0` (the byte at +0x70) of the object at +0x9C.
 pub fn fn_0097f2d0(e: &mut Engine, this: Ptr) -> u8 {
-    let object = Ptr::new(e.mem.u32(this.addr() + 0x9c));
-    fn_0097f2f0(e, object)
+    let object: Ptr = Ptr::new(e.mem.u32(this.addr() + 0x9c));
+    e.call(0x0097_f2f0, &engine_core::args![object]).u8()
 }
 
 /// This unit's translated functions, by exe address.

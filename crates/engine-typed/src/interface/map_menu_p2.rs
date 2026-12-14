@@ -49,6 +49,7 @@ use super::menu_manager_p2::{
     ENABLED_TEXT, FREE,
 };
 use super::narrow;
+use crate::forms;
 use crate::scene;
 use crate::{cell_refs, dispatch, hud, multibound, pathing};
 use engine_core::prelude::*;
@@ -302,39 +303,24 @@ const MENU_REMOVE_FROM_XML_ARCHIVE: u32 = 0x00a1_ca20;
 const MENU_SET_MENU_TILE: u32 = 0x00a1_dc70;
 const MENU_PREP_FOR_VISIBILITY: u32 = 0x00a1_dc20;
 const MENU_DESTRUCT: u32 = 0x00a1_c520;
-const MENU_SET_BYTE_1C: u32 = 0x0086_7a20;
-const CALENDAR_GET_HOUR: u32 = 0x0086_7da0;
 const CALENDAR_GET_DATE_STRING: u32 = 0x0086_7970;
 const PRINT_WARNING: u32 = 0x005b_5e40;
-const TUTORIAL_SHOW_MESSAGE: u32 = 0x0071_8630;
 const INITIALIZE_TABLINE: u32 = 0x0070_7be0;
-const LIST_BOX_INITIALIZE: u32 = 0x0075_a0d0;
-const LIST_BOX_GET_TILE_FOR: u32 = 0x007a_22d0;
 const SET_TILE_TEXTURE: u32 = 0x00bb_7a10;
 const SOUND_LIST_CONSTRUCT: u32 = 0x0076_b930;
 const SOUND_LIST_DESTRUCT: u32 = 0x0076_b8a0;
-const WAYPOINTS_CONSTRUCT: u32 = 0x0071_9b80;
 const AUDIO: u32 = 0x011f_6d98;
-const AUDIO_GET_RADIO_VOLUME: u32 = 0x00ad_7ae0;
-const STRING_DESTRUCT: u32 = 0x0040_37d0;
 const STRING_FORMAT: u32 = 0x0040_6f60;
 const BUFFER_FORMAT: u32 = 0x0040_6d00;
-const BUFFER_COPY: u32 = 0x0040_6d30;
-const COMPARE: u32 = 0x0040_8b20;
 const PLAYER_MESSAGE: u32 = 0x0057_8870;
 const SET_TAB_KNOB_POSITION: u32 = 0x007f_a0f0;
 const SET_CURRENT_FOCUS_TARGET: u32 = 0x0071_5860;
 const MANAGER_STATE_TEST: u32 = 0x004b_71d0;
-const TALKING_ACTIVATOR_TEST: u32 = 0x004f_ee60;
-const CONVERSATION_DESTRUCT: u32 = 0x0083_b8d0;
-const ARRAY_SHRUNK_SIZE: u32 = 0x0086_9600;
 const ARRAY_MOVE: u32 = 0x0069_2480;
-const PLAYER_NOTE_AT: u32 = 0x0096_6bb0;
 const OBJECTIVE_SHOWN: u32 = 0x005a_5e70;
 const STATION_NAME: u32 = 0x0055_d520;
 const GET_RADIO_STATIONS_IN_RANGE: u32 = 0x004f_f1a0;
 const CLOCK: u32 = 0x0045_7fe0;
-const RANDOM: u32 = 0x0048_7f50;
 
 // ---- Helpers --------------------------------------------------------------------------------
 
@@ -352,7 +338,7 @@ fn map_tile(e: &Engine, menu: u32, index: u32) -> u32 {
 
 /// `Tile::SetString` with the flag 1 (the dispatch family's).
 #[inline]
-fn set_text(e: &mut Engine, tile: u32, id: i32, text: u32) {
+pub(super) fn set_text(e: &mut Engine, tile: u32, id: i32, text: u32) {
     typed_call!(
         dispatch::FAMILY,
         0x00a0_1350,
@@ -519,7 +505,14 @@ pub fn map_menu_map_menu(e: &mut Engine, this: Ptr) -> Ptr {
         0x007a_50f0,
         map_menu::fn_007a50f0(e, Ptr::new(at.wrapping_add(CHALLENGES)))
     );
-    e.call(WAYPOINTS_CONSTRUCT, &args![at.wrapping_add(WAYPOINTS)]);
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0071_9b80,
+        crate::interface::lifecycle::interfacemanager_construct_2(
+            e,
+            crate::word_as(at.wrapping_add(WAYPOINTS))
+        )
+    );
     for (cache, name) in TRAIT_NAMES {
         let id = trait_by_name(e, name);
         e.mem.set_i32(cache, id);
@@ -547,7 +540,11 @@ pub fn map_menu_map_menu(e: &mut Engine, this: Ptr) -> Ptr {
         e.mem.set_u32(at.wrapping_add(offset), 0);
     }
     let audio = e.mem.u32(AUDIO);
-    let volume = narrow(e.call(AUDIO_GET_RADIO_VOLUME, &args![audio]).f64());
+    let volume = narrow(f64::from(typed_call!(
+        crate::audio::FAMILY,
+        0x00ad_7ae0,
+        crate::audio::bsaudio::bs_audio_get_radio_volume(e, crate::word_as(audio))
+    )));
     e.mem.set_f32(at.wrapping_add(0xc8), volume);
     for offset in [0xd0u32, NEXT_LOCAL_GRID, 0x114] {
         e.mem.set_u32(at.wrapping_add(offset), 0);
@@ -660,7 +657,11 @@ pub fn map_menu_create(e: &mut Engine) -> u32 {
         }
         return 0;
     }
-    e.call(MENU_SET_BYTE_1C, &args![menu]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0086_7a20,
+        crate::save::calendar::fn_00867a20(e, crate::word_as(menu))
+    );
     let menu = singleton(e);
     e.call(MENU_SET_MENU_TILE, &args![menu, tile, 0u32]);
     let menu = singleton(e);
@@ -679,9 +680,16 @@ pub fn map_menu_create(e: &mut Engine) -> u32 {
     }
     let menu_id = typed_call!(super::FAMILY, 0x0072_0df0, menu_manager::fn_00720df0(e));
     let manager = in_place::manager(e);
-    e.call(
-        TUTORIAL_SHOW_MESSAGE,
-        &args![manager.wrapping_add(0x4d4), 0x1au32, menu_id, 0x200u32],
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0071_8630,
+        crate::interface::menu_navigation::tutorial_manager_show_message(
+            e,
+            crate::word_as(manager.wrapping_add(0x4d4)),
+            crate::word_as(0x1au32),
+            crate::word_as(menu_id),
+            crate::word_as(0x200u32)
+        )
     );
     let names = TABLINE_ENTRIES.map(|entry| in_place::setting_text(e, entry));
     let tabline = map_tile(e, singleton(e), 17);
@@ -700,9 +708,15 @@ pub fn map_menu_create(e: &mut Engine) -> u32 {
     ] {
         let menu = singleton(e);
         let list_tile = map_tile(e, menu, index);
-        e.call(
-            LIST_BOX_INITIALIZE,
-            &args![menu.wrapping_add(list), list_tile, LIST_TEMPLATE],
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0075_a0d0,
+            crate::interface::methods::list_box_unsigned_int_initialize(
+                e,
+                crate::word_as(menu.wrapping_add(list)),
+                crate::word_as(list_tile),
+                crate::word_as(LIST_TEMPLATE)
+            )
         );
         if first_flag {
             let list = singleton(e).wrapping_add(list);
@@ -763,7 +777,11 @@ pub fn fn_00796f90(e: &mut Engine, this: Ptr) -> bool {
 /// The `Conversation` deleting destructor: its destructor body, then the object freed when bit 0
 /// of `flags` is set. `this`.
 pub fn fn_00798450(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(CONVERSATION_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0083_b8d0,
+        crate::interface::conversation::fn_0083b8d0(e, crate::word_as(this))
+    );
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -792,7 +810,11 @@ pub fn map_menu_update_menu(e: &mut Engine) {
         let text = strings.addr();
         let date = text.wrapping_add(8);
         in_place::empty_string(e, text);
-        let hour = narrow(e.call(CALENDAR_GET_HOUR, &args![CALENDAR]).f64());
+        let hour = narrow(f64::from(typed_call!(
+            crate::save::FAMILY,
+            0x0086_7da0,
+            crate::save::calendar::calendar_get_hour(e, crate::word_as(CALENDAR))
+        )));
         let whole = ftol2(e, f64::from(hour));
         let sixty: f64 = e.global(SIXTY_DOUBLE);
         // The fraction and the minutes stay on the x87 stack (its wide exponent) into `_ftol2`.
@@ -807,7 +829,11 @@ pub fn map_menu_update_menu(e: &mut Engine) {
             STRING_FORMAT,
             &args![text, DATE_TIME_FORMAT, date_text, hours, minutes],
         );
-        e.call(STRING_DESTRUCT, &args![date]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_37d0,
+            crate::magic::lifecycle::destruct(e, crate::word_as(date))
+        );
         let characters = e.mem.u32(text);
         let tile = map_tile(e, singleton(e), 1);
         set_text(e, tile, 0xfc4, characters);
@@ -817,7 +843,18 @@ pub fn map_menu_update_menu(e: &mut Engine) {
         let tile = map_tile(e, singleton(e), 0);
         set_text(e, tile, 0xfc4, characters);
         let language = in_place::setting_text(e, LANGUAGE_SETTING);
-        if e.call(COMPARE, &args![language, ENGLISH_TEXT]).u32() != 0 {
+        if engine_core::abi::RetVal::into_ret(typed_call!(
+            crate::dispatch::FAMILY,
+            0x0040_8b20,
+            crate::dispatch::forward::forward_strcmp(
+                e,
+                crate::word_as(language),
+                crate::word_as(ENGLISH_TEXT)
+            )
+        ))
+        .u32()
+            != 0
+        {
             for (index, entries) in TITLE_ROWS {
                 for (entry, name) in entries.into_iter().zip(TITLE_NAMES) {
                     let title = in_place::setting_text(e, entry);
@@ -849,7 +886,11 @@ pub fn map_menu_update_menu(e: &mut Engine) {
             0x0079_af30,
             map_menu_update_current_page(e, Ptr::new(menu))
         );
-        e.call(STRING_DESTRUCT, &args![text]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_37d0,
+            crate::magic::lifecycle::destruct(e, crate::word_as(text))
+        );
     });
 }
 
@@ -959,7 +1000,9 @@ pub fn fn_0079be30(e: &mut Engine, station: u32) -> u8 {
         return 1;
     }
     let form = e.mem.u32(station.wrapping_add(0x20));
-    u8::from(e.call(TALKING_ACTIVATOR_TEST, &args![form, 0u32]).bool())
+    u8::from(
+        typed_call!(crate::forms::FAMILY, 0x004f_ee60, crate::forms::operations::bgstalkingactivator_test_form_type(e, crate::word_as(form)); words form; unused 0u32),
+    )
 }
 
 // Typed from 0079be80
@@ -1237,7 +1280,11 @@ pub fn fn_007a1b10(e: &mut Engine, this: Ptr, index: u32, shrink: u8) {
             pathing::search::smoother_array_should_shrink(e, Ptr::new(at))
         );
     if shrinks {
-        let reserve = e.call(ARRAY_SHRUNK_SIZE, &args![at]).u32();
+        let reserve = typed_call!(
+            crate::misc_arrays::FAMILY,
+            0x0086_9600,
+            crate::misc_arrays::arrays::fn_00869600(e, crate::word_as(at))
+        );
         let buffer = e.vcall(at, ALLOCATE_SLOT, &args![reserve]).u32();
         let old = e.mem.u32(at.wrapping_add(4));
         e.call(ARRAY_MOVE, &args![at, buffer, old, index]);
@@ -1387,12 +1434,16 @@ pub fn map_menu_update_current_page(e: &mut Engine, this: Ptr) {
                     map_menu_update_notes(e, Ptr::new(menu))
                 );
                 if e.mem.u32(at.wrapping_add(SELECTED_NOTE)) != 0 && e.mem.u8(CHALLENGE_MODE) == 0 {
-                    let tile = e
-                        .call(
-                            LIST_BOX_GET_TILE_FOR,
-                            &args![at.wrapping_add(NOTES), at.wrapping_add(SELECTED_NOTE)],
+                    let tile = typed_call!(
+                        crate::interface::FAMILY,
+                        0x007a_22d0,
+                        crate::interface::lanes::list_box_get_tile_for(
+                            e,
+                            crate::word_as(at.wrapping_add(NOTES)),
+                            crate::word_as(at.wrapping_add(SELECTED_NOTE))
                         )
-                        .u32();
+                    )
+                    .addr();
                     let note = e.mem.u32(at.wrapping_add(SELECTED_NOTE));
                     typed_call!(
                         super::FAMILY,
@@ -1469,7 +1520,15 @@ pub fn map_menu_update_notes(e: &mut Engine, this: Ptr) {
         if index as i32 >= item_count(e, player.wrapping_add(PLAYER_NOTES)) as i32 {
             break;
         }
-        let note = e.call(PLAYER_NOTE_AT, &args![player, index]).u32();
+        let note = typed_call!(
+            crate::ai::FAMILY,
+            0x0096_6bb0,
+            crate::ai::playercharacter_p3::fn_00966bb0(
+                e,
+                crate::word_as(player),
+                crate::word_as(index)
+            )
+        );
         let name = name_characters(e, note.wrapping_add(NOTE_NAME));
         let tile = typed_call!(
             super::FAMILY,
@@ -1667,7 +1726,15 @@ pub fn fn_0079b820(e: &mut Engine, first: u32, second: u32) -> i32 {
             .u32(first.wrapping_add(4))
             .wrapping_add(CHALLENGE_NAME),
     );
-    e.call(COMPARE, &args![first_name, second_name]).i32()
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_8b20,
+        crate::dispatch::forward::forward_strcmp(
+            e,
+            crate::word_as(first_name),
+            crate::word_as(second_name)
+        )
+    )
 }
 
 // Typed from 0079b8e0
@@ -1722,7 +1789,16 @@ pub fn map_menu_update_quests(e: &mut Engine, this: Ptr) {
     }
     let tile = e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), active);
-        e.call(LIST_BOX_GET_TILE_FOR, &args![quests, slot]).u32()
+        typed_call!(
+            crate::interface::FAMILY,
+            0x007a_22d0,
+            crate::interface::lanes::list_box_get_tile_for(
+                e,
+                crate::word_as(quests),
+                crate::word_as(slot)
+            )
+        )
+        .addr()
     });
     e.vcall(at, CLICK_SLOT, &args![0x17u32, tile]);
     if e.call(MANAGER_STATE_TEST, &args![]).bool() {
@@ -1765,7 +1841,18 @@ fn add_objective(e: &mut Engine, node: u32, slot: u32, quests: u32, objectives: 
         let done = quest_done(e, e.mem.u32(slot));
         set_item_alpha(e, tile, done);
     }
-    if e.call(LIST_BOX_GET_TILE_FOR, &args![quests, slot]).u32() != 0 {
+    if typed_call!(
+        crate::interface::FAMILY,
+        0x007a_22d0,
+        crate::interface::lanes::list_box_get_tile_for(
+            e,
+            crate::word_as(quests),
+            crate::word_as(slot)
+        )
+    )
+    .addr()
+        != 0
+    {
         return;
     }
     let quest = e.mem.u32(slot);
@@ -1831,7 +1918,15 @@ pub fn fn_0079bd70(e: &mut Engine, first: u32, second: u32) -> i32 {
     let second_name = e.call(STATION_NAME, &args![station]).u32();
     let station = e.mem.u32(first.wrapping_add(4));
     let first_name = e.call(STATION_NAME, &args![station]).u32();
-    e.call(COMPARE, &args![first_name, second_name]).i32()
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_8b20,
+        crate::dispatch::forward::forward_strcmp(
+            e,
+            crate::word_as(first_name),
+            crate::word_as(second_name)
+        )
+    )
 }
 
 // Typed from 0079bea0
@@ -1964,10 +2059,18 @@ pub fn fn_0079c0c0(e: &mut Engine, this: Ptr) {
     ) {
         return;
     }
-    let pick = e.call(RANDOM, &args![]).u32() % 3;
+    let pick = typed_call!(
+        forms::FAMILY,
+        0x0048_7f50,
+        forms::leveled_list::random_number(e)
+    ) % 3;
     let name = WAVEFORM_NAMES[pick as usize];
     e.with_stack(0x40, |e, text| {
-        e.call(BUFFER_COPY, &args![text, 0x40u32, name]);
+        typed_call!(
+            crate::crt::FAMILY,
+            0x0040_6d30,
+            crate::crt::game_wrappers::strcpy_s(e, text, 0x40u32, Ptr::new(name))
+        );
         set_text(e, map_tile(e, at, 16), 0xfd2, text.addr());
     });
     e.mem.set_f32(start, 0.0);

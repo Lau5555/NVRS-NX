@@ -319,7 +319,7 @@ pub fn sleep_wait_menu_get_class(_e: &mut Engine, _this: Ptr) -> u32 {
 /// (`007bfc00`), then the memory freed (`00401030`) when bit 0 of `flags` is set. Returns
 /// `this`.
 pub fn sleep_wait_menu_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_007bfc00(e, this);
+    e.call(0x007b_fc00, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -440,7 +440,8 @@ pub fn sleep_wait_menu_create(e: &mut Engine, sleeping: u8) -> u32 {
         set_text(e, tile, line);
     });
     let menu = open_menu(e);
-    sleep_wait_menu_set_time_text(e, Ptr::new(menu));
+    e.inline_helper()
+        .call(0x007c_0000, &args![Ptr::<()>::new(menu)]);
     let text = setting_string(e, SETTING_011D29F4);
     let tile_5 = e.mem.u32(open_menu(e) + 0x3c);
     set_text(e, tile_5, text);
@@ -606,7 +607,7 @@ pub fn sleep_wait_menu_do_click(e: &mut Engine, this: Ptr, id: i32, _tile: u32) 
             e.call(INTERFACE_MANAGER_PLAY_MENU_SOUND, &args![2u32]);
             let player: u32 = e.global(PLAYER);
             e.call(PLAYER_WAIT_005C1A00, &args![player, 0u32, 0u32]);
-            sleep_wait_menu_close(e);
+            e.call(0x007c_01b0, &[]);
         }
         _ => {}
     }

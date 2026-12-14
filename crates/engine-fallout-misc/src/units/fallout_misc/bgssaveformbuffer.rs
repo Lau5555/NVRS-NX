@@ -23,8 +23,6 @@ const GET_SIZE_TYPE_FOR_SIZE: u32 = 0x0084_5d40;
 const GET_SIZE_TYPE_SIZE: u32 = 0x0084_5d70;
 /// `SaveGameSizeToFile` (cdecl): writes `size` in the given size type.
 const SAVE_GAME_SIZE_TO_FILE: u32 = 0x0084_5d80;
-/// `BGSSaveLoadFile::Write` (`__thiscall` on the file: `(buffer, length)`).
-const SAVE_LOAD_FILE_WRITE: u32 = 0x0084_6330;
 /// `BGSSaveGameBuffer::Save` overload that writes the buffer's bytes to a
 /// file (`__thiscall` on the form buffer: `(file, size)`).
 const SAVE_BUFFER_TO_FILE: u32 = 0x0086_5c80;
@@ -86,9 +84,12 @@ pub fn get_actor(e: &mut Engine, this: Ptr<BGSSaveFormBuffer>) -> Ptr {
 pub fn bgs_save_form_buffer_save(e: &mut Engine, this: Ptr<BGSSaveFormBuffer>, file: Ptr) {
     let size = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this));
     let size_type = e.call(GET_SIZE_TYPE_FOR_SIZE, &args![size]).u32();
-    fn_00865aa0(e, this.byte_add(0x1b), size_type);
     e.call(
-        SAVE_LOAD_FILE_WRITE,
+        0x00865aa0,
+        &args![this.addr().wrapping_add(0x1b), size_type],
+    );
+    e.call(
+        0x0084_6330,
         &args![file, this.addr().wrapping_add(0x14), HEADER_SIZE],
     );
     e.call(SAVE_GAME_SIZE_TO_FILE, &args![file, size, size_type]);
@@ -325,6 +326,7 @@ mod tests {
                 (0x0086_5a30, vec![b, 0x7000]),
                 (0x0084_e3a0, vec![b]),
                 (0x0084_5d40, vec![0x1234]),
+                (0x0086_5aa0, vec![b + 0x1b, 1]),
                 (0x0084_6330, vec![0x7000, b + 0x14, 9]),
                 (0x0084_5d80, vec![0x7000, 0x1234, 1]),
                 (0x0086_5c80, vec![b, 0x7000, 0x1234]),

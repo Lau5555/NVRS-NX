@@ -6,8 +6,8 @@ use engine_core::{args, entry, typed_call, AbiFn, Engine, Layout, Ptr};
 
 use super::calls::{
     ADD_DISTANT_WATER, ARCHIVE_WORD_AT_1C8, BS_SHADER_PROPERTY_SET_FLAG, BS_STREAM_DESTRUCT,
-    BS_STREAM_LOAD, BYTE_AT_6, DEFER_RELEASE, FIXED_STRING_CONSTRUCT, FIXED_STRING_C_STR,
-    FIXED_STRING_DESTRUCT, GEOMETRY_DATA_SET_BYTE_38, GEOMETRY_DATA_SET_BYTE_39, GEOMETRY_GET_DATA,
+    BS_STREAM_LOAD, BYTE_AT_6, DEFER_RELEASE, FIXED_STRING_CONSTRUCT, FIXED_STRING_DESTRUCT,
+    GEOMETRY_DATA_SET_BYTE_38, GEOMETRY_DATA_SET_BYTE_39, GEOMETRY_GET_DATA,
     GEOMETRY_SET_CONSISTENCY, LIGHTING_DIFFUSE_TEXTURE, LIGHTING_NORMAL_MAP, LIST_APPEND,
     LOD_LAND_OBJECT, MULTI_BOUND_AABB_CONSTRUCT, MULTI_BOUND_CONSTRUCT, MULTI_BOUND_NODE_CONSTRUCT,
     MULTI_BOUND_SET_DATA, MULTI_BOUND_SET_SHAPE, NI_OBJECT_NET_SET_NAME, PRINT_WARNING,
@@ -17,7 +17,6 @@ use super::calls::{
     ROOT_SET_LOCAL_TRANSLATE, SHADER_MANAGER_PREPARE_OBJECT, SHADER_PROPERTY_TYPE,
     SHAPE_ENABLE_ALL_SEGMENTS, SPRINTF, SPRINTF_S, STREAM_CONSTRUCT, STREAM_ROOT_COUNT,
     TASK_MANAGER_CANCEL_TASK, TASK_POINTER_CONSTRUCT, TEXTURE_PALETTE_PURGE_UNUSED,
-    WORLD_SPACE_WATER_HEIGHT,
 };
 use super::layout::*;
 use super::{call_loaded_list, init_update_data, world_names};
@@ -258,7 +257,11 @@ pub fn finish_chunk_load(e: &mut Engine, this: Ptr<BGSTerrainChunkLoadTask>) {
             let string = e
                 .call(FIXED_STRING_CONSTRUCT, &args![format_string, format])
                 .u32();
-            let text = e.call(FIXED_STRING_C_STR, &args![string]).u32();
+            let text = typed_call!(
+                crate::dispatch::FAMILY,
+                0x0043_b1b0,
+                crate::dispatch::forward::modelloader_forward(e, Ptr::new(string))
+            );
             e.call(SPRINTF, &args![buffer, text, level, x, y, far_x, far_y]);
             e.call(FIXED_STRING_DESTRUCT, &args![format_string]);
             let name = e
@@ -786,7 +789,11 @@ fn make_water_bounds(e: &mut Engine, this: Ptr<BGSTerrainChunk>, center: Ptr, ex
         let node = e.get(this, BGSTerrainChunk::node);
         let manager = manager_from_node(e, node);
         let world = held(e, manager.cast());
-        let height = e.call(WORLD_SPACE_WATER_HEIGHT, &args![world]).f64();
+        let height = f64::from(typed_call!(
+            cell_refs::FAMILY,
+            0x0045_36e0,
+            cell_refs::tes::fn_004536e0(e, Ptr::new(world))
+        ));
         e.mem
             .set_u32(center.addr() + NiPoint3::z.off, x87_store32(height));
         e.mem.set_u32(extent.addr() + NiPoint3::z.off, 0);

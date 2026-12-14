@@ -37,7 +37,7 @@ const POINTER_2C: u32 = 0x2c;
 pub fn fn_004a4bd0(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base, BGS_PRIMITIVE_VTABLE);
-    fn_004a4c50(e, this);
+    e.call(0x004a_4c50, &engine_core::args![this]);
     e.call(NI_POINTER_DESTRUCT, &args![base + POINTER_2C]);
     e.call(NI_POINTER_DESTRUCT, &args![base + POINTER_28]);
     e.call(NI_POINTER_DESTRUCT, &args![base + POINTER_24]);
@@ -129,6 +129,7 @@ mod tests {
         assert_eq!(
             calls_except(&e, 0x004a_4bd0),
             vec![
+                (0x004a_4c50, vec![this]),
                 (NI_POINTER_ASSIGN, vec![this + 0x24, 0]),
                 (NI_POINTER_ASSIGN, vec![this + 0x28, 0]),
                 (NI_POINTER_ASSIGN, vec![this + 0x2c, 0]),

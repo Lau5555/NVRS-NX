@@ -10,11 +10,6 @@ use crate::{culling, dispatch, havok, slot_target};
 use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
 
-/// The object test (`0047b470`) and the motion type test (`00c8cce0`), by address. The hard
-/// keyframe (`00c8e160`), the quaternion's normalisation (`005611c0`), the body's velocities set
-/// (`00561690`, `005617c0`) and its world (`00c87a40`): the Havok family's, directly.
-const OBJECT_TEST: u32 = 0x0047_b470;
-const MOTION_TYPE_TEST: u32 = 0x00c8_cce0;
 /// The Havok lock (`01267b80`: owner, count), the zero vector (`01267e30`), the velocity epsilon
 /// (`01017d00`) and the absolute-value mask (`01017d10`).
 const LOCK: u32 = 0x0126_7b80;
@@ -24,7 +19,6 @@ const ABS_MASK: u32 = 0x0101_7d10;
 /// The shared zero vector a body without an entity answers (`00458b20`) and the vector's finish
 /// (`0045c650`), by address.
 const ZERO_VECTOR_GETTER: u32 = 0x0045_8b20;
-const VECTOR_FINISH: u32 = 0x0045_c650;
 /// `NiQuaternion::FromRotation`'s constants: 1.0 and 0.5 (doubles at `01012070`, `01011588`) and the
 /// next-index table (`011a9e98`).
 const ONE_DOUBLE: u32 = 0x0101_2070;
@@ -214,9 +208,15 @@ pub fn ni_to_hk(e: &mut Engine, this: Ptr) {
                 return;
             }
         }
-        if e.call(OBJECT_TEST, &args![this]).bool()
-            || e.call(MOTION_TYPE_TEST, &args![type_word]).bool()
-        {
+        if typed_call!(
+            crate::forms::FAMILY,
+            0x0047_b470,
+            crate::forms::operations::test_step(e, crate::word_as(this))
+        ) || typed_call!(
+            crate::havok::FAMILY,
+            0x00c8_cce0,
+            crate::havok::methods::bhkrigidbody_get_limit(e, crate::word_as(type_word))
+        ) {
             let (body, at, rotation) =
                 (Ptr::new(body), Ptr::new(translation), Ptr::new(quaternion));
             typed_call!(
@@ -344,5 +344,10 @@ pub fn linear_velocity_of(e: &mut Engine, this: Ptr) -> Ptr {
         0x009d_9f40,
         dispatch::scene::part_e0(e, this)
     );
-    e.call(VECTOR_FINISH, &args![part]).ptr()
+    engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_c650,
+        crate::cell_refs::tes_p2::fn_0045c650(e, crate::word_as(part))
+    ))
+    .ptr()
 }

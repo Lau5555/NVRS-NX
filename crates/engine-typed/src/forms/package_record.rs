@@ -12,8 +12,7 @@
 //! (checked in the exe): the package's location (`0055b980`, +0x2c), target (`00671d10`, +0x30),
 //! schedule's address (`0041d8a0`, +0x38), conditions' address (`0087eaa0`, +0x40), idle
 //! collection (`005f36f0`, +0x34) and combat style (`006733e0`, `00673400`, +0x48), the form's id
-//! (`0084e3a0`, +0xc), the records' byte order (`00401500`, the byte at `011c54ba`), a file's
-//! chunk size (`00401660`, +0x25c) and byte order (`00401680`, the byte at +0x299), and the
+//! (`0084e3a0`, +0xc), the records' byte order (`00401500`, the byte at `011c54ba`), a file's byte order (`00401680`, the byte at +0x299), and the
 //! schedule chunk's swap (`0060ce80`: the word at +4). The empty body the exe calls as the patrol
 //! chunk's swap and as the stack target's and schedule's destructor (`00483710`) is left out.
 //! `TESForm`'s record writer and `LoadForm`, `memset`, the schedule's, target's and package
@@ -47,7 +46,6 @@ const PACK_DATA_SIZE: u32 = 0xc;
 const FORM_ID: u32 = 0xc;
 /// The records' byte order flag, a file's chunk size and byte order flag.
 const BIG_ENDIAN: u32 = 0x011c_54ba;
-const FILE_CHUNK_SIZE: u32 = 0x25c;
 const FILE_SWAPPED: u32 = 0x299;
 /// The package form type the reader takes.
 const PACKAGE_FORM_TYPE: u8 = 0x49;
@@ -78,12 +76,6 @@ const CHUNK_PLDT: u32 = 0x5444_4c50;
 const CHUNK_PSDT: u32 = 0x5444_5350;
 const CHUNK_PKPT: u32 = 0x5450_4b50;
 
-/// The file's form type, chunk type, step to the next chunk (false when none is left), one-word
-/// read and read of `size` bytes (each `ECX` = the file).
-const FILE_FORM_TYPE: u32 = 0x0047_2660;
-const FILE_CHUNK_TYPE: u32 = 0x0047_26b0;
-const FILE_NEXT_CHUNK: u32 = 0x0047_26f0;
-const FILE_READ_WORD: u32 = 0x0047_27f0;
 const FILE_READ: u32 = 0x0047_2890;
 /// The most the `EDID` read takes.
 const EDITOR_ID_ROOM: u32 = 0x200;
@@ -99,23 +91,13 @@ const WORD_SWAP: u32 = 0x0050_3210;
 /// (chunk).
 const LOCATION_SIZE: u32 = 0xc;
 const LOCATION_FROM_DATA: u32 = 0x0067_f060;
-const LOCATION_DESTRUCT: u32 = 0x0067_f110;
-const LOCATION_SAVE: u32 = 0x0067_f6c0;
 /// `PackageTarget`: its size and deleting destructor (flags).
 const TARGET_SIZE: u32 = 0x10;
-const TARGET_DELETE: u32 = 0x007b_3fa0;
 /// The schedule's chunk size.
 const SCHEDULE_SIZE: u32 = 8;
-/// The conditions' load (file) and save, the idle collection's size, constructor, load (file) and
-/// save, the event actions' load (file) and save (chunk).
-const CONDITIONS_LOAD: u32 = 0x0068_0960;
-const CONDITIONS_SAVE: u32 = 0x0068_0910;
 const IDLE_COLLECTION_SIZE: u32 = 0x10;
 const IDLE_COLLECTION_CONSTRUCT: u32 = 0x0047_9790;
-const IDLE_COLLECTION_LOAD: u32 = 0x0047_9c40;
-const IDLE_COLLECTION_SAVE: u32 = 0x0047_99f0;
 const EVENT_ACTION_LOAD: u32 = 0x0067_dd20;
-const EVENT_ACTION_SAVE: u32 = 0x0067_dc80;
 /// The data objects the reader builds by address: the dialogue data (0x20 bytes, its 0x18 bytes by
 /// value), the follow data (0xc, the word), the escort data (0xc, the chunk's address), the use
 /// weapon data (0x24, five words or six).
@@ -147,7 +129,11 @@ fn at(this: u32, offset: u32) -> u32 {
 /// The package flags' 12 bytes swapped (`00670760`) when the records are big-endian.
 fn swap_pack_data(e: &mut Engine, this: u32) {
     if e.mem.u8(BIG_ENDIAN) != 0 {
-        e.call(PACK_DATA_SWAP, &args![at(this, PACK_FLAGS)]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0067_0760,
+            crate::forms::lifecycle::invoke_field_6(e, crate::word_as(at(this, PACK_FLAGS)))
+        );
     }
 }
 
@@ -168,11 +154,27 @@ pub fn save(e: &mut Engine, this: u32) {
     swap_pack_data(e, this);
     let location = e.mem.u32(at(this, LOCATION));
     if location != 0 {
-        e.call(LOCATION_SAVE, &args![location, CHUNK_PLDT]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0067_f6c0,
+            crate::forms::actor_forms::package_location_save(
+                e,
+                crate::word_as(location),
+                crate::word_as(CHUNK_PLDT)
+            )
+        );
     }
     if typed_call!(FAMILY, 0x0067_2dd0, package::second_location(e, this)) != 0 {
         let second = typed_call!(FAMILY, 0x0067_2dd0, package::second_location(e, this));
-        e.call(LOCATION_SAVE, &args![second, CHUNK_PLD2]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0067_f6c0,
+            crate::forms::actor_forms::package_location_save(
+                e,
+                crate::word_as(second),
+                crate::word_as(CHUNK_PLD2)
+            )
+        );
     }
     let held = at(this, SCHEDULE);
     if held != 0 {
@@ -188,11 +190,19 @@ pub fn save(e: &mut Engine, this: u32) {
     }
     let conditions = at(this, CONDITIONS);
     if conditions != 0 {
-        e.call(CONDITIONS_SAVE, &args![conditions]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x0068_0910,
+            crate::scripts::condition::condition_save(e, crate::word_as(conditions))
+        );
     }
     let idles = e.mem.u32(at(this, IDLE_COLLECTION));
     if idles != 0 {
-        e.call(IDLE_COLLECTION_SAVE, &args![idles]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0047_99f0,
+            crate::forms::bgs_idle_collection::save(e, crate::word_as(idles))
+        );
     }
     let style = e.mem.u32(at(this, COMBAT_STYLE));
     if style != 0 {
@@ -211,7 +221,15 @@ pub fn save(e: &mut Engine, this: u32) {
         .into_iter()
         .zip([CHUNK_POBA, CHUNK_POEA, CHUNK_POCA])
     {
-        e.call(EVENT_ACTION_SAVE, &args![at(this, offset), chunk]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0067_dc80,
+            crate::forms::methods::package_event_action_save(
+                e,
+                crate::word_as(at(this, offset)),
+                crate::word_as(chunk)
+            )
+        );
     }
     typed_call!(FAMILY, 0x0048_5680, tesform::close_form(e, this));
 }
@@ -289,14 +307,29 @@ fn replace_data(
 /// (the idle collection made when missing) and the event actions (`POBA`, `POEA`, `POCA`: the next
 /// chunk read into +0x4c, +0x5c or +0x6c).
 pub fn load(e: &mut Engine, this: u32, file: u32) -> bool {
-    if e.call(FILE_FORM_TYPE, &args![file]).u8() != PACKAGE_FORM_TYPE {
+    if engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::forms::FAMILY,
+        0x0047_2660,
+        crate::forms::operations::tes_file_get_tes_form(e, crate::word_as(file))
+    ))
+    .u8()
+        != PACKAGE_FORM_TYPE
+    {
         return false;
     }
     typed_call!(FAMILY, 0x0048_5110, tesform::load_form(e, this, file));
     loop {
-        let chunk = e.call(FILE_CHUNK_TYPE, &args![file]).u32();
+        let chunk = typed_call!(
+            crate::forms::FAMILY,
+            0x0047_26b0,
+            crate::forms::operations::tes_file_get_tes_chunk(e, crate::word_as(file))
+        );
         load_chunk(e, this, file, chunk);
-        if !e.call(FILE_NEXT_CHUNK, &args![file]).bool() {
+        if !typed_call!(
+            crate::forms::FAMILY,
+            0x0047_26f0,
+            crate::forms::components::tes_file_next_chunk(e, crate::word_as(file))
+        ) {
             return true;
         }
     }
@@ -306,7 +339,7 @@ pub fn load(e: &mut Engine, this: u32, file: u32) -> bool {
 fn load_chunk(e: &mut Engine, this: u32, file: u32, chunk: u32) {
     match chunk {
         CHUNK_EDID => {
-            let size = e.mem.u32(at(file, FILE_CHUNK_SIZE));
+            let size = super::form_components::chunk_size(e, file);
             e.with_stack(size.wrapping_add(15) & !15, |e, buffer| {
                 let buffer = buffer.addr();
                 e.call(FILE_READ, &args![file, buffer, EDITOR_ID_ROOM]);
@@ -333,13 +366,25 @@ fn load_chunk(e: &mut Engine, this: u32, file: u32, chunk: u32) {
         CHUNK_PLDT => read_chunk(e, file, LOCATION_SIZE, location_swap, |e, buffer| {
             e.with_stack(LOCATION_SIZE, |e, location| {
                 let location = location.addr();
-                e.call(LOCATION_FROM_DATA, &args![location, buffer]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0067_f060,
+                    crate::forms::entry_conditions::packagelocation_initialize_offset(
+                        e,
+                        crate::word_as(location),
+                        crate::word_as(buffer)
+                    )
+                );
                 typed_call!(
                     FAMILY,
                     0x0067_1d30,
                     package::set_location(e, this, location)
                 );
-                e.call(LOCATION_DESTRUCT, &args![location]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0067_f110,
+                    crate::forms::methods::packagelocation_clear_i_rad(e, crate::word_as(location))
+                );
             });
         }),
         CHUNK_PKDD => read_chunk(
@@ -422,13 +467,28 @@ fn load_chunk(e: &mut Engine, this: u32, file: u32, chunk: u32) {
                 _ => {
                     e.with_stack(LOCATION_SIZE, |e, location| {
                         let location = location.addr();
-                        e.call(LOCATION_FROM_DATA, &args![location, buffer]);
+                        engine_core::typed_call!(
+                            crate::forms::FAMILY,
+                            0x0067_f060,
+                            crate::forms::entry_conditions::packagelocation_initialize_offset(
+                                e,
+                                crate::word_as(location),
+                                crate::word_as(buffer)
+                            )
+                        );
                         typed_call!(
                             FAMILY,
                             0x0067_1e10,
                             package::set_second_location(e, this, location)
                         );
-                        e.call(LOCATION_DESTRUCT, &args![location]);
+                        typed_call!(
+                            crate::forms::FAMILY,
+                            0x0067_f110,
+                            crate::forms::methods::packagelocation_clear_i_rad(
+                                e,
+                                crate::word_as(location)
+                            )
+                        );
                     });
                     return;
                 }
@@ -444,7 +504,11 @@ fn load_chunk(e: &mut Engine, this: u32, file: u32, chunk: u32) {
             let data = e.mem.u32(at(this, DATA));
             let old = e.mem.u32(at(data, USE_WEAPON_TARGET));
             if old != 0 {
-                e.call(TARGET_DELETE, &args![old, 1u32]);
+                typed_call!(
+                    crate::interface::FAMILY,
+                    0x007b_3fa0,
+                    crate::interface::methods::racesexmenu_destruct_2(e, crate::word_as(old), 1u32)
+                );
             }
             let block = e.call(OPERATOR_NEW, &args![TARGET_SIZE]).u32();
             let made = if block == 0 {
@@ -491,13 +555,29 @@ fn load_chunk(e: &mut Engine, this: u32, file: u32, chunk: u32) {
                 let local = local.addr();
                 // Zeroed first, as the executable does: a read that fails leaves it 0.
                 e.mem.set_u32(local, 0);
-                e.call(FILE_READ_WORD, &args![file, local]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0047_27f0,
+                    crate::forms::operations::tes_file_get_chunk_data(
+                        e,
+                        crate::word_as(file),
+                        crate::word_as(local)
+                    )
+                );
                 e.mem.u32(local)
             });
             e.mem.set_u32(at(this, COMBAT_STYLE), value);
         }
         CHUNK_CTDA => {
-            e.call(CONDITIONS_LOAD, &args![at(this, CONDITIONS), file]);
+            typed_call!(
+                crate::scripts::FAMILY,
+                0x0068_0960,
+                crate::scripts::condition::condition_load(
+                    e,
+                    crate::word_as(at(this, CONDITIONS)),
+                    crate::word_as(file)
+                )
+            );
         }
         CHUNK_IDLA | CHUNK_IDLB | CHUNK_IDLC | CHUNK_IDLF | CHUNK_IDLN | CHUNK_IDLT => {
             if e.mem.u32(at(this, IDLE_COLLECTION)) == 0 {
@@ -506,10 +586,22 @@ fn load_chunk(e: &mut Engine, this: u32, file: u32, chunk: u32) {
                 e.mem.set_u32(at(this, IDLE_COLLECTION), made);
             }
             let idles = e.mem.u32(at(this, IDLE_COLLECTION));
-            e.call(IDLE_COLLECTION_LOAD, &args![idles, file]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0047_9c40,
+                crate::forms::bgs_idle_collection::load(
+                    e,
+                    crate::word_as(idles),
+                    crate::word_as(file)
+                )
+            );
         }
         CHUNK_POBA | CHUNK_POEA | CHUNK_POCA => {
-            e.call(FILE_NEXT_CHUNK, &args![file]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0047_26f0,
+                crate::forms::components::tes_file_next_chunk(e, crate::word_as(file))
+            );
             let offset = match chunk {
                 CHUNK_POBA => EVENT_ACTIONS[0],
                 CHUNK_POEA => EVENT_ACTIONS[1],

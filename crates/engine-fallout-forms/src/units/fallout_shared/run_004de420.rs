@@ -152,7 +152,7 @@ const NODE_DETACH_CHILD_AT_SLOT: u32 = 0xf0;
 // Translation incomplete: 004de420 - C++ exception unwinding frame (FS:[0]) not translated.
 pub fn setting_t_ini_pref_setting_collection_destructor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), SETTING_T_INI_PREF_VTABLE);
-    let collection = fn_004de490(e);
+    let collection: Ptr = e.call(0x004d_e490, &[]).ptr();
     e.vcall(collection.addr(), COLLECTION_REMOVE_SLOT, &args![this]);
     e.call(SETTING_DESTRUCT, &args![this]);
 }
@@ -161,7 +161,7 @@ pub fn setting_t_ini_pref_setting_collection_destructor(e: &mut Engine, this: Pt
 /// Makes sure the `INIPrefSettingCollection` singleton exists (`004de4a0`)
 /// and returns it. The method name is not confirmed.
 pub fn fn_004de490(e: &mut Engine) -> Ptr {
-    fn_004de4a0(e);
+    e.call(0x004d_e4a0, &[]);
     Ptr::new(e.mem.u32(INI_PREF_SETTING_COLLECTION_INSTANCE))
 }
 
@@ -179,7 +179,7 @@ pub fn fn_004de4a0(e: &mut Engine) {
     let instance = if block.is_null() {
         0
     } else {
-        ini_pref_setting_collection_construct(e, block).addr()
+        e.call(0x004d_e530, &engine_core::args![block]).u32()
     };
     e.mem
         .set_u32(INI_PREF_SETTING_COLLECTION_INSTANCE, instance);
@@ -266,7 +266,7 @@ pub fn fn_004de600(e: &mut Engine) {
         let root = splatter_root(e);
         let child = e.call(NODE_CHILD_AT, &args![root, index]).u32();
         if child != 0 {
-            let tag = fn_004de890(e);
+            let tag: Ptr = e.call(0x004d_e890, &[]).ptr();
             let extra = e.call(GET_EXTRA_DATA, &args![child, tag]).u32();
             let data = e.call(EXTRA_DATA_SPLATTER_DATA, &args![extra]).u32();
             // BSCustomSplatterData: fAge +0, fDuration +4, fAlpha +8, uiCount +0xc.
@@ -309,14 +309,14 @@ pub fn fn_004de600(e: &mut Engine) {
         index += 1;
     }
     let offset_scale = setting_float(e, SETTING_FLARE_OFFSET_SCALE);
-    fn_004de8a0(e, offset_scale);
+    e.call(0x004d_e8a0, &engine_core::args![offset_scale]);
     let flare_mult = setting_float(e, SETTING_FLARE_MULT);
-    fn_004de8b0(e, flare_mult);
-    let fade_in = fn_004de8d0(e);
+    e.call(0x004d_e8b0, &engine_core::args![flare_mult]);
+    let fade_in = e.call(0x004d_e8d0, &[]).f32();
     if (fade_in as f64) < e.mem.f64(ONE) {
         let raised = (frame_time as f64 / e.mem.f64(FLARE_FADE_IN_SECONDS) + fade_in as f64) as f32;
         let capped = e.call(MIN, &args![1.0f32, raised]).f32();
-        fn_004de8c0(e, capped);
+        e.call(0x004d_e8c0, &engine_core::args![capped]);
     }
 }
 
@@ -394,7 +394,10 @@ pub fn fn_004de8e0(
         if block.is_null() {
             0
         } else {
-            fn_004dea80(e, block, data).addr()
+            e.inline_helper()
+                .call(0x004d_ea80, &engine_core::args![block, data])
+                .ptr::<()>()
+                .addr()
         }
     });
     e.call(ADD_EXTRA_DATA, &args![node, extra]);
@@ -424,7 +427,7 @@ pub fn fn_004de8e0(
 /// `BSCustomSplatterData` (`fAge`, `fDuration`, `fAlpha`, `uiCount`) at
 /// `+0xc`. Returns `this`.
 pub fn fn_004dea80(e: &mut Engine, this: Ptr, data: Ptr) -> Ptr {
-    let tag = fn_004de890(e);
+    let tag: Ptr = e.call(0x004d_e890, &[]).ptr();
     e.call(EXTRA_DATA_CONSTRUCT, &args![this, tag]);
     e.mem
         .set_u32(this.addr(), CUSTOM_SPLATTER_EXTRA_DATA_VTABLE);
@@ -525,8 +528,10 @@ mod tests {
         e.call(0x004d_e420, &args![setting]);
         let log = e.call_log.take().unwrap();
         assert_eq!(e.mem.u32(setting.addr()), SETTING_T_INI_PREF_VTABLE);
-        assert_eq!(log[1], (0x0070_0020, vec![collection, setting.addr()]));
-        assert_eq!(log[2], (SETTING_DESTRUCT, vec![setting.addr()]));
+        assert_eq!(log[1], (0x004d_e490, vec![]));
+        assert_eq!(log[2], (0x004d_e4a0, vec![]));
+        assert_eq!(log[3], (0x0070_0020, vec![collection, setting.addr()]));
+        assert_eq!(log[4], (SETTING_DESTRUCT, vec![setting.addr()]));
     }
 
     #[test]

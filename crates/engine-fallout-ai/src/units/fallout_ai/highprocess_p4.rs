@@ -176,14 +176,14 @@ pub fn fn_008f4000(e: &mut Engine, this: Ptr, actor: u32, _unused_0: u32) -> boo
 /// first match or at a node without an item.
 pub fn fn_008f5410(e: &mut Engine, this: Ptr, group: u32) -> bool {
     let mut found = false;
-    let mut node = this.addr() + GROUPS_TO_HELP_LIST;
+    let mut node = this.addr().wrapping_add(GROUPS_TO_HELP_LIST);
     while node != 0 {
         let entry = list_item(e, node);
         if entry == 0 || found {
             break;
         }
         // StartCombatStates::pGroup (Xbox PDB) +0x04
-        if e.mem.u32(entry + 4) == group {
+        if e.mem.u32(entry.wrapping_add(4)) == group {
             found = true;
         }
         node = list_next(e, node);
@@ -978,7 +978,9 @@ fn aim_in_frame(
     e.mem.set_u8(this.addr() + 0xe1, 1);
     if weapon != 0 && !e.call(0x0064_50c0, &args![weapon]).bool() {
         let range = setting_float(e, 0x011c_ebf8);
-        let alpha = middle_high_process_get_alpha_mult(e, Ptr::new(weapon));
+        let alpha = e
+            .call(0x008f_7710, &engine_core::args![Ptr::<()>::new(weapon)])
+            .f32();
         let reach = (f64::from(alpha) * f64::from(range)) as f32;
         let offset = frame + 0x50;
         let location = e
@@ -3430,7 +3432,10 @@ pub fn high_process_evaluate_detection(e: &mut Engine, this: Ptr, actor: Ptr) ->
                                 let record = if block == 0 {
                                     0
                                 } else {
-                                    fn_008f6120(e, Ptr::new(block)).addr()
+                                    e.inline_helper()
+                                        .call(0x008f_6120, &engine_core::args![block])
+                                        .ptr::<()>()
+                                        .addr()
                                 };
                                 e.mem.set_u32(record, player);
                                 e.mem.set_u8(record + 9, send_alarm);
@@ -3450,7 +3455,10 @@ pub fn high_process_evaluate_detection(e: &mut Engine, this: Ptr, actor: Ptr) ->
                         && player_group != 0
                         && player_group != own_group
                         && e.call(0x005a_4320, &args![player_group]).u32() != 0
-                        && !fn_008f5410(e, this, player_group)
+                        && !e
+                            .inline_helper()
+                            .call(0x008f_5410, &engine_core::args![this, player_group])
+                            .bool()
                     {
                         let manager = e.mem.u32(0x011f_1958);
                         if e.call(0x0099_2530, &args![manager, actor, player]).bool() {
@@ -3458,7 +3466,10 @@ pub fn high_process_evaluate_detection(e: &mut Engine, this: Ptr, actor: Ptr) ->
                             let record = if block == 0 {
                                 0
                             } else {
-                                fn_008f6120(e, Ptr::new(block)).addr()
+                                e.inline_helper()
+                                    .call(0x008f_6120, &engine_core::args![block])
+                                    .ptr::<()>()
+                                    .addr()
                             };
                             e.mem.set_u32(record + 4, player_group);
                             list_append_at(e, base + 0x27c, record, local(0x9c));
@@ -4448,7 +4459,10 @@ pub fn high_process_process_use_weapon(e: &mut Engine, this: Ptr, actor: Ptr) ->
         )
         .bool()
     {
-        high_process_clean_up_after_process_use_weapon(e, this, Ptr::new(actor));
+        e.call(
+            0x008f_9180,
+            &engine_core::args![this, Ptr::<()>::new(actor)],
+        );
         e.vcall(
             base,
             PROCESS_SLOT_ADD_TO_PROCEDURE_INDEX,
@@ -4589,7 +4603,10 @@ pub fn high_process_process_use_weapon(e: &mut Engine, this: Ptr, actor: Ptr) ->
         .bool()
         && e.mem.u32(base + 0x108) != 0x15
     {
-        high_process_clean_up_after_process_use_weapon(e, this, Ptr::new(actor));
+        e.call(
+            0x008f_9180,
+            &engine_core::args![this, Ptr::<()>::new(actor)],
+        );
         e.vcall(
             base,
             PROCESS_SLOT_ADD_TO_PROCEDURE_INDEX,
@@ -4815,7 +4832,10 @@ fn use_weapon_attack(
         if found != 0 {
             queue_equip(e, actor, found);
         } else {
-            high_process_clean_up_after_process_use_weapon(e, this, Ptr::new(actor));
+            e.call(
+                0x008f_9180,
+                &engine_core::args![this, Ptr::<()>::new(actor)],
+            );
             e.vcall(
                 base,
                 PROCESS_SLOT_ADD_TO_PROCEDURE_INDEX,
@@ -4836,7 +4856,10 @@ fn use_weapon_attack(
     if ready && !e.call(0x0082_4060, &args![data]).bool() {
         let needed = e.call(0x008f_21d0, &args![data]).u16();
         if i32::from(e.mem.i16(base + 0x2c4)) >= i32::from(needed) {
-            high_process_clean_up_after_process_use_weapon(e, this, Ptr::new(actor));
+            e.call(
+                0x008f_9180,
+                &engine_core::args![this, Ptr::<()>::new(actor)],
+            );
             e.vcall(
                 base,
                 PROCESS_SLOT_ADD_TO_PROCEDURE_INDEX,
@@ -5213,7 +5236,7 @@ fn resolve_detection_list(e: &mut Engine, head: u32) {
 pub fn fn_008fdb90(e: &mut Engine, this: Ptr) -> Ptr {
     let base = this.addr();
     e.call(AVOID_AREA_BASE_CONSTRUCTOR, &args![this]);
-    let start = e.global::<f32>(AVOID_AREA_START_DISTANCE);
+    let start = engine_core::x87::x87_quiet(e.global::<f32>(AVOID_AREA_START_DISTANCE));
     e.mem.set_f32(base + 0x24, start);
     e.mem.set_u32(base + 0x28, 0);
     e.mem.set_f32(base + 0x2c, 0.0);
@@ -5940,7 +5963,10 @@ fn new_start_combat_states(e: &mut Engine) -> u32 {
     if block == 0 {
         0
     } else {
-        fn_008f6120(e, Ptr::new(block)).addr()
+        e.inline_helper()
+            .call(0x008f_6120, &engine_core::args![block])
+            .ptr::<()>()
+            .addr()
     }
 }
 
@@ -6075,7 +6101,10 @@ pub fn fn_008ff350(
             if other_group != 0
                 && own_group != other_group
                 && e.call(0x005a_4320, &args![other_group]).u32() != 0
-                && !fn_008f5410(e, this, other_group)
+                && !e
+                    .inline_helper()
+                    .call(0x008f_5410, &engine_core::args![this, other_group])
+                    .bool()
             {
                 let manager = e.mem.u32(0x011f_1958);
                 if e.call(0x0099_2530, &args![manager, actor, other]).bool() {
@@ -6271,7 +6300,11 @@ pub fn high_process_should_run_combat_detection(e: &mut Engine, this: Ptr, a: u3
     if b == e.mem.u32(PLAYER) {
         check_view = 0;
     }
-    if !high_process_check_target_combat_detection_state(e, this, a, b) {
+    if !e
+        .inline_helper()
+        .call(0x008f_fc30, &engine_core::args![this, a, b])
+        .bool()
+    {
         return false;
     }
     if check_view != 0 {
@@ -6301,7 +6334,9 @@ pub fn high_process_should_run_combat_detection_event_check(
     if e.mem.u8(row + 5) == 0 {
         return false;
     }
-    high_process_check_target_combat_detection_state(e, this, a, b)
+    e.inline_helper()
+        .call(0x008f_fc30, &engine_core::args![this, a, b])
+        .bool()
 }
 
 // Translated from 008ffe10 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -6693,13 +6728,17 @@ pub fn high_process_get_actor_float_value(
     c: u32,
 ) -> f32 {
     let cache = ensure_value_cache(e, this.addr());
-    if fn_00900400(e, Ptr::new(cache), b) != 0 {
+    if e.call(0x0090_0400, &engine_core::args![Ptr::<()>::new(cache), b])
+        .u8()
+        != 0
+    {
         let value = e
             .call(LOW_PROCESS_GET_ACTOR_FLOAT_VALUE, &args![this, a, b, c])
             .f32();
         e.call(VALUE_CACHE_STORE, &args![cache, b, value]);
     }
-    fn_009003e0(e, Ptr::new(cache), b)
+    e.call(0x0090_03e0, &engine_core::args![Ptr::<()>::new(cache), b])
+        .f32()
 }
 
 // Translated from 00900420 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -6998,7 +7037,8 @@ fn set_head_track_slot(e: &mut Engine, this: Ptr, index: u32, target: u32) {
         .set_u32(base + HEAD_TRACKING_TARGETS + 4 * index, target);
     if target != 0 {
         e.mem.set_u8(base + HEAD_TRACKING_TARGET_FLAGS + index, 1);
-        high_process_on_new_head_track_target(e, this);
+        e.inline_helper()
+            .call(ON_NEW_HEAD_TRACK_TARGET, &args![this]);
         e.call(SET_TARGETED_REFERENCE, &args![target, 1u32]);
     } else {
         e.mem.set_u8(base + HEAD_TRACKING_TARGET_FLAGS + index, 0);
@@ -7018,7 +7058,8 @@ fn clear_head_track_slot(e: &mut Engine, this: Ptr, index: u32, restore_default:
         let delay = setting_float(e, 0x011c_dbb8);
         e.vcall(base, 0x268, &args![delay]);
     } else {
-        high_process_on_new_head_track_target(e, this);
+        e.inline_helper()
+            .call(ON_NEW_HEAD_TRACK_TARGET, &args![this]);
     }
 }
 
@@ -7058,7 +7099,7 @@ pub fn high_process_clear_default_head_track_target(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base + HEAD_TRACKING_TARGETS, 0);
     e.mem.set_u8(base + HEAD_TRACKING_TARGET_FLAGS, 0);
-    high_process_on_new_head_track_target(e, this);
+    e.call(0x0090_14d0, &engine_core::args![this]);
 }
 
 // Translated from 00901120 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -7104,7 +7145,8 @@ pub fn high_process_clear_all_head_track_targets(e: &mut Engine, this: Ptr) {
         e.mem.set_u32(base + HEAD_TRACKING_TARGETS + 4 * index, 0);
         e.mem.set_u8(base + HEAD_TRACKING_TARGET_FLAGS + index, 0);
     }
-    high_process_on_new_head_track_target(e, this);
+    e.inline_helper()
+        .call(ON_NEW_HEAD_TRACK_TARGET, &args![this]);
 }
 
 // Translated from 00901360 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -7126,7 +7168,8 @@ pub fn high_process_remove_head_track_target(e: &mut Engine, this: Ptr, target: 
             e.mem.set_u8(base + HEAD_TRACKING_TARGET_FLAGS + index, 0);
         }
     }
-    high_process_on_new_head_track_target(e, this);
+    e.inline_helper()
+        .call(ON_NEW_HEAD_TRACK_TARGET, &args![this]);
 }
 
 // Translated from 00901400 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -7196,7 +7239,8 @@ pub fn high_process_update_head_track_targets(e: &mut Engine, this: Ptr) {
         }
     }
     if changed {
-        high_process_on_new_head_track_target(e, this);
+        e.inline_helper()
+            .call(ON_NEW_HEAD_TRACK_TARGET, &args![this]);
     }
 }
 
@@ -7386,7 +7430,8 @@ pub fn high_process_process_sand_box_dialogue(
     let mut flag = 0u32;
     if form != 0
         && e.call(0x0096_11e0, &args![form]).u32() == 0x25
-        && fn_00901c50(e, Ptr::new(form))
+        && e.call(0x0090_1c50, &engine_core::args![Ptr::<()>::new(form)])
+            .bool()
     {
         flag = 1;
     }
@@ -7714,7 +7759,9 @@ pub fn high_process_process_guard(e: &mut Engine, this: Ptr, actor: u32) {
         e.vcall(base, 0x350, &args![actor, steps, 1u32]);
     }
     match typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, state)) {
-        0 => fn_00902640(e, this, actor, state),
+        0 => {
+            e.call(0x0090_2640, &engine_core::args![this, actor, state]);
+        }
         1 => fn_009026c0(e, this, actor, state, inside as u8),
         2 => high_process_process_guard_wait_to_attack(e, this, actor, state),
         _ => {}
@@ -7726,8 +7773,8 @@ pub fn high_process_process_guard(e: &mut Engine, this: Ptr, actor: u32) {
 /// (+0xc) and timer (+0x10) are reset.
 pub fn fn_00902640(e: &mut Engine, this: Ptr, actor: u32, state: u32) {
     e.vcall(this.addr(), 0x7f8, &args![actor, state]);
-    fn_009026a0(e, Ptr::new(state));
-    fn_00902680(e, Ptr::new(state));
+    e.call(0x0090_26a0, &engine_core::args![Ptr::<()>::new(state)]);
+    e.call(0x0090_2680, &engine_core::args![Ptr::<()>::new(state)]);
 }
 
 // Translated from 00902680 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -7853,7 +7900,7 @@ pub fn fn_009026c0(e: &mut Engine, this: Ptr, actor: u32, state: u32, inside: u8
             e.call(0x008b_b520, &args![actor, x, y, z, 0u32]);
         }
         e.call(0x009f_2970, &args![state, found]);
-        high_process_process_guard_warn(e, this, actor, state);
+        e.call(0x0090_2bd0, &engine_core::args![this, actor, state]);
         e.call(0x006e_cd40, &args![state, 2u32]);
         return;
     }
@@ -7927,8 +7974,8 @@ pub fn high_process_process_guard_warn(e: &mut Engine, this: Ptr, actor: u32, st
         e.call(0x0056_7790, &args![guard]);
     }
     let value = e.call(0x0061_a2d0, &args![2u32, 0x14u32]).u32();
-    fn_00902c60(e, Ptr::new(state));
-    fn_00902680(e, Ptr::new(state));
+    e.call(0x0090_2c60, &engine_core::args![Ptr::<()>::new(state)]);
+    e.call(0x0090_2680, &engine_core::args![Ptr::<()>::new(state)]);
     e.vcall(base, 0x2a4, &args![actor, value, 0u32, 0u32, 1u32, 0u32]);
 }
 
@@ -7970,7 +8017,7 @@ pub fn high_process_process_guard_wait_to_attack(
     let guard = e.vcall(base, 0x128, &args![]).u32();
     if guard == 0 {
         e.call(0x006e_cd40, &args![state, 0u32]);
-        fn_00902640(e, this, actor, state);
+        e.call(0x0090_2640, &engine_core::args![this, actor, state]);
         return;
     }
     if target == 0
@@ -7981,7 +8028,7 @@ pub fn high_process_process_guard_wait_to_attack(
         || e.call(REFERENCE_TEST_00437BD0, &args![target]).bool()
     {
         e.call(0x006e_cd40, &args![state, 0u32]);
-        fn_00902640(e, this, actor, state);
+        e.call(0x0090_2640, &engine_core::args![this, actor, state]);
         return;
     }
     let package = e.vcall(base, 0x27c, &args![]).u32();
@@ -8017,8 +8064,8 @@ pub fn high_process_process_guard_wait_to_attack(
             e.call(0x008a_6840, &args![actor, 0u32]);
         }
         e.call(0x006e_cd40, &args![state, 1u32]);
-        fn_00902680(e, Ptr::new(state));
-        fn_009026a0(e, Ptr::new(state));
+        e.call(0x0090_2680, &engine_core::args![Ptr::<()>::new(state)]);
+        e.call(0x0090_26a0, &engine_core::args![Ptr::<()>::new(state)]);
         e.vcall(base, 0x654, &args![1u32]);
         return;
     }
@@ -8099,7 +8146,7 @@ pub fn high_process_process_guard_wait_to_attack(
             e.call(0x006e_cd40, &args![state, 0u32]);
         }
     } else if warn {
-        high_process_process_guard_warn(e, this, actor, state);
+        e.call(0x0090_2bd0, &engine_core::args![this, actor, state]);
     }
 }
 

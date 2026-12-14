@@ -13,11 +13,6 @@ use engine_core::x87::{
 };
 use engine_core::{args, typed_call, Engine};
 
-/// `bhkNiCollisionObject`'s constructors, without and with the object it collides for, and its
-/// destructor.
-const COLLISION_OBJECT_CONSTRUCT: u32 = 0x00c6_b910;
-const COLLISION_OBJECT_CONSTRUCT_FOR: u32 = 0x00c6_b950;
-const COLLISION_OBJECT_DESTRUCT: u32 = 0x00c6_c290;
 /// The bases' constructors of `bhkMultiSphereShape`, `bhkTransformShape` and `bhkCapsuleShape`
 /// (`bhkSphereRepShape`, `bhkShape`, `bhkConvexShape`), and the classes' `Init`s and destructors.
 const SPHERE_REP_SHAPE_CONSTRUCT: u32 = 0x0056_e6c0;
@@ -26,36 +21,13 @@ const CONVEX_SHAPE_CONSTRUCT: u32 = 0x0056_e690;
 const MULTI_SPHERE_INIT: u32 = 0x00cb_7b80;
 const TRANSFORM_INIT: u32 = 0x00c8_c5b0;
 const CAPSULE_INIT: u32 = 0x00ca_b820;
-const MULTI_SPHERE_DESTRUCT: u32 = 0x00cb_78b0;
-const TRANSFORM_DESTRUCT: u32 = 0x00c8_bed0;
-const CAPSULE_DESTRUCT: u32 = 0x00ca_acf0;
-/// `bhkSphereShape`'s constructor from a radius (its second word says whether the radius is in the
-/// game's units), and `bhkBoxShape`'s from the half extents.
-const SPHERE_SHAPE_CONSTRUCT: u32 = 0x0056_e950;
-const BOX_SHAPE_CONSTRUCT: u32 = 0x0056_e610;
-/// `bhkSimpleShapePhantom`'s constructor, and its construction info's constructor and destructor.
-const PHANTOM_CONSTRUCT: u32 = 0x0056_e2d0;
-const PHANTOM_INFO_CONSTRUCT: u32 = 0x0056_e090;
-const PHANTOM_INFO_DESTRUCT: u32 = 0x0056_ea90;
-/// A collision filter word's constructor (layer, group, flags).
-const FILTER_CONSTRUCT: u32 = 0x0062_2290;
 /// The constructors of the shape infos' bases; the convex one sets the default convex radius.
 const SHAPE_INFO_CONSTRUCT: u32 = 0x004b_5020;
-const SPHERE_REP_INFO_CONSTRUCT: u32 = 0x0056_e900;
-const CONVEX_INFO_CONSTRUCT: u32 = 0x0056_e8d0;
-/// `hkTransform`'s constructor and identity.
-const TRANSFORM_CONSTRUCT: u32 = 0x0056_e270;
-const TRANSFORM_SET_IDENTITY: u32 = 0x0056_e120;
 /// `hkVector4`'s constructors, its set, and a copy lane by lane.
 const VECTOR_CONSTRUCT: u32 = 0x004b_4fa0;
 const VECTOR_CONSTRUCT_FROM: u32 = 0x0055_32a0;
 const VECTOR_SET: u32 = 0x004b_4ff0;
 const VECTOR_COPY_LANES: u32 = 0x004b_4db0;
-/// `hkArray`'s constructor, and its allocator (`thiscall(byte, array)`).
-const ARRAY_CONSTRUCT: u32 = 0x0062_99a0;
-const ARRAY_ALLOCATOR: u32 = 0x004a_4840;
-/// Whether a boolean setting has a value.
-const SETTING_IS: u32 = 0x0050_e620;
 /// The game's warning (`cdecl(message)`).
 const WARN: u32 = 0x005b_5e40;
 
@@ -118,7 +90,11 @@ const KIND_BOX: u32 = 2;
 // Typed from 0066b640
 /// `bhkCollisionObject::bhkCollisionObject` (`thiscall(this)`).
 pub fn construct_collision_object(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(COLLISION_OBJECT_CONSTRUCT, &args![this]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c6_b910,
+        crate::havok::components::bhknicollisionobject_construct(e, crate::word_as(this))
+    );
     e.mem.set_u32(this.addr(), COLLISION_OBJECT_VTABLE);
     this
 }
@@ -138,7 +114,15 @@ pub fn construct_sp_collision_object(e: &mut Engine, this: Ptr, object: u32) -> 
 // Typed from 0066d3d0
 /// `bhkPCollisionObject::bhkPCollisionObject` (`thiscall(this, object)`, `RET 4`).
 pub fn construct_p_collision_object(e: &mut Engine, this: Ptr, object: u32) -> Ptr {
-    e.call(COLLISION_OBJECT_CONSTRUCT_FOR, &args![this, object]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c6_b950,
+        crate::havok::components::bhknicollisionobject_construct_2(
+            e,
+            crate::word_as(this),
+            crate::word_as(object)
+        )
+    );
     e.mem.set_u32(this.addr(), P_COLLISION_OBJECT_VTABLE);
     this
 }
@@ -152,7 +136,11 @@ pub fn p_collision_object_rtti(_e: &mut Engine, _this: Ptr) -> u32 {
 // Typed from 0066d410
 /// `bhkPCollisionObject::~bhkPCollisionObject` (`thiscall(this)`).
 pub fn destruct_p_collision_object(e: &mut Engine, this: Ptr) {
-    e.call(COLLISION_OBJECT_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c6_c290,
+        crate::havok::components::bhknicollisionobject_destruct(e, crate::word_as(this))
+    );
 }
 
 // Typed from 0066d430
@@ -196,7 +184,25 @@ fn construct_shape(
 ) -> Ptr {
     e.call(base, &args![this]);
     e.mem.set_u32(this.addr(), vtable);
-    e.call(init, &args![this, info]);
+    if init == CAPSULE_INIT {
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00ca_b820,
+            crate::havok::capsule_shape::bhk_capsule_shape_init_from_cinfo(
+                e,
+                this.cast(),
+                Ptr::new(info)
+            )
+        );
+    } else if init == TRANSFORM_INIT {
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00c8_c5b0,
+            crate::havok::transform_shape::init(e, this, info)
+        );
+    } else {
+        e.call(init, &args![this, info]);
+    }
     let shapes = e.mem.u32(count).wrapping_add(1);
     e.mem.set_u32(count, shapes);
     this
@@ -223,7 +229,11 @@ pub fn multi_sphere_rtti(_e: &mut Engine, _this: Ptr) -> u32 {
 // Typed from 0066d520
 /// `bhkMultiSphereShape`'s scalar deleting destructor (`thiscall(this, flags)`, `RET 4`).
 pub fn delete_multi_sphere(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(MULTI_SPHERE_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00cb_78b0,
+        crate::havok::lifecycle::bhk_multi_sphere_shape_destruct(e, crate::word_as(this))
+    );
     free_wrapper(e, this, flags)
 }
 
@@ -233,8 +243,16 @@ pub fn construct_transform_info(e: &mut Engine, this: Ptr) -> Ptr {
     e.call(SHAPE_INFO_CONSTRUCT, &args![this]);
     e.mem.set_u32(this.addr() + TRANSFORM_INFO_CHILD, 0);
     let transform = this.addr() + TRANSFORM_INFO_TRANSFORM;
-    e.call(TRANSFORM_CONSTRUCT, &args![transform]);
-    e.call(TRANSFORM_SET_IDENTITY, &args![transform]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_e270,
+        crate::cell_refs::operations::tesobjectrefr_query_offset_3(e, crate::word_as(transform))
+    );
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_e120,
+        crate::cell_refs::operations::tesobjectrefr_invoke_offset_2(e, crate::word_as(transform))
+    );
     this
 }
 
@@ -265,14 +283,22 @@ pub fn transform_info_size(_e: &mut Engine, _this: Ptr) -> u32 {
 // Typed from 0066d620
 /// `bhkTransformShape`'s scalar deleting destructor (`thiscall(this, flags)`, `RET 4`).
 pub fn delete_transform_shape(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(TRANSFORM_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00c8_bed0,
+        crate::havok::transform_shape::destructor(e, crate::word_as(this))
+    );
     free_wrapper(e, this, flags)
 }
 
 // Typed from 0066d650
 /// `bhkCapsuleShapeCinfo`'s constructor (`thiscall(this)`): the second end at `x` 1.
 pub fn construct_capsule_info(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(CONVEX_INFO_CONSTRUCT, &args![this]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_e8d0,
+        crate::cell_refs::operations::tesobjectrefr_initialize(e, crate::word_as(this))
+    );
     let [first, second] = CAPSULE_INFO_ENDS.map(|end| this.addr() + end);
     e.call(VECTOR_CONSTRUCT, &args![first]);
     e.call(VECTOR_CONSTRUCT, &args![second]);
@@ -307,15 +333,30 @@ pub fn capsule_info_size(_e: &mut Engine, _this: Ptr) -> u32 {
 // Typed from 0066d740
 /// `bhkCapsuleShape`'s scalar deleting destructor (`thiscall(this, flags)`, `RET 4`).
 pub fn delete_capsule(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(CAPSULE_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::havok::FAMILY,
+        0x00ca_acf0,
+        crate::havok::capsule_shape::bhk_capsule_shape_destructor(e, crate::word_as(this))
+    );
     free_wrapper(e, this, flags)
 }
 
 // Typed from 0066d770
 /// `bhkMultiSphereShapeCinfo`'s constructor (`thiscall(this)`).
 pub fn construct_spheres_info(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(SPHERE_REP_INFO_CONSTRUCT, &args![this]);
-    e.call(ARRAY_CONSTRUCT, &args![this.addr() + SPHERES_INFO_ARRAY]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_e900,
+        crate::cell_refs::lifecycle::tesobjectrefr_query_3(e, crate::word_as(this))
+    );
+    typed_call!(
+        crate::env::FAMILY,
+        0x0062_99a0,
+        crate::env::loadedareabound::fn_006299a0(
+            e,
+            crate::word_as(this.addr() + SPHERES_INFO_ARRAY)
+        )
+    );
     this
 }
 
@@ -331,7 +372,15 @@ pub fn destruct_spheres_info(e: &mut Engine, this: Ptr) {
 pub fn push_vector(e: &mut Engine, this: Ptr, value: u32) -> Ptr {
     let allocator = e.with_stack(4, |e, byte| {
         e.mem.set_u8(byte.addr(), 0);
-        e.call(ARRAY_ALLOCATOR, &args![byte, this]).u32()
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004a_4840,
+            crate::forms::lifecycle::query_thread_memory_router(
+                e,
+                crate::word_as(byte),
+                crate::word_as(this)
+            )
+        )
     });
     typed_call!(
         havok::FAMILY,
@@ -437,7 +486,8 @@ pub fn make_havok_leaves(
     tree: Ptr<CSpeedTreeRT>,
     scale: f32,
 ) {
-    if !e.call(SETTING_IS, &args![TREE_TOPS, 1u32]).bool() {
+    if !typed_call!(crate::forms::FAMILY, 0x0050_e620, crate::forms::operations::test_3(e, crate::word_as(TREE_TOPS), 1u8); words TREE_TOPS, 1u32)
+    {
         return;
     }
     let count = typed_call!(
@@ -457,7 +507,11 @@ pub fn make_havok_leaves(
     e.with_stack(Locals::SIZE, |e, frame| {
         let locals = Locals(frame.addr());
         let info = locals.phantom_info();
-        e.call(PHANTOM_INFO_CONSTRUCT, &args![info]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_e090,
+            crate::cell_refs::lifecycle::tesobjectrefr_query_2(e, crate::word_as(info))
+        );
         let shape = if count == 1 {
             single_shape(e, locals, tree, factor)
         } else {
@@ -467,14 +521,30 @@ pub fn make_havok_leaves(
             e.mem.set_u32(info + PHANTOM_INFO_SHAPE, shape);
         }
         let filter = locals.filter();
-        e.call(
-            FILTER_CONSTRUCT,
-            &args![filter, LAYER_TREES, GROUP_LEAVES, 0u32],
+        typed_call!(
+            crate::havok::FAMILY,
+            0x0062_2290,
+            crate::havok::cell_mopp::pack3(
+                e,
+                crate::word_as(filter),
+                crate::word_as(LAYER_TREES),
+                crate::word_as(GROUP_LEAVES),
+                0u32
+            )
         );
         let filter = pointer(e, filter);
         e.mem.set_u32(info, filter);
         let phantom = new_object(e, PHANTOM_SIZE, |e, block| {
-            e.call(PHANTOM_CONSTRUCT, &args![block, info]).u32()
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0056_e2d0,
+                crate::cell_refs::components::bhk_simple_shape_phantom_bhk_simple_shape_phantom(
+                    e,
+                    crate::word_as(block),
+                    crate::word_as(info)
+                )
+            )
+            .addr()
         });
         let collision = new_object(e, WRAPPER_SIZE, |e, block| {
             typed_call!(
@@ -485,7 +555,11 @@ pub fn make_havok_leaves(
             .addr()
         });
         e.call(SET_WORLD_OBJECT, &args![collision, phantom]);
-        e.call(PHANTOM_INFO_DESTRUCT, &args![info]);
+        typed_call!(
+            crate::refr_3d::FAMILY,
+            0x0056_ea90,
+            crate::refr_3d::collision::fn_0056ea90(e, crate::word_as(info))
+        );
     });
 }
 
@@ -513,8 +587,7 @@ fn sphere_shape(e: &mut Engine, locals: Locals, [x, y, z, radius, ..]: [u32; 6])
     typed_call!(FAMILY, 0x0066_d550, construct_transform_info(e, info));
     construct_vector(e, translation, [x, y, z, 0]);
     moved_shape(e, info.addr(), translation, |e, block| {
-        e.call(SPHERE_SHAPE_CONSTRUCT, &args![block, radius, 0u32])
-            .u32()
+        typed_call!(crate::cell_refs::FAMILY, 0x0056_e950, crate::cell_refs::components::bhk_sphere_shape_bhk_sphere_shape(e, crate::word_as(block), crate::word_as(radius), 0u8); words block, radius, 0u32).addr()
     })
 }
 
@@ -528,8 +601,16 @@ fn box_shape(e: &mut Engine, locals: Locals, [x, y, z, extents @ ..]: [u32; 6]) 
     construct_vector(e, translation, [x, y, centre, 0]);
     construct_vector(e, half_extents, [a, b, c, 0]);
     moved_shape(e, info.addr(), translation, |e, block| {
-        e.call(BOX_SHAPE_CONSTRUCT, &args![block, half_extents])
-            .u32()
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_e610,
+            crate::cell_refs::components::bhk_box_shape_bhk_box_shape(
+                e,
+                crate::word_as(block),
+                crate::word_as(half_extents)
+            )
+        )
+        .addr()
     })
 }
 

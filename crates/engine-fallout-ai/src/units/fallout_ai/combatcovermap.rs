@@ -64,7 +64,7 @@ const OPERATOR_DELETE: u32 = 0x0040_1030;
 /// destructor body (`00983130`), then `operator delete` when bit 0 of
 /// `flags` is set. Returns `this`.
 pub fn combat_cover_map_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00983130(e, this);
+    e.call(0x0098_3130, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -112,7 +112,7 @@ pub fn fn_00983130(e: &mut Engine, this: Ptr) {
         }
     }
     e.call(POINTER_DESTRUCT, &args![pointer]);
-    fn_00983820(e, this);
+    e.call(0x0098_3820, &engine_core::args![this]);
 }
 
 // Translated from 00983670 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -120,7 +120,7 @@ pub fn fn_00983130(e: &mut Engine, this: Ptr) {
 /// vtable it sets, `0108d104`): the `NiTMapBase` part ([`fn_009837b0`]),
 /// then the vtable. Returns `this`.
 pub fn fn_00983670(e: &mut Engine, this: Ptr, hash_size: u32) -> Ptr {
-    fn_009837b0(e, this, hash_size);
+    e.call(0x0098_37b0, &engine_core::args![this, hash_size]);
     e.mem.set_u32(this.addr(), NI_TMAP_VTABLE);
     this
 }
@@ -181,7 +181,7 @@ pub fn fn_009837b0(e: &mut Engine, this: Ptr, hash_size: u32) -> Ptr {
 pub fn fn_00983820(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), NI_TMAP_VTABLE);
     e.call(MAP_REMOVE_ALL, &args![this]);
-    fn_00983880(e, this);
+    e.call(0x0098_3880, &engine_core::args![this]);
 }
 
 // Translated from 00983880 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -423,7 +423,7 @@ pub fn fn_00982d10(e: &mut Engine, this: Ptr) {
         }
     }
     e.call(POINTER_DESTRUCT, &args![pointer]);
-    fn_00983700(e, this);
+    e.call(0x0098_3700, &engine_core::args![this]);
 }
 
 // Translated from 00982df0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -534,7 +534,7 @@ pub fn fn_00982ff0(e: &mut Engine, this: Ptr, owner: u32, second: u32) -> bool {
         let mask = e.call(SLOT_MASK, &args![second + 0x70]).u32();
         let bits = !mask & e.mem.u32(this.addr() + 0x10);
         e.mem.set_u32(this.addr() + 0x10, bits);
-        fn_00983720(e, this, index, 1);
+        e.call(0x0098_3720, &engine_core::args![this, index, 1u32]);
         return false;
     }
     false
@@ -545,7 +545,7 @@ pub fn fn_00982ff0(e: &mut Engine, this: Ptr, owner: u32, second: u32) -> bool {
 /// engine map): [`fn_00982d10`], then `operator delete` when bit 0 of
 /// `flags` is set. Returns `this`.
 pub fn fn_00983250(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00982d10(e, this);
+    e.call(0x0098_2d10, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -562,13 +562,17 @@ fn location_for(e: &mut Engine, this: Ptr, second: u32) -> u32 {
         if !e.call(MAP_GET_AT, &args![this, key, out]).bool() {
             let block = e.call(OPERATOR_NEW, &args![0x1cu32]).u32();
             let location = if block != 0 {
-                fn_00983380(e, Ptr::new(block)).addr()
+                e.call(0x0098_3380, &engine_core::args![Ptr::<()>::new(block)])
+                    .u32()
             } else {
                 0
             };
             e.mem.set_u32(out.addr(), location);
             let flag = e.call(SECOND_FLAG, &args![second]).u8();
-            fn_00983400(e, Ptr::new(location), flag);
+            e.call(
+                0x0098_3400,
+                &engine_core::args![Ptr::<()>::new(location), flag],
+            );
             let key = e.mem.u32(second + 0x68);
             e.call(MAP_SET_AT, &args![this, key, location]);
         }
@@ -585,7 +589,8 @@ fn location_for(e: &mut Engine, this: Ptr, second: u32) -> u32 {
 pub fn fn_00983280(e: &mut Engine, this: Ptr, owner: u32, second: u32) {
     e.call(LOCK_FOR_WRITE, &args![this.addr() + 0x14]);
     let location = location_for(e, this, second);
-    fn_00982e70(e, Ptr::new(location), owner, second);
+    e.inline_helper()
+        .call(0x0098_2e70, &args![Ptr::<()>::new(location), owner, second]);
     e.call(SECOND_SET_RESERVED, &args![second, 1u32]);
     e.call(UNLOCK_WRITE, &args![this.addr() + 0x14]);
 }
@@ -597,7 +602,7 @@ pub fn fn_00983280(e: &mut Engine, this: Ptr, owner: u32, second: u32) {
 /// +0x14..+0x16 and a null `NiPointer` at +0x18 (`00633c90(0)`). Returns
 /// `this`.
 pub fn fn_00983380(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_009836d0(e, this);
+    e.call(0x0098_36d0, &engine_core::args![this]);
     let base = this.addr();
     e.mem.set_u32(base + 0x10, 0);
     e.mem.set_u8(base + 0x14, 0);
@@ -621,7 +626,10 @@ pub fn fn_00983400(e: &mut Engine, this: Ptr, value: u8) {
 pub fn fn_00983420(e: &mut Engine, this: Ptr, owner: u32, second: u32) -> bool {
     e.call(LOCK_FOR_WRITE, &args![this.addr() + 0x14]);
     let location = location_for(e, this, second);
-    let added = fn_00982f40(e, Ptr::new(location), owner, second);
+    let added = e
+        .inline_helper()
+        .call(0x0098_2f40, &args![Ptr::<()>::new(location), owner, second])
+        .bool();
     e.call(SECOND_SET_RESERVED, &args![second, u32::from(added)]);
     e.call(UNLOCK_WRITE, &args![this.addr() + 0x14]);
     added
@@ -643,10 +651,16 @@ pub fn fn_00983520(e: &mut Engine, this: Ptr, owner: u32, second: u32) {
         let key = e.mem.u32(second + 0x68);
         if e.call(MAP_GET_AT, &args![this, key, out]).bool() {
             let location = e.mem.u32(out.addr());
-            if fn_00982ff0(e, Ptr::new(location), owner, second) {
+            if e.inline_helper()
+                .call(0x0098_2ff0, &engine_core::args![location, owner, second])
+                .bool()
+            {
                 let location = e.mem.u32(out.addr());
                 if location != 0 {
-                    fn_00983250(e, Ptr::new(location), 1);
+                    e.call(
+                        0x0098_3250,
+                        &engine_core::args![Ptr::<()>::new(location), 1u32],
+                    );
                 }
                 let key = e.mem.u32(second + 0x68);
                 e.call(MAP_REMOVE_AT, &args![this, key]);
@@ -679,22 +693,23 @@ pub fn fn_009835d0(
         let mut result = true;
         if e.call(MAP_GET_AT, &args![this, key, out]).bool() {
             let location = e.mem.u32(out.addr());
-            if !fn_00982df0(e, Ptr::new(location), owner) {
+            if !e
+                .inline_helper()
+                .call(0x0098_2df0, &args![location, owner])
+                .bool()
+            {
                 result = false;
             }
         }
         if result {
             let location = e.mem.u32(out.addr());
-            result = fn_009827c0(
-                e,
-                Ptr::new(search),
-                word,
-                owner,
-                x87_quiet(width),
-                location,
-                a,
-                b,
-            );
+            result = e
+                .inline_helper()
+                .call(
+                    0x0098_27c0,
+                    &args![search, word, owner, x87_quiet(width), location, a, b],
+                )
+                .bool();
         }
         result
     });
@@ -707,7 +722,7 @@ pub fn fn_009835d0(
 /// destructor (Xbox PDB): [`fn_00983820`], then `operator delete` when bit 0
 /// of `flags` is set. Returns `this`.
 pub fn ni_t_map_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00983820(e, this);
+    e.call(0x0098_3820, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -729,7 +744,7 @@ pub fn fn_009836d0(e: &mut Engine, this: Ptr) -> Ptr {
 /// (Xbox PDB): [`fn_00983700`], then `operator delete` when bit 0 of
 /// `flags` is set. Returns `this`.
 pub fn bs_simple_array_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00983700(e, this);
+    e.call(0x0098_3700, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -741,7 +756,7 @@ pub fn bs_simple_array_scalar_deleting_destructor(e: &mut Engine, this: Ptr, fla
 /// deleting destructor (Xbox PDB): [`fn_00983880`], then `operator delete`
 /// when bit 0 of `flags` is set. Returns `this`.
 pub fn ni_t_map_base_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00983880(e, this);
+    e.call(0x0098_3880, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -764,7 +779,7 @@ pub fn combat_cover_map_reserve_cover_location(e: &mut Engine, this: Ptr, second
     }
     let owner = e.mem.u32(this.addr() + 0x1c4);
     let map = cover_map(e);
-    fn_00983280(e, map, owner, second);
+    e.call(0x0098_3280, &engine_core::args![map, owner, second]);
 }
 
 // Translated from 009a0560 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -777,7 +792,8 @@ pub fn fn_009a0560(e: &mut Engine, this: Ptr, second: u32) -> bool {
     }
     let owner = e.mem.u32(this.addr() + 0x1c4);
     let map = cover_map(e);
-    fn_00983420(e, map, owner, second)
+    e.call(0x0098_3420, &engine_core::args![map, owner, second])
+        .bool()
 }
 
 // Translated from 009a05b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -790,7 +806,7 @@ pub fn combat_cover_map_unreserve_cover_location(e: &mut Engine, this: Ptr, seco
     }
     let owner = e.mem.u32(this.addr() + 0x1c4);
     let map = cover_map(e);
-    fn_00983520(e, map, owner, second);
+    e.call(0x0098_3520, &engine_core::args![map, owner, second]);
 }
 
 /// This unit's translated functions, by exe address.

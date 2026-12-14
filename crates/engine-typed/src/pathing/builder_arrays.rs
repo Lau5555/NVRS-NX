@@ -10,10 +10,6 @@ use engine_core::{args, typed_call, Engine};
 /// Callees.
 /// `00691750`: element `index` of a `BSSimpleArray<PathingLocation>` (0x28-byte elements).
 const LOCATION_ELEMENT: u32 = 0x0069_1750;
-/// `0072ba80`: destroys `count` 12-byte elements from `first`.
-const SPACE_RANGE_DESTRUCT: u32 = 0x0072_ba80;
-/// `009f6540`: reallocates a `BSSimpleArray<TeleportLink>` (0x10-byte elements).
-const LINK_ARRAY_REALLOCATE: u32 = 0x009f_6540;
 /// `00438b90` (`ECX` = array): a byte; nonzero when the array is full.
 const ARRAY_IS_FULL: u32 = 0x0043_8b90;
 /// `009a3910` (`ECX` = array): the capacity to grow to.
@@ -104,13 +100,15 @@ fn set_capacity(
     let size = e.get(this, SimpleArray::size);
     if count < size {
         let buffer = e.get(this, SimpleArray::data);
-        e.call(
-            SPACE_RANGE_DESTRUCT,
-            &args![
-                this.addr(),
-                count.wrapping_mul(stride).wrapping_add(buffer),
-                size.wrapping_sub(count),
-            ],
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0072_ba80,
+            crate::interface::fields::recipemenu_empty_callback(
+                e,
+                crate::word_as(this.addr()),
+                crate::word_as(count.wrapping_mul(stride).wrapping_add(buffer)),
+                crate::word_as(size.wrapping_sub(count))
+            )
         );
         e.set(this, SimpleArray::size, count);
     }
@@ -148,7 +146,16 @@ pub fn reserve_links(e: &mut Engine, this: Ptr<SimpleArray>, count: u32) {
         count,
         TELEPORT_LINK_SIZE,
         |e, this, count, size| {
-            e.call(LINK_ARRAY_REALLOCATE, &args![this.addr(), count, size]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x009f_6540,
+                crate::ai::combat_groups::update_move_elements(
+                    e,
+                    crate::word_as(this.addr()),
+                    crate::word_as(count),
+                    crate::word_as(size)
+                )
+            );
         },
     );
 }

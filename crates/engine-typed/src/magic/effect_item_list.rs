@@ -76,19 +76,10 @@ const EFFECT_ITEM_SIZE: u32 = 0x24;
 /// The size of `BuildMenuString`'s line buffer as its formatting calls give it.
 const LINE_SIZE: u32 = 0x80;
 
-/// The list's constructor (`BSSimpleList`, thiscall), its append (thiscall, the address of the
-/// item) and the removal of its first node (thiscall).
-const LIST_CONSTRUCT: u32 = 0x0096_a2d0;
-const LIST_APPEND: u32 = 0x0090_5820;
-const LIST_REMOVE_FIRST: u32 = 0x0063_f7b0;
 /// Thiscall on a list: the number of its nodes holding an item.
 const LIST_COUNT: u32 = 0x005a_e380;
 /// The `MagicItem` base constructor (thiscall).
-const MAGIC_ITEM_BASE_CONSTRUCT: u32 = 0x0040_2d00;
 /// The effect item's destructor body (thiscall).
-const EFFECT_ITEM_DESTRUCT: u32 = 0x0040_3d50;
-/// The status data list's constructor (thiscall).
-const STATUS_LIST_CONSTRUCT: u32 = 0x0040_6db0;
 /// The allocator and `operator delete` (cdecl).
 const ALLOCATE: u32 = 0x0040_1000;
 const FREE: u32 = 0x0040_1030;
@@ -98,60 +89,28 @@ const FREE: u32 = 0x0040_1030;
 /// constructor (`setting`) and the copy constructor (`source`).
 pub(super) const ITEM_IS_USAGE_MONITOR: u32 = 0x0040_4730;
 pub(super) const ITEM_IS_HOSTILE: u32 = 0x0040_4710;
-const ITEM_GET_AREA: u32 = 0x0040_4420;
-const ITEM_GET_ASSOCIATED_SKILL: u32 = 0x0040_4650;
 pub(super) const ITEM_GET_DURATION: u32 = 0x0040_44d0;
 pub(super) const ITEM_GET_MAGNITUDE: u32 = 0x0040_4390;
-const ITEM_GET_COST: u32 = 0x0040_3f80;
 pub(super) const ITEM_GET_EFFECT_NAME: u32 = 0x0040_4670;
-const ITEM_LOAD: u32 = 0x0040_4120;
-pub(super) const ITEM_DIFFERS: u32 = 0x0040_42a0;
-const ITEM_SCRIPT_WORD: u32 = 0x0040_45e0;
-const ITEM_CONSTRUCT: u32 = 0x0040_3b30;
-const ITEM_COPY: u32 = 0x0040_3ca0;
 /// `TESCondition::IsTrue_ov2` (thiscall: object, word, address of a result byte, word): `AL`.
 const CONDITION_IS_TRUE: u32 = 0x0068_0c60;
-/// An effect setting (thiscall): a flag of a mask (`AL`), its name into a string, whether it has an
-/// actor value, the actor value (`+0x9c`) and the archetype (`+0x98`).
-const SETTING_HAS_FLAG: u32 = 0x0040_3e60;
-const SETTING_NAME: u32 = 0x0040_46b0;
 pub(super) const SETTING_HAS_ACTOR_VALUE: u32 = 0x0040_3c60;
-const SETTING_ACTOR_VALUE: u32 = 0x0058_6150;
 pub(super) const SETTING_ARCHETYPE: u32 = 0x0081_0fd0;
-/// Cdecl (archetype, mask): whether the archetype's row has a flag of the mask.
-const ARCHETYPE_HAS_FLAG: u32 = 0x0040_3c80;
-/// Cdecl (float): the effect cost's rounding (`ST0`).
-const COST_ROUND: u32 = 0x0040_4040;
 /// Cdecl (text, ...): the warning print.
 const PRINT_WARNING: u32 = 0x005b_5e40;
-/// `TESFile` (thiscall): the current chunk's tag, its data (into a buffer) and the next chunk.
-const FILE_GET_CHUNK: u32 = 0x0047_26b0;
-const FILE_GET_CHUNK_DATA: u32 = 0x0047_27f0;
-const FILE_NEXT_CHUNK: u32 = 0x0047_26f0;
 /// `__RTDynamicCast` and the descriptors of `TESForm` and `EffectSetting`.
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const TYPE_TES_FORM: u32 = 0x0118_3028;
 const TYPE_EFFECT_SETTING: u32 = 0x0118_37c4;
 /// The 8-byte string's destructor (thiscall).
 pub(super) const STRING_DESTRUCT: u32 = 0x0040_37d0;
-/// Cdecl (buffer, size, text): copies and appends; (buffer, size, format, ...): formats.
-const BUFFER_COPY: u32 = 0x0040_6d30;
-const BUFFER_APPEND: u32 = 0x0040_6d50;
+/// Cdecl (buffer, size, format, ...): formats.
 pub(super) const BUFFER_FORMAT: u32 = 0x0040_6d00;
-/// Cdecl (actor value, mask): whether the actor value has a flag of the mask.
-const VALUE_HAS_FLAG: u32 = 0x0040_6d70;
-/// Cdecl (float): the duration's whole part as a float (`ST0`), and as an integer.
-const FLOAT_WHOLE: u32 = 0x0040_6cc0;
-const FLOAT_TO_INT: u32 = 0x0040_6d90;
-/// The player (thiscall): the medicine and the food multipliers and the radiation resistance
-/// (`ST0`).
-const PLAYER_MEDICINE_MULT: u32 = 0x008b_ebb0;
-const PLAYER_FOOD_MULT: u32 = 0x008b_ec80;
-const PLAYER_RADIATION_RESISTANCE_MULT: u32 = 0x008c_4330;
+/// The actor value infos, a pointer per actor value (`011d61c8`), and an info's flag word.
+const ACTOR_VALUE_INFOS: u32 = 0x011d_61c8;
+const ACTOR_VALUE_INFO_FLAGS: u32 = 0x44;
 /// `BGSEntryPoint::HandleEntryPoint` (cdecl: entry point, actor, address of the float).
 pub(super) const HANDLE_ENTRY_POINT: u32 = 0x005e_58f0;
-/// `ActorValue::GetActorValueAbbreviation` (cdecl).
-const ACTOR_VALUE_ABBREVIATION: u32 = 0x0066_eb00;
 /// The player, and the effect item `Load` made last (its conditions follow it).
 pub(super) const PLAYER: u32 = 0x011d_ea3c;
 const CURRENT_EFFECT_ITEM: u32 = 0x011c_33d4;
@@ -261,7 +220,11 @@ fn count_hostile(e: &mut Engine, this: Ptr<EffectItemList>) {
 /// (`00402d00`), the effect item list at `+0xc` ([`new`]), then the vtables `01011d0c` at `+0` and
 /// `01011cf4` at `+0xc`. Answers `this`.
 pub fn magic_item_new(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(MAGIC_ITEM_BASE_CONSTRUCT, &args![this]);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_2d00,
+        crate::magic::lifecycle::tes_full_name_construct(e, crate::word_as(this))
+    );
     let list = this.addr().wrapping_add(0xc);
     typed_call!(FAMILY, 0x0040_56a0, new(e, Ptr::new(list)));
     e.mem.set_u32(this.addr(), MAGIC_ITEM_VTABLE);
@@ -273,7 +236,14 @@ pub fn magic_item_new(e: &mut Engine, this: Ptr) -> Ptr {
 /// The `EffectItemList` constructor: the list (`+4`, `0096a2d0`), the vtable, a hostile count of 0.
 /// Answers `this`.
 pub fn new(e: &mut Engine, this: Ptr<EffectItemList>) -> Ptr<EffectItemList> {
-    e.call(LIST_CONSTRUCT, &args![this.at(EffectItemList::effects)]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0096_a2d0,
+        crate::ai::playercharacter_p4::fn_0096a2d0(
+            e,
+            crate::word_as(this.at(EffectItemList::effects))
+        )
+    );
     e.set(this, EffectItemList::vtable, EFFECT_ITEM_LIST_VTABLE);
     e.set(this, EffectItemList::hostile_count, 0);
     this
@@ -299,7 +269,11 @@ fn name_or_unknown(name: u32) -> u32 {
 /// ([`delete_effect_item`] with 1) and 0 kept. The item (or 0) becomes the one read last. Any other
 /// chunk does nothing.
 pub fn load(e: &mut Engine, this: Ptr<EffectItemList>, file: u32, name: u32) {
-    let chunk = e.call(FILE_GET_CHUNK, &args![file]).u32();
+    let chunk = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0047_26b0,
+        crate::forms::operations::tes_file_get_tes_chunk(e, crate::word_as(file))
+    );
     if chunk == CHUNK_CTDA {
         let current = e.mem.u32(CURRENT_EFFECT_ITEM);
         if current == 0 {
@@ -309,9 +283,22 @@ pub fn load(e: &mut Engine, this: Ptr<EffectItemList>, file: u32, name: u32) {
             );
             return;
         }
-        e.call(ITEM_LOAD, &args![current, file, name]);
+        engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0040_4120,
+            crate::magic::effect_processing::effect_item_load(
+                e,
+                crate::word_as(current),
+                crate::word_as(file),
+                crate::word_as(name)
+            )
+        );
         let current = e.mem.u32(CURRENT_EFFECT_ITEM);
-        if e.call(ITEM_IS_HOSTILE, &args![current]).bool() {
+        if engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0040_4710,
+            crate::magic::operations::effect_item_is_hostile(e, crate::word_as(current))
+        ) {
             count_hostile(e, this);
         }
         return;
@@ -320,7 +307,15 @@ pub fn load(e: &mut Engine, this: Ptr<EffectItemList>, file: u32, name: u32) {
         return;
     }
     let (form_id, setting) = e.with_stack(4, |e, id| {
-        e.call(FILE_GET_CHUNK_DATA, &args![file, id]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0047_27f0,
+            crate::forms::operations::tes_file_get_chunk_data(
+                e,
+                crate::word_as(file),
+                crate::word_as(id)
+            )
+        );
         typed_call!(
             forms::FAMILY,
             0x0048_5d50,
@@ -351,24 +346,67 @@ pub fn load(e: &mut Engine, this: Ptr<EffectItemList>, file: u32, name: u32) {
     let mut item = if block == 0 {
         0
     } else {
-        e.call(ITEM_CONSTRUCT, &args![block, setting]).u32()
+        engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0040_3b30,
+            crate::magic::operations::effect_item_construct(
+                e,
+                crate::word_as(block),
+                crate::word_as(setting)
+            )
+        )
+        .addr()
     };
-    e.call(FILE_NEXT_CHUNK, &args![file]);
-    if e.call(SETTING_HAS_ACTOR_VALUE, &args![setting]).bool() {
-        e.call(SETTING_ACTOR_VALUE, &args![setting]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0047_26f0,
+        crate::forms::components::tes_file_next_chunk(e, crate::word_as(file))
+    );
+    if engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_3c60,
+        crate::magic::operations::test_word_at_98(e, crate::word_as(setting))
+    ) {
+        engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0058_6150,
+            crate::cell_refs::records::get_tes_world_space_p_music_type(e, crate::word_as(setting))
+        );
     }
-    if e.call(ITEM_LOAD, &args![item, file, name]).bool() {
+    if engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_4120,
+        crate::magic::effect_processing::effect_item_load(
+            e,
+            crate::word_as(item),
+            crate::word_as(file),
+            crate::word_as(name)
+        )
+    ) {
         typed_call!(FAMILY, 0x0040_5d20, add_effect(e, this, item));
     } else {
         let effect_name = name_or_unknown(name);
         e.with_stack(8, |e, text| {
-            let string = e.call(SETTING_NAME, &args![setting, text]).u32();
+            let string = engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0040_46b0,
+                crate::magic::operations::effectitem_query_offset(
+                    e,
+                    crate::word_as(setting),
+                    crate::word_as(text)
+                )
+            )
+            .addr();
             let setting_name = characters(e, string);
             e.call(
                 PRINT_WARNING,
                 &args![LOAD_FAILED_TEXT, setting_name, effect_name],
             );
-            e.call(STRING_DESTRUCT, &args![text]);
+            engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0040_37d0,
+                crate::magic::lifecycle::destruct(e, crate::word_as(text))
+            );
         });
         if item != 0 {
             delete_item(e, item);
@@ -382,7 +420,11 @@ pub fn load(e: &mut Engine, this: Ptr<EffectItemList>, file: u32, name: u32) {
 /// The effect item's scalar deleting destructor: its destructor body (`00403d50`), then `this`
 /// freed (`00401030`) when bit 0 of `flags` is set. Answers `this`.
 pub fn delete_effect_item(e: &mut Engine, this: Ptr<EffectItem>, flags: u32) -> Ptr<EffectItem> {
-    e.call(EFFECT_ITEM_DESTRUCT, &args![this]);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_3d50,
+        crate::magic::lifecycle::effect_item_destruct(e, crate::word_as(this))
+    );
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -410,7 +452,18 @@ pub fn differs(e: &mut Engine, this: Ptr<EffectItemList>, other: u32) -> bool {
     while cursor != 0 {
         let item = cursor_item(e, cursor);
         let other_item = cursor_item(e, other_cursor);
-        if item != 0 && other_item != 0 && e.call(ITEM_DIFFERS, &args![item, other_item]).bool() {
+        if item != 0
+            && other_item != 0
+            && engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0040_42a0,
+                crate::magic::effect_processing::effectitem_test_in_order(
+                    e,
+                    crate::word_as(item),
+                    crate::word_as(other_item)
+                )
+            )
+        {
             return true;
         }
         cursor = next_cursor(e, cursor);
@@ -433,7 +486,16 @@ pub fn copy_from(e: &mut Engine, this: Ptr<EffectItemList>, source: u32) {
             let copy = if block == 0 {
                 0
             } else {
-                e.call(ITEM_COPY, &args![block, item]).u32()
+                engine_core::typed_call!(
+                    crate::magic::FAMILY,
+                    0x0040_3ca0,
+                    crate::magic::operations::effect_item_copy_construct(
+                        e,
+                        crate::word_as(block),
+                        crate::word_as(item)
+                    )
+                )
+                .addr()
             };
             typed_call!(FAMILY, 0x0040_5d20, add_effect(e, this, copy));
         }
@@ -461,23 +523,58 @@ pub fn effect_score(
         let item = cursor_item(e, cursor);
         if item != 0 {
             let setting = item_setting(e, item);
-            if e.call(SETTING_ARCHETYPE, &args![setting]).u32() == archetype
+            if engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0081_0fd0,
+                crate::magic::magic_ball_projectile::fn_00810fd0(e, crate::word_as(setting))
+            ) == archetype
                 && (actor_value == ANY_ACTOR_VALUE
-                    || !e.call(SETTING_HAS_ACTOR_VALUE, &args![setting]).bool()
-                    || e.call(SETTING_ACTOR_VALUE, &args![setting]).u32() == actor_value)
+                    || !engine_core::typed_call!(
+                        crate::magic::FAMILY,
+                        0x0040_3c60,
+                        crate::magic::operations::test_word_at_98(e, crate::word_as(setting))
+                    )
+                    || engine_core::typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0058_6150,
+                        crate::cell_refs::records::get_tes_world_space_p_music_type(
+                            e,
+                            crate::word_as(setting)
+                        )
+                    )
+                    .addr()
+                        == actor_value)
                 && (range == ANY_RANGE || item_range(e, item) == range)
             {
-                let duration = if e.call(ITEM_GET_DURATION, &args![item]).i32() > 0 {
-                    e.call(ITEM_GET_DURATION, &args![item]).i32()
+                let duration = if engine_core::typed_call!(
+                    crate::magic::FAMILY,
+                    0x0040_44d0,
+                    crate::magic::operations::effect_item_get_duration(e, crate::word_as(item))
+                ) > 0
+                {
+                    engine_core::typed_call!(
+                        crate::magic::FAMILY,
+                        0x0040_44d0,
+                        crate::magic::operations::effect_item_get_duration(e, crate::word_as(item))
+                    )
                 } else {
                     1
                 };
-                let magnitude = e.call(ITEM_GET_MAGNITUDE, &args![item]).i32();
+                let magnitude = engine_core::typed_call!(
+                    crate::magic::FAMILY,
+                    0x0040_4390,
+                    crate::magic::operations::effect_item_get_magnitude(e, crate::word_as(item))
+                );
                 let value = x87_store32(f64::from(magnitude.wrapping_mul(duration)));
-                let sum = if e
-                    .call(SETTING_HAS_FLAG, &args![setting, DETRIMENTAL_FLAG])
-                    .bool()
-                {
+                let sum = if engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x0040_3e60,
+                    crate::dispatch::forward::effectitem_forward(
+                        e,
+                        crate::word_as(setting),
+                        crate::word_as(DETRIMENTAL_FLAG)
+                    )
+                ) {
                     x87_sub(x87_load32(total), x87_m32(value))
                 } else {
                     x87_add(x87_load32(total), x87_m32(value))
@@ -495,16 +592,31 @@ pub fn effect_score(
 /// already has one ([`usage_monitor_effect`]), appends it (`00905820` with the address of the
 /// argument) and counts it hostile when it is.
 pub fn add_effect(e: &mut Engine, this: Ptr<EffectItemList>, item: u32) {
-    if e.call(ITEM_IS_USAGE_MONITOR, &args![item]).bool()
-        && typed_call!(FAMILY, 0x0040_6200, usage_monitor_effect(e, this)) != 0
+    if engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_4730,
+        crate::magic::methods::effect_item_is_usage_monitor_effect(e, crate::word_as(item))
+    ) && typed_call!(FAMILY, 0x0040_6200, usage_monitor_effect(e, this)) != 0
     {
         return;
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), item);
-        e.call(LIST_APPEND, &args![this.at(EffectItemList::effects), slot]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0090_5820,
+            crate::ai::actor_state::highprocess_update_operator_new(
+                e,
+                crate::word_as(this.at(EffectItemList::effects)),
+                crate::word_as(slot)
+            )
+        );
     });
-    if e.call(ITEM_IS_HOSTILE, &args![item]).bool() {
+    if engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_4710,
+        crate::magic::operations::effect_item_is_hostile(e, crate::word_as(item))
+    ) {
         count_hostile(e, this);
     }
 }
@@ -526,7 +638,14 @@ pub fn can_be_poison(e: &mut Engine, this: Ptr<EffectItemList>) -> bool {
     let mut cursor = this.addr();
     while cursor != 0 {
         let item = cursor_item(e, cursor);
-        if item != 0 && !left_out(e, item) && !e.call(ITEM_IS_HOSTILE, &args![item]).bool() {
+        if item != 0
+            && !left_out(e, item)
+            && !engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0040_4710,
+                crate::magic::operations::effect_item_is_hostile(e, crate::word_as(item))
+            )
+        {
             return false;
         }
         cursor = next_cursor(e, cursor);
@@ -544,7 +663,15 @@ pub fn item_setting_flagged(e: &mut Engine, this: Ptr<EffectItem>) -> bool {
 // Typed from 00405e60
 /// Whether an effect setting has [`LEFT_OUT_FLAG`] (`00403e60`).
 pub fn setting_flagged(e: &mut Engine, this: Ptr) -> bool {
-    e.call(SETTING_HAS_FLAG, &args![this, LEFT_OUT_FLAG]).bool()
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_3e60,
+        crate::dispatch::forward::effectitem_forward(
+            e,
+            crate::word_as(this),
+            crate::word_as(LEFT_OUT_FLAG)
+        )
+    )
 }
 
 /// `HasTargetEffect`, `HasTouchEffect` and `00406090`: whether an effect of range `range` is not
@@ -576,7 +703,15 @@ pub fn has_script(e: &mut Engine, this: Ptr<EffectItemList>, script: u32) -> boo
     let mut cursor = this.addr();
     while cursor != 0 && !found {
         let item = cursor_item(e, cursor);
-        if item != 0 && e.call(ITEM_SCRIPT_WORD, &args![item]).u32() == script && !left_out(e, item)
+        if item != 0
+            && engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0040_45e0,
+                crate::magic::methods::effectitem_query_argument(e, crate::word_as(item))
+            )
+            .addr()
+                == script
+            && !left_out(e, item)
         {
             found = true;
         }
@@ -616,7 +751,16 @@ pub fn has_effect_with_flag(e: &mut Engine, this: Ptr<EffectItemList>, mask: u32
         let item = cursor_item(e, cursor);
         if item != 0 {
             let setting = item_setting(e, item);
-            if e.call(SETTING_HAS_FLAG, &args![setting, mask]).bool() && !left_out(e, item) {
+            if engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x0040_3e60,
+                crate::dispatch::forward::effectitem_forward(
+                    e,
+                    crate::word_as(setting),
+                    crate::word_as(mask)
+                )
+            ) && !left_out(e, item)
+            {
                 found = true;
             }
         }
@@ -678,7 +822,11 @@ pub fn clear(e: &mut Engine, this: Ptr<EffectItemList>) {
             cursor = next_cursor(e, cursor);
         } else {
             delete_item(e, item);
-            e.call(LIST_REMOVE_FIRST, &args![cursor.wrapping_add(4)]);
+            engine_core::typed_call!(
+                crate::sky::FAMILY,
+                0x0063_f7b0,
+                crate::sky::runs::pop_first_node(e, crate::word_as(cursor.wrapping_add(4)))
+            );
         }
     }
 }
@@ -697,7 +845,15 @@ pub fn cost(e: &mut Engine, this: Ptr<EffectItemList>, actor: u32) -> f32 {
     while cursor != 0 {
         let item = cursor_item(e, cursor);
         if !left_out(e, item) {
-            let cost = e.call(ITEM_GET_COST, &args![item, actor]).f64();
+            let cost = f64::from(engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0040_3f80,
+                crate::magic::effect_processing::effect_item_get_cost(
+                    e,
+                    crate::word_as(item),
+                    crate::word_as(actor)
+                )
+            ));
             total = x87_store32(x87_add(cost, x87_m32(total)));
         }
         cursor = next_cursor(e, cursor);
@@ -706,7 +862,12 @@ pub fn cost(e: &mut Engine, this: Ptr<EffectItemList>, actor: u32) -> f32 {
     let result = if x87_load32(total) < zero {
         0.0f32.to_bits()
     } else {
-        let rounded = e.call(COST_ROUND, &args![x87_quiet_bits(total)]).f64();
+        let rounded = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::draw_f::FAMILY,
+            0x0040_4040,
+            crate::draw_f::helpers::float_floor(e, crate::word_as(x87_quiet_bits(total)))
+        ))
+        .f64();
         x87_store32(rounded)
     };
     f32::from_bits(x87_quiet_bits(result))
@@ -715,9 +876,20 @@ pub fn cost(e: &mut Engine, this: Ptr<EffectItemList>, actor: u32) -> f32 {
 // Typed from 004064b0
 /// Whether an effect setting's archetype (`00810fd0`) has a flag of `0x7c` in the `00403c80` table.
 pub fn archetype_flagged(e: &mut Engine, this: Ptr) -> bool {
-    let archetype = e.call(SETTING_ARCHETYPE, &args![this]).u32();
-    e.call(ARCHETYPE_HAS_FLAG, &args![archetype, ARCHETYPE_FLAGS])
-        .bool()
+    let archetype = engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0081_0fd0,
+        crate::magic::magic_ball_projectile::fn_00810fd0(e, crate::word_as(this))
+    );
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_3c80,
+        crate::magic::effect_processing::get_flag_table(
+            e,
+            crate::word_as(archetype),
+            crate::word_as(ARCHETYPE_FLAGS)
+        )
+    )
 }
 
 // Typed from 004064d0
@@ -739,11 +911,24 @@ pub fn costliest_effect(
     let mut cursor = this.addr();
     while cursor != 0 {
         let item = cursor_item(e, cursor);
-        let cost = e.call(ITEM_GET_COST, &args![item, 0u32]).f64();
+        let cost = f64::from(engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0040_3f80,
+            crate::magic::effect_processing::effect_item_get_cost(
+                e,
+                crate::word_as(item),
+                crate::word_as(0u32)
+            )
+        ));
         let cost = ftol2(e, cost);
         if !left_out(e, item)
             && cost > highest
-            && (need_area == 0 || e.call(ITEM_GET_AREA, &args![item]).i32() > 0)
+            && (need_area == 0
+                || engine_core::typed_call!(
+                    crate::magic::FAMILY,
+                    0x0040_4420,
+                    crate::magic::operations::effect_item_get_area(e, crate::word_as(item))
+                ) > 0)
             && (range == ANY_RANGE || item_range(e, item) == range)
         {
             costliest = item;
@@ -762,7 +947,11 @@ pub fn associated_skill(e: &mut Engine, this: Ptr<EffectItemList>) -> u32 {
     if costliest == 0 {
         return u32::MAX;
     }
-    e.call(ITEM_GET_ASSOCIATED_SKILL, &args![costliest]).u32()
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_4650,
+        crate::magic::lifecycle::effect_item_get_associated_skill(e, crate::word_as(costliest))
+    )
 }
 
 /// `BuildMenuString`'s usage-monitor test (`0x406720`, `CALL 0x404730`). JIP LN NVSE's G86 (a fix,
@@ -776,7 +965,11 @@ fn usage_monitor_or_hidden(e: &mut Engine, item: u32) -> bool {
             return hidden != 0;
         }
     }
-    e.call(ITEM_IS_USAGE_MONITOR, &args![item]).bool()
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_4730,
+        crate::magic::methods::effect_item_is_usage_monitor_effect(e, crate::word_as(item))
+    )
 }
 
 /// Before `BuildMenuString`'s call of `StatsMenu::StatusDataList::Register` (`0x40686D`): JIP LN
@@ -836,7 +1029,11 @@ pub fn build_menu_string(e: &mut Engine, this: Ptr<EffectItemList>, text: u32, s
         let name_string = frame.addr() + 0x10;
         let line = frame.addr() + 0x18;
         e.mem.set_u8(condition_result, 0);
-        e.call(STATUS_LIST_CONSTRUCT, &args![status_list]);
+        typed_call!(
+            interface::FAMILY,
+            0x0040_6db0,
+            interface::stats_menu::status_data_list_new(e, Ptr::new(status_list))
+        );
         let medicine = e.vcall(this.addr(), 0, &args![]).bool();
         let food = e.vcall(this.addr(), 4, &args![]).bool();
         let mut named = false;
@@ -868,20 +1065,59 @@ pub fn build_menu_string(e: &mut Engine, this: Ptr<EffectItemList>, text: u32, s
             if listed {
                 let item = node_item(e, node);
                 let setting = item_setting(e, item);
-                if e.call(SETTING_HAS_FLAG, &args![setting, NAMED_FLAG]).bool() {
+                if engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x0040_3e60,
+                    crate::dispatch::forward::effectitem_forward(
+                        e,
+                        crate::word_as(setting),
+                        crate::word_as(NAMED_FLAG)
+                    )
+                ) {
                     let item = node_item(e, node);
                     let name = e
                         .call(ITEM_GET_EFFECT_NAME, &args![item, name_string])
                         .u32();
                     let name = characters(e, name);
-                    e.call(BUFFER_COPY, &args![line, LINE_SIZE, name]);
-                    e.call(STRING_DESTRUCT, &args![name_string]);
+                    typed_call!(
+                        crate::crt::FAMILY,
+                        0x0040_6d30,
+                        crate::crt::game_wrappers::strcpy_s(
+                            e,
+                            Ptr::new(line),
+                            LINE_SIZE,
+                            Ptr::new(name)
+                        )
+                    );
+                    engine_core::typed_call!(
+                        crate::magic::FAMILY,
+                        0x0040_37d0,
+                        crate::magic::lifecycle::destruct(e, crate::word_as(name_string))
+                    );
                     if named {
-                        e.call(BUFFER_APPEND, &args![text, size, NEWLINE_TEXT]);
+                        typed_call!(
+                            crate::crt::FAMILY,
+                            0x0040_6d50,
+                            crate::crt::game_wrappers::strcat_s(
+                                e,
+                                Ptr::new(text),
+                                size,
+                                Ptr::new(NEWLINE_TEXT)
+                            )
+                        );
                     } else {
                         named = true;
                     }
-                    e.call(BUFFER_APPEND, &args![text, size, line]);
+                    typed_call!(
+                        crate::crt::FAMILY,
+                        0x0040_6d50,
+                        crate::crt::game_wrappers::strcat_s(
+                            e,
+                            Ptr::new(text),
+                            size,
+                            Ptr::new(line)
+                        )
+                    );
                 } else {
                     let item = node_item(e, node);
                     jip_menu_list(e, this.addr());
@@ -980,9 +1216,15 @@ fn write_effect_line(
         duration = x87_store32(x87_div(x87_load32(duration), minute));
         unit = b'm';
     }
-    if e.call(VALUE_HAS_FLAG, &args![actor_value, NEGATED_VALUE_FLAG])
-        .bool()
-    {
+    if typed_call!(
+        FAMILY,
+        0x0040_6d70,
+        value_has_flag(
+            e,
+            i32::from_ne_bytes(actor_value.to_ne_bytes()),
+            NEGATED_VALUE_FLAG
+        )
+    ) {
         magnitude = magnitude.wrapping_neg();
     }
     if let Some(modified) = jip_skill_modifiers(e, node, magnitude, actor_value, medicine, food) {
@@ -990,22 +1232,36 @@ fn write_effect_line(
     } else {
         if medicine {
             let player = e.mem.u32(PLAYER);
-            let factor = e.call(PLAYER_MEDICINE_MULT, &args![player]).f64();
+            let factor = typed_call!(
+                crate::ai::FAMILY,
+                0x008b_ebb0,
+                crate::ai::actor_p6b::medicine_mult(e, Ptr::new(player))
+            );
             magnitude = scaled_magnitude(e, magnitude, factor, actor_value);
         }
         if food && actor_value != VALUE_RADIATION {
             let player = e.mem.u32(PLAYER);
-            let factor = e.call(PLAYER_FOOD_MULT, &args![player]).f64();
+            let factor = typed_call!(
+                crate::ai::FAMILY,
+                0x008b_ec80,
+                crate::ai::actor_p7::cached_value(e, Ptr::new(player))
+            );
             magnitude = scaled_magnitude(e, magnitude, factor, actor_value);
         }
     }
     if actor_value == VALUE_RADIATION && magnitude > 0 {
         let player = e.mem.u32(PLAYER);
-        let factor = e
-            .call(PLAYER_RADIATION_RESISTANCE_MULT, &args![player])
-            .f64();
+        let factor = f64::from(typed_call!(
+            crate::ai::FAMILY,
+            0x008c_4330,
+            crate::ai::actor_magic::radiation_resistance_mult(e, Ptr::new(player))
+        ));
         let scaled = x87_store32(x87_mul(factor, f64::from(magnitude)));
-        let value = e.call(FLOAT_WHOLE, &args![x87_quiet_bits(scaled)]).f64();
+        let value = f64::from(typed_call!(
+            crate::crt::FAMILY,
+            0x0040_6cc0,
+            crate::crt::game_wrappers::floor_float_copy(e, f32::from_bits(x87_quiet_bits(scaled)))
+        ));
         magnitude = ftol2(e, value);
     }
     if food && actor_value == VALUE_RADIATION {
@@ -1025,19 +1281,51 @@ fn write_effect_line(
         magnitude = 1;
     }
     if e.mem.u8(text) != 0 {
-        e.call(BUFFER_APPEND, &args![text, LINE_SIZE, COMMA_TEXT]);
+        typed_call!(
+            crate::crt::FAMILY,
+            0x0040_6d50,
+            crate::crt::game_wrappers::strcat_s(e, Ptr::new(text), LINE_SIZE, Ptr::new(COMMA_TEXT))
+        );
     }
     if entry_word(e, node, EffectItemData::duration.off) == 0 {
-        let abbreviation = e.call(ACTOR_VALUE_ABBREVIATION, &args![actor_value]).u32();
+        let abbreviation = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0066_eb00,
+            crate::forms::actorvalue::actor_value_get_actor_value_abbreviation(
+                e,
+                crate::word_as(actor_value)
+            )
+        );
         e.call(
             BUFFER_FORMAT,
             &args![line, LINE_SIZE, VALUE_FORMAT, abbreviation, magnitude],
         );
     } else {
-        let whole = e.call(FLOAT_WHOLE, &args![x87_quiet_bits(duration)]).f64();
+        let whole = f64::from(typed_call!(
+            crate::crt::FAMILY,
+            0x0040_6cc0,
+            crate::crt::game_wrappers::floor_float_copy(
+                e,
+                f32::from_bits(x87_quiet_bits(duration))
+            )
+        ));
         if x87_load32(duration) == whole {
-            let whole = e.call(FLOAT_TO_INT, &args![x87_quiet_bits(duration)]).u32();
-            let abbreviation = e.call(ACTOR_VALUE_ABBREVIATION, &args![actor_value]).u32();
+            let whole = typed_call!(
+                crate::crt::FAMILY,
+                0x0040_6d90,
+                crate::crt::game_wrappers::round_to_int(
+                    e,
+                    f32::from_bits(x87_quiet_bits(duration))
+                )
+            ) as u32;
+            let abbreviation = engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0066_eb00,
+                crate::forms::actorvalue::actor_value_get_actor_value_abbreviation(
+                    e,
+                    crate::word_as(actor_value)
+                )
+            );
             e.call(
                 BUFFER_FORMAT,
                 &args![
@@ -1051,7 +1339,14 @@ fn write_effect_line(
                 ],
             );
         } else {
-            let abbreviation = e.call(ACTOR_VALUE_ABBREVIATION, &args![actor_value]).u32();
+            let abbreviation = engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0066_eb00,
+                crate::forms::actorvalue::actor_value_get_actor_value_abbreviation(
+                    e,
+                    crate::word_as(actor_value)
+                )
+            );
             e.call(
                 BUFFER_FORMAT,
                 &args![
@@ -1066,7 +1361,11 @@ fn write_effect_line(
             );
         }
     }
-    e.call(BUFFER_APPEND, &args![text, size, line]);
+    typed_call!(
+        crate::crt::FAMILY,
+        0x0040_6d50,
+        crate::crt::game_wrappers::strcat_s(e, Ptr::new(text), size, Ptr::new(line))
+    );
 }
 
 // Typed from 00406e40
@@ -1126,9 +1425,51 @@ pub fn effect_item_at(e: &mut Engine, this: Ptr<EffectItemList>, index: u8) -> u
     0
 }
 
+// Typed from 004056d0
+/// Writes the effects of the list at `list` to the open form record (`thiscall`, called by
+/// `0040c1d0` and `0040c5f0`): for each item, an `EFID` chunk (`00485910`) with its setting's form
+/// id (`00825c00`, then `0084e3a0`), then `EffectItem::Save` (`004040b0`). An empty node is passed
+/// over.
+pub fn save_items(e: &mut Engine, list: Ptr) {
+    let mut cursor = list.addr();
+    while cursor != 0 {
+        let item = cursor_item(e, cursor);
+        if item != 0 {
+            let setting = typed_call!(
+                scene::FAMILY,
+                0x0082_5c00,
+                scene::frame::word_at_14(e, Ptr::new(item))
+            );
+            let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, setting));
+            typed_call!(
+                forms::FAMILY,
+                0x0048_5910,
+                forms::tesform::add_chunk_word(e, CHUNK_EFID, id)
+            );
+            engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0040_40b0,
+                crate::magic::methods::effect_item_save(e, crate::word_as(item))
+            );
+        }
+        cursor = next_cursor(e, cursor);
+    }
+}
+
+// Typed from 00406d70
+/// `cdecl(index, mask)`: whether the flag word (+0x44) of the actor value info at `index` of the
+/// table at `011d61c8` has a bit of `mask` (`NEG`, `SBB`, `NEG`: 1 or 0 in `EAX`).
+pub fn value_has_flag(e: &mut Engine, index: i32, mask: u32) -> bool {
+    let slot = ACTOR_VALUE_INFOS.wrapping_add(crt::unsigned(index).wrapping_mul(4));
+    let info = e.mem.u32(slot);
+    e.mem.u32(info.wrapping_add(ACTOR_VALUE_INFO_FLAGS)) & mask != 0
+}
+
 /// The unit's functions, by exe address.
 pub(super) fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
+        entry!(0x0040_56d0, save_items(Ptr)),
+        entry!(0x0040_6d70, value_has_flag(i32, u32) -> bool),
         entry!(0x0040_2c90, magic_item_new(Ptr) -> Ptr),
         entry!(0x0040_56a0, new(Ptr<EffectItemList>) -> Ptr<EffectItemList>),
         entry!(0x0040_5760, load(Ptr<EffectItemList>, u32, u32)),

@@ -69,6 +69,7 @@
 
 use super::package_flags::{pack_flag, set_pack_flag, PACK_FLAGS, PACK_TYPE};
 use super::{conditions, package_data, package_place, package_target, schedule, tesform, FAMILY};
+use engine_core::typed::leaf;
 use engine_core::x87::{x87_load32, x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine};
 
@@ -107,13 +108,10 @@ const PACKAGE_SOURCE_FILE: u32 = 0x0106_85dc;
 /// source, 0) and comparison (other).
 const SCHEDULE_SIZE: u32 = 8;
 const CONDITIONS_SIZE: u32 = 8;
-const CONDITIONS_COPY: u32 = 0x0068_0a70;
-const CONDITIONS_COMPARE: u32 = 0x0068_0b70;
 /// The idle collection: its size, constructor, deleting destructor (flags), and its slots copying
 /// another (`CopyComponent`) and comparing with one.
 const IDLE_COLLECTION_SIZE: u32 = 0x10;
 const IDLE_COLLECTION_CONSTRUCT: u32 = 0x0047_9790;
-const IDLE_COLLECTION_DELETE: u32 = 0x0067_0b60;
 const SLOT_COPY_COMPONENT: u32 = 8;
 const SLOT_IDLE_COMPARE: u32 = 0xc;
 /// The data object's slots copying another and comparing with one; the combat style's comparison
@@ -123,21 +121,16 @@ const SLOT_DATA_COMPARE: u32 = 8;
 const SLOT_FORM_COMPARE: u32 = 0x10c;
 /// `TESPackage`'s type descriptor, the location's and the event action's comparisons (other).
 const TYPE_TES_PACKAGE: u32 = 0x0118_46a0;
-const LOCATION_COMPARE: u32 = 0x0067_f600;
-const EVENT_ACTION_COMPARE: u32 = 0x0067_dbf0;
 /// The location type that stands for the actor's linked reference, and that reference's getter
 /// (`ECX` = the actor).
 const LOCATION_TYPE_LINKED_REFERENCE: i32 = 6;
-const LINKED_REFERENCE: u32 = 0x0056_9b80;
 /// `PackageLocation`: its size, deleting destructor (flags) and copy (source, 0).
 const LOCATION_SIZE: u32 = 0xc;
-const LOCATION_DELETE: u32 = 0x0067_0b30;
 const LOCATION_COPY: u32 = 0x0067_f4d0;
 /// The location type for which the search location is the package's own location.
 const LOCATION_TYPE_SEVEN: i32 = 7;
 /// `PackageTarget`: its size and deleting destructor (flags).
 const TARGET_SIZE: u32 = 0x10;
-const TARGET_DELETE: u32 = 0x007b_3fa0;
 /// The data objects: the dialogue data's size and offsets, the use weapon data's size,
 /// constructor (by address) and second location, the small data objects' second location.
 const DIALOGUE_DATA_SIZE: u32 = 0x20;
@@ -159,15 +152,6 @@ const SLOT_DELETE: u32 = 0;
 const CREATED_IDS: u32 = 0xff00_0000;
 /// The exe's 0.0 the acquire radius is compared with.
 const ZERO: f64 = 0.0;
-/// `InitItem`'s callees: the loader's warning count (a thread's field, read by `0046e8a0`), the
-/// location's, target's, conditions' and idle collection's `InitItem` (each `ECX` = the object: the
-/// package), the data object's `InitItem` slot, the RTTI cast and the types it casts between, the
-/// warning logger (which a fix may replace), its two messages, the form's name slot, the event
-/// action's `InitItem` (the package), the location's type setter.
-const WARNING_COUNT: u32 = 0x0046_e8a0;
-const LOCATION_INIT_ITEM: u32 = 0x0067_f760;
-const CONDITIONS_INIT_ITEM: u32 = 0x0068_0a20;
-const IDLE_COLLECTION_INIT_ITEM: u32 = 0x0047_9b00;
 const SLOT_DATA_INIT_ITEM: u32 = 0x10;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const TYPE_TES_FORM: u32 = 0x0118_3028;
@@ -177,13 +161,10 @@ const TEXT_NO_COMBAT_STYLE: u32 = 0x0106_8688;
 const TEXT_WARNINGS_GENERATED: u32 = 0x0106_8620;
 const SLOT_FORM_NAME: u32 = 0x130;
 const EVENT_ACTION_INIT_ITEM: u32 = 0x0067_e190;
-const LOCATION_SET_TYPE: u32 = 0x0067_f140;
 /// The location type `InitItem` gives the types that decide their location as they run.
 const LOCATION_TYPE_SIX: u32 = 6;
 /// The form's flags (+8) and their bit 8 (initialised); the flags' never-to-run and script bits;
 /// the form's slots told of a flag change (set, cleared) and the mask `SetNeverRun` tells them.
-const FORM_FLAGS: u32 = 8;
-const FORM_FLAG_INITIALISED: u32 = 8;
 const FLAG_NEVER_TO_RUN: u32 = 0x8000;
 const FLAG_SCRIPT_PACKAGE: u32 = 0x4000;
 const SLOT_FORM_SET_CHANGED: u32 = 0x48;
@@ -232,31 +213,22 @@ pub(super) fn allocate_and_construct(
     e.call(constructor, &words).u32()
 }
 
-/// A new location (`0067f030` in place: the byte 3 and two zero words).
-fn new_location(e: &mut Engine) -> u32 {
-    let block = e.call(OPERATOR_NEW, &args![LOCATION_SIZE]).u32();
-    if block != 0 {
-        e.mem.set_u8(block, 3);
-        e.mem.set_u32(at(block, 4), 0);
-        e.mem.set_u32(at(block, 8), 0);
-    }
-    block
+pub(super) fn new_location(e: &mut Engine) -> u32 {
+    const LOCATION_CONSTRUCTOR: u32 = 0x0067_f030;
+    allocate_and_construct(e, LOCATION_SIZE, LOCATION_CONSTRUCTOR, &[])
 }
 
-/// A new target (`0067ff70` in place: the byte 2, two zero words and 0.0).
-fn new_target(e: &mut Engine) -> u32 {
+pub(super) fn new_target(e: &mut Engine) -> u32 {
     let block = e.call(OPERATOR_NEW, &args![TARGET_SIZE]).u32();
-    if block != 0 {
-        e.mem.set_u8(block, 2);
-        e.mem.set_u32(at(block, 4), 0);
-        e.mem.set_u32(at(block, 8), 0);
-        e.mem.set_u32(at(block, 0xc), 0);
+    if block == 0 {
+        0
+    } else {
+        typed_call!(FAMILY, 0x0067_ff70, package_target::construct(e, block))
     }
-    block
 }
 
 fn ensure_location(e: &mut Engine, this: u32) {
-    if e.mem.u32(at(this, LOCATION)) == 0 {
+    if primary_location(e, this) == 0 {
         let made = new_location(e);
         e.mem.set_u32(at(this, LOCATION), made);
     }
@@ -316,7 +288,11 @@ fn replace_location(e: &mut Engine, slot: u32, source: u32) {
     if source == 0 {
         let old = e.mem.u32(slot);
         if old != 0 {
-            e.call(LOCATION_DELETE, &args![old, 1u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0067_0b30,
+                crate::forms::destroy::package_location_destructor(e, crate::word_as(old), 1u32)
+            );
         }
         e.mem.set_u32(slot, 0);
     } else {
@@ -556,11 +532,22 @@ pub fn set_pack_type(e: &mut Engine, this: u32, new_type: i32) {
     // clear bits of this zero word.
     e.mem.set_u16(at(this, SPECIFIC_FLAGS), 0);
     e.mem.set_u8(at(this, PACK_TYPE), new_type.to_le_bytes()[0]);
-    if new_type == 9 && second_location(e, this) == 0 {
+    if new_type == 9
+        && engine_core::typed_call!(crate::forms::FAMILY, 0x0067_2dd0, second_location(e, this))
+            == 0
+    {
         let location = new_location(e);
         typed_call!(FAMILY, 0x0067_1e10, set_second_location(e, this, location));
         if location != 0 {
-            e.call(LOCATION_DELETE, &args![location, 1u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0067_0b30,
+                crate::forms::destroy::package_location_destructor(
+                    e,
+                    crate::word_as(location),
+                    1u32
+                )
+            );
         }
     }
 }
@@ -625,7 +612,7 @@ pub fn set_location(e: &mut Engine, this: u32, location: u32) {
 /// the package's type (built when missing; the use weapon data through its getter) set from
 /// `location`, or deleted for a null one; nothing for a type without one.
 pub fn set_second_location(e: &mut Engine, this: u32, location: u32) {
-    if is_dialogue_type(e, this) {
+    if read_pack_type(e, this) == TYPE_DIALOGUE || read_pack_type(e, this) == TYPE_DIALOGUE_SECOND {
         if e.mem.u32(at(this, DATA)) == 0 {
             build_data(e, this, DIALOGUE_DATA_SIZE, 0x0067_b170);
         }
@@ -633,24 +620,27 @@ pub fn set_second_location(e: &mut Engine, this: u32, location: u32) {
         replace_location(e, at(data, DIALOGUE_SECOND_LOCATION), location);
         return;
     }
-    let (size, constructor) = match pack_type(e, this) {
-        3 => (8, 0x0067_b950),
-        2 => (0xc, 0x0067_bbf0),
-        9 => (8, 0x0067_acf0),
-        1 => (0xc, 0x0067_bfd0),
-        8 => (8, 0x0067_c770),
-        TYPE_USE_WEAPON => {
-            let data = typed_call!(FAMILY, 0x0067_2d10, use_weapon_data(e, this));
-            replace_location(e, at(data, USE_WEAPON_SECOND_LOCATION), location);
-            return;
+    for (kind, size, constructor) in [
+        (3, 8, 0x0067_b950),
+        (2, 0xc, 0x0067_bbf0),
+        (9, 8, 0x0067_acf0),
+        (1, 0xc, 0x0067_bfd0),
+        (8, 8, 0x0067_c770),
+    ] {
+        if read_pack_type(e, this) != kind {
+            continue;
         }
-        _ => return,
-    };
-    if e.mem.u32(at(this, DATA)) == 0 {
-        build_data(e, this, size, constructor);
+        if e.mem.u32(at(this, DATA)) == 0 {
+            build_data(e, this, size, constructor);
+        }
+        let data = e.mem.u32(at(this, DATA));
+        replace_location(e, at(data, SMALL_SECOND_LOCATION), location);
+        return;
     }
-    let data = e.mem.u32(at(this, DATA));
-    replace_location(e, at(data, SMALL_SECOND_LOCATION), location);
+    if read_pack_type(e, this) == TYPE_USE_WEAPON {
+        let data = typed_call!(FAMILY, 0x0067_2d10, use_weapon_data(e, this));
+        replace_location(e, at(data, USE_WEAPON_SECOND_LOCATION), location);
+    }
 }
 
 // Typed from 00672710
@@ -791,7 +781,7 @@ pub fn set_dialogue_fov(e: &mut Engine, this: u32, value: f32) {
 /// `TESPackage::GetOrCreateUseWeaponPackageData` (Xbox PDB): the assert for another type (it goes
 /// on), the use weapon data built when missing, the data object.
 pub fn use_weapon_data(e: &mut Engine, this: u32) -> u32 {
-    if pack_type(e, this) != TYPE_USE_WEAPON {
+    if read_pack_type(e, this) != TYPE_USE_WEAPON {
         e.call(ASSERT, &args![PACKAGE_SOURCE_FILE, 0x607u32]);
     }
     if e.mem.u32(at(this, DATA)) == 0 {
@@ -805,17 +795,43 @@ pub fn use_weapon_data(e: &mut Engine, this: u32) -> u32 {
 /// +4 for the types 1, 2, 3, 8 and 9, +8 for the use weapon type; null without a data object or
 /// for another type.
 pub fn second_location(e: &mut Engine, this: u32) -> u32 {
-    let data = e.mem.u32(at(this, DATA));
-    if data == 0 {
-        return 0;
+    let data = at(this, DATA);
+    let at_offset = |e: &Engine, offset| e.mem.u32(at(e.mem.u32(data), offset));
+    if e.mem.u32(data) != 0
+        && (read_pack_type(e, this) == TYPE_DIALOGUE
+            || read_pack_type(e, this) == TYPE_DIALOGUE_SECOND)
+    {
+        return at_offset(e, DIALOGUE_SECOND_LOCATION);
     }
-    let offset = match pack_type(e, this) {
-        TYPE_DIALOGUE | TYPE_DIALOGUE_SECOND => DIALOGUE_SECOND_LOCATION,
-        1 | 2 | 3 | 8 | 9 => SMALL_SECOND_LOCATION,
-        TYPE_USE_WEAPON => USE_WEAPON_SECOND_LOCATION,
-        _ => return 0,
-    };
-    e.mem.u32(at(data, offset))
+    for kind in [3, 2, 9, 8, 1] {
+        if e.mem.u32(data) != 0 && read_pack_type(e, this) == kind {
+            return at_offset(e, SMALL_SECOND_LOCATION);
+        }
+    }
+    if e.mem.u32(data) != 0 && read_pack_type(e, this) == TYPE_USE_WEAPON {
+        return at_offset(e, USE_WEAPON_SECOND_LOCATION);
+    }
+    0
+}
+
+pub(super) fn read_pack_type(e: &mut Engine, this: u32) -> i32 {
+    typed_call!(
+        crate::ai_queries::FAMILY,
+        0x0041_ca90,
+        crate::ai_queries::queries::package_type(e, this)
+    )
+}
+
+pub(super) fn primary_location(e: &mut Engine, package: u32) -> u32 {
+    typed_call!(
+        crate::ai_queries::FAMILY,
+        0x0055_b980,
+        crate::ai_queries::queries::word_at_2c(e, package)
+    )
+}
+
+pub(super) fn read_second_location(e: &mut Engine, package: u32) -> u32 {
+    typed_call!(FAMILY, 0x0067_2dd0, second_location(e, package))
 }
 
 // Typed from 00672f20
@@ -823,14 +839,20 @@ pub fn second_location(e: &mut Engine, this: u32) -> u32 {
 /// 0xc, 0x11 and 0x1c; for 2, 3, 8 and 0x10 the second location, or the own location when the
 /// second one is of location type 7; null for the others.
 pub fn search_location(e: &mut Engine, this: u32) -> u32 {
-    match pack_type(e, this) {
-        0 | 0xc | 0x11 | 0x1c => e.mem.u32(at(this, LOCATION)),
+    match read_pack_type(e, this) {
+        0 | 0xc | 0x11 | 0x1c => primary_location(e, this),
         2 | 3 | 8 | TYPE_USE_WEAPON => {
-            let second = second_location(e, this);
-            if second != 0 && i32::from(e.mem.i8(second)) == LOCATION_TYPE_SEVEN {
-                e.mem.u32(at(this, LOCATION))
+            let second = read_second_location(e, this);
+            if second != 0
+                && typed_call!(
+                    crate::forms::FAMILY,
+                    0x0067_8ca0,
+                    crate::forms::records::package_location_get_loc_type(e, crate::word_as(second))
+                ) == LOCATION_TYPE_SEVEN
+            {
+                primary_location(e, this)
             } else {
-                second
+                read_second_location(e, this)
             }
         }
         _ => 0,
@@ -844,7 +866,11 @@ pub fn set_target(e: &mut Engine, this: u32, target: u32) {
     if target == 0 {
         let old = e.mem.u32(at(this, TARGET));
         if old != 0 {
-            e.call(TARGET_DELETE, &args![old, 1u32]);
+            typed_call!(
+                crate::interface::FAMILY,
+                0x007b_3fa0,
+                crate::interface::methods::racesexmenu_destruct_2(e, crate::word_as(old), 1u32)
+            );
         }
         e.mem.set_u32(at(this, TARGET), 0);
     } else {
@@ -863,7 +889,15 @@ pub fn set_idle_collection(e: &mut Engine, this: u32, source: u32) {
     if source == 0 {
         let current = e.mem.u32(field);
         if current != 0 {
-            e.call(IDLE_COLLECTION_DELETE, &args![current, 1u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0067_0b60,
+                crate::forms::destroy::scalar_deleting_destructor_63(
+                    e,
+                    crate::word_as(current),
+                    1u32
+                )
+            );
         }
         e.mem.set_u32(field, 0);
         return;
@@ -898,13 +932,31 @@ pub fn set_schedule(e: &mut Engine, this: u32, source: u32) {
 pub fn set_conditions(e: &mut Engine, this: u32, source: u32) {
     let list = at(this, CONDITIONS);
     if source != 0 {
-        e.call(CONDITIONS_COPY, &args![list, source, 0u32]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x0068_0a70,
+            crate::scripts::condition::condition_list_copy(
+                e,
+                crate::word_as(list),
+                crate::word_as(source),
+                0u32
+            )
+        );
         return;
     }
     e.with_stack(CONDITIONS_SIZE, |e, empty| {
         let empty = empty.addr();
         typed_call!(FAMILY, 0x0068_0890, conditions::construct(e, empty));
-        e.call(CONDITIONS_COPY, &args![list, empty, 0u32]);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x0068_0a70,
+            crate::scripts::condition::condition_list_copy(
+                e,
+                crate::word_as(list),
+                crate::word_as(empty),
+                0u32
+            )
+        );
         typed_call!(FAMILY, 0x0068_08b0, conditions::destruct(e, empty));
     });
 }
@@ -992,7 +1044,7 @@ fn part_differs(
 }
 
 fn locations_differ(e: &mut Engine, mine: u32, theirs: u32) -> bool {
-    e.call(LOCATION_COMPARE, &args![mine, theirs]).u8() != 0
+    typed_call!(crate::forms::FAMILY, 0x0067_f600, crate::forms::components::package_location_compare(e, crate::word_as(mine), crate::word_as(theirs)); registers mine, theirs).u8() != 0
 }
 
 /// The second locations' part of [`compare`], asked of their getter as the exe asks it: this one's
@@ -1069,7 +1121,17 @@ pub fn compare(e: &mut Engine, this: u32, form: u32) -> bool {
         e,
         at(this, CONDITIONS),
         at(other, CONDITIONS),
-        |e, mine, theirs| e.call(CONDITIONS_COMPARE, &args![mine, theirs]).u8() != 0,
+        |e, mine, theirs| {
+            u8::from(typed_call!(
+                crate::scripts::FAMILY,
+                0x0068_0b70,
+                crate::scripts::condition::condition_lists_differ(
+                    e,
+                    crate::word_as(mine),
+                    crate::word_as(theirs)
+                )
+            )) != 0
+        },
     ) {
         return true;
     }
@@ -1088,10 +1150,7 @@ pub fn compare(e: &mut Engine, this: u32, form: u32) -> bool {
         return true;
     }
     EVENT_ACTIONS.into_iter().any(|offset| {
-        e.call(
-            EVENT_ACTION_COMPARE,
-            &args![at(this, offset), at(other, offset)],
-        )
+        typed_call!(crate::forms::FAMILY, 0x0067_dbf0, crate::forms::methods::package_event_action_compare(e, crate::word_as(at(this, offset)), crate::word_as(at(other, offset))); registers at(this, offset), at(other, offset))
         .u8()
             != 0
     })
@@ -1117,7 +1176,15 @@ pub fn linked_reference_allows(e: &mut Engine, this: u32, actor: u32) -> bool {
         }
         _ => false,
     };
-    !needs_linked || e.call(LINKED_REFERENCE, &args![actor]).u32() != 0
+    !needs_linked
+        || engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_9b80,
+            crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link_c(
+                e,
+                crate::word_as(actor)
+            )
+        ) != 0
 }
 
 // Typed from 00673890
@@ -1126,6 +1193,30 @@ pub fn specific_flag_40(e: &mut Engine, this: u32) -> bool {
     specific_flag(e, this, 0x40)
 }
 
+fn read_target(e: &mut Engine, this: u32) -> u32 {
+    typed_call!(leaf::FAMILY, 0x0067_1d10, leaf::word_at_30(e, this))
+}
+fn read_conditions(e: &mut Engine, this: u32) -> u32 {
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0087_eaa0,
+        crate::ai::actor_core::address_40(e, crate::word_as(this))
+    )
+}
+fn read_idles(e: &mut Engine, this: u32) -> u32 {
+    typed_call!(
+        crate::ai::FAMILY,
+        0x005f_36f0,
+        crate::ai::movement::word_at_34(e, crate::word_as(this))
+    )
+}
+fn read_combat_style(e: &mut Engine, this: u32) -> u32 {
+    typed_call!(
+        crate::multibound::FAMILY,
+        0x0067_33e0,
+        crate::multibound::getters::word_at_48(e, crate::word_as(this))
+    )
+}
 // Typed from 00674930
 /// `TESPackage::InitItem` (Xbox PDB): once per package (nothing when the form's flag 8 is set),
 /// the location, second location, target, conditions, idle collection and data object
@@ -1134,33 +1225,63 @@ pub fn specific_flag_40(e: &mut Engine, this: u32) -> bool {
 /// the package marked never to run when the loader's warnings grew, the types' own locations and
 /// targets set up (9, 0xc, 0xd, 0xe), and the form's flag 8 set.
 pub fn init_item(e: &mut Engine, this: u32) {
-    if e.mem.u32(at(this, FORM_FLAGS)) & FORM_FLAG_INITIALISED != 0 {
+    if typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_13e0,
+        crate::dispatch::form_words::flag_8(e, crate::word_as(this))
+    ) {
         return;
     }
-    let warnings_before = e.call(WARNING_COUNT, &[]).u32();
-    let location = e.mem.u32(at(this, LOCATION));
-    if location != 0 {
-        e.call(LOCATION_INIT_ITEM, &args![location, this]);
+    let warnings_before = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0046_e8a0,
+        crate::forms::inventory_updates::tesdatahandler_get_offset(e)
+    );
+    for get_location in [primary_location, read_second_location] {
+        if get_location(e, this) != 0 {
+            let location = get_location(e, this);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0067_f760,
+                crate::forms::component_queries::package_location_init_item(
+                    e,
+                    crate::word_as(location),
+                    crate::word_as(this)
+                )
+            );
+        }
     }
-    let second = second_location(e, this);
-    if second != 0 {
-        e.call(LOCATION_INIT_ITEM, &args![second, this]);
-    }
-    let target = e.mem.u32(at(this, TARGET));
-    if target != 0 {
+    if read_target(e, this) != 0 {
+        let target = read_target(e, this);
         typed_call!(
             FAMILY,
             0x0068_03b0,
             package_target::init_item(e, target, this)
         );
     }
-    let conditions = at(this, CONDITIONS);
-    if conditions != 0 {
-        e.call(CONDITIONS_INIT_ITEM, &args![conditions, this]);
+    if read_conditions(e, this) != 0 {
+        let conditions = read_conditions(e, this);
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x0068_0a20,
+            crate::scripts::condition::condition_init_item(
+                e,
+                crate::word_as(conditions),
+                crate::word_as(this)
+            )
+        );
     }
-    let idles = e.mem.u32(at(this, IDLE_COLLECTION));
-    if idles != 0 {
-        e.call(IDLE_COLLECTION_INIT_ITEM, &args![idles, this]);
+    if read_idles(e, this) != 0 {
+        let idles = read_idles(e, this);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0047_9b00,
+            crate::forms::bgs_idle_collection::init_item(
+                e,
+                crate::word_as(idles),
+                crate::word_as(this)
+            )
+        );
     }
     let data = e.mem.u32(at(this, DATA));
     if data != 0 {
@@ -1168,7 +1289,7 @@ pub fn init_item(e: &mut Engine, this: u32) {
     }
 
     // The combat style is held as a form id until now.
-    let style_id = e.mem.u32(at(this, COMBAT_STYLE));
+    let style_id = read_combat_style(e, this);
     if style_id != 0 {
         let (resolved, style) = e.with_stack(4, |e, slot| {
             let slot = slot.addr();
@@ -1189,63 +1310,124 @@ pub fn init_item(e: &mut Engine, this: u32) {
                 .u32();
             (resolved, style)
         });
-        e.mem.set_u32(at(this, COMBAT_STYLE), style);
-        if style == 0 {
-            let id = e.mem.u32(at(this, FORM_ID));
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0067_3400,
+            crate::ai::fields::low_process_set_second_generic_location(
+                e,
+                crate::word_as(this),
+                crate::word_as(style)
+            )
+        );
+        if read_combat_style(e, this) == 0 {
+            let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this));
             let name = e.vcall(this, SLOT_FORM_NAME, &[]).u32();
             e.call(WARNING, &args![TEXT_NO_COMBAT_STYLE, resolved, name, id]);
         }
     }
 
     for (action, kind) in EVENT_ACTIONS.into_iter().zip(0u32..) {
-        e.mem.set_u32(at(at(this, action), 0xc), kind);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0041_fd00,
+            crate::magic::fields::non_actor_magic_caster_set_current_spell(
+                e,
+                crate::word_as(at(this, action)),
+                crate::word_as(kind)
+            )
+        );
     }
     for action in EVENT_ACTIONS {
         e.call(EVENT_ACTION_INIT_ITEM, &args![at(this, action), this]);
     }
 
-    if e.call(WARNING_COUNT, &[]).u32() != warnings_before {
-        let id = e.mem.u32(at(this, FORM_ID));
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0046_e8a0,
+        crate::forms::inventory_updates::tesdatahandler_get_offset(e)
+    ) != warnings_before
+    {
+        let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this));
         let name = e.vcall(this, SLOT_FORM_NAME, &[]).u32();
         e.call(WARNING, &args![TEXT_WARNINGS_GENERATED, name, id]);
         set_pack_flag(e, this, FLAG_NEVER_TO_RUN, true);
     }
 
     // The types' own locations and targets.
-    match pack_type(e, this) {
+    match read_pack_type(e, this) {
         9 => {
-            if specific_flag(e, this, 0x2) {
-                let location = e.mem.u32(at(this, LOCATION));
-                e.call(LOCATION_SET_TYPE, &args![location, LOCATION_TYPE_SIX]);
+            if typed_call!(FAMILY, 0x0067_4d20, specific_flag_2(e, this)) {
+                let location = primary_location(e, this);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0067_f140,
+                    crate::forms::entry_conditions::package_location_set_loc_type(
+                        e,
+                        crate::word_as(location),
+                        crate::word_as(LOCATION_TYPE_SIX)
+                    )
+                );
             }
         }
         0xc => {
-            if specific_flag(e, this, 0x40) {
-                let location = e.mem.u32(at(this, LOCATION));
-                e.call(LOCATION_SET_TYPE, &args![location, LOCATION_TYPE_SIX]);
+            if typed_call!(FAMILY, 0x0067_3890, specific_flag_40(e, this)) {
+                let location = primary_location(e, this);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0067_f140,
+                    crate::forms::entry_conditions::package_location_set_loc_type(
+                        e,
+                        crate::word_as(location),
+                        crate::word_as(LOCATION_TYPE_SIX)
+                    )
+                );
             }
         }
         0xd => {
             let data = e.mem.u32(at(this, DATA));
             if e.mem.u8(at(data, 5)) != 0 {
-                let location = e.mem.u32(at(this, LOCATION));
-                e.call(LOCATION_SET_TYPE, &args![location, LOCATION_TYPE_SIX]);
+                let location = primary_location(e, this);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0067_f140,
+                    crate::forms::entry_conditions::package_location_set_loc_type(
+                        e,
+                        crate::word_as(location),
+                        crate::word_as(LOCATION_TYPE_SIX)
+                    )
+                );
             }
-            if e.mem.u32(at(this, LOCATION)) == 0 {
+            if primary_location(e, this) == 0 {
                 let made = new_location(e);
-                e.call(LOCATION_SET_TYPE, &args![made, LOCATION_TYPE_SIX]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0067_f140,
+                    crate::forms::entry_conditions::package_location_set_loc_type(
+                        e,
+                        crate::word_as(made),
+                        crate::word_as(LOCATION_TYPE_SIX)
+                    )
+                );
                 typed_call!(FAMILY, 0x0067_1d30, set_location(e, this, made));
                 if made != 0 {
-                    e.call(LOCATION_DELETE, &args![made, 1u32]);
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x0067_0b30,
+                        crate::forms::destroy::package_location_destructor(
+                            e,
+                            crate::word_as(made),
+                            1u32
+                        )
+                    );
                 }
             }
         }
-        0xe if specific_flag(e, this, 0x2) => {
-            if e.mem.u32(at(this, TARGET)) == 0 {
+        0xe if typed_call!(FAMILY, 0x0067_4d20, specific_flag_2(e, this)) => {
+            if read_target(e, this) == 0 {
                 let made = new_target(e);
                 typed_call!(FAMILY, 0x0067_2fc0, set_target(e, this, made));
             }
-            let target = e.mem.u32(at(this, TARGET));
+            let target = read_target(e, this);
             typed_call!(
                 FAMILY,
                 0x0068_00b0,
@@ -1354,8 +1536,8 @@ pub fn set_pack_flag_10000(e: &mut Engine, this: u32, value: u8) {
 }
 
 /// The data object when the package type is `kind`, else 0.
-fn data_of_type(e: &Engine, this: u32, kind: i32) -> u32 {
-    if pack_type(e, this) == kind {
+fn data_of_type(e: &mut Engine, this: u32, kind: i32) -> u32 {
+    if read_pack_type(e, this) == kind {
         e.mem.u32(at(this, DATA))
     } else {
         0
@@ -1396,7 +1578,7 @@ pub fn escort_data(e: &mut Engine, this: u32) -> u32 {
 /// `TESPackage::GetEscortFollowDistance` (Xbox PDB): an escort package's (type 2) follow distance,
 /// the word at +8 of its data object; else 0x100.
 pub fn escort_follow_distance(e: &mut Engine, this: u32) -> u32 {
-    if pack_type(e, this) == 2 {
+    if read_pack_type(e, this) == 2 {
         let data = e.mem.u32(at(this, DATA));
         e.mem.u32(at(data, 8))
     } else {
@@ -1408,7 +1590,7 @@ pub fn escort_follow_distance(e: &mut Engine, this: u32) -> u32 {
 /// `TESPackage::IsInterruptPackage` (Xbox PDB): the package types 0x12 to 0x19, 0x1b to 0x1d and
 /// 0x1f to 0x24.
 pub fn is_interrupt_package(e: &mut Engine, this: u32) -> bool {
-    matches!(pack_type(e, this), 0x12..=0x19 | 0x1b..=0x1d | 0x1f..=0x24)
+    matches!(read_pack_type(e, this), 0x12..=0x19 | 0x1b..=0x1d | 0x1f..=0x24)
 }
 
 // Typed from 00678d00

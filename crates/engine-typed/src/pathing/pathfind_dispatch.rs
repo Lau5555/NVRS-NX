@@ -17,15 +17,8 @@ use engine_core::ptr::Ptr;
 use engine_core::x87::x87_mul;
 use engine_core::{args, typed_call, Engine};
 
-/// `ECX` = `BSSimpleArray`: reserves a slot, size + 1, returns the old size.
-const ARRAY_ADD_SLOT: u32 = 0x0097_8bc0;
-/// `ECX` = array, stack (slot, count): constructs `count` 12-byte elements from `slot` on.
-const ARRAY_CONSTRUCT_ELEMENTS: u32 = 0x0049_f8f0;
 /// `ECX` = setting object: the address of its `float` value.
 const SETTING_FLOAT_ADDRESS: u32 = 0x0040_3e20;
-/// `cdecl (angle)`, `float` in `ST0`: one of the two trigonometric functions of an angle in
-/// radians; `005b9e80` applies it.
-const ANGLE_COSF: u32 = 0x005b_9e80;
 /// `double` `pi / 180`.
 const DEGREES_TO_RADIANS: u32 = 0x0102_3128;
 /// The three angle settings `Pathing::Init` converts (setting objects).
@@ -43,8 +36,6 @@ const TIMER_SCOPE_DESTROY: u32 = 0x0040_4ee0;
 /// The timer kind the solver passes.
 const TIMER_SCOPE_KIND: u32 = 0x2d;
 const PATHFIND_SOURCE_FILE_NAME: u32 = 0x0106_cb70;
-/// `ECX` = the base solver's member at +0x14: destructor.
-const BASE_SOLVER_MEMBER_DESTRUCT: u32 = 0x005e_0540;
 
 /// Copies `count` words from `source` to `destination`.
 fn copy_words(e: &mut Engine, destination: u32, source: u32, count: u32) {
@@ -83,10 +74,23 @@ pub fn bs_simple_array_parent_space_node_add(
     this: Ptr<SimpleArray>,
     item: Ptr,
 ) -> i32 {
-    let index = e.call(ARRAY_ADD_SLOT, &args![this]).u32();
+    let index = typed_call!(
+        crate::ai::FAMILY,
+        0x0097_8bc0,
+        crate::ai::process_lists::fn_00978bc0(e, crate::word_as(this))
+    );
     let buffer = e.get(this, SimpleArray::data);
     let slot = index.wrapping_mul(12).wrapping_add(buffer);
-    e.call(ARRAY_CONSTRUCT_ELEMENTS, &args![this, slot, 1u32]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0049_f8f0,
+        crate::forms::file_records::construct(
+            e,
+            crate::word_as(this),
+            crate::word_as(slot),
+            crate::word_as(1u32)
+        )
+    );
     let buffer = e.get(this, SimpleArray::data);
     let destination = buffer.wrapping_add(index.wrapping_mul(12));
     copy_words(e, destination, item.addr(), 3);
@@ -115,7 +119,11 @@ pub fn pathing_init(e: &mut Engine) -> bool {
         } else {
             to_float(f64::from(degrees) * degrees_to_radians)
         };
-        let result = e.call(ANGLE_COSF, &args![radians]).f32();
+        let result = typed_call!(
+            crate::dispatch::FAMILY,
+            0x005b_9e80,
+            crate::dispatch::forward::tesscriptfunctions_forward(e, crate::word_as(radians))
+        );
         e.set_global(destination, result);
     }
     true
@@ -226,5 +234,12 @@ pub fn fn_006d0b80(e: &mut Engine, this: Ptr) {
         0x0042_f830,
         crate::extra_data::arrays::navmesh_array_drop(e, this.addr() + 0x24)
     );
-    e.call(BASE_SOLVER_MEMBER_DESTRUCT, &args![this.addr() + 0x14]);
+    typed_call!(
+        crate::scripts::FAMILY,
+        0x005e_0540,
+        crate::scripts::operations::bs_simple_array_destruct_2(
+            e,
+            crate::word_as(this.addr() + 0x14)
+        )
+    );
 }

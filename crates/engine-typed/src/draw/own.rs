@@ -505,13 +505,6 @@ pub(crate) fn return_reflection(e: &mut Engine) {
 /// `engine_core::real_threads`'s device functions); `D3DTS_WORLD`.
 const DEVICE_SET_INDICES: u32 = 0x1a0;
 const TRANSFORM_WORLD: u32 = 0x100;
-/// The staging block's allocate (`00aa1070`, `cdecl(size)`) and free (`00aa10f0`, `cdecl(block)`), the
-/// aligned allocate (`00aa10b0`, `cdecl(size, alignment)`) and free (`00aa1110`, `cdecl(block)`), the
-/// memory manager's allocate (`00aa3e40`, `thiscall(manager, size)`).
-const ALLOCATE: u32 = 0x00aa_1070;
-const FREE: u32 = 0x00aa_10f0;
-const ALLOCATE_ALIGNED: u32 = 0x00aa_10b0;
-const FREE_ALIGNED: u32 = 0x00aa_1110;
 const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 /// The vertex manager's critical section (+0x80), staging block (+0x40) and its capacity (+0x44).
 const STAGING_SECTION: u32 = 0x80;
@@ -634,8 +627,17 @@ pub(crate) fn leave_staging(e: &mut Engine, manager: u32) {
 #[inline(always)]
 pub(crate) fn grow_staging(e: &mut Engine, manager: u32, size: u32) {
     let old = e.global::<u32>(manager.wrapping_add(STAGING_BLOCK));
-    e.call(FREE, &args![old]);
-    let block = e.call(ALLOCATE, &args![size]).u32();
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(old))
+    );
+    let block = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(size))
+    ))
+    .u32();
     e.set_global(manager.wrapping_add(STAGING_BLOCK), block);
     e.set_global(manager.wrapping_add(STAGING_CAPACITY), size);
 }
@@ -644,8 +646,21 @@ pub(crate) fn grow_staging(e: &mut Engine, manager: u32, size: u32) {
 /// one kept at +0x28 with its size at +0x24 (condition 5). Answers the new buffer.
 #[inline(always)]
 pub(crate) fn renew_bone_buffer(e: &mut Engine, skin: u32, old: u32, size: u32) -> u32 {
-    e.call(FREE_ALIGNED, &args![old]);
-    let buffer = e.call(ALLOCATE_ALIGNED, &args![size, 0x10u32]).u32();
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1110,
+        crate::dispatch::object_callbacks::release_2(e, crate::word_as(old))
+    );
+    let buffer = engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10b0,
+        crate::dispatch::object_callbacks::initialize_allocate_slot(
+            e,
+            crate::word_as(size),
+            crate::word_as(0x10u32)
+        )
+    )
+    .addr();
     e.set_global(skin.wrapping_add(0x28), buffer);
     e.set_global(skin.wrapping_add(0x24), size);
     buffer
@@ -672,9 +687,6 @@ pub(crate) fn free_block(e: &mut Engine, block: u32) {
 
 /// `IDirect3DDevice9::SetVertexShaderConstantF` (slot 94).
 const DEVICE_SET_VERTEX_CONSTANTS: u32 = 0x178;
-/// `00a5f860` (a counted pointer set to an object, `thiscall(slot, object)`) and `00c663d0` (a counted
-/// pointer set from another, `thiscall(slot, source)`), by address.
-const SET_COUNTED: u32 = 0x00a5_f860;
 const COPY_COUNTED: u32 = 0x00c6_63d0;
 
 /// The current shader pass set (condition 2).
@@ -773,7 +785,15 @@ pub(crate) fn assign_counted(e: &mut Engine, slot: u32, source: u32, reread: boo
 /// The counted pointer at `slot` set to `object` through `00a5f860` (condition 7).
 #[inline(always)]
 pub(crate) fn set_counted(e: &mut Engine, slot: u32, object: u32) {
-    e.call(SET_COUNTED, &args![slot, object]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a5_f860,
+        crate::dispatch::methods::interlocked_decrement_initialize(
+            e,
+            crate::word_as(slot),
+            crate::word_as(object)
+        )
+    );
 }
 
 /// The counted pointer at `slot` set from the one at `source` through `00c663d0` (condition 7).
@@ -971,7 +991,11 @@ pub(crate) fn clear_counted(e: &mut Engine, slot: u32) {
 /// transform's matrix).
 #[inline(always)]
 pub(crate) fn update_texture_transform(e: &mut Engine, transform: u32) {
-    e.call(0x00a8_8cd0, &args![transform]);
+    typed_call!(
+        crate::geometry::FAMILY,
+        0x00a8_8cd0,
+        crate::geometry::nimain_transform::matrix_update(e, crate::word_as(transform))
+    );
 }
 
 /// A byte of the shader constants a set-up fills (the pass flags `011ff110` and `011ff118`).

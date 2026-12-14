@@ -386,6 +386,9 @@ fn facegen_head_apply_coordinates() {
     .family(&facegen::FACEGEN)
     .family(&leaf::LEAVES)
     .ignore_calls(&MESH_IGNORED)
+    .goes_by_address(&[0x0045_7b80, 0x0053_4550])
+    .goes_by_address(&[0x0040_48e0, 0x0049_ec60, 0x0054_95f0, 0x0082_f1f0])
+    .goes_by_address(&[0x0040_48e0, 0x0049_ec60, 0x0054_95f0, 0x0082_f1f0])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 6]),
         // Strides: 12, 16 and 32 hold a point (12 first: the plain case and its variations take the
@@ -593,6 +596,9 @@ fn facegen_head_apply_coordinate_texturing() {
     ))
     .family(&leaf::LEAVES)
     .ignore_calls(&TINT_IGNORED)
+    .goes_by_address(&[0x0061_cc40])
+    .goes_by_address(&[0x0040_48e0])
+    .goes_by_address(&[0x0040_48e0])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 6]),
         Input::Of(&[0, 1, 2]),
@@ -662,6 +668,7 @@ fn facegen_head_apply_coordinate_texturing() {
     .max_cases(240)
     .max_calls(100_000)
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x0060_45f0])
     .run()
     .assert_same();
 }
@@ -747,6 +754,8 @@ fn facegen_head_get_compressed_image() {
     ))
     .family(&leaf::LEAVES)
     .ignore_calls(&IMAGE_IGNORED)
+    .goes_by_address(&[0x0045_4af0])
+    .goes_by_address(&[0x00a7_c190])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3]),
         Input::Of(&RANGES),

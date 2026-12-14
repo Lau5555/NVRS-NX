@@ -445,7 +445,8 @@ pub fn fn_004e19c0(e: &mut Engine, this: Ptr) {
 /// The object `011dea0c` holds at +0x88 ([`fn_004e2190`]).
 fn water_state(e: &mut Engine) -> Ptr {
     let owner: u32 = e.global(WATER_STATE_OWNER);
-    fn_004e2190(e, Ptr::new(owner))
+    e.call(0x004e_2190, &engine_core::args![Ptr::<()>::new(owner)])
+        .ptr()
 }
 
 /// `TESObjectCELL::GetWaterHeight` (`005471e0`, Xbox PDB) of the cell
@@ -511,7 +512,7 @@ fn water_update(e: &mut Engine, this: Ptr, camera: u32) {
             e.call(SCOPE_GUARD_DESTRUCT, &args![at(0x20)]);
             return;
         }
-        fn_004e20f0(e, 0);
+        e.call(0x004e_20f0, &engine_core::args![0u8]);
         e.call(EMPTY_BODY, &args![WATER_SCOPE]);
         let position = e.call(0x0045_bb80, &args![camera]).u32();
         let x = x87_quiet_bits(e.mem.u32(position));
@@ -528,7 +529,7 @@ fn water_update(e: &mut Engine, this: Ptr, camera: u32) {
             e.call(SCOPE_GUARD_DESTRUCT, &args![at(0x20)]);
             return;
         }
-        fn_004e20b0(e, 0);
+        e.call(0x004e_20b0, &engine_core::args![0u8]);
         let cells: u32 = e.global(WATER_CELLS);
         if cells != 0 && e.call(0x008d_6f30, &args![cells]).u32() != 0 {
             let under = if e.global::<u8>(WATER_FORCE_UNDER) != 0 {
@@ -544,7 +545,7 @@ fn water_update(e: &mut Engine, this: Ptr, camera: u32) {
             if under {
                 e.set_global(WATER_UNDERWATER, 1u8);
                 let state = water_state(e);
-                fn_004e2120(e, state, 1);
+                e.call(0x004e_2120, &engine_core::args![state, 1u8]);
                 e.set_global(0x011f_f8c4u32, 1u8);
                 let position = e.call(0x0045_bb80, &args![camera]).u32();
                 let z = x87_quiet_bits(e.mem.u32(position + 8));
@@ -552,7 +553,7 @@ fn water_update(e: &mut Engine, this: Ptr, camera: u32) {
             } else {
                 e.set_global(WATER_UNDERWATER, 0u8);
                 let state = water_state(e);
-                fn_004e2120(e, state, 0);
+                e.call(0x004e_2120, &engine_core::args![state, 0u8]);
                 e.set_global(0x011f_f8c4u32, 0u8);
             }
             let underwater: u8 = e.global(WATER_UNDERWATER);
@@ -560,12 +561,12 @@ fn water_update(e: &mut Engine, this: Ptr, camera: u32) {
             let height = water_height(e);
             let height = e.call(FTOL, &args![height]).u32();
             let state = water_state(e);
-            fn_004e2140(e, state, height);
+            e.call(0x004e_2140, &engine_core::args![state, height]);
             let state = water_state(e);
-            fn_004e2100(e, state, 1);
+            e.call(0x004e_2100, &engine_core::args![state, 1u8]);
         } else {
             let state = water_state(e);
-            fn_004e2100(e, state, 0);
+            e.call(0x004e_2100, &engine_core::args![state, 0u8]);
         }
         let underwater: u8 = e.global(WATER_UNDERWATER);
         e.set_global(0x011f_f104, underwater);
@@ -610,7 +611,7 @@ fn water_update(e: &mut Engine, this: Ptr, camera: u32) {
             let word = x87_quiet_bits(e.global::<u32>(0x011f_f3a4));
             e.set_global(0x011f_f3b4, word);
         }
-        if fn_004e2180(e) != 0 {
+        if e.call(0x004e_2180, &[]).u8() != 0 {
             e.set_global(0x011f_f3b4, 0u32);
         }
         let owner: u32 = e.global(WATER_OWNER);
@@ -623,7 +624,7 @@ fn water_update(e: &mut Engine, this: Ptr, camera: u32) {
             let refresh = u32::from(e.global::<u8>(WATER_REFRESH));
             e.call(0x004e_21b0, &args![this, camera, refresh]);
             e.set_global(WATER_REFRESH, 0u8);
-            if fn_004e2160(e) != 0
+            if e.call(0x004e_2160, &[]).u8() != 0
                 && e.call(0x004d_c060, &args![0u32]).i32() >= 2
                 && e.call(0x0076_b610, &args![base + 0x3c]).u8() == 0
             {
@@ -636,7 +637,7 @@ fn water_update(e: &mut Engine, this: Ptr, camera: u32) {
         }
         e.set_global(WATER_FORCE_A, 0u8);
         e.set_global(WATER_FORCE_B, 0u8);
-        fn_004e20b0(e, 1);
+        e.call(0x004e_20b0, &engine_core::args![1u8]);
         e.call(EMPTY_BODY, &args![WATER_SCOPE]);
         e.call(SCOPE_GUARD_DESTRUCT, &args![at(0x20)]);
     });

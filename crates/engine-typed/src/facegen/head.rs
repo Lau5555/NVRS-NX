@@ -66,8 +66,6 @@ const FACE_GEN_LOCK: u32 = 0x0065_2140;
 const FACE_GEN_UNLOCK: u32 = 0x0065_2190;
 const MESH_LOADED_TEST: u32 = 0x0065_1f70;
 const TEXTURE_LOADED_TEST: u32 = 0x0065_2040;
-/// A `BSStringT`'s text test, the EGM data's constructor (0x34 bytes) and the EGT data's loader.
-const STRING_HAS_TEXT: u32 = 0x0040_48e0;
 const EGM_DATA_CONSTRUCT: u32 = 0x0065_9560;
 const EGT_DATA_LOAD: u32 = 0x0065_9780;
 /// `operator new`, `operator delete`, the game's allocation (`00aa13e0`) and `memset`.
@@ -82,20 +80,14 @@ const NI_POINTER_ASSIGN: u32 = 0x0066_b0d0;
 /// data, its lock, vertex iterator, unlock, `MarkAsChanged` and keep flags; the geometry's
 /// `0049ec60`; the iterator's stride word; the geometry's vertex count.
 const MORPH_EXTRA_DATA: u32 = 0x0065_3430;
-const VERTEX_ITERATOR_CONSTRUCT: u32 = 0x0053_4550;
-const GEOMETRY_DATA: u32 = 0x0054_95f0;
 const GEOMETRY_DATA_LOCK: u32 = 0x00a6_7360;
 const GEOMETRY_DATA_VERTICES: u32 = 0x00a6_7410;
 const GEOMETRY_DATA_UNLOCK: u32 = 0x00a6_73d0;
 const GEOMETRY_DATA_MARK_AS_CHANGED: u32 = 0x00a6_7090;
-const GEOMETRY_DATA_KEEP_FLAGS: u32 = 0x0045_7b80;
-const GEOMETRY_HAS_DATA: u32 = 0x0049_ec60;
 const ITERATOR_STRIDE_WORD: u32 = 0x0071_7e50;
 /// `0.0` (`double`).
 const ZERO: u32 = 0x0101_2060;
-/// `BSFaceGenManager::GetDefaultBaseModulationTexture`; the iterator's constructor step
-/// (`0065db40`, what `0065cf90` calls).
-const DEFAULT_MODULATION_TEXTURE: u32 = 0x0060_45f0;
+/// The iterator's constructor step (`0065db40`, what `0065cf90` calls).
 const ITERATOR_START: u32 = 0x0065_db40;
 /// The coordinates' texture morph count (`009611e0`), the "texture coordinates" message and its
 /// printer, `fr2Assert` and the model's source file name.
@@ -108,7 +100,6 @@ const FACE_GEN_MODEL_SOURCE_FILE: u32 = 0x0106_5b00;
 /// vector's begin iterator and the iterator's element; `GetCompressedImage` and its arguments.
 const IMAGE_CONSTRUCT: u32 = 0x0064_ccf0;
 const IMAGE_SET_WIDTH: u32 = 0x0070_37c0;
-const IMAGE_SET_HEIGHT: u32 = 0x0061_cc40;
 const IMAGE_COLORS: u32 = 0x0064_d880;
 const IMAGE_RESIZE: u32 = 0x0064_db50;
 const VECTOR_BEGIN: u32 = 0x0044_a170;
@@ -429,7 +420,12 @@ pub fn apply_coordinates(
     if e.call(MESH_LOADED_TEST, &args![this]).u8() == 0 {
         if e.mem.u32(mesh(e).wrapping_add(8)) == 0 {
             let data = mesh(e);
-            if e.call(STRING_HAS_TEXT, &args![data]).u32() == 0 {
+            if typed_call!(
+                crate::magic::FAMILY,
+                0x0040_48e0,
+                crate::magic::methods::effectitem_query_offset(e, crate::word_as(data))
+            ) == 0
+            {
                 e.call(FACE_GEN_UNLOCK, &args![]);
                 return false;
             }
@@ -458,10 +454,22 @@ pub fn apply_coordinates(
     // The translation keeps its vertex iterator in a heap block of 0x10 bytes.
     let locals = e.mem.alloc(0x10);
     let iterator = locals;
-    e.call(VERTEX_ITERATOR_CONSTRUCT, &args![iterator]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0053_4550,
+        crate::cell_refs::tesland::fn_00534550(e, crate::word_as(iterator))
+    );
     let mut vertices = 0u32;
     if geometry != 0 {
-        let data = e.call(GEOMETRY_DATA, &args![geometry]).u32();
+        let data = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_95f0,
+            crate::cell_refs::methods::tesobjectcell_address_of_offset_2(
+                e,
+                crate::word_as(geometry)
+            )
+        )
+        .addr();
         if data != 0 && e.call(GEOMETRY_DATA_LOCK, &args![data, 1u32]).u8() != 0 {
             e.call(GEOMETRY_DATA_VERTICES, &args![data, iterator]);
             // The word the iterator answers is kept in a local nothing reads.
@@ -519,14 +527,45 @@ pub fn apply_coordinates(
             apply_morph(e, morph, weight, iterator, extra, extra_data, count);
         }
     }
-    if e.call(GEOMETRY_HAS_DATA, &args![geometry]).u32() != 0 {
-        let data = e.call(GEOMETRY_DATA, &args![geometry]).u32();
-        if e.call(GEOMETRY_DATA_KEEP_FLAGS, &args![data]).u32() != 0x4000 {
-            let data = e.call(GEOMETRY_DATA, &args![geometry]).u32();
+    if typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0049_ec60,
+        crate::cell_refs::methods::bgsautowater_get_step_3(e, crate::word_as(geometry))
+    ) != 0
+    {
+        let data = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0054_95f0,
+            crate::cell_refs::methods::tesobjectcell_address_of_offset_2(
+                e,
+                crate::word_as(geometry)
+            )
+        )
+        .addr();
+        if u32::from(typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_7b80,
+            crate::cell_refs::tes_p2::fn_00457b80(e, crate::word_as(data))
+        )) != 0x4000
+        {
+            let data = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0054_95f0,
+                crate::cell_refs::methods::tesobjectcell_address_of_offset_2(
+                    e,
+                    crate::word_as(geometry)
+                )
+            )
+            .addr();
             e.call(GEOMETRY_DATA_MARK_AS_CHANGED, &args![data, 1u32]);
         }
     }
-    let data = e.call(GEOMETRY_DATA, &args![geometry]).u32();
+    let data = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0054_95f0,
+        crate::cell_refs::methods::tesobjectcell_address_of_offset_2(e, crate::word_as(geometry))
+    )
+    .addr();
     e.call(GEOMETRY_DATA_UNLOCK, &args![data]);
     e.call(FACE_GEN_UNLOCK, &args![]);
     e.mem.free(locals);
@@ -898,7 +937,12 @@ pub fn apply_coordinate_texturing(
     let iterator = locals + 4;
     e.call(NI_POINTER_FROM_RAW, &args![image_pointer, 0u32]);
     e.call(ITERATOR_START, &args![iterator]);
-    let default = e.call(DEFAULT_MODULATION_TEXTURE, &args![]).u32();
+    let default = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0060_45f0,
+        crate::forms::actor_forms::bs_face_gen_manager_get_default_base_modulation_texture(e)
+    )
+    .addr();
     e.call(NI_POINTER_ASSIGN, &args![texture, default]);
     let done = |e: &mut Engine, answer: bool| {
         e.call(NI_POINTER_DESTRUCT, &args![image_pointer]);
@@ -927,7 +971,12 @@ pub fn apply_coordinate_texturing(
     if e.call(TEXTURE_LOADED_TEST, &args![this]).u8() == 0 {
         if e.mem.u32(data(e).wrapping_add(8)) == 0 {
             let texture_data = data(e);
-            if e.call(STRING_HAS_TEXT, &args![texture_data]).u32() == 0 {
+            if typed_call!(
+                crate::magic::FAMILY,
+                0x0040_48e0,
+                crate::magic::methods::effectitem_query_offset(e, crate::word_as(texture_data))
+            ) == 0
+            {
                 return done_unlocked(e);
             }
             let texture_data = data(e);
@@ -985,7 +1034,15 @@ pub fn apply_coordinate_texturing(
     let image = pointer_get(e, image_pointer);
     e.call(IMAGE_SET_WIDTH, &args![image, width]);
     let image = pointer_get(e, image_pointer);
-    e.call(IMAGE_SET_HEIGHT, &args![image, height]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0061_cc40,
+        crate::forms::records::set_tes_response_p_next(
+            e,
+            crate::word_as(image),
+            crate::word_as(height)
+        )
+    );
     let image = pointer_get(e, image_pointer);
     let colors = e.call(IMAGE_COLORS, &args![image]).u32();
     e.call(
@@ -1308,14 +1365,9 @@ const VALUES_BEGIN: u32 = 0x0044_a170;
 const CONVERTER_CONSTRUCT: u32 = 0x00a7_b110;
 const CONVERTER_DESTRUCT: u32 = 0x00a7_aff0;
 const CONVERTER_MIPMAPS: u32 = 0x00a7_8090;
-/// `NiPixelData::NiPixelData`, the three- and four-channel formats, the pixel bytes.
-const PIXEL_DATA_CONSTRUCT: u32 = 0x00a7_c190;
 const FORMAT_THREE_CHANNELS: u32 = 0x011a_a2e8;
 const FORMAT_FOUR_CHANNELS: u32 = 0x011a_a2a0;
 const PIXEL_BYTES: u32 = 0x0064_dac0;
-/// The mipmap setting's test and its object; the debug texture flag and hook;
-/// `NiSourceTexture::Create` with its preferences; the texture resize for the size argument.
-const MIPMAP_SETTING: u32 = 0x0045_4af0;
 const MIPMAP_SETTING_OBJECT: u32 = 0x011d_59ac;
 const DEBUG_TEXTURE_FLAG: u32 = 0x011f_94b0;
 const DEBUG_TEXTURE: u32 = 0x00b6_b940;
@@ -1531,17 +1583,31 @@ pub fn get_compressed_image(
             } else {
                 let width = e.mem.u32(image + 0x24);
                 let height = e.mem.u32(image + 0x28);
-                e.call(
-                    PIXEL_DATA_CONSTRUCT,
-                    &args![block, width, height, format, 1u32, 1u32],
+                typed_call!(
+                    crate::nimain::FAMILY,
+                    0x00a7_c190,
+                    crate::nimain::pixel_data::sized_constructor(
+                        e,
+                        crate::word_as(block),
+                        crate::word_as(width),
+                        crate::word_as(height),
+                        crate::word_as(format),
+                        1u32,
+                        1u32
+                    )
                 )
-                .u32()
+                .addr()
             };
             let bytes = e.call(PIXEL_BYTES, &args![pixel_data, 0u32, 0u32]).u32();
             compress_pixels(
                 e, iterator, scratch, bytes, pixels, channels, min, max, scale,
             );
-            let source = if e.call(MIPMAP_SETTING, &args![MIPMAP_SETTING_OBJECT]).u8() != 0 {
+            let source = if typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0045_4af0,
+                crate::cell_refs::tes::fn_00454af0(e, crate::word_as(MIPMAP_SETTING_OBJECT))
+            ) != 0
+            {
                 let mipmaps = e
                     .call(CONVERTER_MIPMAPS, &args![converter, pixel_data, 0u32])
                     .u32();

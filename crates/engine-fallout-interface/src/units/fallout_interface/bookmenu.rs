@@ -163,7 +163,7 @@ pub fn book_menu_scalar_deleting_destructor(
     this: Ptr<BookMenu>,
     flags: u32,
 ) -> Ptr<BookMenu> {
-    fn_0073ad30(e, this.cast());
+    e.call(0x0073_ad30, &engine_core::args![this.cast::<()>()]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -212,7 +212,7 @@ pub fn book_menu_create(e: &mut Engine, book: u32, reference: u32) -> u32 {
                 &args![menu, 0u32, MENU_TYPE, BOOK_MENU_TYPE, 0u32],
             )
             .ptr::<BookMenu>();
-        if !fn_0073af60(e, this) {
+        if !e.call(0x0073_af60, &engine_core::args![this]).bool() {
             e.call(PRINT_MESSAGE, &args![BOOK_MENU_FAILED_TEXT]);
             return 0;
         }
@@ -228,7 +228,8 @@ pub fn book_menu_create(e: &mut Engine, book: u32, reference: u32) -> u32 {
                 &args![root, 0xfadu32, x87_quiet_bits(depth), 1u32],
             );
         }
-        fn_0073b2f0(e, this, book, reference);
+        e.inline_helper()
+            .call(0x0073_b2f0, &engine_core::args![this, book, reference]);
         let book = e.get(this, BookMenu::pBook);
         let sound = if e.call(BOOK_TEST_00409700, &args![book]).bool() {
             0x18u32
@@ -323,7 +324,7 @@ pub fn book_menu_do_still_down(e: &mut Engine, this: Ptr<BookMenu>, id: i32, _un
 /// reference, its count `ExtraDataList::GetCount` sign-extended, and 0), then closes.
 pub fn book_menu_do_click(e: &mut Engine, this: Ptr<BookMenu>, id: i32, _unused_2: u32) {
     if id == 0x1f {
-        book_menu_close(e, this);
+        e.call(0x0073_b480, &engine_core::args![this]);
     } else if id == 0x20 {
         let reference = e.get(this, BookMenu::pBookRef);
         let extras = e.call(EXTRA_LIST_005D43C0, &args![reference]).u32();
@@ -331,7 +332,7 @@ pub fn book_menu_do_click(e: &mut Engine, this: Ptr<BookMenu>, id: i32, _unused_
         let reference = e.get(this, BookMenu::pBookRef);
         let player = e.global::<u32>(PLAYER);
         e.vcall(player, 0x3d0, &args![reference, count, 0u32]);
-        book_menu_close(e, this);
+        e.call(0x0073_b480, &engine_core::args![this]);
     }
 }
 
@@ -410,18 +411,24 @@ pub fn fn_0073b2f0(e: &mut Engine, this: Ptr<BookMenu>, book: u32, reference: u3
     };
     let tile = menu_tile(e, this);
     e.call(TILE_SET_INT, &args![tile, 0x1004u32, mode]);
-    let text = fn_0073b430(e, book);
+    let text = e
+        .inline_helper()
+        .call(0x0073_b430, &engine_core::args![book])
+        .u32();
     let tile = menu_tile(e, this);
     e.call(TILE_SET_STRING, &args![tile, 0x1006u32, text, 1u32]);
     e.set(this, BookMenu::pBookRef, reference);
-    let takeable = if reference == 0 || fn_0073b460(e, book) {
+    let takeable = if reference == 0 || e.call(0x0073_b460, &engine_core::args![book]).bool() {
         0u32
     } else {
         1
     };
     let tile = menu_tile(e, this);
     e.call(TILE_SET_INT, &args![tile, 0x1007u32, takeable]);
-    let text = fn_0073b430(e, book);
+    let text = e
+        .inline_helper()
+        .call(0x0073_b430, &engine_core::args![book])
+        .u32();
     // The local string at `EBP - 0x14`.
     e.with_stack(8, |e, string| {
         e.call(STRING_FROM_TEXT, &args![string, text]);
@@ -515,7 +522,7 @@ pub fn book_menu_use_workbook(e: &mut Engine, this: Ptr<BookMenu>) {
 /// other keys false.
 pub fn book_menu_do_key(e: &mut Engine, this: Ptr<BookMenu>, key: i32) -> bool {
     if key == 0x20 {
-        book_menu_close(e, this);
+        e.call(0x0073_b480, &engine_core::args![this]);
         true
     } else {
         false

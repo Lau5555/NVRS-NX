@@ -87,7 +87,10 @@ fn create_render_discard(e: &mut Engine, menu: u32, parent_offset: u32, name: u3
 
 fn create_brightness(e: &mut Engine, offset: u32, level: u32) {
     let current_tile = hud_field(e, offset);
-    hud_main_menu_set_brightness(e, Ptr::new(current_tile), level);
+    e.inline_helper().call(
+        0x0077_4800,
+        &engine_core::args![Ptr::<()>::new(current_tile), level],
+    );
 }
 
 fn create_trait(e: &mut Engine, offset: u32, trait_id: u32, value: u32) {
@@ -795,10 +798,16 @@ fn create_scene(e: &mut Engine, menu: u32) {
         let image = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, cancellation));
         let tile = hud_field(e, 0x40);
         let object = e.vcall(tile, 0x20, &args![]).u32();
-        fn_007700b0(e, Ptr::new(object), Ptr::new(image));
+        e.call(
+            0x0077_00b0,
+            &engine_core::args![Ptr::<()>::new(object), Ptr::<()>::new(image)],
+        );
         let tile = hud_field(e, 0x40);
         let object = e.vcall(tile, 0x20, &args![]).u32();
-        fn_007700d0(e, Ptr::new(object), 1);
+        e.call(
+            0x0077_00d0,
+            &engine_core::args![Ptr::<()>::new(object), 1u8],
+        );
 
         let allocation = e.call(0x00aa_13e0, &args![0xac_u32]).u32();
         let attachment = if allocation == 0 {
@@ -1714,7 +1723,7 @@ pub fn hud_main_menu_scalar_deleting_destructor(
     this: Ptr<HUDMainMenu>,
     flags: u32,
 ) -> Ptr<HUDMainMenu> {
-    fn_0076be30(e, this);
+    e.call(0x0076_be30, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -1767,9 +1776,9 @@ pub fn fn_0076be30(e: &mut Engine, this: Ptr<HUDMainMenu>) {
         (0x198, 0x0077_f9a0),
         (0x18c, 0x0046_ffb0),
     ] {
-        let field = Ptr::new(this.addr() + offset);
+        let field: Ptr = Ptr::new(this.addr() + offset);
         if callee == 0x0077_f9a0 {
-            fn_0077f9a0(e, field);
+            e.call(0x0077_f9a0, &engine_core::args![field]);
         } else {
             e.call(callee, &args![field]);
         }
@@ -1834,7 +1843,10 @@ pub fn hud_main_menu_update_enemy_health(e: &mut Engine, this: Ptr<HUDMainMenu>,
     let maximum = e.vcall(actor_values, 0, &args![0x10_u32]).i32() as f32;
     let current = e.vcall(actor_values, 8, &args![0x10_u32]).i32() as f32;
     let player: Ptr = Ptr::new(e.mem.u32(0x011d_ea3c));
-    let threshold = fn_007700f0(e, player, enemy) as f32;
+    let threshold = e
+        .inline_helper()
+        .call(0x0077_00f0, &engine_core::args![player, enemy])
+        .f64() as f32;
     let zero: f64 = e.global(0x0101_2060);
     let ratio = if f64::from(maximum) > zero {
         (f64::from(current) / f64::from(maximum)) as f32
@@ -2460,7 +2472,10 @@ pub fn hud_main_menu_update_actor_value(e: &mut Engine, this: Ptr<HUDMainMenu>, 
             };
             let ratio = e.call(0x0040_ebd0, &args![ratio, 1.0_f32]).f32();
             let meter = e.mem.u32(tile(this, 7));
-            hud_main_menu_update_meter(e, Ptr::new(meter), ratio, 1, 0, 0);
+            e.inline_helper().call(
+                0x0077_48b0,
+                &args![Ptr::<()>::new(meter), ratio, 1i32, 0i32, 0i32],
+            );
         }
         0x10 => {
             let maximum = e.vcall(actor_values, 0x20, &args![value]).f32();
@@ -2477,7 +2492,16 @@ pub fn hud_main_menu_update_actor_value(e: &mut Engine, this: Ptr<HUDMainMenu>, 
             let should_animate = !e.vcall(player, 0x22c, &args![0_u32]).bool();
             let menu = e.mem.u32(0x011d_96c0);
             let meter = e.mem.u32(menu + 0x2c);
-            hud_main_menu_update_meter(e, Ptr::new(meter), ratio, 0, i32::from(should_animate), 0);
+            e.inline_helper().call(
+                0x0077_48b0,
+                &args![
+                    Ptr::<()>::new(meter),
+                    ratio,
+                    0i32,
+                    i32::from(should_animate),
+                    0i32
+                ],
+            );
         }
         _ => {}
     }
@@ -2626,7 +2650,11 @@ pub fn hud_main_menu_set_menu_mode(e: &mut Engine, requested_mode: i32) {
         e.mem.set_u32(menu + 0x1bc, flags & !8);
     }
     let player = e.mem.u32(0x011d_ea3c);
-    if player != 0 && fn_007721a0(e, Ptr::new(player)).addr() != 0 {
+    if player != 0
+        && e.call(0x0077_21a0, &engine_core::args![Ptr::<()>::new(player)])
+            .u32()
+            != 0
+    {
         let player = e.mem.u32(0x011d_ea3c);
         if e.call(0x0052_4d10, &args![player]).u8() == 0 {
             let menu = e.mem.u32(0x011d_96c0);
@@ -2926,7 +2954,10 @@ pub fn hud_main_menu_set_enemy_actor(e: &mut Engine, enemy: Ptr) {
         let name_tile = e.mem.u32(current_menu + 0x84);
         hud_set_text(e, name_tile, name);
         let current_menu = e.mem.u32(0x011d_96c0);
-        fn_00771520(e, Ptr::new(current_menu + 0x224));
+        e.call(
+            0x0077_1520,
+            &engine_core::args![Ptr::<()>::new(current_menu + 0x224)],
+        );
         let current_menu = e.mem.u32(0x011d_96c0);
         let now = e.call(0x0082_5c00, &args![current_menu + 0x224]).u32();
         let current_menu = e.mem.u32(0x011d_96c0);
@@ -3005,7 +3036,9 @@ pub fn hud_main_menu_display_quest_reminder(e: &mut Engine, quest: Ptr) {
     if menu == 0 || quest.is_null() {
         return;
     }
-    if hud_main_menu_are_objectives_showing(e, Ptr::new(menu))
+    if e.inline_helper()
+        .call(0x0077_3650, &engine_core::args![Ptr::<()>::new(menu)])
+        .bool()
         || !typed_call!(
             leaf::FAMILY,
             0x0082_56d0,
@@ -3018,10 +3051,21 @@ pub fn hud_main_menu_display_quest_reminder(e: &mut Engine, quest: Ptr) {
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
         let element = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let objective = e.mem.u32(element);
-        if fn_007737a0(e, Ptr::new(objective), 1) {
+        if e.call(
+            0x0077_37a0,
+            &engine_core::args![Ptr::<()>::new(objective), 1u32],
+        )
+        .bool()
+        {
             let element = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
             let objective = e.mem.u32(element);
-            if !fn_007737a0(e, Ptr::new(objective), 2) {
+            if !e
+                .call(
+                    0x0077_37a0,
+                    &engine_core::args![Ptr::<()>::new(objective), 2u32],
+                )
+                .bool()
+            {
                 let element = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
                 let objective = e.mem.u32(element);
                 let data = e.call(0x005e_c330, &args![objective]).u32();
@@ -3092,7 +3136,10 @@ pub fn hud_main_menu_set_radiation_level(e: &mut Engine, radiation: f32, accumul
             });
             e.call(0x00ad_8830, &args![sound, 0_u32]);
         }
-        hud_main_menu_update_radiation_meter_conditions(e, Ptr::new(menu), radiation, accumulated);
+        e.inline_helper().call(
+            0x0077_37c0,
+            &engine_core::args![Ptr::<()>::new(menu), radiation, accumulated],
+        );
     }
 }
 
@@ -3363,7 +3410,8 @@ pub fn hud_main_menu_show_subtitle(
                 let subtitle = if allocated == 0 {
                     0
                 } else {
-                    fn_00775210(e, Ptr::new(allocated)).addr()
+                    e.call(0x0077_5210, &engine_core::args![Ptr::<()>::new(allocated)])
+                        .u32()
                 };
                 e.call(0x0040_6d30, &args![subtitle, 0x104_u32, text]);
                 for (offset, value) in [(0x10c, point_0), (0x110, point_1), (0x114, point_2)] {
@@ -3772,7 +3820,7 @@ pub fn hud_main_menu_hide_message(e: &mut Engine, this: Ptr<HUDMainMenu>) {
 /// Frees every queued HUD message, clears the message tiles and hides the
 /// subtitle in the order used by the PC menu.
 pub fn fn_00775920(e: &mut Engine, this: Ptr<HUDMainMenu>) {
-    let list = this.addr() + 0x18c;
+    let list = this.addr().wrapping_add(0x18c);
     let mut node = list;
     while node != 0 {
         if typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
@@ -3796,7 +3844,7 @@ pub fn fn_00775920(e: &mut Engine, this: Ptr<HUDMainMenu>) {
     let hud = e.mem.u32(0x011d_96c0);
     let tile = e.mem.u32(hud + 0x8c);
     hud_set_float(e, tile, 0xfa9, 0.0);
-    hud_main_menu_hide_subtitle(e, this);
+    e.call(0x0077_5670, &engine_core::args![this]);
 }
 
 // Translated from 00773e90 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4034,7 +4082,10 @@ pub fn hud_main_menu_update_sneak(e: &mut Engine, _this: Ptr<HUDMainMenu>) {
             sneak_set_label(e, if detail { 0x011d_4804 } else { 0x011d_4eb8 });
         } else {
             let player = e.mem.u32(0x011d_ea3c);
-            if fn_007735b0(e, Ptr::new(player)) != 0 {
+            if e.call(0x0077_35b0, &engine_core::args![Ptr::<()>::new(player)])
+                .u8()
+                != 0
+            {
                 let tile = hud_tile(e, 0x18);
                 hud_trait(e, tile, 0xff4, 2);
                 sneak_set_label(e, 0x011d_4804);
@@ -4049,7 +4100,10 @@ pub fn hud_main_menu_update_sneak(e: &mut Engine, _this: Ptr<HUDMainMenu>) {
                     sneak_set_label(e, 0x011d_27b4);
                 } else {
                     let player = e.mem.u32(0x011d_ea3c);
-                    if fn_007735b0(e, Ptr::new(player)) == 0 {
+                    if e.call(0x0077_35b0, &engine_core::args![Ptr::<()>::new(player)])
+                        .u8()
+                        == 0
+                    {
                         sneak_set_label(e, 0x011d_2490);
                     }
                 }
@@ -4261,7 +4315,9 @@ pub fn fn_007721c0(e: &mut Engine, this: Ptr<HUDMainMenu>) {
             }
         }
         if converted != 0 {
-            let attachment = fn_00772820(e, Ptr::new(converted)).addr();
+            let attachment = e
+                .call(0x0077_2820, &engine_core::args![Ptr::<()>::new(converted)])
+                .u32();
             let name = if attachment == 0 {
                 0x0101_1584
             } else {
@@ -4275,15 +4331,23 @@ pub fn fn_007721c0(e: &mut Engine, this: Ptr<HUDMainMenu>) {
             hud_set_text(e, ammo_label, 0x011d_98d8);
             let shifted = e.mem.u8(0x011d_96b8) != 0;
             if attachment == 0 && shifted {
-                fn_0077f890(e, this, 0x32);
+                e.inline_helper()
+                    .call(0x0077_f890, &engine_core::args![this, 0x32i32]);
                 e.mem.set_u8(0x011d_96b8, 0);
             } else if attachment != 0 && !shifted {
-                fn_0077f890(e, this, -0x32);
+                e.inline_helper()
+                    .call(0x0077_f890, &engine_core::args![this, -0x32i32]);
                 e.mem.set_u8(0x011d_96b8, 1);
             }
         }
         let modification = e.call(0x004b_da70, &args![item_change, 6_u32]).bool();
-        let rate = tes_object_weap_get_ammo_regen_rate(e, Ptr::new(weapon), modification);
+        let rate = e
+            .inline_helper()
+            .call(
+                0x0070_9430,
+                &engine_core::args![Ptr::<()>::new(weapon), modification],
+            )
+            .f64();
         let mut subtract_loaded = true;
         if rate > e.global::<f64>(0x0101_2060) {
             let modification = e.call(0x004b_da70, &args![item_change, 2_u32]).u8();
@@ -4346,7 +4410,8 @@ pub fn fn_007721c0(e: &mut Engine, this: Ptr<HUDMainMenu>) {
         }
         e.mem.set_u32(0x011d_98d4, weapon);
         if e.mem.u8(0x011d_96b8) != 0 {
-            fn_0077f890(e, this, 0x32);
+            e.inline_helper()
+                .call(0x0077_f890, &engine_core::args![this, 0x32i32]);
         }
         e.mem.set_u8(0x011d_96b8, 0);
     }
@@ -5140,7 +5205,10 @@ pub fn hud_main_menu_display_water_health(
 pub fn hud_main_menu_refresh_info_for_ref(e: &mut Engine) {
     if current_hud(e) != 0 {
         let reference = hud_field(e, 0x1b8);
-        hud_main_menu_set_info_for_ref(e, Ptr::new(reference), 0, 1);
+        e.call(
+            0x0077_5a00,
+            &engine_core::args![Ptr::<()>::new(reference), 0u32, 1u8],
+        );
     }
 }
 
@@ -5205,7 +5273,7 @@ fn blink_setting(e: &mut Engine, setting: u32) -> i32 {
 
 fn blink_duration(e: &mut Engine, setting: u32) -> i32 {
     let value = blink_setting(e, setting);
-    fn_0077f9c0(e, value)
+    e.call(0x0077_f9c0, &engine_core::args![value]).i32()
 }
 
 fn blink_interpolate(e: &mut Engine, start: i32, end: i32, low: i32, high: i32, x: f32) -> f32 {
@@ -5958,7 +6026,7 @@ pub fn hud_main_menu_show_quest_name(e: &mut Engine, quest: Ptr) {
         e.mem.set_u32(0x011d_96ac, now);
         let entry = e.call(0x0040_1000, &args![0x324_u32]).u32();
         e.mem.set_u32(entry, quest.addr());
-        let failed = fn_0077a590(e, quest);
+        let failed = e.call(0x0077_a590, &engine_core::args![quest]).bool();
         let completed = if failed {
             false
         } else {
@@ -6029,9 +6097,11 @@ pub fn hud_main_menu_update_quest_text(e: &mut Engine, this: Ptr<HUDMainMenu>) {
         return;
     }
     e.call(0x0071_78a0, &args![]);
-    let queue = Ptr::new(e.mem.u32(0x011d_96bc));
-    if !hud_main_menu_is_quest_name_showing(e, this) && !fn_0077b2c0(e, queue) {
-        let objectives_showing = hud_main_menu_are_objectives_showing(e, this);
+    let queue: Ptr = Ptr::new(e.mem.u32(0x011d_96bc));
+    if !e.inline_helper().call(0x0077_35d0, &args![this]).bool()
+        && !e.call(0x0077_b2c0, &engine_core::args![queue]).bool()
+    {
+        let objectives_showing = e.inline_helper().call(0x0077_3650, &args![this]).bool();
         let objectives_alpha = if objectives_showing {
             let hud = current_hud(e);
             let tile_slot = e.call(0x0073_ac90, &args![e.mem.u32(hud + 0x5c) + 4]).u32();
@@ -6058,17 +6128,17 @@ pub fn hud_main_menu_update_quest_text(e: &mut Engine, this: Ptr<HUDMainMenu>) {
             }
         }
     }
-    if hud_main_menu_is_quest_name_showing(e, this) {
+    if e.inline_helper().call(0x0077_35d0, &args![this]).bool() {
         let hud = current_hud(e);
         e.call(0x0077_c170, &args![this, e.mem.u32(hud + 0x60)]);
     } else if !e.call(0x0070_2450, &args![0x418_u32]).bool()
-        && (hud_main_menu_are_objectives_showing(e, this)
+        && (e.inline_helper().call(0x0077_3650, &args![this]).bool()
             || !typed_call!(
                 leaf::FAMILY,
                 0x0082_56d0,
                 leaf::both_words_zero(e, this.addr() + 0x258)
             ))
-        && !hud_main_menu_is_quest_name_showing(e, this)
+        && !e.inline_helper().call(0x0077_35d0, &args![this]).bool()
     {
         let hud = current_hud(e);
         let reminder_tile = e.mem.u32(hud + 0x5c);
@@ -6077,8 +6147,8 @@ pub fn hud_main_menu_update_quest_text(e: &mut Engine, this: Ptr<HUDMainMenu>) {
 }
 
 fn quest_queue_head(e: &mut Engine) -> u32 {
-    let queue = Ptr::new(e.mem.u32(0x011d_96bc));
-    fn_0077b2a0(e, queue).addr()
+    let queue: Ptr = Ptr::new(e.mem.u32(0x011d_96bc));
+    e.call(0x0077_b2a0, &engine_core::args![queue]).u32()
 }
 
 fn quest_popup_start(e: &mut Engine, this: Ptr<HUDMainMenu>) {
@@ -6191,7 +6261,8 @@ fn quest_popup_start(e: &mut Engine, this: Ptr<HUDMainMenu>) {
         // 0077ac49..0077ac57: FMUL double, FADD double, FSTP float.
         let duration = x87_add(seconds_to_ms(e, e.mem.u32(timing_setting)), f64::from(now)) as f32;
         hud_set_float(e, tile, 0x1005, duration);
-        hud_main_menu_set_brightness(e, Ptr::new(tile), 0);
+        e.inline_helper()
+            .call(0x0077_4800, &engine_core::args![Ptr::<()>::new(tile), 0u32]);
         quest_popup_text(
             e,
             this,
@@ -6337,7 +6408,7 @@ fn quest_popup_text(
                 );
                 let text = e.call(0x00a0_11f0, &args![glyph_tile, 0xfc4_u32]).u32();
                 typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words 0x0107_3624_u32, text, reported_end);
-                hud_main_menu_set_brightness(e, Ptr::new(glyph_tile), 0);
+                e.inline_helper().call(0x0077_4800, &engine_core::args![Ptr::<()>::new(glyph_tile), 0u32]);
                 let width = e.call(0x00ec_62c0, &args![f64::from(glyph_width)]).i32();
                 left = left.wrapping_add(width);
                 let x = e.call(0x00a0_11b0, &args![glyph_tile, 0xfa1_u32]).f64();
@@ -6349,8 +6420,8 @@ fn quest_popup_text(
         }
         let head = quest_queue_head(e);
         e.call(0x0040_1030, &args![head]);
-        let queue = Ptr::new(e.mem.u32(0x011d_96bc));
-        fn_0077b2e0(e, queue);
+        let queue: Ptr = Ptr::new(e.mem.u32(0x011d_96bc));
+        e.call(0x0077_b2e0, &engine_core::args![queue]);
         let hud = current_hud(e);
         let tile_list = e.mem.u32(hud + 0x60);
         e.call(0x0077_c170, &args![this, tile_list]);
@@ -6446,7 +6517,7 @@ pub fn hud_main_menu_handle_reminder_fade(e: &mut Engine, this: Ptr<HUDMainMenu>
     let screen_width = e.call(0x0071_5d40, &args![]).f64();
     let screen_width = x87_to_int(e, screen_width);
     let mut placed = false;
-    if !hud_main_menu_are_objectives_showing(e, this) {
+    if !e.inline_helper().call(0x0077_3650, &args![this]).bool() {
         let mut queue = this.addr() + 0x258;
         let hud = current_hud(e);
         let pool = e.mem.u32(hud + 0x5c);
@@ -6463,7 +6534,7 @@ pub fn hud_main_menu_handle_reminder_fade(e: &mut Engine, this: Ptr<HUDMainMenu>
             && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, queue))
             && marker_tiles != 0
         {
-            let objectives_showing = hud_main_menu_are_objectives_showing(e, this);
+            let objectives_showing = e.inline_helper().call(0x0077_3650, &args![this]).bool();
             let reminder_visible = if objectives_showing {
                 let trait_id = e.call(0x00a0_1860, &args![0x0107_37b4_u32]).u32();
                 let hud = current_hud(e);
@@ -6533,7 +6604,10 @@ pub fn hud_main_menu_handle_reminder_fade(e: &mut Engine, this: Ptr<HUDMainMenu>
                 e.call(0x0040_6d00, &args![name, 0x104_u32, 0x0107_3744_u32, 0_u32]);
                 e.call(0x0070_7e10, &args![marker_tile, name]);
             });
-            hud_main_menu_set_brightness(e, Ptr::new(marker_tile), 0);
+            e.inline_helper().call(
+                0x0077_4800,
+                &engine_core::args![Ptr::<()>::new(marker_tile), 0u32],
+            );
             e.with_stack(12, |e, temporary| {
                 let audio = e.call(0x0045_3a70, &args![]).u32();
                 let handle = e
@@ -8084,7 +8158,7 @@ pub fn fn_0077f2f0(e: &mut Engine, resource: Ptr) {
     if camera == 0 {
         return;
     }
-    fn_0077f270(e);
+    e.call(0x0077_f270, &[]);
     if resource.is_null() || e.call(0x0048_cee0, &args![resource]).u32() == 0 {
         return;
     }
@@ -8204,17 +8278,22 @@ pub fn hud_main_menu_kill_quest_name(e: &mut Engine, _this: Ptr<HUDMainMenu>) {
     if e.mem.u32(hud + 0x1c4) != 5 {
         loop {
             let queue = e.mem.u32(0x011d_96bc);
-            if fn_0077b2a0(e, Ptr::new(queue)).is_null() {
+            if e.call(0x0077_b2a0, &engine_core::args![Ptr::<()>::new(queue)])
+                .ptr::<()>()
+                .is_null()
+            {
                 break;
             }
             let queue = e.mem.u32(0x011d_96bc);
-            let record = fn_0077b2a0(e, Ptr::new(queue));
+            let record: Ptr = e
+                .call(0x0077_b2a0, &engine_core::args![Ptr::<()>::new(queue)])
+                .ptr();
             e.call(0x0040_1030, &args![record]);
             let queue = e.mem.u32(0x011d_96bc);
-            fn_0077b2e0(e, Ptr::new(queue));
+            e.call(0x0077_b2e0, &engine_core::args![Ptr::<()>::new(queue)]);
         }
         let queue = e.mem.u32(0x011d_96bc);
-        fn_0077f5c0(e, Ptr::new(queue));
+        e.call(0x0077_f5c0, &engine_core::args![Ptr::<()>::new(queue)]);
     }
 }
 
@@ -8360,7 +8439,7 @@ pub fn fn_0077f9a0(e: &mut Engine, this: Ptr) {
 // Translated from 0077f9d0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Runs the array helper destructor and frees the object when flag bit zero is set.
 pub fn fn_0077f9d0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0077f9a0(e, this);
+    e.call(0x0077_f9a0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }

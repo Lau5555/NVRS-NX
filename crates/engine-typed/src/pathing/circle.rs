@@ -36,12 +36,8 @@ image! {
 }
 
 /// `005c5420` (cdecl, ST0): a random float.
-const RANDOM_FLOAT: u32 = 0x005c_5420;
 /// `006e7d10` (`thiscall(this, other)`): copies the segment's two points, as words.
 const SEGMENT_COPY: u32 = 0x006e_7d10;
-/// `004941c0` (`thiscall(this, divisor)`): each axis times `1 / divisor`, the inverse stored to a
-/// float.
-const POINT_DIVIDE: u32 = 0x0049_41c0;
 
 /// The float `0.001`, the crossing test's tolerance.
 const EPSILON: f32 = 0.001;
@@ -170,8 +166,20 @@ pub fn random_in_triangle(
             0x0043_9ef0,
             super::point::subtract(e, c, at(0x10), a)
         );
-        let mut s = to_float(e.call(RANDOM_FLOAT, &args![]).f64());
-        let mut t = to_float(e.call(RANDOM_FLOAT, &args![]).f64());
+        let mut s = to_float(
+            typed_call!(
+            crate::scripts::FAMILY,
+            0x005c_5420,
+            crate::scripts::lifecycle::tesscriptfunctions_query_random_object(e); registers )
+            .f64(),
+        );
+        let mut t = to_float(
+            typed_call!(
+            crate::scripts::FAMILY,
+            0x005c_5420,
+            crate::scripts::lifecycle::tesscriptfunctions_query_random_object(e); registers )
+            .f64(),
+        );
         // `TEST AH,0x41; JNZ`: drawn again while the sum is above 1, at the thread's precision.
         loop {
             let above = if float_precision() {
@@ -182,8 +190,20 @@ pub fn random_in_triangle(
             if !above {
                 break;
             }
-            s = to_float(e.call(RANDOM_FLOAT, &args![]).f64());
-            t = to_float(e.call(RANDOM_FLOAT, &args![]).f64());
+            s = to_float(
+                typed_call!(
+                crate::scripts::FAMILY,
+                0x005c_5420,
+                crate::scripts::lifecycle::tesscriptfunctions_query_random_object(e); registers )
+                .f64(),
+            );
+            t = to_float(
+                typed_call!(
+                crate::scripts::FAMILY,
+                0x005c_5420,
+                crate::scripts::lifecycle::tesscriptfunctions_query_random_object(e); registers )
+                .f64(),
+            );
         }
         typed_call!(
             crate::dispatch::FAMILY,
@@ -283,8 +303,24 @@ fn crossings<R: Real>(
             add_offset(e, Ptr::<Segment>::new(start), center)
         );
         e.mem.set_u32(one_point, 1.0f32.to_bits());
-        e.call(POINT_DIVIDE, &args![start, radius]);
-        e.call(POINT_DIVIDE, &args![l(0x2c), radius]);
+        typed_call!(
+            crate::animation::FAMILY,
+            0x0049_41c0,
+            crate::animation::anim_object::vector_scale_inverse(
+                e,
+                crate::word_as(start),
+                crate::word_as(radius)
+            )
+        );
+        typed_call!(
+            crate::animation::FAMILY,
+            0x0049_41c0,
+            crate::animation::anim_object::vector_scale_inverse(
+                e,
+                crate::word_as(l(0x2c)),
+                crate::word_as(radius)
+            )
+        );
         typed_call!(
             FAMILY,
             0x006b_b540,

@@ -119,8 +119,8 @@ pub fn fn_009aa150(e: &mut Engine, this: Ptr, buffer: u32, size: u32, value: u32
         value = e.mem.u32(this.addr() + 0x4);
     }
     let kind = e.mem.u32(this.addr());
-    let value_name = fn_009aa1b0(e, kind, value);
-    let state_name = fn_009aa120(e, this);
+    let value_name = e.call(0x009a_a1b0, &engine_core::args![kind, value]).u32();
+    let state_name = e.call(0x009a_a120, &engine_core::args![this]).u32();
     e.call(
         FORMAT_INTO,
         &args![buffer, size, NAME_VALUE_FORMAT, state_name, value_name],
@@ -152,7 +152,7 @@ pub fn fn_009aa1b0(e: &mut Engine, kind: u32, value: u32) -> u32 {
 /// matches `value` (`fn_009aa280`).
 pub fn fn_009aa250(e: &mut Engine, this: Ptr, kind: u32, value: u32) -> bool {
     if kind == e.mem.u32(this.addr()) {
-        fn_009aa280(e, this, value)
+        e.call(0x009a_a280, &engine_core::args![this, value]).bool()
     } else {
         false
     }
@@ -175,7 +175,13 @@ pub fn fn_009aa3b0(e: &mut Engine, this: Ptr, kind: u32, value: u32) -> bool {
     while node != 0 {
         let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let entry = e.mem.u32(slot);
-        if entry != 0 && fn_009aa250(e, Ptr::new(entry), kind, value) {
+        if entry != 0
+            && e.call(
+                0x009a_a250,
+                &engine_core::args![Ptr::<()>::new(entry), kind, value],
+            )
+            .bool()
+        {
             return true;
         }
         node = e.call(NODE_NEXT, &args![node]).u32();
@@ -206,7 +212,7 @@ pub fn fn_009aa410(e: &mut Engine, this: Ptr, kind: u32, out: u32) -> bool {
 /// Unnamed in the engine map (`ECX` only): clears the world-state array (`fn_009aa4b0`)
 /// and returns `this`.
 pub fn fn_009aa470(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_009aa4b0(e, this);
+    e.call(0x009a_a4b0, &engine_core::args![this]);
     this
 }
 

@@ -218,7 +218,7 @@ fn end_point_source(e: &Engine, this: u32, offset: u32) -> u32 {
 /// The base constructors' steps, common to the two constructors: the base constructor
 /// (`00c87c30`), then each class's vtable stored and its object counter raised; `+0xc` and
 /// `+0x10` are cleared.
-fn construct(e: &mut Engine, this: u32) {
+fn construct_in_place(e: &mut Engine, this: u32) {
     e.call(OBJECT_CONSTRUCT, &args![this]);
     e.mem.set_u32(this + 0xc, 0);
     e.mem.set_u32(this + 0x10, 0);
@@ -257,7 +257,7 @@ pub fn fn_00caad60(e: &mut Engine, this: Ptr, vector: Ptr) {
 /// `bhkCapsuleShape::bhkCapsuleShape()` (Xbox PDB): constructs the shape in place through its
 /// base classes. Answers `this`.
 pub fn bhk_capsule_shape_constructor(e: &mut Engine, this: Ptr<BhkCapsuleShape>) -> Ptr {
-    construct(e, this.addr());
+    construct_in_place(e, this.addr());
     this.cast()
 }
 
@@ -286,7 +286,7 @@ pub fn bhk_capsule_shape_create_object(e: &mut Engine) -> Ptr {
     if block == 0 {
         return Ptr::new(0);
     }
-    construct(e, block);
+    construct_in_place(e, block);
     Ptr::new(block)
 }
 
@@ -327,7 +327,7 @@ pub fn bhk_capsule_shape_create_clone(
 ) -> Ptr {
     let scope = enter_scope(e);
     e.call(CLONE_LOCK, &args![]);
-    let clone = bhk_capsule_shape_create_object(e);
+    let clone = e.call(0x00ca_ae30, &[]).ptr();
     e.vcall(this.addr(), 0xc4, &args![clone, process]);
     e.call(CLONE_UNLOCK, &args![]);
     leave_scope(e, scope);
@@ -364,7 +364,10 @@ pub fn bhk_capsule_shape_create_cinfo(
         }
         e.set(this, BhkCapsuleShape::pInfo, Ptr::new(block));
         if e.get(this, BhkCapsuleShape::phkObject).addr() != 0 {
-            bhk_capsule_shape_copy_cinfo(e, this, Ptr::new(block));
+            e.call(
+                0x00ca_ade0,
+                &engine_core::args![this, Ptr::<()>::new(block)],
+            );
         }
     }
     let cinfo = e.get(this, BhkCapsuleShape::pInfo);
@@ -570,7 +573,7 @@ pub fn bhk_capsule_shape_constructor_with_points(
     point_b: Ptr,
     radius: f32,
 ) -> Ptr {
-    construct(e, this.addr());
+    construct_in_place(e, this.addr());
     let scale = load_quiet(e, HAVOK_SCALE);
     let scaled = |value: f32| (f64::from(x87_quiet(value)) * f64::from(scale)) as f32;
     let vertex_a: Vec4 = [
@@ -589,12 +592,14 @@ pub fn bhk_capsule_shape_constructor_with_points(
     e.with_stack(0x20, |e, vertices| {
         store_vec(e, vertices.addr(), vertex_a);
         store_vec(e, vertices.addr() + 0x10, vertex_b);
-        bhk_capsule_shape_init(
-            e,
-            this,
-            Ptr::new(vertices.addr()),
-            Ptr::new(vertices.addr() + 0x10),
-            scaled_radius,
+        e.call(
+            0x00ca_b0e0,
+            &engine_core::args![
+                this,
+                Ptr::<()>::new(vertices.addr()),
+                Ptr::<()>::new(vertices.addr() + 0x10),
+                scaled_radius
+            ],
         );
     });
     this.cast()
@@ -614,12 +619,14 @@ pub fn bhk_capsule_shape_init_from_cinfo(
     e.with_stack(0x20, |e, vertices| {
         copy_words(e, cinfo.addr() + CINFO_VERTEX_A, vertices.addr(), 4);
         copy_words(e, cinfo.addr() + CINFO_VERTEX_B, vertices.addr() + 0x10, 4);
-        bhk_capsule_shape_init(
-            e,
-            this,
-            Ptr::new(vertices.addr()),
-            Ptr::new(vertices.addr() + 0x10),
-            radius,
+        e.call(
+            0x00ca_b0e0,
+            &engine_core::args![
+                this,
+                Ptr::<()>::new(vertices.addr()),
+                Ptr::<()>::new(vertices.addr() + 0x10),
+                radius
+            ],
         );
     });
     e.vcall(this.addr(), 0xbc, &args![cinfo]);

@@ -1369,7 +1369,7 @@ pub fn interface_manager_initialize(e: &mut Engine, phase: i32, flag: u8) {
 pub fn fn_0070a0b0(e: &mut Engine) {
     let manager: Ptr<InterfaceManager> = Ptr::new(e.global(MANAGER_SINGLETON));
     if !manager.is_null() {
-        interface_manager_scalar_deleting_destructor(e, manager, 1);
+        e.call(0x0070_a100, &engine_core::args![manager, 1u32]);
         e.set_global(MANAGER_SINGLETON, 0u32);
     }
 }
@@ -1382,7 +1382,7 @@ pub fn interface_manager_scalar_deleting_destructor(
     this: Ptr<InterfaceManager>,
     flags: u32,
 ) -> Ptr<InterfaceManager> {
-    interface_manager_destruct(e, this);
+    e.call(0x0070_a920, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1413,7 +1413,10 @@ pub fn interface_manager_construct(
     e.call(HUD_EFFECT_MANAGER_CONSTRUCT, &args![base + 0x178]);
     e.call(VATS_EFFECT_MANAGER_CONSTRUCT, &args![base + 0x1dc]);
     e.call(SIMPLE_LIST_CONSTRUCT, &args![base + 0x4c4]);
-    fn_0070a8e0(e, Ptr::new(base + 0x4d4));
+    e.call(
+        0x0070_a8e0,
+        &engine_core::args![Ptr::<()>::new(base + 0x4d4)],
+    );
     with_scope_guard(e, 0x11d, |e| {
         e.set(this, InterfaceManager::field_4d0, 1.0);
         e.set(this, InterfaceManager::bFirstInit, 0);
@@ -1541,7 +1544,9 @@ pub fn interface_manager_construct(
         });
         e.set(this, InterfaceManager::pViewCaster, view_caster.addr());
         let timers = construct_new(e, OPERATOR_NEW, 0x14, |e, block| {
-            timer_construct(e, block.cast()).cast()
+            e.call(0x0070_a8a0, &engine_core::args![block.cast::<()>()])
+                .ptr::<()>()
+                .cast()
         });
         e.set(this, InterfaceManager::pTimers, timers.addr());
         // The head timer's `pPrev` points at itself.
@@ -1568,7 +1573,7 @@ pub fn interface_manager_construct(
         let held = ni_pointer_get(e, base + 0x8c);
         e.call(SHADER_ACCUMULATOR_SET_19C, &args![held, 10u32]);
         let held = ni_pointer_get(e, base + 0x8c);
-        fn_0070a900(e, Ptr::new(held), 1);
+        e.call(0x0070_a900, &engine_core::args![Ptr::<()>::new(held), 1u8]);
         let accumulator = construct_new(e, NI_ALLOC, 0x280, |e, block| {
             e.call(
                 SHADER_ACCUMULATOR_CONSTRUCT,
@@ -1628,8 +1633,8 @@ pub fn interface_manager_destruct(e: &mut Engine, this: Ptr<InterfaceManager>) {
         delete_virtual(e, reticle);
     }
     e.set(this, InterfaceManager::pTargetReticle, 0);
-    fn_0070ad30(e);
-    fn_0070acb0(e);
+    e.call(0x0070_ad30, &[]);
+    e.call(0x0070_acb0, &[]);
     e.call(DEBUG_TEXT_SHUTDOWN, &args![]);
     e.call(FONT_MANAGER_SHUTDOWN, &args![]);
     for member in [base + 0x4, base + 0x8] {
@@ -1657,10 +1662,13 @@ pub fn interface_manager_destruct(e: &mut Engine, this: Ptr<InterfaceManager>) {
     e.call(NI_POINTER_ASSIGN, &args![base + 0xac, 0u32]);
     e.set_global(MANAGER_SINGLETON, 0u32);
     e.call(TILE_FREE_TRAIT_LIST, &args![]);
-    fn_0070aca0(e);
+    e.call(0x0070_aca0, &[]);
     let view_caster = e.get(this, InterfaceManager::pViewCaster);
     if view_caster != 0 {
-        fn_0070ad80(e, Ptr::new(view_caster), 1);
+        e.call(
+            0x0070_ad80,
+            &engine_core::args![Ptr::<()>::new(view_caster), 1u32],
+        );
     }
     e.call(FREE_TIMERS, &args![this]);
     e.call(MENU_FREE_XML_ARCHIVE, &args![]);
@@ -1709,7 +1717,10 @@ pub fn fn_0070aca0(e: &mut Engine) {
 pub fn fn_0070acb0(e: &mut Engine) {
     let object = e.global::<u32>(GLOBAL_OBJECT_8CE8);
     if object != 0 {
-        fn_0070ad00(e, Ptr::new(object), 1);
+        e.call(
+            0x0070_ad00,
+            &engine_core::args![Ptr::<()>::new(object), 1u32],
+        );
     }
     e.set_global(GLOBAL_OBJECT_8CE8, 0u32);
 }
@@ -1897,7 +1908,9 @@ pub fn interface_manager_init_second(e: &mut Engine, this: Ptr<InterfaceManager>
             e.call(FONT_MANAGER_INIT, &args![]);
         }
         let cursor = construct_new(e, OPERATOR_NEW, 0x48, |e, block| {
-            tile_image_construct(e, block.cast()).cast()
+            e.call(0x0070_b5d0, &engine_core::args![block.cast::<()>()])
+                .ptr::<()>()
+                .cast()
         })
         .addr();
         // `Tile::Init` (virtual slot 4): no parent, the name, flag 0.
@@ -2010,7 +2023,7 @@ pub fn tile_image_scalar_deleting_destructor(
     this: Ptr<TileImage>,
     flags: u32,
 ) -> Ptr<TileImage> {
-    tile_image_destruct(e, this);
+    e.call(0x0070_b6c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -2099,7 +2112,7 @@ fn pause_sound_and_voice(e: &mut Engine) {
     let sound = e.mem.u8(manager + 0x20).wrapping_add(1);
     e.mem.set_u8(manager + 0x20, sound);
     let audio = e.call(AUDIO_INSTANCE, &args![]).u32();
-    fn_0070bba0(e, Ptr::new(audio));
+    e.call(0x0070_bba0, &engine_core::args![Ptr::<()>::new(audio)]);
     let manager = e.call(GET_MANAGER, &args![]).u32();
     let voice = e.mem.u8(manager + 0x21).wrapping_add(1);
     e.mem.set_u8(manager + 0x21, voice);
@@ -2167,7 +2180,10 @@ pub fn interface_manager_idle(e: &mut Engine, this: Ptr<InterfaceManager>) {
             e.vcall(rendered_menu, 0x14, &args![]);
         }
         let pipboy = e.call(GET_PIPBOY, &args![this]).u32();
-        if fn_0070ec50(e, Ptr::new(pipboy)) != 0 {
+        if e.call(0x0070_ec50, &engine_core::args![Ptr::<()>::new(pipboy)])
+            .u8()
+            != 0
+        {
             let tick = e.call(FADE_CLOCK_READ, &args![FADE_CLOCK]).u32();
             let pipboy = e.call(GET_PIPBOY, &args![this]).u32();
             e.call(PIPBOY_UPDATE_LIGHT_EFFECT, &args![pipboy, tick as f32]);
@@ -2295,7 +2311,7 @@ fn idle_pointer_blocked(e: &mut Engine, _this: Ptr<InterfaceManager>) -> bool {
     {
         return true;
     }
-    if is_top_menu(e, 0x3ea) && inventory_menu_is_keyring_open(e) {
+    if is_top_menu(e, 0x3ea) && e.call(0x0070_ed30, &[]).bool() {
         return true;
     }
     if e.call(OBJECT_FLAG_0070ED80, &args![]).bool() && e.global::<u8>(HAS_360_CONTROLLER) != 0 {
@@ -3116,7 +3132,10 @@ fn idle_gamepad_events(e: &mut Engine, this: Ptr<InterfaceManager>, state: &mut 
             && is_top_menu(e, 0x3e9)
         {
             key = 1;
-            fn_0070ec20(e, Ptr::new(state.controls), 0x1c, 0);
+            e.call(
+                0x0070_ec20,
+                &engine_core::args![Ptr::<()>::new(state.controls), 0x1ci32, 0i32],
+            );
         }
         let code = e.mem.u32(slot.addr());
         if key != 0 && !consumed {
@@ -3195,7 +3214,7 @@ fn idle_dispatch_key(
             0x8000_0008 => {
                 if e.call(MODIFIER_FOUR_DOWN, &args![this]).bool() {
                     0xb
-                } else if fn_0070ecd0(e, this) {
+                } else if e.call(0x0070_ecd0, &engine_core::args![this]).bool() {
                     0xc
                 } else {
                     -2
@@ -3368,7 +3387,9 @@ fn idle_console_and_hot_keys(e: &mut Engine, this: Ptr<InterfaceManager>, state:
         }
     } else {
         let player = e.global::<u32>(PLAYER_SINGLETON);
-        fn_0070edc0(e, Ptr::new(player)) != 0
+        e.call(0x0070_edc0, &engine_core::args![Ptr::<()>::new(player)])
+            .u8()
+            != 0
     };
     if key_down && e.get(this, InterfaceManager::field_4bc) == 0 {
         fn_0070f4e0(e, this, 0, 0);
@@ -3384,7 +3405,7 @@ fn idle_console_and_hot_keys(e: &mut Engine, this: Ptr<InterfaceManager>, state:
         // 0070e952: the pointer hidden here, not shown (a player's report: a pad never closed
         // the pipboy while the test was the other one).
         if anything && pad_pointer_hidden(e, this) && mode_word > 0 && mode_word <= 3 {
-            fn_0070f690(e, this, 0);
+            e.inline_helper().call(0x0070_f690, &args![this, 0u32]);
             let owner = e.global::<u32>(CONTROLS_OWNER);
             let controls = e.call(CONTROLS_GET, &args![owner]).u32();
             e.call(CONTROLS_CLEAR_USER_ACTIONS, &args![controls]);
@@ -3420,7 +3441,7 @@ fn idle_start_menu_key(e: &mut Engine, this: Ptr<InterfaceManager>) {
     {
         let top = e.call(GET_ENTER_STACK_TOP, &args![this]).i32();
         let start_menu = e.call(PIPBOY_MENU_CLASS, &args![]).i32();
-        if top == start_menu && !fn_0070ee30(e) {
+        if top == start_menu && !e.inline_helper().call(0x0070_ee30, &[]).bool() {
             e.call(START_MENU_CLOSE, &args![1u32]);
         }
     } else if e.global::<u8>(START_MENU_ALLOWED) != 0 {
@@ -3459,7 +3480,7 @@ fn idle_pipboy_hot_keys(e: &mut Engine, this: Ptr<InterfaceManager>, state: &mut
         let root = e.call(GET_MENUS_ROOT, &args![this]).u32();
         let shown = tile_get_float(e, root, 0x1771);
         if menu as f64 == shown {
-            fn_0070f690(e, this, 0);
+            e.inline_helper().call(0x0070_f690, &args![this, 0u32]);
         } else if menu == 0x3ea {
             e.call(SET_INVENTORY_MENU_VISIBLE, &args![1u32, 0u32, 1u32]);
         } else if menu == 0x3eb {
@@ -3658,7 +3679,7 @@ fn pipboy_raise(e: &mut Engine, this: Ptr<InterfaceManager>, player: u32) {
     let sound = e.mem.u8(manager + 0x20).wrapping_add(1);
     e.mem.set_u8(manager + 0x20, sound);
     let audio = e.call(AUDIO_INSTANCE, &args![]).u32();
-    fn_0070bba0(e, Ptr::new(audio));
+    e.call(0x0070_bba0, &engine_core::args![Ptr::<()>::new(audio)]);
     e.call(PLAYER_STATE_00962590, &args![player]);
     e.call(ADD_TO_ENTER_STACK, &args![this, 1u32]);
     e.call(INTERFACE_SHOW_MENUS, &args![]);
@@ -3786,7 +3807,11 @@ pub fn fn_0070f4e0(e: &mut Engine, this: Ptr<InterfaceManager>, callback: u32, v
         return;
     }
     let hot_keys = e.global::<u32>(HOT_KEYS_OWNER);
-    if hot_keys != 0 && fn_0070f670(e, Ptr::new(hot_keys)) != 0 {
+    if hot_keys != 0
+        && e.call(0x0070_f670, &engine_core::args![Ptr::<()>::new(hot_keys)])
+            .u32()
+            != 0
+    {
         return;
     }
     if !e.call(TILE_IS_ACCEPTING_EVENTS, &args![this, 0u32]).bool() {
@@ -5461,9 +5486,18 @@ pub fn interface_manager_create_scene_graph(
         let renderer = e.call(RENDERER_GET, &args![]).u32();
         e.with_stack(0x24, |e, matrix| {
             typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, matrix));
-            fn_007133b0(e, matrix, 0, 0.0, 0.0, 1.0);
-            fn_007133b0(e, matrix, 1, 1.0, 0.0, 0.0);
-            fn_007133b0(e, matrix, 2, 0.0, 1.0, 0.0);
+            e.call(
+                0x0071_33b0,
+                &engine_core::args![matrix, 0u32, 0.0f32, 0.0f32, 1.0f32],
+            );
+            e.call(
+                0x0071_33b0,
+                &engine_core::args![matrix, 1u32, 1.0f32, 0.0f32, 0.0f32],
+            );
+            e.call(
+                0x0071_33b0,
+                &engine_core::args![matrix, 2u32, 0.0f32, 1.0f32, 0.0f32],
+            );
             let camera = e.call(SCENE_GRAPH_GET_CAMERA, &args![graph]).u32();
             e.call(CAMERA_SET_ROTATION, &args![camera, matrix]);
         });
@@ -5675,7 +5709,7 @@ pub fn fn_007134d0(e: &mut Engine, this: Ptr<InterfaceManager>, culling: u32, _u
             if !e.call(MENU_MODE_IS_NOT_ONE, &args![this]).bool()
                 && !e.call(IS_IN_GAME_LOADING_MENU_OPEN, &args![]).bool()
             {
-                fn_00713c70(e, this);
+                e.call(0x0071_3c70, &engine_core::args![this]);
             }
             if e.call(MENU_PREDICATE_007079F0, &args![this]).bool()
                 && !e.call(IS_IN_GAME_LOADING_MENU_OPEN, &args![]).bool()
@@ -5815,7 +5849,7 @@ pub fn fn_00713c70(e: &mut Engine, this: Ptr<InterfaceManager>) {
             e.call(SEMAPHORE_POOL_WAIT, &args![pool, 0u32, 1u32]);
         }
     }
-    fn_00713c00(e);
+    e.call(0x0071_3c00, &[]);
     e.set_global(TILES_UPDATING, 1u8);
     e.call(GET_FRAME_SCENE_NODE, &args![this]);
     e.call(TILE_UPDATE_PREPARE, &args![]);
@@ -5828,12 +5862,12 @@ pub fn fn_00713c70(e: &mut Engine, this: Ptr<InterfaceManager>) {
         e.call(TILE_UPDATE_ALL, &args![0u32]);
     }
     e.call(TILE_UPDATE_FADE_CONTROLS, &args![]);
-    fn_00713d60(e);
+    e.call(0x0071_3d60, &[]);
     if !e.call(COLLECTION_IS_EMPTY, &args![UPDATE_ARRAY]).bool() {
-        let lock = fn_00713d70(e);
+        let lock = e.call(0x0071_3d70, &[]).u32();
         e.call(LOCK_ENTER, &args![lock, 0u32]);
-        fn_00713e20(e, this);
-        let lock = fn_00713d70(e);
+        e.call(0x0071_3e20, &engine_core::args![this]);
+        let lock = e.call(0x0071_3d70, &[]).u32();
         e.call(LOCK_LEAVE, &args![lock]);
     }
     e.set_global(TILES_UPDATING, 0u8);
@@ -5926,7 +5960,7 @@ pub fn fn_00713e20(e: &mut Engine, _this: Ptr<InterfaceManager>) {
                 e.call(NODE_UPDATE, &args![node, update_data]);
             });
         }
-        fn_00713ee0(e, Ptr::new(tile));
+        e.call(0x0071_3ee0, &engine_core::args![Ptr::<()>::new(tile)]);
         index += 1;
     }
     let current = e.call(CURRENT_THREAD_ID, &args![]).u32();
@@ -5955,7 +5989,7 @@ pub fn fn_00713f00(e: &mut Engine, this: Ptr<InterfaceManager>) {
     if !e.call(MENU_MODE_IS_NOT_ONE, &args![this]).bool()
         && !e.call(IS_IN_GAME_LOADING_MENU_OPEN, &args![]).bool()
     {
-        fn_00713c70(e, this);
+        e.call(0x0071_3c70, &engine_core::args![this]);
     }
     if e.call(MENU_PREDICATE_007079F0, &args![this]).bool()
         && !e.call(IS_IN_GAME_LOADING_MENU_OPEN, &args![]).bool()
@@ -6047,13 +6081,19 @@ fn clear_menu_strips(e: &mut Engine) {
                 e.mem.set_f32(strip.addr() + 4 * i as u32, *v);
             }
             let renderer = e.call(RENDERER_GET, &args![]).u32();
-            fn_007148c0(e, Ptr::new(renderer), strip.addr(), 1);
+            e.call(
+                0x0071_48c0,
+                &engine_core::args![Ptr::<()>::new(renderer), strip.addr(), 1u32],
+            );
             let left: f32 = e.global(CLEAR_RECT_TWO_LEFT);
             for (i, v) in [left, 1.0f32, 1.0, 0.0].iter().enumerate() {
                 e.mem.set_f32(strip.addr() + 4 * i as u32, *v);
             }
             let renderer = e.call(RENDERER_GET, &args![]).u32();
-            fn_007148c0(e, Ptr::new(renderer), strip.addr(), 1);
+            e.call(
+                0x0071_48c0,
+                &engine_core::args![Ptr::<()>::new(renderer), strip.addr(), 1u32],
+            );
             let renderer = e.call(RENDERER_GET, &args![]).u32();
             e.vcall(renderer, 0xac, &args![saved]);
         });
@@ -6118,11 +6158,11 @@ fn reset_render_pass(e: &mut Engine) {
     fn_00714b20(e, 0);
     fn_00714b50(e, 0);
     fn_00714b80(e, 0);
-    fn_00714bb0(e, 0);
-    fn_00714bd0(e, 0);
+    e.call(0x0071_4bb0, &engine_core::args![0u32]);
+    e.call(0x0071_4bd0, &engine_core::args![0u32]);
     e.call(RENDER_STATE_004EB510, &args![0u32]);
     fn_00714bf0(e, 0);
-    fn_00714c20(e, 0);
+    e.call(0x0071_4c20, &engine_core::args![0u32]);
     e.call(RENDER_STATE_00714C40, &args![0u32]);
     e.call(RENDER_PASS_RESET, &args![]);
     let renderer = e.call(RENDERER_GET, &args![]).u32();
@@ -6191,10 +6231,10 @@ fn render_menus_in(e: &mut Engine, this: Ptr<InterfaceManager>) {
                 let node = e.call(GET_SECOND_SCENE_NODE, &args![renderer]).u32();
                 e.call(NI_POINTER_CONSTRUCT, &args![holder, node]);
                 if e.call(WORKER_GET, &args![]).u32() != 0 {
-                    if fn_00714a00(e) {
+                    if e.call(0x0071_4a00, &[]).bool() {
                         e.call(WORKER_FLUSH, &args![]);
                     }
-                    fn_00714960(e, 0xffff_ffff);
+                    e.call(0x0071_4960, &engine_core::args![0xffff_ffffu32]);
                 }
                 let topmost = setting_flag(e, SETTING_HOLDER_011DB2CC)
                     && (e.get(this, InterfaceManager::field_4bc) == 2
@@ -6206,7 +6246,7 @@ fn render_menus_in(e: &mut Engine, this: Ptr<InterfaceManager>) {
                     reset_render_pass(e);
                 }
                 if e.call(WORKER_GET, &args![]).u32() != 0 {
-                    fn_00714900(e);
+                    e.call(0x0071_4900, &[]);
                 }
                 e.call(NI_POINTER_DESTROY, &args![holder]);
             });
@@ -6233,7 +6273,11 @@ pub fn fn_00714900(e: &mut Engine) -> u32 {
     if manager == 0 {
         return 0;
     }
-    fn_00714930(e, Ptr::new(manager + 0x190))
+    e.call(
+        0x0071_4930,
+        &engine_core::args![Ptr::<()>::new(manager + 0x190)],
+    )
+    .u32()
 }
 
 // Translated from 00714930 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -6255,10 +6299,13 @@ pub fn fn_00714930(e: &mut Engine, this: Ptr) -> u32 {
 pub fn fn_00714960(e: &mut Engine, timeout: u32) -> u32 {
     let manager = e.global::<u32>(WORKER_OBJECT);
     if manager != 0 {
-        let wrapper = Ptr::new(manager + 0x190);
-        if fn_007149b0(e, wrapper, timeout) == 1 {
-            fn_007149f0(e);
-            fn_007149b0(e, wrapper, 0xffff_ffff);
+        let wrapper: Ptr = Ptr::new(manager + 0x190);
+        if e.call(0x0071_49b0, &engine_core::args![wrapper, timeout])
+            .u32()
+            == 1
+        {
+            e.call(0x0071_49f0, &[]);
+            e.call(0x0071_49b0, &engine_core::args![wrapper, 0xffff_ffffu32]);
         }
     }
     0
@@ -6685,7 +6732,12 @@ pub fn interface_manager_get_enter_stack(
 // Translated from 00714f90 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Whether `class` is one of the ten words of the menu stack.
 pub fn fn_00714f90(e: &mut Engine, this: Ptr<InterfaceManager>, class: i32) -> bool {
-    (0..10u32).any(|index| interface_manager_get_enter_stack(e, this, index) == class as u32)
+    (0..10u32).any(|index| {
+        e.inline_helper()
+            .call(0x0071_4f70, &engine_core::args![this, index])
+            .u32()
+            == class as u32
+    })
 }
 
 // Translated from 00714fd0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -6914,7 +6966,7 @@ pub fn fn_007154b0(e: &mut Engine, this: Ptr<InterfaceManager>, event: i32, key:
         } else if key == 0x1d || key == 0x9d {
             modifiers(e, Some(0xfffd), 0);
         }
-        fn_007166f0(e, this, 0);
+        e.call(0x0071_66f0, &engine_core::args![this, 0u32]);
         return 0;
     }
     if event != 1 {
@@ -6926,10 +6978,10 @@ pub fn fn_007154b0(e: &mut Engine, this: Ptr<InterfaceManager>, event: i32, key:
     let character = e
         .call(CONTROLS_QUERY_00A238A0, &args![controls, key, shift])
         .u32();
-    if character == 0x1b && !fn_00715770(e) {
+    if character == 0x1b && !e.call(0x0071_5770, &[]).bool() {
         0
     } else if character == 8 {
-        fn_007166f0(e, this, 0x8000_0000);
+        e.call(0x0071_66f0, &engine_core::args![this, 0x8000_0000u32]);
         0x8000_0000
     } else if character == 0x7c {
         0
@@ -6948,7 +7000,7 @@ pub fn fn_007154b0(e: &mut Engine, this: Ptr<InterfaceManager>, event: i32, key:
         0
     } else if let Some(&(_, code, repeats)) = TEXT_ENTRY_KEYS.iter().find(|(k, _, _)| *k == key) {
         if repeats {
-            fn_007166f0(e, this, code);
+            e.call(0x0071_66f0, &engine_core::args![this, code]);
         }
         code
     } else {
@@ -7064,7 +7116,8 @@ pub fn interface_manager_set_current_focus_target(
         if focus != 0 {
             leave_tile(e, this, focus);
         }
-        interface_manager_clear_over_tile_target(e, this, 0);
+        e.inline_helper()
+            .call(0x0071_57b0, &engine_core::args![this, 0u8]);
         e.set(this, InterfaceManager::pMouseOverTarget, 0);
     } else if trait_id == 0xfc3 && e.get(this, InterfaceManager::pMouseOverTarget) != tile {
         let focus = e.get(this, InterfaceManager::pMouseOverTarget);
@@ -7102,7 +7155,8 @@ pub fn interface_manager_set_current_focus_target(
                 return;
             }
             leave_tile(e, this, focus);
-            interface_manager_clear_over_tile_target(e, this, 0);
+            e.inline_helper()
+                .call(0x0071_57b0, &engine_core::args![this, 0u8]);
             e.set(this, InterfaceManager::pMouseOverTarget, 0);
         }
     }
@@ -7207,10 +7261,10 @@ pub fn fn_00715e00(e: &mut Engine, this: Ptr<InterfaceManager>, width: i32, heig
     let margin_b = e.call(GET_INTERFACE_MARGIN_B, &args![]).f32();
     tile_set_float(e, root, 0xfbf, margin_b);
     let root = e.get(this, InterfaceManager::pMenusRoot);
-    let interface_width = interface_manager_get_screen_width(e);
+    let interface_width = e.call(0x0071_5d40, &[]).f32();
     tile_set_float(e, root, 0xfb1, interface_width);
     let root = e.get(this, InterfaceManager::pMenusRoot);
-    let interface_height = fn_00715da0(e);
+    let interface_height = e.call(0x0071_5da0, &[]).f32();
     tile_set_float(e, root, 0xfb0, interface_height);
 }
 
@@ -7240,7 +7294,8 @@ pub fn interface_manager_toggle_safe_zone(e: &mut Engine, this: Ptr<InterfaceMan
         tile_set_int(e, zone, 0xfa3, 1);
         let zone = e.get(this, InterfaceManager::pSafeZone);
         let node = e.call(TILE_IMAGE_NODE, &args![zone]).u32();
-        interface_manager_recursive_fade(e, this, node, 1.0, 0.0);
+        e.inline_helper()
+            .call(0x0071_2450, &engine_core::args![this, node, 1.0f32, 0.0f32]);
     } else {
         let zone = e.get(this, InterfaceManager::pSafeZone);
         delete_virtual(e, zone);
@@ -7394,7 +7449,7 @@ pub fn interface_manager_update_all_timers(e: &mut Engine, this: Ptr<InterfaceMa
         .i32();
         let elapsed = if state == 4 {
             let time = frame_time(e);
-            let rate = fn_00716440(e) as f64;
+            let rate = e.call(0x0071_6440, &[]).f32() as f64;
             time / rate + elapsed
         } else {
             frame_time(e) + elapsed
@@ -7453,9 +7508,12 @@ pub fn fn_00716450(e: &mut Engine, this: Ptr<InterfaceManager>) {
 /// carries the source line `0x145a`.
 pub fn interface_manager_new_timer(e: &mut Engine, index: u32, end: f32) {
     with_scope_guard(e, 0x145a, |e| {
-        interface_manager_clear_timer(e, index);
+        e.inline_helper()
+            .call(0x0071_65d0, &engine_core::args![index]);
         let timer = construct_new(e, OPERATOR_NEW, 0x14, |e, block| {
-            timer_construct(e, block.cast()).cast()
+            e.call(0x0070_a8a0, &engine_core::args![block.cast::<()>()])
+                .ptr::<()>()
+                .cast()
         });
         // The compiled code stores through the result without a null check.
         e.set(timer.cast::<Timer>(), Timer::pIndex, index);
@@ -7616,7 +7674,10 @@ pub fn interface_manager_tile_is_accepting_events(
     this: Ptr<InterfaceManager>,
     tile: u32,
 ) -> bool {
-    let top = interface_manager_get_enter_stack_top(e, this);
+    let top = e
+        .inline_helper()
+        .call(0x0071_4f00, &engine_core::args![this])
+        .u32();
     let top_tile = e.call(TILE_GET_MENU_BY_CLASS, &args![top]).u32();
     if top_tile == 0 {
         return true;
@@ -7675,7 +7736,7 @@ pub fn fn_00716aa0(e: &mut Engine, this: Ptr<TextEntry>, width: i32) {
     e.set(this, TextEntry::max_width, width.wrapping_sub(5));
     if e.get(this, TextEntry::max_width) < 0 {
         e.call(GET_MANAGER, &args![]);
-        let screen_width = interface_manager_get_screen_width(e) as f64;
+        let screen_width = e.inline_helper().call(0x0071_5d40, &[]).f32() as f64;
         let limit = e.call(FTOL, &args![screen_width]).i32();
         e.set(this, TextEntry::max_width, limit);
     }
@@ -8497,10 +8558,14 @@ mod tests {
     /// An engine whose callees are all doubles, with the data pages the
     /// code reads mapped (and page 0, so a null object reads as zeros).
     fn world() -> Engine {
+        world_with(&[])
+    }
+
+    fn world_with(real: &[u32]) -> Engine {
         let mut e = Engine::new();
         e.map(0, 0x1000);
         e.map(0x0100_0000, 0x0030_0000);
-        for &address in EXTERNAL {
+        for &address in EXTERNAL.iter().filter(|a| !real.contains(a)) {
             e.register(address, |_, _| Ret::default());
         }
         // The empty member constructor returns its object.
@@ -11713,7 +11778,7 @@ mod tests {
     }
 
     fn tile_update_world() -> (Engine, Ptr<InterfaceManager>) {
-        let mut e = world();
+        let mut e = world_with(&[STATIC_OBJECT_SHUTDOWN_B]);
         let m = manager(&mut e);
         // The setting holder answers a pointer to an int.
         let setting = e.mem.alloc(4);
@@ -12952,6 +13017,10 @@ mod tests {
     #[test]
     fn a_key_press_becomes_a_character_or_an_editing_code() {
         let mut e = world();
+        e.register(KEY_REPEAT_RESET, |e, a| {
+            fn_007166f0(e, Ptr::new(a[0]), a[1]);
+            Ret::default()
+        });
         let m = manager(&mut e);
         e.set(m, InterfaceManager::bShiftDown, 1);
         returns(&mut e, CONTROLS_GET, 0xc0de);
@@ -13421,7 +13490,7 @@ mod tests {
 
     #[test]
     fn the_screen_metrics_go_to_the_string_lists_and_the_root_tile() {
-        let mut e = world();
+        let mut e = world_with(&[GET_SCREEN_WIDTH, GET_SCREEN_HEIGHT]);
         screen_constants(&mut e);
         let m = manager(&mut e);
         e.set(m, InterfaceManager::pMenusRoot, 0x900);
@@ -14040,7 +14109,7 @@ mod tests {
 
     #[test]
     fn a_tile_of_another_menu_is_refused_by_a_top_menu_of_the_two_kinds() {
-        let mut e = world();
+        let mut e = world_with(&[GET_ENTER_STACK_TOP]);
         let m = manager(&mut e);
         set_stack(&mut e, m, &[4, 6]);
         returns(&mut e, TILE_GET_MENU_BY_CLASS, 0x5000);
@@ -14181,7 +14250,7 @@ mod tests {
 
     #[test]
     fn the_width_limit_is_five_less_or_the_screen_width() {
-        let mut e = world();
+        let mut e = world_with(&[GET_SCREEN_WIDTH]);
         screen_constants(&mut e);
         let entry = e.new_object::<TextEntry>();
         fn_00716aa0(&mut e, entry, 105);

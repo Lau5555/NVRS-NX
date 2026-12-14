@@ -10,6 +10,8 @@
 //! by name (`typed_call!`); the `NiTMap`/`BSSimpleArray` callees outside this file stay by address.
 
 use super::FAMILY;
+use crate::ai;
+use crate::crt;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet_bits;
@@ -33,13 +35,8 @@ const ALLOCATE: u32 = 0x0040_1000;
 const DEALLOCATE: u32 = 0x0040_1030;
 /// `004b9ba0` (unnamed in the engine map): a map's first position.
 const MAP_FIRST: u32 = 0x004b_9ba0;
-/// `006b6390` (`NavMeshInfo` scalar deleting destructor; `thiscall`, `RET 4`).
-const NAV_MESH_INFO_DELETE: u32 = 0x006b_6390;
 /// `006a7ad0` (`thiscall`, `RET 4`): the address of an array's element.
 const ARRAY_AT: u32 = 0x006a_7ad0;
-/// `006286d0` (named `LowProcess::GetNumberOfItemsActivated` in the engine map, a folded body):
-/// the word the cell check counts non-zero.
-const INFO_VALUE: u32 = 0x0062_86d0;
 /// `00484730` (`thiscall`, `RET 4`): the `TESForm` step `006b68b0` runs first with its byte.
 const FORM_STEP: u32 = 0x0048_4730;
 /// `004534f0` (`thiscall`, `RET 4`): run on each info with 0.
@@ -52,18 +49,12 @@ const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const CAST_SOURCE_TYPE: u32 = 0x0118_3028;
 /// The cast's target type descriptor (`.?AVTESObjectCELL@@`).
 const CAST_TARGET_TYPE: u32 = 0x0118_3fb4;
-/// `00464f30` (cdecl, one word): the key of a cell or form.
-const KEY_OF: u32 = 0x0046_4f30;
 /// `00853130` (`thiscall`, `RET 8`: key, the address of the value): a map lookup.
 const MAP_GET_AT: u32 = 0x0085_3130;
 /// `NiTMapBase<..>::SetAt` (`00844700`; `thiscall`, `RET 8`: key, value).
 const MAP_SET_AT: u32 = 0x0084_4700;
-/// `NiTMapBase<..>::RemoveAt` (`00405430`; `thiscall`, `RET 4`).
-const MAP_REMOVE_AT: u32 = 0x0040_5430;
 /// `004839c0` (cdecl, one word): the form of an id.
 const LOOKUP_FORM: u32 = 0x0048_39c0;
-/// `005861b0`: a byte of the worldspace that picks the larger cell map.
-const WORLD_FLAG: u32 = 0x0058_61b0;
 /// `0069aee0`: the `BSSimpleArray` constructor.
 const ARRAY_CTOR: u32 = 0x0069_aee0;
 /// `0069af10`: the `BSSimpleArray` destructor.
@@ -72,18 +63,10 @@ const ARRAY_DTOR: u32 = 0x0069_af10;
 const ARRAY_FIND: u32 = 0x0071_9b20;
 /// The comparison function `0x009a3830` the search is given.
 const COMPARE: u32 = 0x009a_3830;
-/// `007cb2e0` (`thiscall`, `RET 4`): appends the item whose address it gets.
-const ARRAY_ADD: u32 = 0x007c_b2e0;
-/// `006bf8f0` (`BSSimpleArray<..>::Remove`; `thiscall`, `RET 8`: the index, a byte).
-const ARRAY_REMOVE: u32 = 0x006b_f8f0;
 /// `0076b610` (`ECX` only): whether an array's size (+8) is zero.
 const ARRAY_IS_EMPTY: u32 = 0x0076_b610;
 /// `0069b080` (`ECX` only): whether the word at +0xC of a map is zero.
 const MAP_IS_EMPTY: u32 = 0x0069_b080;
-/// `006f2290` (`BSSimpleArray<..>::SetSize`; `thiscall`, `RET 8`).
-const ARRAY_SET_SIZE: u32 = 0x006f_2290;
-/// `0084b5c0` (`BSSimpleArray<..>::SetReservedSize`; `thiscall`, `RET 4`).
-const ARRAY_SET_RESERVED: u32 = 0x0084_b5c0;
 /// `0042fb00` (`ECX` only): constructs an empty `NiPointer`.
 const NI_POINTER_CONSTRUCT: u32 = 0x0042_fb00;
 /// `0042fa40` (`ECX` only): destroys an `NiPointer`.
@@ -93,12 +76,6 @@ const NI_POINTER_DESTRUCT: u32 = 0x0042_fa40;
 const INFO_NAV_MESH: u32 = 0x0069_0860;
 /// `TESForm::GetFile` (`00484e60`; `thiscall`, `RET 4`: the index).
 const FORM_GET_FILE: u32 = 0x0048_4e60;
-/// `TESFile::GetMaster` (`00471c20`; `ECX` only): bit 0 of the word at +0x3E8.
-const FILE_GET_MASTER: u32 = 0x0047_1c20;
-/// `00460340` (`ECX` only): whether bit 1 of the word at +8 of a form is set.
-const FORM_FLAG_2: u32 = 0x0046_0340;
-/// `00401170` (`ECX` only): the byte at +4 of a form (its form type), zero-extended.
-const FORM_TYPE: u32 = 0x0040_1170;
 /// `00484020` (`thiscall`, `RET 4`, `tesform`): the comparison `006b6910` falls back on.
 const FORM_COMPARE: u32 = 0x0048_4020;
 /// `0047c850` (`ECX` only): returns 0 in AL.
@@ -117,8 +94,6 @@ const SPLIT_CELL_KEY: u32 = 0x0058_7520;
 const NAV_MESH_STEP: u32 = 0x0069_86d0;
 /// The global holding the object whose list `006b6580` counts form type 0x43 in.
 const FORM_LIST: u32 = 0x011c_54c4;
-/// `006b5490` (`NavMeshInfo::InitDoorPointers`).
-const INIT_DOOR_POINTERS: u32 = 0x006b_5490;
 /// `006953b0` (`NavMesh::FixPortalsFromNavMeshDeletion`; cdecl, one word).
 const FIX_PORTALS: u32 = 0x0069_53b0;
 /// `00693d70` (`thiscall`, `RET 4`): the info of an id, or null.
@@ -134,8 +109,6 @@ const TRIANGLE_COUNT: u32 = 0x0069_5370;
 const TRIANGLE_AT: u32 = 0x0069_3d30;
 /// `0069e090` (`ECX` only): whether an edge link has a non-null word and a halfword other than -1.
 const EDGE_LINK_SET: u32 = 0x0069_e090;
-/// `006b5a90` (`ECX` only): a navmesh's door count.
-const DOOR_COUNT: u32 = 0x006b_5a90;
 /// `0068f6b0` (`thiscall`, `RET 4`: a halfword index): the address of a navmesh's door entry.
 const DOOR_AT: u32 = 0x0068_f6b0;
 /// `006b5560` (`thiscall`, `RET 4`: the navmesh): rebuilds a `NavMeshInfo` from its navmesh.
@@ -160,10 +133,6 @@ const INFO_WRITE_DATA: u32 = 0x006b_48f0;
 const INFO_CONNECTIONS_SIZE: u32 = 0x006b_4e10;
 /// `006b4e80` (`thiscall`, `RET 4`: the buffer): writes a `NavMeshInfo`'s connection data.
 const INFO_WRITE_CONNECTIONS: u32 = 0x006b_4e80;
-/// `00401500` (no arguments): the byte at `011c54ba` that asks for byte-swapped words.
-const SWAP_BYTES: u32 = 0x0040_1500;
-/// `00401080` (cdecl: the address of a word, a byte): reverses the word's bytes.
-const BYTE_SWAP: u32 = 0x0040_1080;
 /// `00408840` (cdecl, a float): a float result (ST0).
 const FLOAT_OF: u32 = 0x0040_8840;
 /// The location limit (a double) the info's float at +0x18 is checked against.
@@ -203,17 +172,13 @@ const WORLD_MAP_BASE_VTABLE: u32 = 0x0106_c1b4;
 /// The vtable of the `NiTMapBase` under the cell map (RTTI `0106c1d4`).
 const CELL_MAP_BASE_VTABLE: u32 = 0x0106_c1d4;
 
-/// Callees.
-const TABLE_ALLOCATE: u32 = 0x00aa_1070;
 const MEMSET: u32 = 0x0040_3d30;
 const REMOVE_ALL: u32 = 0x0043_8af0;
-const FREE_TABLE: u32 = 0x00aa_10f0;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
 const ITEM_ARRAY_CONSTRUCT: u32 = 0x006e_1070;
 const ITEM_INIT: u32 = 0x006d_f200;
 const NAV_MESH_COUNT: u32 = 0x0069_11c0;
 const ARRAY_RELEASE: u32 = 0x0084_54f0;
-const ARRAY_RESERVE: u32 = 0x0084_b5c0;
 const NAV_MESH_VALUE: u32 = 0x0068_efb0;
 
 /// The virtual slot (byte offset) of the map that answers the bucket index of a key.
@@ -277,10 +242,18 @@ pub fn cast_cell(e: &mut Engine, this: Ptr) -> u32 {
 pub fn cell_key_of(e: &mut Engine, info: Ptr) -> u32 {
     let object = typed_call!(FAMILY, 0x006b_77b0, cast_cell(e, info));
     if object != 0 {
-        e.call(KEY_OF, &args![object]).u32()
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0046_4f30,
+            crate::forms::fields::tesdatahandler_return_self(e, crate::word_as(object))
+        )
     } else {
         let word = e.mem.u32(info.addr() + 0xc);
-        e.call(KEY_OF, &args![word]).u32()
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0046_4f30,
+            crate::forms::fields::tesdatahandler_return_self(e, crate::word_as(word))
+        )
     }
 }
 
@@ -295,7 +268,11 @@ pub fn interior_array(e: &mut Engine, this: Ptr, cell: Ptr) -> u32 {
         if !map_get(e, this.addr() + 0x2c, 0, inner_slot) {
             return 0;
         }
-        let cell_key = e.call(KEY_OF, &args![cell]).u32();
+        let cell_key = typed_call!(
+            crate::forms::FAMILY,
+            0x0046_4f30,
+            crate::forms::fields::tesdatahandler_return_self(e, crate::word_as(cell))
+        );
         let inner = e.mem.u32(inner_slot);
         if !map_get(e, inner, cell_key, array_slot) {
             return 0;
@@ -332,7 +309,16 @@ pub fn add_to_cell_key_map(e: &mut Engine, this: Ptr, info: u32) {
                 size = 0x3f1;
             } else {
                 let form = e.call(LOOKUP_FORM, &args![world]).u32();
-                if form != 0 && e.call(WORLD_FLAG, &args![form]).u8() == 0 {
+                if form != 0
+                    && u8::from(typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0058_61b0,
+                        crate::cell_refs::records::tes_world_space_c_flags_bit_0_set(
+                            e,
+                            crate::word_as(form)
+                        )
+                    )) == 0
+                {
                     size = 0x3f1;
                 }
             }
@@ -363,7 +349,15 @@ pub fn add_to_cell_key_map(e: &mut Engine, this: Ptr, info: u32) {
             .u32();
         if index == 0xffff_ffff {
             let array = e.mem.u32(array_slot);
-            e.call(ARRAY_ADD, &args![array, info_slot]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x007c_b2e0,
+                crate::ai::components::hitdata_update_array_reserve_slot(
+                    e,
+                    crate::word_as(array),
+                    crate::word_as(info_slot)
+                )
+            );
         }
     });
 }
@@ -419,7 +413,17 @@ pub fn check_arrays(e: &mut Engine, this: Ptr) -> bool {
                         }
                         let element = e.call(ARRAY_AT, &args![array, index]).u32();
                         let info = e.mem.u32(element);
-                        if e.call(INFO_VALUE, &args![info]).u32() != 0 {
+                        if engine_core::abi::RetVal::into_ret(typed_call!(
+                            crate::ai::FAMILY,
+                            0x0062_86d0,
+                            crate::ai::methods::low_process_get_number_of_items_activated(
+                                e,
+                                crate::word_as(info)
+                            )
+                        ))
+                        .u32()
+                            != 0
+                        {
                             counted = counted.wrapping_add(1);
                         }
                         index = index.wrapping_add(1);
@@ -487,7 +491,15 @@ pub fn clear(e: &mut Engine, this: Ptr) {
             );
             let info = e.mem.u32(value);
             if info != 0 {
-                e.call(NAV_MESH_INFO_DELETE, &args![info, 1u32]);
+                engine_core::typed_call!(
+                    crate::pathing::FAMILY,
+                    0x006b_6390,
+                    crate::pathing::path_messages::nav_mesh_info_destructor(
+                        e,
+                        crate::word_as(info),
+                        crate::word_as(1u32)
+                    )
+                );
             }
         }
         e.call(MAP_REMOVE_ALL, &args![info_map]);
@@ -583,7 +595,15 @@ pub fn init_item(e: &mut Engine, this: Ptr) {
                 bad = true;
             }
             if bad {
-                e.call(ARRAY_ADD, &args![array, info_slot]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(array),
+                        crate::word_as(info_slot)
+                    )
+                );
             } else {
                 let info = e.mem.u32(info_slot);
                 e.mem.set_u32(info.wrapping_add(0x1c), parent);
@@ -591,7 +611,14 @@ pub fn init_item(e: &mut Engine, this: Ptr) {
             }
             if e.mem.u8(this.addr() + 0x3c) == 0 {
                 let info = e.mem.u32(info_slot);
-                e.call(INIT_DOOR_POINTERS, &args![info]);
+                engine_core::typed_call!(
+                    crate::pathing::FAMILY,
+                    0x006b_5490,
+                    crate::pathing::path_messages::nav_mesh_info_init_door_pointers(
+                        e,
+                        crate::word_as(info)
+                    )
+                );
             }
         }
         let mut index: u32 = 0;
@@ -603,7 +630,11 @@ pub fn init_item(e: &mut Engine, this: Ptr) {
             );
             let info = e.mem.u32(element);
             let info_key = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, info));
-            e.call(MAP_REMOVE_AT, &args![info_map, info_key]);
+            typed_call!(
+                ai::FAMILY,
+                0x0040_5430,
+                ai::combat_threat_map::remove_at(e, info_map, info_key)
+            );
             let element = typed_call!(
                 leaf::FAMILY,
                 0x0087_7a30,
@@ -611,7 +642,15 @@ pub fn init_item(e: &mut Engine, this: Ptr) {
             );
             let info = e.mem.u32(element);
             if info != 0 {
-                e.call(NAV_MESH_INFO_DELETE, &args![info, 1u32]);
+                engine_core::typed_call!(
+                    crate::pathing::FAMILY,
+                    0x006b_6390,
+                    crate::pathing::path_messages::nav_mesh_info_destructor(
+                        e,
+                        crate::word_as(info),
+                        crate::word_as(1u32)
+                    )
+                );
             }
             index = index.wrapping_add(1);
         }
@@ -626,7 +665,12 @@ pub fn init_item(e: &mut Engine, this: Ptr) {
 /// `form`'s type (`00401170`) is 0x43, else what `00484020(this, form)` returns (all of EAX).
 pub fn compare_form(e: &mut Engine, this: Ptr, form: Ptr) -> u32 {
     // `MOV AL,1` over EAX = 0x43's zero upper bytes: EAX is 1.
-    if e.call(FORM_TYPE, &args![form]).u32() == 0x43 {
+    if u32::from(typed_call!(
+        crate::dispatch::FAMILY,
+        0x0040_1170,
+        crate::dispatch::form_words::byte_at_4(e, form)
+    )) == 0x43
+    {
         return 1;
     }
     e.call(FORM_COMPARE, &args![this, form]).u32()
@@ -654,7 +698,11 @@ pub fn remove_nav_mesh_info(e: &mut Engine, this: Ptr, key: u32) {
         if !map_get(e, info_map, key, info_slot.addr()) {
             return;
         }
-        e.call(MAP_REMOVE_AT, &args![info_map, key]);
+        typed_call!(
+            ai::FAMILY,
+            0x0040_5430,
+            ai::combat_threat_map::remove_at(e, Ptr::new(info_map), key)
+        );
         let empty = e.call(MAP_IS_EMPTY, &args![this.addr() + 0x2c]).u8();
         if empty == 0 {
             let info = e.mem.u32(info_slot.addr());
@@ -688,15 +736,19 @@ pub fn delete_nav_mesh_info(e: &mut Engine, this: Ptr, key: u32) {
         if e.call(INFO_NAV_MESH, &args![info, mesh]).u8() != 0 {
             let nav_mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, mesh));
             let file = e.call(FORM_GET_FILE, &args![nav_mesh, 0u32]).u32();
-            if file != 0 && e.call(FILE_GET_MASTER, &args![file]).u8() != 0 {
+            if file != 0 && typed_call!(crate::forms::FAMILY, 0x0047_1c20, crate::forms::operations::tes_file_get_master(e, crate::word_as(file)); registers file).u8() != 0 {
                 master = true;
             }
         }
         let info = e.mem.u32(info_slot);
         if info != 0 {
-            e.call(NAV_MESH_INFO_DELETE, &args![info, 1u32]);
+            engine_core::typed_call!(crate::pathing::FAMILY, 0x006b_6390, crate::pathing::path_messages::nav_mesh_info_destructor(e, crate::word_as(info), crate::word_as(1u32)));
         }
-        e.call(MAP_REMOVE_AT, &args![info_map, key]);
+        typed_call!(
+            ai::FAMILY,
+            0x0040_5430,
+            ai::combat_threat_map::remove_at(e, Ptr::new(info_map), key)
+        );
         if master {
             e.vcall(this.addr(), SLOT_MAP_FINISH, &args![1u32]);
         }
@@ -726,8 +778,16 @@ pub fn cell_of(e: &mut Engine, info: Ptr) -> u32 {
 /// address of its slot).
 pub fn list_all(e: &mut Engine, this: Ptr, out: Ptr) {
     let info_map: Ptr = Ptr::new(this.addr() + 0x1c);
-    e.call(ARRAY_SET_SIZE, &args![out, 0u32, 0u32]);
-    e.call(ARRAY_SET_RESERVED, &args![out, 0x800u32]);
+    engine_core::typed_call!(crate::ai::FAMILY, 0x006f_2290, crate::ai::process_tasks::bs_simple_array_tes_object_weap_set_size(e, crate::word_as(out), 0u32, 0u8); words out, 0u32, 0u32);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0084_b5c0,
+        crate::ai::process_tasks::bs_simple_array_set_reserved_size(
+            e,
+            crate::word_as(out),
+            0x800u32
+        )
+    );
     // it (EBP-4), value (EBP-8), key (EBP-0xC).
     e.with_stack(0xc, |e, locals| {
         let (key, value, it) = (locals.addr(), locals.addr() + 4, locals.addr() + 8);
@@ -739,7 +799,15 @@ pub fn list_all(e: &mut Engine, this: Ptr, out: Ptr) {
                 0x006b_7f20,
                 map_step(e, info_map, Ptr::new(it), Ptr::new(key), Ptr::new(value))
             );
-            e.call(ARRAY_ADD, &args![out, value]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x007c_b2e0,
+                crate::ai::components::hitdata_update_array_reserve_slot(
+                    e,
+                    crate::word_as(out),
+                    crate::word_as(value)
+                )
+            );
         }
     });
 }
@@ -779,12 +847,16 @@ pub fn remove_from_cell_key_map(e: &mut Engine, this: Ptr, info: u32) {
         if index == 0xffff_ffff {
             return;
         }
-        e.call(ARRAY_REMOVE, &args![array, index, 1u32]);
+        typed_call!(crate::ai::FAMILY, 0x006b_f8f0, crate::ai::methods::bs_simple_array_item_change_remove(e, crate::word_as(array), crate::word_as(index), true); words array, index, 1u32);
         if e.call(ARRAY_IS_EMPTY, &args![array]).u8() == 0 {
             return;
         }
         let inner = e.mem.u32(inner_slot);
-        e.call(MAP_REMOVE_AT, &args![inner, key]);
+        typed_call!(
+            ai::FAMILY,
+            0x0040_5430,
+            ai::combat_threat_map::remove_at(e, Ptr::new(inner), key)
+        );
         let array = e.mem.u32(array_slot);
         if array != 0 {
             e.vcall(array, 0, &args![1u32]);
@@ -793,7 +865,11 @@ pub fn remove_from_cell_key_map(e: &mut Engine, this: Ptr, info: u32) {
         if e.call(MAP_IS_EMPTY, &args![inner]).u8() == 0 {
             return;
         }
-        e.call(MAP_REMOVE_AT, &args![this.addr() + 0x2c, world]);
+        typed_call!(
+            ai::FAMILY,
+            0x0040_5430,
+            ai::combat_threat_map::remove_at(e, Ptr::new(this.addr() + 0x2c), world)
+        );
         let inner = e.mem.u32(inner_slot);
         if inner != 0 {
             e.vcall(inner, 0, &args![1u32]);
@@ -850,7 +926,7 @@ fn remove_dangling_portals(e: &mut Engine, this: Ptr, info_slot: u32, offset: u3
         if missing {
             warn_with_cell(e, PORTAL_WITHOUT_NAV_MESH_WARNING, info);
             let info = e.mem.u32(info_slot);
-            e.call(ARRAY_REMOVE, &args![info.wrapping_add(offset), index, 1u32]);
+            typed_call!(crate::ai::FAMILY, 0x006b_f8f0, crate::ai::methods::bs_simple_array_item_change_remove(e, crate::word_as(info.wrapping_add(offset)), crate::word_as(index), true); words info.wrapping_add(offset), index, 1u32);
             index = index.wrapping_sub(1);
         }
         index = index.wrapping_add(1);
@@ -978,7 +1054,13 @@ fn portals_disagree(
     let mut index: u32 = 0;
     loop {
         let nav_mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, mesh));
-        if index >= e.call(DOOR_COUNT, &args![nav_mesh]).u32() {
+        if index
+            >= engine_core::typed_call!(
+                crate::pathing::FAMILY,
+                0x006b_5a90,
+                crate::pathing::path_messages::bounds_array_count(e, crate::word_as(nav_mesh))
+            )
+        {
             break;
         }
         let nav_mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, mesh));
@@ -1021,7 +1103,13 @@ fn portals_disagree(
         let mut door_index: u32 = 0;
         loop {
             let nav_mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, mesh));
-            if door_index >= e.call(DOOR_COUNT, &args![nav_mesh]).u32() {
+            if door_index
+                >= engine_core::typed_call!(
+                    crate::pathing::FAMILY,
+                    0x006b_5a90,
+                    crate::pathing::path_messages::bounds_array_count(e, crate::word_as(nav_mesh))
+                )
+            {
                 break;
             }
             let nav_mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, mesh));
@@ -1087,7 +1175,15 @@ pub fn check_map(e: &mut Engine, this: Ptr) {
             let info = e.mem.u32(info_slot);
             if e.call(INFO_PARENT, &args![info]).u32() == 0 {
                 warn_with_cell(e, NO_PARENT_SPACE_WARNING, info);
-                e.call(ARRAY_ADD, &args![bad, info_slot]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(bad),
+                        crate::word_as(info_slot)
+                    )
+                );
                 continue;
             }
             let info = e.mem.u32(info_slot);
@@ -1095,20 +1191,44 @@ pub fn check_map(e: &mut Engine, this: Ptr) {
                 warn_with_cell(e, NO_NAV_MESH_WARNING, info);
                 let info = e.mem.u32(info_slot);
                 e.call(FIX_PORTALS, &args![info]);
-                e.call(ARRAY_ADD, &args![bad, info_slot]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(bad),
+                        crate::word_as(info_slot)
+                    )
+                );
                 continue;
             }
             e.call(NI_POINTER_CONSTRUCT, &args![first_mesh]);
             let info = e.mem.u32(info_slot);
             if e.call(INFO_NAV_MESH, &args![info, first_mesh]).u8() == 0 {
                 warn_with_cell(e, DELETED_NAV_MESH_WARNING, info);
-                e.call(ARRAY_ADD, &args![bad, info_slot]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(bad),
+                        crate::word_as(info_slot)
+                    )
+                );
                 e.call(NI_POINTER_DESTRUCT, &args![first_mesh]);
                 continue;
             }
             let nav_mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, first_mesh));
             if typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, nav_mesh)) {
-                e.call(ARRAY_ADD, &args![bad, info_slot]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(bad),
+                        crate::word_as(info_slot)
+                    )
+                );
             }
             remove_dangling_portals(e, this, info_slot, 0x24);
             remove_dangling_portals(e, this, info_slot, 0x34);
@@ -1145,7 +1265,15 @@ pub fn check_map(e: &mut Engine, this: Ptr) {
                                     )
                                 {
                                     let element = e.call(ARRAY_AT, &args![list, index]).u32();
-                                    e.call(ARRAY_ADD, &args![near, element]);
+                                    typed_call!(
+                                        crate::ai::FAMILY,
+                                        0x007c_b2e0,
+                                        crate::ai::components::hitdata_update_array_reserve_slot(
+                                            e,
+                                            crate::word_as(near),
+                                            crate::word_as(element)
+                                        )
+                                    );
                                     index = index.wrapping_add(1);
                                 }
                             }
@@ -1186,7 +1314,15 @@ pub fn check_map(e: &mut Engine, this: Ptr) {
             );
             let info = e.mem.u32(element);
             if info != 0 {
-                e.call(NAV_MESH_INFO_DELETE, &args![info, 1u32]);
+                engine_core::typed_call!(
+                    crate::pathing::FAMILY,
+                    0x006b_6390,
+                    crate::pathing::path_messages::nav_mesh_info_destructor(
+                        e,
+                        crate::word_as(info),
+                        crate::word_as(1u32)
+                    )
+                );
             }
             index = index.wrapping_add(1);
         }
@@ -1202,7 +1338,12 @@ pub fn check_map(e: &mut Engine, this: Ptr) {
 /// slot +0xC8 with 0 and stops. Then, for each info whose navmesh pointer (`00690860`) is set, a
 /// navmesh with form flag 2 and without flag 0x20 gets `006986d0`; then `CheckMap`. Returns 1.
 pub fn update(e: &mut Engine, this: Ptr) -> u8 {
-    if e.call(FORM_FLAG_2, &args![this]).u8() == 0 {
+    if u8::from(typed_call!(
+        crate::forms::FAMILY,
+        0x0046_0340,
+        crate::forms::fields::tesdatahandler_test_bit_1_at_8(e, crate::word_as(this))
+    )) == 0
+    {
         return 1;
     }
     let list: u32 = e.global(FORM_LIST);
@@ -1217,7 +1358,12 @@ pub fn update(e: &mut Engine, this: Ptr) -> u8 {
             leaf::array_element(e, list, index)
         );
         let form = e.mem.u32(element);
-        if e.call(FORM_TYPE, &args![form]).u32() == 0x43 {
+        if u32::from(typed_call!(
+            crate::dispatch::FAMILY,
+            0x0040_1170,
+            crate::dispatch::form_words::byte_at_4(e, Ptr::new(form))
+        )) == 0x43
+        {
             of_type = of_type.wrapping_add(1);
         }
         index = index.wrapping_add(1);
@@ -1262,7 +1408,15 @@ pub fn update(e: &mut Engine, this: Ptr) -> u8 {
             let info = e.mem.u32(value2);
             if e.call(INFO_NAV_MESH, &args![info, mesh]).u8() != 0 {
                 let nav_mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, mesh));
-                if e.call(FORM_FLAG_2, &args![nav_mesh]).u8() != 0 {
+                if u8::from(typed_call!(
+                    crate::forms::FAMILY,
+                    0x0046_0340,
+                    crate::forms::fields::tesdatahandler_test_bit_1_at_8(
+                        e,
+                        crate::word_as(nav_mesh)
+                    )
+                )) != 0
+                {
                     let nav_mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, mesh));
                     if !typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, nav_mesh)) {
                         let nav_mesh =
@@ -1328,8 +1482,17 @@ pub fn save(e: &mut Engine, this: Ptr) {
             let info = e.mem.u32(value2);
             let id = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, info));
             e.mem.set_u32(word, id);
-            if e.call(SWAP_BYTES, &args![]).u8() != 0 {
-                e.call(BYTE_SWAP, &args![word, 0u32]);
+            if typed_call!(
+                crate::forms::FAMILY,
+                0x0040_1500,
+                crate::forms::fields::read_byte_order_flag(e)
+            ) != 0
+            {
+                typed_call!(
+                    crt::FAMILY,
+                    0x0040_1080,
+                    crt::game_wrappers::swap_word_in_place(e, Ptr::new(word), 0u32)
+                );
             }
             let id = e.mem.u32(word);
             e.mem.set_u32(block, id);
@@ -1351,7 +1514,12 @@ fn map_base_ctor(e: &mut Engine, this: Ptr, hash_size: u32, vtable: u32) -> Ptr 
     e.mem.set_u32(base + 4, hash_size);
     e.mem.set_u32(base + 0xc, 0);
     let bytes = e.mem.u32(base + 4).wrapping_mul(4);
-    let buckets = e.call(TABLE_ALLOCATE, &args![bytes]).u32();
+    let buckets = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(bytes))
+    ))
+    .u32();
     e.mem.set_u32(base + 8, buckets);
     let bytes = e.mem.u32(base + 4).wrapping_mul(4);
     let buckets = e.mem.u32(base + 8);
@@ -1365,7 +1533,11 @@ fn map_base_dtor(e: &mut Engine, this: Ptr, vtable: u32) {
     e.mem.set_u32(this.addr(), vtable);
     e.call(REMOVE_ALL, &args![this]);
     let buckets = e.mem.u32(this.addr() + 8);
-    e.call(FREE_TABLE, &args![buckets]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(buckets))
+    );
 }
 
 // Typed from 006b7f20
@@ -1587,7 +1759,15 @@ pub fn info_array_rebuild(e: &mut Engine, this: Ptr, navmesh: Ptr) {
         return;
     }
     e.call(ARRAY_RELEASE, &args![this, 0u32]);
-    e.call(ARRAY_RESERVE, &args![this, count]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0084_b5c0,
+        crate::ai::process_tasks::bs_simple_array_set_reserved_size(
+            e,
+            crate::word_as(this),
+            crate::word_as(count)
+        )
+    );
     // The slot the new item is appended from (EBP-0x18).
     e.with_stack(4, |e, slot| {
         let mut index: u32 = 0;
@@ -1606,7 +1786,15 @@ pub fn info_array_rebuild(e: &mut Engine, this: Ptr, navmesh: Ptr) {
                 0
             };
             e.mem.set_u32(slot.addr(), item);
-            e.call(ARRAY_ADD, &args![this, slot]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x007c_b2e0,
+                crate::ai::components::hitdata_update_array_reserve_slot(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(slot)
+                )
+            );
             index = index.wrapping_add(1);
         }
     });

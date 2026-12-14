@@ -50,8 +50,6 @@ const OPERATOR_NEW: u32 = 0x0040_1000;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
 /// `_invalid_parameter_noinfo` (no words), the checked containers' failed check.
 const INVALID_PARAMETER: u32 = 0x00ec_7c56;
-/// `_CxxThrowException` (the object and its throw information); it does not return in the game.
-const CXX_THROW_EXCEPTION: u32 = 0x00ec_7894;
 
 /// The string's `npos` (`.rdata`).
 const STRING_NPOS: u32 = 0x0101_73f0;
@@ -147,17 +145,12 @@ const IOS_BASE_VTABLE: u32 = 0x010a_2f9c;
 /// length error (no words; it throws in the game).
 const ITERATORS_DIFFER: u32 = 0x00ac_0460;
 const VECTOR_TOO_LONG: u32 = 0x00ac_0b00;
-/// The container proxy's allocation (cdecl: 1 and 0; answers a word or 0) and its free
-/// (`thiscall` on the container).
-const ALLOCATE_PROXY: u32 = 0x0044_d670;
-const FREE_PROXY: u32 = 0x0070_2220;
 /// The byte helpers: the fill (cdecl: destination, count, the character's address), the
 /// allocation of characters (`thiscall` on the allocator: the count), the uninitialised copy
 /// (cdecl: first, last, destination, allocator) and the backward move (cdecl: first, last,
 /// destination end).
 const FILL_BYTES: u32 = 0x00ac_3300;
 const ALLOCATE_CHARACTERS: u32 = 0x0065_f7a0;
-const COPY_BYTES: u32 = 0x00ad_5e20;
 const MOVE_BYTES_BACKWARD: u32 = 0x00ab_4490;
 /// The range helpers over strings, pairs and string vectors (cdecl, six words: first, last,
 /// destination and three tag words none reads, or the allocator and two tags): the assigning
@@ -165,13 +158,10 @@ const MOVE_BYTES_BACKWARD: u32 = 0x00ab_4490;
 /// pairs and of string vectors, the pairs' backward copy; and the element members (`thiscall`, one
 /// word: the source): a string's copy construction and assignment, a string vector's assignment.
 const COPY_STRINGS: u32 = 0x00ad_5a80;
-const COPY_CONSTRUCT_STRINGS: u32 = 0x00ad_66e0;
 const COPY_CONSTRUCT_STRING_RANGE: u32 = 0x00ad_68c0;
 const COPY_CONSTRUCT_PAIRS: u32 = 0x00ad_6d30;
 const COPY_CONSTRUCT_VECTORS: u32 = 0x00ad_6e20;
 const COPY_PAIRS_BACKWARD: u32 = 0x00ad_6800;
-const CONSTRUCT_STRING: u32 = 0x00ad_6990;
-const ASSIGN_STRING: u32 = 0x00ad_6bb0;
 const ASSIGN_STRING_VECTOR: u32 = 0x00ad_61e0;
 
 /// The `length_error` the tree throws: its constructor (`thiscall`: the message string), its
@@ -879,7 +869,11 @@ pub fn read_csv_file(e: &mut Engine, path: u32, table: u32) -> u8 {
         );
         let destroy_row = |e: &mut Engine| {
             typed_call!(super::FAMILY, 0x00ac_ede0, strings_tidy(e, Ptr::new(row)));
-            e.call(FREE_PROXY, &args![row]);
+            typed_call!(
+                crate::interface::FAMILY,
+                0x0070_2220,
+                crate::interface::interface_ranges::fn_00702220(e, crate::word_as(row))
+            );
         };
         if !e.call(FILE_EXISTS, &args![path]).bool() {
             set_last_error_copy(e, 3, path);
@@ -1022,7 +1016,7 @@ pub fn strings_destroy(e: &mut Engine, this: Ptr) {
 /// back at `this` when there is one, and stored (or 0) at `+0`; the rest made empty
 /// ([`strings_buy`] of none). Answers `this`.
 pub fn strings_construct(e: &mut Engine, this: Ptr) -> Ptr {
-    let proxy = e.call(ALLOCATE_PROXY, &args![1u32, 0u32]).u32();
+    let proxy = typed_call!(crate::lockfree::FAMILY, 0x0044_d670, crate::lockfree::library::allocate_words(e, 1); words 1u32; unused 0u32);
     if proxy != 0 {
         e.mem.set_u32(proxy, this.addr());
     }
@@ -1739,7 +1733,15 @@ pub fn map_insert_at(
             e.call(STRING_FROM_TEXT, &args![message, MAP_TOO_LONG_TEXT]);
             e.call(LENGTH_ERROR_CONSTRUCT, &args![object, message]);
             e.mem.set_u32(object, LENGTH_ERROR_VTABLE);
-            e.call(CXX_THROW_EXCEPTION, &args![object, LENGTH_ERROR_THROW_INFO]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_7894,
+                crate::dispatch::runtime_objects::cxx_throw_exception(
+                    e,
+                    crate::word_as(object),
+                    crate::word_as(LENGTH_ERROR_THROW_INFO)
+                )
+            );
         });
         return out;
     }
@@ -2147,10 +2149,19 @@ pub fn strings_insert_n(e: &mut Engine, this: Ptr, _proxy: u32, at: u32, count: 
         return;
     }
     let copy = |e: &mut Engine, first: u32, last: u32, to: u32| {
-        e.call(
-            COPY_CONSTRUCT_STRINGS,
-            &args![first, last, to, allocator, 0u32, 0u32],
-        )
+        engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ad_66e0,
+            crate::dispatch::runtime_objects::query_string_size(
+                e,
+                crate::word_as(first),
+                crate::word_as(last),
+                crate::word_as(to),
+                crate::word_as(allocator),
+                crate::word_as(0u32),
+                crate::word_as(0u32)
+            )
+        ))
         .u32()
     };
     let grow = Grow {
@@ -2295,9 +2306,16 @@ pub fn chars_insert_n(e: &mut Engine, this: Ptr, _proxy: u32, at: u32, count: u3
         };
         if e.mem.u32(vector + LAST).wrapping_sub(at) < count {
             let last = e.mem.u32(vector + LAST);
-            e.call(
-                COPY_BYTES,
-                &args![at, last, at.wrapping_add(count), allocator],
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ad_5e20,
+                crate::dispatch::methods::query(
+                    e,
+                    crate::word_as(at),
+                    crate::word_as(last),
+                    crate::word_as(at.wrapping_add(count)),
+                    crate::word_as(allocator)
+                )
             );
             let last = e.mem.u32(vector + LAST);
             let rest = count.wrapping_sub(last.wrapping_sub(at));
@@ -2312,12 +2330,17 @@ pub fn chars_insert_n(e: &mut Engine, this: Ptr, _proxy: u32, at: u32, count: u3
             set(e, at, stop);
         } else {
             let old_last = e.mem.u32(vector + LAST);
-            let new_last = e
-                .call(
-                    COPY_BYTES,
-                    &args![old_last.wrapping_sub(count), old_last, old_last, allocator],
+            let new_last = typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ad_5e20,
+                crate::dispatch::methods::query(
+                    e,
+                    crate::word_as(old_last.wrapping_sub(count)),
+                    crate::word_as(old_last),
+                    crate::word_as(old_last),
+                    crate::word_as(allocator)
                 )
-                .u32();
+            );
             e.mem.set_u32(vector + LAST, new_last);
             e.call(
                 MOVE_BYTES_BACKWARD,
@@ -2676,7 +2699,11 @@ pub fn table_insert_n(e: &mut Engine, this: Ptr, _proxy: u32, at: u32, count: u3
             strings_tidy(e, Ptr::new(copied))
         );
         if passes_end {
-            e.call(FREE_PROXY, &args![copied]);
+            typed_call!(
+                crate::interface::FAMILY,
+                0x0070_2220,
+                crate::interface::interface_ranges::fn_00702220(e, crate::word_as(copied))
+            );
         } else {
             let proxy = e.mem.u32(copied);
             e.call(OPERATOR_DELETE, &args![proxy]);
@@ -2727,7 +2754,7 @@ pub fn strings_copy(e: &mut Engine, this: Ptr, source: u32) -> Ptr {
 /// (`0044d670(1, 0)`), pointing back at `this` when there is one, and stored (or 0) at `+0`.
 /// Answers `this`.
 pub fn make_proxy(e: &mut Engine, this: Ptr, _unused: u32) -> Ptr {
-    let proxy = e.call(ALLOCATE_PROXY, &args![1u32, 0u32]).u32();
+    let proxy = typed_call!(crate::lockfree::FAMILY, 0x0044_d670, crate::lockfree::library::allocate_words(e, 1); words 1u32; unused 0u32);
     if proxy != 0 {
         e.mem.set_u32(proxy, this.addr());
     }
@@ -2927,7 +2954,15 @@ pub fn strings_copy_backward(e: &mut Engine, first: u32, last: u32, destination:
     while from != first {
         from = from.wrapping_sub(0x1c);
         to = to.wrapping_sub(0x1c);
-        e.call(ASSIGN_STRING, &args![to, from]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ad_6bb0,
+            crate::dispatch::runtime_objects::swap_strings(
+                e,
+                crate::word_as(to),
+                crate::word_as(from)
+            )
+        );
     }
     start
 }
@@ -2944,7 +2979,15 @@ fn allocate(e: &mut Engine, count: u32, element: u32) -> u32 {
             let object = message + 4;
             e.call(EXCEPTION_FROM_MESSAGE, &args![object, message]);
             e.mem.set_u32(object, BAD_ALLOC_VTABLE);
-            e.call(CXX_THROW_EXCEPTION, &args![object, BAD_ALLOC_THROW_INFO]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_7894,
+                crate::dispatch::runtime_objects::cxx_throw_exception(
+                    e,
+                    crate::word_as(object),
+                    crate::word_as(BAD_ALLOC_THROW_INFO)
+                )
+            );
         });
     }
     e.call(OPERATOR_NEW, &args![count.wrapping_mul(element)])
@@ -2998,7 +3041,15 @@ pub fn strings_fill(
 ) {
     let mut at = destination;
     for _ in 0..count {
-        e.call(CONSTRUCT_STRING, &args![at, value]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ad_6990,
+            crate::dispatch::methods::invoke_string_npos(
+                e,
+                crate::word_as(at),
+                crate::word_as(value)
+            )
+        );
         at = at.wrapping_add(0x1c);
     }
 }
@@ -3064,10 +3115,19 @@ pub fn strings_uninitialized_copy(
     destination: u32,
     allocator: u32,
 ) -> u32 {
-    e.call(
-        COPY_CONSTRUCT_STRINGS,
-        &args![first, last, destination, allocator, 0u32, 0u32],
-    )
+    engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ad_66e0,
+        crate::dispatch::runtime_objects::query_string_size(
+            e,
+            crate::word_as(first),
+            crate::word_as(last),
+            crate::word_as(destination),
+            crate::word_as(allocator),
+            crate::word_as(0u32),
+            crate::word_as(0u32)
+        )
+    ))
     .u32()
 }
 

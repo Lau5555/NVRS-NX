@@ -211,7 +211,7 @@ pub fn fn_00504570(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base, 0x0102_6574);
     e.mem.set_u32(base + 0x18, 0x0102_6560);
-    fn_00504620(e, this);
+    e.call(0x0050_4620, &engine_core::args![this]);
     e.call(
         0x00ec_5fce,
         &args![base + 0x164, 0xcu32, 0xbu32, 0x0048_e2e0u32],
@@ -505,11 +505,13 @@ pub fn tes_casino_save(e: &mut Engine, this: Ptr) {
     e.call(FORM_START, &args![this]);
     e.call(SAVE_FULL_NAME, &args![base + 0x18]);
     if e.call(SAVE_SWAPS, &args![]).u8() != 0 {
-        casino_data_endian(e, Ptr::new(base + 0x1e8));
+        e.inline_helper()
+            .call(0x004f_aaa0, &engine_core::args![base + 0x1e8]);
     }
     e.call(FORM_SAVE_DATA, &args![this, base + 0x1e8, 0x38u32]);
     if e.call(SAVE_SWAPS, &args![]).u8() != 0 {
-        casino_data_endian(e, Ptr::new(base + 0x1e8));
+        e.inline_helper()
+            .call(0x004f_aaa0, &engine_core::args![base + 0x1e8]);
     }
     for index in 0..8u32 {
         let model = base + 0x24 + index * 0x20;

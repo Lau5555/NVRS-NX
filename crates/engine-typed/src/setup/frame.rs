@@ -13,21 +13,16 @@
 use super::pass;
 use crate::scene;
 use engine_core::ptr::Ptr;
-use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
 
-/// The interface's offscreen flag (`011f91a4`, `008709f0`) and the texture manager (`011f91a8`).
-const INTERFACE_OFFSCREEN: u32 = 0x011f_91a4;
 const TEXTURE_MANAGER: u32 = 0x011f_91a8;
 /// The manager's target creation (`00b6e110`), the target's note (`008731d0`) and its global
 /// (`011f9438`).
 const CREATE_TARGET: u32 = 0x00b6_e110;
-const NOTE_TARGET: u32 = 0x0087_31d0;
 const CURRENT_TARGET: u32 = 0x011f_9438;
 /// The ratio's scale (`double`, `01082d20`), its clamp (`008731a0`), the colour's constructor
 /// (`00414430`), the camera root (`011deb7c`) and the colour set (`00712e60`).
 const RATIO_SCALE: u32 = 0x0108_2d20;
-const RATIO_CLAMP: u32 = 0x0087_31a0;
 const COLOR_CTOR: u32 = 0x0041_4430;
 const CAMERA_ROOT: u32 = 0x011d_eb7c;
 /// The group calls: the target's group (`00b6b260`), make a group current (`00b6b8d0`), the default
@@ -53,19 +48,20 @@ fn with_profile_scope<R>(
     })
 }
 
-/// The target's width (`slot` 0x94) or height (0x98): the slot of the object its first `NiPointer`
-/// (+0x30) holds, 0 when empty (`00872370`, `008723d0` with index 0).
-fn target_size(e: &mut Engine, target: u32, slot: u32) -> u32 {
-    let object = typed_call!(
-        leaf::FAMILY,
-        0x0055_9450,
-        leaf::word_at_0(e, target.wrapping_add(0x30))
-    );
-    if object != 0 {
-        e.vcall(object, slot, &args![]).u32()
-    } else {
-        0
-    }
+fn target_width(e: &mut Engine, target: u32) -> u32 {
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x0087_2370,
+        crate::main_unit::main_p2::fn_00872370(e, Ptr::new(target), 0)
+    )
+}
+
+fn target_height(e: &mut Engine, target: u32) -> u32 {
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x0087_23d0,
+        crate::main_unit::main_p2::fn_008723d0(e, Ptr::new(target), 0)
+    )
 }
 
 /// `(size * scale) / target`, clamped by `008731a0` against 1.0, as a float.
@@ -74,7 +70,11 @@ fn ratio(e: &mut Engine, size: u32, target: u32) -> f32 {
     let ratio = (f64::from(size) * scale) / f64::from(target);
     #[allow(clippy::cast_possible_truncation)] // the exe's `FSTP dword`
     {
-        e.call(RATIO_CLAMP, &args![ratio, 1.0f32]).f64() as f32
+        typed_call!(
+            crate::main_unit::FAMILY,
+            0x0087_31a0,
+            crate::main_unit::main_p2::fn_008731a0(e, ratio, 1.0f32)
+        ) as f32
     }
 }
 
@@ -93,7 +93,13 @@ pub fn frame_target(
     use_renderer_group: u8,
 ) -> u32 {
     let mut created = 0u32;
-    if e.global::<u8>(INTERFACE_OFFSCREEN) != 0 && skip_new_target == 0 {
+    if typed_call!(
+        crate::main_unit::FAMILY,
+        0x0087_09f0,
+        crate::main_unit::main_p2::fn_008709f0(e)
+    ) != 0
+        && skip_new_target == 0
+    {
         with_profile_scope(e, 0x27, 0x1e6d, |e| {
             let factory = e.global::<u32>(TEXTURE_MANAGER);
             created = e
@@ -102,21 +108,25 @@ pub fn frame_target(
                     &args![factory, renderer, 4u32, 0u32, 0u32, 0u32],
                 )
                 .u32();
-            e.call(NOTE_TARGET, &args![created]);
+            typed_call!(
+                crate::main_unit::FAMILY,
+                0x0087_31d0,
+                crate::main_unit::main_p2::fn_008731d0(e, crate::word_as(created))
+            );
             e.set_global(CURRENT_TARGET, created);
             let width = typed_call!(
                 scene::FAMILY,
                 0x004d_ee10,
                 scene::frame::renderer_width(e, Ptr::new(renderer))
             );
-            let mut changed = width != target_size(e, created, 0x94);
+            let mut changed = width != target_width(e, created);
             if !changed {
                 let height = typed_call!(
                     scene::FAMILY,
                     0x004d_ee70,
                     scene::frame::renderer_height(e, Ptr::new(renderer))
                 );
-                changed = height != target_size(e, created, 0x98);
+                changed = height != target_height(e, created);
             }
             if changed {
                 let width = typed_call!(
@@ -124,14 +134,14 @@ pub fn frame_target(
                     0x004d_ee10,
                     scene::frame::renderer_width(e, Ptr::new(renderer))
                 );
-                let target_width = target_size(e, created, 0x94);
+                let target_width = target_width(e, created);
                 let width_ratio = ratio(e, width, target_width);
                 let height = typed_call!(
                     scene::FAMILY,
                     0x004d_ee70,
                     scene::frame::renderer_height(e, Ptr::new(renderer))
                 );
-                let target_height = target_size(e, created, 0x98);
+                let target_height = target_height(e, created);
                 let height_ratio = ratio(e, height, target_height);
                 e.with_stack(0x10, |e, color| {
                     e.call(

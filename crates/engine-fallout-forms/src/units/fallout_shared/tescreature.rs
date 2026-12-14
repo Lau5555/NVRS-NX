@@ -124,7 +124,10 @@ pub fn tesactorbase_tesactorbase(e: &mut Engine, this: Ptr) -> Ptr {
     e.call(0x0040_2d00, &args![base + 0xd0]);
     e.call(0x0048_8f50, &args![base + 0xdc]);
     e.call(0x0048_cc50, &args![base + 0xf4]);
-    fn_005f78e0(e, Ptr::new(base + 0x100));
+    e.call(
+        0x005f_78e0,
+        &engine_core::args![Ptr::<()>::new(base + 0x100)],
+    );
     e.call(0x0047_5350, &args![base + 0x104]);
     for (offset, vtable) in [
         (0x00, 0x0104_92ac),
@@ -202,7 +205,10 @@ pub fn fn_005f7a40(e: &mut Engine, this: Ptr<TESCreature>) {
     e.set(this, TESCreature::eBloodImpactMaterial, 6);
     e.set(this, TESCreature::cCanUseHandToHand, 0xff);
     e.call(0x0047_dd50, &args![base + 0x30, 0x40u32, 1u32, 0u32]);
-    fn_005f7b50(e, Ptr::new(base + 0x30), 0, 0);
+    e.call(
+        0x005f_7b50,
+        &engine_core::args![Ptr::<()>::new(base + 0x30), 0u8, 0u8],
+    );
     e.call(0x006e_cd40, &args![base + 0xb0, 0x32u32]);
 }
 
@@ -531,7 +537,10 @@ pub fn fn_005f7b80(e: &mut Engine, this: Ptr) {
     {
         let sounds = e.mem.u32(base + 0x128);
         if sounds != 0 {
-            fn_005f7bf0(e, Ptr::new(sounds), 1);
+            e.call(
+                0x005f_7bf0,
+                &engine_core::args![Ptr::<()>::new(sounds), 1u32],
+            );
         }
         e.mem.set_u32(base + 0x128, 0);
     }
@@ -549,12 +558,12 @@ pub fn tes_creature_pick_creature_sound(e: &mut Engine, this: Ptr, kind: u32) ->
     )
     .bool()
     {
-        let sounds = fn_005f91d0(e, this);
+        let sounds = e.call(0x005f_91d0, &engine_core::args![this]).u32();
         if sounds != 0 {
             return e.call(0x005f_0a30, &args![sounds, kind]).u32();
         }
     } else {
-        let other = fn_005f9100(e, this);
+        let other = e.call(0x005f_9100, &engine_core::args![this]).u32();
         if other != 0 {
             return tes_creature_pick_creature_sound(e, Ptr::new(other), kind);
         }
@@ -653,7 +662,10 @@ pub fn fn_005f9140(e: &mut Engine, this: Ptr, sound: u32) {
         if sound != 0 {
             let sounds = e.mem.u32(base + 0x128);
             if sounds != 0 {
-                fn_005f7bf0(e, Ptr::new(sounds), 1);
+                e.call(
+                    0x005f_7bf0,
+                    &engine_core::args![Ptr::<()>::new(sounds), 1u32],
+                );
             }
             e.call(DATA_SET_FLAG_BIT, &args![base + 0x30, 0x100u32, 0u32, 1u32]);
             e.mem.set_u32(base + 0x128, sound);
@@ -782,10 +794,10 @@ pub fn fn_005f7900(e: &mut Engine, this: Ptr) {
     ] {
         e.mem.set_u32(base + offset, vtable);
     }
-    fn_005f7b80(e, this);
+    e.call(0x005f_7b80, &engine_core::args![this]);
     e.call(0x0048_9ae0, &args![base + 0x114]);
     e.call(0x0047_fdf0, &args![base + 0x10c]);
-    fn_005f77b0(e, this);
+    e.inline_helper().call(0x005f_77b0, &args![this]);
 }
 
 // Translated from 005f9e00 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -851,7 +863,7 @@ pub fn tes_creature_init_default_worn(
     });
     if item != 0 {
         let form = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, item));
-        if fn_005fa120(e, this, form) {
+        if e.call(0x005f_a120, &engine_core::args![this, form]).bool() {
             let form = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, item));
             if !e.call(0x0057_5400, &args![reference, form]).bool() {
                 let form = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, item));
@@ -1219,7 +1231,7 @@ pub fn tes_creature_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
             }
             // CSDF, CSDI
             0x4644_5343 | 0x4944_5343 => {
-                let sounds = fn_005f9210(e, this);
+                let sounds = e.call(0x005f_9210, &engine_core::args![this]).u32();
                 if !e
                     .call(0x005f_0480, &args![sounds, file, sound_type, this])
                     .bool()
@@ -1324,7 +1336,7 @@ pub fn tes_creature_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
             // CSCR
             0x5243_5343 => {
                 let value = read_word(e, file);
-                fn_005f9140(e, this, value);
+                e.call(0x005f_9140, &engine_core::args![this, value]);
             }
             // ACBS
             0x5342_4341 => {
@@ -1379,13 +1391,13 @@ pub fn tes_creature_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
 /// own sounds copied from the template's (`005f0640` on `005f9210`), or the
 /// template's sound creature taken over (`005f9140`).
 fn copy_sounds(e: &mut Engine, creature: Ptr, template: Ptr) {
-    if fn_005f91d0(e, template) != 0 {
-        let sounds = fn_005f9210(e, creature);
-        let from = fn_005f91d0(e, template);
+    if e.call(0x005f_91d0, &engine_core::args![template]).u32() != 0 {
+        let sounds = e.call(0x005f_9210, &engine_core::args![creature]).u32();
+        let from = e.call(0x005f_91d0, &engine_core::args![template]).u32();
         e.call(0x005f_0640, &args![sounds, from]);
     } else {
-        let other = fn_005f9100(e, template);
-        fn_005f9140(e, creature, other);
+        let other = e.call(0x005f_9100, &engine_core::args![template]).u32();
+        e.call(0x005f_9140, &engine_core::args![creature, other]);
     }
 }
 
@@ -1418,7 +1430,7 @@ pub fn fn_005fb450(e: &mut Engine, this: Ptr, given: u32) {
         return;
     }
     e.with_stack(0x160, |e, local| {
-        tescreature_tescreature(e, local);
+        e.inline_helper().call(0x005f_7230, &args![local]);
         let combat_style = e.call(0x0050_5000, &[]).u32();
         e.call(0x0081_26e0, &args![local, combat_style]);
         let mut template = 0u32;
@@ -1483,7 +1495,7 @@ pub fn fn_005fb450(e: &mut Engine, this: Ptr, given: u32) {
             let value = e.vcall(template + 0x30, 0x64, &[]).f64();
             e.call(0x0047_e1c0, &args![this, x87_store32(value)]);
             let kind = e.call(0x0059_f3a0, &args![template]).u8();
-            fn_005fbdb0(e, creature, kind);
+            e.call(0x005f_bdb0, &engine_core::args![creature, kind]);
             let value = e.call(0x005f_9b50, &args![template]).u32();
             e.call(0x005f_8bd0, &args![creature, value]);
             let value = e.vcall(template, 0x188, &[]).u32();
@@ -1506,7 +1518,7 @@ pub fn fn_005fb450(e: &mut Engine, this: Ptr, given: u32) {
             let value = u32::from(e.vcall(template + 0x30, 0x60, &[]).u16());
             e.call(0x0047_e010, &args![this, value]);
             let skill = fn_005f8f70(e, t);
-            fn_005fa2c0(e, creature, skill);
+            e.call(0x005f_a2c0, &engine_core::args![creature, skill]);
             let value = u32::from(e.call(0x005f_9ad0, &args![template]).u8());
             e.call(0x005f_9af0, &args![creature, value]);
             for (getter, setter) in [
@@ -1541,7 +1553,7 @@ pub fn fn_005fb450(e: &mut Engine, this: Ptr, given: u32) {
             }
         });
         e.call(0x0047_ccc0, &args![this, 1u32]);
-        fn_005f7900(e, local);
+        e.inline_helper().call(0x005f_7900, &args![local]);
     });
 }
 
@@ -2442,6 +2454,7 @@ mod movement_path_tests {
                 (0x0040_2d00, &[A::T(0xd0)]),
                 (0x0048_8f50, &[A::T(0xdc)]),
                 (0x0048_cc50, &[A::T(0xf4)]),
+                (0x005f_78e0, &[A::T(0x100)]),
                 (0x0047_5350, &[A::T(0x104)]),
             ],
             stores: &[
@@ -2541,9 +2554,10 @@ mod start_value_tests {
         assert_eq!(bytes(0x131), 0xcd);
         assert_eq!(bytes(0x15d), 0xcd);
         assert_eq!(log[0], (0x0047_dd50, vec![c + 0x30, 0x40, 1, 0]));
-        assert_eq!(log[1], (0x0047_dd50, vec![c + 0x30, 0x200, 1, 0]));
-        assert_eq!(log[2], (0x006e_cd40, vec![c + 0xb0, 0x32]));
-        assert_eq!(log.len(), 3);
+        assert_eq!(log[1], (0x005f_7b50, vec![c + 0x30, 0, 0]));
+        assert_eq!(log[2], (0x0047_dd50, vec![c + 0x30, 0x200, 1, 0]));
+        assert_eq!(log[3], (0x006e_cd40, vec![c + 0xb0, 0x32]));
+        assert_eq!(log.len(), 4);
     }
 
     #[test]

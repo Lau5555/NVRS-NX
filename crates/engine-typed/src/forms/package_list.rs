@@ -46,12 +46,6 @@ use core::cmp::Ordering::Greater;
 use engine_core::x87::{x87_add, x87_load32, x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine, Ptr};
 
-/// The list's append of the item a word
-/// holds (`00905820`), its first node's removal (`0063f7b0`) and the removal after a node of the
-/// item a word holds (`00905330`), each with `ECX` = the list or node.
-const LIST_APPEND: u32 = 0x0090_5820;
-const LIST_POP_FRONT: u32 = 0x0063_f7b0;
-const LIST_REMOVE_AFTER: u32 = 0x0090_5330;
 /// `__RTDynamicCast` (cdecl: object, vftable delta, source type, target type, is-reference).
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const TYPE_TES_FORM: u32 = 0x0118_3028;
@@ -59,9 +53,6 @@ const TYPE_TES_PACKAGE: u32 = 0x0118_46a0;
 const TYPE_TES_OBJECT_REFR: u32 = 0x0118_41cc;
 const TYPE_ACTOR: u32 = 0x0118_46d4;
 /// `BSString` on the stack (8 bytes): its constructor, its set (text, 0), its destructor.
-const STRING_CONSTRUCT: u32 = 0x0040_37b0;
-const STRING_SET: u32 = 0x0040_37f0;
-const STRING_DESTRUCT: u32 = 0x0040_37d0;
 /// The warning logger (cdecl: format, words), which a fix may replace: called by address.
 const WARNING: u32 = 0x005b_5e40;
 /// `MASTERFILE: Could not find Package (%08X) for %s.` and "UNKNOWN form".
@@ -73,9 +64,6 @@ const TEXT_PICKED_PACKAGE: u32 = 0x0106_8cd8;
 const SPRINTF: u32 = 0x00ec_623a;
 const LINE_SIZE: u32 = 0x134;
 const CONSOLE_PRINT: u32 = 0x0070_3c00;
-/// A text's own copy (`00464f30`: the text, 0), a reference's name (`0055d520`) and the package
-/// types' names (a table of text pointers).
-const TEXT_COPY: u32 = 0x0046_4f30;
 const REFERENCE_NAME: u32 = 0x0055_d520;
 const PACKAGE_TYPE_NAMES: u32 = 0x0119_bcb0;
 /// The package's vtable slots: whether it may run for a reference (one word), its name.
@@ -86,10 +74,6 @@ const SLOT_NAME: u32 = 0x130;
 const SLOT_PROCESS_OBJECT: u32 = 0x128;
 const SLOT_PROCESS_PACKAGE_END: u32 = 0x59c;
 const SLOT_PROCESS_PACKAGE_START: u32 = 0x5a8;
-/// The reference's value a package's procedure type is calculated for (`00569b80`).
-const REFERENCE_PROCEDURE_VALUE: u32 = 0x0056_9b80;
-/// `TESCondition`'s test (`00680c30`: conditions, reference, target reference).
-const CONDITIONS_HOLD: u32 = 0x0068_0c30;
 /// `ExtraDataList::RemoveFollower` (`00422690`: list, reference).
 const REMOVE_FOLLOWER: u32 = 0x0042_2690;
 /// `Script::SetActionFlag` (cdecl: package, extra list, flag), which a fix may replace: called by
@@ -97,16 +81,9 @@ const REMOVE_FOLLOWER: u32 = 0x0042_2690;
 const SET_ACTION_FLAG: u32 = 0x005a_c750;
 const ACTION_ENDED: u32 = 0x800;
 const ACTION_STARTED: u32 = 0x200;
-/// The output list's test for an item a word holds (`005f65d0`).
-const LIST_CONTAINS: u32 = 0x005f_65d0;
-/// The days in a month (cdecl, a `u16`).
-const DAYS_IN_MONTH: u32 = 0x004b_10d0;
 /// The calendar (`011de7b8`) and its month (`00867d20`), hour (`00867da0`, `ST0`) and day of the
 /// week (`00867ef0`).
 const CALENDAR: u32 = 0x011d_e7b8;
-const CALENDAR_MONTH: u32 = 0x0086_7d20;
-const CALENDAR_HOUR: u32 = 0x0086_7da0;
-const CALENDAR_DAY_OF_WEEK: u32 = 0x0086_7ef0;
 /// The `double`s the missed packages' hour steps by and ends a day past (the exe's read-only
 /// `0101_2070` and `0103_5838`, 1.0 and 23.0).
 const ONE_HOUR: f64 = 1.0;
@@ -226,7 +203,15 @@ pub fn free(e: &mut Engine, this: u32) {
 pub fn add_tail(e: &mut Engine, this: u32, item: u32) {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), item);
-        e.call(LIST_APPEND, &args![this, slot]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0090_5820,
+            crate::ai::actor_state::highprocess_update_operator_new(
+                e,
+                crate::word_as(this),
+                crate::word_as(slot)
+            )
+        );
     });
 }
 
@@ -315,24 +300,53 @@ pub fn init_item(e: &mut Engine, this: u32, owner: u32) {
             continue;
         }
         e.with_stack(8, |e, name| {
-            e.call(STRING_CONSTRUCT, &args![name]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0040_37b0,
+                crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(name))
+            );
             if owner != 0 {
                 e.vcall(owner, 0x90, &args![name]);
             } else {
-                e.call(STRING_SET, &args![name, TEXT_UNKNOWN_FORM, 0u32]);
+                engine_core::typed_call!(
+                    crate::magic::FAMILY,
+                    0x0040_37f0,
+                    crate::magic::effect_processing::bs_string_set(
+                        e,
+                        crate::word_as(name),
+                        crate::word_as(TEXT_UNKNOWN_FORM),
+                        crate::word_as(0u32)
+                    )
+                );
             }
             let text = e.mem.u32(name.addr());
             e.call(WARNING, &args![TEXT_NO_PACKAGE, id, text]);
             if previous != 0 {
                 e.with_stack(4, |e, slot| {
                     e.mem.set_u32(slot.addr(), id);
-                    e.call(LIST_REMOVE_AFTER, &args![previous, slot]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0090_5330,
+                        crate::ai::combat_behavior::remove_list_item_by_pointer(
+                            e,
+                            crate::word_as(previous),
+                            crate::word_as(slot)
+                        )
+                    );
                 });
                 node = next_of(e, previous);
             } else {
-                e.call(LIST_POP_FRONT, &args![node]);
+                typed_call!(
+                    crate::sky::FAMILY,
+                    0x0063_f7b0,
+                    crate::sky::runs::pop_first_node(e, crate::word_as(node))
+                );
             }
-            e.call(STRING_DESTRUCT, &args![name]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0040_37d0,
+                crate::magic::lifecycle::destruct(e, crate::word_as(name))
+            );
         });
     }
 }
@@ -389,17 +403,27 @@ fn schedule_allows(e: &mut Engine, package: u32, schedule: u32) -> bool {
             day = 0x1e;
         }
         day_before = schedule_date(e, schedule) == day;
-        let mut month = e
-            .call(CALENDAR_MONTH, &args![CALENDAR])
-            .i32()
-            .wrapping_sub(1);
+        let mut month = typed_call!(
+            crate::save::FAMILY,
+            0x0086_7d20,
+            crate::save::calendar::calendar_get_month(e, crate::word_as(CALENDAR))
+        )
+        .wrapping_sub(1);
         if month < 0 {
             month = 0xc;
         }
         month_before = schedule_month(e, schedule) == month;
     }
     let month = schedule_month(e, schedule);
-    if month != -1 && month != e.call(CALENDAR_MONTH, &args![CALENDAR]).i32() && !month_before {
+    if month != -1
+        && month
+            != typed_call!(
+                crate::save::FAMILY,
+                0x0086_7d20,
+                crate::save::calendar::calendar_get_month(e, crate::word_as(CALENDAR))
+            )
+        && !month_before
+    {
         return false;
     }
     let date = schedule_date(e, schedule);
@@ -414,7 +438,11 @@ fn schedule_allows(e: &mut Engine, package: u32, schedule: u32) -> bool {
     }
     let start = schedule_hour(e, schedule);
     if start != -1 {
-        let hour = e.call(CALENDAR_HOUR, &args![CALENDAR]).f64();
+        let hour = f64::from(typed_call!(
+            crate::save::FAMILY,
+            0x0086_7da0,
+            crate::save::calendar::calendar_get_hour(e, crate::word_as(CALENDAR))
+        ));
         let hour = f32::from_bits(x87_store32(hour));
         let duration = schedule_duration(e, schedule);
         if !typed_call!(
@@ -436,11 +464,16 @@ fn conditions_hold(e: &mut Engine, package: u32, reference: u32) -> bool {
     } else {
         0
     };
-    e.call(
-        CONDITIONS_HOLD,
-        &args![at(package, CONDITIONS), reference, target_reference],
+    typed_call!(
+        crate::scripts::FAMILY,
+        0x0068_0c30,
+        crate::scripts::condition::condition_is_true(
+            e,
+            crate::word_as(at(package, CONDITIONS)),
+            crate::word_as(reference),
+            crate::word_as(target_reference)
+        )
     )
-    .bool()
 }
 
 // Typed from 0067e780
@@ -501,12 +534,12 @@ fn picked(e: &mut Engine, package: u32, reference: u32, current: u32) {
     );
     if target == reference {
         let name = e.vcall(package, SLOT_NAME, &[]).u32();
-        let package_name = e.call(TEXT_COPY, &args![name, 0u32]).u32();
+        let package_name = typed_call!(crate::forms::FAMILY, 0x0046_4f30, crate::forms::fields::tesdatahandler_return_self(e, crate::word_as(name)); words name; unused 0u32);
         let kind = package_type(e, package) as u32;
         let kind_text = e
             .mem
             .u32(PACKAGE_TYPE_NAMES.wrapping_add(kind.wrapping_mul(4)));
-        let kind_name = e.call(TEXT_COPY, &args![kind_text, 0u32]).u32();
+        let kind_name = typed_call!(crate::forms::FAMILY, 0x0046_4f30, crate::forms::fields::tesdatahandler_return_self(e, crate::word_as(kind_text)); words kind_text; unused 0u32);
         let reference_name = e.call(REFERENCE_NAME, &args![reference]).u32();
         e.with_stack(LINE_SIZE, |e, line| {
             e.call(
@@ -523,7 +556,14 @@ fn picked(e: &mut Engine, package: u32, reference: u32, current: u32) {
         });
     }
     if e.mem.i32(at(package, PROCEDURE_TYPE)) == -1 {
-        let value = e.call(REFERENCE_PROCEDURE_VALUE, &args![reference]).u32();
+        let value = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_9b80,
+            crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link_c(
+                e,
+                crate::word_as(reference)
+            )
+        );
         typed_call!(
             FAMILY,
             0x0067_77b0,
@@ -614,7 +654,15 @@ fn qualifies(e: &mut Engine, package: u32, step: &Step) -> bool {
         return false;
     }
     let day_of_week = schedule_day_of_week(e, schedule);
-    if day_of_week != -1 && day_of_week > e.call(CALENDAR_DAY_OF_WEEK, &args![CALENDAR]).i32() {
+    if day_of_week != -1
+        && day_of_week
+            > engine_core::abi::RetVal::into_ret(typed_call!(
+                crate::dispatch::FAMILY,
+                0x0086_7ef0,
+                crate::dispatch::misc_018::fn_00867ef0(e, crate::word_as(CALENDAR))
+            ))
+            .i32()
+    {
         return false;
     }
     let hour = schedule_hour(e, schedule);
@@ -626,7 +674,16 @@ fn qualifies(e: &mut Engine, package: u32, step: &Step) -> bool {
     if package == step.current {
         return false;
     }
-    !e.call(LIST_CONTAINS, &args![step.out, step.slot]).bool()
+    !engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005f_65d0,
+        crate::forms::record_values::get_offset(
+            e,
+            crate::word_as(step.out),
+            crate::word_as(step.slot)
+        )
+    ))
+    .bool()
 }
 
 // Typed from 0067ec40
@@ -648,7 +705,11 @@ pub fn missed_packages(e: &mut Engine, this: u32, actor: u32, out: u32, _unused:
     e.vcall(source, 0x38, &args![]);
     let mut hour_bits = x87_quiet_bits(hour.to_bits());
     let calendar_day = calendar_day(e);
-    let calendar_month = e.call(CALENDAR_MONTH, &args![CALENDAR]).i32();
+    let calendar_month = typed_call!(
+        crate::save::FAMILY,
+        0x0086_7d20,
+        crate::save::calendar::calendar_get_month(e, crate::word_as(CALENDAR))
+    );
     let mut current = 0u32;
 
     e.with_stack(4, |e, slot| {
@@ -684,14 +745,22 @@ pub fn missed_packages(e: &mut Engine, this: u32, actor: u32, out: u32, _unused:
                 };
                 if qualifies(e, package, &step) {
                     if e.mem.i32(at(package, PROCEDURE_TYPE)) == -1 {
-                        let value = e.call(REFERENCE_PROCEDURE_VALUE, &args![actor]).u32();
+                        let value = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_9b80, crate::cell_refs::reference_streams::tesobjectrefr_query_extra_get_link_c(e, crate::word_as(actor)));
                         typed_call!(
                             FAMILY,
                             0x0067_77b0,
                             package_place::calculate_procedure_type(e, package, value)
                         );
                     }
-                    e.call(LIST_APPEND, &args![out, slot]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0090_5820,
+                        crate::ai::actor_state::highprocess_update_operator_new(
+                            e,
+                            crate::word_as(out),
+                            crate::word_as(slot)
+                        )
+                    );
                 }
                 node = next_of(e, node);
             }
@@ -701,10 +770,14 @@ pub fn missed_packages(e: &mut Engine, this: u32, actor: u32, out: u32, _unused:
                 day = day.wrapping_add(1);
                 hour_bits = 0;
                 let days = i32::from(
-                    e.call(
-                        DAYS_IN_MONTH,
-                        &args![i32::from(i8::from_le_bytes([month.to_le_bytes()[0]]))],
-                    )
+                    engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x004b_10d0,
+                        crate::forms::record_values::get_limit(
+                            e,
+                            crate::word_as(i32::from(i8::from_le_bytes([month.to_le_bytes()[0]])))
+                        )
+                    ))
                     .u16(),
                 );
                 if day > days {
@@ -717,7 +790,11 @@ pub fn missed_packages(e: &mut Engine, this: u32, actor: u32, out: u32, _unused:
             }
             if day == calendar_day && month == calendar_month {
                 let step_hour = truncate(e, x87_load32(hour_bits));
-                let now = e.call(CALENDAR_HOUR, &args![CALENDAR]).f64();
+                let now = f64::from(typed_call!(
+                    crate::save::FAMILY,
+                    0x0086_7da0,
+                    crate::save::calendar::calendar_get_hour(e, crate::word_as(CALENDAR))
+                ));
                 if step_hour >= truncate(e, now) {
                     day = 0;
                 }

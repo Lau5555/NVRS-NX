@@ -7,8 +7,8 @@ use super::layout::{
 };
 use super::{double_global, float_global, low_word, real, FAMILY};
 use crate::culling::layout::NiPoint3;
-use crate::dispatch;
 use crate::native::{float_precision, Real};
+use crate::{dispatch, lockfree};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::x87::{fistp_chop64, x87_quiet, x87_quiet_bits};
@@ -80,13 +80,11 @@ const SCRAP_ALIGNMENT: u32 = 0x010a_2720;
 
 /// Callees.
 const SCRAP_ALLOCATE: u32 = 0x00aa_54a0;
-const REQUEST_RADIUS: u32 = 0x009b_0bd0;
 const LIST_ELEMENT: u32 = 0x005e_eda0;
 const IS_FULL: u32 = 0x0043_8b90;
 const GROWN_SIZE: u32 = 0x009a_3910;
 const MOVE_INDICES: u32 = 0x005e_f6a0;
 const MOVE_SLOTS: u32 = 0x006f_9eb0;
-const CONSTRUCT_INDICES: u32 = 0x005e_f650;
 const ALLOCATE: u32 = 0x0040_1000;
 const FREE: u32 = 0x0040_1030;
 /// The triangle array's destructor body (`0069cd40`).
@@ -94,18 +92,12 @@ const TRIANGLE_ARRAY_DESTRUCT: u32 = 0x0069_cd40;
 /// `BSTaskletData`'s vtable (`0106c814`) and `BSWin32TaskletData`'s (`0106c800`).
 const TASKLET_DATA_VTABLE: u32 = 0x0106_c814;
 const WIN32_TASKLET_DATA_VTABLE: u32 = 0x0106_c800;
-/// The tasklet data's member constructor (`0044dee0`).
-const TASKLET_MEMBER_CTOR: u32 = 0x0044_dee0;
 /// The thread data (`00c85750`) and its heap's allocate (`005e0ad0`).
 const THREAD_DATA: u32 = 0x00c8_5750;
-const HEAP_ALLOCATE: u32 = 0x005e_0ad0;
 /// A cache object's vtable (`0106d4bc`) and its base constructor (`004968b0`).
 const CACHE_VTABLE: u32 = 0x0106_d4bc;
 /// The next capacity (`009a3910`) and the resize (`009f6540`) of `006f31f0`'s push.
 const NEXT_CAPACITY: u32 = 0x009a_3910;
-const RESIZE: u32 = 0x009f_6540;
-/// The 0x28-byte element destructor of `006ac010` (`004ff7e0`).
-const ELEMENT_28_DESTRUCT: u32 = 0x004f_f7e0;
 /// `NavMeshSearchSLPoint`'s vtable (`0106b96c`) and its base constructor (`006a6a40`); the location
 /// member's constructor (`006dcbb0`) is `location::new`.
 const SL_POINT_SEARCH_VTABLE: u32 = 0x0106_b96c;
@@ -114,17 +106,11 @@ const SL_POINT_SEARCH_VTABLE: u32 = 0x0106_b96c;
 const LOS_MAP_VTABLE: u32 = 0x0106_cf5c;
 const PLACEMENT_NEW: u32 = 0x006e_6da0;
 const SMOOTHER_EDGE_NEW: u32 = 0x006a_eb70;
-const OPEN_LIST_NEW: u32 = 0x006a_8380;
 /// The hash table clean-up (`00438af0`) and the block release (`00aa10f0`).
 const TABLE_CLEAN_UP: u32 = 0x0043_8af0;
-const RELEASE_BLOCK: u32 = 0x00aa_10f0;
-/// The `AStarSearch` destructor and `operator delete` (`00401030`).
-const A_STAR_DTOR: u32 = 0x006a_7bc0;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
-const NEXT_EDGE_SLOT: u32 = 0x0097_8bc0;
 const EDGE_ASSIGN: u32 = 0x006d_bbb0;
 const SOLUTION_NODE: u32 = 0x006e_8f40;
-const TAG_INIT: u32 = 0x0044_e010;
 /// The curve segment's parameter setter (`006e7c20`).
 const SET_PARAMETER: u32 = 0x006e_7c20;
 /// The curve segment's blend of its two position-and-tangent blocks into a point (`006e7d60`).
@@ -144,7 +130,6 @@ const FLEE_SEARCH_VTABLE: u32 = 0x0106_b78c;
 /// `NavMeshSearch`'s vtable (`0106b63c`; RTTI `.?AVNavMeshSearch@@`).
 const NAV_SEARCH_VTABLE: u32 = 0x0106_b63c;
 /// The constructor of the six-word member a navmesh search keeps at +0x208c.
-const SIX_WORD_MEMBER_CTOR: u32 = 0x0050_1cd0;
 /// `NavMeshSearchLOS`'s vtable (`0106b830`; RTTI `.?AVNavMeshSearchLOS@@`).
 const LOS_SEARCH_VTABLE: u32 = 0x0106_b830;
 /// The smart-pointer constructor run on the goal at +0x2070.
@@ -156,7 +141,6 @@ const INFO_SEARCH_VTABLE: u32 = 0x0106_c22c;
 /// The `AStarSearch`-based base constructor of a navmesh info search (`006b8d90`).
 const INFO_SEARCH_BASE: u32 = 0x006b_8d90;
 /// The constructor of the six-word member an info search keeps at +0x2084.
-const SIX_WORD_CTOR: u32 = 0x0050_1cd0;
 /// An array's vtable slots: allocate a buffer, free one.
 const SLOT_ALLOCATE: u32 = 0x4;
 const SLOT_FREE: u32 = 0x8;
@@ -308,9 +292,17 @@ pub fn is_goal(e: &mut Engine, this: Ptr<AStarSearch>, node: Ptr) -> bool {
                 );
                 // One operation on two floats: plain `f32`.
                 let zz = e.get(difference, NiPoint3::z) * e.get(difference, NiPoint3::z);
-                let t = e.call(REQUEST_RADIUS, &args![request]).f64();
+                let t = f64::from(typed_call!(
+                    crate::ai::FAMILY,
+                    0x009b_0bd0,
+                    crate::ai::fields::explosion_read_f32_at_74(e, crate::word_as(request))
+                ));
                 let quarter = double_global(e, QUARTER);
-                let t2 = e.call(REQUEST_RADIUS, &args![request]).f64();
+                let t2 = f64::from(typed_call!(
+                    crate::ai::FAMILY,
+                    0x009b_0bd0,
+                    crate::ai::fields::explosion_read_f32_at_74(e, crate::word_as(request))
+                ));
                 // FLD xy; FCOMPP against the limit: on when below.
                 let below = if float_precision() {
                     within_radius::<f32>(xy, t, quarter, t2)
@@ -479,7 +471,16 @@ pub fn init_nodes(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, size: u
 /// The same for the index arrays, the elements made by `005ef650`.
 pub fn init_indices(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, size: u32) {
     init_array(e, this, capacity, size, |e, data, size| {
-        e.call(CONSTRUCT_INDICES, &args![this, data, size]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x005e_f650,
+            crate::forms::run_005e::construct_short_elements(
+                e,
+                crate::word_as(this),
+                crate::word_as(data),
+                crate::word_as(size)
+            )
+        );
     });
 }
 
@@ -532,7 +533,16 @@ pub fn push_index(e: &mut Engine, this: Ptr<SimpleArray>, value: Ptr) -> u32 {
     let slot = e
         .get(this, SimpleArray::data)
         .wrapping_add(i.wrapping_mul(2));
-    e.call(CONSTRUCT_INDICES, &args![this, slot, 1u32]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x005e_f650,
+        crate::forms::run_005e::construct_short_elements(
+            e,
+            crate::word_as(this),
+            crate::word_as(slot),
+            1u32
+        )
+    );
     let v = e.mem.u16(value.addr());
     let slot = e
         .get(this, SimpleArray::data)
@@ -567,7 +577,11 @@ fn drop_render_map(e: &mut Engine, map: Ptr<Counter>, vtable: u32) {
     e.set(map, Counter::vtable, vtable);
     e.call(0x0043_8af0, &args![map]);
     let buckets = e.get(map, Counter::bucket_array);
-    e.call(0x00aa_10f0, &args![buckets]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(buckets))
+    );
 }
 
 // Typed from 006a64b0
@@ -636,7 +650,16 @@ pub fn remove_entries_12(e: &mut Engine, array: Ptr<SimpleArray>, index: u32, co
     let tail = e.call(0x0042_f5a0, &args![remaining, count]).u32();
     let offset = index.wrapping_mul(12);
     let gap = e.get(array, SimpleArray::data).wrapping_add(offset);
-    e.call(0x0072_ba80, &args![array, gap, count]);
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0072_ba80,
+        crate::interface::fields::recipemenu_empty_callback(
+            e,
+            crate::word_as(array),
+            crate::word_as(gap),
+            crate::word_as(count)
+        )
+    );
 
     let data = e.get(array, SimpleArray::data);
     let tail_index = e.get(array, SimpleArray::size).wrapping_sub(tail);
@@ -723,7 +746,11 @@ pub fn array_dtor_body(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), ARRAY_DTOR_BODY_VTABLE);
     e.call(TABLE_CLEAN_UP, &args![this]);
     let block = e.mem.u32(this.addr() + 8);
-    e.call(RELEASE_BLOCK, &args![block]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(block))
+    );
 }
 
 // Typed from 006919a0
@@ -871,7 +898,11 @@ pub fn max_cost_search_new(e: &mut Engine, this: Ptr<MaxCostSearch>) -> Ptr<MaxC
 /// the vtable, the open list (`006a8380`), the slots, the queue, three words and a flag cleared.
 pub fn search_new(e: &mut Engine, this: Ptr<AStarSearch>) -> Ptr<AStarSearch> {
     e.set(this, AStarSearch::vtable, SEARCH_VTABLE);
-    e.call(OPEN_LIST_NEW, &args![this.byte_add(4)]);
+    typed_call!(
+        crate::pathing::FAMILY,
+        0x006a_8380,
+        crate::pathing::navmesh_search::node_heap_new(e, crate::word_as(this.byte_add(4)))
+    );
     typed_call!(FAMILY, 0x006b_3de0, slots_new(e, this.byte_add(0x14)));
     typed_call!(
         FAMILY,
@@ -919,7 +950,11 @@ pub fn flee_search_new(e: &mut Engine, this: Ptr) -> Ptr {
 /// `AStarSearch` destructor (`006a7bc0`).
 pub fn flee_dtor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), FLEE_SEARCH_VTABLE);
-    e.call(A_STAR_DTOR, &args![this]);
+    typed_call!(
+        crate::pathing::FAMILY,
+        0x006a_7bc0,
+        crate::pathing::navmesh_search::search_dtor(e, crate::word_as(this))
+    );
 }
 
 // Typed from 006a9290
@@ -942,7 +977,11 @@ pub fn nav_search_new(e: &mut Engine, this: Ptr<AStarSearch>) -> Ptr<AStarSearch
     let base = this.addr();
     typed_call!(FAMILY, 0x006a_7b10, search_new(e, this));
     e.set(this, AStarSearch::vtable, NAV_SEARCH_VTABLE);
-    e.call(SIX_WORD_MEMBER_CTOR, &args![base + 0x208c]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0050_1cd0,
+        crate::forms::lifecycle::construct_8(e, crate::word_as(base + 0x208c))
+    );
     e.mem.set_u32(base + 0x2058, 0);
     e.mem.set_u32(base + 0x2084, 0);
     e.mem.set_u32(base + 0x2088, 0);
@@ -989,7 +1028,11 @@ pub fn info_search_new(e: &mut Engine, this: Ptr<AStarSearch>) -> Ptr<AStarSearc
     e.mem.set_u32(base, INFO_SEARCH_VTABLE);
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, base + 0x2058));
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, base + 0x2068));
-    e.call(SIX_WORD_CTOR, &args![base + 0x2084]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0050_1cd0,
+        crate::forms::lifecycle::construct_8(e, crate::word_as(base + 0x2084))
+    );
     e.mem.set_u32(base + 0x2078, 0);
     e.mem.set_u32(base + 0x2064, 0);
     e.mem.set_u32(base + 0x2074, 0);
@@ -1051,7 +1094,11 @@ pub fn win32_tasklet_data_new(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(base, WIN32_TASKLET_DATA_VTABLE);
     e.mem.set_u32(base + 8, 0);
     e.mem.set_u8(base + 0xc, 1);
-    e.call(TASKLET_MEMBER_CTOR, &args![base + 0x10]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0044_dee0,
+        crate::forms::fields::construct_zero_word(e, crate::word_as(base + 0x10))
+    );
     this
 }
 
@@ -1061,11 +1108,16 @@ pub fn win32_tasklet_data_new(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn thread_heap_alloc(e: &mut Engine, size: u32, extra: u32) -> u32 {
     let thread_data = e.call(THREAD_DATA, &[]).u32();
     let heap = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, thread_data));
-    e.call(
-        HEAP_ALLOCATE,
-        &args![heap, size.wrapping_add(0x7f) & 0xffff_ff80, extra],
+    typed_call!(
+        crate::forms::FAMILY,
+        0x005e_0ad0,
+        crate::forms::run_005e::store_value_plus_size(
+            e,
+            crate::word_as(heap),
+            crate::word_as(size.wrapping_add(0x7f) & 0xffff_ff80),
+            crate::word_as(extra)
+        )
     )
-    .u32()
 }
 
 // Typed from 006e7650
@@ -1082,7 +1134,11 @@ pub fn cache_new(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(base, CACHE_VTABLE);
     e.call(0x006e_9050, &args![base + 8]);
     e.call(0x006e_9230, &args![base + 0x20]);
-    e.call(0x0043_8660, &args![base + 0x30]);
+    typed_call!(
+        crate::extra_data::FAMILY,
+        0x0043_8660,
+        crate::extra_data::object_templates::fn_00438660(e, crate::word_as(base + 0x30))
+    );
     e.mem.set_u8(base + 0x40, 0);
     this
 }
@@ -1273,7 +1329,16 @@ pub fn array_push(e: &mut Engine, this: Ptr<SimpleArray>) -> u32 {
         } else {
             let capacity = e.call(NEXT_CAPACITY, &args![this]).u32();
             let count = e.get(this, SimpleArray::size);
-            e.call(RESIZE, &args![this, capacity, count]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x009f_6540,
+                crate::ai::combat_groups::update_move_elements(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(capacity),
+                    crate::word_as(count)
+                )
+            );
             e.set(this, SimpleArray::capacity, capacity);
         }
     }
@@ -1393,7 +1458,11 @@ pub fn construct_small_elements(e: &mut Engine, _this: Ptr, elements: u32, count
 /// A 0x28-byte element's scalar deleting destructor (`thiscall(this, flags) -> this`):
 /// `004ff7e0(this)`, then `00401030(this)` when bit 0 of `flags` is set.
 pub fn element_28_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(ELEMENT_28_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(e, crate::word_as(this))
+    );
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -1472,7 +1541,11 @@ pub fn edges_equal(e: &mut Engine, this: Ptr<MeshEdge>, other: Ptr<MeshEdge>) ->
 /// Appends an edge (`thiscall(array, edge)`): the next slot (`00978bc0`), constructed
 /// (`0069b9d0`), assigned (`006dbbb0`); the index.
 pub fn append_edge(e: &mut Engine, this: Ptr<SimpleArray>, item: u32) -> u32 {
-    let i = e.call(NEXT_EDGE_SLOT, &args![this]).u32();
+    let i = typed_call!(
+        crate::ai::FAMILY,
+        0x0097_8bc0,
+        crate::ai::process_lists::fn_00978bc0(e, crate::word_as(this))
+    );
     let slot = i
         .wrapping_mul(0xc)
         .wrapping_add(e.get(this, SimpleArray::data));
@@ -1510,7 +1583,11 @@ pub fn segment_point(e: &mut Engine, this: Ptr, out: Ptr, parameter: f32) -> Ptr
 /// mode byte.
 pub fn tagged_new(e: &mut Engine, this: Ptr, mode: u8, value: u32) -> Ptr {
     e.mem.set_u32(this.addr(), value);
-    e.call(TAG_INIT, &args![this, u32::from(mode)]);
+    typed_call!(
+        lockfree::FAMILY,
+        0x0044_e010,
+        lockfree::node::set_mark(e, this.cast(), mode != 0)
+    );
     this
 }
 

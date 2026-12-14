@@ -412,7 +412,7 @@ pub fn fn_00435470(
     this: Ptr<ExtraEmittanceSource>,
     flags: u32,
 ) -> Ptr<ExtraEmittanceSource> {
-    fn_004354a0(e, this);
+    e.call(0x0043_54a0, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -482,7 +482,7 @@ pub fn extra_multi_bound_data_scalar_deleting_destructor(
     this: Ptr<ExtraMultiBoundData>,
     flags: u32,
 ) -> Ptr<ExtraMultiBoundData> {
-    fn_004355f0(e, this);
+    e.call(0x0043_55f0, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -545,7 +545,7 @@ pub fn extra_multi_bound_scalar_deleting_destructor(
     this: Ptr<ExtraMultiBound>,
     flags: u32,
 ) -> Ptr<ExtraMultiBound> {
-    fn_00435740(e, this);
+    e.call(0x0043_5740, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -620,7 +620,7 @@ pub fn extra_dropped_item_list_scalar_deleting_destructor(
     this: Ptr<ExtraDroppedItemList>,
     flags: u32,
 ) -> Ptr<ExtraDroppedItemList> {
-    fn_004359f0(e, this);
+    e.call(0x0043_59f0, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -708,8 +708,8 @@ pub fn extra_saved_havok_data_scalar_deleting_destructor(
 pub fn extra_saved_animation_delete_buffer(e: &mut Engine, this: Ptr<ExtraSavedAnimation>) {
     let buffer = e.get(this, ExtraSavedAnimation::pAnimationBuffer);
     e.with_stack(4, |e, holder| {
-        let built = e.call(HOLDER_CONSTRUCT, &args![holder, buffer]).ptr();
-        fn_00435b20(e, built);
+        let built: Ptr = e.call(HOLDER_CONSTRUCT, &args![holder, buffer]).ptr();
+        e.call(0x0043_5b20, &engine_core::args![built]);
     });
 }
 
@@ -734,7 +734,7 @@ pub fn extra_friend_hits_scalar_deleting_destructor(
     this: Ptr<ExtraFriendHits>,
     flags: u32,
 ) -> Ptr<ExtraFriendHits> {
-    fn_00435ce0(e, this);
+    e.call(0x0043_5ce0, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -764,7 +764,9 @@ fn stamp_age(e: &mut Engine, slot: Ptr) -> f32 {
     let stamp = e.mem.u32(slot.addr());
     e.with_stack(4, |e, holder| {
         e.mem.set_u32(holder.addr(), stamp);
-        fn_00435e00(e, holder)
+        e.inline_helper()
+            .call(0x0043_5e00, &engine_core::args![holder])
+            .f32()
     })
 }
 
@@ -777,9 +779,9 @@ fn setting_value(e: &mut Engine, setting: u32) -> f32 {
 /// The tail of `AddHit`: a new time stamp (`00435de0` stores the clock
 /// `00435dd0` returns) appended to `hits`.
 fn record_hit(e: &mut Engine, hits: Ptr<BSSimpleArray>) {
-    let now = fn_00435dd0(e);
+    let now = e.call(0x0043_5dd0, &[]).f32();
     e.with_stack(4, |e, stamp| {
-        fn_00435de0(e, stamp, now);
+        e.call(0x0043_5de0, &engine_core::args![stamp, now]);
         e.call(SIMPLE_ARRAY_APPEND, &args![hits, stamp]);
     });
 }
@@ -791,7 +793,7 @@ fn record_hit(e: &mut Engine, hits: Ptr<BSSimpleArray>) {
 /// `011cd78c` (a hit is also recorded when there is none, or when the
 /// comparison is unordered).
 pub fn extra_friend_hits_add_hit(e: &mut Engine, this: Ptr<ExtraFriendHits>) {
-    extra_friend_hits_remove_old_hits(e, this);
+    e.inline_helper().call(0x0043_5e40, &args![this]);
     let hits = this.at(ExtraFriendHits::Hits);
     let count = array_size(e, hits) as i32;
     if count > 0 {
@@ -825,7 +827,7 @@ pub fn fn_00435de0(e: &mut Engine, this: Ptr, value: f32) -> Ptr {
 /// The age of the time stamp at `this` (the engine map has no name for it):
 /// the current time (`00435dd0`) minus the stamp, rounded to `float`, in ST0.
 pub fn fn_00435e00(e: &mut Engine, this: Ptr) -> f32 {
-    let now = fn_00435dd0(e);
+    let now = e.call(0x0043_5dd0, &[]).f32();
     let stamp = f32::from_bits(e.mem.u32(this.addr()));
     (now as f64 - stamp as f64) as f32
 }
@@ -834,7 +836,7 @@ pub fn fn_00435e00(e: &mut Engine, this: Ptr) -> f32 {
 /// `ExtraFriendHits::GetHitCount` (Xbox PDB): drops the old hits, then
 /// returns how many remain.
 pub fn extra_friend_hits_get_hit_count(e: &mut Engine, this: Ptr<ExtraFriendHits>) -> u32 {
-    extra_friend_hits_remove_old_hits(e, this);
+    e.call(0x0043_5e40, &engine_core::args![this]);
     let hits = this.at(ExtraFriendHits::Hits);
     array_size(e, hits)
 }
@@ -1160,7 +1162,7 @@ pub fn fn_004360c0(
 /// it): the destructor, then `operator delete` when `flags & 1`. Returns
 /// `this`.
 pub fn fn_00436150(e: &mut Engine, this: Ptr<ExtraSound>, flags: u32) -> Ptr<ExtraSound> {
-    fn_00436180(e, this);
+    e.call(0x0043_6180, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -1202,7 +1204,7 @@ pub fn fn_00436270(
     this: Ptr<ExtraCreatureAwakeSound>,
     flags: u32,
 ) -> Ptr<ExtraCreatureAwakeSound> {
-    fn_004362a0(e, this);
+    e.call(0x0043_62a0, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -1244,7 +1246,7 @@ pub fn fn_00436390(
     this: Ptr<ExtraCreatureMovementSound>,
     flags: u32,
 ) -> Ptr<ExtraCreatureMovementSound> {
-    fn_004363c0(e, this);
+    e.call(0x0043_63c0, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -1287,7 +1289,7 @@ pub fn fn_004364b0(
     this: Ptr<ExtraWeaponIdleSound>,
     flags: u32,
 ) -> Ptr<ExtraWeaponIdleSound> {
-    fn_004364e0(e, this);
+    e.call(0x0043_64e0, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -1329,7 +1331,7 @@ pub fn fn_004365d0(
     this: Ptr<ExtraWeaponAttackSound>,
     flags: u32,
 ) -> Ptr<ExtraWeaponAttackSound> {
-    fn_00436600(e, this);
+    e.call(0x0043_6600, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -1371,7 +1373,7 @@ pub fn fn_004366f0(
     this: Ptr<ExtraActivateLoopSound>,
     flags: u32,
 ) -> Ptr<ExtraActivateLoopSound> {
-    fn_00436720(e, this);
+    e.call(0x0043_6720, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -1509,7 +1511,7 @@ pub fn fn_00436af0(
     this: Ptr<ExtraTalkingActor>,
     flags: u32,
 ) -> Ptr<ExtraTalkingActor> {
-    fn_00436bb0(e, this);
+    e.call(0x0043_6bb0, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -1533,7 +1535,12 @@ pub fn extra_talking_actor_extra_talking_actor(
         TYPE_TALKING_ACTOR,
         EXTRA_TALKING_ACTOR_VTABLE,
     );
-    let object = fn_00436780(e, this.cast(), base_object, source);
+    let object = e
+        .call(
+            0x0043_6780,
+            &engine_core::args![this.cast::<()>(), base_object, source],
+        )
+        .ptr();
     e.set(this, ExtraTalkingActor::pTalkObject, object);
     let location = e.vcall(source.addr(), 0x1f4, &args![]).u32();
     e.call(SET_LOCATION_ON_REFERENCE, &args![object, location]);
@@ -1618,7 +1625,7 @@ pub fn extra_faction_changes_scalar_deleting_destructor(
     this: Ptr<ExtraFactionChanges>,
     flags: u32,
 ) -> Ptr<ExtraFactionChanges> {
-    fn_00436d80(e, this);
+    e.call(0x0043_6d80, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -2087,7 +2094,7 @@ pub fn extra_say_topic_info_once_a_day_scalar_deleting_destructor(
     this: Ptr<ExtraSayTopicInfoOnceADay>,
     flags: u32,
 ) -> Ptr<ExtraSayTopicInfoOnceADay> {
-    fn_004375c0(e, this);
+    e.call(0x0043_75c0, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -2208,7 +2215,7 @@ pub fn extra_water_zone_map_scalar_deleting_destructor(
     this: Ptr<ExtraWaterZoneMap>,
     flags: u32,
 ) -> Ptr<ExtraWaterZoneMap> {
-    fn_004377f0(e, this);
+    e.call(0x0043_77f0, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -2341,7 +2348,7 @@ pub fn fn_00437a60(
     this: Ptr<ExtraPatrolRefInUseData>,
     flags: u32,
 ) -> Ptr<ExtraPatrolRefInUseData> {
-    fn_00437a90(e, this);
+    e.call(0x0043_7a90, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -2382,15 +2389,17 @@ pub fn extra_patrol_ref_in_use_data_get_can_be_used_by(
         e.set(this, ExtraPatrolRefInUseData::User, 0);
         return true;
     }
-    if e.vcall(reference.addr(), 0x22c, &args![0u32]).bool() || fn_00437b90(e, reference) {
+    if e.vcall(reference.addr(), 0x22c, &args![0u32]).bool()
+        || e.call(0x0043_7b90, &engine_core::args![reference]).bool()
+    {
         e.set(this, ExtraPatrolRefInUseData::User, 0);
         return true;
     }
     if !e.vcall(reference.addr(), 0x100, &args![]).bool() {
         return false;
     }
-    let releases = fn_00437bf0(e, reference)
-        || fn_00437bd0(e, reference)
+    let releases = e.call(0x0043_7bf0, &engine_core::args![reference]).bool()
+        || e.call(0x0043_7bd0, &engine_core::args![reference]).bool()
         || (e.call(GET_CURRENT_PROCESS_TYPE, &args![reference]).u32() != 0
             && fn_00437bb0(e, reference) == 0);
     if releases {
@@ -2476,7 +2485,7 @@ pub fn extra_follower_swim_breadcrumbs_scalar_deleting_destructor(
     this: Ptr<ExtraFollowerSwimBreadcrumbs>,
     flags: u32,
 ) -> Ptr<ExtraFollowerSwimBreadcrumbs> {
-    fn_00437d10(e, this);
+    e.call(0x0043_7d10, &engine_core::args![this]);
     delete_when_asked(e, this.cast(), flags);
     this
 }
@@ -2563,7 +2572,8 @@ pub fn fn_00437e50(
         let crumb = if memory == 0 {
             0
         } else {
-            fn_00437c10(e, Ptr::new(memory)).addr()
+            e.call(0x0043_7c10, &engine_core::args![Ptr::<()>::new(memory)])
+                .u32()
         };
         for offset in [0u32, 4, 8] {
             let word = e.mem.u32(this.addr() + 0x10 + offset);
@@ -2614,15 +2624,20 @@ pub fn extra_securitron_face_apply_face(e: &mut Engine, this: Ptr<ExtraSecuritro
     }
     e.with_stack(0x228, |e, frame| {
         let base = frame.addr();
-        let name = Ptr::new(base);
+        let name: Ptr = Ptr::new(base);
         let first = base + 4;
         let second = base + 0xc;
         let path = base + 0x14;
         let texture = base + 0x120;
         let localized = base + 0x124;
-        let name_text = fixed_string_construct(e, name, SECURITRON_SCREEN_NAME);
+        let name_text: Ptr = e
+            .call(
+                0x0043_8170,
+                &engine_core::args![name, SECURITRON_SCREEN_NAME],
+            )
+            .ptr();
         let screen: Ptr = e.vcall(root.addr(), 0x9c, &args![name_text]).ptr();
-        fixed_string_destruct(e, name);
+        e.call(0x0043_81b0, &engine_core::args![name]);
         if screen.is_null() {
             return;
         }
@@ -2654,11 +2669,11 @@ pub fn extra_securitron_face_apply_face(e: &mut Engine, this: Ptr<ExtraSecuritro
                 &args![tes, localized, texture, 0u32, 0u32],
             );
         }
-        let property_type = fn_00438220(e);
+        let property_type = e.call(0x0043_8220, &[]).u32();
         let property: Ptr = e.call(GET_PROPERTY, &args![screen, property_type]).ptr();
         if !property.is_null() {
             let image = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, texture));
-            fn_00438230(e, property, image);
+            e.call(0x0043_8230, &engine_core::args![property, image]);
         }
         e.call(STRING_DESTRUCT, &args![second]);
         e.call(STRING_DESTRUCT, &args![first]);
@@ -2685,7 +2700,7 @@ pub fn fixed_string_construct(e: &mut Engine, this: Ptr, text: u32) -> Ptr {
 /// The destructor of a fixed string that the engine map has no name for:
 /// releases the text (`004381d0`).
 pub fn fixed_string_destruct(e: &mut Engine, this: Ptr) {
-    fixed_string_release(e, this);
+    e.call(0x0043_81d0, &engine_core::args![this]);
 }
 
 // Translated from 004381d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2696,7 +2711,7 @@ pub fn fixed_string_release(e: &mut Engine, slot: Ptr) {
     if e.mem.u32(slot.addr()) == e.mem.u32(EMPTY_FIXED_STRING) {
         return;
     }
-    let header = fn_00438210(e, slot);
+    let header = e.call(0x0043_8210, &engine_core::args![slot]).u32();
     e.call(FIXED_STRING_RELEASE, &args![header]);
 }
 

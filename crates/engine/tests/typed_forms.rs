@@ -24,16 +24,29 @@
 #[path = "rtti/records.rs"]
 mod rtti_records;
 
+#[allow(dead_code)]
+#[path = "speedtree/crt_fixture.rs"]
+mod crt_fixture;
+
+/// A word's size, the step `snapshot` reads regions by.
+const WORD: u32 = 4;
+#[path = "typed_lifecycle/snapshot.rs"]
+mod snapshot;
+
+#[path = "typed_forms/chunks.rs"]
+mod chunks;
+#[path = "typed_ai/locks.rs"]
+mod locks;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::cell_refs::CELL_REFS;
 use engine_typed::crt::CRT;
 use engine_typed::forms::{
-    actor_base, actor_base_data, ai_form, animation, attributes, conditions, debug_string, object,
-    package, package_data, package_flags, package_list, package_place, package_record,
-    package_save, package_target, queued_maps, schedule, std_exceptions, tesform, word_vector,
-    FORMS,
+    actor_base, actor_base_data, actorvalue, ai_form, animation, attributes, caravan, conditions,
+    container_item_extra, debug_string, decal_data, globals, load_screen, media, object, package,
+    package_data, package_flags, package_list, package_place, package_record, package_save,
+    package_target, queued_maps, schedule, std_exceptions, tesform, word_vector, FORMS,
 };
 use engine_typed::pathing::PATHING;
 use rtti_records::Rtti;
@@ -46,6 +59,18 @@ const NATIVES_BY_ADDRESS: &[u32] = &[
     0x0047_0470,
     0x0048_6b80,
     0x0048_6c80,
+];
+
+/// The lock-free family's helpers this file's typed code reaches with `typed_call!`; their own
+/// differential tests are in `typed_lockfree.rs`.
+const LOCKFREE_HELPERS: &[u32] = &[
+    0x0044_ccd0,
+    0x0044_cd00,
+    0x0044_d580,
+    0x0044_d600,
+    0x0044_d670,
+    0x0044_e010,
+    0x0044_e360,
 ];
 
 /// The stand-in slots: `VT_FN + slot`, each answering the word at `SLOT_ANSWERS + slot`.
@@ -74,6 +99,8 @@ const CHUNK_FLOAT_AT: u32 = 0x0300_3030;
 /// The test vtable's RTTI records (a class that finds nothing).
 const RECORDS: u32 = 0x0300_4000;
 const TYPE_TES_FORM: u32 = 0x0118_3028;
+const TYPE_TEXTURE_SWAP: u32 = 0x0118_31c4;
+const TYPE_BIPED_MODEL: u32 = 0x0118_3978;
 const TYPE_BASE_FORM_COMPONENT: u32 = 0x0118_3040;
 const TYPE_TES_OBJECT_REFR: u32 = 0x0118_41cc;
 const TYPE_TES_ACTOR_BASE_DATA: u32 = 0x0118_6cb4;
@@ -96,9 +123,9 @@ const COMPONENT_TYPES: [u32; 8] = [
     0x0118_6c74,
     0x0118_68d4,
 ];
-const SLOTS: [u32; 22] = [
-    0, 8, 0x10, 0x28, 0x2c, 0x48, 0x4c, 0x60, 0x64, 0x68, 0xc8, 0xdc, 0xf0, 0xf8, 0xfc, 0x100,
-    0x108, 0x130, 0x134, 0x1a4, 0x1cc, 0x244,
+const SLOTS: [u32; 25] = [
+    0, 8, 0x10, 0x14, 0x28, 0x2c, 0x48, 0x4c, 0x60, 0x64, 0x68, 0xc8, 0xdc, 0xf0, 0xf8, 0xfc,
+    0x100, 0x108, 0x128, 0x130, 0x134, 0x1a4, 0x1cc, 0x1f8, 0x244,
 ];
 
 // The unit's globals.
@@ -123,7 +150,6 @@ const OPERATOR_DELETE: u32 = 0x0040_1030;
 const BUFFER_REALLOC: u32 = 0x0042_f5d0;
 const MAP_LOOKUP: u32 = 0x0085_3130;
 const LOAD_BUFFER_READ: u32 = 0x0086_4980;
-const SAVE_LOAD_LOAD_DATA: u32 = 0x0085_79e0;
 const FORM_NAME_KEY: u32 = 0x0047_4cb0;
 const LIST_POP_NODE: u32 = 0x0063_f7b0;
 const LIST_REMOVE_ITEM: u32 = 0x0090_5330;
@@ -131,7 +157,7 @@ const LIST_APPEND: u32 = 0x0090_5820;
 const LIST_PUSH_FRONT: u32 = 0x005a_e3d0;
 
 // Callees answered by a word.
-const FILE_ADD_FORM: u32 = 0x0047_2fe0;
+const FILE_WRITE: u32 = 0x0047_3110;
 const COMPONENTS_COMPARE: u32 = 0x0047_c670;
 const STRING_COMPARE: u32 = 0x0040_4dc0;
 const FILE_GET_INDEX_FILE: u32 = 0x0047_1a10;
@@ -161,7 +187,6 @@ const IN_PLACE: &[u32] = &[
     0x0046_4df0, // the file's master list
     0x0047_3c70, // the end of the file's chain
     0x0047_3250, // the file's compile index
-    0x0040_1660, // the file's chunk size
     0x0040_1680, // the file's big-endian byte
     0x0048_2f20, // the data handler's flag byte
     0x0040_1280, // the form's name
@@ -188,52 +213,40 @@ const FILE_SWAPPED_AT: u32 = 0x299;
 /// A save buffer's save kind (+0x17) and the data handler's flag byte (+0x620).
 const SAVE_KIND_AT: u32 = 0x17;
 const HANDLER_NO_IDS: u32 = 0x620;
+const HANDLER_NEXT_ID: u32 = 0x208;
 
 /// Every callee answered by a word of its own.
-const ANSWERED: [u32; 94] = [
+const ANSWERED: [u32; 68] = [
     0x0047_0470, // the source file list's destructor
     0x0046_ffb0, // and its wrapper
     0x0048_6b80, // the form array's remove
     0x0047_0140, // its add
-    0x0047_01d0, // its constructor
-    0x0086_3db0, // its clear
-    0x0048_6ab0, // the editor id map's
     0x0043_8af0, // a map's clear
     0x0040_5430, // a map's remove
     0x0084_4700, // a map's set
-    0x0046_96f0, // the data handler's id removal
-    0x0085_6c70, // TESSaveLoadGame's change removal
-    0x0085_a410, // and its form removal
+    0x0085_5220, // remove a change by form ID
     0x0084_a7c0, // BGSSaveLoadGame's change removal
     0x0084_a690, // its add-change
     0x0084_a780, // and that one's sibling
     0x0047_2e60, // TESFile::StartForm
-    FILE_ADD_FORM,
-    0x0047_3090, // the file's call after a deleted form's start
-    0x0047_c070, // its fill
-    0x0047_c560, // its visit of slot 0
-    0x0047_c5b0, // and of slot 1
-    0x0047_c600, // its copy
-    COMPONENTS_COMPARE,
-    0x0048_ce80, // type 0x39's clear
-    0x005b_5e40, // the log
-    0x0085_79b0, // SaveGameDataOLD
-    0x0085_7a10, // SaveNumericID
-    0x0085_7aa0, // LoadNumericID
-    0x0086_5e50, // the save buffer's write
+    FILE_WRITE,
+    0x0047_36c0,
+    0x0047_c070,        // its fill
+    COMPONENTS_COMPARE, // what the fill's component answers to `CompareComponent`
+    0x0040_37f0,        // type 0x39's clear's text setter
+    0x005b_5e40,        // the log
+    0x0057_4900,        // whether LoadNumericID resolves the ids it reads
+    0x0086_5e50,        // the save buffer's write
     STRING_COMPARE,
-    0x0047_2f60, // TESFile::LoadForm
     FILE_GET_INDEX_FILE,
-    0x0046_9800, // its next id
-    0x0043_b2b0, // the warning count
+    0x0084_aad0, // whether the changes map holds the id
     0x00b4_6360, // deflateInit_
     0x00b4_7370, // deflateEnd
     0x004f_15a0, // a component byte's setter
-    0x0048_e960, // the value's setter
     0x0046_5110, // CreateFormOfType
     0x0040_37d0, // a string local's destructor
     0x0040_6f60, // sprintf
-    0x0048_6a60, // the map base's destruction
+    0x00aa_10f0, // the map base's bucket free
     0x0048_6c80, // the string map base's
     0x0048_6dc0, // the char key map base's
     0x0048_6d60, // NiTMap's
@@ -242,33 +255,22 @@ const ANSWERED: [u32; 94] = [
     0x0041_aeb0, // the actor base data's callee
     0x0041_af50, // the actor base data's callee
     0x0041_21b0, // the actor base data's callee
-    0x0046_23f0, // the actor base data's callee
-    0x0048_1680, // the actor base data's callee
-    0x0086_2110, // the actor base data's callee
     0x0042_16d0, // the leveled creature's test (the cell references' `0056afc0`'s)
-    0x0048_8350, // the actor base data's callee
     0x0088_4f80, // the actor base data's callee
     0x0042_1750, // the leveled creature's set (the cell references' `0056b020`'s)
-    0x0057_5690, // the actor base data's callee
     0x0041_0220, // the script extra's lookup (the cell references' `InitScript`'s)
     0x0040_4eb0, // the memory context's entry and exit (`InitScript`'s)
     0x0040_4ee0,
     0x0041_9ed0, // the script's set, its event list made and set (`InitScript`'s)
     0x005a_bf60,
     0x0041_9f80,
-    0x004b_f220, // the actor base data's callee
-    0x004d_1440, // the actor base data's callee
-    0x004d_1610, // the actor base data's callee
-    0x004d_1960, // the actor base data's callee
     0x006e_b820, // the actor base data's callee
     0x006e_bd10, // the actor base data's callee
     0x0087_f9f0, // the actor base data's callee
     0x0084_a6d0, // the actor base data's callee
     0x0084_a620, // the save/load game's change test
     0x0084_a740, // and its form-changed test
-    0x0048_73d0, // GetFormHealth
-    0x0047_ea30, // the actor base data's buffer save
-    0x0047_ea70, // and load
+    0x0048_72e0, // the health component
     0x0048_e040, // the spell list's buffer save
     0x0048_e140, // and load
     0x0048_d8f0, // the spell list's save size
@@ -278,13 +280,11 @@ const ANSWERED: [u32; 94] = [
     0x0048_9100, // the full name's setter
     0x0096_bbc0, // the iterator's walk
     0x00ec_782f, // the vector constructor iterator
-    0x0047_a1a0, // the destructor iterator's elements: a message icon's,
+    0x0047_a220,
     0x0040_2c40, // an icon's
-    0x0048_a490, // and a texture swap model's
-    0x0048_8f50, // TESModelRDT's base constructor
+    0x0040_37b0, // TESModel's path constructor
     0x0048_04d0, // TESBipedModelForm::InitializeDataComponent
     0x0048_0570, // and ClearDataComponent
-    0x0051_b950, // TESModelRDT's destructor
 ];
 
 fn ret(eax: u32) -> Ret {
@@ -302,8 +302,34 @@ fn answer_at(addr: u32) -> u32 {
     ANSWERS + 4 * index as u32
 }
 
-fn answer<const A: u32>(e: &mut Engine, _: &[u32]) -> Ret {
-    ret(e.mem.u32(answer_at(A)))
+fn register_answer(e: &mut Engine, address: u32) {
+    let source = answer_at(address);
+    e.register_double(address, move |e, _| ret(e.mem.u32(source)));
+}
+
+/// The component the collection's fill (`0047c070`) puts in slot 0 and its vtable's stand-ins:
+/// `InitializeDataComponent`, `ClearDataComponent` and `CopyComponent` answer 0,
+/// `CompareComponent` the word set for [`COMPONENTS_COMPARE`].
+const FILL_COMPONENT: u32 = 0x0300_5000;
+const FILL_COMPONENT_VTABLE: u32 = 0x0300_5010;
+const FILL_COMPONENT_SLOTS: u32 = 0x00ff_5000;
+
+/// The collection's fill: the one component in slot 0 (the walks over the collection are native,
+/// so they reach it through its vtable), answering the fill's word.
+fn fill_with_component(e: &mut Engine) {
+    let slots: Vec<u32> = (0..4).map(|i| FILL_COMPONENT_SLOTS + 0x10 * i).collect();
+    for (i, slot) in slots.iter().enumerate() {
+        e.mem.set_u32(FILL_COMPONENT_VTABLE + 4 * i as u32, *slot);
+        e.register(*slot, |_, _| ret(0));
+    }
+    e.register(slots[3], |e, _| {
+        ret(e.mem.u32(answer_at(COMPONENTS_COMPARE)))
+    });
+    e.mem.set_u32(FILL_COMPONENT, FILL_COMPONENT_VTABLE);
+    e.register(0x0047_c070, |e, a| {
+        e.mem.set_u32(a[0], FILL_COMPONENT);
+        ret(e.mem.u32(answer_at(0x0047_c070)))
+    });
 }
 
 fn set_answer(e: &mut Engine, addr: u32, value: u32) {
@@ -341,16 +367,22 @@ fn pop_node(e: &mut Engine, node: u32) {
     }
 }
 
-macro_rules! answered {
-    ($e:expr, $($addr:expr),* $(,)?) => {
-        $( $e.register($addr, answer::<{ $addr }>); )*
-    };
-}
-
 /// The world every case starts from.
 fn world(e: &mut Engine) {
+    e.register(0x0057_4900, |_, _| ret(0));
+    const WARNINGS: u32 = 0x0120_2d6c;
+    e.map(WARNINGS, 4);
+    locks::install(e);
+    const SEEK_MODE: u32 = 0x010a_2480;
+    const SEEK_END: u32 = 0x010a_2488;
+    e.map(SEEK_MODE, 12);
+    e.mem.set_u32(SEEK_END, 2);
+    e.register(VT_FN + 0x14, slot_answer::<0x14>);
+    e.register(VT_FN + 0x128, slot_answer::<0x128>);
+    e.register(VT_FN + 0x1f8, slot_answer::<0x1f8>);
     for page in [
         0x011c_5000,
+        0x011c_4000,
         0x011c_3000,
         0x011d_d000,
         0x011d_e000,
@@ -410,56 +442,43 @@ fn world(e: &mut Engine) {
         e.mem.set_u32(SEAMS_SEEN + 4, a[0]);
         None
     });
-    answered!(
-        e,
+    for address in [
         0x0047_0470,
         0x0046_ffb0,
         0x0048_6b80,
         0x0047_0140,
-        0x0047_01d0,
-        0x0086_3db0,
-        0x0048_6ab0,
         0x0043_8af0,
         0x0040_5430,
         0x0084_4700,
-        0x0046_96f0,
-        0x0085_6c70,
-        0x0085_a410,
+        0x0085_5220,
         0x0084_a7c0,
         0x0084_a690,
         0x0084_a780,
         0x0047_2e60,
-        0x0047_2fe0,
-        0x0047_3090,
-        0x0047_c070,
-        0x0047_c560,
-        0x0047_c5b0,
-        0x0047_c600,
-        0x0047_c670,
-        0x0048_ce80,
+        0x0047_3110,
+        0x0047_36c0,
+        0x0040_37f0,
         0x005b_5e40,
-        0x0085_79b0,
-        0x0085_7a10,
-        0x0085_7aa0,
+        0x0057_4900,
         0x0086_5e50,
         0x0040_4dc0,
-        0x0047_2f60,
         0x0047_1a10,
-        0x0046_9800,
-        0x0043_b2b0,
+        0x0084_aad0,
         0x00b4_6360,
         0x00b4_7370,
         0x004f_15a0,
-        0x0048_e960,
         0x0046_5110,
         0x0040_37d0,
         0x0040_6f60,
-        0x0048_6a60,
+        0x00aa_10f0,
         0x0048_6c80,
         0x0048_6dc0,
         0x0048_6d60,
         0x0048_6ca0,
-    );
+    ] {
+        register_answer(e, address);
+    }
+    fill_with_component(e);
     e.register(ALLOCATE, |e, a| {
         if e.mem.u32(NEW_FAILS) != 0 {
             ret(0)
@@ -522,11 +541,6 @@ fn world(e: &mut Engine) {
         e.mem.set_u32(a[1], word);
         ret(0)
     });
-    e.register(SAVE_LOAD_LOAD_DATA, |e, a| {
-        let word = e.mem.u32(READ_WORD);
-        e.mem.set_u32(a[1], word);
-        ret(0)
-    });
     e.register(FORM_NAME_KEY, |e, a| ret(e.mem.u32(a[0] + 0x30)));
     e.register(LIST_POP_NODE, |e, a| {
         pop_node(e, a[0]);
@@ -578,6 +592,8 @@ fn world(e: &mut Engine) {
 
 /// Every type the code casts from or to.
 const CAST_TYPES: &[u32] = &[
+    TYPE_TEXTURE_SWAP,
+    TYPE_BIPED_MODEL,
     TYPE_TES_FORM,
     TYPE_BASE_FORM_COMPONENT,
     TYPE_TES_OBJECT_REFR,
@@ -759,7 +775,11 @@ fn form(e: &mut Engine, kind: u32, flags: u32, id: u32) -> u32 {
 /// A file `TESFile::GetMaster` accepts (`master`: bit 0 of its flags) or not, with no next file, an
 /// empty master list, compile index 0 and no chunk.
 fn file(e: &mut Engine, master: bool) -> u32 {
+    const STREAM: u32 = 0x10;
     let f = e.mem.alloc(0x410);
+    let stream = e.mem.alloc(4);
+    e.mem.set_u32(stream, VTABLE);
+    e.mem.set_u32(f + STREAM, stream);
     e.mem.set_u32(f + FILE_FLAGS, 0x40 | u32::from(master));
     f
 }
@@ -797,6 +817,16 @@ fn form_list(e: &mut Engine, count: u32, holds: Option<(u32, u32)>) -> u32 {
 
 /// The registries, the save games and the data handler, each there or not, the form listed in the
 /// array when `listed` (2: there and listed, 1: there, 0: no array).
+fn save_load_buffer(e: &mut Engine, first: u32) {
+    const BUFFER: u32 = 0x14;
+    const SAVE_BYTES: u32 = 0x100;
+    let save = e.mem.alloc(0x20);
+    let bytes = e.mem.alloc(SAVE_BYTES);
+    e.mem.set_u32(bytes, first);
+    e.mem.set_u32(save + BUFFER, bytes);
+    e.mem.set_u32(SAVE_LOAD_GAME, save);
+}
+
 fn registries(e: &mut Engine, map: bool, listed: u32, handler: bool, save_games: bool, form: u32) {
     if map {
         let m = self::form(e, 0x7f, 0, 0);
@@ -820,8 +850,7 @@ fn registries(e: &mut Engine, map: bool, listed: u32, handler: bool, save_games:
         e.mem.set_u32(DATA_HANDLER, h);
     }
     if save_games {
-        let s = e.mem.alloc(0x20);
-        e.mem.set_u32(SAVE_LOAD_GAME, s);
+        save_load_buffer(e, 0);
         let b = e.mem.alloc(0x20);
         e.mem.set_u32(BGS_SAVE_LOAD_GAME, b);
     }
@@ -856,7 +885,14 @@ fn forms_cases(d: Diff) -> Diff {
     d.family(&FORMS)
         .family(&leaf::LEAVES)
         .family(&CRT)
-        .goes_by_address(&[0x0085_3130, 0x0084_4700])
+        .goes_by_address(&[
+            0x0085_3130,
+            0x0084_4700,
+            0x0040_5430,
+            0x0040_2c40,
+            0x007d_9ec0,
+            0x005f_d3b0,
+        ])
         .ignore_calls(IN_PLACE)
 }
 
@@ -903,6 +939,7 @@ const TEMPORARY: &[u32] = &[0, 0x4000];
 #[test]
 fn handler_loading_file() {
     Diff::new(entry!(0x0048_35e0, tesform::handler_loading_file(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -931,7 +968,10 @@ fn scalar_deleting_destructor() {
         0x0048_3600,
         tesform::scalar_deleting_destructor(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .forms()
+    .goes_by_address(&[0x0084_a7c0])
+    .goes_by_address(&[0x0040_77c0])
     .inputs(&[
         Input::Of(&[0, 1, 3]),
         Input::Of(TEMPORARY),
@@ -950,7 +990,10 @@ fn scalar_deleting_destructor() {
 #[test]
 fn destructor() {
     Diff::new(entry!(0x0048_3630, tesform::destructor(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
+        .goes_by_address(&[0x0084_a7c0])
+        .goes_by_address(&[0x0040_77c0])
         .inputs(&[Input::Of(TEMPORARY), Input::Of(&[1, 2]), Input::Flag])
         .setup(|e, case| vec![dying_form(e, case.word(0), case.word(1), case.word(2) != 0)])
         .goes_by_address(NATIVES_BY_ADDRESS)
@@ -966,12 +1009,14 @@ const VISIT_TYPES: &[u32] = &[
 #[test]
 fn each_component_slot_0() {
     Diff::new(entry!(0x0048_3720, tesform::each_component_slot_0(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(VISIT_TYPES)])
         .setup(|e, case| {
             world(e);
             vec![form(e, case.word(0), 0, 0x10)]
         })
+        .goes_by_address(&[0x0040_37f0])
         .run()
         .assert_same();
 }
@@ -979,6 +1024,7 @@ fn each_component_slot_0() {
 #[test]
 fn each_component_slot_1() {
     Diff::new(entry!(0x0048_3870, tesform::each_component_slot_1(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(VISIT_TYPES)])
         .setup(|e, case| {
@@ -992,6 +1038,7 @@ fn each_component_slot_1() {
 #[test]
 fn form_by_id() {
     Diff::new(entry!(0x0048_39c0, tesform::form_by_id(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Flag, Input::Flag, Input::Of(&[0, 0x14, 0xff00_0001])])
         .setup(|e, case| {
@@ -1011,6 +1058,7 @@ fn form_by_id() {
 #[test]
 fn create_registries() {
     Diff::new(entry!(0x0048_3a50, tesform::create_registries()))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Flag, Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, case| {
@@ -1023,6 +1071,7 @@ fn create_registries() {
             e.mem.set_u32(NEW_FAILS, case.word(3));
             vec![]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -1030,15 +1079,27 @@ fn create_registries() {
 #[test]
 fn destroy_registries() {
     Diff::new(entry!(0x0048_3b80, tesform::destroy_registries()))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, case| {
             world(e);
-            for (i, global) in [FORM_MAP, EDITOR_ID_MAP, FORM_LIST].into_iter().enumerate() {
+            for (i, global) in [FORM_MAP, EDITOR_ID_MAP].into_iter().enumerate() {
                 if case.word(i) != 0 {
                     let object = form(e, 0x7f, 0, i as u32);
                     e.mem.set_u32(global, object);
                 }
+            }
+            // The form list, an array that `00863db0` releases: two entries at its base (+4), its
+            // size (+0xc) and capacity (+0x10).
+            if case.word(2) != 0 {
+                let list = form(e, 0x7f, 0, 2);
+                let entries = e.mem.alloc(8);
+                e.mem.set_u32(entries, 0x0101_0001);
+                e.mem.set_u32(entries + 4, 0x0101_0002);
+                e.mem.set_u32(list + 4, entries);
+                e.mem.set_u32(list + 0x10, 2);
+                e.mem.set_u32(FORM_LIST, list);
             }
             vec![]
         })
@@ -1052,6 +1113,7 @@ fn remove_from_data_structures() {
         0x0048_3c70,
         tesform::remove_from_data_structures(u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .forms()
     .inputs(&[
         Input::Of(TEMPORARY),
@@ -1080,11 +1142,12 @@ fn remove_from_data_structures() {
 #[test]
 fn save() {
     Diff::new(entry!(0x0048_3d20, tesform::save(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(TEMPORARY), Input::Of(&[0, 1, 0x100])])
         .setup(|e, case| {
             world(e);
-            set_answer(e, FILE_ADD_FORM, case.word(1));
+            set_answer(e, FILE_WRITE, case.word(1));
             let f = form(e, 0x20, case.word(0), 0x14);
             vec![f, file(e, true)]
         })
@@ -1095,6 +1158,7 @@ fn save() {
 #[test]
 fn write_to_file() {
     Diff::new(entry!(0x0048_3fc0, tesform::write_to_file(u32, u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Of(&[0, 0x4000, 0x20, 0x4020]),
@@ -1116,6 +1180,7 @@ const RANKED_TYPES: &[u32] = &[0, 1, 0x29, 0x67, 0x6c, 0x73, 0x74];
 #[test]
 fn type_ranks_before() {
     Diff::new(entry!(0x0048_4020, tesform::type_ranks_before(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(RANKED_TYPES), Input::Of(RANKED_TYPES)])
         .setup(|e, case| {
@@ -1132,6 +1197,7 @@ fn type_ranks_before() {
 fn goes_before_group() {
     // 100: no record; 101: a record that is not a group; else the group type.
     Diff::new(entry!(0x0048_4150, tesform::goes_before_group(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Of(&[100, 101, 0, 1, 2, 3, 4, 5, 6, 7, 8]),
@@ -1164,7 +1230,10 @@ fn goes_before_group() {
 #[test]
 fn set_temporary() {
     Diff::new(entry!(0x0048_4490, tesform::set_temporary(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
+        .goes_by_address(&[0x0084_a7c0])
+        .goes_by_address(&[0x0040_77c0])
         .inputs(&[Input::Flag, Input::Of(TEMPORARY), Input::Of(&[0, 2])])
         .setup(|e, case| {
             world(e);
@@ -1190,6 +1259,7 @@ fn flag_setter_cases(d: Diff) -> Diff {
 #[test]
 fn set_flag_1() {
     Diff::new(entry!(0x0048_44f0, tesform::set_flag_1(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1198,6 +1268,7 @@ fn set_flag_1() {
 #[test]
 fn set_delete() {
     Diff::new(entry!(0x0048_4530, tesform::set_delete(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .inputs(&[Input::Of(&[0, 1, 0x80, 0x100]), Input::Of(FLAGS)])
         .run()
@@ -1207,6 +1278,7 @@ fn set_delete() {
 #[test]
 fn set_empty() {
     Diff::new(entry!(0x0048_4580, tesform::set_empty(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Flag, Input::Of(FLAGS)])
         .setup(|e, case| {
@@ -1220,6 +1292,7 @@ fn set_empty() {
 #[test]
 fn set_flag_2000() {
     Diff::new(entry!(0x0048_4610, tesform::set_flag_2000(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1228,6 +1301,7 @@ fn set_flag_2000() {
 #[test]
 fn set_flag_800000() {
     Diff::new(entry!(0x0048_4650, tesform::set_flag_800000(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1236,6 +1310,7 @@ fn set_flag_800000() {
 #[test]
 fn set_destructible() {
     Diff::new(entry!(0x0048_46a0, tesform::set_destructible(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1244,6 +1319,7 @@ fn set_destructible() {
 #[test]
 fn set_flag_4000000() {
     Diff::new(entry!(0x0048_46e0, tesform::set_flag_4000000(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1251,10 +1327,11 @@ fn set_flag_4000000() {
 
 #[test]
 fn set_listed_flag() {
-    Diff::new(entry!(0x0048_4730, tesform::set_listed_flag(u32, bool)))
+    Diff::new(entry!(0x0048_4730, tesform::set_listed_flag(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
-            Input::Flag,
+            Input::Of(&[0, 1, 2, 0xff]),
             Input::Of(&[0, 2, 0x4000, 0x4002]),
             Input::Of(&[0, 1, 2]),
         ])
@@ -1272,6 +1349,7 @@ fn set_listed_flag() {
 #[test]
 fn set_flag_400() {
     Diff::new(entry!(0x0048_4860, tesform::set_flag_400(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1280,6 +1358,7 @@ fn set_flag_400() {
 #[test]
 fn set_flag_40() {
     Diff::new(entry!(0x0048_48b0, tesform::set_flag_40(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1288,6 +1367,7 @@ fn set_flag_40() {
 #[test]
 fn set_flag_10000() {
     Diff::new(entry!(0x0048_4900, tesform::set_flag_10000(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1296,6 +1376,7 @@ fn set_flag_10000() {
 #[test]
 fn set_flag_20000() {
     Diff::new(entry!(0x0048_4950, tesform::set_flag_20000(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1304,6 +1385,7 @@ fn set_flag_20000() {
 #[test]
 fn set_flag_100000() {
     Diff::new(entry!(0x0048_4990, tesform::set_flag_100000(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1312,6 +1394,7 @@ fn set_flag_100000() {
 #[test]
 fn set_flag_200() {
     Diff::new(entry!(0x0048_49d0, tesform::set_flag_200(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1320,6 +1403,7 @@ fn set_flag_200() {
 #[test]
 fn set_flag_40_again() {
     Diff::new(entry!(0x0048_4a10, tesform::set_flag_40_again(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1328,6 +1412,7 @@ fn set_flag_40_again() {
 #[test]
 fn set_fire_off() {
     Diff::new(entry!(0x0048_4a70, tesform::set_fire_off(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1336,6 +1421,7 @@ fn set_fire_off() {
 #[test]
 fn set_flag_8() {
     Diff::new(entry!(0x0048_4ab0, tesform::set_flag_8(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1344,6 +1430,7 @@ fn set_flag_8() {
 #[test]
 fn set_disabled() {
     Diff::new(entry!(0x0048_4af0, tesform::set_disabled(u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .flag_setter()
         .run()
         .assert_same();
@@ -1355,6 +1442,7 @@ const IDS: &[u32] = &[0, 1, 0x7ff, 0x800, 0x0100_0001, 0xffff_ffff];
 #[test]
 fn id_in_low_range() {
     Diff::new(entry!(0x0048_4b40, tesform::id_in_low_range(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(IDS)])
         .setup(|e, case| {
@@ -1378,6 +1466,7 @@ fn change_call_cases(d: Diff) -> Diff {
 #[test]
 fn add_change() {
     Diff::new(entry!(0x0048_4b60, tesform::add_change(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .change_call()
         .run()
         .assert_same();
@@ -1386,6 +1475,7 @@ fn add_change() {
 #[test]
 fn force_change() {
     Diff::new(entry!(0x0048_4b90, tesform::force_change(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .change_call()
         .run()
         .assert_same();
@@ -1394,7 +1484,9 @@ fn force_change() {
 #[test]
 fn change_sibling() {
     Diff::new(entry!(0x0048_4bc0, tesform::change_sibling(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .change_call()
+        .goes_by_address(&[0x0084_a780])
         .run()
         .assert_same();
 }
@@ -1402,6 +1494,7 @@ fn change_sibling() {
 #[test]
 fn flags_save_size() {
     Diff::new(entry!(0x0048_4bf0, tesform::flags_save_size(u32, u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 0xffff_ffff])])
         .setup(|e, case| {
@@ -1415,6 +1508,7 @@ fn flags_save_size() {
 #[test]
 fn save_flags() {
     Diff::new(entry!(0x0048_4c20, tesform::save_flags(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .change_call()
         .run()
         .assert_same();
@@ -1423,6 +1517,7 @@ fn save_flags() {
 #[test]
 fn load_game() {
     Diff::new(entry!(0x0048_4c50, tesform::load_game(u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Of(&[0, 1, 3]),
@@ -1447,15 +1542,18 @@ fn load_game() {
         .assert_same();
 }
 
-/// A forwarder's cases: two words, with the save game there.
+/// A forwarder's cases: a two-word buffer and byte count, with the save game there.
 fn forwarder_cases(d: Diff) -> Diff {
     d.forms()
-        .inputs(&[Input::Of(WORDS), Input::Of(&[0, 4, 0xffff_ffff])])
+        .inputs(&[Input::Of(WORDS), Input::Of(&[0, 3, 4, 7, 8, u32::MAX])])
         .setup(|e, case| {
             world(e);
             let f = form(e, 0x20, 0, 0x14);
             registries(e, false, 0, false, true, f);
-            vec![f, case.word(0), case.word(1)]
+            let buffer = e.mem.alloc(8);
+            e.mem.set_u32(buffer, case.word(0));
+            e.mem.set_u32(buffer + 4, !case.word(0));
+            vec![f, buffer, case.word(1)]
         })
 }
 
@@ -1465,7 +1563,18 @@ fn save_game_data_old() {
         0x0048_4ce0,
         tesform::save_game_data_old(u32, u32, u32)
     ))
-    .forwarder()
+    .goes_by_address(LOCKFREE_HELPERS)
+    .forms()
+    .inputs(&[Input::Of(WORDS), Input::Of(&[0, 1, 3, 4, 8])])
+    .setup(|e, case| {
+        world(e);
+        let f = form(e, 0x20, 0, 0x14);
+        registries(e, false, 0, false, true, f);
+        let buffer = e.mem.alloc(8);
+        e.mem.set_u32(buffer, case.word(0));
+        e.mem.set_u32(buffer + 4, !case.word(0));
+        vec![f, buffer, case.word(1)]
+    })
     .run()
     .assert_same();
 }
@@ -1477,13 +1586,17 @@ fn load_game_data_old() {
         0x0048_4d00,
         tesform::load_game_data_old(u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .forms()
-    .inputs(&[Input::Of(&[0, 4, 0xffff_ffff])])
+    .inputs(&[Input::Of(&[0, 4, u32::MAX])])
+    .expect_stops(|case| case.word(0) == u32::MAX)
     .setup(|e, case| {
         world(e);
         let f = form(e, 0x20, 0, 0x14);
         registries(e, false, 0, false, true, f);
-        e.mem.set_u32(READ_WORD, 0x1357_9bdf);
+        let save = e.mem.u32(SAVE_LOAD_GAME);
+        const BUFFER: u32 = 0x14;
+        e.mem.set_u32(e.mem.u32(save + BUFFER), 0x1357_9bdf);
         let buffer = e.mem.alloc(8);
         vec![f, buffer, case.word(0)]
     })
@@ -1494,15 +1607,32 @@ fn load_game_data_old() {
 #[test]
 fn save_numeric_id() {
     Diff::new(entry!(0x0048_4d20, tesform::save_numeric_id(u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forwarder()
+        .expect_stops(|case| case.word(1) == u32::MAX)
         .run()
         .assert_same();
 }
 
 #[test]
 fn load_numeric_id() {
+    // The reader copies from the save buffer into the destination: give it real ones.
     Diff::new(entry!(0x0048_4d40, tesform::load_numeric_id(u32, u32, u32)))
-        .forwarder()
+        .goes_by_address(LOCKFREE_HELPERS)
+        .forms()
+        .inputs(&[Input::Of(&[0, 4, 8])])
+        .setup(|e, case| {
+            world(e);
+            let f = form(e, 0x20, 0, 0x14);
+            registries(e, false, 0, false, true, f);
+            let save = e.mem.u32(SAVE_LOAD_GAME);
+            const BUFFER: u32 = 0x14;
+            let bytes = e.mem.u32(save + BUFFER);
+            e.mem.set_u32(bytes, 0x1357_9bdf);
+            e.mem.set_u32(bytes + 4, 0x2468_ace0);
+            let destination = e.mem.alloc(8);
+            vec![f, destination, case.word(0)]
+        })
         .run()
         .assert_same();
 }
@@ -1510,7 +1640,9 @@ fn load_numeric_id() {
 #[test]
 fn write_flags() {
     Diff::new(entry!(0x0048_4d60, tesform::write_flags(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
+        .goes_by_address(&[0x0086_5e50])
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
             world(e);
@@ -1525,7 +1657,9 @@ fn write_flags() {
 #[test]
 fn read_flags() {
     Diff::new(entry!(0x0048_4da0, tesform::read_flags(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
+        .goes_by_address(&[0x0086_4980])
         .inputs(&[
             Input::Of(&[0, 1, 2]),
             Input::Flag,
@@ -1555,6 +1689,7 @@ fn read_flags() {
 #[test]
 fn has_low_id() {
     Diff::new(entry!(0x0048_4e40, tesform::has_low_id(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(IDS)])
         .setup(|e, case| {
@@ -1584,6 +1719,7 @@ fn form_with_files(e: &mut Engine, shape: u32) -> u32 {
 #[test]
 fn get_file() {
     Diff::new(entry!(0x0048_4e60, tesform::get_file(u32, i32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4]),
@@ -1599,6 +1735,7 @@ fn get_owner_master() {
     // No list shape with a node of no file before the list's end: the exe asks `GetMaster` of every
     // node's file, and of a null one it would read at 0x3e8.
     Diff::new(entry!(0x0048_4ee0, tesform::get_owner_master(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0, 1, 5])])
         .setup(|e, case| {
@@ -1621,7 +1758,10 @@ fn set_file() {
     // The file: 0 none; 1 a master; 2 another file; 3 a file the list holds; 4 a file whose
     // chain ends in a master.
     Diff::new(entry!(0x0048_4f50, tesform::set_file(u32, u32)))
+        .goes_by_address(&[LIST_APPEND])
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
+        .goes_by_address(&[0x0063_f7b0])
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case| {
             world(e);
@@ -1649,6 +1789,7 @@ fn set_file() {
             };
             vec![f, given]
         })
+        .goes_by_address(&[0x0090_5330])
         .run()
         .assert_same();
 }
@@ -1656,11 +1797,23 @@ fn set_file() {
 #[test]
 fn load_form() {
     Diff::new(entry!(0x0048_5110, tesform::load_form(u32, u32)))
+        .goes_by_address(&[LIST_APPEND])
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
+        .goes_by_address(&[0x0040_3550, 0x0040_77c0, 0x0052_24a0, 0x008d_8ac0])
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
             world(e);
-            vec![form(e, 0x20, 0, 1), case.word(0)]
+            const CURRENT_FORM: u32 = 0x240;
+            const FLAGS: u32 = CURRENT_FORM + 8;
+            const FORM_ID: u32 = CURRENT_FORM + 12;
+            const FORM_TYPE: u32 = 0x20;
+            let source = file(e, true);
+            let tag = e.mem.u32(FORM_ENUM_TABLE + 12 * FORM_TYPE + 8);
+            e.mem.set_u32(source + CURRENT_FORM, tag);
+            e.mem.set_u32(source + FLAGS, case.word(0));
+            e.mem.set_u32(source + FORM_ID, 0x0100_28ac);
+            vec![form(e, FORM_TYPE, 0, 1), source]
         })
         .run()
         .assert_same();
@@ -1669,6 +1822,7 @@ fn load_form() {
 #[test]
 fn copy() {
     Diff::new(entry!(0x0048_5130, tesform::copy(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0, 0x0101_1584])])
         .setup(|e, case| {
@@ -1684,6 +1838,7 @@ fn copy() {
 #[test]
 fn compare() {
     Diff::new(entry!(0x0048_5170, tesform::compare(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0, 0x0101_1584])])
         .setup(|e, case| {
@@ -1699,6 +1854,7 @@ fn compare() {
 #[test]
 fn copy_all_components() {
     Diff::new(entry!(0x0048_51b0, tesform::copy_all_components(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -1720,6 +1876,7 @@ fn compare_all_components() {
         0x0048_5270,
         tesform::compare_all_components(u32, u32) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .forms()
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 0x101])])
     .setup(|e, case| {
@@ -1739,6 +1896,7 @@ fn compare_all_components() {
 #[test]
 fn copy_from() {
     Diff::new(entry!(0x0048_5340, tesform::copy_from(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Flag,
@@ -1767,6 +1925,7 @@ fn differs_from() {
     // The keys: 0 neither has one; 1 both the same; 2 they differ; 3 only the other has one.
     // The flags: 0 the same; 1 apart only in 0x4000 and 0xb; 2 apart elsewhere.
     Diff::new(entry!(0x0048_53e0, tesform::differs_from(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Flag,
@@ -1835,6 +1994,7 @@ fn is_own_top_group() {
         0x0048_54e0,
         tesform::is_own_top_group(u32, u32, u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .forms()
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Of(&[0x20, 0x45])])
     .setup(|e, case| {
@@ -1850,6 +2010,7 @@ fn is_own_top_group() {
 #[test]
 fn fill_top_group() {
     Diff::new(entry!(0x0048_5530, tesform::fill_top_group(u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Flag, Input::Of(&[0, 1, 0x100])])
         .setup(|e, case| {
@@ -1873,6 +2034,7 @@ fn fill_top_group() {
 #[test]
 fn start_form() {
     Diff::new(entry!(0x0048_55a0, tesform::start_form(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Of(&[0, 0x4000, 0xffff_bfff]),
@@ -1889,6 +2051,7 @@ fn start_form() {
 #[test]
 fn close_form() {
     Diff::new(entry!(0x0048_5680, tesform::close_form(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(TEMPORARY), Input::Flag])
         .setup(|e, case| {
@@ -1920,6 +2083,7 @@ const COUNTS: &[u32] = &[0, 1, 3];
 #[test]
 fn add_chunk() {
     Diff::new(entry!(0x0048_56d0, tesform::add_chunk(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Flag])
         .setup(|e, case| {
@@ -1935,6 +2099,7 @@ fn add_chunk() {
 #[test]
 fn add_chunk_array() {
     Diff::new(entry!(0x0048_56f0, tesform::add_chunk_array(u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .chunk_writer(&[0, 1, 6, 0x100])
         .run()
         .assert_same();
@@ -1946,6 +2111,7 @@ fn add_chunk_array_words() {
         0x0048_5710,
         tesform::add_chunk_array_words(u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .chunk_writer(COUNTS)
     .run()
     .assert_same();
@@ -1957,6 +2123,7 @@ fn add_chunk_array_halves() {
         0x0048_5730,
         tesform::add_chunk_array_halves(u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .chunk_writer(COUNTS)
     .run()
     .assert_same();
@@ -1968,6 +2135,7 @@ fn add_chunk_array32() {
         0x0048_5750,
         tesform::add_chunk_array32(u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .chunk_writer(COUNTS)
     .run()
     .assert_same();
@@ -1979,6 +2147,7 @@ fn add_chunk_array16() {
         0x0048_5820,
         tesform::add_chunk_array16(u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .chunk_writer(COUNTS)
     .run()
     .assert_same();
@@ -1999,6 +2168,7 @@ fn value_chunk_cases(d: Diff) -> Diff {
 #[test]
 fn add_chunk_byte() {
     Diff::new(entry!(0x0048_58f0, tesform::add_chunk_byte(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .value_chunk()
         .run()
         .assert_same();
@@ -2007,6 +2177,7 @@ fn add_chunk_byte() {
 #[test]
 fn add_chunk_word() {
     Diff::new(entry!(0x0048_5910, tesform::add_chunk_word(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .value_chunk()
         .run()
         .assert_same();
@@ -2015,6 +2186,7 @@ fn add_chunk_word() {
 #[test]
 fn add_chunk_half() {
     Diff::new(entry!(0x0048_5950, tesform::add_chunk_half(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .value_chunk()
         .run()
         .assert_same();
@@ -2023,6 +2195,7 @@ fn add_chunk_half() {
 #[test]
 fn add_chunk_data() {
     Diff::new(entry!(0x0048_5990, tesform::add_chunk_data(u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Flag, Input::Of(&[0, 1, 6, 0xffff, 0x1_0000])])
         .setup(|e, case| {
@@ -2039,6 +2212,7 @@ fn add_chunk_data() {
 #[test]
 fn grow_chunk() {
     Diff::new(entry!(0x0048_5a70, tesform::grow_chunk(u32, u32, u16) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Flag,
@@ -2061,6 +2235,7 @@ fn grow_chunk() {
 #[test]
 fn free_form_buffer() {
     Diff::new(entry!(0x0048_5b30, tesform::free_form_buffer(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Flag])
         .setup(|e, case| {
@@ -2077,6 +2252,7 @@ fn free_form_buffer() {
 #[test]
 fn packed_id() {
     Diff::new(entry!(0x0048_5b60, tesform::packed_id(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         // Shapes with a file (the exe reads the first file's master list, at 0x3ec of a null one).
         .inputs(&[Input::Of(&[1, 2, 3]), Input::Flag])
@@ -2100,6 +2276,7 @@ fn packed_id() {
 #[test]
 fn low_id() {
     Diff::new(entry!(0x0048_5bc0, tesform::low_id(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(IDS)])
         .setup(|e, case| {
@@ -2113,6 +2290,7 @@ fn low_id() {
 #[test]
 fn same_low_id() {
     Diff::new(entry!(0x0048_5be0, tesform::same_low_id(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(IDS), Input::Of(&[1, 0x0200_0001, 0x800])])
         .setup(|e, case| {
@@ -2127,6 +2305,7 @@ fn same_low_id() {
 fn set_form_id() {
     // The new id: 0 the same as the old; 1 another; 2 none.
     Diff::new(entry!(0x0048_5c10, tesform::set_form_id(u32, u32, bool)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Of(&[0, 1, 2]),
@@ -2153,6 +2332,7 @@ fn set_form_id() {
 #[test]
 fn add_compile_index() {
     Diff::new(entry!(0x0048_5d50, tesform::add_compile_index(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Of(&[0x5, 0x0100_0abc, 0xff00_0001]),
@@ -2207,7 +2387,9 @@ fn construct() {
     // The table: 0 packed already; 1 fresh; 2 fresh with faults. The handler: 0 none; 1 its flag
     // set; 2 a low next id and no file; 3 a high next id and its loading file.
     Diff::new(entry!(0x0048_3370, tesform::construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
+        .goes_by_address(&[0x0043_b2b0, 0x0040_fbf0, 0x0084_aad0, 0x0040_fba0])
         .inputs(&[
             Input::Of(&[0, 1, 2]),
             Input::Of(&[0, 1, 2, 3]),
@@ -2226,9 +2408,8 @@ fn construct() {
                 registries(e, false, 0, true, false, f);
                 let h = e.mem.u32(DATA_HANDLER);
                 e.mem.set_u8(h + HANDLER_NO_IDS, u8::from(handler == 1));
-                set_answer(
-                    e,
-                    0x0046_9800,
+                e.mem.set_u32(
+                    h + HANDLER_NEXT_ID,
                     if handler == 2 { 0x10 } else { 0x0100_0abc },
                 );
                 if handler == 3 {
@@ -2240,6 +2421,7 @@ fn construct() {
             }
             vec![f]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -2248,6 +2430,7 @@ fn construct() {
 fn compress_save_buffer() {
     // The buffer: 0 none; 1 a header only; 2 already compressed; 3 a body to pack.
     Diff::new(entry!(0x0048_3d70, tesform::compress_save_buffer()))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Of(&[0, 1, 2, 3]),
@@ -2274,6 +2457,7 @@ fn compress_save_buffer() {
             e.mem.set_u32(DEFLATE_STATUS, case.word(3));
             vec![]
         })
+        .goes_by_address(&[0x00b4_7370])
         .run()
         .assert_same();
 }
@@ -2306,6 +2490,7 @@ fn components(e: &mut Engine, form: u32, mask: u32) {
 #[test]
 fn save_data() {
     Diff::new(entry!(0x0048_5e00, tesform::save_data(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Flag, Input::Of(&[0, 0xff])])
         .setup(|e, case| {
@@ -2323,6 +2508,7 @@ fn save_data() {
 #[test]
 fn save_data_chunk() {
     Diff::new(entry!(0x0048_5e20, tesform::save_data_chunk(u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Of(&[0, 3, 0x1_0000]),
@@ -2346,6 +2532,7 @@ fn save_data_chunk() {
 #[test]
 fn load_data() {
     Diff::new(entry!(0x0048_61f0, tesform::load_data(u32, u32, u32, u16)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Of(&[0, 4, 0x20]),
@@ -2381,6 +2568,7 @@ fn load_data() {
 #[test]
 fn smaller_half() {
     Diff::new(entry!(0x0048_65f0, tesform::smaller_half(u16, u16) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[
             Input::Of(&[0, 1, 0xffff, 0x1_0002]),
@@ -2397,6 +2585,7 @@ fn smaller_half() {
 #[test]
 fn components_data_size() {
     Diff::new(entry!(0x0048_6620, tesform::components_data_size(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0, 0xff, 0x40, 0x81, 0x3e])])
         .setup(|e, case| {
@@ -2412,8 +2601,10 @@ fn components_data_size() {
 #[test]
 fn copy_form() {
     Diff::new(entry!(0x0048_67a0, tesform::copy_form(u32, u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         // The name local's text after the copy: the string's (the double keeps the pointer) or none.
+        .goes_by_address(&[0x0040_37d0, 0x0040_c0e0])
         .inputs(&[Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, case| {
             world(e);
@@ -2438,6 +2629,7 @@ fn copy_form() {
 #[test]
 fn form_type_from_string() {
     Diff::new(entry!(0x0048_6890, tesform::form_type_from_string(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0x1234, 0x4d52_0005, 0x4d52_0078, 0x9999, 0])])
         .setup(|e, case| {
@@ -2453,6 +2645,7 @@ fn form_type_from_string() {
 #[test]
 fn detailed_string() {
     Diff::new(entry!(0x0048_68f0, tesform::detailed_string(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         // JohnnyGuitar NVSE's seam at the name's call: no handler (the exe's empty name), or one that
         // answers a name.
@@ -2483,12 +2676,14 @@ fn map_object_cases(d: Diff) -> Diff {
 #[test]
 fn form_map_construct() {
     Diff::new(entry!(0x0048_6930, tesform::form_map_construct(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0, 1, 0x2008d])])
         .setup(|e, case| {
             world(e);
             vec![e.mem.alloc(0x10), case.word(0)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -2499,7 +2694,9 @@ fn form_map_scalar_deleting_destructor() {
         0x0048_6960,
         tesform::form_map_scalar_deleting_destructor(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .map_object()
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -2507,12 +2704,14 @@ fn form_map_scalar_deleting_destructor() {
 #[test]
 fn map_base_construct() {
     Diff::new(entry!(0x0048_6990, tesform::map_base_construct(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0, 1, 0x2008d, 0x4000_0001])])
         .setup(|e, case| {
             world(e);
             vec![e.mem.alloc(0x10), case.word(0)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -2520,12 +2719,14 @@ fn map_base_construct() {
 #[test]
 fn form_map_destructor() {
     Diff::new(entry!(0x0048_6a00, tesform::form_map_destructor(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
             world(e);
             vec![form(e, 0x7f, 0, 0)]
         })
+        .goes_by_address(&[0x00aa_10f0])
         .run()
         .assert_same();
 }
@@ -2536,7 +2737,9 @@ fn map_base_scalar_deleting_destructor() {
         0x0048_6c00,
         tesform::map_base_scalar_deleting_destructor(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .map_object()
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -2547,6 +2750,7 @@ fn string_map_scalar_deleting_destructor() {
         0x0048_6c30,
         tesform::string_map_scalar_deleting_destructor(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .map_object()
     .goes_by_address(NATIVES_BY_ADDRESS)
     .run()
@@ -2556,6 +2760,7 @@ fn string_map_scalar_deleting_destructor() {
 #[test]
 fn string_map_destructor() {
     Diff::new(entry!(0x0048_6c60, tesform::string_map_destructor(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
@@ -2573,6 +2778,7 @@ fn char_key_map_base_scalar_deleting_destructor() {
         0x0048_6e50,
         tesform::char_key_map_base_scalar_deleting_destructor(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .map_object()
     .run()
     .assert_same();
@@ -2584,6 +2790,7 @@ fn char_key_map_scalar_deleting_destructor() {
         0x0048_6e80,
         tesform::char_key_map_scalar_deleting_destructor(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .map_object()
     .run()
     .assert_same();
@@ -2595,6 +2802,7 @@ fn string_template_map_scalar_deleting_destructor() {
         0x0048_6eb0,
         tesform::string_template_map_scalar_deleting_destructor(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .map_object()
     .run()
     .assert_same();
@@ -2637,7 +2845,8 @@ const ABD_IN_PLACE: &[u32] = &[
     0x0042_cde0, // the inventory changes' empty-list test
 ];
 /// The pages of the settings, the karma tables and the constants the component reads.
-const ACTOR_PAGES: [u32; 5] = [
+const ACTOR_PAGES: [u32; 6] = [
+    0x011c_9000,
     0x011c_4000,
     0x0118_6000,
     0x0101_7000,
@@ -2652,35 +2861,27 @@ fn actor_world(e: &mut Engine) {
     for page in ACTOR_PAGES {
         e.map(page, 0x1000);
     }
-    answered!(
-        e,
+    for address in [
         0x0041_8520,
         0x0041_aeb0,
         0x0041_af50,
         0x0041_21b0,
-        0x0046_23f0,
-        0x0048_1680,
-        0x0086_2110,
         0x0042_16d0,
-        0x0048_8350,
         0x0088_4f80,
         0x0042_1750,
-        0x0057_5690,
         0x0041_0220,
         0x0040_4eb0,
         0x0040_4ee0,
         0x0041_9ed0,
         0x005a_bf60,
         0x0041_9f80,
-        0x004b_f220,
-        0x004d_1440,
-        0x004d_1610,
-        0x004d_1960,
         0x006e_b820,
         0x006e_bd10,
         0x0087_f9f0,
         0x0084_a6d0,
-    );
+    ] {
+        register_answer(e, address);
+    }
     // `atexit` (the crt family's, which runs) answers 0: `__onexit` takes the function.
     crt_onexit(e);
     e.register(0x0040_eb10, |_, a| {
@@ -2700,39 +2901,6 @@ fn actor_world(e: &mut Engine) {
             node = e.mem.u32(node + 4);
         }
         ret(count)
-    });
-    e.register(0x0048_1610, |e, a| {
-        let entry = e.mem.alloc(8);
-        e.mem.set_u32(entry + 4, 0x77);
-        e.mem.set_u32(a[0] + 4, entry);
-        ret(a[0])
-    });
-    // The save/load game's byte doubles move its buffer position (+0x14) over the stream.
-    fn advance(e: &mut Engine, from: u32, n: u32, to_stream: bool) {
-        let save_load = e.mem.u32(SAVE_LOAD_GAME);
-        let at = e.mem.u32(save_load + SL_POSITION);
-        if to_stream {
-            copy_bytes(e, at, from, n);
-        } else {
-            copy_bytes(e, from, at, n);
-        }
-        e.mem.set_u32(save_load + SL_POSITION, at + n);
-    }
-    e.register(0x0085_79b0, |e, a| {
-        advance(e, a[1], a[2], true);
-        ret(0)
-    });
-    e.register(0x0085_7a10, |e, a| {
-        advance(e, a[1], a[2], true);
-        ret(0)
-    });
-    e.register(0x0085_79e0, |e, a| {
-        advance(e, a[1], a[2], false);
-        ret(0)
-    });
-    e.register(0x0085_7aa0, |e, a| {
-        advance(e, a[1], a[2], false);
-        ret(1)
     });
 }
 
@@ -2821,12 +2989,15 @@ fn actor_cases(d: Diff) -> Diff {
     d.forms()
         .family(&CELL_REFS)
         .ignore_calls(ABD_IN_PLACE)
+        .goes_by_address(&[0x008d_f040])
         .goes_by_address(&[
             0x0042_16d0,
             0x0042_1750,
             0x0041_0220,
             0x0041_8520,
             0x0041_21b0,
+            0x0087_f9f0,
+            0x0088_4f80,
         ])
 }
 
@@ -2888,6 +3059,7 @@ fn abd_setter_cases(d: Diff) -> Diff {
 #[test]
 fn abd_construct() {
     Diff::new(entry!(0x0047_c700, actor_base_data::construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -2902,6 +3074,7 @@ fn abd_construct() {
 #[test]
 fn abd_no_vats_melee() {
     Diff::new(entry!(0x0047_c770, actor_base_data::no_vats_melee(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -2910,6 +3083,7 @@ fn abd_no_vats_melee() {
 #[test]
 fn abd_allow_pc_dialogue() {
     Diff::new(entry!(0x0047_c790, actor_base_data::allow_pc_dialogue(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -2918,6 +3092,7 @@ fn abd_allow_pc_dialogue() {
 #[test]
 fn abd_allow_pick_pocket() {
     Diff::new(entry!(0x0047_c7b0, actor_base_data::allow_pick_pocket(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -2926,6 +3101,7 @@ fn abd_allow_pick_pocket() {
 #[test]
 fn abd_is_ghost() {
     Diff::new(entry!(0x0047_c7d0, actor_base_data::is_ghost(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -2934,6 +3110,7 @@ fn abd_is_ghost() {
 #[test]
 fn abd_invulnerable() {
     Diff::new(entry!(0x0047_c7f0, actor_base_data::invulnerable(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -2942,6 +3119,7 @@ fn abd_invulnerable() {
 #[test]
 fn abd_cant_open_doors() {
     Diff::new(entry!(0x0047_c810, actor_base_data::cant_open_doors(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -2953,6 +3131,7 @@ fn abd_auto_calc_service_flags() {
         0x0047_c830,
         actor_base_data::auto_calc_service_flags(u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .abd_getter()
     .run()
     .assert_same();
@@ -2961,6 +3140,7 @@ fn abd_auto_calc_service_flags() {
 #[test]
 fn abd_karma() {
     Diff::new(entry!(0x0047_c860, actor_base_data::karma(u32) -> f32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -2996,7 +3176,9 @@ fn abd_source(e: &mut Engine, found: u32) -> u32 {
 #[test]
 fn abd_destructor() {
     Diff::new(entry!(0x0047_c880, actor_base_data::destructor(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
+        .goes_by_address(&[0x0063_f7b0])
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| vec![with_factions(e, case.word(0))])
         .goes_by_address(NATIVES_BY_ADDRESS)
@@ -3010,6 +3192,7 @@ fn abd_initialize_data_component() {
         0x0047_c8e0,
         actor_base_data::initialize_data_component(u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
     .inputs(&[Input::Of(&[0, 0x4780_0000, 0x7fc0_0000, 0xc2f0_0000])])
     .setup(|e, case| {
@@ -3028,7 +3211,9 @@ fn abd_clear_data_component() {
         0x0047_c9b0,
         actor_base_data::clear_data_component(u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
+    .goes_by_address(&[0x0063_f7b0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| vec![with_factions(e, case.word(0))])
     .run()
@@ -3041,7 +3226,9 @@ fn abd_clear_faction_list() {
         0x0047_c9d0,
         actor_base_data::clear_faction_list(u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
+    .goes_by_address(&[0x0063_f7b0])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, case| vec![with_factions(e, case.word(0))])
     .run()
@@ -3054,7 +3241,10 @@ fn abd_copy_faction_list() {
         0x0047_ca20,
         actor_base_data::copy_faction_list(u32, u32)
     ))
+    .goes_by_address(&[LIST_APPEND])
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
+    .goes_by_address(&[0x0063_f7b0])
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         let this = with_factions(e, case.word(0));
@@ -3074,6 +3264,7 @@ fn abd_copy_faction_list() {
 #[test]
 fn abd_save() {
     Diff::new(entry!(0x0047_cac0, actor_base_data::save(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
@@ -3096,6 +3287,7 @@ fn abd_save() {
 #[test]
 fn abd_swap_data() {
     Diff::new(entry!(0x0047_cb90, actor_base_data::swap_data(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
@@ -3125,6 +3317,7 @@ fn template_flags_cases(d: Diff) -> Diff {
 #[test]
 fn abd_template_use_flag_15() {
     Diff::new(entry!(0x0047_cca0, actor_base_data::template_use_flag_15(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -3136,6 +3329,7 @@ fn abd_set_template_use_flag_15() {
         0x0047_ccc0,
         actor_base_data::set_template_use_flag_15(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .abd_setter()
     .run()
     .assert_same();
@@ -3147,6 +3341,7 @@ fn abd_set_template_use_flag() {
         0x0047_cce0,
         actor_base_data::set_template_use_flag(u32, i32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .template_flags()
     .run()
     .assert_same();
@@ -3158,6 +3353,7 @@ fn abd_template_use_flag() {
         0x0047_cd40,
         actor_base_data::template_use_flag(u32, i32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .template_flags()
     .run()
     .assert_same();
@@ -3169,6 +3365,7 @@ fn abd_set_template_use_flags() {
         0x0047_cd90,
         actor_base_data::set_template_use_flags(u32, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .abd_setter()
     .run()
     .assert_same();
@@ -3192,6 +3389,7 @@ fn abd_has_actor_template_again() {
         0x0047_cdb0,
         actor_base_data::has_actor_template_again(u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
     .inputs(&[Input::Of(&[0, 0x2b, 0x2c, 0x2d, 0x2e])])
     .setup(|e, case| vec![templated(e, case.word(0))])
@@ -3202,6 +3400,7 @@ fn abd_has_actor_template_again() {
 #[test]
 fn abd_has_actor_template() {
     Diff::new(entry!(0x0047_cdd0, actor_base_data::has_actor_template(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
         .inputs(&[Input::Of(&[0, 0x2b, 0x2c, 0x2d, 0x2e])])
         .setup(|e, case| vec![templated(e, case.word(0))])
@@ -3216,7 +3415,19 @@ fn abd_apply_template() {
         0x0047_ce10,
         actor_base_data::apply_template(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
+    .translation_calls_plainly(&[0x00ed_4563, 0x004b_ffb0])
+    .goes_by_address(&[0x0042_14f0, 0x0042_1c30, 0x0043_d4d0, 0x008d_6f30])
+    .goes_by_address(&[0x004b_ffb0, 0x00ec_7d40])
+    .goes_by_address(&[0x005a_bf60])
+    .goes_by_address(&[0x005d_43c0])
+    .goes_by_address(&[0x0048_3710, 0x0096_a2d0])
+    .goes_by_address(&[0x0040_1170])
+    .goes_by_address(&[0x0040_1030, 0x0046_ffb0])
+    .goes_by_address(&[RANDOM_NUMBER])
+    // The path manager's request clear, the pathing family's.
+    .goes_by_address(&[0x006e_bd10])
     .inputs(&[
         Input::Of(&APPLY_TEMPLATE_KINDS),
         Input::Of(&APPLY_TEMPLATE_ACTORS),
@@ -3226,9 +3437,13 @@ fn abd_apply_template() {
     .setup(|e, case| {
         apply_template_world(e, [case.word(0), case.word(1), case.word(2), case.word(3)])
     })
+    .goes_by_address(&[0x0046_2480])
     .run()
     .assert_same();
 }
+
+/// The leveled pick's random number, the dispatch family's.
+const RANDOM_NUMBER: u32 = 0x0047_6be0;
 
 /// The template kinds, actors and flags [`abd_apply_template`] runs over.
 const APPLY_TEMPLATE_KINDS: [u32; 4] = [0, 0x2c, 0x2d, 0x2e];
@@ -3240,6 +3455,13 @@ const APPLY_TEMPLATE_ACTORS: [u32; 3] = [0, 1, 2];
 /// (`words[3]`). The call's words.
 fn apply_template_world(e: &mut Engine, words: [u32; 4]) -> Vec<u32> {
     let c = templated(e, words[0]);
+    if matches!(words[0], 0x2c | 0x2d) {
+        leveled_template(e, c);
+    }
+    let created = actor_data(e, 8) - 0x30;
+    // `CreateFormOfType` makes a form of the base's type (0x2a, a `TESNPC`), whose container (+0x64)
+    // the inventory passes reach: an empty one.
+    e.mem.set_u8(created + 4, 0x2a);
     let actor = match words[1] {
         0 => 0,
         kind => {
@@ -3252,7 +3474,11 @@ fn apply_template_world(e: &mut Engine, words: [u32; 4]) -> Vec<u32> {
             // else the base form's script when the fourth word says it has one.
             let extra = if words[2] != 0 {
                 let extra = e.mem.alloc(0x10);
-                e.mem.set_u32(extra + 0xc, 0x0077_5c00);
+                // This lookup also supplies the encounter zone for GetCalcLevel.
+                const ZONE_LEVEL: u32 = 0x2c;
+                let zone = e.mem.alloc(ZONE_LEVEL + 2);
+                e.mem.set_u16(zone + ZONE_LEVEL, 7);
+                e.mem.set_u32(extra + 0xc, zone);
                 extra
             } else {
                 0
@@ -3267,14 +3493,15 @@ fn apply_template_world(e: &mut Engine, words: [u32; 4]) -> Vec<u32> {
             };
             set_answer(e, 0x005a_bf60, 0x0077_5c08);
             let a = form(e, 0x2b, 0, 0x500);
+            e.mem.set_u32(a + 0x18, VTABLE);
             let process = e.mem.alloc(8);
             e.mem.set_u32(a + 0x68, process);
             let base = form(e, 0x2a, 0, 0x501);
             e.mem.set_u32(a + 0x20, base);
-            // Its script (`004826d0`'s cast): the scriptable form, or none.
+            // SetObjectReference installs the newly created base before InitScript casts it.
             give_casts(
                 e,
-                base,
+                created,
                 &[TYPE_TES_FORM],
                 &[(TYPE_SCRIPTABLE_FORM, scriptable)],
             );
@@ -3284,21 +3511,82 @@ fn apply_template_world(e: &mut Engine, words: [u32; 4]) -> Vec<u32> {
     let flag = words[2];
     e.mem.set_u32(SLOT_ANSWERS + 0xfc, flag);
     e.mem.set_u32(SLOT_ANSWERS + 0x100, flag);
-    // The inventory changes: their list (the first word) empty or not (`0042cde0`).
+    // The inventory changes: the actor's, so the native passes over them (`004d1440`, `004d1610`,
+    // `004d1960`) reach its base form's container; their list (the first word) empty or holding an
+    // item change of no form (`0042cde0`).
     let changes = e.mem.alloc(8);
     let list = e.mem.alloc(8);
     e.mem.set_u32(changes, list);
-    e.mem.set_u32(list, u32::from(words[3] == 0));
-    set_answer(e, 0x004b_f220, changes);
+    e.mem.set_u32(changes + 4, actor);
+    if words[3] == 0 {
+        let item_change = e.mem.alloc(0xc);
+        e.mem.set_u32(list, item_change);
+    }
+    // 004bf220 answers the reference's container changes (`00418520`).
+    set_answer(e, 0x0041_8520, changes);
     if words[3] != 0 {
         let handler = e.mem.alloc(8);
         e.mem.set_u32(BGS_SAVE_LOAD_GAME, handler);
         set_answer(e, 0x0041_21b0, flag);
         e.mem.set_u32(0x011c_5290, 0x55);
     }
-    let created = actor_data(e, 8) - 0x30;
     set_answer(e, 0x0046_5110, created);
     vec![c, actor]
+}
+
+/// The template's `TESLeveledList` (at +0x30): a vtable of its own whose chance of none, mult calc
+/// and level difference are 0, and one object of level 1 whose form the pick (`00487d00`) hands out
+/// and the container takes (its slot 0xe4), so the template container's build (`00488350`, this
+/// family's) runs to its end and leaves an item: `0047ce10` reads the first item's form with no
+/// null test (`0047cf1c`..`0047cf1e`). Its callees outside the family are doubles: the reference's
+/// level modifiers (`004214f0`) left as they start, the player's level 3 its calculated level and the level's real floor.
+/// The pick's random number (`00476be0`) answers 0: the generator under it seeds itself from
+/// `GetTickCount` on its first draw (`00aa525c`, `00aa5268`).
+fn leveled_template(e: &mut Engine, c: u32) {
+    const LIST_SLOTS: u32 = 0x00ff_7000;
+    const SSE2_PAGE: u32 = 0x0127_0000;
+    const COMPONENT: u32 = 0x30;
+    const OBJECTS: u32 = COMPONENT + 4;
+    const OBJECT_SIZE: u32 = 0xc;
+    const OBJECT_COUNT: u32 = 4;
+    const OBJECT_LEVEL: u32 = 6;
+    const SLOT_CAN_BE_ADDED: u32 = 0xe4;
+    const FORM_TYPE_NPC: u32 = 0x2a;
+    e.map(SSE2_PAGE, 0x1000);
+    let vtable = e.mem.alloc(0x20);
+    for slot in [0x10u32, 0x14, 0x18] {
+        e.mem.set_u32(vtable + slot, LIST_SLOTS + slot);
+        e.register(LIST_SLOTS + slot, |_, _| ret(0));
+    }
+    let template = e.mem.u32(c + 0x24);
+    let leveled = e.mem.alloc(0x50);
+    let head = e.mem.bytes(template, COMPONENT);
+    e.mem.write(leveled, &head);
+    e.mem.set_u32(leveled + COMPONENT, vtable);
+    let form_vtable = e.mem.alloc(SLOT_CAN_BE_ADDED + 4);
+    e.mem.set_u32(
+        form_vtable + SLOT_CAN_BE_ADDED,
+        LIST_SLOTS + SLOT_CAN_BE_ADDED,
+    );
+    e.register(LIST_SLOTS + SLOT_CAN_BE_ADDED, |_, _| ret(1));
+    let picked = form(e, FORM_TYPE_NPC, 0, 0x401);
+    e.mem.set_u32(picked, form_vtable);
+    let object = e.mem.alloc(OBJECT_SIZE);
+    e.mem.set_u32(object, picked);
+    e.mem.set_u16(object + OBJECT_COUNT, 1);
+    e.mem.set_u16(object + OBJECT_LEVEL, 1);
+    e.mem.set_u32(leveled + OBJECTS, object);
+    e.mem.set_u32(c + 0x24, leveled);
+    e.register(0x0042_14f0, |_, _| ret(0));
+    e.register(RANDOM_NUMBER, |_, _| ret(0));
+    // The calculated level (`00567e10`, the cell references') runs: no world space, and the zone
+    // the extra data lookup answers (the script extra's word, `00775c00`) is the default zone, so
+    // the player's level 3 is taken; the counter steps from -1 to 0 under its limit.
+    e.map(0x011c_a000, 0x1000);
+    e.mem.set_i32(0x011c_a420, -1);
+    e.mem.set_i32(0x011c_a2b4, 100);
+    e.register(0x0087_f9f0, |_, _| ret(3));
+    crt_fixture::install_floor(e);
 }
 
 /// [`abd_apply_template`]'s cases reach the template's work through the cell references' natives,
@@ -3324,7 +3612,11 @@ fn abd_apply_template_reaches_the_cell_references() {
                 for (n, hit) in reached.iter_mut().zip([
                     blocked,
                     calls(0x0042_1750) == 1,
-                    calls(0x0041_0220) == 1,
+                    // The script extra's lookup, not the calculated level's encounter zone's (0x74).
+                    log.iter()
+                        .filter(|(a, x)| *a == 0x0041_0220 && x.get(1) != Some(&0x74))
+                        .count()
+                        == 1,
                     calls(0x0041_9ed0) == 1,
                     calls(0x004d_1960) == 1,
                 ]) {
@@ -3339,6 +3631,7 @@ fn abd_apply_template_reaches_the_cell_references() {
 #[test]
 fn abd_path_manager_instance() {
     Diff::new(entry!(0x0047_d0b0, actor_base_data::path_manager_instance() -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
@@ -3356,15 +3649,20 @@ fn abd_create_template_actor_base() {
         0x0047_d130,
         actor_base_data::create_template_actor_base(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
     .inputs(&[Input::Of(&[0, 1, 0x101])])
     .setup(|e, case| {
         actor_world(e);
-        set_answer(e, 0x0046_23f0, case.word(0));
+        // 004623f0 answers whether bit 0 of this thread's word at +0x294 is clear (it runs).
+        const TLS_LOADER_FLAG: u32 = 0x294;
+        let flag = e.tls() + TLS_LOADER_FLAG;
+        e.mem.set_u32(flag, case.word(0));
         let created = actor_data(e, 8) - 0x30;
         set_answer(e, 0x0046_5110, created);
         vec![form(e, 0x2a, 0, 0x600), 0x4321]
     })
+    .goes_by_address(&[0x0046_2480])
     .run()
     .assert_same();
 }
@@ -3376,6 +3674,7 @@ fn abd_template_chain_mask() {
         0x0047_d1a0,
         actor_base_data::template_chain_mask(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Flag])
     .setup(|e, case| {
@@ -3404,7 +3703,10 @@ fn abd_copy_component() {
         0x0047_d220,
         actor_base_data::copy_component(u32, u32)
     ))
+    .goes_by_address(&[LIST_APPEND])
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
+    .goes_by_address(&[0x0063_f7b0])
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         let this = with_factions(e, case.word(1));
@@ -3424,6 +3726,7 @@ fn abd_copy_component() {
 #[test]
 fn abd_level() {
     Diff::new(entry!(0x0047_d370, actor_base_data::level(u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -3432,6 +3735,7 @@ fn abd_level() {
 #[test]
 fn abd_calc_level_min() {
     Diff::new(entry!(0x0047_d390, actor_base_data::calc_level_min(u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -3440,6 +3744,7 @@ fn abd_calc_level_min() {
 #[test]
 fn abd_calc_level_max() {
     Diff::new(entry!(0x0047_d3b0, actor_base_data::calc_level_max(u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -3448,6 +3753,7 @@ fn abd_calc_level_max() {
 #[test]
 fn abd_base_disposition() {
     Diff::new(entry!(0x0047_d3d0, actor_base_data::base_disposition(u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -3456,6 +3762,7 @@ fn abd_base_disposition() {
 #[test]
 fn abd_bartergold() {
     Diff::new(entry!(0x0047_d3f0, actor_base_data::bartergold(u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -3469,6 +3776,7 @@ fn abd_compare_component() {
         0x0047_d410,
         actor_base_data::compare_component(u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2, 3, 4, 5])])
     .setup(|e, case| {
@@ -3505,6 +3813,7 @@ fn abd_faction_rank() {
         0x0047_d680,
         actor_base_data::faction_rank(u32, u32, u8) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2]), Input::Flag])
     .setup(|e, case| {
@@ -3544,6 +3853,7 @@ fn faction_flags_cases(d: Diff) -> Diff {
 #[test]
 fn abd_faction_flag_8() {
     Diff::new(entry!(0x0047_d720, actor_base_data::faction_flag_8(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .faction_flags()
         .run()
         .assert_same();
@@ -3555,6 +3865,7 @@ fn abd_in_evil_factions_only() {
         0x0047_d740,
         actor_base_data::in_evil_factions_only(u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Flag])
     .setup(|e, case| {
@@ -3580,6 +3891,7 @@ fn abd_in_evil_factions_only() {
 #[test]
 fn abd_faction_flag_2() {
     Diff::new(entry!(0x0047_d7c0, actor_base_data::faction_flag_2(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .faction_flags()
         .run()
         .assert_same();
@@ -3588,6 +3900,7 @@ fn abd_faction_flag_2() {
 #[test]
 fn abd_faction_flag_4() {
     Diff::new(entry!(0x0047_d7e0, actor_base_data::faction_flag_4(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .faction_flags()
         .run()
         .assert_same();
@@ -3600,7 +3913,9 @@ fn abd_set_faction_rank() {
         0x0047_d800,
         actor_base_data::set_faction_rank(u32, u32, i8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
+    .goes_by_address(&[0x0063_f7b0])
     .inputs(&[
         Input::Of(&[0, 1, 2]),
         Input::Of(&[0, 1, 2]),
@@ -3625,7 +3940,9 @@ fn abd_init_item() {
     // The factions resolve (1) or not (0); the karma: a default value, or not; the table
     // consistent or not; the template and its use flag 0.
     Diff::new(entry!(0x0047_d8b0, actor_base_data::init_item(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
+        .goes_by_address(&[0x0063_f7b0])
         .inputs(&[
             Input::Flag,
             Input::Of(&[0, 1, 2, 3, 4, 5]),
@@ -3676,6 +3993,7 @@ fn abd_set_base_flags() {
         0x0047_dd30,
         actor_base_data::set_base_flags(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .abd_setter()
     .run()
     .assert_same();
@@ -3687,6 +4005,7 @@ fn abd_set_flag_bit() {
         0x0047_dd50,
         actor_base_data::set_flag_bit(u32, u32, u8, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
     .inputs(&[
         Input::Of(&[1, 2, 0x80]),
@@ -3715,6 +4034,7 @@ fn abd_set_calc_level_min() {
         0x0047_de40,
         actor_base_data::set_calc_level_min(u32, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .abd_setter()
     .run()
     .assert_same();
@@ -3726,6 +4046,7 @@ fn abd_set_calc_level_max() {
         0x0047_de70,
         actor_base_data::set_calc_level_max(u32, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .abd_setter()
     .run()
     .assert_same();
@@ -3737,6 +4058,7 @@ fn abd_set_base_disposition() {
         0x0047_dea0,
         actor_base_data::set_base_disposition(u32, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .abd_setter()
     .run()
     .assert_same();
@@ -3747,6 +4069,7 @@ fn abd_calculated_level() {
     // The level, flag 0x80, the player's base form there or not, the calculated range, the player's
     // level (10 with 700 or 900: a product just under an integer, which 24 bits round up).
     Diff::new(entry!(0x0047_ded0, actor_base_data::calculated_level(u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
         .inputs(&[
             Input::Of(&[1, 500, 700, 900, 2000]),
@@ -3781,6 +4104,7 @@ fn abd_calculated_level() {
 #[test]
 fn abd_set_level() {
     Diff::new(entry!(0x0047_dfe0, actor_base_data::set_level(u32, u16)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_setter()
         .run()
         .assert_same();
@@ -3789,6 +4113,7 @@ fn abd_set_level() {
 #[test]
 fn abd_set_fatigue() {
     Diff::new(entry!(0x0047_e010, actor_base_data::set_fatigue(u32, u16)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_setter()
         .run()
         .assert_same();
@@ -3800,6 +4125,7 @@ fn abd_alignment_for_karma() {
         0x0047_e040,
         actor_base_data::alignment_for_karma(f32) -> i32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
     .inputs(&[Input::Of(&[
         0xc47a_0000, // -1000
@@ -3825,6 +4151,7 @@ fn abd_alignment_for_karma() {
 #[test]
 fn abd_karmic_title() {
     Diff::new(entry!(0x0047_e0e0, actor_base_data::karmic_title(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
         .inputs(&[
             Input::Flag,
@@ -3864,6 +4191,7 @@ fn abd_karmic_title() {
 #[test]
 fn abd_set_karma() {
     Diff::new(entry!(0x0047_e1c0, actor_base_data::set_karma(u32, f32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
         .inputs(&[Input::Of(&[
             0,
@@ -3888,6 +4216,7 @@ fn abd_set_bartergold() {
         0x0047_e240,
         actor_base_data::set_bartergold(u32, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .abd_setter()
     .run()
     .assert_same();
@@ -3899,6 +4228,7 @@ fn abd_set_speed_mult() {
         0x0047_e270,
         actor_base_data::set_speed_mult(u32, u16)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .abd_setter()
     .run()
     .assert_same();
@@ -3922,6 +4252,7 @@ fn mark_call_cases(d: Diff) -> Diff {
 #[test]
 fn abd_mark_changed() {
     Diff::new(entry!(0x0047_e2a0, actor_base_data::mark_changed(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .mark_call()
         .run()
         .assert_same();
@@ -3933,6 +4264,7 @@ fn abd_mark_unchanged() {
         0x0047_e2f0,
         actor_base_data::mark_unchanged(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .mark_call()
     .run()
     .assert_same();
@@ -3944,6 +4276,7 @@ fn abd_set_change_flags() {
         0x0047_e340,
         actor_base_data::set_change_flags(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .abd_setter()
     .run()
     .assert_same();
@@ -3955,6 +4288,7 @@ fn abd_clear_change_flags() {
         0x0047_e360,
         actor_base_data::clear_change_flags(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .abd_setter()
     .run()
     .assert_same();
@@ -3965,7 +4299,6 @@ fn save_setup(e: &mut Engine, case: &engine_core::typed::diff::Case, factions: u
     let c = with_factions(e, factions);
     let save_load = e.mem.alloc(0x100);
     e.mem.set_u32(SAVE_LOAD_GAME, save_load);
-    set_answer(e, 0x0086_2110, case.word(0));
     e.mem.set_u8(0x011d_e4e8 + 4, case.word(1) as u8);
     if case.word(2) != 0 {
         let entry = e.mem.alloc(0x10);
@@ -3980,7 +4313,10 @@ fn save_setup(e: &mut Engine, case: &engine_core::typed::diff::Case, factions: u
         let named = form(e, 0x2a, 0, 0x0100_0abc);
         e.mem.set_u32(LOOKUP_VALUE, named);
     }
-    e.mem.set_u8(save_load + SL_VERSION, 0x53);
+    e.mem.set_u8(
+        save_load + SL_VERSION,
+        if case.word(0) != 0 { 0x53 } else { 0x6d },
+    );
     e.mem.set_u32(save_load + SL_POSITION, STREAM);
     c
 }
@@ -3988,6 +4324,7 @@ fn save_setup(e: &mut Engine, case: &engine_core::typed::diff::Case, factions: u
 #[test]
 fn abd_save_size() {
     Diff::new(entry!(0x0047_e380, actor_base_data::save_size(u32, u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
         .inputs(&[Input::Flag, Input::Flag, Input::Flag, Input::Of(&[0, 2, 3])])
         .setup(|e, case| {
@@ -4001,6 +4338,7 @@ fn abd_save_size() {
 #[test]
 fn abd_save_game() {
     Diff::new(entry!(0x0047_e4a0, actor_base_data::save_game(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .actor()
         .inputs(&[
             Input::Flag,
@@ -4025,7 +4363,9 @@ fn abd_load_game() {
         0x0047_e6f0,
         actor_base_data::load_game(u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .actor()
+    .goes_by_address(&[0x0063_f7b0])
     .inputs(&[
         Input::Flag,
         Input::Flag,
@@ -4082,6 +4422,7 @@ fn abd_load_game() {
 #[test]
 fn abd_fatigue() {
     Diff::new(entry!(0x004a_8ae0, actor_base_data::fatigue(u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .abd_getter()
         .run()
         .assert_same();
@@ -4142,12 +4483,9 @@ const AB_IN_PLACE: &[u32] = &[
 ];
 /// The floats the combat formulas answer (`ST0`), a double each.
 const FLOAT_ANSWERS: u32 = 0x0300_5000;
-const FLOAT_CALLEES: [u32; 5] = [
+const FLOAT_CALLEES: [u32; 2] = [
     0x0064_4ce0, // CalcWeaponDamage
-    0x0064_7cf0, // the clothing's rating
     0x0064_6360, // CalcArmorRating
-    0x004b_e060, // the armour's base rating
-    0x004b_e180, // and its extra
 ];
 /// A text the full name holds (`Abc`).
 const NAME_TEXT: u32 = 0x0300_5100;
@@ -4171,44 +4509,27 @@ fn ab_world(e: &mut Engine) {
     for page in [0x011c_a000, 0x0101_6000] {
         e.map(page, 0x1000);
     }
-    answered!(
-        e,
+    for address in [
         0x0084_a620,
         0x0084_a740,
-        0x0048_73d0,
-        0x0047_ea30,
-        0x0047_ea70,
+        0x0048_72e0,
         0x0048_e040,
-        0x0048_e140,
         0x0048_d8f0,
         0x0048_da20,
         0x0048_dca0,
         0x0086_5e70,
-        0x0048_9100,
         0x0096_bbc0,
         0x00ec_782f,
-        0x0047_a1a0,
-        0x0040_2c40,
-        0x0048_a490,
-        0x0048_8f50,
-        0x0048_04d0,
-        0x0048_0570,
-        0x0051_b950,
-    );
+        0x0040_37b0,
+    ] {
+        register_answer(e, address);
+    }
     e.register(FLOAT_CALLEES[0], float_answer::<0>);
     e.register(FLOAT_CALLEES[1], float_answer::<1>);
-    e.register(FLOAT_CALLEES[2], float_answer::<2>);
-    e.register(FLOAT_CALLEES[3], float_answer::<3>);
-    e.register(FLOAT_CALLEES[4], float_answer::<4>);
-    // The armour's base rating truncates to 65836, whose low word (300) is what the rating takes; its
-    // extra rating is a hair above half a float's step at 11 (2^-21 + 2^-56), so 11 plus it rounds
-    // up in a 24-bit add and to even (11) in a 53-bit add and the float store: the threads'
-    // precisions give different results.
-    let extra = f64::from_bits(0x3ea0_0000_0002_0000);
-    for (i, v) in [7.25f64, 3.5, 11.0, 65836.75, extra]
-        .into_iter()
-        .enumerate()
-    {
+    // Adding a value just above 2^-21
+    // to the armour's 11 rounds up at 24 bits, but down after a 53-bit sum.
+    let rating = f64::from_bits(0x3ea0_0000_0002_0000);
+    for (i, v) in [7.25f64, rating].into_iter().enumerate() {
         e.mem.set_f64(FLOAT_ANSWERS + 8 * i as u32, v);
     }
     // LoadString: two characters and a zero into the buffer it is given.
@@ -4277,6 +4598,7 @@ fn actor_base_form(
 fn ab_cases(d: Diff) -> Diff {
     d.forms()
         .ignore_calls(ABD_IN_PLACE)
+        .goes_by_address(&[0x008d_f040])
         .ignore_calls(AB_IN_PLACE)
         .goes_by_address(&[0x0056_5730, 0x0041_8520, 0x0041_21b0])
 }
@@ -4319,7 +4641,6 @@ fn ab_save_setup(e: &mut Engine, case: &engine_core::typed::diff::Case, named: b
     let a = actor_base_form(e, 0x2a, 0x0040_0000, 0x0100_0abc, 0x11, named);
     let save_load = e.mem.alloc(0x100);
     e.mem.set_u32(SAVE_LOAD_GAME, save_load);
-    set_answer(e, 0x0086_2110, case.word(0));
     e.mem.set_u8(0x011d_e4e8 + 4, case.word(1) as u8);
     if case.word(2) != 0 {
         let entry = e.mem.alloc(0x10);
@@ -4333,7 +4654,12 @@ fn ab_save_setup(e: &mut Engine, case: &engine_core::typed::diff::Case, named: b
         set_found(e, true);
         e.mem.set_u32(LOOKUP_VALUE, a);
     }
-    let version = if case.word(3) != 0 { 0x6d } else { 0x53 };
+    let version = match (case.word(0), case.word(3)) {
+        (0, 0) => 0x5a,
+        (0, _) => 0x6d,
+        (_, 0) => 0x53,
+        _ => 0x59,
+    };
     e.mem.set_u8(save_load + SL_VERSION, version);
     e.mem.set_u32(save_load + SL_POSITION, STREAM);
     set_answer(e, 0x0048_d8f0, 0x0011);
@@ -4408,6 +4734,16 @@ impl AbCases for Diff {
                 let a = actor_base_form(e, 0x2b, 0x1234_5678, 0x14, 0x11, case.word(1) != 0);
                 let buffer = e.mem.alloc(0x20);
                 e.mem.set_u32(buffer + SAVE_KIND_AT, case.word(0));
+                // `BGSLoadGameBuffer`'s data (+4), size (+8) and position (+0xc): the spell
+                // list's two counts (0048e182, 0048e1f0), each a byte whose low two bits pick
+                // one byte (00864a7f, 00864ab5) and the separator `|` after it (0086486e).
+                const BUFFER_DATA: u32 = 4;
+                const BUFFER_SIZE: u32 = 8;
+                const COUNTS: [u8; 4] = [0, b'|', 0, b'|'];
+                let data = e.mem.alloc(COUNTS.len() as u32);
+                e.mem.write(data, &COUNTS);
+                e.mem.set_u32(buffer + BUFFER_DATA, data);
+                e.mem.set_u32(buffer + BUFFER_SIZE, COUNTS.len() as u32);
                 vec![a, buffer]
             })
     }
@@ -4416,6 +4752,7 @@ impl AbCases for Diff {
 #[test]
 fn ab_creature_flag_20() {
     Diff::new(entry!(0x005f_0c40, actor_base::creature_flag_20(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_flags()
         .run()
         .assert_same();
@@ -4424,6 +4761,7 @@ fn ab_creature_flag_20() {
 #[test]
 fn ab_is_immobile() {
     Diff::new(entry!(0x005f_0c80, actor_base::is_immobile(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_flags()
         .run()
         .assert_same();
@@ -4432,6 +4770,7 @@ fn ab_is_immobile() {
 #[test]
 fn ab_get_sex() {
     Diff::new(entry!(0x005f_0cc0, actor_base::get_sex(u32) -> i32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_flags()
         .run()
         .assert_same();
@@ -4440,6 +4779,7 @@ fn ab_get_sex() {
 #[test]
 fn ab_npc_flag_10() {
     Diff::new(entry!(0x005f_0d00, actor_base::npc_flag_10(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_flags()
         .run()
         .assert_same();
@@ -4448,6 +4788,7 @@ fn ab_npc_flag_10() {
 #[test]
 fn ab_creature_flag_10_or_1() {
     Diff::new(entry!(0x005f_0b50, actor_base::creature_flag_10_or_1(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_flags()
         .run()
         .assert_same();
@@ -4456,6 +4797,7 @@ fn ab_creature_flag_10_or_1() {
 #[test]
 fn ab_creature_flag_40_or_1() {
     Diff::new(entry!(0x005f_0bf0, actor_base::creature_flag_40_or_1(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_flags()
         .run()
         .assert_same();
@@ -4464,6 +4806,7 @@ fn ab_creature_flag_40_or_1() {
 #[test]
 fn ab_creature_flags_allow() {
     Diff::new(entry!(0x005f_0ba0, actor_base::creature_flags_allow(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_flags()
         .ignore_calls(&[0x005f_0b50])
         .run()
@@ -4473,6 +4816,7 @@ fn ab_creature_flags_allow() {
 #[test]
 fn ab_starts_dead() {
     Diff::new(entry!(0x005f_0f50, actor_base::starts_dead(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[Input::Of(&[0, 0x0008_0000, 0xfff7_ffff, 0xffff_ffff])])
         .setup(|e, case| {
@@ -4493,6 +4837,7 @@ fn ab_starts_dead() {
 #[test]
 fn ab_set_starts_dead() {
     Diff::new(entry!(0x0056_5210, actor_base::set_starts_dead(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[
             Input::Of(&[0, 0x0008_0000, 0xffff_ffff]),
@@ -4510,6 +4855,7 @@ fn ab_set_starts_dead() {
 #[test]
 fn ab_set_npc_flag_10() {
     Diff::new(entry!(0x005f_0d30, actor_base::set_npc_flag_10(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[
             Input::Of(AB_TYPES),
@@ -4528,6 +4874,7 @@ fn ab_set_npc_flag_10() {
 #[test]
 fn ab_attribute_5() {
     Diff::new(entry!(0x005f_11f0, actor_base::attribute_5(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_getter()
         .run()
         .assert_same();
@@ -4536,6 +4883,7 @@ fn ab_attribute_5() {
 #[test]
 fn ab_attribute_6() {
     Diff::new(entry!(0x005f_1210, actor_base::attribute_6(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_getter()
         .run()
         .assert_same();
@@ -4544,6 +4892,7 @@ fn ab_attribute_6() {
 #[test]
 fn ab_attribute_7() {
     Diff::new(entry!(0x005f_1230, actor_base::attribute_7(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_getter()
         .run()
         .assert_same();
@@ -4552,6 +4901,7 @@ fn ab_attribute_7() {
 #[test]
 fn ab_attribute_8() {
     Diff::new(entry!(0x005f_1250, actor_base::attribute_8(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_getter()
         .run()
         .assert_same();
@@ -4560,6 +4910,7 @@ fn ab_attribute_8() {
 #[test]
 fn ab_attribute_9() {
     Diff::new(entry!(0x005f_1270, actor_base::attribute_9(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_getter()
         .run()
         .assert_same();
@@ -4568,6 +4919,7 @@ fn ab_attribute_9() {
 #[test]
 fn ab_attribute_a() {
     Diff::new(entry!(0x005f_1290, actor_base::attribute_a(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_getter()
         .run()
         .assert_same();
@@ -4576,6 +4928,7 @@ fn ab_attribute_a() {
 #[test]
 fn ab_attribute_b() {
     Diff::new(entry!(0x005f_12b0, actor_base::attribute_b(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_getter()
         .run()
         .assert_same();
@@ -4584,6 +4937,7 @@ fn ab_attribute_b() {
 #[test]
 fn ab_set_attribute_5() {
     Diff::new(entry!(0x005f_14b0, actor_base::set_attribute_5(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_setter()
         .run()
         .assert_same();
@@ -4592,6 +4946,7 @@ fn ab_set_attribute_5() {
 #[test]
 fn ab_set_attribute_6() {
     Diff::new(entry!(0x005f_14d0, actor_base::set_attribute_6(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_setter()
         .run()
         .assert_same();
@@ -4600,6 +4955,7 @@ fn ab_set_attribute_6() {
 #[test]
 fn ab_set_attribute_7() {
     Diff::new(entry!(0x005f_14f0, actor_base::set_attribute_7(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_setter()
         .run()
         .assert_same();
@@ -4608,6 +4964,7 @@ fn ab_set_attribute_7() {
 #[test]
 fn ab_set_attribute_8() {
     Diff::new(entry!(0x005f_1510, actor_base::set_attribute_8(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_setter()
         .run()
         .assert_same();
@@ -4616,6 +4973,7 @@ fn ab_set_attribute_8() {
 #[test]
 fn ab_set_attribute_9() {
     Diff::new(entry!(0x005f_1530, actor_base::set_attribute_9(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_setter()
         .run()
         .assert_same();
@@ -4624,6 +4982,7 @@ fn ab_set_attribute_9() {
 #[test]
 fn ab_set_attribute_a() {
     Diff::new(entry!(0x005f_1550, actor_base::set_attribute_a(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_setter()
         .run()
         .assert_same();
@@ -4632,6 +4991,7 @@ fn ab_set_attribute_a() {
 #[test]
 fn ab_set_attribute_b() {
     Diff::new(entry!(0x005f_1570, actor_base::set_attribute_b(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_attribute_setter()
         .run()
         .assert_same();
@@ -4640,6 +5000,7 @@ fn ab_set_attribute_b() {
 #[test]
 fn ab_get_health() {
     Diff::new(entry!(0x005f_0b00, actor_base::get_health(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[Input::Of(&[0, 0x64, 0xffff_ffff])])
         .setup(|e, case| {
@@ -4654,6 +5015,7 @@ fn ab_get_health() {
 #[test]
 fn ab_set_health() {
     Diff::new(entry!(0x005f_0b30, actor_base::set_health(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -4670,6 +5032,7 @@ fn ab_set_health() {
 #[test]
 fn ab_player_or_default_value() {
     Diff::new(entry!(0x005f_0f80, actor_base::player_or_default_value(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[Input::Of(&[0, 5]), Input::Flag])
         .setup(|e, case| {
@@ -4690,6 +5053,7 @@ fn ab_player_or_default_value() {
 #[test]
 fn ab_add_change() {
     Diff::new(entry!(0x005f_1630, actor_base::add_change(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_change()
         .run()
         .assert_same();
@@ -4698,7 +5062,9 @@ fn ab_add_change() {
 #[test]
 fn ab_remove_change() {
     Diff::new(entry!(0x005f_1690, actor_base::remove_change(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_change()
+        .goes_by_address(&[0x0084_a740, 0x0084_a780])
         .run()
         .assert_same();
 }
@@ -4706,6 +5072,7 @@ fn ab_remove_change() {
 #[test]
 fn ab_get_actor_value() {
     Diff::new(entry!(0x005f_0fb0, actor_base::get_actor_value(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .ignore_calls(AB_ATTRIBUTE_GETTERS)
         .ignore_calls(AB_ATTRIBUTE_BYTE)
@@ -4752,6 +5119,7 @@ fn ab_set_actor_value() {
         0x005f_12d0,
         actor_base::set_actor_value(u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ab()
     .inputs(&[
         Input::Of(&[
@@ -4790,6 +5158,7 @@ fn ab_set_actor_value() {
 fn ab_get_desirability() {
     // Each item type, its cast found or not, its health or none, and a null actor base.
     Diff::new(entry!(0x005f_0d60, actor_base::get_desirability(u32, u32) -> f32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[
             Input::Of(&[0x29, 0x28, 0x1a, 0x18, 0x1e, 0x2a, 0xff]),
@@ -4800,7 +5169,13 @@ fn ab_get_desirability() {
         .setup(|e, case| {
             ab_world(e);
             let a = actor_base_form(e, 0x2a, 0, 0x0100_0001, 0, false);
-            let item = e.mem.alloc(0x80);
+            const ARMOR_EXTRA: u32 = 0x17c;
+            const ARMOR_RATING: u32 = 0x178;
+            const HUNDRED: u32 = 0x0101_7a40;
+            let item = e.mem.alloc(ARMOR_EXTRA + 4);
+            e.mem.set_f32(item + ARMOR_EXTRA, 11.0);
+            e.mem.set_u16(item + ARMOR_RATING, 30_075);
+            e.mem.set_f64(HUNDRED, 100.0);
             e.mem.set_u32(item, VTABLE);
             e.mem.set_u8(item + 4, case.word(0) as u8);
             e.mem.set_u32(item + 0xc, 0x0100_0040);
@@ -4812,7 +5187,10 @@ fn ab_get_desirability() {
                 &[TYPE_TES_FORM],
                 &ITEM_TYPES.map(|target| (target, found)),
             );
-            set_answer(e, 0x0048_73d0, case.word(2));
+            const GET_HEALTH: u32 = 0x0048_72e0;
+            const READ_HEALTH: u32 = 0x10;
+            set_answer(e, GET_HEALTH, found);
+            e.mem.set_u32(SLOT_ANSWERS + READ_HEALTH, case.word(2));
             e.mem.set_u32(0x0101_6410, 0x7fa0_0001);
             let this = [a, 0, a][case.word(3) as usize];
             let item = if case.word(3) == 2 { 0 } else { item };
@@ -4828,7 +5206,9 @@ fn ab_should_run_init_default_worn() {
         0x005f_1590,
         actor_base::should_run_init_default_worn(u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ab()
+    .goes_by_address(&[0x0084_a6d0])
     .inputs(&[
         Input::Of(&[0, 2]),
         Input::Of(&[0, 0x0020_0000]),
@@ -4852,7 +5232,9 @@ fn ab_should_run_init_default_worn() {
 #[test]
 fn ab_save_to_buffer() {
     Diff::new(entry!(0x005f_1f30, actor_base::save_to_buffer(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_buffer()
+        .goes_by_address(&[0x0086_5e50, 0x0086_5e70])
         .run()
         .assert_same();
 }
@@ -4860,7 +5242,10 @@ fn ab_save_to_buffer() {
 #[test]
 fn ab_load_from_buffer() {
     Diff::new(entry!(0x005f_1fd0, actor_base::load_from_buffer(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab_buffer()
+        .goes_by_address(&[0x0086_4980, 0x0086_49a0, 0x0040_37f0])
+        .goes_by_address(&[0x0042_8110, 0x0042_80f0, 0x0047_0470, 0x0086_4a60])
         .run()
         .assert_same();
 }
@@ -4868,6 +5253,7 @@ fn ab_load_from_buffer() {
 #[test]
 fn ab_save_size() {
     Diff::new(entry!(0x005f_16f0, actor_base::save_size(u32, u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[
             Input::Flag,
@@ -4888,6 +5274,7 @@ fn ab_save_size() {
 #[test]
 fn ab_save_game() {
     Diff::new(entry!(0x005f_18c0, actor_base::save_game(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[
             Input::Flag,
@@ -4910,6 +5297,7 @@ fn ab_save_game_block_too_big() {
     // A spell list save that leaves the position 0xffff or 0x10000 bytes past the block's size
     // placeholder (4 bytes into the stream, after the tag): no warning, then the block's warning.
     Diff::new(entry!(0x005f_18c0, actor_base::save_game(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[
             Input::Of(&[1]),
@@ -4938,6 +5326,7 @@ fn ab_load_game() {
     // The stream: the block's tag right or wrong; its size short, exact or long; the name's
     // length byte and characters where the reads reach them (version 0x53).
     Diff::new(entry!(0x005f_1b30, actor_base::load_game(u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[
             Input::Flag,
@@ -4971,6 +5360,7 @@ fn ab_load_game() {
             }
             vec![a, case.word(4), 0x77]
         })
+        .goes_by_address(&[0x0040_37f0])
         .run()
         .assert_same();
 }
@@ -4978,6 +5368,7 @@ fn ab_load_game() {
 #[test]
 fn ab_reset_3d() {
     Diff::new(entry!(0x005f_20a0, actor_base::reset_3d(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .ignore_calls(&[0x005f_2150])
         .inputs(&[Input::Of(&[0, 1, 0x80]), Input::Flag, Input::Flag])
@@ -5001,6 +5392,7 @@ fn ab_reset_3d() {
 #[test]
 fn ab_construct_reset_3d_iterator() {
     Diff::new(entry!(0x005f_2150, actor_base::construct_reset_3d_iterator(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .setup(|e, _| {
             ab_world(e);
@@ -5013,6 +5405,7 @@ fn ab_construct_reset_3d_iterator() {
 #[test]
 fn ab_reset_3d_operate() {
     Diff::new(entry!(0x005f_2170, actor_base::reset_3d_operate(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| {
@@ -5049,6 +5442,7 @@ fn attributes_component(e: &mut Engine, seed: u32) -> u32 {
 #[test]
 fn attributes_load_data() {
     Diff::new(entry!(0x0048_0130, attributes::load_data(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .setup(|e, _| {
             ab_world(e);
@@ -5061,6 +5455,7 @@ fn attributes_load_data() {
 #[test]
 fn attributes_save_data() {
     Diff::new(entry!(0x0048_0100, attributes::save_data(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .setup(|e, _| {
             ab_world(e);
@@ -5076,6 +5471,7 @@ fn attributes_initialize_data_component() {
         0x0047_ffc0,
         attributes::initialize_data_component(u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ab()
     .setup(|e, _| {
         ab_world(e);
@@ -5088,6 +5484,7 @@ fn attributes_initialize_data_component() {
 #[test]
 fn attributes_copy_component() {
     Diff::new(entry!(0x0048_0000, attributes::copy_component(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .ignore_calls(AB_ATTRIBUTE_BYTE)
         .inputs(&[Input::Flag])
@@ -5111,6 +5508,7 @@ fn attributes_copy_component() {
 fn attributes_compare_component() {
     // Not an attributes component; the same bytes; one differing byte (the first or the last).
     Diff::new(entry!(0x0048_0070, attributes::compare_component(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .ignore_calls(AB_ATTRIBUTE_BYTE)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -5138,6 +5536,7 @@ fn attributes_compare_component() {
 #[test]
 fn attributes_attribute() {
     Diff::new(entry!(0x0048_0160, attributes::attribute(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[Input::Of(&[1, 5, 8, 0xb, 0xfc, 0x100])])
         .setup(|e, case| {
@@ -5157,6 +5556,7 @@ fn attributes_set_attribute_value() {
         0x0048_0180,
         attributes::set_attribute_value(u32, u32, u8, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ab()
     .inputs(&[
         Input::Of(&[1, 5, 0xb]),
@@ -5201,6 +5601,7 @@ fn attributes_set_attribute_value() {
 #[test]
 fn attributes_save_size() {
     Diff::new(entry!(0x0048_01e0, attributes::save_size(u32, u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[Input::Of(FLAGS)])
         .setup(|e, case| {
@@ -5214,6 +5615,7 @@ fn attributes_save_size() {
 #[test]
 fn attributes_save_game() {
     Diff::new(entry!(0x0048_0210, attributes::save_game(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[Input::Of(FLAGS)])
         .setup(|e, case| {
@@ -5227,6 +5629,7 @@ fn attributes_save_game() {
 #[test]
 fn attributes_load_game() {
     Diff::new(entry!(0x0048_0240, attributes::load_game(u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
         .inputs(&[Input::Of(FLAGS)])
         .setup(|e, case| {
@@ -5240,7 +5643,9 @@ fn attributes_load_game() {
 #[test]
 fn attributes_save_to_buffer() {
     Diff::new(entry!(0x0048_0270, attributes::save_to_buffer(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
+        .goes_by_address(&[0x0086_5e50])
         .inputs(&[Input::Of(&[0, 4, 0xffff_fffb, 0xffff_ffff])])
         .setup(|e, case| {
             ab_world(e);
@@ -5255,7 +5660,9 @@ fn attributes_save_to_buffer() {
 #[test]
 fn attributes_load_from_buffer() {
     Diff::new(entry!(0x0048_02b0, attributes::load_from_buffer(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
+        .goes_by_address(&[0x0086_4980])
         .inputs(&[Input::Of(&[0, 4, 0xffff_fffb, 0xffff_ffff])])
         .setup(|e, case| {
             ab_world(e);
@@ -5267,12 +5674,48 @@ fn attributes_load_from_buffer() {
         .assert_same();
 }
 
+/// The vtables of `TESBipedModelForm`'s parts whose slots 0 and 4 its `InitializeDataComponent`
+/// and `ClearDataComponent` (004804d0, 00480570) call, as their constructors store them:
+/// `TESModelTextureSwap`'s (0048a408), `TESIcon`'s (00402c32) and `TESModelRDT`'s (004803f2).
+const TEXTURE_SWAP_VTABLE: u32 = 0x0101_d124;
+const ICON_VTABLE: u32 = 0x0101_1cd4;
+const MODEL_RDT_VTABLE: u32 = 0x0101_bfec;
+/// Where the doubles over those slots are registered, two per vtable.
+const BIPED_PART_SLOTS: u32 = 0x0305_2000;
+
+/// The biped model form's parts' vtables, each slot 0 and 4 a double of its own.
+fn biped_part_vtables(e: &mut Engine) {
+    for (i, vtable) in [TEXTURE_SWAP_VTABLE, ICON_VTABLE, MODEL_RDT_VTABLE]
+        .into_iter()
+        .enumerate()
+    {
+        let slots = [0, 4].map(|slot| BIPED_PART_SLOTS + 8 * i as u32 + slot);
+        e.put_vtable(vtable, &slots);
+        for slot in slots {
+            e.register(slot, |_, _| Ret::default());
+        }
+    }
+}
+
 #[test]
 fn attributes_construct_biped_model_form() {
     Diff::new(entry!(0x0048_02f0, attributes::construct_biped_model_form(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
+        .goes_by_address(&[0x0040_37b0, 0x0040_37f0])
+        .goes_by_address(&[0x0048_a470, 0x0040_2c20])
         .setup(|e, _| {
             ab_world(e);
+            biped_part_vtables(e);
+            // The vector constructor iterator (array, element size, count, constructor) builds
+            // each element, as the C runtime's does: the parts at +0xc, +0x4c, +0x8c and +0xa4
+            // (00480327 to 0048039e).
+            e.register(0x00ec_782f, |e, a| {
+                for i in 0..a[2] {
+                    e.call(a[3], &args![a[0] + i * a[1]]);
+                }
+                Ret::default()
+            });
             vec![data(e, 0xdc)]
         })
         .run()
@@ -5282,7 +5725,9 @@ fn attributes_construct_biped_model_form() {
 #[test]
 fn attributes_construct_model_rdt_at() {
     Diff::new(entry!(0x0048_03e0, attributes::construct_model_rdt_at(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ab()
+        .goes_by_address(&[0x0040_37b0, 0x0040_37f0])
         .setup(|e, _| {
             ab_world(e);
             vec![data(e, 0x18)]
@@ -5297,10 +5742,32 @@ fn attributes_destruct_biped_model_form() {
         0x0048_0400,
         attributes::destruct_biped_model_form(u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ab()
+    .goes_by_address(&[0x0040_37d0, 0x0048_3710])
+    .goes_by_address(&[0x0040_1030, 0x0046_ffb0, 0x0048_90e0])
     .setup(|e, _| {
         ab_world(e);
-        vec![data(e, 0xdc)]
+        const MODEL_SIZE: u32 = 0x20;
+        const LIST: u32 = 0x18;
+        const FIRST_MODEL: u32 = 0xc;
+        const MODEL_COUNT: u32 = 4;
+        // The two icons, and the two message icons' own (+4 of +0xa4 and +0xb4, which
+        // 0047a1a0 reaches through 0047a220).
+        const ICONS: [u32; 4] = [0x8c, 0x98, 0xa4 + 4, 0xb4 + 4];
+        const MODEL_RDT: u32 = 0xc4;
+        biped_part_vtables(e);
+        let biped = data(e, 0xdc);
+        for i in 0..MODEL_COUNT {
+            let model = biped + FIRST_MODEL + i * MODEL_SIZE;
+            e.mem.set_u32(model, TEXTURE_SWAP_VTABLE);
+            e.mem.set_u64(model + LIST, 0);
+        }
+        for icon in ICONS {
+            e.mem.set_u32(biped + icon, ICON_VTABLE);
+        }
+        e.mem.set_u32(biped + MODEL_RDT, MODEL_RDT_VTABLE);
+        vec![biped]
     })
     .run()
     .assert_same();
@@ -5308,14 +5775,6 @@ fn attributes_destruct_biped_model_form() {
 
 // ---- TESAIForm (`ai_form`) and TESAnimation (`animation`) ----
 
-/// The words the AI form's and the animation's callees by address answer, one each from
-/// [`AI_ANSWERS`]: the equip type and a file's chunk type. (The package list's operations are
-/// this family's: their own code runs, over the package world.)
-const AI_ANSWERS: u32 = 0x0300_7000;
-const AI_ANSWERED: [u32; 2] = [
-    0x0047_9430, // the equip type
-    0x0047_26b0, // a file's chunk type
-];
 /// The animation's vtable: slot 4 (`ClearDataComponent`) holds the class's own function or a
 /// stand-in that answers a word.
 const ANIM_VTABLE: u32 = 0x0300_7100;
@@ -5363,45 +5822,18 @@ const AI_OWN_IN_PLACE: &[u32] = &[
     0x0047_ee30, // the assistance
     0x0047_ef30, // the responsibility
     0x0047_f000, // the training skill
-    0x0047_efe0, // the service flags' test
     0x0047_f060, // the training skill's range
 ];
 
-fn ai_answer_at(addr: u32) -> u32 {
-    let index = AI_ANSWERED
-        .iter()
-        .position(|a| *a == addr)
-        .expect("an answered callee");
-    AI_ANSWERS + 4 * index as u32
-}
-
-fn ai_answer<const A: u32>(e: &mut Engine, _: &[u32]) -> Ret {
-    ret(e.mem.u32(ai_answer_at(A)))
-}
-
-fn set_ai_answer(e: &mut Engine, addr: u32, value: u32) {
-    e.mem.set_u32(ai_answer_at(addr), value);
-}
-
-macro_rules! ai_answered {
-    ($e:expr, $($addr:expr),* $(,)?) => {
-        $( $e.register($addr, ai_answer::<{ $addr }>); )*
-    };
-}
-
-/// The package world plus what the AI form and the animation reach: their callees' answers, the
-/// slot stand-in, a chunk read of the case's bytes and the save/load game.
 fn ai_world(e: &mut Engine) {
     package_world(e);
-    ai_answered!(e, 0x0047_9430, 0x0047_26b0);
     e.register(VT_FN + 4, slot_answer::<4>);
     e.register(0x0047_2890, |e, a| {
         let size = e.mem.u32(AI_CHUNK_SIZE);
         copy_bytes(e, a[1], AI_CHUNK, size);
         ret(1)
     });
-    let save_load = e.mem.alloc(0x20);
-    e.mem.set_u32(SAVE_LOAD_GAME, save_load);
+    save_load_buffer(e, 0x1234_5678);
 }
 
 /// An actor base form (the test vtable) and its `TESAIForm` at +0x90, returned: the class's vtable,
@@ -5616,6 +6048,7 @@ fn names_cases(d: Diff) -> Diff {
 #[test]
 fn ai_clear_data_component() {
     Diff::new(entry!(0x0047_ede0, ai_form::clear_data_component(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_getter()
         .goes_by_address(NATIVES_BY_ADDRESS)
         .run()
@@ -5625,6 +6058,7 @@ fn ai_clear_data_component() {
 #[test]
 fn ai_set_aggression() {
     Diff::new(entry!(0x0047_ee00, ai_form::set_aggression(u32, u8, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_byte_setter()
         .run()
         .assert_same();
@@ -5633,6 +6067,7 @@ fn ai_set_aggression() {
 #[test]
 fn ai_set_confidence() {
     Diff::new(entry!(0x0047_eed0, ai_form::set_confidence(u32, u8, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_byte_setter()
         .run()
         .assert_same();
@@ -5641,6 +6076,7 @@ fn ai_set_confidence() {
 #[test]
 fn ai_set_energy() {
     Diff::new(entry!(0x0047_ef00, ai_form::set_energy(u32, u8, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_byte_setter()
         .run()
         .assert_same();
@@ -5652,6 +6088,7 @@ fn ai_set_responsibility() {
         0x0047_ef50,
         ai_form::set_responsibility(u32, u8, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ai_byte_setter()
     .run()
     .assert_same();
@@ -5660,6 +6097,7 @@ fn ai_set_responsibility() {
 #[test]
 fn ai_is_skill() {
     Diff::new(entry!(0x0047_f060, ai_form::is_skill(i32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai()
         .inputs(&[Input::Of(&[
             0,
@@ -5680,6 +6118,7 @@ fn ai_is_skill() {
 #[test]
 fn ai_assistance() {
     Diff::new(entry!(0x0047_ee30, ai_form::assistance(u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_getter()
         .run()
         .assert_same();
@@ -5688,6 +6127,7 @@ fn ai_assistance() {
 #[test]
 fn ai_responsibility() {
     Diff::new(entry!(0x0047_ef30, ai_form::responsibility(u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_getter()
         .run()
         .assert_same();
@@ -5696,6 +6136,7 @@ fn ai_responsibility() {
 #[test]
 fn ai_mark_changed() {
     Diff::new(entry!(0x0047_f790, ai_form::mark_changed(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai()
         // `TESActorBase::AddChange` and `TESForm::AddChange` run in some cases: their in-place bodies.
         .ignore_calls(AB_IN_PLACE)
@@ -5703,7 +6144,7 @@ fn ai_mark_changed() {
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::Of(&[8, 0xffff_ffff])])
         .setup(|e, case| {
             ai_world(e);
-            answered!(e, 0x0084_a620);
+            register_answer(e, 0x0084_a620);
             set_answer(e, 0x0084_a620, 1);
             let bgs = e.mem.alloc(0x40);
             e.mem.set_u32(BGS_SAVE_LOAD_GAME, bgs);
@@ -5739,6 +6180,7 @@ fn ai_mark_changed() {
 #[test]
 fn ai_set_assistance() {
     Diff::new(entry!(0x0047_ee50, ai_form::set_assistance(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_setter(&[0, 0x7f, 0xff, 0x1_23])
         .run()
         .assert_same();
@@ -5747,6 +6189,7 @@ fn ai_set_assistance() {
 #[test]
 fn ai_set_aggro_radius_flag() {
     Diff::new(entry!(0x0047_ee70, ai_form::set_aggro_radius_flag(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_setter(&[0, 1, 0xff, 0x1_00])
         .run()
         .assert_same();
@@ -5755,6 +6198,7 @@ fn ai_set_aggro_radius_flag() {
 #[test]
 fn ai_set_aggro_radius() {
     Diff::new(entry!(0x0047_ee90, ai_form::set_aggro_radius(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_setter(WORDS)
         .run()
         .assert_same();
@@ -5763,6 +6207,7 @@ fn ai_set_aggro_radius() {
 #[test]
 fn ai_set_mood() {
     Diff::new(entry!(0x0047_ef80, ai_form::set_mood(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_setter(&[0, 3, 7, 8, 9, 0xff, 0x1_07, 0x1_08])
         .run()
         .assert_same();
@@ -5774,6 +6219,7 @@ fn ai_set_service_flags() {
         0x0047_efb0,
         ai_form::set_service_flags(u32, u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ai()
     .inputs(&[Input::Of(FLAGS), Input::Of(&[0, 1, 0x100])])
     .setup(|e, case| {
@@ -5787,6 +6233,7 @@ fn ai_set_service_flags() {
 #[test]
 fn ai_training_skill() {
     Diff::new(entry!(0x0047_f000, ai_form::training_skill(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_getter()
         .run()
         .assert_same();
@@ -5795,6 +6242,7 @@ fn ai_training_skill() {
 #[test]
 fn ai_set_training_skill() {
     Diff::new(entry!(0x0047_f020, ai_form::set_training_skill(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_caller()
         .inputs(&[
             Input::Of(&[0, 1]),
@@ -5811,6 +6259,7 @@ fn ai_set_training_skill() {
 #[test]
 fn ai_set_training_level() {
     Diff::new(entry!(0x0047_f090, ai_form::set_training_level(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_setter(&[0, 0x64, 0xff, 0x1_01])
         .run()
         .assert_same();
@@ -5840,6 +6289,7 @@ fn set_ai_settings(e: &mut Engine, copied: u32, odd: u32) {
 #[test]
 fn ai_initialize_data_component() {
     Diff::new(entry!(0x0047_ed10, ai_form::initialize_data_component(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai()
         .inputs(&[Input::Of(&[0, 1, 0x100]), Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -5854,6 +6304,7 @@ fn ai_initialize_data_component() {
 #[test]
 fn ai_construct() {
     Diff::new(entry!(0x0047_ec40, ai_form::construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai()
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -5868,6 +6319,7 @@ fn ai_construct() {
 #[test]
 fn ai_destruct() {
     Diff::new(entry!(0x0047_ecb0, ai_form::destruct(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_getter()
         .goes_by_address(NATIVES_BY_ADDRESS)
         .run()
@@ -5877,6 +6329,7 @@ fn ai_destruct() {
 #[test]
 fn ai_load_data() {
     Diff::new(entry!(0x0047_f0b0, ai_form::load_data(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai()
         .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -5901,6 +6354,7 @@ fn ai_load_data() {
 #[test]
 fn ai_copy_ai_data() {
     Diff::new(entry!(0x0047_f1e0, ai_form::copy_ai_data(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_caller()
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
@@ -5924,6 +6378,8 @@ fn ai_copy_ai_data() {
 #[test]
 fn ai_copy_packages() {
     Diff::new(entry!(0x0047_f2d0, ai_form::copy_packages(u32, u32)))
+        .goes_by_address(&[LIST_APPEND])
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai()
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -5938,6 +6394,8 @@ fn ai_copy_packages() {
 #[test]
 fn ai_copy_component() {
     Diff::new(entry!(0x0047_f190, ai_form::copy_component(u32, u32)))
+        .goes_by_address(&[LIST_APPEND])
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_caller()
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
@@ -5961,6 +6419,8 @@ fn ai_copy_component() {
 #[test]
 fn ai_add_package() {
     Diff::new(entry!(0x0047_f500, ai_form::add_package(u32, u32)))
+        .goes_by_address(&[LIST_APPEND])
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_setter(WORDS)
         .run()
         .assert_same();
@@ -5969,7 +6429,10 @@ fn ai_add_package() {
 #[test]
 fn ai_init_item() {
     Diff::new(entry!(0x0047_f4c0, ai_form::init_item(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai()
+        .goes_by_address(&[0x0063_f7b0, 0x0040_37f0])
+        .goes_by_address(&[0x0040_37b0, 0x0040_37d0])
         .inputs(&[Input::Of(&[0, 1, 0x80]), Input::Of(&[0, 0x1234])])
         .setup(|e, case| {
             ai_world(e);
@@ -5988,7 +6451,9 @@ fn ai_init_item() {
 #[test]
 fn ai_current_package() {
     Diff::new(entry!(0x0047_f520, ai_form::current_package(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_reference()
+        .goes_by_address(&[0x0086_7d20])
         .setup(|e, case| {
             ai_world(e);
             set_calendar(e, case.word(1));
@@ -6004,7 +6469,9 @@ fn ai_missed_packages() {
         0x0047_f590,
         ai_form::missed_packages(u32, u32, f32, f32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ai_reference()
+    .goes_by_address(&[0x0086_7d20])
     .inputs(&[
         Input::Of(&[0, 1, 2]),
         Input::Of(&[0, 0x77]),
@@ -6031,6 +6498,7 @@ fn ai_missed_packages() {
 #[test]
 fn ai_copied_setting() {
     Diff::new(entry!(0x0047_eeb0, ai_form::copied_setting(u8) -> f32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai()
         .inputs(&[Input::Of(&[0, 1, 2, 4, 5, 0xff, 0x102])])
         .setup(|e, case| {
@@ -6050,6 +6518,7 @@ fn ai_copied_setting() {
 #[test]
 fn ai_has_service() {
     Diff::new(entry!(0x0047_efe0, ai_form::has_service(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_setter(&[0, 1, 0x400, 0x8000_0000, 0xffff_ffff])
         .run()
         .assert_same();
@@ -6064,6 +6533,7 @@ const AI_COMPARED: [u32; 21] = [
 #[test]
 fn ai_compare_component() {
     Diff::new(entry!(0x0047_f300, ai_form::compare_component(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_caller()
         .inputs(&[
             Input::Of(&[
@@ -6103,6 +6573,7 @@ fn ai_compare_component() {
 #[test]
 fn ai_sells_buys_item() {
     Diff::new(entry!(0x0047_f600, ai_form::sells_buys_item(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_caller()
         .inputs(&[
             Input::Of(&[
@@ -6116,8 +6587,13 @@ fn ai_sells_buys_item() {
             ai_world(e);
             let this = ai_form(e, 2);
             e.mem.set_u32(this + 0xc, case.word(2));
-            let item = form(e, case.word(0), 0, 0x55);
-            set_ai_answer(e, 0x0047_9430, case.word(1));
+            // A form big enough for the weapon component `GetEquipType` reads at +0x9c: its
+            // equip type is the case's.
+            let item = e.mem.alloc(0x140);
+            e.mem.set_u32(item, VTABLE);
+            e.mem.set_u8(item + 4, case.word(0) as u8);
+            e.mem.set_u32(item + 0xc, 0x55);
+            e.mem.set_u32(item + 0xa0, case.word(1));
             vec![this, item]
         })
         .run()
@@ -6127,6 +6603,7 @@ fn ai_sells_buys_item() {
 #[test]
 fn ai_save_size() {
     Diff::new(entry!(0x0047_f7e0, ai_form::save_size(u32, u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_setter(&[0, 8, 7, 0xffff_ffff, 0x8000_0008])
         .run()
         .assert_same();
@@ -6135,6 +6612,7 @@ fn ai_save_size() {
 #[test]
 fn ai_save_game() {
     Diff::new(entry!(0x0047_f840, ai_form::save_game(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_saves(2)
         .run()
         .assert_same();
@@ -6143,6 +6621,7 @@ fn ai_save_game() {
 #[test]
 fn ai_load_game() {
     Diff::new(entry!(0x0047_f8c0, ai_form::load_game(u32, u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_saves(3)
         .run()
         .assert_same();
@@ -6151,7 +6630,9 @@ fn ai_load_game() {
 #[test]
 fn ai_save_to_buffer() {
     Diff::new(entry!(0x0047_f940, ai_form::save_to_buffer(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_buffer()
+        .goes_by_address(&[0x0086_5e50])
         .run()
         .assert_same();
 }
@@ -6159,7 +6640,9 @@ fn ai_save_to_buffer() {
 #[test]
 fn ai_load_from_buffer() {
     Diff::new(entry!(0x0047_f980, ai_form::load_from_buffer(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai_buffer()
+        .goes_by_address(&[0x0086_4980])
         .run()
         .assert_same();
 }
@@ -6167,6 +6650,7 @@ fn ai_load_from_buffer() {
 #[test]
 fn animation_construct() {
     Diff::new(entry!(0x0047_f9c0, animation::construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai()
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -6180,7 +6664,9 @@ fn animation_construct() {
 #[test]
 fn animation_destruct() {
     Diff::new(entry!(0x0047_f9f0, animation::destruct(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .names()
+        .goes_by_address(&[0x0063_f7b0])
         .setup(|e, case| {
             ai_world(e);
             vec![animation(e, NAME_LISTS[case.word(0) as usize])]
@@ -6193,7 +6679,9 @@ fn animation_destruct() {
 #[test]
 fn animation_clear_data_component() {
     Diff::new(entry!(0x0047_fa50, animation::clear_data_component(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .names()
+        .goes_by_address(&[0x0063_f7b0])
         .setup(|e, case| {
             ai_world(e);
             vec![animation(e, NAME_LISTS[case.word(0) as usize])]
@@ -6205,6 +6693,8 @@ fn animation_clear_data_component() {
 #[test]
 fn animation_load_names() {
     Diff::new(entry!(0x0047_faa0, animation::load_names(u32, u32, u32)))
+        .goes_by_address(&[LIST_APPEND])
+        .goes_by_address(LOCKFREE_HELPERS)
         .names()
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4, 5]),
@@ -6227,9 +6717,8 @@ fn animation_load_names() {
             e.mem.set_u32(AI_CHUNK_SIZE, chunk.len() as u32);
             let file = file(e, false);
             e.mem.set_u32(file + FILE_CHUNK_SIZE_AT, chunk.len() as u32);
-            set_ai_answer(
-                e,
-                0x0047_26b0,
+            e.mem.set_u32(
+                file + chunks::TAG,
                 if case.word(0) == 2 { 0x4d52_4f46 } else { KFFZ },
             );
             let component = if case.word(0) == 1 { 0 } else { this };
@@ -6243,7 +6732,10 @@ fn animation_load_names() {
 #[test]
 fn animation_copy_component() {
     Diff::new(entry!(0x0047_fb50, animation::copy_component(u32, u32)))
+        .goes_by_address(&[LIST_APPEND])
+        .goes_by_address(LOCKFREE_HELPERS)
         .names()
+        .goes_by_address(&[0x0063_f7b0])
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4]),
             Input::Of(&[0, 1, 0xffff_ffff]),
@@ -6279,6 +6771,7 @@ fn animation_copy_component() {
 #[test]
 fn animation_compare_component() {
     Diff::new(entry!(0x0047_fbd0, animation::compare_component(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .names()
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4]),
@@ -6310,6 +6803,7 @@ fn animation_compare_component() {
 #[test]
 fn animation_has_name() {
     Diff::new(entry!(0x0047_fcb0, animation::has_name(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .names()
         .setup(|e, case| {
             ai_world(e);
@@ -6324,6 +6818,8 @@ fn animation_has_name() {
 #[test]
 fn animation_add_name() {
     Diff::new(entry!(0x0047_fd20, animation::add_name(u32, u32)))
+        .goes_by_address(&[LIST_APPEND])
+        .goes_by_address(LOCKFREE_HELPERS)
         .names()
         .setup(|e, case| {
             ai_world(e);
@@ -6355,13 +6851,14 @@ fn ai_copied_setting_quiets_a_signalling_nan() {
 #[test]
 fn ai_mark_changed_goes_direct() {
     let report = Diff::new(entry!(0x0047_f790, ai_form::mark_changed(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ai()
         .ignore_calls(AB_IN_PLACE)
         .ignore_calls(ABD_IN_PLACE)
         .inputs(&[Input::Of(&[4, 5]), Input::Of(&[8, 0xffff_ffff])])
         .setup(|e, case| {
             ai_world(e);
-            answered!(e, 0x0084_a620);
+            register_answer(e, 0x0084_a620);
             set_answer(e, 0x0084_a620, 1);
             let bgs = e.mem.alloc(0x40);
             e.mem.set_u32(BGS_SAVE_LOAD_GAME, bgs);
@@ -6388,7 +6885,9 @@ fn ai_mark_changed_goes_direct() {
 #[test]
 fn animation_copy_component_goes_direct() {
     let report = Diff::new(entry!(0x0047_fb50, animation::copy_component(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .names()
+        .goes_by_address(&[0x0063_f7b0])
         .inputs(&[Input::Of(&[1, 2])])
         .setup(|e, case| {
             ai_world(e);
@@ -6447,16 +6946,12 @@ const OB_SCALE_AT: u32 = 0x40;
 
 /// The callees answered by a word of their own. `00693ef0`, which sets the reference's flag 0x10,
 /// is a pathing native and runs as it is.
-const OB_ANSWERED: [u32; 42] = [
+const OB_ANSWERED: [u32; 37] = [
     0x0064_df10, // the string's deallocate
-    0x0047_26b0, // the file's current chunk type
     0x0051_0130, // the parent list's removal
-    0x0048_95b0, // the form's model path
-    0x0048_0e60, // the biped model's
     0x0057_15d0, // the reference's
     0x0045_a5e0, // the model loader's register
     0x0040_c110, // the model holder's destructor
-    0x0040_6d00, // sprintf_s
     0x00a5_a040, // the node's preparation
     0x00a5_9c60, // and update (the scene family's: by address here)
     0x0060_3bb0, // the type 0x2a form's call
@@ -6472,7 +6967,6 @@ const OB_ANSWERED: [u32; 42] = [
     0x0044_8a80, // the property name
     0x00a5_bdd0, // the extra data
     0x0044_8a40, // its test
-    0x0048_b310, // the texture swap test
     0x0056_9410, // the emittance test
     0x0055_d520, // the reference's name
     0x004a_d050, // the clone process's constructor
@@ -6528,6 +7022,7 @@ const OB_BY_ADDRESS: &[u32] = &[
     0x0045_bc00,
     0x0092_c870,
     0x00a5_9c60,
+    0x0057_15d0,
 ];
 
 fn ob_answer_at(addr: u32) -> u32 {
@@ -6536,6 +7031,18 @@ fn ob_answer_at(addr: u32) -> u32 {
         .position(|a| *a == addr)
         .expect("an answered callee");
     OB_ANSWERS + 4 * index as u32
+}
+
+/// `path` as `form`'s model path: `004895b0` casts the form from `TESForm` to `TESModel` (the crt
+/// family's `00ec43fb`, reading the records [`give_casts`] gives it) and reads the model's name
+/// from its slot 0x14.
+fn set_ob_model_path(e: &mut Engine, form: u32, path: u32) {
+    const TYPE_TES_MODEL: u32 = 0x0118_31e8;
+    Rtti::name_types(e, &[TYPE_TES_MODEL]);
+    let model = ob_object(e, VTABLE);
+    e.mem.set_u32(VTABLE + 0x14, VT_FN + 0x14);
+    e.mem.set_u32(SLOT_ANSWERS + 0x14, path);
+    give_casts(e, form, &[TYPE_TES_FORM], &[(TYPE_TES_MODEL, model)]);
 }
 
 fn ob_answer<const A: u32>(e: &mut Engine, _: &[u32]) -> Ret {
@@ -6563,6 +7070,19 @@ fn set_ob_answer(e: &mut Engine, addr: u32, value: u32) {
     e.mem.set_u32(ob_answer_at(addr), value);
 }
 
+/// The biped's world models (male at +0x4c, female 0x20 after it), which `00481190` reads; the
+/// female one's empty path makes it fall back to the male one's slot 0x14.
+fn biped_path(e: &mut Engine, this: u32, path: u32) {
+    const WORLD_MODEL: u32 = 0x4c;
+    const MODEL_SIZE: u32 = 0x20;
+    const PATH_SLOT: u32 = 0x14;
+    let biped = e.mem.alloc(WORLD_MODEL + 2 * MODEL_SIZE);
+    e.mem.set_u32(biped + WORLD_MODEL, VTABLE);
+    e.mem.set_u32(SLOT_ANSWERS + PATH_SLOT, path);
+    give_casts(e, this, &[TYPE_TES_FORM], &[(TYPE_BIPED_MODEL, biped)]);
+    e.register(0x0056_7790, |_, _| ret(0));
+}
+
 /// A scale getter's answer: the `f64` its object keeps at [`OB_SCALE_AT`].
 fn ob_scale(e: &mut Engine, a: &[u32]) -> Ret {
     Ret {
@@ -6570,12 +7090,6 @@ fn ob_scale(e: &mut Engine, a: &[u32]) -> Ret {
         edx: 0,
         st0: e.mem.f64(a[0] + OB_SCALE_AT),
     }
-}
-
-macro_rules! ob_answered {
-    ($e:expr, $($addr:expr),* $(,)?) => {
-        $( $e.register($addr, ob_answer::<{ $addr }>); )*
-    };
 }
 
 /// The JIP LN seam's handler: notes the three words and answers [`OB_SEAM`].
@@ -6591,6 +7105,11 @@ fn ob_seam(e: &mut Engine, a: &[u32]) -> Option<u32> {
 /// its word.
 fn ob_world(e: &mut Engine) {
     world(e);
+    // `GetScaledModelFileName`'s `sprintf_s` (`00406d00`) runs as the crt family's: the runtime's
+    // thread and format tables, and its format `"%s%i"` where the exe has it (`01029ca8`).
+    crt_printf(e);
+    e.map(0x0102_9000, 0x1000);
+    e.mem.write(0x0102_9ca8, b"%s%i\0");
     for page in [
         0x0101_1000,
         0x0101_2000,
@@ -6623,20 +7142,14 @@ fn ob_world(e: &mut Engine) {
         e.mem.set_u32(OB_CLONE_VTABLE + slot, word);
     }
     e.mem.set_u32(OB_CLONE_VTABLE + 0x14c, 0x0050_ee50);
-    ob_answered!(
-        e,
+    for address in [
         0x0064_df10,
-        0x0047_26b0,
         0x0051_0130,
-        0x0048_95b0,
-        0x0048_0e60,
         0x0057_15d0,
         0x0045_a5e0,
         0x0040_c110,
-        0x0040_6d00,
         0x00a5_a040,
         0x00a5_9c60,
-        0x0060_3bb0,
         0x0044_4ed0,
         0x0050_d4a0,
         0x004b_5bf0,
@@ -6649,7 +7162,6 @@ fn ob_world(e: &mut Engine) {
         0x0044_8a80,
         0x00a5_bdd0,
         0x0044_8a40,
-        0x0048_b310,
         0x0056_9410,
         0x0055_d520,
         0x004a_d050,
@@ -6666,7 +7178,10 @@ fn ob_world(e: &mut Engine) {
         0x0043_fa80,
         0x0044_0460,
         0x0096_11e0,
-    );
+    ] {
+        let source = ob_answer_at(address);
+        e.register_double(address, move |e, _| ret(e.mem.u32(source)));
+    }
     ob_allocator(e);
     e.register(0x0056_7400, ob_scale);
     e.register(0x009c_dae0, ob_scale);
@@ -6800,6 +7315,7 @@ fn ob_cases_but(d: Diff, own: u32) -> Diff {
         .ignore_calls(OB_IN_PLACE)
         .ignore_calls(&others)
         .goes_by_address(OB_BY_ADDRESS)
+        .goes_by_address(&[0x0056_7790])
 }
 
 trait ObCases {
@@ -6817,7 +7333,9 @@ impl ObCases for Diff {
         ob_cases_but(self, own)
     }
     fn ob_caller(self) -> Diff {
-        ob_cases(self).ignore_calls(OB_OWN_IN_PLACE)
+        ob_cases(self)
+            .goes_by_address(&[0x0040_2c40, 0x0048_a470])
+            .ignore_calls(OB_OWN_IN_PLACE)
     }
     /// The square root's chain: the translation of `004019b0` calls `004019d0` plainly, and the
     /// pathing family's root does the C runtime's `sqrt` (`00ec6054`) in place.
@@ -6833,6 +7351,7 @@ const OB_PICK: &[u32] = &[0, 1, 2, 3];
 #[test]
 fn ob_string_construct_from_text() {
     Diff::new(entry!(0x0044_a4c0, debug_string::construct_from_text(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_caller()
         .inputs(&[Input::Of(OB_PICK)])
         .setup(|e, case| {
@@ -6847,6 +7366,7 @@ fn ob_string_construct_from_text() {
 #[test]
 fn ob_string_copy_construct() {
     Diff::new(entry!(0x0044_a500, debug_string::copy_construct(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_caller()
         .inputs(&[Input::Of(OB_PICK)])
         .setup(|e, case| {
@@ -6861,6 +7381,7 @@ fn ob_string_copy_construct() {
 #[test]
 fn ob_string_destruct() {
     Diff::new(entry!(0x0044_a540, debug_string::destruct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_PICK)])
         .setup(|e, case| {
@@ -6874,6 +7395,7 @@ fn ob_string_destruct() {
 #[test]
 fn ob_string_c_str() {
     Diff::new(entry!(0x0044_a560, debug_string::c_str(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_PICK)])
         .setup(|e, case| {
@@ -6893,6 +7415,7 @@ fn ob_right_length(this: u32, right: u32) -> u32 {
 #[test]
 fn ob_string_assign_range() {
     Diff::new(entry!(0x0044_a580, debug_string::assign_range(u32, u32, u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[
             Input::Of(OB_PICK),
@@ -6918,6 +7441,7 @@ fn ob_string_assign_range() {
 #[test]
 fn ob_string_assign_text() {
     Diff::new(entry!(0x0044_a640, debug_string::assign_text(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_PICK), Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case| {
@@ -6938,6 +7462,7 @@ fn ob_string_assign_text() {
 #[test]
 fn ob_string_text_length() {
     Diff::new(entry!(0x0044_a670, debug_string::text_length(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_PICK)])
         .setup(|e, case| {
@@ -6951,6 +7476,7 @@ fn ob_string_text_length() {
 #[test]
 fn ob_string_erase() {
     Diff::new(entry!(0x0044_a690, debug_string::erase(u32, u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[
             Input::Of(OB_PICK),
@@ -6970,6 +7496,7 @@ fn ob_string_erase() {
 #[test]
 fn ob_string_tidy() {
     Diff::new(entry!(0x0044_a730, debug_string::tidy(u32, bool, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[
             Input::Of(OB_PICK),
@@ -6988,6 +7515,7 @@ fn ob_string_tidy() {
 #[test]
 fn ob_string_construct_proxy() {
     Diff::new(entry!(0x0044_a7b0, debug_string::construct_proxy(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -7001,6 +7529,7 @@ fn ob_string_construct_proxy() {
 #[test]
 fn ob_string_construct_proxy_from() {
     Diff::new(entry!(0x0044_a7d0, debug_string::construct_proxy_from(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -7014,6 +7543,7 @@ fn ob_string_construct_proxy_from() {
 #[test]
 fn ob_string_assign_chars() {
     Diff::new(entry!(0x0044_a7f0, debug_string::assign_chars(u32, u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[
             Input::Of(OB_PICK),
@@ -7052,6 +7582,7 @@ const OB_SEEDS: &[u32] = &[0, 1, 2, 0x7fff, 0xdead_beef];
 #[test]
 fn ob_bound_object_construct() {
     Diff::new(entry!(0x0050_e820, object::bound_object_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_caller()
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .setup(|e, case| {
@@ -7062,6 +7593,7 @@ fn ob_bound_object_construct() {
             e.mem.set_u16(0x011c_9128, 0x9abc);
             vec![ob_fresh(e)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -7069,6 +7601,7 @@ fn ob_bound_object_construct() {
 #[test]
 fn ob_copy_point() {
     Diff::new(entry!(0x0050_e8b0, object::copy_box_point(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_SEEDS), Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
@@ -7088,6 +7621,7 @@ fn ob_copy_point() {
 #[test]
 fn ob_default_bound() {
     Diff::new(entry!(0x0050_e8f0, object::default_bound() -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(&[0, 1, 2, 0xffff_fffe, 0xffff_ffff])])
         .setup(|e, case| {
@@ -7103,6 +7637,7 @@ fn ob_default_bound() {
 #[test]
 fn ob_set_point() {
     Diff::new(entry!(0x0050_e960, object::set_point(u32, u32, u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Word, Input::Of(&[0, 0x8000, 0x1_7fff]), Input::Word])
         .setup(|e, case| {
@@ -7117,7 +7652,10 @@ fn ob_set_point() {
 #[test]
 fn ob_bound_object_deleting_destructor() {
     Diff::new(entry!(0x0050_e990, object::bound_object_deleting_destructor(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
+        .goes_by_address(&[0x0084_a7c0])
+        .goes_by_address(&[0x0040_77c0])
         .inputs(&[Input::Of(TEMPORARY), Input::Flag, Input::Flag])
         .setup(|e, case| {
             ob_world(e);
@@ -7136,6 +7674,7 @@ fn ob_bound_object_deleting_destructor() {
 #[test]
 fn ob_bound_data_construct() {
     Diff::new(entry!(0x0050_e9c0, object::bound_data_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_SEEDS)])
         .setup(|e, case| {
@@ -7149,7 +7688,10 @@ fn ob_bound_data_construct() {
 #[test]
 fn ob_bound_object_destruct() {
     Diff::new(entry!(0x0050_e9f0, object::bound_object_destruct(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
+        .goes_by_address(&[0x0084_a7c0])
+        .goes_by_address(&[0x0040_77c0])
         .inputs(&[Input::Of(TEMPORARY), Input::Of(&[1, 2]), Input::Flag])
         .setup(|e, case| {
             ob_world(e);
@@ -7179,6 +7721,7 @@ fn ob_points(e: &mut Engine, seed: u32) -> u32 {
 #[test]
 fn ob_points_difference() {
     Diff::new(entry!(0x0050_ea10, object::points_difference(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
         .setup(|e, case| {
@@ -7193,6 +7736,7 @@ fn ob_points_difference() {
 #[test]
 fn ob_points_sum() {
     Diff::new(entry!(0x0050_ea50, object::points_sum(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
         .setup(|e, case| {
@@ -7207,6 +7751,7 @@ fn ob_points_sum() {
 #[test]
 fn ob_word_012031e4() {
     Diff::new(entry!(0x0050_ea90, object::bound_extra_data_name() -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -7221,6 +7766,7 @@ fn ob_word_012031e4() {
 #[test]
 fn ob_copy_bound() {
     Diff::new(entry!(0x0050_eaa0, object::copy_bound(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_SEEDS)])
         .setup(|e, case| {
@@ -7235,6 +7781,7 @@ fn ob_copy_bound() {
 #[test]
 fn ob_bound_min_as_floats() {
     Diff::new(entry!(0x0050_ead0, object::bound_min_as_floats(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_SEEDS)])
         .setup(|e, case| {
@@ -7249,6 +7796,7 @@ fn ob_bound_min_as_floats() {
 #[test]
 fn ob_point_x() {
     Diff::new(entry!(0x0050_eb30, object::point_x(u32) -> f32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_SEEDS)])
         .setup(|e, case| {
@@ -7262,6 +7810,7 @@ fn ob_point_x() {
 #[test]
 fn ob_point_y() {
     Diff::new(entry!(0x0050_eb50, object::point_y(u32) -> f32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_SEEDS)])
         .setup(|e, case| {
@@ -7275,6 +7824,7 @@ fn ob_point_y() {
 #[test]
 fn ob_point_z() {
     Diff::new(entry!(0x0050_eb70, object::point_z(u32) -> f32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_SEEDS)])
         .setup(|e, case| {
@@ -7288,6 +7838,7 @@ fn ob_point_z() {
 #[test]
 fn ob_bound_max_as_floats() {
     Diff::new(entry!(0x0050_eb90, object::bound_max_as_floats(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_SEEDS)])
         .setup(|e, case| {
@@ -7327,6 +7878,7 @@ const OB_COMPONENTS: &[u32] = &[0, 0x0003_0007, 0xfff0_0010, 0x1234_edcb, 0x0000
 #[test]
 fn ob_bound_size() {
     Diff::new(entry!(0x0050_ebf0, object::bound_size(u32) -> f32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_root()
         .inputs(&[
             Input::Of(OB_PAIRS),
@@ -7344,6 +7896,7 @@ fn ob_bound_size() {
 #[test]
 fn ob_point_difference() {
     Diff::new(entry!(0x0050_ec30, object::point_difference(u32, u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_PAIRS), Input::Of(OB_PAIRS), Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -7364,6 +7917,7 @@ fn ob_point_difference() {
 #[test]
 fn ob_point_length() {
     Diff::new(entry!(0x0050_ec80, object::point_length(u32) -> f64))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_root()
         .inputs(&[
             Input::Of(OB_COMPONENTS),
@@ -7381,6 +7935,7 @@ fn ob_point_length() {
 #[test]
 fn ob_save_bound() {
     Diff::new(entry!(0x0050_ece0, object::save_bound(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(&[0, 1, 0x80]), Input::Of(OB_SEEDS)])
         .setup(|e, case| {
@@ -7396,6 +7951,7 @@ fn ob_save_bound() {
 #[test]
 fn ob_swap_bound() {
     Diff::new(entry!(0x0050_ed30, object::swap_bound(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_SEEDS)])
         .setup(|e, case| {
@@ -7409,6 +7965,7 @@ fn ob_swap_bound() {
 #[test]
 fn ob_load_bound() {
     Diff::new(entry!(0x0050_edd0, object::load_bound(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[
             Input::Flag,
@@ -7417,9 +7974,11 @@ fn ob_load_bound() {
         ])
         .setup(|e, case| {
             ob_world(e);
-            set_ob_answer(e, 0x0047_26b0, case.word(1));
+
             let file = if case.word(0) != 0 {
                 let f = file(e, true);
+                chunks::record(e, f, 0, vec![], 0);
+                e.mem.set_u32(f + chunks::TAG, case.word(1));
                 e.mem.set_u8(f + FILE_SWAPPED_AT, case.word(2) as u8);
                 f
             } else {
@@ -7434,7 +7993,9 @@ fn ob_load_bound() {
 #[test]
 fn ob_clone_3d_unflagged() {
     Diff::new(entry!(0x0050_ee20, object::clone_3d_unflagged(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
+        .goes_by_address(&[0x0044_4ed0])
         .inputs(&[Input::Flag, Input::Flag, Input::Of(&[0, 0x1234])])
         .setup(|e, case| {
             ob_world(e);
@@ -7462,7 +8023,9 @@ fn ob_clone_3d_unflagged() {
 #[test]
 fn ob_clone_3d_unflagged_goes_direct() {
     let report = Diff::new(entry!(0x0050_ee20, object::clone_3d_unflagged(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
+        .goes_by_address(&[0x0044_4ed0])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             ob_world(e);
@@ -7485,7 +8048,19 @@ const OB_SCALES: [(f64, f64); 5] = [(1.0, 1.0), (2.0, 1.0), (0.0, 1.0), (2.0, 2.
 #[test]
 fn ob_clone_3d() {
     Diff::new(entry!(0x0050_ee50, object::bound_object_clone_3d(u32, u32, u8) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
+        .goes_by_address(&[0x0045_7ba0, 0x0057_15d0])
+        .goes_by_address(&[0x0044_31f0, 0x0044_8a80, 0x009c_dae0])
+        .goes_by_address(&[0x0044_4ed0, 0x0044_aed0])
+        .goes_by_address(&[
+            0x0040_c110,
+            0x0043_abf0,
+            0x0044_8a40,
+            0x004a_d050,
+            0x004a_d270,
+            0x0050_0940,
+        ])
         .inputs(&[
             // The form is one of the two special forms.
             Input::Flag,
@@ -7562,6 +8137,7 @@ fn ob_clone_3d() {
             }
             let bits = case.word(7);
             let bit = |i: u32| (bits >> i) & 1;
+            const HAS_TEXTURE_SWAP: u32 = 0x0048_b310;
             for (i, callee) in [
                 0x0050_d4a0,
                 0x004b_5bf0,
@@ -7569,14 +8145,22 @@ fn ob_clone_3d() {
                 0x0047_a520,
                 0x0062_c3c0,
                 0x0044_8a40,
-                0x0048_b310,
+                HAS_TEXTURE_SWAP,
                 0x0056_9410,
                 0x0096_11e0,
             ]
             .into_iter()
             .enumerate()
             {
-                set_ob_answer(e, callee, bit(i as u32));
+                let present = bit(i as u32);
+                if callee == HAS_TEXTURE_SWAP {
+                    const SWAPS: u32 = 0x18;
+                    let model = ob_object(e, VTABLE);
+                    e.mem.set_u32(model + SWAPS, present * model);
+                    give_casts(e, this, &[TYPE_TES_FORM], &[(TYPE_TEXTURE_SWAP, model)]);
+                } else {
+                    set_ob_answer(e, callee, present);
+                }
             }
             let child = ob_object(e, VTABLE);
             set_ob_answer(e, 0x0043_b4a0, child);
@@ -7621,9 +8205,10 @@ fn ob_clone_3d() {
             set_ob_answer(e, 0x0043_abf0, created);
             set_ob_answer(e, 0x0055_d520, 0x0101_5555);
             let path = c_string(e, b"meshes\\box.nif");
-            set_ob_answer(e, 0x0048_95b0, path);
+            set_ob_model_path(e, this, path);
             vec![this, reference, case.word(4)]
         })
+        .goes_by_address(&[0x0043_fa80, 0x0044_7010])
         .run()
         .assert_same();
 }
@@ -7631,6 +8216,7 @@ fn ob_clone_3d() {
 #[test]
 fn ob_clear_parent_list() {
     Diff::new(entry!(0x0050_f5a0, object::clear_parent_list(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(OB_SEEDS)])
         .setup(|e, case| {
@@ -7644,6 +8230,7 @@ fn ob_clear_parent_list() {
 #[test]
 fn ob_word_011c6218() {
     Diff::new(entry!(0x0050_f5c0, object::clone_controller_word() -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -7658,13 +8245,15 @@ fn ob_word_011c6218() {
 #[test]
 fn ob_model_path_slot() {
     Diff::new(entry!(0x0050_f5d0, object::model_path_slot(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(WORDS), Input::Of(&[0, 0x0101_2345])])
         .setup(|e, case| {
             ob_world(e);
             e.mem.set_u32(SLOT_ANSWERS + 0x17c, case.word(0));
-            set_ob_answer(e, 0x0048_95b0, case.word(1));
-            vec![ob_object(e, VTABLE)]
+            let this = ob_object(e, VTABLE);
+            set_ob_model_path(e, this, case.word(1));
+            vec![this]
         })
         .run()
         .assert_same();
@@ -7673,15 +8262,18 @@ fn ob_model_path_slot() {
 #[test]
 fn ob_register_model() {
     Diff::new(entry!(0x0050_f600, object::register_model(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
+        .goes_by_address(&[0x0045_a5e0])
         .inputs(&[Input::Of(WORDS), Input::Of(&[0, 0x0101_2345])])
         .setup(|e, case| {
             ob_world(e);
             let node = ob_object(e, VTABLE);
             e.mem.set_u32(SLOT_ANSWERS + 0x174, node);
-            set_ob_answer(e, 0x0048_95b0, case.word(1));
+            let this = ob_object(e, VTABLE);
+            set_ob_model_path(e, this, case.word(1));
             e.mem.set_u32(0x011c_3b3c, 0x0123_4567);
-            vec![ob_object(e, VTABLE), case.word(0)]
+            vec![this, case.word(0)]
         })
         .run()
         .assert_same();
@@ -7690,6 +8282,7 @@ fn ob_register_model() {
 #[test]
 fn ob_cast_and_call() {
     Diff::new(entry!(0x0050_f670, object::cast_and_call(u32, u32, u32, u8, u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[
             Input::Flag,
@@ -7728,6 +8321,7 @@ fn ob_cast_and_call() {
 #[test]
 fn ob_word_011f81dc() {
     Diff::new(entry!(0x0050_f6e0, object::file_finder() -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -7742,6 +8336,7 @@ fn ob_word_011f81dc() {
 #[test]
 fn ob_bound_anim_object_construct() {
     Diff::new(entry!(0x0050_f6f0, object::bound_anim_object_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_caller()
         .inputs(&[Input::Flag])
         .setup(|e, case| {
@@ -7749,6 +8344,7 @@ fn ob_bound_anim_object_construct() {
             e.mem.set_u32(0x011c_912c, case.word(0));
             vec![ob_fresh(e)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -7759,7 +8355,10 @@ fn ob_bound_anim_object_deleting_destructor() {
         0x0050_f710,
         object::bound_anim_object_deleting_destructor(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ob()
+    .goes_by_address(&[0x0084_a7c0])
+    .goes_by_address(&[0x0040_77c0])
     .inputs(&[Input::Of(TEMPORARY), Input::Flag, Input::Flag])
     .setup(|e, case| {
         ob_world(e);
@@ -7778,6 +8377,7 @@ fn ob_bound_anim_object_deleting_destructor() {
 #[test]
 fn ob_bound_anim_object_destruct() {
     Diff::new(entry!(0x0050_f740, object::bound_anim_object_destruct(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(TEMPORARY), Input::Of(&[1, 2])])
         .setup(|e, case| {
@@ -7794,14 +8394,17 @@ fn ob_bound_anim_object_destruct() {
 #[test]
 fn ob_register_model_again() {
     Diff::new(entry!(0x0050_f760, object::register_model_again(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
+        .goes_by_address(&[0x0045_a5e0])
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
             ob_world(e);
             let node = ob_object(e, VTABLE);
             e.mem.set_u32(SLOT_ANSWERS + 0x174, node);
-            set_ob_answer(e, 0x0048_95b0, 0x0101_2345);
-            vec![ob_object(e, VTABLE), case.word(0)]
+            let this = ob_object(e, VTABLE);
+            set_ob_model_path(e, this, 0x0101_2345);
+            vec![this, case.word(0)]
         })
         .run()
         .assert_same();
@@ -7810,6 +8413,7 @@ fn ob_register_model_again() {
 #[test]
 fn ob_forward_to_empty() {
     Diff::new(entry!(0x0050_f780, object::forward_to_empty(u32, u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(WORDS), Input::Of(&[0, 1, 0x1ff])])
         .setup(|e, case| {
@@ -7823,6 +8427,7 @@ fn ob_forward_to_empty() {
 #[test]
 fn ob_bound_tree_object_construct() {
     Diff::new(entry!(0x0050_f7a0, object::bound_tree_object_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_caller()
         .inputs(&[Input::Flag])
         .setup(|e, case| {
@@ -7830,6 +8435,7 @@ fn ob_bound_tree_object_construct() {
             e.mem.set_u32(0x011c_912c, case.word(0));
             vec![ob_fresh(e)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -7840,7 +8446,10 @@ fn ob_bound_tree_object_deleting_destructor() {
         0x0050_f7c0,
         object::bound_tree_object_deleting_destructor(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ob()
+    .goes_by_address(&[0x0084_a7c0])
+    .goes_by_address(&[0x0040_77c0])
     .inputs(&[Input::Of(TEMPORARY), Input::Flag, Input::Flag])
     .setup(|e, case| {
         ob_world(e);
@@ -7859,7 +8468,10 @@ fn ob_bound_tree_object_deleting_destructor() {
 #[test]
 fn ob_bound_tree_object_destruct() {
     Diff::new(entry!(0x0050_f7f0, object::bound_tree_object_destruct(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
+        .goes_by_address(&[0x0084_a7c0])
+        .goes_by_address(&[0x0040_77c0])
         .inputs(&[Input::Of(TEMPORARY), Input::Of(&[1, 2])])
         .setup(|e, case| {
             vec![{
@@ -7875,6 +8487,7 @@ fn ob_bound_tree_object_destruct() {
 #[test]
 fn ob_object_construct() {
     Diff::new(entry!(0x0050_f8c0, object::object_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(&[0, 5])])
         .setup(|e, case| {
@@ -7882,6 +8495,7 @@ fn ob_object_construct() {
             e.mem.set_u32(FORM_COUNT, case.word(0));
             vec![ob_fresh(e)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -7889,6 +8503,7 @@ fn ob_object_construct() {
 #[test]
 fn ob_object_deleting_destructor() {
     Diff::new(entry!(0x0050_f900, object::object_deleting_destructor(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(TEMPORARY), Input::Flag, Input::Flag])
         .setup(|e, case| {
@@ -7908,7 +8523,10 @@ fn ob_object_deleting_destructor() {
 #[test]
 fn ob_object_destruct() {
     Diff::new(entry!(0x0050_f930, object::object_destruct(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
+        .goes_by_address(&[0x0084_a7c0])
+        .goes_by_address(&[0x0040_77c0])
         .inputs(&[
             Input::Of(TEMPORARY),
             Input::Of(&[1, 2]),
@@ -7932,6 +8550,7 @@ fn ob_object_destruct() {
 #[test]
 fn ob_set_previous() {
     Diff::new(entry!(0x0050_f9a0, object::set_previous(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -7945,6 +8564,7 @@ fn ob_set_previous() {
 #[test]
 fn ob_set_word_20() {
     Diff::new(entry!(0x0050_f9c0, object::set_word_20(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -7958,6 +8578,7 @@ fn ob_set_word_20() {
 #[test]
 fn ob_is_named_type_20() {
     Diff::new(entry!(0x0050_fb90, object::is_named_type_20(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[
             Input::Flag,
@@ -7985,6 +8606,7 @@ fn ob_is_named_type_20() {
 #[test]
 fn ob_zero() {
     Diff::new(entry!(0x0050_fbe0, object::zero(u32, u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[Input::Of(WORDS), Input::Of(WORDS), Input::Of(WORDS)])
         .setup(|e, case| {
@@ -7998,7 +8620,11 @@ fn ob_zero() {
 #[test]
 fn ob_register_form_model() {
     Diff::new(entry!(0x0050_fbf0, object::register_form_model(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
+        .goes_by_address(&[0x0045_a5e0, 0x0057_15d0])
+        .goes_by_address(&[0x0066_b0d0])
+        .goes_by_address(&[0x0040_c110])
         .inputs(&[
             // The form: one of the special forms; of type 0x2a; another.
             Input::Of(&[0, 1, 2]),
@@ -8011,7 +8637,12 @@ fn ob_register_form_model() {
         ])
         .setup(|e, case| {
             ob_world(e);
-            let this = ob_object(e, VTABLE);
+            // Large enough for an NPC's pointers at 0x1c4 and 0x1c8 (both null), which `00603bb0`
+            // releases for a form of type 0x2a.
+            const NPC_SIZE: u32 = 0x1c8 + 4;
+            let this = e.mem.alloc(NPC_SIZE);
+            e.mem.set_u32(this, VTABLE);
+            e.mem.set_f64(this + OB_SCALE_AT, 1.0);
             e.mem
                 .set_u8(this + 4, if case.word(0) == 1 { 0x2a } else { 0x15 });
             if case.word(0) == 0 {
@@ -8032,8 +8663,8 @@ fn ob_register_form_model() {
                 _ => c_string(e, b"meshes\\box.nif"),
             };
             set_ob_answer(e, 0x0057_15d0, path);
-            set_ob_answer(e, 0x0048_0e60, path);
-            set_ob_answer(e, 0x0048_95b0, path);
+            biped_path(e, this, path);
+            set_ob_model_path(e, this, path);
             let found = match case.word(3) {
                 0 => 0,
                 n => {
@@ -8055,7 +8686,9 @@ fn ob_register_form_model() {
 #[test]
 fn ob_model_path() {
     Diff::new(entry!(0x0050_fd90, object::model_path(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
+        .goes_by_address(&[0x0057_15d0])
         .inputs(&[
             Input::Flag,
             Input::Of(&[0, 0x0101_0001]),
@@ -8065,14 +8698,16 @@ fn ob_model_path() {
         .setup(|e, case| {
             ob_world(e);
             set_ob_answer(e, 0x0057_15d0, case.word(1));
-            set_ob_answer(e, 0x0048_0e60, case.word(2));
-            set_ob_answer(e, 0x0048_95b0, case.word(3));
+            let this = ob_object(e, VTABLE);
+            biped_path(e, this, case.word(2));
+            let this = ob_object(e, VTABLE);
+            set_ob_model_path(e, this, case.word(3));
             let reference = if case.word(0) != 0 {
                 ob_object(e, VTABLE)
             } else {
                 0
             };
-            vec![ob_object(e, VTABLE), reference]
+            vec![this, reference]
         })
         .run()
         .assert_same();
@@ -8084,7 +8719,9 @@ fn ob_scaled_model_file_name() {
         0x0050_fdf0,
         object::scaled_model_file_name(u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ob()
+    .goes_by_address(&[0x0057_15d0])
     .inputs(&[Input::F64])
     .float_sweep(64)
     .setup(|e, case| {
@@ -8102,14 +8739,19 @@ fn ob_scaled_model_file_name() {
 // (`package_data`) and the condition lists (`conditions`) ----
 
 /// The package world's calendar and answers: the calendar's month, day, day of the week and hour
-/// (`f32` bits), the days in a month and the interface's target.
+/// (`f32` bits) and the interface's target.
 const PK_STATE: u32 = 0x0300_7300;
 const PK_MONTH: u32 = PK_STATE;
 const PK_DAY: u32 = PK_STATE + 4;
 const PK_DAY_OF_WEEK: u32 = PK_STATE + 8;
 const PK_HOUR: u32 = PK_STATE + 0xc;
-const PK_DAYS: u32 = PK_STATE + 0x10;
 const PK_TARGET: u32 = PK_STATE + 0x14;
+/// The calendar's days in each month (`u16`s at `01188ecc`) and the days the package world gives
+/// every month.
+const PK_DAYS_IN_MONTH: u32 = 0x0118_8ecc;
+const PK_DAYS_SIZE: u32 = 2;
+const PK_MONTHS: u32 = 12;
+const PK_DAYS: u16 = 30;
 /// The forms the form map's lookup finds, by an id's low three bits (0: none found).
 const PK_FORMS: u32 = PK_STATE + 0x40;
 /// The packages' and the processes' vtables; each slot's stand-in sits at `PK_FN + slot`.
@@ -8189,9 +8831,15 @@ const PK_OWN_IN_PLACE: &[u32] = &[
     0x0067_2dd0, // a package's second location
 ];
 /// The typed calls into families these tests don't name, doubles on both sides: a reference's
-/// current package (`ai_queries`), the run-once-a-day test (`extra_data`), the
+/// current package and a package's type (`ai_queries`), the run-once-a-day test (`extra_data`), the
 /// calendar's day (`ai`) and the interface's target (`interface`).
-const PK_BY_ADDRESS: &[u32] = &[0x0093_44a0, 0x0041_d8c0, 0x0086_7d60, 0x0070_3180];
+const PK_BY_ADDRESS: &[u32] = &[
+    0x0093_44a0,
+    0x0041_d8c0,
+    0x0086_7d60,
+    0x0070_3180,
+    0x0041_ca90,
+];
 
 /// The name the reference name's double gives a null reference.
 const PK_NO_NAME: u32 = 0x0101_0b10;
@@ -8272,7 +8920,6 @@ fn package_world(e: &mut Engine) {
         ret(u32::from(e.mem.u8(a[0] - 0x40 + PK_HOLDS)))
     });
     e.register(0x0070_3180, |e, _| ret(e.mem.u32(PK_TARGET)));
-    e.register(0x0046_4f30, |_, a| ret(a[0]));
     // A reference's name: its text at +0x78 (a null reference's, a text of the test's own).
     e.register(0x0055_d520, |_, a| {
         ret(if a[0] == 0 {
@@ -8281,26 +8928,19 @@ fn package_world(e: &mut Engine) {
             a[0].wrapping_add(0x78)
         })
     });
-    e.register(0x0056_9b80, |e, a| {
-        ret(if a[0] == 0 {
+    e.register(0x0041_e410, |e, a| {
+        const EXTRA_LIST: u32 = 0x44;
+        ret(if a[0] == EXTRA_LIST {
             0
         } else {
-            e.mem.u32(a[0] + REF_VALUE)
+            e.mem.u32(a[0] - EXTRA_LIST + REF_VALUE)
         })
     });
-    // The output list's test: whether a node holds the package the word points at.
-    e.register(0x005f_65d0, |e, a| {
-        let item = e.mem.u32(a[1]);
-        let mut node = a[0];
-        while node != 0 {
-            if e.mem.u32(node) == item {
-                return ret(1);
-            }
-            node = e.mem.u32(node + 4);
-        }
-        ret(0)
-    });
-    e.register(0x004b_10d0, |e, _| ret(e.mem.u32(PK_DAYS)));
+    e.map(PK_DAYS_IN_MONTH, PK_MONTHS * PK_DAYS_SIZE);
+    for month in 0..PK_MONTHS {
+        e.mem
+            .set_u16(PK_DAYS_IN_MONTH + month * PK_DAYS_SIZE, PK_DAYS);
+    }
     for addr in [
         0x005a_c750,
         0x0042_2690,
@@ -8499,7 +9139,6 @@ fn set_calendar(e: &mut Engine, pick: u32) {
     e.mem.set_u32(PK_DAY, day);
     e.mem.set_u32(PK_DAY_OF_WEEK, day_of_week);
     e.mem.set_u32(PK_HOUR, hour);
-    e.mem.set_u32(PK_DAYS, 30);
 }
 
 /// A block of `size` bytes of its own (each byte from `seed`).
@@ -8557,7 +9196,9 @@ impl PkCases for Diff {
         pk_cases(self)
     }
     fn pk_caller(self) -> Diff {
-        pk_cases(self).ignore_calls(PK_OWN_IN_PLACE)
+        pk_cases(self)
+            .ignore_calls(PK_OWN_IN_PLACE)
+            .goes_by_address(&[0x0056_9b80])
     }
     fn pk_list(self) -> Diff {
         pk_list_cases(self)
@@ -8608,6 +9249,7 @@ fn pk_list_cases(d: Diff) -> Diff {
 #[test]
 fn pk_list_destruct() {
     Diff::new(entry!(0x0067_e3a0, package_list::destruct(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_list()
         .goes_by_address(NATIVES_BY_ADDRESS)
         .run()
@@ -8617,6 +9259,7 @@ fn pk_list_destruct() {
 #[test]
 fn pk_list_free() {
     Diff::new(entry!(0x0067_e400, package_list::free(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_list()
         .goes_by_address(NATIVES_BY_ADDRESS)
         .run()
@@ -8626,6 +9269,8 @@ fn pk_list_free() {
 #[test]
 fn pk_list_add_tail() {
     Diff::new(entry!(0x0067_e420, package_list::add_tail(u32, u32)))
+        .goes_by_address(&[LIST_APPEND])
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
         .inputs(&[Input::Of(&[0, 1, 2, 4]), Input::Of(WORDS)])
         .setup(|e, case| {
@@ -8639,6 +9284,8 @@ fn pk_list_add_tail() {
 #[test]
 fn pk_list_copy() {
     Diff::new(entry!(0x0067_e440, package_list::copy(u32, u32)))
+        .goes_by_address(&[LIST_APPEND])
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
         .inputs(&[Input::Of(&[0, 1, 3]), Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case| {
@@ -8655,6 +9302,7 @@ fn pk_list_copy() {
 #[test]
 fn pk_lists_differ() {
     Diff::new(entry!(0x0067_e4a0, package_list::lists_differ(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4, 5]),
@@ -8684,12 +9332,15 @@ const PK_IDS: [&[u32]; 6] = [
 #[test]
 fn pk_list_init_item() {
     Diff::new(entry!(0x0067_e560, package_list::init_item(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         // Not `.pk()`: its stack words compare by their place in frames shaped alike (the id's, the
         // name's and the removal's), since the typed loop makes no call between one node's name and
         // the next node's id that would tell a new local at the same address from the old one.
         .forms()
         .ignore_calls(PK_IN_PLACE)
         .goes_by_address(PK_BY_ADDRESS)
+        .goes_by_address(&[0x0063_f7b0, 0x0040_37f0])
+        .goes_by_address(&[0x0040_37b0, 0x0040_37d0])
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             package_world(e);
@@ -8716,6 +9367,7 @@ fn pk_list_init_item() {
             };
             vec![new_list(e, PK_IDS[case.word(0) as usize]), owner]
         })
+        .goes_by_address(&[0x0090_5330])
         .run()
         .assert_same();
 }
@@ -8738,6 +9390,7 @@ fn pk_in_schedule_window() {
         0x0067_e700,
         package_list::in_schedule_window(i32, i32, f32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk()
     .inputs(&[
         Input::Of(&[0, 5, 20, 23, 0xffff_ffff]),
@@ -8754,7 +9407,10 @@ fn pk_find_current_package() {
         0x0067_e780,
         package_list::find_current_package(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk_caller()
+    .goes_by_address(&[0x0086_7d20, 0x0086_7da0, 0x0086_7ef0])
+    .goes_by_address(&[0x0068_0c30])
     .inputs(&[
         // The list: its seed and size (0: empty), a null item in it.
         Input::Of(&[1, 2, 3, 4, 5, 6, 7, 8]),
@@ -8835,7 +9491,10 @@ fn pk_missed_packages() {
         0x0067_ec40,
         package_list::missed_packages(u32, u32, u32, u32, f32)
     ))
+    .goes_by_address(&[LIST_APPEND])
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk_caller()
+    .goes_by_address(&[0x0086_7d20, 0x0086_7da0, 0x0086_7ef0])
     .inputs(&[
         // The list's seed and size (0: empty).
         Input::Of(&[1, 2, 3, 4, 5]),
@@ -8874,7 +9533,6 @@ fn pk_missed_packages() {
         e.mem.set_u32(PK_DAY, calendar_day);
         e.mem.set_u32(PK_DAY_OF_WEEK, 4);
         e.mem.set_u32(PK_HOUR, hour);
-        e.mem.set_u32(PK_DAYS, 30);
         let current = if case.word(4) != 0 {
             items.get(1).copied().unwrap_or(0)
         } else {
@@ -8897,6 +9555,7 @@ fn pk_missed_packages() {
 #[test]
 fn pk_is_missable() {
     Diff::new(entry!(0x0067_efd0, package_list::is_missable(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
         .inputs(&[Input::Of(&[0, 4, 0xffff_fffb, 0xffff_ffff])])
         .setup(|e, case| {
@@ -8914,7 +9573,9 @@ fn pk_is_missable() {
 #[test]
 fn pk_day_fits() {
     Diff::new(entry!(0x0067_8d40, schedule::day_fits(u32, u8) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_caller()
+        .goes_by_address(&[0x0086_7ef0])
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0x7f, 0x80, 0xff]),
             Input::Of(&[0, 1, 2, 3, 4, 5, 6]),
@@ -8937,6 +9598,7 @@ const PK_SEEDS: &[u32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 #[test]
 fn pk_schedule_compare() {
     Diff::new(entry!(0x0067_8a80, schedule::compare(u32, u32) -> i32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_caller()
         .inputs(&[Input::Of(PK_SEEDS), Input::Of(PK_SEEDS)])
         .setup(|e, case| {
@@ -8962,6 +9624,7 @@ fn pk_schedule_day_of_week() {
         0x0067_8cc0,
         schedule::day_of_week(u32) -> i8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk_schedule()
     .run()
     .assert_same();
@@ -8970,6 +9633,7 @@ fn pk_schedule_day_of_week() {
 #[test]
 fn pk_schedule_date() {
     Diff::new(entry!(0x0067_8ce0, schedule::date(u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_schedule()
         .run()
         .assert_same();
@@ -8978,6 +9642,7 @@ fn pk_schedule_date() {
 #[test]
 fn pk_schedule_construct() {
     Diff::new(entry!(0x0067_fcb0, schedule::construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -8991,6 +9656,7 @@ fn pk_schedule_construct() {
 #[test]
 fn pk_schedule_swap_three_words() {
     Diff::new(entry!(0x0067_ff10, schedule::swap_three_words(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -9020,6 +9686,7 @@ fn pk_schedule_pair_cases(d: Diff) -> Diff {
 #[test]
 fn pk_schedule_assign() {
     Diff::new(entry!(0x0067_fcf0, schedule::assign(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
         .inputs(&[Input::Of(&[0, 1, 5]), Input::Of(&[2, 6])])
         .setup(|e, case| {
@@ -9033,6 +9700,7 @@ fn pk_schedule_assign() {
 #[test]
 fn pk_schedule_set_from() {
     Diff::new(entry!(0x0067_fd40, schedule::set_from(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_schedule_pair()
         .run()
         .assert_same();
@@ -9044,6 +9712,7 @@ fn pk_schedule_differs() {
         0x0067_fe10,
         schedule::differs(u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk_schedule_pair()
     .run()
     .assert_same();
@@ -9065,6 +9734,7 @@ fn pk_schedule_setter_cases(d: Diff) -> Diff {
 #[test]
 fn pk_schedule_set_day_of_week() {
     Diff::new(entry!(0x0067_fdb0, schedule::set_day_of_week(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_schedule_setter()
         .run()
         .assert_same();
@@ -9073,6 +9743,7 @@ fn pk_schedule_set_day_of_week() {
 #[test]
 fn pk_schedule_set_date() {
     Diff::new(entry!(0x0067_fdd0, schedule::set_date(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_schedule_setter()
         .run()
         .assert_same();
@@ -9081,6 +9752,7 @@ fn pk_schedule_set_date() {
 #[test]
 fn pk_schedule_set_hour() {
     Diff::new(entry!(0x0067_fdf0, schedule::set_hour(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_schedule_setter()
         .run()
         .assert_same();
@@ -9089,6 +9761,7 @@ fn pk_schedule_set_hour() {
 #[test]
 fn pk_schedule_save() {
     Diff::new(entry!(0x0067_fec0, schedule::save(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
         .inputs(&[Input::Flag, Input::Of(&[0, 3, 7])])
         .setup(|e, case| {
@@ -9122,6 +9795,7 @@ fn pk_deleting_cases(d: Diff) -> Diff {
 #[test]
 fn pk_data_construct() {
     Diff::new(entry!(0x0067_ad20, package_data::construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(8)
         .run()
         .assert_same();
@@ -9133,6 +9807,7 @@ fn pk_data_scalar_deleting_destructor() {
         0x0067_ad40,
         package_data::scalar_deleting_destructor(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk_deleting()
     .run()
     .assert_same();
@@ -9141,6 +9816,7 @@ fn pk_data_scalar_deleting_destructor() {
 #[test]
 fn pk_data_destruct() {
     Diff::new(entry!(0x0067_ad70, package_data::destruct(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(8)
         .run()
         .assert_same();
@@ -9165,7 +9841,9 @@ fn pk_dialogue_load_game() {
         0x0067_b050,
         package_data::dialogue_load_game(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk_load()
+    .goes_by_address(&[0x0086_4980])
     .run()
     .assert_same();
 }
@@ -9173,6 +9851,7 @@ fn pk_dialogue_load_game() {
 #[test]
 fn pk_dialogue_swap_endian() {
     Diff::new(entry!(0x0067_b100, package_data::dialogue_swap_endian(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(0x20)
         .run()
         .assert_same();
@@ -9181,6 +9860,7 @@ fn pk_dialogue_swap_endian() {
 #[test]
 fn pk_dialogue_construct() {
     Diff::new(entry!(0x0067_b170, package_data::dialogue_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(0x24)
         .ignore_calls(&[0x0067_ad20])
         .run()
@@ -9190,6 +9870,7 @@ fn pk_dialogue_construct() {
 #[test]
 fn pk_eat_construct() {
     Diff::new(entry!(0x0067_b950, package_data::eat_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(0xc)
         .ignore_calls(&[0x0067_ad20])
         .run()
@@ -9199,6 +9880,7 @@ fn pk_eat_construct() {
 #[test]
 fn pk_escort_construct() {
     Diff::new(entry!(0x0067_bbf0, package_data::escort_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(0x10)
         .ignore_calls(&[0x0067_ad20])
         .run()
@@ -9208,6 +9890,7 @@ fn pk_escort_construct() {
 #[test]
 fn pk_follow_construct() {
     Diff::new(entry!(0x0067_bfd0, package_data::follow_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(0x10)
         .ignore_calls(&[0x0067_ad20])
         .run()
@@ -9220,7 +9903,9 @@ fn pk_patrol_load_game() {
         0x0067_c330,
         package_data::patrol_load_game(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk_load()
+    .goes_by_address(&[0x0086_4980])
     .run()
     .assert_same();
 }
@@ -9228,6 +9913,7 @@ fn pk_patrol_load_game() {
 #[test]
 fn pk_patrol_construct() {
     Diff::new(entry!(0x0067_c3f0, package_data::patrol_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(0xc)
         .ignore_calls(&[0x0067_ad20])
         .run()
@@ -9240,6 +9926,7 @@ fn pk_patrol_scalar_deleting_destructor() {
         0x0067_c420,
         package_data::patrol_scalar_deleting_destructor(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk_deleting()
     .run()
     .assert_same();
@@ -9251,6 +9938,7 @@ fn pk_patrol_construct_from() {
         0x0067_c450,
         package_data::patrol_construct_from(u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk_caller()
     .inputs(&[Input::Of(&[0, 1, 0x0201, 0x7766_0201, 0xffff_ffff])])
     .setup(|e, case| {
@@ -9264,6 +9952,7 @@ fn pk_patrol_construct_from() {
 #[test]
 fn pk_patrol_destruct() {
     Diff::new(entry!(0x0067_c490, package_data::patrol_destruct(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
         .ignore_calls(&[0x0067_ad70])
         .inputs(&[Input::Of(&[0, 1])])
@@ -9278,6 +9967,7 @@ fn pk_patrol_destruct() {
 #[test]
 fn pk_use_item_construct() {
     Diff::new(entry!(0x0067_c770, package_data::use_item_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(0xc)
         .ignore_calls(&[0x0067_ad20])
         .run()
@@ -9290,6 +9980,7 @@ fn pk_use_weapon_swap_endian() {
         0x0067_ca10,
         package_data::use_weapon_swap_endian(u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk_object(0x18)
     .run()
     .assert_same();
@@ -9298,6 +9989,7 @@ fn pk_use_weapon_swap_endian() {
 #[test]
 fn pk_clear_word_4() {
     Diff::new(entry!(0x0067_da20, package_data::clear_word_4(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 0x1234])])
         .setup(|e, case| {
@@ -9314,6 +10006,7 @@ fn pk_event_action_construct() {
         0x0067_da40,
         package_data::event_action_construct(u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk_object(0x10)
     .run()
     .assert_same();
@@ -9336,6 +10029,7 @@ fn event_action(e: &mut Engine, seed: u32, script: bool) -> u32 {
 #[test]
 fn pk_event_action_clear() {
     Diff::new(entry!(0x0067_da80, package_data::event_action_clear(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
         .inputs(&[Input::Flag])
         .setup(|e, case| {
@@ -9352,7 +10046,10 @@ fn pk_event_action_copy() {
         0x0067_dad0,
         package_data::event_action_copy(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk()
+    .goes_by_address(&[0x005a_a0f0, 0x005a_a420, 0x0084_a7c0])
+    .goes_by_address(&[0x0040_77c0])
     .inputs(&[Input::Flag, Input::Flag, Input::Flag])
     .setup(|e, case| {
         package_world(e);
@@ -9372,6 +10069,7 @@ fn pk_event_action_copy() {
 #[test]
 fn pk_location_swap_endian() {
     Diff::new(entry!(0x0067_eff0, package_data::location_swap_endian(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(0xc)
         .run()
         .assert_same();
@@ -9380,6 +10078,7 @@ fn pk_location_swap_endian() {
 #[test]
 fn pk_conditions_construct() {
     Diff::new(entry!(0x0068_0890, conditions::construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(8)
         .run()
         .assert_same();
@@ -9387,7 +10086,8 @@ fn pk_conditions_construct() {
 
 /// A condition list from [`PK_LISTS`] (the items standing for condition items), or none (6).
 fn pk_conditions_cases(d: Diff) -> Diff {
-    d.pk()
+    d.forms()
+        .goes_by_address(&[0x007b_3fa0])
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
         .setup(|e, case| {
             package_world(e);
@@ -9403,7 +10103,10 @@ fn pk_conditions_cases(d: Diff) -> Diff {
 #[test]
 fn pk_conditions_destruct() {
     Diff::new(entry!(0x0068_08b0, conditions::destruct(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk()
+        .goes_by_address(&[0x0063_f7b0])
+        .goes_by_address(&[0x007b_3fa0])
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case| {
             package_world(e);
@@ -9417,7 +10120,9 @@ fn pk_conditions_destruct() {
 #[test]
 fn pk_conditions_clear() {
     Diff::new(entry!(0x0068_0fe0, conditions::clear(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_conditions()
+        .goes_by_address(&[0x0063_f7b0])
         .run()
         .assert_same();
 }
@@ -9440,6 +10145,7 @@ fn pk_conditions_compare_values() {
         0x0068_1050,
         conditions::compare_values(u32, f32, f32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pk()
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 6, 0xffff_ffff]),
@@ -9453,6 +10159,7 @@ fn pk_conditions_compare_values() {
 #[test]
 fn pk_conditions_swap_function_data() {
     Diff::new(entry!(0x0068_1110, conditions::swap_function_data(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pk_object(0xc)
         .run()
         .assert_same();
@@ -9464,6 +10171,7 @@ fn pk_conditions_swap_function_data() {
 #[test]
 fn ob_string_end_string_at() {
     Diff::new(entry!(0x0044_a880, debug_string::end_string_at(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_own(0x0044_a880)
         .inputs(&[Input::Of(OB_PICK), Input::Of(&[0, 1, 3, 15])])
         .setup(|e, case| {
@@ -9477,6 +10185,7 @@ fn ob_string_end_string_at() {
 #[test]
 fn ob_string_assign_char() {
     Diff::new(entry!(0x0044_a8c0, debug_string::assign_char(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_own(0x0044_a8c0)
         .inputs(&[Input::Of(&[0, 0x41, 0xff]), Input::Of(&[0, 0x7a, 0x80])])
         .setup(|e, case| {
@@ -9493,6 +10202,7 @@ fn ob_string_assign_char() {
 #[test]
 fn ob_string_grow_storage() {
     Diff::new(entry!(0x0044_a8d0, debug_string::grow_storage(u32, u32, bool) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob()
         .inputs(&[
             Input::Of(OB_PICK),
@@ -9513,6 +10223,7 @@ fn ob_string_grow_storage() {
 #[test]
 fn ob_string_characters() {
     Diff::new(entry!(0x0044_a970, debug_string::string_characters(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_own(0x0044_a970)
         .inputs(&[Input::Of(OB_PICK)])
         .setup(|e, case| {
@@ -9526,6 +10237,7 @@ fn ob_string_characters() {
 #[test]
 fn ob_string_max_size() {
     Diff::new(entry!(0x0044_a9d0, debug_string::string_max_size(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_own(0x0044_a9d0)
         .inputs(&[Input::Of(OB_PICK)])
         .setup(|e, case| {
@@ -9542,6 +10254,7 @@ fn ob_string_copy_to_new_storage() {
         0x0044_aa10,
         debug_string::copy_to_new_storage(u32, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ob()
     .inputs(&[
         // The strings, and (4) the heap one with a reserve too big for half again to fit.
@@ -9568,6 +10281,7 @@ fn ob_string_copy_to_new_storage() {
 #[test]
 fn ob_string_holds() {
     Diff::new(entry!(0x0044_ab90, debug_string::string_holds(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ob_own(0x0044_ab90)
         .inputs(&[Input::Of(OB_PICK), Input::Of(&[0, 1, 2, 3, 4, 5])])
         .setup(|e, case| {
@@ -9661,7 +10375,9 @@ impl ExCases for Diff {
 #[test]
 fn ex_length_error_construct() {
     Diff::new(entry!(0x0044_a2e0, std_exceptions::length_error_construct(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ex_message()
+        .goes_by_address(&[0x00ec_78e0])
         .run()
         .assert_same();
 }
@@ -9669,7 +10385,9 @@ fn ex_length_error_construct() {
 #[test]
 fn ex_logic_error_construct() {
     Diff::new(entry!(0x0044_a310, std_exceptions::logic_error_construct(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ex_message()
+        .goes_by_address(&[0x00ec_78e0])
         .run()
         .assert_same();
 }
@@ -9677,6 +10395,7 @@ fn ex_logic_error_construct() {
 #[test]
 fn ex_logic_error_what() {
     Diff::new(entry!(0x0044_a380, std_exceptions::logic_error_what(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ex_built(false)
         .run()
         .assert_same();
@@ -9687,6 +10406,7 @@ fn ex_logic_error_deleting_destructor() {
     Diff::new(
         entry!(0x0044_a3a0, std_exceptions::logic_error_deleting_destructor(u32, u32) -> u32),
     )
+    .goes_by_address(LOCKFREE_HELPERS)
     .ex_built(true)
     .run()
     .assert_same();
@@ -9698,6 +10418,7 @@ fn ex_logic_error_destruct() {
         0x0044_a3d0,
         std_exceptions::logic_error_destruct(u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ex_built(false)
     .run()
     .assert_same();
@@ -9709,6 +10430,7 @@ fn ex_length_error_destruct() {
         0x0044_a400,
         std_exceptions::length_error_destruct(u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ex_built(false)
     .run()
     .assert_same();
@@ -9719,6 +10441,7 @@ fn ex_length_error_deleting_destructor() {
     Diff::new(
         entry!(0x0044_a420, std_exceptions::length_error_deleting_destructor(u32, u32) -> u32),
     )
+    .goes_by_address(LOCKFREE_HELPERS)
     .ex_built(true)
     .run()
     .assert_same();
@@ -9727,6 +10450,7 @@ fn ex_length_error_deleting_destructor() {
 #[test]
 fn ex_logic_error_copy() {
     Diff::new(entry!(0x0044_a450, std_exceptions::logic_error_copy(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ex_copy()
         .run()
         .assert_same();
@@ -9735,6 +10459,7 @@ fn ex_logic_error_copy() {
 #[test]
 fn ex_length_error_copy() {
     Diff::new(entry!(0x0044_a9a0, std_exceptions::length_error_copy(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ex_copy()
         .run()
         .assert_same();
@@ -9743,6 +10468,7 @@ fn ex_length_error_copy() {
 #[test]
 fn ex_bad_alloc_copy() {
     Diff::new(entry!(0x0044_dd10, std_exceptions::bad_alloc_copy(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ex_copy()
         .run()
         .assert_same();
@@ -9855,6 +10581,7 @@ impl WvCases for Diff {
 #[test]
 fn wv_vector_construct() {
     Diff::new(entry!(0x0044_9fd0, word_vector::word_vector_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .wv()
         .setup(|e, _| {
             wv_world(e);
@@ -9867,6 +10594,7 @@ fn wv_vector_construct() {
 #[test]
 fn wv_vector_destruct() {
     Diff::new(entry!(0x0044_a040, word_vector::word_vector_destruct(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .wv_vector()
         .run()
         .assert_same();
@@ -9875,6 +10603,7 @@ fn wv_vector_destruct() {
 #[test]
 fn wv_vector_clear() {
     Diff::new(entry!(0x0044_a0a0, word_vector::word_vector_clear(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .wv_vector()
         .run()
         .assert_same();
@@ -9883,6 +10612,7 @@ fn wv_vector_clear() {
 #[test]
 fn wv_vector_begin() {
     Diff::new(entry!(0x0044_a170, word_vector::word_vector_begin(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .wv()
         .inputs(&[Input::Of(&[0, 1, 3, 8])])
         .setup(|e, case| {
@@ -9900,6 +10630,7 @@ fn wv_vector_erase() {
         0x0044_a1a0,
         word_vector::word_vector_erase(u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .wv()
     .inputs(&[
         Input::Of(&[0, 1, 3, 8]),
@@ -9923,6 +10654,7 @@ fn wv_vector_erase() {
 #[test]
 fn wv_vector_buy() {
     Diff::new(entry!(0x0044_a240, word_vector::word_vector_buy(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .wv()
         .inputs(&[Input::Of(&[0, 1, 3, 0x3fff_ffff, 0x4000_0000, 0xffff_ffff])])
         .setup(|e, case| {
@@ -9936,6 +10668,7 @@ fn wv_vector_buy() {
 #[test]
 fn wv_vector_max_size() {
     Diff::new(entry!(0x0044_a2c0, word_vector::word_vector_max_size(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .wv_own(0x0044_a2c0)
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -9949,6 +10682,7 @@ fn wv_vector_max_size() {
 #[test]
 fn wv_word_allocator_allocate() {
     Diff::new(entry!(0x0044_abd0, word_vector::word_allocator_allocate(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .wv()
         .inputs(&[
             Input::Of(WORDS),
@@ -9965,6 +10699,7 @@ fn wv_word_allocator_allocate() {
 #[test]
 fn wv_word_allocator_max_size() {
     Diff::new(entry!(0x0044_abf0, word_vector::word_allocator_max_size(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .wv_own(0x0044_abf0)
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -9978,6 +10713,7 @@ fn wv_word_allocator_max_size() {
 #[test]
 fn wv_copy_word() {
     Diff::new(entry!(0x0044_ac20, word_vector::copy_one_word(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .wv()
         .inputs(&[Input::Of(WORDS)])
         .setup(|e, case| {
@@ -9994,6 +10730,7 @@ fn wv_copy_word() {
 #[test]
 fn qm_release_task() {
     Diff::new(entry!(0x0044_dd60, queued_maps::release_task(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .goes_by_address(&[0x0040_19a0])
         // The count before: the last reference, none, two, the top bit.
@@ -10019,6 +10756,7 @@ fn qm_release_task() {
 #[test]
 fn qm_iterator_flag_set() {
     Diff::new(entry!(0x0044_de20, queued_maps::iterator_flag_set(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .inputs(&[Input::Of(&[0, 1, 2, 0xfe, 0xff])])
         .setup(|e, case| {
@@ -10072,6 +10810,8 @@ const PF_SUBCLASSES: [u32; 7] = [
     0x009e_d030,
 ];
 
+const PACKAGE_CALLEES_BY_ADDRESS: &[u32] = &[0x0040_1030, 0x0041_ca90, 0x0055_b980];
+
 /// The one-line bodies of other classes the package functions do in place (see their module
 /// comments): left out of the translations' calls, with no double.
 const PF_IN_PLACE: &[u32] = &[
@@ -10083,9 +10823,7 @@ const PF_IN_PLACE: &[u32] = &[
     0x0046_9860, // the created-id test
     0x0051_9b00, // a target's type
     0x0044_ddc0, // its value
-    0x0067_ff70, // its constructor
     0x0067_8ca0, // a location's type
-    0x0067_f030, // its constructor
     0x0044_1b00, // the flag 0x0020_0000's getter
     0x0067_33e0, // the word at +0x48's getter
     0x0067_3400, // and setter
@@ -10107,8 +10845,7 @@ const PF_IN_PLACE: &[u32] = &[
     0x0067_ad20, // `TESPackageData`'s constructor (the family's, done in place by the data
                  // classes' constructors, whose translations call it)
 ];
-/// The family's own bodies its callers do in place (one-line flag tests and setters, the second
-/// location's read): listed only in the callers' tests.
+/// The family's own one-line flag tests and setters, inlined by their callers.
 const PF_OWN_IN_PLACE: &[u32] = &[
     0x0067_4d20,
     0x0067_1a20,
@@ -10119,7 +10856,6 @@ const PF_OWN_IN_PLACE: &[u32] = &[
     0x0067_1bf0,
     0x0067_1c50,
     0x0067_1cb0,
-    0x0067_2dd0,
     0x0067_3890,
 ];
 
@@ -10184,10 +10920,6 @@ fn pf_doubles(e: &mut Engine) {
         e.mem.set_u32(a[0], 0x0dea_d000 | a[1]);
         ret(a[0])
     });
-    e.register(0x0067_0b30, |e, a| {
-        e.mem.set_u32(a[0] + 8, 0xdead_0000 | a[1]);
-        ret(a[0])
-    });
     e.register(0x0067_f4d0, |e, a| {
         for k in 0..3 {
             let w = e.mem.u32(a[1] + 4 * k);
@@ -10197,11 +10929,6 @@ fn pf_doubles(e: &mut Engine) {
     });
     e.register(0x007b_3fa0, |e, a| {
         e.mem.set_u32(a[0] + 0xc, 0xdead_0000 | a[1]);
-        ret(a[0])
-    });
-    e.register(0x0067_caa0, |e, a| {
-        e.mem.set_u32(a[0], PF_DATA_VTABLE);
-        e.mem.set_u32(a[0] + 8, 0);
         ret(a[0])
     });
     for constructor in PF_SUBCLASSES {
@@ -10336,6 +11063,8 @@ fn pf_flags(e: &mut Engine, word: u32) -> u32 {
 trait PfCases {
     fn pf(self) -> Diff;
     fn pf_caller(self) -> Diff;
+    fn pf_locations(self) -> Diff;
+    fn pf_reads(self, reads: &[u32]) -> Diff;
     fn pf_getter(self) -> Diff;
     fn pf_setter(self) -> Diff;
     fn pf_packages(self) -> Diff;
@@ -10346,12 +11075,29 @@ trait PfCases {
 impl PfCases for Diff {
     fn pf(self) -> Diff {
         self.forms()
+            .goes_by_address(PACKAGE_CALLEES_BY_ADDRESS)
             .ignore_calls(PF_IN_PLACE)
             .ignore_calls(TG_IN_PLACE)
             .ignore_calls(TG_OWN_IN_PLACE)
     }
     fn pf_caller(self) -> Diff {
         self.pf().ignore_calls(PF_OWN_IN_PLACE)
+    }
+    fn pf_locations(self) -> Diff {
+        self.pf_reads(&[0x0041_ca90, 0x0055_b980, 0x0067_8ca0])
+            .ignore_calls(PF_OWN_IN_PLACE)
+    }
+    fn pf_reads(self, reads: &[u32]) -> Diff {
+        let other: Vec<_> = PF_IN_PLACE
+            .iter()
+            .copied()
+            .filter(|a| !reads.contains(a))
+            .collect();
+        self.forms()
+            .goes_by_address(PACKAGE_CALLEES_BY_ADDRESS)
+            .ignore_calls(&other)
+            .ignore_calls(TG_IN_PLACE)
+            .ignore_calls(TG_OWN_IN_PLACE)
     }
     /// A flag getter: each flag word.
     fn pf_getter(self) -> Diff {
@@ -10371,8 +11117,7 @@ impl PfCases for Diff {
     }
     /// A package of each type.
     fn pf_packages(self) -> Diff {
-        self.pf()
-            .inputs(&[Input::Of(PF_TYPES), Input::Of(PF_SEEDS)])
+        self.inputs(&[Input::Of(PF_TYPES), Input::Of(PF_SEEDS)])
             .setup(|e, case| {
                 pf_world(e);
                 vec![pf_package(e, case.word(0), case.word(1))]
@@ -10390,8 +11135,7 @@ impl PfCases for Diff {
     }
     /// A package of each type and a location or target to set (none, or a new one).
     fn pf_packages_and_location(self) -> Diff {
-        self.pf()
-            .inputs(&[Input::Of(PF_TYPES), Input::Of(PF_SEEDS), Input::Flag])
+        self.inputs(&[Input::Of(PF_TYPES), Input::Of(PF_SEEDS), Input::Flag])
             .setup(|e, case| {
                 pf_world(e);
                 let p = pf_package(e, case.word(0), case.word(1));
@@ -10411,6 +11155,7 @@ fn pf_copy_flags_from() {
         0x0067_a1b0,
         package_flags::copy_flags_from(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_caller()
     .ignore_calls(PF_ACCESSORS)
     .inputs(&[Input::Of(PF_WORDS), Input::Of(PF_WORDS), Input::Flag])
@@ -10434,6 +11179,7 @@ fn pf_copy_flags_from() {
 #[test]
 fn pf_pack_flag_1000() {
     Diff::new(entry!(0x0067_a380, package_flags::pack_flag_1000(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10445,6 +11191,7 @@ fn pf_set_pack_flag_1000() {
         0x0067_a3a0,
         package_flags::set_pack_flag_1000(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10453,6 +11200,7 @@ fn pf_set_pack_flag_1000() {
 #[test]
 fn pf_pack_flag_400000() {
     Diff::new(entry!(0x0067_a3f0, package_flags::pack_flag_400000(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10464,6 +11212,7 @@ fn pf_set_pack_flag_400000() {
         0x0067_a410,
         package_flags::set_pack_flag_400000(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10472,6 +11221,7 @@ fn pf_set_pack_flag_400000() {
 #[test]
 fn pf_pack_flag_800000() {
     Diff::new(entry!(0x0067_a460, package_flags::pack_flag_800000(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10480,6 +11230,7 @@ fn pf_pack_flag_800000() {
 #[test]
 fn pf_pack_flag_2000() {
     Diff::new(entry!(0x0067_a480, package_flags::pack_flag_2000(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10491,6 +11242,7 @@ fn pf_set_pack_flag_2000() {
         0x0067_a4a0,
         package_flags::set_pack_flag_2000(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10499,6 +11251,7 @@ fn pf_set_pack_flag_2000() {
 #[test]
 fn pf_pack_flag_20000() {
     Diff::new(entry!(0x0067_a4f0, package_flags::pack_flag_20000(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10510,6 +11263,7 @@ fn pf_set_pack_flag_20000() {
         0x0067_a510,
         package_flags::set_pack_flag_20000(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10518,6 +11272,7 @@ fn pf_set_pack_flag_20000() {
 #[test]
 fn pf_pack_flag_40000() {
     Diff::new(entry!(0x0067_a560, package_flags::pack_flag_40000(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10529,6 +11284,7 @@ fn pf_set_pack_flag_40000() {
         0x0067_a580,
         package_flags::set_pack_flag_40000(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10537,6 +11293,7 @@ fn pf_set_pack_flag_40000() {
 #[test]
 fn pf_pack_flag_80000() {
     Diff::new(entry!(0x0067_a5d0, package_flags::pack_flag_80000(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10548,6 +11305,7 @@ fn pf_set_pack_flag_80000() {
         0x0067_a5f0,
         package_flags::set_pack_flag_80000(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10559,6 +11317,7 @@ fn pf_set_pack_flag_200000() {
         0x0067_a640,
         package_flags::set_pack_flag_200000(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10567,6 +11326,7 @@ fn pf_set_pack_flag_200000() {
 #[test]
 fn pf_pack_flag_100000() {
     Diff::new(entry!(0x0067_a690, package_flags::pack_flag_100000(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10578,6 +11338,7 @@ fn pf_set_pack_flag_100000() {
         0x0067_a6b0,
         package_flags::set_pack_flag_100000(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10586,6 +11347,7 @@ fn pf_set_pack_flag_100000() {
 #[test]
 fn pf_pack_flag_4000000() {
     Diff::new(entry!(0x0067_a700, package_flags::pack_flag_4000000(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10597,6 +11359,7 @@ fn pf_set_pack_flag_4000000() {
         0x0067_a720,
         package_flags::set_pack_flag_4000000(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10605,6 +11368,7 @@ fn pf_set_pack_flag_4000000() {
 #[test]
 fn pf_pack_flag_8000000_clear() {
     Diff::new(entry!(0x0067_a770, package_flags::pack_flag_8000000_clear(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10616,6 +11380,7 @@ fn pf_set_pack_flag_8000000_clear() {
         0x0067_a790,
         package_flags::set_pack_flag_8000000_clear(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10624,6 +11389,7 @@ fn pf_set_pack_flag_8000000_clear() {
 #[test]
 fn pf_pack_flag_10000000_clear() {
     Diff::new(entry!(0x0067_a7e0, package_flags::pack_flag_10000000_clear(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10635,6 +11401,7 @@ fn pf_set_pack_flag_10000000_clear() {
         0x0067_a800,
         package_flags::set_pack_flag_10000000_clear(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10643,6 +11410,7 @@ fn pf_set_pack_flag_10000000_clear() {
 #[test]
 fn pf_behavior_flag_1() {
     Diff::new(entry!(0x0067_a850, package_flags::behavior_flag_1(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10654,6 +11422,7 @@ fn pf_set_behavior_flag_1() {
         0x0067_a870,
         package_flags::set_behavior_flag_1(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10662,6 +11431,7 @@ fn pf_set_behavior_flag_1() {
 #[test]
 fn pf_behavior_flag_2() {
     Diff::new(entry!(0x0067_a8d0, package_flags::behavior_flag_2(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10673,6 +11443,7 @@ fn pf_set_behavior_flag_2() {
         0x0067_a8f0,
         package_flags::set_behavior_flag_2(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10681,6 +11452,7 @@ fn pf_set_behavior_flag_2() {
 #[test]
 fn pf_behavior_flag_4() {
     Diff::new(entry!(0x0067_a950, package_flags::behavior_flag_4(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10692,6 +11464,7 @@ fn pf_set_behavior_flag_4() {
         0x0067_a970,
         package_flags::set_behavior_flag_4(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10700,6 +11473,7 @@ fn pf_set_behavior_flag_4() {
 #[test]
 fn pf_behavior_flag_8() {
     Diff::new(entry!(0x0067_a9d0, package_flags::behavior_flag_8(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10711,6 +11485,7 @@ fn pf_set_behavior_flag_8() {
         0x0067_a9f0,
         package_flags::set_behavior_flag_8(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10719,6 +11494,7 @@ fn pf_set_behavior_flag_8() {
 #[test]
 fn pf_behavior_flag_10() {
     Diff::new(entry!(0x0067_aa50, package_flags::behavior_flag_10(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10730,6 +11506,7 @@ fn pf_set_behavior_flag_10() {
         0x0067_aa70,
         package_flags::set_behavior_flag_10(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10738,6 +11515,7 @@ fn pf_set_behavior_flag_10() {
 #[test]
 fn pf_behavior_flag_20() {
     Diff::new(entry!(0x0067_aad0, package_flags::behavior_flag_20(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10749,6 +11527,7 @@ fn pf_set_behavior_flag_20() {
         0x0067_aaf0,
         package_flags::set_behavior_flag_20(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10757,6 +11536,7 @@ fn pf_set_behavior_flag_20() {
 #[test]
 fn pf_behavior_flag_40() {
     Diff::new(entry!(0x0067_ab50, package_flags::behavior_flag_40(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10768,6 +11548,7 @@ fn pf_set_behavior_flag_40() {
         0x0067_ab70,
         package_flags::set_behavior_flag_40(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10776,6 +11557,7 @@ fn pf_set_behavior_flag_40() {
 #[test]
 fn pf_behavior_flag_80() {
     Diff::new(entry!(0x0067_abd0, package_flags::behavior_flag_80(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10787,6 +11569,7 @@ fn pf_set_behavior_flag_80() {
         0x0067_abf0,
         package_flags::set_behavior_flag_80(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10795,6 +11578,7 @@ fn pf_set_behavior_flag_80() {
 #[test]
 fn pf_behavior_flag_100() {
     Diff::new(entry!(0x0067_ac50, package_flags::behavior_flag_100(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10806,6 +11590,7 @@ fn pf_set_behavior_flag_100() {
         0x0067_ac70,
         package_flags::set_behavior_flag_100(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -10814,6 +11599,7 @@ fn pf_set_behavior_flag_100() {
 #[test]
 fn pf_type_table_entry() {
     Diff::new(entry!(0x0067_acd0, package_flags::type_table_entry(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf()
         .inputs(&[Input::Of(&[0, 1, 2, 0x7f, 0x80, 0xff])])
         .setup(|e, case| {
@@ -10829,6 +11615,7 @@ fn pf_type_table_entry() {
 #[test]
 fn pf_construct() {
     Diff::new(entry!(0x0067_07c0, package::construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf()
         .inputs(&[Input::Of(&[0, 5])])
         .setup(|e, case| {
@@ -10838,6 +11625,7 @@ fn pf_construct() {
             e.mem.set_u8(0x011c_54b8, 1);
             vec![ob_garbage(e, 0x80)]
         })
+        .goes_by_address(&[0x00aa_1070])
         .run()
         .assert_same();
 }
@@ -10845,6 +11633,8 @@ fn pf_construct() {
 #[test]
 fn pf_reset() {
     Diff::new(entry!(0x0067_09d0, package::reset(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf()
         .pf_packages()
         .run()
         .assert_same();
@@ -10875,6 +11665,7 @@ const PF_CREATED_TYPES: &[u32] = &[
 #[test]
 fn pf_create_package() {
     Diff::new(entry!(0x0067_0b90, package::create_package(i32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_caller()
         .inputs(&[
             Input::Of(PF_CREATED_TYPES),
@@ -10903,6 +11694,7 @@ fn pf_create_package() {
 #[test]
 fn pf_pack_flag_40() {
     Diff::new(entry!(0x0067_0ed0, package::pack_flag_40(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10911,6 +11703,7 @@ fn pf_pack_flag_40() {
 #[test]
 fn pf_pack_flag_10() {
     Diff::new(entry!(0x0067_0ef0, package::pack_flag_10(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10919,6 +11712,7 @@ fn pf_pack_flag_10() {
 #[test]
 fn pf_pack_flag_80() {
     Diff::new(entry!(0x0067_0f10, package::pack_flag_80(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10927,6 +11721,7 @@ fn pf_pack_flag_80() {
 #[test]
 fn pf_pack_flag_20() {
     Diff::new(entry!(0x0067_0f40, package::pack_flag_20(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10935,6 +11730,7 @@ fn pf_pack_flag_20() {
 #[test]
 fn pf_pack_flag_100() {
     Diff::new(entry!(0x0067_0f60, package::pack_flag_100(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10943,6 +11739,7 @@ fn pf_pack_flag_100() {
 #[test]
 fn pf_once_per_day() {
     Diff::new(entry!(0x0067_0f90, package::once_per_day(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -10956,7 +11753,10 @@ const PF_NEW_TYPES: &[u32] = &[
 #[test]
 fn pf_set_pack_type() {
     Diff::new(entry!(0x0067_0fc0, package::set_pack_type(u32, i32)))
-        .pf_caller()
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf_reads(&[0x0041_ca90, 0x0055_b980])
+        .ignore_calls(PF_OWN_IN_PLACE)
+        .goes_by_address(&[0x007b_3fa0])
         .max_cases(2560)
         .inputs(&[
             Input::Of(PF_TYPES),
@@ -10974,7 +11774,10 @@ fn pf_set_pack_type() {
 #[test]
 fn pf_set_pack_type_without_memory() {
     Diff::new(entry!(0x0067_0fc0, package::set_pack_type(u32, i32)))
-        .pf_caller()
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf_reads(&[0x0041_ca90, 0x0055_b980])
+        .ignore_calls(PF_OWN_IN_PLACE)
+        .goes_by_address(&[0x007b_3fa0])
         .inputs(&[Input::Of(&[1, 2, 8, 0xd, 0xf, 0x10])])
         .setup(|e, case| {
             pf_world(e);
@@ -10990,6 +11793,7 @@ fn pf_set_pack_type_without_memory() {
 #[test]
 fn pf_set_pack_flag_800000() {
     Diff::new(entry!(0x0067_1a20, package::set_pack_flag_800000(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_setter()
         .run()
         .assert_same();
@@ -10998,6 +11802,7 @@ fn pf_set_pack_flag_800000() {
 #[test]
 fn pf_set_specific_flag_40() {
     Diff::new(entry!(0x0067_1a70, package::set_specific_flag_40(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_setter()
         .run()
         .assert_same();
@@ -11009,6 +11814,7 @@ fn pf_set_specific_flag_1_clear() {
         0x0067_1ad0,
         package::set_specific_flag_1_clear(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -11020,6 +11826,7 @@ fn pf_set_specific_flag_2_clear() {
         0x0067_1b30,
         package::set_specific_flag_2_clear(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -11031,6 +11838,7 @@ fn pf_set_specific_flag_4_clear() {
         0x0067_1b90,
         package::set_specific_flag_4_clear(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -11042,6 +11850,7 @@ fn pf_set_specific_flag_8_clear() {
         0x0067_1bf0,
         package::set_specific_flag_8_clear(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -11053,6 +11862,7 @@ fn pf_set_specific_flag_10_clear() {
         0x0067_1c50,
         package::set_specific_flag_10_clear(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -11064,6 +11874,7 @@ fn pf_set_specific_flag_20_clear() {
         0x0067_1cb0,
         package::set_specific_flag_20_clear(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_setter()
     .run()
     .assert_same();
@@ -11072,6 +11883,8 @@ fn pf_set_specific_flag_20_clear() {
 #[test]
 fn pf_set_location() {
     Diff::new(entry!(0x0067_1d30, package::set_location(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf()
         .pf_packages_and_location()
         .run()
         .assert_same();
@@ -11080,6 +11893,8 @@ fn pf_set_location() {
 #[test]
 fn pf_set_second_location() {
     Diff::new(entry!(0x0067_1e10, package::set_second_location(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf_reads(&[0x0041_ca90])
         .pf_packages_and_location()
         .run()
         .assert_same();
@@ -11088,6 +11903,8 @@ fn pf_set_second_location() {
 #[test]
 fn pf_dialogue_say_to() {
     Diff::new(entry!(0x0067_2710, package::dialogue_say_to(u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf()
         .pf_packages()
         .run()
         .assert_same();
@@ -11096,6 +11913,8 @@ fn pf_dialogue_say_to() {
 #[test]
 fn pf_dialogue_topic() {
     Diff::new(entry!(0x0067_2760, package::dialogue_topic(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf()
         .pf_packages()
         .run()
         .assert_same();
@@ -11104,6 +11923,8 @@ fn pf_dialogue_topic() {
 #[test]
 fn pf_dialogue_do_not_control_target() {
     Diff::new(entry!(0x0067_27b0, package::dialogue_do_not_control_target(u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf()
         .pf_packages()
         .run()
         .assert_same();
@@ -11112,6 +11933,8 @@ fn pf_dialogue_do_not_control_target() {
 #[test]
 fn pf_dialogue_no_headtrack() {
     Diff::new(entry!(0x0067_2800, package::dialogue_no_headtrack(u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf()
         .pf_packages()
         .run()
         .assert_same();
@@ -11123,6 +11946,7 @@ const PF_FOVS: &[u32] = &[0x3fc0_0000, 0x8000_0000, 0x7f80_0001, 0x7fc0_0000];
 #[test]
 fn pf_dialogue_fov() {
     Diff::new(entry!(0x0067_2850, package::dialogue_fov(u32) -> f32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_packages_and(PF_FOVS)
         .setup(|e, case| {
             pf_world(e);
@@ -11143,6 +11967,7 @@ const PF_ARGUMENTS: &[u32] = &[0, 1, 0x8000_0000];
 #[test]
 fn pf_acquire_radius() {
     Diff::new(entry!(0x0067_28a0, package::acquire_radius(u32, u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_packages_and(PF_ARGUMENTS)
         .ignore_calls(PL_IN_PLACE)
         .setup(|e, case| {
@@ -11159,6 +11984,8 @@ fn pf_acquire_radius() {
 #[test]
 fn pf_initial_target_count() {
     Diff::new(entry!(0x0067_2930, package::initial_target_count(u32) -> i32))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf()
         .pf_packages()
         .run()
         .assert_same();
@@ -11167,6 +11994,7 @@ fn pf_initial_target_count() {
 #[test]
 fn pf_set_dialogue_topic() {
     Diff::new(entry!(0x0067_29d0, package::set_dialogue_topic(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_packages_and(&[0, 0x0101_0d00])
         .run()
         .assert_same();
@@ -11178,6 +12006,7 @@ fn pf_set_dialogue_do_not_control_target() {
         0x0067_2aa0,
         package::set_dialogue_do_not_control_target(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_packages_and(PF_BYTES)
     .run()
     .assert_same();
@@ -11189,6 +12018,7 @@ fn pf_set_dialogue_no_headtrack() {
         0x0067_2b70,
         package::set_dialogue_no_headtrack(u32, u8)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pf_packages_and(PF_BYTES)
     .run()
     .assert_same();
@@ -11197,6 +12027,7 @@ fn pf_set_dialogue_no_headtrack() {
 #[test]
 fn pf_set_dialogue_fov() {
     Diff::new(entry!(0x0067_2c40, package::set_dialogue_fov(u32, f32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_packages_and(PF_FOVS)
         .run()
         .assert_same();
@@ -11205,6 +12036,8 @@ fn pf_set_dialogue_fov() {
 #[test]
 fn pf_use_weapon_data() {
     Diff::new(entry!(0x0067_2d10, package::use_weapon_data(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf_reads(&[0x0041_ca90])
         .pf_packages()
         .run()
         .assert_same();
@@ -11213,7 +12046,13 @@ fn pf_use_weapon_data() {
 #[test]
 fn pf_second_location() {
     Diff::new(entry!(0x0067_2dd0, package::second_location(u32) -> u32))
-        .pf_packages()
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf_locations()
+        .inputs(&[Input::Of(PF_TYPES), Input::Of(PF_SEEDS)])
+        .setup(|e, case| {
+            pf_world(e);
+            vec![pf_package(e, case.word(0), case.word(1))]
+        })
         .run()
         .assert_same();
 }
@@ -11221,7 +12060,8 @@ fn pf_second_location() {
 #[test]
 fn pf_search_location() {
     Diff::new(entry!(0x0067_2f20, package::search_location(u32) -> u32))
-        .pf_caller()
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf_locations()
         .inputs(&[Input::Of(PF_TYPES), Input::Of(PF_SEEDS)])
         .setup(|e, case| {
             pf_world(e);
@@ -11234,7 +12074,10 @@ fn pf_search_location() {
 #[test]
 fn pf_set_target() {
     Diff::new(entry!(0x0067_2fc0, package::set_target(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
+        .pf()
         .pf_packages_and_location()
+        .goes_by_address(&[0x007b_3fa0])
         .run()
         .assert_same();
 }
@@ -11242,6 +12085,7 @@ fn pf_set_target() {
 #[test]
 fn pf_specific_flag_2() {
     Diff::new(entry!(0x0067_4d20, package::specific_flag_2(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -11250,6 +12094,7 @@ fn pf_specific_flag_2() {
 #[test]
 fn pf_is_created() {
     Diff::new(entry!(0x0067_4d40, package::is_created(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -11258,6 +12103,7 @@ fn pf_is_created() {
 #[test]
 fn pf_set_is_created() {
     Diff::new(entry!(0x0067_4d70, package::set_is_created(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_packages_and(PF_BYTES)
         .run()
         .assert_same();
@@ -11266,6 +12112,7 @@ fn pf_set_is_created() {
 #[test]
 fn pf_type_9_data_construct() {
     Diff::new(entry!(0x0067_acf0, package::type_9_data_construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_caller()
         .setup(|e, _| {
             world(e);
@@ -11278,6 +12125,7 @@ fn pf_type_9_data_construct() {
 #[test]
 fn pf_is_script_package() {
     Diff::new(entry!(0x0067_4dd0, package::is_script_package(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -11286,6 +12134,7 @@ fn pf_is_script_package() {
 #[test]
 fn pf_set_script_package() {
     Diff::new(entry!(0x0067_4e00, package::set_script_package(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_setter()
         .run()
         .assert_same();
@@ -11294,6 +12143,7 @@ fn pf_set_script_package() {
 #[test]
 fn pf_is_never_to_run() {
     Diff::new(entry!(0x0067_4e40, package::is_never_to_run(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -11302,6 +12152,7 @@ fn pf_is_never_to_run() {
 #[test]
 fn pf_set_never_run() {
     Diff::new(entry!(0x0067_4e70, package::set_never_run(u32, u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf()
         .ignore_calls(&[0x0068_0020])
         .inputs(&[
@@ -11329,41 +12180,34 @@ fn pf_set_never_run() {
         .assert_same();
 }
 
-/// `InitItem`'s world: the warning count (stepping by the case's word at each read), the
+/// `InitItem`'s world: the warning count (stepped by the case's word at each `InitItem`), the
 /// `InitItem`s and the location's type setter marking what they reach.
 fn pf_init_world(e: &mut Engine, step: u32) {
     pf_world(e);
     e.mem.set_u32(PF_WARNINGS + 4, step);
-    e.register(0x0046_e8a0, |e, _| {
-        let count = e.mem.u32(PF_WARNINGS);
-        let step = e.mem.u32(PF_WARNINGS + 4);
-        e.mem.set_u32(PF_WARNINGS, count.wrapping_add(step));
-        ret(count)
-    });
-    e.register(0x0067_f760, pf_mark::<0x0001_0000>);
+    let count = e.tls() + TLS_WARNING_COUNT;
+    e.mem.set_u32(count, e.mem.u32(PF_WARNINGS));
     e.register(0x0068_0a20, pf_mark::<0x0003_0000>);
-    e.register(0x0047_9b00, pf_mark::<0x0004_0000>);
     e.register(0x0067_e190, pf_mark::<0x0005_0000>);
     e.register(PF_FN + 0x10, pf_mark::<0x0006_0000>);
     e.mem.set_u32(PF_DATA_VTABLE + 0x10, PF_FN + 0x10);
-    e.register(0x0067_f140, |e, a| {
-        if a[0] != 0 {
-            e.mem.set_u8(a[0], a[1] as u8);
-        }
-        ret(0)
-    });
 }
 
 /// An `InitItem` double: the word at +4 of the object it is called on marked with `M` and the
-/// package's low bits.
+/// package's low bits, and the thread's warning count stepped.
 fn pf_mark<const M: u32>(e: &mut Engine, a: &[u32]) -> Ret {
     let seen = e.mem.u32(a[0] + 4);
     e.mem.set_u32(a[0] + 4, seen ^ M ^ (a[1] & 0xfff));
+    let count = e.tls() + TLS_WARNING_COUNT;
+    let step = e.mem.u32(PF_WARNINGS + 4);
+    e.mem.set_u32(count, e.mem.u32(count).wrapping_add(step));
     ret(0)
 }
 
-/// Where `InitItem`'s warning count double keeps its count and step.
+/// The warning count the thread starts with, and the step each `InitItem` double adds to it.
 const PF_WARNINGS: u32 = 0x0300_7c40;
+/// The thread's warning count, which `0046e8a0` reads (it runs) and each `InitItem` double steps.
+const TLS_WARNING_COUNT: u32 = 0x2b8;
 
 /// The types `InitItem` sets up on their own, and two that it doesn't.
 const PF_INIT_TYPES: &[u32] = &[0, 3, 9, 0xc, 0xd, 0xe];
@@ -11371,8 +12215,21 @@ const PF_INIT_TYPES: &[u32] = &[0, 3, 9, 0xc, 0xd, 0xe];
 #[test]
 fn pf_init_item() {
     Diff::new(entry!(0x0067_4930, package::init_item(u32)))
-        .pf_caller()
+        .goes_by_address(LOCKFREE_HELPERS)
+        .forms()
+        .goes_by_address(&[
+            0x0040_13e0,
+            0x0041_ca90,
+            0x0055_b980,
+            0x005f_36f0,
+            0x0067_33e0,
+            0x0068_0a20,
+            0x0087_eaa0,
+        ])
+        .ignore_calls(&[0x0044_ddc0, 0x0040_3550, 0x0084_d030, 0x0063_f790])
+        .ignore_calls(TG_OWN_IN_PLACE)
         .local_at(0x0048_5d50, 0, 4)
+        .goes_by_address(&[0x0040_1030, 0x0041_fd00, 0x0067_3400])
         .max_cases(1024)
         .inputs(&[
             Input::Of(PF_INIT_TYPES),
@@ -11397,6 +12254,18 @@ fn pf_init_item() {
                 let data = e.mem.alloc(0x24);
                 e.mem.set_u32(data, PF_DATA_VTABLE);
                 e.mem.set_u32(p + 0x28, data);
+            }
+            // Types 9 and 0xc, and 0xd when its data's byte at +5 is set, set their location's type,
+            // which reads the location (0067f14c). The data's InitItem double (`pf_mark`) runs first
+            // and flips that byte with bits 8 to 11 of the package.
+            let sets_location = match case.word(0) {
+                9 | 0xc => true,
+                0xd => e.mem.u8(e.mem.u32(p + 0x28) + 5) ^ ((p >> 8) & 0xf) as u8 != 0,
+                _ => false,
+            };
+            if sets_location && e.mem.u32(p + 0x2c) == 0 {
+                let location = pf_location(e, seed ^ 0x11);
+                e.mem.set_u32(p + 0x2c, location);
             }
             // The cast's answer: none (no form map), or a combat style: the form map finds a form
             // for the style's id alone, whose cast answers one.
@@ -11490,16 +12359,26 @@ const PL_IN_PLACE: &[u32] = &[
 ];
 /// The family's own one-line bodies callers do in place: the second location's read and radius,
 /// the created flag's test. Listed only in callers' tests.
-const PL_OWN_IN_PLACE: &[u32] = &[0x0067_2dd0, 0x0067_5670, 0x0067_4d40];
+const PL_OWN_IN_PLACE: &[u32] = &[0x0067_4d40];
 /// Other families' typed callees the tests answer with doubles: the extra data's start location
 /// (the record the reference's start location's world, cell and position come from), package and
 /// pointer, the interface's picked reference, the current package.
 const PL_BY_ADDRESS: &[u32] = &[
+    0x005d_43c0,
+    0x0041_e410,
+    0x0041_8460,
+    0x008d_6f30,
+    0x0042_5fd0,
+    0x0093_16c0,
+    0x008b_c790,
+    0x008b_c7d0,
+    0x008b_e940,
     0x0041_8b70,
     0x0041_cb10,
     0x0041_c8d0,
     0x0070_3180,
     0x0093_44a0,
+    0x0057_1600,
 ];
 
 fn pl_word(e: &Engine, at: u32) -> u32 {
@@ -11619,12 +12498,12 @@ fn pl_doubles(e: &mut Engine) {
     e.mem.set_u32(PL_MEMBER_VT + 4, PL_FFN + 0x204);
     e.register(PL_FFN + 0x204, |e, a| ret(u32::from(e.mem.u8(a[0] + 4))));
     // The callees by address.
-    e.register(0x0057_5d70, |e, a| ret(pl_word(e, a[0] + 0x50)));
-    e.register(0x0056_9b80, |e, a| {
-        ret(if a[0] == 0 {
+    const EXTRA_LIST: u32 = 0x44;
+    e.register(0x0041_e410, |e, a| {
+        ret(if a[0] == EXTRA_LIST {
             0
         } else {
-            pl_word(e, a[0] + 0x54)
+            pl_word(e, a[0] - EXTRA_LIST + 0x54)
         })
     });
     // The start location's setter: the parent cell as the record's form, the record there.
@@ -11634,7 +12513,6 @@ fn pl_doubles(e: &mut Engine) {
         e.mem.set_u32(a[0] + 0x88, 1);
         ret(0)
     });
-    e.register(0x0054_cee0, |e, a| ret(pl_word(e, a[0] + 0x30)));
     e.register(0x0054_4c30, |e, a| ret(pl_word(e, a[0] + 0x34)));
     e.register(0x0054_4c60, |e, a| ret(pl_word(e, a[0] + 0x38)));
     e.register(0x0067_f2a0, |e, a| {
@@ -11643,14 +12521,20 @@ fn pl_doubles(e: &mut Engine) {
             _ => 0,
         })
     });
-    e.register(0x0067_f220, |e, a| {
-        let w = pl_word(e, a[0] + 4);
-        e.mem.set_u8(a[3], ((w >> 9) & 1) as u8);
-        ret((w >> 8) & 1)
-    });
     e.register(0x0057_1600, |e, a| pl_float(pl_word(e, a[0] + 0x80)));
-    e.register(0x0056_8e50, |e, a| ret(u32::from(e.mem.u8(a[0] + 0x4d))));
-    e.register(0x0056_8fa0, |_, a| ret(a[0] + 0x70));
+    const TELEPORT_LINK: u32 = 0x0041_8460;
+    const HAS_LINK: u32 = 0x4d;
+    let link = e.mem.alloc(0x20);
+    let door = e.mem.alloc(PL_REF_SIZE);
+    e.mem.set_u8(door + HAS_LINK, 1);
+    e.mem.set_u32(link, door);
+    e.register_double(TELEPORT_LINK, move |e, a| {
+        ret(if e.mem.u8(a[0] - EXTRA_LIST + HAS_LINK) != 0 {
+            link
+        } else {
+            0
+        })
+    });
     e.register(0x005b_5e40, |e, a| {
         e.mem.set_u32(PL_STATE + 0x40, a[0]);
         ret(0)
@@ -11658,28 +12542,11 @@ fn pl_doubles(e: &mut Engine) {
     e.register(0x008b_e940, |e, a| pl_float(pl_word(e, a[0] + 0x84)));
     // The walk of the references near a point: the cell's references in their chain, each given
     // to the callback until it takes one.
-    e.register(0x0046_f280, |e, a| {
-        // No walk for a context without a form: a type 2 target leaves that word unwritten (as the
-        // exe does), a type 1 target without an object writes 0 there (the exe leaves it unwritten),
-        // and the callback asks the form's slot.
-        let walks = a[1] != 0 && pl_word(e, a[7]) != 0;
-        let mut reference = if walks { pl_word(e, a[1] + 0x30) } else { 0 };
-        for _ in 0..6 {
-            if reference == 0 || e.call(a[6], &[reference, a[7]]).u32() & 0xff != 0 {
-                break;
-            }
-            reference = pl_word(e, reference + 0xd4);
-        }
-        ret(0)
-    });
     e.register(0x008b_c790, |e, a| {
         e.mem.set_u32(a[0] + 0xc8, a[1]);
         ret(0)
     });
     e.register(0x008b_c7d0, |e, a| ret(u32::from(e.mem.u8(a[1] + 0x4c))));
-    e.register(0x0055_d3b0, |e, a| {
-        ret(u32::from(pl_word(e, a[0] + 0x20) == a[1]))
-    });
     e.register(0x0096_2720, |e, a| ret(u32::from(e.mem.u8(a[1] + 0x4f))));
     e.register(0x0096_2620, |e, a| ret(pl_word(e, a[0] + 0x98)));
     e.register(0x0070_52f0, |e, a| {
@@ -11738,7 +12605,7 @@ fn pl_coord(seed: u32, k: u32) -> u32 {
     .to_bits()
 }
 
-/// The case's shared objects: three world spaces (numbers: only compared), three cells (an
+/// The case's shared objects: three world spaces, three cells (an
 /// interior one first), six base forms (types 0x15 with a box, 0x27 furniture, 0x30, 0x2a, and two
 /// markers), six references (two of them actors with processes, every link among them).
 /// A reference's size, its extra data list (+0x44) and the start location record it holds (+0xe0:
@@ -11772,7 +12639,13 @@ fn pl_base(e: &mut Engine, kind: u32, seed: u32) -> u32 {
 }
 
 fn pl_pool(e: &mut Engine, seed: u32) -> PlPool {
-    let worlds = [0x0101_0e01u32, 0x0101_0e02, 0x0101_0e03];
+    const CELL_MAP: u32 = 0x30;
+    let worlds = std::array::from_fn::<_, 3, _>(|_| {
+        let world = e.mem.alloc(0x100);
+        let map = e.mem.alloc(0x20);
+        e.mem.set_u32(world + CELL_MAP, map);
+        world
+    });
     let mut cells = [0u32; 3];
     for (k, cell) in (0u32..).zip(cells.iter_mut()) {
         let c = e.mem.alloc(0xd0);
@@ -11833,6 +12706,17 @@ fn pl_pool(e: &mut Engine, seed: u32) -> PlPool {
             e.mem.u32(cell + 0xc0)
         };
         e.mem.set_u32(r + 0x50, world);
+        if cell == 0 {
+            const CHILD_CELL: u32 = 0x18;
+            const GET_CELL: u32 = PL_FFN + 0x208;
+            const WORLD_SPACE: u32 = 0xc0;
+            let table = e.mem.alloc(4);
+            let fallback = e.mem.alloc(WORLD_SPACE + 4);
+            e.mem.set_u32(fallback + WORLD_SPACE, world);
+            e.mem.set_u32(r + CHILD_CELL, table);
+            e.mem.set_u32(table, GET_CELL + k);
+            e.register_double(GET_CELL + k, move |_, _| ret(fallback));
+        }
         e.mem
             .set_u32(r + 0x54, pick(s, 25, &[0, refs[2], refs[3], refs[1]]));
         e.mem.set_u32(
@@ -12049,7 +12933,7 @@ trait PlCases {
 
 impl PlCases for Diff {
     fn pl(self) -> Diff {
-        self.pf()
+        self.pf_reads(&[0x0041_ca90, 0x0055_b980])
             .family(&PATHING)
             .translation_calls_plainly(&[0x0040_19d0])
             .ignore_calls(&[0x00ec_6054])
@@ -12107,6 +12991,7 @@ impl PlCases for Diff {
 #[test]
 fn pl_second_location_world() {
     Diff::new(entry!(0x0067_4fd0, package_place::second_location_world(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor()
         .run()
         .assert_same();
@@ -12115,6 +13000,7 @@ fn pl_second_location_world() {
 #[test]
 fn pl_second_location_cell() {
     Diff::new(entry!(0x0067_51a0, package_place::second_location_cell(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor()
         .run()
         .assert_same();
@@ -12140,7 +13026,9 @@ fn pl_second_location_coord() {
         0x0067_5360,
         package_place::second_location_coord(u32, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pl_coord()
+    .goes_by_address(&[0x0054_1ac0, 0x0054_1ae0, 0x0096_04f0])
     .run()
     .assert_same();
 }
@@ -12190,8 +13078,8 @@ fn pl_second_location_reaches_the_start_location() {
 #[test]
 fn pl_second_location_radius() {
     Diff::new(entry!(0x0067_5670, package_place::second_location_radius(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl()
-        .ignore_calls(&[0x0067_2dd0])
         .inputs(&[Input::Of(PL_TYPES), Input::Of(PL_SEEDS)])
         .setup(|e, case| {
             let (_, package, _) = pl_case(e, case.word(0), case.word(1));
@@ -12204,6 +13092,7 @@ fn pl_second_location_radius() {
 #[test]
 fn pl_second_location_reference() {
     Diff::new(entry!(0x0067_56a0, package_place::second_location_reference(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor()
         .run()
         .assert_same();
@@ -12212,6 +13101,7 @@ fn pl_second_location_reference() {
 #[test]
 fn pl_search_location_cell() {
     Diff::new(entry!(0x0067_57e0, package_place::search_location_cell(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor()
         .run()
         .assert_same();
@@ -12223,7 +13113,9 @@ fn pl_search_location_coord() {
         0x0067_5830,
         package_place::search_location_coord(u32, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pl_coord()
+    .goes_by_address(&[0x0054_1ac0, 0x0054_1ae0, 0x0096_04f0])
     .run()
     .assert_same();
 }
@@ -12231,6 +13123,7 @@ fn pl_search_location_coord() {
 #[test]
 fn pl_search_location_radius() {
     Diff::new(entry!(0x0067_58a0, package_place::search_location_radius(u32, u32) -> i32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor()
         .run()
         .assert_same();
@@ -12239,6 +13132,7 @@ fn pl_search_location_radius() {
 #[test]
 fn pl_compute_initial_target() {
     Diff::new(entry!(0x0067_59e0, package_place::compute_initial_target(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor()
         .run()
         .assert_same();
@@ -12247,6 +13141,7 @@ fn pl_compute_initial_target() {
 #[test]
 fn pl_location_world() {
     Diff::new(entry!(0x0067_5a50, package_place::location_world(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor()
         .run()
         .assert_same();
@@ -12255,6 +13150,7 @@ fn pl_location_world() {
 #[test]
 fn pl_location_cell() {
     Diff::new(entry!(0x0067_5c20, package_place::location_cell(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor()
         .run()
         .assert_same();
@@ -12266,7 +13162,9 @@ fn pl_location_coord() {
         0x0067_5de0,
         package_place::location_coord(u32, u32, u32) -> u32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pl_coord()
+    .goes_by_address(&[0x0054_1ac0, 0x0054_1ae0, 0x0096_04f0])
     .run()
     .assert_same();
 }
@@ -12274,6 +13172,7 @@ fn pl_location_coord() {
 #[test]
 fn pl_location_reference() {
     Diff::new(entry!(0x0067_6140, package_place::location_reference(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor()
         .run()
         .assert_same();
@@ -12282,6 +13181,7 @@ fn pl_location_reference() {
 #[test]
 fn pl_location_radius_for() {
     Diff::new(entry!(0x0067_6280, package_place::location_radius_for(u32, u32) -> i32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_caller()
         .max_cases(1024)
         .inputs(&[Input::Of(PL_TYPES), Input::Of(PL_SEEDS), Input::Flag])
@@ -12337,6 +13237,8 @@ fn pl_furniture_scene(e: &mut Engine, pool: &PlPool, package: u32, actor: u32, s
     e.mem.set_u8(subject + 0x49, pick(seed, 122, &[4u8, 9, 1]));
     let cell = e.mem.u32(furniture + 0x40);
     let world = e.mem.u32(furniture + 0x50);
+    let child_table = e.mem.u32(furniture + 0x18);
+    e.mem.set_u32(subject + 0x18, child_table);
     e.mem.set_u32(subject + 0x40, cell);
     e.mem.set_u32(subject + 0x50, world);
     pl_give_process(e, subject, furniture, seed);
@@ -12353,7 +13255,10 @@ fn pl_subject_at_second_location() {
         0x0067_6390,
         package_place::subject_at_second_location(u32, u32, u32, u8, f32, u8) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pl_caller()
+    .goes_by_address(&[0x0057_1600])
+    .goes_by_address(&[0x0040_1170])
     .max_cases(4096)
     .inputs(&[
         Input::Of(PL_TYPES),
@@ -12393,7 +13298,9 @@ fn pl_subject_at_location() {
         0x0067_68d0,
         package_place::subject_at_location(u32, u32, u8, f32, u8) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pl_caller()
+    .goes_by_address(&[0x0057_1600])
     .max_cases(4096)
     .inputs(&[
         Input::Of(PL_TYPES),
@@ -12418,7 +13325,9 @@ fn pl_subject_at_location() {
 #[test]
 fn pl_actor_at_ref_target() {
     Diff::new(entry!(0x0067_6e40, package_place::actor_at_ref_target(u32, u32, i32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor_word(&[0, 15, 0xffff_ff00])
+        .goes_by_address(&[0x0057_1600])
         .run()
         .assert_same();
 }
@@ -12426,7 +13335,10 @@ fn pl_actor_at_ref_target() {
 #[test]
 fn pl_target_at_location() {
     Diff::new(entry!(0x0067_73a0, package_place::target_at_location(u32, u32, i32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor_word(&[0, 15, 0xffff_ff00])
+        .goes_by_address(&[0x0057_1600])
+        .goes_by_address(&[0x0040_1170])
         .run()
         .assert_same();
 }
@@ -12434,7 +13346,9 @@ fn pl_target_at_location() {
 #[test]
 fn pl_target_at_second_location() {
     Diff::new(entry!(0x0067_7570, package_place::target_at_second_location(u32, u32, f32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_some_actor_word(&[0xbf80_0000, 0, 0x4348_0000, 0x7fc0_0000])
+        .goes_by_address(&[0x0054_1ac0, 0x0054_1ae0, 0x0096_04f0])
         .run()
         .assert_same();
 }
@@ -12442,7 +13356,11 @@ fn pl_target_at_second_location() {
 #[test]
 fn pl_follow_target() {
     Diff::new(entry!(0x0067_80e0, package_place::follow_target(u32, u32, u8) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_caller()
+        .goes_by_address(&[0x0042_5fd0, 0x0054_1ac0, 0x0054_1ae0])
+        // references_in_range takes the address of the embedded list directly.
+        .ignore_calls(&[0x0096_04f0])
         .max_cases(4096)
         .inputs(&[Input::Of(PL_TYPES), Input::Of(PL_SEEDS), Input::Of(&[0, 1])])
         .setup(|e, case| {
@@ -12468,7 +13386,9 @@ fn pl_follow_target() {
 #[test]
 fn pl_follow_candidate() {
     Diff::new(entry!(0x0067_84f0, package_place::follow_candidate(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_caller()
+        .goes_by_address(&[0x0042_16f0, 0x0042_1720, 0x005d_43c0])
         .max_cases(1024)
         .inputs(&[
             Input::Of(PL_SEEDS),
@@ -12511,6 +13431,7 @@ fn pl_radius_actor_to_location() {
         0x0067_8670,
         package_place::radius_actor_to_location(u32, u32, u8) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pl_actor_word(&[0, 1])
     .run()
     .assert_same();
@@ -12522,7 +13443,9 @@ fn pl_radius_actor_to_ref_target() {
         0x0067_87e0,
         package_place::radius_actor_to_ref_target(u32, u32, u8) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pl_some_actor_word(&[0, 1])
+    .goes_by_address(&[0x0057_1600])
     .run()
     .assert_same();
 }
@@ -12538,7 +13461,9 @@ fn pl_reach_adjustment_precision() {
         0x0067_87e0,
         package_place::radius_actor_to_ref_target(u32, u32, u8) -> f32
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pl_caller()
+    .goes_by_address(&[0x0057_1600])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
         let (pool, package, _) = pl_case_actor(e, 0, 3, true);
@@ -12569,6 +13494,7 @@ fn pl_reach_adjustment_precision() {
 #[test]
 fn pl_target_is_actor() {
     Diff::new(entry!(0x0067_8ec0, package_place::target_is_actor(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_actor()
         .run()
         .assert_same();
@@ -12580,6 +13506,7 @@ fn pl_actor_process_allows() {
         0x0067_7760,
         package_place::actor_process_allows(u32, u32) -> u8
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pl_actor()
     .run()
     .assert_same();
@@ -12609,7 +13536,9 @@ fn pl_calculate_procedure_type() {
         0x0067_77b0,
         package_place::calculate_procedure_type(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pt()
+    .goes_by_address(&[0x007b_3fa0])
     .inputs(&[
         Input::Of(&[0, 1, 2]),
         Input::Of(PL_SEEDS),
@@ -12638,7 +13567,9 @@ fn pl_calculate_procedure_type_fixed() {
         0x0067_77b0,
         package_place::calculate_procedure_type(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pt()
+    .goes_by_address(&[0x007b_3fa0])
     .inputs(&[Input::Of(PT_FIXED_TYPES), Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         let (_, package, _) = pl_case(e, 3, case.word(1));
@@ -12664,6 +13595,7 @@ fn pl_procedure_type_tables() {
         0x0067_77b0,
         package_place::calculate_procedure_type(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pt()
     .inputs(&[
         Input::Of(&[0, 2]),
@@ -12695,6 +13627,7 @@ fn pl_procedure_type_tables() {
 #[test]
 fn pl_set_pack_flag_10000() {
     Diff::new(entry!(0x0067_4f30, package::set_pack_flag_10000(u32, u8)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl()
         .inputs(&[
             Input::Of(PF_WORDS),
@@ -12715,6 +13648,7 @@ fn pl_set_pack_flag_10000() {
 #[test]
 fn pl_use_weapon_data_held() {
     Diff::new(entry!(0x0067_58f0, package::use_weapon_data_held(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_packages()
         .run()
         .assert_same();
@@ -12723,6 +13657,7 @@ fn pl_use_weapon_data_held() {
 #[test]
 fn pl_patrol_data() {
     Diff::new(entry!(0x0067_5920, package::patrol_data(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_packages()
         .run()
         .assert_same();
@@ -12731,6 +13666,7 @@ fn pl_patrol_data() {
 #[test]
 fn pl_follow_data() {
     Diff::new(entry!(0x0067_5950, package::follow_data(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_packages()
         .run()
         .assert_same();
@@ -12739,6 +13675,7 @@ fn pl_follow_data() {
 #[test]
 fn pl_type_e_data() {
     Diff::new(entry!(0x0067_5980, package::type_e_data(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_caller()
         .inputs(&[Input::Of(&[0xe, 0xd, 1, 0]), Input::Of(PL_SEEDS)])
         .setup(|e, case| {
@@ -12752,6 +13689,7 @@ fn pl_type_e_data() {
 #[test]
 fn pl_escort_data() {
     Diff::new(entry!(0x0067_59b0, package::escort_data(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_packages()
         .run()
         .assert_same();
@@ -12760,6 +13698,7 @@ fn pl_escort_data() {
 #[test]
 fn pl_escort_follow_distance() {
     Diff::new(entry!(0x0067_84c0, package::escort_follow_distance(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl_packages()
         .run()
         .assert_same();
@@ -12768,6 +13707,7 @@ fn pl_escort_follow_distance() {
 #[test]
 fn pl_is_interrupt_package() {
     Diff::new(entry!(0x0067_8610, package::is_interrupt_package(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl()
         .inputs(&[Input::Of(&[
             0, 0x11, 0x12, 0x15, 0x19, 0x1a, 0x1b, 0x1d, 0x1e, 0x1f, 0x22, 0x24, 0x25, 0xff, 0x80,
@@ -12785,6 +13725,7 @@ fn pl_is_interrupt_package() {
 #[test]
 fn pl_should_reserve_target() {
     Diff::new(entry!(0x0067_8d00, package::should_reserve_target(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl()
         .inputs(&[Input::Of(&[
             0,
@@ -12837,6 +13778,7 @@ fn po_form(e: &mut Engine, kind: u32, variant: u32) -> u32 {
 #[test]
 fn po_object_type_from_form() {
     Diff::new(entry!(0x0067_9ba0, package::object_type_from_form(u32) -> i32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl()
         .inputs(&[
             Input::Of(PO_FORM_TYPES),
@@ -12856,6 +13798,7 @@ fn po_object_type_from_form() {
 #[test]
 fn po_form_matches_object_type() {
     Diff::new(entry!(0x0067_9e00, package::form_matches_object_type(u32, i32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pl()
         .max_cases(8192)
         .inputs(&[
@@ -12900,6 +13843,10 @@ fn ps_world(e: &mut Engine, seed: u32) {
     // The stream position is the address the next bytes go to (the block length is patched there).
     let stream = e.mem.alloc(0x400);
     e.mem.set_u32(PS_SAVE + 0x14, stream);
+    // The numeric id reader loads what the stream holds: each word a hash of its own address.
+    for at in (stream..stream + 0x400).step_by(4) {
+        e.mem.set_u32(at, at.wrapping_mul(0x9e37_79b9) >> 4);
+    }
     e.mem.set_u8(0x011d_e4e8 + 4, pick(seed, 2, &[0u8, 1]));
     // The records of the forms being loaded and saved (the form id, flags at +5, version at +9).
     for (at, k) in [(0x84u32, 3u32), (0x88, 4)] {
@@ -12916,40 +13863,10 @@ fn ps_world(e: &mut Engine, seed: u32) {
     }
     // The raw save and load move the stream position by the size (the load from a pattern, with
     // the BLOK tag where the seed says so).
-    e.register(0x0085_79b0, |e, a| {
-        let p = e.mem.u32(a[0] + 0x14);
-        e.mem.set_u32(a[0] + 0x14, p.wrapping_add(a[2]));
-        e.mem
-            .set_u32(a[0] + 0x20, e.mem.u32(a[0] + 0x20) ^ e.mem.u32(a[1]));
-        ret(0)
-    });
     let tag: u32 = pick(seed, 5, &[0x424c_4f4b, 0x424c_4f4b, 0x1234_5678]);
     e.mem.set_u32(PL_STATE + 0x54, tag);
     e.mem
         .set_u32(PL_STATE + 0x58, pick(seed, 6, &[19, 23, 27, 0x20, 2]));
-    e.register(0x0085_79e0, |e, a| {
-        let tag = e.mem.u32(PL_STATE + 0x54);
-        let length = e.mem.u32(PL_STATE + 0x58) as u16;
-        let p = e.mem.u32(a[0] + 0x14);
-        for k in 0..a[2] {
-            let byte = if a[2] == 4 && k < 4 && e.mem.u32(a[0] + 0x24) == 0 {
-                tag.to_le_bytes()[k as usize]
-            } else {
-                (p.wrapping_add(k).wrapping_mul(0x3b) >> 2) as u8
-            };
-            e.mem.set_u8(a[1] + k, byte);
-        }
-        if a[2] == 2 {
-            // The block length: what is read for some parts, more or less for the others.
-            e.mem.set_u16(a[1], length);
-        }
-        if a[2] == 1 {
-            e.mem.set_u8(a[1], (p & 7) as u8);
-        }
-        e.mem.set_u32(a[0] + 0x24, 1);
-        e.mem.set_u32(a[0] + 0x14, p.wrapping_add(a[2]));
-        ret(0)
-    });
     e.register(0x0086_5e50, |e, a| {
         e.mem
             .set_u32(a[0] + 4, e.mem.u32(a[0] + 4).wrapping_add(a[2]));
@@ -12977,21 +13894,6 @@ fn ps_world(e: &mut Engine, seed: u32) {
     e.register(0x0067_fb60, ps_part::<3>);
     e.register(0x0067_fbe0, ps_part::<4>);
     e.register(0x0067_fc50, ps_part::<5>);
-    // The target's save functions run for real: the old save's numeric id writer and reader move
-    // the stream like the raw ones; the save buffer's form id and the load buffer's form id reader.
-    e.register(0x0085_7a10, |e, a| {
-        let p = e.mem.u32(a[0] + 0x14);
-        e.mem.set_u32(a[0] + 0x14, p.wrapping_add(a[2]));
-        e.mem
-            .set_u32(a[0] + 0x28, e.mem.u32(a[0] + 0x28) ^ e.mem.u32(a[1]));
-        ret(0)
-    });
-    e.register(0x0085_7aa0, |e, a| {
-        let p = e.mem.u32(a[0] + 0x14);
-        e.mem.set_u32(a[1], p.wrapping_mul(0x9e37_79b9) >> 4);
-        e.mem.set_u32(a[0] + 0x14, p.wrapping_add(a[2]));
-        ret(1)
-    });
     e.register(0x0086_5df0, |e, a| {
         e.mem.set_u32(a[0] + 4, e.mem.u32(a[0] + 4).wrapping_add(4));
         e.mem.set_u32(a[0] + 0xc, e.mem.u32(a[0] + 0xc) ^ a[1]);
@@ -13101,6 +14003,7 @@ impl PsCases for Diff {
 #[test]
 fn ps_save_size() {
     Diff::new(entry!(0x0067_8fd0, package_save::save_size(u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ps()
         .run()
         .assert_same();
@@ -13109,6 +14012,7 @@ fn ps_save_size() {
 #[test]
 fn ps_save_old() {
     Diff::new(entry!(0x0067_9120, package_save::save_old(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ps()
         .run()
         .assert_same();
@@ -13117,6 +14021,7 @@ fn ps_save_old() {
 #[test]
 fn ps_load_old() {
     Diff::new(entry!(0x0067_9340, package_save::load_old(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ps()
         .run()
         .assert_same();
@@ -13125,6 +14030,7 @@ fn ps_load_old() {
 #[test]
 fn ps_after_load() {
     Diff::new(entry!(0x0067_96c0, package_save::after_load(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ps()
         .run()
         .assert_same();
@@ -13136,6 +14042,7 @@ fn ps_load_form_flags() {
         0x0067_9700,
         package_save::load_form_flags(u32, u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pl()
     .inputs(&[
         Input::Of(PS_SEEDS),
@@ -13155,6 +14062,7 @@ fn ps_clear_form_flags() {
         0x0067_9760,
         package_save::clear_form_flags(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .pl()
     .inputs(&[
         Input::Of(PS_SEEDS),
@@ -13171,7 +14079,9 @@ fn ps_clear_form_flags() {
 #[test]
 fn ps_save_game() {
     Diff::new(entry!(0x0067_97c0, package_save::save_game(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ps_buffer()
+        .goes_by_address(&[0x0086_5e50])
         .run()
         .assert_same();
 }
@@ -13179,7 +14089,9 @@ fn ps_save_game() {
 #[test]
 fn ps_load_game() {
     Diff::new(entry!(0x0067_98c0, package_save::load_game(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ps_buffer()
+        .goes_by_address(&[0x0086_4980])
         .run()
         .assert_same();
 }
@@ -13187,6 +14099,7 @@ fn ps_load_game() {
 #[test]
 fn ps_init_load_game() {
     Diff::new(entry!(0x0067_9a90, package_save::init_load_game(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .ps_buffer()
         .run()
         .assert_same();
@@ -13198,6 +14111,7 @@ fn ps_clear_loaded_flags() {
         0x0067_9b10,
         package_save::clear_loaded_flags(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .ps_buffer()
     .run()
     .assert_same();
@@ -13350,6 +14264,7 @@ impl TgCases for Diff {
 #[test]
 fn tg_target_type() {
     Diff::new(entry!(0x0051_9b00, package_target::targ_type(u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .forms()
         .ignore_calls(TG_IN_PLACE)
         .tg_one()
@@ -13360,6 +14275,7 @@ fn tg_target_type() {
 #[test]
 fn tg_construct() {
     Diff::new(entry!(0x0067_ff70, package_target::construct(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg()
         .tg_one()
         .run()
@@ -13369,6 +14285,7 @@ fn tg_construct() {
 #[test]
 fn tg_assign() {
     Diff::new(entry!(0x0067_ffa0, package_target::assign(u32, u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg_caller()
         .inputs(&[Input::Of(TG_SEEDS), Input::Of(TG_SEEDS)])
         .setup(|e, case| {
@@ -13384,6 +14301,7 @@ fn tg_assign() {
 #[test]
 fn tg_reference() {
     Diff::new(entry!(0x0068_0020, package_target::targ_reference(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg()
         .tg_one()
         .run()
@@ -13393,6 +14311,7 @@ fn tg_reference() {
 #[test]
 fn tg_object() {
     Diff::new(entry!(0x0068_0050, package_target::targ_object(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg()
         .tg_one()
         .run()
@@ -13402,6 +14321,7 @@ fn tg_object() {
 #[test]
 fn tg_object_type() {
     Diff::new(entry!(0x0068_0080, package_target::targ_object_type(u32) -> u32))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg()
         .tg_one()
         .run()
@@ -13411,6 +14331,7 @@ fn tg_object_type() {
 #[test]
 fn tg_set_type() {
     Diff::new(entry!(0x0068_00b0, package_target::set_targ_type(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg()
         .tg_word()
         .run()
@@ -13423,6 +14344,7 @@ fn tg_set_reference() {
         0x0068_0110,
         package_target::set_targ_reference(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .tg()
     .tg_word()
     .run()
@@ -13435,6 +14357,7 @@ fn tg_set_object() {
         0x0068_0140,
         package_target::set_targ_object(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .tg()
     .tg_word()
     .run()
@@ -13447,6 +14370,7 @@ fn tg_set_object_type() {
         0x0068_0170,
         package_target::set_targ_object_type(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .tg()
     .tg_word()
     .run()
@@ -13456,6 +14380,7 @@ fn tg_set_object_type() {
 #[test]
 fn tg_copy() {
     Diff::new(entry!(0x0068_01a0, package_target::copy(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg_caller()
         .tg_pair()
         .run()
@@ -13465,6 +14390,7 @@ fn tg_copy() {
 #[test]
 fn tg_compare() {
     Diff::new(entry!(0x0068_0220, package_target::compare(u32, u32) -> u8))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg_caller()
         .tg_pair()
         .run()
@@ -13474,6 +14400,7 @@ fn tg_compare() {
 #[test]
 fn tg_save() {
     Diff::new(entry!(0x0068_02f0, package_target::save(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg_caller()
         .local_at(0x0048_5990, 1, 0x10)
         .local_at(0x0067_ff10, 0, 0x10)
@@ -13493,6 +14420,7 @@ fn tg_save() {
 #[test]
 fn tg_init_item() {
     Diff::new(entry!(0x0068_03b0, package_target::init_item(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg_caller()
         .local_at(0x0048_5d50, 0, 4)
         .inputs(&[
@@ -13529,6 +14457,7 @@ fn tg_init_item() {
 #[test]
 fn tg_save_size() {
     Diff::new(entry!(0x0068_0520, package_target::save_size(u32) -> u16))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg()
         .tg_one()
         .run()
@@ -13538,6 +14467,7 @@ fn tg_save_size() {
 #[test]
 fn tg_save_old() {
     Diff::new(entry!(0x0068_0590, package_target::save_old(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg()
         .local_at(0x0085_7a10, 1, 4)
         .tg_saved()
@@ -13548,6 +14478,7 @@ fn tg_save_old() {
 #[test]
 fn tg_load_old() {
     Diff::new(entry!(0x0068_0640, package_target::load_old(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg()
         .local_at(0x0085_7aa0, 1, 4)
         .tg_saved()
@@ -13558,6 +14489,7 @@ fn tg_load_old() {
 #[test]
 fn tg_after_load() {
     Diff::new(entry!(0x0068_06e0, package_target::after_load(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg()
         .tg_saved()
         .run()
@@ -13567,8 +14499,10 @@ fn tg_after_load() {
 #[test]
 fn tg_save_game() {
     Diff::new(entry!(0x0068_0720, package_target::save_game(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg()
         .tg_saved()
+        .goes_by_address(&[0x0086_5e50])
         .run()
         .assert_same();
 }
@@ -13576,8 +14510,10 @@ fn tg_save_game() {
 #[test]
 fn tg_load_game() {
     Diff::new(entry!(0x0068_07b0, package_target::load_game(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .tg()
         .tg_saved()
+        .goes_by_address(&[0x0086_48e0, 0x0086_4980])
         .run()
         .assert_same();
 }
@@ -13588,6 +14524,7 @@ fn tg_init_load_game() {
         0x0068_0830,
         package_target::init_load_game(u32, u32)
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .tg()
     .tg_saved()
     .run()
@@ -13599,11 +14536,11 @@ fn tg_init_load_game() {
 
 /// The doubles' slots (each at `PR_FN + slot`), the idle collections' and combat styles' vtables.
 const PR_FN: u32 = 0x00ff_a000;
-const PR_IDLE_VT: u32 = 0x0300_7d00;
+const PR_IDLE_VT: u32 = 0x0101_aa98;
 const PR_STYLE_VT: u32 = 0x0300_7e00;
 /// The package data classes' vtables, each given the data doubles' slots: deleting destructor,
 /// copy, compare, save.
-const PR_DATA_VTABLES: [u32; 9] = [
+const PR_DATA_VTABLES: [u32; 10] = [
     PF_DATA_VTABLE,
     0x0106_8860,
     0x0106_8884,
@@ -13613,18 +14550,13 @@ const PR_DATA_VTABLES: [u32; 9] = [
     0x0106_8988,
     0x0106_89e4,
     0x0106_8a0c,
+    0x0106_8a64,
 ];
 /// The bodies these functions do in place or leave out, besides [`PF_IN_PLACE`]: the schedule's
 /// address, the flags' getter and setter and the schedule chunk's swap.
 const PR_IN_PLACE: &[u32] = &[0x0041_d8a0, 0x0044_1110, 0x0050_f9a0, 0x0060_ce80];
 /// The target's bodies its typed functions do in place, but `memset`, which the reader calls.
 const PR_TG_IN_PLACE: &[u32] = &[0x0044_ddc0, 0x0040_3550, 0x0084_d030, 0x0063_f790];
-/// A file's own words: its record's form type, its chunk list (tag, size, data) and the chunk it
-/// is at, and the chunk count.
-const PR_FILE_TYPE: u32 = 0x10;
-const PR_FILE_CHUNKS: u32 = 0x14;
-const PR_FILE_AT: u32 = 0x18;
-const PR_FILE_COUNT: u32 = 0x1c;
 /// The package's data object, and the last of its three event actions.
 const PR_DATA_AT: u32 = 0x28;
 const PR_LAST_EVENT_ACTION: u32 = 0x6c;
@@ -13657,6 +14589,7 @@ fn pr_data_doubles(e: &mut Engine) {
 fn pr_world(e: &mut Engine) {
     pf_world(e);
     pr_data_doubles(e);
+    e.map(PR_IDLE_VT, 0x10);
     e.mem.set_u32(PR_IDLE_VT + 8, PR_FN + 0x108);
     e.mem.set_u32(PR_IDLE_VT + 0xc, PR_FN + 0x10c);
     e.mem.set_u32(PR_STYLE_VT + 0x10c, PR_FN + 0x20c);
@@ -13666,15 +14599,6 @@ fn pr_world(e: &mut Engine) {
     });
     e.register(PR_FN + 0x10c, |e, a| pr_words_differ(e, a, &[4]));
     e.register(PR_FN + 0x20c, |e, a| pr_words_differ(e, a, &[0xc]));
-    e.register(0x0067_0b60, |e, a| {
-        e.mem.set_u32(a[0] + 4, 0xdead_0000 | a[1]);
-        ret(a[0])
-    });
-    e.register(0x0047_9790, |e, a| {
-        e.mem.set_u32(a[0], PR_IDLE_VT);
-        e.mem.set_u32(a[0] + 4, 0x7979);
-        ret(a[0])
-    });
     e.register(0x0068_0a70, |e, a| {
         for k in 0..2 {
             let w = e.mem.u32(a[1] + 4 * k);
@@ -13683,12 +14607,8 @@ fn pr_world(e: &mut Engine) {
         ret(a[0])
     });
     e.register(0x0068_0b70, |e, a| pr_words_differ(e, a, &[0]));
-    e.register(0x0067_f600, |e, a| {
-        let differs = pr_words_differ(e, a, &[0, 4, 8]).eax;
-        ret(differs | 0x100)
-    });
-    e.register(0x0067_dbf0, |e, a| pr_words_differ(e, a, &[0, 8]));
-    e.register(0x0056_9b80, |e, a| ret(e.mem.u32(a[0])));
+    const EXTRA_LIST: u32 = 0x44;
+    e.register(0x0041_e410, |e, a| ret(e.mem.u32(a[0] - EXTRA_LIST)));
 }
 
 /// A comparison's double: whether the words at `offsets` of the two objects differ (the other one
@@ -13702,9 +14622,13 @@ fn pr_words_differ(e: &mut Engine, a: &[u32], offsets: &[u32]) -> Ret {
 }
 
 fn pr_idles(e: &mut Engine, seed: u32) -> u32 {
-    let idles = e.mem.alloc(8);
+    let idles = e.mem.alloc(0x10);
     e.mem.set_u32(idles, PR_IDLE_VT);
-    e.mem.set_u32(idles + 4, mix(seed, 40));
+    // A collection of no idles, so its save and load have nothing to walk: the flags from the
+    // seed, the count 0, no array and a timer.
+    e.mem.set_u8(idles + 4, (mix(seed, 40) & 0xff) as u8);
+    e.mem.set_u32(idles + 8, 0);
+    e.mem.set_u32(idles + 0xc, mix(seed, 41));
     idles
 }
 
@@ -13787,6 +14711,24 @@ fn pr_data_locations(e: &mut Engine, p: u32, flip: bool) {
     }
 }
 
+/// Every location of `p`, its own and its data object's, that holds a word at +8: given a form with
+/// that word as its id there, the id the location save (`0067f6c0`) reads at the form's +0xc.
+fn pr_held_forms(e: &mut Engine, p: u32) {
+    const LOCATION_HELD: u32 = 8;
+    let data = e.mem.u32(p + PR_DATA_AT);
+    let mut locations = vec![e.mem.u32(p + 0x2c)];
+    if data != 0 {
+        locations.extend([4, 8, 0xc].map(|at| e.mem.u32(data + at)));
+    }
+    for location in locations.into_iter().filter(|&l| l != 0) {
+        let held = e.mem.u32(location + LOCATION_HELD);
+        if held != 0 {
+            let f = form(e, 0x20, 0, held);
+            e.mem.set_u32(location + LOCATION_HELD, f);
+        }
+    }
+}
+
 /// The package tests' cases: the package functions' and the bodies these do in place.
 trait PrCases {
     fn pr(self) -> Diff;
@@ -13794,8 +14736,14 @@ trait PrCases {
 
 impl PrCases for Diff {
     fn pr(self) -> Diff {
+        let in_place: Vec<_> = PF_IN_PLACE
+            .iter()
+            .copied()
+            .filter(|a| *a != 0x0041_ca90)
+            .collect();
         self.forms()
-            .ignore_calls(PF_IN_PLACE)
+            .goes_by_address(PACKAGE_CALLEES_BY_ADDRESS)
+            .ignore_calls(&in_place)
             .ignore_calls(PK_IN_PLACE)
             .ignore_calls(PR_TG_IN_PLACE)
             .ignore_calls(TG_OWN_IN_PLACE)
@@ -13806,7 +14754,9 @@ impl PrCases for Diff {
 #[test]
 fn pr_set_idle_collection() {
     Diff::new(entry!(0x0067_30a0, package::set_idle_collection(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pr()
+        .goes_by_address(&[0x0040_1030])
         .inputs(&[Input::Flag, Input::Flag, Input::Flag])
         .setup(|e, case| {
             pr_world(e);
@@ -13828,6 +14778,7 @@ fn pr_set_idle_collection() {
 #[test]
 fn pr_set_schedule() {
     Diff::new(entry!(0x0067_3180, package::set_schedule(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pr()
         .inputs(&[Input::Flag, Input::Of(PK_SEEDS)])
         .setup(|e, case| {
@@ -13848,7 +14799,9 @@ fn pr_set_schedule() {
 #[test]
 fn pr_set_conditions() {
     Diff::new(entry!(0x0067_3200, package::set_conditions(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pr()
+        .goes_by_address(&[0x0068_0a70])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             pr_world(e);
@@ -13878,8 +14831,11 @@ const PR_OTHER_TYPES: &[u32] = &[0x100, 0, 4, 0xc, 0xff];
 #[test]
 fn pr_copy() {
     Diff::new(entry!(0x0067_3290, package::copy(u32, u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pr()
         .ignore_calls(PF_OWN_IN_PLACE)
+        .goes_by_address(&[0x0068_0a70])
+        .goes_by_address(&[0x007b_3fa0])
         .max_cases(2048)
         .inputs(&[
             Input::Of(PR_TYPES),
@@ -13925,7 +14881,9 @@ const PR_CHANGES: &[u32] = &[
 #[test]
 fn pr_compare() {
     Diff::new(entry!(0x0067_3420, package::compare(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pr()
+        .goes_by_address(&[0x0068_0b70])
         .max_cases(4096)
         .inputs(&[
             Input::Of(&[0xff, 0, 1, 0xc, 0xf, 0x10, 0x1c]),
@@ -13998,6 +14956,8 @@ fn pr_linked_reference_allows() {
         0x0067_37a0,
         package::linked_reference_allows(u32, u32) -> bool
     ))
+    .goes_by_address(&[0x0056_9b80])
+    .goes_by_address(LOCKFREE_HELPERS)
     .pr()
     .ignore_calls(&[0x0067_3890])
     .inputs(&[
@@ -14034,6 +14994,7 @@ fn pr_linked_reference_allows() {
 #[test]
 fn pr_specific_flag_40() {
     Diff::new(entry!(0x0067_3890, package::specific_flag_40(u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pf_getter()
         .run()
         .assert_same();
@@ -14042,9 +15003,12 @@ fn pr_specific_flag_40() {
 #[test]
 fn pr_save() {
     Diff::new(entry!(0x0067_38b0, package_record::save(u32)))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pr()
         // The target's save zeroes its chunk in place.
         .ignore_calls(&[0x0040_3d30])
+        .goes_by_address(&[0x0068_0910])
+        .goes_by_address(&[0x0040_7a90])
         .max_cases(1024)
         .inputs(&[
             Input::Of(PR_TYPES),
@@ -14056,17 +15020,29 @@ fn pr_save() {
             pr_world(e);
             record_buffer(e);
             e.mem.set_u8(BIG_ENDIAN, case.word(2) as u8);
-            e.register(0x0067_0760, |e, a| {
-                for k in 0..3 {
-                    let w = e.mem.u32(a[0] + 4 * k);
-                    e.mem.set_u32(a[0] + 4 * k, w.swap_bytes());
-                }
-                ret(0)
-            });
-            for callee in [0x0067_f6c0, 0x0068_0910, 0x0047_99f0, 0x0067_dc80] {
-                e.register(callee, |_, _| ret(0));
-            }
+            e.register(0x0068_0910, |_, _| ret(0));
             let p = pr_package(e, case.word(0), case.word(1));
+            pr_held_forms(e, p);
+            const EVENT_ACTIONS: [u32; 3] = [0x4c, 0x5c, 0x6c];
+            const IDLE: u32 = 0;
+            const SCRIPT: u32 = 4;
+            const TOPIC: u32 = 8;
+            const FORM_ID: u32 = 0xc;
+            const FORM_SIZE: u32 = FORM_ID + 4;
+            for at in EVENT_ACTIONS {
+                for (offset, bit) in [(IDLE, 1), (TOPIC, 2)] {
+                    let field = p + at + offset;
+                    let form = if case.word(1) & bit != 0 {
+                        let form = e.mem.alloc(FORM_SIZE);
+                        e.mem.set_u32(form + FORM_ID, e.mem.u32(field));
+                        form
+                    } else {
+                        0
+                    };
+                    e.mem.set_u32(field, form);
+                }
+                e.mem.set_u32(p + at + SCRIPT, 0);
+            }
             let target = e.mem.u32(p + 0x30);
             if target != 0 {
                 let form = pr_style(e, case.word(1));
@@ -14094,98 +15070,42 @@ fn pr_save() {
 /// A file whose record (of form type `form_type`) holds `chunks`, at its first chunk, its chunks
 /// byte-swapped when `swapped`.
 fn pr_file(e: &mut Engine, form_type: u32, chunks: &[(u32, Vec<u8>)], swapped: bool) -> u32 {
-    let file = e.mem.alloc(0x300);
-    let list = e.mem.alloc(12 * chunks.len() as u32 + 12);
-    for (k, (tag, bytes)) in chunks.iter().enumerate() {
-        let data = e.mem.alloc(bytes.len() as u32 + 4);
-        e.mem.write(data, bytes);
-        let at = list + 12 * k as u32;
-        e.mem.set_u32(at, *tag);
-        e.mem.set_u32(at + 4, bytes.len() as u32);
-        e.mem.set_u32(at + 8, data);
+    let file = e.mem.alloc(0x410);
+    e.mem.set_u8(file + FILE_SWAPPED_AT, u8::from(swapped));
+    let layout = chunks
+        .iter()
+        .map(|(tag, bytes)| (*tag, bytes.len() as u32))
+        .collect();
+    let mut at = chunks::stream(e, file, form_type, layout);
+    for (_, bytes) in chunks {
+        at += chunks::HEADER;
+        e.mem.write(at, bytes);
+        at += bytes.len() as u32;
     }
-    e.mem.set_u32(file + PR_FILE_TYPE, form_type);
-    e.mem.set_u32(file + PR_FILE_CHUNKS, list);
-    e.mem.set_u32(file + PR_FILE_COUNT, chunks.len() as u32);
-    e.mem
-        .set_u32(file + 0x25c, chunks.first().map_or(0, |c| c.1.len() as u32));
-    e.mem.set_u8(file + 0x299, u8::from(swapped));
     file
-}
-
-/// The current chunk's list entry of `file`, or `None` past the last.
-fn pr_chunk(e: &Engine, file: u32) -> Option<u32> {
-    let at = e.mem.u32(file + PR_FILE_AT);
-    (at < e.mem.u32(file + PR_FILE_COUNT)).then(|| e.mem.u32(file + PR_FILE_CHUNKS) + 12 * at)
-}
-
-/// Copies the current chunk to `to`, which has `room` bytes: a chunk bigger than that gives its
-/// first `room - 1` bytes and a closing NUL.
-fn pr_read(e: &mut Engine, file: u32, to: u32, room: u32) {
-    if let Some(chunk) = pr_chunk(e, file) {
-        let size = e.mem.u32(chunk + 4);
-        let from = e.mem.u32(chunk + 8);
-        if size > room {
-            e.mem.set_u8(to + room - 1, 0);
-            copy_bytes(e, to, from, room - 1);
-        } else {
-            copy_bytes(e, to, from, size);
-        }
-    }
 }
 
 /// The reader's world: the file's doubles over its chunk list, the swaps and constructors by
 /// address, the loads.
 fn pr_load_world(e: &mut Engine) {
     pr_world(e);
+    // The idle collection's own 0x10-byte allocation succeeds even in the cases that fail
+    // the data allocations: a null collection would be read through.
+    e.register(ALLOCATE, |e, a| {
+        if e.mem.u32(NEW_FAILS) != 0 && a[1] != 0x10 {
+            ret(0)
+        } else {
+            ret(heap_block(e, a[1]))
+        }
+    });
     e.mem.set_u32(VTABLE + 0xe0, PR_FN + 0x2e0);
     e.register(PR_FN + 0x2e0, |e, a| {
         e.mem.set_u32(a[0] + 0x7c, a[1]);
         ret(0)
     });
-    e.register(0x0047_2660, |e, a| ret(e.mem.u32(a[0] + PR_FILE_TYPE)));
-    e.register(0x0047_26b0, |e, a| {
-        ret(pr_chunk(e, a[0]).map_or(0, |chunk| e.mem.u32(chunk)))
-    });
-    e.register(0x0047_26f0, |e, a| {
-        let at = e.mem.u32(a[0] + PR_FILE_AT) + 1;
-        e.mem.set_u32(a[0] + PR_FILE_AT, at);
-        match pr_chunk(e, a[0]) {
-            Some(chunk) => {
-                let size = e.mem.u32(chunk + 4);
-                e.mem.set_u32(a[0] + 0x25c, size);
-                ret(0x100 | 1)
-            }
-            None => ret(0x100),
-        }
-    });
-    e.register(0x0047_2890, |e, a| {
-        pr_read(e, a[0], a[1], a[2]);
-        ret(0)
-    });
-    e.register(0x0047_27f0, |e, a| {
-        pr_read(e, a[0], a[1], 4);
-        ret(1)
-    });
     e.register(0x0050_3210, |e, a| {
         let w = e.mem.u32(a[0]);
         e.mem.set_u32(a[0], w.swap_bytes());
-        ret(0)
-    });
-    e.register(0x0067_0760, |e, a| {
-        let w = e.mem.u32(a[0]);
-        e.mem.set_u32(a[0], w.rotate_left(8));
-        ret(0)
-    });
-    e.register(0x0067_f060, |e, a| {
-        for k in 0..3 {
-            let w = e.mem.u32(a[1] + 4 * k);
-            e.mem.set_u32(a[0] + 4 * k, w ^ 0x0f06);
-        }
-        ret(a[0])
-    });
-    e.register(0x0067_f110, |e, a| {
-        e.mem.set_u32(a[0], 0xdead);
         ret(0)
     });
     // The data built by address: the vtable, a zero target word, then the words at +8 on.
@@ -14197,27 +15117,11 @@ fn pr_load_world(e: &mut Engine) {
         }
         ret(a[0])
     }
-    e.register(0x0067_b210, data_from::<6>);
-    e.register(0x0067_c040, data_from::<1>);
     e.register(0x0067_cc20, data_from::<5>);
     e.register(0x0067_cb70, data_from::<6>);
-    e.register(0x0067_bc60, |e, a| {
-        let word = e.mem.u32(a[1]);
-        e.mem.set_u32(a[0], PF_DATA_VTABLE);
-        e.mem.set_u32(a[0] + 4, 0);
-        e.mem.set_u32(a[0] + 8, word);
-        ret(a[0])
-    });
     e.register(0x0068_0960, |_, _| ret(0));
-    e.register(0x0047_9c40, |e, a| {
-        if a[0] != 0 {
-            let w = e.mem.u32(a[0] + 4);
-            e.mem.set_u32(a[0] + 4, w.wrapping_add(1));
-        }
-        ret(0)
-    });
     e.register(0x0067_dd20, |e, a| {
-        let at = e.mem.u32(a[1] + PR_FILE_AT);
+        let at = e.mem.u32(a[1] + chunks::OFFSET);
         e.mem.set_u32(a[0] + 4, 0xdd00 | at);
         ret(0)
     });
@@ -14293,7 +15197,18 @@ fn pr_record_without_memory(kind: u32) -> Vec<(u32, Vec<u8>)> {
 #[test]
 fn pr_load() {
     Diff::new(entry!(0x0067_3a40, package_record::load(u32, u32) -> bool))
+        .goes_by_address(LOCKFREE_HELPERS)
         .pr()
+        .goes_by_address(&[0x0068_0960])
+        .goes_by_address(&[0x0040_7a90])
+        .goes_by_address(&[0x007b_3fa0])
+        .goes_by_address(&[
+            0x0040_3550,
+            0x0040_77c0,
+            0x0047_1840,
+            0x0052_24a0,
+            0x008d_8ac0,
+        ])
         .max_cases(1024)
         .inputs(&[
             Input::Of(&[0xff, 0, 1, 0xc, 0xf, 0x10, 0x1c]),
@@ -14347,6 +15262,7 @@ fn pk_conditions_parameter_takes_target() {
         0x0068_2320,
         conditions::parameter_takes_target(u32, u32) -> bool
     ))
+    .goes_by_address(LOCKFREE_HELPERS)
     .forms()
     .inputs(&[
         Input::Of(&[0, 1]),
@@ -14374,3 +15290,3786 @@ fn pk_conditions_parameter_takes_target() {
     .run()
     .assert_same();
 }
+
+// ---------------------------------------------------------------------------
+// forms-001: the actor value unit
+// (crates/engine-fallout-forms/src/units/fallout_shared/actorvalue.rs)
+// ---------------------------------------------------------------------------
+
+const AV_INFOS: u32 = 0x011d_61c8;
+const AV_REGISTERED: u32 = 0x011d_6154;
+const AV_SIZE: u32 = 0xc4;
+const AV_SCRIPT_NAME: u32 = 0x38;
+const AV_ABBREVIATION: u32 = 0x3c;
+const AV_DERIVATION: u32 = 0x4c;
+const AV_CALLBACK: u32 = 0x54;
+const AV_DEPENDENTS: u32 = 0x58;
+const AV_ENUM_COUNT: u32 = 0x98;
+/// Where the modified-callback test's seam handler notes the word it was given.
+const SEAM_SEEN: u32 = 0x0300_b000;
+
+/// The actor values' read-only floats: 100.0 and 10.0.
+fn av_floats(e: &mut Engine) {
+    e.map(0x0101_6000, 0x2000);
+    e.mem.set_f32(0x0101_6410, 100.0);
+    e.mem.set_f32(0x0101_7b78, 10.0);
+}
+
+/// The info table's page, which the lookup (`0066e920`) reads.
+fn av_lookup(e: &mut Engine) {
+    e.map(0x011d_6000, 0x1000);
+}
+
+/// An info block of `index` in the table, `size` bytes (at least the real 0xc4).
+fn av_info(e: &mut Engine, index: u32, size: u32) -> u32 {
+    let info = e.mem.alloc(size.max(AV_SIZE));
+    e.mem.set_u32(AV_INFOS + 4 * index, info);
+    info
+}
+
+/// The flags the flag test (`00406d70`) answers per actor value, at `AV_FLAGS_TABLE`.
+const AV_FLAGS_TABLE: u32 = 0x0300_a000;
+fn av_has_flag(e: &mut Engine, flags: &[u32]) {
+    e.map(AV_FLAGS_TABLE, 0x1000);
+    for (index, flag) in flags.iter().enumerate() {
+        e.mem.set_u32(AV_FLAGS_TABLE + 4 * index as u32, *flag);
+    }
+    e.register(0x0040_6d70, |e, a| {
+        ret(u32::from(e.mem.u32(AV_FLAGS_TABLE + 4 * a[0]) & a[1] != 0))
+    });
+}
+
+/// The float min and max (`0040ebd0`, `00404010`).
+fn av_min_max(e: &mut Engine) {
+    e.register(0x0040_ebd0, |_, a| Ret {
+        st0: f64::from(f32::from_bits(a[0]).min(f32::from_bits(a[1]))),
+        ..Ret::default()
+    });
+    e.register(0x0040_4010, |_, a| Ret {
+        st0: f64::from(f32::from_bits(a[0]).max(f32::from_bits(a[1]))),
+        ..Ret::default()
+    });
+}
+
+/// The doubles of the constructor's callees outside this family (the family's own run as they
+/// are), and the small ones other tests of the unit share.
+fn av_callees(e: &mut Engine) {
+    const ACTOR_VALUE_FORMAT: u32 = 0x0106_79d0;
+    crt_printf(e);
+    for page in [
+        0x0101_1000,
+        0x0101_a000,
+        0x0104_4000,
+        0x0104_c000,
+        0x0105_a000,
+        0x0105_f000,
+        0x0106_7000,
+    ] {
+        e.map(page, 0x1000);
+    }
+    e.mem.write(ACTOR_VALUE_FORMAT, b"AV%s\0");
+    // The form-type table, checked already (the world has its packed words).
+    e.mem.set_u8(0x011c_54b8, 1);
+    for address in [
+        0x0040_2d00,
+        0x0040_37f0,
+        0x0040_2c20,
+        0x0040_1290,
+        0x0043_8390,
+        0x0048_e3d0,
+    ] {
+        e.register(address, |_, _| Ret::default());
+    }
+    e.register(0x005d_1260, |_, _| ret(0));
+}
+
+#[test]
+fn av_actor_value_name() {
+    // The index: one with an info, one without. The full name's text: none, empty, or "A".
+    Diff::new(entry!(
+        0x0066_e950,
+        actorvalue::actor_value_get_actor_value_name(u32) -> u32
+    ))
+    .forms()
+    .goes_by_address(&[0x0040_8da0])
+    .inputs(&[Input::Of(&[3, 0x4d]), Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        world(e);
+        av_lookup(e);
+        let index = case.word(0);
+        if index < 0x4d {
+            let info = av_info(e, index, 0x40);
+            e.mem.set_u32(info + AV_SCRIPT_NAME, 0x5555);
+        }
+        let text = e.mem.alloc(8);
+        match case.word(1) {
+            0 => {}
+            1 => e.mem.set_u8(text, 0),
+            _ => {
+                e.mem.set_u8(text, b'A');
+                e.mem.set_u8(text + 1, 0);
+            }
+        }
+        let answer = if case.word(1) == 0 { 0 } else { text };
+        e.register_double(0x0040_8da0, move |_, _| ret(answer));
+        vec![index]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_actor_value_desc() {
+    Diff::new(entry!(
+        0x0066_e9b0,
+        actorvalue::actor_value_get_actor_value_desc(u32) -> u32
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[2, 0x4d])])
+    .setup(|e, case| {
+        world(e);
+        av_lookup(e);
+        let index = case.word(0);
+        if index < 0x4d {
+            let info = av_info(e, index, AV_SIZE);
+            let vtable = e.mem.alloc(0x14);
+            e.mem.set_u32(info + 0x24, vtable);
+            e.mem.set_u32(vtable + 0x10, 0x00ab_0010);
+            e.register(0x00ab_0010, |_, a| ret(a[2]));
+        }
+        vec![index]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_actor_value_icon() {
+    Diff::new(entry!(
+        0x0066_e9f0,
+        actorvalue::actor_value_get_actor_value_icon(u32) -> u32
+    ))
+    .forms()
+    .goes_by_address(&[0x0040_8da0])
+    .inputs(&[Input::Of(&[2, 0x4d])])
+    .setup(|e, case| {
+        world(e);
+        av_lookup(e);
+        let index = case.word(0);
+        if index < 0x4d {
+            av_info(e, index, AV_SIZE);
+        }
+        e.register(0x0040_8da0, |_, a| ret(a[0]));
+        vec![index]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_weapon_type_badge() {
+    // Every arm of the table and the default.
+    Diff::new(entry!(
+        0x0066_ea20,
+        actorvalue::actor_value_get_item_weapon_type_badge(u32) -> u32
+    ))
+    .family(&FORMS)
+    .inputs(&[Input::Of(&[
+        0x20,
+        0x21,
+        0x22,
+        0x23,
+        0x24,
+        0x25,
+        0x26,
+        0x27,
+        0x28,
+        0x29,
+        0x2a,
+        0x2c,
+        0x2d,
+        0x2e,
+        0,
+        0xffff_ffff,
+    ])])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_actor_value_script_name() {
+    Diff::new(entry!(
+        0x0066_eac0,
+        actorvalue::actor_value_get_actor_value_script_name(u32) -> u32
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[4, 0x4d])])
+    .setup(|e, case| {
+        world(e);
+        av_lookup(e);
+        let index = case.word(0);
+        if index < 0x4d {
+            let info = av_info(e, index, 0x40);
+            e.mem.set_u32(info + AV_SCRIPT_NAME, 0x7700);
+        }
+        vec![index]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_actor_value_abbreviation() {
+    Diff::new(entry!(
+        0x0066_eb00,
+        actorvalue::actor_value_get_actor_value_abbreviation(u32) -> u32
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[4, 0x4d])])
+    .setup(|e, case| {
+        world(e);
+        av_lookup(e);
+        let index = case.word(0);
+        if index < 0x4d {
+            let info = av_info(e, index, AV_SIZE);
+            let text = e.mem.alloc(0x10);
+            e.mem.set_u32(text, 0x1234);
+            e.mem.set_u32(info + AV_ABBREVIATION, text);
+        }
+        vec![index]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_actor_value_by_name() {
+    // A name of the seventh info, of the fifth, and none.
+    Diff::new(entry!(0x0066_eb40, actorvalue::fn_0066eb40(u32) -> u32))
+        .forms()
+        .inputs(&[Input::Of(&[0x7700, 0x7705, 0x1234])])
+        .setup(|e, case| {
+            world(e);
+            e.map(0x011d_6000, 0x1000);
+            for i in 0..0x4du32 {
+                let info = e.mem.alloc(0x40);
+                e.mem.set_u32(AV_INFOS + 4 * i, info);
+                e.mem.set_u32(
+                    info + AV_SCRIPT_NAME,
+                    if i == 7 { 0x7700 } else { 0x7700 + i },
+                );
+            }
+            e.register(0x0040_4dc0, |_, a| ret(u32::from(a[0] != a[1])));
+            vec![case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn av_actor_value_range_table() {
+    // Every arm of the jump table (0x12 to 0x3d) and values outside it.
+    Diff::new(entry!(0x0066_eba0, actorvalue::fn_0066eba0(u32) -> bool))
+        .family(&FORMS)
+        .inputs(&[Input::Of(&[
+            0,
+            0x11,
+            0x12,
+            0x13,
+            0x14,
+            0x15,
+            0x33,
+            0x34,
+            0x35,
+            0x39,
+            0x3a,
+            0x3b,
+            0x3c,
+            0x3d,
+            0x3e,
+            0xffff_ffff,
+        ])])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn av_to_actor_value() {
+    Diff::new(entry!(
+        0x0066_ec10,
+        actorvalue::actor_value_to_actor_value(u32, i8) -> i32
+    ))
+    .family(&FORMS)
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 3, 4, 5, 6, 0xffff_ffff]),
+        Input::Of(&[0, 1, 2, 0x7f, 0x80, 0xff]),
+    ])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_from_actor_value() {
+    Diff::new(entry!(
+        0x0066_ec80,
+        actorvalue::fn_0066ec80(u32, u32) -> u8
+    ))
+    .family(&FORMS)
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 3, 4, 5, 6, 9]),
+        Input::Of(&[0, 1, 5, 0xc, 0x20, 0x2e, 0x100, 0xffff_ffff]),
+    ])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_section_count() {
+    Diff::new(entry!(
+        0x0066_ecf0,
+        actorvalue::actor_value_get_section_count(u32) -> u32
+    ))
+    .family(&FORMS)
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 0xffff_ffff])])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_derive_actor_value() {
+    // The derivation function: none, or one answering a float; the result written back.
+    Diff::new(entry!(
+        0x0066_ed60,
+        actorvalue::fn_0066ed60(u32, u32, u32) -> bool
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[1, 0x100]), Input::Of(&[5, 0x4d]), Input::Flag])
+    .setup(|e, case| {
+        world(e);
+        av_lookup(e);
+        let index = case.word(1);
+        if index < 0x4d {
+            let info = av_info(e, index, AV_SIZE);
+            if case.word(2) != 0 {
+                e.mem.set_u32(info + AV_DERIVATION, 0x00ab_004c);
+                e.register(0x00ab_004c, |_, a| Ret {
+                    st0: f64::from(a[0]) + f64::from(a[1]) + 0.1,
+                    ..Ret::default()
+                });
+            }
+        }
+        let result = e.mem.alloc(4);
+        e.mem.set_u32(result, 0xdead_beef);
+        vec![case.word(0), index, result]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_dependent_actor_values() {
+    Diff::new(entry!(
+        0x0066_edc0,
+        actorvalue::actor_value_get_dependent_actor_values(u32, u32) -> u32
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[6, 0x4d]), Input::Of(&[0, 3, 0xffff_ffff])])
+    .setup(|e, case| {
+        world(e);
+        av_lookup(e);
+        let index = case.word(0);
+        if index < 0x4d {
+            let info = av_info(e, index, AV_SIZE);
+            e.mem.set_u32(info + AV_DEPENDENTS, case.word(1));
+        }
+        let count = e.mem.alloc(4);
+        e.mem.set_u32(count, 0xdead_beef);
+        vec![index, count]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_has_modified_callback() {
+    Diff::new(entry!(
+        0x0066_ee10,
+        actorvalue::fn_0066ee10(u32) -> bool
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[6, 0x4d]), Input::Of(&[0, 0x00ab_0054])])
+    .setup(|e, case| {
+        world(e);
+        av_lookup(e);
+        let index = case.word(0);
+        if index < 0x4d {
+            let info = av_info(e, index, AV_SIZE);
+            e.mem.set_u32(info + AV_CALLBACK, case.word(1));
+        }
+        vec![index]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_modified_callback() {
+    // The index: one with an info, one without; the callback: none or one; the seam: no hook
+    // user, a user whose handler passes, a user whose handler answers.
+    Diff::new(entry!(
+        0x0066_ee50,
+        actorvalue::fn_0066ee50(u32, u32, f32, f32, u32)
+    ))
+    .forms()
+    .inputs(&[
+        Input::Of(&[1]),
+        Input::Of(&[6, 0x4d]),
+        Input::F32,
+        Input::F32,
+        Input::Of(&[9]),
+        Input::Flag,
+        Input::Of(&[0, 1, 2]),
+    ])
+    .setup(|e, case| {
+        use engine_core::extend::{Hook, Owner, SiteSlot};
+        world(e);
+        av_lookup(e);
+        e.map(SEAM_SEEN, 0x1000);
+        let index = case.word(1);
+        if index < 0x4d {
+            let info = av_info(e, index, 0x40);
+            if case.word(5) != 0 {
+                e.mem.set_u32(info + AV_CALLBACK, 0x00ab_0054);
+                e.register(0x00ab_0054, |_, _| Ret::default());
+            }
+        }
+        match case.word(6) {
+            0 => {}
+            1 => {
+                e.on_site(SiteSlot::new(Owner::Jip, 0x0066_ee72), |e, a| {
+                    e.mem.set_u32(SEAM_SEEN, a[2]);
+                    None
+                });
+                e.add_hook_user(Hook::DamageActorValue, true);
+            }
+            _ => {
+                e.on_site(SiteSlot::new(Owner::Jip, 0x0066_ee72), |e, a| {
+                    e.mem.set_u32(SEAM_SEEN, a[2]);
+                    Some(0)
+                });
+                e.add_hook_user(Hook::DamageActorValue, true);
+            }
+        }
+        vec![
+            case.word(0),
+            index,
+            case.f32(2).to_bits(),
+            case.f32(3).to_bits(),
+            case.word(4),
+        ]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_change_event_can_install_or_remove_the_callback() {
+    use engine_core::extend::{Owner, SiteSlot};
+    const CHANGE_EVENT: u32 = 0x0066_ee50;
+    const INDEX: u32 = 6;
+    const CALLBACK: u32 = 0x00ab_0054;
+    const OWNER: u32 = 1;
+    const OLD: u32 = 0x7f80_1234;
+    const DELTA: u32 = 0x8000_0000;
+    const EXTRA: u32 = 9;
+    Diff::new(entry!(
+        0x0066_ee50,
+        actorvalue::fn_0066ee50(u32, u32, f32, f32, u32)
+    ))
+    .forms()
+    .inputs(&[Input::Flag, Input::Flag, Input::Flag])
+    .setup(|e, case| {
+        world(e);
+        av_lookup(e);
+        e.map(SEAM_SEEN, 0x1000);
+        let info = av_info(e, INDEX, AV_SIZE);
+        e.mem.set_u32(
+            info + AV_CALLBACK,
+            if case.word(1) != 0 { CALLBACK } else { 0 },
+        );
+        const REPLACE: u32 = SEAM_SEEN + 4;
+        e.mem
+            .set_u32(REPLACE, if case.word(2) != 0 { CALLBACK } else { 0 });
+        e.set_jg_events(case.word(0) != 0);
+        e.register(CALLBACK, |_, a| {
+            assert_eq!(a, &[OWNER, INDEX, OLD | 0x0040_0000, DELTA, EXTRA]);
+            Ret::default()
+        });
+        e.on_site(SiteSlot::new(Owner::JohnnyGuitar, CHANGE_EVENT), |e, a| {
+            let info = e.mem.u32(AV_INFOS + 4 * INDEX);
+            let current = e.mem.u32(info + AV_CALLBACK);
+            assert_eq!(a, &[OWNER, INDEX, OLD, DELTA, current]);
+            e.mem.set_u32(SEAM_SEEN, 1);
+            let replacement = e.mem.u32(REPLACE);
+            e.mem.set_u32(info + AV_CALLBACK, replacement);
+            Some(1)
+        });
+        vec![OWNER, INDEX, OLD, DELTA, EXTRA]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_clamp_damage_modifier() {
+    // The actor value: flag 0x20 (1) or not (2); the delta: any float, NaN and negative included.
+    Diff::new(entry!(
+        0x0066_eea0,
+        actorvalue::actor_value_check_clamp_damage_modifier(u32, u32, f32) -> f32
+    ))
+    .forms()
+    .goes_by_address(&[0x0040_6d70])
+    .inputs(&[Input::Of(&[1, 2]), Input::F32])
+    .setup(|e, case| {
+        world(e);
+        e.map(0x0101_2000, 0x1000);
+        e.mem.set_f64(0x0101_2060, 0.0);
+        av_has_flag(e, &[0, 0x20, 0]);
+        let owner = e.mem.alloc(4);
+        e.put_vtable(0x0207_0000, &[0, 0x00ab_0004, 0, 0, 0, 0x00ab_0014]);
+        e.mem.set_u32(owner, 0x0207_0000);
+        e.register(0x00ab_0004, |_, _| Ret {
+            st0: 10.0,
+            ..Ret::default()
+        });
+        e.register(0x00ab_0014, |_, _| Ret {
+            st0: -4.0,
+            ..Ret::default()
+        });
+        vec![owner, case.word(0), case.f32(1).to_bits()]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The owner's vtable for the clamped value tests: slot 0xc answers the float `value`.
+fn av_owner_slot_c(e: &mut Engine, value: u32) -> u32 {
+    let owner = e.mem.alloc(4);
+    e.put_vtable(0x0207_1000, &[0, 0, 0, 0x00ab_000c]);
+    e.mem.set_u32(owner, 0x0207_1000);
+    e.register_double(0x00ab_000c, move |_, _| Ret {
+        eax: value,
+        st0: f64::from(f32::from_bits(value)),
+        ..Ret::default()
+    });
+    owner
+}
+
+#[test]
+fn av_owner_clamped_actor_value() {
+    // The actor value: flag 0x10 (3), flags 8 and 0x8000 (4), none (5).
+    Diff::new(entry!(
+        0x0066_ef20,
+        actorvalue::actor_value_owner_get_clamped_actor_value(u32, u32) -> i32
+    ))
+    .forms()
+    .translation_calls_plainly(&[0x00ed_4563])
+    .goes_by_address(&[0x0040_6d70, 0x0040_ebd0])
+    .inputs(&[Input::Of(&[3, 4, 5])])
+    .setup(|e, case| {
+        world(e);
+        av_floats(e);
+        av_min_max(e);
+        av_has_flag(e, &[0, 0, 0, 0x10, 0x8008, 0]);
+        let owner = av_owner_slot_c(e, 0x4316_8000); // 150.5
+        vec![owner, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_owner_clamped_float_value() {
+    // The owner's value: 150.5, a signalling NaN, -1; the actor value's flags as above.
+    Diff::new(entry!(
+        0x0066_ef50,
+        actorvalue::actor_value_owner_get_clamped_actor_float_value(u32, u32) -> f64
+    ))
+    .forms()
+    .goes_by_address(&[0x0040_6d70, 0x0040_ebd0])
+    .inputs(&[
+        Input::Of(&[3, 4, 5]),
+        Input::Of(&[0x4316_8000, 0x7f80_0001, 0xbf80_0000]),
+    ])
+    .setup(|e, case| {
+        world(e);
+        av_floats(e);
+        av_min_max(e);
+        av_has_flag(e, &[0, 0, 0, 0x10, 0x8008, 0]);
+        let owner = av_owner_slot_c(e, case.word(1));
+        vec![owner, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_clear_info_words() {
+    Diff::new(entry!(0x0066_ef90, actorvalue::fn_0066ef90(u32) -> u32))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            let block = e.mem.alloc(0x140);
+            for i in 0..0x50u32 {
+                e.mem.set_u32(block + 4 * i, 0xffff_ffff);
+            }
+            vec![block]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn av_unregister_all() {
+    Diff::new(entry!(0x0066_efd0, actorvalue::fn_0066efd0(u32)))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            e.map(0x011d_6000, 0x1000);
+            for i in 0..3u32 {
+                let info = av_info(e, i, 0x40);
+                let vtable = e.mem.alloc(0x20);
+                e.mem.set_u32(info, vtable);
+                e.mem.set_u32(vtable + 0x10, 0x00ab_0010 + i);
+                e.register(0x00ab_0010 + i, |_, _| Ret::default());
+            }
+            e.mem.set_u8(AV_REGISTERED, 1);
+            vec![0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn av_register_info() {
+    // The index; the dependent count: none, two, or negative (as a word); whether the block
+    // allocation fails; whether the entry is taken already.
+    Diff::new((
+        0x0066_efe0,
+        actorvalue::register_actor_value_variadic as AbiFn,
+    ))
+    .forms()
+    .goes_by_address(&[0x0043_8390, 0x0040_37f0])
+    .goes_by_address(&[0x0040_1290])
+    .goes_by_address(&[0x0040_2c20, 0x0040_2d00, 0x0040_37b0])
+    .inputs(&[
+        Input::Of(&[7]),
+        Input::Of(&[0, 2, 0xffff_ffff]),
+        Input::Flag,
+        Input::Flag,
+    ])
+    .setup(|e, case| {
+        world(e);
+        av_floats(e);
+        av_callees(e);
+        av_lookup(e);
+        e.map(0, 0x1000);
+        let index = case.word(0);
+        if case.word(3) != 0 {
+            e.mem.set_u32(AV_INFOS + 4 * index, 0x1234);
+        }
+        e.mem.set_u32(NEW_FAILS, case.word(2));
+        const NAME: u32 = 0x2000;
+        e.map(NAME, 0x1000);
+        e.mem.write(NAME, b"Test\0");
+        let mut words = vec![index, NAME, 0, 0x8009, 1, 2, 3, case.word(1)];
+        if case.word(1) == 2 {
+            words.extend_from_slice(&[0x10, 0x13]);
+        }
+        words
+    })
+    .goes_by_address(&[0x00aa_1070])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_clear_infos() {
+    Diff::new(entry!(0x0066_f110, actorvalue::fn_0066f110()))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            e.map(0x011d_6000, 0x1000);
+            for i in 0..3u32 {
+                let info = av_info(e, i, 0x40);
+                let vtable = e.mem.alloc(0x20);
+                e.mem.set_u32(info, vtable);
+                e.mem.set_u32(vtable + 0x10, 0x00ab_0010 + i);
+                e.register(0x00ab_0010 + i, |_, _| Ret::default());
+            }
+            e.mem.set_u8(AV_REGISTERED, 1);
+            vec![0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn av_clamp_actor_value() {
+    // The actor value: flag 0x10 (3), flags 8 and 0x8000 (4), flags 8 (5), none (6).
+    Diff::new(entry!(
+        0x0066_f190,
+        actorvalue::actor_value_clamp_actor_value(u32, f32) -> f64
+    ))
+    .forms()
+    .goes_by_address(&[0x0040_6d70, 0x0040_ebd0])
+    .inputs(&[Input::Of(&[3, 4, 5, 6]), Input::F32])
+    .setup(|e, case| {
+        world(e);
+        av_floats(e);
+        av_min_max(e);
+        av_has_flag(e, &[0, 0, 0, 0x10, 0x8008, 8, 0]);
+        vec![case.word(0), case.f32(1).to_bits()]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_register_all() {
+    // The registered flag: clear (register) or set (do nothing).
+    Diff::new(entry!(
+        0x0066_f260,
+        actorvalue::actor_value_register_actor_values()
+    ))
+    .forms()
+    .goes_by_address(&[0x0043_8390, 0x0040_37f0])
+    .goes_by_address(&[0x0040_1290])
+    .goes_by_address(&[0x0040_2c20, 0x0040_2d00, 0x0040_37b0])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        world(e);
+        av_floats(e);
+        av_callees(e);
+        av_lookup(e);
+        e.mem.set_u8(AV_REGISTERED, case.word(0) as u8);
+        vec![]
+    })
+    .goes_by_address(&[0x00aa_1070])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_section_of() {
+    Diff::new(entry!(0x0066_fd20, actorvalue::fn_0066fd20(u32) -> u32))
+        .forms()
+        .inputs(&[Input::Of(&[0x30, 0xc, 0x1f, 0x22, 4, 0x40, 0xffff_ffff])])
+        .setup(|e, case| {
+            world(e);
+            e.register(0x005d_1260, |_, a| ret(u32::from(a[0] == 0x30)));
+            vec![case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn av_is_actor_value_range_1() {
+    Diff::new(entry!(0x0066_fd90, actorvalue::fn_0066fd90(u32) -> bool))
+        .family(&FORMS)
+        .inputs(&[Input::Of(&[
+            0,
+            0xb,
+            0xc,
+            0x1f,
+            0x20,
+            0x8000_0000,
+            0xffff_ffff,
+        ])])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn av_is_actor_value_range_2() {
+    Diff::new(entry!(0x0066_fdc0, actorvalue::fn_0066fdc0(u32) -> bool))
+        .family(&FORMS)
+        .inputs(&[Input::Of(&[0, 4, 5, 0x8000_0000, 0xffff_ffff])])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn av_form_id() {
+    Diff::new(entry!(0x0066_fdf0, actorvalue::fn_0066fdf0(u32) -> u32))
+        .forms()
+        .inputs(&[Input::Of(&[
+            0,
+            2,
+            4,
+            0xc,
+            0x22,
+            0x30,
+            0x40,
+            0x4c,
+            0xffff_ffff,
+        ])])
+        .setup(|e, case| {
+            world(e);
+            e.register(0x005d_1260, |_, a| ret(u32::from(a[0] == 0x30)));
+            vec![case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn av_info_construct() {
+    // The actor value index: none (-1) or one; the name: none or a string; whether
+    // JohnnyGuitar NVSE's seam answers.
+    Diff::new(entry!(
+        0x0066_fe40,
+        actorvalue::fn_0066fe40(u32, u32, u32) -> u32
+    ))
+    .forms()
+    .goes_by_address(&[0x0043_8390, 0x0040_37f0])
+    .goes_by_address(&[0x0040_1290])
+    .goes_by_address(&[0x0040_2c20, 0x0040_2d00, 0x0040_37b0])
+    .inputs(&[
+        Input::Of(&[0xffff_ffff, 7]),
+        Input::Of(&[0, 0x2000_0000]),
+        Input::Flag,
+    ])
+    .setup(|e, case| {
+        use engine_core::extend::{Owner, SiteSlot};
+        world(e);
+        av_callees(e);
+        if case.word(1) != 0 {
+            let name = case.word(1);
+            e.map(name, 0x1000);
+            e.mem.write(name, b"SpeedMult\0");
+        }
+        if case.word(2) != 0 {
+            e.on_site(SiteSlot::new(Owner::JohnnyGuitar, 0x0066_ff57), |_, _| {
+                Some(0)
+            });
+        }
+        let this = e.mem.alloc(AV_SIZE);
+        e.mem.write(this, &[0xcd; AV_SIZE as usize]);
+        vec![this, case.word(0), case.word(1)]
+    })
+    .goes_by_address(&[0x00aa_1070])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_deleting_destructor() {
+    Diff::new(entry!(
+        0x0067_0050,
+        actorvalue::fn_00670050(u32, u32) -> u32
+    ))
+    .forms()
+    .goes_by_address(&[0x0040_1030, 0x0046_ffb0, 0x0047_0470, 0x0048_6b80])
+    .goes_by_address(&[0x0040_37d0])
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        let f = dying_form(e, 0, 1, false);
+        e.register(0x0040_2c40, |_, _| Ret::default());
+        vec![f, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_destructor() {
+    Diff::new(entry!(0x0067_0080, actorvalue::fn_00670080(u32)))
+        .forms()
+        .goes_by_address(&[0x0046_ffb0, 0x0047_0470, 0x0048_6b80])
+        .goes_by_address(&[0x0040_37d0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            let f = dying_form(e, 0, 1, false);
+            e.register(0x0040_2c40, |_, _| Ret::default());
+            vec![f]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn av_enum_names() {
+    // The count: none, five, ten, past ten, or all ones; the names' seed.
+    Diff::new((0x0067_0120, actorvalue::set_enum_names_variadic as AbiFn))
+        .forms()
+        .inputs(&[Input::Of(&[0, 5, 10, 12, 0xffff_ffff]), Input::Of(&[0, 1])])
+        .setup(|e, case| {
+            world(e);
+            av_callees(e);
+            let info = e.mem.alloc(AV_SIZE);
+            e.mem.set_u32(info + AV_ENUM_COUNT, 0xdead);
+            let mut words = vec![info, case.word(0)];
+            for i in 0..12u32 {
+                words.push(0x1000 + i + case.word(1));
+            }
+            words
+        })
+        .run()
+        .assert_same();
+}
+
+/// The chunks the loader reads, as words (their tags and sizes).
+const AV_CHUNK_FULL: u32 = 0x4c4c_5546;
+const AV_CHUNK_DESC: u32 = 0x4353_4544;
+const AV_CHUNK_EDID: u32 = 0x4449_4445;
+const AV_CHUNK_OBND: u32 = 0x444e_424f;
+const AV_CHUNK_ANAM: u32 = 0x4d41_4e41;
+const AV_CHUNK_ICON: u32 = 0x4e4f_4349;
+
+#[test]
+fn av_info_load() {
+    // The current form type: the actor value's or another; the chunk stream: one of each, an
+    // empty abbreviation, or none.
+    Diff::new(entry!(
+        0x0067_01a0,
+        actorvalue::actor_value_info_load(u32, u32) -> bool
+    ))
+    .forms()
+    .goes_by_address(&[0x0043_8390, 0x0040_37f0])
+    .goes_by_address(&[0x006e_cd40])
+    .goes_by_address(&[
+        0x0040_3550,
+        0x0040_77c0,
+        0x0047_1840,
+        0x0052_24a0,
+        0x008d_8ac0,
+    ])
+    .inputs(&[Input::Flag, Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        world(e);
+        av_callees(e);
+        let this = e.mem.alloc(AV_SIZE);
+        let vtable = e.mem.alloc(0x140);
+        e.mem.set_u32(this, vtable);
+        const SET_ID: u32 = 0x128;
+        e.mem.set_u32(vtable + SET_ID, VT_FN + SET_ID);
+        e.mem.set_u32(vtable + 0x134, 0x00ab_0134);
+        e.mem.set_u32(vtable + 0xe0, 0x00ab_00e0);
+        e.register(0x00ab_0134, |_, _| Ret::default());
+        e.register(0x00ab_00e0, |_, _| Ret::default());
+        let file = e.mem.alloc(0x410);
+        let kind = case.word(0);
+        let stream: Vec<(u32, u32)> = match case.word(1) {
+            0 => vec![
+                (AV_CHUNK_FULL, 8),
+                (AV_CHUNK_DESC, 8),
+                (AV_CHUNK_EDID, 8),
+                (AV_CHUNK_OBND, 8),
+                (AV_CHUNK_ANAM, 8),
+                (AV_CHUNK_ICON, 8),
+                (0x1234_5678, 4),
+            ],
+            1 => vec![(AV_CHUNK_ANAM, 0)],
+            _ => vec![],
+        };
+        chunks::stream(e, file, if kind != 0 { 0x59 } else { 0x58 }, stream);
+        vec![this, file]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn av_info_save() {
+    // The abbreviation string: empty or three characters.
+    Diff::new(entry!(0x0067_03b0, actorvalue::actor_value_info_save(u32)))
+        .forms()
+        .goes_by_address(&[0x0040_48e0, 0x0040_8da0, 0x0048_2d30])
+        .inputs(&[Input::Of(&[0, 3])])
+        .setup(|e, case| {
+            world(e);
+            record_buffer(e);
+            av_callees(e);
+            let this = form(e, 0x59, 0, 0x0100_0abc);
+            let text = e.mem.alloc(8);
+            let chars = e.mem.alloc(8);
+            for (i, byte) in [b'A', b'b', b'c', 0].into_iter().enumerate() {
+                e.mem.set_u8(chars + i as u32, byte);
+            }
+            e.mem.set_u32(this + AV_ABBREVIATION, text);
+            e.mem.set_u32(text, chars);
+            const DESCRIPTION: u32 = 0x24;
+            const GET_TEXT: u32 = 0x10;
+            let description_table = e.mem.alloc(GET_TEXT + 4);
+            e.mem
+                .set_u32(description_table + GET_TEXT, VT_FN + GET_TEXT);
+            e.mem.set_u32(this + DESCRIPTION, description_table);
+            e.mem.set_u32(SLOT_ANSWERS + GET_TEXT, chars);
+            let length = case.word(0);
+            e.register_double(0x0040_48e0, move |_, _| ret(length));
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+// TESCaravanCard and TESCaravanDeck (`caravan`, from `run_0059a370` and `run_0059bd50`).
+
+#[test]
+fn decal_data_save() {
+    Diff::new(entry!(0x0059_3320, decal_data::save(u32, u32)))
+        .forms()
+        .inputs(&[Input::Flag, Input::Of(&[0x4154_4144, 0, 0xffff_ffff])])
+        .setup(|e, case| {
+            world(e);
+            record_buffer(e);
+            e.mem.set_u8(BIG_ENDIAN, case.word(0) as u8);
+            let this = e.mem.alloc(0x24);
+            for i in 0..0x24 {
+                e.mem
+                    .set_u8(this + i, (i as u8).wrapping_mul(3).wrapping_add(1));
+            }
+            vec![this, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+// ---- ContainerItemExtra (`container_item_extra`) ----
+
+/// The `COED` and `CNTO` chunk signatures and the global type.
+const COED: u32 = 0x4445_4f43;
+const CNTO: u32 = 0x4f54_4e43;
+const TYPE_TES_GLOBAL: u32 = 0x0118_3ad4;
+
+/// The world of the container extra: the unit's world, a file whose current chunk is the word at
+/// +0 and whose byte order is at +0x299.
+fn cie_world(e: &mut Engine) {
+    world(e);
+    // 0040e9c0 runs and compares with the exe's double 1.0 (0040e9d9).
+    const DOUBLE_ONE: u32 = 0x0101_2070;
+    e.map(DOUBLE_ONE, 8);
+    e.mem.set_f64(DOUBLE_ONE, 1.0);
+}
+
+#[test]
+fn container_item_extra_construct() {
+    Diff::new(entry!(0x0040_e690, container_item_extra::construct(u32) -> u32))
+        .forms()
+        .inputs(&[Input::Flag])
+        .setup(|e, case| {
+            world(e);
+            let this = e.mem.alloc(0xc);
+            for k in 0..3 {
+                e.mem.set_u32(this + 4 * k, 0xdead_beef ^ case.word(0));
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn container_item_extra_load() {
+    Diff::new(entry!(0x0040_e780, container_item_extra::load(u32, u32) -> bool))
+        .forms()
+        .inputs(&[Input::Of(&[COED, CNTO, 0]), Input::Flag, Input::Flag])
+        .setup(|e, case| {
+            cie_world(e);
+            const CONTAINER: u32 = 0x1b;
+            let payload = [0x1188_6302u32, 0x0412_5633, 0x3f80_0000]
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .collect();
+            let file = pr_file(e, CONTAINER, &[(case.word(0), payload)], case.word(1) != 0);
+            let this = e.mem.alloc(0xc);
+            for k in 0..3 {
+                e.mem.set_u32(this + 4 * k, 0x1111_1111 * (k + 1));
+            }
+            vec![this, if case.word(2) != 0 { file } else { 0 }]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn container_item_extra_global_of_owner() {
+    Diff::new(entry!(0x0040_e9f0, container_item_extra::global_of_owner(u32) -> u32))
+        .forms()
+        .inputs(&[Input::Of(&[0, 0x2a, 0x1c]), Input::Of(&[0, 0x77])])
+        .setup(|e, case| {
+            world(e);
+            let this = e.mem.alloc(0xc);
+            let owner = e.mem.alloc(8);
+            e.mem.set_u8(owner + 4, case.word(0) as u8);
+            e.mem
+                .set_u32(this, if case.word(0) == 0 { 0 } else { owner });
+            e.mem.set_u32(this + 4, case.word(1));
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn container_item_extra_save() {
+    Diff::new(entry!(0x0040_e6c0, container_item_extra::save(u32)))
+        .forms()
+        .goes_by_address(&[0x0048_5990])
+        .local_at(0x0048_5990, 1, 0xc)
+        .local_at(0x005a_6b10, 0, 0xc)
+        .inputs(&[
+            Input::Flag,
+            Input::Of(&[0, 0x2a, 0x1c]),
+            Input::Flag,
+            Input::Of(&[0, 0x7f80_0001]),
+        ])
+        .setup(|e, case| {
+            cie_world(e);
+            record_buffer(e);
+            e.mem.set_u8(BIG_ENDIAN, case.word(0) as u8);
+            let this = e.mem.alloc(0xc);
+            let owner = e.mem.alloc(8);
+            e.mem.set_u8(owner + 4, case.word(1) as u8);
+            let global = form(e, 0x2a, 0, 0x0100_2222);
+            e.mem
+                .set_u32(this, if case.word(1) == 0 { 0 } else { owner });
+            e.mem
+                .set_u32(this + 4, if case.word(2) != 0 { global } else { 0 });
+            e.mem.set_u32(this + 8, case.word(3));
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn container_item_extra_save_entry() {
+    Diff::new(entry!(0x0048_1310, container_item_extra::save_entry(u32)))
+        .forms()
+        .goes_by_address(&[0x0048_5990])
+        .local_at(0x0048_5990, 1, 8)
+        .local_at(0x0046_2230, 0, 8)
+        .inputs(&[Input::Flag, Input::Flag])
+        .setup(|e, case| {
+            cie_world(e);
+            record_buffer(e);
+            e.mem.set_u8(BIG_ENDIAN, case.word(0) as u8);
+            let entry = e.mem.alloc(0xc);
+            e.mem.set_u32(entry, 5);
+            let form = form(e, 0x20, 0, 0x0100_0abc);
+            e.mem.set_u32(entry + 4, form);
+            let extra = e.mem.alloc(0xc);
+            e.mem.set_u32(extra + 8, 1.0f32.to_bits());
+            if case.word(1) != 0 {
+                e.mem.set_u32(entry + 8, extra);
+            }
+            vec![entry]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn container_item_extra_init_item() {
+    Diff::new(entry!(
+        0x0040_e7f0,
+        container_item_extra::init_item(u32, u32)
+    ))
+    .forms()
+    .goes_by_address(&[0x0085_3130])
+    .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 0x1234]), Input::Flag])
+    .setup(|e, case| {
+        cie_world(e);
+        Rtti::name_types(e, &[TYPE_TES_GLOBAL]);
+        e.mem.set_u32(SLOT_ANSWERS + 0x130, 0xabcd);
+        let holder = form(e, 0x20, 0, 0x0100_0abc);
+        let source = file(e, false);
+        set_files(e, holder, &[source]);
+        let this = e.mem.alloc(0xc);
+        let kind = match case.word(0) {
+            1 => 0x2a,
+            2 => 0x1c,
+            _ => 0,
+        };
+        let owner = form(e, kind, 0, 0x0100_1111);
+        e.mem.set_u32(this, if kind == 0 { 0 } else { owner });
+        e.mem.set_u32(this + 4, case.word(1));
+        let found = if case.word(2) != 0 {
+            e.mem.alloc(0x20)
+        } else {
+            0
+        };
+        e.mem.set_u32(FOUND, u32::from(found != 0));
+        e.mem.set_u32(LOOKUP_VALUE, found);
+        if found != 0 {
+            give_casts(e, found, &[TYPE_TES_FORM], &[(TYPE_TES_GLOBAL, found)]);
+        }
+        vec![this, holder]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The card's two member vtables and their four functions.
+const MEMBER_A_VTABLE: u32 = 0x0305_0000;
+const MEMBER_B_VTABLE: u32 = 0x0305_0100;
+const MEMBER_A0: u32 = 0x0305_1000;
+const MEMBER_A4: u32 = 0x0305_1004;
+const MEMBER_B0: u32 = 0x0305_1100;
+const MEMBER_B4: u32 = 0x0305_1104;
+
+/// A card of 0xbc bytes whose sub-objects at +0x9c and +0xa8 have a vtable each (slots 0 and 4,
+/// doubles), with doubles for the constructors and destructors it runs by address. The message
+/// icon at +0x68 holds its `TESIcon` at +4, whose slots 0 and 4 its `InitializeDataComponent` and
+/// `ClearDataComponent` (0047a200, 0047a220) call.
+fn caravan_card(e: &mut Engine) -> u32 {
+    let object = e.mem.alloc(0xbc);
+    // `TESTexture`'s vtable and `TESIcon`'s hold the same slots 0 and 4 (0048e340, 00483710).
+    const TEXTURE_VTABLE: u32 = 0x0101_d7c4;
+    const ICON_VTABLE: u32 = 0x0101_1cd4;
+    const MESSAGE_ICON_ICON: u32 = 0x68 + 4;
+    e.put_vtable(TEXTURE_VTABLE, &[MEMBER_A0, MEMBER_A4]);
+    e.put_vtable(ICON_VTABLE, &[MEMBER_A0, MEMBER_A4]);
+    e.put_vtable(MEMBER_A_VTABLE, &[MEMBER_A0, MEMBER_A4]);
+    e.put_vtable(MEMBER_B_VTABLE, &[MEMBER_B0, MEMBER_B4]);
+    e.mem.set_u32(object + 0x9c, MEMBER_A_VTABLE);
+    e.mem.set_u32(object + 0xa8, MEMBER_B_VTABLE);
+    e.mem.set_u32(object + MESSAGE_ICON_ICON, ICON_VTABLE);
+    for a in [MEMBER_A0, MEMBER_A4, MEMBER_B0, MEMBER_B4] {
+        e.register(a, |_, _| Ret::default());
+    }
+    for a in [0x0040_2d00u32, 0x0040_3970, 0x0040_37f0, 0x0040_2c40] {
+        e.register(a, |_, _| Ret::default());
+    }
+    // `TESIcon`'s constructor stores its vtable (00402c32).
+    e.register(0x0040_2c20, |e, a| {
+        e.mem.set_u32(a[0], ICON_VTABLE);
+        Ret::default()
+    });
+    object
+}
+
+#[test]
+fn caravan_card_construct() {
+    Diff::new(entry!(0x0059_a370, caravan::card_construct(Ptr) -> Ptr))
+        .ob_caller()
+        .goes_by_address(&[0x008c_6060])
+        .goes_by_address(&[0x0040_2c20, 0x0040_2d00, 0x0040_37b0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            ob_world(e);
+            e.mem.set_u8(0x011c_54b8, 1);
+            vec![caravan_card(e)]
+        })
+        .goes_by_address(&[0x00aa_1070])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn caravan_card_release_members() {
+    Diff::new(entry!(0x0059_a620, caravan::card_release_members(Ptr)))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| vec![caravan_card(e)])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn caravan_card_init_members() {
+    Diff::new(entry!(0x0059_a670, caravan::card_init_members(Ptr)))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| vec![caravan_card(e)])
+        .run()
+        .assert_same();
+}
+
+/// A form of `size` bytes: the test vtable, a type, flags and an id.
+fn wide_form(e: &mut Engine, size: u32, kind: u32, id: u32) -> u32 {
+    let f = e.mem.alloc(size);
+    e.mem.set_u32(f, VTABLE);
+    e.mem.set_u8(f + 4, kind as u8);
+    e.mem.set_u32(f + 0xc, id);
+    f
+}
+
+fn caravan_deck(e: &mut Engine) -> u32 {
+    let d = e.mem.alloc(0x44);
+    e.mem.set_u32(d + 0x28, 0xabcd);
+    d
+}
+
+#[test]
+fn caravan_card_destruct() {
+    Diff::new(entry!(0x0059_a4f0, caravan::card_destruct(Ptr)))
+        .ob_caller()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0048_3710])
+        .goes_by_address(&[0x0040_37d0])
+        .goes_by_address(&[0x0048_90e0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            ob_world(e);
+            e.mem.set_u8(0x011c_54b8, 1);
+            vec![caravan_card(e)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn caravan_card_scalar_deleting_destructor() {
+    Diff::new(entry!(
+        0x0059_a4c0,
+        caravan::card_scalar_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .ob_caller()
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0040_1030, 0x0048_3710])
+    .goes_by_address(&[0x0040_37d0])
+    .goes_by_address(&[0x0048_90e0])
+    .inputs(&[Input::Of(&[0]), Input::Flag])
+    .setup(|e, case| {
+        ob_world(e);
+        e.mem.set_u8(0x011c_54b8, 1);
+        vec![caravan_card(e), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// A list block that is not empty until `pops` nodes were popped: its two words are set, and the
+/// pop clears them at the last one.
+fn caravan_list_block(e: &mut Engine, pops: u32) -> u32 {
+    let list = e.mem.alloc(8);
+    e.mem.set_u32(list, 1);
+    e.mem.set_u32(list + 4, 1);
+    let left = std::rc::Rc::new(std::cell::Cell::new(pops));
+    e.register_double(0x0063_f7b0, move |e, a| {
+        let n = left.get() - 1;
+        left.set(n);
+        if n == 0 {
+            e.mem.set_u32(a[0], 0);
+            e.mem.set_u32(a[0] + 4, 0);
+        }
+        Ret::default()
+    });
+    list
+}
+
+/// Nodes as chains of 8-byte (item, next) pairs.
+fn caravan_chain(e: &mut Engine, items: &[u32]) -> u32 {
+    let mut next = 0;
+    for item in items.iter().rev() {
+        let node = e.mem.alloc(8);
+        e.mem.set_u32(node, *item);
+        e.mem.set_u32(node + 4, next);
+        next = node;
+    }
+    next
+}
+
+#[test]
+fn caravan_deck_copy() {
+    Diff::new(entry!(0x0059_bd50, caravan::deck_copy(Ptr, u32)))
+        .family(&FORMS)
+        .family(&leaf::LEAVES)
+        .goes_by_address(&[0x0040_1170, 0x0063_f7b0, 0x0072_6c60, 0x00ec_43fb])
+        .inputs(&[Input::Of(&[0])])
+        .ignore_calls(&[0x0047_c050])
+        .setup(|e, _| {
+            let this = caravan_deck(e);
+            let source = caravan_deck(e);
+            let list = caravan_list_block(e, 2);
+            e.mem.set_u32(this + 0x24, list);
+            let head = caravan_chain(e, &[0x11, 0x22]);
+            e.mem.set_u32(source + 0x40, head);
+            e.register(0x00ec_43fb, |_, a| ret(a[0]));
+            e.register(0x0059_bb30, |e, a| ret(e.mem.u32(a[0] + 0x40)));
+            // The insert fills the emptied list, so the next item takes the add branch.
+            e.register(0x0072_6c60, |e, a| {
+                e.mem.set_u32(a[0], e.mem.u32(a[1]));
+                Ret::default()
+            });
+            e.register(0x005a_e3d0, |_, _| Ret::default());
+            e.register(0x0040_1170, |_, _| ret(0x99));
+            e.register(0x004f_15a0, |_, _| Ret::default());
+            e.register_double(0x0047_c070, |_, _| Ret::default());
+            vec![this, source]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn caravan_deck_compare() {
+    Diff::new(entry!(0x0059_be50, caravan::deck_differs(Ptr, u32) -> bool))
+        .family(&FORMS)
+        .family(&leaf::LEAVES)
+        .goes_by_address(&[0x00ec_43fb, 0x00ec_4835])
+        .inputs(&[
+            Input::Flag,
+            Input::Of(&[2, 1]),
+            Input::Flag,
+            Input::Of(&[0, 1]),
+            Input::Of(&[0, 1]),
+        ])
+        .ignore_calls(&[0x0047_c050])
+        .setup(|e, case| {
+            let words = [
+                case.word(0),
+                case.word(1),
+                case.word(2),
+                case.word(3),
+                case.word(4),
+            ];
+            let this = caravan_deck(e);
+            let other = caravan_deck(e);
+            // The third word decides whether the other deck's cards are in this one (`005f65d0`).
+            let cards: &[u32] = if words[2] != 0 {
+                &[0x11, 0x22]
+            } else {
+                &[0x33, 0x44]
+            };
+            let mine = caravan_chain(e, cards);
+            e.mem.set_u32(this + 0x40, mine);
+            let theirs = caravan_chain(e, &[0x11, 0x22]);
+            e.mem.set_u32(other + 0x40, theirs);
+            e.register_double(0x00ec_43fb, move |_, a| {
+                ret(if words[0] != 0 { 0 } else { a[0] })
+            });
+            e.register(0x0059_bb30, |e, a| ret(e.mem.u32(a[0] + 0x40)));
+            e.register_double(0x005a_e380, move |_, _| ret(words[1]));
+            e.register_double(0x0047_c070, |_, _| Ret::default());
+            vec![this, other]
+        })
+        .run()
+        .assert_same();
+}
+
+/// What the money's destructor (0059afc0) and its member and base destructors reach outside the
+/// forms family: the component base destructor, the string member's destructor, the swap list's
+/// clear and the model's forward.
+const CARAVAN_MONEY_LEAVES: [u32; 4] = [0x0048_3710, 0x0040_2c40, 0x0048_ade0, 0x0048_90e0];
+
+#[test]
+fn caravan_thunk_to_base_deleting_destructor() {
+    Diff::new(entry!(
+        0x0059_bf40,
+        caravan::card_base_deleting_destructor_thunk(Ptr, u32) -> u32
+    ))
+    .goes_by_address(LOCKFREE_HELPERS)
+    .forms()
+    .goes_by_address(&[OPERATOR_DELETE, 0x0084_a7c0, 0x0040_77c0, 0x0040_37d0])
+    .goes_by_address(&CARAVAN_MONEY_LEAVES)
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .inputs(&[Input::Of(&[0, 1, 4, 5, u32::MAX])])
+    .setup(|e, c| {
+        const CARAVAN_SIZE: u32 = 0xcc;
+        const CARD_BASE: u32 = 0x3c;
+        // 0059b0e0 calls slot 4 of the money's two texture swaps (+0x8c, +0xac), and `0047a220`
+        // slot 4 of its message icon's texture (+0x6c).
+        const SWAPS: [u32; 2] = [0x8c, 0xac];
+        const ICON_TEXTURE: u32 = 0x6c;
+        const SWAP_SLOT: u32 = 4;
+        const SWAP_SLOT_FN: u32 = 0x00ff_e004;
+        world(e);
+        let caravan = e.mem.alloc(CARAVAN_SIZE);
+        e.mem.set_u32(caravan, VTABLE);
+        e.mem.set_u8(caravan + 4, 0x20);
+        e.mem.set_u32(caravan + 0xc, 0x0100_0abc);
+        registries(e, true, 2, true, false, caravan);
+        e.mem.set_u32(FORM_COUNT, 1);
+        let swap_vtable = e.mem.alloc(SWAP_SLOT + 4);
+        e.mem.set_u32(swap_vtable + SWAP_SLOT, SWAP_SLOT_FN);
+        for at in SWAPS.into_iter().chain([ICON_TEXTURE]) {
+            e.mem.set_u32(caravan + at, swap_vtable);
+        }
+        e.register(SWAP_SLOT_FN, |_, _| ret(0));
+        e.register(OPERATOR_DELETE, |_, _| ret(0));
+        for callee in CARAVAN_MONEY_LEAVES {
+            e.register_double(callee, |_, _| Ret::default());
+        }
+        vec![caravan + CARD_BASE, c.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+fn caravan_component(e: &mut Engine) -> u32 {
+    const COMPONENT: u32 = 0x78;
+    world(e);
+    let base = caravan_card(e);
+    save_load_buffer(e, 0x0821_3465);
+    give_casts(e, base, &[TYPE_TES_FORM], &[]);
+    base + COMPONENT
+}
+
+#[test]
+fn caravan_thunk_to_two_word_function() {
+    Diff::new(entry!(
+        0x0059_bf50,
+        caravan::card_base_two_word_thunk(Ptr, u32, u32) -> u32
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[0, 1, 5])])
+    .setup(|e, c| vec![caravan_component(e), c.word(0), 6])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn caravan_thunk_to_value_function() {
+    Diff::new(entry!(
+        0x0059_bf60,
+        caravan::card_base_value_thunk(Ptr, u32) -> u32
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[0, 1, 5])])
+    .setup(|e, c| vec![caravan_component(e), c.word(0)])
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn caravan_thunk_to_sum() {
+    Diff::new(entry!(
+        0x0059_bf80,
+        caravan::card_base_sum_thunk(Ptr, u32) -> u32
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[0]), Input::Flag])
+    .setup(|e, case| {
+        let object = e.mem.alloc(0x80);
+        e.mem.set_u32(object + 8, case.word(1));
+        vec![object + 0x78, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn caravan_thunk_to_flag_test() {
+    Diff::new(entry!(
+        0x0059_bf90,
+        caravan::card_base_flag_thunk(Ptr, u32) -> u32
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[0, 1, 5])])
+    .setup(|e, c| {
+        let component = caravan_component(e);
+        vec![component, c.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn caravan_thunk_to_the_deleting_destructor() {
+    Diff::new(entry!(
+        0x0059_bf70,
+        caravan::card_base_scalar_deleting_destructor_thunk(Ptr, u32) -> u32
+    ))
+    .ob_caller()
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0040_1030, 0x0048_3710])
+    .goes_by_address(&[0x0040_37d0])
+    .goes_by_address(&[0x0048_90e0])
+    .inputs(&[Input::Of(&[0]), Input::Flag])
+    .setup(|e, case| {
+        ob_world(e);
+        e.mem.set_u8(0x011c_54b8, 1);
+        // The thunk is called on a base sub-object 0x3c into the card.
+        let card = caravan_card(e);
+        vec![card + 0x3c, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+// TESGlobal (`globals`, from `run_005a6150`).
+
+const GLOBAL_PLAYER: u32 = 0x011d_ea3c;
+const GLOBAL_STEP: u32 = 0x0102_90b0;
+
+#[test]
+fn globals_flag_2_and_player_list() {
+    Diff::new(entry!(0x005a_6150, globals::flag_2(Ptr) -> u32))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            let p = e.mem.alloc(0x620);
+            e.mem.set_u32(p + 0x70, 0xffff_fff7);
+            vec![p]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x005a_6260, globals::player_list(Ptr) -> u32))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            let p = e.mem.alloc(0x620);
+            e.mem.set_u32(p + 0x610, 0x1234);
+            vec![p]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn globals_count_steps() {
+    Diff::new(entry!(
+        0x005a_6170,
+        globals::count_steps(Ptr, Ptr, u32, Ptr) -> bool
+    ))
+    .forms()
+    .inputs(&[
+        Input::Flag,
+        Input::Of(&[60, 10, 100, 0x7fff_ffff]),
+        Input::Of(&[100, 0]),
+    ])
+    .setup(|e, case| {
+        world(e);
+        let player = e.mem.alloc(0x620);
+        e.set_global::<u32>(GLOBAL_PLAYER, player);
+        e.map(0x0102_9000, 0x1000);
+        e.set_global::<f64>(GLOBAL_STEP, 0.25);
+        let form = e.mem.alloc(0x40);
+        e.mem.set_u32(form + 0xc, 0x77);
+        let data = e.mem.alloc(0x40);
+        e.mem.set_i32(data + 0x28, case.word(2) as i32);
+        let item = e.mem.alloc(8);
+        e.mem.set_u32(item, 0x77);
+        e.mem.set_i32(item + 4, case.word(1) as i32);
+        let node = e.mem.alloc(8);
+        e.mem.set_u32(node, item);
+        e.mem.set_u32(player + 0x610, node);
+        let result = e.mem.alloc(8);
+        e.mem.set_f64(result, 9.0);
+        vec![0, if case.word(0) != 0 { form } else { 0 }, 0, result]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn globals_find_form() {
+    Diff::new(entry!(
+        0x005a_6280,
+        globals::find_form(Ptr, Ptr, u32, Ptr) -> bool
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        world(e);
+        const REGION_LIST: u32 = 0x764;
+        let player = e.mem.alloc(REGION_LIST + 0xc);
+        e.set_global::<u32>(GLOBAL_PLAYER, player);
+        let form = e.mem.alloc(0x40);
+        e.mem.set_u32(form + 0xc, 0x77);
+        let other = e.mem.alloc(0x40);
+        e.mem.set_u32(other + 0xc, 0x66);
+        // Nodes start 4 bytes before the (item, next) pair the callees see.
+        let n1 = player + REGION_LIST;
+        let n2 = e.mem.alloc(0xc);
+        e.mem.set_u32(n1 + 4, other);
+        e.mem.set_u32(n1 + 8, n2 + 4);
+        e.mem
+            .set_u32(n2 + 4, if case.word(0) == 2 { form } else { other });
+        let result = e.mem.alloc(8);
+        vec![0, form, 0, result]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn globals_construct() {
+    Diff::new(entry!(0x005a_6320, globals::construct(Ptr) -> Ptr))
+        .forms()
+        .goes_by_address(&[0x0040_37b0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            e.mem.set_u8(0x011c_54b8, 1);
+            e.mem.set_u32(FORM_COUNT, 5);
+            e.register(0x0040_37b0, |_, _| Ret::default());
+            e.register(0x004f_15a0, |_, _| Ret::default());
+            vec![e.mem.alloc(0x28)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn globals_set_editor_id() {
+    Diff::new(entry!(0x005a_63a0, globals::set_editor_id(Ptr, Ptr) -> bool))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            e.register(0x0040_37f0, |_, _| Ret::default());
+            vec![e.mem.alloc(0x28), 0x7000]
+        })
+        .goes_by_address(&[0x0040_37f0])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn globals_destruct() {
+    Diff::new(entry!(0x005a_63f0, globals::destruct(Ptr)))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0048_3710, 0x0084_a7c0])
+        .goes_by_address(&[0x0040_37d0])
+        .goes_by_address(&[0x0040_77c0])
+        .inputs(&[Input::Of(&[0, 1, 2]), Input::Flag])
+        .setup(|e, case| {
+            let f = dying_form(e, 0, case.word(0), case.word(1) != 0);
+            e.register(0x0048_3710, |_, _| Ret::default());
+            e.register(0x0040_37d0, |_, _| Ret::default());
+            vec![f]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn globals_scalar_deleting_destructor() {
+    Diff::new(entry!(
+        0x005a_63c0,
+        globals::scalar_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .forms()
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0040_1030, 0x0048_3710])
+    .goes_by_address(&[0x0040_37d0])
+    .inputs(&[Input::Of(&[0]), Input::Flag])
+    .setup(|e, case| {
+        let f = dying_form(e, 0, 1, false);
+        e.register(0x0048_3710, |_, _| Ret::default());
+        e.register(0x0040_37d0, |_, _| Ret::default());
+        vec![f, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn globals_save() {
+    Diff::new(entry!(0x005a_6460, globals::save(Ptr)))
+        .forms()
+        .inputs(&[Input::Of(&[0, 1]), Input::Flag])
+        .setup(|e, case| {
+            world(e);
+            record_buffer(e);
+            registries(e, true, 1, true, false, 0);
+            let f = form(e, 0x20, 0, 1);
+            e.mem.set_u8(f + 0x20, case.word(0) as u8);
+            e.mem.set_u32(f + 0x24, 0x7f80_0005 | (case.word(1) & 1));
+            vec![f]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn globals_load() {
+    Diff::new(entry!(0x005a_64b0, globals::load(Ptr, Ptr) -> bool))
+        .ignore_calls(&[0x0040_1660])
+        .goes_by_address(&[0x0048_5110, 0x0048_4ab0])
+        .local_at(0x0047_2890, 1, 8)
+        .goes_by_address(&[0x0047_2660, 0x0047_26b0, 0x0047_26f0, 0x0047_27f0])
+        .family(&leaf::LEAVES)
+        .inputs(&[Input::Of(&[6, 7]), Input::Flag])
+        .setup(|e, case| {
+            world(e);
+            let tags = vec![0x444e_424f, 0x4d41_4e46, 0x5654_4c46, 0x0101_0101];
+            let form_type = case.word(0);
+
+            e.register(0x0047_2890, |_, _| Ret::default());
+            let f = form(e, 0x20, 0, 1);
+            e.mem.set_u32(f, VTABLE);
+            e.mem.set_u32(VTABLE + 0xe0, 0x0000_10e0);
+            e.register(0x0000_10e0, |_, _| Ret::default());
+            let file = file(e, false);
+            chunks::record(e, file, form_type, tags, 8);
+            vec![f, file]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn globals_copy() {
+    Diff::new(entry!(0x005a_65e0, globals::copy(Ptr, u32)))
+        .forms()
+        .goes_by_address(&[0x0052_9ea0])
+        .inputs(&[Input::Of(&[0, 3])])
+        .ignore_calls(&[0x0047_c050])
+        .setup(|e, case| {
+            world(e);
+            let this = form(e, 0x20, 0, 1);
+            let source = form(e, 0x20, 0, 2);
+            give_casts(e, source, &[0x0118_3028], &[(0x0118_3ad4, source)]);
+            e.register(0x0052_9ea0, |e, a| ret(u32::from(e.mem.u8(a[0] + 0x20))));
+            e.register(0x0052_6ac0, |e, a| Ret {
+                st0: f64::from(e.mem.f32(a[0] + 0x24)),
+                ..Ret::default()
+            });
+            e.map(0x0118_3000, 0x1000);
+            if case.word(0) == 0 {
+                e.mem.set_u8(source + 0x20, 0x6c);
+                e.mem.set_f32(source + 0x24, -3.5);
+            }
+            vec![this, source]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn globals_compare() {
+    Diff::new(entry!(0x005a_6640, globals::compare(Ptr, u32) -> bool))
+        .forms()
+        .goes_by_address(&[0x0052_9ea0])
+        .inputs(&[Input::Of(&[0, 1]), Input::Flag, Input::Flag])
+        .ignore_calls(&[0x0047_c050])
+        .setup(|e, case| {
+            world(e);
+            let this = form(e, 0x20, 0, 1);
+            let other = form(e, 0x20, 0, 2);
+            e.mem.set_u8(this + 0x20, case.word(1) as u8);
+            e.mem.set_u8(other + 0x20, case.word(2) as u8);
+            e.mem.set_f32(this + 0x24, 1.0);
+            e.mem
+                .set_f32(other + 0x24, if case.word(0) != 0 { f32::NAN } else { 1.0 });
+            give_casts(e, other, &[0x0118_3028], &[(0x0118_3ad4, other)]);
+            e.register(0x0052_9ea0, |e, a| ret(u32::from(e.mem.u8(a[0] + 0x20))));
+            e.register(0x0052_6ac0, |e, a| Ret {
+                st0: f64::from(e.mem.f32(a[0] + 0x24)),
+                ..Ret::default()
+            });
+            e.map(0x0118_3000, 0x1000);
+            vec![this, other]
+        })
+        .run()
+        .assert_same();
+}
+
+// The media classes (`media`, from `run_00595310`, `run_005963d0` and `run_00599550`).
+
+const MEDIA_RATIO_START: u32 = 0x0101_3974;
+const MEDIA_RATIO_LIMIT: u32 = 0x0101_7a40;
+const MEDIA_THOUSAND: u32 = 0x0101_7b70;
+const MEDIA_ONE: u32 = 0x0101_2070;
+const MEDIA_TWO: u32 = 0x0101_1590;
+const MEDIA_SCALE: u32 = 0x0103_4200;
+const MEDIA_DIVISOR: u32 = 0x0103_4208;
+const MEDIA_CACHED: u32 = 0x011c_a9e8;
+const MEDIA_PLAYER: u32 = 0x011d_ea3c;
+const MEDIA_OWNER: u32 = 0x011d_ea10;
+const MEDIA_LAST: u32 = 0x011d_d374;
+const MEDIA_SET_TIME: u32 = 0x011c_a9fc;
+const MEDIA_NEXT: u32 = 0x011d_d37c;
+
+/// The media globals the runs read, mapped and set to their exe values.
+fn media_globals(e: &mut Engine) {
+    for page in [
+        0x0101_1000,
+        0x0101_2000,
+        0x0101_3000,
+        0x0101_6000,
+        0x0101_7000,
+        0x0102_3000,
+        0x0102_6000,
+        0x0103_3000,
+        0x0103_4000,
+        0x011c_a000,
+    ] {
+        e.map(page, 0x1000);
+    }
+    e.mem.set_f32(0x0103_4424, 1.5);
+    e.mem.set_f32(0x0101_6410, 2.5);
+    e.mem.set_f32(0x0103_395c, 3.5);
+    e.mem.set_f32(0x0102_3cd8, 4.5);
+    e.mem.set_f32(0x0103_4294, 5.5);
+    e.mem.set_f32(MEDIA_RATIO_START, 1000.0);
+    e.mem.set_f64(MEDIA_RATIO_LIMIT, 100.0);
+    e.mem.set_f64(MEDIA_THOUSAND, 1000.0);
+    e.mem.set_f64(MEDIA_ONE, 1.0);
+    e.mem.set_f64(MEDIA_TWO, 2.0);
+    e.mem.set_f64(MEDIA_SCALE, 0.09375);
+    e.mem.set_f64(MEDIA_DIVISOR, 6.0);
+}
+
+#[test]
+fn media_controller_construct() {
+    Diff::new(entry!(0x0059_5310, media::controller_construct(Ptr) -> Ptr))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0040_2d00])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            media_globals(e);
+            e.mem.set_u8(0x011c_54b8, 1);
+            e.register(0x0040_2d00, |_, _| Ret::default());
+            e.register(0x004f_15a0, |_, _| Ret::default());
+            e.register(0x0047_0470, |_, _| Ret::default());
+            vec![e.mem.alloc(0xb8)]
+        })
+        .goes_by_address(&[0x00aa_1070])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_controller_deleting_destructor() {
+    Diff::new(entry!(
+        0x0059_5530,
+        media::controller_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .forms()
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0040_1030])
+    .goes_by_address(&[0x0040_37d0])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        let f = dying_form(e, 0, 1, false);
+        e.register(0x0046_ffb0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![f, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn media_controller_update() {
+    Diff::new(entry!(0x0059_5600, media::controller_update(Ptr, u8) -> u8))
+        .goes_by_address(&[0x0056_8cb0])
+        .forms()
+        .family(&PATHING)
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .translation_calls_plainly(&[0x0059_5c80])
+        .goes_by_address(&[0x0040_13e0, 0x0045_3a70, 0x008b_8e90, 0x0096_9930])
+        .inputs(&[
+            Input::Of(&[0, 1, 2]),
+            Input::Of(&[0, 1]),
+            Input::Of(&[0, 1]),
+            Input::Flag,
+            Input::Flag,
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            media_runtime(e);
+            let this = e.mem.alloc(0xb8);
+            let b = this;
+            let mode = case.word(5);
+            let player = if mode == 1 { 0 } else { e.mem.alloc(0xd50) };
+            e.mem.set_u32(MEDIA_PLAYER, player);
+            let owner = e.mem.alloc(0x80);
+            e.mem.set_u32(MEDIA_OWNER, owner);
+            let vtable = 0x0f00_0000;
+            let position_fn = 0x0f10_0000;
+            let mut slots = vec![0u32; 0x1f4 / 4 + 1];
+            slots[0x1f4 / 4] = position_fn;
+            e.put_vtable(vtable, &slots);
+            if player != 0 {
+                e.mem.set_u32(player, vtable);
+            }
+            let near = e.mem.alloc(0x40);
+            e.mem.set_u32(near, vtable);
+            let near_point = e.mem.alloc(12);
+            e.mem.set_f32(near_point, 3.0);
+            e.mem.set_f32(near_point + 4, 4.0);
+            let player_point = e.mem.alloc(12);
+            e.register_double(position_fn, move |_, a| {
+                ret(if a[0] == near {
+                    near_point
+                } else {
+                    player_point
+                })
+            });
+            let slot = e.mem.alloc(4);
+            e.mem.set_u32(slot, near);
+            e.register_double(0x0096_9930, move |_, _| ret(slot));
+            e.register_double(0x0056_8cb0, move |_, _| Ret {
+                st0: 10.0,
+                ..Ret::default()
+            });
+
+            e.register(0x0045_3a70, |_, _| ret(0x1234));
+            e.register(0x0063_d040, |_, _| ret(5000));
+            // The default object manager's index 6, read by the real native (forms-005 made
+            // GetDefaultObject native): the singleton with its loaded test answering 1.
+            e.map(0x011c_a80c, 4);
+            let manager = e.mem.alloc(0xa0);
+            e.mem.set_u32(0x011c_a80c, manager);
+            e.mem.set_u32(manager + 0x18 + 6 * 4, 0x99);
+            e.register(0x0040_13e0, |_, _| ret(1));
+            e.register(0x005f_d3b0, |_, _| ret(3));
+            let member = case.word(4) != 0;
+            e.register_double(0x008b_8e90, move |_, _| member.into_ret());
+            e.register(0x0080_41a0, |_, _| ret(1));
+            e.register(0x0096_6a20, |_, _| Ret {
+                st0: 1.0,
+                ..Ret::default()
+            });
+            e.register(0x0094_4460, |_, _| ret(1));
+            e.register(0x0090_5330, |_, _| Ret::default());
+            e.register(0x0090_5820, |_, _| Ret::default());
+            // The location list: one entry.
+            // Two members: the first counts into +0x44 but not +0x40 (its byte is clear), the
+            // second counts into both, so the two counters part.
+            let member_a = e.mem.alloc(4);
+            let member_b = e.mem.alloc(4);
+            let first = e.mem.alloc(8);
+            e.mem.set_u32(first, member_a);
+            e.mem.set_u8(first + 4, 0);
+            let second = e.mem.alloc(8);
+            e.mem.set_u32(second, member_b);
+            e.mem.set_u8(second + 4, 1);
+            let node2 = e.mem.alloc(8);
+            e.mem.set_u32(node2, second);
+            e.mem.set_u32(node2 + 4, 0);
+            let list = e.mem.alloc(8);
+            e.mem.set_u32(list, first);
+            e.mem.set_u32(list + 4, node2);
+            if player != 0 {
+                e.mem.set_u32(player + 0xd48, list);
+            }
+            let faction = e.mem.alloc(4);
+            e.mem.set_u32(b + 0x60, faction);
+            e.mem.set_u32(b + 0x44, case.word(0));
+            e.mem.set_u32(b + 0x48, case.word(1));
+            e.mem.set_u32(b + 0x6c, case.word(2));
+            e.mem.set_f32(b + 0x7c, 0.5);
+            let pick = e.mem.alloc(0x40);
+            e.mem.set_u32(b + 0x50, pick);
+            e.mem.set_u32(MEDIA_LAST, b);
+            // A time after `now`: the ratio check's early return. The JIP fixes bit makes the
+            // reaction go through the G110 site at 005956bc.
+            e.mem.set_u32(b + 0x24, if mode == 2 { 6000 } else { 0 });
+            if mode == 3 {
+                e.set_jip_patches(engine_core::extend::jip_patches::FIXES);
+                e.on_site(
+                    engine_core::extend::SiteSlot::new(
+                        engine_core::extend::Owner::Jip,
+                        0x0059_56bc,
+                    ),
+                    |_, _| Some(2),
+                );
+            }
+            vec![this, 1]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_clear_entry() {
+    Diff::new(entry!(0x0059_5cb0, media::clear_entry(Ptr)))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            let o = e.mem.alloc(0x40);
+            for off in 0x24..0x38 {
+                e.mem.set_u8(o + off, 0xff);
+            }
+            vec![o]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_low_four_bits() {
+    Diff::new(entry!(0x0059_5cf0, media::low_four_bits(Ptr) -> u32))
+        .forms()
+        .inputs(&[Input::Of(&[0, 0x47, 0x3f, 0xffff_ffff])])
+        .setup(|e, case| {
+            let o = e.mem.alloc(0x70);
+            e.mem.set_u32(o + 0x6c, case.word(0));
+            vec![o]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_media_list() {
+    Diff::new(entry!(0x0059_5d10, media::media_list(Ptr) -> u32))
+        .forms()
+        .inputs(&[Input::Of(&[0, 0xabcd])])
+        .setup(|e, case| {
+            let o = e.mem.alloc(0xd50);
+            e.mem.set_u32(o + 0xd48, case.word(0));
+            vec![o]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_bit_six_and_byte_at_50() {
+    Diff::new(entry!(0x0059_5e80, media::bit_six(Ptr) -> bool))
+        .forms()
+        .inputs(&[Input::Of(&[0, 0x40, 0x41, 0xffff_ffff])])
+        .setup(|e, case| {
+            let o = e.mem.alloc(0x70);
+            e.mem.set_u32(o + 0x6c, case.word(0));
+            vec![o]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0059_5f10, media::byte_at_50(Ptr, i32) -> u8))
+        .forms()
+        .inputs(&[Input::Of(&[0]), Input::Of(&[0, 1, 2, 3, 4, 0xffff_ffff])])
+        .setup(|e, case| {
+            let o = e.mem.alloc(0x60);
+            for i in 0..4 {
+                e.mem.set_u8(o + 0x50 + i, 10 + i as u8);
+            }
+            vec![o, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_level_0() {
+    Diff::new(entry!(0x0059_5ea0, media::level_0(Ptr) -> f32))
+        .forms()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            world(e);
+            media_globals(e);
+            let cache = MEDIA_CACHED + 4 * 8u32;
+            e.set_global(cache, 7.0f32);
+            let this = e.mem.alloc(0x120);
+            let source = e.mem.alloc(0x60);
+            e.mem.set_u8(source + 0x50 + 8, 3);
+            match case.word(0) {
+                0 => {
+                    e.mem.set_u32(this + 0xc, source);
+                }
+                1 => {
+                    e.mem.set_u32(this + 0x118, 0x100 | 0x1);
+                    e.mem.set_u32(this + 0xc, source);
+                }
+                _ => {
+                    e.mem.set_u32(this + 0x118, 0x100 | 0x1);
+                }
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_level_1() {
+    Diff::new(entry!(0x0059_5f50, media::level_1(Ptr) -> f32))
+        .forms()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            world(e);
+            media_globals(e);
+            let cache = MEDIA_CACHED + 4 * 9u32;
+            e.set_global(cache, 7.0f32);
+            let this = e.mem.alloc(0x120);
+            let source = e.mem.alloc(0x60);
+            e.mem.set_u8(source + 0x50 + 9, 3);
+            match case.word(0) {
+                0 => {
+                    e.mem.set_u32(this + 0xc, source);
+                }
+                1 => {
+                    e.mem.set_u32(this + 0x118, 0x200 | 0x1);
+                    e.mem.set_u32(this + 0xc, source);
+                }
+                _ => {
+                    e.mem.set_u32(this + 0x118, 0x200 | 0x1);
+                }
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_level_2() {
+    Diff::new(entry!(0x0059_5fc0, media::level_2(Ptr) -> f32))
+        .forms()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            world(e);
+            media_globals(e);
+            let cache = MEDIA_CACHED + 4 * 10u32;
+            e.set_global(cache, 7.0f32);
+            let this = e.mem.alloc(0x120);
+            let source = e.mem.alloc(0x60);
+            e.mem.set_u8(source + 0x50 + 10, 3);
+            match case.word(0) {
+                0 => {
+                    e.mem.set_u32(this + 0xc, source);
+                }
+                1 => {
+                    e.mem.set_u32(this + 0x118, 0x400 | 0x1);
+                    e.mem.set_u32(this + 0xc, source);
+                }
+                _ => {
+                    e.mem.set_u32(this + 0x118, 0x400 | 0x1);
+                }
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_level_3() {
+    Diff::new(entry!(0x0059_6030, media::level_3(Ptr) -> f32))
+        .forms()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            world(e);
+            media_globals(e);
+            let cache = MEDIA_CACHED + 4 * 11u32;
+            e.set_global(cache, 7.0f32);
+            let this = e.mem.alloc(0x120);
+            let source = e.mem.alloc(0x60);
+            e.mem.set_u8(source + 0x50 + 11, 3);
+            match case.word(0) {
+                0 => {
+                    e.mem.set_u32(this + 0xc, source);
+                }
+                1 => {
+                    e.mem.set_u32(this + 0x118, 0x800 | 0x1);
+                    e.mem.set_u32(this + 0xc, source);
+                }
+                _ => {
+                    e.mem.set_u32(this + 0x118, 0x800 | 0x1);
+                }
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_media_matches() {
+    Diff::new(entry!(0x0059_5d30, media::media_matches(Ptr) -> bool))
+        .forms()
+        .goes_by_address(&[0x0096_6a20])
+        .inputs(&[Input::Of(&[0, 1, 2, 0x40]), Input::Of(&[0, 16, 0x20])])
+        .setup(|e, case| {
+            world(e);
+            media_globals(e);
+            let owner = e.mem.alloc(0x80);
+            e.mem.set_u32(MEDIA_OWNER, owner);
+            let this = e.mem.alloc(0x120);
+            let target = e.mem.alloc(0x120);
+            e.mem
+                .set_u32(owner + 0x68, if case.word(0) == 3 { 0 } else { target });
+            e.mem.set_u32(this + 0x6c, case.word(0));
+            e.mem.set_u32(this + 0x80, case.word(1));
+            e.mem.set_u32(this + 0x84, case.word(1) + 16);
+            // The levels are read on the target, through its +0xC object: a dirty +0x118 bit
+            // there refreshes the cache. `this` has its own dirty bit and a different +0xC
+            // object, so reading the levels on `this` would clear the wrong bit and cache
+            // the wrong floats.
+            let wrong = e.mem.alloc(0x60);
+            e.mem.set_u8(wrong + 0x50, 1);
+            e.mem.set_u32(this + 0xc, wrong);
+            e.mem.set_u32(this + 0x118, 0xf00);
+            let source = e.mem.alloc(0x60);
+            for i in 0..4 {
+                e.mem.set_u8(source + 0x50 + i, 6 * (i as u8 + 1));
+            }
+            e.mem.set_u32(target + 0xc, source);
+            e.mem.set_u32(target + 0x118, 0xf00);
+            for i in 0..4 {
+                e.set_global(MEDIA_CACHED + 4 * i, [1.0f32, 2.0, 3.0, 4.0][i as usize]);
+            }
+            e.register(0x0096_6a20, |_, _| Ret {
+                st0: 2.5,
+                ..Ret::default()
+            });
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_matches_reads_the_targets_levels() {
+    let mut e = Engine::new();
+    world(&mut e);
+    media_globals(&mut e);
+    let owner = e.mem.alloc(0x80);
+    e.mem.set_u32(MEDIA_OWNER, owner);
+    let this = e.mem.alloc(0x120);
+    let target = e.mem.alloc(0x120);
+    e.mem.set_u32(owner + 0x68, target);
+    e.mem.set_u32(this + 0x6c, 0x40);
+    let wrong = e.mem.alloc(0x60);
+    e.mem.set_u8(wrong + 0x50, 1);
+    e.mem.set_u32(this + 0xc, wrong);
+    e.mem.set_u32(this + 0x118, 0xf00);
+    let source = e.mem.alloc(0x60);
+    for i in 0..4 {
+        e.mem.set_u8(source + 0x50 + i, 6 * (i as u8 + 1));
+    }
+    e.mem.set_u32(target + 0xc, source);
+    e.mem.set_u32(target + 0x118, 0xf00);
+    for i in 0..4 {
+        e.set_global(MEDIA_CACHED + 4 * i, 0.0f32);
+    }
+    e.register(0x0096_6a20, |_, _| Ret {
+        st0: 2.0,
+        ..Ret::default()
+    });
+    assert!(media::media_matches(&mut e, Ptr::new(this)));
+    for i in 0..4 {
+        assert_eq!(
+            e.global::<f32>(MEDIA_CACHED + 4 * i),
+            i as f32 + 1.0,
+            "the cache is refreshed from the target's object"
+        );
+    }
+    assert_eq!(
+        e.mem.u32(target + 0x118),
+        0,
+        "the target's dirty bits are cleared"
+    );
+    assert_eq!(
+        e.mem.u32(this + 0x118),
+        0xf00,
+        "this object's bits are untouched"
+    );
+}
+
+#[test]
+fn media_controller_reset_and_clear_lists() {
+    Diff::new(entry!(0x0059_74f0, media::controller_reset(Ptr)))
+        .ob_caller()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            ob_world(e);
+            media_globals(e);
+            e.register(0x0047_0470, |_, _| Ret::default());
+            vec![e.mem.alloc(0xb8)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0059_75b0, media::controller_clear_lists(Ptr)))
+        .ob_caller()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            ob_world(e);
+            e.register(0x0047_0470, |_, _| Ret::default());
+            vec![e.mem.alloc(0xb8)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_controller_destruct() {
+    Diff::new(entry!(0x0059_60a0, media::controller_destruct(Ptr)))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0040_37d0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            let f = dying_form(e, 0, 1, false);
+            e.register(0x0046_ffb0, |_, _| Ret::default());
+            vec![f]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_track_construct_and_reset() {
+    Diff::new(entry!(0x0059_77d0, media::track_construct(Ptr) -> Ptr))
+        .forms()
+        .goes_by_address(&[0x0040_37b0, 0x0040_37f0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            media_globals(e);
+            e.register(0x0040_37b0, |_, _| Ret::default());
+            e.register(0x0040_37f0, |_, _| Ret::default());
+            vec![e.mem.alloc(0x10)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0059_7850, media::track_reset(Ptr)))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            media_globals(e);
+            e.register(0x0040_37f0, |_, _| Ret::default());
+            vec![e.mem.alloc(0x10)]
+        })
+        .goes_by_address(&[0x0040_37f0])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_media_set_construct() {
+    Diff::new(entry!(0x0059_7610, media::media_set_construct(Ptr) -> Ptr))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0040_2d00, 0x0040_37b0, 0x0040_37f0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            media_globals(e);
+            e.mem.set_u8(0x011c_54b8, 1);
+            e.register(0x0040_2d00, |_, _| Ret::default());
+            e.register(0x004f_15a0, |_, _| Ret::default());
+            e.register(0x0040_37b0, |_, _| Ret::default());
+            e.register(0x0040_37f0, |_, _| Ret::default());
+            vec![e.mem.alloc(0xc4)]
+        })
+        .goes_by_address(&[0x00aa_1070])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_controller_load() {
+    Diff::new(entry!(0x0059_63d0, media::controller_load(Ptr, Ptr) -> bool))
+        .ignore_calls(&[0x0040_1660])
+        .goes_by_address(&[0x0048_5110, 0x0048_4ab0])
+        .local_at(0x0047_2890, 1, 0x10)
+        .goes_by_address(&[0x0048_7050])
+        .goes_by_address(&[0x0047_26b0, 0x0047_26f0, 0x0047_27f0])
+        .family(&leaf::LEAVES)
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            let tags = vec![
+                0x4449_4445u32,
+                0x444e_424f,
+                0x4c4c_5546,
+                0x314d_414e,
+                0x324d_414e,
+                0x334d_414e,
+                0x344d_414e,
+                0x354d_414e,
+                0x364d_414e,
+                0x374d_414e,
+                0x4d41_4e46,
+                0x4d41_4e52,
+                0x4d41_4e48,
+                0x4d41_4e59,
+                0x4d41_4e57,
+                0x4d41_4e58,
+                0x4d41_4e4c,
+                0x4d41_4e47,
+                0x4d41_4e5a,
+            ];
+            e.register(0x0047_2890, |e, a| {
+                if a[2] == 4 {
+                    e.mem.set_u32(a[1], e.mem.u32(a[0] + chunks::TAG));
+                }
+                Ret::default()
+            });
+
+            e.register(0x005a_e3d0, |_, _| Ret::default());
+            let this = e.mem.alloc(0xc0);
+            e.mem.set_u32(this, VTABLE);
+            e.mem.set_u32(VTABLE + 0xe0, 0x0000_10e0);
+            e.register(0x0000_10e0, |_, _| Ret::default());
+            let file = file(e, false);
+            chunks::record(e, file, 0, tags, 8);
+            vec![this, file]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_controller_save() {
+    Diff::new(entry!(0x0059_6790, media::controller_save(Ptr)))
+        .forms()
+        .goes_by_address(&[0x0040_48e0])
+        .inputs(&[Input::Of(&[0, 1]), Input::Flag])
+        .setup(|e, case| {
+            world(e);
+            record_buffer(e);
+            let this = wide_form(e, 0xc0, 0x20, 1);
+            e.mem.set_u32(this + 0x6c, case.word(0));
+            e.mem.set_f32(this + 0x70, 1.0);
+            e.mem.set_u32(this + 0x80, 2);
+            let faction = if case.word(1) != 0 {
+                form(e, 0x20, 0, 5)
+            } else {
+                0
+            };
+            e.mem.set_u32(this + 0x60, faction);
+            let saved = form(e, 0x20, 0, 7);
+            llist(e, this + 0x88, &[saved]);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+/// A form list at `head`: one node per item, the last node's item 0.
+fn llist(e: &mut Engine, head: u32, items: &[u32]) {
+    let mut next = 0;
+    for item in items.iter().rev() {
+        let node = e.mem.alloc(8);
+        e.mem.set_u32(node, *item);
+        e.mem.set_u32(node + 4, next);
+        next = node;
+    }
+    let empty = e.mem.alloc(8);
+    e.mem.set_u32(empty, 0);
+    if next == 0 {
+        e.mem.set_u32(head, 0);
+        e.mem.set_u32(head + 4, 0);
+    } else {
+        // The list's first node is embedded at `head`; the rest follows it.
+        let first = e.mem.u32(next);
+        let after = e.mem.u32(next + 4);
+        e.mem.set_u32(head, first);
+        e.mem.set_u32(head + 4, after);
+    }
+}
+
+#[test]
+fn media_controller_copy() {
+    Diff::new(entry!(0x0059_6ac0, media::controller_copy(Ptr, u32)))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .inputs(&[Input::Flag])
+        .setup(|e, case| {
+            world(e);
+            let this = wide_form(e, 0xc0, 0x20, 1);
+            let other = wide_form(e, 0xc0, 0x20, 2);
+            e.mem.set_f32(other + 0x70, 2.0);
+            e.mem.set_u32(other + 0x80, 3);
+            let saved = form(e, 0x20, 0, 7);
+            llist(e, other + 0x88, &[saved]);
+            give_casts(
+                e,
+                other,
+                &[0x0118_3028],
+                &[(0x0118_418c, if case.word(0) != 0 { 0 } else { other })],
+            );
+            e.register(0x0047_0470, |_, _| Ret::default());
+            e.register(0x005a_e3d0, |_, _| Ret::default());
+            e.register_double(0x0047_c070, |_, _| Ret::default());
+            vec![this, other]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_controller_differs() {
+    Diff::new(entry!(0x0059_6d70, media::controller_differs(Ptr, u32) -> bool))
+        .forms()
+        .inputs(&[Input::Of(&[0, 1]), Input::Flag, Input::Flag])
+        .setup(|e, case| {
+            world(e);
+            let this = wide_form(e, 0xc0, 0x20, 1);
+            let other = wide_form(e, 0xc0, 0x20, 2);
+            e.mem.set_u32(this + 0x6c, case.word(0));
+            e.mem.set_u32(
+                other + 0x6c,
+                if case.word(0) == 1 { 9 } else { case.word(0) },
+            );
+            e.mem.set_f32(this + 0x70, 1.0);
+            e.mem
+                .set_f32(other + 0x70, if case.word(1) != 0 { 2.0 } else { 1.0 });
+            let vtable = 0x0f20_0000;
+            let mut slots = vec![0u32; 0x110 / 4 + 1];
+            slots[0x10c / 4] = 0x0f30_0000;
+            e.put_vtable(vtable, &slots);
+            let item = e.mem.alloc(8);
+            e.mem.set_u32(item, vtable);
+            llist(e, this + 0x88, &[item]);
+            llist(e, other + 0x88, &[item]);
+            give_casts(e, other, &[0x0118_3028], &[(0x0118_418c, other)]);
+            e.register_double(0x005a_e380, |_, _| ret(1));
+            let third = case.word(2);
+            e.register_double(0x0f30_0000, move |_, _| ret(third));
+            vec![this, other]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The media set object: six tracks (each its string word and two floats) and the fields the
+/// runs read.
+fn media_set_object(e: &mut Engine) -> u32 {
+    let m = e.mem.alloc(0xc4);
+    for track in [0x48u32, 0x58, 0x68, 0x78, 0x88, 0x98] {
+        e.mem.set_u32(m + track, 0x5151_0000 | track);
+        e.mem.set_f32(m + track + 8, 0.5 + track as f32 * 0.001);
+        e.mem.set_f32(m + track + 0xc, 2.0);
+    }
+    e.mem.set_f32(m + 0xac, 0.5);
+    e.mem.set_f32(m + 0xb0, 0.25);
+    e.mem.set_f32(m + 0xb4, 0.125);
+    m
+}
+
+/// The audio media helpers of the media runs, as doubles.
+fn media_runtime(e: &mut Engine) {
+    world(e);
+    media_globals(e);
+    for (addr, value) in [
+        (0x0083_0750u32, 1u32),
+        (0x0083_0970, 1000),
+        (0x0083_0a20, 100),
+        (0x0083_08c0, 500),
+    ] {
+        e.register_double(addr, move |_, _| ret(value));
+    }
+    for addr in [
+        0x0083_0680u32,
+        0x0083_00c0,
+        0x0083_04c0,
+        0x0083_05e0,
+        0x0083_0610,
+        0x0070_37c0,
+        0x0094_4460,
+        0x0096_6a20,
+        0x0045_3a70,
+        0x00ad_73b0,
+        0x00ad_8830,
+        0x0048_3710,
+        0x0071_aa80,
+    ] {
+        e.register(addr, |_, _| Ret::default());
+    }
+    e.register(0x0094_4460, |_, _| ret(2));
+    e.register(0x0096_6a20, |_, _| Ret {
+        st0: 2.0,
+        ..Ret::default()
+    });
+    e.register(0x0071_aa80, |_, _| ret(1));
+}
+
+#[test]
+fn media_media_set_destruct_and_holder() {
+    Diff::new(entry!(0x0059_78b0, media::media_set_destruct(Ptr)))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0040_37d0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            let f = dying_form(e, 0, 1, false);
+            e.register(0x007d_9ec0, |_, _| Ret::default());
+            vec![f]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x0059_7880,
+        media::media_set_holder_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .forms()
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0040_1030])
+    .goes_by_address(&[0x0040_37d0])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        let f = dying_form(e, 0, 1, false);
+        e.register(0x007d_9ec0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![f, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn media_run_media_set() {
+    Diff::new(entry!(0x0059_7990, media::run_media_set(Ptr, u32, u8, u32) -> u8))
+        .forms()
+        .goes_by_address(&[0x0083_00c0, 0x0083_04c0, 0x0083_0750, 0x0083_08c0])
+        .inputs(&[
+            Input::Of(&[5, 3, 0]),
+            Input::Of(&[1000, 0]),
+            Input::Flag,
+            Input::Of(&[0, 0x4000]),
+        ])
+        .setup(|e, case| {
+            media_runtime(e);
+            let m = media_set_object(e);
+            e.mem.set_u32(m + 0x44, case.word(0));
+            e.mem.set_u32(MEDIA_SET_TIME, case.word(1));
+            e.mem.set_u32(m + 0x2c, case.word(1));
+            e.mem.set_u8(m + 0x31, case.word(2) as u8);
+            e.mem.set_u8(m + 0x34, case.word(2) as u8);
+            let owner = e.mem.alloc(0x80);
+            e.mem.set_u32(MEDIA_OWNER, owner);
+            let location = e.mem.alloc(0x80);
+            e.mem.set_u32(location + 0x6c, case.word(3));
+            vec![m, case.word(1), case.word(2), location]
+        })
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_music_type_run() {
+    Diff::new(entry!(0x0059_7a60, media::music_type_run(Ptr, u32, u8, u32) -> bool))
+        .forms()
+        .goes_by_address(&[
+            0x0083_00c0,
+            0x0083_04c0,
+            0x0083_0680,
+            0x0083_0750,
+            0x0083_0970,
+            0x0083_0a20,
+        ])
+        .inputs(&[
+            Input::Of(&[0, 0x3f]),
+            Input::Of(&[5000, 100]),
+            Input::Flag,
+            Input::Of(&[0, 1]),
+            Input::Of(&[0, 2000]),
+            Input::Flag,
+        ])
+        .setup(|e, case| {
+            media_runtime(e);
+            let m = media_set_object(e);
+            e.mem.set_u32(m + 0x2c, case.word(1));
+            e.mem.set_u8(m + 0xa8, case.word(0) as u8);
+            e.mem.set_u8(m + 0x31, case.word(0) as u8);
+            e.mem.set_u8(m + 0x33, case.word(3) as u8);
+            e.mem.set_u8(m + 0x34, 1);
+            for (offset, value) in [
+                (0x54u32, 0.1f32),
+                (0x64, 0.2),
+                (0x74, 0.52),
+                (0x84, 0.53),
+                (0x94, 0.6),
+                (0xa4, 0.7),
+            ] {
+                e.mem.set_f32(m + offset, value);
+            }
+            e.mem.set_u32(MEDIA_NEXT, 1);
+            let location = e.mem.alloc(0x80);
+            // Level 0.525: above 0x74's threshold (0.52), below 0x84's (0.53).
+            e.mem.set_u32(location + 0x3c, 0.00525f32.to_bits());
+            e.mem.set_u8(location + 0x37, case.word(3) as u8);
+            // The restart block's state: 1 makes it answer false after the fade.
+            e.mem
+                .set_u32(location + 0x6c, if case.word(5) != 0 { 0x10 } else { 0 });
+            vec![m, case.word(4), case.word(2), location]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_location_getters() {
+    Diff::new(entry!(0x0059_8000, media::location_state(Ptr) -> u32))
+        .forms()
+        .inputs(&[Input::Of(&[0, 0x10, 0x30, 0xffff_ffff])])
+        .setup(|e, case| {
+            let o = e.mem.alloc(0x80);
+            e.mem.set_u32(o + 0x6c, case.word(0));
+            vec![o]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0059_8020, media::location_byte_37(Ptr) -> u8))
+        .forms()
+        .inputs(&[Input::Of(&[0, 0x100])])
+        .setup(|e, case| {
+            let o = e.mem.alloc(0x80);
+            e.mem.set_u8(o + 0x37, case.word(0) as u8);
+            vec![o]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0059_8040, media::level_float(Ptr) -> f32))
+        .forms()
+        .inputs(&[Input::Of(&[0, 0x7f80_0001])])
+        .setup(|e, case| {
+            let o = e.mem.alloc(0x80);
+            e.mem.set_u32(o + 0x3c, case.word(0));
+            vec![o]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_kind_2_run() {
+    Diff::new(entry!(0x0059_8060, media::kind_2_run(Ptr, u32, u8, u32) -> bool))
+        .forms()
+        .goes_by_address(&[
+            0x0071_aa80,
+            0x0083_00c0,
+            0x0083_04c0,
+            0x0083_0680,
+            0x0083_0750,
+            0x0083_08c0,
+            0x0083_0a20,
+        ])
+        .inputs(&[
+            Input::Of(&[0, 1]),
+            Input::Of(&[100, 5000]),
+            Input::Flag,
+            Input::Flag,
+            Input::Of(&[0, 1000]),
+            Input::Flag,
+        ])
+        .setup(|e, case| {
+            media_runtime(e);
+            let m = media_set_object(e);
+            e.mem.set_u32(m + 0x2c, case.word(1));
+            e.mem.set_u8(m + 0x31, case.word(0) as u8);
+            e.mem.set_u8(m + 0x32, 1);
+            e.mem.set_u8(m + 0x34, case.word(0) as u8);
+            e.mem.set_u32(MEDIA_NEXT, 1);
+            e.mem.set_u32(MEDIA_SET_TIME, 10);
+            let location = e.mem.alloc(0x80);
+            // 250.0 is not low (the fade-out else-if), 50.0 is.
+            e.mem.set_u32(
+                location + 0x3c,
+                if case.word(3) != 0 { 250.0f32 } else { 50.0 }.to_bits(),
+            );
+            // The restart block's state: 1 makes it answer false after the fade.
+            e.mem
+                .set_u32(location + 0x6c, if case.word(5) != 0 { 0x10 } else { 0 });
+            vec![m, case.word(4), case.word(2), location]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_run_kind_0() {
+    Diff::new(entry!(0x0059_8550, media::run_kind_0(Ptr, u8, u32, u32) -> u8))
+        .forms()
+        .goes_by_address(&[
+            0x0083_00c0,
+            0x0083_04c0,
+            0x0083_05e0,
+            0x0083_0610,
+            0x0083_0680,
+            0x0083_0750,
+            0x0083_08c0,
+        ])
+        .inputs(&[Input::Of(&[0, 1]), Input::Of(&[100, 5000]), Input::Flag])
+        .setup(|e, case| {
+            media_runtime(e);
+            let m = media_set_object(e);
+            e.mem.set_u8(m + 0x30, case.word(0) as u8);
+            e.mem.set_u32(MEDIA_SET_TIME, case.word(1));
+            // With the flag set the channel is not playing (the start block), without it it
+            // plays (the fade block).
+            let playing = u32::from(case.word(2) == 0);
+            e.register_double(0x0083_0750, move |_, _| ret(playing));
+            vec![m, case.word(2), case.word(1), 4]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_kind_3_run() {
+    Diff::new(entry!(0x0059_8890, media::kind_3_run(Ptr, u32) -> bool))
+        .forms()
+        .goes_by_address(&[0x0045_3a70, 0x0048_3710, 0x0096_6a20])
+        .inputs(&[Input::Of(&[5, 10]), Input::Of(&[0, 20]), Input::Flag])
+        .setup(|e, case| {
+            media_runtime(e);
+            let m = media_set_object(e);
+            e.mem.set_u32(MEDIA_SET_TIME, case.word(0));
+            let owner = e.mem.alloc(0x80);
+            e.mem.set_u32(MEDIA_OWNER, owner);
+            // A time above the set time runs the body; the object's level 3 either passes
+            // 00966a20's 2.0 (the +0xBC sound) or not (the +0xC0 one).
+            if case.word(1) != 0 {
+                let object = e.mem.alloc(0x120);
+                e.mem.set_u32(owner + 0x68, object);
+            }
+            e.set_global(MEDIA_CACHED, 1.0f32);
+            e.set_global(
+                MEDIA_CACHED + 12,
+                if case.word(2) != 0 { 3.0f32 } else { 1.0 },
+            );
+            let sound = form(e, 0x20, 0, 3);
+            e.mem.set_u32(m + 0xbc, sound);
+            e.mem.set_u32(m + 0xc0, sound);
+            vec![m, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_media_set_copy() {
+    Diff::new(entry!(0x0059_9550, media::media_set_copy(Ptr, u32)))
+        .forms()
+        .goes_by_address(&[0x0040_47f0, 0x0040_37f0])
+        .inputs(&[Input::Of(&[0])])
+        .ignore_calls(&[0x0047_c050])
+        .setup(|e, _| {
+            world(e);
+            let this = media_set_object(e);
+            let other = media_set_object(e);
+            for track in [0x48u32, 0x58, 0x68, 0x78, 0x88, 0x98] {
+                e.mem.set_u32(other + track, 0x9000 + track);
+            }
+            e.mem.set_u32(other + 0x44, 7);
+            e.mem.set_u32(other + 0xac, 2.0f32.to_bits());
+            e.mem.set_u32(other, VTABLE);
+            give_casts(e, other, &[0x0118_3028], &[(0x0118_6168, other)]);
+            e.register(0x0040_47f0, |_, _| Ret::default());
+            e.register(0x0040_37f0, |_, _| Ret::default());
+            e.register(0x007d_9ec0, |_, _| Ret::default());
+            e.register_double(0x0047_c070, |_, _| Ret::default());
+            vec![this, other]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_track_assign_and_copy() {
+    Diff::new(entry!(
+        0x0059_9700,
+        media::track_assign(Ptr, u32, u32, f32, f32)
+    ))
+    .forms()
+    .inputs(&[Input::Of(&[0]), Input::Of(&[0x1234])])
+    .setup(|e, case| {
+        e.register(0x0040_37f0, |_, _| Ret::default());
+        e.register(0x007d_9ec0, |_, _| Ret::default());
+        vec![
+            e.mem.alloc(0x10),
+            case.word(1),
+            4,
+            1.5f32.to_bits(),
+            2.5f32.to_bits(),
+        ]
+    })
+    .goes_by_address(&[0x0040_37f0])
+    .run()
+    .assert_same();
+    Diff::new(entry!(0x0059_9780, media::track_copy(Ptr, u32) -> Ptr))
+        .forms()
+        .goes_by_address(&[0x0040_47f0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            let source = e.mem.alloc(0x10);
+            e.mem.set_u32(source + 8, 0x7f80_0001);
+            e.mem.set_f32(source + 0xc, 2.5);
+            e.register(0x0040_47f0, |_, _| Ret::default());
+            vec![e.mem.alloc(0x10), source]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_media_set_differs() {
+    Diff::new(entry!(0x0059_97c0, media::media_set_differs(Ptr, u32) -> bool))
+        .forms()
+        .goes_by_address(&[0x0040_8a80])
+        .goes_by_address(&[0x0040_47f0])
+        .inputs(&[
+            Input::Of(&[0, 1]),
+            Input::Flag,
+            Input::Flag,
+            Input::Flag,
+            Input::Flag,
+            Input::Flag,
+            Input::Flag,
+        ])
+        .ignore_calls(&[0x0047_c050])
+        .setup(|e, case| {
+            world(e);
+            let this = media_set_object(e);
+            let other = media_set_object(e);
+            for track in [0x48u32, 0x58, 0x68, 0x78, 0x88, 0x98] {
+                e.mem.set_u32(other + track, 0x9000 + track);
+                e.mem.set_u32(this + track, 0x9000 + track);
+            }
+            e.mem.set_u32(other + 0x44, case.word(0));
+            e.mem
+                .set_u32(other + 0xb0, 0.25f32.to_bits() ^ (case.word(1) << 31));
+            e.mem.set_u8(other + 0xa8, case.word(2) as u8);
+            e.mem.set_u32(this + 0xa8, 0);
+            e.mem.set_u32(other, VTABLE);
+            give_casts(e, other, &[0x0118_3028], &[(0x0118_6168, other)]);
+            e.register(0x0040_47f0, |_, _| Ret::default());
+            let order = case.word(3);
+            e.register_double(0x0040_8a80, move |_, _| ret(order));
+            e.register(0x007d_9ec0, |_, _| Ret::default());
+            set_answer(e, COMPONENTS_COMPARE, case.word(4));
+            e.mem.set_u32(other + 0xbc, case.word(5));
+            e.mem.set_u32(other + 0xc0, case.word(6));
+            vec![this, other]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_track_differs() {
+    Diff::new(entry!(0x0059_9a50, media::track_differs(Ptr, u32, u32, f32, f32) -> bool))
+        .forms()
+        .goes_by_address(&[0x0040_8a80])
+        .inputs(&[Input::Of(&[0]), Input::Of(&[0, 1])])
+        .setup(|e, case| {
+            let track = e.mem.alloc(0x10);
+            e.mem.set_u32(track, 0x77);
+            e.mem.set_f32(track + 8, 1.0);
+            e.mem.set_f32(track + 0xc, 2.0);
+            let order = case.word(1);
+            e.register_double(0x0040_8a80, move |_, _| ret(order));
+            e.register(0x007d_9ec0, |_, _| Ret::default());
+            vec![track, 0x1234, 0, 1.0f32.to_bits(), 2.0f32.to_bits()]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_media_set_resets() {
+    Diff::new(entry!(0x0059_9b30, media::media_set_reset_all(Ptr)))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            media_globals(e);
+            e.register(0x0040_37f0, |_, _| Ret::default());
+            let m = media_set_object(e);
+            for offset in [0xacu32, 0xb0, 0xb4, 0xb8, 0xbc, 0xc0] {
+                e.mem.set_u32(m + offset, 0xffff_ffff);
+            }
+            vec![m]
+        })
+        .goes_by_address(&[0x0040_37f0])
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0059_9bd0, media::media_set_reset_tracks(Ptr)))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            media_globals(e);
+            e.register(0x0040_37f0, |_, _| Ret::default());
+            let m = media_set_object(e);
+            vec![m]
+        })
+        .goes_by_address(&[0x0040_37f0])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_ammo_effect_construct() {
+    Diff::new(entry!(0x0059_9c40, media::ammo_effect_construct(Ptr) -> Ptr))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0040_2d00])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            e.mem.set_u8(0x011c_54b8, 1);
+            e.register(0x0040_2d00, |_, _| Ret::default());
+            e.register(0x004f_15a0, |_, _| Ret::default());
+            vec![e.mem.alloc(0x30)]
+        })
+        .goes_by_address(&[0x00aa_1070])
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_ammo_effect_destructors() {
+    Diff::new(entry!(0x0059_9d00, media::ammo_effect_destruct(Ptr)))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0040_37d0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            let f = dying_form(e, 0, 1, false);
+            vec![f]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x0059_9cd0,
+        media::ammo_effect_scalar_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .forms()
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0040_1030])
+    .goes_by_address(&[0x0040_37d0])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        let f = dying_form(e, 0, 1, false);
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![f, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn media_ammo_effect_load() {
+    for (form_type, swap, chunks) in [(0x72u32, 1u32, true), (0x72, 0, true), (0x71, 0, false)] {
+        Diff::new(entry!(0x0059_9d70, media::ammo_effect_load(Ptr, Ptr) -> bool))
+            .ignore_calls(&[0x0040_1660, 0x0040_1680])
+            .goes_by_address(&[0x0048_5110, 0x0048_4ab0, 0x0048_61f0])
+            .local_at(0x0047_2890, 1, 0x10)
+            .goes_by_address(&[0x0048_7050])
+            .goes_by_address(&[0x0047_2660, 0x0047_26b0, 0x0047_26f0])
+            .family(&leaf::LEAVES)
+            .inputs(&[Input::Of(&[0])])
+            .setup(move |e, _| {
+                world(e);
+                let tags = if chunks {
+                    vec![0x4449_4445u32, 0x444e_424f, 0x4c4c_5546, 0x4154_4144]
+                } else {
+                    vec![]
+                };
+
+                e.register(0x0047_2890, |_, _| Ret::default());
+                e.register(0x005a_6b10, |_, _| Ret::default());
+                let this = e.mem.alloc(0x30);
+                e.mem.set_u32(this, VTABLE);
+                e.mem.set_u32(VTABLE + 0xe0, 0x0000_10e0);
+                e.register(0x0000_10e0, |_, _| Ret::default());
+                let file = file(e, false);
+                chunks::record(e, file, form_type, tags, 8);
+                e.mem.set_u32(file + 0x25c, 8);
+                e.mem.set_u8(file + FILE_SWAPPED_AT, swap as u8);
+                vec![this, file]
+            })
+            .run()
+            .assert_same();
+    }
+}
+
+#[test]
+fn media_ammo_effect_save() {
+    Diff::new(entry!(0x0059_9ef0, media::ammo_effect_save(Ptr)))
+        .forms()
+        .goes_by_address(&[0x0040_48e0])
+        .inputs(&[Input::Of(&[0, 1]), Input::Flag])
+        .setup(|e, case| {
+            world(e);
+            record_buffer(e);
+            let this = form(e, 0x20, 0, 1);
+            e.mem.set_u32(this + 0x24, case.word(0));
+            e.mem.set_u8(0x011c_54ba, case.word(1) as u8);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_ammo_effect_copy_and_compare() {
+    Diff::new(entry!(0x0059_9f60, media::ammo_effect_copy(Ptr, u32)))
+        .forms()
+        .inputs(&[Input::Of(&[0, 1])])
+        .ignore_calls(&[0x0047_c050])
+        .setup(|e, case| {
+            world(e);
+            let this = form(e, 0x20, 0, 1);
+            let source = form(e, 0x20, 0, 2);
+            give_casts(
+                e,
+                source,
+                &[0x0118_3028],
+                &[(0x0118_6474, if case.word(0) != 0 { 0 } else { source })],
+            );
+            e.register_double(0x0047_c070, |_, _| Ret::default());
+            vec![this, source]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x0059_9fc0, media::ammo_effect_compare(Ptr, u32) -> bool))
+        .forms()
+        .inputs(&[Input::Of(&[0, 1]), Input::Flag, Input::Flag])
+        .ignore_calls(&[0x0047_c050])
+        .setup(move |e, case| {
+            world(e);
+            let this = form(e, 0x20, 0, 1);
+            let source = form(e, 0x20, 0, 2);
+            if case.word(1) != 0 {
+                e.mem.set_u32(source + 0x24, 1);
+            }
+            give_casts(
+                e,
+                source,
+                &[0x0118_3028],
+                &[(0x0118_6474, if case.word(0) != 0 { 0 } else { source })],
+            );
+            set_answer(e, COMPONENTS_COMPARE, case.word(2));
+            vec![this, source]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn media_ammo_effects_apply() {
+    Diff::new(entry!(0x0059_a030, media::ammo_effects_apply(u32, u32, f32) -> f32))
+        .goes_by_address(&[LIST_APPEND])
+        .family(&FORMS)
+        .family(&leaf::LEAVES)
+        .goes_by_address(&[0x0040_1000])
+        .goes_by_address(&[0x0047_02f0, 0x0096_a2d0])
+        .goes_by_address(&[0x0075_9450])
+        .inputs(&[Input::Of(&[0, 1, 2]), Input::Flag, Input::Flag, Input::F32])
+        .setup(|e, case| {
+            world(e);
+            let kind = case.word(0);
+            let failed = case.word(2) != 0;
+            e.register_double(0x0040_1000, move |_, _| {
+                ret(if failed { 0 } else { 0x5000 })
+            });
+            // The copy list: node i is at copy_nodes + 4i, its item there and its next word
+            // the next item, as 0096a2d0 and the two inserts leave it.
+            let copy_nodes = e.mem.alloc(0x40);
+            e.register_double(0x0096_a2d0, move |_, _| ret(copy_nodes));
+            let add = move |e: &mut Engine, a: &[u32]| {
+                if a[0] == 0 {
+                    return Ret::default();
+                }
+                let mut at = a[0];
+                while e.mem.u32(at + 4) != 0 {
+                    at += 4;
+                }
+                e.mem.set_u32(at, e.mem.u32(a[1]));
+                Ret::default()
+            };
+            e.register_double(0x005a_e3d0, add);
+            e.register_double(0x0090_5820, add);
+            // The effects: a TESAmmoEffect's data at +0x24 (type), +0x28 (operation) and
+            // +0x2C (amount). Five match `kind` with operations 0..3, one has another type.
+            let list = if case.word(1) != 0 {
+                0
+            } else {
+                let mut next = 0;
+                for i in 0..6u32 {
+                    let effect = e.mem.alloc(0x30);
+                    let effect_kind = if i == 5 { (kind + 1) % 3 } else { kind };
+                    e.mem.set_u32(effect + 0x24, effect_kind);
+                    e.mem.set_u32(effect + 0x28, i % 4);
+                    e.mem.set_f32(effect + 0x2c, 1.0 + i as f32);
+                    let node = e.mem.alloc(8);
+                    e.mem.set_u32(node, effect);
+                    e.mem.set_u32(node + 4, next);
+                    next = node;
+                }
+                next
+            };
+            e.register_double(0x0075_9450, |e, a| Ret {
+                st0: f64::from(e.mem.f32(a[0] + 0x2c)),
+                ..Ret::default()
+            });
+            e.register(0x0059_bb30, |e, a| ret(e.mem.u32(a[0] + 0x24)));
+            e.register(0x0047_02f0, |_, _| Ret::default());
+            vec![kind, list, case.f32(3).to_bits()]
+        })
+        .run()
+        .assert_same();
+}
+
+// The load screen type and the recipe classes (`load_screen`, from `run_005a7110` and `run_005a7400`).
+
+#[test]
+fn ls_list_empty_and_object_word() {
+    Diff::new(entry!(0x005a_7110, load_screen::list_empty(Ptr) -> u32))
+        .family(&FORMS)
+        .family(&leaf::LEAVES)
+        .inputs(&[Input::Of(&[0, 1])])
+        .setup(|e, case| {
+            let o = e.mem.alloc(0x40);
+            e.mem.set_u32(o + 0x2c, case.word(0));
+            e.mem.set_u32(o + 0x30, case.word(0));
+            vec![o]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x005a_7130, load_screen::object_word(Ptr) -> u32))
+        .family(&FORMS)
+        .inputs(&[Input::Of(&[0, 1])])
+        .setup(|e, case| {
+            let o = e.mem.alloc(0x40);
+            if case.word(0) != 0 {
+                let member = e.mem.alloc(0x20);
+                e.mem.set_u32(member + 0x18, 0x1234);
+                e.mem.set_u32(o + 0x34, member);
+            }
+            vec![o]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn ls_block_defaults_and_data() {
+    Diff::new(entry!(0x005a_7220, load_screen::block_defaults(Ptr) -> Ptr))
+        .family(&FORMS)
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            e.map(0x0102_3000, 0x1000);
+            e.mem.set_u32(0x0102_3cd8, 0x7f80_0001);
+            let o = e.mem.alloc(0x28);
+            for i in 0..10 {
+                e.mem.set_u32(o + 4 * i, 0xffff_ffff);
+            }
+            vec![o]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x005a_71d0, load_screen::data_construct(Ptr) -> Ptr))
+        .family(&FORMS)
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            e.map(0x0102_3000, 0x1000);
+            e.mem.set_u32(0x0102_3cd8, 0x7f80_0001);
+            vec![e.mem.alloc(0x58)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn ls_load_screen_construct_and_destruct() {
+    Diff::new(entry!(0x005a_7160, load_screen::load_screen_construct(Ptr) -> Ptr))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            e.mem.set_u8(0x011c_54b8, 1);
+            e.mem.set_u32(FORM_COUNT, 5);
+            e.map(0x0102_3000, 0x1000);
+            e.mem.set_u32(0x0102_3cd8, 0x7f80_0001);
+            e.register(0x004f_15a0, |_, _| Ret::default());
+            vec![e.mem.alloc(0x70)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x005a_72d0, load_screen::load_screen_destruct(Ptr)))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| vec![dying_form(e, 0, 1, false)])
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x005a_72a0,
+        load_screen::load_screen_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .forms()
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0040_1030])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        let f = dying_form(e, 0, 1, false);
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![f, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn ls_swap_and_save() {
+    Diff::new(entry!(0x005a_7400, load_screen::swap_load_screen_data(Ptr)))
+        .forms()
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            let data = e.mem.alloc(0x58);
+            for i in 0..0x58 / 4 {
+                e.mem.set_u32(data + 4 * i, 0x0102_0304 + i);
+            }
+            vec![data]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x005a_7630, load_screen::load_screen_save(Ptr)))
+        .forms()
+        .inputs(&[Input::Of(&[0, 1])])
+        .setup(|e, case| {
+            world(e);
+            record_buffer(e);
+            registries(e, true, 1, true, false, 0);
+            e.mem.set_u8(0x011c_54ba, case.word(0) as u8);
+            vec![form(e, 0x20, 0, 1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn ls_copy_and_compare() {
+    Diff::new(entry!(0x005a_7690, load_screen::load_screen_copy(Ptr, u32)))
+        .family(&FORMS)
+        .goes_by_address(&[0x0040_1460])
+        .inputs(&[Input::Flag])
+        .ignore_calls(&[0x0047_c050])
+        .setup(|e, case| {
+            world(e);
+            let this = wide_form(e, 0x18 + 0x58, 0x20, 1);
+            let source = wide_form(e, 0x18 + 0x58, 0x20, 2);
+            give_casts(
+                e,
+                source,
+                &[0x0118_3028],
+                &[(0x0118_6110, if case.word(0) != 0 { 0 } else { source })],
+            );
+            e.register_double(0x0047_c070, |_, _| Ret::default());
+            vec![this, source]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x005a_76f0, load_screen::load_screen_compare(Ptr, u32) -> bool))
+        .family(&FORMS)
+        .ignore_calls(&[0x0047_c050])
+        .goes_by_address(&[0x0050_0940, 0x00ec_4835])
+        .inputs(&[Input::Flag, Input::Flag, Input::Flag])
+        .setup(|e, case| {
+            world(e);
+            let this = wide_form(e, 0x18 + 0x58, 0x20, 1);
+            let source = wide_form(e, 0x18 + 0x58, 0x20, 2);
+            give_casts(
+                e,
+                source,
+                &[0x0118_3028],
+                &[(0x0118_6110, if case.word(0) != 0 { 0 } else { source })],
+            );
+            e.register(0x0050_0940, |_, a| ret(a[0] + 0x18));
+            e.mem.set_u32(source + 0x18, case.word(1));
+            set_answer(e, COMPONENTS_COMPARE, case.word(2));
+            vec![this, source]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn ls_one_term_sum() {
+    Diff::new(entry!(0x005a_7770, load_screen::one_term_sum(Ptr, u32) -> u16))
+        .forms()
+        .inputs(&[Input::Of(&[0]), Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, case| {
+            world(e);
+            vec![form(e, 0x20, 0, 0x14), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn ls_category_construct_destruct() {
+    Diff::new(entry!(0x005a_77b0, load_screen::category_construct(Ptr) -> Ptr))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0040_2d00])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            e.mem.set_u8(0x011c_54b8, 1);
+            e.mem.set_u32(FORM_COUNT, 5);
+            e.register(0x0040_2d00, |_, _| Ret::default());
+            e.register(0x004f_15a0, |_, _| Ret::default());
+            vec![e.mem.alloc(0x28)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x005a_7840, load_screen::clear_flag_bits(Ptr, u8)))
+        .forms()
+        .inputs(&[Input::Of(&[0]), Input::Of(&[0, 1, 0x105, 0xffff_ffff])])
+        .setup(|e, case| {
+            let o = e.mem.alloc(0x28);
+            e.mem.set_u8(o + 0x24, 0xff);
+            vec![o, case.word(1)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x005a_78a0, load_screen::category_destruct(Ptr)))
+        .ignore_calls(&[0x0040_77c0])
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0040_37d0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            let f = dying_form(e, 0, 1, false);
+            vec![f]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x005a_7870,
+        load_screen::category_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .forms()
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .ignore_calls(&[0x0040_77c0])
+    .goes_by_address(&[0x0040_1030])
+    .goes_by_address(&[0x0040_37d0])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        let f = dying_form(e, 0, 1, false);
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![f, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn ls_recipe_construct_destruct() {
+    Diff::new(entry!(0x005a_7c50, load_screen::recipe_construct(Ptr) -> Ptr))
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0040_2d00])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            world(e);
+            e.mem.set_u8(0x011c_54b8, 1);
+            e.mem.set_u32(FORM_COUNT, 5);
+            e.register(0x0040_2d00, |_, _| Ret::default());
+            e.register(0x004f_15a0, |_, _| Ret::default());
+            e.register(0x0096_a2d0, |_, _| Ret::default());
+            vec![e.mem.alloc(0x5c)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x005a_7d40, load_screen::recipe_destruct(Ptr)))
+        .ignore_calls(&[0x0068_15c0, 0x0082_56d0])
+        .forms()
+        .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0040_37d0])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            let f = dying_form(e, 0, 1, false);
+            e.register(0x005a_80a0, |_, _| Ret::default());
+            e.register(0x0046_ffb0, |_, _| Ret::default());
+            // `006808b0` is this family's (`conditions::destruct`): it runs.
+            vec![f]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x005a_7d10,
+        load_screen::recipe_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .forms()
+    .goes_by_address(NATIVES_BY_ADDRESS)
+    .ignore_calls(&[0x0068_15c0, 0x0082_56d0])
+    .goes_by_address(&[0x0040_1030])
+    .goes_by_address(&[0x0040_37d0])
+    .inputs(&[Input::Flag])
+    .setup(|e, case| {
+        let f = dying_form(e, 0, 1, false);
+        e.register(0x005a_80a0, |_, _| Ret::default());
+        e.register(0x0046_ffb0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![f, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn ls_category_save() {
+    Diff::new(entry!(0x005a_7a90, load_screen::category_save(Ptr)))
+        .forms()
+        .goes_by_address(&[0x0048_3710])
+        .goes_by_address(&[0x0040_48e0])
+        .inputs(&[Input::Of(&[0, 1]), Input::Flag])
+        .setup(|e, case| {
+            world(e);
+            record_buffer(e);
+            let this = form(e, 0x20, 0, 1);
+            e.mem.set_u8(this + 0x24, case.word(0) as u8);
+            e.mem.set_u8(0x011c_54ba, case.word(1) as u8);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn ls_category_load_save_copy_compare() {
+    Diff::new(entry!(0x005a_7910, load_screen::category_load(Ptr, Ptr) -> bool))
+        .forms()
+        .ignore_calls(&[0x0040_1660, 0x0040_1680])
+        .goes_by_address(&[0x0048_5110, 0x0048_4ab0, 0x0048_61f0])
+        .local_at(0x0047_2890, 1, 0x10)
+        .goes_by_address(&[0x0048_3710])
+        .goes_by_address(&[0x0040_3550, 0x0040_77c0, 0x0052_24a0, 0x008d_8ac0])
+        .inputs(&[Input::Of(&[0x6b, 0x6a])])
+        .setup(|e, case| {
+            world(e);
+            let tags = vec![0x4449_4445u32, 0x444e_424f, 0x4c4c_5546, 0x4154_4144];
+            let form_type = case.word(0);
+            e.register(0x0047_2890, |_, _| Ret::default());
+            let this = e.mem.alloc(0x28);
+            e.mem.set_u32(this, VTABLE);
+            e.mem.set_u32(VTABLE + 0xe0, 0x0000_10e0);
+            e.register(0x0000_10e0, |_, _| Ret::default());
+            let file = file(e, false);
+            chunks::record(e, file, form_type, tags, 8);
+            e.mem.set_u32(file + 0x25c, 8);
+            e.mem.set_u8(file + FILE_SWAPPED_AT, 1);
+            e.register(0x0048_3710, |_, _| Ret::default());
+            vec![this, file]
+        })
+        .run()
+        .assert_same();
+
+    Diff::new(entry!(0x005a_7b00, load_screen::category_copy(Ptr, u32)))
+        .family(&FORMS)
+        .goes_by_address(&[0x0040_1460])
+        .inputs(&[Input::Flag])
+        .ignore_calls(&[0x0047_c050])
+        .setup(|e, case| {
+            world(e);
+            let this = form(e, 0x20, 0, 1);
+            let source = form(e, 0x20, 0, 2);
+            give_casts(
+                e,
+                source,
+                &[0x0118_3028],
+                &[(0x0118_6490, if case.word(0) != 0 { 0 } else { source })],
+            );
+            e.register_double(0x0047_c070, |_, _| Ret::default());
+            vec![this, source]
+        })
+        .run()
+        .assert_same();
+
+    Diff::new(entry!(0x005a_7b60, load_screen::category_compare(Ptr, u32) -> bool))
+        .family(&FORMS)
+        .ignore_calls(&[0x0047_c050])
+        .goes_by_address(&[0x0043_0830, 0x00ec_4835])
+        .inputs(&[Input::Flag])
+        .setup(|e, case| {
+            world(e);
+            let this = form(e, 0x20, 0, 1);
+            let source = form(e, 0x20, 0, 2);
+            give_casts(
+                e,
+                source,
+                &[0x0118_3028],
+                &[(0x0118_6490, if case.word(0) != 0 { 0 } else { source })],
+            );
+            e.register(0x0043_0830, |_, a| ret(a[0] + 0x24));
+            e.register_double(0x0047_c070, |_, _| Ret::default());
+            vec![this, source]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn ls_entry_and_words() {
+    Diff::new(entry!(0x005a_7be0, load_screen::recipe_entry_construct(Ptr) -> Ptr))
+        .family(&FORMS)
+        .goes_by_address(&[0x0053_7e90])
+        .inputs(&[Input::Of(&[0])])
+        .setup(|e, _| {
+            e.register(0x0053_7e90, |_, _| Ret::default());
+            vec![e.mem.alloc(8)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x005a_7c00, load_screen::words_differ(Ptr, u32) -> bool))
+        .family(&FORMS)
+        .family(&leaf::LEAVES)
+        .inputs(&[Input::Of(&[0, 1])])
+        .setup(|e, case| {
+            let this = e.mem.alloc(8);
+            let other = e.mem.alloc(8);
+            e.mem.set_u32(this, 5);
+            e.mem.set_u32(this + 4, 6);
+            e.mem.set_u32(other, if case.word(0) != 0 { 5 } else { 7 });
+            e.mem.set_u32(other + 4, 6);
+            vec![this, other]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn globals_load_jip_g52_seam() {
+    use engine_core::extend::{jip_patches, Owner, SiteSlot};
+    Diff::new(entry!(0x005a_64b0, globals::load(Ptr, Ptr) -> bool))
+        .goes_by_address(&[0x0048_5110])
+        .goes_by_address(&[0x0047_2660, 0x0047_26b0])
+        .family(&leaf::LEAVES)
+        .inputs(&[Input::Flag, Input::Flag])
+        .setup(|e, case| {
+            world(e);
+            if case.word(0) != 0 {
+                e.set_jip_patches(jip_patches::FIXES);
+            }
+            e.on_site(SiteSlot::new(Owner::Jip, 0x005a_64d7), |e, a| {
+                (e.mem.u8(a[0] + 8) & 0x40 != 0).then_some(1)
+            });
+            let form_flag = case.word(1) != 0;
+            let f = form(e, 0x20, if form_flag { 0x40 } else { 0 }, 1);
+            let file = file(e, false);
+            chunks::record(e, file, 6, vec![], 0);
+            vec![f, file]
+        })
+        .run()
+        .assert_same();
+}
+
+#[path = "typed_forms/actor_forms.rs"]
+mod actor_forms;
+#[path = "typed_forms/component_queries.rs"]
+mod component_queries;
+#[path = "typed_forms/entry_conditions.rs"]
+mod entry_conditions;
+#[path = "typed_forms/file_records.rs"]
+mod file_records;
+#[path = "typed_forms/inventory_stacks.rs"]
+mod inventory_stacks;
+#[path = "typed_forms/inventory_updates.rs"]
+mod inventory_updates;
+#[path = "typed_forms/record_streams.rs"]
+mod record_streams;
+#[path = "typed_forms/record_values.rs"]
+mod record_values;

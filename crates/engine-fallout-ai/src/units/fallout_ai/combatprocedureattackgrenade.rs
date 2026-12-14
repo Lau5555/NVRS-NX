@@ -145,7 +145,7 @@ pub fn fn_009caee0(e: &mut Engine, this: Ptr, point: Ptr, high_arc: u8) -> Ptr {
 /// `RET 4`): the destructor `009cafa0`, then `00401030` frees `this` when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn fn_009caeb0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_009cafa0(e, this);
+    e.call(0x009c_afa0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -201,7 +201,7 @@ pub fn combat_procedure_attack_grenade_check_explosion(
         e.call(0x0044_2a80, &args![state, explosion]);
     }
     if e.mem.u8(me.wrapping_add(0x14)) != 0 {
-        fn_009cb440(e, Ptr::new(state), 1);
+        e.call(0x009c_b440, &engine_core::args![Ptr::<()>::new(state), 1u8]);
         e.call(PROCEDURE_DONE, &args![this]);
     }
     false
@@ -363,19 +363,18 @@ pub fn combat_procedure_attack_grenade_get_targeted_point(
             words.extend([e.mem.u32(l), e.mem.u32(l + 4), e.mem.u32(l + 8)]);
             words.extend([high_arc, x87_store32(0.0)]);
             let time = x87_store32(e.call(0x009a_7e00, &words).f64());
-            combat_procedure_attack_grenade_check_explosion(
-                e,
-                this,
-                Ptr::new(explosion),
-                landing,
-                f32::from_bits(x87_quiet_bits(time)),
-            )
+            e.inline_helper()
+                .call(
+                    0x009c_b380,
+                    &args![this, explosion, landing, x87_quiet_bits(time)],
+                )
+                .bool()
         });
     }
     if !ok && e.mem.u8(me.wrapping_add(0x14)) != 0 {
         let controller = e.mem.u32(me.wrapping_add(4));
         let state = e.call(CONTROLLER_STATE, &args![controller]).u32();
-        fn_009cb440(e, Ptr::new(state), 1);
+        e.call(0x009c_b440, &engine_core::args![Ptr::<()>::new(state), 1u8]);
         e.call(PROCEDURE_DONE, &args![this]);
     }
     ok
@@ -440,7 +439,10 @@ pub fn combat_procedure_attack_grenade_update(e: &mut Engine, this: Ptr) {
     // +0x18, the explosion point +0x24.
     e.with_stack(0x30, |e, frame| {
         let f = frame.addr();
-        let point = combat_procedure_attack_grenade_calculate_targeted_point(e, this, Ptr::new(f));
+        let point = e
+            .inline_helper()
+            .call(0x009c_b6e0, &args![this, Ptr::<()>::new(f)])
+            .ptr::<()>();
         copy_point(e, me.wrapping_add(0x24), point.addr());
         let ranges = f + 0xc;
         for k in 0..3 {
@@ -496,13 +498,14 @@ pub fn combat_procedure_attack_grenade_update(e: &mut Engine, this: Ptr) {
                 e.vcall(target, 0x1f4, &[]).u32()
             };
             copy_point(e, f + 0x24, at);
-            if !combat_procedure_attack_grenade_check_explosion(
-                e,
-                this,
-                Ptr::new(explosion),
-                Ptr::new(f + 0x24),
-                f32::from_bits(x87_store32(0.0)),
-            ) {
+            if !e
+                .inline_helper()
+                .call(
+                    0x009c_b380,
+                    &args![this, explosion, f + 0x24, x87_store32(0.0)],
+                )
+                .bool()
+            {
                 return;
             }
         }
@@ -566,7 +569,7 @@ pub fn combat_procedure_attack_grenade_fired_projectile(
     if e.mem.u8(me.wrapping_add(0x14)) != 0 {
         let controller = e.mem.u32(me.wrapping_add(4));
         let state = e.call(CONTROLLER_STATE, &args![controller]).u32();
-        fn_009cb440(e, Ptr::new(state), 1);
+        e.call(0x009c_b440, &engine_core::args![Ptr::<()>::new(state), 1u8]);
         e.call(PROCEDURE_DONE, &args![this]);
     }
 }

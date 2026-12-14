@@ -49,9 +49,6 @@ const REQUEST_ORIGIN: u32 = 0x0048_d150;
 const REQUEST_ABSOLUTE_MAXIMUM_DISTANCE: u32 = 0x0099_e040;
 /// `ECX` = optimal-location request: the `float` at +0xB8 (`fAbsoluteMinDistance`), in `ST0`.
 const REQUEST_ABSOLUTE_MINIMUM_DISTANCE: u32 = 0x0048_ee50;
-/// `ECX` = request, stack (flag): stores the byte at +0xE1 (`bFinished` of the covered-move
-/// request).
-const REQUEST_SET_FINISHED: u32 = 0x0061_3fb0;
 /// `ECX` = request (to construct), stack (source request):
 /// `PathingRequest::PathingRequest_ov2` (Xbox PDB).
 const REQUEST_COPY_CONSTRUCT: u32 = 0x006e_26a0;
@@ -71,14 +68,6 @@ const LOCATION_CONSTRUCT_FROM_MESH_POINT: u32 = 0x006d_d010;
 /// `ECX` = location, stack (position, other location): constructs a location at a point, taking
 /// the rest from the other location.
 const LOCATION_CONSTRUCT_FROM_POINT_AND_LOCATION: u32 = 0x006d_d0d0;
-/// `ECX` = location: its destructor.
-const LOCATION_DESTRUCT: u32 = 0x004f_f7e0;
-/// `ECX` = cell, stack (position, out height): `TESObjectCELL::GetLandHeight` (Xbox PDB);
-/// returns whether the cell has land.
-const CELL_GET_LAND_HEIGHT: u32 = 0x0055_47c0;
-/// `ECX` = the holder (a `NiPointer` to a navmesh): the navmesh pointer it holds (same body as
-/// `00559450`).
-const NAV_HOLDER_GET: u32 = 0x0045_8b50;
 /// `ECX` = array: whether its element count (+8) is zero.
 const ARRAY_IS_EMPTY: u32 = 0x0076_b610;
 /// `ECX` = array: destructor of the second kind of scrap node array.
@@ -97,8 +86,6 @@ const PLACEMENT_NEW: u32 = 0x006e_6da0;
 const VIRTUAL_NODE_SET_LOCATION: u32 = 0x006f_5060;
 /// `ECX` = solution: the number of current pathing nodes (the count of the array at +0x20).
 const SOLUTION_NODE_COUNT: u32 = 0x008b_6800;
-/// `ECX` = solution: the number of virtual nodes (the count of the array at +8).
-const SOLUTION_VIRTUAL_NODE_COUNT: u32 = 0x005a_4320;
 /// `ECX` = solution, stack (index): the address of the current pathing node `index`.
 const SOLUTION_NODE_AT: u32 = 0x006e_7970;
 /// `ECX` = solution: clears it (virtual node indices to -1, incomplete flag to 0, arrays
@@ -149,18 +136,9 @@ const LOS_MAP_FIND_TRIANGLE: u32 = 0x006e_1770;
 const MAX_COST_SEARCH_BUILD_NODE_PATH: u32 = 0x006a_b4a0;
 /// `cdecl (navmesh list)`: fills the list.
 const NAVMESH_LIST_FILL: u32 = 0x006d_91d0;
-/// `ECX` = covered-move request: the address of its `CoverLocation` (this + 0xC8).
-const COVERED_MOVE_COVER_POINT: u32 = 0x0063_77e0;
 /// `cdecl (request, distance, flag)`: whether a covered move for the request's destination is
 /// possible.
 const COVERED_MOVE_CHECK: u32 = 0x0099_d480;
-/// `cdecl (angle)`, `float` in `ST0`: one of the two trigonometric functions of an angle in
-/// radians; `004e44d0` applies the same one.
-const ANGLE_SINF: u32 = 0x004e_44b0;
-/// `cdecl (angle)`, `float` in `ST0`: the other one; `004e4490` applies it.
-const ANGLE_COSF: u32 = 0x004e_4470;
-/// `ECX` = point: `NiPoint3::UnitizeGetLength` (Xbox PDB), the length in `ST0`.
-const POINT3_UNITIZE_GET_LENGTH: u32 = 0x0045_7910;
 
 /// `double` `2.0`.
 const TWO: u32 = 0x0101_1590;
@@ -263,7 +241,11 @@ fn release_optimal_locals(
         0x006a_b480,
         super::max_cost::dtor_body(e, Ptr::new(search))
     );
-    e.call(LOCATION_DESTRUCT, &args![goal_location]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(e, crate::word_as(goal_location))
+    );
     typed_call!(
         crate::extra_data::FAMILY,
         0x0042_fa40,
@@ -394,7 +376,11 @@ pub fn fn_006d0be0(
 
         // The start: the origin's navmesh and triangle.
         let start = at(-0x20e8);
-        let navmesh_ptr = e.call(NAV_HOLDER_GET, &args![origin_holder]).u32();
+        let navmesh_ptr = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(origin_holder))
+        );
         e.mem.set_u32(start, navmesh_ptr);
         let triangle = e.mem.u16(origin_triangle);
         e.mem.set_u16(start + 4, triangle);
@@ -509,7 +495,11 @@ pub fn fn_006d0be0(
                     Ptr::<NiPoint3>::new(found_position)
                 )
             );
-            let length = e.call(POINT3_UNITIZE_GET_LENGTH, &args![offset]).f32();
+            let length = typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0045_7910,
+                crate::cell_refs::tes::ni_point3_unitize_get_length(e, crate::word_as(offset))
+            );
             let radius = to_float(typed_call!(
                 FAMILY,
                 0x0069_ef80,
@@ -651,14 +641,26 @@ pub fn fn_006d0be0(
                     &args![tangent, heading, first_copy, second_copy, radius],
                 );
                 e.call(NODE_SET_POSITION, &args![first_node, tangent]);
-                e.call(LOCATION_DESTRUCT, &args![second_copy]);
-                e.call(LOCATION_DESTRUCT, &args![first_copy]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x004f_f7e0,
+                    crate::forms::fields::write_save_game_vtable(e, crate::word_as(second_copy))
+                );
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x004f_f7e0,
+                    crate::forms::fields::write_save_game_vtable(e, crate::word_as(first_copy))
+                );
             }
         }
 
         e.call(NODE_ARRAY_C_DESTRUCT, &args![extra_nodes]);
         e.call(PATH_BUILDER_DESTRUCT, &args![builder]);
-        e.call(LOCATION_DESTRUCT, &args![goal_location]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004f_f7e0,
+            crate::forms::fields::write_save_game_vtable(e, crate::word_as(goal_location))
+        );
         e.call(NODE_ARRAY_B_DESTRUCT, &args![goal_nodes]);
         typed_call!(
             FAMILY,
@@ -779,7 +781,7 @@ pub fn fn_006d12a0(
         } else {
             copy_words(e, push, position, 3);
             let angle = typed_call!(FAMILY, 0x006d_1600, super::pathfind::random_angle(e));
-            let first_scale = e.call(ANGLE_SINF, &args![angle]).f64();
+            let first_scale = typed_call!(crate::cell_refs::FAMILY, 0x004e_44b0, crate::cell_refs::operations::teswater_query_3(e, crate::word_as(angle)); registers angle).f64();
             let distance = f64::from(typed_call!(
                 FAMILY,
                 0x006d_2c20,
@@ -798,7 +800,7 @@ pub fn fn_006d12a0(
                 )
             )
             .addr();
-            let second_scale = e.call(ANGLE_COSF, &args![angle]).f64();
+            let second_scale = typed_call!(crate::cell_refs::FAMILY, 0x004e_4470, crate::cell_refs::operations::teswater_query_2(e, crate::word_as(angle)); registers angle).f64();
             let distance = f64::from(typed_call!(
                 FAMILY,
                 0x006d_2c20,
@@ -846,8 +848,16 @@ pub fn fn_006d12a0(
 
         if cell != 0 {
             let height = at(-0x48);
-            if e.call(CELL_GET_LAND_HEIGHT, &args![cell, target, height])
-                .bool()
+            if (typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0055_47c0,
+                crate::cell_refs::methods::tes_object_cell_get_land_height(
+                    e,
+                    crate::word_as(cell),
+                    crate::word_as(target),
+                    crate::word_as(height)
+                )
+            ) != 0)
             {
                 let height = e.mem.f32(height);
                 e.mem.set_f32(target + 8, height);
@@ -928,7 +938,11 @@ pub fn fn_006d1520(
                 )
             );
         }
-        e.call(LOCATION_DESTRUCT, &args![location]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004f_f7e0,
+            crate::forms::fields::write_save_game_vtable(e, crate::word_as(location))
+        );
         index
     })
 }
@@ -988,7 +1002,11 @@ pub fn fn_006d1660(
             return false;
         }
         let start = at(-0x20ec);
-        let navmesh_ptr = e.call(NAV_HOLDER_GET, &args![holder]).u32();
+        let navmesh_ptr = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(holder))
+        );
         e.mem.set_u32(start, navmesh_ptr);
         let start_triangle = e.mem.u16(triangle);
         e.mem.set_u16(start + 4, start_triangle);
@@ -1144,7 +1162,11 @@ pub fn fn_006d1660(
                 )
             );
             e.mem.set_u8(succeeded, solved as u8);
-            e.call(LOCATION_DESTRUCT, &args![location_addr]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_f7e0,
+                crate::forms::fields::write_save_game_vtable(e, crate::word_as(location_addr))
+            );
             e.call(REQUEST_COPY_DESTRUCT, &args![copy]);
         }
 
@@ -1175,7 +1197,11 @@ pub fn fn_006d1660(
                 );
                 let use_index = last_index;
                 let usable = last_index != u32::MAX
-                    && e.call(SOLUTION_VIRTUAL_NODE_COUNT, &args![solution]).u32() != 0;
+                    && typed_call!(
+                        crate::scripts::FAMILY,
+                        0x005a_4320,
+                        crate::scripts::conditions_p2::fn_005a4320(e, crate::word_as(solution))
+                    ) != 0;
                 if !usable {
                     let start_navmesh = e.mem.u32(start);
                     let info = typed_call!(
@@ -1233,7 +1259,14 @@ pub fn fn_006d1660(
                         ],
                     );
                     e.call(VIRTUAL_NODE_SET_LOCATION, &args![node, new_location]);
-                    e.call(LOCATION_DESTRUCT, &args![new_location]);
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x004f_f7e0,
+                        crate::forms::fields::write_save_game_vtable(
+                            e,
+                            crate::word_as(new_location)
+                        )
+                    );
                 }
             }
             typed_call!(
@@ -1318,7 +1351,11 @@ pub fn fn_006d1c60(
             return false;
         }
         let start = at(-0x58);
-        let navmesh_ptr = e.call(NAV_HOLDER_GET, &args![holder]).u32();
+        let navmesh_ptr = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(holder))
+        );
         e.mem.set_u32(start, navmesh_ptr);
         let start_triangle = e.mem.u16(triangle);
         e.mem.set_u16(start + 4, start_triangle);
@@ -1421,7 +1458,11 @@ pub fn fn_006d1c60(
             ],
         );
         e.set(solution, PathingSolution::first_loaded_node, 0);
-        let count = e.call(SOLUTION_VIRTUAL_NODE_COUNT, &args![solution]).u32();
+        let count = typed_call!(
+            crate::scripts::FAMILY,
+            0x005a_4320,
+            crate::scripts::conditions_p2::fn_005a4320(e, crate::word_as(solution))
+        );
         e.set(
             solution,
             PathingSolution::last_loaded_node,
@@ -1502,7 +1543,11 @@ pub fn fn_006d1f80(
             return false;
         }
         let origin_start = at(-0x58);
-        let origin_navmesh = e.call(NAV_HOLDER_GET, &args![origin_holder]).u32();
+        let origin_navmesh = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(origin_holder))
+        );
         e.mem.set_u32(origin_start, origin_navmesh);
         let triangle = e.mem.u16(origin_triangle);
         e.mem.set_u16(origin_start + 4, triangle);
@@ -1553,7 +1598,11 @@ pub fn fn_006d1f80(
             return false;
         }
         let destination_start = at(-0x2190);
-        let navmesh_ptr = e.call(NAV_HOLDER_GET, &args![destination_holder]).u32();
+        let navmesh_ptr = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(destination_holder))
+        );
         e.mem.set_u32(destination_start, navmesh_ptr);
         let triangle = e.mem.u16(destination_triangle);
         e.mem.set_u16(destination_start + 4, triangle);
@@ -1666,7 +1715,11 @@ pub fn fn_006d1f80(
             ],
         );
         e.set(solution, PathingSolution::first_loaded_node, 0);
-        let count = e.call(SOLUTION_VIRTUAL_NODE_COUNT, &args![solution]).u32();
+        let count = typed_call!(
+            crate::scripts::FAMILY,
+            0x005a_4320,
+            crate::scripts::conditions_p2::fn_005a4320(e, crate::word_as(solution))
+        );
         e.set(
             solution,
             PathingSolution::last_loaded_node,
@@ -1797,7 +1850,11 @@ pub fn fn_006d23d0(
                 Ptr::<NiPoint3>::new(origin_position)
             )
         );
-        let length = e.call(POINT3_UNITIZE_GET_LENGTH, &args![direction]).f32();
+        let length = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_7910,
+            crate::cell_refs::tes::ni_point3_unitize_get_length(e, crate::word_as(direction))
+        );
         let scaled_result = at(-0x431c);
         let scaled = e
             .call(0x0045_bb20, &args![direction, scaled_result, halfway])
@@ -1893,7 +1950,11 @@ pub fn fn_006d23d0(
             &args![goal_location, closest, origin],
         );
         let start = at(-0x2180);
-        let navmesh_ptr = e.call(NAV_HOLDER_GET, &args![holder]).u32();
+        let navmesh_ptr = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(holder))
+        );
         e.mem.set_u32(start, navmesh_ptr);
         let start_triangle = e.mem.u16(triangle);
         e.mem.set_u16(start + 4, start_triangle);
@@ -2291,7 +2352,12 @@ pub fn fn_006d2c80(
             if e.call(COVERED_MOVE_CHECK, &args![copy, distance, 1u32])
                 .bool()
             {
-                let cover_point = e.call(COVERED_MOVE_COVER_POINT, &args![copy]).u32();
+                let cover_point = typed_call!(
+                    crate::sky::FAMILY,
+                    0x0063_77e0,
+                    crate::sky::precipitation::member_at_c8(e, crate::word_as(copy))
+                )
+                .addr();
                 let cover_target = at(-0x1fc);
                 e.call(
                     LOCATION_CONSTRUCT_FROM_POINT_AND_LOCATION,
@@ -2322,7 +2388,12 @@ pub fn fn_006d2c80(
                     )
                 );
                 if solved {
-                    let cover_point = e.call(COVERED_MOVE_COVER_POINT, &args![copy]).u32();
+                    let cover_point = typed_call!(
+                        crate::sky::FAMILY,
+                        0x0063_77e0,
+                        crate::sky::precipitation::member_at_c8(e, crate::word_as(copy))
+                    )
+                    .addr();
                     typed_call!(
                         FAMILY,
                         0x006d_30b0,
@@ -2350,10 +2421,29 @@ pub fn fn_006d2c80(
                         )
                     );
                     e.call(SOLUTION_COPY_TO, &args![result, solution]);
-                    e.call(REQUEST_SET_FINISHED, &args![request, 1u32]);
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x0061_3fb0,
+                        crate::forms::fields::tesrace_write_u8_at_e1(
+                            e,
+                            crate::word_as(request),
+                            1u8
+                        )
+                    );
                     e.call(SOLUTION_DESTRUCT, &args![result]);
-                    e.call(LOCATION_DESTRUCT, &args![cover_target]);
-                    e.call(LOCATION_DESTRUCT, &args![next]);
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x004f_f7e0,
+                        crate::forms::fields::write_save_game_vtable(
+                            e,
+                            crate::word_as(cover_target)
+                        )
+                    );
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x004f_f7e0,
+                        crate::forms::fields::write_save_game_vtable(e, crate::word_as(next))
+                    );
                     typed_call!(
                         FAMILY,
                         0x006e_4bf0,
@@ -2362,12 +2452,20 @@ pub fn fn_006d2c80(
                             Ptr::<PathingRequestCoveredMove>::new(copy)
                         )
                     );
-                    e.call(LOCATION_DESTRUCT, &args![previous]);
+                    typed_call!(
+                        crate::forms::FAMILY,
+                        0x004f_f7e0,
+                        crate::forms::fields::write_save_game_vtable(e, crate::word_as(previous))
+                    );
                     scope_leave(e, timer);
                     return true;
                 }
                 e.call(SOLUTION_DESTRUCT, &args![result]);
-                e.call(LOCATION_DESTRUCT, &args![cover_target]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x004f_f7e0,
+                    crate::forms::fields::write_save_game_vtable(e, crate::word_as(cover_target))
+                );
             }
             index += 1;
             typed_call!(
@@ -2379,7 +2477,11 @@ pub fn fn_006d2c80(
                     Ptr::<PathingLocation>::new(next)
                 )
             );
-            e.call(LOCATION_DESTRUCT, &args![next]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_f7e0,
+                crate::forms::fields::write_save_game_vtable(e, crate::word_as(next))
+            );
         }
 
         typed_call!(
@@ -2403,13 +2505,21 @@ pub fn fn_006d2c80(
             0x006d_3100,
             super::pathfind_cover::set_cover_location(e, request.cast(), 0)
         );
-        e.call(REQUEST_SET_FINISHED, &args![request, 1u32]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0061_3fb0,
+            crate::forms::fields::tesrace_write_u8_at_e1(e, crate::word_as(request), 1u8)
+        );
         typed_call!(
             FAMILY,
             0x006e_4bf0,
             super::covered_move::covered_move_dtor(e, Ptr::<PathingRequestCoveredMove>::new(copy))
         );
-        e.call(LOCATION_DESTRUCT, &args![previous]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004f_f7e0,
+            crate::forms::fields::write_save_game_vtable(e, crate::word_as(previous))
+        );
         scope_leave(e, timer);
         true
     })

@@ -19,7 +19,7 @@
 //! buffer and size (`00473070`, `00473080`), the save/load stub (`0047c850`, false: the id remap
 //! after it never runs), the store of a word (`008c71b0`), the files' master flag (`00471c20`, bit
 //! 0 of +0x3e8), master list (`00464df0`, +0x3ec), chain end (`00473c70`), compile index
-//! (`00473250`, +0x40c), chunk size (`00401660`, +0x25c) and big-endian byte (`00401680`, +0x299),
+//! (`00473250`, +0x40c) and big-endian byte (`00401680`, +0x299),
 //! the data handler's flag byte (`00482f20`, +0x620), the form's name getter (`00401280`, the empty
 //! name `01011584`), the base component's and the empty list's constructors (`00402d30`,
 //! `0096a2d0`), the component collection's (`0047c050`: 0x98 zero bytes), and the components'
@@ -28,12 +28,12 @@
 //! the attributes' size `009d2510`, 7). The leaves' family's getters, the runtime's `memcpy` and
 //! `memset` wrappers (`00401460`, `00403d30`), the maps' lookup (`00853130`) and set
 //! (`00844700`) are typed calls of their families; this unit's functions call one another as typed
-//! calls; a word the exe reads twice with nothing between that could change it is read once. The
+//! calls, and type 0x39's clear (`0048ce80`, [`super::component_parts`]) is this family's; a word the exe reads twice with nothing between that could change it is read once. The
 //! form type's name (`00440e30`) is the form-type table's name pointer, read in place too.
 
-use super::FAMILY;
-use crate::scene;
-use crate::{crt, dispatch, save};
+use super::{component_collection, component_members};
+use super::{component_parts, FAMILY};
+use crate::{ai, crt, dispatch, save, scene};
 use engine_core::typed::leaf;
 use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, typed_call, Engine, Ptr};
@@ -67,46 +67,23 @@ const FORM_LIST_CONSTRUCT: u32 = 0x0047_01d0;
 const FORM_LIST_CLEAR: u32 = 0x0086_3db0;
 const EDITOR_ID_MAP_CONSTRUCT: u32 = 0x0048_6ab0;
 const MAP_CLEAR: u32 = 0x0043_8af0;
-const MAP_REMOVE_AT: u32 = 0x0040_5430;
-const DATA_HANDLER_REMOVE_ID: u32 = 0x0046_96f0;
-const SAVE_LOAD_REMOVE_CHANGES: u32 = 0x0085_6c70;
-const SAVE_LOAD_REMOVE_FORM: u32 = 0x0085_a410;
-const BGS_REMOVE_CHANGES: u32 = 0x0084_a7c0;
 const BGS_ADD_CHANGE: u32 = 0x0084_a690;
-const BGS_CHANGE_SIBLING: u32 = 0x0084_a780;
 const FILE_START_FORM: u32 = 0x0047_2e60;
-const FILE_ADD_FORM: u32 = 0x0047_2fe0;
-const FILE_AFTER_START: u32 = 0x0047_3090;
 const COMPONENTS_INIT: u32 = 0x0047_c070;
-const COMPONENTS_VISIT_FIRST: u32 = 0x0047_c560;
-const COMPONENTS_VISIT_SECOND: u32 = 0x0047_c5b0;
-const COMPONENTS_COPY: u32 = 0x0047_c600;
-const COMPONENTS_COMPARE: u32 = 0x0047_c670;
 /// A `FormComponentCollection`, built on the stack: 0x26 pointers, zeroed by its constructor
 /// (`0047c050`, through `0047c540`'s `memset`).
 const COMPONENT_COLLECTION_SIZE: u32 = 0x98;
-const CLEAR_SUB_OBJECT: u32 = 0x0048_ce80;
 /// The game's printf-style log: YUP and xNVSE may replace it.
 const LOG_MESSAGE: u32 = 0x005b_5e40;
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const TYPE_TES_FORM: u32 = 0x0118_3028;
 const TYPE_BASE_FORM_COMPONENT: u32 = 0x0118_3040;
 const TYPE_TES_OBJECT_REFR: u32 = 0x0118_41cc;
-const SAVE_LOAD_SAVE_DATA: u32 = 0x0085_79b0;
-const SAVE_LOAD_LOAD_DATA: u32 = 0x0085_79e0;
-const SAVE_LOAD_SAVE_NUMERIC_ID: u32 = 0x0085_7a10;
-const SAVE_LOAD_LOAD_NUMERIC_ID: u32 = 0x0085_7aa0;
-const SAVE_BUFFER_WRITE: u32 = 0x0086_5e50;
-const LOAD_BUFFER_READ: u32 = 0x0086_4980;
 /// The form-type table's name pointer of an entry (+4): what `00440e30` answers for a form.
 const FORM_ENUM_NAME: u32 = 4;
 /// The form's name key (JohnnyGuitar NVSE may replace it).
 const FORM_NAME_KEY: u32 = 0x0047_4cb0;
 const STRING_COMPARE: u32 = 0x0040_4dc0;
-const FILE_LOAD_FORM: u32 = 0x0047_2f60;
-const LIST_POP_NODE: u32 = 0x0063_f7b0;
-const LIST_REMOVE_ITEM: u32 = 0x0090_5330;
-const LIST_APPEND: u32 = 0x0090_5820;
 const LIST_PUSH_FRONT: u32 = 0x005a_e3d0;
 const BUFFER_REALLOC: u32 = 0x0042_f5d0;
 const COPY_MESSAGE: u32 = 0x0101_c930;
@@ -125,7 +102,6 @@ const FILE_FLAGS: u32 = 0x3e8;
 const FILE_MASTERS: u32 = 0x3ec;
 const FILE_PARENT: u32 = 4;
 const FILE_COMPILE_INDEX_AT: u32 = 0x40c;
-const FILE_CHUNK_SIZE_AT: u32 = 0x25c;
 const FILE_SWAPPED_AT: u32 = 0x299;
 /// `TESDataHandler`'s byte that keeps new forms from taking an id (`00482f20`).
 const DATA_HANDLER_NO_IDS: u32 = 0x620;
@@ -223,13 +199,13 @@ fn list_first(form: u32) -> u32 {
 }
 
 /// The item (a file) of a list node.
-fn list_item(e: &mut Engine, node: u32) -> u32 {
+pub(super) fn list_item(e: &mut Engine, node: u32) -> u32 {
     let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
     e.mem.u32(slot)
 }
 
 /// The node after `node` (0 at the end).
-fn list_next(e: &mut Engine, node: u32) -> u32 {
+pub(super) fn list_next(e: &mut Engine, node: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node))
 }
 
@@ -247,7 +223,7 @@ fn with_item<R>(e: &mut Engine, value: u32, f: impl FnOnce(&mut Engine, u32) -> 
 }
 
 /// Whether the target stores multi-byte values big-endian (`00401500`'s byte).
-fn is_big_endian(e: &mut Engine) -> bool {
+pub(super) fn is_big_endian(e: &mut Engine) -> bool {
     e.mem.u8(BIG_ENDIAN) != 0
 }
 
@@ -395,12 +371,28 @@ pub fn destructor(e: &mut Engine, this: u32) {
     );
     let save_load = e.mem.u32(SAVE_LOAD_GAME);
     if !is_temporary(e, this) && save_load != 0 {
-        e.call(SAVE_LOAD_REMOVE_CHANGES, &args![save_load, this, 0u32]);
-        e.call(SAVE_LOAD_REMOVE_FORM, &args![save_load, this]);
+        typed_call!(crate::forms::FAMILY, 0x0085_6c70, crate::forms::operations::tes_save_load_game_remove_changes(e, crate::word_as(save_load), crate::word_as(this), 0u8); words save_load, this, 0u32);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0085_a410,
+            crate::forms::record_streams::tessaveloadgame_update_list_contains(
+                e,
+                crate::word_as(save_load),
+                crate::word_as(this)
+            )
+        );
     }
     let bgs = e.mem.u32(BGS_SAVE_LOAD_GAME);
     if !is_temporary(e, this) && bgs != 0 {
-        e.call(BGS_REMOVE_CHANGES, &args![bgs, this]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0084_a7c0,
+            crate::save::game::bgssaveloadgame_remove_changes(
+                e,
+                crate::word_as(bgs),
+                crate::word_as(this)
+            )
+        );
     }
     let count = e.mem.u32(FORM_COUNT).wrapping_sub(1);
     e.mem.set_u32(FORM_COUNT, count);
@@ -428,13 +420,21 @@ pub fn each_component_slot_0(e: &mut Engine, this: u32) {
         return;
     }
     if form_type == 0x39 {
-        e.call(CLEAR_SUB_OBJECT, &args![this.wrapping_add(0x18)]);
+        typed_call!(
+            FAMILY,
+            0x0048_ce80,
+            component_parts::string_part_clear(e, this.wrapping_add(0x18))
+        );
         return;
     }
     e.with_stack(COMPONENT_COLLECTION_SIZE, |e, collection| {
         e.mem.zero(collection.addr(), COMPONENT_COLLECTION_SIZE);
         e.call(COMPONENTS_INIT, &args![collection, this]);
-        e.call(COMPONENTS_VISIT_FIRST, &args![collection]);
+        typed_call!(
+            FAMILY,
+            0x0047_c560,
+            component_collection::initialize_all(e, collection.addr())
+        );
     });
 }
 
@@ -448,7 +448,11 @@ pub fn each_component_slot_1(e: &mut Engine, this: u32) {
     e.with_stack(COMPONENT_COLLECTION_SIZE, |e, collection| {
         e.mem.zero(collection.addr(), COMPONENT_COLLECTION_SIZE);
         e.call(COMPONENTS_INIT, &args![collection, this]);
-        e.call(COMPONENTS_VISIT_SECOND, &args![collection]);
+        typed_call!(
+            FAMILY,
+            0x0047_c5b0,
+            component_collection::clear_all(e, collection.addr())
+        );
     });
 }
 
@@ -528,7 +532,15 @@ pub fn destroy_registries(e: &mut Engine) {
     ] {
         let object = e.mem.u32(global);
         if object != 0 {
-            e.call(clear, &args![object]);
+            if clear == FORM_LIST_CLEAR {
+                typed_call!(
+                    FAMILY,
+                    0x0086_3db0,
+                    super::component_queries::tessaveloadgame_release(e, Ptr::new(object))
+                );
+            } else {
+                e.call(clear, &args![object]);
+            }
             let object = e.mem.u32(global);
             if object != 0 {
                 e.vcall(object, 0, &args![1u32]);
@@ -548,7 +560,11 @@ pub fn remove_from_data_structures(e: &mut Engine, this: u32) {
     let map = e.mem.u32(FORM_MAP);
     if map != 0 {
         let id = e.mem.u32(this.wrapping_add(0xc));
-        e.call(MAP_REMOVE_AT, &args![map, id]);
+        typed_call!(
+            ai::FAMILY,
+            0x0040_5430,
+            ai::combat_threat_map::remove_at(e, Ptr::new(map), id)
+        );
     }
     if let Some((list, index)) = find_in_form_list(e, this) {
         typed_call!(
@@ -560,7 +576,15 @@ pub fn remove_from_data_structures(e: &mut Engine, this: u32) {
     let handler = e.mem.u32(DATA_HANDLER);
     if handler != 0 {
         let id = e.mem.u32(this.wrapping_add(0xc));
-        e.call(DATA_HANDLER_REMOVE_ID, &args![handler, id]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0046_96f0,
+            crate::forms::file_records::tes_data_handler_remove_id_from_data_handler(
+                e,
+                crate::word_as(handler),
+                crate::word_as(id)
+            )
+        );
     }
 }
 
@@ -572,7 +596,15 @@ pub fn save(e: &mut Engine, this: u32, file: u32) -> bool {
         return false;
     }
     e.vcall(this, 0x2c, &[]);
-    e.call(FILE_ADD_FORM, &args![file, this]).u32() == 0
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0047_2fe0,
+        crate::forms::components::tes_file_add_tes_form(
+            e,
+            crate::word_as(file),
+            crate::word_as(this)
+        )
+    ) == 0
 }
 
 // Typed from 00483fc0
@@ -584,7 +616,11 @@ pub fn write_to_file(e: &mut Engine, this: u32, file: u32) -> u8 {
     }
     if typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, this)) {
         e.call(FILE_START_FORM, &args![file, this]);
-        e.call(FILE_AFTER_START, &args![file]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0047_3090,
+            crate::forms::components::tesfile_update_m_saveform(e, crate::word_as(file))
+        );
         return 1;
     }
     e.vcall(this, 0x28, &args![file]).u8()
@@ -629,11 +665,19 @@ pub fn set_temporary(e: &mut Engine, this: u32) {
     e.site(0x0048_449a, &[this]);
     let save_load = e.mem.u32(SAVE_LOAD_GAME);
     if save_load != 0 {
-        e.call(SAVE_LOAD_REMOVE_CHANGES, &args![save_load, this, 0u32]);
+        typed_call!(crate::forms::FAMILY, 0x0085_6c70, crate::forms::operations::tes_save_load_game_remove_changes(e, crate::word_as(save_load), crate::word_as(this), 0u8); words save_load, this, 0u32);
     }
     let bgs = e.mem.u32(BGS_SAVE_LOAD_GAME);
     if bgs != 0 {
-        e.call(BGS_REMOVE_CHANGES, &args![bgs, this]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0084_a7c0,
+            crate::save::game::bgssaveloadgame_remove_changes(
+                e,
+                crate::word_as(bgs),
+                crate::word_as(this)
+            )
+        );
     }
     set_form_flag(e, this, FLAG_TEMPORARY, true);
 }
@@ -692,8 +736,8 @@ pub fn set_flag_4000000(e: &mut Engine, this: u32, on: bool) {
 /// Flag 2, with the form array kept in step: clearing a set flag takes the form's entry out of the
 /// array; setting a clear flag on a form that is not temporary adds it to an existing array that
 /// does not list it yet.
-pub fn set_listed_flag(e: &mut Engine, this: u32, on: bool) {
-    if on {
+pub fn set_listed_flag(e: &mut Engine, this: u32, on: u8) {
+    if on != 0 {
         let list = e.mem.u32(FORM_LIST);
         if !has_flag_2(e, this)
             && !is_temporary(e, this)
@@ -815,7 +859,16 @@ pub fn force_change(e: &mut Engine, this: u32, changes: u32) {
 /// [`add_change`].
 pub fn change_sibling(e: &mut Engine, this: u32, changes: u32) {
     let bgs = e.mem.u32(BGS_SAVE_LOAD_GAME);
-    e.call(BGS_CHANGE_SIBLING, &args![bgs, this, changes]);
+    typed_call!(
+        crate::save::FAMILY,
+        0x0084_a780,
+        crate::save::game::fn_0084a780(
+            e,
+            crate::word_as(bgs),
+            crate::word_as(this),
+            crate::word_as(changes)
+        )
+    );
 }
 
 // Typed from 00484bf0
@@ -877,37 +930,80 @@ pub fn load_game(e: &mut Engine, this: u32, flags: u32, _unused: u32) {
 /// `TESForm::SaveGameDataOLD` (Xbox PDB): `(buffer, size)` to `TESSaveLoadGame`'s.
 pub fn save_game_data_old(e: &mut Engine, _this: u32, buffer: u32, size: u32) {
     let save_load = e.mem.u32(SAVE_LOAD_GAME);
-    e.call(SAVE_LOAD_SAVE_DATA, &args![save_load, buffer, size]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0085_79b0,
+        crate::forms::operations::tessaveloadgame_invoke_memcpy(
+            e,
+            crate::word_as(save_load),
+            crate::word_as(buffer),
+            crate::word_as(size)
+        )
+    );
 }
 
 // Typed from 00484d00
 /// `TESForm::LoadGameDataOLD` (Xbox PDB): `(buffer, size)` to `TESSaveLoadGame`'s.
 pub fn load_game_data_old(e: &mut Engine, _this: u32, buffer: u32, size: u32) {
     let save_load = e.mem.u32(SAVE_LOAD_GAME);
-    e.call(SAVE_LOAD_LOAD_DATA, &args![save_load, buffer, size]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0085_79e0,
+        crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+            e,
+            crate::word_as(save_load),
+            crate::word_as(buffer),
+            crate::word_as(size)
+        )
+    );
 }
 
 // Typed from 00484d20
 /// `TESForm::SaveNumericID` (Xbox PDB): its two words to `TESSaveLoadGame`'s.
 pub fn save_numeric_id(e: &mut Engine, _this: u32, first: u32, second: u32) {
     let save_load = e.mem.u32(SAVE_LOAD_GAME);
-    e.call(SAVE_LOAD_SAVE_NUMERIC_ID, &args![save_load, first, second]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0085_7a10,
+        crate::forms::record_streams::tes_save_load_game_save_numeric_id(
+            e,
+            crate::word_as(save_load),
+            crate::word_as(first),
+            crate::word_as(second)
+        )
+    );
 }
 
 // Typed from 00484d40
 /// `TESForm::LoadNumericID` (Xbox PDB): its two words to `TESSaveLoadGame`'s.
 pub fn load_numeric_id(e: &mut Engine, _this: u32, first: u32, second: u32) {
     let save_load = e.mem.u32(SAVE_LOAD_GAME);
-    e.call(SAVE_LOAD_LOAD_NUMERIC_ID, &args![save_load, first, second]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0085_7aa0,
+        crate::forms::actor_forms::tes_save_load_game_load_numeric_id(
+            e,
+            crate::word_as(save_load),
+            crate::word_as(first),
+            crate::word_as(second)
+        )
+    );
 }
 
 // Typed from 00484d60
 /// The form's flags word (+8, 4 bytes) written to `buffer` when bit 0 of its save kind is set.
 pub fn write_flags(e: &mut Engine, this: u32, buffer: u32) {
     if buffer_saves_flags(e, buffer) {
-        e.call(
-            SAVE_BUFFER_WRITE,
-            &args![buffer, this.wrapping_add(8), 4u32, 0u32],
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_5e50,
+            crate::save::savegame_buffer::save_bytes(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(this.wrapping_add(8)),
+                4u32,
+                0u32
+            )
         );
     }
 }
@@ -920,7 +1016,16 @@ pub fn read_flags(e: &mut Engine, this: u32, buffer: u32) {
         return;
     }
     let saved = e.with_stack(4, |e, word| {
-        e.call(LOAD_BUFFER_READ, &args![buffer, word, 4u32]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0086_4980,
+            crate::save::load_game_buffer::load_raw(
+                e,
+                crate::word_as(buffer),
+                crate::word_as(word),
+                4u32
+            )
+        );
         e.mem.u32(word.addr())
     });
     let at = this.wrapping_add(8);
@@ -1011,7 +1116,11 @@ pub fn set_file(e: &mut Engine, this: u32, file: u32) {
             node = list_next(e, node);
         }
         let pop = if last != 0 { last } else { list_first(this) };
-        e.call(LIST_POP_NODE, &args![pop]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_f7b0,
+            crate::sky::runs::pop_first_node(e, crate::word_as(pop))
+        );
     } else if file_is_master(e, file) {
         let mut node = list_first(this);
         let mut last_master = 0u32;
@@ -1022,16 +1131,36 @@ pub fn set_file(e: &mut Engine, this: u32, file: u32) {
                 node = list_next(e, node);
             } else if last_master != 0 {
                 with_item(e, current, |e, slot| {
-                    e.call(LIST_REMOVE_ITEM, &args![last_master, slot]);
+                    engine_core::typed_call!(
+                        crate::ai::FAMILY,
+                        0x0090_5330,
+                        crate::ai::combat_behavior::remove_list_item_by_pointer(
+                            e,
+                            crate::word_as(last_master),
+                            crate::word_as(slot)
+                        )
+                    );
                 });
                 node = list_next(e, last_master);
             } else {
-                e.call(LIST_POP_NODE, &args![node]);
+                typed_call!(
+                    crate::sky::FAMILY,
+                    0x0063_f7b0,
+                    crate::sky::runs::pop_first_node(e, crate::word_as(node))
+                );
             }
         }
         let first = list_first(this);
         with_item(e, file, |e, slot| {
-            e.call(LIST_APPEND, &args![first, slot]);
+            engine_core::typed_call!(
+                crate::ai::FAMILY,
+                0x0090_5820,
+                crate::ai::actor_state::highprocess_update_operator_new(
+                    e,
+                    crate::word_as(first),
+                    crate::word_as(slot)
+                )
+            );
         });
     } else {
         let mut node = list_first(this);
@@ -1048,7 +1177,15 @@ pub fn set_file(e: &mut Engine, this: u32, file: u32) {
         }
         if last != 0 {
             with_item(e, file, |e, slot| {
-                e.call(LIST_APPEND, &args![last, slot]);
+                engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x0090_5820,
+                    crate::ai::actor_state::highprocess_update_operator_new(
+                        e,
+                        crate::word_as(last),
+                        crate::word_as(slot)
+                    )
+                );
             });
         } else {
             let first = list_first(this);
@@ -1062,7 +1199,11 @@ pub fn set_file(e: &mut Engine, this: u32, file: u32) {
 // Typed from 00485110
 /// `TESForm::LoadForm` (Xbox PDB): `file.LoadForm(this)`.
 pub fn load_form(e: &mut Engine, this: u32, file: u32) {
-    e.call(FILE_LOAD_FORM, &args![file, this]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0047_2f60,
+        crate::forms::operations::tes_file_load_form(e, crate::word_as(file), crate::word_as(this))
+    );
 }
 
 /// The base `Copy`/`Compare`'s log line for `other`: its type's name, then its name (slot 0x130).
@@ -1109,7 +1250,11 @@ fn with_both_collections<R>(
 /// `TESForm::CopyAllComponents` (Xbox PDB): `collection(this).Copy(collection(other))`.
 pub fn copy_all_components(e: &mut Engine, this: u32, other: u32) {
     with_both_collections(e, this, other, |e, mine, theirs| {
-        e.call(COMPONENTS_COPY, &args![mine, theirs]);
+        typed_call!(
+            FAMILY,
+            0x0047_c600,
+            component_collection::copy_all(e, mine, theirs)
+        );
     });
 }
 
@@ -1121,7 +1266,11 @@ pub fn compare_all_components(e: &mut Engine, this: u32, other: u32) -> u8 {
         return 1;
     }
     with_both_collections(e, this, other, |e, mine, theirs| {
-        e.call(COMPONENTS_COMPARE, &args![mine, theirs]).u8()
+        u8::from(typed_call!(
+            FAMILY,
+            0x0047_c670,
+            component_collection::differs(e, mine, theirs)
+        ))
     })
 }
 
@@ -1462,12 +1611,24 @@ pub fn set_form_id(e: &mut Engine, this: u32, new_id: u32, remove_from_handler: 
     if !is_temporary(e, this) {
         if old_id != 0 {
             let map = e.mem.u32(FORM_MAP);
-            e.call(MAP_REMOVE_AT, &args![map, old_id]);
+            typed_call!(
+                ai::FAMILY,
+                0x0040_5430,
+                ai::combat_threat_map::remove_at(e, Ptr::new(map), old_id)
+            );
         }
         if remove_from_handler && e.mem.u32(id_at) != 0 {
             let id = e.mem.u32(id_at);
             let handler = e.mem.u32(DATA_HANDLER);
-            e.call(DATA_HANDLER_REMOVE_ID, &args![handler, id]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0046_96f0,
+                crate::forms::file_records::tes_data_handler_remove_id_from_data_handler(
+                    e,
+                    crate::word_as(handler),
+                    crate::word_as(id)
+                )
+            );
         }
         if new_id != 0 {
             let map = e.mem.u32(FORM_MAP);
@@ -1508,8 +1669,6 @@ pub fn add_compile_index(e: &mut Engine, id: u32, file: u32) {
 /// Byte: the form-type table has been checked and packed.
 const FORM_TABLE_CHECKED: u32 = 0x011c_54b8;
 const FORM_ENUM_COUNT: u32 = 0x79;
-const DATA_HANDLER_GET_NEXT_ID: u32 = 0x0046_9800;
-const DISABLE_WARNING_COUNT: u32 = 0x0043_b2b0;
 const FORM_ENUM_ERROR_ORDER: u32 = 0x0101_c748;
 const FORM_ENUM_ERROR_DUPLICATE: u32 = 0x0101_c6e0;
 const FORM_ENUM_FIX_MESSAGE: u32 = 0x0101_c6a0;
@@ -1518,7 +1677,6 @@ const ZLIB_INIT_ERROR: u32 = 0x0101_c8f4;
 const ZLIB_DEFLATE_ERROR: u32 = 0x0101_c8cc;
 const DEFLATE_INIT: u32 = 0x00b4_6360;
 const DEFLATE: u32 = 0x00b4_6b70;
-const DEFLATE_END: u32 = 0x00b4_7370;
 /// The form components the component data casts a form to (RTTI type descriptors), in the order
 /// the code lists them: uses, value, health, weight, quality, attack damage, attributes, clip
 /// rounds.
@@ -1538,7 +1696,6 @@ const SAVE_DATA_TOO_LARGE_MESSAGE: u32 = 0x0101_ca2c;
 const DETAILED_STRING_FORMAT: u32 = 0x0101_ca60;
 /// The one-byte components' setter (JIP LN may replace it).
 const COMPONENT_BYTE_SET: u32 = 0x004f_15a0;
-const VALUE_SET: u32 = 0x0048_e960;
 const SLOT_ATTACK_DAMAGE_GET: u32 = 0x10;
 /// The attributes' own size (`009d2510`'s answer).
 const ATTRIBUTES_SIZE: u32 = 7;
@@ -1549,10 +1706,7 @@ const CREATE_FORM_OF_TYPE: u32 = 0x0046_5110;
 const DEFAULT_NAME: u32 = 0x0101_1584;
 const SLOT_TAKE_NAME: u32 = 0x134;
 const SLOT_COPY_FROM: u32 = 0x108;
-const STRING_CONSTRUCT: u32 = 0x0040_c0e0;
-const STRING_DESTROY: u32 = 0x0040_37d0;
 const FORMAT_STRING: u32 = 0x0040_6f60;
-const ALLOCATE_BUCKETS: u32 = 0x00aa_1070;
 const MAP_BASE_DESTROY: u32 = 0x0048_6a60;
 const CHAR_KEY_MAP_BASE_DESTROY: u32 = 0x0048_6dc0;
 const NI_T_MAP_DESTROY: u32 = 0x0048_6d60;
@@ -1589,7 +1743,11 @@ pub fn construct(e: &mut Engine, this: u32) -> u32 {
     e.mem.set_u32(id_at, 0);
     let handler = e.mem.u32(DATA_HANDLER);
     if handler != 0 && e.mem.u8(handler.wrapping_add(DATA_HANDLER_NO_IDS)) == 0 {
-        let id = e.call(DATA_HANDLER_GET_NEXT_ID, &args![handler]).u32();
+        let id = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0046_9800,
+            crate::forms::file_records::tes_data_handler_get_next_id(e, crate::word_as(handler))
+        );
         e.mem.set_u32(id_at, id);
         // The exe reads the handler again after the call, and again before the second ask of its
         // loading file (nothing between those two reads writes it); it asks the getter twice.
@@ -1619,7 +1777,7 @@ pub fn construct(e: &mut Engine, this: u32) -> u32 {
 /// not its index, and entries with equal packed strings, reported; the game stopped if any was.
 fn check_form_enum_table(e: &mut Engine) {
     let mut failed = false;
-    e.call(DISABLE_WARNING_COUNT, &args![1u32]);
+    typed_call!(crate::cell_refs::FAMILY, 0x0043_b2b0, crate::cell_refs::methods::message_handler_inc_disable_warning_count(e, 1u8); words 1u32);
     for i in 0..FORM_ENUM_COUNT {
         let entry = FORM_ENUM_TABLE + i * FORM_ENUM_STRIDE;
         let text = e.mem.u32(entry + 4);
@@ -1641,7 +1799,7 @@ fn check_form_enum_table(e: &mut Engine) {
             }
         }
     }
-    e.call(DISABLE_WARNING_COUNT, &args![0u32]);
+    typed_call!(crate::cell_refs::FAMILY, 0x0043_b2b0, crate::cell_refs::methods::message_handler_inc_disable_warning_count(e, 0u8); words 0u32);
     if failed {
         typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words FORM_ENUM_FIX_MESSAGE);
     }
@@ -1722,7 +1880,11 @@ pub fn compress_save_buffer(e: &mut Engine) {
         e.call(OPERATOR_DELETE, &args![old_buffer]);
         e.mem.set_u32(SAVE_BUFFER, new_buffer);
         e.mem.set_u32(SAVE_BUFFER_SIZE, total);
-        e.call(DEFLATE_END, &args![stream]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00b4_7370,
+            crate::dispatch::object_callbacks::update_in_order_3(e, crate::word_as(stream))
+        );
         e.call(OPERATOR_DELETE, &args![packed]);
     });
 }
@@ -1899,7 +2061,7 @@ fn quality_byte(value: f32) -> u32 {
 /// while the offset is inside the chunk, the attributes always); the quality is chopped to an
 /// integer and set as a byte. Words are swapped when the file is big-endian.
 pub fn load_data(e: &mut Engine, this: u32, file: u32, destination: u32, start: u16) {
-    let size = low_half(e.mem.u32(file.wrapping_add(FILE_CHUNK_SIZE_AT)));
+    let size = low_half(super::form_components::chunk_size(e, file));
     e.with_stack(u32::from(size).max(1), |e, buffer| {
         let buffer = buffer.addr();
         let at = |offset: u16| buffer.wrapping_add(u32::from(offset));
@@ -1917,7 +2079,15 @@ pub fn load_data(e: &mut Engine, this: u32, file: u32, destination: u32, start: 
         if value != 0 && offset < size {
             let word = load_word(e, file, at(offset));
             offset = offset.wrapping_add(4);
-            e.call(VALUE_SET, &args![value, word]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0048_e960,
+                crate::forms::methods::tesvalueform_update_rt_cast(
+                    e,
+                    crate::word_as(value),
+                    crate::word_as(word)
+                )
+            );
         }
         if health != 0 && offset < size {
             // The health's setter (`006ecd40`): the word at +4.
@@ -1985,14 +2155,26 @@ pub fn copy_form(e: &mut Engine, this: u32, _unused: u32, map: u32) -> u32 {
     if created != 0 {
         e.with_stack(8, |e, saved| {
             let saved = saved.addr();
-            e.call(STRING_CONSTRUCT, &args![saved, DEFAULT_NAME]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0040_c0e0,
+                crate::magic::lifecycle::construct(
+                    e,
+                    crate::word_as(saved),
+                    crate::word_as(DEFAULT_NAME)
+                )
+            );
             e.vcall(this, SLOT_TAKE_NAME, &args![DEFAULT_NAME]);
             e.vcall(created, SLOT_COPY_FROM, &args![this]);
             if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, saved)) != 0 {
                 let text = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, saved));
                 e.vcall(this, SLOT_TAKE_NAME, &args![text]);
             }
-            e.call(STRING_DESTROY, &args![saved]);
+            typed_call!(
+                crate::magic::FAMILY,
+                0x0040_37d0,
+                crate::magic::lifecycle::destruct(e, crate::word_as(saved))
+            );
         });
         if map != 0 {
             typed_call!(
@@ -2074,7 +2256,12 @@ pub fn map_base_construct(e: &mut Engine, this: u32, buckets: u32) -> u32 {
     e.mem.set_u32(this, MAP_BASE_VTABLE);
     e.mem.set_u32(this.wrapping_add(4), buckets);
     e.mem.set_u32(this.wrapping_add(0xc), 0);
-    let array = e.call(ALLOCATE_BUCKETS, &args![buckets << 2]).u32();
+    let array = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(buckets << 2))
+    ))
+    .u32();
     e.mem.set_u32(this.wrapping_add(8), array);
     let bytes = e.mem.u32(this.wrapping_add(4)).wrapping_shl(2);
     typed_call!(
@@ -2091,7 +2278,11 @@ pub fn map_base_construct(e: &mut Engine, this: u32, buckets: u32) -> u32 {
 pub fn form_map_destructor(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, POINTER_MAP_VTABLE);
     e.call(MAP_CLEAR, &args![this]);
-    e.call(MAP_BASE_DESTROY, &args![this]);
+    typed_call!(
+        FAMILY,
+        0x0048_6a60,
+        component_members::destruct_map_base(e, this)
+    );
 }
 
 // Typed from 00486c00

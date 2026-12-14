@@ -64,7 +64,10 @@ pub fn fn_00489f20(e: &mut Engine, this: Ptr, name: u32) -> bool {
 /// `00401000`, copied by `00406d30` with the size) is appended to the name
 /// list at +0x04 (`00905820`).
 pub fn tes_model_list_add_nif_file(e: &mut Engine, this: Ptr, name: u32) {
-    if fn_00489f20(e, this, name) {
+    if e.inline_helper()
+        .call(0x0048_9f20, &args![this, name])
+        .bool()
+    {
         return;
     }
     let size = e.call(STRLEN, &args![name]).u32().wrapping_add(1);
@@ -112,7 +115,8 @@ pub fn tes_model_list_load_model_list_chunk(e: &mut Engine, this: Ptr, owner: u3
             e.call(0x0047_2890, &args![file, block, 0u32]);
             let mut name = block;
             while e.mem.u8(name) as i8 != 0 {
-                tes_model_list_add_nif_file(e, this, name);
+                e.inline_helper()
+                    .call(0x0048_9fa0, &engine_core::args![this, name]);
                 let length = e.call(STRLEN, &args![name]).u32();
                 name = name.wrapping_add(length).wrapping_add(1);
             }
@@ -145,17 +149,19 @@ pub fn tes_model_list_copy_component(e: &mut Engine, this: Ptr, other: u32) {
         return;
     }
     e.vcall(this.addr(), 0x4, &[]);
-    let mut node = source + 4;
+    let mut node = source.wrapping_add(4);
     while node != 0 {
         let item = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let name = e.mem.u32(item);
         if name != 0 {
-            tes_model_list_add_nif_file(e, this, name);
+            e.inline_helper()
+                .call(0x0048_9fa0, &engine_core::args![this, name]);
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
     let textures = e.call(0x0048_d150, &args![source]).u32();
-    fn_0048a2c0(e, Ptr::new(this.addr() + 0xc), textures);
+    e.inline_helper()
+        .call(0x0048_a2c0, &args![this.addr() + 0xc, textures]);
 }
 
 /// A new 8-byte texture-list entry (`00401000`, `00488fd0`), or 0 when the
@@ -348,8 +354,8 @@ pub fn tes_model_list_compare_component(e: &mut Engine, this: Ptr, other: u32) -
     if source == 0 {
         return true;
     }
-    let mut mine = this.addr() + 4;
-    let mut theirs = source + 4;
+    let mut mine = this.addr().wrapping_add(4);
+    let mut theirs = source.wrapping_add(4);
     while mine != 0 && theirs != 0 {
         let item = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, mine));
         let a = e.mem.u32(item);

@@ -434,7 +434,7 @@ pub fn hacking_menu_hacking_menu(e: &mut Engine, this: Ptr<HackingMenu>) -> Ptr<
 /// runs the simple list's destructor body (`0046ffb0`).
 // Translation incomplete: 00765810 - the C++ exception-unwinding frame (FS:[0]) is not translated
 pub fn fn_00765810(e: &mut Engine, this: Ptr) {
-    fn_0076b2a0(e, this);
+    e.call(0x0076_b2a0, &engine_core::args![this]);
     e.call(SIMPLE_LIST_DESTRUCTOR, &args![this]);
 }
 
@@ -463,7 +463,7 @@ pub fn hacking_menu_scalar_deleting_destructor(
     this: Ptr<HackingMenu>,
     flags: u32,
 ) -> Ptr<HackingMenu> {
-    hacking_menu_destructor(e, this);
+    e.call(0x0076_58e0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -505,7 +505,7 @@ pub fn hacking_menu_destructor(e: &mut Engine, this: Ptr<HackingMenu>) {
     for i in 0..IO_LINE_COUNT {
         let line = e.mem.u32(base + IO_LINES + 4 * i);
         if line != 0 {
-            fn_00765b50(e, Ptr::new(line), 1);
+            e.call(0x0076_5b50, &engine_core::args![Ptr::<()>::new(line), 1u32]);
         }
     }
     let colors = e.call(SYSTEM_COLOR_GET_INSTANCE, &args![]).u32();
@@ -513,7 +513,10 @@ pub fn hacking_menu_destructor(e: &mut Engine, this: Ptr<HackingMenu>) {
     // `007190e0` (RET 8).
     e.call(SYSTEM_COLOR_SET_COLOR, &args![colors, 3u32, SAVE_COLOR]);
     e.call(POINTER_LIST_DESTRUCTOR, &args![base + USED_BONUSES]);
-    fn_00765810(e, Ptr::new(base + WORD_LIST));
+    e.call(
+        0x0076_5810,
+        &engine_core::args![Ptr::<()>::new(base + WORD_LIST)],
+    );
     e.call(POINTER_LIST_DESTRUCTOR, &args![base + GUESS_TILES]);
     e.call(POINTER_LIST_DESTRUCTOR, &args![base + LOG_TILES]);
     e.call(
@@ -529,7 +532,7 @@ pub fn hacking_menu_destructor(e: &mut Engine, this: Ptr<HackingMenu>) {
 /// destructor (`0076b560`) and, when bit 0 of `flags` is set, frees the
 /// object. Returns `this`.
 pub fn fn_00765b50(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0076b560(e, this);
+    e.call(0x0076_b560, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -656,7 +659,9 @@ pub fn fn_0076ae90(e: &mut Engine, this: Ptr) -> u8 {
     }
     let mut largest = 0u8;
     for count in counts {
-        largest = fn_0076af60(e, largest, count);
+        largest = e
+            .call(0x0076_af60, &engine_core::args![largest, count])
+            .u8();
     }
     largest
 }
@@ -695,8 +700,8 @@ pub fn fn_0076af90(e: &mut Engine, this: Ptr, result: Ptr, order: Ptr, size: u8)
                 e.mem.set_u8(target.wrapping_add(j as u32), value);
             }
         }
-        fn_0076b090(e, result, grid);
-        fn_007687d0(e, grid);
+        e.call(0x0076_b090, &engine_core::args![result, grid]);
+        e.call(0x0076_87d0, &engine_core::args![grid]);
     });
     result
 }
@@ -706,7 +711,7 @@ pub fn fn_0076af90(e: &mut Engine, this: Ptr, result: Ptr, order: Ptr, size: u8)
 /// clears `pData` and assigns `source` (`0076b0c0`). Returns `this`.
 pub fn fn_0076b090(e: &mut Engine, this: Ptr, source: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), 0);
-    fn_0076b0c0(e, this, source);
+    e.call(0x0076_b0c0, &engine_core::args![this, source]);
     this
 }
 
@@ -730,7 +735,10 @@ pub fn fn_0076b0c0(e: &mut Engine, this: Ptr, source: Ptr) -> Ptr {
     while i < e.mem.u32(base + 4) {
         let source_row = e.mem.u32(source.addr()).wrapping_add(8 * i);
         let row = e.mem.u32(base).wrapping_add(8 * i);
-        fn_0076b200(e, Ptr::new(row), Ptr::new(source_row));
+        e.call(
+            0x0076_b200,
+            &engine_core::args![Ptr::<()>::new(row), Ptr::<()>::new(source_row)],
+        );
         i += 1;
     }
     this
@@ -742,7 +750,7 @@ pub fn fn_0076b0c0(e: &mut Engine, this: Ptr, source: Ptr) -> Ptr {
 /// `this`.
 pub fn fn_0076b200(e: &mut Engine, this: Ptr, source: Ptr) -> Ptr {
     let size = e.mem.u32(source.addr() + 4);
-    fn_00768920(e, this, size);
+    e.call(0x0076_8920, &engine_core::args![this, size]);
     let count = e.mem.u32(this.addr() + 4);
     let from = e.mem.u32(source.addr());
     let to = e.mem.u32(this.addr());
@@ -832,7 +840,7 @@ pub fn hacking_menu_terminal_io_terminal_io(
         x87_quiet_bits(e.mem.u32(DEFAULT_INTERVAL))
     };
     let interval = x87_fistp64_chop(X87Ext::load32(interval_bits)) as u32;
-    fn_00766a10(e, this, interval);
+    e.call(0x0076_6a10, &engine_core::args![this, interval]);
     let menu = me_hacking(e);
     let tile = e
         .call(MENU_RENDER_TEMPLATE, &args![menu, parent, template, 0u32])
@@ -910,7 +918,7 @@ pub fn fn_00768810(e: &mut Engine, this: Ptr, size: u32) -> Ptr {
     while i < e.mem.u32(base + 4) {
         let size = e.mem.u32(base + 4);
         let row = e.mem.u32(base).wrapping_add(8 * i);
-        fn_00768920(e, Ptr::new(row), size);
+        e.call(0x0076_8920, &engine_core::args![Ptr::<()>::new(row), size]);
         i += 1;
     }
     this
@@ -1045,7 +1053,7 @@ pub fn fn_0076a3b0(e: &mut Engine, this: Ptr, value: u32) -> bool {
 pub fn fn_0076a510(e: &mut Engine, this: Ptr<HackingMenu>) {
     let now = e.call(GAME_TIME, &args![]).u32();
     if now > e.get(this, HackingMenu::dwAccessTime) {
-        hacking_menu_transition_to_computers_menu(e, this);
+        e.call(0x0076_a540, &engine_core::args![this]);
     }
 }
 
@@ -1125,7 +1133,7 @@ pub fn hacking_menu_do_gamepad_up_event(
 ) -> bool {
     if button == 0xa {
         e.set(this, HackingMenu::eStage, 4);
-        hacking_menu_close(e);
+        e.call(0x0076_6aa0, &[]);
         true
     } else {
         false
@@ -1141,7 +1149,8 @@ pub fn hacking_menu_do_leave(
     _unused_1: u32,
     _unused_2: u32,
 ) {
-    hacking_menu_clear_entry(e, this);
+    e.inline_helper()
+        .call(0x0076_8020, &engine_core::args![this]);
     e.set(this, HackingMenu::bSuppressEntry, false);
     e.set(this, HackingMenu::pLastTarget, 0);
 }
@@ -1567,7 +1576,7 @@ pub fn hacking_menu_do_idle(e: &mut Engine, this: Ptr<HackingMenu>) {
     if e.mem.u32(base + 0x24) != 1 {
         return;
     }
-    let class = fn_00766a40(e);
+    let class = e.call(0x0076_6a40, &[]).u32();
     if !e.call(IS_TOP_MENU_ID, &args![class]).bool() {
         return;
     }
@@ -1625,7 +1634,8 @@ pub fn hacking_menu_do_idle(e: &mut Engine, this: Ptr<HackingMenu>) {
             }
         }
         2 => {
-            hacking_menu_update_cursor_pos(e, this);
+            e.inline_helper()
+                .call(0x0076_ab40, &engine_core::args![this]);
             if e.get(this, HackingMenu::iNumGuesses) == 1 {
                 let line = e.mem.u32(base + IO_LINES + 4);
                 e.call(ANIMATING_TEXT_UPDATE, &args![line]);
@@ -1641,13 +1651,15 @@ pub fn hacking_menu_do_idle(e: &mut Engine, this: Ptr<HackingMenu>) {
             }
         }
         3 => {
-            hacking_menu_update_cursor_pos(e, this);
+            e.inline_helper()
+                .call(0x0076_ab40, &engine_core::args![this]);
             hacking_menu_do_shutdown(e, this);
         }
         4 => {
-            hacking_menu_update_cursor_pos(e, this);
+            e.inline_helper()
+                .call(0x0076_ab40, &engine_core::args![this]);
             if e.get(this, HackingMenu::iNumGuesses) != 0 && e.mem.u32(base + 0x24) != 2 {
-                fn_0076a510(e, this);
+                e.call(0x0076_a510, &engine_core::args![this]);
             }
         }
         _ => {}
@@ -1914,12 +1926,17 @@ pub fn fn_00769520(e: &mut Engine, this: Ptr<HackingMenu>, grid: Ptr) -> u32 {
             while value < typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, grid)) {
                 deepest = e.with_stack(0x20, |e, positions| {
                     let rows = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, grid));
-                    let count = fn_0076ae30(
-                        e,
-                        Ptr::new(rows.wrapping_add(8 * row)),
-                        value as i32,
-                        positions,
-                    );
+                    let count = e
+                        .inline_helper()
+                        .call(
+                            0x0076_ae30,
+                            &args![
+                                Ptr::<()>::new(rows.wrapping_add(8 * row)),
+                                value as i32,
+                                positions
+                            ],
+                        )
+                        .u8();
                     if count != smallest {
                         return deepest;
                     }
@@ -1927,7 +1944,7 @@ pub fn fn_00769520(e: &mut Engine, this: Ptr<HackingMenu>, grid: Ptr) -> u32 {
                         fn_0076af90(e, grid, sub_grid, positions, smallest);
                         let measure = fn_00769520(e, this, sub_grid);
                         let deeper = e.call(MAX_OF_TWO, &args![deepest, measure]).u32();
-                        fn_007687d0(e, sub_grid);
+                        e.call(0x0076_87d0, &engine_core::args![sub_grid]);
                         deeper
                     })
                 });
@@ -1999,12 +2016,14 @@ pub fn fn_00769b50(e: &mut Engine, this: Ptr<HackingMenu>) {
     let target = selected(e);
     e.set(this, HackingMenu::pLastTarget, target);
     if hit < 0 {
-        hacking_menu_clear_entry(e, this);
+        e.inline_helper()
+            .call(0x0076_8020, &engine_core::args![this]);
         e.set(this, HackingMenu::bSuppressEntry, false);
         return;
     }
     if e.get(this, HackingMenu::bSuppressEntry) {
-        hacking_menu_clear_entry(e, this);
+        e.inline_helper()
+            .call(0x0076_8020, &engine_core::args![this]);
         let tile = selected(e);
         let text = e.call(TILE_GET_STRING, &args![tile, TRAIT_STRING]).u32();
         let character = e.mem.i8(text.wrapping_add(hit as u32).wrapping_add(7));
@@ -2050,18 +2069,25 @@ pub fn fn_00769b50(e: &mut Engine, this: Ptr<HackingMenu>) {
             let text = e.call(TILE_GET_STRING, &args![tile, TRAIT_STRING]).u32();
             let column = hacking_menu_get_char_hit(e, this) as u32;
             if found == 0 {
-                hacking_menu_get_garbage_string(
-                    e,
-                    Ptr::new(base),
-                    buffer.addr(),
-                    text.wrapping_add(column),
+                e.inline_helper().call(
+                    0x0076_a670,
+                    &args![
+                        Ptr::<()>::new(base),
+                        buffer.addr(),
+                        text.wrapping_add(column)
+                    ],
                 );
             } else {
                 let character = e.mem.u8(text.wrapping_add(column));
                 e.mem.set_u8(buffer.addr(), character);
             }
         }
-        if fn_0076a3d0(e, Ptr::new(base + ENTRY_TEXT), buffer) {
+        if e.call(
+            0x0076_a3d0,
+            &engine_core::args![Ptr::<()>::new(base + ENTRY_TEXT), buffer],
+        )
+        .bool()
+        {
             e.call(
                 ANIMATING_TEXT_RESET_BUFFER,
                 &args![base + ENTRY_TEXT, buffer],
@@ -2069,7 +2095,13 @@ pub fn fn_00769b50(e: &mut Engine, this: Ptr<HackingMenu>) {
             let mut sound = SOUNDS_TO_PLAY;
             while sound != 0 {
                 let handle = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, sound));
-                if !fn_0076a3b0(e, Ptr::new(handle), u32::MAX) {
+                if !e
+                    .call(
+                        0x0076_a3b0,
+                        &engine_core::args![Ptr::<()>::new(handle), u32::MAX],
+                    )
+                    .bool()
+                {
                     break;
                 }
                 let handle = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, sound));
@@ -2248,7 +2280,7 @@ pub fn hacking_menu_prepare(e: &mut Engine, this: Ptr<HackingMenu>, count: u32) 
         e.with_stack(8, |e, candidates| {
             e.call(WORD_LIST_CONSTRUCTOR, &args![candidates]);
             prepare_words(e, this, count, path, candidates);
-            fn_00765810(e, candidates);
+            e.call(0x0076_5810, &engine_core::args![candidates]);
         });
         e.call(STRING_DESTRUCTOR, &args![path]);
     });
@@ -2279,7 +2311,7 @@ fn prepare_words(e: &mut Engine, this: Ptr<HackingMenu>, count: u32, path: Ptr, 
     if file == 0 || !e.vcall(file, 0x20, &args![0u32, 0u32]).bool() {
         let name = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, path));
         e.call(PRINT_MESSAGE, &args![0x12u32, WORD_FILE_MESSAGE, name]);
-        hacking_menu_close(e);
+        e.call(0x0076_6aa0, &[]);
         return;
     }
     e.with_stack(0x20, |e, line| loop {
@@ -2291,12 +2323,13 @@ fn prepare_words(e: &mut Engine, this: Ptr<HackingMenu>, count: u32, path: Ptr, 
             continue;
         }
         if e.call(STRLEN, &args![line]).u32() == e.get(this, HackingMenu::iWordLength) {
-            fn_0076b240(e, candidates, line.addr());
+            e.inline_helper()
+                .call(0x0076_b240, &engine_core::args![candidates, line.addr()]);
         }
     });
     delete_object(e, file);
     for _ in 0..3 {
-        fn_007687b0(e, candidates);
+        e.call(0x0076_87b0, &engine_core::args![candidates]);
     }
     loop {
         let deadline = e.call(GAME_TIME, &args![]).u32().wrapping_add(0x64);
@@ -2307,7 +2340,7 @@ fn prepare_words(e: &mut Engine, this: Ptr<HackingMenu>, count: u32, path: Ptr, 
             }
             fn_0076b2a0(e, Ptr::new(words));
             e.set(this, HackingMenu::iWordsHave, 0);
-            fn_007687b0(e, candidates);
+            e.call(0x0076_87b0, &engine_core::args![candidates]);
             let mut node = candidates.addr();
             while e.get(this, HackingMenu::iWordsHave) < count && node != 0 {
                 let item = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
@@ -2326,7 +2359,13 @@ fn prepare_words(e: &mut Engine, this: Ptr<HackingMenu>, count: u32, path: Ptr, 
                         if taken == 0 {
                             break;
                         }
-                        let common = hacking_menu_common_positions(e, Ptr::new(base), word, taken);
+                        let common = e
+                            .inline_helper()
+                            .call(
+                                0x0076_8a10,
+                                &engine_core::args![Ptr::<()>::new(base), word, taken],
+                            )
+                            .u32();
                         if common == e.get(this, HackingMenu::iWordLength) {
                             accepted = false;
                         } else if e.get(this, HackingMenu::iWordsHave) < count.wrapping_sub(1) {
@@ -2345,7 +2384,10 @@ fn prepare_words(e: &mut Engine, this: Ptr<HackingMenu>, count: u32, path: Ptr, 
                     accepted
                 });
                 if accepted {
-                    fn_0076b240(e, Ptr::new(words), word);
+                    e.inline_helper().call(
+                        0x0076_b240,
+                        &engine_core::args![Ptr::<()>::new(words), word],
+                    );
                     let have = e.get(this, HackingMenu::iWordsHave);
                     e.set(this, HackingMenu::iWordsHave, have.wrapping_add(1));
                 }
@@ -2368,7 +2410,7 @@ fn prepare_words(e: &mut Engine, this: Ptr<HackingMenu>, count: u32, path: Ptr, 
         }
     }
     for _ in 0..4 {
-        fn_007687b0(e, Ptr::new(words));
+        e.call(0x0076_87b0, &engine_core::args![Ptr::<()>::new(words)]);
     }
     let have = e.get(this, HackingMenu::iWordsHave);
     let pick = e.call(RANDOM_BELOW, &args![have]).u32();
@@ -2404,7 +2446,9 @@ fn prepare_words(e: &mut Engine, this: Ptr<HackingMenu>, count: u32, path: Ptr, 
                     let b = e.mem.u32(item);
                     let item = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, first));
                     let a = e.mem.u32(item);
-                    hacking_menu_common_positions(e, Ptr::new(base), a, b)
+                    e.inline_helper()
+                        .call(0x0076_8a10, &engine_core::args![Ptr::<()>::new(base), a, b])
+                        .u32()
                 };
                 let rows = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, grid));
                 let data = typed_call!(
@@ -2424,7 +2468,7 @@ fn prepare_words(e: &mut Engine, this: Ptr<HackingMenu>, count: u32, path: Ptr, 
         let guesses = e.call(MAX_OF_TWO, &args![4u32, guesses]).u32();
         e.set(this, HackingMenu::iNumGuesses, guesses);
         e.set(this, HackingMenu::iTotGuesses, guesses);
-        fn_007687d0(e, grid);
+        e.call(0x0076_87d0, &engine_core::args![grid]);
     });
 }
 
@@ -2495,7 +2539,7 @@ pub fn hacking_menu_make_password_file(e: &mut Engine, this: Ptr<HackingMenu>) {
         if line == 0 {
             break;
         }
-        fn_00765b50(e, Ptr::new(line), 1);
+        e.call(0x0076_5b50, &engine_core::args![Ptr::<()>::new(line), 1u32]);
         i += 1;
     }
     e.call(MEMSET, &args![base + IO_LINES, 0u32, 0xb8u32]);
@@ -2577,7 +2621,8 @@ fn make_password_file_body(e: &mut Engine, this: Ptr<HackingMenu>, text: Ptr) {
     );
     let block = e.call(OPERATOR_NEW, &args![0x34u32]).u32();
     let entry = if block != 0 {
-        fn_007694f0(e, Ptr::new(block)).addr()
+        e.call(0x0076_94f0, &engine_core::args![Ptr::<()>::new(block)])
+            .u32()
     } else {
         0
     };
@@ -2589,7 +2634,8 @@ fn make_password_file_body(e: &mut Engine, this: Ptr<HackingMenu>, text: Ptr) {
     let mut line_index = 4u32;
     let mut g = 0u32;
     while g < e.get(this, HackingMenu::iTotGuesses) {
-        hacking_menu_make_guess_block(e, this);
+        e.inline_helper()
+            .call(0x0076_ad50, &engine_core::args![this]);
         g += 1;
     }
     let garbage_count = e.call(STRLEN, &args![GARBAGE_CHARACTERS]).u32();
@@ -3112,7 +3158,13 @@ pub fn hacking_menu_do_click(e: &mut Engine, this: Ptr<HackingMenu>, id: i32, ti
     }
     e.call(SOUND_HANDLE_PLAY, &args![base + SOUNDS + 0x30, 0u32]);
     let password = e.get(this, HackingMenu::pPassword);
-    let common = hacking_menu_common_positions(e, Ptr::new(base), entry, password);
+    let common = e
+        .inline_helper()
+        .call(
+            0x0076_8a10,
+            &engine_core::args![Ptr::<()>::new(base), entry, password],
+        )
+        .u32();
     let first = i32::from(e.mem.i8(entry));
     let bracket =
         e.call(ISALPHA, &args![first]).i32() == 0 && e.call(STRLEN, &args![entry]).u32() > 1;
@@ -3153,7 +3205,8 @@ pub fn hacking_menu_do_click(e: &mut Engine, this: Ptr<HackingMenu>, id: i32, ti
                     leaf::word_at_8(e, base + GUESS_TILES)
                 ) < e.get(this, HackingMenu::iTotGuesses)
                 {
-                    hacking_menu_make_guess_block(e, this);
+                    e.inline_helper()
+                        .call(0x0076_ad50, &engine_core::args![this]);
                 }
                 3
             };
@@ -3268,7 +3321,8 @@ pub fn hacking_menu_do_click(e: &mut Engine, this: Ptr<HackingMenu>, id: i32, ti
         e.call(ANIMATING_TEXT_RESET_BUFFER, &args![third, characters]);
         let third = e.mem.u32(base + IO_LINES + 8);
         e.call(ANIMATING_TEXT_FORCE_FINISH, &args![third]);
-        hacking_menu_clear_entry(e, this);
+        e.inline_helper()
+            .call(0x0076_8020, &engine_core::args![this]);
         e.set(this, HackingMenu::bSuppressEntry, true);
         e.call(STRING_DESTRUCTOR, &args![text]);
     });
@@ -3371,7 +3425,7 @@ const INTRO_LINES: [(u32, i32, u8); 14] = [
 /// result is 0.
 // Translation incomplete: 00765b80 - the C++ exception-unwinding frame (FS:[0]) is not translated
 pub fn hacking_menu_create(e: &mut Engine, reference: u32) -> u32 {
-    let class = fn_00766a40(e);
+    let class = e.call(0x0076_6a40, &[]).u32();
     let old = e.call(TILE_GET_MENU_BY_CLASS, &args![class]).u32();
     delete_object(e, old);
     let manager = e.call(INTERFACE_SINGLETON, &args![]).u32();
@@ -3406,7 +3460,7 @@ pub fn hacking_menu_create(e: &mut Engine, reference: u32) -> u32 {
     let menu = e.call(TILE_GET_MENU, &args![root]).u32();
     if menu != 0 {
         let menu_class = e.vcall(menu, 0x34, &args![]).u32();
-        if menu_class == fn_00766a40(e) {
+        if menu_class == e.call(0x0076_6a40, &[]).u32() {
             return finish_hacking_create(e, reference, root, menu, depth);
         }
     }
@@ -3483,7 +3537,7 @@ fn finish_hacking_create(e: &mut Engine, reference: u32, root: u32, menu: u32, d
         let length = e.get(me, HackingMenu::iWordLength);
         let length = e.call(MIN_OF_TWO, &args![0xcu32, length]).u32();
         e.set(me, HackingMenu::iWordLength, length);
-        let class = fn_00766a40(e);
+        let class = e.call(0x0076_6a40, &[]).u32();
         let manager = e.global::<u32>(INTERFACE_MANAGER);
         let tutorial = e
             .call(
@@ -3512,7 +3566,10 @@ fn finish_hacking_create(e: &mut Engine, reference: u32, root: u32, menu: u32, d
                 .f64();
             let interval = x87_fistp64_chop(X87Ext::load64(rounded)) as u32;
             let text = me_hacking(e).wrapping_add(ENTRY_TEXT);
-            fn_00766a10(e, Ptr::new(text), interval);
+            e.call(
+                0x0076_6a10,
+                &engine_core::args![Ptr::<()>::new(text), interval],
+            );
         }
         for (i, (setting, step, kind)) in INTRO_LINES.into_iter().enumerate() {
             let block = e.call(OPERATOR_NEW, &args![0x34u32]).u32();
@@ -3891,6 +3948,7 @@ mod n054_tests {
             order(&e),
             vec![
                 0x0076_5810,
+                0x0076_b2a0,
                 OPERATOR_DELETE,
                 SIMPLE_LIST_REMOVE_HEAD,
                 SIMPLE_LIST_DESTRUCTOR

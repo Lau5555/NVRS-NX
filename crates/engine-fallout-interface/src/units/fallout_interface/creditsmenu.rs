@@ -443,7 +443,7 @@ pub fn credits_menu_get_class(_e: &mut Engine, _this: Ptr) -> u32 {
 /// `CreditsMenu::`scalar deleting destructor'` (Xbox PDB; `thiscall`, `RET 4`): the
 /// destructor, then `operator delete` when bit 0 of `flags` is set. Returns `this`.
 pub fn credits_menu_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    credits_menu_destructor(e, this);
+    e.call(0x0075_f200, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -463,7 +463,10 @@ pub fn credits_menu_destructor(e: &mut Engine, this: Ptr) {
         let start = e.global::<u32>(START_MENU);
         e.call(START_MENU_END_CREDITS, &args![start]);
     }
-    fn_007614a0(e, Ptr::new(this.addr().wrapping_add(BACKGROUNDS)));
+    e.call(
+        0x0076_14a0,
+        &engine_core::args![Ptr::<()>::new(this.addr().wrapping_add(BACKGROUNDS))],
+    );
     e.call(POINTER_RELEASE, &args![this.addr().wrapping_add(0x30)]);
     e.call(MENU_DESTRUCTOR, &args![this]);
 }
@@ -490,7 +493,7 @@ pub fn credits_menu_create(e: &mut Engine) -> bool {
     let reader = e.call(TILE_READER, &args![interface]).u32();
     let tile = e.call(TILE_READ_FILE, &args![reader, MENU_FILE]).u32();
     let menu = e.call(TILE_GET_MENU, &args![tile]).u32();
-    if menu != 0 && e.vcall(menu, 0x34, &args![]).u32() == fn_0075f5f0(e) {
+    if menu != 0 && e.vcall(menu, 0x34, &args![]).u32() == e.call(0x0075_f5f0, &[]).u32() {
         let cast = e
             .call(
                 RT_DYNAMIC_CAST,
@@ -628,7 +631,10 @@ pub fn fn_0075f600(e: &mut Engine) {
         e.call(RENDER_UNLOCK, &args![lock]);
     }
     let start = e.global::<u32>(START_MENU);
-    fn_0075f6f0(e, Ptr::new(start), 0x0200_0000, 1);
+    e.call(
+        0x0075_f6f0,
+        &engine_core::args![Ptr::<()>::new(start), 0x0200_0000u32, 1u8],
+    );
 }
 
 // Translated from 0075f750 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -667,7 +673,10 @@ pub fn credits_menu_close(e: &mut Engine) {
                         let entry = e.global::<u32>(OFFERED_ENTRY_011D9474);
                         if e.call(ENTRY_TEST_00846B10, &args![entry]).bool() {
                             let entry = e.global::<u32>(OFFERED_ENTRY_011D9474);
-                            if fn_0075f8c0(e, Ptr::new(entry)) != 0 {
+                            if e.call(0x0075_f8c0, &engine_core::args![Ptr::<()>::new(entry)])
+                                .u32()
+                                != 0
+                            {
                                 let entry = e.global::<u32>(OFFERED_ENTRY_011D9474);
                                 let part = first_word(e, entry);
                                 let saves = e.global::<u32>(SAVE_LOAD_MANAGER);
@@ -706,8 +715,11 @@ pub fn credits_menu_close(e: &mut Engine) {
         }
     }
     let start = e.global::<u32>(START_MENU);
-    fn_0075f6f0(e, Ptr::new(start), 0x4000_0000, 0);
-    fn_0075f600(e);
+    e.call(
+        0x0075_f6f0,
+        &engine_core::args![Ptr::<()>::new(start), 0x4000_0000u32, 0u8],
+    );
+    e.call(0x0075_f600, &[]);
 }
 
 // Translated from 0075f8c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -832,7 +844,7 @@ pub fn credits_menu_do_gamepad(e: &mut Engine, _this: Ptr, button: i32, _unused_
     {
         return false;
     }
-    credits_menu_close(e);
+    e.inline_helper().call(0x0075_f750, &args![]);
     true
 }
 
@@ -896,7 +908,7 @@ fn credits_tag(e: &mut Engine, this: Ptr<CreditsMenu>, text: u32, font: &mut u32
         // `B`: a background texture name.
         0 => {
             advance(e, this, 2);
-            fn_00760bd0(e, this, text);
+            e.inline_helper().call(0x0076_0bd0, &args![this, text]);
             e.with_stack(0xc, |e, locals| {
                 let name = locals.addr();
                 let fixed = name.wrapping_add(8);
@@ -911,7 +923,10 @@ fn credits_tag(e: &mut Engine, this: Ptr<CreditsMenu>, text: u32, font: &mut u32
                 let made = e
                     .call(FIXED_STRING_CONSTRUCT, &args![fixed, name_text])
                     .u32();
-                fn_007614c0(e, Ptr::new(base.wrapping_add(BACKGROUNDS)), made);
+                e.call(
+                    0x0076_14c0,
+                    &engine_core::args![Ptr::<()>::new(base.wrapping_add(BACKGROUNDS)), made],
+                );
                 e.call(FIXED_STRING_DESTRUCT, &args![fixed]);
                 e.call(STRING_DESTROY, &args![name]);
             });
@@ -937,7 +952,7 @@ fn credits_tag(e: &mut Engine, this: Ptr<CreditsMenu>, text: u32, font: &mut u32
             let alpha = number_at(e, this, 0xc);
             let alpha = byte_fraction(e, alpha);
             advance(e, this, 0x10);
-            fn_00760bd0(e, this, text);
+            e.inline_helper().call(0x0076_0bd0, &args![this, text]);
             let image = credits_menu_create_image(
                 e,
                 this,
@@ -998,7 +1013,8 @@ fn credits_tag(e: &mut Engine, this: Ptr<CreditsMenu>, text: u32, font: &mut u32
         }
         _ => {}
     }
-    fn_00760b80(e, this);
+    e.inline_helper()
+        .call(0x0076_0b80, &engine_core::args![this]);
 }
 
 // Translated from 0075fb90 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1178,14 +1194,14 @@ pub fn credits_menu_init_credits_root(e: &mut Engine, this: Ptr<CreditsMenu>) {
             {
                 let byte = text_byte(e, this, 0);
                 if byte == b'*' {
-                    fn_00760b40(e, this);
+                    e.inline_helper().call(0x0076_0b40, &args![this]);
                 } else if byte == b'<' {
                     advance(e, this, 1);
                     credits_tag(e, this, text, &mut font);
                 } else if byte < 0x20 {
                     advance(e, this, 1);
                 } else {
-                    fn_00760bd0(e, this, text);
+                    e.inline_helper().call(0x0076_0bd0, &args![this, text]);
                     let shape = e.with_stack(4, |e, width| {
                         e.mem.set_u32(width.addr(), 0x500);
                         let justification = e.get(this, CreditsMenu::iJustification);
@@ -1218,7 +1234,7 @@ pub fn credits_menu_init_credits_root(e: &mut Engine, this: Ptr<CreditsMenu>) {
                     next_line(e, this, font);
                 }
             }
-            fn_00760b40(e, this);
+            e.inline_helper().call(0x0076_0b40, &args![this]);
             advance(e, this, 1);
         }
         let data = e.get(this, CreditsMenu::pFileData);
@@ -1410,7 +1426,7 @@ pub fn credits_menu_create_image(
         let first = empty.wrapping_add(4);
         let second = empty.wrapping_add(8);
         let path = empty.wrapping_add(0xc);
-        fn_007613f0(e, Ptr::new(empty));
+        e.call(0x0076_13f0, &engine_core::args![Ptr::<()>::new(empty)]);
         let text = first_word(e, name);
         e.call(PRINT_BOUNDED, &args![path, 0x104u32, TEXTURE_FORMAT, text]);
         let fixed = e.call(FIXED_STRING_CONSTRUCT, &args![first, path]).u32();
@@ -1459,11 +1475,14 @@ pub fn credits_menu_create_image(
 /// (`0075f600`), clears the start menu's flag 0x40000000 and, when the answer is 0 and a save
 /// entry was offered, clears `011dcfa5` (`00761460`), runs `008304f0` and loads the save.
 pub fn fn_00761410(e: &mut Engine) {
-    fn_0075f600(e);
+    e.call(0x0075_f600, &[]);
     let start = e.global::<u32>(START_MENU);
-    fn_0075f6f0(e, Ptr::new(start), 0x4000_0000, 0);
+    e.call(
+        0x0075_f6f0,
+        &engine_core::args![Ptr::<()>::new(start), 0x4000_0000u32, 0u8],
+    );
     if e.call(MESSAGE_RESULT, &args![]).u8() == 0 && e.global::<u32>(OFFERED_ENTRY_011D9474) != 0 {
-        fn_00761460(e, 0);
+        e.call(0x0076_1460, &engine_core::args![0u8]);
         e.call(BEFORE_LOAD_008304F0, &args![]);
         let entry = e.global::<u32>(OFFERED_ENTRY_011D9474);
         e.call(ENTRY_LOAD_GAME, &args![entry]);
@@ -1475,7 +1494,7 @@ pub fn fn_00761410(e: &mut Engine) {
 /// map; `thiscall`): its vtable, then `007616d0(0, 0)`. Returns `this`.
 pub fn fn_00761470(e: &mut Engine, this: Ptr<BSSimpleArray>) -> Ptr<BSSimpleArray> {
     e.mem.set_u32(this.addr(), ARRAY_VTABLE_01072514);
-    fn_007616d0(e, this, 0, 0);
+    e.call(0x0076_16d0, &engine_core::args![this, 0u32, 0u32]);
     this
 }
 
@@ -1503,7 +1522,7 @@ pub fn fn_007614c0(e: &mut Engine, this: Ptr<BSSimpleArray>, value: u32) -> u32 
 /// `thiscall`, `RET 4`): the destructor (`007614a0`), then `operator delete` when bit 0 of
 /// `flags` is set. Returns `this`.
 pub fn fn_00761510(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_007614a0(e, this);
+    e.call(0x0076_14a0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -1520,7 +1539,7 @@ pub fn fn_007615d0(e: &mut Engine, this: Ptr<BSSimpleArray>, free: u8) {
     }
     let buffer = e.get(this, BSSimpleArray::pBuffer);
     let size = e.get(this, BSSimpleArray::iSize);
-    fn_00761760(e, this, buffer, size);
+    e.call(0x0076_1760, &engine_core::args![this, buffer, size]);
     if free != 0 {
         e.call(ARRAY_FREE_BUFFER, &args![this]);
         e.set(this, BSSimpleArray::pBuffer, 0);

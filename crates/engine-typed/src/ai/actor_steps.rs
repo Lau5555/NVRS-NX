@@ -31,7 +31,10 @@
 //! sums), stored as the exe stores it; a moved float is loaded as `FLD` loads it (a signalling NaN
 //! quieted) and compared as the exe's `FCOMP` and flag tests compare it.
 
-use super::{actor_frame, actor_update, movement, FAMILY};
+use super::{
+    actor_alert, actor_core_packages, actor_core_values, actor_frame, actor_p3, actor_p6b,
+    actor_update, movement, word_as, FAMILY,
+};
 use crate::{ai_queries, extra_data, forms};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -66,7 +69,7 @@ fn process_of(e: &Engine, actor: u32) -> u32 {
 }
 
 /// The actor's process through `008d8520`.
-fn process(e: &mut Engine, actor: u32) -> u32 {
+pub(super) fn process(e: &mut Engine, actor: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, actor))
 }
 
@@ -214,14 +217,29 @@ pub fn set_block(e: &mut Engine, this: Ptr, blocking: u8) -> bool {
     if e.vcall(actor, 0x1e4, &[]).u32() == 0 {
         if e.vcall(actor, 0x428, &[]).u32() != 0 {
             let blocked = typed_call!(FAMILY, 0x0089_4d60, is_blocking(e, this));
-            let object = e.call(0x008a_0330, &args![actor]).u32();
-            e.call(0x0098_18e0, &args![object, u32::from(blocked)]);
+            let object = typed_call!(
+                FAMILY,
+                0x008a_0330,
+                actor_p3::fn_008a0330(e, Ptr::new(actor))
+            );
+            typed_call!(
+                FAMILY,
+                0x0098_18e0,
+                super::lifecycle::combatcontroller_invoke_p_combat_state_4(
+                    e,
+                    crate::word_as(object),
+                    crate::word_as(u32::from(blocked))
+                ); words object, u32::from(blocked));
         }
         return false;
     }
     e.mem.set_u8(actor.wrapping_add(BLOCKING), blocking);
     if actor == e.mem.u32(PLAYER) {
-        e.call(0x0089_4940, &args![actor]);
+        typed_call!(
+            FAMILY,
+            0x0089_4940,
+            actor_p3::fn_00894940(e, Ptr::new(actor))
+        );
     } else {
         let process = process(e, actor);
         e.vcall(process, 0x614, &args![0x8000u32]);
@@ -269,7 +287,7 @@ pub fn set_actors_animation(e: &mut Engine, this: Ptr, actor: Ptr, mode: i32, fl
 // ---- Swimming ----------------------------------------------------------------------------------
 
 /// The base form (`004181e0`, the extra data family's).
-fn base_form(e: &mut Engine, actor: u32) -> u32 {
+pub(super) fn base_form(e: &mut Engine, actor: u32) -> u32 {
     typed_call!(
         extra_data::FAMILY,
         0x0041_81e0,
@@ -305,7 +323,11 @@ pub fn base_flag_10(e: &mut Engine, this: Ptr) -> bool {
 pub fn swims_only(e: &mut Engine, this: Ptr) -> bool {
     !typed_call!(FAMILY, 0x0087_f370, base_flag_40(e, this))
         && typed_call!(FAMILY, 0x0087_f350, base_flag_10(e, this))
-        && e.call(0x0087_f390, &args![this]).u8() == 0
+        && !typed_call!(
+            FAMILY,
+            0x0087_f390,
+            actor_core_values::base_flag_20(e, this)
+        )
 }
 
 // Typed from 0087f5c0
@@ -344,9 +366,9 @@ pub fn water_depth(e: &mut Engine, this: Ptr, z: f32, cell: Ptr) -> f32 {
                 0x008d_6f30,
                 ai_queries::queries::word_at_40(e, actor)
             ) {
-        x87_store32(e.call(0x0054_71e0, &args![cell]).f64())
+        x87_store32(typed_call!(crate::cell_refs::FAMILY, 0x0054_71e0, crate::cell_refs::reference_updates::tes_object_cell_get_water_height(e, crate::word_as(cell)); registers cell).f64())
     } else {
-        x87_store32(e.call(0x0057_b0a0, &args![actor]).f64())
+        x87_store32(engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0057_b0a0, crate::cell_refs::reference_streams::tes_object_refr_get_relevant_water_height(e, crate::word_as(actor)); registers actor).f64())
     };
     let mut depth = 0u32;
     // `FCOMPP` of `z` with the water, `TEST AH, 5`, `JP`: only a lower `z` (no NaN) goes on.
@@ -408,7 +430,15 @@ pub fn radiation_step(e: &mut Engine, this: Ptr) {
     let total = x87_store32(x87_add(rest, water));
     let total = x87_quiet_bits(total);
     let magic = x87_store32(e.vcall(third, 0x75c, &[]).f64());
-    e.call(0x0077_38c0, &args![magic, total]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_38c0,
+        crate::interface::menu_navigation::hud_main_menu_set_radiation_level(
+            e,
+            crate::word_as(magic),
+            crate::word_as(total)
+        )
+    );
 }
 
 // Typed from 009549a0
@@ -421,11 +451,15 @@ pub fn would_talk_to_player(e: &mut Engine, _player: Ptr, actor: Ptr) -> bool {
     if e.vcall(a, 0x22c, &args![0u32]).u8() != 0
         || typed_call!(leaf::FAMILY, 0x0044_0da0, leaf::form_flag_800(e, a))
         || e.vcall(a, 0x234, &[]).u8() != 0
-        || e.call(0x0043_7bf0, &args![a]).u8() != 0
+        || typed_call!(crate::cell_refs::FAMILY, 0x0043_7bf0, crate::cell_refs::methods::extradataobjects_test_reference_kind_2(e, crate::word_as(a)); registers a).u8() != 0
     {
         return false;
     }
-    let package = e.call(0x0088_1510, &args![a]).u32();
+    let package = typed_call!(
+        FAMILY,
+        0x0088_1510,
+        actor_core_packages::package_set_as_current(e, Ptr::new(a))
+    );
     if package == 0 {
         return false;
     }
@@ -443,7 +477,7 @@ pub fn would_talk_to_player(e: &mut Engine, _player: Ptr, actor: Ptr) -> bool {
     if e.vcall(process, 0x128, &[]).u32() != e.mem.u32(PLAYER) {
         return false;
     }
-    e.call(0x008a_6210, &args![a]).u8() == 0
+    !typed_call!(FAMILY, 0x008a_6210, actor_alert::is_waiting(e, Ptr::new(a)))
 }
 
 // Typed from 0093acb0
@@ -493,7 +527,11 @@ pub fn value_above_zero(e: &mut Engine, this: Ptr) -> bool {
                 0
             };
             let process = process_of(e, actor);
-            let value = e.call(0x008b_e5a0, &args![process, owner]).f64();
+            let value = f64::from(typed_call!(
+                FAMILY,
+                0x008b_e5a0,
+                actor_p6b::process_paralysis(e, Ptr::new(process), word_as(owner))
+            ));
             return value > zero;
         }
     }

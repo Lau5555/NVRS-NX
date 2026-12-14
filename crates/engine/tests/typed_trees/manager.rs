@@ -94,6 +94,7 @@ impl Managers for Diff {
 
 fn manager_families(d: Diff) -> Diff {
     d.family(&pathing::PATHING)
+        .goes_by_address(&[0x0045_1520])
         .family(&ai::AI)
         .family(&ai_queries::AI_QUERIES)
         .family(&save::SAVE)
@@ -192,19 +193,25 @@ pub(super) fn manager_world(e: &mut Engine) {
             e.mem.set_u32(vtable + 4 * slot, function);
         }
     }
-    stand_in(e, 0x0048_6a90, 1, |e, _| dirty(e, 0xc).into_ret());
+    const FREE_HEAD: u32 = 0x011c_5f58;
+    const TREE_SLOT: u32 = 0x011f_95e8;
+    const MAP_NODE_SIZE: u32 = 0xc;
+    e.map(0x011c_5000, 0x1000);
+    e.map(0x011f_9000, 0x1000);
+    e.mem.set_u32(TREE_SLOT, 0);
+    let node = dirty(e, MAP_NODE_SIZE);
+    e.mem.set_u32(node, 0);
+    e.mem.set_u32(FREE_HEAD, node);
+    crate::lock_imports(e);
     stand_ins(
         e,
         &[
-            (0x0066_6050, 2),
-            (0x00aa_10f0, 1),
             // The lock's enter and leave (the game update family's) run: `EnterCriticalSection`
             // and the leave they call stand in.
             (0x00fd_f05c, 1),
             (0x0082_f1f0, 1),
         ],
     );
-    stand_in(e, 0x00aa_1070, 1, |e, a| dirty(e, a[0]).into_ret());
 }
 
 /// A manager of `dirty` words without a model map, made the singleton.
@@ -259,7 +266,8 @@ fn model(e: &mut Engine, references: u32, seed: u32) -> u32 {
 }
 
 /// The sizes the constructor asks for: the material, the alpha property, the flags and the map.
-const CONSTRUCTOR_BLOCKS: &[u32] = &[0, 0x4c, 0x1c, 0x10, 0x40];
+const ALPHA_SIZE: u32 = 0x1c;
+const CONSTRUCTOR_BLOCKS: &[u32] = &[0, 0x4c, ALPHA_SIZE, 0x10, 0x40];
 
 /// What the background-loaded tree map's constructor calls by address in its translation and the
 /// lock-free maps' native code does in place.
@@ -282,9 +290,7 @@ fn construct_world(e: &mut Engine, refused: u32, full_lod: u32, scale: u32) {
         }
         Ret::default()
     });
-    for setter in [0x0043_93c0, 0x0043_93e0, 0x0094_db80, 0x0049_ed90] {
-        stand_in(e, setter, 2, |_, _| Ret::default());
-    }
+    stand_in(e, 0x0043_93e0, 2, |_, _| Ret::default());
     // `TlsAlloc`, for the background-loaded tree map's interfaces.
     stand_in(e, 0x00fd_f048, 0, |_, _| 7.into_ret());
 }
@@ -297,6 +303,8 @@ fn manager_construct() {
     ))
     .manager()
     .ignore_calls(LOCK_FREE_IN_PLACE)
+    // The test reference setter still writes to the missing property.
+    .expect_stops(|case| case.word(0) == ALPHA_SIZE)
     .inputs(&[
         Input::Of(CONSTRUCTOR_BLOCKS),
         Input::Of(&[0x0101_0100, 0x0101_0101, 2]),
@@ -313,6 +321,22 @@ fn manager_construct() {
 #[test]
 fn manager_construct_reaches() {
     for (&refused, missing) in CONSTRUCTOR_BLOCKS.iter().zip([0, 8, 0xc, 0x10, 0x1c]) {
+        if refused == ALPHA_SIZE {
+            let mut e = Engine::new_untyped_for_test();
+            construct_world(&mut e, refused, 2, 0x0100_0001);
+            let manager = dirty(&mut e, 0x20);
+            e.call_log = Some(Vec::new());
+            let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                e.call(0x0066_4440, &[manager])
+            }));
+            assert!(stopped.is_err());
+            assert_eq!(e.mem.u32(manager + missing), 0);
+            assert_eq!(
+                e.call_log.unwrap().last(),
+                Some(&(0x0063_3ba0, vec![0, 1, 0x200]))
+            );
+            continue;
+        }
         let (e, words, result) = translated(0x0066_4440, |e| {
             construct_world(e, refused, 2, 0x0100_0001);
             vec![dirty(e, 0x20)]
@@ -345,7 +369,7 @@ fn full_manager(e: &mut Engine, map: bool, models: bool) -> u32 {
     }
     let shadow = counted(e, 1);
     e.mem.set_u32(SHADER_CANOPY_SHADOW, shadow);
-    stand_ins(e, &[(0x0045_1570, 1), (0x0045_1520, 1), (0x004f_3310, 0)]);
+    stand_ins(e, &[(0x0045_1520, 1)]);
     manager
 }
 
@@ -353,6 +377,7 @@ fn full_manager(e: &mut Engine, map: bool, models: bool) -> u32 {
 fn manager_destruct() {
     Diff::new(entry!(0x0066_4740, tree_manager::destruct(Ptr<_>)))
         .manager()
+        .goes_by_address(&[0x0082_f1f0])
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, case| vec![full_manager(e, case.word(0) != 0, case.word(1) != 0)])
         .run()
@@ -366,6 +391,7 @@ fn manager_delete() {
         tree_manager::delete(Ptr<_>, u32) -> Ptr<_>
     ))
     .manager()
+    .goes_by_address(&[0x0082_f1f0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 0x100])])
     .setup(|e, case| vec![full_manager(e, true, true), case.word(0)])
     .run()
@@ -376,6 +402,7 @@ fn manager_delete() {
 fn manager_destroy() {
     Diff::new(entry!(0x0066_4940, tree_manager::destroy()))
         .manager()
+        .goes_by_address(&[0x0082_f1f0])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             full_manager(e, true, true);
@@ -394,7 +421,7 @@ fn create_world(e: &mut Engine, exists: bool, refused: u32) {
         full_manager(e, true, true);
         // `full_manager` made the world again.
         construct_world(e, refused, 2, 9);
-        stand_ins(e, &[(0x0045_1570, 1), (0x0045_1520, 1), (0x004f_3310, 0)]);
+        stand_ins(e, &[(0x0045_1520, 1)]);
     }
 }
 
@@ -403,6 +430,7 @@ fn manager_create() {
     Diff::new(entry!(0x0066_4870, tree_manager::create(u8)))
         .manager()
         .ignore_calls(LOCK_FREE_IN_PLACE)
+        .goes_by_address(&[0x0082_f1f0])
         .inputs(&[
             Input::Of(&[0, 1, 0xff00, 0x8000_0080]),
             Input::Flag,
@@ -604,6 +632,7 @@ fn manager_model() {
         tree_manager::model(Ptr<_>, u32, u32, u32)
     ))
     .manager()
+    .goes_by_address(&[0x0082_f1f0])
     .inputs(&[
         Input::Of(&[0, 1, 2, 5]),
         Input::Of(&[0x7ff, 0x7fe, 0]),
@@ -680,6 +709,7 @@ fn clear_world(e: &mut Engine, references: Option<&[u32]>) -> u32 {
 fn manager_clear_models() {
     Diff::new(entry!(0x0066_4cd0, tree_manager::clear_models(u8)))
         .manager()
+        .goes_by_address(&[0x0082_f1f0])
         .inputs(&[
             Input::Of(&[0, 1, 0xff00, 0x8000_0080]),
             Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7]),
@@ -840,13 +870,13 @@ fn canopy_world(e: &mut Engine, shadow: u32, refused: u32) {
         }
         Ret::default()
     });
-    stand_ins(e, &[(0x0045_6800, 3), (0x004f_31b0, 1), (0x0043_81b0, 1)]);
+    stand_ins(e, &[(0x0045_6800, 3), (0x0043_81b0, 1)]);
     let pixels = dirty(e, 0x310);
     stand_in(e, 0x00a7_c190, 6, move |e, _| {
         pixel_data(e, pixels).into_ret()
     });
     stand_in(e, 0x0043_8170, 2, |e, _| dirty(e, 8).into_ret());
-    stand_in(e, 0x0043_b1b0, 1, |_, _| 0x0555_4444.into_ret());
+    stand_in(e, 0x0043_b1d0, 1, |_, _| 0x0555_4444.into_ret());
     constructor(e, 0x00a5_ff10, 3);
 }
 
@@ -854,6 +884,9 @@ fn canopy_world(e: &mut Engine, shadow: u32, refused: u32) {
 fn manager_canopy_shadow() {
     Diff::new(entry!(0x0066_5610, tree_manager::canopy_shadow() -> u32))
         .manager()
+        .goes_by_address(&[0x00a7_c190])
+        .goes_by_address(&[0x0043_8170])
+        .goes_by_address(&[0x0043_81b0])
         .inputs(&[Input::Of(SHADOWS), Input::Of(&[0, 0x74])])
         .setup(|e, case| {
             canopy_world(e, case.word(0), case.word(1));
@@ -883,6 +916,7 @@ fn manager_canopy_shadow_reaches() {
 fn manager_clear_canopy_shadow() {
     Diff::new(entry!(0x0066_5860, tree_manager::clear_canopy_shadow()))
         .manager()
+        .goes_by_address(&[0x0045_6800])
         .inputs(&[Input::Of(SHADOWS)])
         .setup(|e, case| {
             canopy_world(e, case.word(0), 0);
@@ -899,7 +933,7 @@ fn manager_construct_model_map() {
             .inputs(&[Input::Of(&[0x25, 1, 0, 3])])
             .setup(|e, case| {
                 manager_world(e);
-                stand_in(e, 0x00aa_1070, 1, |e, a| dirty(e, a[0] + 8).into_ret());
+                crate::ni_allocate(e, |e, size| dirty(e, size + 8).into_ret());
                 vec![dirty(e, 0x10), case.word(0)]
             })
     };

@@ -9,6 +9,8 @@ use engine_typed::{ai, ai_queries, cell_refs, pathing, setup};
 pub(super) const NODE_VTABLE: u32 = 0x0106_68e4;
 pub(super) const NODE_SIZE: u32 = 0xf8;
 pub(super) const NI_NODE_VTABLE: u32 = 0x0109_b5ac;
+/// `NiBillboardNode`'s vtable, which its constructor stores (0051cf3a).
+pub(super) const BILLBOARD_NODE_VTABLE: u32 = 0x0102_bf44;
 /// `BSTreeNode`'s members after `BSFadeNode`'s.
 pub(super) const MODEL: u32 = 0xe4;
 const BRANCH_LEVELS: u32 = 0xe8;
@@ -45,6 +47,7 @@ const MINUS_HALF_PI: u32 = 0x0101_6b78;
 pub(super) trait Nodes {
     /// The families the tree node's code reaches.
     fn nodes(self) -> Diff;
+    fn constructs_node(self) -> Diff;
     /// The words of calls that point to locals, each with how much the callee finds there
     /// ([`Diff::local_at`]).
     fn locals(self, words: &[(u32, usize, u32)]) -> Diff;
@@ -53,11 +56,17 @@ pub(super) trait Nodes {
 impl Nodes for Diff {
     fn nodes(self) -> Diff {
         self.trees()
+            // The CRT computes nonnegative square roots inline in the quaternion conversion.
+            .ignore_calls(&[0x00ed_2808, 0x00ec_605d])
             .family(&pathing::PATHING)
             .family(&ai::AI)
             .family(&ai_queries::AI_QUERIES)
             .family(&cell_refs::CELL_REFS)
             .family(&setup::SETUP)
+    }
+
+    fn constructs_node(self) -> Diff {
+        self.nodes().goes_by_address(&[EXTRA_DATA_FLOATS])
     }
 
     fn locals(self, words: &[(u32, usize, u32)]) -> Diff {
@@ -84,6 +93,7 @@ pub(super) fn node_world(e: &mut Engine) {
         0x011c_3000,
         0x011c_5000,
         0x011f_4000,
+        0x0126_7000,
         0x0126_8000,
     ] {
         e.map(page, 0x1000);
@@ -108,6 +118,18 @@ pub(super) fn logging(e: &mut Engine, stand_ins: &[(u32, usize)]) {
 /// The first of the addresses the slots' stand-ins get.
 const SLOT_BODIES: u32 = 0x00ff_6000;
 
+pub(super) fn memory_router(e: &mut Engine) {
+    const ROUTER_INDEX: u32 = 0x0126_8108;
+    const TLS_GET_VALUE: u32 = 0x00fd_f044;
+    let router = e.mem.alloc(0x14);
+    let allocator = e.mem.alloc(4);
+    let table = e.mem.alloc(8);
+    e.mem.set_u32(ROUTER_INDEX, 7);
+    e.mem.set_u32(router + 0x10, allocator);
+    e.mem.set_u32(allocator, table);
+    e.register_double(TLS_GET_VALUE, move |_, _| router.into_ret());
+    slot(e, (table, 4), 2, |e, a| dirty(e, a[1]).into_ret());
+}
 /// A stand-in of its own in slot `slot` of the vtable at `vtable`.
 pub(super) fn slot(
     e: &mut Engine,
@@ -160,6 +182,7 @@ pub(super) fn reaches(
     for case in cases(inputs, 512).iter().filter(|case| !stops(case)) {
         let mut e = Engine::new_untyped_for_test();
         let words = setup(&mut e, case);
+        e.call_log = Some(Vec::new());
         e.call(at, &words);
         for (n, (_, is_taken)) in taken.iter_mut().zip(branches) {
             *n += u32::from(is_taken(&e));
@@ -241,18 +264,18 @@ fn maybe_counted(e: &mut Engine, references: u32) -> u32 {
     }
 }
 
+const EXTRA_DATA_FLOATS: u32 = 0x0064_04b0;
+
 /// What `BSTreeNode`'s constructor calls.
 pub(super) fn construct_world(e: &mut Engine) {
     logging(
         e,
         &[
             (0x00b4_dec0, 2),
-            (0x0049_02f0, 2),
-            (0x0051_d000, 2),
-            (0x0064_04b0, 5),
+            (0x0051_d020, 4),
+            (EXTRA_DATA_FLOATS, 5),
             (0x00a5_bca0, 2),
             (0x00c6_b980, 2),
-            (0x004a_ff00, 3),
         ],
     );
     e.mem.set_u32(NODE_VTABLE + 0xf4, 0x00a5_ee30);
@@ -270,14 +293,6 @@ pub(super) fn construct_world(e: &mut Engine) {
     stand_in(e, 0x00a5_c200, 1, |e, a| {
         e.mem.set_u32(a[0] + 4, 0);
         a[0].into_ret()
-    });
-    // `NiBillboardNode`'s answers another address than the block's, of an object without a parent.
-    stand_in(e, 0x0051_cf00, 1, |e, a| {
-        let node = a[0] + 0x20;
-        e.mem.set_u32(node, NI_NODE_VTABLE);
-        e.mem.set_u32(node + 4, 0);
-        e.mem.set_u32(node + 0x18, 0);
-        node.into_ret()
     });
     // `NiTArray::SetAt` (the scene family's) runs, its empty pointer already made (`011c5f38`, its
     // guard's bit 0 set); the pointer test it calls (`00631820`) stands in: whether two differ.
@@ -317,11 +332,16 @@ fn construct_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
     let model_body = if body == 0 { 0 } else { MODEL_BODY };
     let levels = [case.word(0) as u16, case.word(1) as u16];
     let model = model(e, 3, levels, model_body);
-    stand_in(e, 0x00c6_b910, 1, move |e, a| {
-        if body == 3 {
-            e.mem.set_u32(model + 0x38, OTHER_BODY);
+    const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
+    const REF_OBJECT_COUNT: u32 = 0x011f_4400;
+    const MODEL_BODY_FIELD: u32 = 0x38;
+    stand_in(e, INTERLOCKED_INCREMENT, 1, move |e, a| {
+        if body == 3 && a[0] == REF_OBJECT_COUNT {
+            e.mem.set_u32(model + MODEL_BODY_FIELD, OTHER_BODY);
         }
-        (a[0] + 4).into_ret()
+        let count = e.mem.u32(a[0]).wrapping_add(1);
+        e.mem.set_u32(a[0], count);
+        count.into_ret()
     });
     slot(e, (COLLISION_VTABLE, SLOT_SET_SCENE_NODE), 2, |_, _| {
         Ret::default()
@@ -343,7 +363,8 @@ fn node_construct() {
         0x0066_b120,
         tree_node::construct(Ptr<_>, u32, u32) -> Ptr<_>
     ))
-    .nodes()
+    .constructs_node()
+    .goes_by_address(&[0x00a8_0fa0])
     .inputs(CONSTRUCT)
     .setup(construct_setup)
     .expect_stops(construct_stops)
@@ -364,8 +385,24 @@ fn node_construct_reaches_every_branch() {
                 logged(e, 0x00ec_782f).len() == 10
             }),
             ("no levels", |e| logged(e, 0x00ec_782f).is_empty()),
-            ("no billboard node", |e| logged(e, 0x0051_cf00).is_empty()),
-            ("one part missing", |e| logged(e, 0x004a_ff00).len() == 3),
+            // The node's flag setter (0051d000, 0051d013) is handed the null block.
+            ("no billboard node", |e| {
+                logged(e, 0x0051_d020).first() == Some(&0)
+            }),
+            // Each part and the billboard node run NiNode's constructor (0051cf2b), which
+            // builds its children's array (00a5eccb).
+            ("one part missing", |e| {
+                e.call_log
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .filter(|(at, _)| *at == 0x004a_ff00)
+                    .count()
+                    == 2
+                    && logged(e, 0x0051_d020)
+                        .first()
+                        .is_some_and(|&node| node != 0)
+            }),
             ("no collision", |e| logged(e, 0x00c6_b980).is_empty()),
             ("the model's body", |e| {
                 logged(e, 0x00c6_b980).get(1) == Some(&MODEL_BODY)
@@ -509,7 +546,6 @@ fn part_node(e: &mut Engine, moved: u32, targets: [u32; 2]) -> u32 {
 fn add_level_setup(e: &mut Engine, case: &Case, levels: u32, parent_slot: u32) -> Vec<u32> {
     const COUNTS: [u16; 2] = [2, 3];
     node_world(e);
-    logging(e, &[(0x0040_37b0, 0), (0x0040_37d0, 0)]);
     let model = match case.word(1) {
         0 => 0,
         kind => {
@@ -624,10 +660,7 @@ fn with_properties(e: &mut Engine, kinds: &[u32]) -> (u32, Vec<u32>) {
     let mut properties = Vec::new();
     let mut next = 0;
     for &kind in kinds.iter().rev() {
-        let vtable = e.mem.alloc(0x90);
-        slot(e, (vtable, 0x8c), 1, move |_, _| kind.into_ret());
-        let property = dirty(e, 0x10);
-        e.mem.set_u32(property, vtable);
+        let property = property(e, kind);
         let item = dirty(e, 0xc);
         e.mem.set_u32(item, next);
         e.mem.set_u32(item + 8, property);
@@ -636,6 +669,15 @@ fn with_properties(e: &mut Engine, kinds: &[u32]) -> (u32, Vec<u32>) {
     }
     e.mem.set_u32(object + 0x24, next);
     (object, properties)
+}
+
+/// A property of `kind` (its slot 0x8c).
+fn property(e: &mut Engine, kind: u32) -> u32 {
+    let vtable = e.mem.alloc(0x90);
+    slot(e, (vtable, 0x8c), 1, move |_, _| kind.into_ret());
+    let property = dirty(e, 0x10);
+    e.mem.set_u32(property, vtable);
+    property
 }
 
 /// Whether the node has a billboard, the billboard's properties (0 none, 1 two others, 2 with a
@@ -659,7 +701,7 @@ fn node_set_billboard_property() {
     .inputs(SET_PROPERTY)
     .setup(|e, case| {
         node_world(e);
-        logging(e, &[(0x0043_9410, 2)]);
+        crate::node_pool(e);
         let node = node(e, 0);
         let kinds: &[u32] = match case.word(1) {
             0 => &[],
@@ -670,15 +712,24 @@ fn node_set_billboard_property() {
         if case.word(0) != 0 {
             e.mem.set_u32(node + BILLBOARD, billboard);
         }
+        // A texturing property the billboard does not hold is attached by `00439410`
+        // (`0066bf43`), which asks its type (slot 0x8c, `00439440`).
+        const TEXTURING: u32 = 5;
         let property = match case.word(2) {
             0 => 0,
-            1 => 0x1234_5678,
-            _ => properties.get(1).copied().unwrap_or(0x1234_5688),
+            1 => property(e, TEXTURING),
+            _ => match properties.get(1) {
+                Some(&own) => own,
+                None => property(e, TEXTURING),
+            },
         };
+        // Another billboard, with no properties, which the removal may put into the node: the
+        // property is then attached to it (`0066bf3c`, `0066bf43`).
         let moves = case.word(3) != 0;
-        stand_in(e, REMOVE_PROPERTY, 2, move |e, a| {
+        let (other_billboard, _) = with_properties(e, &[]);
+        stand_in(e, REMOVE_PROPERTY, 2, move |e, _| {
             if moves {
-                e.mem.set_u32(node + BILLBOARD, a[0] + 0x10);
+                e.mem.set_u32(node + BILLBOARD, other_billboard);
             }
             Ret::default()
         });
@@ -697,17 +748,22 @@ const VIEWER_STRINGS: &[Input] = &[
 ];
 
 fn viewer_strings_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
-    const FORMAT: u32 = 0x0040_6d00;
     node_world(e);
     fail_allocation(e, case.word(1));
     logging(e, &[(0x00a5_ea70, 2)]);
     stand_in(e, 0x00a7_d330, 1, |_, a| (a[0] + 0x1000).into_ret());
-    stand_in(e, FORMAT, 3, |e, a| {
-        if let Some(&word) = a.get(3) {
-            log(e, FORMAT, word);
-        }
-        Ret::default()
-    });
+    // The formats at `01066f0c` to `01066f40`, as the exe has them.
+    crt_printf(
+        e,
+        &[
+            (0x0106_6f0c, b"-No Model-"),
+            (0x0106_6f18, b"Seed = %d"),
+            (0x0106_6f24, b"Type = Base"),
+            (0x0106_6f30, b"Type = Instance"),
+            // The class name the stand-in at `00a7d330` answers for `01066f40`.
+            (0x0106_7f40, b"BSTreeNode"),
+        ],
+    );
     let mut models = [0; 2];
     if case.word(0) != 0 {
         for (i, (at, kind)) in models.iter_mut().zip([case.word(0), 2]).enumerate() {
@@ -718,18 +774,19 @@ fn viewer_strings_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
     }
     let node = node(e, models[0]);
     let changes = case.word(2);
-    let added = e.mem.alloc(4);
-    stand_in(e, 0x0096_a610, 1, move |e, a| {
-        let string = e.mem.u32(a[1]);
-        log(e, 0x0096_a610, string);
-        let n = e.mem.u32(added) + 1;
-        e.mem.set_u32(added, n);
+    e.map(STRINGS, 0x10);
+    e.mem.set_u16(STRINGS + 8, 16);
+    stand_in(e, SET_STRING, 1, move |e, a| {
+        let string = e.mem.u32(a[2]);
+        log(e, SET_STRING, string);
+        let n = a[1] + 1;
+        e.mem.set_u16(STRINGS + 0xa, n as u16);
         if n == changes {
             e.mem.set_u32(node + MODEL, models[1]);
         }
         Ret::default()
     });
-    vec![node, 0x1234_5678]
+    vec![node, STRINGS]
 }
 
 #[test]
@@ -739,6 +796,9 @@ fn node_viewer_strings() {
         .inputs(VIEWER_STRINGS)
         .setup(viewer_strings_setup)
         .local_at(0x0096_a610, 1, 4)
+        .local_at(0x0047_0000, 2, 4)
+        .local_at(SET_STRING, 2, 4)
+        .goes_by_address(&[SET_STRING])
         .run()
         .assert_same();
 }
@@ -764,20 +824,36 @@ fn node_levels_and_strings_reach_every_branch() {
         |_| false,
         &[
             ("no model", |e| {
-                logged(e, 0x0040_6d00).contains(&0x0106_6f0c)
+                added_lines(e).contains(&b"-No Model-".to_vec())
             }),
             ("an instance", |e| {
-                logged(e, 0x0040_6d00).contains(&0x0106_6f30)
+                added_lines(e).contains(&b"Type = Instance".to_vec())
             }),
-            ("a base", |e| logged(e, 0x0040_6d00).contains(&0x0106_6f24)),
+            ("a base", |e| {
+                added_lines(e).contains(&b"Type = Base".to_vec())
+            }),
             ("the seed of another model", |e| {
-                logged(e, 0x0040_6d00).contains(&0x8765_4322)
+                added_lines(e).contains(&format!("Seed = {}", 0x8765_4322u32 as i32).into_bytes())
             }),
             ("a failed allocation", |e| {
-                logged(e, 0x0040_6d00).contains(&0)
+                logged(e, SET_STRING).contains(&0)
             }),
         ],
     );
+}
+
+const SET_STRING: u32 = 0x0096_ae90;
+
+/// The list the viewer strings are added to, which the add's stand-in logs first.
+const STRINGS: u32 = 0x0334_5678;
+
+/// The texts of the lines the viewer strings added (a failed allocation's null line left out).
+fn added_lines(e: &Engine) -> Vec<Vec<u8>> {
+    logged(e, SET_STRING)
+        .into_iter()
+        .filter(|&line| line != 0 && line != STRINGS)
+        .map(|line| e.mem.cstr(line))
+        .collect()
 }
 
 /// How many words the slots' stand-ins logged.

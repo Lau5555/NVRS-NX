@@ -24,8 +24,6 @@ const ATOF: u32 = 0x00ec_a573;
 const ATOL: u32 = 0x00ec_a6d3;
 /// `std::basic_string::compare(const string&)` (`thiscall`, `int` result).
 const STRING_COMPARE: u32 = 0x00ac_9da0;
-/// `_CxxThrowException(object, throw_info)`.
-const CXX_THROW_EXCEPTION: u32 = 0x00ec_7894;
 /// `std::exception::exception(const char* const&)` (`thiscall`), the base
 /// of `std::bad_alloc`.
 const EXCEPTION_FROM_MESSAGE: u32 = 0x00ec_78f1;
@@ -196,9 +194,6 @@ fn init_static_random(e: &mut Engine, (object, flag, destructor): (u32, u32, u32
     }
 }
 
-/// `operator new`-style allocation of the container proxy
-/// (`thiscall`-free helper at `0044d670`: count, hint).
-const PROXY_ALLOCATE: u32 = 0x0044_d670;
 /// `std::_Uninit_copy(first, last, dest, allocator, tag, tag)` (`cdecl`,
 /// `00b25a90`; unnamed in the engine map).
 const UNINIT_COPY: u32 = 0x00b2_5a90;
@@ -1771,7 +1766,15 @@ fn throw_with_text(e: &mut Engine, text: u32, vtable: u32, throw_info: u32) -> !
                 forms::std_exceptions::logic_error_construct(e, exception.addr(), string.addr())
             );
             e.mem.set_u32(exception.addr(), vtable);
-            e.call(CXX_THROW_EXCEPTION, &args![exception, throw_info]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_7894,
+                crate::dispatch::runtime_objects::cxx_throw_exception(
+                    e,
+                    crate::word_as(exception),
+                    crate::word_as(throw_info)
+                )
+            );
         });
     });
     unreachable!("__CxxThrowException does not return (00ec7894)")
@@ -1982,7 +1985,15 @@ pub fn fn_00b3b540(e: &mut Engine, count: u32, _hint: u32) -> u32 {
             e.with_stack(0xc, |e, exception| {
                 e.call(BAD_ALLOC_CONSTRUCTOR, &args![exception, message]);
                 e.mem.set_u32(exception.addr(), BAD_ALLOC_VTABLE);
-                e.call(CXX_THROW_EXCEPTION, &args![exception, BAD_ALLOC_THROW_INFO]);
+                engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00ec_7894,
+                    crate::dispatch::runtime_objects::cxx_throw_exception(
+                        e,
+                        crate::word_as(exception),
+                        crate::word_as(BAD_ALLOC_THROW_INFO)
+                    )
+                );
             });
         });
         unreachable!("__CxxThrowException does not return (00ec7894)")
@@ -2119,7 +2130,7 @@ pub fn fn_00b3b810(e: &mut Engine, this: Ptr) {
 /// pointer are not read. Returns `this`.
 // Typed from 00b3b9f0
 pub fn fn_00b3b9f0(e: &mut Engine, this: Ptr, _comparator: u32, _allocator: u32) -> Ptr {
-    let block = e.call(PROXY_ALLOCATE, &args![1u32, 0u32]).u32();
+    let block = super::allocate_proxy(e);
     let proxy = if block != 0 {
         e.mem.set_u32(block, this.addr());
         block

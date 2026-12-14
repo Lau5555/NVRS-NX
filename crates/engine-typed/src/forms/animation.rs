@@ -10,12 +10,11 @@
 //! (checked in the exe): the list's empty test (`008256d0`, both words of the head zero), a node's
 //! item slot (`006815c0`, the node itself) and next node (`00726070`, its word at +4), the list
 //! head's constructor (`0096a2d0`, both words zeroed), the base component's constructor
-//! (`00402d30`, whose vtable the class's own replaces at once) and a file's current chunk size
-//! (`00401660`, its word at +0x25c). This unit's functions call each other, and the `strlen`
+//! (`00402d30`, whose vtable the class's own replaces at once). This unit's functions call each other, and the `strlen`
 //! wrapper (`0044a670`, [`super::debug_string`]), as typed calls; the copy's call of
 //! `ClearDataComponent` through its vtable slot is this unit's typed call when the slot holds it.
 //! What stays a call by address: the RTTI cast, the list's removal and append, its destructor, the
-//! allocator, the string copy and case-blind compare, and the file's chunk type and data.
+//! allocator, the string copy and case-blind compare, and the file's chunk type, size and data.
 //!
 //! No floats.
 
@@ -36,18 +35,9 @@ const ANIMATION_VTABLE: u32 = 0x0101_bf50;
 const SLOT_CLEAR_DATA_COMPONENT: u32 = 4;
 /// The KF file names' list head.
 const NAMES: u32 = 4;
-/// The list's operations: the first item's removal, the append of the item a
-/// word holds (`ECX` = the list).
-const LIST_POP_FRONT: u32 = 0x0063_f7b0;
-const LIST_APPEND: u32 = 0x0090_5820;
-/// `strcpy_s` (cdecl: destination, size, source) and the case-blind compare (cdecl: zero when
+/// The case-blind compare (cdecl: zero when
 /// equal). The strings' length is the `strlen` wrapper `0044a670`, this family's.
-const STRING_COPY: u32 = 0x0040_6d30;
 const STRING_COMPARE_NO_CASE: u32 = 0x0040_4dc0;
-/// A file's current chunk type (`TESFile::GetTESChunk`), its size (+0x25c, `00401660`) and its
-/// data (`TESFile::GetChunkData`: buffer, maximum size, 0 for none).
-const FILE_CHUNK_TYPE: u32 = 0x0047_26b0;
-const FILE_CHUNK_SIZE: u32 = 0x25c;
 const FILE_CHUNK_DATA: u32 = 0x0047_2890;
 /// The chunk of the KF file names ("KFFZ").
 const CHUNK_KF_FILE_NAMES: u32 = 0x5a46_464b;
@@ -114,7 +104,11 @@ pub fn clear_data_component(e: &mut Engine, this: u32) {
     let list = at(this, NAMES);
     while !is_empty(e, list) {
         let name = name_of(e, list);
-        e.call(LIST_POP_FRONT, &args![list]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_f7b0,
+            crate::sky::runs::pop_first_node(e, crate::word_as(list))
+        );
         e.call(OPERATOR_DELETE, &args![name]);
     }
 }
@@ -127,10 +121,15 @@ pub fn load_names(e: &mut Engine, this: u32, component: u32, file: u32) {
     if file == 0 || component == 0 {
         return;
     }
-    if e.call(FILE_CHUNK_TYPE, &args![file]).u32() != CHUNK_KF_FILE_NAMES {
+    if typed_call!(
+        crate::forms::FAMILY,
+        0x0047_26b0,
+        crate::forms::operations::tes_file_get_tes_chunk(e, crate::word_as(file))
+    ) != CHUNK_KF_FILE_NAMES
+    {
         return;
     }
-    let size = e.mem.u32(at(file, FILE_CHUNK_SIZE));
+    let size = super::form_components::chunk_size(e, file);
     let buffer = e.call(OPERATOR_NEW, &args![size]).u32();
     e.call(FILE_CHUNK_DATA, &args![file, buffer, 0u32]);
     let mut name = buffer;
@@ -226,7 +225,24 @@ pub fn add_name(e: &mut Engine, this: u32, name: u32) {
     // The exe keeps the copy in a local and hands the list that local's address.
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), copy);
-        e.call(STRING_COPY, &args![copy, size, name]);
-        e.call(LIST_APPEND, &args![at(this, NAMES), slot]);
+        typed_call!(
+            crate::crt::FAMILY,
+            0x0040_6d30,
+            crate::crt::game_wrappers::strcpy_s(
+                e,
+                engine_core::Ptr::new(copy),
+                size,
+                engine_core::Ptr::new(name)
+            )
+        );
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0090_5820,
+            crate::ai::actor_state::highprocess_update_operator_new(
+                e,
+                crate::word_as(at(this, NAMES)),
+                crate::word_as(slot)
+            )
+        );
     });
 }

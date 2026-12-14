@@ -845,7 +845,9 @@ pub fn fn_005cdc10(e: &mut Engine, a: ScriptArgs) -> bool {
 /// double as an integer. Always succeeds.
 pub fn fn_005cde00(e: &mut Engine, a: ScriptArgs) -> bool {
     let player = e.global::<u32>(PLAYER);
-    let value = fn_005cde20(e, Ptr::new(player));
+    let value = e
+        .call(0x005c_de20, &engine_core::args![Ptr::<()>::new(player)])
+        .i32();
     e.mem.set_f64(a.result.addr(), value as f64);
     true
 }
@@ -885,7 +887,10 @@ pub fn fn_005cdec0(e: &mut Engine, a: ScriptArgs) -> bool {
         return false;
     };
     let player = e.global::<u32>(PLAYER);
-    fn_005cdf20(e, Ptr::new(player), amount as i32);
+    e.call(
+        0x005c_df20,
+        &engine_core::args![Ptr::<()>::new(player), amount as i32],
+    );
     true
 }
 
@@ -920,14 +925,20 @@ pub fn script_set_pc_expelled_function(e: &mut Engine, a: ScriptArgs) -> bool {
         return false;
     };
     if flag != 0 {
-        fn_005ce040(e, Ptr::new(faction), 1);
+        e.call(
+            0x005c_e040,
+            &engine_core::args![Ptr::<()>::new(faction), 1u8],
+        );
         let player = e.global::<u32>(PLAYER);
         let cell = e.call(GET_PARENT_CELL, &args![player]).u32();
         if cell != 0 {
             e.call(CELL_GET_OWNER, &args![cell]);
         }
     } else {
-        fn_005ce040(e, Ptr::new(faction), 0);
+        e.call(
+            0x005c_e040,
+            &engine_core::args![Ptr::<()>::new(faction), 0u8],
+        );
     }
     true
 }
@@ -1196,7 +1207,10 @@ pub fn script_set_force_sneak(e: &mut Engine, a: ScriptArgs) -> bool {
         let Some([flag]) = parse_params(e, a, [0]) else {
             return false;
         };
-        fn_005ce9d0(e, Ptr::new(actor), (flag != 0) as u8);
+        e.call(
+            0x005c_e9d0,
+            &engine_core::args![Ptr::<()>::new(actor), (flag != 0) as u8],
+        );
         if echo_enabled(e) {
             console_print(e, &args![MSG_SET_FORCE_SNEAK, flag]);
         }
@@ -2021,7 +2035,7 @@ fn swap_texture_with_strings(e: &mut Engine, a: ScriptArgs, frame: u32) -> bool 
 pub fn fn_005cfc50(e: &mut Engine, a: ScriptArgs) -> bool {
     if e.global::<u32>(PLAYER) != 0 {
         if let Some([value]) = parse_params(e, a, [0]) {
-            fn_005cfcb0(e, (value as i32 > 0) as u8);
+            e.call(0x005c_fcb0, &engine_core::args![(value as i32 > 0) as u8]);
         }
     }
     true
@@ -2879,21 +2893,30 @@ pub fn fn_005d0e30(e: &mut Engine, a: ScriptArgs) -> bool {
     let base_data = base + 0x30;
     e.call(ACTOR_BASE_DATA_SET_LEVEL, &args![base_data, level as u16]);
     if set_flag != 0 {
-        fn_005d1070(e, Ptr::new(base_data), 1);
+        e.call(
+            0x005d_1070,
+            &engine_core::args![Ptr::<()>::new(base_data), 1u8],
+        );
     }
     if level_b != u32::MAX {
         e.call(
             ACTOR_BASE_DATA_SET_FIELD_0E,
             &args![base_data, level_b as u16],
         );
-        fn_005d1070(e, Ptr::new(base_data), 1);
+        e.call(
+            0x005d_1070,
+            &engine_core::args![Ptr::<()>::new(base_data), 1u8],
+        );
     }
     if level_c != u32::MAX {
         e.call(
             ACTOR_BASE_DATA_SET_FIELD_10,
             &args![base_data, level_c as u16],
         );
-        fn_005d1070(e, Ptr::new(base_data), 1);
+        e.call(
+            0x005d_1070,
+            &engine_core::args![Ptr::<()>::new(base_data), 1u8],
+        );
     }
     let has_container = e.call(REFERENCE_HAS_CONTAINER, &args![actor]).u32();
     let changes = e.call(GET_INVENTORY_CHANGES, &args![actor]).u32();
@@ -2963,7 +2986,9 @@ pub fn script_reset_fall_damage_timer_function(e: &mut Engine, a: ScriptArgs) ->
     if actor != 0 && e.call(GET_CHAR_CONTROLLER, &args![actor]).u32() != 0 {
         let controller = e.call(GET_CHAR_CONTROLLER, &args![actor]).u32();
         // The game stores the value in a local it never reads.
-        let _timer = fn_005d10f0(e, Ptr::new(controller));
+        let _timer = e
+            .call(0x005d_10f0, &engine_core::args![Ptr::<()>::new(controller)])
+            .f32();
     }
     true
 }
@@ -3100,17 +3125,20 @@ pub fn fn_005d13e0(e: &mut Engine, a: ScriptArgs) -> bool {
     let Some([first, second, third]) = parse_params(e, a, [0, 1, 0]) else {
         return false;
     };
-    let player = Ptr::new(e.global::<u32>(PLAYER));
+    let player: Ptr = Ptr::new(e.global::<u32>(PLAYER));
     if first == 0 {
-        fn_005d14d0(e, player, 0);
-        fn_005d1590(e, player, (second != 0) as u8);
+        e.call(0x005d_14d0, &engine_core::args![player, 0u8]);
+        e.call(
+            0x005d_1590,
+            &engine_core::args![player, (second != 0) as u8],
+        );
         if third == 1 {
-            fn_005d1530(e, player, 1);
+            e.call(0x005d_1530, &engine_core::args![player, 1u8]);
         }
     } else {
-        fn_005d14d0(e, player, 1);
-        fn_005d1590(e, player, 1);
-        fn_005d1530(e, player, (third == 1) as u8);
+        e.call(0x005d_14d0, &engine_core::args![player, 1u8]);
+        e.call(0x005d_1590, &engine_core::args![player, 1u8]);
+        e.call(0x005d_1530, &engine_core::args![player, (third == 1) as u8]);
     }
     true
 }
@@ -3177,7 +3205,10 @@ pub fn fn_005d15d0(e: &mut Engine, a: ScriptArgs) -> bool {
         let fourth = e.mem.u32(locals + 12);
         if second != 0 {
             let audio = e.call(BS_AUDIO_Q_INSTANCE, &args![]).u32();
-            fn_005d1720(e, Ptr::new(audio), 0, MOVIE_MUTE_WORD);
+            e.call(
+                0x005d_1720,
+                &engine_core::args![Ptr::<()>::new(audio), 0u32, MOVIE_MUTE_WORD],
+            );
         } else if !audio_flag {
             let audio = e.call(BS_AUDIO_Q_INSTANCE, &args![]).u32();
             e.call(AUDIO_SET_MULTI_THREADED, &args![audio, 1u32]);
@@ -3204,7 +3235,10 @@ pub fn fn_005d15d0(e: &mut Engine, a: ScriptArgs) -> bool {
         e.call(IO_MANAGER_AFTER_MOVIE, &args![io_manager]);
         if second != 0 {
             let audio = e.call(BS_AUDIO_Q_INSTANCE, &args![]).u32();
-            fn_005d1740(e, Ptr::new(audio), 0);
+            e.call(
+                0x005d_1740,
+                &engine_core::args![Ptr::<()>::new(audio), 0u32],
+            );
         } else if !audio_flag {
             let audio = e.call(BS_AUDIO_Q_INSTANCE, &args![]).u32();
             e.call(AUDIO_SET_MULTI_THREADED, &args![audio, 0u32]);

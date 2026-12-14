@@ -65,24 +65,17 @@ const LONGEST: u32 = 0xffff_fffe;
 /// `operator new` and `operator delete` (cdecl, one word).
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
-/// `_CxxThrowException` (two words: the object and the throw information).
-const CXX_THROW_EXCEPTION: u32 = 0x00ec_7894;
 /// `ios_base::_Ios_base_dtor` (cdecl, one word), the stream registration of `basic_ios::init`
 /// (`00ec31b3`, cdecl, one word), `locale::_Init` (`00ec36a6`) and the global locale
 /// (`00ec34d4`).
 const IOS_BASE_DTOR: u32 = 0x00ec_3205;
 const ADD_STANDARD_STREAM: u32 = 0x00ec_31b3;
 const LOCALE_INIT: u32 = 0x00ec_36a6;
-const GLOBAL_LOCALE: u32 = 0x00ec_34d4;
 /// The stream buffer's mutex (thiscall, at the buffer's `+4`) and `uncaught_exception()`.
-const MUTEX_LOCK: u32 = 0x00ec_3277;
-const MUTEX_UNLOCK: u32 = 0x00ec_3280;
-const UNCAUGHT_EXCEPTION: u32 = 0x00ec_3241;
 /// `strlen` (cdecl) and `_invalid_parameter_noinfo`.
 const STRLEN: u32 = 0x00ec_6130;
 const INVALID_PARAMETER: u32 = 0x00ec_7c56;
 /// `std::exception`'s constructor, copy constructor and destructor (thiscall).
-const EXCEPTION_CTOR: u32 = 0x00ec_78e0;
 const EXCEPTION_COPY: u32 = 0x00ec_7944;
 const EXCEPTION_DTOR: u32 = 0x00ec_79a1;
 /// The string's constructor from a C string, copy constructor, `_Tidy(built, 0)`,
@@ -362,7 +355,13 @@ pub fn put(e: &mut Engine, this: Ptr, character: u32) -> Ptr {
 /// flight, and the sentry's shared destructor.
 fn finish_output(e: &mut Engine, stream: u32, sentry: u32, state: u32) {
     stream_setstate(e, stream, state);
-    if !e.call(UNCAUGHT_EXCEPTION, &args![]).bool() {
+    if !engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_3241,
+        crate::dispatch::forward::forward_44(e)
+    ))
+    .bool()
+    {
         let owner = e.mem.u32(sentry);
         typed_call!(FAMILY, 0x00ad_03e0, osfx(e, Ptr::new(owner)));
     }
@@ -381,11 +380,23 @@ fn throw_failure(e: &mut Engine, message: u32) {
         let string = frame.addr();
         let object = string + 0x1c;
         e.call(STRING_FROM_C, &args![string, message]);
-        e.call(EXCEPTION_CTOR, &args![object]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_78e0,
+            crate::dispatch::lifecycle::construct_10(e, crate::word_as(object))
+        );
         e.mem.set_u32(object, VTABLE_RUNTIME_ERROR);
         e.call(STRING_COPY, &args![object + 0xc, string]);
         e.mem.set_u32(object, VTABLE_FAILURE);
-        e.call(CXX_THROW_EXCEPTION, &args![object, FAILURE_THROW_INFO]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_7894,
+            crate::dispatch::runtime_objects::cxx_throw_exception(
+                e,
+                crate::word_as(object),
+                crate::word_as(FAILURE_THROW_INFO)
+            )
+        );
         e.call(STRING_TIDY, &args![string, 1u32, 0u32]);
     });
 }
@@ -404,7 +415,15 @@ pub fn clear(e: &mut Engine, this: Ptr, state: u32, reraise: u32) {
         return;
     }
     if reraise.to_le_bytes()[0] != 0 {
-        e.call(CXX_THROW_EXCEPTION, &args![0u32, 0u32]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_7894,
+            crate::dispatch::runtime_objects::cxx_throw_exception(
+                e,
+                crate::word_as(0u32),
+                crate::word_as(0u32)
+            )
+        );
     } else if raised & BADBIT != 0 {
         throw_failure(e, MESSAGE_BADBIT);
     } else if raised & FAILBIT != 0 {
@@ -608,7 +627,14 @@ pub fn sentry_base_destructor(e: &mut Engine, this: Ptr) {
     let stream = e.mem.u32(this.addr());
     let buffer = buffer_of(e, stream);
     if buffer != 0 {
-        e.call(MUTEX_UNLOCK, &args![buffer.wrapping_add(4)]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_3280,
+            crate::dispatch::lifecycle::query_mutex_unlock(
+                e,
+                crate::word_as(buffer.wrapping_add(4))
+            )
+        );
     }
 }
 
@@ -1004,7 +1030,13 @@ pub fn ostream_sentry(e: &mut Engine, this: Ptr, stream: Ptr) -> Ptr {
 /// `basic_ostream<char>::sentry`'s destructor (thiscall): unless `uncaught_exception()`, the
 /// stream's [`osfx`]; then the shared destructor.
 pub fn ostream_sentry_destructor(e: &mut Engine, this: Ptr) {
-    if !e.call(UNCAUGHT_EXCEPTION, &args![]).bool() {
+    if !engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_3241,
+        crate::dispatch::forward::forward_44(e)
+    ))
+    .bool()
+    {
         let stream = e.mem.u32(this.addr());
         typed_call!(FAMILY, 0x00ad_03e0, osfx(e, Ptr::new(stream)));
     }
@@ -1068,7 +1100,11 @@ pub fn ios_base_init(e: &mut Engine, this: Ptr) {
     if holder != 0 {
         let implementation = e.call(LOCALE_INIT, &args![]).u32();
         e.mem.set_u32(holder, implementation);
-        let global = e.call(GLOBAL_LOCALE, &args![]).u32();
+        let global = typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_34d4,
+            crate::dispatch::lifecycle::read_global_global_locale(e)
+        );
         e.call(FACET_INCREF, &args![global]);
     }
     e.mem.set_u32(ios + LOCALE, holder);
@@ -1081,7 +1117,11 @@ pub fn sentry_base(e: &mut Engine, this: Ptr, stream: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), stream.addr());
     let buffer = buffer_of(e, stream.addr());
     if buffer != 0 {
-        e.call(MUTEX_LOCK, &args![buffer.wrapping_add(4)]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_3277,
+            crate::dispatch::lifecycle::query_mutex_lock(e, crate::word_as(buffer.wrapping_add(4)))
+        );
     }
     this
 }

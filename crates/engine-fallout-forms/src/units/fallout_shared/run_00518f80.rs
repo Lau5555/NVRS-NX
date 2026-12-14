@@ -76,7 +76,7 @@ pub fn fn_00519230(e: &mut Engine, this: Ptr, bits: u32, set: u8) {
         let flags = e.mem.u32(this.addr().wrapping_add(0xc));
         e.mem.set_u32(this.addr().wrapping_add(0xc), flags | bits);
     } else {
-        fn_00519270(e, this, bits);
+        e.call(0x0051_9270, &engine_core::args![this, bits]);
     }
 }
 
@@ -138,7 +138,10 @@ pub fn fn_00519040(e: &mut Engine, this: Ptr, reference: u32) -> u32 {
             let name = e.call(BSX_NAME, &[]).u32();
             e.call(ADD_EXTRA_DATA, &args![node, name, flags]);
         }
-        fn_00519230(e, Ptr::new(flags), 1, 1);
+        e.call(
+            0x0051_9230,
+            &engine_core::args![Ptr::<()>::new(flags), 1u32, 1u8],
+        );
     } else if controller != 0 {
         e.call(REMOVE_CONTROLLER, &args![node, controller]);
     }
@@ -199,7 +202,10 @@ pub fn fn_00518f80(e: &mut Engine, object: u32) {
         return;
     }
     let player = e.global::<u32>(PLAYER);
-    fn_00519020(e, Ptr::new(player), reference);
+    e.call(
+        0x0051_9020,
+        &engine_core::args![Ptr::<()>::new(player), reference],
+    );
 }
 
 /// This unit's translated functions, by exe address.

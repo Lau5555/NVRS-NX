@@ -496,8 +496,8 @@ pub fn is_a_float(e: &mut Engine, text: Ptr) -> bool {
 /// `y < 0`; a quarter or three quarters of a turn when `y == 0`), through
 /// [`clamp_angle`] into `[0, 2 pi)`.
 pub fn get_z_angle_from_vector(e: &mut Engine, vector: Ptr<NiPoint3>) -> f32 {
-    let angle = get_unclamped_z_angle_from_vector(e, vector);
-    clamp_angle(e, angle)
+    let angle = e.call(0x004b_1550, &engine_core::args![vector]).f32();
+    e.call(0x004b_1480, &engine_core::args![angle]).f32()
 }
 
 // Translated from 004b1460 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -517,9 +517,11 @@ pub fn clamp_angle(e: &mut Engine, angle: f32) -> f32 {
     let full_turn_float: f32 = e.global(FULL_TURN_FLOAT);
     if angle < 0.0 {
         let shifted = (angle as f64 + full_turn) as f32;
-        fn_004b1500(e, shifted, full_turn_float)
+        e.call(0x004b_1500, &engine_core::args![shifted, full_turn_float])
+            .f32()
     } else if angle as f64 >= full_turn {
-        fn_004b1500(e, angle, full_turn_float)
+        e.call(0x004b_1500, &engine_core::args![angle, full_turn_float])
+            .f32()
     } else {
         angle
     }
@@ -528,7 +530,7 @@ pub fn clamp_angle(e: &mut Engine, angle: f32) -> f32 {
 // Translated from 004b1500 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `fmodf(a, b)`: forwards to [`fn_004b1520`].
 pub fn fn_004b1500(e: &mut Engine, a: f32, b: f32) -> f32 {
-    fn_004b1520(e, a, b)
+    e.call(0x004b_1520, &engine_core::args![a, b]).f32()
 }
 
 // Translated from 004b1520 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -554,7 +556,7 @@ pub fn get_unclamped_z_angle_from_vector(e: &mut Engine, vector: Ptr<NiPoint3>) 
         return e.global(turn);
     }
     let ratio = (x as f64 / y as f64) as f32;
-    let mut angle = fn_004b1460(e, ratio);
+    let mut angle = e.inline_helper().call(0x004b_1460, &args![ratio]).f32();
     if y < 0.0 {
         let half_turn: f64 = e.global(HALF_TURN);
         angle = (angle as f64 + half_turn) as f32;
@@ -984,7 +986,12 @@ pub fn fn_004b2780(
         e.call(PICK_SET_ROOT, &args![object, 0u32]);
         e.call(PICK_OBJECTS, &args![object, PICK_STATE, PICK_STATE, 0u32]);
     }
-    fn_004b2800(e, object, origin, direction, distance, node)
+    e.inline_helper()
+        .call(
+            0x004b_2800,
+            &args![object, origin, direction, distance, node],
+        )
+        .bool()
 }
 
 // Translated from 004b2800 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1012,7 +1019,7 @@ pub fn fn_004b2800(
     {
         return false;
     }
-    if !fn_004b2960(e, node) {
+    if !e.inline_helper().call(0x004b_2960, &args![node]).bool() {
         return false;
     }
     // The bound is copied (centre and radius) to a local; the vector from
@@ -1457,11 +1464,17 @@ fn snap_geometry(
     if second_points == 0 || second_vectors == 0 || second_count == 0 {
         return false;
     }
-    let first_world = fn_004b4910(e, first);
+    let first_world = e
+        .inline_helper()
+        .call(0x004b_4910, &engine_core::args![first])
+        .u32();
     if first_world == 0 {
         return false;
     }
-    let second_world = fn_004b4910(e, second);
+    let second_world = e
+        .inline_helper()
+        .call(0x004b_4910, &engine_core::args![second])
+        .u32();
     if second_world == 0 {
         e.call(OPERATOR_DELETE, &args![first_world]);
         return false;
@@ -1765,7 +1778,7 @@ pub fn bhk_mouse_spring_action_bhk_mouse_spring_action(
     this: Ptr<BhkSerializable>,
     arg: u32,
 ) -> Ptr<BhkSerializable> {
-    fn_004b50c0(e, this);
+    e.call(0x004b_50c0, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), BHK_MOUSE_SPRING_ACTION_VTABLE);
     e.call(BHK_MOUSE_SPRING_ACTION_INIT, &args![this, arg]);
     let count: u32 = e.global(BHK_MOUSE_SPRING_ACTION_OBJECT_COUNT);
@@ -1779,7 +1792,7 @@ pub fn bhk_mouse_spring_action_bhk_mouse_spring_action(
 /// constructor, the `bhkUnaryAction` vtable and its object count. Returns
 /// `this`.
 pub fn fn_004b50c0(e: &mut Engine, this: Ptr<BhkSerializable>) -> Ptr<BhkSerializable> {
-    fn_004b50f0(e, this);
+    e.call(0x004b_50f0, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), BHK_UNARY_ACTION_VTABLE);
     let count: u32 = e.global(BHK_UNARY_ACTION_OBJECT_COUNT);
     e.set_global(BHK_UNARY_ACTION_OBJECT_COUNT, count.wrapping_add(1));
@@ -1792,7 +1805,7 @@ pub fn fn_004b50c0(e: &mut Engine, this: Ptr<BhkSerializable>) -> Ptr<BhkSeriali
 /// constructor, the `bhkAction` vtable and its object count. Returns
 /// `this`.
 pub fn fn_004b50f0(e: &mut Engine, this: Ptr<BhkSerializable>) -> Ptr<BhkSerializable> {
-    fn_004b5120(e, this);
+    e.call(0x004b_5120, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), BHK_ACTION_VTABLE);
     let count: u32 = e.global(BHK_ACTION_OBJECT_COUNT);
     e.set_global(BHK_ACTION_OBJECT_COUNT, count.wrapping_add(1));
@@ -2096,8 +2109,12 @@ pub fn fn_004b52f0(e: &mut Engine, object: Ptr) -> u32 {
             let found = fn_004b52f0(e, Ptr::new(child));
             if found != 0 {
                 if best != 0 {
-                    let best_value = fn_004b5400(e, Ptr::new(best));
-                    let found_value = fn_004b5400(e, Ptr::new(found));
+                    let best_value = e
+                        .call(0x004b_5400, &engine_core::args![Ptr::<()>::new(best)])
+                        .f32();
+                    let found_value = e
+                        .call(0x004b_5400, &engine_core::args![Ptr::<()>::new(found)])
+                        .f32();
                     // Not greater (or unordered): keep the one already held.
                     if !(found_value > best_value) {
                         continue;
@@ -2117,8 +2134,12 @@ pub fn fn_004b52f0(e: &mut Engine, object: Ptr) -> u32 {
         if own == 0 {
             return best;
         }
-        let own_value = fn_004b5400(e, Ptr::new(own));
-        let best_value = fn_004b5400(e, Ptr::new(best));
+        let own_value = e
+            .call(0x004b_5400, &engine_core::args![Ptr::<()>::new(own)])
+            .f32();
+        let best_value = e
+            .call(0x004b_5400, &engine_core::args![Ptr::<()>::new(best)])
+            .f32();
         if best_value > own_value {
             return best;
         }
@@ -2204,14 +2225,16 @@ pub fn get_av_object_for_collidable(e: &mut Engine, collidable: Ptr) -> u32 {
         return 0;
     }
     let mut result = 0u32;
-    let body = fn_004b59f0(e, collidable);
+    let body = e.call(0x004b_59f0, &engine_core::args![collidable]).u32();
     let phantom = if body == 0 {
-        fn_004b5950(e, collidable)
+        e.call(0x004b_5950, &engine_core::args![collidable]).u32()
     } else {
         0
     };
     if body != 0 {
-        let from_body = fn_004b5a20(e, Ptr::new(body));
+        let from_body = e
+            .call(0x004b_5a20, &engine_core::args![Ptr::<()>::new(body)])
+            .u32();
         if from_body != 0 {
             return typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, from_body));
         }
@@ -2234,12 +2257,16 @@ pub fn get_av_object_for_collidable(e: &mut Engine, collidable: Ptr) -> u32 {
         }
         return result;
     }
-    let candidate = fn_004b5ad0(e, Ptr::new(phantom));
+    let candidate = e
+        .call(0x004b_5ad0, &engine_core::args![Ptr::<()>::new(phantom)])
+        .u32();
     if candidate != 0 {
         result = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, candidate));
     }
     if result == 0 {
-        let world_object = fn_004b5a80(e, Ptr::new(phantom));
+        let world_object = e
+            .call(0x004b_5a80, &engine_core::args![Ptr::<()>::new(phantom)])
+            .u32();
         if world_object != 0 {
             result = e.call(GET_AV_OBJECT, &args![world_object, 0u32]).u32();
         }
@@ -2251,8 +2278,8 @@ pub fn get_av_object_for_collidable(e: &mut Engine, collidable: Ptr) -> u32 {
 /// The collidable's owner when its broad phase handle type is 2
 /// (`004b5980`), else 0.
 pub fn fn_004b5950(e: &mut Engine, collidable: Ptr) -> u32 {
-    if fn_004b5980(e, collidable) == 2 {
-        fn_004b59c0(e, collidable)
+    if e.call(0x004b_5980, &engine_core::args![collidable]).i32() == 2 {
+        e.call(0x004b_59c0, &engine_core::args![collidable]).u32()
     } else {
         0
     }
@@ -2262,7 +2289,11 @@ pub fn fn_004b5950(e: &mut Engine, collidable: Ptr) -> u32 {
 /// The broad phase handle type of a collidable: [`fn_004b59a0`] of the
 /// handle at `+0x14`.
 pub fn fn_004b5980(e: &mut Engine, this: Ptr) -> i32 {
-    fn_004b59a0(e, Ptr::new(this.addr().wrapping_add(0x14)))
+    e.call(
+        0x004b_59a0,
+        &engine_core::args![Ptr::<()>::new(this.addr().wrapping_add(0x14))],
+    )
+    .i32()
 }
 
 // Translated from 004b59a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2274,7 +2305,7 @@ pub fn fn_004b59a0(e: &mut Engine, this: Ptr) -> i32 {
 // Translated from 004b59c0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// [`fn_004b59d0`] on its argument.
 pub fn fn_004b59c0(e: &mut Engine, collidable: Ptr) -> u32 {
-    fn_004b59d0(e, collidable)
+    e.call(0x004b_59d0, &engine_core::args![collidable]).u32()
 }
 
 // Translated from 004b59d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2288,8 +2319,8 @@ pub fn fn_004b59d0(e: &mut Engine, this: Ptr) -> u32 {
 /// The collidable's owner when its broad phase handle type is 1
 /// (`004b5980`), else 0.
 pub fn fn_004b59f0(e: &mut Engine, collidable: Ptr) -> u32 {
-    if fn_004b5980(e, collidable) == 1 {
-        fn_004b59c0(e, collidable)
+    if e.call(0x004b_5980, &engine_core::args![collidable]).i32() == 1 {
+        e.call(0x004b_59c0, &engine_core::args![collidable]).u32()
     } else {
         0
     }
@@ -2299,7 +2330,7 @@ pub fn fn_004b59f0(e: &mut Engine, collidable: Ptr) -> u32 {
 /// The checked cast (`00653270`, class `012043f8`) of what [`fn_004b5a50`]
 /// finds for the object.
 pub fn fn_004b5a20(e: &mut Engine, object: Ptr) -> u32 {
-    let property = fn_004b5a50(e, object);
+    let property = e.call(0x004b_5a50, &engine_core::args![object]).u32();
     e.call(DYNAMIC_CAST, &args![CAST_CLASS_012043F8, property])
         .u32()
 }
@@ -2322,7 +2353,7 @@ pub fn fn_004b5a50(e: &mut Engine, object: Ptr) -> u32 {
 // Translated from 004b5a80 (decompiled, FalloutNV.exe 1.4.0.525)
 /// [`fn_004b5aa0`] on its argument.
 pub fn fn_004b5a80(e: &mut Engine, object: Ptr) -> u32 {
-    fn_004b5aa0(e, object)
+    e.call(0x004b_5aa0, &engine_core::args![object]).u32()
 }
 
 // Translated from 004b5aa0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -2338,7 +2369,7 @@ pub fn fn_004b5aa0(e: &mut Engine, object: Ptr) -> u32 {
 // Translated from 004b5ad0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Like [`fn_004b5a20`] with the cast class `01268168`.
 pub fn fn_004b5ad0(e: &mut Engine, object: Ptr) -> u32 {
-    let property = fn_004b5a50(e, object);
+    let property = e.call(0x004b_5a50, &engine_core::args![object]).u32();
     e.call(DYNAMIC_CAST, &args![CAST_CLASS_01268168, property])
         .u32()
 }
@@ -2467,7 +2498,10 @@ pub fn remove_editor_markers(e: &mut Engine, node: Ptr) -> bool {
     if e.global::<u32>(MARKER_ROOT) == 0 {
         let name = e.call(EXTRA_DATA_NAME, &[]).u32();
         let extra = e.call(GET_EXTRA_DATA, &args![node, name]).u32();
-        if extra != 0 && fn_004b5fa0(e, Ptr::new(extra)) {
+        if extra != 0
+            && e.call(0x004b_5fa0, &engine_core::args![Ptr::<()>::new(extra)])
+                .bool()
+        {
             e.set_global(MARKER_ROOT, node.addr());
             let controller = e
                 .call(GET_CONTROLLER, &args![node, MARKER_CONTROLLER_CLASS])
@@ -2492,10 +2526,9 @@ pub fn remove_editor_markers(e: &mut Engine, node: Ptr) -> bool {
                 // arguments) is the slot call's second word: slot 0x90 pops two (`RET 8`,
                 // `NiDefaultAVObjectPalette::SetAVObject` 00a2ee40), the name the getter
                 // answers and a null object, which removes that name.
-                let getters: [fn(&mut Engine) -> u32; 4] =
-                    [fn_004b5f60, fn_004b5f70, fn_004b5f80, fn_004b5f90];
-                for getter in getters {
-                    let value = getter(e);
+                const GETTERS: [u32; 4] = [0x004b_5f60, 0x004b_5f70, 0x004b_5f80, 0x004b_5f90];
+                for getter in GETTERS {
+                    let value = e.call(getter, &[]).u32();
                     let controller: u32 = e.global(MARKER_CONTROLLER);
                     e.vcall(controller, 0x90, &args![value, 0u32]);
                 }
@@ -3200,7 +3233,7 @@ pub fn prepare_object_with_no_lighting_recurse(e: &mut Engine, object: Ptr) {
         return;
     }
     let children = children_of(e, object);
-    if children != 0 && fn_004b2960(e, Ptr::new(children)) {
+    if children != 0 && e.inline_helper().call(0x004b_2960, &args![children]).bool() {
         let mut index = 0u32;
         while index < e.call(CHILD_COUNT, &args![children]).u32() {
             let child = e.call(CHILD_AT, &args![children, index]).u32();
@@ -3312,26 +3345,34 @@ fn swap_one_name(
     for index in 0..count {
         let name = e.mem.u32(table.wrapping_add(index.wrapping_mul(4)));
         let mut separator = 0u8;
-        let mut found = bs_stristr(e, Ptr::new(state.cursor), Ptr::new(name));
+        let mut found = e
+            .inline_helper()
+            .call(0x004b_75a0, &args![state.cursor, name])
+            .u32();
         while found != 0 {
             let length = e.call(STRING_LENGTH, &args![name]).u32();
             if let Some(c) = separator_after(e, found, length) {
                 separator = c;
                 break;
             }
-            found = bs_stristr(e, Ptr::new(found.wrapping_add(length)), Ptr::new(name));
+            found = e
+                .inline_helper()
+                .call(0x004b_75a0, &args![found.wrapping_add(length), name])
+                .u32();
         }
         if found == 0 {
             continue;
         }
         let prefix = found.wrapping_sub(state.cursor);
         if prefix != 0 {
-            fn_004b7580(
-                e,
-                Ptr::new(out.addr().wrapping_add(state.written)),
-                size.wrapping_sub(state.written),
-                Ptr::new(state.cursor),
-                prefix,
+            e.call(
+                0x004b_7580,
+                &engine_core::args![
+                    Ptr::<()>::new(out.addr().wrapping_add(state.written)),
+                    size.wrapping_sub(state.written),
+                    Ptr::<()>::new(state.cursor),
+                    prefix
+                ],
             );
             state.written = state.written.wrapping_add(prefix);
             e.mem.set_u8(out.addr().wrapping_add(state.written), 0);
@@ -3366,8 +3407,8 @@ pub fn swap_platform_language_texture_path(e: &mut Engine, path: Ptr, out: Ptr, 
     }
     let mut swapped = false;
     e.mem.set_u8(out.addr(), 0);
-    let platform = u32::from(fn_004b71a0(e));
-    let language = get_current_tex_language(e);
+    let platform = u32::from(e.call(0x004b_71a0, &[]).bool());
+    let language = e.call(0x004b_7220, &[]).u32();
     let mut state = PathSwap {
         cursor: path.addr(),
         written: 0,
@@ -3548,7 +3589,10 @@ pub fn fn_004b8cf0(e: &mut Engine) {
         }
         let object: u32 = e.global(global);
         if object != 0 {
-            fn_004b9900(e, Ptr::new(object), 1);
+            e.call(
+                0x004b_9900,
+                &engine_core::args![Ptr::<()>::new(object), 1u32],
+            );
         }
     }
 }
@@ -3576,7 +3620,7 @@ pub fn fn_004b9930(e: &mut Engine, this: Ptr) -> bool {
 /// not in the map): the base constructor [`fn_004b99b0`] with the bucket
 /// count, then the map's own vtable (`010205b4`). Returns `this`.
 pub fn fn_004b9950(e: &mut Engine, this: Ptr<NiTMap>, hash_size: u32) -> Ptr<NiTMap> {
-    fn_004b99b0(e, this, hash_size);
+    e.call(0x004b_99b0, &engine_core::args![this, hash_size]);
     e.mem.set_u32(this.addr(), VERTEX_DIST_MAP_VTABLE);
     this
 }
@@ -3590,7 +3634,7 @@ pub fn ni_t_map_vertex_dist_scalar_deleting_destructor(
     this: Ptr<NiTMap>,
     flags: u32,
 ) -> Ptr<NiTMap> {
-    fn_004b9cd0(e, this);
+    e.call(0x004b_9cd0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -3764,7 +3808,7 @@ pub fn ni_t_map_base_vertex_dist_set_value(
 pub fn fn_004b9cd0(e: &mut Engine, this: Ptr<NiTMap>) {
     e.mem.set_u32(this.addr(), VERTEX_DIST_MAP_VTABLE);
     e.call(MAP_REMOVE_ALL, &args![this]);
-    fn_004b9d30(e, this);
+    e.call(0x004b_9d30, &engine_core::args![this]);
 }
 
 // Translated from 004b9d30 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3781,7 +3825,11 @@ pub fn fn_004b9d30(e: &mut Engine, this: Ptr<NiTMap>) {
 /// `NiTMap<unsigned_int_VertexDist>::NewItem` (Xbox PDB): the result of
 /// `004b9de0` on the allocator at `this + 0xc`.
 pub fn ni_t_map_vertex_dist_new_item(e: &mut Engine, this: Ptr<NiTMap>) -> u32 {
-    fn_004b9de0(e, Ptr::new(this.addr().wrapping_add(0xc)))
+    e.call(
+        0x004b_9de0,
+        &engine_core::args![Ptr::<()>::new(this.addr().wrapping_add(0xc))],
+    )
+    .u32()
 }
 
 // Translated from 004b9d80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3807,7 +3855,7 @@ pub fn ni_t_map_base_vertex_dist_scalar_deleting_destructor(
     this: Ptr<NiTMap>,
     flags: u32,
 ) -> Ptr<NiTMap> {
-    fn_004b9d30(e, this);
+    e.call(0x004b_9d30, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -5559,6 +5607,9 @@ mod tests {
             order,
             vec![
                 0x004b_5040,
+                0x004b_50c0,
+                0x004b_50f0,
+                0x004b_5120,
                 BHK_REF_OBJECT_CONSTRUCT,
                 BHK_MOUSE_SPRING_ACTION_INIT
             ]

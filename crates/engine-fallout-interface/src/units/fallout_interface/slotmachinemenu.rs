@@ -486,7 +486,7 @@ pub fn slot_machine_menu_scalar_deleting_destructor(
     this: Ptr<SlotMachineMenu>,
     flags: u32,
 ) -> Ptr<SlotMachineMenu> {
-    fn_007c0870(e, this);
+    e.call(0x007c_0870, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -677,7 +677,7 @@ pub fn slot_machine_menu_create(
         && {
             let menu = slot_menu(e);
             let class = e.vcall(menu, 0x34, &args![]).u32();
-            class == fn_007c1440(e)
+            class == e.call(0x007c_1440, &[]).u32()
         }
         && e.global::<u32>(CASINO_011DA9AC) != 0;
     if !created {
@@ -796,7 +796,7 @@ pub fn slot_machine_menu_create(
     }
     let me = Ptr::<SlotMachineMenu>::new(slot_menu(e));
     if !slot_machine_menu_initialize_casino_data(e, me) {
-        fn_007c2420(e);
+        e.call(0x007c_2420, &[]);
         return 0;
     }
     let me = Ptr::<SlotMachineMenu>::new(slot_menu(e));
@@ -949,7 +949,7 @@ pub fn slot_machine_menu_setup_active_reels(e: &mut Engine, this: Ptr<SlotMachin
                 show_message(e, buffer.addr(), MESSAGE_ICON_01049638, 0);
             });
             play_sound(e, SOUND_REFUSE_01025CC4);
-            fn_007c2420(e);
+            e.call(0x007c_2420, &[]);
             return false;
         }
     }
@@ -1345,7 +1345,10 @@ pub fn slot_machine_menu_do_click(
                 return;
             }
             e.set(this, SlotMachineMenu::iNextSoundIndex, 1);
-            let drawn = fn_007c56e0(e, this);
+            let drawn = e
+                .inline_helper()
+                .call(0x007c_56e0, &engine_core::args![this])
+                .u32();
             e.set(this, SlotMachineMenu::eSpinResult, drawn as i32);
             let result = e.get(this, SlotMachineMenu::eSpinResult) as u32;
             let lucky = e.call(LUCK_007C58F0, &args![this, result]).bool();
@@ -1434,7 +1437,9 @@ pub fn slot_machine_menu_do_click(
             show_number(e, TILES, bet);
             play_bet_sound(e, this);
         }
-        5 => fn_007c2420(e),
+        5 => {
+            e.call(0x007c_2420, &[]);
+        }
         _ => {}
     }
 }
@@ -1737,7 +1742,7 @@ fn idle_coins(e: &mut Engine, this: Ptr<SlotMachineMenu>) {
         }
     }
     if e.get(this, SlotMachineMenu::bRunScriptOnExit) {
-        fn_007c2420(e);
+        e.call(0x007c_2420, &[]);
     } else {
         e.set(this, SlotMachineMenu::eSlotState, 6);
     }
@@ -1793,7 +1798,7 @@ fn idle_betting(e: &mut Engine, this: Ptr<SlotMachineMenu>) {
     if e.get(this, SlotMachineMenu::iChipCount) == 0 {
         let text = e.call(SETTING_STRING, &args![0x011d_2424u32]).u32();
         refuse_with(e, text);
-        fn_007c2420(e);
+        e.call(0x007c_2420, &[]);
     }
 }
 
@@ -2097,7 +2102,9 @@ pub fn fn_007c56e0(e: &mut Engine, this: Ptr<SlotMachineMenu>) -> u32 {
         );
         e.mem.set_u32(base + REEL_RESULTS + 4 * reel, symbol);
     }
-    slot_machine_menu_interpret_spin(e, this)
+    e.inline_helper()
+        .call(0x007c_5760, &engine_core::args![this])
+        .u32()
 }
 
 // Translated from 007c5760 (decompiled, FalloutNV.exe 1.4.0.525)

@@ -86,8 +86,10 @@
 
 pub mod access;
 pub mod arrays;
+pub mod audio_marker;
 pub mod buffered;
 pub mod cell_data;
+pub mod cell_objects;
 pub mod classes;
 pub mod copy;
 pub mod followers;
@@ -96,6 +98,7 @@ pub mod links;
 pub mod load;
 pub mod more_setters;
 pub mod object_refs;
+pub mod object_templates;
 pub mod objects;
 pub mod packages;
 pub mod records;
@@ -215,7 +218,12 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0041_8be0, access::weapon_mods_any(u32) -> bool),
         entry!(0x0041_8c00, access::weapon_mod_slot_active(u32, u8) -> bool),
         entry!(0x0041_8c40, access::set_anim_ptr(u32, u32) -> u32),
+        entry!(0x0041_8d20, access::anim_delete(u32, u32) -> u32),
         entry!(0x0041_8d50, access::starting_position(u32, u32) -> u32),
+        entry!(0x0041_8e30, access::set_light(u32, u32) -> u32),
+        entry!(0x0041_8f10, access::light_data_delete(u32, u32) -> u32),
+        entry!(0x0041_8f40, access::light_data_drop(u32)),
+        entry!(0x0041_8f60, access::set_spell_effect_light(u32, u32) -> u32),
         entry!(0x0041_9050, access::set_lock_ptr(u32, u32) -> u32),
         entry!(0x0041_9120, access::set_teleport(u32, u32) -> u32),
         entry!(0x0041_9220, access::teleport_data_delete(u32, u32) -> u32),
@@ -548,6 +556,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0042_35e0, save_game::save_game(u32, u32, u32)),
         entry!(0x0042_4940, classes::byte_at_c(u32) -> u8),
         entry!(0x0042_4960, save_game::load_game(u32, u32, u32, u32)),
+        entry!(0x0042_6020, save_game::init_loaded(u32, u32, u32, u32, u32)),
         entry!(0x0042_6a30, buffered::save_game_buffered(u32, u32)),
         entry!(0x0042_8070, classes::first_string_to(u32, u32) -> u32),
         entry!(0x0042_80b0, classes::second_string_to(u32, u32) -> u32),
@@ -913,6 +922,67 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0043_5bb0, object_refs::saved_havok_drop(u32)),
         entry!(0x0055_5bc0, more_setters::seen_data_at_28(u32) -> u32),
         entry!(0x0056_9140, more_setters::lock_data_at_44(u32) -> u32),
+        entry!(0x0058_9600, audio_marker::load(u32, u32) -> bool),
+        entry!(0x0058_9770, audio_marker::copy(u32, u32)),
+        entry!(0x0058_97c0, audio_marker::compare(u32, u32) -> bool),
+        entry!(0x0058_9890, audio_marker::buoy_load(u32, u32) -> bool),
+        entry!(0x0040_ed00, cell_objects::extra_cell3d_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0040_ee40, cell_objects::extra_havok_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0040_f1e0, cell_objects::extra_cell_impact_swap_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0040_f4d0, cell_objects::extra_cell_canopy_shadow_mask_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0040_f5c0, cell_objects::extra_seen_data_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0040_eda0, cell_objects::fn_0040eda0(u32, u32) -> u32),
+        entry!(0x0040_ee70, cell_objects::fn_0040ee70(u32)),
+        entry!(0x0040_ef00, cell_objects::fn_0040ef00(u32, u32) -> u32),
+        entry!(0x0040_ef30, cell_objects::fn_0040ef30(u32, u32) -> u32),
+        entry!(0x0040_efd0, cell_objects::fn_0040efd0(u32, u32) -> u32),
+        entry!(0x0040_f070, cell_objects::fn_0040f070(u32, u32) -> u32),
+        entry!(0x0040_f110, cell_objects::fn_0040f110(u32, u32) -> u32),
+        entry!(0x0040_f370, cell_objects::fn_0040f370(u32) -> u32),
+        entry!(0x0040_f410, cell_objects::fn_0040f410(u32) -> u32),
+        entry!(0x0040_f590, cell_objects::fn_0040f590(u32) -> u32),
+        entry!(0x0040_f5f0, cell_objects::fn_0040f5f0(u32)),
+        entry!(0x0040_ed30, cell_objects::fn_0040ed30(u32)),
+        entry!(0x0040_ef60, cell_objects::extra_cell_music_type_compare(u32, u32) -> bool),
+        entry!(0x0040_f000, cell_objects::extra_cell_acoustic_space_compare(u32, u32) -> bool),
+        entry!(0x0040_f0a0, cell_objects::extra_cell_climate_compare(u32, u32) -> bool),
+        entry!(0x0040_f140, cell_objects::extra_cell_image_space_compare(u32, u32) -> bool),
+        entry!(0x0040_f1b0, cell_objects::fn_0040f1b0(u32) -> u32),
+        entry!(0x0040_f210, cell_objects::fn_0040f210(u32)),
+        entry!(0x0040_f2a0, cell_objects::fn_0040f2a0(u32, u32) -> u32),
+        entry!(0x0040_f2d0, cell_objects::extra_cell_impact_swap_compare(u32, u32) -> bool),
+        entry!(0x0040_f3a0, cell_objects::extra_cell_water_type_compare(u32, u32) -> bool),
+        entry!(0x0040_f440, cell_objects::fn_0040f440(u32, u32, u32) -> u32),
+        entry!(0x0040_f500, cell_objects::fn_0040f500(u32)),
+        entry!(0x0043_82a0, object_templates::extra_special_render_flags_compare(u32, u32) -> bool),
+        entry!(0x0043_8330, object_templates::extra_special_render_flags_copy(u32, u32)),
+        entry!(0x0043_8390, object_templates::fn_00438390(u32, u32) -> u32),
+        entry!(0x0043_83b0, object_templates::fn_004383b0(u32, u32) -> u32),
+        entry!(0x0043_83e0, object_templates::fn_004383e0(u32, u32) -> u32),
+        entry!(0x0043_8410, object_templates::ni_t_map_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0043_8440, object_templates::bs_map_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0043_8470, object_templates::bs_string_t_set(u32, u32) -> bool),
+        entry!(0x0043_8570, object_templates::fn_00438570(u32) -> u32),
+        entry!(0x0043_85a0, object_templates::fn_004385a0(u32)),
+        entry!(0x0043_85c0, object_templates::fn_004385c0(u32) -> u32),
+        entry!(0x0043_85f0, object_templates::fn_004385f0(u32)),
+        entry!(0x0043_8610, object_templates::fn_00438610(u32, u32) -> u32),
+        entry!(0x0043_8660, object_templates::fn_00438660(u32) -> u32),
+        entry!(0x0043_8690, object_templates::fn_00438690(u32)),
+        entry!(0x0043_86b0, object_templates::fn_004386b0(u32, u32) -> u32),
+        entry!(0x0043_8720, object_templates::fn_00438720(u32)),
+        entry!(0x0043_8780, object_templates::fn_00438780(u32)),
+        entry!(0x0043_87b0, object_templates::bs_simple_array_compare_buffer(u32, u32) -> bool),
+        entry!(0x0043_8820, object_templates::fn_00438820(u32, u32) -> u32),
+        entry!(0x0043_88a0, object_templates::fn_004388a0(u32)),
+        entry!(0x0043_8900, object_templates::fn_00438900(u32)),
+        entry!(0x0043_8940, object_templates::fn_00438940(u32, u32)),
+        entry!(0x0043_8970, object_templates::bs_simple_array_dismembered_limb_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0043_89a0, object_templates::bs_simple_array_combat_time_stamp_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0043_89d0, object_templates::bs_simple_array_uint_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0043_8a00, object_templates::ni_t_map_base_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0043_8a30, object_templates::bs_map_base_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x0043_8a60, object_templates::fn_00438a60(u32, u32, u32)),
     ]
 }
 

@@ -23,13 +23,8 @@ const STRSTR: u32 = 0x00ec_7750;
 /// element of its hits.
 const COLLECTOR_CONSTRUCT: u32 = 0x0062_d350;
 const COLLECTOR_DESTRUCT: u32 = 0x0062_d4b0;
-const COLLECT_PENETRATIONS: u32 = 0x0062_3150;
 const HIT: u32 = 0x0062_e150;
-/// A collidable's phantom and its rigid body (both `cdecl`, null when it is the other).
-const COLLIDABLE_PHANTOM: u32 = 0x004b_5950;
-const COLLIDABLE_BODY: u32 = 0x004b_59f0;
 /// `bhkCharacterController::FindBSReference` (`cdecl(property, object)`).
-const FIND_REFERENCE: u32 = 0x00c6_dec0;
 /// `hkpRootCdPoint`'s constructor and the collision sound record's.
 const CONTACT_CONSTRUCT: u32 = 0x0062_1c40;
 const SOUND_CONSTRUCT: u32 = 0x0062_40d0;
@@ -38,7 +33,6 @@ const PLAY_COLLISION_SOUND: u32 = 0x0083_7550;
 /// Random numbers (`cdecl`): a float in [0, 1), a float in [-1, 1), and an integer between two bounds.
 const RANDOM_FRACTION: u32 = 0x005c_5420;
 const RANDOM_SIGNED: u32 = 0x004d_fea0;
-const RANDOM_INTEGER: u32 = 0x0094_4460;
 /// `hkVector4`'s dot product of three lanes (`thiscall(this, out, other)`), squared length and length
 /// (`thiscall(this, out)`), and its copy. Each answers `out` but the copy.
 const VECTOR_DOT: u32 = 0x0062_b0a0;
@@ -48,24 +42,14 @@ const VECTOR_COPY: u32 = 0x004a_3f10;
 /// `hkSimdReal`'s constructor from a float, its float, and its value in all four lanes
 /// (`thiscall(this, out)`; answers `out`).
 const SIMD_REAL_CONSTRUCT: u32 = 0x005d_bf20;
-const SIMD_REAL_FLOAT: u32 = 0x0045_86d0;
-const SPLAT: u32 = 0x0056_1240;
-/// A vector and a length in the game's units (`cdecl(out, vector)`, which answers `out`, and
-/// `cdecl(length)`).
-const GAME_POINT: u32 = 0x0045_8620;
-const GAME_LENGTH: u32 = 0x0045_87d0;
-/// An `hkpShape`'s wrapper (`cdecl`), and that wrapper's material.
-const SHAPE_WRAPPER: u32 = 0x004a_3a40;
 const SHAPE_MATERIAL: u32 = 0x0062_05a0;
 /// An `hkpRigidBody`'s transform, and its `bhkRigidBody` (`cdecl`).
 const BODY_TRANSFORM: u32 = 0x004b_4f00;
-const BODY_WRAPPER: u32 = 0x004b_5a80;
 /// A collision object's world object.
 const COLLISION_WORLD_OBJECT: u32 = 0x006f_a820;
 /// What the exe calls before and after it reads a `bhkCharacterProxy`'s Havok object (a jump to the
 /// wrapper's slot +0x94), and `hkpCharacterProxy`'s velocity.
 const PROXY_MARK_READ: u32 = 0x00c8_9720;
-const PROXY_VELOCITY: u32 = 0x00ca_c950;
 
 /// `bhkSimpleShapePhantom`'s `NiRTTI`.
 const PHANTOM_RTTI: u32 = 0x0126_8230;
@@ -143,7 +127,11 @@ fn random_float(e: &mut Engine, generator: u32) -> f64 {
 }
 
 fn random_integer(e: &mut Engine, low: u32, high: u32) -> f64 {
-    f64::from(e.call(RANDOM_INTEGER, &args![low, high]).i32())
+    f64::from(typed_call!(
+        crate::ai::FAMILY,
+        0x0094_4460,
+        crate::ai::operations::playercharacter_query_in_order(e, low as i32, high as i32)
+    ))
 }
 
 // Typed from 0066d7c0
@@ -208,7 +196,15 @@ pub fn update(e: &mut Engine, this: Ptr<BSTreeNode>, time: f32) {
     e.with_stack(FRAME_SIZE, |e, frame| {
         let collector = frame.addr() + COLLECTOR;
         e.call(COLLECTOR_CONSTRUCT, &args![collector]);
-        e.call(COLLECT_PENETRATIONS, &args![leaves, collector]);
+        typed_call!(
+            crate::havok::FAMILY,
+            0x0062_3150,
+            crate::havok::decal_caster::target_pointer_slot(
+                e,
+                crate::word_as(leaves),
+                crate::word_as(collector)
+            )
+        );
         let hits = typed_call!(
             extra_data::FAMILY,
             0x0041_3f40,
@@ -269,13 +265,27 @@ impl Contact {
 
     fn handle(self, e: &mut Engine, chance: u32) {
         let collidable = self.collidable(e);
-        let phantom = e.call(COLLIDABLE_PHANTOM, &args![collidable]).u32();
+        let phantom = typed_call!(
+            crate::forms::FAMILY,
+            0x004b_5950,
+            crate::forms::operations::globalfunc_query_limit(e, crate::word_as(collidable))
+        );
         let collidable = self.collidable(e);
-        let body = e.call(COLLIDABLE_BODY, &args![collidable]).u32();
+        let body = typed_call!(
+            crate::forms::FAMILY,
+            0x004b_59f0,
+            crate::forms::operations::globalfunc_query_in_order(e, crate::word_as(collidable))
+        );
         if phantom != 0 {
-            let reference = e
-                .call(FIND_REFERENCE, &args![PROPERTY_REFERENCE, phantom])
-                .u32();
+            let reference = typed_call!(
+                crate::havok::FAMILY,
+                0x00c6_dec0,
+                crate::havok::character_controller::bhk_character_controller_find_bs_reference(
+                    e,
+                    PROPERTY_REFERENCE,
+                    phantom
+                )
+            );
             if reference == 0 {
                 return;
             }
@@ -357,7 +367,7 @@ impl Contact {
         e: &mut Engine,
         local: u32,
         other: u32,
-        fill: impl FnOnce(&mut Engine, u32, u32) -> u32,
+        store_fields: impl FnOnce(&mut Engine, u32, u32) -> u32,
     ) {
         let sound = self.frame + local;
         let point = sound + SOUND_POINT;
@@ -366,7 +376,7 @@ impl Contact {
         e.mem.set_f32(sound + SOUND_VOLUME, 1.0);
         e.mem
             .set_u32(sound + SOUND_KEY, other.wrapping_add(self.leaves));
-        let body = fill(e, sound, point);
+        let body = store_fields(e, sound, point);
         e.mem.set_u32(sound + SOUND_BODIES, body);
         e.mem.set_u32(sound + SOUND_BODIES + 4, 0);
         e.call(PLAY_COLLISION_SOUND, &args![sound]);
@@ -418,12 +428,20 @@ impl Contact {
             let material = self.material(e);
             e.mem.set_u8(sound + SOUND_MATERIALS + 1, material);
             let speed = x87_store32(measured(e, VECTOR_LENGTH, linear, self.frame + SPEED));
-            let speed = e.call(GAME_LENGTH, &args![speed]).f64();
+            let speed = f64::from(typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0045_87d0,
+                crate::cell_refs::tes_p2::fn_004587d0(e, crate::word_as(speed))
+            ));
             e.mem.set_u32(sound + SOUND_STRENGTH, x87_store32(speed));
             let transform = e.call(BODY_TRANSFORM, &args![body]).u32();
             let position = translation(e, transform);
             set_sound_position(e, sound, point, position.addr());
-            e.call(BODY_WRAPPER, &args![body]).u32()
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004b_5a80,
+                crate::forms::operations::globalfunc_query_3(e, crate::word_as(body))
+            )
         });
     }
 
@@ -431,7 +449,11 @@ impl Contact {
     fn material(self, e: &mut Engine) -> u8 {
         let collidable = self.collidable(e);
         let shape = e.mem.u32(collidable);
-        match e.call(SHAPE_WRAPPER, &args![shape]).u32() {
+        match typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_3a40,
+            crate::cell_refs::methods::bgsdecalmanager_get(e, crate::word_as(shape))
+        ) {
             0 => 0,
             wrapper => e.call(SHAPE_MATERIAL, &args![wrapper]).u8(),
         }
@@ -440,7 +462,12 @@ impl Contact {
 
 /// The record's position from a vector in Havok's units, through `point`.
 fn set_sound_position(e: &mut Engine, sound: u32, point: u32, vector: u32) {
-    let position = e.call(GAME_POINT, &args![point, vector]).u32();
+    let position = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_8620,
+        crate::cell_refs::tes_p2::fn_00458620(e, crate::word_as(point), crate::word_as(vector))
+    )
+    .addr();
     for axis in [0, 4, 8] {
         let word = e.mem.u32(position.wrapping_add(axis));
         e.mem.set_u32(sound + axis, word);
@@ -450,7 +477,11 @@ fn set_sound_position(e: &mut Engine, sound: u32, point: u32, vector: u32) {
 /// What `measure` ([`VECTOR_LENGTH_SQUARED`] or [`VECTOR_LENGTH`]) makes of the vector, through `out`.
 fn measured(e: &mut Engine, measure: u32, vector: u32, out: u32) -> f64 {
     let real = e.call(measure, &args![vector, out]).u32();
-    e.call(SIMD_REAL_FLOAT, &args![real]).f64()
+    f64::from(typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_86d0,
+        crate::cell_refs::tes_p2::fn_004586d0(e, crate::word_as(real))
+    ))
 }
 
 /// The vector's length when it is above 1 (an unordered one is not). Uses the first two vectors of
@@ -490,7 +521,16 @@ pub fn normalize(e: &mut Engine, this: Ptr) {
         root[0] = rsqrt_estimate(root[0]);
         store(e, estimate, root);
         copy_vector(e, real, Ptr::new(estimate));
-        let lanes = e.call(SPLAT, &args![real, lanes]).u32();
+        let lanes = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0056_1240,
+            crate::cell_refs::reference_lifecycle::splat_first_lane(
+                e,
+                crate::word_as(real),
+                crate::word_as(lanes)
+            )
+        )
+        .addr();
         let product = mulps(load(e, this.addr()), load(e, lanes));
         store(e, this.addr(), product);
     });
@@ -525,7 +565,16 @@ pub fn character_velocity(e: &mut Engine, this: Ptr, out: u32) {
         return;
     }
     e.call(PROXY_MARK_READ, &args![this]);
-    let velocity = e.call(PROXY_VELOCITY, &args![proxy]).u32();
-    e.call(GAME_POINT, &args![out, velocity]);
+    let velocity = typed_call!(
+        crate::havok::FAMILY,
+        0x00ca_c950,
+        crate::havok::methods::hkp_character_proxy_get_linear_velocity(e, crate::word_as(proxy))
+    )
+    .addr();
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_8620,
+        crate::cell_refs::tes_p2::fn_00458620(e, crate::word_as(out), crate::word_as(velocity))
+    );
     e.call(PROXY_MARK_READ, &args![this]);
 }

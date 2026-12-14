@@ -305,7 +305,7 @@ pub fn fn_00cf62b0(e: &mut Engine, out: u32, member: u32) -> u32 {
         1..=0x12 | 0x15 | 0x18 | 0x1e | 0x1f | 0x20 => e.mem.set_u8(out, 1),
         MEMBER_STRUCT => {
             let class = e.call(MEMBER_GET_STRUCT_CLASS, &args![member]).u32();
-            hk_statistics_collector_util_is_class_simple(e, out, class);
+            e.inline_helper().call(0x00cf_6380, &args![out, class]);
         }
         _ => e.mem.set_u8(out, 0),
     }
@@ -327,7 +327,10 @@ pub fn fn_00cf6330(e: &mut Engine, out: u32, class: u32) -> u32 {
                 let member = e
                     .call(CLASS_GET_DECLARED_MEMBER, &args![class, index])
                     .u32();
-                let at = fn_00cf62b0(e, scratch, member);
+                let at = e
+                    .inline_helper()
+                    .call(0x00cf_62b0, &args![scratch, member])
+                    .u32();
                 if e.mem.u8(at) == 0 {
                     return false;
                 }
@@ -358,7 +361,10 @@ pub fn hk_statistics_collector_util_is_class_simple(e: &mut Engine, out: u32, cl
         e.mem.set_u32(frame + 8, out);
         e.mem.set_u32(scratch, class);
         loop {
-            let at = fn_00cf6330(e, scratch, class);
+            let at = e
+                .inline_helper()
+                .call(0x00cf_6330, &args![scratch, class])
+                .u32();
             if e.mem.u8(at) == 0 {
                 return false;
             }
@@ -478,7 +484,7 @@ pub fn hk_statistics_collector_util_add_array_contents(
         MEMBER_CSTRING => {
             for index in 0..count as u32 {
                 let string = e.mem.u32(data.wrapping_add(index.wrapping_mul(4)));
-                hk_statistics_collector_util_add_cstring(e, member, string, collector);
+                e.call(0x00cf_5fe0, &engine_core::args![member, string, collector]);
             }
         }
         MEMBER_STRING_PTR => {
@@ -557,12 +563,12 @@ fn add_member_contents(
             if size <= 1 {
                 let slot = e.call(ACCESSOR_AS_CSTRING, &args![accessor, 0u32]).u32();
                 let string = e.mem.u32(slot);
-                hk_statistics_collector_util_add_cstring(e, member, string, collector);
+                e.call(0x00cf_5fe0, &engine_core::args![member, string, collector]);
             } else {
                 for index in 0..size {
                     let slot = e.call(ACCESSOR_AS_CSTRING, &args![accessor, index]).u32();
                     let string = e.mem.u32(slot);
-                    hk_statistics_collector_util_add_cstring(e, member, string, collector);
+                    e.call(0x00cf_5fe0, &engine_core::args![member, string, collector]);
                 }
             }
         }
@@ -592,7 +598,7 @@ fn add_member_contents(
             }
             let size = e.mem.u32(array + 4);
             let capacity = flags & 0x3fff_ffff;
-            let element_size = hk_statistics_collector_util_get_array_element_size(e, member);
+            let element_size = e.call(0x00cf_61c0, &engine_core::args![member]).i32();
             if element_size < 0 {
                 return;
             }
@@ -603,14 +609,16 @@ fn add_member_contents(
                 name = ARRAY_GROUP_NAME;
             }
             let data = e.mem.u32(array);
-            hk_statistics_collector_util_add_array_data(
-                e,
-                name,
-                data,
-                size as i32,
-                capacity as i32,
-                element_size,
-                collector,
+            e.call(
+                0x00cf_6080,
+                &engine_core::args![
+                    name,
+                    data,
+                    size as i32,
+                    capacity as i32,
+                    element_size,
+                    collector
+                ],
             );
             let data = e.mem.u32(array);
             hk_statistics_collector_util_add_array_contents(
@@ -632,21 +640,16 @@ fn add_member_contents(
                 .u32();
             let data = e.mem.u32(slot);
             let size = e.mem.i32(slot + 4);
-            let element_size = hk_statistics_collector_util_get_array_element_size(e, member);
+            let element_size = e.call(0x00cf_61c0, &engine_core::args![member]).i32();
             if element_size < 0 {
                 return;
             }
             let name = e.mem.u32(member);
             e.vcall(collector, SLOT_BEGIN_GROUP, &args![name]);
             let name = e.mem.u32(member);
-            hk_statistics_collector_util_add_array_data(
-                e,
-                name,
-                data,
-                size,
-                size,
-                element_size,
-                collector,
+            e.call(
+                0x00cf_6080,
+                &engine_core::args![name, data, size, size, element_size, collector],
             );
             hk_statistics_collector_util_add_array_contents(e, member, data, size, collector);
             e.vcall(collector, SLOT_END_GROUP, &args![]);
@@ -667,14 +670,9 @@ fn add_member_contents(
             e.vcall(collector, SLOT_BEGIN_GROUP, &args![name]);
             let name = e.mem.u32(member);
             let element_size = e.call(CLASS_GET_OBJECT_SIZE, &args![class]).i32();
-            hk_statistics_collector_util_add_array_data(
-                e,
-                name,
-                data,
-                size,
-                size,
-                element_size,
-                collector,
+            e.call(
+                0x00cf_6080,
+                &engine_core::args![name, data, size, size, element_size, collector],
             );
             let name = e.mem.u32(member);
             hk_statistics_collector_util_add_homogeneous_array_contents(
@@ -744,7 +742,8 @@ pub fn hk_statistics_collector_util_add_class_contents_all(
     }
     let mut class = class;
     loop {
-        hk_statistics_collector_util_add_class_contents(e, object, class, collector);
+        e.inline_helper()
+            .call(0x00cf_6580, &args![object, class, collector]);
         class = e.call(CLASS_GET_PARENT, &args![class]).u32();
         if class == 0 {
             break;

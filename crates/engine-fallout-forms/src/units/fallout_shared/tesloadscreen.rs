@@ -120,7 +120,7 @@ pub fn fn_005a67e0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(base, 0x0103_66cc);
     e.mem.set_u32(base + 0x18, 0x0103_66ac);
     e.mem.set_u32(base + 0x24, 0x0103_6694);
-    fn_005a6880(e, this);
+    e.call(0x005a_6880, &engine_core::args![this]);
     e.call(0x0040_37d0, &args![base + 0x38]);
     e.call(0x0046_ffb0, &args![base + 0x2c]);
     e.call(0x0048_e2e0, &args![base + 0x18]);
@@ -131,7 +131,7 @@ pub fn fn_005a67e0(e: &mut Engine, this: Ptr) {
 /// Frees the location entries ([`fn_005a6e50`]), clears the word at +0x34
 /// and runs `00483710` on `this`.
 pub fn fn_005a6880(e: &mut Engine, this: Ptr) {
-    fn_005a6e50(e, this);
+    e.call(0x005a_6e50, &engine_core::args![this]);
     e.mem.set_u32(this.addr() + 0x34, 0);
     e.call(0x0048_3710, &args![this]);
 }
@@ -188,7 +188,7 @@ pub fn tes_load_screen_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
                     e.mem.set_u32(local.addr(), block);
                     e.call(GET_CHUNK_DATA, &args![file, block, 0xcu32]);
                     if e.call(NEEDS_BYTE_SWAP, &args![file]).bool() {
-                        fn_005a6b10(e, Ptr::new(block));
+                        e.inline_helper().call(0x005a_6b10, &args![block]);
                     }
                     e.call(0x005a_e3d0, &args![base + 0x2c, local]);
                 });
@@ -290,14 +290,14 @@ pub fn fn_005a6e10(e: &mut Engine, this: Ptr, _unused_1: u32, _unused_2: u32) ->
 /// Frees every location entry of the list at +0x2C (`00401030`) up to the
 /// first empty node, then empties the list (`00470470`).
 pub fn fn_005a6e50(e: &mut Engine, this: Ptr) {
-    let mut node = this.addr() + 0x2c;
+    let mut node = this.addr().wrapping_add(0x2c);
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
         let item_slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let item = e.mem.u32(item_slot);
         e.call(OPERATOR_DELETE, &args![item]);
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
-    e.call(LIST_CLEAR, &args![this.addr() + 0x2c]);
+    e.call(LIST_CLEAR, &args![this.addr().wrapping_add(0x2c)]);
 }
 
 // Translated from 005a6ec0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -430,8 +430,8 @@ pub fn fn_005a6c70(e: &mut Engine, this: Ptr, other: u32) {
     if source == 0 {
         return;
     }
-    fn_005a6e50(e, this);
-    let mut node = source + LOCATIONS_OFFSET;
+    e.inline_helper().call(0x005a_6e50, &args![this]);
+    let mut node = source.wrapping_add(LOCATIONS_OFFSET);
     let mut target = this.addr() + LOCATIONS_OFFSET;
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
         let item = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
@@ -458,7 +458,7 @@ pub fn fn_005a6d30(e: &mut Engine, this: Ptr, other: u32) -> bool {
     if source == 0 {
         return true;
     }
-    let mut node = source + LOCATIONS_OFFSET;
+    let mut node = source.wrapping_add(LOCATIONS_OFFSET);
     let mine = e
         .call(LIST_COUNT, &args![this.addr() + LOCATIONS_OFFSET])
         .u32();

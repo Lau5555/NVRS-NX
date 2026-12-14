@@ -78,7 +78,7 @@ pub fn fn_00d2c7d0(e: &mut Engine, object: Ptr) -> u32 {
 /// vtable `010ce740`. Nothing is answered (`EAX` is meaningless on the null path).
 pub fn fn_00d2c840(e: &mut Engine, block: Ptr, argument: u32) {
     if block.addr() != 0 {
-        fn_00d2c7e0(e, block, argument);
+        e.call(0x00d2_c7e0, &engine_core::args![block, argument]);
         e.mem.set_u32(block.addr(), VTABLE_010CE740);
     }
 }
@@ -110,7 +110,8 @@ mod n081_tests {
         e.call(0x00d2_c840, &args![block, 5u32]);
         assert_eq!(e.mem.u32(block), VTABLE_010CE740);
         let log = e.call_log.take().unwrap();
-        assert_eq!(log[1], (STRING_POINTER_INIT, vec![block + 0x14, 5]));
+        assert_eq!(log[1], (0x00d2_c7e0, vec![block, 5]));
+        assert_eq!(log[2], (STRING_POINTER_INIT, vec![block + 0x14, 5]));
     }
 }
 

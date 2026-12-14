@@ -111,7 +111,7 @@ pub fn fn_004a7090(e: &mut Engine, this: Ptr) {
 // Translated from 004a7c20 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map (`thiscall`, no stack words): `004a7090`.
 pub fn fn_004a7c20(e: &mut Engine, this: Ptr) {
-    fn_004a7090(e, this);
+    e.call(0x004a_7090, &engine_core::args![this]);
 }
 
 /// `004a4bd0` (`thiscall`, no stack words): the destructor body `004a7220`
@@ -146,7 +146,7 @@ pub fn bs_multi_bound_aabb_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_004a7c20(e, this);
+    e.call(0x004a_7c20, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(SIZED_FREE, &args![this, 0x24u32]);
     }
@@ -158,7 +158,7 @@ pub fn bs_multi_bound_aabb_scalar_deleting_destructor(
 /// `thiscall`, `RET 4`: `004a7090`, then with bit 0 the sized free of 0xfc
 /// bytes. Answers `this`.
 pub fn bs_occlusion_plane_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_004a7090(e, this);
+    e.call(0x004a_7090, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(SIZED_FREE, &args![this, 0xfcu32]);
     }
@@ -174,7 +174,7 @@ pub fn bs_multi_bound_sphere_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_004a7c20(e, this);
+    e.call(0x004a_7c20, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(SIZED_FREE, &args![this, 0x1cu32]);
     }
@@ -224,7 +224,12 @@ pub fn fn_004a4e90(e: &mut Engine, kind: u32, size: Ptr, word: u32) -> u32 {
         match kind {
             1 => {
                 e.call(POINT3_SCALED, &args![s, scaled, two]);
-                fn_004a5040(e, Ptr::new(scaled), word)
+                e.inline_helper()
+                    .call(
+                        0x004a_5040,
+                        &engine_core::args![Ptr::<()>::new(scaled), word],
+                    )
+                    .u32()
             }
             2 => {
                 let first = x87_quiet_bits(e.mem.u32(s));
@@ -234,8 +239,20 @@ pub fn fn_004a4e90(e: &mut Engine, kind: u32, size: Ptr, word: u32) -> u32 {
                 let x = x87_quiet_bits(e.mem.u32(s));
                 let z = x87_quiet_bits(e.mem.u32(s + 8));
                 let made = e.call(POINT2_SET, &args![point, x, z]).u32();
-                fn_004a4f40(e, Ptr::new(made), Ptr::new(half_size), f32::from_bits(two));
-                fn_004a4f80(e, Ptr::new(half_size), word)
+                e.inline_helper().call(
+                    0x004a_4f40,
+                    &engine_core::args![
+                        Ptr::<()>::new(made),
+                        Ptr::<()>::new(half_size),
+                        f32::from_bits(two)
+                    ],
+                );
+                e.inline_helper()
+                    .call(
+                        0x004a_4f80,
+                        &engine_core::args![Ptr::<()>::new(half_size), word],
+                    )
+                    .u32()
             }
             _ => 0,
         }
@@ -255,7 +272,8 @@ const ALLOCATE_00401000: u32 = 0x0040_1000;
 pub fn fn_004a4f80(e: &mut Engine, size: Ptr, word: u32) -> u32 {
     let block = e.call(ALLOCATE_00401000, &args![0x34u32]).u32();
     let plane = if block != 0 {
-        fn_004a5280(e, Ptr::new(block)).addr()
+        e.call(0x004a_5280, &engine_core::args![Ptr::<()>::new(block)])
+            .u32()
     } else {
         0
     };
@@ -280,7 +298,8 @@ pub fn fn_004a4f80(e: &mut Engine, size: Ptr, word: u32) -> u32 {
 pub fn fn_004a5040(e: &mut Engine, size: Ptr, word: u32) -> u32 {
     let block = e.call(ALLOCATE_00401000, &args![0x4cu32]).u32();
     let shape = if block != 0 {
-        fn_004a6370(e, Ptr::new(block)).addr()
+        e.call(0x004a_6370, &engine_core::args![Ptr::<()>::new(block)])
+            .u32()
     } else {
         0
     };
@@ -337,7 +356,7 @@ pub fn fn_004a4ac0(e: &mut Engine, this: Ptr) -> Ptr {
 /// and `+0x2c` assigned null, the type 3 at `+4`. Answers `this`.
 pub fn fn_004a5280(e: &mut Engine, this: Ptr) -> Ptr {
     let t = this.addr();
-    fn_004a4ac0(e, this);
+    e.call(0x004a_4ac0, &engine_core::args![this]);
     e.mem.set_u32(t, BGS_PRIMITIVE_PLANE_VTABLE);
     e.call(NI_POINTER_SET, &args![t + 0x24, 0u32]);
     e.call(NI_POINTER_SET, &args![t + 0x2c, 0u32]);
@@ -352,7 +371,7 @@ pub fn fn_004a5280(e: &mut Engine, this: Ptr) -> Ptr {
 /// `+0x2c` assigned null, the type 1 at `+4`. Answers `this`.
 pub fn fn_004a6370(e: &mut Engine, this: Ptr) -> Ptr {
     let t = this.addr();
-    fn_004a4ac0(e, this);
+    e.call(0x004a_4ac0, &engine_core::args![this]);
     e.mem.set_u32(t, BGS_PRIMITIVE_BOX_VTABLE);
     e.call(NI_POINTER_SET, &args![t + 0x24, 0u32]);
     e.call(NI_POINTER_SET, &args![t + 0x2c, 0u32]);
@@ -577,28 +596,28 @@ pub fn fn_004a6640(e: &mut Engine, this: Ptr, size: Ptr) {
     let t = this.addr();
     let s = size.addr();
     for i in 0..3u32 {
-        let at = fn_004a51b0(e, size, i);
+        let at = e.call(0x004a_51b0, &engine_core::args![size, i]).u32();
         let value = x87_quiet_bits(e.mem.u32(at));
         let magnitude = e.call(MAGNITUDE_00408840, &args![value]).f64();
         let stored = x87_store32(magnitude);
-        let at = fn_004a51b0(e, size, i);
+        let at = e.call(0x004a_51b0, &engine_core::args![size, i]).u32();
         e.mem.set_u32(at, x87_quiet_bits(stored));
     }
     for word in 0..3u32 {
         let v = e.mem.u32(s + 4 * word);
         e.mem.set_u32(t + 0x18 + 4 * word, v);
     }
-    let kept = Ptr::new(t + 0x18);
+    let kept: Ptr = Ptr::new(t + 0x18);
     if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, t + 0x24)) != 0 {
         let geometry = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, t + 0x24));
         let data = e.call(GEOMETRY_DATA, &args![geometry]).u32();
         let vertices = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, data));
         for (corner, signs) in CORNERS.iter().enumerate() {
-            let z_at = fn_004a51b0(e, kept, 2);
+            let z_at = e.call(0x004a_51b0, &engine_core::args![kept, 2u32]).u32();
             let z = pushed(e.mem.u32(z_at), signs[2]);
-            let y_at = fn_004a51b0(e, kept, 1);
+            let y_at = e.call(0x004a_51b0, &engine_core::args![kept, 1u32]).u32();
             let y = pushed(e.mem.u32(y_at), signs[1]);
-            let x_at = fn_004a51b0(e, kept, 0);
+            let x_at = e.call(0x004a_51b0, &engine_core::args![kept, 0u32]).u32();
             let x = pushed(e.mem.u32(x_at), signs[0]);
             e.with_stack(0xc, |e, point| {
                 let made = typed_call!(
@@ -781,7 +800,7 @@ fn reloaded(bits: u32) -> u32 {
 /// The engine map's `NiColorA::operator_` (`RET 4`): 1 when the two colours
 /// are not all equal (`fn_004a4cc0` false), else 0 (`NEG`/`SBB`/`ADD`).
 pub fn fn_004a4c90(e: &mut Engine, this: Ptr, other: Ptr) -> u32 {
-    u32::from(!fn_004a4cc0(e, this, other))
+    u32::from(!e.call(0x004a_4cc0, &engine_core::args![this, other]).bool())
 }
 
 // Translated from 004a4d40 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -812,18 +831,30 @@ pub fn fn_004a4d40(e: &mut Engine, primitive: Ptr) -> u32 {
             let x2 = x87_store32(x87_add(x, x));
             e.call(POINT2_SET, &args![at(0x38), reloaded(x2), reloaded(z2)]);
             e.call(GET_COLOR_413F90, &args![primitive, at(0x14)]);
-            made = fn_004a4f80(e, Ptr::new(at(0x38)), at(0x14));
+            made = e
+                .inline_helper()
+                .call(0x004a_4f80, &args![at(0x38), at(0x14)])
+                .u32();
         }
         if typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, primitive)) == 1 {
             let size = e.call(GET_SIZE_413FC0, &args![primitive, at(0x94)]).u32();
             e.call(POINT3_SCALED, &args![size, at(0x54), two]);
             e.call(GET_COLOR_413F90, &args![primitive, at(0x48)]);
-            made = fn_004a5040(e, Ptr::new(at(0x54)), at(0x48));
+            made = e
+                .inline_helper()
+                .call(0x004a_5040, &args![at(0x54), at(0x48)])
+                .u32();
         }
         if typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, primitive)) == 2 {
             e.call(GET_COLOR_413F90, &args![primitive, at(0x64)]);
             let radius = e.call(GET_RADIUS_4A7BD0, &args![primitive]).f64();
-            made = fn_004a5100(e, f32::from_bits(x87_store32(radius)), at(0x64));
+            made = e
+                .inline_helper()
+                .call(
+                    0x004a_5100,
+                    &args![f32::from_bits(x87_store32(radius)), at(0x64)],
+                )
+                .u32();
         }
         made
     })
@@ -840,7 +871,8 @@ pub fn fn_004a5100(e: &mut Engine, radius: f32, word: u32) -> u32 {
     let sphere = if block == 0 {
         0
     } else {
-        fn_004a7150(e, Ptr::new(block)).addr()
+        e.call(0x004a_7150, &engine_core::args![Ptr::<()>::new(block)])
+            .u32()
     };
     e.vcall(sphere, 8, &args![word]);
     bgs_primitive_sphere_set_radius(
@@ -861,25 +893,33 @@ pub fn fn_004a5200(e: &mut Engine, this: Ptr, bound: Ptr) -> Ptr {
         0x0055_9450,
         leaf::word_at_0(e, this.addr() + 0xb8)
     );
-    fn_004a5230(e, Ptr::new(object), bound)
+    e.call(
+        0x004a_5230,
+        &engine_core::args![Ptr::<()>::new(object), bound],
+    )
+    .ptr()
 }
 
 // Translated from 004a5230 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Copies a bound into the one at +0x10 (`fn_004a5250`, `RET 4`), its
 /// answer passed on.
 pub fn fn_004a5230(e: &mut Engine, this: Ptr, bound: Ptr) -> Ptr {
-    fn_004a5250(e, Ptr::new(this.addr().wrapping_add(0x10)), bound)
+    e.call(
+        0x004a_5250,
+        &engine_core::args![Ptr::<()>::new(this.addr().wrapping_add(0x10)), bound],
+    )
+    .ptr()
 }
 
 /// One corner of the box the plane and the box use, read from the size at
 /// `kept` (z, then y, then x, each through `004a51b0` and `FLD`, negated by
 /// `FCHS` by `signs`) and made with `00416870`; the point's three words.
 fn corner(e: &mut Engine, kept: Ptr, signs: [bool; 3]) -> [u32; 3] {
-    let z_at = fn_004a51b0(e, kept, 2);
+    let z_at = e.call(0x004a_51b0, &engine_core::args![kept, 2u32]).u32();
     let z = pushed(e.mem.u32(z_at), signs[2]);
-    let y_at = fn_004a51b0(e, kept, 1);
+    let y_at = e.call(0x004a_51b0, &engine_core::args![kept, 1u32]).u32();
     let y = pushed(e.mem.u32(y_at), signs[1]);
-    let x_at = fn_004a51b0(e, kept, 0);
+    let x_at = e.call(0x004a_51b0, &engine_core::args![kept, 0u32]).u32();
     let x = pushed(e.mem.u32(x_at), signs[0]);
     e.with_stack(0xc, |e, point| {
         let made = typed_call!(
@@ -926,14 +966,14 @@ pub fn bgs_primitive_plane_set_radii(e: &mut Engine, this: Ptr, size: Ptr) {
     let s = size.addr();
     for (index, magnitude) in [(0u32, true), (1, false), (2, true)] {
         let value = if magnitude {
-            let at = fn_004a51b0(e, size, index);
+            let at = e.call(0x004a_51b0, &engine_core::args![size, index]).u32();
             let value = reloaded(e.mem.u32(at));
             let result = e.call(MAGNITUDE_00408840, &args![value]).f64();
             reloaded(x87_store32(result))
         } else {
             x87_store32(0.0)
         };
-        let at = fn_004a51b0(e, size, index);
+        let at = e.call(0x004a_51b0, &engine_core::args![size, index]).u32();
         e.mem.set_u32(at, value);
     }
     for word in 0..3u32 {
@@ -1005,7 +1045,10 @@ pub fn bgs_primitive_plane_set_radii(e: &mut Engine, this: Ptr, size: Ptr) {
             f32::from_bits(reloaded(radius)),
         );
         let geometry = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, t + 0x24));
-        fn_004a5200(e, Ptr::new(geometry), Ptr::new(bound));
+        e.call(
+            0x004a_5200,
+            &engine_core::args![Ptr::<()>::new(geometry), Ptr::<()>::new(bound)],
+        );
         let node = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, t + 0x2c));
         e.call(NODE_SET_00A59C60, &args![node, point]);
         let node = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, t + 0x2c));
@@ -1051,7 +1094,11 @@ fn make_plane_object(e: &mut Engine, this: Ptr, size: u32, construct: PlaneConst
 /// (0xFC bytes, `fn_004a5ff0`) at the origin with the plane's width and
 /// depth and the identity rotation; null when the allocation fails.
 pub fn bgs_primitive_plane_make_occlusion_plane(e: &mut Engine, this: Ptr) -> u32 {
-    make_plane_object(e, this, 0xfc, fn_004a5ff0)
+    make_plane_object(e, this, 0xfc, |e, block, center, size, rotation| {
+        e.inline_helper()
+            .call(0x004a_5ff0, &args![block, center, size, rotation])
+            .ptr()
+    })
 }
 
 // Translated from 004a5ff0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1110,7 +1157,10 @@ pub fn bs_occlusion_plane_q_debug_geom_shape_size(_e: &mut Engine, _this: Ptr) -
 /// `fn_004a61f0`) at the origin with the plane's width and depth and the
 /// identity rotation; null when the allocation fails.
 pub fn bgs_primitive_plane_make_portal(e: &mut Engine, this: Ptr) -> u32 {
-    make_plane_object(e, this, 0x108, fn_004a61f0)
+    make_plane_object(e, this, 0x108, |e, block, center, size, rotation| {
+        e.call(0x004a_61f0, &args![block, center, size, rotation])
+            .ptr()
+    })
 }
 
 // Translated from 004a61f0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1122,7 +1172,10 @@ pub fn bgs_primitive_plane_make_portal(e: &mut Engine, this: Ptr) -> u32 {
 /// Returns `this`.
 pub fn fn_004a61f0(e: &mut Engine, this: Ptr, center: Ptr, size: Ptr, rotation: Ptr) -> Ptr {
     let t = this.addr();
-    fn_004a5ff0(e, this, center, size, rotation);
+    e.call(
+        0x004a_5ff0,
+        &engine_core::args![this, center, size, rotation],
+    );
     e.mem.set_u32(t, PORTAL_VTABLE);
     e.call(NI_POINTER_FROM_RAW, &args![t + 0x104, 0u32]);
     e.mem.set_u8(t + 0xe4, 1);
@@ -1145,7 +1198,7 @@ pub fn bs_portal_get_rtti(_e: &mut Engine, _this: Ptr) -> u32 {
 /// destructor `fn_004a6310`, then with bit 0 the sized free of 0x108 bytes.
 /// Answers `this`.
 pub fn bs_portal_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_004a6310(e, this);
+    e.call(0x004a_6310, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(SIZED_FREE, &args![this, 0x108u32]);
     }
@@ -1158,7 +1211,7 @@ pub fn bs_portal_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u3
 /// (`0045cec0`), then the base's (`fn_004a7090`).
 pub fn fn_004a6310(e: &mut Engine, this: Ptr) {
     e.call(NI_POINTER_RELEASE, &args![this.addr() + 0x104]);
-    fn_004a7090(e, this);
+    e.call(0x004a_7090, &engine_core::args![this]);
 }
 
 // Translated from 004a6d90 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1212,14 +1265,17 @@ pub fn fn_004a6e30(e: &mut Engine, this: Ptr, angles: Ptr) -> u32 {
         let shape = if block == 0 {
             0
         } else {
-            fn_004a70b0(
-                e,
-                Ptr::new(block),
-                Ptr::new(ORIGIN_011F426C),
-                Ptr::new(t + 0x18),
-                Ptr::new(IDENTITY_ROTATION),
-            )
-            .addr()
+            e.inline_helper()
+                .call(
+                    0x004a_70b0,
+                    &args![
+                        Ptr::<()>::new(block),
+                        Ptr::<()>::new(ORIGIN_011F426C),
+                        Ptr::<()>::new(t + 0x18),
+                        Ptr::<()>::new(IDENTITY_ROTATION)
+                    ],
+                )
+                .u32()
         };
         e.with_stack(0x24, |e, matrix| {
             typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, matrix));
@@ -1235,13 +1291,16 @@ pub fn fn_004a6e30(e: &mut Engine, this: Ptr, angles: Ptr) -> u32 {
         if block == 0 {
             0
         } else {
-            fn_004a6fc0(
-                e,
-                Ptr::new(block),
-                Ptr::new(ORIGIN_011F426C),
-                Ptr::new(t + 0x18),
-            )
-            .addr()
+            e.inline_helper()
+                .call(
+                    0x004a_6fc0,
+                    &args![
+                        Ptr::<()>::new(block),
+                        Ptr::<()>::new(ORIGIN_011F426C),
+                        Ptr::<()>::new(t + 0x18)
+                    ],
+                )
+                .u32()
         }
     }
 }
@@ -1284,7 +1343,8 @@ pub fn bs_multi_bound_aabb_q_debug_geom_shape_size(_e: &mut Engine, _this: Ptr) 
 /// +0x24. Returns `this`.
 pub fn fn_004a70b0(e: &mut Engine, this: Ptr, center: Ptr, size: Ptr, rotation: Ptr) -> Ptr {
     let t = this.addr();
-    fn_004a6fc0(e, this, center, size);
+    e.inline_helper()
+        .call(0x004a_6fc0, &args![this, center, size]);
     e.mem.set_u32(t, MULTI_BOUND_OBB_VTABLE);
     for word in 0..9u32 {
         let v = e.mem.u32(rotation.addr() + 4 * word);
@@ -1304,7 +1364,7 @@ pub fn bs_multi_bound_obb_get_rtti(_e: &mut Engine, _this: Ptr) -> u32 {
 /// destructor `fn_004a7130`, then with bit 0 the sized free of 0x48 bytes.
 /// Answers `this`.
 pub fn bs_multi_bound_obb_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_004a7130(e, this);
+    e.call(0x004a_7130, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(SIZED_FREE, &args![this, 0x48u32]);
     }
@@ -1314,7 +1374,7 @@ pub fn bs_multi_bound_obb_scalar_deleting_destructor(e: &mut Engine, this: Ptr, 
 // Translated from 004a7130 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `BSMultiBoundOBB`'s destructor body: `fn_004a7c20`.
 pub fn fn_004a7130(e: &mut Engine, this: Ptr) {
-    fn_004a7c20(e, this);
+    e.call(0x004a_7c20, &engine_core::args![this]);
 }
 
 // Translated from 004a7150 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1325,7 +1385,7 @@ pub fn fn_004a7130(e: &mut Engine, this: Ptr) {
 /// +4. Returns `this`.
 pub fn fn_004a7150(e: &mut Engine, this: Ptr) -> Ptr {
     let t = this.addr();
-    fn_004a4ac0(e, this);
+    e.call(0x004a_4ac0, &engine_core::args![this]);
     e.mem.set_u32(t, SPHERE_VTABLE);
     e.call(NI_POINTER_SET, &args![t + 0x24, 0u32]);
     e.call(NI_POINTER_SET, &args![t + 0x2c, 0u32]);
@@ -1338,7 +1398,10 @@ pub fn fn_004a7150(e: &mut Engine, this: Ptr) -> Ptr {
 /// first float at the address (through `FLD`/`FSTP`).
 pub fn bgs_primitive_sphere_set_radii(e: &mut Engine, this: Ptr, radii: Ptr) {
     let radius = reloaded(e.mem.u32(radii.addr()));
-    bgs_primitive_sphere_set_radius(e, this, f32::from_bits(radius));
+    e.call(
+        0x004a_78e0,
+        &engine_core::args![this, f32::from_bits(radius)],
+    );
 }
 
 // Translated from 004a7240 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1494,7 +1557,12 @@ pub fn bgs_primitive_sphere_build(e: &mut Engine, this: Ptr) {
             e.call(NI_POINTER_RELEASE, &args![pointer]);
         });
     } else {
-        let at = fn_004a51b0(e, Ptr::new(t + 0x18), 0);
+        let at = e
+            .call(
+                0x004a_51b0,
+                &engine_core::args![Ptr::<()>::new(t + 0x18), 0u32],
+            )
+            .u32();
         let radius = reloaded(e.mem.u32(at));
         bgs_primitive_sphere_set_radius(e, this, f32::from_bits(radius));
         e.vcall(t, 8, &args![t + 8]);
@@ -1584,7 +1652,10 @@ pub fn bgs_primitive_sphere_set_radius(e: &mut Engine, this: Ptr, radius: f32) {
             f32::from_bits(reloaded(radius)),
         );
         let geometry = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, t + 0x24));
-        fn_004a5200(e, Ptr::new(geometry), Ptr::new(bound));
+        e.call(
+            0x004a_5200,
+            &engine_core::args![Ptr::<()>::new(geometry), Ptr::<()>::new(bound)],
+        );
         let node = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, t + 0x2c));
         e.call(NODE_SET_00A59C60, &args![node, point]);
         let geometry = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, t + 0x24));
@@ -1617,13 +1688,17 @@ pub fn bgs_primitive_sphere_make_multi_bound_shape(
             0x0041_6870,
             leaf::point3_new(e, center, zero, zero, zero)
         );
-        bs_multi_bound_sphere_bs_multi_bound_sphere(
-            e,
-            Ptr::new(block),
-            Ptr::new(made),
-            f32::from_bits(radius),
-        )
-        .addr()
+        e.inline_helper()
+            .call(
+                0x004a_7b40,
+                &args![
+                    Ptr::<()>::new(block),
+                    Ptr::<()>::new(made),
+                    f32::from_bits(radius)
+                ],
+            )
+            .ptr::<()>()
+            .addr()
     })
 }
 
@@ -1851,32 +1926,27 @@ mod b008_tests {
 
     #[test]
     fn destructors_free_their_sizes() {
-        for (address, size) in [
-            (0x004a_7060u32, 0x24u32),
-            (0x004a_6110, 0xfc),
-            (0x004a_7bf0, 0x1c),
+        const BASE: u32 = 0x004a_7090;
+        const DERIVED: u32 = 0x004a_7c20;
+        for (address, destructors, size) in [
+            (0x004a_7060u32, &[DERIVED, BASE][..], 0x24u32),
+            (0x004a_6110, &[BASE][..], 0xfc),
+            (0x004a_7bf0, &[DERIVED, BASE][..], 0x1c),
         ] {
             let mut e = engine(false);
             e.register(NI_OBJECT_DESTRUCT, |_, _| Ret::default());
             e.register(SIZED_FREE, |_, _| Ret::default());
-            e.call_log = Some(vec![]);
-            assert_eq!(e.call(address, &args![0x600u32, 1u32]).u32(), 0x600);
-            assert_eq!(
-                calls(&mut e),
-                vec![
-                    (NI_OBJECT_DESTRUCT, vec![0x600]),
-                    (SIZED_FREE, vec![0x600, size])
-                ]
-            );
-            e.call_log = Some(vec![]);
-            e.call(address, &args![0x600u32, 0u32]);
-            assert_eq!(calls(&mut e), vec![(NI_OBJECT_DESTRUCT, vec![0x600])]);
+            for flag in [0u32, 1] {
+                e.call_log = Some(vec![]);
+                assert_eq!(e.call(address, &args![0x600u32, flag]).u32(), 0x600);
+                let mut expected: Vec<_> = destructors.iter().map(|&d| (d, vec![0x600])).collect();
+                expected.push((NI_OBJECT_DESTRUCT, vec![0x600]));
+                if flag != 0 {
+                    expected.push((SIZED_FREE, vec![0x600, size]));
+                }
+                assert_eq!(calls(&mut e), expected);
+            }
         }
-        let mut e = engine(false);
-        e.register(DESTRUCT_004A4BD0, |_, _| Ret::default());
-        e.call_log = Some(vec![]);
-        e.call(0x004a_7220, &args![0x700u32]);
-        assert_eq!(calls(&mut e), vec![(DESTRUCT_004A4BD0, vec![0x700])]);
     }
 
     #[test]

@@ -175,6 +175,7 @@ fn get_ctlr_id_formats_once_by_member() {
         });
         vec![this]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }
@@ -293,6 +294,7 @@ fn update_writes_the_value_into_the_member() {
         .family(&ANIMATION)
         .goes_by_address(SETTERS_AND_MAP)
         .translation_calls_plainly(SETTERS_AND_MAP)
+        .goes_by_address(&[0x00a8_8eb0])
         .inputs(&[
             Input::F32,
             Input::F32,
@@ -452,6 +454,7 @@ fn construct_finds_the_map_in_the_target() {
     .family(&ANIMATION)
     .goes_by_address(INTERNAL_MAP)
     .translation_calls_plainly(INTERNAL_MAP)
+    .goes_by_address(&[0x00a5_7640])
     .inputs(&[
         Input::Flag,
         Input::Flag,
@@ -491,6 +494,7 @@ fn construct_finds_the_map_in_the_target() {
         e.mem.set_u32(this + 0x4c, 0x4242);
         vec![this, target, case.word(2), case.word(3)]
     })
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -532,6 +536,7 @@ fn scalar_deleting_destructor_releases_and_frees_on_flag() {
         vec![this, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -546,6 +551,8 @@ fn create_clone_copies_the_members() {
     .family(&ANIMATION)
     .goes_by_address(CONSTRUCT)
     .translation_calls_plainly(CONSTRUCT)
+    .goes_by_address(&[0x00a5_7620])
+    .goes_by_address(&[0x00a5_7640])
     .inputs(&[Input::Flag, Input::Of(&[0, 0x55, 0xffff_ffff])])
     .expect_stops(|case| case.word(0) == 0)
     .setup(|e, case| {
@@ -578,6 +585,7 @@ fn create_clone_copies_the_members() {
         vec![this, case.word(1)]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -592,6 +600,7 @@ fn create_object_builds_the_controller() {
     .family(&ANIMATION)
     .goes_by_address(CONSTRUCT)
     .translation_calls_plainly(CONSTRUCT)
+    .goes_by_address(&[0x00a5_7640])
     .inputs(&[Input::Flag])
     .setup(|e, case| {
         let allocated = case.word(0) != 0;
@@ -611,6 +620,7 @@ fn create_object_builds_the_controller() {
         vec![]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }

@@ -46,10 +46,7 @@ const GAMEPAD_BUTTONS_PREVIOUS: u32 = 0x011f_35bc;
 const GAMEPAD_LEFT_TRIGGER_PREVIOUS: u32 = 0x011f_35be;
 const GAMEPAD_RIGHT_TRIGGER_PREVIOUS: u32 = 0x011f_35bf;
 const GAMEPAD_ACTIVE: u32 = 0x011f_35c8;
-/// The joysticks' button test and bound key, the C runtime's `abs`, the half (`01011588`).
-const JOYSTICK_BUTTON_TEST: u32 = 0x00a2_34c0;
 const JOYSTICK_BOUND_KEY: u32 = 0x00a2_35f0;
-const ABSOLUTE_VALUE: u32 = 0x00ec_7d40;
 const HALF: u32 = 0x0101_1588;
 
 /// Whether a gamepad is active.
@@ -197,11 +194,17 @@ pub fn device_state(e: &mut Engine, this: u32, device: i32, key: u8, mode: u32) 
         return 0;
     }
     if key < 0x20 {
-        e.call(
-            JOYSTICK_BUTTON_TEST,
-            &args![this, joystick, u32::from(key), mode],
-        )
-        .i32()
+        crate::word_as(engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a2_34c0,
+            crate::dispatch::object_callbacks::joystick_state_transition(
+                e,
+                crate::word_as(this),
+                crate::word_as(joystick),
+                crate::word_as(u32::from(key)),
+                crate::word_as(mode)
+            )
+        ))
     } else {
         let bound = e
             .call(JOYSTICK_BOUND_KEY, &args![this, joystick, 0u32])
@@ -370,12 +373,22 @@ pub fn set_control_held(e: &mut Engine, this: u32, control: i32) {
             let mut direction = (i32::from(key) - 0x20) * 0x1194;
             if old != -1 {
                 let difference = old.wrapping_sub(direction);
-                if e.call(ABSOLUTE_VALUE, &args![difference]).i32() == 9000 {
+                if typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00ec_7d40,
+                    crate::dispatch::methods::object_get_2(e, crate::word_as(difference))
+                ) == 9000
+                {
                     let scaled = f64::from(difference) * e.mem.f64(HALF);
                     let half =
                         typed_call!(crt::FAMILY, 0x00ec_62c0, crt::math::ftol2_sse(e, scaled));
                     direction = direction.wrapping_add(crt::low_word(half) as i32);
-                } else if e.call(ABSOLUTE_VALUE, &args![difference]).i32() == 27000 {
+                } else if typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00ec_7d40,
+                    crate::dispatch::methods::object_get_2(e, crate::word_as(difference))
+                ) == 27000
+                {
                     direction = 0x7b0c;
                 }
             }

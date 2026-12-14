@@ -15,15 +15,11 @@ const NEAR_ZERO: u32 = 0x0101_6978;
 
 /// Callees.
 const ARC_INSIDE: u32 = 0x006a_06f0;
-const SINE: u32 = 0x004e_4470;
-const COSINE: u32 = 0x004e_44b0;
 const DECAL_VERTEX_NEW: u32 = 0x0062_40d0;
 const VECTOR_CONSTRUCT: u32 = 0x0040_1050;
 const ARC_NEW: u32 = 0x0058_8c50;
-const POINT2_SUBTRACT: u32 = 0x004e_8880;
 const POINT2_SCALED: u32 = 0x0053_2fd0;
 const POINT2_ADD: u32 = 0x004d_fe30;
-const POINT_DIVIDE: u32 = 0x0049_41c0;
 
 /// `ReturnThis` (`006815c0`) on a word.
 #[inline(always)]
@@ -175,9 +171,9 @@ pub(crate) fn sphere_new_plain(
 /// `Angle::Angle` (`thiscall(this, angle)`): its sine (`004e4470`) and cosine (`004e44b0`), each
 /// stored to a float.
 pub fn angle_new(e: &mut Engine, this: Ptr<Point2>, angle: f32) -> Ptr<Point2> {
-    let s = to_float(e.call(SINE, &args![angle]).f64());
+    let s = to_float(typed_call!(crate::cell_refs::FAMILY, 0x004e_4470, crate::cell_refs::operations::teswater_query_2(e, crate::word_as(angle)); registers angle).f64());
     e.set(this, Point2::x, s);
-    let c = to_float(e.call(COSINE, &args![angle]).f64());
+    let c = to_float(typed_call!(crate::cell_refs::FAMILY, 0x004e_44b0, crate::cell_refs::operations::teswater_query_3(e, crate::word_as(angle)); registers angle).f64());
     e.set(this, Point2::y, c);
     this
 }
@@ -549,7 +545,16 @@ pub fn crossing(
     }
     let t = crossing_fraction(s1, s2);
     e.with_stack(0x18, |e, locals| {
-        let difference = e.call(POINT2_SUBTRACT, &args![p2, locals, p1]).u32();
+        let difference = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004e_8880,
+            crate::cell_refs::reference_updates::teswater_get_offset_2(
+                e,
+                crate::word_as(p2),
+                crate::word_as(locals),
+                crate::word_as(p1)
+            )
+        );
         let s = e
             .call(POINT2_SCALED, &args![locals.byte_add(8), t, difference])
             .u32();
@@ -695,12 +700,28 @@ pub fn sphere_tangents(
             r2 = 1.0;
             r1 = e.get(first, Sphere::radius) / e.get(second, Sphere::radius);
             let r = e.get(second, Sphere::radius);
-            e.call(POINT_DIVIDE, &args![diff, r]);
+            typed_call!(
+                crate::animation::FAMILY,
+                0x0049_41c0,
+                crate::animation::anim_object::vector_scale_inverse(
+                    e,
+                    crate::word_as(diff),
+                    crate::word_as(r)
+                )
+            );
         } else if e.get(first, Sphere::radius) != 0.0 {
             r1 = 1.0;
             r2 = e.get(second, Sphere::radius) / e.get(first, Sphere::radius);
             let r = e.get(first, Sphere::radius);
-            e.call(POINT_DIVIDE, &args![diff, r]);
+            typed_call!(
+                crate::animation::FAMILY,
+                0x0049_41c0,
+                crate::animation::anim_object::vector_scale_inverse(
+                    e,
+                    crate::word_as(diff),
+                    crate::word_as(r)
+                )
+            );
         }
         let squared = typed_call!(
             FAMILY,

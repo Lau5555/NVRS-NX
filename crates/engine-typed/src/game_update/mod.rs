@@ -91,7 +91,7 @@
 //! `TESObjectREFR::Get3D` (`0043fcd0`) itself, never the reference's slot 0x1d0 (which the player's
 //! class overrides).
 //!
-//! What stays by address: the script pass itself (`00455490`, by every caller and not registered:
+//! What stays by address: the script pass itself (`00455490`, by every caller:
 //! a script or frame function may override it) and `Script::Run` (`005ac1e0`), both in
 //! `overridable.tsv`; the menu mode
 //! test, the inventory changes' getter (which may make them), the scratch reference's setters, the
@@ -132,12 +132,16 @@ pub mod cells;
 pub mod changes;
 pub mod controls;
 pub mod frame;
+pub mod grid_array;
+pub mod grid_cell_array;
 pub mod image_space;
 pub mod player;
 pub mod player_steps;
 pub mod readers;
 pub mod script_blocks;
 pub mod scripts;
+pub mod tes_buffers;
+pub mod tes_cells;
 pub mod tes_helpers;
 pub mod tes_settings;
 
@@ -168,6 +172,9 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x004d_2480, scripts::inventory_run_scripts(u32, u32) -> bool),
         entry!(0x0056_a380, scripts::update_child_activates(u32) -> bool),
         entry!(0x0097_8550, scripts::run_actor_scripts(u32)),
+        entry!(0x0045_5490, scripts::run_scripts_pass(u32)),
+        entry!(0x0045_5600, scripts::quest_list(u32) -> u32),
+        entry!(0x0045_5620, scripts::quest_running(u32) -> bool),
         entry!(0x0045_5640, cells::run_animations(u32)),
         entry!(0x0045_5680, cells::clear_animation_count()),
         entry!(0x0045_5690, cells::update_ref_sounds_pass(u32)),
@@ -190,6 +197,32 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0045_0ff0, cells::cell_is_loaded(u32) -> bool),
         entry!(0x0054_1ac0, cells::cell_lock_enter(u32)),
         entry!(0x0054_1ae0, cells::cell_lock_leave(u32)),
+        entry!(0x004b_9e20, grid_array::grid_array_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x004b_9e50, grid_array::grid_array_destructor_body(u32)),
+        entry!(0x004b_9e70, grid_array::grid_array_init(u32)),
+        entry!(0x004b_9e90, grid_array::grid_array_detach_all_call(u32)),
+        entry!(0x004b_9eb0, grid_array::grid_array_detach_all(u32)),
+        entry!(0x004b_9f10, grid_array::grid_array_set_center(u32, i32, i32) -> bool),
+        entry!(0x004b_9f70, grid_array::grid_array_shift(u32, i32, i32)),
+        entry!(0x004b_a3d0, grid_cell_array::grid_cell_array_scalar_deleting_destructor(u32, u32) -> u32),
+        entry!(0x004b_a400, grid_cell_array::grid_cell_array_destructor_body(u32)),
+        entry!(0x004b_a4e0, grid_cell_array::fn_004ba4e0(u32, u32, u32, u32)),
+        entry!(0x004b_a550, grid_cell_array::grid_cell_array_set(u32, u32, u32, u32)),
+        entry!(0x004b_a5a0, grid_cell_array::grid_cell_array_get_attached(u32, u32, u32) -> bool),
+        entry!(0x004b_a5e0, grid_cell_array::grid_cell_array_init(u32)),
+        entry!(0x004b_a600, grid_cell_array::grid_cell_array_kill_all(u32)),
+        entry!(0x004b_a630, grid_cell_array::grid_cell_array_set_center(u32, i32, i32) -> bool),
+        entry!(0x004b_a700, grid_cell_array::grid_cell_array_clear_item(u32, u32, u32)),
+        entry!(0x004b_a740, grid_cell_array::grid_cell_array_move_item(u32, u32, u32, u32, u32)),
+        entry!(0x004b_a770, grid_cell_array::grid_cell_array_swap_item(u32, u32, u32, u32, u32)),
+        entry!(0x004b_a7d0, grid_cell_array::fn_004ba7d0(u32)),
+        entry!(0x004b_a8d0, grid_cell_array::fn_004ba8d0(u32)),
+        entry!(0x004b_a960, grid_cell_array::grid_cell_array_attach_to_world(u32, u32, u32, u32)),
+        entry!(0x004b_aca0, grid_cell_array::fn_004baca0(u32, u8)),
+        entry!(0x004b_ad40, grid_cell_array::fn_004bad40(u32)),
+        entry!(0x004b_ae00, grid_cell_array::fn_004bae00(u32) -> u8),
+        entry!(0x004b_ae20, grid_cell_array::fn_004bae20(u32, u8)),
+        entry!(0x004b_aec0, grid_cell_array::grid_cell_array_clear_canopy_shadow_mask_texture(u32)),
         entry!(0x0086_f940, frame::update_player(u32)),
         entry!(0x0086_fba0, frame::set_attaching(u8)),
         entry!(0x0086_fbb0, frame::set_acoustic_space(u32)),
@@ -417,6 +450,48 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0045_d190, tes_settings::make_renderer_collection()),
         entry!(0x0045_d220, tes_settings::renderer_collection_construct(Ptr) -> Ptr),
         entry!(0x0045_d240, tes_settings::renderer_collection_destruct(Ptr)),
+        entry!(0x0045_2ed0, tes_buffers::all_cells_in_grid_loaded(u32) -> bool),
+        entry!(0x0045_3a80, tes_buffers::unload_one(u32) -> bool),
+        entry!(0x0045_3490, tes_buffers::contains(u32, u32) -> u8),
+        entry!(0x0045_4b90, tes_buffers::add_to_buffer(u32, u32)),
+        entry!(0x0045_4bd0, tes_buffers::contains_interior(u32, u32) -> bool),
+        entry!(0x0045_4c20, tes_buffers::add_interior(u32, u32)),
+        entry!(0x0045_4d50, tes_buffers::unload_interiors(u32, u8) -> i32),
+        entry!(0x0045_4e20, tes_buffers::contains_exterior(u32, u32) -> bool),
+        entry!(0x0045_4e70, tes_buffers::add_exterior(u32, u32)),
+        entry!(0x0045_4fc0, tes_buffers::sort_exteriors(u32)),
+        entry!(0x0045_5130, tes_buffers::move_after_loaded(u32, u32)),
+        entry!(0x0045_5200, tes_buffers::unload_exteriors(u32, u8, u32) -> i32),
+        entry!(0x0045_5330, tes_buffers::remove_interior(u32, u32)),
+        entry!(0x0045_2440, tes_cells::is_cell_water(u32) -> bool),
+        entry!(0x0045_4380, tes_helpers::set_world_toggle(u32, u8)),
+        entry!(0x0045_23e0, tes_cells::reference_has_flags(u32, u32) -> bool),
+        entry!(0x0045_2420, tes_cells::loaded_has_flags(u32, u32) -> bool),
+        entry!(0x0045_2460, tes_cells::form_has_flags(u32, u32) -> bool),
+        entry!(0x0045_2480, tes_cells::tree_update_flag() -> u8),
+        entry!(0x0045_2490, tes_cells::clean_up_unused_textures(u32, u8)),
+        entry!(0x0045_24f0, tes_cells::allow_unused_purge(u32) -> u8),
+        entry!(0x0045_2510, tes_cells::lock_cleanup()),
+        entry!(0x0045_2530, tes_cells::unlock_cleanup()),
+        entry!(0x0045_2540, tes_cells::purge_permitted(u32) -> u8),
+        entry!(0x0045_2df0, tes_cells::same_grid_centre(u32, u32) -> bool),
+        entry!(0x0045_2e40, tes_cells::set_grid_load_flag(u8)),
+        entry!(0x0045_2e50, tes_cells::dirty_grid_string(u32)),
+        entry!(0x0045_2e70, tes_cells::wind_value(u8) -> f32),
+        entry!(0x0045_2e90, tes_cells::keeps_current_grid(u32) -> bool),
+        entry!(0x0045_2eb0, tes_cells::cancel_exterior_loads(u32)),
+        entry!(0x0045_3500, tes_cells::set_grid_loading(u32, u8)),
+        entry!(0x0045_3720, tes_cells::collision_listener() -> u32),
+        entry!(0x0045_43a0, tes_cells::cell_location_name(u32) -> u32),
+        entry!(0x0045_4400, tes_cells::reference_count(u32) -> u32),
+        entry!(0x0045_4420, tes_cells::interior_at(u32, i32) -> u32),
+        entry!(0x0045_4440, tes_cells::set_no_extra_scale(u8)),
+        entry!(0x0045_4b10, tes_cells::shows_sky(u32) -> bool),
+        entry!(0x0045_4b50, tes_cells::world_location_name(u32) -> u32),
+        entry!(0x0045_4b70, tes_cells::has_terrain_root(u32) -> bool),
+        entry!(0x0045_5400, tes_cells::set_sky_mode(u32, u32)),
+        entry!(0x0045_67b0, tes_cells::geometry_face_count(u32) -> u16),
+        entry!(0x0045_67e0, tes_cells::data_face_count(u32) -> u16),
         entry!(0x0045_3850, tes_helpers::scaled_frame_seconds() -> f32),
         entry!(0x0045_3860, tes_helpers::lock_step(Ptr, u8)),
         entry!(0x0045_38a0, tes_helpers::enter_lock(Ptr, u32)),
@@ -449,7 +524,6 @@ const TES_GRID: u32 = 0x08;
 const TES_INTERIOR_CELL: u32 = 0x34;
 /// A cell's load state (+0x26, 6 when loaded), its reference list (+0xac, `009604f0`) and its
 /// loaded data (+0xc4).
-const CELL_STATE: u32 = 0x26;
 const CELL_LOADED: u8 = 6;
 const CELL_REFERENCES: u32 = 0xac;
 const CELL_LOADED_DATA: u32 = 0xc4;

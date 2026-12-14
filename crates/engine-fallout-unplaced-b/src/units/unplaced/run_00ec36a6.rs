@@ -305,7 +305,7 @@ pub fn std_atexit(e: &mut Engine, function: u32) {
 /// A jump to `00ec3b4f` (the `atexit` destructor row at `00fde581` jumps here with `ECX`
 /// `0126fc95`, which neither reads).
 pub fn fn_00ec3b35(e: &mut Engine) {
-    fn_00ec3b4f(e);
+    e.call(0x00ec_3b4f, &[]);
 }
 
 // Translated from 00ec3b4f (decompiled, FalloutNV.exe 1.4.0.525)
@@ -391,7 +391,7 @@ pub fn translator_guard_handler(
 ) -> u32 {
     let node = guard.addr();
     let cookie = e.mem.u32(node + 8) ^ node;
-    security_check_cookie(e, cookie);
+    e.call(0x00ec_408c, &engine_core::args![cookie]);
     if e.mem.u32(record.addr() + 4) & 0x66 != 0 {
         e.mem.set_u32(node + 0x24, 1);
         return 1;
@@ -405,18 +405,20 @@ pub fn translator_guard_handler(
         &args![record, frame, context, 0u32, info, level, catch_frame, 1u32],
     );
     if e.mem.u32(node + 0x24) == 0 {
-        unwind_nested_frames(e, guard, record);
+        e.call(0x00ec_3cdf, &engine_core::args![guard, record]);
     }
     let continuation = e.with_stack(4, |e, local| {
-        call_se_translator(
-            e,
-            Ptr::new(GET_CONTINUATION_CODE),
-            local,
-            Ptr::new(0),
-            0,
-            0,
-            0,
-            0,
+        e.inline_helper().call(
+            0x00ec_3d9c,
+            &args![
+                Ptr::<()>::new(GET_CONTINUATION_CODE),
+                local,
+                0u32,
+                0u32,
+                0u32,
+                0u32,
+                0u32
+            ],
         );
         e.mem.u32(local.addr())
     });
@@ -677,7 +679,7 @@ pub fn catch_guard_handler(
 ) -> u32 {
     let node = guard.addr();
     let cookie = e.mem.u32(node + 8) ^ node;
-    security_check_cookie(e, cookie);
+    e.call(0x00ec_408c, &engine_core::args![cookie]);
     let frame = e.mem.u32(node + 0x10);
     let info = e.mem.u32(node + 0xc);
     let level = e.mem.u32(node + 0x14);

@@ -138,7 +138,7 @@ fn havok_action(e: &Engine, this: Ptr) -> u32 {
 /// Constructs a `bhkMotorAction` in `object`: the `bhkRefObject` constructor (`00c87c30`),
 /// then the `bhkAction`, `bhkUnaryAction` and `bhkMotorAction` vtables in turn with their
 /// counters up by one, and `+0xC` cleared.
-fn construct(e: &mut Engine, object: u32) {
+fn construct_in_place(e: &mut Engine, object: u32) {
     e.call(REF_OBJECT_CONSTRUCT, &args![object]);
     e.mem.set_u32(object, VTABLE_ACTION);
     e.mem.set_u32(object + 0xc, 0);
@@ -159,7 +159,7 @@ pub fn fn_00cc33a0(e: &mut Engine) -> u32 {
     if object == 0 {
         return 0;
     }
-    construct(e, object);
+    construct_in_place(e, object);
     object
 }
 
@@ -215,7 +215,7 @@ pub fn bhk_motor_action_create_clone(e: &mut Engine, this: Ptr, process_info: u3
     e.call(CLONE_CRIT_LOCK, &args![]);
     let block = e.call(ALLOCATE, &args![0x10u32]).u32();
     let clone = if block != 0 {
-        construct(e, block);
+        construct_in_place(e, block);
         block
     } else {
         0
@@ -256,7 +256,7 @@ pub fn bhk_motor_action_create_cinfo(e: &mut Engine, this: Ptr, created: Ptr) ->
         let has_action = e.mem.u32(me + 8) != 0;
         e.mem.set_u32(me + 0xc, info);
         if has_action {
-            fn_00cc3320(e, this, info);
+            e.inline_helper().call(0x00cc_3320, &args![this, info]);
         }
     }
     let info = e.mem.u32(me + 0xc);

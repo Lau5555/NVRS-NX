@@ -464,7 +464,8 @@ pub fn fn_00df4ec0(
     e.with_stack(0x200, |e, frame| {
         let s = frame.addr();
         let buffer1 = e.mem.u32(tree);
-        fn_00df3170(e, bounds, s + 0x80);
+        e.inline_helper()
+            .call(0x00df_3170, &args![bounds, s + 0x80]);
         let extents = load_vec4(e, s + 0x80);
         let zero = e.mem.f32(ZERO_FLOAT);
         let [ex, ey, ez, _] = extents;
@@ -766,12 +767,15 @@ pub fn hk_kd_tree_builder_build_tree_recursive(
     let slot = e.mem.u32(range + 4);
     let table = e.mem.u32(entries);
     if count == 0 {
-        fn_00df32a0(e, table, slot);
+        e.call(0x00df_32a0, &engine_core::args![table, slot]);
         return count.wrapping_add(1);
     }
     if count == 1 {
         let source = e.mem.u32(tree);
-        fn_00df32d0(e, table, source, destination, slot, start as u32);
+        e.call(
+            0x00df_32d0,
+            &args![table, source, destination, slot, start as u32],
+        );
         return count;
     }
     if count <= 4 {

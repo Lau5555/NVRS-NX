@@ -12,8 +12,8 @@
 //! getters read), the player and its process, the actor value owner, a 3D, an animation, a
 //! package, and the globals (the frame time, VATS, the calendar's default day, the settings). Now
 //! and then the actor's and the process's slots hold the exe's real bodies, so the typed side's
-//! answers in place and typed calls are compared too. Every other callee is a stand-in that logs
-//! its words and answers the seed's word.
+//! answers in place and typed calls are compared too. The AI family's callees run as themselves;
+//! every other callee is a stand-in that logs its words and answers the seed's word.
 
 use engine as _;
 use engine_core::prelude::*;
@@ -31,6 +31,12 @@ const PLAYER: u32 = 0x011d_ea3c;
 const FRAME_TIME: u32 = 0x011f_6394 + 0xc;
 const VATS_MODE: u32 = 0x011f_2250 + 8;
 const VATS_TARGET: u32 = 0x011f_21cc;
+/// VATS' word `009c8d60` takes its multiplier's target from (+0x10) and the setting it falls back to.
+const VATS_MULT_TARGET: u32 = 0x011f_2250 + 0x10;
+const VATS_MULT_SETTING: u32 = 0x011c_fcec;
+/// The floats `009443f0` and `00716440` load, which `009c8d60` divides.
+const VATS_MULT_GLOBAL: u32 = 0x011a_c3a4;
+const TIMER_RATE: u32 = 0x011a_c3a0;
 const DEFAULT_DAY: u32 = 0x0101_8f8c;
 /// The C runtime's `__sse2_available`.
 const SSE2_AVAILABLE: u32 = 0x0127_0a6c;
@@ -178,8 +184,9 @@ fn stand_ins(e: &mut Engine) {
     macro_rules! slots {
         ($($s:literal)*) => { $( e.register(VT_FN + $s, slot::<$s>); )* };
     }
-    slots!(0x0 0x8 0xc 0x10 0x20 0x28 0x30 0xd8 0xf8 0xfc 0x100 0x140 0x1b8 0x1d0 0x1e4 0x1f4 0x208 0x20c 0x21c 0x22c 0x230 0x26c 0x28c 0x2a0 0x324 0x35c 0x360 0x38c 0x398 0x3e4 0x40c 0x41c 0x454 0x464 0x4b4 0x6b8 0x740 0x744 0x748 0x74c 0x750
-        0x4 0x14 0x34 0x40 0x148 0x3d8 0x3dc 0x3e8 0x470 0x478 0x700);
+    slots!(0x0 0x8 0xc 0x10 0x20 0x24 0x28 0x30 0xd8 0xf8 0xfc 0x100 0x140 0x1b8 0x1d0 0x1e4 0x1f4 0x208 0x20c 0x21c 0x22c 0x230 0x26c 0x28c 0x2a0 0x324 0x35c 0x360 0x38c 0x398 0x3ac 0x3e4 0x40c 0x41c 0x454 0x464 0x4b4 0x6b8 0x740 0x744 0x748 0x74c 0x750
+        0x4 0x14 0x34 0x40 0x148 0x3d8 0x3dc 0x3e8 0x470 0x478 0x700 0x424 0x428
+        0x48 0x214 0x294 0x2f4 0x390 0x404 0x434 0x44c 0x534 0x610 0x678 0x6ec 0x6f4);
     e.register(VT_FN + 0x39c, slot_float::<0x39c>);
     // Slot 0x48c also sets the flag its second word points at (tag 0x3e's answer, a byte).
     e.register(VT_FN + 0x48c, |e, a| {
@@ -205,9 +212,10 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0042_e040, logged::<0x06>);
     e.register(0x0041_d7b0, logged::<0x07>);
     e.register(0x0067_8610, logged::<0x08>);
-    e.register(0x009c_8d60, logged_float::<0x0a>);
-    e.register(0x008a_40e0, logged::<0x0b>);
-    e.register(0x009d_d130, logged::<0x0c>);
+    // `009c8d60`'s tests and value of VATS' target (`0058d630`, `00507b00`); the setting it falls
+    // back to (`00403e20`) and the floats it divides (`009443f0`, `00716440`) are read for real.
+    e.register(0x0058_d630, logged::<0x12>);
+    e.register(0x0050_7b00, logged_float::<0x0c>);
     e.register(0x0049_39d0, logged::<0x0d>);
     e.register(0x0047_f060, logged::<0x0e>);
     e.register(0x0040_6d70, |e, a| {
@@ -238,31 +246,21 @@ fn stand_ins(e: &mut Engine) {
         log_words(e, 0x300 | (a[1] & 0xff), a);
         ret(0)
     });
-    e.register(0x004e_75d0, |e, a| {
-        log_words(e, 0x3ff, a);
-        e.mem.set_u32(a[1] + 4, 0);
-        ret(a[1])
-    });
     macro_rules! generic_at {
         ($($i:literal => $a:literal),* $(,)?) => { $( e.register($a, generic::<$i>); )* };
     }
     generic_at!(
         0x400 => 0x0040_4ee0, 0x401 => 0x0086_7950, 0x402 => 0x0048_f7f0, 0x403 => 0x005f_2420,
-        0x404 => 0x008c_3790, 0x405 => 0x0081_8b10, 0x406 => 0x0082_3c40, 0x407 => 0x0088_b740,
-        0x408 => 0x0057_9670, 0x409 => 0x008b_e6d0, 0x40a => 0x0064_8b00, 0x40b => 0x008b_e7a0,
-        0x40c => 0x0064_8050, 0x40d => 0x0066_dda0, 0x40e => 0x005e_58f0, 0x40f => 0x004e_3d00,
-        0x410 => 0x0059_f3a0, 0x411 => 0x005f_92d0, 0x412 => 0x0049_38e0, 0x413 => 0x008a_3b30,
+        0x405 => 0x0081_8b10, 0x406 => 0x0082_3c40,
+         0x40a => 0x0064_8b00,
+        0x40c => 0x0064_8050, 0x40d => 0x0066_dda0, 0x40e => 0x005e_58f0,
+        0x410 => 0x0059_f3a0, 0x411 => 0x005f_92d0, 0x412 => 0x0049_38e0,
         0x414 => 0x0041_a250, 0x415 => 0x0041_8980, 0x416 => 0x00ad_8930, 0x417 => 0x00ad_8ce0,
         0x418 => 0x005e_39b0, 0x419 => 0x0051_1840, 0x41a => 0x0045_3a70, 0x41b => 0x00ad_7480,
         0x41c => 0x0041_8900, 0x41d => 0x004f_15a0, 0x41e => 0x0041_a280, 0x41f => 0x00ad_8f20,
         0x420 => 0x0068_a7d0, 0x421 => 0x00ad_8830, 0x422 => 0x00ad_88f0, 0x423 => 0x00ad_8d10,
     );
-    e.register(0x0087_f3d0, logged::<0x20>);
-    e.register(0x0087_f4a0, logged::<0x21>);
     e.register(0x0086_7e30, logged::<0x22>);
-    e.register(0x009d_cb90, logged::<0x23>);
-    e.register(0x0089_85d0, logged::<0x24>);
-    e.register(0x008a_6ce0, logged::<0x25>);
     e.register(0x0086_7ef0, logged::<0x26>);
     // The animation step's callees.
     e.register(0x0056_7050, logged::<0x28>);
@@ -290,17 +288,42 @@ fn stand_ins(e: &mut Engine) {
         log_words(e, MERCHANT_TEMPLATE, a);
         ret(e.mem.u32(a[0] + 4))
     });
-    e.register(0x008a_1800, logged::<0x2d>);
     e.register(0x0049_55c0, logged::<0x2e>);
     e.register(0x0049_1040, logged::<0x2f>);
     e.register(0x0050_8100, logged_float::<0x30>);
-    e.register(0x0098_adb0, logged::<0x32>);
     e.register(0x0049_1180, logged::<0x33>);
     e.register(0x0049_3900, logged::<0x34>);
-    e.register(0x0089_f580, logged::<0x35>);
-    e.register(0x008b_28c0, logged::<0x36>);
+    // The queued animation's play (`008b28c0`), the iron sights (`008bbc10`, the process's slot
+    // 0x404) and the group lookup (`00897910`), the AI family's, run as themselves: the attack, aim
+    // and iron sights type tests and the play answer their words, a group's type is its low byte,
+    // the best pick finds what it is asked for when its word is set (else none), the clear answers
+    // 0; the VATS playback's end (`009c8950`, for the player in VATS with the mover's flag 0x800)
+    // answers 0.
+    e.register(0x005f_2540, logged::<0x13>);
+    e.register(0x005f_2630, logged::<0x14>);
+    e.register(0x005f_2750, logged::<0x1e>);
+    e.register(0x005f_2440, |_, a| ret(a[0] & 0xff));
+    e.register(0x0049_5740, |e, a| {
+        log_words(e, 0x27, a);
+        ret(if e.mem.u32(ANSWERS + 4 * 0x27) != 0 {
+            a[1]
+        } else {
+            0xff
+        })
+    });
+    e.register(0x0049_4740, logged::<0x15>);
+    e.register(0x0049_6080, generic::<0x424>);
+    e.register(0x009c_8950, generic::<0x425>);
+    // The death section's life state (`008a1800`), weapon drop (`0089f580`) and fade in
+    // (`008fe8f0`), the AI family's, run as themselves. The animations' pick (`00895110`) runs as
+    // itself; the player not in the third person prints its message (`005b5e40`, answers 0).
+    e.register(0x005b_5e40, generic::<0x427>);
+    // The mover's response (`008985d0`, the AI family's) runs as itself: the new package
+    // (`00670b90`) is tag 0x24's word, its procedure (`006777b0`) and its flag (`00826b90`) answer 0.
+    e.register(0x0067_0b90, logged::<0x24>);
+    e.register(0x0067_77b0, generic::<0x428>);
+    e.register(0x0082_6b90, generic::<0x429>);
     e.register(0x0088_85e0, logged::<0x37>);
-    e.register(0x0089_5110, logged::<0x38>);
     // The temporary change list's (`0096e870`, this family's) callees: the contains test, the
     // push and the desired level.
     e.register(0x005f_65d0, logged::<0x39>);
@@ -372,9 +395,13 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
     let owner = object(e, 4);
     let owner_vt = e.mem.u32(owner);
     e.mem.set_u32(actor + 0xa4, owner_vt);
-    // The magic caster (+0x88) and target (+0x94), embedded objects: the owner's vtable will do.
+    // The magic caster (+0x88) and target (+0x94) and the cached values' owner (+0xa8, which the
+    // healing rate and the endurance (`008be6d0`, `008be7a0`) ask without cached values), embedded
+    // objects: the owner's vtable will do.
     e.mem.set_u32(actor + 0x88, owner_vt);
     e.mem.set_u32(actor + 0x94, owner_vt);
+    e.mem.set_u32(actor + 0xa8, owner_vt);
+    e.mem.set_u32(player + 0xa8, owner_vt);
     answer(e, actor + 0xa4, 0, r.pick(&[0, 7, 0xffff_fff9]));
     let mover = match r.pick(&[0, 1, 1]) {
         0 => 0,
@@ -400,6 +427,11 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
     for at in [0x145, 0x146, 0x14d, 0x175] {
         e.mem.set_u8(actor + at, r.pick(&[0, 1]) as u8);
     }
+    // No AI reset (+0x146) and the actor's slot 0x214 1: `Actor::EvaluatePackage` (`008a6ce0`, the
+    // AI family's, run by the Diffs) then stops before the package change, which this world does
+    // not hold.
+    e.mem.set_u8(actor + 0x146, 0);
+    answer(e, actor, 0x214, 1);
     // The actor's slots: the 3D (+0x18 set or not; its +0x64 for `0043fcd0`), the animation (its
     // time at +0xd0 and the word +0x122), the position (three floats), and the tests.
     let skeleton = e.mem.alloc(0x40);
@@ -407,6 +439,14 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
     answer(e, actor, 0x1d0, r.pick(&[0, skeleton, skeleton]));
     e.mem.set_u32(actor + 0x64, r.pick(&[0, skeleton]));
     let animation = e.mem.alloc(0x200);
+    const PLAYBACK_SPEED: u32 = 0x114;
+    let speed = match seed & 3 {
+        0 => 0.0,
+        1 => 0.5,
+        2 => 1.0,
+        _ => 1.5,
+    };
+    e.mem.set_f32(animation + PLAYBACK_SPEED, speed);
     e.mem.set_u32(
         animation + 0xd0,
         r.pick(&[
@@ -480,6 +520,9 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
     );
     e.mem.set_u32(VATS_MODE, r.pick(&[0, 0, 4]));
     e.mem.set_u32(VATS_TARGET, r.pick(&[0, actor, actor]));
+    e.mem.set_u32(VATS_MULT_TARGET, r.pick(&[0, actor, actor]));
+    e.map(VATS_MULT_SETTING & !0xfff, 0x1000);
+    e.mem.set_f32(VATS_MULT_SETTING + 4, 0.25);
     e.mem.set_u32(0x011d_e7b8 + 8, 0);
     e.mem
         .set_u32(DEFAULT_DAY, r.pick(&[0x4040_0000, 0x4080_0000]));
@@ -509,8 +552,13 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
     // The actor's byte at +0x18d (`00566950`) from tag 0x10's answer.
     let byte = e.mem.u32(ANSWERS + 4 * 0x10) as u8;
     e.mem.set_u8(actor + 0x18d, byte);
+    e.map(VATS_MULT_GLOBAL & !0xfff, 0x1000);
     e.mem
-        .set_u32(ANSWERS + 4 * 0x0a, r.pick(&[0x3f80_0000, 0x3f00_0000]));
+        .set_u32(VATS_MULT_GLOBAL, r.pick(&[0x3f80_0000, 0x3f00_0000]));
+    e.mem
+        .set_u32(TIMER_RATE, r.pick(&[0x3f80_0000, 0x4000_0000]));
+    e.mem
+        .set_u32(ANSWERS + 4 * 0x0c, r.pick(&[0x3fc0_0000, 0, 0xbf80_0000]));
     e.mem.set_u32(
         ANSWERS + 4 * 0x0f,
         r.pick(&[0, 0x40, 0x800, 0x1080, 0xffff]),
@@ -518,6 +566,11 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
     e.mem.set_u32(ANSWERS + 4 * 0x22, r.pick(&[11, 101, 5001]));
     e.mem.set_u32(ANSWERS + 4 * 0x26, r.pick(&[2, 5, 7]));
     e.mem.set_u32(ANSWERS + 4 * 0x2a, r.pick(&FLOATS));
+    const CURRENT_SEQUENCE: u32 = ANSWERS + 4 * 0x2f;
+    if e.mem.u32(CURRENT_SEQUENCE) != 0 {
+        let sequence = e.mem.alloc(0x4c);
+        e.mem.set_u32(CURRENT_SEQUENCE, sequence);
+    }
     e.mem.set_u32(ANSWERS + 4 * 0x30, r.pick(&FLOATS));
     e.mem.set_u32(ANSWERS + 4 * 0x2c, r.pick(&[0x2b, 0x2b, 3]));
     e.mem.set_u32(ANSWERS + 4 * 0x31, r.pick(&FLOATS));
@@ -604,6 +657,20 @@ fn world(e: &mut Engine, seed: u32, real_slots: bool) -> World {
         let m = object(e, 0x80);
         e.mem.set_u32(actor + 0x190, m);
     }
+    // For half the seeds the mover has a path handler (+0x24, its slot 0x40 the seed's) and a usable
+    // path (+0x20: a node, no loaded indexes), which `009dcb90` asks; the process's iron sights
+    // (slot 0x404) from the seed.
+    if seed % 4 >= 2 {
+        let m = e.mem.u32(actor + 0x190);
+        let handler = object(e, 0x10);
+        answer(e, handler, 0x40, seed % 2);
+        let path = e.mem.alloc(0x30);
+        e.mem.set_u32(path + 0x10, 1);
+        e.mem.set_u32(path + 0x18, 0xffff_ffff);
+        e.mem.set_u32(m + 0x20, path);
+        e.mem.set_u32(m + 0x24, handler);
+    }
+    answer(e, process, 0x404, (seed / 4) % 2);
     let clock = [0, 0x3f80_0000, 0xbf80_0000, 0x7fc0_0000][(seed % 4) as usize];
     e.mem.set_u32(actor + 0x114, clock);
     e.mem.set_u32(actor + 0x8c, seed % 2);
@@ -689,7 +756,8 @@ fn set_cell_loaded(e: &mut Engine, actor: u32, loaded: bool, r: &mut Rng) {
 /// its level, a setting's value, the frame time, VATS' mode, the empty profiling call, the reset
 /// byte, the hour counter, the life state, the combat byte, the combat test, the word getter, the
 /// base form, the extra data list, the parent cell, the package's procedure, the animation's time,
-/// the floor and `_ftol2`, and the slots' known bodies done in place.
+/// the floor and `_ftol2`, the slots' known bodies done in place, and under the family's
+/// `ActorMover` functions the failed destination's reset and the path's tests.
 const IN_PLACE: &[u32] = &[
     0x0045_34f0,
     0x0045_6630,
@@ -729,10 +797,24 @@ const IN_PLACE: &[u32] = &[
     0x008d_a230,
     0x00ac_b7e0,
     0x0091_5d40,
+    0x006d_2c00,
+    0x0076_b610,
+    0x006b_05d0,
 ];
 
 /// The other families' typed callees, by address in these tests.
 const BY_ADDRESS: &[u32] = &[
+    0x006d_2c00,
+    0x0048_3710,
+    // The form type (`dispatch`) and the actor value flag test (`magic`), stood in for below.
+    0x0040_1170,
+    0x0040_6d70,
+    // The queued animation's play: the group tests and the player's first-person animation.
+    0x005f_2540,
+    0x005f_2630,
+    0x005f_2750,
+    0x005f_2440,
+    0x0095_0a60,
     // The magic target's update.
     0x0082_3c40,
     0x0041_a250,
@@ -755,8 +837,43 @@ const BY_ADDRESS: &[u32] = &[
     0x007f_a950,
     0x0042_16d0,
     0x0047_cdb0,
+    // The AI family's callees that run here: the base form, the original base, the weight mode,
+    // the essential protection setting, the new package and its procedure, the third person, the
+    // byte +0x104 and the animation group's pack.
+    0x0041_81e0,
+    0x0042_16f0,
+    0x004d_1360,
+    0x0040_8d60,
+    0x0067_0b90,
+    0x0067_77b0,
+    0x004e_af60,
+    0x0049_3bb0,
+    0x005f_2370,
     // The cell's interior bit (the game update family's), under `GetWorldSpace`.
     0x0042_5fd0,
+    // The animation family's group update on a sequence (`typed_animation_idles` runs it).
+    0x0049_bdc0,
+    0x0049_1040,
+    0x0049_1180,
+    0x0049_3900,
+    0x0049_4710,
+    0x0049_55c0,
+    0x0049_5740,
+    0x0049_6080,
+    0x0059_f3a0,
+    0x0066_dda0,
+    0x0066_ed60,
+    0x0081_8b10,
+    0x0086_7e30,
+    0x0086_7ef0,
+    0x0057_2380,
+    0x005d_43c0,
+    0x0050_8100,
+    0x0082_6b90,
+    0x0040_3e20,
+    0x0071_6440,
+    0x0058_d630,
+    0x0050_7b00,
 ];
 
 /// The common part of every test here, and of those whose bodies make calls the typed side does in
@@ -827,12 +944,14 @@ fn actor_frame_update() {
     Diff::new(entry!(0x0088_6360, actor_frame::update(Ptr<_>, f32)))
         .in_place()
         .ignore_calls(FORM_TYPE_CALL)
+        .goes_by_address(&[0x0046_1580])
         .inputs(&[Input::Of(&SEEDS), Input::Of(&TIMES), Input::Flag])
         .max_cases(1024)
         .setup(|e, case| {
             let w = world(e, case.word(0), case.word(2) != 0);
             vec![w.actor, case.word(1)]
         })
+        .goes_by_address(&[0x005f_65d0])
         .run()
         .assert_same();
 }
@@ -861,6 +980,7 @@ fn actor_frame_non_player_step_and_animation_step() {
     .max_cases(1024)
     .setup(|e, case| {
         let w = world(e, case.word(0), case.word(2) != 0);
+        for_animation_step(e, &w);
         vec![w.actor, case.word(1)]
     })
     .run()
@@ -870,6 +990,7 @@ fn actor_frame_non_player_step_and_animation_step() {
         actor_frame::update_movement_no_world_update(Ptr<_>)
     ))
     .in_place()
+    .goes_by_address(&[0x0049_39d0])
     .inputs(&[Input::Of(&SEEDS), Input::Flag])
     .setup(|e, case| vec![world(e, case.word(0), case.word(1) != 0).actor])
     .run()
@@ -929,6 +1050,7 @@ fn actor_frame_actor_values() {
         answer(e, w.process, 0x39c, case.word(1));
         vec![w.process, 0x0bad_ba5e, 3, w.actor]
     })
+    .goes_by_address(&[0x0040_4040])
     .run()
     .assert_same();
 }
@@ -957,6 +1079,15 @@ fn no_process_now_and_then(e: &mut Engine, w: &World, seed: u32) {
     }
 }
 
+/// The animation step's Diffs: the essential protection off, so the death section's life state
+/// (`008a1800`) never turns a dead actor to state 6 or 0 and reloads its animations (`00887d00`),
+/// and the process without a character controller (slot 0x28c), so the animations' pick
+/// (`00895110`) stops before its state machine; this world holds neither.
+fn for_animation_step(e: &mut Engine, w: &World) {
+    e.mem.set_u8(0x011e_0888 + 4, 0);
+    answer(e, w.process, 0x28c, 0);
+}
+
 #[test]
 fn actor_frame_tests_and_getters() {
     // The actor's bodies (the real slots now and then; no process for a third of the seeds).
@@ -966,6 +1097,7 @@ fn actor_frame_tests_and_getters() {
     ))
     .in_place()
     .on_actor()
+    .goes_by_address(&[0x0046_1580])
     .run()
     .assert_same();
     Diff::new(entry!(0x0088_4990, actor_frame::refresh_swimming(Ptr<_>)))
@@ -1124,6 +1256,7 @@ fn actor_frame_tests_and_getters() {
         actor_frame::base_allows_knock_down(Ptr<_>) -> bool
     ))
     .common()
+    .goes_by_address(&[0x0046_1580])
     .inputs(&[Input::Of(&SEEDS[..16])])
     .setup(|e, case| vec![world(e, case.word(0), false).actor + 0x30])
     .run()
@@ -1303,10 +1436,17 @@ fn actor_frame_bodies_reach_their_branches() {
         for (row, t) in rows.iter().zip(taken.iter_mut()) {
             let mut e = Engine::new_untyped_for_test();
             let w = world(&mut e, seed, false);
-            // The muzzle flash's update and the fade (the AI family's, run by the Diffs) as logged
-            // stand-ins here, where no family is on: they show the branches.
+            // The muzzle flash's update, the fade, the package's evaluation, the death section's
+            // life state and weapon drop, the queued animation's play and the animations' pick (the
+            // AI family's, run by the Diffs) as logged stand-ins here, where no family is on: they
+            // show the branches.
             e.register(0x009b_b080, logged::<0x18>);
             e.register(0x008f_ec10, logged::<0x19>);
+            e.register(0x008a_6ce0, logged::<0x25>);
+            e.register(0x008a_1800, logged::<0x2d>);
+            e.register(0x0089_f580, logged::<0x35>);
+            e.register(0x008b_28c0, logged::<0x36>);
+            e.register(0x0089_5110, logged::<0x38>);
             let this = if row.1 == 0x0088_03a0 {
                 e.mem.set_u32(w.actor + 0x20, w.base);
                 w.actor + 0xa4
@@ -1421,15 +1561,16 @@ fn actor_frame_real_slots_are_reached() {
 }
 
 /// Puts the actor on `00886360`'s dead path up to the due hour's compare (no form flag 0x800, to be
-/// processed, in its dead state, a process, not essential, `0087f4a0` true, the cell not loaded):
-/// the hour counter 5000, the calendar's hour 5001 and the process's wait `wait`.
+/// processed, in its dead state, a process, the cell not loaded; no base form, so not essential
+/// (`0087f3d0`), and the flags' test (`00461580`) true, so `0087f4a0` true): the hour counter 5000,
+/// the calendar's hour 5001 and the process's wait `wait`.
 fn dead_body_due(e: &mut Engine, w: &World, wait: u32) {
     e.mem.set_u32(w.actor + 8, 0);
     e.mem.set_u8(w.actor + 0xbc, 1);
     answer(e, w.actor, 0x22c, 1);
     e.mem.set_u32(w.actor + 0x68, w.process);
-    e.mem.set_u32(ANSWERS + 4 * 0x20, 0);
-    e.mem.set_u32(ANSWERS + 4 * 0x21, 1);
+    e.mem.set_u32(w.actor + 0x20, 0);
+    e.mem.set_u32(ANSWERS + 4 * 0x16, 1);
     e.mem.set_u32(ANSWERS + 4 * 0x09, 0);
     if e.mem.u32(w.actor + 0x40) != 0 {
         e.mem.set_u8(e.mem.u32(w.actor + 0x40) + CELL_STATE, 1);
@@ -1507,6 +1648,7 @@ fn actor_frame_update_merchant_respawn() {
     Diff::new(entry!(0x0088_6360, actor_frame::update(Ptr<_>, f32)))
         .in_place()
         .ignore_calls(FORM_TYPE_CALL)
+        .goes_by_address(&[0x0046_1580])
         .inputs(&[
             Input::Of(&SEEDS[..32]),
             Input::Of(&RESPAWN_CASES),
@@ -1571,12 +1713,14 @@ fn actor_frame_update_due_hour() {
     Diff::new(entry!(0x0088_6360, actor_frame::update(Ptr<_>, f32)))
         .in_place()
         .ignore_calls(FORM_TYPE_CALL)
+        .goes_by_address(&[0x0046_1580])
         .inputs(&[Input::Of(&SEEDS[..32]), Input::Of(&DUE_WAITS)])
         .setup(|e, case| {
             let w = world(e, case.word(0), false);
             dead_body_due(e, &w, case.word(1));
             vec![w.actor, 0x3c88_8889]
         })
+        .goes_by_address(&[0x005f_65d0])
         .run()
         .assert_same();
 }
@@ -1628,6 +1772,7 @@ fn actor_frame_lip_synch() {
     .setup(|e, case| {
         let w = world(e, case.word(0), false);
         lip_synch_world(e, &w, case.word(1) != 0, case.word(2), case.word(3));
+        for_animation_step(e, &w);
         vec![w.actor, 0x3c88_8889]
     })
     .run()
@@ -1654,6 +1799,7 @@ fn actor_frame_review_inputs_are_reached() {
         let mut e = Engine::new_untyped_for_test();
         let w = world(&mut e, seed, false);
         lip_synch_world(&mut e, &w, true, LIP_SYNCH_TIMES[0], 1);
+        for_animation_step(&mut e, &w);
         e.call(0x0088_8070, &[w.actor, 0x3c88_8889]);
         cleared += u32::from(e.mem.u32(w.process + 0x1a4) == 0);
     }

@@ -232,7 +232,7 @@ pub fn fn_0097bbd0(e: &mut Engine, this: Ptr, kind: u32) -> Ptr {
     e.call(0x0097_ade0, &args![this, 0x12u32, 0x11u32]);
     e.call(0x0098_4390, &args![this, 0xau32, 0xffff_0018u32]);
     e.call(0x0097_adc0, &args![this, 0x1u32, u32::MAX]);
-    fn_0097bc60(e, this, 0x6u32, 0x0u32);
+    e.call(0x0097_bc60, &engine_core::args![this, 0x6u32, 0x0u32]);
     this
 }
 
@@ -242,12 +242,12 @@ pub fn fn_0097bbd0(e: &mut Engine, this: Ptr, kind: u32) -> Ptr {
 /// constructor `0097bbd0` with `kind`, the vtable, then the list entries below
 /// (see the note above `LIST_ADD`). Returns `this`.
 pub fn fn_0097bfe0(e: &mut Engine, this: Ptr, kind: u32) -> Ptr {
-    fn_0097bbd0(e, this, kind);
+    e.call(0x0097_bbd0, &engine_core::args![this, kind]);
     e.mem.set_u32(this.addr(), 0x0108_cc54);
-    fn_0097c070(e, this, 0xau32);
+    e.call(0x0097_c070, &engine_core::args![this, 0xau32]);
     e.call(0x0097_ade0, &args![this, 0xcu32, 0x2u32]);
-    fn_0097bc60(e, this, 0xbu32, 0x2u32);
-    fn_0097bc60(e, this, 0xau32, 0x2u32);
+    e.call(0x0097_bc60, &engine_core::args![this, 0xbu32, 0x2u32]);
+    e.call(0x0097_bc60, &engine_core::args![this, 0xau32, 0x2u32]);
     this
 }
 
@@ -259,16 +259,16 @@ pub fn fn_0097bfe0(e: &mut Engine, this: Ptr, kind: u32) -> Ptr {
 pub fn fn_0097c170(e: &mut Engine, this: Ptr, kind: u32) -> Ptr {
     e.call(0x0097_ad10, &args![this, kind]);
     e.mem.set_u32(this.addr(), 0x0108_cc6c);
-    fn_0097c260(e, this, 0x3u32);
-    fn_0097c260(e, this, 0x12u32);
-    fn_0097c070(e, this, 0x1u32);
-    fn_0097c070(e, this, 0x6u32);
-    fn_0097c070(e, this, 0x5u32);
-    fn_0097c240(e, this, 0x0u32);
+    e.call(0x0097_c260, &engine_core::args![this, 0x3u32]);
+    e.call(0x0097_c260, &engine_core::args![this, 0x12u32]);
+    e.call(0x0097_c070, &engine_core::args![this, 0x1u32]);
+    e.call(0x0097_c070, &engine_core::args![this, 0x6u32]);
+    e.call(0x0097_c070, &engine_core::args![this, 0x5u32]);
+    e.call(0x0097_c240, &engine_core::args![this, 0x0u32]);
     e.call(0x0097_ade0, &args![this, 0x12u32, 0x11u32]);
     e.call(0x0097_ade0, &args![this, 0xfu32, 0x0u32]);
     e.call(0x0097_adc0, &args![this, 0x1u32, u32::MAX]);
-    fn_0097bc60(e, this, 0x6u32, 0x0u32);
+    e.call(0x0097_bc60, &engine_core::args![this, 0x6u32, 0x0u32]);
     this
 }
 
@@ -278,18 +278,18 @@ pub fn fn_0097c170(e: &mut Engine, this: Ptr, kind: u32) -> Ptr {
 /// constructor `0097b0b0` with `kind`, the vtable, then the list entries below
 /// (see the note above `LIST_ADD`). Returns `this`.
 pub fn fn_0097c3a0(e: &mut Engine, this: Ptr, kind: u32) -> Ptr {
-    fn_0097b0b0(e, this, kind);
+    e.call(0x0097_b0b0, &engine_core::args![this, kind]);
     e.mem.set_u32(this.addr(), 0x0108_cc84);
-    fn_0097c260(e, this, 0x3u32);
-    fn_0097c260(e, this, 0x12u32);
-    fn_0097c070(e, this, 0x1u32);
-    fn_0097c070(e, this, 0x6u32);
-    fn_0097c070(e, this, 0x5u32);
-    fn_0097c240(e, this, 0x0u32);
+    e.call(0x0097_c260, &engine_core::args![this, 0x3u32]);
+    e.call(0x0097_c260, &engine_core::args![this, 0x12u32]);
+    e.call(0x0097_c070, &engine_core::args![this, 0x1u32]);
+    e.call(0x0097_c070, &engine_core::args![this, 0x6u32]);
+    e.call(0x0097_c070, &engine_core::args![this, 0x5u32]);
+    e.call(0x0097_c240, &engine_core::args![this, 0x0u32]);
     e.call(0x0097_ade0, &args![this, 0x12u32, 0x11u32]);
     e.call(0x0097_ade0, &args![this, 0xfu32, 0x0u32]);
     e.call(0x0097_adc0, &args![this, 0x1u32, u32::MAX]);
-    fn_0097bc60(e, this, 0x6u32, 0x0u32);
+    e.call(0x0097_bc60, &engine_core::args![this, 0x6u32, 0x0u32]);
     this
 }
 
@@ -299,17 +299,17 @@ pub fn fn_0097c3a0(e: &mut Engine, this: Ptr, kind: u32) -> Ptr {
 /// constructor `0097b620` with `kind`, the vtable, then the list entries below
 /// (see the note above `LIST_ADD`). Returns `this`.
 pub fn fn_0097c560(e: &mut Engine, this: Ptr, kind: u32) -> Ptr {
-    fn_0097b620(e, this, kind);
+    e.call(0x0097_b620, &engine_core::args![this, kind]);
     e.mem.set_u32(this.addr(), 0x0108_cc9c);
-    fn_0097c260(e, this, 0x3u32);
-    fn_0097c070(e, this, 0x1u32);
-    fn_0097c070(e, this, 0x6u32);
-    fn_0097c070(e, this, 0x5u32);
-    fn_0097c240(e, this, 0x0u32);
+    e.call(0x0097_c260, &engine_core::args![this, 0x3u32]);
+    e.call(0x0097_c070, &engine_core::args![this, 0x1u32]);
+    e.call(0x0097_c070, &engine_core::args![this, 0x6u32]);
+    e.call(0x0097_c070, &engine_core::args![this, 0x5u32]);
+    e.call(0x0097_c240, &engine_core::args![this, 0x0u32]);
     e.call(0x0097_ade0, &args![this, 0x12u32, 0x11u32]);
     e.call(0x0097_ade0, &args![this, 0xfu32, 0x0u32]);
     e.call(0x0097_adc0, &args![this, 0x1u32, u32::MAX]);
-    fn_0097bc60(e, this, 0x6u32, 0x0u32);
+    e.call(0x0097_bc60, &engine_core::args![this, 0x6u32, 0x0u32]);
     this
 }
 
@@ -597,15 +597,15 @@ fn no_cost(e: &mut Engine) -> f32 {
 /// Whether the controller's +0xBC object is set, `00566950` holds on it and
 /// its `008c1740("CombatStyleMelee")` is exactly 1.
 fn melee_style(e: &mut Engine, controller: u32) -> bool {
-    let controller = Ptr::new(controller);
-    if fn_0097ae90(e, controller) == 0 {
+    let controller: Ptr = Ptr::new(controller);
+    if e.call(0x0097_ae90, &engine_core::args![controller]).u32() == 0 {
         return false;
     }
-    let object = fn_0097ae90(e, controller);
+    let object = e.call(0x0097_ae90, &engine_core::args![controller]).u32();
     if !e.call(FORCE_NEXT_UPDATE, &args![object]).bool() {
         return false;
     }
-    let object = fn_0097ae90(e, controller);
+    let object = e.call(0x0097_ae90, &engine_core::args![controller]).u32();
     let value = e.call(STYLE_VALUE, &args![object, MELEE_STYLE_TEXT]).f64();
     value == e.global::<f64>(ONE)
 }
@@ -650,7 +650,9 @@ pub fn fn_0097af70(e: &mut Engine, _this: Ptr, controller: u32, _unused_2: u32) 
     let block = e.call(OPERATOR_NEW, &args![0x6cu32]).u32();
     let movement = if block != 0 {
         let state = controller_state(e, controller);
-        let cover = fn_0097b050(e, Ptr::new(state));
+        let cover = e
+            .call(0x0097_b050, &engine_core::args![Ptr::<()>::new(state)])
+            .u32();
         e.call(BE_IN_COVER, &args![block, cover]).u32()
     } else {
         0
@@ -735,11 +737,11 @@ pub fn combat_action_attack_hand_to_hand_get_cost(
     controller: u32,
     word: u32,
 ) -> f32 {
-    let owner = Ptr::new(controller);
-    if fn_0097ae90(e, owner) != 0 {
-        let object = fn_0097ae90(e, owner);
+    let owner: Ptr = Ptr::new(controller);
+    if e.call(0x0097_ae90, &engine_core::args![owner]).u32() != 0 {
+        let object = e.call(0x0097_ae90, &engine_core::args![owner]).u32();
         if e.call(FORCE_NEXT_UPDATE, &args![object]).bool() {
-            let object = fn_0097ae90(e, owner);
+            let object = e.call(0x0097_ae90, &engine_core::args![owner]).u32();
             if e.call(CURRENT_WEAPON, &args![object]).u32() != 0 {
                 return no_cost(e);
             }
@@ -808,8 +810,13 @@ pub fn combat_action_attack_grenade_flush_target_execute(
     let target = e.call(STATE_MOVE_TARGET, &args![state_again]).u32();
     let block = e.call(OPERATOR_NEW, &args![0x3cu32]).u32();
     let procedure = if block != 0 {
-        let flag = u32::from(fn_0097b960(e, Ptr::new(state)));
-        let location = fn_0097b940(e, Ptr::new(target)).addr();
+        let flag = u32::from(
+            e.call(0x0097_b960, &engine_core::args![Ptr::<()>::new(state)])
+                .u8(),
+        );
+        let location = e
+            .call(0x0097_b940, &engine_core::args![Ptr::<()>::new(target)])
+            .u32();
         e.call(PROCEDURE_009CAEE0, &args![block, location, flag])
             .u32()
     } else {
@@ -862,7 +869,9 @@ pub fn combat_action_attack_grenade_from_cover_execute(
     let block = e.call(OPERATOR_NEW, &args![0x6cu32]).u32();
     let movement = if block != 0 {
         let state = controller_state(e, controller);
-        let cover = fn_0097b050(e, Ptr::new(state));
+        let cover = e
+            .call(0x0097_b050, &engine_core::args![Ptr::<()>::new(state)])
+            .u32();
         e.call(BE_IN_COVER, &args![block, cover]).u32()
     } else {
         0
@@ -891,14 +900,15 @@ pub fn combat_action_move_check_identical(
     controller: u32,
     location: u32,
 ) -> bool {
-    combat_action_move_check_location_identical(e, controller, location)
+    e.call(0x0097_bd20, &engine_core::args![controller, location])
+        .bool()
 }
 
 // Translated from 0097bca0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `CombatActionMove::Execute` (Xbox PDB; `thiscall(controller, word)`):
 /// [`combat_action_move_start_movement_procedure`].
 pub fn combat_action_move_execute(e: &mut Engine, _this: Ptr, controller: u32, word: u32) {
-    combat_action_move_start_movement_procedure(e, controller, word);
+    e.call(0x0097_bed0, &engine_core::args![controller, word]);
 }
 
 // Translated from 0097bcc0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -908,7 +918,12 @@ pub fn combat_action_move_execute(e: &mut Engine, _this: Ptr, controller: u32, w
 pub fn combat_action_move_get_cost(e: &mut Engine, this: Ptr, controller: u32, index: u32) -> f32 {
     let cost = x87_store32(base_cost(e, this, controller, index));
     let planner = e.call(0x005e_3fc0, &args![controller]).u32();
-    let value = fn_0097bd00(e, Ptr::new(planner), index);
+    let value = e
+        .call(
+            0x0097_bd00,
+            &engine_core::args![Ptr::<()>::new(planner), index],
+        )
+        .f32();
     f32::from_bits(x87_store32(x87_add(f64::from(value), x87_m32(cost))))
 }
 
@@ -962,20 +977,36 @@ pub fn combat_action_move_check_location_identical(
             }
         } else {
             let differs = e.with_stack(0xc, |e, point| {
-                let point = fn_0097be80(e, Ptr::new(procedure), point.addr());
-                let position = fn_0097b940(e, Ptr::new(target)).addr();
+                let point = e
+                    .inline_helper()
+                    .call(0x0097_be80, &args![procedure, point])
+                    .u32();
+                let position = e
+                    .call(0x0097_b940, &engine_core::args![Ptr::<()>::new(target)])
+                    .u32();
                 e.call(0x0043_9090, &args![position, point]).bool()
             });
             if differs {
                 return false;
             }
         }
-        if fn_0097be60(e, Ptr::new(target), 1) {
+        if e.call(
+            0x0097_be60,
+            &engine_core::args![Ptr::<()>::new(target), 1u32],
+        )
+        .bool()
+        {
             return false;
         }
         true
     } else if kind == 4 {
-        if !fn_0097be60(e, Ptr::new(target), 1) {
+        if !e
+            .call(
+                0x0097_be60,
+                &engine_core::args![Ptr::<()>::new(target), 1u32],
+            )
+            .bool()
+        {
             return false;
         }
         let target_location = e.call(0x0082_5c00, &args![target]).u32();
@@ -1030,7 +1061,13 @@ pub fn fn_0097beb0(e: &mut Engine, controller: u32, _unused_1: u32, word: u32) -
 pub fn combat_action_move_start_movement_procedure(e: &mut Engine, controller: u32, word: u32) {
     let state = controller_state(e, controller);
     let target = e.call(STATE_MOVE_TARGET, &args![state]).u32();
-    let procedure = if fn_0097be60(e, Ptr::new(target), 1) {
+    let procedure = if e
+        .call(
+            0x0097_be60,
+            &engine_core::args![Ptr::<()>::new(target), 1u32],
+        )
+        .bool()
+    {
         new_procedure(e, 0x18, PROCEDURE_009D5AD0, &[word])
     } else {
         let block = e.call(OPERATOR_NEW, &args![0x7cu32]).u32();
@@ -1058,9 +1095,14 @@ pub fn combat_action_move_and_switch_to_melee_execute(
     controller: u32,
     word: u32,
 ) {
-    combat_action_move_execute(e, this, controller, word);
+    e.call(0x0097_bca0, &engine_core::args![this, controller, word]);
     let state = controller_state(e, controller);
-    let weapon = fn_0097c150(e, Ptr::new(state), 2);
+    let weapon = e
+        .call(
+            0x0097_c150,
+            &engine_core::args![Ptr::<()>::new(state), 2u32],
+        )
+        .u32();
     let procedure = new_procedure(e, 0x18, SWITCH_WEAPON, &[weapon]);
     e.call(ADD_BACKGROUND_PROCEDURE, &args![controller, procedure]);
     e.call(0x0071_4d70, &args![controller, weapon]);
@@ -1085,7 +1127,8 @@ pub fn fn_0097c150(e: &mut Engine, this: Ptr, index: u32) -> u32 {
 pub fn fn_0097c280(e: &mut Engine, _this: Ptr, controller: u32, word: u32) {
     let procedure = new_procedure(e, 0x48, PROCEDURE_009D0890, &[]);
     e.call(SET_ACTION_PROCEDURE, &args![controller, procedure]);
-    combat_action_move_start_movement_procedure(e, controller, word);
+    e.inline_helper()
+        .call(0x0097_bed0, &args![controller, word]);
 }
 
 // Translated from 0097c310 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1129,7 +1172,11 @@ pub fn combat_action_move_and_attack_ranged_can_execute(
     {
         return false;
     }
-    fn_0097beb0(e, controller, world_state, default_value)
+    e.call(
+        0x0097_beb0,
+        &engine_core::args![controller, world_state, default_value],
+    )
+    .bool()
 }
 
 // Translated from 0097c4d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1175,7 +1222,8 @@ pub fn combat_action_move_and_attack_grenade_execute(
 ) {
     let procedure = new_procedure(e, 0x3c, ATTACK_GRENADE, &[]);
     e.call(SET_ACTION_PROCEDURE, &args![controller, procedure]);
-    combat_action_move_start_movement_procedure(e, controller, word);
+    e.inline_helper()
+        .call(0x0097_bed0, &args![controller, word]);
 }
 
 // Translated from 0097c6b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1200,7 +1248,11 @@ pub fn combat_action_move_and_attack_grenade_get_cost(
 pub fn fn_0097c790(e: &mut Engine, _this: Ptr, controller: u32, index: u32) {
     let weapon = if index != 6 {
         let state = controller_state(e, controller);
-        fn_0097c150(e, Ptr::new(state), index)
+        e.call(
+            0x0097_c150,
+            &engine_core::args![Ptr::<()>::new(state), index],
+        )
+        .u32()
     } else {
         0
     };
@@ -1223,7 +1275,11 @@ pub fn combat_action_switch_weapon_get_cost(
     if melee_style(e, controller) {
         let weapon = if index != 6 {
             let state = controller_state(e, controller);
-            fn_0097c150(e, Ptr::new(state), index)
+            e.call(
+                0x0097_c150,
+                &engine_core::args![Ptr::<()>::new(state), index],
+            )
+            .u32()
         } else {
             0
         };
@@ -1270,7 +1326,7 @@ pub fn combat_action_ignore_blocked_target_execute(
     _unused_2: u32,
 ) {
     let state = controller_state(e, controller);
-    fn_0097cd10(e, Ptr::new(state), 0);
+    e.call(0x0097_cd10, &engine_core::args![Ptr::<()>::new(state), 0u8]);
 }
 
 // Translated from 0097cd10 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1294,7 +1350,9 @@ pub fn combat_action_flee_execute(e: &mut Engine, _this: Ptr, controller: u32, _
         let value = e.call(0x0040_3e20, &args![0x011c_e6e4u32]).u32();
         let distance = x87_quiet_bits(e.mem.u32(value));
         let state = controller_state(e, controller);
-        let cover = fn_0097b050(e, Ptr::new(state));
+        let cover = e
+            .call(0x0097_b050, &engine_core::args![Ptr::<()>::new(state)])
+            .u32();
         e.call(HIDE_FROM_TARGET, &args![block, cover, distance, 1u32, 1u32])
             .u32()
     } else {
@@ -1316,7 +1374,12 @@ pub fn combat_action_activate_combat_item_execute(
     kind: u32,
 ) {
     let state = controller_state(e, controller);
-    let item = fn_0097cfc0(e, Ptr::new(state), kind.wrapping_sub(0x11));
+    let item = e
+        .call(
+            0x0097_cfc0,
+            &engine_core::args![Ptr::<()>::new(state), kind.wrapping_sub(0x11)],
+        )
+        .u32();
     if item == 0 {
         return;
     }
@@ -1355,7 +1418,12 @@ pub fn combat_action_use_combat_item_execute(
     kind: u32,
 ) {
     let state = controller_state(e, controller);
-    let item = fn_0097d110(e, Ptr::new(state), kind.wrapping_sub(0x11));
+    let item = e
+        .call(
+            0x0097_d110,
+            &engine_core::args![Ptr::<()>::new(state), kind.wrapping_sub(0x11)],
+        )
+        .u32();
     if item == 0 {
         return;
     }
@@ -1385,7 +1453,9 @@ pub fn combat_action_hide_execute(e: &mut Engine, _this: Ptr, controller: u32, c
     let procedure = if block != 0 {
         let value = x87_store32(f64::from(count));
         let state = controller_state(e, controller);
-        let cover = fn_0097b050(e, Ptr::new(state));
+        let cover = e
+            .call(0x0097_b050, &engine_core::args![Ptr::<()>::new(state)])
+            .u32();
         e.call(HIDE_FROM_TARGET, &args![block, cover, value, 0u32, 0u32])
             .u32()
     } else {
@@ -1727,39 +1797,53 @@ mod constructor_tests {
                     (0x0097_ade0, vec![t, 0x12, 0x11]),
                     (0x0098_4390, vec![t, 0xa, 0xffff_0018]),
                     (0x0097_adc0, vec![t, 0x1, u32::MAX]),
+                    (0x0097_bc60, vec![t, 0x6, 0x0]),
                     (0x009a_a2b0, vec![t + 0x1c, 0x6, 0x0]),
                 ]
             }),
             (0x0097_bfe0, 0x0108_cc54, {
                 vec![
+                    (0x0097_bbd0, vec![t, k]),
                     (0x0097_9bd0, vec![t, k]),
                     (0x0097_ade0, vec![t, 0x12, 0x11]),
                     (0x0098_4390, vec![t, 0xa, 0xffff_0018]),
                     (0x0097_adc0, vec![t, 0x1, u32::MAX]),
+                    (0x0097_bc60, vec![t, 0x6, 0x0]),
                     (0x009a_a2b0, vec![t + 0x1c, 0x6, 0x0]),
+                    (0x0097_c070, vec![t, 0xa]),
                     (0x009a_a340, vec![t + 0xc, 0xa]),
                     (0x0097_ade0, vec![t, 0xc, 0x2]),
+                    (0x0097_bc60, vec![t, 0xb, 0x2]),
                     (0x009a_a2b0, vec![t + 0x1c, 0xb, 0x2]),
+                    (0x0097_bc60, vec![t, 0xa, 0x2]),
                     (0x009a_a2b0, vec![t + 0x1c, 0xa, 0x2]),
                 ]
             }),
             (0x0097_c170, 0x0108_cc6c, {
                 vec![
                     (0x0097_ad10, vec![t, k]),
+                    (0x0097_c260, vec![t, 0x3]),
                     (0x009a_a340, vec![t + 0x4, 0x3]),
+                    (0x0097_c260, vec![t, 0x12]),
                     (0x009a_a340, vec![t + 0x4, 0x12]),
+                    (0x0097_c070, vec![t, 0x1]),
                     (0x009a_a340, vec![t + 0xc, 0x1]),
+                    (0x0097_c070, vec![t, 0x6]),
                     (0x009a_a340, vec![t + 0xc, 0x6]),
+                    (0x0097_c070, vec![t, 0x5]),
                     (0x009a_a340, vec![t + 0xc, 0x5]),
+                    (0x0097_c240, vec![t, 0x0]),
                     (0x009a_a340, vec![t + 0x14, 0x0]),
                     (0x0097_ade0, vec![t, 0x12, 0x11]),
                     (0x0097_ade0, vec![t, 0xf, 0x0]),
                     (0x0097_adc0, vec![t, 0x1, u32::MAX]),
+                    (0x0097_bc60, vec![t, 0x6, 0x0]),
                     (0x009a_a2b0, vec![t + 0x1c, 0x6, 0x0]),
                 ]
             }),
             (0x0097_c3a0, 0x0108_cc84, {
                 vec![
+                    (0x0097_b0b0, vec![t, k]),
                     (0x0097_9bd0, vec![t, k]),
                     (0x0097_ade0, vec![t, 0x3, 0x0]),
                     (0x0097_ade0, vec![t, 0x8, 0x0]),
@@ -1768,20 +1852,28 @@ mod constructor_tests {
                     (0x0098_4390, vec![t, 0xb, 0x0]),
                     (0x0098_4390, vec![t, 0xa, 0x0]),
                     (0x0097_adc0, vec![t, 0x0, 0x1]),
+                    (0x0097_c260, vec![t, 0x3]),
                     (0x009a_a340, vec![t + 0x4, 0x3]),
+                    (0x0097_c260, vec![t, 0x12]),
                     (0x009a_a340, vec![t + 0x4, 0x12]),
+                    (0x0097_c070, vec![t, 0x1]),
                     (0x009a_a340, vec![t + 0xc, 0x1]),
+                    (0x0097_c070, vec![t, 0x6]),
                     (0x009a_a340, vec![t + 0xc, 0x6]),
+                    (0x0097_c070, vec![t, 0x5]),
                     (0x009a_a340, vec![t + 0xc, 0x5]),
+                    (0x0097_c240, vec![t, 0x0]),
                     (0x009a_a340, vec![t + 0x14, 0x0]),
                     (0x0097_ade0, vec![t, 0x12, 0x11]),
                     (0x0097_ade0, vec![t, 0xf, 0x0]),
                     (0x0097_adc0, vec![t, 0x1, u32::MAX]),
+                    (0x0097_bc60, vec![t, 0x6, 0x0]),
                     (0x009a_a2b0, vec![t + 0x1c, 0x6, 0x0]),
                 ]
             }),
             (0x0097_c560, 0x0108_cc9c, {
                 vec![
+                    (0x0097_b620, vec![t, k]),
                     (0x0097_9bd0, vec![t, k]),
                     (0x0097_ade0, vec![t, 0x3, 0x0]),
                     (0x0097_ade0, vec![t, 0x8, 0x0]),
@@ -1789,14 +1881,20 @@ mod constructor_tests {
                     (0x0098_4390, vec![t, 0xb, 0x3]),
                     (0x0098_4390, vec![t, 0xa, 0x3]),
                     (0x0097_adc0, vec![t, 0x0, 0x1]),
+                    (0x0097_c260, vec![t, 0x3]),
                     (0x009a_a340, vec![t + 0x4, 0x3]),
+                    (0x0097_c070, vec![t, 0x1]),
                     (0x009a_a340, vec![t + 0xc, 0x1]),
+                    (0x0097_c070, vec![t, 0x6]),
                     (0x009a_a340, vec![t + 0xc, 0x6]),
+                    (0x0097_c070, vec![t, 0x5]),
                     (0x009a_a340, vec![t + 0xc, 0x5]),
+                    (0x0097_c240, vec![t, 0x0]),
                     (0x009a_a340, vec![t + 0x14, 0x0]),
                     (0x0097_ade0, vec![t, 0x12, 0x11]),
                     (0x0097_ade0, vec![t, 0xf, 0x0]),
                     (0x0097_adc0, vec![t, 0x1, u32::MAX]),
+                    (0x0097_bc60, vec![t, 0x6, 0x0]),
                     (0x009a_a2b0, vec![t + 0x1c, 0x6, 0x0]),
                 ]
             }),

@@ -45,14 +45,10 @@ const DEALLOCATE: u32 = 0x0064_df10;
 const INVALID_PARAMETER: u32 = 0x00ec_7c56;
 /// The iterator category tag (`0065e750`, `thiscall`, two stack words it does not read; a byte).
 const ITERATOR_TAG: u32 = 0x0065_e750;
-/// The word a checked iterator points at (`0043b1d0`, `cdecl`, two words; reads the first).
-const UNWRAP: u32 = 0x0043_b1d0;
 /// `operator new` (`cdecl`: the size), `std::bad_alloc`'s constructor (`0044d6c0`, `thiscall`:
 /// the message), `_CxxThrowException` (`00ec7894`: the object and its throw information) and
 /// `std::bad_alloc`'s throw information.
 const OPERATOR_NEW: u32 = 0x0040_1000;
-const BAD_ALLOC_CONSTRUCT: u32 = 0x0044_d6c0;
-const CXX_THROW_EXCEPTION: u32 = 0x00ec_7894;
 const BAD_ALLOC_THROW_INFO: u32 = 0x0114_0ef8;
 /// The string from a C string (`0044a4c0`, `thiscall`), `std::length_error`'s constructor
 /// (`0044a2e0`, `thiscall`: the string), the text `vector<T> too long` and `std::length_error`'s
@@ -92,8 +88,6 @@ const BYTE_VECTOR_SIZE: u32 = 0x0065_cc50;
 /// fixture doubles under this family (so it stays a translation, as do the byte vector's
 /// constructor `00657b50` and release `00657f60` that fixture doubles too).
 const ALLOCATE_BYTE_ELEMENTS: u32 = 0x0065_fa30;
-/// The container proxy's allocation (`0044d670`, `cdecl`: count and hint).
-const ALLOCATE_PROXY: u32 = 0x0044_d670;
 /// The face-gen memory manager's free (`00aa4060`, `thiscall` on `011f6238`: the block).
 const MEMORY_MANAGER_FREE: u32 = 0x00aa_4060;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
@@ -388,7 +382,15 @@ pub fn length_error(e: &mut Engine) {
         let (message, error) = (ebp - 0x50, ebp - 0x34);
         e.call(STRING_FROM_C, &args![message, VECTOR_TOO_LONG]);
         e.call(LENGTH_ERROR_CONSTRUCT, &args![error, message]);
-        e.call(CXX_THROW_EXCEPTION, &args![error, LENGTH_ERROR_THROW_INFO]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_7894,
+            crate::dispatch::runtime_objects::cxx_throw_exception(
+                e,
+                crate::word_as(error),
+                crate::word_as(LENGTH_ERROR_THROW_INFO)
+            )
+        );
     });
 }
 
@@ -614,8 +616,20 @@ pub fn destroy_range_b(e: &mut Engine, first: u32, last: u32, allocator: u32) {
 pub fn allocate_six_elements(e: &mut Engine, count: u32, _hint: u32) -> u32 {
     if count != 0 && u32::MAX / count < 6 {
         e.with_stack(0xc, |e, exception| {
-            e.call(BAD_ALLOC_CONSTRUCT, &args![exception, 0u32]);
-            e.call(CXX_THROW_EXCEPTION, &args![exception, BAD_ALLOC_THROW_INFO]);
+            let _: Ptr = typed_call!(
+                crate::lockfree::FAMILY,
+                0x0044_d6c0,
+                crate::lockfree::library::bad_alloc_construct(e, exception, 0)
+            );
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_7894,
+                crate::dispatch::runtime_objects::cxx_throw_exception(
+                    e,
+                    crate::word_as(exception),
+                    crate::word_as(BAD_ALLOC_THROW_INFO)
+                )
+            );
         });
     }
     e.call(OPERATOR_NEW, &args![count.wrapping_mul(6)]).u32()
@@ -854,10 +868,10 @@ pub fn uninitialized_copy_a(
 
 // Typed from 0065fe40
 /// A checked iterator's unchecked pointer (`cdecl`, one word: the iterator's address): `0043b1d0`
-/// with the address and the byte the exe's frame left (`0043b1d0` reads only its first word; 0
-/// here).
+/// with the address and an uninitialized stack byte. Keep zero for that byte because
+/// `0043b1d0` reads only the first word.
 pub fn unwrap(e: &mut Engine, iterator: u32) -> u32 {
-    e.call(UNWRAP, &args![iterator, 0u32]).u32()
+    typed_call!(crate::cell_refs::FAMILY, 0x0043_b1d0, crate::cell_refs::fields::modelloader_read_u32(e, crate::word_as(iterator)); words iterator; unused 0u32)
 }
 
 // Typed from 0065fe60
@@ -1599,7 +1613,7 @@ pub fn resize_morphs(e: &mut Engine, this: Ptr, count: u32) {
 /// `0044d670(1, 0)`, pointing back at the vector; 0 when the allocation fails) at +0, then `buy`
 /// of 0 elements.
 fn construct_with_proxy(e: &mut Engine, this: Ptr, buy: fn(&mut Engine, Ptr)) -> Ptr {
-    let proxy = e.call(ALLOCATE_PROXY, &args![1u32, 0u32]).u32();
+    let proxy = typed_call!(crate::lockfree::FAMILY, 0x0044_d670, crate::lockfree::library::allocate_words(e, 1); words 1u32; unused 0u32);
     if proxy != 0 {
         e.mem.set_u32(proxy, this.addr());
     }

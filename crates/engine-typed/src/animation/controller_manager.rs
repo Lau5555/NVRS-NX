@@ -91,7 +91,6 @@ const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
 const TABLE_ALLOCATE: u32 = 0x00aa_1070;
-const TABLE_FREE: u32 = 0x00aa_10f0;
 const MEMSET: u32 = 0x00ec_61c0;
 const ATEXIT: u32 = 0x00ec_658f;
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
@@ -119,13 +118,8 @@ const SEQUENCE_DETACH: u32 = 0x00a3_0880;
 const SEQUENCE_ATTACH_TO_TARGET: u32 = 0x00a3_2c70;
 const SEQUENCE_CONSTRUCT: u32 = 0x00a3_2a10;
 const SEQUENCE_COPY_BLEND_POSE: u32 = 0x00a3_2fa0;
-const SEQUENCE_SET_NAME_FROM_TARGET: u32 = 0x004e_eae0;
-const SEQUENCE_SET_NAME: u32 = 0x0043_b9f0;
-const STRING_MAP_SET_AT: u32 = 0x00a6_42a0;
-const STRING_MAP_REMOVE_AT: u32 = 0x00e9_1fd0;
 const MAP_GET_NEXT: u32 = 0x00b5_7f20;
 const MAP_GET_AT: u32 = 0x0085_3130;
-const MAP_REMOVE_ALL: u32 = 0x00b6_01a0;
 const SET_REALLOC: u32 = 0x00e8_e3a0;
 const SET_ADD: u32 = 0x00e8_ea60;
 const ARRAY_ALLOCATE: u32 = 0x00c1_d790;
@@ -133,7 +127,6 @@ const ARRAY_FREE: u32 = 0x00a4_7600;
 const ARRAY_REMOVE_AT: u32 = 0x00a4_7540;
 const LISTENER_CONSTRUCT: u32 = 0x00a4_14f0;
 const LISTENER_DESTRUCT: u32 = 0x00a4_1450;
-const PALETTE_FILL: u32 = 0x00a6_e960;
 const PALETTE_ITEM_SET: u32 = 0x00a6_e550;
 const PALETTE_MAP_REMOVE_AT: u32 = 0x00aa_0250;
 
@@ -269,7 +262,12 @@ fn construct_manager_fields(e: &mut Engine, this: Ptr, cumulative: u8) {
     e.mem.set_u32(a + STRING_MAP, MAP_BASE_VTABLE);
     e.mem.set_u32(a + 0x54, 0x25);
     e.mem.set_u32(a + 0x5c, 0);
-    let table = e.call(TABLE_ALLOCATE, &args![0x94u32]).u32();
+    let table = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(0x94u32))
+    ))
+    .u32();
     e.mem.set_u32(a + 0x58, table);
     let buckets = e.mem.u32(a + 0x54);
     e.call(MEMSET, &args![table, 0u32, buckets * 4]);
@@ -510,7 +508,11 @@ pub fn string_pointer_map_destructor(e: &mut Engine, this: Ptr) {
                 while item != 0 {
                     let key = e.mem.u32(item + 4);
                     item = e.mem.u32(item);
-                    e.call(TABLE_FREE, &args![key]);
+                    engine_core::typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x00aa_10f0,
+                        crate::dispatch::object_callbacks::release(e, crate::word_as(key))
+                    );
                 }
                 bucket += 1;
                 if bucket >= e.mem.u32(this.addr() + MAP_HASH_SIZE) {
@@ -520,11 +522,29 @@ pub fn string_pointer_map_destructor(e: &mut Engine, this: Ptr) {
         }
     }
     e.mem.set_u32(this.addr(), POINTER_MAP_VTABLE);
-    e.call(MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00b6_01a0,
+        crate::dispatch::object_callbacks::remove_all_initialize_bucket_count(
+            e,
+            crate::word_as(this)
+        )
+    );
     e.mem.set_u32(this.addr(), MAP_BASE_VTABLE);
-    e.call(MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00b6_01a0,
+        crate::dispatch::object_callbacks::remove_all_initialize_bucket_count(
+            e,
+            crate::word_as(this)
+        )
+    );
     let table = e.mem.u32(this.addr() + MAP_HASH_TABLE);
-    e.call(TABLE_FREE, &args![table]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(table))
+    );
 }
 
 // Typed from 00a2e4d0
@@ -534,9 +554,20 @@ pub fn string_pointer_map_destructor(e: &mut Engine, this: Ptr) {
 /// Answers `this`.
 pub fn map_base_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     e.mem.set_u32(this.addr(), MAP_BASE_VTABLE);
-    e.call(MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00b6_01a0,
+        crate::dispatch::object_callbacks::remove_all_initialize_bucket_count(
+            e,
+            crate::word_as(this)
+        )
+    );
     let table = e.mem.u32(this.addr() + MAP_HASH_TABLE);
-    e.call(TABLE_FREE, &args![table]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(table))
+    );
     if flags & 1 != 0 {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }
@@ -550,11 +581,29 @@ pub fn map_base_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32
 /// manager. Answers `this`.
 pub fn pointer_map_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     e.mem.set_u32(this.addr(), POINTER_MAP_VTABLE);
-    e.call(MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00b6_01a0,
+        crate::dispatch::object_callbacks::remove_all_initialize_bucket_count(
+            e,
+            crate::word_as(this)
+        )
+    );
     e.mem.set_u32(this.addr(), MAP_BASE_VTABLE);
-    e.call(MAP_REMOVE_ALL, &args![this]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00b6_01a0,
+        crate::dispatch::object_callbacks::remove_all_initialize_bucket_count(
+            e,
+            crate::word_as(this)
+        )
+    );
     let table = e.mem.u32(this.addr() + MAP_HASH_TABLE);
-    e.call(TABLE_FREE, &args![table]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(table))
+    );
     if flags & 1 != 0 {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }
@@ -723,7 +772,11 @@ pub fn fixed_string_map_base_scalar_deleting_destructor(
     e.mem.set_u32(this.addr(), FIXED_STRING_MAP_BASE_VTABLE);
     typed_call!(FAMILY, 0x00aa_01f0, fixed_string_map_remove_all(e, this));
     let table = e.mem.u32(this.addr() + MAP_HASH_TABLE);
-    e.call(TABLE_FREE, &args![table]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(table))
+    );
     if flags & 1 != 0 {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }
@@ -819,7 +872,15 @@ pub fn take_sequence_out(e: &mut Engine, this: Ptr, sequence: u32, out: Ptr) {
             }
         }
         if value == sequence {
-            e.call(STRING_MAP_REMOVE_AT, &args![map, key]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00e9_1fd0,
+                crate::dispatch::object_callbacks::remove_at_get_slot(
+                    e,
+                    crate::word_as(map),
+                    crate::word_as(key)
+                )
+            );
             break;
         }
         item = next;
@@ -884,7 +945,14 @@ pub fn detach_all_sequences(e: &mut Engine, this: Ptr) {
         0x00a2_e620,
         sequence_array_remove_all(e, sequences.cast())
     );
-    e.call(MAP_REMOVE_ALL, &args![this.byte_add(STRING_MAP)]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00b6_01a0,
+        crate::dispatch::object_callbacks::remove_all_initialize_bucket_count(
+            e,
+            crate::word_as(this.byte_add(STRING_MAP))
+        )
+    );
 }
 
 // Typed from 00a2e9f0
@@ -957,7 +1025,11 @@ pub fn fixed_string_map_scalar_deleting_destructor(e: &mut Engine, this: Ptr, fl
     e.mem.set_u32(this.addr(), FIXED_STRING_MAP_BASE_VTABLE);
     typed_call!(FAMILY, 0x00aa_01f0, fixed_string_map_remove_all(e, this));
     let table = e.mem.u32(this.addr() + MAP_HASH_TABLE);
-    e.call(TABLE_FREE, &args![table]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(table))
+    );
     if flags & 1 != 0 {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }
@@ -1013,7 +1085,11 @@ pub fn controller_manager_destructor(e: &mut Engine, this: Ptr) {
         string_pointer_map_destructor(e, this.byte_add(STRING_MAP))
     );
     let active_storage = e.mem.u32(this.addr() + ACTIVE_SEQUENCES);
-    e.call(TABLE_FREE, &args![active_storage]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(active_storage))
+    );
     let elements = e.get(sequences, NiTArray::m_pBase);
     e.mem.set_u32(sequences.addr(), ARRAY_VTABLE);
     e.call(ARRAY_FREE, &args![elements]);
@@ -1126,7 +1202,14 @@ pub fn default_av_object_palette_construct(
     e.call(MEMSET, &args![table, 0u32, buckets.wrapping_mul(4)]);
     e.mem.set_u32(a + PALETTE_MAP, FIXED_STRING_MAP_VTABLE);
     e.mem.set_u32(a + PALETTE_SCENE, scene.addr());
-    e.call(PALETTE_FILL, &args![this]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a6_e960,
+        crate::dispatch::methods::ni_default_av_object_palette_invoke_map_remove_all(
+            e,
+            crate::word_as(this)
+        )
+    );
     this
 }
 
@@ -1195,7 +1278,11 @@ pub fn default_av_object_palette_scalar_deleting_destructor(
     e.mem.set_u32(map.addr(), FIXED_STRING_MAP_BASE_VTABLE);
     typed_call!(FAMILY, 0x00aa_01f0, fixed_string_map_remove_all(e, map));
     let table = e.mem.u32(map.addr() + MAP_HASH_TABLE);
-    e.call(TABLE_FREE, &args![table]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(table))
+    );
     e.mem.set_u32(this.addr(), NI_AV_OBJECT_PALETTE_VTABLE);
     e.call(OBJECT_DESTRUCT, &args![this]);
     if flags & 1 != 0 {
@@ -1278,7 +1365,15 @@ pub fn controller_manager_add_sequence(
     e.mem.set_u32(sequence.addr() + SEQUENCE_OWNER, this.addr());
     if accum_root_name == 0 {
         let target = e.mem.u32(this.addr() + TARGET);
-        e.call(SEQUENCE_SET_NAME_FROM_TARGET, &args![sequence, target + 8]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x004e_eae0,
+            crate::dispatch::forward::forward_to_member_member_set(
+                e,
+                crate::word_as(sequence),
+                crate::word_as(target + 8)
+            )
+        );
     }
     if store_targets {
         let target = e.mem.u32(this.addr() + TARGET);
@@ -1291,13 +1386,27 @@ pub fn controller_manager_add_sequence(
         }
     }
     if e.mem.u32(name.addr()) != e.global::<u32>(EMPTY_FIXED_STRING) {
-        e.call(SEQUENCE_SET_NAME, &args![sequence, name]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_b9f0,
+            crate::cell_refs::operations::ni_fixed_string_query_offset(
+                e,
+                crate::word_as(sequence),
+                crate::word_as(name)
+            )
+        );
     }
     add_to_sequence_array(e, this, sequence.addr());
     let sequence_name = e.mem.u32(sequence.addr() + SEQUENCE_NAME);
-    e.call(
-        STRING_MAP_SET_AT,
-        &args![this.byte_add(STRING_MAP), sequence_name, sequence],
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a6_42a0,
+        crate::dispatch::object_callbacks::set_at_update_allocate_node(
+            e,
+            crate::word_as(this.byte_add(STRING_MAP)),
+            crate::word_as(sequence_name),
+            crate::word_as(sequence)
+        )
     );
     true
 }
@@ -1379,9 +1488,15 @@ pub fn get_temp_blend_sequence(e: &mut Engine, this: Ptr, source: Ptr, extra: u3
             }
             add_to_sequence_array(e, this, temp);
             let sequence_name = e.mem.u32(temp + SEQUENCE_NAME);
-            e.call(
-                STRING_MAP_SET_AT,
-                &args![this.byte_add(STRING_MAP), sequence_name, temp],
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00a6_42a0,
+                crate::dispatch::object_callbacks::set_at_update_allocate_node(
+                    e,
+                    crate::word_as(this.byte_add(STRING_MAP)),
+                    crate::word_as(sequence_name),
+                    crate::word_as(temp)
+                )
             );
         }
     } else {
@@ -1647,9 +1762,15 @@ pub fn controller_manager_link_object(e: &mut Engine, this: Ptr, stream: Ptr) {
             }
             add_to_sequence_array(e, this, sequence);
             let sequence_name = e.mem.u32(sequence + SEQUENCE_NAME);
-            e.call(
-                STRING_MAP_SET_AT,
-                &args![this.byte_add(STRING_MAP), sequence_name, sequence],
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00a6_42a0,
+                crate::dispatch::object_callbacks::set_at_update_allocate_node(
+                    e,
+                    crate::word_as(this.byte_add(STRING_MAP)),
+                    crate::word_as(sequence_name),
+                    crate::word_as(sequence)
+                )
             );
         }
         remaining = remaining.wrapping_sub(1);

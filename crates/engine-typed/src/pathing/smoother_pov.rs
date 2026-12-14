@@ -171,7 +171,6 @@ const EDGE_VERT_CTOR: u32 = 0x006a_eb70;
 const VERT_HANDLE_COPY: u32 = 0x0069_a690;
 const EDGE_HANDLE_COPY: u32 = 0x006b_c870;
 const VERT_ARRAY_APPEND: u32 = 0x006b_3730;
-const ARRAY_APPEND_WORD: u32 = 0x007c_b2e0;
 const ARRAY_IS_EMPTY: u32 = 0x0076_b610;
 const ARRAY_LAST: u32 = 0x006e_8fe0;
 const NODE_DATA: u32 = 0x0041_3f40;
@@ -230,7 +229,15 @@ fn new_pov(e: &mut Engine) -> u32 {
 
 /// Appends the POV pointer held in the frame slot `slot` to the search's array at `s + array`.
 fn append_pov(e: &mut Engine, s: u32, array: u32, slot: u32) {
-    e.call(ARRAY_APPEND_WORD, &args![s + array, slot]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x007c_b2e0,
+        crate::ai::components::hitdata_update_array_reserve_slot(
+            e,
+            crate::word_as(s + array),
+            crate::word_as(slot)
+        )
+    );
 }
 
 // Typed from 006ad660
@@ -291,7 +298,15 @@ fn end_pov(e: &mut Engine, s: u32, slot: u32, kind: u32, point: u32) {
     e.mem.set_f32(pov + POV_RADIUS, 0.0);
     let pov = e.mem.u32(s + slot);
     e.mem.set_u16(pov + POV_VERTEX, 0xffff);
-    e.call(ARRAY_APPEND_WORD, &args![s + ALL_POVS, s + slot]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x007c_b2e0,
+        crate::ai::components::hitdata_update_array_reserve_slot(
+            e,
+            crate::word_as(s + ALL_POVS),
+            crate::word_as(s + slot)
+        )
+    );
 }
 
 // Typed from 006ae190
@@ -443,22 +458,18 @@ const TRIANGLE_ELEMENT_POINT: u32 = 0x006a_6eb0;
 const TES_SINGLETON: u32 = 0x011d_ea10;
 const REQUEST_RADIUS: u32 = 0x0069_ef80;
 const REQUEST_OBSTACLES: u32 = 0x0069_e390;
-const REQUEST_BYTE_A2: u32 = 0x006a_7980;
 const REQUEST_FIELD_34: u32 = 0x006a_9540;
 const BYTE_26_BIT_1: u32 = 0x006a_9520;
 const SUM_OF_TWO: u32 = 0x0069_f900;
 const NODE_ARRAY_LAST: u32 = 0x006c_ed90;
 const RECORD_FROM_HANDLE: u32 = 0x006c_4350;
 const ADD_RECORD: u32 = 0x006c_f4c0;
-const FLOAT_18: u32 = 0x004a_7bd0;
 const OBSTACLE_AT: u32 = 0x006a_1400;
 const PATHING_LOCATION_CONSTRUCT: u32 = 0x006d_d010;
-const PATHING_LOCATION_DESTRUCT: u32 = 0x004f_f7e0;
 const FIND_POINT_NEAR: u32 = 0x006d_4570;
 const ARRAY_FIND: u32 = 0x0071_9b20;
 const FIND_COMPARE: u32 = 0x009a_3830;
 const SOLUTION_ADD: u32 = 0x0069_f920;
-const ARRAY_SET_RESERVED: u32 = 0x0084_b5c0;
 const NAVMESH_ARRAY_NEW: u32 = 0x006b_3800;
 const NAVMESH_ARRAY_DROP: u32 = 0x006b_3830;
 const HOLDER_NEW: u32 = 0x006b_37b0;
@@ -848,7 +859,14 @@ fn obstacle_pov(
     let position = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, obstacle));
     copy3(e, pov + POV_CENTER, position);
     e.mem.set_f32(pov + POV_COST, cost);
-    let mut radius = e.call(FLOAT_18, &args![obstacle]).f64();
+    let mut radius = f64::from(typed_call!(
+        crate::ai::FAMILY,
+        0x004a_7bd0,
+        crate::ai::records::virtual_actor_path_handler_get_distance_traveled(
+            e,
+            crate::word_as(obstacle)
+        )
+    ));
     if let Some(factor) = scale {
         radius *= f64_at(e, factor);
     }
@@ -919,7 +937,15 @@ pub fn avoid_node_povs(e: &mut Engine, this: Ptr) {
                 .u32();
             if found == 0xffff_ffff {
                 let element = e.call(TRIANGLE_ARRAY_AT, &args![triangles, i]).u32();
-                e.call(ARRAY_APPEND_WORD, &args![meshes, element]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(meshes),
+                        crate::word_as(element)
+                    )
+                );
             }
             i += 1;
         }
@@ -938,7 +964,14 @@ pub fn avoid_node_povs(e: &mut Engine, this: Ptr) {
                 copy3(e, pov + POV_CENTER, position);
                 set_cost_factor_one(e, pov);
                 let node = e.call(NAVMESH_AVOID_NODE, &args![navmesh, j]).u32();
-                let radius = e.call(FLOAT_18, &args![node]).f64();
+                let radius = f64::from(typed_call!(
+                    crate::ai::FAMILY,
+                    0x004a_7bd0,
+                    crate::ai::records::virtual_actor_path_handler_get_distance_traveled(
+                        e,
+                        crate::word_as(node)
+                    )
+                ));
                 let walker = request_radius(e, s);
                 e.mem.set_f32(
                     pov + POV_RADIUS,
@@ -1082,8 +1115,16 @@ pub fn side_povs(e: &mut Engine, this: Ptr) {
                 false,
             );
         }
-        e.call(PATHING_LOCATION_DESTRUCT, &args![l.at(0x64)]);
-        e.call(PATHING_LOCATION_DESTRUCT, &args![l.at(0x8c)]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004f_f7e0,
+            crate::forms::fields::write_save_game_vtable(e, crate::word_as(l.at(0x64)))
+        );
+        typed_call!(
+            crate::forms::FAMILY,
+            0x004f_f7e0,
+            crate::forms::fields::write_save_game_vtable(e, crate::word_as(l.at(0x8c)))
+        );
     });
 }
 
@@ -1122,7 +1163,12 @@ pub fn build_povs(e: &mut Engine, this: Ptr) {
     e.call(AVOID_POVS, &args![this]);
     e.call(SIDE_POVS, &args![this]);
     let request = e.mem.u32(s + REQUEST);
-    if !e.call(REQUEST_BYTE_A2, &args![request]).bool() {
+    if !(typed_call!(
+        crate::pathing::FAMILY,
+        0x006a_7980,
+        crate::pathing::navmesh_search::try_curved_path(e, crate::word_as(request))
+    ) != 0)
+    {
         return;
     }
     with_frame(e, 0xe8, |e, l| {
@@ -1291,9 +1337,25 @@ pub fn run(
         }
 
         let n = array_size(e, edges.addr());
-        e.call(ARRAY_SET_RESERVED, &args![s + LEFT_POVS, n]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0084_b5c0,
+            crate::ai::process_tasks::bs_simple_array_set_reserved_size(
+                e,
+                crate::word_as(s + LEFT_POVS),
+                crate::word_as(n)
+            )
+        );
         let n = array_size(e, edges.addr());
-        e.call(ARRAY_SET_RESERVED, &args![s + RIGHT_POVS, n]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0084_b5c0,
+            crate::ai::process_tasks::bs_simple_array_set_reserved_size(
+                e,
+                crate::word_as(s + RIGHT_POVS),
+                crate::word_as(n)
+            )
+        );
         let n = array_size(e, edges.addr());
         typed_call!(
             crate::distant_terrain::FAMILY,
@@ -1322,7 +1384,15 @@ pub fn run(
         } else {
             0
         };
-        e.call(ARRAY_SET_RESERVED, &args![s + AVOID_NODE_POVS, reserve]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0084_b5c0,
+            crate::ai::process_tasks::bs_simple_array_set_reserved_size(
+                e,
+                crate::word_as(s + AVOID_NODE_POVS),
+                crate::word_as(reserve)
+            )
+        );
         let edge_count = array_size(e, edges.addr());
         let avoid = typed_call!(
             leaf::FAMILY,
@@ -1332,7 +1402,15 @@ pub fn run(
         let all = avoid
             .wrapping_add(edge_count.wrapping_mul(2))
             .wrapping_add(2);
-        e.call(ARRAY_SET_RESERVED, &args![s + ALL_POVS, all]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0084_b5c0,
+            crate::ai::process_tasks::bs_simple_array_set_reserved_size(
+                e,
+                crate::word_as(s + ALL_POVS),
+                crate::word_as(all)
+            )
+        );
 
         e.call(BUILD_POVS, &args![this]);
 
@@ -1412,7 +1490,15 @@ pub fn run(
                 let w = e.mem.u32(info);
                 e.mem.set_u32(l.at(0x38), w);
                 let solution = e.mem.u32(s + SOLUTION);
-                e.call(ARRAY_APPEND_WORD, &args![solution + 0x30, l.at(0x38)]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(solution + 0x30),
+                        crate::word_as(l.at(0x38))
+                    )
+                );
             }
             i += 1;
         }
@@ -1482,19 +1568,11 @@ const SEGMENT_DIRECTION: u32 = 0x0069_8580;
 const SEGMENT_ANGLE: u32 = 0x0069_85c0;
 const POINT_DISTANCE: u32 = 0x006b_9b10;
 const ALLOW_INCOMPLETE: u32 = 0x006a_9560;
-const REQUEST_BYTE_99: u32 = 0x0050_5c00;
 const NODE_FIELD: u32 = 0x005d_8a70;
-const ANGLE_OF: u32 = 0x004b_13c0;
-const REQUEST_HEADING: u32 = 0x0050_7e10;
-const WRAP_ANGLE: u32 = 0x004e_44f0;
-const COS: u32 = 0x004e_4470;
-const SIN: u32 = 0x004e_44b0;
 const LENGTH_2D: u32 = 0x0058_9850;
 const CLAMP: u32 = 0x0053_30e0;
-const LENGTH_3D: u32 = 0x0045_7910;
 const ROOT: u32 = 0x0040_19b0;
 const NEGATE: u32 = 0x004a_0bd0;
-const POINT_SUB_INTO: u32 = 0x0045_78c0;
 const LINK_ARRAY_APPEND: u32 = 0x006b_3660;
 /// The A* node scrap array's base destructor (`006b42a0`), called by address by `006b42c0` and
 /// `006b42f0`.
@@ -1678,7 +1756,11 @@ pub fn write_solution(e: &mut Engine, this: Ptr, retry_failed: u8) {
                 }
                 let solution = e.mem.u32(s + SOLUTION);
                 e.call(SOLUTION_ADD, &args![solution, l.at(0xac), l.at(0x84)]);
-                e.call(PATHING_LOCATION_DESTRUCT, &args![l.at(0xac)]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x004f_f7e0,
+                    crate::forms::fields::write_save_game_vtable(e, crate::word_as(l.at(0xac)))
+                );
             }
             if e.mem.u8(s + UNDER_WATER) != 0 {
                 let mut clamp = i < array_size(e, s + LINKS).wrapping_sub(1);
@@ -1721,12 +1803,21 @@ pub fn write_solution(e: &mut Engine, this: Ptr, retry_failed: u8) {
             }
             let solution = e.mem.u32(s + SOLUTION);
             e.call(SOLUTION_ADD, &args![solution, l.at(0x48), l.at(0x1c)]);
-            e.call(PATHING_LOCATION_DESTRUCT, &args![l.at(0x48)]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x004f_f7e0,
+                crate::forms::fields::write_save_game_vtable(e, crate::word_as(l.at(0x48)))
+            );
             i += 1;
         }
 
         let request = e.mem.u32(s + REQUEST);
-        if !e.call(REQUEST_BYTE_99, &args![request]).bool() {
+        if !(typed_call!(
+            crate::forms::FAMILY,
+            0x0050_5c00,
+            crate::forms::fields::read_u8_at_99(e, crate::word_as(request))
+        ) != 0)
+        {
             return;
         }
         if e.call(ARRAY_IS_EMPTY, &args![s + LINKS]).bool() {
@@ -1736,14 +1827,27 @@ pub fn write_solution(e: &mut Engine, this: Ptr, retry_failed: u8) {
         let node = e.call(LAST_NODE, &args![solution]).u32();
         let point = e.call(NODE_FIELD, &args![node]).u32();
         copy3(e, l.at(0xd8), point);
-        let heading_to = e.call(ANGLE_OF, &args![l.at(0xd8)]).f64() as f32;
+        let heading_to = typed_call!(crate::forms::FAMILY, 0x004b_13c0, crate::forms::operations::get_z_angle_from_vector(e, crate::word_as(l.at(0xd8))); registers l.at(0xd8)).f64() as f32;
         let request = e.mem.u32(s + REQUEST);
-        let heading = e.call(REQUEST_HEADING, &args![request]).f64() as f32;
+        let heading = f64::from(typed_call!(
+            crate::forms::FAMILY,
+            0x0050_7e10,
+            crate::forms::fields::read_f32_at_8c(e, crate::word_as(request))
+        )) as f32;
         let difference = (f64::from(heading) - f64::from(heading_to)) as f32;
         e.mem.set_f32(l.at(0xdc), difference);
         let minus_pi = pushed_float(e, MINUS_PI);
         let pi = pushed_float(e, PI);
-        e.call(WRAP_ANGLE, &args![l.at(0xdc), minus_pi, pi]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004e_44f0,
+            crate::cell_refs::reference_updates::bs_wrap(
+                e,
+                crate::word_as(l.at(0xdc)),
+                crate::word_as(minus_pi),
+                crate::word_as(pi)
+            )
+        );
         let difference = e.mem.f32(l.at(0xdc));
         let size_of_difference = float_abs(e, difference);
         if !less(size_of_difference, f64_at(e, HALF_PI_D)) {
@@ -1751,9 +1855,9 @@ pub fn write_solution(e: &mut Engine, this: Ptr, retry_failed: u8) {
         }
         let reach = e.call(LENGTH_2D, &args![l.at(0xd8)]).f64() as f32;
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, l.at(0xec)));
-        let cos = e.call(COS, &args![x87_quiet(heading)]).f64();
+        let cos = typed_call!(crate::cell_refs::FAMILY, 0x004e_4470, crate::cell_refs::operations::teswater_query_2(e, crate::word_as(x87_quiet(heading))); registers x87_quiet(heading)).f64();
         e.mem.set_f32(l.at(0xec), (cos * f64::from(reach)) as f32);
-        let sin = e.call(SIN, &args![x87_quiet(heading)]).f64();
+        let sin = typed_call!(crate::cell_refs::FAMILY, 0x004e_44b0, crate::cell_refs::operations::teswater_query_3(e, crate::word_as(x87_quiet(heading))); registers x87_quiet(heading)).f64();
         e.mem.set_f32(l.at(0xe8), (sin * f64::from(reach)) as f32);
         e.mem.set_f32(l.at(0xe4), 0.0);
         let solution = e.mem.u32(s + SOLUTION);
@@ -1842,7 +1946,11 @@ fn add_crossing(e: &mut Engine, s: u32, l: Frame) {
     e.call(POINT_SCALE, &args![l.at(0x48), l.at(0xc8), walker]);
     let solution = e.mem.u32(s + SOLUTION);
     e.call(SOLUTION_ADD, &args![solution, l.at(0xf0), l.at(0xc8)]);
-    e.call(PATHING_LOCATION_DESTRUCT, &args![l.at(0xf0)]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(e, crate::word_as(l.at(0xf0)))
+    );
 }
 
 // Typed from 006b05f0
@@ -2071,7 +2179,11 @@ fn start_inside_target(e: &mut Engine, l: Frame, target: u32) {
     if !keep_height {
         e.mem.set_f32(l.at(0x78), 0.0);
     }
-    let length = e.call(LENGTH_3D, &args![l.at(0x80)]).f64() as f32;
+    let length = f64::from(typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_7910,
+        crate::cell_refs::tes::ni_point3_unitize_get_length(e, crate::word_as(l.at(0x80)))
+    )) as f32;
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, l.at(0x8c)));
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, l.at(0x98)));
     let r = e.mem.f32(target + POV_RADIUS);
@@ -2324,7 +2436,15 @@ fn try_way(
     e.call(LOCATION_COPY, &args![reached + 0x3c, l.at(0xd8)]);
     e.call(ANGLE_COPY, &args![reached + 0x14, exit_angle]);
     e.call(ANGLE_COPY, &args![reached + 0x1c, entry_angle]);
-    e.call(ARRAY_APPEND_WORD, &args![connections, l.at(0xbc)]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x007c_b2e0,
+        crate::ai::components::hitdata_update_array_reserve_slot(
+            e,
+            crate::word_as(connections),
+            crate::word_as(l.at(0xbc))
+        )
+    );
     Way::Done
 }
 
@@ -2623,7 +2743,15 @@ pub fn link_to_goal(e: &mut Engine, this: Ptr) -> bool {
         let walker = request_radius(e, s);
         let twice = (walker + walker) as f32;
         scale_assign(e, l.at(0xf0), twice);
-        e.call(POINT_SUB_INTO, &args![l.at(0x60), l.at(0xf0)]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_78c0,
+            crate::cell_refs::tes::fn_004578c0(
+                e,
+                crate::word_as(l.at(0x60)),
+                crate::word_as(l.at(0xf0))
+            )
+        );
         e.call(0x006b_1d80, &args![l.at(0x48)]);
         e.call(LOCATION_COPY, &args![l.at(0x38), l.at(0x98)]);
         e.call(LOCATION_COPY, &args![l.at(0x20), l.at(0x6c)]);
@@ -3438,7 +3566,6 @@ const NODE_HEAP_INIT: u32 = 0x006a_1f70;
 const NODE_MAP_CTOR: u32 = 0x006b_3de0;
 const QUEUE_CTOR: u32 = 0x006b_9470;
 const MAP_DTOR: u32 = 0x0048_3710;
-const NODE_HEAP_DTOR: u32 = 0x0098_2610;
 const QUEUE_REMOVE: u32 = 0x006a_1fb0;
 const BUCKET_INDEX: u32 = 0x0099_6840;
 const NODE_HEAP_ALLOC: u32 = 0x006a_1f90;
@@ -3448,16 +3575,13 @@ const CONSTRUCT_EDGE_VERTS: u32 = 0x006b_40f0;
 const IS_FULL: u32 = 0x0043_8b90;
 const GROWN_SIZE: u32 = 0x009a_3910;
 const LINK_PREPARE: u32 = 0x006a_2630;
-const DROP_ELEMENTS: u32 = 0x0072_ba80;
 const MOVE_LINKS: u32 = 0x004a_9b50;
 const RELEASE_BUFFER: u32 = 0x006a_8500;
-const SET_SIZE_NODES: u32 = 0x006a_8890;
 const NODE_DATA_SLOT: u32 = 0x006a_1440;
 const LINK_PART_COPY: u32 = 0x0069_85f0;
 const EDGE_VERT_ARRAY_DTOR_BODY: u32 = 0x006b_3710;
 const NAVMESH_ARRAY_DTOR_BODY: u32 = 0x006b_3830;
 const THREAD_VALUE: u32 = 0x0040_fc90;
-const SLEEP: u32 = 0x0040_fca0;
 const MEMORY_MANAGER: u32 = 0x0040_1020;
 const THREAD_SCRAP_HEAP: u32 = 0x00aa_42e0;
 const ARRAY_SIZE: u32 = 0x0044_ddc0;
@@ -3614,7 +3738,11 @@ pub fn astar_dtor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(p, ASTAR_SEARCH_VTABLE);
     e.call(MAP_DTOR, &args![p + SEARCH_QUEUE]);
     e.call(MAP_DTOR, &args![p + NODE_MAP]);
-    e.call(NODE_HEAP_DTOR, &args![p + NODE_HEAP]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0098_2610,
+        crate::dispatch::forward::run_forward_5(e, crate::word_as(p + NODE_HEAP))
+    );
 }
 
 // Typed from 006b32f0
@@ -3819,7 +3947,11 @@ fn search_loop(e: &mut Engine, this: Ptr, queue: Ptr, scrap: Ptr) -> u32 {
             steps += 1;
             if steps == 0x32 {
                 steps = 0;
-                e.call(SLEEP, &args![0u32]);
+                typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x0040_fca0,
+                    crate::dispatch::forward::forward_sleep_import(e, 0u32)
+                );
             }
         }
         last = e.mem.u32(p + LAST_SEARCHED_NODE);
@@ -3846,7 +3978,16 @@ pub fn build_path(e: &mut Engine, _this: Ptr, node: Ptr, nodes: Ptr, links: Ptr)
         count = count.wrapping_add(1);
         at = Ptr::new(e.mem.u32(at.addr() + NODE_PARENT));
     }
-    e.call(SET_SIZE_NODES, &args![nodes, count, 1u32]);
+    typed_call!(
+        crate::pathing::FAMILY,
+        0x006a_8890,
+        crate::pathing::navmesh_search::link_array_set_size(
+            e,
+            crate::word_as(nodes),
+            crate::word_as(count),
+            1u8
+        )
+    );
     e.call(LINK_SET_SIZE, &args![links, count.wrapping_sub(1), 1u32]);
     let mut at = node;
     let mut index = count.wrapping_sub(1);
@@ -4039,7 +4180,16 @@ pub fn link_set_size(e: &mut Engine, this: Ptr, count: u32, shrink: u8) {
     } else if count < e.mem.u32(p + 8) {
         let size = e.mem.u32(p + 8);
         let first = link_slot(e, count);
-        e.call(DROP_ELEMENTS, &args![this, first, size.wrapping_sub(count)]);
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0072_ba80,
+            crate::interface::fields::recipemenu_empty_callback(
+                e,
+                crate::word_as(this),
+                crate::word_as(first),
+                crate::word_as(size.wrapping_sub(count))
+            )
+        );
         e.mem.set_u32(p + 8, count);
         if shrink != 0 && count <= e.mem.u32(p + 0xc) >> 2 {
             e.call(LINK_GROW, &args![this, count, count]);

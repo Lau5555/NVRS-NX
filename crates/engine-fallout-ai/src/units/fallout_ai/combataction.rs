@@ -126,7 +126,8 @@ pub fn fn_0097a990(e: &mut Engine) {
             let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
             let entry = e.mem.u32(slot);
             let index = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, entry));
-            fn_0097ab30(e, index, action);
+            e.inline_helper()
+                .call(0x0097_ab30, &engine_core::args![index, action]);
             node = e.call(NODE_NEXT, &args![node]).u32();
         }
     }
@@ -141,7 +142,10 @@ pub fn fn_0097aa40(e: &mut Engine) {
     for kind in 0..ACTION_KINDS {
         let action: u32 = e.global(ACTIONS + 4 * kind);
         if action != 0 {
-            fn_0097ab00(e, Ptr::new(action), 1);
+            e.call(
+                0x0097_ab00,
+                &engine_core::args![Ptr::<()>::new(action), 1u32],
+            );
         }
     }
     for index in 0..LIST_COUNT {
@@ -277,7 +281,7 @@ pub fn combat_action_get_debug_text(
     size: u32,
     _unused_3: u32,
 ) {
-    let name = combat_action_get_name(e, this);
+    let name = e.call(0x0097_9e20, &engine_core::args![this]).u32();
     e.call(COPY_TEXT, &args![buffer, size, name]);
 }
 
@@ -323,10 +327,15 @@ pub fn combat_action_can_execute(
     }
     e.with_stack(4, |e, out| {
         e.mem.set_u32(out.addr(), 0xffff_ffff);
-        if fn_00979f50(e, this, 1, out.addr()) {
+        if e.call(0x0097_9f50, &engine_core::args![this, 1u32, out.addr()])
+            .bool()
+        {
             let value = e.mem.u32(out.addr());
             let planner = e.call(CONTROLLER_PLANNER, &args![controller]).u32();
-            fn_00979f70(e, Ptr::new(planner), value);
+            e.call(
+                0x0097_9f70,
+                &engine_core::args![Ptr::<()>::new(planner), value],
+            );
         }
     });
     true
@@ -371,7 +380,13 @@ pub fn fn_0097abd0(e: &mut Engine, name: u32, cost: f32) -> bool {
 /// `float`) minus that value, as a `float`.
 pub fn combat_action_get_attack_cost(e: &mut Engine, controller: u32, index: u32) -> f32 {
     let state = e.call(CONTROLLER_STATE, &args![controller]).u32();
-    let value = fn_0097ac90(e, Ptr::new(state), index).to_bits();
+    let value = e
+        .call(
+            0x0097_ac90,
+            &engine_core::args![Ptr::<()>::new(state), index],
+        )
+        .f32()
+        .to_bits();
     let zero: f64 = e.global(ZERO);
     if x87_load32(value) == zero {
         return x87_quiet(e.global::<f32>(NO_ATTACK_COST));

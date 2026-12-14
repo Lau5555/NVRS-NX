@@ -17,11 +17,11 @@ use super::magic_target::{
     effect_list, extend_matching, has_effect, in_withdrawal, is_hostile, item_of, magnitude_of,
     player_base, reset_matching, set_duration, setting_of, source_of, spell_name, spell_of,
     spell_type, stats_object, usage_monitor, MagicTarget, ACTOR_CASTER, ACTOR_TARGET,
-    EFFECT_SET_ELAPSED, MAGIC_ITEM_LIST, SLOT_EFFECT_DELETE, TEXT_SIZE, TYPE_4, TYPE_8,
-    TYPE_ALCHEMY, TYPE_POISON, TYPE_WITHDRAWAL,
+    MAGIC_ITEM_LIST, SLOT_EFFECT_DELETE, TEXT_SIZE, TYPE_4, TYPE_8, TYPE_ALCHEMY, TYPE_POISON,
+    TYPE_WITHDRAWAL,
 };
 use super::FAMILY;
-use crate::{dispatch, interface};
+use crate::{dispatch, forms, interface};
 use engine_core::extend::jip_patches;
 use engine_core::prelude::*;
 
@@ -61,22 +61,7 @@ const SPELL_FLAG_2: u32 = 2;
 const ENTRY_POINT_WITHDRAWAL_DURATION: u32 = 0x18;
 const ENTRY_POINT_CHEM_DURATION: u32 = 0x19;
 
-/// `ActiveEffect` (thiscall): its flag 0x100, the store of the magnitude (`+0x1c`),
-/// `AdjustEffectiveness(factor)`, and the store of the limb (`+0x4c`) in the effects of the two
-/// archetypes above.
-const EFFECT_FLAG_100: u32 = 0x0080_4b60;
-const EFFECT_SET_MAGNITUDE: u32 = 0x0080_4cb0;
-const EFFECT_ADJUST: u32 = 0x0080_4bc0;
-const EFFECT_SET_LIMB: u32 = 0x0058_9f50;
-/// Cdecl (item, item): whether the settings of two effect items both have flag 0x10000, or flag 0x20000
-/// with forms worn in a shared slot.
-const ITEMS_EXCLUDE: u32 = 0x0040_dfa0;
-/// The list's sorted insert of an effect (thiscall: effect, comparison), and [`compare_effects`] as it
-/// gets it.
-const LIST_INSERT_SORTED: u32 = 0x007a_7eb0;
 const COMPARE_EFFECTS: u32 = 0x0082_5270;
-/// Thiscall: a reference's extra data list, and its name.
-const REFERENCE_EXTRA_LIST: u32 = 0x005d_43c0;
 const REFERENCE_NAME: u32 = 0x0055_d520;
 /// `Script::SetActionFlag` (cdecl: form, extra data list, flag), which an extender may replace, and the
 /// flag of a magic effect that hits.
@@ -87,12 +72,8 @@ const TYPE_INGREDIENT_ITEM: u32 = 0x0118_39dc;
 const TYPE_ACTIVE_EFFECT: u32 = 0x011a_0d1c;
 const TYPE_VALUE_AND_CONDITIONS_EFFECT: u32 = 0x011a_13d0;
 const TYPE_LIMB_CONDITION_EFFECT: u32 = 0x011a_118c;
-/// Cdecl: whether the log is on, the console's print (format, ...), `sprintf` (buffer, format, ...) and
-/// the comparison of two texts.
-const LOG_IS_ON: u32 = 0x005b_9210;
 const CONSOLE_PRINT: u32 = 0x0070_3c00;
 const SPRINTF: u32 = 0x00ec_623a;
-const COMPARE_TEXTS: u32 = 0x0046_fd30;
 /// `"{NULL}"`, the log's formats and the sort key's (`"%c%.30s%.1f%.1f"`).
 const NULL_NAME: u32 = 0x0107_bcf8;
 const RESISTED_FORMAT: u32 = 0x0107_bcc8;
@@ -181,7 +162,14 @@ pub fn check_add_effect(
 ) -> bool {
     let stats = stats_object(e, this);
     if stats != 0 {
-        let extra_list = e.call(REFERENCE_EXTRA_LIST, &args![stats]).u32();
+        let extra_list = engine_core::typed_call!(
+            crate::scripts::FAMILY,
+            0x005d_43c0,
+            crate::scripts::fields::tesscriptfunctions_member_address_at_44(
+                e,
+                crate::word_as(stats)
+            )
+        );
         let item = item_of(e, effect);
         let setting = item_setting(e, item);
         e.call(
@@ -256,7 +244,12 @@ fn log_refusal(
     format: u32,
     resistance: Option<u32>,
 ) {
-    if !e.call(LOG_IS_ON, &[]).bool() {
+    if !(engine_core::typed_call!(
+        crate::scripts::FAMILY,
+        0x005b_9210,
+        crate::scripts::fields::tesscriptfunctions_read_magic_stats_flag(e)
+    ) != 0)
+    {
         return;
     }
     let target = if stats_object(e, this) == 0 {
@@ -284,8 +277,20 @@ fn add_usage(e: &mut Engine, this: Ptr<MagicTarget>, effect: u32, monitor: u32) 
         let magnitude = magnitude_of(e, existing);
         let added = magnitude_of(e, effect);
         let total = x87_quiet_bits(x87_store32(x87_add(added, magnitude)));
-        e.call(EFFECT_SET_MAGNITUDE, &args![existing, total]);
-        e.call(EFFECT_SET_ELAPSED, &args![existing, 0.0f32]);
+        engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0080_4cb0,
+            crate::magic::active_effect::fn_00804cb0(
+                e,
+                crate::word_as(existing),
+                crate::word_as(total)
+            )
+        );
+        typed_call!(
+            forms::FAMILY,
+            0x004f_5d90,
+            forms::region::set_second_float(e, Ptr::new(existing), 0.0)
+        );
         true
     })
 }
@@ -345,13 +350,25 @@ fn set_limb(e: &mut Engine, effect: u32) {
             0x007e_06b0,
             interface::stats_menu::fn_007e06b0(e)
         );
-        e.call(EFFECT_SET_LIMB, &args![limb_effect, limb]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0058_9f50,
+            crate::forms::records::set_bgs_acoustic_space_e_env_type(
+                e,
+                crate::word_as(limb_effect),
+                crate::word_as(limb)
+            )
+        );
     }
 }
 
 /// Whether `effect` goes into one the target has. If not, what it replaces is dispelled.
 fn merges(e: &mut Engine, this: Ptr<MagicTarget>, caster: u32, spell: u32, effect: u32) -> bool {
-    if e.call(EFFECT_FLAG_100, &args![effect]).bool() {
+    if engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0080_4b60,
+        crate::magic::active_effect::fn_00804b60(e, crate::word_as(effect))
+    ) {
         dispel_excluded(e, this, effect);
         return false;
     }
@@ -402,7 +419,15 @@ fn dispel_excluded(e: &mut Engine, this: Ptr<MagicTarget>, effect: u32) {
         if existing != 0 {
             let existing_item = item_of(e, existing);
             let item = item_of(e, effect);
-            if e.call(ITEMS_EXCLUDE, &args![item, existing_item]).bool() {
+            if engine_core::typed_call!(
+                crate::magic::FAMILY,
+                0x0040_dfa0,
+                crate::magic::components::associated_items_match(
+                    e,
+                    crate::word_as(item),
+                    crate::word_as(existing_item)
+                )
+            ) {
                 let spell = spell_of(e, existing);
                 dispel_spell(e, this, spell, 0, existing);
             }
@@ -430,17 +455,39 @@ fn add_copy(
         dispatch::refs::set_date(e, Ptr::new(copy), this.addr())
     );
     if cast(e, spell, TYPE_MAGIC_ITEM, TYPE_INGREDIENT_ITEM) == 0 {
-        e.call(EFFECT_ADJUST, &args![copy, resistance]);
+        engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0080_4bc0,
+            crate::magic::active_effect::active_effect_adjust_effectiveness(
+                e,
+                crate::word_as(copy),
+                crate::word_as(resistance)
+            )
+        );
     }
     if effect_list(e, this) == 0 {
         e.vcall(copy, SLOT_EFFECT_DELETE, &args![1u32]);
         return false;
     }
     let list = effect_list(e, this);
-    e.call(LIST_INSERT_SORTED, &args![list, copy, COMPARE_EFFECTS]);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x007a_7eb0,
+        crate::magic::active_effect::bs_simple_list_active_effect_insert(
+            e,
+            crate::word_as(list),
+            crate::word_as(copy),
+            crate::word_as(COMPARE_EFFECTS)
+        )
+    );
     e.vcall(this.addr(), SLOT_EFFECT_ADDED, &args![copy]);
     e.vcall(copy, SLOT_EFFECT_FINALIZE, &[]);
-    if e.call(LOG_IS_ON, &[]).bool() {
+    if (engine_core::typed_call!(
+        crate::scripts::FAMILY,
+        0x005b_9210,
+        crate::scripts::fields::tesscriptfunctions_read_magic_stats_flag(e)
+    ) != 0)
+    {
         log_added(e, stats, spell, copy);
     }
     true
@@ -490,7 +537,15 @@ pub fn compare_effects(e: &mut Engine, first: u32, second: u32) -> i32 {
         format_sort_key(e, first, first_key);
         e.with_stack(TEXT_SIZE, |e, second_key| {
             format_sort_key(e, second, second_key);
-            e.call(COMPARE_TEXTS, &args![first_key, second_key]).i32()
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x0046_fd30,
+                crate::dispatch::forward::tesdatahandler_forward_mbsicmp(
+                    e,
+                    crate::word_as(first_key),
+                    crate::word_as(second_key)
+                )
+            )
         })
     })
 }

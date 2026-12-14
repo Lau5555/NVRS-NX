@@ -18,10 +18,11 @@
 //! running package, the save/load game, the procedure counts and the package type names) are
 //! seeded too.
 //!
-//! What stands in: every callee the code calls by address but `__RTDynamicCast`. Each counts its
-//! calls, keeps its last two words and answers the next of eight seeded words; the readers also
-//! write a word into the bytes they read, and the save/load game's readers and writers move its
-//! position on as the exe's do. What runs as itself: the family's own functions and those of the
+//! What stands in: every callee the code calls by address but `__RTDynamicCast` and
+//! `Actor::EvaluatePackage` (this family's, which [`finish_init`] ends at its first question). Each
+//! counts its calls, keeps its last two words and answers the next of eight seeded words; the
+//! readers also write a word into the bytes they read, and the save/load game's readers and writers
+//! move its position on as the exe's do. What runs as itself: the family's own functions and those of the
 //! families its typed calls reach (the leaves, the AI queries, the dispatch family's counts,
 //! counted pointers and map lookup, the multibound family's world space getter, the save family's
 //! form id writer, over a form id map whose lookup finds every plugin id, and the C runtime's
@@ -45,7 +46,6 @@ use engine_typed::ai_queries::AI_QUERIES;
 use engine_typed::crt::CRT;
 use engine_typed::dispatch::DISPATCH;
 use engine_typed::multibound::MULTIBOUND;
-use engine_typed::save::SAVE;
 
 #[path = "rtti/records.rs"]
 mod rtti_records;
@@ -244,6 +244,70 @@ enum Kind {
 }
 
 /// The callees that stand in, with the words each may answer and what else it does.
+/// Every callee this file doubles: with SAVE not named, the typed calls into it go by address.
+const DOUBLED: &[u32] = &[
+    0x00401030, 0x00469860, 0x0046ffb0, 0x00470470, 0x004839c0, 0x004b1500, 0x00564db0, 0x005ae3d0,
+    0x005b5e40, 0x00670b90, 0x006759e0, 0x006777b0, 0x006f99e0, 0x007b3fa0, 0x00800000, 0x00840f70,
+    0x00841120, 0x00844700, 0x00844a70, 0x00845230, 0x00845260, 0x008452e0, 0x00845300, 0x008453a0,
+    0x00845430, 0x00845460, 0x00845580, 0x008455b0, 0x00845610, 0x00845690, 0x008456c0, 0x008456e0,
+    0x00845720, 0x00845760, 0x00845880, 0x008458b0, 0x00845960, 0x00845a20, 0x00845a80, 0x00845b30,
+    0x00845b60, 0x00845b90, 0x00845c00, 0x00845c60, 0x00845c90, 0x00845cc0, 0x00845d00, 0x00845d20,
+    0x00845d40, 0x00845d70, 0x00845d80, 0x00845de0, 0x00845e50, 0x00845ee0, 0x00845f70, 0x00845fc0,
+    0x00846080, 0x00846190, 0x008461e0, 0x008462c0, 0x00846300, 0x00846330, 0x008463c0, 0x00846400,
+    0x00846440, 0x00846490, 0x008464f0, 0x00846520, 0x008465b0, 0x00846690, 0x00846710, 0x008467b0,
+    0x008467e0, 0x00846820, 0x00846900, 0x00846a20, 0x00846ad0, 0x00846af0, 0x00846b10, 0x00846b30,
+    0x00846b60, 0x00846be0, 0x00846c50, 0x00846c90, 0x00846d20, 0x00846d80, 0x00846de0, 0x00846e00,
+    0x00846e70, 0x00846f30, 0x008471f0, 0x008473c0, 0x008473f0, 0x00847420, 0x00847450, 0x00847480,
+    0x00847500, 0x00847540, 0x00847570, 0x00847590, 0x00847660, 0x00847850, 0x00847cd0, 0x00847d00,
+    0x00847d50, 0x00847d70, 0x00847d90, 0x00847db0, 0x00847dd0, 0x00847df0, 0x00848ca0, 0x00848cf0,
+    0x00848d10, 0x00848d30, 0x00848d50, 0x00848d90, 0x00848dd0, 0x00848df0, 0x00848e10, 0x00848e40,
+    0x00848e70, 0x00849220, 0x00849240, 0x00849280, 0x00849540, 0x00849590, 0x008495b0, 0x008495d0,
+    0x00849730, 0x00849a50, 0x00849a70, 0x00849a90, 0x00849b10, 0x00849c00, 0x00849c80, 0x00849ca0,
+    0x00849cc0, 0x00849ce0, 0x00849d00, 0x0084a360, 0x0084a3a0, 0x0084a520, 0x0084a580, 0x0084a5b0,
+    0x0084a6d0, 0x0084a700, 0x0084a740, 0x0084a780, 0x0084a7c0, 0x0084a810, 0x0084a840, 0x0084a880,
+    0x0084a9c0, 0x0084a9f0, 0x0084aa30, 0x0084aa90, 0x0084aad0, 0x0084ab00, 0x0084b450, 0x0084b470,
+    0x0084b490, 0x0084b4b0, 0x0084b4e0, 0x0084b510, 0x0084b540, 0x0084b570, 0x0084b5a0, 0x0084b650,
+    0x0084b6c0, 0x0084b750, 0x0084b8b0, 0x0084b990, 0x0084b9c0, 0x0084ba20, 0x0084ba50, 0x0084ba70,
+    0x0084baa0, 0x0084bad0, 0x0084bb00, 0x0084bb30, 0x0084bb50, 0x0084bc20, 0x0084bcd0, 0x0084be40,
+    0x0084bfb0, 0x0084c030, 0x0084c110, 0x0084c190, 0x0084c270, 0x0084c2a0, 0x0084c330, 0x0084c490,
+    0x0084c580, 0x0084c5a0, 0x0084cbd0, 0x0084cbf0, 0x0084cc40, 0x0084cc90, 0x0084cd40, 0x0084ced0,
+    0x0084cf30, 0x0084d050, 0x0084d070, 0x0084d160, 0x0084d240, 0x0084d270, 0x0084d2a0, 0x0084d310,
+    0x0084d3f0, 0x0084d450, 0x0084d480, 0x0084d4b0, 0x0084d8c0, 0x0084da90, 0x0084dab0, 0x0084dd70,
+    0x0084dda0, 0x0084df90, 0x0084dff0, 0x0084e320, 0x0084e340, 0x0084e3c0, 0x0084e420, 0x0084e460,
+    0x0084e4f0, 0x0084e580, 0x0084e700, 0x0084e730, 0x0084e800, 0x0084e830, 0x0084e850, 0x0084e8c0,
+    0x0084e930, 0x0084eac0, 0x0084eaf0, 0x0084eb20, 0x0084eb50, 0x0084eb80, 0x0084f330, 0x0084f840,
+    0x0084f860, 0x0084f880, 0x0084f8c0, 0x00850330, 0x00850360, 0x008503b0, 0x00850720, 0x00850760,
+    0x008509a0, 0x008509f0, 0x00850a40, 0x00850a90, 0x00850b40, 0x00850ba0, 0x00850bf0, 0x00850c20,
+    0x00850d60, 0x00850ea0, 0x00850ed0, 0x00850fe0, 0x008510e0, 0x00851110, 0x00851230, 0x00851250,
+    0x008512f0, 0x00851330, 0x00851540, 0x008515f0, 0x00851620, 0x00851680, 0x008518d0, 0x00851980,
+    0x00851a20, 0x00851a60, 0x00851aa0, 0x00851b00, 0x00851cb0, 0x00851cd0, 0x00851d10, 0x00851d30,
+    0x00851d50, 0x00851d70, 0x00851d90, 0x00851ef0, 0x00851f10, 0x00851f30, 0x00851f50, 0x00851f60,
+    0x00851f90, 0x00851fc0, 0x00851ff0, 0x00852030, 0x00852060, 0x00852080, 0x00852810, 0x00852840,
+    0x00852870, 0x00852a10, 0x00852a70, 0x00852ae0, 0x00852b60, 0x00852c00, 0x00852cd0, 0x00852d20,
+    0x00852e40, 0x00852fa0, 0x00852fd0, 0x00853000, 0x00853030, 0x00853060, 0x00853090, 0x008530c0,
+    0x008531b0, 0x00853210, 0x00853240, 0x00853270, 0x008532e0, 0x00853340, 0x00853370, 0x008533e0,
+    0x00853440, 0x00853470, 0x008534a0, 0x008534d0, 0x00853500, 0x00853570, 0x008535e0, 0x00853640,
+    0x00853670, 0x008536d0, 0x00853810, 0x00853880, 0x008538b0, 0x008539e0, 0x00853a30, 0x00853b90,
+    0x00853dc0, 0x00853de0, 0x00853e10, 0x008547f0, 0x00854810, 0x00854830, 0x00854880, 0x00854900,
+    0x00854920, 0x00854960, 0x00854af0, 0x00854b10, 0x00854b80, 0x00854bc0, 0x00854c10, 0x00854c80,
+    0x00854cb0, 0x00854ce0, 0x00854d50, 0x00854db0, 0x00854de0, 0x008579b0, 0x00857a10, 0x00857aa0,
+    0x00863840, 0x008643b0, 0x00864450, 0x00864490, 0x008644b0, 0x00864520, 0x00864580, 0x008645b0,
+    0x008645f0, 0x00864610, 0x00864660, 0x008646b0, 0x008646f0, 0x00864720, 0x00864740, 0x00864790,
+    0x008647f0, 0x00864820, 0x008648a0, 0x008648e0, 0x00864940, 0x00864980, 0x008649a0, 0x00864a20,
+    0x00864a60, 0x00864f20, 0x00865020, 0x00865120, 0x008651d0, 0x00865200, 0x00865220, 0x00865360,
+    0x00865390, 0x00865510, 0x00865570, 0x008655a0, 0x00865660, 0x00865690, 0x008656c0, 0x00865730,
+    0x008657e0, 0x00865840, 0x00865870, 0x00865890, 0x008658d0, 0x00865900, 0x00865980, 0x008659a0,
+    0x008659c0, 0x00865a30, 0x00865aa0, 0x00865ad0, 0x00865b10, 0x00865b40, 0x00865b80, 0x00865bd0,
+    0x00865c10, 0x00865c40, 0x00865c80, 0x00865ce0, 0x00865db0, 0x00865df0, 0x00865e50, 0x00865e70,
+    0x00865ee0, 0x00865f20, 0x00865f60, 0x00865ff0, 0x008660b0, 0x00866140, 0x008661e0, 0x00866690,
+    0x00867510, 0x008675e0, 0x008676d0, 0x008677d0, 0x00867840, 0x00867890, 0x00867950, 0x00867a20,
+    0x00867c60, 0x00867ca0, 0x00867d20, 0x00867da0, 0x00878250, 0x00878430, 0x008784b0, 0x008784d0,
+    0x00878530, 0x00878560, 0x00878590, 0x008785b0, 0x008a6ce0, 0x008a81c0, 0x008c6ca0, 0x008d9fa0,
+    0x00905330, 0x00907510, 0x00914c60, 0x00937030, 0x00937160, 0x00937730, 0x009378d0, 0x009379c0,
+    0x00937ab0, 0x00937b30, 0x00937b50, 0x00937c60, 0x00937d50, 0x009a5eb0, 0x009a5f20, 0x01183108,
+    0x011841cc, 0x011846a0, 0x011863d4,
+];
+
 const DOUBLES: &[(u32, &[u32], Kind)] = &[
     (0x0040_1030, UNREAD, Kind::Plain), // the free
     // `__RTDynamicCast`: the crt family's; its words choose the objects' classes.
@@ -252,7 +316,7 @@ const DOUBLES: &[(u32, &[u32], Kind)] = &[
         &[0, PROCESS, OTHER, FORM_A, FORM_B],
         Kind::Typed,
     ),
-    (0x008d_9fa0, UNREAD, Kind::Plain), // the level copies
+    (0x008d_9fa0, UNREAD, Kind::Typed), // HighProcess's level copy
     (0x0091_4c60, UNREAD, Kind::Plain),
     (0x0093_7160, UNREAD, Kind::Plain), // the middle-low copy's modifier list copy
     (0x0090_7510, UNREAD, Kind::Typed), // LowProcess's level copy
@@ -266,7 +330,7 @@ const DOUBLES: &[(u32, &[u32], Kind)] = &[
     ), // its byte reader
     (0x0048_39c0, &[FORM_A, FORM_B], Kind::Plain), // the form for an id
     (0x005b_5e40, UNREAD, Kind::Plain), // the SAVELOAD warnings and the AI log
-    (0x008a_6ce0, UNREAD, Kind::Plain), // Actor::EvaluatePackage
+    (0x008a_6ce0, UNREAD, Kind::Typed), // Actor::EvaluatePackage (see `finish_init`)
     (0x0086_5e50, UNREAD, Kind::Plain), // the save buffer's byte writer
     (
         0x0086_4980,
@@ -299,29 +363,27 @@ const DOUBLES_2: &[(u32, &[u32], Kind)] = &[
     (0x0093_78d0, UNREAD, Kind::Moves), // ModifierList::SaveGame
     (0x0093_79c0, UNREAD, Kind::Moves), // ModifierList::LoadGame
     (0x0093_7b50, UNREAD, Kind::Plain), // ModifierList::SaveGame_ov2
-    (0x0093_7c60, UNREAD, Kind::Plain), // ModifierList::LoadGame_ov2
-    (0x0093_7b30, UNREAD, Kind::Plain), // the modifiers' revert forwarder
-    (0x0093_7d50, UNREAD, Kind::Plain), // their buffer revert
-    (0x0093_7030, UNREAD, Kind::Plain), // their destructor
-    (0x0046_ffb0, UNREAD, Kind::Plain), // BSSimpleList's destructor
-    (0x0047_0470, UNREAD, Kind::Plain), // its clear
+    (0x0093_7c60, UNREAD, Kind::Typed), // ModifierList::LoadGame_ov2
+    (0x0093_70b0, UNREAD, Kind::Plain),
+    (0x0093_7030, UNREAD, Kind::Typed),  // their destructor
+    (0x0046_ffb0, UNREAD, Kind::Plain),  // BSSimpleList's destructor
+    (0x0047_0470, UNREAD, Kind::Plain),  // its clear
     (0x0090_5330, UNREAD, Kind::Remove), // its remove
-    (0x007b_3fa0, UNREAD, Kind::Plain), // the acquire records' delete
-    (0x009a_5eb0, UNREAD, Kind::Plain), // CombatTimer's save of a buffer
-    (0x009a_5f20, UNREAD, Kind::Plain), // its load
+    (0x007b_3fa0, UNREAD, Kind::Plain),  // the acquire records' delete
     (0x0086_5f20, &[0, 0x40, 0x1234], Kind::Plain), // the save buffer's count start
-    (0x0086_5ff0, UNREAD, Kind::Plain), // its count
-    (0x0086_48a0, IDS, Kind::Plain),    // the load buffer's form id
+    (0x0086_5ff0, UNREAD, Kind::Plain),  // its count
+    (0x0086_48a0, IDS, Kind::Plain),     // the load buffer's form id
     (0x0086_4a60, &[0, 1, 2, 3], Kind::Plain), // its count
-    (0x005a_e3d0, UNREAD, Kind::Plain), // BSSimpleList::AddItem
-    (0x004b_1500, FLOATS, Kind::Plain), // the float remainder
+    (0x005a_e3d0, UNREAD, Kind::Plain),  // BSSimpleList::AddItem
+    (0x004b_1500, FLOATS, Kind::Plain),  // the float remainder
 ];
 
 /// The callees `LowProcess`'s functions' translations call and the typed code does in place or
 /// leaves out: the actor value's flag (`00406d70`), the buffer's change and revert flags and their
 /// test, the leaves of the locations list's walk and the empty test, the save/load game's loading
-/// test (`0055f5b0`, its second ask and the form's flag `00440d80` before it left out) and the
-/// combat timer's reset.
+/// test (`0055f5b0`, its second ask and the form's flag `00440d80` before it left out), the
+/// combat timer's reset, and a modifier's actor value and value (`009373f0`, `006b9130`), which
+/// `ModifierList::GetModifier` reads.
 const LOW_IN_PLACE: &[u32] = &[
     0x0040_6d70,
     0x0042_8110,
@@ -333,6 +395,8 @@ const LOW_IN_PLACE: &[u32] = &[
     0x0055_f5b0,
     0x0044_0d80,
     0x0091_0b10,
+    0x0093_73f0,
+    0x006b_9130,
 ];
 
 /// The callees the translations call and the typed code does in place (their bodies are one load,
@@ -416,6 +480,21 @@ fn block(k: usize) -> u32 {
     CONTROL + 0x40 * k as u32
 }
 
+/// Rows of functions the AI family types now that the reach tests still double, to count their
+/// calls (and, for the remove, to end a loop until empty); in the Diffs they run as themselves.
+const REACH_DOUBLES: &[u32] = &[0x0093_7730, 0x0090_5330];
+
+/// Real callees keep a row so their removal from the script does not renumber later seeds.
+fn scripted_calls(
+    rows: &'static [(u32, &'static [u32], Kind)],
+    base: usize,
+) -> impl Iterator<Item = (u32, u32, Kind)> {
+    rows.iter()
+        .enumerate()
+        .filter(|(_, (addr, _, kind))| *kind != Kind::Typed && !REACH_DOUBLES.contains(addr))
+        .map(move |(k, &(addr, _, kind))| (addr, block(base + k), kind))
+}
+
 /// The index of the double at `addr`: the first list's, then the second's.
 fn double(addr: u32) -> usize {
     match DOUBLES.iter().position(|(a, _, _)| *a == addr) {
@@ -448,9 +527,6 @@ fn first_word(e: &Engine, addr: u32) -> u32 {
 /// Registers the double at `addr` (block `block`) doing what `kind` says; a typed function's is not
 /// registered.
 fn register(e: &mut Engine, addr: u32, block: u32, kind: Kind) {
-    if matches!(kind, Kind::Typed) {
-        return;
-    }
     e.register_double(addr, move |e, a| {
         let n = e.mem.u32(block);
         e.mem.set_u32(block, n + 1);
@@ -496,6 +572,38 @@ fn register(e: &mut Engine, addr: u32, block: u32, kind: Kind) {
     });
 }
 
+/// The process's lists (`ObjectList` +0x5c, `GenericLocationsList` +0x6c and the temporary two at
+/// +0x74 and +0x7c) end at their first node: the list removal (`00905330`) runs as itself, and random
+/// words are no chain (an item of 0 with a next is no list either: the removal leaves it, and a loop
+/// until empty would not end).
+fn end_process_lists(e: &mut Engine, object: u32) {
+    const NEXT: u32 = 4;
+    for list in [0x5c, 0x6c, 0x74, 0x7c] {
+        e.mem.set_u32(object + list + NEXT, 0);
+    }
+}
+
+/// The modifier lists `ModifierList::GetModifier` (`00937730`, running as itself) searches
+/// (`00937760`): an object's at +0x94, +0xb8 and +0xd0 (`00907359`, `0092ce53`, `00907320`). Each
+/// holds one modifier (its actor value the low byte of the random word at the head, `009373fa`; its
+/// value the random word after it, `006b913a`) and no index table (+0xc, `00937773`).
+fn modifier_lists(e: &mut Engine, object: u32) {
+    const NEXT: u32 = 4;
+    const INDEX_TABLE: u32 = 0xc;
+    const VALUE: u32 = 4;
+    for list in [0x94, 0xb8, 0xd0] {
+        let head = object + list;
+        let modifier = e.mem.alloc(VALUE + 4);
+        let actor_value = e.mem.u8(head);
+        e.mem.set_u8(modifier, actor_value);
+        let value = e.mem.u32(head + NEXT);
+        e.mem.set_u32(modifier + VALUE, value);
+        e.mem.set_u32(head, modifier);
+        e.mem.set_u32(head + NEXT, 0);
+        e.mem.set_u32(head + INDEX_TABLE, 0);
+    }
+}
+
 /// The world of one seed, made the same on both engines.
 struct World {
     objects: [u32; 5],
@@ -517,8 +625,9 @@ impl World {
         e.map(CONTROL, 0x2000);
         e.map(BUFFER, 0x2_0000);
         // `MiddleHighProcess::GetProcedureIndexRunning` (`0091ec20`, in slot 0x280 below) asks slots
-        // 0x20c and 0x21c too: stand-ins answering 0.
-        for slot in SLOTS.into_iter().chain([0x20c, 0x21c]) {
+        // 0x20c and 0x21c too, and `HighProcess`'s level copy (`008d9fa0`) slot 0x78 (`008d9ff8`):
+        // stand-ins answering 0.
+        for slot in SLOTS.into_iter().chain([0x20c, 0x21c, 0x78]) {
             e.register_double(VT_FN + slot, move |e, a| {
                 let n = e.mem.u32(SLOT_COUNTS + slot);
                 e.mem.set_u32(SLOT_COUNTS + slot, n + 1);
@@ -529,13 +638,15 @@ impl World {
         // A process block of exactly 0xffff bytes (14 more without an id, 18 with one) and one past.
         let extra = w.pick(&[0, 0, 0, 0, 4, 0xffed, 0xfff1, 0xfff2, 0x1_0000]);
         e.mem.set_u32(EXTRA, extra);
-        for (k, (addr, answers, kind)) in DOUBLES.iter().enumerate() {
+        for (k, (_, answers, _)) in DOUBLES.iter().enumerate() {
             let block = block(k);
             for i in 0..8 {
                 let answer = w.pick(answers);
                 e.mem.set_u32(block + 4 + 4 * i, answer);
             }
-            register(e, *addr, block, *kind);
+        }
+        for (addr, block, kind) in scripted_calls(DOUBLES, 0) {
+            register(e, addr, block, kind);
         }
         // The imports `InterlockedIncrement` and `InterlockedDecrement`, which the counts reach.
         e.register(0x00fd_f1c0, |e, a| {
@@ -568,6 +679,13 @@ impl World {
                 let word = w.word();
                 e.mem.set_u32(o + offset, word);
             }
+            // No high process lists (+0x25c, +0x260): `HighProcess`'s level copy (`008d9fa0`) walks
+            // them, and random words are no list.
+            for list in [0x25c, 0x260] {
+                e.mem.set_u32(o + list, 0);
+            }
+            end_process_lists(e, o);
+            modifier_lists(e, o);
             for slot in SLOTS {
                 e.mem.set_u32(vt + slot, VT_FN + slot);
                 let answers: &[u32] = match slot {
@@ -592,6 +710,7 @@ impl World {
             // holds `MiddleHighProcess`' body (`0091ec20`) instead of `BaseProcess`' when real.
             e.mem.set_u32(vt + 0x20c, VT_FN + 0x20c);
             e.mem.set_u32(vt + 0x21c, VT_FN + 0x21c);
+            e.mem.set_u32(vt + 0x78, VT_FN + 0x78);
             if i == 0 && seed % 2 == 1 && e.mem.u32(vt + 0x280) == 0x008d_0450 {
                 e.mem.set_u32(vt + 0x280, 0x0091_ec20);
             }
@@ -642,8 +761,10 @@ impl World {
         // The globals.
         for page in [
             0x0108_5000,
+            0x0108_e000,
             0x0101_2000,
             0x0101_7000,
+            0x011f_1000,
             0x011f_4000,
             0x011d_e000,
             0x011d_d000,
@@ -756,13 +877,15 @@ impl World {
             plain => plain,
         };
         e.mem.set_u32(EXTRA_2, extra);
-        for (k, (addr, answers, kind)) in DOUBLES_2.iter().enumerate() {
+        for (k, (_, answers, _)) in DOUBLES_2.iter().enumerate() {
             let block = block(DOUBLES.len() + k);
             for i in 0..8 {
                 let answer = self.pick2(answers);
                 e.mem.set_u32(block + 4 + 4 * i, self.resolve(answer));
             }
-            register(e, *addr, block, *kind);
+        }
+        for (addr, block, kind) in scripted_calls(DOUBLES_2, DOUBLES.len()) {
+            register(e, addr, block, kind);
         }
         // A list node a list's head may lead to: a location or none, then the end.
         let node = e.mem.alloc(8);
@@ -781,10 +904,16 @@ impl World {
                 let form = self.one_of2(&forms);
                 e.mem.set_u32(o + at, form);
             }
-            // `ObjectList` and `TempObjectList`: a record or none, then the node or the end.
+            // `ObjectList` and `TempObjectList`: a record or none, then the node or the end (only
+            // behind a record: the removal, `00905330`, runs as itself and leaves an empty head, so
+            // a list emptied by it would never end).
             for at in [0x5c, 0x74] {
                 let record = self.one_of2(&[0, FORM_A, OTHER]);
-                let next = self.pick2(&[0, node]);
+                let next = if self.pick2(&[0, node]) != 0 && record != 0 {
+                    node
+                } else {
+                    0
+                };
                 e.mem.set_u32(o + at, record);
                 e.mem.set_u32(o + at + 4, next);
             }
@@ -975,10 +1104,10 @@ impl InWorld for Diff {
     fn in_world(self, seeds: &'static [u32], words: fn(&mut World) -> Vec<u32>) -> Diff {
         self.family(&AI)
             .family(&leaf::LEAVES)
+            .goes_by_address(DOUBLED)
             .family(&AI_QUERIES)
             .family(&DISPATCH)
             .family(&MULTIBOUND)
-            .family(&SAVE)
             .family(&CRT)
             .ignore_calls(IN_PLACE)
             // The forms family's form for an id (`LowProcess`'s loads ask it as a typed call): by
@@ -1261,6 +1390,34 @@ fn finish_init_words(w: &mut World) -> Vec<u32> {
     words
 }
 
+/// The slot the actor of [`finish_init`] holds at 0x22c: `VT_FN + EVALUATE_SLOT`, its calls on
+/// another object than the process counted at `SLOT_COUNTS + EVALUATE_SLOT`.
+const EVALUATE_SLOT: u32 = 0x7f0;
+
+/// The world of `seed` and [`finish_init_words`], with the object the casts find as an `Actor`
+/// (the cast's first word) holding at 0x22c a slot of its own that answers 1: so
+/// `Actor::EvaluatePackage` (`008a6ce0`, this family's, which asks that slot with 1 first) ends
+/// there on both sides. When that object is the process, the process's own question of the slot
+/// ends `FinishInitLoadGame` first.
+fn finish_init(e: &mut Engine, seed: u32) -> Vec<u32> {
+    let mut w = World::new(e, seed);
+    let words = finish_init_words(&mut w);
+    let process = words[0];
+    e.register_double(VT_FN + EVALUATE_SLOT, move |e, a| {
+        if a[0] != process {
+            let n = e.mem.u32(SLOT_COUNTS + EVALUATE_SLOT);
+            e.mem.set_u32(SLOT_COUNTS + EVALUATE_SLOT, n + 1);
+        }
+        ret(1)
+    });
+    let actor = e.mem.u32(block(double(DYNAMIC_CAST)) + 4);
+    if actor != 0 {
+        let vt = e.mem.u32(actor);
+        e.mem.set_u32(vt + 0x22c, VT_FN + EVALUATE_SLOT);
+    }
+    words
+}
+
 fn other_process(w: &mut World) -> Vec<u32> {
     let other = w.one_of(&[0, OTHER, OTHER, PROCESS]);
     vec![w.process(), other]
@@ -1290,6 +1447,7 @@ fn save_and_load() {
         base_process::load_game(Ptr, u32, u32, u32)
     ))
     .in_world(&MOST, |w| w.process_and(3))
+    .goes_by_address(&[0x0085_79e0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -1304,6 +1462,7 @@ fn save_and_load() {
         base_process::finish_init_load_game(Ptr, u32, u32, u32)
     ))
     .in_world(&MOST, finish_init_words)
+    .setup(|e, case| finish_init(e, case.word(0)))
     // `0091ec20` (slot 0x280 of odd seeds) answers slot 0x23c in place when it holds `008d03e0`.
     .ignore_calls(&[0x008d_03e0])
     .run()
@@ -1391,6 +1550,7 @@ fn low_process_values_and_life() {
         .in_world(&MANY, |w| w.process_and(0))
         .ignore_calls(LOW_IN_PLACE)
         .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0047_02f0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -1403,6 +1563,7 @@ fn low_process_values_and_life() {
     })
     .ignore_calls(LOW_IN_PLACE)
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0047_02f0])
     .run()
     .assert_same();
     // `MiddleLowProcess`'s, which call them first.
@@ -1427,6 +1588,7 @@ fn low_process_values_and_life() {
         .in_world(&MANY, |w| w.process_and(0))
         .ignore_calls(LOW_IN_PLACE)
         .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0047_02f0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -1436,6 +1598,7 @@ fn low_process_values_and_life() {
     .in_world(&MANY, |w| w.process_and(1))
     .ignore_calls(LOW_IN_PLACE)
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0047_02f0])
     .run()
     .assert_same();
 }
@@ -1480,6 +1643,7 @@ fn low_process_save_and_load() {
         .in_world(&MANY, revert_words)
         .ignore_calls(LOW_IN_PLACE)
         .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0047_02f0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -1506,6 +1670,7 @@ fn low_process_save_and_load() {
     .in_world(&MANY, revert_words)
     .ignore_calls(LOW_IN_PLACE)
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0047_02f0])
     .run()
     .assert_same();
 }
@@ -1522,6 +1687,7 @@ fn low_process_load_first_seeds() {
     .in_world(&ALL_FIRST, load_words)
     .ignore_calls(LOW_IN_PLACE)
     .allow_nan_payloads()
+    .goes_by_address(&[0x0085_79e0])
     .run()
     .assert_same();
 }
@@ -1535,6 +1701,7 @@ fn low_process_load_last_seeds() {
     .in_world(&ALL_LAST, load_words)
     .ignore_calls(LOW_IN_PLACE)
     .allow_nan_payloads()
+    .goes_by_address(&[0x0085_79e0])
     .run()
     .assert_same();
 }
@@ -1548,6 +1715,7 @@ fn middle_low_process_load_first_seeds() {
     .in_world(&ALL_FIRST, load_words)
     .ignore_calls(LOW_IN_PLACE)
     .allow_nan_payloads()
+    .goes_by_address(&[0x0085_79e0])
     .run()
     .assert_same();
 }
@@ -1561,6 +1729,7 @@ fn middle_low_process_load_last_seeds() {
     .in_world(&ALL_LAST, load_words)
     .ignore_calls(LOW_IN_PLACE)
     .allow_nan_payloads()
+    .goes_by_address(&[0x0085_79e0])
     .run()
     .assert_same();
 }
@@ -1575,12 +1744,14 @@ fn low_process_save_and_load_of_a_buffer() {
     Diff::new(entry!(0x0091_0630, low_process::load_game_buffer(Ptr, u32)))
         .in_world(&MOST, World::low_buffer)
         .ignore_calls(LOW_IN_PLACE)
+        .goes_by_address(&[0x0066_e920])
         .run()
         .assert_same();
     Diff::new(entry!(0x0091_0a60, low_process::revert_buffer(Ptr, u32)))
         .in_world(&MANY, World::low_buffer)
         .ignore_calls(LOW_IN_PLACE)
         .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0047_02f0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -1597,6 +1768,7 @@ fn low_process_save_and_load_of_a_buffer() {
     ))
     .in_world(&MANY, World::low_buffer)
     .ignore_calls(LOW_IN_PLACE)
+    .goes_by_address(&[0x0066_e920])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -1606,6 +1778,7 @@ fn low_process_save_and_load_of_a_buffer() {
     .in_world(&MANY, World::low_buffer)
     .ignore_calls(LOW_IN_PLACE)
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0047_02f0])
     .run()
     .assert_same();
 }
@@ -1689,6 +1862,7 @@ fn package_save_and_load() {
         .assert_same();
     Diff::new(entry!(0x008c_6320, actor_package::load_game(Ptr, u32, u32)))
         .in_world(&MOST, |w| w.package_and(2))
+        .goes_by_address(&[0x0085_79e0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -1756,6 +1930,11 @@ fn reaches(
     for &seed in seeds {
         let mut e = Engine::new_untyped_for_test();
         let mut w = World::new(&mut e, seed);
+        for (k, &(addr, _, kind)) in DOUBLES.iter().chain(DOUBLES_2).enumerate() {
+            if REACH_DOUBLES.contains(&addr) {
+                register(&mut e, addr, block(k), kind);
+            }
+        }
         log_warnings(&mut e);
         e.map(FAR_BUFFER, FAR_SIZE);
         let args = words(&mut w);
@@ -1882,13 +2061,17 @@ fn the_seeds_reach_every_branch() {
             ]
         },
     );
-    reaches(
-        0x008d_0e80,
-        &MOST,
-        finish_init_words,
-        &["evaluated"],
-        |e, _, _| vec![calls(e, 0x008a_6ce0) > 0],
-    );
+    // `FinishInitLoadGame`'s actor evaluated: `Actor::EvaluatePackage`'s first question asked.
+    let evaluated = MOST
+        .iter()
+        .filter(|&&seed| {
+            let mut e = Engine::new_untyped_for_test();
+            let words = finish_init(&mut e, seed);
+            e.call(0x008d_0e80, &words);
+            slot_calls(&e, EVALUATE_SLOT) > 0
+        })
+        .count();
+    assert!(evaluated > 0, "008d0e80: no seed reaches \"evaluated\"");
     reaches(
         0x008c_5ef0,
         &MOST,
@@ -2114,7 +2297,7 @@ fn low_process_reaches() {
             vec![
                 calls(e, 0x0047_0470) > 0,
                 calls(e, 0x0047_0470) == 0,
-                calls(e, 0x0093_7b30) > 0,
+                calls(e, 0x0093_70b0) > 0,
             ]
         },
     );
@@ -2133,14 +2316,16 @@ fn low_process_reaches() {
         &MOST,
         World::low_buffer,
         &["locations added", "the modifiers loaded"],
-        |e, _, _| vec![calls(e, 0x005a_e3d0) > 0, calls(e, 0x0093_7c60) > 0],
+        // The locations' count is the one read `LoadGame_ov2` makes itself (`009107a1`);
+        // `ModifierList::LoadGame_ov2` (`00910813`) reads its own count with a second.
+        |e, _, _| vec![calls(e, 0x005a_e3d0) > 0, calls(e, 0x0086_4a60) > 1],
     );
     reaches(
         0x0091_0a60,
         &MANY,
         World::low_buffer,
         &["the modifiers reverted"],
-        |e, _, _| vec![calls(e, 0x0093_7b30) > 0],
+        |e, _, _| vec![calls(e, 0x0093_70b0) > 0],
     );
     reaches(
         0x0092_e560,

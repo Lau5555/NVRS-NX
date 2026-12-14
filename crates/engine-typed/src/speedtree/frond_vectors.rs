@@ -13,9 +13,6 @@ use engine_core::abi::OneWord;
 use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
 
-/// The proxy allocation of the checked-iterator `std::vector` constructors (`0044d670`,
-/// `cdecl`, `(1, 0)`).
-const ALLOCATE_PROXY: u32 = 0x0044_d670;
 /// The destructor the linker shares between the empty classes (`CVec`): it does nothing
 /// (`00aa7830`).
 const TRIVIAL_DESTRUCTOR: u32 = 0x00aa_7830;
@@ -28,7 +25,6 @@ const STRING_NPOS: u32 = 0x0101_73f0;
 const EXCEPTION_FROM_MESSAGE: u32 = 0x00ec_78f1;
 const BAD_ALLOC_VTABLE: u32 = 0x0101_76f8;
 const BAD_ALLOC_THROW_INFO: u32 = 0x0114_0ef8;
-const CXX_THROW_EXCEPTION: u32 = 0x00ec_7894;
 const FLOAT_VECTOR_TIDY: u32 = 0x0065_f240;
 const FLOAT_VECTOR_RELEASE: u32 = 0x0065_d6e0;
 /// The float vector's own helpers used by its copy constructor: the proxy construction
@@ -118,7 +114,15 @@ fn throw_bad_alloc(e: &mut Engine) -> ! {
         e.with_stack(0xC, |e, exception| {
             e.call(EXCEPTION_FROM_MESSAGE, &args![exception, message]);
             e.mem.set_u32(exception.addr(), BAD_ALLOC_VTABLE);
-            e.call(CXX_THROW_EXCEPTION, &args![exception, BAD_ALLOC_THROW_INFO]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_7894,
+                crate::dispatch::runtime_objects::cxx_throw_exception(
+                    e,
+                    crate::word_as(exception),
+                    crate::word_as(BAD_ALLOC_THROW_INFO)
+                )
+            );
         });
     });
     unreachable!("__CxxThrowException does not return (00ec7894)")
@@ -427,7 +431,7 @@ pub fn insert_vertices(
 /// Allocates a checked-iterator proxy, stores its owner when non-null, and stores the proxy in
 /// the vector. The allocator word is unread. Returns `this`.
 pub fn construct_proxy(e: &mut Engine, this: Ptr, _unused_1: u32) -> Ptr {
-    let proxy = e.call(ALLOCATE_PROXY, &args![1u32, 0u32]).u32();
+    let proxy = super::allocate_proxy(e);
     let stored = if proxy == 0 {
         0
     } else {

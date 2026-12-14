@@ -13,23 +13,14 @@ use crate::lockfree;
 /// The queue's vtable (`0106c674`).
 const LOCK_FREE_QUEUE_VTABLE: u32 = 0x0106_c674;
 
-/// Callees.
-const QUEUE_BASE_CTOR: u32 = 0x0044_d7f0;
-const QUEUE_BASE_DTOR: u32 = 0x0044_b4b0;
-const REFS_LIST_CTOR: u32 = 0x0096_a2d0;
 const QUEUE_THREAD_INTERFACE: u32 = 0x0044_9f80;
-const QUEUE_INTERFACE_CTOR: u32 = 0x0044_cd00;
 const QUEUE_INTERFACE_MANAGER_CTOR: u32 = 0x006c_73b0;
-const QUEUE_INTERFACE_DESTROY: u32 = 0x006c_75c0;
-const QUEUE_INTERFACE_FREE_BATCH: u32 = 0x006c_7610;
-const QUEUE_MANAGER_RELEASE: u32 = 0x0044_e360;
 const SPIN_LOCK_LOCK: u32 = 0x0040_fbf0;
 const SPIN_LOCK_UNLOCK: u32 = 0x0040_fba0;
 const OPERATOR_NEW: u32 = 0x0040_1000;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
 const SCOPE_GUARD_CTOR: u32 = 0x0040_4eb0;
 const SCOPE_GUARD_DTOR: u32 = 0x0040_4ee0;
-const TASKLET_SET_DATA: u32 = 0x006e_cd40;
 
 /// The queue's field offsets: `pHead`, `pTail`, `iDeleteBatchSize`, `pReferencedNodes`,
 /// `pInterfaceManager`, `iCount`; the spin lock sits at `+0x20`.
@@ -61,7 +52,7 @@ const INCREMENT_COUNT_SLOT: u32 = 0x08;
 const DECREMENT_COUNT_SLOT: u32 = 0x0c;
 
 /// `NiPointer::operator->`: the pointer held in the slot.
-fn pointer_get(e: &mut Engine, slot: u32) -> u32 {
+pub(super) fn pointer_get(e: &mut Engine, slot: u32) -> u32 {
     typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot))
 }
 
@@ -89,7 +80,12 @@ fn with_queue_guard<R>(
 fn new_queue_node(e: &mut Engine) -> u32 {
     let block = e.call(OPERATOR_NEW, &args![8u32]).u32();
     if block != 0 {
-        e.call(REFS_LIST_CTOR, &args![block]).u32()
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0096_a2d0,
+            crate::ai::playercharacter_p4::fn_0096a2d0(e, crate::word_as(block))
+        )
+        .addr()
     } else {
         0
     }
@@ -120,9 +116,20 @@ fn delete_if_requested(e: &mut Engine, this: Ptr, flags: u32) {
 /// `iDeleteBatchSize`, the node pointer array (`2 * capacity` words, saturating at 4 GiB) and the
 /// interface manager (`006c73b0`). Returns `this`.
 pub fn new(e: &mut Engine, this: Ptr, capacity: u32, delete_batch_size: u32) -> Ptr {
-    e.call(QUEUE_BASE_CTOR, &args![this]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0044_d7f0,
+        crate::cell_refs::fields::modelloader_write_interfaced_class_vtable_2(
+            e,
+            crate::word_as(this)
+        )
+    );
     e.mem.set_u32(this.addr(), LOCK_FREE_QUEUE_VTABLE);
-    e.call(REFS_LIST_CTOR, &args![this.addr() + LOCK]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0096_a2d0,
+        crate::ai::playercharacter_p4::fn_0096a2d0(e, crate::word_as(this.addr() + LOCK))
+    );
     with_queue_guard(e, QUEUE_SOURCE_PATH, 0xfd, |e| {
         e.mem.set_u32(this.addr() + I_COUNT, 0);
         let node = new_queue_node(e);
@@ -155,11 +162,18 @@ pub fn allocate_interface(e: &mut Engine, this: Ptr, index: u32) -> u32 {
             .mem
             .u32(this.addr() + P_REFERENCED_NODES)
             .wrapping_add(index.wrapping_shl(1).wrapping_mul(4));
-        e.call(
-            QUEUE_INTERFACE_CTOR,
-            &args![block, this.addr(), slots, slots.wrapping_add(4)],
-        )
-        .u32()
+        let made: Ptr<lockfree::layout::QueueInterface> = typed_call!(
+            lockfree::FAMILY,
+            0x0044_cd00,
+            lockfree::queue::construct_interface(
+                e,
+                Ptr::new(block),
+                this.cast(),
+                Ptr::new(slots),
+                Ptr::new(slots.wrapping_add(4))
+            )
+        );
+        made.addr()
     })
 }
 
@@ -204,7 +218,14 @@ pub fn dtor(e: &mut Engine, this: Ptr) {
     typed_call!(FAMILY, 0x006c_6700, clear(e, this, 1));
     let nodes = e.mem.u32(this.addr() + P_REFERENCED_NODES);
     e.call(OPERATOR_DELETE, &args![nodes]);
-    e.call(QUEUE_BASE_DTOR, &args![this]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0044_b4b0,
+        crate::cell_refs::fields::modelloader_write_interfaced_class_vtable_1(
+            e,
+            crate::word_as(this)
+        )
+    );
 }
 
 // Typed from 006c6700
@@ -358,14 +379,26 @@ pub fn interface_manager_dtor(e: &mut Engine, this: Ptr) {
         let entries = e.mem.u32(this.addr() + 8);
         let interface = e.mem.u32(entries + index * 8 + 4);
         if interface != 0 {
-            e.call(QUEUE_INTERFACE_DESTROY, &args![interface, 1u32]);
+            engine_core::typed_call!(
+                crate::pathing::FAMILY,
+                0x006c_75c0,
+                crate::pathing::path_messages::delete_work_list(
+                    e,
+                    crate::word_as(interface),
+                    crate::word_as(1u32)
+                )
+            );
         }
         index += 1;
     }
     let entries = e.mem.u32(this.addr() + 8);
     e.call(OPERATOR_DELETE, &args![entries]);
     let word_at_4 = e.mem.u32(this.addr() + 4);
-    e.call(QUEUE_MANAGER_RELEASE, &args![word_at_4]);
+    typed_call!(
+        lockfree::FAMILY,
+        0x0044_e360,
+        lockfree::manager::tls_free(e, word_at_4)
+    );
 }
 
 // Typed from 006c7170
@@ -385,14 +418,26 @@ pub fn scalar_deleting_dtor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 pub fn retire_node(e: &mut Engine, this: Ptr, node: u32) {
     e.mem.set_u32(node + NODE_VAL, 0);
     let previous = e.mem.u32(this.addr() + P_DELETE_HEAD);
-    e.call(TASKLET_SET_DATA, &args![node, previous]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x006e_cd40,
+        crate::ai::fields::combatprocedureattackmelee_write_u32_at_4(
+            e,
+            crate::word_as(node),
+            crate::word_as(previous)
+        )
+    );
     e.mem.set_u32(this.addr() + P_DELETE_HEAD, node);
     let count = e.mem.u32(this.addr() + I_DELETE_COUNT).wrapping_add(1);
     e.mem.set_u32(this.addr() + I_DELETE_COUNT, count);
     let owner = e.mem.u32(this.addr() + P_OWNER);
     let batch = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, owner));
     if count == batch {
-        e.call(QUEUE_INTERFACE_FREE_BATCH, &args![this]);
+        engine_core::typed_call!(
+            crate::pathing::FAMILY,
+            0x006c_7610,
+            crate::pathing::path_messages::prune_work_list(e, crate::word_as(this))
+        );
     }
 }
 

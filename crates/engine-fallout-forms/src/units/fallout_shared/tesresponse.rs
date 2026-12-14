@@ -182,7 +182,7 @@ pub fn tes_response_get_response_text(e: &mut Engine, this: Ptr<TesResponse>) ->
 pub fn fn_006174d0(e: &mut Engine, this: Ptr<TesResponse>, source: Ptr<TesResponse>) {
     let data = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, source));
     e.call(MEMCPY, &args![this, data, RESPONSE_DATA_SIZE]);
-    let text = tes_response_get_response_text(e, source);
+    let text = e.call(0x0061_6de0, &engine_core::args![source]).u32();
     e.call(STRING_SET, &args![this.addr() + 0x18, text, 0u32]);
     let speaker = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, source));
     e.call(SET_WORD_AT_0X20, &args![this, speaker]);
@@ -204,7 +204,7 @@ pub fn tes_response_load(e: &mut Engine, this: Ptr<TesResponse>, file: Ptr) {
     }
     e.call(GET_CHUNK_DATA, &args![file, this, RESPONSE_DATA_SIZE]);
     if e.call(FILE_NEEDS_SWAP, &args![file]).u8() != 0 {
-        fn_00616c70(e, this);
+        e.call(0x0061_6c70, &engine_core::args![this]);
     }
 }
 
@@ -440,10 +440,15 @@ pub fn fn_00616f40(
     let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, speaker));
     let kind = e.call(FORM_TYPE, &args![form]).i32();
     if kind == 0x16 || (kind > 0x29 && kind <= 0x2b) {
-        let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, speaker))
+        let form: Ptr = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, speaker))
             .into_ret()
             .ptr();
-        return tes_response_get_audio_full_path(e, this, form, quest, topic, info, result);
+        return e
+            .call(
+                0x0061_6fa0,
+                &engine_core::args![this, form, quest, topic, info, result],
+            )
+            .bool();
     }
     false
 }
@@ -478,7 +483,8 @@ pub fn tes_response_get_audio_full_path(
             e.call(STRING_DESTRUCT, &args![full]);
             value
         };
-        tes_response_get_audio_filename(e, this, quest, topic, info, Ptr::new(filename));
+        e.inline_helper()
+            .call(0x0061_7400, &args![this, quest, topic, info, filename]);
         let mut voice = 0u32;
         let file = e.call(GET_FILE, &args![info, 0u32]).u32();
         if file == 0 {
@@ -596,13 +602,14 @@ pub fn tes_response_get_audio_filename(
     if quest == 0 || topic == 0 || info == 0 {
         return;
     }
-    let number = u32::from(fn_006174b0(e, this));
+    let number = u32::from(e.call(0x0061_74b0, &engine_core::args![this]).u8());
     if number == 0 {
         e.call(STRING_SET, &args![result, TEXT_NEW_RESPONSE, 0u32]);
         return;
     }
     e.with_stack(0x10c, |e, buffer| {
-        fn_006172c0(e, quest, topic, buffer, PATH_SIZE);
+        e.inline_helper()
+            .call(0x0061_72c0, &args![quest, topic, buffer, PATH_SIZE]);
         let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, info)) & 0x00ff_ffff;
         e.call(
             STRING_FORMAT,

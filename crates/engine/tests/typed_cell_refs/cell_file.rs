@@ -58,7 +58,7 @@ const C_LOADED_REMOVE: u32 = 10;
 const C_LEAVE_PROCESS: u32 = 11;
 const C_SAVE_DROP: u32 = 12;
 const C_UNLOAD_FORM: u32 = 13;
-const C_DROP_23: u32 = 14;
+const DROP_23: u32 = 0x0055_8ba0;
 const C_COLLECT: u32 = 15;
 const C_SET_LAND: u32 = 16;
 const C_NAV_GET: u32 = 17;
@@ -181,6 +181,9 @@ const ARRAY_COUNT: u32 = 8;
 /// save drop, the multibound family's nav meshes, the scene family's scope and the pathing family's
 /// nav mesh removal. Each has its own test; here they run as their translations or stand-ins.
 const BY_ADDRESS: &[u32] = &[
+    0x0088_1d10,
+    0x0088_1c90,
+    0x0045_2440,
     0x0042_5fd0,
     0x0054_4c30,
     0x0054_4c60,
@@ -235,6 +238,14 @@ fn counted<const K: u32>(e: &mut Engine, a: &[u32]) -> Ret {
 }
 
 fn counts(e: &Engine, k: u32) -> u32 {
+    const SET_BASE: u32 = 0x0057_5690;
+    if k == C_SET_BASE {
+        return super::calls_to(e, SET_BASE);
+    }
+    const SET_LAND: u32 = 0x0054_70a0;
+    if k == C_SET_LAND {
+        return super::calls_to(e, SET_LAND);
+    }
     e.mem.u32(F_CONTROL + 4 * k)
 }
 
@@ -319,6 +330,8 @@ fn pop_front(e: &mut Engine, a: &[u32]) -> Ret {
 }
 
 fn stand_ins(e: &mut Engine) {
+    const DESTRUCTIBLE_COMPONENT: u32 = 0x0047_5400;
+    e.register(DESTRUCTIBLE_COMPONENT, |_, _| Ret::default());
     for page in PAGES {
         e.map(page, 0x1000);
     }
@@ -347,13 +360,6 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0058_54f0, counted::<C_FIND_CELL>);
     e.register(0x0047_3ff0, |_, a| ret(u32::from(a[0] & 0x10 == 0)));
     // The records the cell holds, and the types it holds under it.
-    e.register(0x0055_4810, |e, a| {
-        let tag = e.mem.u32(a[0]);
-        ret(u32::from(matches!(
-            tag,
-            TAG_GRUP | TAG_REFR | TAG_ACHR | TAG_LAND
-        )))
-    });
     e.register(0x0055_48a0, |_, a| {
         ret(u32::from(matches!(a[0], TYPE_REFR | TYPE_ACHR | TYPE_LAND)))
     });
@@ -378,9 +384,6 @@ fn stand_ins(e: &mut Engine) {
         ret((e.mem.u32(a[0] + H_ANSWERS) >> (n % 32)) & 1)
     });
     // The cell.
-    e.register(0x0045_0fd0, |e, a| {
-        ret(i32::from(e.mem.u8(a[0] + CELL_STATE) as i8) as u32)
-    });
     e.register(0x005a_e380, |e, a| ret(e.mem.u32(a[0] + 0xf0)));
     e.register(0x0054_4c30, answer_of::<CELL_X>);
     e.register(0x0054_4c60, answer_of::<CELL_Y>);
@@ -399,10 +402,10 @@ fn stand_ins(e: &mut Engine) {
     // The unload.
     e.register(0x0055_76c0, counted::<C_BEFORE_UNLOAD>);
     // The data handler's test `GetRefPersists` asks first.
-    e.register(0x0045_16b0, |_, _| ret(0));
     e.register(0x0090_5330, remove_item);
     e.register(0x0063_f7b0, pop_front);
     e.register(0x0052_70b0, counted::<C_LOADED_REMOVE>);
+    e.register(F_VT_FN + 0xfc, super::nothing);
     e.register(F_VT_FN + 0x100, answer_of::<R_IS_ACTOR>);
     e.register(0x0093_1850, answer_of::<R_PROCESS>);
     e.register(0x0088_1d10, counted::<C_LEAVE_PROCESS>);
@@ -419,10 +422,7 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0045_2440, |e, a| {
         ret(u32::from(e.mem.u32(a[0] + B_FLAGS) & 0x4000_0000 != 0))
     });
-    e.register(0x0055_8ba0, counted::<C_DROP_23>);
     e.register(0x0086_7f90, counted::<C_COLLECT>);
-    e.register(0x0054_6fb0, answer_of::<CELL_LAND>);
-    e.register(0x0054_70a0, counted::<C_SET_LAND>);
     e.register(0x0046_4f60, |e, a| {
         counted::<C_NAV_GET>(e, &[a[0], a[2]]);
         let data = e.mem.u32(a[0] + ARRAY_DATA);
@@ -430,7 +430,6 @@ fn stand_ins(e: &mut Engine) {
         e.mem.set_u32(a[1], item);
         ret(a[1])
     });
-    e.register(0x0045_8b50, |e, a| ret(e.mem.u32(a[0])));
     e.register(0x0042_fa40, |e, a| {
         let held = e.mem.u32(a[0]);
         counted::<C_NAV_DROP>(e, &[a[0], held]);
@@ -464,11 +463,6 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x0042_16f0, answer_of::<L_ORIGINAL>);
     e.register(0x0088_1c90, |e, a| {
         ret(e.mem.u32(a[0] + R_TIME_OK) & u32::from(a[1] == e.mem.u32(TIME_NOW)))
-    });
-    e.register(0x0057_5690, |e, a| {
-        counted::<C_SET_BASE>(e, a);
-        e.mem.set_u32(a[0] + R_BASE, a[1]);
-        Ret::default()
     });
     e.register(0x0042_1750, counted::<C_LEVELED>);
     e.register(0x0047_cdb0, |e, a| {
@@ -530,6 +524,8 @@ fn cell(e: &mut Engine, d: &mut Draw, seed: u32) -> u32 {
     );
     e.mem.set_u32(c + CELL_X, 0x0000_0010 + d.next(8));
     e.mem.set_u32(c + CELL_Y, 0xffff_fff0 - d.next(8));
+    const LAND: u32 = 0x4c;
+    e.mem.set_u32(c + LAND, 0);
     e.mem.set_u32(c + CELL_NAV_MESHES, 0);
     e.mem.set_u32(c + CELL_LIST, 0);
     e.mem.set_u32(c + CELL_LIST + 4, 0);
@@ -715,6 +711,7 @@ fn find_in_master_file() {
         cell_file::find_in_master_file(u32, u32) -> bool
     ))
     .on_cell_and_file()
+    .goes_by_address(&[0x0047_1c20, 0x0047_2660])
     .run()
     .assert_same();
 }
@@ -722,9 +719,13 @@ fn find_in_master_file() {
 #[test]
 fn load_all_temp_data() {
     Diff::new(entry!(0x0055_0340, cell_file::load_all_temp_data(u32) -> bool))
+        .goes_by_address(&[0x0047_2150])
         .file_case()
+        .goes_by_address(&[0x0084_9cc0])
+        .goes_by_address(&[0x0047_1c20, 0x0047_3660])
         .inputs(&[Input::Of(SEEDS)])
         .setup(|e, case| vec![file_world(e, case.word(0), false).cell])
+        .goes_by_address(&[0x0047_39b0, 0x0046_23f0])
         .run()
         .assert_same();
 }
@@ -745,7 +746,11 @@ fn load_temp_data_from_file() {
         0x0055_0500,
         cell_file::load_temp_data_from_file(u32, u32) -> bool
     ))
+    .goes_by_address(&[0x0047_2150])
     .on_cell_and_file()
+    .goes_by_address(&[0x0084_9cc0])
+    .goes_by_address(&[0x0047_1c20, 0x0047_3660])
+    .goes_by_address(&[0x0046_23f0])
     .run()
     .assert_same();
 }
@@ -771,6 +776,7 @@ fn group_holds_form_id() {
         0x0055_0e10,
         cell_file::group_holds_form_id(u32, u32) -> bool
     ))
+    .goes_by_address(&[0x0047_2150])
     .file_case()
     .inputs(&[
         Input::Of(SEEDS),
@@ -807,7 +813,9 @@ fn find_land_data_in_file() {
         0x0055_0f60,
         cell_file::find_land_data_in_file(u32) -> bool
     ))
+    .goes_by_address(&[0x0047_2150])
     .on_closed_file()
+    .goes_by_address(&[0x0047_2660, 0x0047_3660])
     .run()
     .assert_same();
 }
@@ -970,9 +978,11 @@ fn ref_world(e: &mut Engine, seed: u32) -> u32 {
     ];
     let n = d.next(7);
     let mut node = c + CELL_LIST;
-    let mut player = 0x0e20_0000;
+    const HELD: u32 = 0x64;
+    let mut player = e.mem.alloc(HELD + 4);
     for i in 0..n {
         let r = block(e, OBJECT_SIZE);
+        e.mem.set_u32(r + HELD, 0);
         e.mem.set_u32(r, vt);
         e.mem.set_u32(
             r + R_FLAGS,
@@ -1014,10 +1024,20 @@ fn ref_world(e: &mut Engine, seed: u32) -> u32 {
         0
     } else {
         let l = block(e, OBJECT_SIZE);
+        let vt = vtable(e);
+        e.mem.set_u32(l, vt);
         e.mem.set_u32(l + GF_ANY, files[d.next(3) as usize]);
         l
     };
     e.mem.set_u32(c + CELL_LAND, land);
+    e.mem.set_u32(c + 0x4c, land);
+    // A cell without a land is persistent: `00546fb0` makes one for any other exterior cell.
+    const FORM_FLAGS: u32 = 8;
+    const FORM_PERSISTENT: u32 = 0x400;
+    if land == 0 {
+        let flags = e.mem.u32(c + FORM_FLAGS);
+        e.mem.set_u32(c + FORM_FLAGS, flags | FORM_PERSISTENT);
+    }
     if d.next(4) != 0 {
         let array = block(e, 0x10);
         let n = d.next(5);
@@ -1045,8 +1065,13 @@ const REF_SEEDS: &[u32] = &[
 fn unload_temp_data() {
     Diff::new(entry!(0x0055_08b0, cell_file::unload_temp_data(u32)))
         .file_case()
+        .goes_by_address(&[0x0084_9730, 0x0084_a700, 0x0096_04f0])
+        .goes_by_address(&[0x0052_70b0, 0x0063_f7b0])
+        .goes_by_address(&[0x0046_4f60, 0x0047_1c20])
         .inputs(&[Input::Of(REF_SEEDS)])
         .setup(|e, case| vec![ref_world(e, case.word(0))])
+        .goes_by_address(&[0x0046_23f0])
+        .goes_by_address(&[0x0090_5330])
         .run()
         .assert_same();
 }
@@ -1058,6 +1083,8 @@ fn restore_leveled_bases() {
         cell_file::restore_leveled_bases(u32, u32)
     ))
     .file_case()
+    .goes_by_address(&[0x0086_7e30])
+    .goes_by_address(&[0x0047_53d0, 0x0048_46a0])
     .inputs(&[Input::Of(REF_SEEDS), Input::Of(&[0, 0x6b6b_6b6b])])
     .max_cases(REF_SEEDS.len() * 2)
     .setup(|e, case| vec![ref_world(e, case.word(0)), case.word(1)])
@@ -1075,7 +1102,7 @@ fn the_reference_seeds_reach_every_branch() {
         C_POP,
         C_REMOVE_ITEM,
         C_LEAVE_PROCESS,
-        C_DROP_23,
+        DROP_23,
         C_COLLECT,
         C_SET_LAND,
         C_NAV_REMOVE,
@@ -1095,9 +1122,20 @@ fn the_reference_seeds_reach_every_branch() {
         } else {
             e.mem.u32(navs + ARRAY_COUNT)
         };
+        e.call_log = Some(Vec::new());
         e.call(0x0055_08b0, &args![c]);
         for (n, k) in reached.iter_mut().zip(steps) {
-            *n += counts(&e, k);
+            *n += if k == DROP_23 {
+                u32::from(
+                    e.call_log
+                        .as_ref()
+                        .unwrap()
+                        .iter()
+                        .any(|call| call.0 == DROP_23),
+                )
+            } else {
+                counts(&e, k)
+            };
         }
         if navs != 0 {
             kept_nav += u32::from(e.mem.u32(navs + ARRAY_COUNT) > 0);
@@ -1112,6 +1150,7 @@ fn the_reference_seeds_reach_every_branch() {
 
         let mut e = Engine::new_untyped_for_test();
         let c = ref_world(&mut e, seed);
+        e.call_log = Some(Vec::new());
         e.call(0x0055_0c60, &args![c, 0u32]);
         restored += counts(&e, C_SET_BASE);
         applied += counts(&e, C_APPLY);

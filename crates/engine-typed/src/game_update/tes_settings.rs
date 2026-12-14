@@ -19,14 +19,12 @@ const LOWEST_HEIGHT: u32 = 0x0101_5f5c;
 /// path and answers whether water covers it.
 const CELL_WATER_HEIGHT_AT: u32 = 0x0054_7250;
 /// `TESObjectCELL::GetWaterHeight`, a float in ST0.
-const CELL_GET_WATER_HEIGHT: u32 = 0x0054_71e0;
 /// `TESWorldSpace::GetCellFromWorldCoord(position)` and `GetCellFromCellCoord(x, y)`.
 const WORLD_SPACE_CELL_AT_POSITION: u32 = 0x0058_7550;
-const WORLD_SPACE_CELL_AT_COORDINATES: u32 = 0x0058_75a0;
+pub(super) const WORLD_SPACE_CELL_AT_COORDINATES: u32 = 0x0058_75a0;
 /// A world space's default water height (+0x7c).
 const WORLD_SPACE_WATER_HEIGHT: u32 = 0x7c;
 /// The `TESObjectCELL` function `0045cda0` runs on every loaded cell.
-const CELL_VISIT: u32 = 0x0055_8c90;
 /// An object's held pointer (+0x28) and the word at +4 of what it holds.
 const HELD: u32 = 0x28;
 const HELD_WORD: u32 = 4;
@@ -46,16 +44,6 @@ const SETTING_VTABLE: u32 = 0x0101_2120;
 const INI_SETTING_VTABLE: u32 = 0x0101_7720;
 const RENDERER_SETTING_VTABLE: u32 = 0x0101_84fc;
 const RENDERER_COLLECTION_VTABLE: u32 = 0x0101_8508;
-/// `Setting`'s constructors with a word (`00404920`) and a float (`0040e130`), and its destructor
-/// body (`00404950`).
-const SETTING_CONSTRUCT_WORD: u32 = 0x0040_4920;
-const SETTING_CONSTRUCT_FLOAT: u32 = 0x0040_e130;
-const SETTING_DESTRUCT: u32 = 0x0040_4950;
-/// The INI setting collection's singleton getter and constructor.
-const INI_COLLECTION_INSTANCE: u32 = 0x0044_f560;
-const INI_COLLECTION_CONSTRUCT: u32 = 0x0044_f600;
-/// The renderer setting collection's destructor body, singleton and size.
-const COLLECTION_DESTRUCT: u32 = 0x0087_7a10;
 const RENDERER_COLLECTION_INSTANCE: u32 = 0x011f_35a4;
 const RENDERER_COLLECTION_SIZE: u32 = 0x114;
 /// A collection's slots that add (+4) and remove (+8) a setting.
@@ -75,7 +63,7 @@ fn water_height_at(e: &mut Engine, cell: u32, position: Ptr, height: u32) -> boo
         .bool()
 }
 
-fn world_space(e: &mut Engine) -> u32 {
+pub(super) fn world_space(e: &mut Engine) -> u32 {
     let tes = Ptr::<TES>::new(e.mem.u32(TES_SINGLETON));
     typed_call!(
         multibound::FAMILY,
@@ -103,7 +91,14 @@ pub fn water_height(e: &mut Engine, this: Ptr, position: Ptr, cell: Ptr) -> f32 
             if typed_call!(FAMILY, 0x0042_5fd0, frame::cell_is_interior(e, cell)) {
                 return e.mem.f32(LOWEST_HEIGHT);
             }
-            e.call(CELL_GET_WATER_HEIGHT, &args![cell]).f32()
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0054_71e0,
+                crate::cell_refs::reference_updates::tes_object_cell_get_water_height(
+                    e,
+                    crate::word_as(cell)
+                )
+            )
         } else {
             let interior = e.mem.u32(this.addr().wrapping_add(TES_INTERIOR_CELL));
             if interior != 0 {
@@ -123,7 +118,14 @@ pub fn water_height(e: &mut Engine, this: Ptr, position: Ptr, cell: Ptr) -> f32 
                     world_space_water_height(e, Ptr::new(space))
                 );
             }
-            e.call(CELL_GET_WATER_HEIGHT, &args![cell]).f32()
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0054_71e0,
+                crate::cell_refs::reference_updates::tes_object_cell_get_water_height(
+                    e,
+                    crate::word_as(cell)
+                )
+            )
         };
         let centre_x = typed_call!(FAMILY, 0x0054_4c30, frame::cell_grid_x(e, cell));
         let centre_y = typed_call!(FAMILY, 0x0054_4c60, frame::cell_grid_y(e, cell));
@@ -163,7 +165,14 @@ pub fn world_space_water_height(e: &mut Engine, this: Ptr) -> f32 {
 pub fn visit_loaded_cells(e: &mut Engine, this: Ptr) {
     let interior = e.mem.u32(this.addr().wrapping_add(TES_INTERIOR_CELL));
     if interior != 0 {
-        e.call(CELL_VISIT, &args![interior]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_8c90,
+            crate::cell_refs::reference_updates::tesobjectcell_invoke_cell_references_2(
+                e,
+                crate::word_as(interior)
+            )
+        );
         return;
     }
     let mut x = 0u32;
@@ -174,7 +183,14 @@ pub fn visit_loaded_cells(e: &mut Engine, this: Ptr) {
             let slot = grid_slot(e, grid, x, y);
             let cell = e.mem.u32(slot);
             if cell != 0 {
-                e.call(CELL_VISIT, &args![cell]);
+                typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0055_8c90,
+                    crate::cell_refs::reference_updates::tesobjectcell_invoke_cell_references_2(
+                        e,
+                        crate::word_as(cell)
+                    )
+                );
             }
             y = y.wrapping_add(1);
         }
@@ -238,7 +254,12 @@ pub fn free_node(e: &mut Engine, _this: Ptr, node: Ptr) {
 
 /// Hands a new setting to the INI setting collection's slot +4.
 fn add_to_ini_collection(e: &mut Engine, setting: Ptr) {
-    let collection = e.call(INI_COLLECTION_INSTANCE, &[]).u32();
+    let collection = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0044_f560,
+        crate::cell_refs::operations::modelloader_read_global_5(e)
+    )
+    .addr();
     e.vcall(collection, COLLECTION_ADD_SLOT, &args![setting]);
 }
 
@@ -267,7 +288,16 @@ pub fn setting_byte(e: &mut Engine, this: Ptr, name: Ptr, value: u8) -> Ptr {
 /// `SettingT<INISettingCollection>`'s constructor with a word (`thiscall(this, name, value)`,
 /// `ret 8`): answers `this`.
 pub fn ini_setting_word(e: &mut Engine, this: Ptr, name: Ptr, value: u32) -> Ptr {
-    e.call(SETTING_CONSTRUCT_WORD, &args![this, name, value]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_4920,
+        crate::magic::lifecycle::effectitem_construct(
+            e,
+            crate::word_as(this),
+            crate::word_as(name),
+            crate::word_as(value)
+        )
+    );
     e.mem.set_u32(this.addr(), INI_SETTING_VTABLE);
     add_to_ini_collection(e, this);
     this
@@ -277,9 +307,15 @@ pub fn ini_setting_word(e: &mut Engine, this: Ptr, name: Ptr, value: u32) -> Ptr
 /// `SettingT<RendererSettingCollection>`'s constructor with a float (`thiscall(this, name,
 /// value)`, `ret 8`): the float goes on through the x87 (`FLD`, `FSTP`); answers `this`.
 pub fn renderer_setting_float(e: &mut Engine, this: Ptr, name: Ptr, value: f32) -> Ptr {
-    e.call(
-        SETTING_CONSTRUCT_FLOAT,
-        &args![this, name, x87_quiet(value).to_bits()],
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_e130,
+        crate::magic::methods::setting_construct(
+            e,
+            crate::word_as(this),
+            crate::word_as(name),
+            x87_quiet(value).to_bits()
+        )
     );
     e.mem.set_u32(this.addr(), RENDERER_SETTING_VTABLE);
     let collection = typed_call!(FAMILY, 0x0045_d180, renderer_collection(e));
@@ -308,7 +344,11 @@ pub fn renderer_setting_destruct(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), RENDERER_SETTING_VTABLE);
     let collection = typed_call!(FAMILY, 0x0045_d180, renderer_collection(e));
     e.vcall(collection.addr(), COLLECTION_REMOVE_SLOT, &args![this]);
-    e.call(SETTING_DESTRUCT, &args![this]);
+    engine_core::typed_call!(
+        crate::magic::FAMILY,
+        0x0040_4950,
+        crate::magic::effect_processing::effectitem_destruct(e, crate::word_as(this))
+    );
 }
 
 // Typed from 0045d180
@@ -341,7 +381,11 @@ pub fn make_renderer_collection(e: &mut Engine) {
 // Typed from 0045d220
 /// `RendererSettingCollection`'s constructor (`thiscall`): answers `this`.
 pub fn renderer_collection_construct(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(INI_COLLECTION_CONSTRUCT, &args![this]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0044_f600,
+        crate::cell_refs::operations::modelloader_construct_17(e, crate::word_as(this))
+    );
     e.mem.set_u32(this.addr(), RENDERER_COLLECTION_VTABLE);
     this
 }
@@ -349,5 +393,9 @@ pub fn renderer_collection_construct(e: &mut Engine, this: Ptr) -> Ptr {
 // Typed from 0045d240
 /// `thiscall`: the renderer setting collection's destructor body `00877a10`; EAX keeps its answer.
 pub fn renderer_collection_destruct(e: &mut Engine, this: Ptr) {
-    e.call(COLLECTION_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x0087_7a10,
+        crate::main_unit::main_p2::fn_00877a10(e, crate::word_as(this))
+    );
 }

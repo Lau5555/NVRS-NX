@@ -117,10 +117,23 @@ pub fn fn_00ad61e0(e: &mut Engine, this: u32, other: u32) -> u32 {
             .wrapping_add(e.mem.u32(other + VECTOR_FIRST));
         let first = e.mem.u32(this + VECTOR_FIRST);
         let other_first = e.mem.u32(other + VECTOR_FIRST);
-        fn_00ad6690(e, other_first, middle, first);
+        e.call(0x00ad_6690, &engine_core::args![other_first, middle, first]);
         let last = e.mem.u32(this + VECTOR_LAST);
         let other_last = e.mem.u32(other + VECTOR_LAST);
-        let end = fn_00ad68c0(e, middle, other_last, last, this + VECTOR_ALLOCATOR, 0, 0);
+        let end = e
+            .inline_helper()
+            .call(
+                0x00ad_68c0,
+                &args![
+                    middle,
+                    other_last,
+                    last,
+                    this + VECTOR_ALLOCATOR,
+                    0u32,
+                    0u32
+                ],
+            )
+            .u32();
         e.mem.set_u32(this + VECTOR_LAST, end);
         return this;
     }
@@ -141,15 +154,20 @@ pub fn fn_00ad61e0(e: &mut Engine, this: u32, other: u32) -> u32 {
         let first = e.mem.u32(this + VECTOR_FIRST);
         let other_last = e.mem.u32(other + VECTOR_LAST);
         let other_first = e.mem.u32(other + VECTOR_FIRST);
-        let end = fn_00ad68c0(
-            e,
-            other_first,
-            other_last,
-            first,
-            this + VECTOR_ALLOCATOR,
-            0,
-            0,
-        );
+        let end = e
+            .inline_helper()
+            .call(
+                0x00ad_68c0,
+                &args![
+                    other_first,
+                    other_last,
+                    first,
+                    this + VECTOR_ALLOCATOR,
+                    0u32,
+                    0u32
+                ],
+            )
+            .u32();
         e.mem.set_u32(this + VECTOR_LAST, end);
     }
     this
@@ -188,7 +206,7 @@ pub fn fn_00ad66e0(
         let mut from = first;
         let mut to = dest;
         while from != last {
-            fn_00ad6990(e, to, empty);
+            e.call(0x00ad_6990, &engine_core::args![to, empty]);
             e.call(SWAP_STRINGS, &[to, from]);
             to = to.wrapping_add(STRING_SIZE);
             from = from.wrapping_add(STRING_SIZE);
@@ -256,7 +274,7 @@ pub fn fn_00ad68c0(
     let mut from = first;
     let mut to = dest;
     while from != last {
-        fn_00ad6990(e, to, from);
+        e.call(0x00ad_6990, &engine_core::args![to, from]);
         to = to.wrapping_add(STRING_SIZE);
         from = from.wrapping_add(STRING_SIZE);
     }

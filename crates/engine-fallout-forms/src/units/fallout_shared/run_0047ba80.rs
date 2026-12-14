@@ -26,7 +26,7 @@ pub fn fn_0047bd40(e: &mut Engine, this: Ptr) {
 pub fn fn_0047bd10(e: &mut Engine, this: Ptr) -> Ptr {
     e.call(0x0040_2d30, &args![this]);
     e.mem.set_u32(this.addr(), 0x0101_aef0);
-    fn_0047bd40(e, this);
+    e.call(0x0047_bd40, &engine_core::args![this]);
     this
 }
 
@@ -109,11 +109,14 @@ pub fn fn_0047bb50(e: &mut Engine, form: u32, other: u32) -> bool {
     if form == other {
         return true;
     }
-    let component = fn_0047bac0(e, other);
+    let component = e.inline_helper().call(0x0047_bac0, &args![other]).u32();
     if component == 0 {
         return false;
     }
-    if fn_0047ba80(e, Ptr::new(component), form) {
+    if e.inline_helper()
+        .call(0x0047_ba80, &engine_core::args![component, form])
+        .bool()
+    {
         return true;
     }
     let value = e.with_stack(4, |e, slot| {
@@ -171,7 +174,10 @@ pub fn fn_0047bb50(e: &mut Engine, form: u32, other: u32) -> bool {
             mine == theirs
         }
         0x28 => {
-            if !fn_0047bcf0(e, Ptr::new(form)) {
+            if !e
+                .call(0x0047_bcf0, &engine_core::args![Ptr::<()>::new(form)])
+                .bool()
+            {
                 return false;
             }
             let mine = e.call(GETTER_008D85E0, &args![form]).u32();

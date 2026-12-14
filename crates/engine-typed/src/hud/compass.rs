@@ -110,35 +110,21 @@ const ANGLE_SCALE: u32 = 0x0107_34f8;
 
 /// The callees by address.
 const PROCESS_OF: u32 = 0x008d_6f30;
-const PROCESS_HEADING: u32 = 0x0055_5ad0;
 const PLAYER_MARKERS: u32 = 0x0094_8030;
-const MARKER_TRAVEL: u32 = 0x0043_8ef0;
-const MARKER_VISIBLE: u32 = 0x0043_8ed0;
-const MARKER_SET_VISIBLE: u32 = 0x0044_de40;
-const MARKER_SET_TRAVEL: u32 = 0x0044_de80;
-const MARKER_NAME: u32 = 0x0043_8eb0;
 const REFERENCE_RADIUS: u32 = 0x0056_8cb0;
 const SETTING_STRING: u32 = 0x0040_3df0;
 const DISCOVERED_TITLE: u32 = 0x011d_2208;
 const DISCOVERED_SOUND: u32 = 0x0106_f370;
-const SHOW_MESSAGE: u32 = 0x0076_b960;
 const EVENT: u32 = 0x005f_5950;
-const STAT_INCREMENT: u32 = 0x004d_5c60;
-const MARKER_HELPER: u32 = 0x0077_2aa0;
-const TARGET_LIST: u32 = 0x0095_2ba0;
-const TARGET_REFERENCE: u32 = 0x005c_bb70;
-const FORM_TYPE: u32 = 0x0040_1170;
 const CLAMP: u32 = 0x0040_ebd0;
 const TILE_MENU: u32 = 0x00a0_3c90;
 const MENU_SHOWN: u32 = 0x0059_bb30;
-const VATS_TARGETS: u32 = 0x0059_5d10;
 const ACTOR_MODE: u32 = 0x0042_5fd0;
 const LIST_COUNT: u32 = 0x005a_e380;
 const LIST_SORT: u32 = 0x0083_fd60;
 const COMPASS_ORDER: u32 = 0x0077_b300;
 const PROCESS_ACTIVE: u32 = 0x0045_0ff0;
 const ENTRY_POINT: u32 = 0x005e_58f0;
-const HEADING_OF: u32 = 0x004b_1550;
 const LIST_ITEM: u32 = 0x0055_8dd0;
 /// The pools' iterators: the landmark and tick pools' (`0057cbe0`), the targets' (`00683520`).
 const POOL_NEXT: u32 = 0x0057_cbe0;
@@ -374,7 +360,14 @@ pub fn compass_angle(e: &mut Engine, x1: f32, y1: f32, z1: f32, x2: f32, y2: f32
         e.mem.set_f32(at + 8, z1 - z2);
         e.mem.set_f32(at + 4, y1 - y2);
         e.mem.set_f32(at, x1 - x2);
-        narrow(e.call(HEADING_OF, &args![at]).f64())
+        narrow(f64::from(engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_1550,
+            crate::forms::component_queries::get_unclamped_z_angle_from_vector(
+                e,
+                crate::word_as(at)
+            )
+        )))
     });
     let me = player(e);
     let heading = e.vcall(me, SLOT_HEADING, &args![0u32]).f64();
@@ -423,9 +416,17 @@ fn blink_curve(
 pub fn blink_tile(e: &mut Engine, tile: Ptr, period: f32, amplitude: f32) {
     user_trait(e, BLINK_GUARD, 1, BLINK_ALPHA_DOWN, ALPHA_DOWN_NAME);
     let t = tile.addr();
-    let longest = setting(e, BLINK_LONGEST).wrapping_mul(setting(e, BLINK_LONGEST));
-    let shortest = setting(e, BLINK_SHORTEST).wrapping_mul(setting(e, BLINK_SHORTEST));
-    let breakpoint = setting(e, BLINK_BREAKPOINT).wrapping_mul(setting(e, BLINK_BREAKPOINT));
+    let mut duration = |at| {
+        let value = setting(e, at);
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0077_f9c0,
+            crate::interface::lifecycle::hudmainmenu_square(e, value)
+        )
+    };
+    let longest = duration(BLINK_LONGEST);
+    let shortest = duration(BLINK_SHORTEST);
+    let breakpoint = duration(BLINK_BREAKPOINT);
     let mut period = period;
     if f64::from(period) > exact(longest) {
         period = as_float(longest);
@@ -532,7 +533,7 @@ pub fn update_compass(
     let player_heading = e.vcall(me, SLOT_HEADING, &args![0u32]).f64();
     let me = player(e);
     let process = e.call(PROCESS_OF, &args![me]).u32();
-    let process_heading = e.call(PROCESS_HEADING, &args![process]).f64();
+    let process_heading = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0055_5ad0, crate::cell_refs::reference_streams::tesobjectcell_query_cell_is_interior(e, crate::word_as(process)); registers process).f64();
     let sum = narrow(process_heading + player_heading);
     let degrees = narrow(f64::from(sum) * global_f64(e, DEGREES_PER_RADIAN));
     let magnitude = abs(e, degrees);
@@ -604,7 +605,14 @@ pub fn update_compass(
         if f64::from(distance) > exact(landmark_range) {
             continue;
         }
-        let travel = e.call(MARKER_TRAVEL, &args![e.mem.u32(record)]).u8() != 0;
+        let travel = u8::from(typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_8ef0,
+            crate::cell_refs::operations::map_marker_data_get_travel_loc(
+                e,
+                crate::word_as(e.mem.u32(record))
+            )
+        )) != 0;
         let radius = e
             .call(REFERENCE_RADIUS, &args![e.mem.u32(record + 4)])
             .f32();
@@ -612,16 +620,16 @@ pub fn update_compass(
         let mut changed = false;
         if distance < radius_squared {
             let data = e.mem.u32(record);
-            if e.call(MARKER_VISIBLE, &args![data]).u8() == 0 {
+            if typed_call!(crate::cell_refs::FAMILY, 0x0043_8ed0, crate::cell_refs::operations::map_marker_data_get_visible(e, crate::word_as(data)); registers data).u8() == 0 {
                 changed = true;
-                e.call(MARKER_SET_VISIBLE, &args![data, 1u32]);
+                typed_call!(crate::cell_refs::FAMILY, 0x0044_de40, crate::cell_refs::components::map_marker_data_set_visible(e, crate::word_as(data), true); words data, 1u32);
                 let reference = e.mem.u32(record + 4);
                 e.vcall(reference, SLOT_MARK_CHANGED, &args![0x8000_0000u32]);
             }
             if !travel {
                 changed = true;
                 let data = e.mem.u32(record);
-                e.call(MARKER_SET_TRAVEL, &args![data, 1u32]);
+                typed_call!(crate::cell_refs::FAMILY, 0x0044_de80, crate::cell_refs::components::map_marker_data_set_travel_loc(e, crate::word_as(data), true); words data, 1u32);
                 let reference = e.mem.u32(record + 4);
                 e.vcall(reference, SLOT_MARK_CHANGED, &args![0x8000_0000u32]);
             }
@@ -637,19 +645,37 @@ pub fn update_compass(
                 };
                 let location = match jip_name {
                     Some(name) => name,
-                    None => e.call(MARKER_NAME, &args![data]).u32(),
+                    None => typed_call!(
+                        crate::cell_refs::FAMILY,
+                        0x0043_8eb0,
+                        crate::cell_refs::operations::mapmarkerdata_query(e, crate::word_as(data))
+                    ),
                 };
                 let title = e.call(SETTING_STRING, &args![DISCOVERED_TITLE]).u32();
-                e.call(
-                    SHOW_MESSAGE,
-                    &args![title, location, 1u32, 0u32, -1i32, -1i32, DISCOVERED_SOUND],
+                engine_core::typed_call!(
+                    crate::interface::FAMILY,
+                    0x0076_b960,
+                    crate::interface::menu_navigation::hudmainmenu_update_in_order(
+                        e,
+                        crate::word_as(title),
+                        crate::word_as(location),
+                        crate::word_as(1u32),
+                        crate::word_as(0u32),
+                        crate::word_as(-1i32),
+                        crate::word_as(-1i32),
+                        crate::word_as(DISCOVERED_SOUND)
+                    )
                 );
                 let reference = e.mem.u32(record + 4);
                 e.call(
                     EVENT,
                     &args![4u32, 1u32, reference, reference, 0u32, 0u32, 0u32],
                 );
-                e.call(STAT_INCREMENT, &args![1u32]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x004d_5c60,
+                    crate::forms::operations::misc_stat_manager_increment(e, crate::word_as(1u32))
+                );
                 if e.hook_users(engine_core::extend::Hook::LocationDiscover) != 0 {
                     let reference = e.mem.u32(record + 4);
                     e.site(JIP_LOCATION_DISCOVERED, &[reference]);
@@ -668,7 +694,14 @@ pub fn update_compass(
                     e.mem.set_u32(state.addr(), reference);
                     e.mem.set_u8(state.addr() + 4, 0);
                     e.mem.set_u8(state.addr() + 5, location_changed);
-                    e.call(MARKER_HELPER, &args![state]);
+                    typed_call!(
+                        crate::interface::FAMILY,
+                        0x0077_2aa0,
+                        crate::interface::control::hudmainmenu_update_global(
+                            e,
+                            crate::word_as(state)
+                        )
+                    );
                 });
             }
         }
@@ -711,7 +744,11 @@ pub fn update_compass(
 
     // The quest targets.
     let me = player(e);
-    let targets = e.call(TARGET_LIST, &args![me]).u32();
+    let targets = typed_call!(
+        crate::ai::FAMILY,
+        0x0095_2ba0,
+        crate::ai::methods::player_character_get_current_target_list(e, crate::word_as(me))
+    );
     let menu = hud(e);
     e.mem.set_u32(menu + HUD_TARGETS, targets);
     let mut objective_tiles = typed_call!(
@@ -729,8 +766,17 @@ pub fn update_compass(
         }
         let record = element_of(e, target_node);
         target_node = next_node(e, target_node);
-        let target = e.call(TARGET_REFERENCE, &args![record]).u32();
-        let actor_marker = target != 0 && e.call(FORM_TYPE, &args![target]).u32() == 0x1c;
+        let target = typed_call!(
+            crate::scripts::FAMILY,
+            0x005c_bb70,
+            crate::scripts::commands::c::fn_005cbb70(e, crate::word_as(record))
+        );
+        let actor_marker = target != 0
+            && u32::from(typed_call!(
+                crate::dispatch::FAMILY,
+                0x0040_1170,
+                crate::dispatch::form_words::byte_at_4(e, Ptr::new(target))
+            )) == 0x1c;
         if target == 0 {
             continue;
         }
@@ -837,7 +883,11 @@ pub fn update_compass(
         leaf::word_at_0(e, actor_ticks.addr() + 4)
     );
     let me = player(e);
-    let mut vats = e.call(VATS_TARGETS, &args![me]).u32();
+    let mut vats = typed_call!(
+        crate::forms::FAMILY,
+        0x0059_5d10,
+        crate::forms::media::media_list(e, crate::word_as(me))
+    );
     let me = player(e);
     let process = tick_process(e, me);
     let actor_mode = e.call(ACTOR_MODE, &args![process]).u8() != 0;

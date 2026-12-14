@@ -68,6 +68,7 @@ fn animation_bspline_data_scalar_deleting_destructor() {
         vec![this, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00aa_10f0])
     .run()
     .assert_same();
 }
@@ -108,6 +109,7 @@ fn animation_bspline_data_load_binary() {
         e.mem.set_u32(stream + 0x24c, input);
         vec![this, stream]
     })
+    .goes_by_address(&[0x00aa_1070])
     .run()
     .assert_same();
 }

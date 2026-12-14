@@ -116,7 +116,7 @@ pub fn fn_00403e80(e: &mut Engine, setting: Ptr) -> bool {
 // Translated from 00403ea0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Return the stored actor value only when the setting admits it.
 pub fn fn_00403ea0(e: &mut Engine, this: Ptr<EffectItem>) -> i32 {
-    if fn_00403ee0(e, this) {
+    if e.call(0x0040_3ee0, &engine_core::args![this]).bool() {
         e.get(this.at(EffectItem::data), EffectItemData::iActorValue) as i32
     } else {
         -1
@@ -137,9 +137,9 @@ pub fn effect_item_get_raw_cost(e: &mut Engine, this: Ptr<EffectItem>) -> f32 {
     let zero: f64 = e.global(0x0101_2060);
     if (cost as f64) < zero {
         let range_two = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this)) == 2;
-        let magnitude = effect_item_get_magnitude(e, this);
-        let duration = effect_item_get_duration(e, this);
-        let area = effect_item_get_area(e, this);
+        let magnitude = e.call(0x0040_4390, &engine_core::args![this]).i32();
+        let duration = e.call(0x0040_44d0, &engine_core::args![this]).i32();
+        let area = e.call(0x0040_4420, &engine_core::args![this]).i32();
         let setting = e.call(0x0082_5c00, &args![this]).ptr::<()>();
         let base_cost = e.call(0x0063_9b20, &args![setting]).f32();
         cost = e
@@ -156,18 +156,20 @@ pub fn effect_item_get_raw_cost(e: &mut Engine, this: Ptr<EffectItem>) -> f32 {
 // Translated from 00403f80 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `EffectItem::GetCost` (Xbox PDB): adjust, floor, and clamp the raw cost.
 pub fn effect_item_get_cost(e: &mut Engine, this: Ptr<EffectItem>, actor: Ptr) -> f32 {
-    let mut cost = effect_item_get_raw_cost(e, this);
+    let mut cost = e.inline_helper().call(0x0040_3f00, &args![this]).f32();
     if !actor.is_null() {
         let owner = actor.byte_add(0xa4);
         // 00403faa: the first result is pushed; it is the third word of the cdecl
         // `00649180` (ADD ESP,0xc), which does not read it.
         let first = e.call(0x0066_ef20, &args![owner, 11u32]).u32();
-        let skill = effect_item_get_associated_skill(e, this);
+        let skill = e.call(0x0040_4650, &engine_core::args![this]).u32();
         let skill_value = e.call(0x0066_ef20, &args![owner, skill]).u32();
         cost = e.call(0x0064_9180, &args![cost, skill_value, first]).f32();
     }
-    let floored = fn_00404040(e, cost);
-    fn_00404010(e, floored, 1.0)
+    let floored = e.inline_helper().call(0x0040_4040, &args![cost]).f32();
+    e.inline_helper()
+        .call(0x0040_4010, &args![floored, 1.0f32])
+        .f32()
 }
 
 // Translated from 00404010 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -180,15 +182,16 @@ pub fn fn_00404010(_e: &mut Engine, first: f32, second: f32) -> f32 {
 // Translated from 00404040 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Floor through the game's float conversion and x87 subtraction.
 pub fn fn_00404040(e: &mut Engine, value: f32) -> f32 {
-    let mut truncated = fn_00404090(e, value) as f32;
+    let mut truncated = e.inline_helper().call(0x0040_4090, &args![value]).f64() as f32;
     let zero: f64 = e.global(0x0101_2060);
-    let difference = value as f64 - truncated as f64;
+    // 0040405b and 00404076 subtract at the control word's precision and rounding.
+    let difference = x87_sub(value as f64, truncated as f64);
     if matches!(
         difference.partial_cmp(&zero),
         None | Some(std::cmp::Ordering::Less)
     ) {
         let one: f64 = e.global(0x0101_2070);
-        truncated = (truncated as f64 - one) as f32;
+        truncated = x87_sub(truncated as f64, one) as f32;
     }
     truncated
 }
@@ -203,7 +206,9 @@ pub fn fn_00404090(e: &mut Engine, value: f32) -> f64 {
 /// `EffectItem::GetMagnitude` (Xbox PDB): zero when disallowed by flags.
 pub fn effect_item_get_magnitude(e: &mut Engine, this: Ptr<EffectItem>) -> i32 {
     let setting = e.get(this, EffectItem::pEffectSetting);
-    if fn_00403e60(e, setting, 0x100) {
+    if e.call(0x0040_3e60, &engine_core::args![setting, 0x100u32])
+        .bool()
+    {
         0
     } else {
         e.get(this.at(EffectItem::data), EffectItemData::iMagnitude)
@@ -214,7 +219,10 @@ pub fn effect_item_get_magnitude(e: &mut Engine, this: Ptr<EffectItem>) -> i32 {
 /// Set a nonnegative magnitude when flags allow it; invalidate cached cost.
 pub fn fn_004043d0(e: &mut Engine, this: Ptr<EffectItem>, value: i32) -> bool {
     let setting = e.get(this, EffectItem::pEffectSetting);
-    if fn_00403e60(e, setting, 0x100) || value < 0 {
+    if e.call(0x0040_3e60, &engine_core::args![setting, 0x100u32])
+        .bool()
+        || value < 0
+    {
         return false;
     }
     e.set(this.at(EffectItem::data), EffectItemData::iMagnitude, value);
@@ -226,7 +234,8 @@ pub fn fn_004043d0(e: &mut Engine, this: Ptr<EffectItem>, value: i32) -> bool {
 /// `EffectItem::GetArea` (Xbox PDB): zero for flagged or self-range effects.
 pub fn effect_item_get_area(e: &mut Engine, this: Ptr<EffectItem>) -> i32 {
     let setting = e.get(this, EffectItem::pEffectSetting);
-    if fn_00403e60(e, setting, 0x200)
+    if e.call(0x0040_3e60, &engine_core::args![setting, 0x200u32])
+        .bool()
         || typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this)) == 0
     {
         0
@@ -239,7 +248,8 @@ pub fn effect_item_get_area(e: &mut Engine, this: Ptr<EffectItem>) -> i32 {
 /// Set a nonnegative area for a non-self range when flags allow it.
 pub fn fn_00404470(e: &mut Engine, this: Ptr<EffectItem>, value: i32) -> bool {
     let setting = e.get(this, EffectItem::pEffectSetting);
-    if fn_00403e60(e, setting, 0x200)
+    if e.call(0x0040_3e60, &engine_core::args![setting, 0x200u32])
+        .bool()
         || typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this)) == 0
         || value < 0
     {
@@ -254,7 +264,9 @@ pub fn fn_00404470(e: &mut Engine, this: Ptr<EffectItem>, value: i32) -> bool {
 /// `EffectItem::GetDuration` (Xbox PDB): zero when disallowed by flags.
 pub fn effect_item_get_duration(e: &mut Engine, this: Ptr<EffectItem>) -> i32 {
     let setting = e.get(this, EffectItem::pEffectSetting);
-    if fn_00403e60(e, setting, 0x80) {
+    if e.call(0x0040_3e60, &engine_core::args![setting, 0x80u32])
+        .bool()
+    {
         0
     } else {
         e.get(this.at(EffectItem::data), EffectItemData::iDuration)
@@ -265,7 +277,10 @@ pub fn effect_item_get_duration(e: &mut Engine, this: Ptr<EffectItem>) -> i32 {
 /// Set a nonnegative duration when flags allow it; invalidate cached cost.
 pub fn fn_00404510(e: &mut Engine, this: Ptr<EffectItem>, value: i32) -> bool {
     let setting = e.get(this, EffectItem::pEffectSetting);
-    if fn_00403e60(e, setting, 0x80) || value < 0 {
+    if e.call(0x0040_3e60, &engine_core::args![setting, 0x80u32])
+        .bool()
+        || value < 0
+    {
         return false;
     }
     e.set(this.at(EffectItem::data), EffectItemData::iDuration, value);
@@ -283,7 +298,10 @@ pub fn fn_00404560(e: &mut Engine, this: Ptr<EffectItem>, range: u32) -> bool {
         _ => return false,
     };
     let setting = e.get(this, EffectItem::pEffectSetting);
-    if !fn_00403e60(e, setting, mask) {
+    if !e
+        .call(0x0040_3e60, &engine_core::args![setting, mask])
+        .bool()
+    {
         return false;
     }
     e.set(this.at(EffectItem::data), EffectItemData::iRange, range);
@@ -302,7 +320,8 @@ pub fn effect_item_get_associated_skill(e: &mut Engine, this: Ptr<EffectItem>) -
 /// `EffectItem::IsHostile` (Xbox PDB): test bit 1 on its effect setting.
 pub fn effect_item_is_hostile(e: &mut Engine, this: Ptr<EffectItem>) -> bool {
     let setting = e.call(0x0082_5c00, &args![this]).ptr::<()>();
-    fn_00403e60(e, setting, 1)
+    e.call(0x0040_3e60, &engine_core::args![setting, 1u32])
+        .bool()
 }
 
 // Translated from 00404730 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -357,7 +376,7 @@ pub fn effect_item_load(
             e.call(0x005b_5e40, &args![0x0101_2078u32, name]);
         } else if e.call(0x0040_3c60, &args![setting]).bool() {
             let setting = e.get(this, EffectItem::pEffectSetting);
-            if fn_00403e80(e, setting) {
+            if e.call(0x0040_3e80, &engine_core::args![setting]).bool() {
                 let setting = e.get(this, EffectItem::pEffectSetting);
                 let index = e.call(0x0058_6150, &args![setting]).u32();
                 e.set(
@@ -379,17 +398,18 @@ pub fn fn_00404210(e: &mut Engine, this: Ptr<EffectItem>, source: Ptr<EffectItem
     let setting = e.get(source, EffectItem::pEffectSetting);
     e.set(this, EffectItem::pEffectSetting, setting);
     let range = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, source));
-    fn_00404560(e, this, range);
-    let magnitude = effect_item_get_magnitude(e, source);
-    fn_004043d0(e, this, magnitude);
-    let area = effect_item_get_area(e, source);
-    fn_00404470(e, this, area);
-    let duration = effect_item_get_duration(e, source);
-    fn_00404510(e, this, duration);
-    let actor_value = fn_00403ea0(e, source);
+    e.inline_helper().call(0x0040_4560, &args![this, range]);
+    let magnitude = e.call(0x0040_4390, &engine_core::args![source]).i32();
+    e.inline_helper().call(0x0040_43d0, &args![this, magnitude]);
+    let area = e.call(0x0040_4420, &engine_core::args![source]).i32();
+    e.inline_helper().call(0x0040_4470, &args![this, area]);
+    let duration = e.call(0x0040_44d0, &engine_core::args![source]).i32();
+    e.inline_helper().call(0x0040_4510, &args![this, duration]);
+    let actor_value = e.call(0x0040_3ea0, &engine_core::args![source]).i32();
     e.call(0x0043_7730, &args![this, actor_value]);
     let conditions = e.call(0x0040_9140, &args![source]).ptr::<()>();
-    fn_00404760(e, this, conditions);
+    e.inline_helper()
+        .call(0x0040_4760, &args![this, conditions]);
     invalidate_cost(e, this);
 }
 
@@ -399,20 +419,24 @@ pub fn fn_004042a0(e: &mut Engine, this: Ptr<EffectItem>, other: Ptr<EffectItem>
     let mut different =
         e.call(0x0082_5c00, &args![other]).u32() != e.call(0x0082_5c00, &args![this]).u32();
     if !different {
-        different = effect_item_get_magnitude(e, other) != effect_item_get_magnitude(e, this);
+        different = e.call(0x0040_4390, &engine_core::args![other]).i32()
+            != e.call(0x0040_4390, &engine_core::args![this]).i32();
     }
     if !different {
-        different = effect_item_get_area(e, other) != effect_item_get_area(e, this);
+        different = e.call(0x0040_4420, &engine_core::args![other]).i32()
+            != e.call(0x0040_4420, &engine_core::args![this]).i32();
     }
     if !different {
-        different = effect_item_get_duration(e, other) != effect_item_get_duration(e, this);
+        different = e.call(0x0040_44d0, &engine_core::args![other]).i32()
+            != e.call(0x0040_44d0, &engine_core::args![this]).i32();
     }
     if !different {
         different = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, other))
             != typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this));
     }
     if !different {
-        different = fn_00403ea0(e, other) != fn_00403ea0(e, this);
+        different = e.call(0x0040_3ea0, &engine_core::args![other]).i32()
+            != e.call(0x0040_3ea0, &engine_core::args![this]).i32();
     }
     let left = e.call(0x0040_9140, &args![this]).ptr::<()>();
     if !left.is_null() {
@@ -451,7 +475,8 @@ pub fn fn_004045e0(e: &mut Engine, this: Ptr<EffectItem>) -> Ptr {
 /// `EffectItem::GetEffectName` (Xbox PDB): construct the setting name into output.
 pub fn effect_item_get_effect_name(e: &mut Engine, this: Ptr<EffectItem>, output: Ptr) -> Ptr {
     let setting = e.get(this, EffectItem::pEffectSetting);
-    fn_004046b0(e, setting, output)
+    e.call(0x0040_46b0, &engine_core::args![setting, output])
+        .ptr()
 }
 
 // Translated from 004046b0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -460,7 +485,7 @@ pub fn fn_004046b0(e: &mut Engine, setting: Ptr, output: Ptr) -> Ptr {
     let name = e
         .call(0x0071_7e50, &args![setting.byte_add(0x38)])
         .ptr::<()>();
-    fn_004047f0(e, output, name)
+    e.call(0x0040_47f0, &engine_core::args![output, name]).ptr()
 }
 
 // Translated from 004046f0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -509,7 +534,10 @@ pub fn bs_string_append(e: &mut Engine, this: Ptr, source: Ptr) -> Ptr {
         e.call(0x0040_37f0, &args![this, source, 0u32]);
     } else {
         let length = e.call(0x0044_a670, &args![source]).u32();
-        let new_length = fn_004048e0(e, this).wrapping_add(length);
+        let new_length = e
+            .call(0x0040_48e0, &engine_core::args![this])
+            .u32()
+            .wrapping_add(length);
         let capacity = e.call(0x0040_39a0, &args![this]).u32();
         if new_length > capacity {
             let old_chars = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, this))
@@ -517,7 +545,7 @@ pub fn bs_string_append(e: &mut Engine, this: Ptr, source: Ptr) -> Ptr {
                 .ptr::<()>();
             e.call(0x0040_37f0, &args![this, old_chars, new_length]);
         }
-        let old_length = fn_004048e0(e, this);
+        let old_length = e.call(0x0040_48e0, &engine_core::args![this]).u32();
         let destination = e.mem.u32(this.addr()).wrapping_add(old_length);
         e.call(
             0x0040_1460,
@@ -564,7 +592,7 @@ pub fn fn_00404950(e: &mut Engine, this: Ptr) {
 // Translated from 004049a0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `Setting` scalar deleting destructor (Xbox PDB).
 pub fn setting_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00404950(e, this);
+    e.call(0x0040_4950, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -574,7 +602,7 @@ pub fn setting_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32)
 // Translated from 004049d0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `SettingT<GameSettingCollection>` scalar deleting destructor (Xbox PDB).
 pub fn setting_t_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00404a00(e, this);
+    e.call(0x0040_4a00, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -586,9 +614,9 @@ pub fn setting_t_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u3
 // Translation incomplete: 00404a00 - compiler SEH unwinding is not modeled.
 pub fn fn_00404a00(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0101_2114);
-    let collection = fn_00404a70(e);
+    let collection: Ptr = e.call(0x0040_4a70, &[]).ptr();
     e.vcall(collection.addr(), 8, &args![this]);
-    fn_00404950(e, this);
+    e.call(0x0040_4950, &engine_core::args![this]);
 }
 
 // Translated from 00404a70 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -604,10 +632,10 @@ pub fn fn_00404a70(e: &mut Engine) -> Ptr {
 pub fn fn_00404a80(e: &mut Engine) {
     if e.global::<u32>(0x011c_8048) == 0 {
         let storage = e.call(0x0040_1000, &args![0x120u32]).ptr::<()>();
-        let collection = if storage.is_null() {
+        let collection: Ptr = if storage.is_null() {
             Ptr::NULL
         } else {
-            fn_00404b10(e, storage)
+            e.call(0x0040_4b10, &engine_core::args![storage]).ptr()
         };
         e.set_global(0x011c_8048, collection);
     }
@@ -617,7 +645,7 @@ pub fn fn_00404a80(e: &mut Engine) {
 /// Construct a `GameSettingCollection` (Xbox PDB) and install its vtable.
 pub fn fn_00404b10(e: &mut Engine, this: Ptr) -> Ptr {
     let map_size: u32 = e.global(0x0118_9c40);
-    fn_00404b90(e, this, map_size);
+    e.call(0x0040_4b90, &engine_core::args![this, map_size]);
     e.mem.set_u32(this.addr(), 0x0101_212c);
     this
 }
@@ -625,7 +653,7 @@ pub fn fn_00404b10(e: &mut Engine, this: Ptr) -> Ptr {
 // Translated from 00404b40 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Scalar deleting destructor for `GameSettingCollection` (Xbox PDB).
 pub fn fn_00404b40(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00404b70(e, this);
+    e.call(0x0040_4b70, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -635,16 +663,19 @@ pub fn fn_00404b40(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Translated from 00404b70 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Destroy the `GameSettingCollection` (Xbox PDB) base.
 pub fn fn_00404b70(e: &mut Engine, this: Ptr) {
-    fn_00404c00(e, this);
+    e.call(0x0040_4c00, &engine_core::args![this]);
 }
 
 // Translated from 00404b90 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Construct the setting collection and its embedded string map.
 // Translation incomplete: 00404b90 - compiler SEH unwinding is not modeled.
 pub fn fn_00404b90(e: &mut Engine, this: Ptr, map_size: u32) -> Ptr {
-    fn_00404d00(e, this);
+    e.call(0x0040_4d00, &engine_core::args![this]);
     e.mem.set_u32(this.addr(), 0x0101_215c);
-    fn_00404d50(e, this.byte_add(0x10c), map_size, 0);
+    e.call(
+        0x0040_4d50,
+        &engine_core::args![this.byte_add(0x10c), map_size, 0u8],
+    );
     this
 }
 
@@ -654,8 +685,8 @@ pub fn fn_00404b90(e: &mut Engine, this: Ptr, map_size: u32) -> Ptr {
 pub fn fn_00404c00(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0101_215c);
     e.call(0x0043_8af0, &args![this.byte_add(0x10c)]);
-    fn_00404da0(e, this.byte_add(0x10c));
-    fn_00404c80(e, this);
+    e.call(0x0040_4da0, &engine_core::args![this.byte_add(0x10c)]);
+    e.call(0x0040_4c80, &engine_core::args![this]);
 }
 
 // Translated from 00404c80 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -668,7 +699,7 @@ pub fn fn_00404c80(e: &mut Engine, this: Ptr) {
 // Translated from 00404ca0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Scalar deleting destructor for `SettingCollectionMap<Setting>` (Xbox PDB).
 pub fn fn_00404ca0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00404c00(e, this);
+    e.call(0x0040_4c00, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -678,7 +709,7 @@ pub fn fn_00404ca0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Translated from 00404cd0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Scalar deleting destructor for `SettingCollection<Setting>` (Xbox PDB).
 pub fn setting_collection_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00404c80(e, this);
+    e.call(0x0040_4c80, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -719,7 +750,7 @@ pub fn fn_00404d80(e: &mut Engine, destination: Ptr, capacity: u32, source: Ptr)
 /// Restore the case-insensitive map vtable and destroy its base.
 pub fn fn_00404da0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0101_21b4);
-    fn_00405230(e, this);
+    e.call(0x0040_5230, &engine_core::args![this]);
 }
 
 // Translated from 00404dc0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -883,7 +914,7 @@ pub fn setting_collection_map_write_settings(
     e: &mut Engine,
     this: Ptr<SettingCollectionMap>,
 ) -> bool {
-    let mut success = fn_00404d30(e, this) as u8;
+    let mut success = e.call(0x0040_4d30, &engine_core::args![this]).bool() as u8;
     if success != 0 {
         e.with_stack(12, |e, work| {
             let map = this.byte_add(0x10c);
@@ -918,7 +949,7 @@ pub fn setting_collection_map_read_settings(
             SCOPE_ENTER,
             &args![guard, 9u32, 1u8, 0x0101_2220u32, 0x278u32],
         );
-        let mut success = fn_00404d30(e, this) as u8;
+        let mut success = e.call(0x0040_4d30, &engine_core::args![this]).bool() as u8;
         if success != 0 {
             e.with_stack(12, |e, work| {
                 let map = this.byte_add(0x10c);
@@ -946,7 +977,7 @@ pub fn setting_collection_map_read_settings(
 /// Scalar deleting destructor for `BSTCaseInsensitiveStringMap<Setting *>`
 /// (Xbox PDB).
 pub fn fn_00405200(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00404da0(e, this);
+    e.call(0x0040_4da0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -956,7 +987,7 @@ pub fn fn_00405200(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Translated from 00405230 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Destroy the string-template map base.
 pub fn fn_00405230(e: &mut Engine, this: Ptr) {
-    fn_00405250(e, this);
+    e.call(0x0040_5250, &engine_core::args![this]);
 }
 
 // Translated from 00405250 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -978,7 +1009,7 @@ pub fn fn_00405250(e: &mut Engine, this: Ptr) {
             bucket = bucket.wrapping_add(1);
         }
     }
-    fn_00405310(e, this);
+    e.call(0x0040_5310, &engine_core::args![this]);
 }
 
 // Translated from 00405310 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -987,7 +1018,7 @@ pub fn fn_00405250(e: &mut Engine, this: Ptr) {
 pub fn fn_00405310(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0101_2258);
     e.call(0x0043_8af0, &args![this]);
-    fn_00405370(e, this);
+    e.call(0x0040_5370, &engine_core::args![this]);
 }
 
 // Translated from 00405370 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1002,7 +1033,7 @@ pub fn fn_00405370(e: &mut Engine, this: Ptr) {
 // Translated from 004053a0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Scalar deleting destructor for the `NiTMapBase` (Xbox PDB) specialization.
 pub fn fn_004053a0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00405370(e, this);
+    e.call(0x0040_5370, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -1012,7 +1043,7 @@ pub fn fn_004053a0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Translated from 004053d0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Scalar deleting destructor for the `NiTMap` (Xbox PDB) specialization.
 pub fn fn_004053d0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00405310(e, this);
+    e.call(0x0040_5310, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -1023,7 +1054,7 @@ pub fn fn_004053d0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// Scalar deleting destructor for the `NiTStringTemplateMap` (Xbox PDB)
 /// specialization.
 pub fn fn_00405400(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00405250(e, this);
+    e.call(0x0040_5250, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(0x0040_1030, &args![this]);
     }
@@ -1787,9 +1818,19 @@ mod tests {
         e.register(0x0040_1030, |_, _| Ret::default());
         e.call_log = Some(vec![]);
         setting_scalar_deleting_destructor(&mut e, this, 0);
-        assert!(e.call_log.as_ref().unwrap().is_empty());
+        assert_eq!(
+            e.call_log.take().unwrap(),
+            vec![(0x0040_4950, vec![this.addr()])]
+        );
+        e.call_log = Some(vec![]);
         setting_scalar_deleting_destructor(&mut e, this, 1);
-        assert_eq!(e.call_log.unwrap(), vec![(0x0040_1030, vec![this.addr()])]);
+        assert_eq!(
+            e.call_log.unwrap(),
+            vec![
+                (0x0040_4950, vec![this.addr()]),
+                (0x0040_1030, vec![this.addr()])
+            ]
+        );
     }
 
     fn collection_doubles(e: &mut Engine) -> u32 {
@@ -1973,7 +2014,10 @@ mod tests {
         );
         assert_eq!(
             e.call_log.take().unwrap(),
-            vec![(0x008d_0360, vec![this.addr()])]
+            vec![
+                (0x0040_4c80, vec![this.addr()]),
+                (0x008d_0360, vec![this.addr()])
+            ]
         );
     }
 
@@ -2215,7 +2259,10 @@ mod tests {
         e.set(collection, SettingCollectionMap::pHandle, Ptr::NULL);
         e.call_log = Some(vec![]);
         assert!(!setting_collection_map_write_settings(&mut e, collection));
-        assert!(e.call_log.take().unwrap().is_empty());
+        assert_eq!(
+            e.call_log.take().unwrap(),
+            [(0x0040_4d30, vec![collection.addr()])]
+        );
     }
 
     #[test]
@@ -2308,6 +2355,7 @@ mod tests {
             e.call_log.take().unwrap(),
             vec![
                 (0x0043_8af0, vec![map.addr()]),
+                (0x0040_5370, vec![map.addr()]),
                 (0x0043_8af0, vec![map.addr()]),
                 (0x00aa_10f0, vec![0]),
             ]

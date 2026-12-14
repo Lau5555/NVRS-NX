@@ -34,10 +34,21 @@ const IN_PLACE: &[u32] = &[
 
 // Batch core-001: the rest of the runtime's own file, in four parts; batch core-013: the case and
 // multibyte routines with `_stat64i32` (stat.rs) and the reading side of the streams (in stdio.rs).
+// Batch unplaced-a-002: the game's own wrappers over runtime routines.
+#[path = "typed_crt/game_wrappers.rs"]
+mod game_wrappers;
 #[path = "typed_crt/runtime.rs"]
 mod runtime;
 #[path = "typed_crt/stat.rs"]
 mod stat;
+#[path = "typed_crt/static_exit.rs"]
+mod static_exit;
+#[path = "typed_crt/static_init.rs"]
+mod static_init;
+#[path = "typed_crt/static_numbers.rs"]
+mod static_numbers;
+#[path = "typed_crt/static_settings.rs"]
+mod static_settings;
 #[path = "typed_crt/stdio.rs"]
 mod stdio;
 #[path = "typed_crt/text_arith.rs"]
@@ -214,6 +225,8 @@ const S: &[u32] = &[
 const CONTROL_WORDS: &[u32] = &[
     0x027f, 0x007f, 0x037f, 0x0c7f, 0x087f, 0x047f, 0x005f, 0x0040,
 ];
+
+const ROUNDING_BY_THREAD: [u16; 5] = [0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
 
 /// The exe's constants these routines read, the pages they live on, and the stand-ins. `_getptd`
 /// (`00ed11de`) is a CRT native: it finds [`PTD`] through [`thread_data`].
@@ -515,6 +528,7 @@ impl Common for Diff {
     fn common(self) -> Diff {
         self.family(&crt::CRT)
             .family(&leaf::LEAVES)
+            .goes_by_address(&[0x00ee_8210])
             .max_calls(MAX_CALLS)
             .max_cases(160)
     }
@@ -1169,6 +1183,24 @@ fn copy_inputs() -> [Input; 5] {
         Input::Flag,
         Input::Of(&[0, 8]),
     ]
+}
+
+#[test]
+fn memcpy_stops_at_the_first_unmapped_page_in_copy_order() {
+    const PAGE_SIZE: u32 = 0x1000;
+    const WORD: u32 = 4;
+    const REMAINING: &[u32] = &[1, WORD - 1, WORD, WORD + 1, 2 * WORD, 4 * WORD];
+    Diff::new(entry!(0x00ec_44d0, mem::memcpy(u32, u32, u32) -> u32))
+        .common()
+        .inputs(&[Input::Of(REMAINING), Input::Of(REMAINING), Input::Of(&[0])])
+        .expect_stops(|_| true)
+        .setup(with(|_, case| {
+            let dst = OUT + PAGE_SIZE - case.word(0);
+            let src = PAGE + PAGE_SIZE - case.word(1);
+            vec![dst, src, PAGE_SIZE]
+        }))
+        .run()
+        .assert_same();
 }
 
 #[test]

@@ -11,10 +11,9 @@ use super::{storage, World};
 use crate::world::free_allocation;
 use crate::world::{MEMORY_MANAGER_ALLOCATE, MEMORY_MANAGER_FREE};
 use engine_typed::distant_terrain::calls::{
-    ARRAY_REMOVE_AT, ARRAY_SET_AT, ARRAY_SET_SIZE, BS_FILE_READ, CLEAR_NODE_EFFECTS,
-    DESTROY_ELEMENTS, FILE_FINDER_GET_FILE, INIT_DISTANT_TEXTURE_BLENDING, LOADED_GRID_WORLD_RECT,
-    POINTER_ARRAY_CONSTRUCT, POINTER_ARRAY_DESTRUCT, SCENE_GRAPH_FINISH,
-    SET_VIEWPORT_CENTER_AND_EXTENTS,
+    ARRAY_SET_SIZE, BS_FILE_READ, CLEAR_NODE_EFFECTS, DESTROY_ELEMENTS, FILE_FINDER_GET_FILE,
+    INIT_DISTANT_TEXTURE_BLENDING, LOADED_GRID_WORLD_RECT, POINTER_ARRAY_CONSTRUCT,
+    POINTER_ARRAY_DESTRUCT, SCENE_GRAPH_FINISH, SET_VIEWPORT_CENTER_AND_EXTENTS,
 };
 
 const CHILD_ARRAY_CONSTRUCT: u32 = 0x004a_ff00;
@@ -98,27 +97,15 @@ fn install_array_services(e: &mut Engine) {
         Ret::default()
     });
     e.register(DESTROY_ELEMENTS, |_, _| Ret::default());
+}
+
+/// A stand-in for `006f2290`, for tests that do not name the AI family it is native in.
+fn install_array_set_size(e: &mut Engine) {
     e.register(ARRAY_SET_SIZE, |e, a| {
         let data = storage(e, 4 * a[1]);
         e.mem.set_u32(a[0] + 4, data);
         e.mem.set_u32(a[0] + 8, a[1]);
         e.mem.set_u32(a[0] + 0xc, a[1]);
-        Ret::default()
-    });
-    e.register(ARRAY_SET_AT, |e, a| {
-        let data = e.mem.u32(a[0] + 4);
-        let word = e.mem.u32(a[2]);
-        e.mem.set_u32(data + 4 * a[1], word);
-        Ret::default()
-    });
-    e.register(ARRAY_REMOVE_AT, |e, a| {
-        let count = e.mem.u32(a[0] + 8);
-        let data = e.mem.u32(a[0] + 4);
-        for i in a[1]..count - a[2] {
-            let from = e.mem.u32(data + 4 * (i + a[2]));
-            e.mem.set_u32(data + 4 * i, from);
-        }
-        e.mem.set_u32(a[0] + 8, count - a[2]);
         Ret::default()
     });
 }
@@ -179,6 +166,7 @@ fn manager_loads_settings_and_creates_only_the_missing_roots() {
     .family(&scene::SCENE)
     .translation_calls_plainly(&[0x0040_19d0])
     .ignore_calls(&[0x00ec_6054])
+    .goes_by_address(&[0x004a_ff00])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         let w = World::new(e);
@@ -296,6 +284,7 @@ fn drops_roots_and_the_tree_queue_from_a_manager() {
         let w = World::new(e);
         leaf_root(e, &w);
         install_array_services(e);
+        install_array_set_size(e);
         e.register(MEMORY_MANAGER_FREE, free_allocation);
         if case.word(0) == 0 {
             e.set(w.manager, BGSTerrainManager::root, Ptr::NULL);
@@ -535,6 +524,7 @@ fn removes_adjacent_and_separated_duplicate_trees_from_the_queue() {
     .setup(|e, case| {
         let w = World::new(e);
         install_array_services(e);
+        install_array_set_size(e);
         if case.word(0) != 0 {
             queue_items(e, w.manager, &[1, 2, 2, 1, 3, 2]);
         }
@@ -557,7 +547,7 @@ fn updates_morph_parameters_only_with_terrain_enabled_and_a_root() {
     .family(&leaf::LEAVES)
     .family(&scene::SCENE)
     .family(&game_update::GAME_UPDATE)
-    .ignore_calls(&[0x00ec_6054])
+    .goes_by_address(&[0x00ec_6054])
     .inputs(&[Input::Flag, Input::Flag, Input::Flag])
     .setup(|e, case| {
         let w = World::new(e);
@@ -632,10 +622,13 @@ fn manager_update_gates_calls_switches_active_managers_and_keeps_unowned_trees()
     .family(&leaf::LEAVES)
     .family(&dispatch::DISPATCH)
     .family(&forms::FORMS)
-    .ignore_calls(&[0x0046_0140, 0x0046_4df0, 0x00ec_6054])
+    .ignore_calls(&[0x0046_0140, 0x0046_4df0])
+    .goes_by_address(&[0x00ec_6054])
     .family(&game_update::GAME_UPDATE)
     .family(&pathing::PATHING)
     .family(&scene::SCENE)
+    .goes_by_address(&[DESTROY_ELEMENTS])
+    .goes_by_address(&[0x0072_6bf0])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4]),
         Input::Of(&[0, 1, 2, 3]),

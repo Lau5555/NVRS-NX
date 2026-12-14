@@ -134,7 +134,7 @@ pub fn fn_005e0310(
     max_size: u16,
     grow_by: u16,
 ) -> Ptr<NiTArray> {
-    fn_005e08e0(e, this, max_size, grow_by);
+    e.call(0x005e_08e0, &engine_core::args![this, max_size, grow_by]);
     set_vtable(e, this.cast(), VTABLE_0103D3F0);
     this
 }
@@ -158,7 +158,7 @@ pub fn fn_005e0370(
     max_size: u16,
     grow_by: u16,
 ) -> Ptr<NiTArray> {
-    fn_005e0950(e, this, max_size, grow_by);
+    e.call(0x005e_0950, &engine_core::args![this, max_size, grow_by]);
     set_vtable(e, this.cast(), VTABLE_0103D400);
     this
 }
@@ -195,7 +195,7 @@ pub fn fn_005e0430(
     max_size: u16,
     grow_by: u16,
 ) -> Ptr<NiTArray> {
-    fn_005e09c0(e, this, max_size, grow_by);
+    e.call(0x005e_09c0, &engine_core::args![this, max_size, grow_by]);
     set_vtable(e, this.cast(), VTABLE_0103D410);
     this
 }
@@ -287,7 +287,9 @@ pub fn fn_005e05b0(e: &mut Engine, this: Ptr, index: u32) -> u32 {
 /// The second stack word is never read.
 pub fn fn_005e05d0(e: &mut Engine, this: Ptr, block_count: u32, _unused_1: u32) -> Ptr {
     e.call(BLOCK_OBJECT_INIT, &args![this]);
-    let block = fn_005e0aa0(e, block_count, 0);
+    let block = e
+        .call(0x005e_0aa0, &engine_core::args![block_count, 0u32])
+        .u32();
     e.call(UNLOADED_FORM_BUFFER_CONSTRUCTOR, &args![this, block]);
     this
 }
@@ -317,7 +319,7 @@ pub fn fn_005e0650(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Translated from 005e0680 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Scalar deleting destructor around `005e0340`.
 pub fn fn_005e0680(e: &mut Engine, this: Ptr<NiTArray>, flags: u32) -> Ptr {
-    fn_005e0340(e, this);
+    e.call(0x005e_0340, &engine_core::args![this]);
     delete_if_flagged(e, this.cast(), flags)
 }
 
@@ -331,7 +333,7 @@ pub fn fn_005e06b0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Translated from 005e06e0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Scalar deleting destructor around `005e03a0`.
 pub fn fn_005e06e0(e: &mut Engine, this: Ptr<NiTArray>, flags: u32) -> Ptr {
-    fn_005e03a0(e, this);
+    e.call(0x005e_03a0, &engine_core::args![this]);
     delete_if_flagged(e, this.cast(), flags)
 }
 
@@ -345,7 +347,7 @@ pub fn fn_005e0710(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 // Translated from 005e0740 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Scalar deleting destructor around `005e0460`.
 pub fn fn_005e0740(e: &mut Engine, this: Ptr<NiTArray>, flags: u32) -> Ptr {
-    fn_005e0460(e, this);
+    e.call(0x005e_0460, &engine_core::args![this]);
     delete_if_flagged(e, this.cast(), flags)
 }
 
@@ -365,7 +367,7 @@ pub fn bs_simple_array_tes_object_refr_p_1024_scalar_deleting_destructor(
     this: Ptr<BSSimpleArray>,
     flags: u32,
 ) -> Ptr {
-    fn_005e04f0(e, this);
+    e.call(0x005e_04f0, &engine_core::args![this]);
     delete_if_flagged(e, this.cast(), flags)
 }
 
@@ -378,7 +380,7 @@ pub fn bs_simple_array_nav_mesh_info_const_p_1024_scalar_deleting_destructor(
     this: Ptr<BSSimpleArray>,
     flags: u32,
 ) -> Ptr {
-    fn_005e0540(e, this);
+    e.call(0x005e_0540, &engine_core::args![this]);
     delete_if_flagged(e, this.cast(), flags)
 }
 
@@ -390,7 +392,7 @@ pub fn bs_simple_array_tesnpc_p_1024_scalar_deleting_destructor(
     this: Ptr<BSSimpleArray>,
     flags: u32,
 ) -> Ptr {
-    fn_005e0590(e, this);
+    e.call(0x005e_0590, &engine_core::args![this]);
     delete_if_flagged(e, this.cast(), flags)
 }
 
@@ -621,6 +623,7 @@ mod tests {
     /// vtable.
     fn check_derived_constructor(
         construct: fn(&mut Engine, Ptr<NiTArray>, u16, u16) -> Ptr<NiTArray>,
+        base: u32,
         vtable: u32,
         allocate: u32,
     ) {
@@ -632,7 +635,10 @@ mod tests {
         assert_eq!(e.get(this, NiTArray::m_usMaxSize), 3);
         assert_eq!(e.get(this, NiTArray::m_usGrowBy), 1);
         assert_eq!(e.get(this, NiTArray::m_pBase), 0x5000);
-        assert_eq!(log(&e), vec![(allocate, vec![3])]);
+        assert_eq!(
+            log(&e),
+            vec![(base, vec![this.addr(), 3, 1]), (allocate, vec![3])]
+        );
     }
 
     /// An array destructor: vtable stored, element block freed.
@@ -664,34 +670,31 @@ mod tests {
         assert_eq!(log(&e), vec![(SIMPLE_ARRAY_CLEAR, vec![this.addr(), 1])]);
     }
 
-    /// A scalar deleting destructor: `first` is the first callee it makes;
-    /// the object is freed only when bit 0 of the flags is set.
-    fn check_deleting(first: u32, run: impl Fn(&mut Engine, Ptr, u32) -> Ptr) {
+    fn check_deleting(chain: &[u32], run: impl Fn(&mut Engine, Ptr, u32) -> Ptr) {
         let stubs = [
-            first,
+            *chain.last().unwrap(),
             FREE_ELEMENT_BLOCK,
             SIMPLE_ARRAY_CLEAR,
             OPERATOR_DELETE,
         ];
-        let mut e = engine(&stubs);
-        let this = Ptr::new(e.mem.alloc(0x20));
-        assert_eq!(run(&mut e, this, 1), this);
-        let calls = log(&e);
-        assert_eq!(calls.first().unwrap().0, first);
-        assert_eq!(calls.last().unwrap(), &(OPERATOR_DELETE, vec![this.addr()]));
-
-        let mut e = engine(&stubs);
-        let this = Ptr::new(e.mem.alloc(0x20));
-        assert_eq!(run(&mut e, this, 2), this);
-        assert!(log(&e)
-            .iter()
-            .all(|(address, _)| *address != OPERATOR_DELETE));
-        assert_eq!(log(&e).first().unwrap().0, first);
+        for flags in [1, 2] {
+            let mut e = engine(&stubs);
+            let this = Ptr::new(e.mem.alloc(0x20));
+            assert_eq!(run(&mut e, this, flags), this);
+            let calls = log(&e);
+            let addresses: Vec<_> = calls.iter().map(|c| c.0).collect();
+            assert!(addresses.starts_with(chain), "{addresses:08x?}");
+            if flags & 1 != 0 {
+                assert_eq!(calls.last().unwrap(), &(OPERATOR_DELETE, vec![this.addr()]));
+            } else {
+                assert!(!addresses.contains(&OPERATOR_DELETE));
+            }
+        }
     }
 
     #[test]
     fn t005e0310_base_then_vtable() {
-        check_derived_constructor(fn_005e0310, VTABLE_0103D3F0, ALLOCATE_POINTERS);
+        check_derived_constructor(fn_005e0310, 0x005e_08e0, VTABLE_0103D3F0, ALLOCATE_POINTERS);
     }
 
     #[test]
@@ -701,7 +704,7 @@ mod tests {
 
     #[test]
     fn t005e0370_base_then_vtable() {
-        check_derived_constructor(fn_005e0370, VTABLE_0103D400, ALLOCATE_ELEMENTS);
+        check_derived_constructor(fn_005e0370, 0x005e_0950, VTABLE_0103D400, ALLOCATE_ELEMENTS);
     }
 
     #[test]
@@ -738,7 +741,7 @@ mod tests {
 
     #[test]
     fn t005e0430_base_then_vtable() {
-        check_derived_constructor(fn_005e0430, VTABLE_0103D410, ALLOCATE_ELEMENTS);
+        check_derived_constructor(fn_005e0430, 0x005e_09c0, VTABLE_0103D410, ALLOCATE_ELEMENTS);
     }
 
     #[test]
@@ -809,6 +812,7 @@ mod tests {
             log(&e),
             vec![
                 (BLOCK_OBJECT_INIT, vec![0x40]),
+                (0x005e_0aa0, vec![2, 0]),
                 (BLOCK_POOL, vec![]),
                 (POOL_ALLOCATE, vec![0x7000]),
                 (POOL_FINISH, vec![0x8000, 0x400, 0]),
@@ -830,60 +834,60 @@ mod tests {
 
     #[test]
     fn t005e0620_deleting_destructor() {
-        check_deleting(DESTRUCTOR_005E02E0, fn_005e0620);
+        check_deleting(&[DESTRUCTOR_005E02E0], fn_005e0620);
     }
 
     #[test]
     fn t005e0650_deleting_destructor() {
-        check_deleting(DESTRUCTOR_005DD810, fn_005e0650);
+        check_deleting(&[DESTRUCTOR_005DD810], fn_005e0650);
     }
 
     #[test]
     fn t005e0680_deleting_destructor() {
-        check_deleting(FREE_ELEMENT_BLOCK, |e, this, flags| {
+        check_deleting(&[0x005e_0340, FREE_ELEMENT_BLOCK], |e, this, flags| {
             fn_005e0680(e, this.cast(), flags)
         });
     }
 
     #[test]
     fn t005e06b0_deleting_destructor() {
-        check_deleting(DESTRUCTOR_005DD7B0, fn_005e06b0);
+        check_deleting(&[DESTRUCTOR_005DD7B0], fn_005e06b0);
     }
 
     #[test]
     fn t005e06e0_deleting_destructor() {
-        check_deleting(FREE_ELEMENT_BLOCK, |e, this, flags| {
+        check_deleting(&[0x005e_03a0, FREE_ELEMENT_BLOCK], |e, this, flags| {
             fn_005e06e0(e, this.cast(), flags)
         });
     }
 
     #[test]
     fn t005e0710_deleting_destructor() {
-        check_deleting(DESTRUCTOR_005DD7D0, fn_005e0710);
+        check_deleting(&[DESTRUCTOR_005DD7D0], fn_005e0710);
     }
 
     #[test]
     fn t005e0740_deleting_destructor() {
-        check_deleting(FREE_ELEMENT_BLOCK, |e, this, flags| {
+        check_deleting(&[0x005e_0460, FREE_ELEMENT_BLOCK], |e, this, flags| {
             fn_005e0740(e, this.cast(), flags)
         });
     }
 
     #[test]
     fn t005e0770_deleting_destructor() {
-        check_deleting(DESTRUCTOR_005DD7F0, fn_005e0770);
+        check_deleting(&[DESTRUCTOR_005DD7F0], fn_005e0770);
     }
 
     #[test]
     fn t005e07a0_deleting_destructor() {
-        check_deleting(SIMPLE_ARRAY_CLEAR, |e, this, flags| {
+        check_deleting(&[0x005e_04f0, SIMPLE_ARRAY_CLEAR], |e, this, flags| {
             bs_simple_array_tes_object_refr_p_1024_scalar_deleting_destructor(e, this.cast(), flags)
         });
     }
 
     #[test]
     fn t005e07d0_deleting_destructor() {
-        check_deleting(SIMPLE_ARRAY_CLEAR, |e, this, flags| {
+        check_deleting(&[0x005e_0540, SIMPLE_ARRAY_CLEAR], |e, this, flags| {
             bs_simple_array_nav_mesh_info_const_p_1024_scalar_deleting_destructor(
                 e,
                 this.cast(),
@@ -894,7 +898,7 @@ mod tests {
 
     #[test]
     fn t005e0800_deleting_destructor() {
-        check_deleting(SIMPLE_ARRAY_CLEAR, |e, this, flags| {
+        check_deleting(&[0x005e_0590, SIMPLE_ARRAY_CLEAR], |e, this, flags| {
             bs_simple_array_tesnpc_p_1024_scalar_deleting_destructor(e, this.cast(), flags)
         });
     }

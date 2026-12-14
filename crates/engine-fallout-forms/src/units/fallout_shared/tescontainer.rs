@@ -264,7 +264,8 @@ fn new_container_object(e: &mut Engine) -> u32 {
     if block == 0 {
         0
     } else {
-        fn_004818b0(e, Ptr::new(block)).addr()
+        e.call(0x0048_18b0, &engine_core::args![Ptr::<()>::new(block)])
+            .u32()
     }
 }
 
@@ -425,14 +426,14 @@ pub fn tes_container_tes_container(e: &mut Engine, this: Ptr<TESContainer>) -> P
 // Translation incomplete: 00481680 - SEH exception unwinding is unsupported.
 pub fn fn_00481680(e: &mut Engine, this: Ptr<TESContainer>) {
     e.mem.set_u32(this.addr(), TES_CONTAINER_VTABLE);
-    tes_container_clear_data_component(e, this);
+    e.call(0x0048_16e0, &engine_core::args![this]);
     e.call(LIST_DESTRUCT, &args![this.addr() + 4]);
 }
 
 // Translated from 004816e0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `TESContainer::ClearDataComponent` (Xbox PDB): `FreeObjectList`.
 pub fn tes_container_clear_data_component(e: &mut Engine, this: Ptr<TESContainer>) {
-    tes_container_free_object_list(e, this);
+    e.call(0x0048_1700, &engine_core::args![this]);
 }
 
 // Translated from 00481700 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -446,7 +447,7 @@ pub fn tes_container_free_object_list(e: &mut Engine, this: Ptr<TESContainer>) {
         if item == 0 {
             break;
         }
-        fn_00481760(e, Ptr::new(item), 1);
+        e.call(0x0048_1760, &engine_core::args![Ptr::<()>::new(item), 1u32]);
         e.call(LIST_REMOVE_FIRST, &args![head]);
     }
 }
@@ -474,7 +475,7 @@ pub fn fn_00481790(e: &mut Engine, this: Ptr<TESContainer>, item: Ptr<ContainerO
         e.call(LIST_REMOVE, &args![head, slot]);
         let item = e.mem.u32(slot.addr());
         if item != 0 {
-            fn_00481760(e, Ptr::new(item), 1);
+            e.call(0x0048_1760, &engine_core::args![Ptr::<()>::new(item), 1u32]);
         }
     });
 }
@@ -564,7 +565,7 @@ pub fn fn_00481a90(e: &mut Engine, this: Ptr<TESContainer>, source: Ptr<Containe
         return;
     }
     let item = new_container_object(e);
-    fn_00481540(e, Ptr::new(item), source);
+    e.inline_helper().call(0x0048_1540, &args![item, source]);
     add_to_list(e, this.addr(), item);
 }
 
@@ -597,7 +598,8 @@ pub fn tes_container_init_item(e: &mut Engine, this: Ptr<TESContainer>, owner: P
         while node != 0 && !node_is_empty(e, node) {
             let item = node_item(e, node);
             e.mem.set_u32(slot.addr(), item);
-            container_object_init_item(e, Ptr::new(item), owner);
+            e.inline_helper()
+                .call(0x0048_1390, &engine_core::args![item, owner]);
             let item = e.mem.u32(slot.addr());
             if e.mem.u32(item + 4) == 0 {
                 if previous != 0 {
@@ -608,7 +610,7 @@ pub fn tes_container_init_item(e: &mut Engine, this: Ptr<TESContainer>, owner: P
                 }
                 let item = e.mem.u32(slot.addr());
                 if item != 0 {
-                    fn_00481760(e, Ptr::new(item), 1);
+                    e.call(0x0048_1760, &engine_core::args![Ptr::<()>::new(item), 1u32]);
                 }
                 e.mem.set_u32(slot.addr(), 0);
             } else {
@@ -638,11 +640,11 @@ pub fn tes_container_copy_component(e: &mut Engine, this: Ptr<TESContainer>, oth
     if source == 0 {
         return;
     }
-    tes_container_free_object_list(e, this);
+    e.inline_helper().call(0x0048_1700, &args![this]);
     let mut node = list_head(e, source);
     while node != 0 && !node_is_empty(e, node) {
         let item = node_item(e, node);
-        fn_00481a90(e, this, Ptr::new(item));
+        e.inline_helper().call(0x0048_1a90, &args![this, item]);
         node = node_next(e, node);
     }
 }
@@ -680,7 +682,14 @@ pub fn tes_container_compare_component(
             let mut found = false;
             while other_node != 0 {
                 let other_item = node_item(e, other_node);
-                if other_item != 0 && !fn_00481470(e, Ptr::new(other_item), Ptr::new(item)) {
+                if other_item != 0
+                    && !e
+                        .call(
+                            0x0048_1470,
+                            &engine_core::args![Ptr::<()>::new(other_item), Ptr::<()>::new(item)],
+                        )
+                        .bool()
+                {
                     found = true;
                     break;
                 }
@@ -702,7 +711,7 @@ pub fn tes_container_compare_component(
 /// form flag 0x20, `|count|` times the object's weight
 /// (`TESWeightForm::GetFormWeight` with `flag`), summed in a `float`.
 pub fn fn_00481e10(e: &mut Engine, this: Ptr<TESContainer>, flag: u8) -> f32 {
-    let mut total = 0.0f32;
+    let mut total = 0.0f32.to_bits();
     let mut node = list_head(e, this.addr());
     if node_item(e, node) == 0 {
         node = 0;
@@ -718,9 +727,11 @@ pub fn fn_00481e10(e: &mut Engine, this: Ptr<TESContainer>, flag: u8) -> f32 {
         let count = e.call(ABSOLUTE_VALUE, &args![count]).i32();
         let object = e.mem.u32(item + 4);
         let weight = e.call(GET_FORM_WEIGHT, &args![object, flag as u32]).f64();
-        total = (weight * count as f64 + total as f64) as f32;
+        // 00481e9a..00481ea0: FMUL qword (the count FILD loaded), FADD dword, FSTP dword, each
+        // rounded to the thread's precision.
+        total = x87_store32(x87_add(x87_mul(weight, f64::from(count)), x87_m32(total)));
     }
-    total
+    f32::from_bits(total)
 }
 
 // Translated from 00481eb0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -786,7 +797,8 @@ pub fn fn_00481fd0(e: &mut Engine, this: Ptr<TESContainer>, other: Ptr<TESContai
             let extra = e.mem.u32(item + 8);
             let count = e.mem.i32(item);
             let object = e.mem.u32(item + 4);
-            fn_004818e0(e, this, object, count, extra);
+            e.inline_helper()
+                .call(0x0048_18e0, &args![this, object, count, extra]);
         }
         node = node_next(e, node);
     }
@@ -902,7 +914,9 @@ pub fn fn_004821a0(e: &mut Engine, this: Ptr<TESContainer>, target: Ptr, quiet: 
                 .u32();
             let plural = e.call(SETTING_STRING, &args![SETTING_PLURAL]).u32();
             let object = e.get(last, ContainerObject::pObj);
-            let name = tes_full_name_get_full_name(e, Ptr::new(object)).addr();
+            let name = e
+                .call(0x0048_2720, &engine_core::args![Ptr::<()>::new(object)])
+                .u32();
             let count = e.get(last, ContainerObject::i_count);
             e.call(
                 BS_STRING_FORMAT,
@@ -913,7 +927,9 @@ pub fn fn_004821a0(e: &mut Engine, this: Ptr<TESContainer>, target: Ptr, quiet: 
                 .call(SETTING_STRING, &args![SETTING_ADD_ITEM_TO_INVENTORY])
                 .u32();
             let object = e.get(last, ContainerObject::pObj);
-            let name = tes_full_name_get_full_name(e, Ptr::new(object)).addr();
+            let name = e
+                .call(0x0048_2720, &engine_core::args![Ptr::<()>::new(object)])
+                .u32();
             e.call(BS_STRING_FORMAT, &args![text, FORMAT_NAME, name, added]);
         }
         let object = e.get(last, ContainerObject::pObj);
@@ -1736,6 +1752,35 @@ mod tests {
 
         let c = container(&mut e, &[]);
         assert_eq!(e.call(0x0048_1e10, &args![c, 0u8]).f32(), 0.0);
+    }
+
+    #[test]
+    fn weight_rounds_the_product_before_the_add_at_the_threads_precision() {
+        // The first item makes the total 1.0; the second weighs 2^-24 + 2^-50. At 24 bits (main)
+        // the product rounds to 2^-24 and 1 + 2^-24 is a tie that stays 1.0; at 53 bits the sum
+        // keeps the 2^-50 and the store rounds it up to 1 + 2^-23.
+        for (word, total) in [
+            (0x007f, 1.0f32),
+            (engine_core::x87::DEFAULT_CONTROL_WORD, 1.0 + 2f32.powi(-23)),
+        ] {
+            let mut e = engine();
+            e.register(FORM_FLAG_20, |_, _| ret(0));
+            e.register(ABSOLUTE_VALUE, |_, a| ret(a[0]));
+            e.register(GET_FORM_WEIGHT, |_, a| {
+                ret_f(if a[0] == 5 {
+                    1.0
+                } else {
+                    2f64.powi(-24) + 2f64.powi(-50)
+                })
+            });
+            let a = object(&mut e, 1, 5, 0);
+            let b = object(&mut e, 1, 6, 0);
+            let c = container(&mut e, &[a, b]);
+            engine_core::x87::set_control_word(word);
+            let answer = e.call(0x0048_1e10, &args![c, 0u8]).f32();
+            engine_core::x87::set_control_word(engine_core::x87::DEFAULT_CONTROL_WORD);
+            assert_eq!(answer, total, "{word:04x}");
+        }
     }
 
     #[test]

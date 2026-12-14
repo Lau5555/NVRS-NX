@@ -1388,9 +1388,9 @@ pub fn hkp_continuous_simulation_reset_collision_information_for_entities(
     if flags & 1 != 0 {
         if count == 1 {
             let entity = e.mem.u32(entities);
-            fn_00d0c3e0(e, this, entity);
+            e.call(0x00d0_c3e0, &engine_core::args![this, entity]);
         } else {
-            fn_00d0c290(e, this, entities, count);
+            e.call(0x00d0_c290, &engine_core::args![this, entities, count]);
         }
     }
 }
@@ -2843,7 +2843,10 @@ pub fn hkp_continuous_simulation_handle_all_tois_till(
                     world_unlock(e, locked_world);
                     return 0;
                 }
-                fn_00d0bc20(e, result_byte, best_event, rotate_normal);
+                e.call(
+                    0x00d0_bc20,
+                    &engine_core::args![result_byte, best_event, rotate_normal],
+                );
                 if e.mem.u8(result_byte) == 0 {
                     remove_event_at(e, this, best);
                     continue;
@@ -2937,7 +2940,10 @@ pub fn hkp_continuous_simulation_advance_time_internal(
     let target = x87_quiet(e.call(SNAP_SIMULATE_TIME, &args![this]).f32());
     if e.get(this, HkpContinuousSimulation::event_count) != 0 {
         profile_record(e, PROFILE_TT_TOIS);
-        let result = hkp_continuous_simulation_handle_all_tois_till(e, this, target);
+        let result = e
+            .inline_helper()
+            .call(0x00d0_e9c0, &args![this, target])
+            .u32();
         if result != 0 {
             e.set(this, HkpContinuousSimulation::word_28, result);
             profile_record(e, PROFILE_END);
@@ -3515,12 +3521,18 @@ pub fn hk_ls_localized_solve_toi(
         // The event's bodies go into an empty result array.
         if e.mem.u32(bodies + 4) == 0 {
             let allocator = heap_allocator(e);
-            fn_00d10710(e, bodies, allocator, 0, first_slot);
+            e.call(
+                0x00d1_0710,
+                &engine_core::args![bodies, allocator, 0u32, first_slot],
+            );
             let first = e.mem.u32(e.mem.u32(bodies));
             set_body_state(e, flags, first, 0x10);
             if e.mem.u32(second_slot) != 0 {
                 let allocator = heap_allocator(e);
-                fn_00d10710(e, bodies, allocator, 1, second_slot);
+                e.call(
+                    0x00d1_0710,
+                    &engine_core::args![bodies, allocator, 1u32, second_slot],
+                );
                 let second = e.mem.u32(e.mem.u32(bodies) + 4);
                 set_body_state(e, flags, second, 0x10);
             }
@@ -3570,7 +3582,7 @@ pub fn hkp_continuous_simulation_advance_time(
     e: &mut Engine,
     this: Ptr<HkpContinuousSimulation>,
 ) -> u32 {
-    let result = hkp_continuous_simulation_advance_time_internal(e, this);
+    let result = e.inline_helper().call(0x00d0_ed10, &args![this]).u32();
     let target = e.get(this, HkpContinuousSimulation::float_20);
     let current = e.get(this, HkpContinuousSimulation::float_14);
     if target <= current {
@@ -3681,7 +3693,10 @@ pub fn hkp_continuous_simulation_reintegrate_and_recollide_entities(
     }
     if mode & 4 != 0 {
         let input = e.mem.u32(world + WORLD_COLLISION_INPUT);
-        fn_00d0f2e0(e, this.addr(), entities, count as u32, input);
+        e.call(
+            0x00d0_f2e0,
+            &engine_core::args![this.addr(), entities, count as u32, input],
+        );
     } else if reintegrate {
         e.vcall(this.addr(), 0x20, &args![entities, count, world, 2u32]);
     }
@@ -3960,7 +3975,7 @@ pub fn hkp_continuous_simulation_scalar_deleting_destructor(
     this: Ptr<HkpContinuousSimulation>,
     flags: u32,
 ) -> Ptr<HkpContinuousSimulation> {
-    hkp_continuous_simulation_destroy(e, this);
+    e.call(0x00d0_d0d0, &engine_core::args![this]);
     if flags & 1 != 0 {
         let allocator = heap_allocator(e);
         let size = e.mem.u16(this.addr() + 4) as u32;

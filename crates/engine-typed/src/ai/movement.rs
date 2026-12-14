@@ -23,9 +23,10 @@
 //! widened (`01023128`, `0101ff40/48/58`), so their double steps stored as floats are the exe's at
 //! either precision too.
 
-use super::{actor_frame, mobile_object, FAMILY};
+use super::{actor_ammo, actor_frame, actor_mover, actor_packages, mobile_object, FAMILY};
 use crate::{dispatch, extra_data, forms, slot_target};
 use engine_core::ptr::Ptr;
+use engine_core::typed::leaf;
 use engine_core::x87::{x87_add, x87_m32, x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine};
 
@@ -67,21 +68,47 @@ fn quiet(value: f32) -> f32 {
 /// node (the loaded data's +0x14) when there is one.
 pub fn set_location(e: &mut Engine, this: Ptr, location: u32) {
     e.call(0x0057_5830, &args![this, location]);
-    let controller = e.call(0x0093_06d0, &args![this]).u32();
+    let controller = typed_call!(FAMILY, 0x0093_06d0, mobile_object::char_controller(e, this));
     if controller != 0 {
         e.call(0x0056_20e0, &args![controller, location]);
         let status = e.call(0x0045_8b20, &[]).u32();
-        e.call(0x0080_fb00, &args![controller, status]);
-        e.call(0x005d_10f0, &args![controller]);
-        e.call(0x0087_cee0, &args![controller]);
-        e.call(0x00c6_e030, &args![controller]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0080_fb00,
+            crate::magic::magic_ball_projectile::fn_0080fb00(
+                e,
+                crate::word_as(controller),
+                crate::word_as(status)
+            )
+        );
+        typed_call!(
+            crate::scripts::FAMILY,
+            0x005d_10f0,
+            crate::scripts::fields::tesscriptfunctions_read_f32_at_544(
+                e,
+                crate::word_as(controller)
+            )
+        );
+        typed_call!(
+            crate::task_queue::FAMILY,
+            0x0087_cee0,
+            crate::task_queue::interface::fn_0087cee0(e, crate::word_as(controller))
+        );
+        typed_call!(
+            crate::havok::FAMILY,
+            0x00c6_e030,
+            crate::havok::character_controller::fn_00c6e030(e, crate::word_as(controller))
+        );
     }
-    let loaded = e.mem.u32(this.addr().wrapping_add(LOADED_DATA));
-    if loaded != 0 {
-        let node = e.mem.u32(loaded.wrapping_add(0x14));
-        if node != 0 {
-            e.call(0x0044_0460, &args![node, location]);
-        }
+    let data = this.addr().wrapping_add(LOADED_DATA);
+    let node = |e: &mut Engine| {
+        const NODE: u32 = 0x14;
+        let slot = e.mem.u32(data).wrapping_add(NODE);
+        typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot))
+    };
+    if e.mem.u32(data) != 0 && node(e) != 0 {
+        let target = node(e);
+        e.call(0x0044_0460, &args![target, location]);
     }
 }
 
@@ -118,7 +145,11 @@ pub fn set_looking(e: &mut Engine, this: Ptr, angle: f32) {
     } else {
         quiet(angle)
     };
-    e.call(0x0057_5770, &args![this, result]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0057_5770,
+        crate::cell_refs::methods::x_angle(e, crate::word_as(this), crate::word_as(result))
+    );
 }
 
 // Typed from 00931ed0
@@ -126,7 +157,7 @@ pub fn set_looking(e: &mut Engine, this: Ptr, angle: f32) {
 /// of a temporary made with 0 (`008c71b0`, the dispatch family's) without a controller, stored
 /// through `output`; returns `output`.
 pub fn controller_word(e: &mut Engine, this: Ptr, output: u32) -> u32 {
-    let controller = e.call(0x0093_06d0, &args![this]).u32();
+    let controller = typed_call!(FAMILY, 0x0093_06d0, mobile_object::char_controller(e, this));
     e.with_stack(16, |e, temporary| {
         let source = if controller == 0 {
             typed_call!(
@@ -165,7 +196,11 @@ pub fn set_heading(e: &mut Engine, this: Ptr, angle: f32) {
         }
     }
     #[allow(clippy::cast_possible_truncation)]
-    let mut heading = e.call(0x004b_1480, &args![quiet(angle)]).f64() as f32;
+    let mut heading = f64::from(engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_1480,
+        crate::forms::inventory_updates::clamp_angle(e, crate::word_as(quiet(angle)))
+    )) as f32;
     if is_actor(e, object) && e.mem.u8(object.wrapping_add(TURRET_BEHAVIOR)) != 0 {
         // The translation's double steps, each stored as a float.
         #[allow(clippy::cast_possible_truncation)]
@@ -178,9 +213,25 @@ pub fn set_heading(e: &mut Engine, this: Ptr, angle: f32) {
                 heading = (f64::from(heading) - e.mem.f64(0x0101_ff48)) as f32;
             }
         }
-        e.call(0x0057_57a0, &args![this, quiet(heading)]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_57a0,
+            crate::cell_refs::methods::tes_object_refr_set_angle_on_reference_y(
+                e,
+                crate::word_as(this),
+                crate::word_as(quiet(heading))
+            )
+        );
     } else {
-        e.call(0x0057_57d0, &args![this, quiet(heading)]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_57d0,
+            crate::cell_refs::components::z_angle(
+                e,
+                crate::word_as(this),
+                crate::word_as(quiet(heading))
+            )
+        );
     }
 }
 
@@ -264,10 +315,23 @@ pub fn actor_move(e: &mut Engine, this: Ptr, delta: f32, movement: u32, flags: u
         0x0092_f260,
         mobile_object::move_by(e, this, quiet(delta), movement, flags)
     );
-    if moved == 0 || !e.call(0x0087_cee0, &args![moved]).bool() {
+    if moved == 0
+        || !typed_call!(
+            crate::task_queue::FAMILY,
+            0x0087_cee0,
+            crate::task_queue::interface::fn_0087cee0(e, crate::word_as(moved))
+        )
+    {
         return moved;
     }
-    let fall = e.call(0x00c7_0550, &args![moved]).f32();
+    let fall = typed_call!(
+        crate::havok::FAMILY,
+        0x00c7_0550,
+        crate::havok::character_controller::bhk_character_controller_get_fall_distance(
+            e,
+            crate::word_as(moved)
+        )
+    );
     let threshold = e.mem.f32(setting(FALL_THRESHOLD));
     // `fall > threshold`: false when either is not a number.
     if fall.partial_cmp(&threshold) != Some(std::cmp::Ordering::Greater) {
@@ -276,7 +340,15 @@ pub fn actor_move(e: &mut Engine, this: Ptr, delta: f32, movement: u32, flags: u
     let excess = fall - threshold;
     let multiplier = e.mem.u32(setting(FALL_MULTIPLIER));
     let exponent = e.mem.f32(setting(FALL_EXPONENT));
-    let power = e.call(0x004d_d130, &args![excess, exponent]).f64();
+    let power = f64::from(typed_call!(
+        crate::dispatch::FAMILY,
+        0x004d_d130,
+        crate::dispatch::forward::renderer_forward_powf(
+            e,
+            crate::word_as(excess),
+            crate::word_as(exponent)
+        )
+    ));
     // `004dd150` ends `FSTP float` / `FLD float`: the power is an exact float, and a float times a
     // float stored as a float (`FMUL dword`) is the same at either precision.
     #[allow(clippy::cast_possible_truncation)]
@@ -297,10 +369,31 @@ pub fn actor_move(e: &mut Engine, this: Ptr, delta: f32, movement: u32, flags: u
     let mut hurt = true;
     if !e.vcall(actor, 0x360, &[]).bool()
         && e.vcall(actor, 0x218, &[]).bool()
-        && e.call(0x0057_5d70, &args![this]).u32() != 0
+        && engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_5d70,
+            crate::cell_refs::reference_streams::tes_object_refr_get_world_space(
+                e,
+                crate::word_as(this)
+            )
+        ) != 0
     {
-        let world = e.call(0x0057_5d70, &args![this]).u32();
-        hurt = e.call(0x0058_6320, &args![world]).bool();
+        let world = engine_core::typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_5d70,
+            crate::cell_refs::reference_streams::tes_object_refr_get_world_space(
+                e,
+                crate::word_as(this)
+            )
+        );
+        hurt = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0058_6320,
+            crate::cell_refs::records::tes_world_space_c_flags_bit_6_clear(
+                e,
+                crate::word_as(world)
+            )
+        );
     }
     if hurt
         && (e.vcall(actor, 0x360, &[]).bool()
@@ -311,13 +404,17 @@ pub fn actor_move(e: &mut Engine, this: Ptr, delta: f32, movement: u32, flags: u
     if e.vcall(actor, 0x360, &[]).bool() {
         landing(e, actor, moved, damage);
     }
-    e.call(0x008a_7d50, &args![this, 1u32, 1u32]);
+    typed_call!(
+        FAMILY,
+        0x008a_7d50,
+        actor_ammo::trigger_pain(e, this, 1u8, 1u8)
+    );
     moved
 }
 
 /// `Actor::Move`'s landing (the actor's slot 0x360 answered): the sound handle (`0041a250`), the
 /// heavy or light landing sound by name (`00ad7550` through the audio's `00453a70`, copied with
-/// `00418900`) played (`00ad8830`), the controller's flag 0x80 (`006296b0` on its +0x410), and
+/// `00418900`) played (`00ad8830`), the controller's flag 0x80 (`008a6630`), and
 /// for each leg value (0x1d, 0x1e) by chance (`00487f50` % 100 below the setting) the actor's
 /// slot 0x3ac with the damage's share, negated.
 fn landing(e: &mut Engine, actor: u32, moved: u32, damage: f32) {
@@ -343,10 +440,18 @@ fn landing(e: &mut Engine, actor: u32, moved: u32, damage: f32) {
         extra_data::access::sound_handle_copy(e, sound, found)
     );
     e.call(0x00ad_8830, &args![sound, 0u32]);
-    e.call(0x0062_96b0, &args![moved.wrapping_add(0x410), 0x80u32]);
+    typed_call!(
+        FAMILY,
+        0x008a_6630,
+        actor_packages::controller_flag_80(e, Ptr::new(moved))
+    );
     let share = damage * e.mem.f32(setting(LEG_DAMAGE_SHARE));
     for value in [0x1du32, 0x1e] {
-        let roll = e.call(0x0048_7f50, &[]).u32() % 100;
+        let roll = typed_call!(
+            forms::FAMILY,
+            0x0048_7f50,
+            forms::leveled_list::random_number(e)
+        ) % 100;
         if roll < e.mem.u32(setting(LEG_DAMAGE_CHANCE)) {
             e.vcall(actor, 0x3ac, &args![value, -share, 0u32]);
         }
@@ -562,10 +667,14 @@ const PATHING_FAILED: u32 = 0x70;
 const FORCE_MOVE_MODE: u32 = 0x71;
 const WAITING_FOR_PATH: u32 = 0x74;
 
-/// Whether the mover's path is there and `009dc530` (asked by address) accepts it.
+/// Whether the mover's path is there and `009dc530` accepts it.
 fn path_accepted(e: &mut Engine, mover: u32) -> bool {
-    let path = e.mem.u32(mover.wrapping_add(MOVER_PATH));
-    path != 0 && e.call(0x009d_c530, &args![path]).bool()
+    let slot = mover.wrapping_add(MOVER_PATH);
+    if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot)) == 0 {
+        return false;
+    }
+    let path = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot));
+    typed_call!(FAMILY, 0x009d_c530, actor_mover::path_is_usable(e, path))
 }
 
 // Typed from 009dcd40
@@ -680,17 +789,26 @@ pub fn heading(e: &mut Engine, this: Ptr, skip_adjust: u8) -> f32 {
     // and the x87's choice of a NaN (a signalling NaN in memory loses to the quiet heading).
     let second = x87_m32(e.mem.u32(actor.wrapping_add(0x28)));
     let sum = f32::from_bits(x87_store32(x87_add(f64::from(heading), second)));
-    e.call(0x004b_1480, &args![sum]).f32()
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_1480,
+        crate::forms::inventory_updates::clamp_angle(e, crate::word_as(sum))
+    )
 }
-
-/// The owner's (the `ActorValueOwner` at +0xa4) actor value test of `008d4a80`.
-const AV_FLAGS: u32 = 0x0040_6d70;
 
 // Typed from 008d4a80
 /// The actor value a creature reads for `index`: 0x2d for a value with flag 0x400
 /// (`00406d70`), `index` itself otherwise.
 pub fn creature_value_index(e: &mut Engine, _this: Ptr, index: u32) -> u32 {
-    if e.call(AV_FLAGS, &args![index, 0x400u32]).bool() {
+    if typed_call!(
+        crate::magic::FAMILY,
+        0x0040_6d70,
+        crate::magic::effect_item_list::value_has_flag(
+            e,
+            i32::from_ne_bytes(index.to_ne_bytes()),
+            0x400u32
+        )
+    ) {
         0x2d
     } else {
         index
@@ -801,29 +919,50 @@ pub fn force_next_update(e: &mut Engine, this: Ptr) -> u8 {
 }
 
 // Typed from 008b8e90
-/// `Actor::IsInFaction` (Xbox PDB): with no faction changes in the reference's extra data (+0x44,
-/// `005d43c0` in place; `0042e800`, the extra data family's), whether the base form's faction list
-/// (the base form at +0x20, `004181e0` in place; its list at +0x30) holds `faction` (`0047ebf0`);
-/// with changes, whether the base form holds it and the changes do not expel the actor
-/// (`00437080`), else whether the changes hold it (`00437010`).
 pub fn is_in_faction(e: &mut Engine, this: Ptr, faction: u32) -> bool {
-    let list = this.addr().wrapping_add(0x44);
+    let list = typed_call!(
+        crate::scripts::FAMILY,
+        0x005d_43c0,
+        crate::scripts::fields::tesscriptfunctions_member_address_at_44(e, crate::word_as(this))
+    );
     let changes = typed_call!(
         extra_data::FAMILY,
         0x0042_e800,
         extra_data::more_setters::faction_changes(e, list)
     );
-    let base = e.mem.u32(this.addr().wrapping_add(0x20));
+    let base = typed_call!(
+        extra_data::FAMILY,
+        0x0041_81e0,
+        extra_data::access::save_form(e, this.addr())
+    );
     let in_base = e
         .call(0x0047_ebf0, &args![base.wrapping_add(0x30), faction])
         .bool();
     if changes == 0 {
         return in_base;
     }
-    if in_base && !e.call(0x0043_7080, &args![changes, faction]).bool() {
+    if in_base
+        && !typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_7080,
+            crate::cell_refs::reference_updates::extra_faction_changes_get_is_expelled(
+                e,
+                crate::word_as(changes),
+                crate::word_as(faction)
+            )
+        )
+    {
         return true;
     }
-    e.call(0x0043_7010, &args![changes, faction]).bool()
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_7010,
+        crate::cell_refs::reference_updates::extra_faction_changes_get_is_in_faction(
+            e,
+            crate::word_as(changes),
+            crate::word_as(faction)
+        )
+    )
 }
 
 /// Whether the player sleeps or rests ([`is_sleeping_or_resting`] as a typed call).

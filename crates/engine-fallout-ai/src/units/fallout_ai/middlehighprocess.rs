@@ -1091,7 +1091,7 @@ pub fn queued_item_load_game(e: &mut Engine, this: Ptr<QueuedItem>, buffer: u32)
 /// slot 0x0C gives (unnamed in the map).
 pub fn fn_00913fb0(e: &mut Engine, this: Ptr<QueuedItem>, source: u32) {
     let actor = e.vcall(source, 0xc, &[]).u32();
-    fn_00913a20(e, this, actor);
+    e.call(0x0091_3a20, &engine_core::args![this, actor]);
 }
 
 // Translated from 009145c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1113,7 +1113,7 @@ pub fn middle_high_process_scalar_deleting_destructor(
     this: Ptr<MiddleHighProcess>,
     flags: u32,
 ) -> Ptr<MiddleHighProcess> {
-    middle_high_process_destructor(e, this);
+    e.call(0x0091_4610, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -1126,7 +1126,7 @@ pub fn middle_high_process_scalar_deleting_destructor(
 /// entries of `DeferredHideLimbList`, +0x1B0): [`fn_00914ae0`],
 /// then `operator delete` when bit 0 of `flags` is set. Returns `this`.
 pub fn fn_00914ab0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_00914ae0(e, this);
+    e.call(0x0091_4ae0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -1439,7 +1439,7 @@ pub fn middle_high_process_destructor(e: &mut Engine, this: Ptr<MiddleHighProces
     e.call(QUEUED_FILE_POINTER_ASSIGN, &args![p + 0x11c, 0u32]);
     e.call(CLONE_RESERVER_ASSIGN, &args![p + 0x120, 0u32]);
     e.mem.set_u32(p + 0x140, 0);
-    middle_high_process_clear_reservation(e, this);
+    e.call(0x0091_4b40, &engine_core::args![this]);
     while !typed_call!(
         leaf::FAMILY,
         0x0082_56d0,
@@ -1448,7 +1448,7 @@ pub fn middle_high_process_destructor(e: &mut Engine, this: Ptr<MiddleHighProces
         let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, p + 0x1b0));
         let limb = e.mem.u32(slot);
         if limb != 0 {
-            fn_00914ab0(e, Ptr::new(limb), 1);
+            e.call(0x0091_4ab0, &engine_core::args![Ptr::<()>::new(limb), 1u32]);
         }
         e.call(LIST_REMOVE_HEAD, &args![p + 0x1b0]);
     }
@@ -1582,7 +1582,7 @@ pub fn middle_high_process_middle_high_copy(
         let item = if block == 0 {
             0
         } else {
-            fn_009139b0(e, Ptr::new(block)).addr()
+            e.call(0x0091_39b0, &args![block]).u32()
         };
         copy_word(e, item, from, 0);
         copy_byte(e, item, from, 0xc);
@@ -1680,7 +1680,7 @@ pub fn middle_high_process_setup_new_package(e: &mut Engine, this: Ptr<MiddleHig
     e.vcall(p, 0x5a8, &args![0u32]);
     e.vcall(p, 0x12c, &args![0u32]);
     e.vcall(p, 0x330, &[]);
-    middle_high_process_clear_reservation(e, this);
+    e.call(0x0091_4b40, &engine_core::args![this]);
 }
 
 /// Whether the item's queued file (+0x14) blocks it: set and not done.
@@ -1817,7 +1817,7 @@ pub fn middle_high_process_resolve_equipment_queue(
         }
         if done {
             if item != 0 {
-                fn_00915790(e, Ptr::new(item), 1);
+                e.call(0x0091_5790, &engine_core::args![Ptr::<()>::new(item), 1u32]);
             }
             e.call(LIST_REMOVE_HEAD, &args![node]);
         } else {
@@ -1841,7 +1841,7 @@ pub fn middle_high_process_resolve_equipment_queue(
 /// destructor ([`fn_009157c0`]), then `operator delete` when bit 0 of
 /// `flags` is set. Returns `this`.
 pub fn fn_00915790(e: &mut Engine, this: Ptr<QueuedItem>, flags: u32) -> Ptr<QueuedItem> {
-    fn_009157c0(e, this);
+    e.call(0x0091_57c0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE, &args![this]);
     }
@@ -1906,7 +1906,7 @@ pub fn middle_high_process_remove_queued_item(
         let item = node_item(e, node);
         if item != 0 && word(e, item, 0) == object && extra == word(e, item, 4) {
             cancel_queued_file(e, item);
-            fn_00915790(e, Ptr::new(item), 1);
+            e.call(0x0091_5790, &engine_core::args![Ptr::<()>::new(item), 1u32]);
             e.with_stack(4, |e, local| {
                 e.mem.set_u32(local.addr(), item);
                 let list = word(e, p, 0x230);
@@ -1958,7 +1958,7 @@ pub fn middle_high_process_add_queued_item(
             let item = if block == 0 {
                 0
             } else {
-                fn_009139b0(e, Ptr::new(block)).addr()
+                e.call(0x0091_39b0, &args![block]).u32()
             };
             e.mem.set_u32(local_item, item);
             e.mem.set_u32(item, object);
@@ -1999,7 +1999,7 @@ pub fn middle_high_process_remove_all_queued_items(e: &mut Engine, this: Ptr<Mid
         let item = node_item(e, node);
         if item != 0 {
             cancel_queued_file(e, item);
-            fn_00915790(e, Ptr::new(item), 1);
+            e.call(0x0091_5790, &engine_core::args![Ptr::<()>::new(item), 1u32]);
         }
         e.call(LIST_REMOVE_HEAD, &args![node]);
     }
@@ -2340,7 +2340,7 @@ pub fn middle_high_process_process_activate(
             close = e.vcall(package, 0x144, &args![actor, 0u32]).bool();
         }
     }
-    if !close && fn_00915ef0(e, this, actor) == 0 {
+    if !close && e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() == 0 {
         let state = e.vcall(actor, 0x214, &[]).u32();
         if state == 4 || e.vcall(actor, 0x214, &[]).u32() == 9 {
             e.vcall(actor, 0x418, &[]);
@@ -2413,7 +2413,7 @@ pub fn middle_high_process_process_activate(
             close = e.vcall(package, 0x144, &args![actor, 0u32]).bool();
         }
     }
-    if !close && fn_00915ef0(e, this, actor) == 0 {
+    if !close && e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() == 0 {
         return false;
     }
     if !e.call(ACTOR_IS_PATHING_COMPLETE, &args![actor]).bool() {
@@ -2421,16 +2421,18 @@ pub fn middle_high_process_process_activate(
     }
     let current = e.vcall(p, 0x22c, &[]).u32();
     let is_dialogue = e.call(PACKAGE_TYPE, &args![current]).u32() == 0x1c;
-    if is_dialogue && fn_00915ef0(e, this, actor) != 0 {
+    if is_dialogue && e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() != 0 {
         e.vcall(actor, 0x288, &[]);
         return false;
     }
     let saved = word(e, p, 0x40);
     if advance_procedure != 0 {
-        if fn_00915ef0(e, this, actor) == 0 && !e.call(PACKAGE_FLAG_4, &args![package]).bool() {
+        if e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() == 0
+            && !e.call(PACKAGE_FLAG_4, &args![package]).bool()
+        {
             e.vcall(p, 0x288, &args![actor, 1u32]);
         }
-        if fn_00915ef0(e, this, actor) == 0 {
+        if e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() == 0 {
             let target = word(e, p, 0x40);
             if e.call(REFERENCE_IS_FURNITURE, &args![target]).bool() {
                 if let Some(result) = activate_furniture(e, p, actor, true) {
@@ -2457,7 +2459,7 @@ pub fn middle_high_process_process_activate(
                 }
             }
         }
-    } else if fn_00915ef0(e, this, actor) == 0 {
+    } else if e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() == 0 {
         let target = word(e, p, 0x40);
         if e.call(REFERENCE_IS_FURNITURE, &args![target]).bool() {
             if let Some(result) = activate_furniture(e, p, actor, false) {
@@ -2485,7 +2487,7 @@ pub fn middle_high_process_process_activate(
     }
     e.mem.set_u32(p + 0x64, 0);
     e.vcall(p, 0x12c, &args![0u32]);
-    fn_00915ef0(e, this, actor) == 0
+    e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() == 0
 }
 
 /// Whether `actor`'s combat controller (slot 0x428) has `other` as a
@@ -3080,7 +3082,10 @@ pub fn middle_high_process_process_accompany_one_hour(
     actor: u32,
 ) {
     let seconds = x87_quiet(e.global::<f32>(ACCOMPANY_SECONDS));
-    middle_high_process_process_follow_one_hour(e, this, actor, seconds.to_bits(), 1);
+    e.call(
+        0x0091_d3c0,
+        &engine_core::args![this, actor, seconds.to_bits(), 1u8],
+    );
 }
 
 // Translated from 009177a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3125,7 +3130,7 @@ pub fn middle_high_process_process_sleep(e: &mut Engine, this: Ptr<MiddleHighPro
         if word(e, p, 0x140) != 0 {
             e.vcall(p, 0x7c8, &args![actor, 0u32]);
         }
-        if fn_00915ef0(e, this, actor) != 0 {
+        if e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() != 0 {
             e.mem.set_u32(p + 0x140, 0);
             e.call(CLEAR_FURNITURE_MARKER, &args![p]);
         }
@@ -3230,7 +3235,7 @@ pub fn middle_high_process_process_eat(
         if word(e, p, 0x140) != 0 {
             e.vcall(p, 0x7c8, &args![actor, 0u32]);
         }
-        if fn_00915ef0(e, this, actor) != 0 {
+        if e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() != 0 {
             e.vcall(p, 0x84, &args![actor]);
         }
     }
@@ -3513,9 +3518,9 @@ pub fn middle_high_process_process_pursue(
         }
         let zero = e.global::<f64>(ZERO_DOUBLE);
         let mut warn = true;
-        if fn_009185e0(e, trespass) != 0 {
+        if e.call(0x0091_85e0, &engine_core::args![trespass]).u32() != 0 {
             let warnings = e.call(PACKAGE_WORD_84, &args![trespass]).i32();
-            warn = warnings > fn_009185e0(e, trespass) as i32
+            warn = warnings > e.call(0x0091_85e0, &engine_core::args![trespass]).u32() as i32
                 && e.call(PACKAGE_FLOAT_80, &args![trespass]).f64() <= zero;
         }
         if warn && target != 0 {
@@ -4217,7 +4222,7 @@ pub fn middle_high_process_process_travel(
     } else {
         e.call(ACTOR_IS_PATHING_COMPLETE, &args![actor]).bool()
             && !package_reached(e, running, actor)
-            && fn_00915ef0(e, this, actor) == 0
+            && e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() == 0
     };
     if go {
         e.call(ACTOR_SET_MOVE_MODE, &args![actor, move_mode]);
@@ -4273,7 +4278,7 @@ pub fn middle_high_process_process_travel(
     } else {
         package_reached(e, running, actor)
     };
-    if arrived || fn_00915ef0(e, this, actor) != 0 {
+    if arrived || e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() != 0 {
         if !e.vcall(p, 0x1bc, &[]).bool() {
             if e.call(PACKAGE_FLAG_20, &args![running]).bool() {
                 enumerate_near_actor(e, actor, TRAVEL_SEARCH_CALLBACK_A);
@@ -4325,7 +4330,10 @@ pub fn middle_high_process_process_travel(
         } else {
             false
         };
-        if faces && fn_00915ef0(e, this, actor) == 0 && e.vcall(actor, 0x214, &[]).u32() == 0 {
+        if faces
+            && e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() == 0
+            && e.vcall(actor, 0x214, &[]).u32() == 0
+        {
             let heading = if location != 0 {
                 let data = e.call(REFERENCE_PLUS_24, &args![location]).u32();
                 x87_quiet(e.mem.f32(data + 8))
@@ -4339,7 +4347,8 @@ pub fn middle_high_process_process_travel(
         }
         e.vcall(p, 0x294, &args![actor]);
         if advance != 0
-            && (fn_00915ef0(e, this, actor) == 0 || !e.call(PACKAGE_FLAG_4, &args![running]).bool())
+            && (e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() == 0
+                || !e.call(PACKAGE_FLAG_4, &args![running]).bool())
         {
             e.vcall(p, 0x288, &args![actor, 1u32]);
         }
@@ -4857,7 +4866,10 @@ pub fn middle_high_process_get_target_for_package(
                 result = actor;
             } else {
                 let data = typed_call!(leaf::FAMILY, 0x0067_1d10, leaf::word_at_30(e, package));
-                result = middle_high_process_set_target_data(e, this, actor, package, data);
+                result = e
+                    .inline_helper()
+                    .call(0x0091_ae00, &args![this, actor, package, data])
+                    .u32();
             }
         }
         28 => {
@@ -4867,7 +4879,10 @@ pub fn middle_high_process_get_target_for_package(
         }
         _ => {
             let data = typed_call!(leaf::FAMILY, 0x0067_1d10, leaf::word_at_30(e, package));
-            result = middle_high_process_set_target_data(e, this, actor, package, data);
+            result = e
+                .inline_helper()
+                .call(0x0091_ae00, &args![this, actor, package, data])
+                .u32();
         }
     }
     result
@@ -5641,7 +5656,12 @@ pub fn middle_high_process_update_ov2(
                             || !e.call(REFERENCE_IS_FURNITURE, &args![location]).bool());
                 }
                 2 => go_on = middle_high_process_process_activate_one_hour(e, this, actor),
-                5 => go_on = middle_high_process_process_eat_one_hour(e, this, actor),
+                5 => {
+                    go_on = e
+                        .inline_helper()
+                        .call(0x0091_d790, &args![this, actor])
+                        .bool()
+                }
                 6 => {
                     get_up_if_sitting(e, p, actor);
                     let seconds = x87_quiet(e.global::<f32>(ACCOMPANY_SECONDS));
@@ -7140,7 +7160,8 @@ pub fn middle_high_process_process_combat_one_hour(
         }
     } else {
         let seconds = x87_quiet(e.global::<f32>(ACCOMPANY_SECONDS));
-        middle_high_process_process_follow_one_hour(e, this, actor, seconds.to_bits(), 0);
+        e.inline_helper()
+            .call(0x0091_d3c0, &args![this, actor, seconds.to_bits(), 0u8]);
     }
     if target != 0 && !e.vcall(target, 0x22c, &args![0u32]).bool() {
         let target_process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, target));
@@ -7290,7 +7311,7 @@ pub fn middle_high_process_set_current_weapon(
             }
             e.mem.set_u32(p + 0x114, weapon);
             e.mem.set_u32(p + 0x130, 0);
-            middle_high_process_set_weapon_flags(e, this);
+            e.inline_helper().call(0x0091_e780, &args![this]);
             let weapon_now = word(e, p, 0x114);
             let form = if weapon_now != 0 {
                 typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, weapon_now))
@@ -7569,7 +7590,7 @@ pub fn middle_high_process_set_target(e: &mut Engine, this: Ptr<MiddleHighProces
     let changed = target != word(e, p, 0x40);
     if changed {
         if word(e, p, 0x40) != 0 {
-            middle_high_process_clear_reservation(e, this);
+            e.call(0x0091_4b40, &engine_core::args![this]);
         }
         e.mem.set_u32(p + 0x40, target);
         let holder = e.vcall(p, 0x278, &[]).u32();
@@ -8149,11 +8170,11 @@ pub fn middle_high_process_process_buy_object(
         let package = e.vcall(p, 0x22c, &[]).u32();
         e.vcall(package, 0x144, &args![actor, 0u32]).bool()
     };
-    if close || fn_00915ef0(e, this, actor) != 0 {
+    if close || e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() != 0 {
         if !e.call(ACTOR_IS_PATHING_COMPLETE, &args![actor]).bool() {
             e.vcall(p, 0x294, &args![actor]);
         }
-        if fn_00915ef0(e, this, actor) == 0 {
+        if e.call(0x0091_5ef0, &engine_core::args![this, actor]).u8() == 0 {
             make_purchase(e, p, actor);
         }
         let entry = word(e, p, 0x64);
@@ -8905,11 +8926,11 @@ fn align_ragdoll_to_node(e: &mut Engine, p: u32, actor: u32, holder: u32, node: 
         .call(REFERENCE_CALL_00571530, &args![actor, node, size])
         .u32();
     if child == 0 {
-        let name = fn_00920b60(e);
+        let name = e.call(0x0092_0b60, &[]).u32();
         child = e.call(NODE_CHILD_004ADE00, &args![node, name]).u32();
     }
     if child == 0 {
-        let name = fn_00920b70(e);
+        let name = e.call(0x0092_0b70, &[]).u32();
         child = e.call(NODE_CHILD_004ADE00, &args![node, name]).u32();
     }
     if child == 0 {
@@ -9120,7 +9141,7 @@ pub fn middle_high_process_set_sit_sleep_state(
     e.mem.set_u8(p + 0x13d, state as u8);
     e.mem.set_u32(p + 0x140, reference);
     e.mem.set_u8(p + 0x144, marker);
-    fn_00920fb0(e, actor, state);
+    e.call(0x0092_0fb0, &engine_core::args![actor, state]);
 }
 
 /// The holder update of [`middle_high_process_set_sit_sleep_state`]:
@@ -9491,7 +9512,8 @@ pub fn middle_high_process_sit_or_sleep(
             e.call(ACTOR_STOP_MOVING, &args![actor]);
             e.vcall(actor, 0x2c4, &args![x87_quiet(heading).to_bits()]);
             pass_marker_offset(e, p, actor);
-            fn_00921e00(e, animation);
+            e.inline_helper()
+                .call(0x0092_1e00, &engine_core::args![animation]);
             set_state_with_furniture(e, p, actor, if sleeping { 8 } else { 3 });
             true
         }
@@ -9570,7 +9592,8 @@ fn sit_or_sleep_start(
     let section = e.call(IDLE_GET_ANIM_GROUP_SECTION, &args![idle]).u32();
     e.call(SPECIAL_IDLE_QUEUE, &args![animation, idle, section]);
     pass_marker_offset(e, p, actor);
-    fn_00921e00(e, animation);
+    e.inline_helper()
+        .call(0x0092_1e00, &engine_core::args![animation]);
     set_furniture_marker_used(e, p, 1);
     None
 }
@@ -9607,7 +9630,8 @@ fn sit_or_sleep_settle(
         }
     }
     if ready {
-        fn_00921e00(e, animation);
+        e.inline_helper()
+            .call(0x0092_1e00, &engine_core::args![animation]);
         pass_marker_offset(e, p, actor);
         e.call(ANIMATION_CALL_00498230, &args![animation, actor]);
         e.call(
@@ -9617,7 +9641,7 @@ fn sit_or_sleep_settle(
         return true;
     }
     if !e.call(SPECIAL_IDLE_DONE_PLAYING, &args![animation]).bool() {
-        if fn_00921e30(e, animation) == 0
+        if e.call(0x0092_1e30, &engine_core::args![animation]).u32() == 0
             && typed_call!(
                 leaf::FAMILY,
                 0x0055_9450,
@@ -9773,7 +9797,8 @@ pub fn middle_high_process_process_get_up(
     match e.mem.u8(p + 0x13d) {
         3 => {
             if e.vcall(p, 0x4c4, &[]).u32() > 0x14 {
-                fn_00922650(e, animation, 1, 0);
+                e.inline_helper()
+                    .call(0x0092_2650, &engine_core::args![animation, 1u32, 0u32]);
                 if e.vcall(p, 0x4c8, &[]).u32() != 0 {
                     let marker = e.vcall(p, 0x4d0, &[]).u32();
                     let furniture = e.vcall(p, 0x4c8, &[]).u32();

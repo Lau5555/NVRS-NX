@@ -33,18 +33,13 @@ use engine_core::{args, typed_call, Engine};
 const PLAYER: u32 = 0x011d_ea3c;
 /// The object `00976680` first tells about the reference (`00992920`).
 const OBSERVER: u32 = 0x011f_1958;
-/// The process lists' process array, their alive actor list and their temp list.
+/// The process lists' process array and temp list.
 const MOB_PROCESS_ARRAY: u32 = 0x04;
-const ALIVE_ACTOR_LIST: u32 = 0x80;
 const TEMP_SHOULD_MOVE_LIST: u32 = 0x78;
-/// A list's removal of the value a word points at (`00905330`).
-const LIST_REMOVE: u32 = 0x0090_5330;
 /// The extra data list's removal of a follower (`00422690`).
 const EXTRA_REMOVE_FOLLOWER: u32 = 0x0042_2690;
 /// The word the furniture marker's reset passes (`0098ddd0`'s argument).
 const FURNITURE_ARGUMENT: u32 = 0x011f_426c;
-/// The actors close to the player: their removal (`0096e6f0`).
-const REMOVE_CLOSE_TO_PLAYER: u32 = 0x0096_e6f0;
 
 /// An object's extra data list: `005d43c0`, the object plus 0x44.
 fn extra_list(object: u32) -> u32 {
@@ -170,7 +165,15 @@ fn location_reference(e: &mut Engine, location: u32) -> u32 {
 fn list_remove_value(e: &mut Engine, list: u32, value: u32) {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), value);
-        e.call(LIST_REMOVE, &args![list, slot.addr()]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0090_5330,
+            crate::ai::combat_behavior::remove_list_item_by_pointer(
+                e,
+                crate::word_as(list),
+                crate::word_as(slot.addr())
+            )
+        );
     });
 }
 
@@ -199,7 +202,15 @@ fn clear_location_reference(e: &mut Engine, package: u32, target: u32) {
         let location = location_of(e, package);
         if location_reference(e, location) == target {
             let location = location_of(e, package);
-            e.call(0x0067_f3c0, &args![location, 0u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0067_f3c0,
+                crate::forms::lifecycle::package_location_set_loc_reference(
+                    e,
+                    crate::word_as(location),
+                    engine_core::Ptr::new(0)
+                )
+            );
         }
     }
 }
@@ -207,7 +218,11 @@ fn clear_location_reference(e: &mut Engine, package: u32, target: u32) {
 /// `0096f600`'s package end for `high` when its package target is `target`.
 fn end_package_if_target(e: &mut Engine, high: u32, process: u32, target: u32) {
     let holder = e.vcall(process, 0x20c, &[]).u32();
-    let mut hit = e.call(0x0088_1650, &args![high]).u32() == target;
+    let mut hit = typed_call!(
+        crate::ai::FAMILY,
+        0x0088_1650,
+        crate::ai::actor_core_packages::current_package_target(e, crate::word_as(high))
+    ) == target;
     if !hit
         && holder != 0
         && typed_call!(leaf::FAMILY, 0x0067_1d10, leaf::word_at_30(e, holder)) != 0
@@ -218,12 +233,24 @@ fn end_package_if_target(e: &mut Engine, high: u32, process: u32, target: u32) {
     if !hit {
         return;
     }
-    if e.call(0x0093_36c0, &args![high]).bool() {
+    if typed_call!(
+        crate::ai::FAMILY,
+        0x0093_36c0,
+        crate::ai::mobile_object::is_in_dialogue(e, crate::word_as(high))
+    ) {
         e.vcall(high, 0x288, &[]);
     } else {
         let package = current_package(e, high);
         if e.call(0x0067_4d40, &args![package]).bool() {
-            e.call(0x0088_1680, &args![high, 0u32]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0088_1680,
+                crate::ai::actor_core_packages::end_interrupt_package(
+                    e,
+                    crate::word_as(high),
+                    false
+                )
+            );
         } else {
             e.vcall(process, 0x234, &[]);
             e.vcall(process, 0x214, &[]);
@@ -239,9 +266,21 @@ fn release_furniture(e: &mut Engine, high: u32, process: u32, target: u32) {
     let marker = e.vcall(process, 0x4d4, &[]).u32();
     e.call(0x00c5_4550, &args![marker, 0.0f32]);
     let marker = e.vcall(process, 0x4d4, &[]).u32();
-    e.call(0x0056_8ab0, &args![marker, 0u32]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0056_8ab0,
+        crate::cell_refs::fields::tesobjectrefr_write_u8_at_e(e, crate::word_as(marker), 0u8)
+    );
     let marker = e.vcall(process, 0x4d4, &[]).u32();
-    e.call(0x0098_ddd0, &args![marker, FURNITURE_ARGUMENT]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0098_ddd0,
+        crate::ai::combat_behavior::combatgroup_initialize(
+            e,
+            crate::word_as(marker),
+            crate::word_as(FURNITURE_ARGUMENT)
+        )
+    );
     let other = actor_process(e, high);
     let marker = e.vcall(other, 0x4d4, &[]).u32();
     e.vcall(process, 0x540, &args![0u32, 0x7fu32, marker]);
@@ -255,10 +294,28 @@ fn forget_flee_target(e: &mut Engine, high: u32, target: u32) {
     if package != 0 && package_type(e, package) == 0x16 {
         flee = package;
     }
-    if flee != 0 && e.call(0x005e_3fc0, &args![flee]).u32() == target {
-        e.call(0x0099_4ef0, &args![flee, 0u32]);
+    if flee != 0
+        && typed_call!(
+            crate::forms::FAMILY,
+            0x005e_3fc0,
+            crate::forms::run_005e::impact_set_id(e, crate::word_as(flee))
+        ) == target
+    {
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0099_4ef0,
+            crate::ai::fields::write_u32_at_a4(e, crate::word_as(flee), 0u32)
+        );
     }
-    e.call(0x008a_6730, &args![high, target]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x008a_6730,
+        crate::ai::actor_packages::remove_flee_target(
+            e,
+            crate::word_as(high),
+            crate::word_as(target)
+        )
+    );
 }
 
 /// The package extra data's target (type 0x19, +0x14) cleared when it is `target`.
@@ -302,7 +359,11 @@ fn next_follower(e: &mut Engine, list: &mut u32) -> u32 {
 /// The head-track target cleared when it is `target`, and the process told.
 fn clear_head_track(e: &mut Engine, high: u32, process: u32, target: u32) {
     if word_70(e, high) == target {
-        e.call(0x0057_bd60, &args![high, 0u32]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_bd60,
+            crate::cell_refs::fields::tesobjectrefr_write_u32_at_70(e, crate::word_as(high), 0u32)
+        );
         if process != 0 {
             e.vcall(process, 0x310, &args![0u32]);
             e.vcall(process, 0x4a0, &[]);
@@ -316,7 +377,15 @@ fn forget_in_array_actor(e: &mut Engine, high: u32, list: u32, target: u32, flag
     let mut high = high;
     let mut list = list;
     while high != 0 {
-        e.call(0x008b_3200, &args![high, target]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x008b_3200,
+            crate::ai::actor_pathing::pass_to_mover(
+                e,
+                crate::word_as(high),
+                crate::word_as(target)
+            )
+        );
         let extra = extra_list(high);
         if extra != 0
             && typed_call!(
@@ -355,9 +424,26 @@ fn forget_in_array_actor(e: &mut Engine, high: u32, list: u32, target: u32, flag
                 if holder != 0
                     && typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, holder)) == target
                 {
-                    e.call(0x0088_1680, &args![high, 0u32]);
+                    typed_call!(
+                        crate::ai::FAMILY,
+                        0x0088_1680,
+                        crate::ai::actor_core_packages::end_interrupt_package(
+                            e,
+                            crate::word_as(high),
+                            false
+                        )
+                    );
                 } else if package_type(e, package) == 0x1c
-                    && e.call(0x008d_80e0, &args![package]).u32() == target
+                    && typed_call!(
+                        crate::ai::FAMILY,
+                        0x008d_80e0,
+                        crate::ai::operations::dialogue_package_get_target_of_conversation(
+                            e,
+                            crate::word_as(package)
+                        )
+                    )
+                    .addr()
+                        == target
                 {
                     e.vcall(high, 0x288, &[]);
                 }
@@ -367,14 +453,27 @@ fn forget_in_array_actor(e: &mut Engine, high: u32, list: u32, target: u32, flag
         clear_extra_record_reference(e, high, target);
         if is_fleeing(e, high) {
             forget_flee_target(e, high, target);
-        } else if e.call(0x008a_6170, &args![high]).bool() && is_actor(e, target) {
+        } else if typed_call!(
+            crate::ai::FAMILY,
+            0x008a_6170,
+            crate::ai::actor_alert::package_is_18(e, crate::word_as(high))
+        ) && is_actor(e, target)
+        {
             let package = current_package(e, high);
             let mut created = 0u32;
             if package != 0 && package_type(e, package) == 0x18 {
                 created = package;
             }
             if created != 0 {
-                e.call(0x009f_8420, &args![created, target]);
+                engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x009f_8420,
+                    crate::ai::combat_procedures::spectatorpackage_update_threat_info_list(
+                        e,
+                        crate::word_as(created),
+                        crate::word_as(target)
+                    )
+                );
             }
         }
         e.vcall(process, 0x8, &args![target]);
@@ -404,7 +503,15 @@ fn forget_in_array_actor(e: &mut Engine, high: u32, list: u32, target: u32, flag
             e.vcall(process, 0xac, &[]);
         }
         if word_70(e, high) == target {
-            e.call(0x0057_bd60, &args![high, 0u32]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_bd60,
+                crate::cell_refs::fields::tesobjectrefr_write_u32_at_70(
+                    e,
+                    crate::word_as(high),
+                    0u32
+                )
+            );
         }
         if flag != 0 {
             let package = current_package(e, high);
@@ -414,13 +521,25 @@ fn forget_in_array_actor(e: &mut Engine, high: u32, list: u32, target: u32, flag
         }
         let controller = queries::actor_slot_428(e, high);
         if controller != 0 {
-            e.call(0x0097_f9c0, &args![controller, target]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0097_f9c0,
+                crate::ai::methods::combat_controller_remove_target(
+                    e,
+                    crate::word_as(controller),
+                    crate::word_as(target)
+                )
+            );
         }
         if queries::process_slot_128(e, process) == target {
             e.vcall(process, 0x12c, &args![0u32]);
         }
         if queries::actor_slot_2c8(e, high) == target {
-            e.call(0x0088_1620, &args![high, 0u32]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0088_1620,
+                crate::ai::actor_core_packages::set_current_target(e, crate::word_as(high), 0u32)
+            );
         }
         end_package_if_target(e, high, process, target);
         e.vcall(process, 0x664, &args![target]);
@@ -460,7 +579,15 @@ fn forget_in_temp_actor(e: &mut Engine, high: u32, list: u32, target: u32, array
             e.vcall(process, 0xac, &[]);
         }
         if word_70(e, high) == target {
-            e.call(0x0057_bd60, &args![high, 0u32]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_bd60,
+                crate::cell_refs::fields::tesobjectrefr_write_u32_at_70(
+                    e,
+                    crate::word_as(high),
+                    0u32
+                )
+            );
         }
         let package = current_package(e, high);
         clear_location_reference(e, package, target);
@@ -468,13 +595,25 @@ fn forget_in_temp_actor(e: &mut Engine, high: u32, list: u32, target: u32, array
         clear_location_reference(e, current, target);
         let controller = queries::actor_slot_428(e, high);
         if controller != 0 {
-            e.call(0x0097_f9c0, &args![controller, target]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0097_f9c0,
+                crate::ai::methods::combat_controller_remove_target(
+                    e,
+                    crate::word_as(controller),
+                    crate::word_as(target)
+                )
+            );
         }
         if queries::process_slot_128(e, process) == target {
             e.vcall(process, 0x12c, &args![0u32]);
         }
         if queries::actor_slot_2c8(e, high) == target {
-            e.call(0x0088_1620, &args![high, 0u32]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0088_1620,
+                crate::ai::actor_core_packages::set_current_target(e, crate::word_as(high), 0u32)
+            );
         }
         end_package_if_target(e, high, process, target);
         e.vcall(process, 0x664, &args![target]);
@@ -503,11 +642,22 @@ pub fn null_out_target_ref(e: &mut Engine, this: Ptr, target: u32, flag: u8) {
 
     if is_actor(e, target) {
         leave_player_followers(e, player, target);
-        // `0096e2f0`: the alive actor list loses it.
-        list_remove_value(e, this.addr().wrapping_add(ALIVE_ACTOR_LIST), target);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0096_e2f0,
+            crate::ai::process_lists::remove_alive_actor(e, Ptr::new(this.addr()), target)
+        );
     }
     if word_70(e, player) == target {
-        e.call(0x0057_bd60, &args![player, 0u32]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_bd60,
+            crate::cell_refs::fields::tesobjectrefr_write_u32_at_70(
+                e,
+                crate::word_as(player),
+                0u32
+            )
+        );
     }
     if actor_process(e, player) != 0 {
         let process = actor_process(e, player);
@@ -547,13 +697,28 @@ pub fn null_out_target_ref(e: &mut Engine, this: Ptr, target: u32, flag: u8) {
             if high != 0 && followers(e, high) != 0 && is_actor(e, target) {
                 e.call(EXTRA_REMOVE_FOLLOWER, &args![extra_list(high), target]);
             }
-            if other != 0 && e.call(0x0087_4480, &args![other]).u32() == target {
+            if other != 0
+                && typed_call!(
+                    crate::setup::FAMILY,
+                    0x0087_4480,
+                    crate::setup::pass::word_fc(e, Ptr::new(other))
+                ) == target
+            {
                 // `009707f0`: the word at +0xfc.
                 e.mem.set_u32(other.wrapping_add(0xfc), 0);
             }
             if high == 0 {
-                if e.call(0x005e_3fa0, &args![object]).u32() != 0
-                    && target == e.call(0x005e_3fa0, &args![object]).u32()
+                if typed_call!(
+                    crate::forms::FAMILY,
+                    0x005e_3fa0,
+                    crate::forms::run_005e::explosion_id(e, crate::word_as(object))
+                ) != 0
+                    && target
+                        == typed_call!(
+                            crate::forms::FAMILY,
+                            0x005e_3fa0,
+                            crate::forms::run_005e::explosion_id(e, crate::word_as(object))
+                        )
                 {
                     e.vcall(object, 0x288, &[]);
                 }
@@ -581,7 +746,13 @@ pub fn null_out_target_ref(e: &mut Engine, this: Ptr, target: u32, flag: u8) {
                 }
             }
             let list = follower_list(e, high);
-            if other != 0 && e.call(0x0087_4480, &args![other]).u32() == target {
+            if other != 0
+                && typed_call!(
+                    crate::setup::FAMILY,
+                    0x0087_4480,
+                    crate::setup::pass::word_fc(e, Ptr::new(other))
+                ) == target
+            {
                 e.mem.set_u32(other.wrapping_add(0xfc), 0);
             }
             forget_in_temp_actor(e, high, list, target, index);
@@ -612,7 +783,11 @@ fn clear_created_package_references(e: &mut Engine, package: u32, high: u32, tar
 
 /// `00976680`'s package end when the package target is `target` (the slot asked again each step).
 fn end_package_when_targeted(e: &mut Engine, high: u32, process: u32, target: u32) {
-    let mut hit = e.call(0x0088_1650, &args![high]).u32() == target;
+    let mut hit = typed_call!(
+        crate::ai::FAMILY,
+        0x0088_1650,
+        crate::ai::actor_core_packages::current_package_target(e, crate::word_as(high))
+    ) == target;
     if !hit && e.vcall(process, 0x20c, &[]).u32() != 0 {
         let holder = e.vcall(process, 0x20c, &[]).u32();
         if typed_call!(leaf::FAMILY, 0x0067_1d10, leaf::word_at_30(e, holder)) != 0 {
@@ -624,14 +799,26 @@ fn end_package_when_targeted(e: &mut Engine, high: u32, process: u32, target: u3
     if !hit {
         return;
     }
-    if e.call(0x0093_36c0, &args![high]).bool() {
+    if typed_call!(
+        crate::ai::FAMILY,
+        0x0093_36c0,
+        crate::ai::mobile_object::is_in_dialogue(e, crate::word_as(high))
+    ) {
         e.vcall(high, 0x288, &[]);
         return;
     }
     if current_package(e, high) != 0 {
         let package = current_package(e, high);
         if e.call(0x0067_4d40, &args![package]).bool() {
-            e.call(0x0088_1680, &args![high, 0u32]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0088_1680,
+                crate::ai::actor_core_packages::end_interrupt_package(
+                    e,
+                    crate::word_as(high),
+                    false
+                )
+            );
             return;
         }
     }
@@ -651,7 +838,15 @@ fn forget_actor_tail(e: &mut Engine, high: u32, process: u32, target: u32) {
     if byte_at_104(e, high) != 0 {
         let controller = queries::actor_slot_428(e, high);
         if controller != 0 {
-            e.call(0x0097_f9c0, &args![controller, target]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0097_f9c0,
+                crate::ai::methods::combat_controller_remove_target(
+                    e,
+                    crate::word_as(controller),
+                    crate::word_as(target)
+                )
+            );
         }
     }
     e.call(EXTRA_REMOVE_FOLLOWER, &args![extra_list(high), target]);
@@ -659,7 +854,11 @@ fn forget_actor_tail(e: &mut Engine, high: u32, process: u32, target: u32) {
         e.vcall(process, 0x12c, &args![0u32]);
     }
     if queries::actor_slot_2c8(e, high) == target {
-        e.call(0x0088_1620, &args![high, 0u32]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0088_1620,
+            crate::ai::actor_core_packages::set_current_target(e, crate::word_as(high), 0u32)
+        );
     }
 }
 
@@ -667,7 +866,11 @@ fn forget_actor_tail(e: &mut Engine, high: u32, process: u32, target: u32) {
 fn forget_packages(e: &mut Engine, high: u32, target: u32) {
     let process = actor_process(e, high);
     let current = e.vcall(process, 0x27c, &[]).u32();
-    let set_as_current = e.call(0x0088_1510, &args![high]).u32();
+    let set_as_current = typed_call!(
+        crate::ai::FAMILY,
+        0x0088_1510,
+        crate::ai::actor_core_packages::package_set_as_current(e, crate::word_as(high))
+    );
     clear_created_package_references(e, current, high, target);
     clear_created_package_references(e, set_as_current, high, target);
 }
@@ -696,7 +899,15 @@ fn forget_destructed_in_actor(
         e.vcall(process, 0x2c4, &args![target, 3u32]);
         end_package_when_targeted(e, high, process, target);
         let topic = e.vcall(target, 0x198, &[]).u32();
-        e.call(0x008c_4f10, &args![high, topic]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x008c_4f10,
+            crate::ai::actor_magic::target_list_slot_38(
+                e,
+                crate::word_as(high),
+                crate::word_as(topic)
+            )
+        );
         let below_0 = match array {
             Some(array) => index < array_tail(e, array, 0),
             None => index < 1,
@@ -729,9 +940,21 @@ fn clear_from_acquire_list(e: &mut Engine, process: u32, target: u32) {
 /// A non-actor of slot 0x224 (`009c4c80`) or 0x220 (`009b28a0`) told about `target`.
 fn tell_non_actor(e: &mut Engine, object: u32, target: u32) {
     if e.vcall(object, 0x224, &[]).bool() {
-        e.call(0x009c_4c80, &args![object, target]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x009c_4c80,
+            crate::ai::projectile::fn_009c4c80(e, crate::word_as(object), crate::word_as(target))
+        );
     } else if e.vcall(object, 0x220, &[]).bool() {
-        e.call(0x009b_28a0, &args![object, target]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x009b_28a0,
+            crate::ai::combat_behavior::explosion_clear(
+                e,
+                crate::word_as(object),
+                crate::word_as(target)
+            )
+        );
     }
 }
 
@@ -746,12 +969,28 @@ fn tell_non_actor(e: &mut Engine, object: u32, target: u32) {
 pub fn reference_destructed(e: &mut Engine, this: Ptr, target: u32) {
     let array = this.addr().wrapping_add(MOB_PROCESS_ARRAY);
     let observer = e.mem.u32(OBSERVER);
-    e.call(0x0099_2920, &args![observer, target]);
+    engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0099_2920,
+        crate::ai::combat_behavior::combatmanager_invoke_object_test(
+            e,
+            crate::word_as(observer),
+            crate::word_as(target)
+        )
+    );
     let player = e.mem.u32(PLAYER);
     if is_actor(e, target) {
         leave_player_followers(e, player, target);
         if word_70(e, player) == target {
-            e.call(0x0057_bd60, &args![player, 0u32]);
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0057_bd60,
+                crate::cell_refs::fields::tesobjectrefr_write_u32_at_70(
+                    e,
+                    crate::word_as(player),
+                    0u32
+                )
+            );
         }
     }
 
@@ -764,14 +1003,30 @@ pub fn reference_destructed(e: &mut Engine, this: Ptr, target: u32) {
             if is_actor(e, object) {
                 forget_destructed_in_actor(e, object, target, index, Some(array));
             } else if e.vcall(object, 0x224, &[]).bool() {
-                e.call(0x009c_4c80, &args![object, target]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x009c_4c80,
+                    crate::ai::projectile::fn_009c4c80(
+                        e,
+                        crate::word_as(object),
+                        crate::word_as(target)
+                    )
+                );
                 if typed_call!(leaf::FAMILY, 0x0044_0da0, leaf::form_flag_800(e, object))
                     && array_object(e, array, index) != object
                 {
                     index = index.wrapping_sub(1);
                 }
             } else if e.vcall(object, 0x220, &[]).bool() {
-                e.call(0x009b_28a0, &args![object, target]);
+                engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x009b_28a0,
+                    crate::ai::combat_behavior::explosion_clear(
+                        e,
+                        crate::word_as(object),
+                        crate::word_as(target)
+                    )
+                );
             }
         }
         index = index.wrapping_add(1);
@@ -792,5 +1047,13 @@ pub fn reference_destructed(e: &mut Engine, this: Ptr, target: u32) {
         }
         node = node_next(e, node);
     }
-    e.call(REMOVE_CLOSE_TO_PLAYER, &args![this, target]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0096_e6f0,
+        crate::ai::process_lists::remove_actor_close_to_player(
+            e,
+            crate::word_as(this),
+            crate::word_as(target)
+        )
+    );
 }

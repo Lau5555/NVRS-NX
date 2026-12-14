@@ -649,7 +649,7 @@ pub fn fn_0060d720(e: &mut Engine, this: Ptr) {
         e.mem.set_u32(base + SCRIPT_LOCALS, locals);
     }
     e.call(QUEST_RESET_LIST, &args![this]);
-    let flag = u32::from(fn_0060d8d0(e, this));
+    let flag = u32::from(e.call(0x0060_d8d0, &engine_core::args![this]).bool());
     e.call(0x0060_c9c0, &args![this, flag]);
     e.call(0x0060_ca30, &args![this, 0u32]);
     e.call(0x0060_caf0, &args![this, 0u32]);
@@ -691,7 +691,9 @@ pub fn fn_0060d8f0(e: &mut Engine, list: Ptr, quest: u32, matched: u8, front: u8
         let objective_slot = ebp - 0x20;
         e.call(LIST_CONSTRUCT, &args![seen]);
         let player = e.global::<u32>(PLAYER);
-        let mut node = fn_0060da90(e, Ptr::new(player)).addr();
+        let mut node = e
+            .call(0x0060_da90, &engine_core::args![Ptr::<()>::new(player)])
+            .u32();
         while node != 0 {
             let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
             if e.mem.u32(slot) == 0 {
@@ -984,7 +986,10 @@ pub fn fn_0060e0d0(e: &mut Engine, this: Ptr, flags: u32, second: u32) {
                 e.call(LOAD_FORM_DATA, &args![this, index_slot, 1u32]);
                 e.call(LOAD_FORM_DATA, &args![this, byte_slot, 1u32]);
                 let index = e.mem.u8(index_slot);
-                let stage = fn_0060db40(e, this, index);
+                let stage = e
+                    .inline_helper()
+                    .call(0x0060_db40, &args![this, index])
+                    .u32();
                 if stage != 0 {
                     let byte = u32::from(e.mem.u8(byte_slot));
                     e.call(STAGE_SET_BYTE_1, &args![stage, byte]);
@@ -1029,7 +1034,10 @@ pub fn fn_0060e0d0(e: &mut Engine, this: Ptr, flags: u32, second: u32) {
                     e.call(DELETE_LOCALS, &args![temporary, 1u32]);
                 }
                 let game = save_load_game(e);
-                fn_0060e680(e, Ptr::new(game), 0x4000_0000);
+                e.call(
+                    0x0060_e680,
+                    &engine_core::args![Ptr::<()>::new(game), 0x4000_0000u32],
+                );
             } else {
                 e.call(0x005a_9950, &args![locals]);
             }
@@ -1138,7 +1146,10 @@ pub fn fn_0060eaf0(e: &mut Engine, this: Ptr, buffer: Ptr) {
                 e.call(BUFFER_READ, &args![buffer, index_slot, 1u32]);
                 e.call(BUFFER_READ, &args![buffer, byte_slot, 1u32]);
                 let index = e.mem.u8(index_slot);
-                let stage = fn_0060db40(e, this, index);
+                let stage = e
+                    .inline_helper()
+                    .call(0x0060_db40, &args![this, index])
+                    .u32();
                 if stage != 0 {
                     let byte = u32::from(e.mem.u8(byte_slot));
                     e.call(STAGE_SET_BYTE_1, &args![stage, byte]);
@@ -1848,11 +1859,12 @@ mod tests_n042 {
         assert_eq!(e.mem.u32(this + 0x5c), 0x4401);
         assert_eq!(e.mem.u8(this + 0x60), 0);
         let rest: Log = log.into_iter().filter(|c| c.0 != QUEST_FLAGS).collect();
-        let tail: Vec<_> = rest[rest.len() - 5..].to_vec();
+        let tail: Vec<_> = rest[rest.len() - 6..].to_vec();
         assert_eq!(
             tail,
             vec![
                 (QUEST_RESET_LIST, vec![this]),
+                (0x0060_d8d0, vec![this]),
                 (0x0060_c9c0, vec![this, 1]),
                 (0x0060_ca30, vec![this, 0]),
                 (0x0060_caf0, vec![this, 0]),

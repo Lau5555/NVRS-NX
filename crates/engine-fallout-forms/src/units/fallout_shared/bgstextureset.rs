@@ -164,7 +164,7 @@ pub fn fn_005923c0(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base, 0x0103_3d1c);
     e.mem.set_u32(base + 0x30, 0x0103_3c7c);
-    fn_005924d0(e, this);
+    e.call(0x0059_24d0, &engine_core::args![this]);
     e.call(
         VECTOR_DESTRUCTOR,
         &args![base + TEXTURES, 0xcu32, 6u32, TEXTURE_DESTRUCTOR],
@@ -186,7 +186,8 @@ pub fn bgs_texture_set_create_null_texture_set(e: &mut Engine) {
     }
     let block = e.call(NI_ALLOCATE, &args![0xa0u32]).u32();
     let set = if block != 0 {
-        bgstextureset_bgstextureset(e, Ptr::new(block)).addr()
+        e.call(0x0059_22e0, &engine_core::args![Ptr::<()>::new(block)])
+            .u32()
     } else {
         0
     };
@@ -775,6 +776,7 @@ mod texture_set_tests {
         assert_eq!(
             order,
             vec![
+                (0x0059_24d0, vec![set]),
                 (
                     VECTOR_DESTRUCTOR,
                     vec![set + 0x38, 0xc, 6, TEXTURE_DESTRUCTOR]

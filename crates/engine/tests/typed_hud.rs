@@ -26,6 +26,7 @@ use engine_typed::{crt, dispatch, hud, multibound, pathing};
 const LOG: u32 = 0x0300_0000;
 const VT_FN: u32 = 0x00ff_2000;
 const ULPS: u32 = 4;
+const UPDATE_MARKER: u32 = 0x0077_2aa0;
 
 fn ret(eax: u32) -> Ret {
     Ret {
@@ -222,6 +223,7 @@ trait Families {
 impl Families for Diff {
     fn families(self) -> Diff {
         self.family(&hud::HUD)
+            .goes_by_address(&[0x0077_f9c0])
             .family(&dispatch::DISPATCH)
             .family(&pathing::PATHING)
             .family(&crt::CRT)
@@ -324,6 +326,7 @@ fn compass_angle_diff() {
         0x0077_8b80,
         hud::compass::compass_angle(f32, f32, f32, f32, f32, f32) -> f32
     ))
+    .goes_by_address(&[0x004b_1550])
     .families()
     .inputs(&[
         Input::F32,
@@ -535,19 +538,13 @@ fn compass_world(e: &mut Engine, case: &Case) -> Vec<u32> {
         log(e, 0x0040_3df0, a);
         ret(0x0300_3e40)
     });
-    for at in [
-        0x0076_b960u32,
-        0x005f_5950,
-        0x004d_5c60,
-        0x0077_2aa0,
-        0x0083_fd60,
-    ] {
+    for at in [0x0076_b960u32, 0x005f_5950, 0x004d_5c60, 0x0083_fd60] {
         logging(e, at, Ret::default());
     }
     // The marker helper also logs the state it is handed (reference, two bytes).
-    e.register_double(0x0077_2aa0, |e, a| {
+    e.register_double(UPDATE_MARKER, |e, a| {
         let state = [e.mem.u32(a[0]), e.mem.u32(a[0] + 4) & 0xffff];
-        log(e, 0x0077_2aa0, &state);
+        log(e, UPDATE_MARKER, &state);
         Ret::default()
     });
     // JIP.
@@ -586,7 +583,6 @@ fn compass_world(e: &mut Engine, case: &Case) -> Vec<u32> {
     let target_list = list(e, &targets);
     e.register_double(0x0095_2ba0, move |_, _| ret(target_list));
     e.register_double(0x005c_bb70, |e, a| ret(e.mem.u32(a[0])));
-    e.register_double(0x0040_1170, |e, a| ret(u32::from(e.mem.u8(a[0] + 4))));
     let shown_byte = e.mem.alloc(4);
     e.mem.set_u8(shown_byte, 1);
     e.register_double(0x0040_8d60, move |_, _| ret(shown_byte));
@@ -650,7 +646,18 @@ fn update_compass_diff() {
         0x0077_9070,
         hud::compass::update_compass(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>)
     ))
+    .goes_by_address(&[0x004b_1550])
     .families()
+    .goes_by_address(&[0x0059_5d10, 0x005c_bb70])
+    .goes_by_address(&[0x0095_2ba0, UPDATE_MARKER])
+    .goes_by_address(&[
+        0x0043_8eb0,
+        0x0043_8ed0,
+        0x0043_8ef0,
+        0x0044_de40,
+        0x0044_de80,
+        0x004d_5c60,
+    ])
     .inputs(&[
         Input::Flag,
         Input::Of(&[0, 1, 2, 0x3c, 0x5e, 0x3ff]),
@@ -677,6 +684,8 @@ fn update_compass_diff() {
     .float_sweep(4)
     .max_calls(200_000)
     .setup(compass_world)
+    .goes_by_address(&[0x0076_b960])
+    .goes_by_address(&[0x0055_5ad0])
     .run()
     .assert_same();
 }

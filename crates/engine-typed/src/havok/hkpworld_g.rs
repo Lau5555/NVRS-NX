@@ -17,11 +17,6 @@ use engine_core::sync_direct;
 use engine_core::x87::x87_quiet;
 use engine_core::{args, Engine};
 
-/// The job queue's add, the job header initializer and the semaphore acquire.
-const JOB_QUEUE_ADD_JOB: u32 = 0x00d0_4b90;
-const JOB_HEADER_INIT: u32 = 0x00d0_5de0;
-const SEMAPHORE_ACQUIRE: u32 = 0x00d0_4380;
-
 /// The profiling stream's TLS index (`0126835c`).
 const PROFILE_SLOT: u32 = 0x0126_835c;
 /// `getPenetrations`' labels: its own and the broad-phase second record, the narrow phase's and
@@ -51,7 +46,7 @@ const ZERO_DOUBLE: u32 = 0x0101_2060;
 const ADD_REFERENCE: u32 = 0x00c9_0510;
 const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
 const REMOVE_CONSTRAINT_SI: u32 = 0x00cb_3dd0;
-const CONSTRAINT_DETACH: u32 = 0x00cf_3040;
+
 const ENQUEUE_OPERATION: u32 = 0x00c9_1160;
 const REMOVE_ACTION_IMMEDIATELY: u32 = 0x00c9_7510;
 const FLUSH_PENDING_OPERATIONS: u32 = 0x00c9_1120;
@@ -114,7 +109,16 @@ fn add_batched_jobs(e: &mut Engine, queue: u32, batching: &JobBatching) {
         count = count.wrapping_sub(batching.batch);
         e.mem
             .set_i32(job.wrapping_add(batching.count_offset), count);
-        e.call(JOB_QUEUE_ADD_JOB, &args![queue, copy, 1u32]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00d0_4b90,
+            crate::havok::entity_simulation::hk_job_queue_add_job_ov2(
+                e,
+                crate::word_as(queue),
+                crate::word_as(copy),
+                crate::word_as(1u32)
+            )
+        );
         if count <= 0 {
             break;
         }
@@ -125,7 +129,11 @@ fn add_batched_jobs(e: &mut Engine, queue: u32, batching: &JobBatching) {
 fn finish_job_dispatch(e: &mut Engine, queue: u32, notifier: u32, semaphore: u32, block: u32) {
     e.vcall(notifier, 0xc, &args![queue, 0xbu32]);
     e.vcall(notifier, 0x10, &args![]);
-    e.call(SEMAPHORE_ACQUIRE, &args![semaphore]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00d0_4380,
+        crate::havok::lifecycle::hk_semaphore_acquire(e, crate::word_as(semaphore))
+    );
     router_free(e, block, 0x10);
 }
 
@@ -199,7 +207,11 @@ pub fn fn_00c92290(
         e.mem.set_u32(job.wrapping_add(0x30), 0x40);
         e.mem.set_u32(job.wrapping_add(0x34), array);
         e.mem.set_u32(job.wrapping_add(0x38), count as u32);
-        e.call(JOB_HEADER_INIT, &args![job]);
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x00d0_5de0,
+            super::callbacks::empty_callback_5(e, Ptr::new(job))
+        );
         let tree = e.mem.u32(at.wrapping_add(KDTREE_MANAGER));
         if tree != 0 && e.vcall(tree, 0x10, &args![]).bool() {
             let first = e.mem.u32(tree.wrapping_add(0xc));
@@ -511,10 +523,15 @@ fn leave_critical_section(e: &mut Engine, this: Ptr) {
 }
 
 /// Builds an operation record (kind first, then `fill`) and hands it to the pending queue.
-fn queue_operation(e: &mut Engine, this: Ptr, kind: u8, fill: impl FnOnce(&mut Engine, u32)) {
+fn queue_operation(
+    e: &mut Engine,
+    this: Ptr,
+    kind: u8,
+    store_fields: impl FnOnce(&mut Engine, u32),
+) {
     e.with_stack(0x20, |e, operation| {
         e.mem.set_u8(operation.addr(), kind);
-        fill(e, operation.addr());
+        store_fields(e, operation.addr());
         e.call(ENQUEUE_OPERATION, &args![this, operation]);
     });
 }
@@ -546,7 +563,15 @@ pub fn remove_constraint(e: &mut Engine, this: Ptr, result: Ptr, constraint: u32
     }
     e.call(ADD_REFERENCE, &args![constraint]);
     e.call(REMOVE_CONSTRAINT_SI, &args![this, constraint, 1u32]);
-    e.call(CONSTRAINT_DETACH, &args![constraint, this]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cf_3040,
+        crate::havok::entity_simulation::hkpconstraintinstance_update_remove_reference(
+            e,
+            crate::word_as(constraint),
+            crate::word_as(this)
+        )
+    );
     e.call(REMOVE_REFERENCE, &args![constraint]);
     end_critical_section(e, this);
     e.mem.set_u8(result.addr(), 1);

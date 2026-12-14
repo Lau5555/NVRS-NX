@@ -217,9 +217,15 @@ pub fn tutorial_menu_do_click(
     _unused_1: u32,
 ) {
     match button {
-        1 => fn_007e8e20(e, this),
-        2 => fn_007e8e40(e, this),
-        3 => tutorial_menu_close(e),
+        1 => {
+            e.call(0x007e_8e20, &engine_core::args![this]);
+        }
+        2 => {
+            e.call(0x007e_8e40, &engine_core::args![this]);
+        }
+        3 => {
+            e.call(0x007e_8d60, &[]);
+        }
         _ => {}
     }
 }
@@ -228,7 +234,7 @@ pub fn tutorial_menu_do_click(
 /// Shows the next page: `SetPage(iCurrentPage + 1)`.
 pub fn fn_007e8e20(e: &mut Engine, this: Ptr<TutorialMenu>) {
     let page = e.get(this, TutorialMenu::iCurrentPage).wrapping_add(1);
-    tutorial_menu_set_page(e, this, page);
+    e.call(0x007e_8ed0, &engine_core::args![this, page]);
 }
 
 // Translated from 007e8e40 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -236,7 +242,7 @@ pub fn fn_007e8e20(e: &mut Engine, this: Ptr<TutorialMenu>) {
 /// unsigned page number wraps and `SetPage` ignores it.
 pub fn fn_007e8e40(e: &mut Engine, this: Ptr<TutorialMenu>) {
     let page = e.get(this, TutorialMenu::iCurrentPage).wrapping_sub(1);
-    tutorial_menu_set_page(e, this, page);
+    e.call(0x007e_8ed0, &engine_core::args![this, page]);
 }
 
 // Translated from 007e8e60 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -267,7 +273,7 @@ pub fn tutorial_menu_do_gamepad_up_event(
     if e.call(IS_TOP_MENU_ID, &args![class]).bool() && button == 10 {
         e.call(INTERFACE_SINGLETON, &args![]);
         e.call(CLEAR_MENU_BUTTON, &args![10i32]);
-        tutorial_menu_close(e);
+        e.call(0x007e_8d60, &[]);
         true
     } else {
         false
@@ -325,8 +331,9 @@ pub fn tutorial_menu_set_page(e: &mut Engine, this: Ptr<TutorialMenu>, mut page:
                     &args![form, 0i32, TYPE_FORM, TYPE_MESSAGE, 0i32],
                 )
                 .u32();
-            tutorial_menu_set_title_and_text(e, this, message);
-            tutorial_menu_update_prev_next(e, this);
+            e.inline_helper()
+                .call(0x007e_9060, &engine_core::args![this, message]);
+            e.call(0x007e_9010, &engine_core::args![this]);
         }
         e.call(STRING_DESTROY, &args![text]);
     });
@@ -580,9 +587,10 @@ fn finish_create(e: &mut Engine, root: u32, start_message: &mut u32, with_button
         return false;
     }
     let me = menu(e);
-    tutorial_menu_set_title_and_text(e, me, *start_message);
+    e.inline_helper()
+        .call(0x007e_9060, &engine_core::args![me, *start_message]);
     let me = menu(e);
-    tutorial_menu_update_prev_next(e, me);
+    e.call(0x007e_9010, &engine_core::args![me]);
     let me = menu(e);
     e.call(EMPTY_MEMBER, &args![me]);
     let alpha = through_x87(e.global::<f32>(FULL_ALPHA));

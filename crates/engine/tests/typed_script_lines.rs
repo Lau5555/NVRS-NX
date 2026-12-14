@@ -151,9 +151,15 @@ fn world(e: &mut Engine) {
     e.register(0x00ec_a6bd, atol);
     e.register(0x00ec_a573, atof);
     e.register(0x0044_a670, |e, a| ret(e.mem.cstr(a[0]).len() as u32));
-    for log in [0x005b_5e40u32, 0x0070_3c00, 0x005e_2410, 0x0046_dce0] {
+    for log in [0x0070_3c00u32, 0x0046_dce0] {
         e.register(log, |_, _| ret(0));
     }
+    // The error report's `vsprintf`: the buffer gets the format's address, so the logged text is
+    // the same on both sides whatever the stack held.
+    e.register(0x0040_7000, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        ret(0)
+    });
     e.register(0x0070_2fc0, |e, _| ret(e.mem.u32(ANSWER_PROFILE)));
     // QueryPerformanceFrequency and QueryPerformanceCounter: 1000 ticks a second, 7 ticks a read.
     e.register(0x00fd_f0a4, |e, a| {
@@ -168,13 +174,7 @@ fn world(e: &mut Engine) {
     });
     e.register(0x0040_13e0, |e, a| ret((e.mem.u32(a[0] + 8) >> 3) & 1));
     e.register(0x0048_3710, |_, _| ret(0));
-    e.register(0x005a_bf60, |e, _| ret(e.mem.u32(CONFIG + 0x30)));
-    // The locals' deleting destructor (`0041af70`) is the script_lines family's own: its destructor
-    // and `operator delete` stand in.
-    e.register(0x005a_8bc0, |_, _| ret(0));
     e.register(0x0040_1030, |_, _| ret(0));
-    e.register(0x005e_1140, |_, _| ret(0));
-    e.register(0x005d_43c0, |e, a| ret(e.mem.u32(a[0] + 0x44)));
     e.register(0x0040_1170, |e, a| {
         ret(if a[0] == 0 {
             0
@@ -192,16 +192,14 @@ fn world(e: &mut Engine) {
         };
         ret(if ok { a[0] } else { 0 })
     });
-    for owner in [0x0056_73e0u32, 0x0059_e300] {
-        e.register(owner, |e, _| {
-            ret(if e.mem.u32(ANSWER_NO_OWNER) != 0 {
-                0
-            } else {
-                e.mem.u32(CONFIG + 0x34)
-            })
-        });
-    }
-    e.register(0x005a_bed0, |_, _| ret(0x0050_1000));
+    const OWNER: u32 = 0x0056_73e0;
+    e.register(OWNER, |e, _| {
+        ret(if e.mem.u32(ANSWER_NO_OWNER) != 0 {
+            0
+        } else {
+            e.mem.u32(CONFIG + 0x34)
+        })
+    });
     e.register(0x0040_77c0, |e, _| ret(e.mem.u32(ANSWER_DELETED)));
     e.register(0x008d_6f30, |e, _| ret(e.mem.u32(ANSWER_PROCESS)));
     e.register(0x0045_0ff0, |_, _| ret(1));
@@ -295,7 +293,7 @@ fn locals(e: &mut Engine) -> u32 {
 }
 
 fn form(e: &mut Engine, kind: u8) -> u32 {
-    let f = e.mem.alloc(0x40);
+    let f = e.mem.alloc(0x60);
     e.mem.set_u32(f, FORM_VTABLE);
     e.mem.set_u8(f + 4, kind);
     e.mem.set_u32(f + 0xc, 0x0012_3456);
@@ -311,6 +309,7 @@ struct World {
     script: u32,
     data: u32,
     locals: u32,
+    quest: u32,
 }
 
 fn script_world(e: &mut Engine, code: &[u8], magic_effect: bool) -> World {
@@ -347,15 +346,40 @@ fn script_world(e: &mut Engine, code: &[u8], magic_effect: bool) -> World {
     let data = e.mem.alloc(code.len() as u32 + 0x10);
     e.mem.write(data, code);
     e.mem.set_u32(script + 0x30, data);
-    let l = list(e, &objects);
-    e.mem.set_u32(script + 0x44, l);
+    const REFERENCES: u32 = 0x44;
+    let rest = list(e, &objects[1..]);
+    e.mem.set_u32(script + REFERENCES, objects[0]);
+    e.mem.set_u32(script + REFERENCES + 4, rest);
+    const VARIABLES: u32 = 0x4c;
+    const NAME: u32 = 0x18;
+    const SCRIPT_VALUE_BYTES: u32 = NAME + 8;
+    e.mem.set_u32(locals, script);
+    e.mem.set_u32(other, script);
+    let mut node = script + VARIABLES;
+    for (id, name) in [(1, b"one".as_slice()), (2, b"two"), (3, b"three")] {
+        let variable = e.mem.alloc(SCRIPT_VALUE_BYTES);
+        let text = e.mem.alloc(name.len() as u32 + 1);
+        e.mem.set_cstr(text, name);
+        e.mem.set_u32(variable, id);
+        e.mem.set_u32(variable + NAME, text);
+        e.mem.set_u32(node, variable);
+        if id < 3 {
+            let next = e.mem.alloc(8);
+            e.mem.set_u32(node + 4, next);
+            node = next;
+        }
+    }
     let runner = e.mem.alloc(0xa4);
     e.mem.set_u32(runner + 8, locals);
+    // The quest's script locals pointer (the typed 0059e300 reads it).
+    let quest = e.mem.u32(objects[1] + 8);
+    e.mem.set_u32(quest + 0x5c, other);
     World {
         runner,
         script,
         data,
         locals,
+        quest,
     }
 }
 
@@ -416,12 +440,18 @@ trait Common {
 impl Common for Diff {
     fn common(self) -> Diff {
         self.family(&script_lines::SCRIPT_LINES)
+            .goes_by_address(&[0x0046_4f30, 0x0046_dce0])
             .family(&scripts::SCRIPTS)
             .goes_by_address(&crt_members())
             .family(&leaf::LEAVES)
             .allow_nan_payloads()
+            // The natives read the console-echo byte in their own bodies; the translation calls
+            // 005e23f0 for it.
+            .ignore_calls(&[0x005e_23f0])
             // The command record lookup is the game update family's (typed_game_update.rs).
             .goes_by_address(&[0x005b_1120])
+            // The form type and its flag 8 test are the dispatch family's, stood in for here.
+            .goes_by_address(&[0x0040_1170, 0x0040_13e0])
     }
 }
 
@@ -472,6 +502,7 @@ fn script_lines_evaluate_line() {
         runner::run_line(Ptr<_>, Ptr<_>, i32, Ptr<_>, Ptr<_>, u32, Ptr<_>, u32, bool, bool) -> bool
     ))
     .common()
+    .goes_by_address(&[0x0040_37b0, 0x0040_37d0])
     .inputs(&[
         Input::Of(lines),
         Input::Flag,
@@ -608,6 +639,7 @@ fn script_lines_parse_line() {
         runner::read_line(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, bool) -> bool
     ))
     .common()
+    .goes_by_address(&[0x0040_7000])
     .inputs(&[Input::Of(parsed), Input::Flag, Input::Flag])
     .setup(|e, case| {
         world(e);
@@ -650,7 +682,18 @@ fn script_lines_run() {
         0x005e_0d20,
         runner::run_lines(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, bool, u8, u8, f32) -> bool
     ))
+    .goes_by_address(&[0x0090_5820])
     .common()
+    .goes_by_address(&[
+        0x0040_1030,
+        0x0040_4eb0,
+        0x0040_4ee0,
+        0x0047_02f0,
+        0x0096_a2d0,
+    ])
+    .goes_by_address(&[0x0063_f7b0])
+    .goes_by_address(&[0x0040_7000])
+    .goes_by_address(&[0x0040_37b0, 0x0040_37d0])
     .inputs(&[
         Input::Of(scripts_),
         Input::Flag,
@@ -699,6 +742,7 @@ fn script_lines_run() {
         runner::build_action_list(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
     ))
     .common()
+    .goes_by_address(&[0x0040_7000])
     .inputs(&[Input::Of(scripts_), Input::Flag, Input::Flag])
     .setup(|e, case| {
         world(e);
@@ -724,6 +768,8 @@ fn script_lines_run_effect_block_and_profiler() {
         runner::run_lines(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, bool, u8, u8, f32) -> bool
     ))
     .common()
+    .goes_by_address(&[0x0040_7000])
+    .goes_by_address(&[0x0040_37b0, 0x0040_37d0])
     .inputs(&[
         Input::Of(scripts_),
         Input::Flag,
@@ -793,6 +839,7 @@ fn script_lines_evaluate_set_and_command_paths() {
         runner::run_line(Ptr<_>, Ptr<_>, i32, Ptr<_>, Ptr<_>, u32, Ptr<_>, u32, bool, bool) -> bool
     ))
     .common()
+    .goes_by_address(&[0x0040_37b0, 0x0040_37d0])
     .inputs(&[
         Input::Of(lines),
         Input::Flag,
@@ -815,6 +862,14 @@ fn script_lines_evaluate_set_and_command_paths() {
             e.mem.set_u32(w.runner + 8, 0);
         }
         e.mem.set_u32(ANSWER_NO_OWNER, case.word(4));
+        e.mem.set_u32(
+            w.quest + 0x5c,
+            if case.word(4) != 0 {
+                0
+            } else {
+                e.mem.u32(CONFIG + 0x34)
+            },
+        );
         // 0: an ordinary target; 1: a deleted one; 2: a form whose +0xf0 slot says no.
         e.mem.set_u32(ANSWER_DELETED, u32::from(case.word(5) == 1));
         e.mem.set_u32(ANSWER_F0, u32::from(case.word(5) != 2));
@@ -861,7 +916,7 @@ fn script_lines_data_is_read_where_the_runner_says() {
 #[test]
 fn script_lines_busy_runner_reads_the_running_script_once() {
     const RUNNER_OF_TEST: u32 = CONFIG + 0xc0;
-    const LOGGED: u32 = CONFIG + 0xc4;
+    const SCRIPT_LOG: u32 = 0x005b_5e40;
     const CLEARING_NAME_FN: u32 = 0x00ff_3050;
     const ASKED_NAME: u32 = 0x0050_1000;
     let mut e = Engine::new_untyped_for_test();
@@ -870,11 +925,6 @@ fn script_lines_busy_runner_reads_the_running_script_once() {
         let runner = e.mem.u32(RUNNER_OF_TEST);
         e.mem.set_u32(runner + 0x14, 0);
         ret(ASKED_NAME)
-    });
-    e.register(0x005b_5e40, |e, a| {
-        e.mem.set_u32(LOGGED, a[1]);
-        e.mem.set_u32(LOGGED + 4, a[2]);
-        ret(0)
     });
     let w = script_world(&mut e, b"\x11\x00\x00\x00", false);
     // The asked script's own vtable: the form vtable with the clearing name.
@@ -889,8 +939,18 @@ fn script_lines_busy_runner_reads_the_running_script_once() {
     e.mem.set_u32(RUNNER_OF_TEST, w.runner);
     let busy = |e: &mut Engine| {
         e.mem.set_u32(w.runner + 0x14, running);
-        e.mem.set_u32(LOGGED, 0);
-        e.mem.set_u32(LOGGED + 4, 0);
+        e.call_log = Some(Vec::new());
+    };
+    let check_names = |e: &Engine| {
+        let calls: Vec<_> = e
+            .call_log
+            .as_ref()
+            .unwrap()
+            .iter()
+            .filter(|(at, _)| *at == SCRIPT_LOG)
+            .collect();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(&calls[0].1[1..3], &[0x0050_0000, ASKED_NAME]);
     };
 
     busy(&mut e);
@@ -901,8 +961,7 @@ fn script_lines_busy_runner_reads_the_running_script_once() {
         Ptr::NULL,
         Ptr::new(w.locals),
     ));
-    assert_eq!(e.mem.u32(LOGGED), 0x0050_0000, "the running script's name");
-    assert_eq!(e.mem.u32(LOGGED + 4), ASKED_NAME);
+    check_names(&e);
     assert_eq!(e.mem.u32(w.runner + 0x14), 0, "not taken");
 
     busy(&mut e);
@@ -918,8 +977,7 @@ fn script_lines_busy_runner_reads_the_running_script_once() {
         0,
         0.5,
     ));
-    assert_eq!(e.mem.u32(LOGGED), 0x0050_0000, "the running script's name");
-    assert_eq!(e.mem.u32(LOGGED + 4), ASKED_NAME);
+    check_names(&e);
     assert_eq!(e.mem.u32(w.runner + 0x14), 0, "not taken");
 }
 

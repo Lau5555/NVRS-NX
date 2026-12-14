@@ -820,7 +820,16 @@ pub fn fn_005dbec0(e: &mut Engine, this: Ptr, output: Ptr) {
     e.with_stack(16, |e, weight| {
         let t = e.mem.f32(this.addr() + 0x40);
         fn_005dbf20(e, weight, t);
-        fn_005dbf70(e, output, this, Ptr::new(this.addr() + 0x10), weight);
+        const SECOND_VECTOR: u32 = 0x10;
+        e.inline_helper().call(
+            0x005d_bf70,
+            &args![
+                output,
+                this,
+                Ptr::<()>::new(this.addr() + SECOND_VECTOR),
+                weight
+            ],
+        );
     });
 }
 
@@ -910,7 +919,7 @@ pub fn fn_005dc1b0(e: &mut Engine, a: ScriptArgs) -> bool {
     let value = f32::from_bits(value_bits);
     if flag != 0 {
         let value = clamp_to_unit(e, value);
-        let result = fn_005dc270(e, value) as f64;
+        let result = e.call(0x005d_c270, &engine_core::args![value]).f32() as f64;
         let degrees = result * e.global::<f64>(RADIANS_TO_DEGREES);
         e.mem.set_f64(a.result.addr(), degrees);
     } else {
@@ -937,7 +946,7 @@ pub fn fn_005dc290(e: &mut Engine, a: ScriptArgs) -> bool {
     };
     let value = f32::from_bits(value_bits);
     if flag != 0 {
-        let result = fn_005dc330(e, value) as f64;
+        let result = e.call(0x005d_c330, &engine_core::args![value]).f32() as f64;
         let degrees = result * e.global::<f64>(RADIANS_TO_DEGREES);
         e.mem.set_f64(a.result.addr(), degrees);
     } else {
@@ -983,8 +992,8 @@ pub fn fn_005dc3b0(e: &mut Engine, a: ScriptArgs) -> bool {
     if base as f64 == e.global::<f64>(ONE_DOUBLE) {
         e.mem.set_f64(a.result.addr(), 0.0);
     } else {
-        let numerator = fn_005dc440(e, value) as f64;
-        let denominator = fn_005dc440(e, base) as f64;
+        let numerator = e.call(0x005d_c440, &engine_core::args![value]).f32() as f64;
+        let denominator = e.call(0x005d_c440, &engine_core::args![base]).f32() as f64;
         e.mem.set_f64(a.result.addr(), numerator / denominator);
     }
     true
@@ -993,7 +1002,7 @@ pub fn fn_005dc3b0(e: &mut Engine, a: ScriptArgs) -> bool {
 // Translated from 005dc440 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Forwards its `float` to [`fn_005dc460`].
 pub fn fn_005dc440(e: &mut Engine, x: f32) -> f32 {
-    fn_005dc460(e, x)
+    e.call(0x005d_c460, &engine_core::args![x]).f32()
 }
 
 // Translated from 005dc460 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1104,7 +1113,10 @@ pub fn fn_005dc6a0(e: &mut Engine, a: ScriptArgs) -> bool {
         return false;
     };
     let player = e.global::<u32>(PLAYER);
-    fn_005dc710(e, Ptr::new(player), (value != 0) as u8);
+    e.call(
+        0x005d_c710,
+        &engine_core::args![Ptr::<()>::new(player), (value != 0) as u8],
+    );
     true
 }
 
@@ -1137,7 +1149,10 @@ pub fn script_show_quest_stages_function(e: &mut Engine, a: ScriptArgs) -> bool 
             }
             let stage_cell = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
             let stage = e.mem.u32(stage_cell);
-            let stage_flag = fn_005dc960(e, Ptr::new(stage)) != 0;
+            let stage_flag = e
+                .call(0x005d_c960, &engine_core::args![Ptr::<()>::new(stage)])
+                .u8()
+                != 0;
             let index = e.call(STAGE_INDEX, &args![stage]).u8();
             e.call(
                 SPRINTF_S,
@@ -1166,7 +1181,9 @@ pub fn script_show_quest_stages_function(e: &mut Engine, a: ScriptArgs) -> bool 
                         let item = e.mem.u32(cell);
                         let has_process =
                             typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, item)) != 0;
-                        let value = fn_005dc980(e, Ptr::new(item));
+                        let value = e
+                            .call(0x005d_c980, &engine_core::args![Ptr::<()>::new(item)])
+                            .u8();
                         e.call(
                             SPRINTF_S,
                             &args![
@@ -1372,8 +1389,14 @@ fn attach_face_gen_object(e: &mut Engine, reference: u32, on: bool) {
     let object = e.vcall(reference, VSLOT_OBJECT_1B0, &args![0u32]).u32();
     e.mem.set_u32(object + 0xe8, reference);
     e.mem.set_u8(object + 0xec, on as u8);
-    fn_005dd520(e, Ptr::new(object), on as u8);
-    fn_005dd540(e, Ptr::new(object), on as u8);
+    e.call(
+        0x005d_d520,
+        &engine_core::args![Ptr::<()>::new(object), on as u8],
+    );
+    e.call(
+        0x005d_d540,
+        &engine_core::args![Ptr::<()>::new(object), on as u8],
+    );
 }
 
 /// The `coord 0` case: rebuilds the head of an actor.
@@ -1419,7 +1442,7 @@ fn rebuild_head(e: &mut Engine, reference: u32) {
     }
     let process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, reference));
     e.vcall(process, VSLOT_PROCESS_58, &args![]);
-    tes_npc_clear_head(e, Ptr::new(base_form));
+    e.call(0x005d_d560, &engine_core::args![Ptr::<()>::new(base_form)]);
     e.with_stack(8, |e, outputs| {
         e.call(
             TES_NPC_INIT_HEAD,
@@ -1434,7 +1457,7 @@ fn rebuild_head(e: &mut Engine, reference: u32) {
         );
     });
     e.with_stack(0xf0, |e, face_gen| {
-        fn_005dd590(e, face_gen);
+        e.call(0x005d_d590, &engine_core::args![face_gen]);
         let race = e.call(TES_NPC_GET_RACE, &args![base_form]).u32();
         e.call(
             TES_RACE_GET_FACE_GEN_DATA,
@@ -1447,7 +1470,7 @@ fn rebuild_head(e: &mut Engine, reference: u32) {
             );
             e.call(NODE_APPLY, &args![node, scratch]);
         });
-        fn_005dd6f0(e, face_gen);
+        e.call(0x005d_d6f0, &engine_core::args![face_gen]);
     });
 }
 
@@ -1537,8 +1560,14 @@ pub fn fn_005dd6f0(e: &mut Engine, this: Ptr) {
     e.call(LIST_DESTRUCT, &args![base + 0xe4]);
     e.call(ARRAY_C4_DESTRUCT_WRAPPER, &args![base + 0xc4]);
     e.call(ARRAY_B4_DESTRUCT_WRAPPER, &args![base + 0xb4]);
-    fn_005dd7d0(e, Ptr::new(base + 0xa4));
-    fn_005dd7b0(e, Ptr::new(base + 0x94));
+    e.call(
+        0x005d_d7d0,
+        &engine_core::args![Ptr::<()>::new(base + 0xa4)],
+    );
+    e.call(
+        0x005d_d7b0,
+        &engine_core::args![Ptr::<()>::new(base + 0x94)],
+    );
     e.call(
         VECTOR_DESTRUCT,
         &args![base, 0x20u32, 4u32, ELEMENT_DESTRUCT],
@@ -1849,8 +1878,13 @@ fn visit_reference(e: &mut Engine, this_obj: u32, reference: u32) {
         }
     }
     let base_form = e.call(REFERENCE_BASE_FORM, &args![reference]).u32();
-    if fn_005de080(e, Ptr::new(base_form)) {
-        fn_005de0a0(e, Ptr::new(reference), FLAG_SET_BY_LOOP, 1);
+    if e.call(0x005d_e080, &engine_core::args![Ptr::<()>::new(base_form)])
+        .bool()
+    {
+        e.call(
+            0x005d_e0a0,
+            &engine_core::args![Ptr::<()>::new(reference), FLAG_SET_BY_LOOP, 1u8],
+        );
     }
 }
 
@@ -1919,7 +1953,7 @@ pub fn fn_005de1d0(e: &mut Engine, a: ScriptArgs) -> bool {
     if !(0..=0xffff).contains(&(value as i32)) {
         return false;
     }
-    fn_005de240(e, value as u16);
+    e.call(0x005d_e240, &engine_core::args![value as u16]);
     true
 }
 
@@ -1939,7 +1973,7 @@ pub fn fn_005de250(e: &mut Engine, a: ScriptArgs) -> bool {
     if !(0..=0xffff).contains(&(value as i32)) {
         return false;
     }
-    fn_005de2c0(e, value as u16);
+    e.call(0x005d_e2c0, &engine_core::args![value as u16]);
     true
 }
 
@@ -1973,7 +2007,7 @@ pub fn script_set_last_ext_door_activated(e: &mut Engine, a: ScriptArgs) -> bool
 pub fn fn_005de350(e: &mut Engine, _a: ScriptArgs) -> bool {
     let object = e.global::<u32>(OBJECT_POINTER_011D96C0);
     if object != 0 {
-        fn_005de380(e, Ptr::new(object));
+        e.call(0x005d_e380, &engine_core::args![Ptr::<()>::new(object)]);
     }
     true
 }
@@ -1996,7 +2030,7 @@ pub fn script_set_task_thread_sleep_function(e: &mut Engine, a: ScriptArgs) -> b
     let Some([value]) = parse_params(e, a, [0]) else {
         return false;
     };
-    fn_005de410(e, value);
+    e.call(0x005d_e410, &engine_core::args![value]);
     e.call(CONSOLE_PRINT, &args![MSG_PAUSE_SLEEP, value]);
     true
 }
@@ -2015,7 +2049,7 @@ pub fn script_set_task_thread_update_sleep_function(e: &mut Engine, a: ScriptArg
     let Some([value]) = parse_params(e, a, [0]) else {
         return false;
     };
-    fn_005de490(e, value);
+    e.call(0x005d_e490, &engine_core::args![value]);
     e.call(CONSOLE_PRINT, &args![MSG_UPDATE_SLEEP, value]);
     true
 }
@@ -2102,7 +2136,7 @@ pub fn fn_005de670(e: &mut Engine, a: ScriptArgs) -> bool {
         e.call(
             ADD_ITEM_00487A00,
             &args![
-                container + 0x30,
+                container.wrapping_add(0x30),
                 container,
                 number & 0xffff,
                 1u32,
@@ -2204,7 +2238,7 @@ pub fn script_set_hardcore_function(e: &mut Engine, a: ScriptArgs) -> bool {
     }
     e.call(PLAYER_SET_HARDCORE, &args![player, value, 0u32]);
     if value != 1 {
-        fn_005de9b0(e, Ptr::new(player));
+        e.call(0x005d_e9b0, &engine_core::args![Ptr::<()>::new(player)]);
     }
     true
 }
@@ -2221,7 +2255,7 @@ pub fn fn_005de9b0(e: &mut Engine, this: Ptr) {
 pub fn fn_005de9d0(e: &mut Engine, _a: ScriptArgs) -> bool {
     let player = e.global::<u32>(PLAYER);
     if player != 0 {
-        fn_005de9b0(e, Ptr::new(player));
+        e.call(0x005d_e9b0, &engine_core::args![Ptr::<()>::new(player)]);
     }
     true
 }
@@ -2457,8 +2491,10 @@ pub fn fn_005deef0(e: &mut Engine, a: ScriptArgs) -> bool {
     if object == 0 {
         return false;
     }
-    let set =
-        e.call(FLAG_BIT_2, &args![object]).u32() != 0 || fn_005def70(e, Ptr::new(object)) != 0;
+    let set = e.call(FLAG_BIT_2, &args![object]).u32() != 0
+        || e.call(0x005d_ef70, &engine_core::args![Ptr::<()>::new(object)])
+            .u32()
+            != 0;
     e.mem.set_f64(a.result.addr(), set as i32 as f64);
     true
 }
@@ -2477,7 +2513,10 @@ pub fn fn_005def90(e: &mut Engine, a: ScriptArgs) -> bool {
     if object == 0 {
         return false;
     }
-    fn_005defe0(e, Ptr::new(object), 1);
+    e.call(
+        0x005d_efe0,
+        &engine_core::args![Ptr::<()>::new(object), 1u8],
+    );
     true
 }
 
@@ -2533,7 +2572,9 @@ pub fn script_get_dlc_count_function(e: &mut Engine, a: ScriptArgs) -> bool {
         return false;
     }
     let utility = e.call(SYSTEM_UTILITY_INSTANCE, &args![]).u32();
-    let dlc = fn_005dfa10(e, Ptr::new(utility));
+    let dlc = e
+        .call(0x005d_fa10, &engine_core::args![Ptr::<()>::new(utility)])
+        .u32();
     let list = e.call(DLC_LIST_HEAD, &args![dlc]).u32();
     let count = if list != 0 {
         e.call(LIST_COUNT_NON_NULL, &args![list]).u32() as f64
@@ -2575,7 +2616,9 @@ pub fn script_is_dlc_installed_function(e: &mut Engine, a: ScriptArgs) -> bool {
             return false;
         }
         let utility = e.call(SYSTEM_UTILITY_INSTANCE, &args![]).u32();
-        let dlc = fn_005dfa10(e, Ptr::new(utility));
+        let dlc = e
+            .call(0x005d_fa10, &engine_core::args![Ptr::<()>::new(utility)])
+            .u32();
         let mut node = e.call(DLC_LIST_HEAD, &args![dlc]).u32();
         e.with_stack(200, |e, text| {
             e.call(SPRINTF_S, &args![text, 200u32, MSG_CHECKING_DLC, name]);
@@ -2782,7 +2825,7 @@ pub fn fn_005e0020(e: &mut Engine, a: ScriptArgs) -> bool {
     let Some([value]) = parse_params(e, a, [0]) else {
         return false;
     };
-    fn_005e0080(e, (value == 1) as u8);
+    e.call(0x005e_0080, &engine_core::args![(value == 1) as u8]);
     true
 }
 
@@ -4604,7 +4647,9 @@ mod tests {
                 (LIST_DESTRUCT, vec![this + 0xe4]),
                 (ARRAY_C4_DESTRUCT_WRAPPER, vec![this + 0xc4]),
                 (ARRAY_B4_DESTRUCT_WRAPPER, vec![this + 0xb4]),
+                (0x005d_d7d0, vec![this + 0xa4]),
                 (ARRAY_A4_DESTRUCT, vec![this + 0xa4]),
+                (0x005d_d7b0, vec![this + 0x94]),
                 (ARRAY_94_DESTRUCT, vec![this + 0x94]),
                 (VECTOR_DESTRUCT, vec![this, 0x20, 4, ELEMENT_DESTRUCT]),
             ]

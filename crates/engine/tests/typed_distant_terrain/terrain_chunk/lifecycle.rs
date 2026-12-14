@@ -3,13 +3,16 @@ use std::rc::Rc;
 
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
+use engine_typed::culling::layout::NiPoint3;
 use engine_typed::distant_terrain::{layout::*, terrain_chunk, DISTANT_TERRAIN};
 use engine_typed::{
     ai, ai_queries, animation, archives, cell_refs, crt, dispatch, forms, game_update, magic,
     multibound, pathing, scene, scripts,
 };
 
-use super::super::world::{crt_thread, scene_object, DIFFUSE_PATH, NORMAL_MAP_PATH};
+use super::super::world::{
+    crt_thread, scene_object, DIFFUSE_PATH, MESH_PATH, MESH_PATH_FORMAT, NORMAL_MAP_PATH,
+};
 use super::{shape, storage, World};
 use crate::world::free_allocation;
 use crate::world::{GET_CURRENT_THREAD_ID, MEMORY_MANAGER_FREE};
@@ -18,17 +21,13 @@ use crate::world::{
 };
 use engine_typed::distant_terrain::calls::{
     ADD_DISTANT_WATER, BS_SHADER_PROPERTY_SET_FLAG, BS_STREAM_DESTRUCT, BS_STREAM_LOAD,
-    DEFER_RELEASE, FIXED_STRING_CONSTRUCT, FIXED_STRING_C_STR, FIXED_STRING_DESTRUCT,
-    GEOMETRY_DATA_SET_BYTE_38, GEOMETRY_DATA_SET_BYTE_39, GEOMETRY_GET_DATA,
-    GEOMETRY_SET_CONSISTENCY, LIGHTING_DIFFUSE_TEXTURE, LIGHTING_NORMAL_MAP,
-    MODEL_LOADER_QUEUE_TEXTURE, MULTI_BOUND_AABB_CONSTRUCT, MULTI_BOUND_CONSTRUCT,
-    MULTI_BOUND_NODE_CONSTRUCT, MULTI_BOUND_SET_DATA, MULTI_BOUND_SET_SHAPE,
+    DEFER_RELEASE, GEOMETRY_SET_CONSISTENCY, MODEL_LOADER_QUEUE_TEXTURE,
+    MULTI_BOUND_AABB_CONSTRUCT, MULTI_BOUND_CONSTRUCT, MULTI_BOUND_SET_DATA,
     NI_OBJECT_NET_SET_NAME, PRINT_WARNING, QUEUED_FILE_CHECK_FINISHED, QUEUED_FILE_ENTRY_CONSTRUCT,
     QUEUED_FILE_ENTRY_FIND_FILE_ENTRY, QUEUED_FILE_ENTRY_GET_FILE, QUEUED_FILE_ENTRY_SET_FILE_NAME,
-    REMOVE_DISTANT_WATER, RENDERER, RENDERER_AFTER_QUEUE, ROOT_SET_LOCAL_TRANSLATE,
-    SHADER_MANAGER_PREPARE_OBJECT, SHADER_PROPERTY_TYPE, SHAPE_ENABLE_ALL_SEGMENTS, SPRINTF,
-    SPRINTF_S, STREAM_CONSTRUCT, STREAM_ROOT, STREAM_ROOT_COUNT, TASK_MANAGER_CANCEL_TASK,
-    TASK_POINTER_CONSTRUCT, TASK_PRIORITY, TEXTURE_PALETTE_PURGE_UNUSED, WORLD_SPACE_WATER_HEIGHT,
+    REMOVE_DISTANT_WATER, RENDERER_AFTER_QUEUE, SHADER_MANAGER_PREPARE_OBJECT,
+    SHAPE_ENABLE_ALL_SEGMENTS, SPRINTF, STREAM_CONSTRUCT, STREAM_ROOT, STREAM_ROOT_COUNT,
+    TASK_MANAGER_CANCEL_TASK, TASK_POINTER_CONSTRUCT, TASK_PRIORITY, TEXTURE_PALETTE_PURGE_UNUSED,
 };
 
 const ENTER_CRITICAL_SECTION: u32 = 0x00fd_f05c;
@@ -170,15 +169,9 @@ fn load_finish_names_present_parts_or_clears_canceled_results() {
         let task = install_loaded_result(e, &w, case.word(0));
         e.set(task, BGSTerrainChunkLoadTask::canceled, case.word(1) as u8);
         e.set(task, BGSTerrainChunkLoadTask::level, case.word(2));
-        e.register(FIXED_STRING_CONSTRUCT, |e, a| {
-            e.mem.set_u32(a[0], a[1]);
-            a[0].into_ret()
-        });
-        e.register(FIXED_STRING_C_STR, |e, a| e.mem.u32(a[0]).into_ret());
-        e.register(FIXED_STRING_DESTRUCT, |e, a| {
-            e.mem.set_u32(a[0], 0);
-            Ret::default()
-        });
+        const EMPTY_NAME: u32 = 0x0109_b220;
+        e.map(EMPTY_NAME, 4);
+        e.register(0x00a5_b690, |_, a| a[0].into_ret());
         e.register(SPRINTF, |e, a| {
             for (i, word) in a[1..].iter().enumerate() {
                 e.mem.set_u32(a[0] + i as u32 * 4, *word);
@@ -324,7 +317,6 @@ fn archive_index_distinguishes_no_file_no_owner_and_found() {
 pub(super) fn put_lighting(e: &mut Engine, chunk: Ptr<BGSTerrainChunk>, class: u32) -> Ptr {
     let mesh = e.get(chunk, BGSTerrainChunk::mesh);
     e.mem.set_u32(mesh.addr() + 0x24, 0);
-    e.register(SHADER_PROPERTY_TYPE, |_, _| 3u32.into_ret());
     if class == 0 {
         return Ptr::NULL;
     }
@@ -335,8 +327,13 @@ pub(super) fn put_lighting(e: &mut Engine, chunk: Ptr<BGSTerrainChunk>, class: u
     e.mem.set_u32(list_node, 0);
     e.mem.set_u32(list_node + 8, property.addr());
     e.mem.set_u32(mesh.addr() + 0x24, list_node);
-    e.register(LIGHTING_DIFFUSE_TEXTURE, |_, _| 0x1131u32.into_ret());
-    e.register(LIGHTING_NORMAL_MAP, |_, _| 0x2262u32.into_ret());
+    const DIFFUSE: u32 = 0xac;
+    const NORMAL: u32 = 0xb0;
+    for (field, texture) in [(DIFFUSE, 0x1131), (NORMAL, 0x2262)] {
+        let table = storage(e, 4);
+        e.mem.set_u32(table, texture);
+        e.mem.set_u32(property.addr() + field, table);
+    }
     property
 }
 
@@ -369,7 +366,7 @@ fn texture_lookup_checks_lighting_class_at_both_boundaries() {
     .assert_same();
 }
 
-const PREPARE_DATA: u32 = 0x80;
+const PREPARE_DATA: u32 = 0xb8;
 const PREPARE_DATA_SIZE: u32 = 0x40;
 const RENDERER_OBJECT: u32 = 0xc0;
 const PRECACHED_MESH: u32 = 0x24;
@@ -395,8 +392,9 @@ fn prepare_fixture(e: &mut Engine, chunk: Ptr<BGSTerrainChunk>) {
     e.mem.set_u32(mesh.addr() + PREPARE_DATA, geometry);
     e.mem
         .set_u32(mesh.addr() + RENDERER_OBJECT, renderer.addr());
-    e.map(FIXTURE, 0x1000);
-    e.mem.set_u32(FIXTURE, renderer.addr());
+    const RENDERER_INSTANCE: u32 = 0x011f_4748;
+    e.map(RENDERER_INSTANCE, 4);
+    e.mem.set_u32(RENDERER_INSTANCE, renderer.addr());
     e.register(BS_SHADER_PROPERTY_SET_FLAG, |e, a| {
         e.mem.set_u32(a[0] + 0xe0, a[1] | (a[2] << 16));
         Ret::default()
@@ -405,20 +403,11 @@ fn prepare_fixture(e: &mut Engine, chunk: Ptr<BGSTerrainChunk>) {
         e.mem.set_u32(a[0] + 0x88, 1);
         Ret::default()
     });
-    e.register(GEOMETRY_GET_DATA, |e, a| {
-        e.mem.u32(a[0] + PREPARE_DATA).into_ret()
+
+    e.register_double(GEOMETRY_SET_CONSISTENCY, |e, a| {
+        e.mem.set_u32(a[0] + 0x14, a[1]);
+        Ret::default()
     });
-    for (address, offset) in [
-        (GEOMETRY_DATA_SET_BYTE_38, 0x10),
-        (GEOMETRY_SET_CONSISTENCY, 0x14),
-        (GEOMETRY_DATA_SET_BYTE_39, 0x18),
-    ] {
-        e.register_double(address, move |e, a| {
-            e.mem.set_u32(a[0] + offset, a[1]);
-            Ret::default()
-        });
-    }
-    e.register(RENDERER, |e, _| e.mem.u32(FIXTURE).into_ret());
     e.register(GET_RENDERER_DATA, renderer_object_data);
     e.register(PRECACHE_MESH, |e, a| {
         e.mem.set_u32(a[0] + 0x1c, a[4]);
@@ -706,17 +695,12 @@ fn chunk_constructor_queues_a_load_with_sign_extended_cell_coordinates() {
             Ret::default()
         });
         e.register(QUEUED_FILE_ENTRY_FIND_FILE_ENTRY, |_, _| Ret::default());
-        e.register(SPRINTF_S, |e, a| {
-            if a[2] == 0x0106_e0c8 {
-                e.mem.write(a[0], b"Data\\mesh");
-            }
-            9u32.into_ret()
-        });
         crt_thread(
             e,
             &[
                 (DIFFUSE_PATH, b"d %x %x %d %d %d"),
                 (NORMAL_MAP_PATH, b"n %x %x %d %d %d"),
+                (MESH_PATH, MESH_PATH_FORMAT),
             ],
         );
         e.register(TASK_PRIORITY, |_, _| 3u32.into_ret());
@@ -783,11 +767,14 @@ fn drops_loaded_and_loading_chunks_including_the_texture_purge() {
         });
         vec![chunk.addr()]
     })
+    .goes_by_address(&[0x0040_1030])
     .run()
     .assert_same();
 }
 
 fn attach_fixture(e: &mut Engine, w: &World, water_bounds: Rc<Cell<usize>>) {
+    const EMPTY_NAME: u32 = 0x0109_b220;
+    e.map(EMPTY_NAME, 4);
     let chunk = w.chunks[0];
     let parent = object(
         e,
@@ -842,28 +829,24 @@ fn attach_fixture(e: &mut Engine, w: &World, water_bounds: Rc<Cell<usize>>) {
         e.mem.set_u32(a[0], vtable);
         a[0].into_ret()
     });
-    e.register_double(WORLD_SPACE_WATER_HEIGHT, move |_, _| {
+    const WATER_HEIGHT: u32 = 0xcc;
+    let world = e.get(w.manager, BGSTerrainManager::world);
+    let height = f32::from_bits(9.0f32.to_bits() + 1);
+    e.mem.set_f32(world.addr() + WATER_HEIGHT, height);
+    e.register_double(SET_WATER_BOUND_CENTER, move |e, a| {
+        assert_eq!(
+            e.mem.f32(a[1] + NiPoint3::z.off).to_bits(),
+            height.to_bits()
+        );
         water_bounds.set(water_bounds.get() + 1);
-        (9.0 + 2f64.powi(-20)).into_ret()
-    });
-    for (address, offset) in [
-        (SET_WATER_BOUND_CENTER, 0xc),
-        (ROOT_SET_LOCAL_TRANSLATE, 0x18),
-    ] {
-        e.register_double(address, move |e, a| {
-            let bytes = e.mem.bytes(a[1], 12);
-            e.mem.write(a[0] + offset, &bytes);
-            Ret::default()
-        });
-    }
-    e.register(MULTI_BOUND_NODE_CONSTRUCT, |e, a| {
-        e.mem.set_u32(a[0] + 4, 1);
-        a[0].into_ret()
-    });
-    e.register(MULTI_BOUND_CONSTRUCT, |_, a| a[0].into_ret());
-    e.register(MULTI_BOUND_SET_SHAPE, |e, a| {
-        e.mem.set_u32(a[0] + 0xc, a[1]);
+        let bytes = e.mem.bytes(a[1], 12);
+        e.mem.write(a[0] + 0xc, &bytes);
         Ret::default()
+    });
+    e.register(MULTI_BOUND_CONSTRUCT, |e, a| {
+        const SHAPE: u32 = 0xc;
+        e.mem.set_u32(a[0] + SHAPE, 0);
+        a[0].into_ret()
     });
     e.register(MULTI_BOUND_SET_DATA, |e, a| {
         e.mem.set_u32(a[0] + 0xac, a[1]);
@@ -889,6 +872,7 @@ fn attaches_the_loaded_chunk_and_builds_two_distinct_water_bounds() {
     .family(&game_update::GAME_UPDATE)
     .family(&multibound::MULTIBOUND)
     .family(&scripts::SCRIPTS)
+    .goes_by_address(&[0x004a_ff00])
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2]), Input::Flag])
     .setup(move |e, case| {
         let w = World::new(e);

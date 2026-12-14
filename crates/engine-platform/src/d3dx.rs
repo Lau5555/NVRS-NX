@@ -994,8 +994,9 @@ pub fn read_dds(data: &[u8]) -> Result<DdsImage, u32> {
 /// the player's DLL answers instead, in this process ([`texture_source`], the texture calls' own
 /// rule): it reads every image file format and pixel format D3DX does.
 ///
-/// By default ([`TextureMode::Translated`]) `d3dx_tex` answers first, for every file it reads (DDS,
-/// the formats it translates); the DLL or the reader below only for the others.
+/// By default ([`TextureMode::Translated`]) `d3dx_tex` answers first, for every DDS and TGA file it
+/// reads (a colour-mapped TGA file's info too, though not its texture); the DLL or the reader below
+/// only for the others.
 pub fn get_image_info_from_file_in_memory(e: &mut Engine, data: Ptr, size: u32, info: Ptr) -> u32 {
     assert!(
         !info.is_null(),
@@ -1443,8 +1444,31 @@ fn fnv(seed: u64, b: &[u8]) -> u64 {
 /// The texture cache's key of one call (the same as the capture tool's `key`): the call's
 /// name, the data's length and the FNV-1a hash of the name then the data.
 pub fn texture_key(call: &str, data: &[u8]) -> String {
+    texture_key_with_tail(call, data, &[])
+}
+
+fn texture_key_with_tail(call: &str, data: &[u8], tail: &[u8]) -> String {
     let h = fnv(fnv(0xcbf2_9ce4_8422_2325, call.as_bytes()), data);
-    format!("{call}-{:x}-{h:016x}", data.len())
+    let h = fnv(h, tail);
+    format!("{call}-{:x}-{h:016x}", data.len() + tail.len())
+}
+
+/// Older captures included bytes past the last DDS level. A level drop keeps the
+/// old file size but requests a smaller allocation. Neither a mapped page nor
+/// the heap's rounded block size proves those trailing bytes belong to the file.
+fn legacy_texture_key(
+    e: &Engine,
+    call: &str,
+    data: u32,
+    size: u32,
+    bytes: &[u8],
+) -> Option<String> {
+    let end = bytes.len() as u32;
+    if end >= size || e.mem.asked_size(data)? < size {
+        return None;
+    }
+    let tail = e.mem.bytes(data.checked_add(end)?, size - end);
+    Some(texture_key_with_tail(call, bytes, &tail))
 }
 
 /// One surface of a cache entry: format, width, height, and the bytes D3DX made (`None` when
@@ -1714,7 +1738,13 @@ fn create_from_file(
             "D3DX{call}: no texture cache is set (the cache is used: {why}): {TEXTURE_CACHE_HINT}"
         );
     };
-    let cached = std::fs::read(dir.join(format!("{key}.tex"))).ok();
+    let read = |key: &str| std::fs::read(dir.join(format!("{key}.tex")));
+    let cached = match read(&key) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            legacy_texture_key(e, call, data.addr(), size, &bytes).and_then(|old| read(&old).ok())
+        }
+        result => result.ok(),
+    };
     let Some(entry) = cached.as_deref().and_then(parse_cached_texture) else {
         let saved = dir.join(format!("missing-{key}.dds"));
         let _ = std::fs::create_dir_all(&dir);
@@ -2339,7 +2369,7 @@ mod tests {
 
     /// A cache entry (TEST DATA) for `dxt1(8, 4, 4, 40)`: 8x4 and 4x2... levels: the first
     /// copied, the three sub-block ones (4x2, 2x1, 1x1) kept with made-up bytes.
-    fn entry_for_8x4() -> Vec<u8> {
+    fn entry_for_8x4(first_made: u8) -> Vec<u8> {
         let mut e = b"NVTX0001".to_vec();
         for w in [1u32, 0, 4, 1] {
             e.extend_from_slice(&w.to_le_bytes());
@@ -2356,7 +2386,7 @@ mod tests {
             }
         };
         surface(&mut e, 8, 4, None);
-        surface(&mut e, 4, 2, Some(&[0xa1; 8]));
+        surface(&mut e, 4, 2, Some(&[first_made; 8]));
         surface(&mut e, 2, 1, Some(&[0xa2; 8]));
         surface(&mut e, 1, 1, Some(&[0xa3; 8]));
         e
@@ -2364,7 +2394,7 @@ mod tests {
 
     #[test]
     fn cache_entries_parse_and_the_copy_rule_agrees_with_them() {
-        let entry = parse_cached_texture(&entry_for_8x4()).unwrap();
+        let entry = parse_cached_texture(&entry_for_8x4(0xa1)).unwrap();
         assert_eq!((entry.hr, entry.levels, entry.faces), (0, 4, 1));
         let image = read_dds(&dxt1(8, 4, 4, 40)).unwrap();
         let rule: Vec<bool> = (0..4)
@@ -2403,18 +2433,82 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_key_never_reads_beyond_the_requested_buffer() {
+        let mut e = Engine::new();
+        let file = dxt1(8, 4, 4, 40);
+        let size = file.len() as u32;
+        // The old size fits in the rounded block but exceeds the requested allocation.
+        let data = e.mem.alloc_asked(size + 1);
+        e.mem.write(data, &file);
+        let old_size = size + 2;
+        assert!(e.mem.block_size(data).unwrap() >= old_size);
+        e.mem.read_audit_begin();
+        let key = legacy_texture_key(&e, "CreateTextureFromFileInMemory", data, old_size, &file);
+        assert!(e.mem.read_audit_end().is_empty());
+        assert_eq!(key, None);
+    }
+
+    // Both keys are independently checked in d3dx-texture-capture.
+    const CANONICAL: &str = "CreateTextureFromFileInMemory-a8-ff80ddc4c7ad6c9b";
+    const LEGACY: &str = "CreateTextureFromFileInMemory-c0-0c9caf9405a2b2bb";
+    const PADDING: &[u8] = &[0xee; 24];
+
+    #[test]
     fn a_texture_is_made_through_the_device_from_the_file_and_the_cache() {
+        check_cached_texture(&[], &[(CANONICAL, 0xa1)], 0xa1);
+    }
+
+    #[test]
+    fn a_padded_dds_loads_an_existing_full_file_capture() {
+        check_cached_texture(PADDING, &[(LEGACY, 0xb1)], 0xb1);
+    }
+
+    #[test]
+    fn a_padded_dds_loads_a_capture_through_the_last_level() {
+        check_cached_texture(PADDING, &[(CANONICAL, 0xa1)], 0xa1);
+    }
+
+    #[test]
+    fn a_padded_dds_prefers_the_canonical_capture_when_both_exist() {
+        check_cached_texture(PADDING, &[(LEGACY, 0xb1), (CANONICAL, 0xa1)], 0xa1);
+    }
+
+    fn new_texture_cache_dir() -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let pid = std::process::id();
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("nv-rs-d3dx-test-{pid}-{id}"));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return dir,
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => panic!("creating {}: {err}", dir.display()),
+            }
+        }
+    }
+
+    fn check_cached_texture(padding: &[u8], entries: &[(&str, u8)], expected: u8) {
         let mut e = Engine::new();
         set_texture_mode(&mut e, TextureMode::Dll);
         let (device, texture, levels) = texture_doubles(&mut e);
-        let dir = std::env::temp_dir().join(format!("nv-rs-d3dx-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = new_texture_cache_dir();
         let mut file = dxt1(8, 4, 4, 40);
-        file[128..144].copy_from_slice(&[0x11; 16]);
-        let key = texture_key("CreateTextureFromFileInMemory", &file);
-        std::fs::write(dir.join(format!("{key}.tex")), entry_for_8x4()).unwrap();
+        const FIRST_LEVEL_BYTES: usize = 16;
+        file[DDS_HEADER_SIZE..][..FIRST_LEVEL_BYTES].fill(0x11);
+        let described = file.len();
+        file.extend_from_slice(padding);
+        for &(key, first_made) in entries {
+            let bytes = if key == LEGACY {
+                &file[..]
+            } else {
+                &file[..described]
+            };
+            assert_eq!(texture_key("CreateTextureFromFileInMemory", bytes), key);
+            std::fs::write(dir.join(format!("{key}.tex")), entry_for_8x4(first_made)).unwrap();
+        }
         set_texture_cache(&mut e, dir.clone());
-        let data = e.mem.alloc(file.len() as u32);
+        let data = e.mem.alloc_asked(file.len() as u32);
         e.mem.write(data, &file);
         let out = e.mem.alloc(4);
         let hr = create_texture_from_file_in_memory(
@@ -2433,12 +2527,12 @@ mod tests {
         );
         assert_eq!(
             e.mem.bytes(levels + 16, 8),
-            vec![0xa1; 8],
+            vec![expected; 8],
             "the made ones, from the cache"
         );
         assert_eq!(e.mem.bytes(levels + 32, 8), vec![0xa3; 8]);
         // A file the cache does not have stops the run with its bytes saved.
-        e.mem.set_u8(data + 128, 0x12);
+        e.mem.set_u8(data + DDS_HEADER_SIZE as u32, 0x12);
         let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             create_texture_from_file_in_memory(
                 &mut e,

@@ -533,7 +533,9 @@ pub fn fn_004baf10(e: &mut Engine, this: Ptr) {
 
     if everything_default {
         let holder = e.call(DEFAULT_MASK_PROPERTY, &args![]).u32();
-        let mask = fn_004bc240(e, Ptr::new(holder));
+        let mask = e
+            .call(0x004b_c240, &engine_core::args![Ptr::<()>::new(holder)])
+            .u32();
         e.call(SET_MASK_TEXTURE, &args![mask]);
     } else if no_cell_state {
         // No cell had a texture state: clear the mask.
@@ -592,7 +594,8 @@ fn render_mask(e: &mut Engine, this: u32, ebp: u32) {
     let light = new_object(e, 0xfc, LIGHT_CONSTRUCT, &[]);
     pointer_assign(e, at(ebp, POINTER_F), light);
     let light = pointer_get(e, at(ebp, POINTER_F));
-    fn_004bc280(e, Ptr::new(light), Ptr::new(LIGHT_COLOUR));
+    e.inline_helper()
+        .call(0x004b_c280, &args![light, LIGHT_COLOUR]);
     let light = pointer_get(e, at(ebp, POINTER_F));
     e.call(0x004b_c2e0, &args![light, LIGHT_COLOUR]);
     let root = pointer_get(e, at(ebp, POINTER_A));

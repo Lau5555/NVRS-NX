@@ -46,20 +46,14 @@ const VTABLE_REFR_MAP_BASE: u32 = 0x0101_5a1c;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_MANAGER_REALLOCATE: u32 = 0x00aa_4150;
 /// The actor cause's reference taken (`0044bbc0`, `thiscall(object)`) and released (`0066e2b0`).
-const ACTOR_CAUSE_ADD_REFERENCE: u32 = 0x0044_bbc0;
-const ACTOR_CAUSE_RELEASE: u32 = 0x0066_e2b0;
 /// The shared array's members (`thiscall(array, ...)`): its elements constructed (`(address,
 /// count)`), destroyed (`(address, count)`), a slot made for one more (answers its index), whether
 /// it is sparse enough to shrink (a byte) and the capacity it shrinks to.
-const ELEMENTS_CONSTRUCT: u32 = 0x0043_0000;
-const ELEMENTS_DESTROY: u32 = 0x0072_ba80;
 const ADD_SLOT: u32 = 0x0076_1540;
-const SHRUNK_CAPACITY: u32 = 0x0086_9600;
 /// The map's empty-all (`thiscall(map)`), its table's allocation (`cdecl(bytes)`) and free
 /// (`cdecl(block)`).
 const MAP_REMOVE_ALL: u32 = 0x0043_8af0;
 const TABLE_ALLOCATE: u32 = 0x00aa_1070;
-const TABLE_FREE: u32 = 0x00aa_10f0;
 
 // ---- What the file shares --------------------------------------------------------------------
 
@@ -216,9 +210,15 @@ pub fn set_size(e: &mut Engine, this: u32, new_size: u32, shrink: u8) {
         let size = word(e, this, SIZE);
         if new_size < size {
             let buffer = word(e, this, BUFFER);
-            e.call(
-                ELEMENTS_DESTROY,
-                &args![this, slot_at(buffer, new_size), size.wrapping_sub(new_size)],
+            typed_call!(
+                crate::interface::FAMILY,
+                0x0072_ba80,
+                crate::interface::fields::recipemenu_empty_callback(
+                    e,
+                    crate::word_as(this),
+                    crate::word_as(slot_at(buffer, new_size)),
+                    crate::word_as(size.wrapping_sub(new_size))
+                )
             );
             set_word(e, this, SIZE, new_size);
             if shrink != 0 && new_size <= word(e, this, CAPACITY) >> 2 {
@@ -241,9 +241,15 @@ pub fn set_size(e: &mut Engine, this: u32, new_size: u32, shrink: u8) {
 fn construct_past(e: &mut Engine, this: u32, new_size: u32) {
     let size = word(e, this, SIZE);
     let buffer = word(e, this, BUFFER);
-    e.call(
-        ELEMENTS_CONSTRUCT,
-        &args![this, slot_at(buffer, size), new_size.wrapping_sub(size)],
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0043_0000,
+        crate::forms::file_records::invoke_placement_new(
+            e,
+            crate::word_as(this),
+            crate::word_as(slot_at(buffer, size)),
+            crate::word_as(new_size.wrapping_sub(size))
+        )
     );
     set_word(e, this, SIZE, new_size);
 }
@@ -254,7 +260,11 @@ fn construct_past(e: &mut Engine, this: u32, new_size: u32) {
 pub fn actor_cause_handle_new(e: &mut Engine, this: u32, object: u32) -> u32 {
     e.mem.set_u32(this, object);
     if object != 0 {
-        e.call(ACTOR_CAUSE_ADD_REFERENCE, &args![object]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0044_bbc0,
+            crate::ai::lifecycle::lock_free_map_increment_count(e, crate::word_as(object))
+        );
     }
     this
 }
@@ -264,7 +274,11 @@ pub fn actor_cause_handle_new(e: &mut Engine, this: u32, object: u32) -> u32 {
 pub fn actor_cause_handle_drop(e: &mut Engine, this: u32) {
     let object = e.mem.u32(this);
     if object != 0 {
-        e.call(ACTOR_CAUSE_RELEASE, &args![object]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0066_e2b0,
+            crate::forms::actorcause::fn_0066e2b0(e, crate::word_as(object))
+        );
     }
 }
 
@@ -276,11 +290,19 @@ pub fn actor_cause_assign(e: &mut Engine, this: u32, object: u32) -> u32 {
     let held = e.mem.u32(this);
     if held != object {
         if held != 0 {
-            e.call(ACTOR_CAUSE_RELEASE, &args![held]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0066_e2b0,
+                crate::forms::actorcause::fn_0066e2b0(e, crate::word_as(held))
+            );
         }
         e.mem.set_u32(this, object);
         if object != 0 {
-            e.call(ACTOR_CAUSE_ADD_REFERENCE, &args![object]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0044_bbc0,
+                crate::ai::lifecycle::lock_free_map_increment_count(e, crate::word_as(object))
+            );
         }
     }
     this
@@ -344,7 +366,11 @@ pub fn navmesh_array_remove_at(e: &mut Engine, this: u32, index: u32, shrink: u8
             pathing::search::smoother_array_should_shrink(e, Ptr::new(this))
         )
     {
-        let capacity = e.call(SHRUNK_CAPACITY, &args![this]).u32();
+        let capacity = typed_call!(
+            crate::misc_arrays::FAMILY,
+            0x0086_9600,
+            crate::misc_arrays::arrays::fn_00869600(e, crate::word_as(this))
+        );
         let fresh = new_buffer(e, this, capacity);
         let buffer = word(e, this, BUFFER);
         typed_call!(
@@ -614,7 +640,11 @@ pub fn refr_map_base_drop(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, VTABLE_REFR_MAP_BASE);
     e.call(MAP_REMOVE_ALL, &args![this]);
     let table = word(e, this, 8);
-    e.call(TABLE_FREE, &args![table]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(table))
+    );
 }
 
 // Typed from 0042ff10

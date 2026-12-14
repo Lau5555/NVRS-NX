@@ -8,7 +8,7 @@
 
 use super::world::{array_push_word, array_release, bump_array, bump_array_release};
 use engine_core::ptr::Ptr;
-use engine_core::{args, Engine};
+use engine_core::{args, typed_call, Engine};
 
 // `hkpWorld` fields read here (Xbox PDB names, PC offsets): the broad phase, its dispatcher, the
 // collision filter, the lock counts, the pending-operation counters and the vtable.
@@ -29,12 +29,9 @@ const QUEUE_OPERATION: u32 = 0x00c9_1160;
 const FLUSH_PENDING_OPERATIONS: u32 = 0x00c9_1120;
 const FLUSH_PENDING_BODY_OPERATIONS: u32 = 0x00c9_1140;
 const FIND_AGENT: u32 = 0x00cf_dd70;
-const ADD_PAIRS: u32 = 0x00cf_7080;
 const ADD_PHANTOM_BROAD_PHASE: u32 = 0x00cb_5b10;
-const FIRE_PHANTOM_ADDED: u32 = 0x00d0_0780;
 const PHANTOM_AFTER_ADD: u32 = 0x00d0_7b90;
 const ISLAND_REMOVE_ACTION: u32 = 0x00d0_7130;
-const ISLAND_ADD_ACTION: u32 = 0x00d0_7470;
 
 /// The profiling stream: its TLS index global and the `TlsGetValue` import.
 const PROFILE_SLOT: u32 = 0x0126_835c;
@@ -135,10 +132,15 @@ fn leave_critical_section(e: &mut Engine, this: Ptr) {
 }
 
 /// Hands an operation record (kind byte first, then `fill`'s fields) to the pending queue.
-fn queue_operation(e: &mut Engine, this: Ptr, kind: u8, fill: impl FnOnce(&mut Engine, u32)) {
+fn queue_operation(
+    e: &mut Engine,
+    this: Ptr,
+    kind: u8,
+    store_fields: impl FnOnce(&mut Engine, u32),
+) {
     e.with_stack(0x20, |e, operation| {
         e.mem.set_u8(operation.addr(), kind);
-        fill(e, operation.addr());
+        store_fields(e, operation.addr());
         e.call(QUEUE_OPERATION, &args![this, operation]);
     });
 }
@@ -284,7 +286,17 @@ pub fn reenable_collision_between_entity_pair(
     e.with_stack(8, |e, pair| {
         e.mem.set_u32(pair.addr(), handle_a);
         e.mem.set_u32(pair.addr() + 4, handle_b);
-        e.call(ADD_PAIRS, &args![dispatcher, pair, 1u32, filter_base]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00cf_7080,
+            crate::havok::inertia_vectors::hkp_typed_broad_phase_dispatcher_add_pairs(
+                e,
+                crate::word_as(dispatcher),
+                crate::word_as(pair),
+                crate::word_as(1u32),
+                crate::word_as(filter_base)
+            )
+        );
     });
 }
 
@@ -305,7 +317,11 @@ pub fn add_phantom(e: &mut Engine, this: Ptr, phantom: u32) -> u32 {
     begin_critical_section(e, this);
     prepare_phantom(e, this, phantom);
     e.call(ADD_PHANTOM_BROAD_PHASE, &args![this, phantom]);
-    e.call(FIRE_PHANTOM_ADDED, &args![this, phantom]);
+    typed_call!(
+        super::FAMILY,
+        0x00d0_0780,
+        super::listeners::world_phantom_added(e, this, phantom)
+    );
     e.call(PHANTOM_AFTER_ADD, &args![phantom]);
     end_critical_section(e, this);
     phantom
@@ -411,7 +427,15 @@ pub fn move_action_to_island(e: &mut Engine, action: u32, entity: u32) {
         let action_island = e.mem.u32(action + 0xc);
         if picked != action_island {
             e.call(ISLAND_REMOVE_ACTION, &args![action_island, action]);
-            e.call(ISLAND_ADD_ACTION, &args![picked, action]);
+            engine_core::typed_call!(
+                crate::havok::FAMILY,
+                0x00d0_7470,
+                crate::havok::components::hkp_simulation_island_add_action(
+                    e,
+                    crate::word_as(picked),
+                    crate::word_as(action)
+                )
+            );
         }
         array_release(e, entities, 4, 0x10);
     });

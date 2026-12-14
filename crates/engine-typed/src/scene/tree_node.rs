@@ -19,25 +19,15 @@ use tree_model::{assign, hold, new_object, new_pointer_array, release_pointer, B
 const FADE_NODE_CONSTRUCT: u32 = 0x00b4_e150;
 const FADE_NODE_DESTRUCT: u32 = 0x00b4_e1e0;
 const SET_LOD_MULTIPLIER_TYPE: u32 = 0x00b4_dec0;
-/// `NiAVObject`'s selective update flag, its rotation from an angle and an axis, and the removal of a
-/// property.
-const SET_SELECTIVE_UPDATE: u32 = 0x0049_02f0;
-const SET_ROTATION: u32 = 0x0064_04b0;
 const REMOVE_PROPERTY: u32 = 0x00a5_b230;
-/// `NiBillboardNode`'s constructor and mode.
-const BILLBOARD_NODE_CONSTRUCT: u32 = 0x0051_cf00;
-const SET_BILLBOARD_MODE: u32 = 0x0051_d000;
 const ADD_EXTRA_DATA: u32 = 0x00a5_bca0;
 /// `bhkNiCollisionObject::SetWorldObject`.
 pub(super) const SET_WORLD_OBJECT: u32 = 0x00c6_b980;
 /// `BSStringT`'s constructor and destructor.
-const STRING_CONSTRUCT: u32 = 0x0040_37b0;
-const STRING_DESTRUCT: u32 = 0x0040_37d0;
 /// `NiNode::GetViewerStrings`, `NiGetViewerString` (`cdecl`), the string list's append and the
 /// bounded format (`cdecl(buffer, size, format, ..)`).
 const NODE_VIEWER_STRINGS: u32 = 0x00a5_ea70;
 const VIEWER_STRING: u32 = 0x00a7_d330;
-const STRINGS_ADD: u32 = 0x0096_a610;
 const FORMAT: u32 = 0x0040_6d00;
 
 const VTABLE: u32 = 0x0106_68e4;
@@ -148,7 +138,11 @@ pub fn construct(e: &mut Engine, this: Ptr<BSTreeNode>, model: u32, body: u32) -
     }
     e.call(SET_LOD_MULTIPLIER_TYPE, &args![this, LOD_MULTIPLIER_TREES]);
     assign(e, model_pointer(this), model);
-    e.call(SET_SELECTIVE_UPDATE, &args![this, 1u32]);
+    typed_call!(
+        crate::animation::FAMILY,
+        0x0049_02f0,
+        crate::animation::anim_object::node_set_flag(e, crate::word_as(this), 1u8)
+    );
 
     for index in 0..2 {
         let part = new_object(e, NODE_SIZE, |e, block| {
@@ -157,13 +151,26 @@ pub fn construct(e: &mut Engine, this: Ptr<BSTreeNode>, model: u32, body: u32) -
         set_child(e, this, index, part);
     }
     let billboard = new_object(e, BILLBOARD_NODE_SIZE, |e, block| {
-        e.call(BILLBOARD_NODE_CONSTRUCT, &args![block]).u32()
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0051_cf00,
+            crate::forms::inventory_updates::ni_node_construct(e, crate::word_as(block))
+        )
+        .addr()
     });
-    e.call(SET_BILLBOARD_MODE, &args![billboard, ROTATE_ABOUT_UP]);
+    typed_call!(crate::forms::FAMILY, 0x0051_d000, crate::forms::operations::tesobjecttree_invoke_argument_3(e, crate::word_as(billboard), crate::word_as(ROTATE_ABOUT_UP)); words billboard, ROTATE_ABOUT_UP);
     let angle = x87_quiet_bits(e.global::<u32>(MINUS_HALF_PI));
-    e.call(
-        SET_ROTATION,
-        &args![billboard, angle, 1.0f32, 0.0f32, 0.0f32],
+    typed_call!(
+        crate::sky::FAMILY,
+        0x0064_04b0,
+        crate::sky::runs::extra_data_floats(
+            e,
+            crate::word_as(billboard),
+            crate::word_as(angle),
+            crate::word_as(1.0f32),
+            crate::word_as(0.0f32),
+            crate::word_as(0.0f32)
+        )
     );
     set_child(e, this, 2, billboard);
 
@@ -315,9 +322,17 @@ fn replace_child(e: &mut Engine, parent: u32, child: u32, at: impl Fn(&Engine) -
 /// An unused `BSStringT` the exe makes and destroys around `body`.
 fn with_string(e: &mut Engine, body: impl FnOnce(&mut Engine) -> bool) -> bool {
     e.with_stack(8, |e, string| {
-        e.call(STRING_CONSTRUCT, &args![string]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_37b0,
+            crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(string))
+        );
         let answer = body(e);
-        e.call(STRING_DESTRUCT, &args![string]);
+        typed_call!(
+            crate::magic::FAMILY,
+            0x0040_37d0,
+            crate::magic::lifecycle::destruct(e, crate::word_as(string))
+        );
         answer
     })
 }
@@ -384,7 +399,15 @@ pub fn viewer_strings(e: &mut Engine, this: Ptr<BSTreeNode>, strings: u32) {
         let (class, line) = (held.addr() + 4, held.addr());
         let text = e.call(VIEWER_STRING, &args![TEXT_CLASS]).u32();
         e.mem.set_u32(class, text);
-        e.call(STRINGS_ADD, &args![strings, class]);
+        typed_call!(
+            crate::ai::FAMILY,
+            0x0096_a610,
+            crate::ai::playercharacter_p4::fn_0096a610(
+                e,
+                crate::word_as(strings),
+                crate::word_as(class)
+            )
+        );
 
         if pointer(e, model_pointer(this)) == 0 {
             add_line(e, strings, line, |_| (TEXT_NO_MODEL, None));
@@ -427,5 +450,13 @@ fn add_line(
         (format, None) => e.call(FORMAT, &args![line, LINE_SIZE, format]),
         (format, Some(word)) => e.call(FORMAT, &args![line, LINE_SIZE, format, word]),
     };
-    e.call(STRINGS_ADD, &args![strings, held]);
+    typed_call!(
+        crate::ai::FAMILY,
+        0x0096_a610,
+        crate::ai::playercharacter_p4::fn_0096a610(
+            e,
+            crate::word_as(strings),
+            crate::word_as(held)
+        )
+    );
 }

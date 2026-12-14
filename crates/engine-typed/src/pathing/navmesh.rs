@@ -39,18 +39,14 @@ const ABOVE_PASSED: u32 = 0x0101_e6ec;
 
 /// Callees.
 const INFO_TO_MESH: u32 = 0x0068_f2e0;
-const MAKE_HOLDER: u32 = 0x0046_4fc0;
 const HOLDER_ASSIGN: u32 = 0x0042_f4c0;
 const HOLDER_RELEASE: u32 = 0x0042_fa40;
-const HOLDER_NEW: u32 = 0x0046_4ff0;
 const WATER_HEIGHT: u32 = 0x0054_7250;
-const FLOOR: u32 = 0x0040_6ce0;
 const CROSS: u32 = 0x0053_d1a0;
 const IS_FORMLESS: u32 = 0x0068_f320;
 /// The constructors of a navmesh info's members: +0x24 and +0x34 (`0069aee0`), +0x44 (`005e04c0`),
 /// and the zero point in the exe's data copied to +0x10 (`011f426c`).
 const ORDER_ARRAY_CTOR: u32 = 0x0069_aee0;
-const REFERENCE_ARRAY_CTOR: u32 = 0x005e_04c0;
 const ZERO_POINT: u32 = 0x011f_426c;
 const CELL_WORLD_SPACE: u32 = 0x0048_39c0;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
@@ -59,9 +55,6 @@ const IS_INTERIOR: u32 = 0x0042_5fd0;
 const INTERIOR_INFO: u32 = 0x006b_78b0;
 const CELL_Y: u32 = 0x0054_4c60;
 const CELL_X: u32 = 0x0054_4c30;
-const CELL_KEY: u32 = 0x0058_7410;
-const KEY_HASH: u32 = 0x0046_4f30;
-const PATHING_INFO_MAP: u32 = 0x0045_af00;
 /// The pathing singleton's address.
 const PATHING: u32 = 0x011d_ea10;
 /// The type descriptors of the dynamic cast to a world space.
@@ -406,7 +399,16 @@ pub fn matching_edge_held(
         }
         let mesh = e.mem.u32(mesh_slot.addr());
         e.with_stack(8, |e, temporary| {
-            let held = e.call(MAKE_HOLDER, &args![temporary, mesh]).u32();
+            let held = typed_call!(
+                crate::forms::FAMILY,
+                0x0046_4fc0,
+                crate::forms::operations::tesdatahandler_query(
+                    e,
+                    crate::word_as(temporary),
+                    crate::word_as(mesh)
+                )
+            )
+            .addr();
             e.call(HOLDER_ASSIGN, &args![out_holder, held]);
             e.call(HOLDER_RELEASE, &args![temporary]);
         });
@@ -969,7 +971,11 @@ pub fn grid_cell(e: &mut Engine, this: Ptr<NavMeshGrid>, x: u32, y: u32) -> u32 
 /// under truncation: the low word. Kept a call: the C runtime's `floor` saves and restores the x87
 /// control word, the engine's copy of it too, and the grid lookup makes two a search.
 fn floor_word(e: &mut Engine, value: f32) -> u32 {
-    let down = e.call(FLOOR, &args![value]).f64();
+    let down = f64::from(typed_call!(
+        crate::crt::FAMILY,
+        0x0040_6ce0,
+        crate::crt::game_wrappers::floor_float(e, value)
+    ));
     low_word(fistp_chop64(down))
 }
 
@@ -1087,7 +1093,15 @@ pub fn resolve(e: &mut Engine, this: Ptr<NavMeshInfo>, holder: Ptr) -> bool {
 pub fn hold(e: &mut Engine, holder: Ptr, mesh: u32) {
     // The exe's frame for the temporary is 8 bytes, as the translation allocates.
     e.with_stack(8, |e, temporary| {
-        e.call(HOLDER_NEW, &args![temporary, mesh]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0046_4ff0,
+            crate::forms::lifecycle::tesdatahandler_query_smart_pointer_set(
+                e,
+                crate::word_as(temporary),
+                crate::word_as(mesh)
+            )
+        );
         e.call(HOLDER_ASSIGN, &args![holder, temporary]);
         e.call(HOLDER_RELEASE, &args![temporary]);
     });
@@ -1103,7 +1117,11 @@ pub fn info_new(e: &mut Engine, this: Ptr<NavMeshInfo>) -> Ptr<NavMeshInfo> {
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, base + 0x10));
     e.call(ORDER_ARRAY_CTOR, &args![base + 0x24]);
     e.call(ORDER_ARRAY_CTOR, &args![base + 0x34]);
-    e.call(REFERENCE_ARRAY_CTOR, &args![base + 0x44]);
+    typed_call!(
+        crate::scripts::FAMILY,
+        0x005e_04c0,
+        crate::scripts::operations::tesscriptfunctions_construct_6(e, crate::word_as(base + 0x44))
+    );
     e.set(this, NavMeshInfo::unknown_8, 0);
     e.set(this, NavMeshInfo::vtable, 0);
     e.set(this, NavMeshInfo::cell_id, 0);
@@ -1179,7 +1197,7 @@ pub fn info_for_cell(e: &mut Engine, this: Ptr, cell: Ptr) -> u32 {
     }
     let y = e.call(CELL_Y, &args![cell]).u32();
     let x = e.call(CELL_X, &args![cell]).u32();
-    let key = e.call(CELL_KEY, &args![x, y]).u32();
+    let key = typed_call!(crate::cell_refs::FAMILY, 0x0058_7410, crate::cell_refs::methods::tesworldspace_get_shift(e, crate::word_as(x), crate::word_as(y)); words x, y);
     let world = typed_call!(
         crate::cell_refs::FAMILY,
         0x0054_ddd0,
@@ -1206,7 +1224,11 @@ pub fn info_in_world(e: &mut Engine, this: Ptr, world: Ptr, key: u32) -> u32 {
         {
             return 0;
         }
-        let hashed = e.call(KEY_HASH, &args![key]).u32();
+        let hashed = typed_call!(
+            crate::forms::FAMILY,
+            0x0046_4f30,
+            crate::forms::fields::tesdatahandler_return_self(e, crate::word_as(key))
+        );
         let map = e.mem.u32(map_slot.addr());
         if e.call(MAP_LOOKUP, &args![map, hashed, info_slot]).u8() == 0 {
             return 0;
@@ -1220,7 +1242,12 @@ pub fn info_in_world(e: &mut Engine, this: Ptr, world: Ptr, key: u32) -> u32 {
 /// singleton's info map (`0045af00`).
 pub fn potential_info(e: &mut Engine, cell: u32) -> u32 {
     let pathing = e.global::<u32>(PATHING);
-    let map = e.call(PATHING_INFO_MAP, &args![pathing]).u32();
+    let map = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_af00,
+        crate::cell_refs::tes_p2::tes_get_nav_mesh_info_map(e, crate::word_as(pathing))
+    )
+    .addr();
     typed_call!(
         FAMILY,
         0x006b_77e0,
@@ -1233,7 +1260,12 @@ pub fn potential_info(e: &mut Engine, cell: u32) -> u32 {
 /// pathing singleton's info map.
 pub fn potential_info_in_world(e: &mut Engine, world: u32, key: u32) -> u32 {
     let pathing = e.global::<u32>(PATHING);
-    let map = e.call(PATHING_INFO_MAP, &args![pathing]).u32();
+    let map = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_af00,
+        crate::cell_refs::tes_p2::tes_get_nav_mesh_info_map(e, crate::word_as(pathing))
+    )
+    .addr();
     typed_call!(
         FAMILY,
         0x006b_7850,
@@ -1290,7 +1322,6 @@ const TES_INSTANCE: u32 = 0x011d_ea10;
 /// Callees outside the family.
 const TES_FORM_CONSTRUCTOR: u32 = 0x0048_3370;
 const TES_FORM_DESTRUCTOR: u32 = 0x0048_3630;
-const CHILD_CELL_CONSTRUCTOR: u32 = 0x0053_3240;
 const REF_OBJECT_CONSTRUCTOR: u32 = 0x0049_68b0;
 const REF_OBJECT_DESTRUCTOR: u32 = 0x0049_6910;
 const SET_FORM_TYPE: u32 = 0x004f_15a0;
@@ -1304,7 +1335,6 @@ const ARRAY_CONSTRUCTOR_CLOSED_DOORS: u32 = 0x0069_1d90;
 const OBSTACLES_CONSTRUCTOR: u32 = 0x0069_1f60;
 const AVOID_NODES_CONSTRUCTOR: u32 = 0x0069_1fb0;
 const ARRAY_CLEAR: u32 = 0x0084_54f0;
-const OBSTACLES_CLEAR: u32 = 0x006c_6200;
 const ARRAY_DESTRUCTOR_VERTICES: u32 = 0x0069_1a90;
 const ARRAY_DESTRUCTOR_TRIANGLES: u32 = 0x0069_1b40;
 const ARRAY_DESTRUCTOR_EXTRA_INFO: u32 = 0x0069_1bf0;
@@ -1321,29 +1351,18 @@ const CELL_GET_Y: u32 = 0x0054_4c60;
 const WORLD_SPACE_GET_CELL: u32 = 0x0058_75a0;
 const CELL_GET_NAV_MESHES: u32 = 0x0070_ec90;
 const NAV_MESH_ARRAY_SIZE: u32 = 0x0062_0b80;
-const NAV_MESH_ARRAY_GET: u32 = 0x0046_4f60;
-const POINTER_DEREFERENCE: u32 = 0x0045_8b50;
 const NEIGHBOUR_CHECK: u32 = 0x005d_4a40;
 const POINTER_CONSTRUCT: u32 = 0x0042_fb00;
 const POINTER_DESTRUCT: u32 = 0x0042_fa40;
-const STRING_CONSTRUCT: u32 = 0x0040_37b0;
-const STRING_DESTRUCT: u32 = 0x0040_37d0;
 const DEBUG_PRINT: u32 = 0x005b_5e40;
 const FINITE: u32 = 0x00ec_7595;
 const FLOAT_TO_INT: u32 = 0x00ec_62c0;
-const FLOAT_FLOOR: u32 = 0x0040_6ce0;
-const CLAMP_INT: u32 = 0x0064_7ba0;
-const UNSIGNED_MAX: u32 = 0x0040_3940;
 const UNSIGNED_MIN: u32 = 0x0042_f5a0;
 const FLIP_TRIANGLE: u32 = 0x0069_5660;
-const DOOR_PORTAL_ELEMENT: u32 = 0x0084_4160;
-const GRID_CELL_CONTAINS: u32 = 0x0069_da10;
-const ARRAY_PUSH_WORD: u32 = 0x007c_b2e0;
 const AVOID_NODE_ADD: u32 = 0x0069_2000;
 const ARRAY_IS_EMPTY: u32 = 0x0076_b610;
 const U16_ELEMENT: u32 = 0x005e_eda0;
 const PORTAL_HOLDER_860: u32 = 0x0069_0860;
-const GET_NAV_MESH_INFO_MAP: u32 = 0x0045_af00;
 const DELETE_NAV_MESH_INFO: u32 = 0x006b_6a00;
 const MAP_BASE_CONSTRUCTOR: u32 = 0x0069_18c0;
 const POV_MAP_BASE_CONSTRUCTOR: u32 = 0x0069_1de0;
@@ -1386,9 +1405,10 @@ fn array_size(e: &mut Engine, array: Ptr<SimpleArray>) -> u32 {
 /// buckets; null when the allocation fails). Returns `this`.
 pub fn mesh_new(e: &mut Engine, this: Ptr<NavMesh>) -> Ptr<NavMesh> {
     e.call(TES_FORM_CONSTRUCTOR, &args![this]);
-    e.call(
-        CHILD_CELL_CONSTRUCTOR,
-        &args![this.byte_add(CHILD_CELL_BASE)],
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0053_3240,
+        crate::cell_refs::tesland::fn_00533240(e, crate::word_as(this.byte_add(CHILD_CELL_BASE)))
     );
     e.call(
         REF_OBJECT_CONSTRUCTOR,
@@ -1668,11 +1688,15 @@ pub fn matching_edge_ref(e: &mut Engine, this: Ptr<NavMesh>, edge_ref: Ptr, resu
 // Typed from 0068f6b0
 /// `DoorPortals[index]` through the array's element getter (`00844160`); returns its result.
 pub fn door_portal(e: &mut Engine, this: Ptr<NavMesh>, index: u16) -> u32 {
-    e.call(
-        DOOR_PORTAL_ELEMENT,
-        &args![this.at(NavMesh::door_portals), index],
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x0084_4160,
+        crate::main_unit::lifecycle::bgsreconstructformsinallfilesmap_query_array_element(
+            e,
+            crate::word_as(this.at(NavMesh::door_portals)),
+            crate::word_as(index)
+        )
     )
-    .u32()
 }
 
 /// One report of [`check_mesh`]: the format, then the navmesh's form id, the cell text's
@@ -1723,7 +1747,11 @@ fn vertex_coordinate_ok(
 pub fn check_mesh(e: &mut Engine, this: Ptr<NavMesh>, _unused_1: u32) -> bool {
     let mut problems = false;
     let text = Ptr::<()>::new(e.mem.alloc(8));
-    e.call(STRING_CONSTRUCT, &args![text]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37b0,
+        crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(text))
+    );
     let cell = e.call(GET_PARENT_CELL, &args![this]).u32();
     e.vcall(cell, GET_FORM_DETAILED_STRING_SLOT, &args![text]);
 
@@ -2160,7 +2188,11 @@ pub fn check_mesh(e: &mut Engine, this: Ptr<NavMesh>, _unused_1: u32) -> bool {
 
     typed_call!(FAMILY, 0x0069_08f0, check_neighbour_cells(e, this));
     let ok = !problems;
-    e.call(STRING_DESTRUCT, &args![text]);
+    typed_call!(
+        crate::magic::FAMILY,
+        0x0040_37d0,
+        crate::magic::lifecycle::destruct(e, crate::word_as(text))
+    );
     e.mem.free(text.addr());
     ok
 }
@@ -2227,8 +2259,22 @@ pub fn check_neighbour_cells(e: &mut Engine, this: Ptr<NavMesh>) -> bool {
             }
             let array = e.call(CELL_GET_NAV_MESHES, &args![neighbour_cell]).u32();
             let rejected = e.with_stack(8, |e, holder| {
-                let held = e.call(NAV_MESH_ARRAY_GET, &args![array, holder, n]).u32();
-                let neighbour_mesh = e.call(POINTER_DEREFERENCE, &args![held]).u32();
+                let held = typed_call!(
+                    crate::forms::FAMILY,
+                    0x0046_4f60,
+                    crate::forms::operations::nav_mesh_array_get_nav_mesh_by_index(
+                        e,
+                        crate::word_as(array),
+                        crate::word_as(holder),
+                        crate::word_as(n)
+                    )
+                )
+                .addr();
+                let neighbour_mesh = typed_call!(
+                    crate::cell_refs::FAMILY,
+                    0x0045_8b50,
+                    crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(held))
+                );
                 let accepted = e
                     .call(
                         NEIGHBOUR_CHECK,
@@ -2266,12 +2312,17 @@ pub fn clear_mesh(e: &mut Engine, this: Ptr<NavMesh>, _unused_1: u32) {
         super::element_array::grid_reset(e, this.at(NavMesh::grid))
     );
     e.call(ARRAY_CLEAR, &args![this.at(NavMesh::cover), 1u32]);
-    e.call(OBSTACLES_CLEAR, &args![this.at(NavMesh::obstacles), 1u32]);
+    typed_call!(crate::magic::FAMILY, 0x006c_6200, crate::magic::methods::magicshaderhiteffect_update_array_destruct_items(e, crate::word_as(this.at(NavMesh::obstacles)), 1u8); words this.at(NavMesh::obstacles), 1u32);
     e.call(ARRAY_CLEAR, &args![this.at(NavMesh::door_portals), 1u32]);
     if e.get(this, NavMesh::info) != 0 {
         let form_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this));
         let tes: u32 = e.global(TES_INSTANCE);
-        let map = e.call(GET_NAV_MESH_INFO_MAP, &args![tes]).u32();
+        let map = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_af00,
+            crate::cell_refs::tes_p2::tes_get_nav_mesh_info_map(e, crate::word_as(tes))
+        )
+        .addr();
         e.call(DELETE_NAV_MESH_INFO, &args![map, form_id]);
     }
 }
@@ -2404,11 +2455,24 @@ pub fn grid_cell_number(e: &mut Engine, this: Ptr<NavMeshGrid>, point: Ptr) -> u
 /// `floor`, truncation and clamping to `0..size - 1` of one grid coordinate (the sequence
 /// `006912a0` runs for its row and its column).
 fn grid_coordinate(e: &mut Engine, position: f32, size: u32) -> u32 {
-    let rounded = e.call(FLOAT_FLOOR, &args![position]).f64();
+    let rounded = f64::from(typed_call!(
+        crate::crt::FAMILY,
+        0x0040_6ce0,
+        crate::crt::game_wrappers::floor_float(e, position)
+    ));
     let cell = e.call(FLOAT_TO_INT, &args![rounded]).i32();
     e.with_stack(4, |e, slot| {
         e.mem.set_i32(slot.addr(), cell);
-        e.call(CLAMP_INT, &args![slot, 0i32, size.wrapping_sub(1)]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0064_7ba0,
+            crate::forms::actor_forms::initialize_3(
+                e,
+                crate::word_as(slot),
+                crate::word_as(0i32),
+                crate::word_as(size.wrapping_sub(1))
+            )
+        );
         e.mem.u32(slot.addr())
     })
 }
@@ -2472,9 +2536,21 @@ pub fn cells_touching_triangle(
             );
             (e.mem.u32(cell.addr()), e.mem.u32(cell.addr() + 4))
         });
-        max_row = e.call(UNSIGNED_MAX, &args![max_row, row]).u32();
+        max_row = typed_call!(
+            crate::magic::FAMILY,
+            0x0040_3940,
+            crate::magic::methods::object_get(e, crate::word_as(max_row), crate::word_as(row))
+        );
         min_row = e.call(UNSIGNED_MIN, &args![min_row, row]).u32();
-        max_column = e.call(UNSIGNED_MAX, &args![max_column, column]).u32();
+        max_column = typed_call!(
+            crate::magic::FAMILY,
+            0x0040_3940,
+            crate::magic::methods::object_get(
+                e,
+                crate::word_as(max_column),
+                crate::word_as(column)
+            )
+        );
         min_column = e.call(UNSIGNED_MIN, &args![min_column, column]).u32();
     }
     let mut row = min_row;
@@ -2490,7 +2566,15 @@ pub fn cells_touching_triangle(
                 let cell_number = size.wrapping_mul(row).wrapping_add(column);
                 e.with_stack(4, |e, slot| {
                     e.mem.set_u32(slot.addr(), cell_number);
-                    e.call(ARRAY_PUSH_WORD, &args![out, slot]);
+                    typed_call!(
+                        crate::ai::FAMILY,
+                        0x007c_b2e0,
+                        crate::ai::components::hitdata_update_array_reserve_slot(
+                            e,
+                            crate::word_as(out),
+                            crate::word_as(slot)
+                        )
+                    );
                 });
             }
             column = column.wrapping_add(1);
@@ -2512,8 +2596,16 @@ pub fn cell_contains_triangle(
 ) -> bool {
     let size = e.get(this, NavMeshGrid::side);
     let cell = row.wrapping_mul(size).wrapping_add(column);
-    e.call(GRID_CELL_CONTAINS, &args![this, triangle, cell])
-        .bool()
+    engine_core::typed_call!(
+        crate::pathing::FAMILY,
+        0x0069_da10,
+        crate::pathing::path_messages::cell_includes_triangle(
+            e,
+            crate::word_as(this),
+            crate::word_as(u32::from(triangle)),
+            crate::word_as(cell)
+        )
+    )
 }
 
 // Typed from 00691510
@@ -2644,7 +2736,15 @@ pub fn avoid_nodes_for_triangle(
             let node = typed_call!(FAMILY, 0x0069_1750, element_28(e, nodes, index));
             e.with_stack(4, |e, slot| {
                 e.mem.set_u32(slot.addr(), node.addr());
-                e.call(ARRAY_PUSH_WORD, &args![out, slot]);
+                typed_call!(
+                    crate::ai::FAMILY,
+                    0x007c_b2e0,
+                    crate::ai::components::hitdata_update_array_reserve_slot(
+                        e,
+                        crate::word_as(out),
+                        crate::word_as(slot)
+                    )
+                );
             });
         }
     }

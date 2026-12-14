@@ -34,40 +34,21 @@ const FLOAT_MAXIMUM: u32 = 0x0106_cb30;
 
 /// `cdecl (block)`: frees a block.
 const MEMORY_FREE: u32 = 0x0040_1030;
-/// `ECX` = location: `PathingLocation::~PathingLocation`.
-const LOCATION_DESTRUCT: u32 = 0x004f_f7e0;
 /// `ECX` = point: the `NiPoint3` constructor (does nothing).
 const POINT3_DEFAULT_CONSTRUCTOR: u32 = 0x0068_15c0;
-/// `ECX` = time stamp, stack (value): stores the value (`CombatTimeStamp` constructor).
-const TIME_STAMP_CONSTRUCT: u32 = 0x0043_5de0;
 /// `ECX` = array: constructs the `BSSimpleArray<PathingCoverLocation>`.
 const COVER_LOCATION_ARRAY_CONSTRUCT: u32 = 0x006d_ae60;
-/// No arguments, `float` in `ST0`: a random angle.
-const RANDOM_ANGLE: u32 = 0x004a_4240;
-/// `cdecl (min, max)`, `float` in `ST0`: a random number in the range.
-const RANDOM_FLOAT: u32 = 0x0047_6b70;
 /// `cdecl (angle)`, `float` in `ST0`: one of the two trigonometric functions of an angle in
 /// radians; `004e44b0` and `004e44d0` apply the same one.
-const ANGLE_SIN: u32 = 0x004e_44d0;
 /// `cdecl (angle)`, `float` in `ST0`: the other one; `004e4470`, `004e4490` and `005b9e80`
 /// apply it.
-const ANGLE_COS: u32 = 0x004e_4490;
 /// `ECX` = request: the address of its `Origin` location (+0x0C).
 const REQUEST_ORIGIN: u32 = 0x0048_d150;
 /// `ECX` = location, stack (out): copies the position (+4) to `out`, returns `out`.
 const LOCATION_COPY_POSITION: u32 = 0x005c_3420;
-/// `ECX` = cell, stack (position, out height): `TESObjectCELL::GetLandHeight` (Xbox PDB);
-/// returns whether the cell has land.
-const CELL_GET_LAND_HEIGHT: u32 = 0x0055_47c0;
 /// `ECX` = location: `PathingLocation::ResolveToClosestNavmeshAndTriangle` (Xbox PDB), returns
 /// whether it found one.
 const LOCATION_RESOLVE_CLOSEST: u32 = 0x006d_dc00;
-/// `ECX` = the holder (a `NiPointer` to a navmesh): the navmesh pointer it holds.
-const NAV_HOLDER_GET: u32 = 0x0045_8b50;
-/// `ECX` = the search `fn_006d34d0` runs: constructor.
-const RANDOM_POINT_SEARCH_CONSTRUCT: u32 = 0x006a_8a80;
-/// `ECX` = the same search: destructor.
-const RANDOM_POINT_SEARCH_DESTRUCT: u32 = 0x006a_8b40;
 /// `ECX` = the same search, stack (request, start, path nodes, goal nodes): builds the node
 /// path.
 const RANDOM_POINT_SEARCH_BUILD_NODE_PATH: u32 = 0x006a_8b60;
@@ -196,7 +177,11 @@ pub fn fn_006d3280(e: &mut Engine, this: Ptr<CoverReservationInfo>) -> Ptr<Cover
 // Superseded at 006d32c0 by pathfind_cover_objects::cover_location_destruct (kept for its callers).
 /// Destructor of `PathingCoverLocation`: destroys the `PathingLocation` base.
 pub fn fn_006d32c0(e: &mut Engine, this: Ptr<PathingCoverLocation>) {
-    e.call(LOCATION_DESTRUCT, &args![this]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x004f_f7e0,
+        crate::forms::fields::write_save_game_vtable(e, crate::word_as(this))
+    );
 }
 
 // Superseded at 006d32e0 by pathfind_cover_objects::combat_cover_search_info_new (kept for its callers).
@@ -209,7 +194,15 @@ pub fn fn_006d32e0(e: &mut Engine, this: Ptr<CombatCoverSearchInfo>) -> Ptr<Comb
     copy_words(e, this.addr() + 0xc, ZERO_VECTOR, 3);
     e.set(this, CombatCoverSearchInfo::radius, 0.0f32);
     let maximum = e.global::<f32>(FLOAT_MAXIMUM);
-    e.call(TIME_STAMP_CONSTRUCT, &args![this.addr() + 0x1c, -maximum]);
+    typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_5de0,
+        crate::cell_refs::methods::extradataobjects_construct(
+            e,
+            crate::word_as(this.addr() + 0x1c),
+            crate::word_as(-maximum)
+        )
+    );
     e.call(COVER_LOCATION_ARRAY_CONSTRUCT, &args![this.addr() + 0x20]);
     e.set(this, CombatCoverSearchInfo::previous_cover_location_key, 0);
     e.set(this, CombatCoverSearchInfo::previous_cover_state, 0);
@@ -253,7 +246,11 @@ pub fn fn_006d33c0(e: &mut Engine, request: Ptr<PathingRequest>, out: Ptr) {
     if typed_call!(FAMILY, 0x006d_34d0, fn_006d34d0(e, request, out)) {
         return;
     }
-    let angle = e.call(RANDOM_ANGLE, &args![]).f32();
+    let angle = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004a_4240,
+        crate::cell_refs::operations::query_elapsed_time_owner(e)
+    );
     let maximum = typed_call!(
         FAMILY,
         0x006d_2c40,
@@ -264,17 +261,21 @@ pub fn fn_006d33c0(e: &mut Engine, request: Ptr<PathingRequest>, out: Ptr) {
         0x006d_2c20,
         super::pathfind_accessors::min_distance(e, request.cast())
     );
-    let radius = e.call(RANDOM_FLOAT, &args![minimum, maximum]).f32();
+    let radius = typed_call!(
+        crate::forms::FAMILY,
+        0x0047_6b70,
+        crate::forms::operations::random_float(e, crate::word_as(minimum), crate::word_as(maximum))
+    );
     // `FMUL` of the callee's `ST0` (a float widened, so the product is exact in an `f64`)
     // times the radius, stored as a float argument: the x87 model's on the main thread, the
     // plain product else, rounded to a float either way.
-    let y_scale = e.call(ANGLE_SIN, &args![angle]).f64();
+    let y_scale = typed_call!(crate::cell_refs::FAMILY, 0x004e_44d0, crate::cell_refs::reference_updates::teswater_query_crt_sin(e, crate::word_as(angle)); registers angle).f64();
     let y = if float_precision() {
         to_float(x87_mul(y_scale, f64::from(radius)))
     } else {
         to_float(y_scale * f64::from(radius))
     };
-    let x_scale = e.call(ANGLE_COS, &args![angle]).f64();
+    let x_scale = typed_call!(crate::cell_refs::FAMILY, 0x004e_4490, crate::cell_refs::reference_updates::teswater_query_crt_cos(e, crate::word_as(angle)); registers angle).f64();
     let x = if float_precision() {
         to_float(x87_mul(x_scale, f64::from(radius)))
     } else {
@@ -317,8 +318,16 @@ pub fn fn_006d33c0(e: &mut Engine, request: Ptr<PathingRequest>, out: Ptr) {
             return;
         }
         let height = at(-0x18);
-        if e.call(CELL_GET_LAND_HEIGHT, &args![cell, out.addr(), height])
-            .bool()
+        if (typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0055_47c0,
+            crate::cell_refs::methods::tes_object_cell_get_land_height(
+                e,
+                crate::word_as(cell),
+                crate::word_as(out.addr()),
+                crate::word_as(height)
+            )
+        ) != 0)
         {
             let height = e.mem.f32(height);
             e.mem.set_f32(out.addr() + 8, height);
@@ -365,12 +374,20 @@ pub fn fn_006d34d0(e: &mut Engine, request: Ptr<PathingRequest>, out: Ptr) -> bo
             return false;
         }
         let start = at(-0x4c);
-        let navmesh = e.call(NAV_HOLDER_GET, &args![holder]).u32();
+        let navmesh = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8b50,
+            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(holder))
+        );
         e.mem.set_u32(start, navmesh);
         let start_triangle = e.mem.u16(triangle);
         e.mem.set_u16(start + 4, start_triangle);
         let search = at(-0x212c);
-        e.call(RANDOM_POINT_SEARCH_CONSTRUCT, &args![search]);
+        engine_core::typed_call!(
+            crate::pathing::FAMILY,
+            0x006a_8a80,
+            crate::pathing::path_messages::new_close_point_search(e, crate::word_as(search))
+        );
         let path_nodes = at(-0x8c);
         typed_call!(
             FAMILY,
@@ -396,7 +413,14 @@ pub fn fn_006d34d0(e: &mut Engine, request: Ptr<PathingRequest>, out: Ptr) -> bo
                 0x006a_bc50,
                 super::max_cost::scrap_array_dtor(e, Ptr::new(path_nodes))
             );
-            e.call(RANDOM_POINT_SEARCH_DESTRUCT, &args![search]);
+            engine_core::typed_call!(
+                crate::pathing::FAMILY,
+                0x006a_8b40,
+                crate::pathing::path_messages::destroy_close_point_search(
+                    e,
+                    crate::word_as(search)
+                )
+            );
             typed_call!(
                 crate::extra_data::FAMILY,
                 0x0042_fa40,
@@ -456,7 +480,11 @@ pub fn fn_006d34d0(e: &mut Engine, request: Ptr<PathingRequest>, out: Ptr) -> bo
             0x006a_bc50,
             super::max_cost::scrap_array_dtor(e, Ptr::new(path_nodes))
         );
-        e.call(RANDOM_POINT_SEARCH_DESTRUCT, &args![search]);
+        engine_core::typed_call!(
+            crate::pathing::FAMILY,
+            0x006a_8b40,
+            crate::pathing::path_messages::destroy_close_point_search(e, crate::word_as(search))
+        );
         typed_call!(
             crate::extra_data::FAMILY,
             0x0042_fa40,

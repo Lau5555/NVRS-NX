@@ -74,7 +74,7 @@ pub fn fn_00505000(e: &mut Engine) -> u32 {
 /// are cleared (`memset`).
 pub fn fn_005050d0(e: &mut Engine, this: Ptr) {
     let base = this.addr();
-    let source = fn_00505000(e);
+    let source = e.call(0x0050_5000, &[]).u32();
     if source != 0 {
         let data = e.call(DATA_58_0043C490, &args![source]).u32();
         e.call(MEMCPY, &args![base + 0x58, data, 0x5cu32]);
@@ -251,24 +251,41 @@ pub fn fn_00504cc0(e: &mut Engine, this: Ptr, other: u32) {
     }
     e.call(0x0048_51b0, &args![this, cast]);
     for index in 0..10u32 {
-        let theirs = fn_00504e00(e, Ptr::new(cast), index);
+        let theirs = e
+            .call(
+                0x0050_4e00,
+                &engine_core::args![Ptr::<()>::new(cast), index],
+            )
+            .u32();
         let value = e.vcall(theirs, 0x14, &args![]).u32();
         let ours = base + 0x24 + (index << 5);
         e.vcall(ours, 0x18, &args![value]);
     }
     for index in 0..0xbu32 {
-        let theirs = fn_00504e20(e, Ptr::new(cast), index);
+        let theirs = e
+            .call(
+                0x0050_4e20,
+                &engine_core::args![Ptr::<()>::new(cast), index],
+            )
+            .u32();
         let name = e.call(NAME_TEXT, &args![theirs]).u32();
         e.call(0x0048_9100, &args![base + 0x164 + index * 0xc, name]);
     }
-    if fn_00504e40(e, Ptr::new(cast)) != 0 {
-        let form = fn_00504e40(e, Ptr::new(cast));
+    if e.call(0x0050_4e40, &engine_core::args![Ptr::<()>::new(cast)])
+        .u32()
+        != 0
+    {
+        let form = e
+            .call(0x0050_4e40, &engine_core::args![Ptr::<()>::new(cast)])
+            .u32();
         let value = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, form));
         e.mem.set_u32(base + 0x218, value);
     } else {
         e.mem.set_u32(base + 0x218, 0);
     }
-    let source = fn_00504e60(e, Ptr::new(cast));
+    let source = e
+        .call(0x0050_4e60, &engine_core::args![Ptr::<()>::new(cast)])
+        .u32();
     for word in 0..0xe {
         let value = e.mem.u32(source.wrapping_add(4 * word));
         e.mem.set_u32(base + 0x1e8 + 4 * word, value);
@@ -319,7 +336,12 @@ pub fn fn_00504e80(e: &mut Engine, this: Ptr, other: u32) -> bool {
         return true;
     }
     for index in 0..0xbu32 {
-        let theirs = fn_00504e20(e, Ptr::new(cast), index);
+        let theirs = e
+            .call(
+                0x0050_4e20,
+                &engine_core::args![Ptr::<()>::new(cast), index],
+            )
+            .u32();
         let their_name = e.call(NAME_TEXT, &args![theirs]).u32();
         let our_name = e.call(NAME_TEXT, &args![base + 0x164 + index * 0xc]).u32();
         if e.call(STRING_COMPARE, &args![our_name, their_name]).u32() != 0 {
@@ -327,7 +349,12 @@ pub fn fn_00504e80(e: &mut Engine, this: Ptr, other: u32) -> bool {
         }
     }
     for index in 0..10u32 {
-        let theirs = fn_00504e00(e, Ptr::new(cast), index);
+        let theirs = e
+            .call(
+                0x0050_4e00,
+                &engine_core::args![Ptr::<()>::new(cast), index],
+            )
+            .u32();
         let their_value = e.vcall(theirs, 0x14, &args![]).u32();
         let ours = base + 0x24 + (index << 5);
         let our_value = e.vcall(ours, 0x14, &args![]).u32();
@@ -337,10 +364,15 @@ pub fn fn_00504e80(e: &mut Engine, this: Ptr, other: u32) -> bool {
     }
     let id = e.mem.u32(base + 0x218);
     let form = e.call(LOOKUP_FORM, &args![id]).u32();
-    if form != fn_00504e40(e, Ptr::new(cast)) {
+    if form
+        != e.call(0x0050_4e40, &engine_core::args![Ptr::<()>::new(cast)])
+            .u32()
+    {
         return true;
     }
-    let theirs = fn_00504e60(e, Ptr::new(cast));
+    let theirs = e
+        .call(0x0050_4e60, &engine_core::args![Ptr::<()>::new(cast)])
+        .u32();
     e.call(MEMCMP, &args![base + 0x1e8, theirs, 0x38u32]).u32() != 0
 }
 
@@ -486,8 +518,8 @@ pub fn fn_005059c0(e: &mut Engine, this: Ptr) {
 pub fn fn_00505b80(e: &mut Engine, this: Ptr, kind: u32) -> u8 {
     match kind.wrapping_sub(0x5c) {
         0 => e.call(0x0073_cb80, &args![this]).u8(),
-        1 => fn_00505c00(e, this),
-        2 => fn_00505c20(e, this),
+        1 => e.call(0x0050_5c00, &engine_core::args![this]).u8(),
+        2 => e.call(0x0050_5c20, &engine_core::args![this]).u8(),
         3 => e.call(0x006a_9560, &args![this]).u8(),
         4 => e.call(0x009e_8670, &args![this]).u8(),
         _ => 0,
@@ -665,6 +697,7 @@ mod combat_style_tests {
                 .filter(|c| c.0 != LOOKUP_FORM)
                 .collect::<Vec<_>>(),
             vec![
+                (0x0050_5000, vec![]),
                 (MEMSET, vec![0x5058, 0, 0x5c]),
                 (MEMSET, vec![0x50b4, 0, 0x54]),
                 (MEMSET, vec![0x5018, 0, 0x40]),

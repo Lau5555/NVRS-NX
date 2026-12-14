@@ -20,7 +20,6 @@ const NAVMESH_HOLDER_ARRAY_ADD: u32 = 0x0042_f850;
 const NAVMESH_HOLDER_DTOR: u32 = 0x0042_fa40;
 const GET_WORD_AT_8: u32 = 0x0062_0b80;
 const BOX_OVERLAP: u32 = 0x006d_93d0;
-const TES_GET_CURRENT_CELL: u32 = 0x0045_7070;
 const CELL_IS_INTERIOR: u32 = 0x0042_5fd0;
 const WORLD_SPACE_GET_CELL_FROM_CELL_COORD: u32 = 0x0058_75a0;
 const CELL_IS_IN_STATE_SIX: u32 = 0x0045_0ff0;
@@ -31,8 +30,6 @@ const TRANSFORM_DEFAULT: u32 = 0x0047_6a80;
 const TRANSFORM_FROM_HAVOK: u32 = 0x0062_4ad0;
 const RIGID_BODY_GET_AABB_LOCAL: u32 = 0x00c8_d390;
 const MATRIX_TO_EULER_ANGLES: u32 = 0x00a5_92c0;
-const AABB_DEFAULT: u32 = 0x0043_7c10;
-const HK_VECTOR_TO_POINT3: u32 = 0x0045_8620;
 const VECTOR_CONSTRUCTOR_ITERATOR: u32 = 0x0040_1050;
 const POINT3_UNIT_CROSS: u32 = 0x0053_d1a0;
 const POINT3_CROSS: u32 = 0x004b_3800;
@@ -40,9 +37,7 @@ const MATRIX_TIMES_POINT: u32 = 0x004b_4500;
 const MATRIX_TIMES_MATRIX: u32 = 0x0043_f8d0;
 const MATRIX_TRANSPOSE: u32 = 0x0047_68c0;
 const MATRIX_SET_COLUMN: u32 = 0x0047_69c0;
-const MATRIX_GET_COLUMN: u32 = 0x0043_9f50;
 const POINT_TIMES_MATRIX: u32 = 0x004b_3ae0;
-const FLOAT_REMAINDER: u32 = 0x004b_1500;
 const FLOAT_MIN: u32 = 0x0040_ebd0;
 const FLOAT_MAX: u32 = 0x0040_4010;
 const CLOCK_OBJECT: u32 = 0x011f_6394;
@@ -156,7 +151,11 @@ fn grow_bounds(e: &mut Engine, minimum: u32, maximum: u32, corners: u32) {
 pub fn get_cell_list_for_obstacle(e: &mut Engine, obstacle: u32, cells: u32) -> bool {
     e.call(ARRAY_CLEAR, &args![cells, 0u32]);
     let tes = e.global::<u32>(TES_POINTER);
-    let current = e.call(TES_GET_CURRENT_CELL, &args![tes]).u32();
+    let current = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0045_7070,
+        crate::cell_refs::tes::tes_get_current_cell(e, crate::word_as(tes))
+    );
     if current == 0 {
         return false;
     }
@@ -403,7 +402,11 @@ pub fn prepare_obstacle(e: &mut Engine, data: u32) -> bool {
         e.call(TRANSFORM_DEFAULT, &args![transform]);
         e.mem.set_f32(transform_scale, 1.0);
         e.call(TRANSFORM_FROM_HAVOK, &args![transform, transform_source]);
-        e.call(AABB_DEFAULT, &args![aabb]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0043_7c10,
+            crate::cell_refs::methods::extradataobjects_construct_2(e, crate::word_as(aabb))
+        );
         e.call(RIGID_BODY_GET_AABB_LOCAL, &args![rigid_body, aabb]);
         e.call(
             MATRIX_TO_EULER_ANGLES,
@@ -411,8 +414,20 @@ pub fn prepare_obstacle(e: &mut Engine, data: u32) -> bool {
         );
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, lower));
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, upper));
-        e.call(HK_VECTOR_TO_POINT3, &args![lower, aabb]);
-        e.call(HK_VECTOR_TO_POINT3, &args![upper, aabb + 0x10]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8620,
+            crate::cell_refs::tes_p2::fn_00458620(e, crate::word_as(lower), crate::word_as(aabb))
+        );
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_8620,
+            crate::cell_refs::tes_p2::fn_00458620(
+                e,
+                crate::word_as(upper),
+                crate::word_as(aabb + 0x10)
+            )
+        );
         copy_point(e, center, transform_translation);
 
         e.call(
@@ -420,9 +435,15 @@ pub fn prepare_obstacle(e: &mut Engine, data: u32) -> bool {
             &args![columns, 12u32, 3u32, POINT3_DEFAULT_ADDR],
         );
         for index in 0..3 {
-            e.call(
-                MATRIX_GET_COLUMN,
-                &args![transform, index, columns + 12 * index],
+            typed_call!(
+                crate::cell_refs::FAMILY,
+                0x0043_9f50,
+                crate::cell_refs::reference_updates::multibound_matrix_get_axis(
+                    e,
+                    crate::word_as(transform),
+                    crate::word_as(index),
+                    crate::word_as(columns + 12 * index)
+                )
             );
         }
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, u));
@@ -563,7 +584,15 @@ pub fn prepare_obstacle(e: &mut Engine, data: u32) -> bool {
             // x, then y: a coordinate near a cell border is pushed past it.
             for (axis, difference, result) in [(0u32, 0x390u32, 0x39cu32), (1, 0x3a8, 0x3b4)] {
                 let coordinate = e.mem.f32(world + 4 * axis);
-                let remainder = e.call(FLOAT_REMAINDER, &args![coordinate, cell_size]).f32();
+                let remainder = typed_call!(
+                    crate::forms::FAMILY,
+                    0x004b_1500,
+                    crate::forms::operations::globalfunc_query(
+                        e,
+                        crate::word_as(coordinate),
+                        crate::word_as(cell_size)
+                    )
+                );
                 if float_abs(e, remainder) < edge {
                     let pushed = (f64::from(edge) + f64::from(edge) + f64::from(coordinate)) as f32;
                     e.mem.set_f32(world + 4 * axis, pushed);

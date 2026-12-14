@@ -168,7 +168,11 @@ fn new_string_list(e: &mut Engine) -> u32 {
     if block == 0 {
         0
     } else {
-        fn_004d9100(e, Ptr::new(block), 0x80, 0x80).addr()
+        e.call(
+            0x004d_9100,
+            &engine_core::args![Ptr::<()>::new(block), 0x80u32, 0x80u32],
+        )
+        .u32()
     }
 }
 
@@ -264,7 +268,10 @@ pub fn fn_004d61b0(
     height: u32,
 ) -> Ptr {
     let base = this.addr();
-    fn_004d8fa0(e, Ptr::new(base + 0x18), 0x25);
+    e.call(
+        0x004d_8fa0,
+        &engine_core::args![Ptr::<()>::new(base + 0x18), 0x25u32],
+    );
     e.mem.set_u32(base, module);
     e.mem.set_u32(base + 0x4, word);
     e.mem.set_u32(base + 0x28, root);
@@ -274,10 +281,13 @@ pub fn fn_004d61b0(
     let source = e.call(ITEM_TEXT, &args![title, 0u32]).u32();
     let destination = e.mem.u32(base + 0x2c);
     e.call(0x0040_46f0, &args![destination, source]);
-    fn_004d6340(e, this, left, top, width, height);
-    fn_004d6490(e, this);
+    e.call(
+        0x004d_6340,
+        &engine_core::args![this, left, top, width, height],
+    );
+    e.call(0x004d_6490, &engine_core::args![this]);
     if root != 0 {
-        fn_004d64c0(e, this, root, 0);
+        e.call(0x004d_64c0, &engine_core::args![this, root, 0u32]);
     }
     this
 }
@@ -292,13 +302,16 @@ pub fn fn_004d62a0(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     let title = e.mem.u32(base + 0x2c);
     e.call(0x0040_1030, &args![title]);
-    fn_004d7490(e, this);
-    fn_004d7470(e, this);
-    fn_004d7440(e, this);
+    e.call(0x004d_7490, &engine_core::args![this]);
+    e.call(0x004d_7470, &engine_core::args![this]);
+    e.call(0x004d_7440, &engine_core::args![this]);
     e.set_global::<u32>(PREVIOUS_MANAGER, 0);
     let cleared = e.global::<u32>(PREVIOUS_MANAGER);
     e.set_global::<u32>(LAST_MANAGER, cleared);
-    fn_004d9070(e, Ptr::new(base + 0x18));
+    e.call(
+        0x004d_9070,
+        &engine_core::args![Ptr::<()>::new(base + 0x18)],
+    );
 }
 
 // Translated from 004d6340 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -435,7 +448,8 @@ pub fn fn_004d64c0(e: &mut Engine, this: Ptr, root: u32, title: u32) {
         e.mem.set_u32(base + 0x10, created);
     });
     let root_item = e.mem.u32(base + 0x10);
-    fn_004d66d0(e, this, root_item, Ptr::new(root));
+    e.inline_helper()
+        .call(0x004d_66d0, &args![this, root_item, root]);
     let frame_window = e.mem.u32(base + 0x8);
     e.call(SHOW_WINDOW, &args![frame_window, 10u32]);
     let frame_window = e.mem.u32(base + 0x8);
@@ -681,7 +695,8 @@ fn list_controller_detail(e: &mut Engine, this: Ptr, item: u32, controller: u32)
         e.set_global::<u32>(PREVIOUS_MANAGER, previous);
         e.set_global::<u32>(LAST_MANAGER, manager);
         let parent = e.mem.u32(item);
-        fn_004d8690(e, this, parent, manager);
+        e.inline_helper()
+            .call(0x004d_8690, &args![this, parent, manager]);
     } else {
         let interpolators = e.call(IS_KIND_OF, &args![0x011f_36bcu32, controller]).u32();
         if interpolators != 0 {
@@ -806,14 +821,19 @@ pub fn fn_004d75b0(e: &mut Engine, window: u32, message: u32, wparam: u32, lpara
                         let flags = e.mem.u32(header + 0xe);
                         let key = u32::from(e.mem.u16(header + 0xc));
                         let parameter = e.mem.u32(key_item + 0x24);
-                        fn_004d7890(e, parameter, 3, key, flags) != 0
+                        e.inline_helper()
+                            .call(0x004d_7890, &args![parameter, 3u32, key, flags])
+                            .u32()
+                            != 0
                     }
                     0xffff_fe6e => {
                         if e.global::<u32>(TREE_CALLBACK) != 0 {
                             let old_parameter = e.mem.u32(header + 0x34);
-                            fn_004d7890(e, old_parameter, 1, 0, 0);
+                            e.inline_helper()
+                                .call(0x004d_7890, &args![old_parameter, 1u32, 0u32, 0u32]);
                             let new_parameter = e.mem.u32(header + 0x5c);
-                            fn_004d7890(e, new_parameter, 0, 0, 0);
+                            e.inline_helper()
+                                .call(0x004d_7890, &args![new_parameter, 0u32, 0u32, 0u32]);
                         }
                         true
                     }
@@ -825,7 +845,8 @@ pub fn fn_004d75b0(e: &mut Engine, window: u32, message: u32, wparam: u32, lpara
                         let highlighted = send_message(e, tree, TVM_GETNEXTITEM, 8, current);
                         e.mem.set_u32(block + 0x4, highlighted);
                         let parameter = e.mem.u32(block + 0x24);
-                        fn_004d7890(e, parameter, 2, 0, 0);
+                        e.inline_helper()
+                            .call(0x004d_7890, &args![parameter, 2u32, 0u32, 0u32]);
                         if e.mem.u32(block + 0x4) == 0 {
                             let tree = e.mem.u32(header);
                             let current = e.mem.u32(block + 0x4);
@@ -962,8 +983,14 @@ pub fn fn_004d7ab0(e: &mut Engine, this: Ptr, parent: u32, object: u32) {
         e.mem.set_u32(item + 0x2c, object);
         let group = insert_group(e, base, item, parent, 0x0102_0eb0);
         let mut index = 0u32;
-        while index < fn_004d7d50(e, Ptr::new(owner)) {
-            let modifier = fn_004d7d70(e, Ptr::new(owner), index);
+        while index
+            < e.call(0x004d_7d50, &engine_core::args![Ptr::<()>::new(owner)])
+                .u32()
+        {
+            let modifier = e
+                .inline_helper()
+                .call(0x004d_7d70, &args![owner, index])
+                .u32();
             if modifier != 0 {
                 e.mem.set_u32(item, group);
                 insert_named_object(e, base, item, buffer, modifier, 0, list);
@@ -1095,16 +1122,23 @@ pub fn fn_004d80b0(e: &mut Engine, this: Ptr, parent: u32, object: u32) {
         if wrapper != 0 {
             let single = e.call(IS_KIND_OF, &args![0x0126_81b4u32, wrapper]).u32();
             if single != 0 {
-                let inner = fn_004d8630(e, Ptr::new(single));
+                let inner = e
+                    .call(0x004d_8630, &engine_core::args![Ptr::<()>::new(single)])
+                    .u32();
                 fn_004d80b0(e, this, created, inner);
             } else {
                 let several = e.call(IS_KIND_OF, &args![0x0126_81a8u32, wrapper]).u32();
                 if several != 0 {
-                    let count = fn_004d8560(e, Ptr::new(several));
+                    let count = e.inline_helper().call(0x004d_8560, &args![several]).u32();
                     if count != 0 {
                         let mut index = 0u32;
                         while index < count {
-                            let inner = fn_004d85a0(e, Ptr::new(several), index);
+                            let inner = e
+                                .call(
+                                    0x004d_85a0,
+                                    &engine_core::args![Ptr::<()>::new(several), index],
+                                )
+                                .u32();
                             fn_004d80b0(e, this, created, inner);
                             index += 1;
                         }
@@ -1114,12 +1148,16 @@ pub fn fn_004d80b0(e: &mut Engine, this: Ptr, parent: u32, object: u32) {
         } else {
             let first = e.call(IS_KIND_OF, &args![0x0126_8198u32, object]).u32();
             if first != 0 {
-                let inner = fn_004d8510(e, Ptr::new(first));
+                let inner = e
+                    .call(0x004d_8510, &engine_core::args![Ptr::<()>::new(first)])
+                    .u32();
                 fn_004d80b0(e, this, created, inner);
             } else {
                 let last = e.call(IS_KIND_OF, &args![0x0126_818cu32, object]).u32();
                 if last != 0 {
-                    let inner = fn_004d8530(e, Ptr::new(last));
+                    let inner = e
+                        .call(0x004d_8530, &engine_core::args![Ptr::<()>::new(last)])
+                        .u32();
                     fn_004d80b0(e, this, created, inner);
                 }
             }
@@ -1156,7 +1194,7 @@ pub fn fn_004d8560(e: &mut Engine, this: Ptr) -> u32 {
 // Translated from 004d85a0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `004a3a40` (cdecl) on entry `index` (`004d85d0`, `RET 4`), and its value.
 pub fn fn_004d85a0(e: &mut Engine, this: Ptr, index: u32) -> u32 {
-    let entry = fn_004d85d0(e, this, index);
+    let entry = e.call(0x004d_85d0, &engine_core::args![this, index]).u32();
     e.call(0x004a_3a40, &args![entry]).u32()
 }
 
@@ -1167,7 +1205,11 @@ pub fn fn_004d85d0(e: &mut Engine, this: Ptr, index: u32) -> u32 {
     if inner == 0 {
         0
     } else {
-        fn_004d8610(e, Ptr::new(inner), index)
+        e.call(
+            0x004d_8610,
+            &engine_core::args![Ptr::<()>::new(inner), index],
+        )
+        .u32()
     }
 }
 
@@ -1186,7 +1228,8 @@ pub fn fn_004d8630(e: &mut Engine, this: Ptr) -> u32 {
     let entry = if inner == 0 {
         0
     } else {
-        fn_004d8670(e, Ptr::new(inner))
+        e.call(0x004d_8670, &engine_core::args![Ptr::<()>::new(inner)])
+            .u32()
     };
     e.call(0x004a_3a40, &args![entry]).u32()
 }
@@ -1221,14 +1264,16 @@ pub fn fn_004d8690(e: &mut Engine, this: Ptr, parent: u32, manager: u32) {
         if e.call(0x0053_7bd0, &args![manager]).u32() != 0 {
             let palette_item = insert_group(e, base, item, parent, 0x0102_0eec);
             let palette = e.call(0x0053_7bd0, &args![manager]).u32();
-            fn_004d8a40(e, this, palette_item, palette);
+            e.inline_helper()
+                .call(0x004d_8a40, &args![this, palette_item, palette]);
         }
         let active = insert_group(e, base, item, parent, 0x0102_0ed8);
         let mut index = 0u32;
         while index < e.call(0x0049_5d00, &args![manager]).u32() {
             let sequence = e.call(0x0049_5d20, &args![manager, index]).u32();
             if sequence != 0 && e.call(0x0080_41a0, &args![sequence]).u32() != 0 {
-                fn_004d8b90(e, this, active, sequence);
+                e.inline_helper()
+                    .call(0x004d_8b90, &args![this, active, sequence]);
             }
             index += 1;
         }
@@ -1239,7 +1284,8 @@ pub fn fn_004d8690(e: &mut Engine, this: Ptr, parent: u32, manager: u32) {
         while index < e.call(0x0049_5d00, &args![manager]).u32() {
             let sequence = e.call(0x0049_5d20, &args![manager, index]).u32();
             if sequence != 0 && e.call(0x0080_41a0, &args![sequence]).u32() == 0 {
-                fn_004d8b90(e, this, inactive, sequence);
+                e.inline_helper()
+                    .call(0x004d_8b90, &args![this, inactive, sequence]);
             }
             index += 1;
         }
@@ -1269,8 +1315,14 @@ pub fn fn_004d8830(e: &mut Engine, this: Ptr, parent: u32, controller: u32) {
         let group = insert_group(e, base, item, parent, 0x0102_0f14);
         e.mem.set_u32(item, group);
         let mut index = 0u16;
-        while index < fn_004d8a00(e, Ptr::new(controller)) {
-            let entry = fn_004d8a20(e, Ptr::new(controller), index);
+        while index
+            < e.call(0x004d_8a00, &engine_core::args![Ptr::<()>::new(controller)])
+                .u16()
+        {
+            let entry = e
+                .inline_helper()
+                .call(0x004d_8a20, &engine_core::args![controller, index])
+                .u32();
             if entry != 0 {
                 let interpolator = e.call(0x004b_5b00, &args![controller, index]).u32();
                 if interpolator != 0 {
@@ -1428,7 +1480,7 @@ pub fn fn_004d8b90(e: &mut Engine, this: Ptr, parent: u32, sequence: u32) {
 /// The object map's constructor (`RET 4`): the base `004d9000` with `size` buckets, then
 /// the vtable `01020fe4`. Returns `this`.
 pub fn fn_004d8fa0(e: &mut Engine, this: Ptr, size: u32) -> Ptr {
-    fn_004d9000(e, this, size);
+    e.call(0x004d_9000, &engine_core::args![this, size]);
     e.mem.set_u32(this.addr(), 0x0102_0fe4);
     this
 }
@@ -1457,7 +1509,7 @@ pub fn fn_004d9000(e: &mut Engine, this: Ptr, size: u32) -> Ptr {
 pub fn fn_004d9070(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0102_0fe4);
     e.call(0x0043_8af0, &args![this]);
-    fn_004d90d0(e, this);
+    e.call(0x004d_90d0, &engine_core::args![this]);
 }
 
 // Translated from 004d90d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1474,7 +1526,10 @@ pub fn fn_004d90d0(e: &mut Engine, this: Ptr) {
 /// The string list's constructor (`RET 8`): the base `004d9210` with both words, then the
 /// vtable `01021024`. Returns `this`.
 pub fn fn_004d9100(e: &mut Engine, this: Ptr, capacity: u32, growth: u32) -> Ptr {
-    fn_004d9210(e, this, capacity as u16, growth as u16);
+    e.call(
+        0x004d_9210,
+        &engine_core::args![this, capacity as u16, growth as u16],
+    );
     e.mem.set_u32(this.addr(), 0x0102_1024);
     this
 }
@@ -1862,11 +1917,16 @@ mod n039_tests {
             vec![
                 0x004d_62a0,
                 0x0040_1030,
+                0x004d_7490,
                 SEND_MESSAGE_A,
+                0x004d_7470,
                 IMAGE_LIST_DESTROY,
+                0x004d_7440,
                 DESTROY_WINDOW,
                 DESTROY_WINDOW,
+                0x004d_9070,
                 0x0043_8af0,
+                0x004d_90d0,
                 0x0043_8af0,
                 0x00aa_10f0
             ]

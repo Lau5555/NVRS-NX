@@ -1227,10 +1227,6 @@ fn lights_now(
     });
 }
 
-/// The ambient helpers (`stdcall`, one word: the shader's word): `00c03180` with pixel entry 3
-/// enabled outside types 0xc3 to 0xd6, else `00c03010` (both unnamed).
-const AMBIENT_SET_UP: u32 = 0x00c0_3180;
-const ACCUMULATE_LIGHT_COLOR: u32 = 0x00c0_3010;
 /// The two floats `SetupGeometryConstants_AmbientEmittance` sets from the light count for
 /// types 0xc3 to 0xd6 (`011fd95c`, `011fa27c`), the byte that makes the ambient row white
 /// (`011f91a7`), `BSShaderLightingProperty::GetFirstActiveNonShadowLight` (`00b70600`, engine
@@ -1247,7 +1243,6 @@ const WEIGHT_SECOND: u32 = 0x010a_e8c0;
 const WEIGHT_FIRST: u32 = 0x010a_e8b8;
 const WEIGHT_THIRD: u32 = 0x010a_e8b0;
 const POINT_DIFFERENCE: u32 = 0x0043_9ef0;
-const COLOUR_SCALE: u32 = 0x0063_3b40;
 const POINT_LENGTH: u32 = 0x0045_7990;
 const FLOAT_HELPER: u32 = 0x0068_b050;
 const DOUBLE_HELPER: u32 = 0x00b7_19c0;
@@ -1304,19 +1299,18 @@ fn ambient_emittance_now(e: &mut Engine, property: Ptr, rendering: Ptr, block: P
     }
     capture::set_own_at(e, ROWS + 0xc, alpha);
     let kind = e.global::<u16>(rendering + 4); // own: main's object read in place (value packet B, piece 4)
-    let helper = if entry_enabled(e, PIXEL_ENTRIES + 4 * 3) && !(0xc3..=0xd6).contains(&kind) {
-        AMBIENT_SET_UP
+    if entry_enabled(e, PIXEL_ENTRIES + 4 * 3) && !(0xc3..=0xd6).contains(&kind) {
+        typed_call!(
+            crate::draw::FAMILY,
+            0x00c0_3180,
+            crate::draw::group_c::material_colour_constant(e, word)
+        );
     } else {
-        ACCUMULATE_LIGHT_COLOR
-    };
-    if helper == ACCUMULATE_LIGHT_COLOR {
         typed_call!(
             FAMILY,
             0x00c0_3010,
             accumulator::accumulate_light_color(e, Ptr::new(word))
         );
-    } else {
-        e.call(helper, &args![word]);
     }
     let kind = e.global::<u16>(rendering + 4); // own: main's object read in place (value packet B, piece 4)
     if (0xc3..=0xd6).contains(&kind) {
@@ -1382,7 +1376,16 @@ fn ambient_emittance_now(e: &mut Engine, property: Ptr, rendering: Ptr, block: P
                 });
                 let strength = packet::light_value_word(e, values, 0xc4);
                 capture::image(e, values, 0xd4, 0xe0, |e, base| {
-                    e.call(COLOUR_SCALE, &args![base + 0xd4, scaled, strength]);
+                    engine_core::typed_call!(
+                        crate::sky::FAMILY,
+                        0x0063_3b40,
+                        crate::sky::runs::scale_point(
+                            e,
+                            crate::word_as(base + 0xd4),
+                            crate::word_as(scaled),
+                            crate::word_as(strength)
+                        )
+                    );
                 });
                 let length = e.call(POINT_LENGTH, &args![difference]).f64();
                 let radius = f32::from_bits(packet::light_value_word(e, values, 0xe0));

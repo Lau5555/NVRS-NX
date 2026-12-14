@@ -133,10 +133,11 @@ fn stand_ins(e: &mut Engine) {
         log(e, 0x1850, a[0]);
         ret(e.mem.u32(a[0] + 0xf0))
     });
+    e.register(0x0092_f190, logged::<0x02>);
 }
 
-/// The stand-ins but the process type's (`00931850`, the AI family's: a Diff naming that family runs
-/// it as itself).
+/// The stand-ins but the AI family's (the process type, `00931850`, and the process's slot 0x28,
+/// `0092f190`): a Diff naming that family runs them as themselves.
 fn stand_ins_base(e: &mut Engine) {
     e.map(LOG, 0x4000);
     for page in [
@@ -189,11 +190,9 @@ fn stand_ins_base(e: &mut Engine) {
         ret(e.mem.alloc(a[0].max(4)))
     });
     e.register(0x0040_1030, logged::<0x08>);
-    e.register(0x0092_f190, logged::<0x02>);
     e.register(0x005a_c740, logged::<0x03>);
     e.register(0x0056_5870, logged::<0x04>);
     e.register(0x0049_3bb0, logged::<0x06>);
-    e.register(0x0040_7800, logged::<0x07>);
     slots(e);
 }
 
@@ -204,6 +203,16 @@ trait Common {
 impl Common for Diff {
     fn common(self) -> Diff {
         self.family(&process::PROCESS)
+            .goes_by_address(&[
+                0x0040_7800,
+                0x005a_c740,
+                0x0086_7c60,
+                0x0086_7d20,
+                0x0086_7da0,
+                0x0092_f190,
+                0x0096_a2d0,
+                0x0097_7cb0,
+            ])
             .family(&dispatch::DISPATCH)
             .family(&multibound::MULTIBOUND)
             .family(&leaf::LEAVES)
@@ -218,6 +227,10 @@ impl Common for Diff {
                 0x0093_44a0,
                 0x008a_6650,
                 0x0088_15a0,
+                // MobileObject process update, covered in typed_ai_actor.
+                0x0092_f190,
+                // The animation family's actor add-on flag (`typed_animation_idles` runs it).
+                0x0049_6960,
             ])
             // The translation's 64-bit multiply and divide of the time budget, which the typed pass
             // computes natively.
@@ -705,7 +718,11 @@ fn process_hour_rounding() {
 // ---- The clean-up when a reference goes away (`0096f600`, `00976680`) ----
 
 /// The exe functions the clean-up calls by address, each a stand-in that logs its words and answers
-/// from [`FORGET_ANSWERS`] by its index here.
+/// from [`FORGET_ANSWERS`] by its index here, but the AI family's (indexes 3, 5, 8, 11, 14, 15, 17, 19, 21, 22, 24,
+/// 25, 29, 33, 34, 35 and 37), which run as themselves: their answers are still drawn, so the others' stay. The
+/// package target (`00881650`, index 3) reads the process's +0xc, which holds its answer
+/// ([`forget_actor`]); the others answer from the stand-ins and slots they ask, and the actors here
+/// have no mover (`008b3200`) and a magic target whose list is empty (`008c4f10`).
 const FORGET_CALLEES: [u32; 38] = [
     0x0055_b980,
     0x0067_f390,
@@ -743,16 +760,24 @@ const FORGET_CALLEES: [u32; 38] = [
     0x0088_1510,
     0x008c_4f10,
     0x0099_2920,
-    0x009c_4c80,
+    0x0042_0ba0,
     0x009b_28a0,
 ];
 /// Where each callee's answer is.
 const FORGET_ANSWERS: u32 = LOG + 0x3c00;
 /// A slot that answers 0 (a non-actor's "is it an actor"), past the stand-in slots.
 const NOT_AN_ACTOR: u32 = 0x00ff_3000;
-/// The array slot `009c4c80`'s stand-in empties when it is called (0: none), then the array's
+/// The array slot the projectile's target setter empties when it is called (0: none), then the array's
 /// first element and the address of the slot's level's tail (the next two words).
 const LEAVES_ITS_SLOT: u32 = LOG + 0x3e70;
+const PROJECTILE_TARGET: u32 = 0x100;
+/// A process's furniture marker (its slot 0x4d4), which the furniture's release writes (`0098ddd0`
+/// copies a point into it): a block of its own, not one of the objects the other slots answer. The
+/// slot's stand-in answers the block [`FURNITURE_MARKER`] holds.
+const FURNITURE_MARKER_SLOT: u32 = 0x4d4;
+const FURNITURE_MARKER_FN: u32 = NOT_AN_ACTOR + 0x10;
+const FURNITURE_MARKER: u32 = LOG + 0x3e80;
+const FURNITURE_MARKER_SIZE: u32 = 0x10;
 
 fn forget_callee<const I: u32>(e: &mut Engine, a: &[u32]) -> Ret {
     log(e, 0x5000 | I, a.first().copied().unwrap_or(0));
@@ -767,15 +792,21 @@ fn forget_callees(e: &mut Engine) {
         log(e, 0x3000, a.first().copied().unwrap_or(0));
         ret(0)
     });
+    let marker = e.mem.alloc(FURNITURE_MARKER_SIZE);
+    e.mem.set_u32(FURNITURE_MARKER, marker);
+    e.register(FURNITURE_MARKER_FN, |e, a| {
+        log(e, 0xff00 | 0xfd, a.first().copied().unwrap_or(0));
+        ret(e.mem.u32(FURNITURE_MARKER))
+    });
     macro_rules! each {
         ($($i:literal)*) => { $( e.register(FORGET_CALLEES[$i], forget_callee::<$i>); )* };
     }
-    each!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32
-        33 34 35 36 37);
-    // `009c4c80` (index 36): also takes the object out of the array slot [`LEAVES_ITS_SLOT`] names,
+    each!(0 1 2 4 6 7 9 10 12 13 16 18 20 23 27 28 30 31 32);
+    // The target setter takes the projectile out of the slot [`LEAVES_ITS_SLOT`] names,
     // once, as the array's removal (`0096aa40`) does: the level's tail one lower, the element at the
     // new tail moved into the slot (unless the slot is that last one) and the new tail's slot emptied.
-    e.register(0x009c_4c80, |e, a| {
+    e.register(FORGET_CALLEES[36], |e, a| {
+        e.mem.set_u32(a[0] + PROJECTILE_TARGET, a[1]);
         let slot = e.mem.u32(LEAVES_ITS_SLOT);
         if slot != 0 {
             let elements = e.mem.u32(LEAVES_ITS_SLOT + 4);
@@ -831,8 +862,9 @@ fn give_extra(e: &mut Engine, object: u32, kinds: &[(u32, u32, u32)]) {
 }
 
 /// An actor of the clean-up's world: its slots answer `slot_answer`, its word at +0x70 and +0xc0
-/// the target or not (`k` bits 0 and 1), its process (unless `k` bit 2) with slots answering
-/// `process_answer` and level `level`.
+/// the target or not (`k` bits 0 and 1), its magic target (+0x94) a vtable whose slot 8 (the list
+/// `008c4f10` walks) answers 0, its process (unless `k` bit 2) with slots answering
+/// `process_answer`, level `level` and its package's target (+0xc) the answer drawn for `00881650`.
 fn forget_actor(
     e: &mut Engine,
     target: u32,
@@ -840,12 +872,20 @@ fn forget_actor(
     (slot_answer, process_answer, level, k): (u32, u32, u32, u32),
 ) -> u32 {
     let a = forget_object(e, slot_answer);
+    let magic_target = e.mem.alloc(0x10);
+    e.mem.set_u32(magic_target + 8, NOT_AN_ACTOR);
+    e.mem.set_u32(a + 0x94, magic_target);
     e.mem
         .set_u32(a + 0x70, if k & 1 != 0 { target } else { decoy });
     e.mem.set_u32(a + 0xc0, if k & 2 != 0 { target } else { 0 });
     if k & 4 == 0 {
         let p = forget_object(e, process_answer);
+        let vt = e.mem.u32(p);
+        e.mem
+            .set_u32(vt + FURNITURE_MARKER_SLOT, FURNITURE_MARKER_FN);
         e.mem.set_u32(p + 0x28, level);
+        let package_target = e.mem.u32(FORGET_ANSWERS + 4 * 3);
+        e.mem.set_u32(p + 0xc, package_target);
         e.mem.set_u32(a + 0x68, p);
     }
     a
@@ -858,6 +898,19 @@ fn forget_world(e: &mut Engine, pattern: u32, answers: u32, which: u32) -> (u32,
     stand_ins_base(e);
     forget_callees(e);
     forget_high_slots(e);
+    // The combat manager's object test (`00992920`, the AI family's) asks the game (`011ddf38`)
+    // first and ends there while its +0x244 has bit 2 (`0042ce10`): there is no combat to update.
+    const GAME: u32 = 0x011d_df38;
+    const GAME_FLAGS: u32 = 0x244;
+    const NO_COMBAT: u32 = 2;
+    e.map(GAME & !0xfff, 0x1000);
+    let game = e.mem.alloc(GAME_FLAGS + 4);
+    e.mem.set_u32(game + GAME_FLAGS, NO_COMBAT);
+    e.mem.set_u32(GAME, game);
+    // The point the furniture's release copies into the combat group's (`0098ddd0`): zero in the
+    // exe, as the mapped page is.
+    const ZERO_POINT: u32 = 0x011f_426c;
+    e.map(ZERO_POINT & !0xfff, 0x1000);
     // The extra data's dirty count and lock.
     e.map(0x011c_3000, 0x1000);
     e.mem.set_u32(0x011c_38e4, 1);
@@ -934,8 +987,18 @@ fn forget_world(e: &mut Engine, pattern: u32, answers: u32, which: u32) -> (u32,
     let skipped = forget_actor(e, target, decoy, (target, target, 0, 0));
     e.mem.set_u32(skipped + 8, 0x0020_0000);
     let other = forget_object(e, if pattern & 4 != 0 { target } else { 0 });
+    const REFERENCE_SLOT: u32 = 0xfc;
+    const REFERENCE_ANSWER: u32 = 26;
+    let reference = e.mem.u32(FORGET_ANSWERS + 4 * REFERENCE_ANSWER);
+    e.mem.set_u32(other + REFERENCE_SLOT, reference);
     // The words around the one the clean-up clears in a non-actor (`009707f0`: +0xfc).
-    words(e, other + 0xf8, &[0x1111, 0x2222, 0x3333]);
+    words(e, other + 0xf8, &[0x1111, 0x2222]);
+    let attached = if pattern & 16 != 0 {
+        target
+    } else {
+        e.mem.u32(FORGET_ANSWERS + 4 * 36)
+    };
+    e.mem.set_u32(other + PROJECTILE_TARGET, attached);
     // A non-actor: its slot 0x100 (is it an actor) answers 0 whatever its other slots answer.
     let vt = e.mem.u32(other);
     e.mem.set_u32(vt + 0x100, NOT_AN_ACTOR);
@@ -1024,9 +1087,15 @@ fn process_null_out_target_ref() {
     .common()
     // The acquire list clear of a process whose slot 0x47c holds it (pattern bit 32).
     .family(&AI)
-    // The extra data cache's memset wrapper, a C runtime family member: translated on both sides.
-    .goes_by_address(&[0x0040_3d30])
+    .family(&engine_typed::setup::SETUP)
+    // The extra data cache's memset wrapper, a C runtime family member, and the forms family's
+    // interrupt package test the AI family's package getters ask: translated on both sides.
+    .goes_by_address(&[0x0040_3d30, 0x0067_8610])
     .ignore_calls(FORGET_IN_PLACE)
+    .goes_by_address(&[0x005e_3fa0])
+    .goes_by_address(&[0x0056_8ab0, 0x0057_bd60])
+    .goes_by_address(&[0x0056_8ab0, 0x0057_bd60])
+    .goes_by_address(&[0x0067_f3c0])
     .max_cases(320)
     .inputs(&inputs)
     .setup(|e, case| {
@@ -1045,16 +1114,21 @@ fn process_reference_destructed() {
     ))
     .common()
     .family(&AI)
-    .goes_by_address(&[0x0040_3d30])
+    .family(&engine_typed::setup::SETUP)
+    .goes_by_address(&[0x0040_3d30, 0x0067_8610])
     .ignore_calls(FORGET_IN_PLACE)
     // The actors close to the player, which the translation calls as a Rust function.
-    .translation_calls_plainly(&[0x0096_e6f0])
+    .goes_by_address(&[0x0042_0ba0])
+    .goes_by_address(&[0x0057_bd60])
+    .goes_by_address(&[0x0057_bd60])
+    .goes_by_address(&[0x0044_4d00])
     .max_cases(160)
     .inputs(&forget_inputs())
     .setup(|e, case| {
         let (lists, target) = forget_world(e, case.word(0), case.word(1), case.word(2));
         vec![lists, target]
     })
+    .goes_by_address(&[0x0042_ce10])
     .run()
     .assert_same();
 }
@@ -1230,7 +1304,9 @@ fn process_parallel_update_animation_scenegraph() {
     .common()
     // The controllers' set (`00a5c000`, the scene family's, a typed call from the pass's set-up and end):
     // by address to it on both sides here (typed_dispatch's scene_set_controllers compares it).
-    .goes_by_address(&[0x00a5_c000])
+    .goes_by_address(&[0x00a5_c000, 0x0096_c950])
+    .goes_by_address(&[0x0087_cf10, 0x0097_89e0, 0x0097_8a80])
+    .goes_by_address(&[0x007c_b2e0])
     .inputs(&[Input::Of(&[0, 3, 5]), Input::Flag, Input::Of(&[0, 1, 13])])
     .setup(|e, case| {
         stand_ins(e);
@@ -1312,19 +1388,6 @@ fn update_stand_ins(e: &mut Engine) {
     e.register(0x009e_b8a0, logged::<0x2c>);
     e.register(0x009e_ba30, logged::<0x2d>);
     e.register(0x008f_25e0, logged::<0x2e>);
-    e.register(0x0090_5330, |e, a| {
-        log(e, 0x2f, a[0]);
-        let head = a[0];
-        let next = e.mem.u32(head + 4);
-        let (item, after) = if next == 0 {
-            (0, 0)
-        } else {
-            (e.mem.u32(next), e.mem.u32(next + 4))
-        };
-        e.mem.set_u32(head, item);
-        e.mem.set_u32(head + 4, after);
-        Ret::default()
-    });
     set_logged_answer(e, 0x22, 2281);
     set_logged_answer(e, 0x23, 4);
     set_logged_answer(e, 0x24, 0x113);
@@ -1355,15 +1418,11 @@ fn process_update_process_lists() {
         .common()
         .goes_by_address(&[0x0086_7d60])
         // The frame time, the setting's value, the held-back byte, the clock and `_ftol2`,
-        // `_isnan` and `_finite` (the clock's setter): one-load bodies and maths done in place. The player's
-        // first action's kind and object and the queued list: the family's, done in place. The follower
+        // `_isnan` and `_finite` (the clock's setter): one-load bodies and maths done in place. The follower
         // barks' list node's item and next (`006815c0`, `00726070`): done in place there.
         .ignore_calls(&[
             0x0068_15c0,
             0x0072_6070,
-            0x0096_40b0,
-            0x0096_4060,
-            0x008d_1560,
             0x0084_d030,
             0x0043_d4d0,
             0x0052_5420,
@@ -1372,6 +1431,7 @@ fn process_update_process_lists() {
             0x00ec_75b1,
             0x00ec_7595,
         ])
+        .goes_by_address(&[0x0078_d200])
         .inputs(&[
             Input::Of(&FRAME_TIMES),
             Input::Of(&PASSED),
@@ -1515,7 +1575,7 @@ fn process_run_queued_list() {
     // The queued list empty, of one item or of three (each answering its slot 0x1c4).
     Diff::new(entry!(0x008d_1560, update::run_queued_list()))
         .common()
-        .ignore_calls(&[0x0082_56d0, 0x0068_15c0])
+        .goes_by_address(&[0x0063_f7b0])
         .inputs(&[Input::Of(&[0, 1, 3])])
         .setup(|e, case| {
             stand_ins(e);
@@ -1544,6 +1604,8 @@ fn process_update_crimes() {
     Diff::new(entry!(0x0097_23f0, update::update_crimes(Ptr<_>)))
         .common()
         .ignore_calls(&[0x0068_15c0, 0x0072_6070])
+        .goes_by_address(&[0x008f_25e0])
+        .goes_by_address(&[0x008f_25e0])
         .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 7, 0xffff_fffd])])
         .setup(|e, case| {
             stand_ins(e);
@@ -1562,6 +1624,7 @@ fn process_update_crimes() {
             e.mem.set_u32(lists + 0x103b0, case.word(1));
             vec![lists]
         })
+        .goes_by_address(&[0x0090_5330])
         .run()
         .assert_same();
 }
@@ -1573,6 +1636,8 @@ fn process_update_barks() {
     Diff::new(entry!(0x008d_5bc0, update::update_barks()))
         .common()
         .ignore_calls(&[0x0068_15c0, 0x0072_6070])
+        .goes_by_address(&[0x0063_f7b0])
+        .goes_by_address(&[0x008d_6000])
         .inputs(&[
             Input::Of(&[0, 100, 1000]),
             Input::Flag,
@@ -1603,6 +1668,7 @@ fn process_update_barks() {
             e.mem.set_u32(0x011e_009c, next);
             vec![]
         })
+        .goes_by_address(&[0x008d_5e30])
         .run()
         .assert_same();
 }

@@ -156,7 +156,7 @@ pub fn fn_0059b940(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base, 0x0103_4b4c);
     e.mem.set_u32(base + 0x18, 0x0103_4b38);
-    fn_0059b9c0(e, this);
+    e.call(0x0059_b9c0, &engine_core::args![this]);
     e.call(0x0059_1300, &args![base + 0x18]);
     e.call(0x0048_3630, &args![this]);
 }
@@ -235,7 +235,12 @@ pub fn fn_0059b680(e: &mut Engine, this: Ptr, source: Ptr) {
     }
     e.call(COPY_ALL_COMPONENTS, &args![this, money]);
     for (index, offset) in [(0u32, 0x8cu32), (1, 0xac)] {
-        let entry = fn_0059b270(e, Ptr::new(money), index).addr();
+        let entry = e
+            .call(
+                0x0059_b270,
+                &engine_core::args![Ptr::<()>::new(money), index],
+            )
+            .u32();
         let path = e.vcall(entry, 0x14, &args![]).u32();
         e.vcall(this.addr() + offset, 0x18, &args![path]);
     }
@@ -259,7 +264,12 @@ pub fn fn_0059b740(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
         return true;
     }
     for (index, offset) in [(0u32, 0x8cu32), (1, 0xac)] {
-        let entry = fn_0059b270(e, Ptr::new(money), index).addr();
+        let entry = e
+            .call(
+                0x0059_b270,
+                &engine_core::args![Ptr::<()>::new(money), index],
+            )
+            .u32();
         let theirs = e.vcall(entry, 0x14, &args![]).u32();
         let mine = e.vcall(this.addr() + offset, 0x14, &args![]).u32();
         if e.call(STRINGS_DIFFER, &args![mine, theirs]).u32() != 0 {
@@ -575,6 +585,7 @@ mod tests {
         assert_eq!(
             calls_after(&mut e, 0x0059_b940),
             vec![
+                (0x0059_b9c0, vec![deck]),
                 (0x0047_0470, vec![0x6000]),
                 (0x0040_3d30, vec![deck + 0x28, 0, 4]),
                 (0x0059_1300, vec![deck + 0x18]),

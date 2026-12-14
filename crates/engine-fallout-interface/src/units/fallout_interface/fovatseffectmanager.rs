@@ -64,7 +64,7 @@ const ACCUMULATOR_STEP: u32 = 0x005d_b4c0;
 // Translation incomplete: 007ffec0 - the compiler's exception frame (FS:[0] chain, cookie 011c16bc) is not translated
 pub fn fovats_effect_manager_constructor(e: &mut Engine, this: Ptr) -> Ptr {
     let t = this.addr();
-    fn_00800170(e, this.byte_add(4));
+    e.call(0x0080_0170, &engine_core::args![this.byte_add(4)]);
     e.call(
         VECTOR_CONSTRUCTOR_ITERATOR,
         &args![t + 0x14, 8u32, 0x20u32, 0x0080_0170u32, TARGET_DESTRUCTOR],
@@ -330,7 +330,7 @@ fn draw_target_in(
         let accumulator = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x2cc));
         e.call(ACCUMULATOR_004A1040, &args![accumulator, 8u32]);
         e.call(SHADER_MANAGER_00B4F450, &args![8u32]);
-        fn_00801420(e, this, flag, word);
+        e.call(0x0080_1420, &engine_core::args![this, flag, word]);
         e.call(SHADER_MANAGER_00B4F450, &args![0u32]);
         let accumulator = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x2cc));
         e.call(ACCUMULATOR_004A1040, &args![accumulator, 0u32]);

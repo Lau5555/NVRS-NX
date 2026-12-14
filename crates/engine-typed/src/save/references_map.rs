@@ -17,8 +17,6 @@ use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
 
-/// `00aa1070`: the allocator (cdecl, byte count).
-const ALLOCATE: u32 = 0x00aa_1070;
 /// The bucket count `00852810` and `00852a70` pass on.
 const BUCKET_COUNT: u32 = 0x25;
 
@@ -30,7 +28,12 @@ fn init_bucket_table(e: &mut Engine, this: Ptr, vtable: u32, bucket_count: u32) 
     e.mem.set_u32(t.wrapping_add(4), bucket_count);
     e.mem.set_u32(t.wrapping_add(0xc), 0);
     let bytes = e.mem.u32(t.wrapping_add(4)) << 2;
-    let table = e.call(ALLOCATE, &args![bytes]).u32();
+    let table = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(bytes))
+    ))
+    .u32();
     e.mem.set_u32(t.wrapping_add(8), table);
     let bytes = e.mem.u32(t.wrapping_add(4)) << 2;
     let table = e.mem.u32(t.wrapping_add(8));
@@ -136,8 +139,6 @@ pub fn new_references_map(e: &mut Engine, this: Ptr) -> Ptr {
 
 /// `NiTMapBase::RemoveAll` (`00438af0`, `thiscall`, one body for every map).
 const MAP_REMOVE_ALL: u32 = 0x0043_8af0;
-/// `00aa10f0`: frees a block from `00aa1070` (cdecl, the block).
-const FREE: u32 = 0x00aa_10f0;
 
 /// The body of the three base destructors. The table is read after the map is emptied, as the exe
 /// reads it.
@@ -145,7 +146,11 @@ fn destroy_bucket_table(e: &mut Engine, this: Ptr, vtable: u32) {
     e.mem.set_u32(this.addr(), vtable);
     e.call(MAP_REMOVE_ALL, &args![this]);
     let table = e.mem.u32(this.addr().wrapping_add(8));
-    e.call(FREE, &args![table]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(table))
+    );
 }
 
 // Typed from 00853210
@@ -322,11 +327,6 @@ pub fn delete_bucket_table_c8(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     free_when(e, this, flags)
 }
 
-/// `00587410` (cdecl: x, y): the key of the cell at a grid position.
-const KEY_FOR_GRID: u32 = 0x0058_7410;
-/// `NiTMapBase::RemoveAt` (`00405430`, `thiscall`, `RET 4`: the key).
-const MAP_REMOVE_KEY: u32 = 0x0040_5430;
-
 // Typed from 00852d20
 /// `BGSSaveLoadReferencesMap::LoadReferencesForCell` (Xbox PDB; `thiscall`, `RET 8`): loads the
 /// references that wait for `cell`, then drops their array. `reconstruct` goes on to each
@@ -355,7 +355,7 @@ pub fn load_references_for_cell(e: &mut Engine, this: Ptr, cell: Ptr, reconstruc
                 0x0054_4c30,
                 game_update::frame::cell_grid_x(e, cell.addr())
             );
-            let key = e.call(KEY_FOR_GRID, &args![x, y]).u32();
+            let key = typed_call!(crate::cell_refs::FAMILY, 0x0058_7410, crate::cell_refs::methods::tesworldspace_get_shift(e, crate::word_as(x), crate::word_as(y)); words x, y);
             let world = typed_call!(
                 crate::cell_refs::FAMILY,
                 0x0054_ddd0,
@@ -404,7 +404,11 @@ pub fn load_references_for_cell(e: &mut Engine, this: Ptr, cell: Ptr, reconstruc
             index = index.wrapping_add(1);
         }
         let map = e.mem.u32(map_slot);
-        e.call(MAP_REMOVE_KEY, &args![map, key]);
+        typed_call!(
+            ai::FAMILY,
+            0x0040_5430,
+            ai::combat_threat_map::remove_at(e, Ptr::new(map), key)
+        );
         let list = e.mem.u32(list_slot);
         if list != 0 {
             e.vcall(list, 0, &args![1u32]);
@@ -415,11 +419,6 @@ pub fn load_references_for_cell(e: &mut Engine, this: Ptr, cell: Ptr, reconstruc
 /// The word compare `00852a10` passes (`009a3830`, `cdecl(a, b)`: the words at `a` and `b` are
 /// equal).
 const ARRAY_COMPARE: u32 = 0x009a_3830;
-/// `009a4320` (`thiscall`, `RET 8`: index, count): removes `count` items at `index` from an array.
-const ARRAY_MOVE_ITEMS: u32 = 0x009a_4320;
-/// `TESWorldSpace::GetKeyForWorldCoord` (`00587440`, cdecl: the address of a position): the key of
-/// the cell there.
-const KEY_FOR_POSITION: u32 = 0x0058_7440;
 
 // Typed from 00852a10
 /// `BGSCellNumericIDArrayMap::RemoveReference` (Xbox PDB; `thiscall`, `RET 8`). The exe passes the
@@ -446,7 +445,16 @@ pub fn remove_reference_from_cell_array_map(e: &mut Engine, this: Ptr, key: u32,
         );
         if index != -1 {
             let array = e.mem.u32(array_slot);
-            e.call(ARRAY_MOVE_ITEMS, &args![array, index, 1u32]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x009a_4320,
+                crate::ai::methods::bs_simple_array_body_part_move_items(
+                    e,
+                    crate::word_as(array),
+                    crate::word_as(index),
+                    1u32
+                )
+            );
         }
     });
 }
@@ -486,7 +494,14 @@ pub fn add_reference_to_world_cell_array_map(
         }
         e.mem.u32(slot.addr())
     });
-    let cell_key = e.call(KEY_FOR_POSITION, &args![position]).u32();
+    let cell_key = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0058_7440,
+        crate::cell_refs::reference_updates::tes_world_space_get_key_for_world_coord(
+            e,
+            crate::word_as(position)
+        )
+    );
     typed_call!(
         pathing::FAMILY,
         0x0085_2950,
@@ -515,7 +530,14 @@ pub fn remove_reference_from_world_cell_array_map(
         (found != 0).then(|| e.mem.u32(slot.addr()))
     });
     if let Some(map) = map {
-        let cell_key = e.call(KEY_FOR_POSITION, &args![position]).u32();
+        let cell_key = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0058_7440,
+            crate::cell_refs::reference_updates::tes_world_space_get_key_for_world_coord(
+                e,
+                crate::word_as(position)
+            )
+        );
         typed_call!(
             FAMILY,
             0x0085_2a10,
@@ -526,25 +548,12 @@ pub fn remove_reference_from_world_cell_array_map(
 
 /// The save/load game singleton pointer (`011ddf38`).
 const SAVE_LOAD_GAME: u32 = 0x011d_df38;
-/// `0084e730` (cdecl: id, form type, word): the changed form's kind (5 a created reference, 6 a
-/// moved one, by the warnings).
-const CHANGE_KIND: u32 = 0x0084_e730;
 /// `SaveGameWarning` (`00845cc0`, cdecl with variable arguments).
 const SAVE_GAME_WARNING: u32 = 0x0084_5cc0;
 /// The three warnings `LoadChangedReference` gives.
 const WARNING_NOT_CREATED_OR_MOVED: u32 = 0x0107_ffc0;
 const WARNING_NO_UNLOADED_BUFFER: u32 = 0x0107_ff58;
 const WARNING_NO_CELL_OR_WORLD: u32 = 0x0107_ff10;
-/// `00849280` (`thiscall`): constructs the initial-data local (0x30 bytes).
-const INITIAL_DATA_CONSTRUCT: u32 = 0x0084_9280;
-/// `BGSUnloadedFormBuffer::GetAdvancedBuffer` (`00866390`, `thiscall`).
-const ADVANCED_BUFFER: u32 = 0x0086_6390;
-/// `BGSSaveLoadInitialData::LoadInitialDataStruct_ov3` (`0084e930`, cdecl: data, kind, structure).
-const LOAD_INITIAL_DATA: u32 = 0x0084_e930;
-/// `BGSSaveLoadInitialData::CreateReference` (`0084f8e0`, cdecl: id, structure, 0).
-const CREATE_REFERENCE: u32 = 0x0084_f8e0;
-/// `BGSSaveLoadGame::LoadForm` (`008495d0`, `thiscall`, `RET 4`).
-const LOAD_FORM: u32 = 0x0084_95d0;
 /// `ReferenceInitialData::GetOriginalLocationCellAndWorld` (`0084e6a0`, `thiscall`, `RET 8`: cell
 /// out, world out).
 const ORIGINAL_CELL_AND_WORLD: u32 = 0x0084_e6a0;
@@ -570,7 +579,16 @@ pub fn load_changed_reference(e: &mut Engine, _this: Ptr, id: u32, reconstruct: 
         return;
     }
     let first = e.mem.u32(entry);
-    let kind = e.call(CHANGE_KIND, &args![id, 0x3au32, first]).u32();
+    let kind = typed_call!(
+        crate::save::FAMILY,
+        0x0084_e730,
+        crate::save::initial_data::fn_0084e730(
+            e,
+            crate::word_as(id),
+            0x3au32,
+            crate::word_as(first)
+        )
+    );
     if kind != 5 && kind != 6 {
         e.call(SAVE_GAME_WARNING, &args![WARNING_NOT_CREATED_OR_MOVED, id]);
         return;
@@ -584,14 +602,52 @@ pub fn load_changed_reference(e: &mut Engine, _this: Ptr, id: u32, reconstruct: 
         let data = locals.addr();
         let cell_slot = data.wrapping_add(0x30);
         let world_slot = data.wrapping_add(0x34);
-        e.call(INITIAL_DATA_CONSTRUCT, &args![data]);
-        let advanced = e.call(ADVANCED_BUFFER, &args![buffer]).u32();
-        e.call(LOAD_INITIAL_DATA, &args![advanced, kind, data]);
+        typed_call!(
+            crate::save::FAMILY,
+            0x0084_9280,
+            crate::save::game::fn_00849280(e, crate::word_as(data))
+        );
+        let advanced = typed_call!(
+            crate::save::FAMILY,
+            0x0086_6390,
+            crate::save::unloaded_form_buffer::bgs_unloaded_form_buffer_get_advanced_buffer(
+                e,
+                crate::word_as(buffer)
+            )
+        );
+        typed_call!(
+            crate::save::FAMILY,
+            0x0084_e930,
+            crate::save::initial_data::bgs_save_load_initial_data_load_initial_data_struct_ov3(
+                e,
+                crate::word_as(advanced),
+                crate::word_as(kind),
+                crate::word_as(data)
+            )
+        );
         if kind == 5 {
-            let reference = e.call(CREATE_REFERENCE, &args![id, data, 0u32]).u32();
+            let reference = typed_call!(
+                crate::save::FAMILY,
+                0x0084_f8e0,
+                crate::save::initial_data::bgs_save_load_initial_data_create_reference(
+                    e,
+                    crate::word_as(id),
+                    crate::word_as(data),
+                    engine_core::Ptr::new(0)
+                )
+            )
+            .addr();
             if reference != 0 {
                 let game = e.global::<u32>(SAVE_LOAD_GAME);
-                e.call(LOAD_FORM, &args![game, reference]);
+                typed_call!(
+                    crate::save::FAMILY,
+                    0x0084_95d0,
+                    crate::save::game::bgssaveloadgame_load_form(
+                        e,
+                        crate::word_as(game),
+                        crate::word_as(reference)
+                    )
+                );
             }
             return;
         }

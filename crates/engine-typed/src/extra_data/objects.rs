@@ -165,21 +165,7 @@ const LIGHT_DELETE: u32 = 0x0041_8f10;
 const ACTOR_LIST_DELETE: u32 = 0x0047_02f0;
 const AUDIO_BUOY_DATA_DELETE: u32 = 0x007b_3fa0;
 const SCRIPT_LOCALS_DELETE: u32 = 0x0041_af70;
-const MENU_TOPIC_DELETE: u32 = 0x0042_5ff0;
-/// The inventory changes' destructor body.
-const INVENTORY_CHANGES_DROP: u32 = 0x004b_f150;
-/// Other units' constructors and destructors of members (`thiscall(member)`): the limbs' array, the
-/// guards' array, the starting position's `FILE_POS_ROT`, the menu topic.
-const LIMBS_ARRAY_NEW: u32 = 0x0043_8570;
-const LIMBS_ARRAY_DROP: u32 = 0x0043_85a0;
-const GUARDS_ARRAY_NEW: u32 = 0x0043_8660;
-const GUARDS_ARRAY_DROP: u32 = 0x0043_8690;
 const FILE_POS_ROT_NEW: u32 = 0x0069_2710;
-const MENU_TOPIC_NEW: u32 = 0x0083_da50;
-/// The pointer arrays' add (`thiscall(array, &item)`, the new index) and buffer compare
-/// (`thiscall(array, other)`).
-const ARRAY_ADD: u32 = 0x007c_b2e0;
-const ARRAY_SAME_BUFFER: u32 = 0x0043_87b0;
 /// The word compare the guards' search matches with (`009a3830`, which the dispatch family's search
 /// does in place).
 const WORDS_EQUAL: u32 = 0x009a_3830;
@@ -191,7 +177,6 @@ const AUDIO_MARKER_DATA_COMPARE: u32 = 0x0058_97c0;
 const BUILD_OBJECT_ARRAY: u32 = 0x0060_5fc0;
 /// The level getters: the player's (`thiscall(actor)`, a `u16`) and a reference's calculated one
 /// (`thiscall(reference, 0)`).
-const ACTOR_LEVEL: u32 = 0x0087_f9f0;
 /// A float setting's value (`thiscall(setting)`: the value's address).
 const SETTING_FLOAT: u32 = 0x0040_3e20;
 /// The perk entry point handler (`cdecl(entry, actor, &result)`) and the lock-broken entry.
@@ -439,7 +424,14 @@ pub fn sequence_word(e: &mut Engine, this: u32, section: i32) -> u16 {
 /// no cause of death or last hit limb (-1), no death object, not eaten. Answers `this`.
 pub fn limbs_new(e: &mut Engine, this: u32) -> u32 {
     extra_with_vtable(e, this, KIND_DISMEMBERED_LIMBS, VTABLE_DISMEMBERED_LIMBS);
-    e.call(LIMBS_ARRAY_NEW, &args![this.wrapping_add(LIMBS_ARRAY)]);
+    typed_call!(
+        crate::extra_data::FAMILY,
+        0x0043_8570,
+        crate::extra_data::object_templates::fn_00438570(
+            e,
+            crate::word_as(this.wrapping_add(LIMBS_ARRAY))
+        )
+    );
     e.mem.set_u16(this.wrapping_add(0x0c), 0);
     e.mem.set_u32(this.wrapping_add(0x10), u32::MAX);
     e.mem.set_u32(this.wrapping_add(0x14), 0);
@@ -469,7 +461,11 @@ pub fn limbs_drop(e: &mut Engine, this: u32) {
         }
         index += 1;
     }
-    e.call(LIMBS_ARRAY_DROP, &args![array]);
+    typed_call!(
+        crate::extra_data::FAMILY,
+        0x0043_85a0,
+        crate::extra_data::object_templates::fn_004385a0(e, crate::word_as(array))
+    );
     extra_drop(e, this);
 }
 
@@ -523,7 +519,15 @@ pub fn limbs_dismember(e: &mut Engine, this: u32, actor: u32, limb: u8, exploded
     // The exe appends the pointer in a stack local and reads the local again for the record.
     let (record, count) = e.with_stack(4, |e, local| {
         e.mem.set_u32(local.addr(), record);
-        let count = e.call(ARRAY_ADD, &args![array, local]).u32();
+        let count = typed_call!(
+            crate::ai::FAMILY,
+            0x007c_b2e0,
+            crate::ai::components::hitdata_update_array_reserve_slot(
+                e,
+                crate::word_as(array),
+                crate::word_as(local)
+            )
+        );
         (e.mem.u32(local.addr()), count)
     });
     e.mem.set_u8(record, limb);
@@ -555,9 +559,15 @@ pub fn limbs_dismember(e: &mut Engine, this: u32, actor: u32, limb: u8, exploded
         index -= 1;
     };
     let earlier_objects = earlier.wrapping_add(LIMB_OBJECTS);
-    if e.call(ARRAY_SAME_BUFFER, &args![earlier_objects, objects])
-        .bool()
-    {
+    if typed_call!(
+        crate::extra_data::FAMILY,
+        0x0043_87b0,
+        crate::extra_data::object_templates::bs_simple_array_compare_buffer(
+            e,
+            crate::word_as(earlier_objects),
+            crate::word_as(objects)
+        )
+    ) {
         e.mem.set_u8(record.wrapping_add(2), 1);
         typed_call!(
             dispatch::FAMILY,
@@ -600,12 +610,15 @@ pub fn limbs_identical(e: &mut Engine, this: u32, other: u32) -> bool {
         if e.mem.u32(a) != e.mem.u32(b) {
             return false;
         }
-        let same = e
-            .call(
-                ARRAY_SAME_BUFFER,
-                &args![a.wrapping_add(LIMB_OBJECTS), b.wrapping_add(LIMB_OBJECTS)],
+        let same = typed_call!(
+            crate::extra_data::FAMILY,
+            0x0043_87b0,
+            crate::extra_data::object_templates::bs_simple_array_compare_buffer(
+                e,
+                crate::word_as(a.wrapping_add(LIMB_OBJECTS)),
+                crate::word_as(b.wrapping_add(LIMB_OBJECTS))
             )
-            .bool();
+        );
         if !same {
             return false;
         }
@@ -696,7 +709,14 @@ pub fn lock_base_level(e: &mut Engine, this: u32, reference: u32) -> i32 {
     if e.mem.u8(this.wrapping_add(8)) & 4 != 0 {
         let by = if reference == 0 {
             let player = e.mem.u32(PLAYER);
-            i32::from(e.call(ACTOR_LEVEL, &args![player]).u16())
+            i32::from(
+                engine_core::abi::RetVal::into_ret(typed_call!(
+                    crate::ai::FAMILY,
+                    0x0087_f9f0,
+                    crate::ai::actor_core_values::base_calculated_level(e, crate::word_as(player))
+                ))
+                .u16(),
+            )
         } else {
             typed_call!(
                 crate::cell_refs::FAMILY,
@@ -851,7 +871,14 @@ pub fn follower_drop(e: &mut Engine, this: u32) {
 /// Answers `this`.
 pub fn guarded_new(e: &mut Engine, this: u32) -> u32 {
     extra_with_vtable(e, this, KIND_GUARDED_REF_DATA, VTABLE_GUARDED_REF_DATA);
-    e.call(GUARDS_ARRAY_NEW, &args![this.wrapping_add(EXTRA_PAYLOAD)]);
+    typed_call!(
+        crate::extra_data::FAMILY,
+        0x0043_8660,
+        crate::extra_data::object_templates::fn_00438660(
+            e,
+            crate::word_as(this.wrapping_add(EXTRA_PAYLOAD))
+        )
+    );
     this
 }
 
@@ -866,7 +893,14 @@ pub fn guarded_delete(e: &mut Engine, this: u32, flags: u32) -> u32 {
 /// `ExtraGuardedRefData`'s destructor: its guards' array dropped (`00438690`).
 pub fn guarded_drop(e: &mut Engine, this: u32) {
     e.mem.set_u32(this, VTABLE_GUARDED_REF_DATA);
-    e.call(GUARDS_ARRAY_DROP, &args![this.wrapping_add(EXTRA_PAYLOAD)]);
+    typed_call!(
+        crate::extra_data::FAMILY,
+        0x0043_8690,
+        crate::extra_data::object_templates::fn_00438690(
+            e,
+            crate::word_as(this.wrapping_add(EXTRA_PAYLOAD))
+        )
+    );
     extra_drop(e, this);
 }
 
@@ -913,7 +947,15 @@ pub fn guarded_add_guard(e: &mut Engine, this: u32, reference: u32) {
     e.with_stack(4, |e, local| {
         e.mem.set_u32(local.addr(), guard);
         if find_guard(e, guards, local.addr()) == -1 {
-            e.call(ARRAY_ADD, &args![guards, local]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x007c_b2e0,
+                crate::ai::components::hitdata_update_array_reserve_slot(
+                    e,
+                    crate::word_as(guards),
+                    crate::word_as(local)
+                )
+            );
         }
     });
 }
@@ -1129,7 +1171,11 @@ pub fn container_changes_drop(e: &mut Engine, this: u32) {
 /// The inventory changes' scalar deleting destructor: their destructor (`004bf150`), then
 /// `operator delete` for bit 0 of `flags`. Answers `this`.
 pub fn inventory_changes_delete(e: &mut Engine, this: u32, flags: u32) -> u32 {
-    e.call(INVENTORY_CHANGES_DROP, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004b_f150,
+        crate::forms::inventory_stacks::destroy_inventory(e, crate::word_as(this))
+    );
     free_when(e, this, flags)
 }
 
@@ -1392,7 +1438,11 @@ pub fn topic_drop(e: &mut Engine, this: u32) {
     let topic = word_at(e, this, EXTRA_PAYLOAD);
     e.mem.set_u8(topic.wrapping_add(0x24), 0);
     if topic != 0 {
-        e.call(MENU_TOPIC_DELETE, &args![topic, 1u32]);
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0042_5ff0,
+            crate::interface::menutopic::fn_00425ff0(e, crate::word_as(topic), 1u32)
+        );
     }
     extra_drop(e, this);
 }
@@ -1425,7 +1475,12 @@ pub fn topic_new_empty(e: &mut Engine, this: u32) -> u32 {
     let topic = if block == 0 {
         0
     } else {
-        e.call(MENU_TOPIC_NEW, &args![block]).u32()
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x0083_da50,
+            crate::dispatch::lifecycle::menu_topic_construct(e, crate::word_as(block))
+        )
+        .addr()
     };
     e.mem.set_u32(this.wrapping_add(EXTRA_PAYLOAD), topic);
     this
@@ -1508,7 +1563,7 @@ pub fn reference_pointer_new(e: &mut Engine, this: u32, reference: u32) -> u32 {
 /// `ExtraPackage`'s constructor (type 0x19): no package, index -1, no target, the three flags clear.
 /// Answers `this`.
 pub fn package_new(e: &mut Engine, this: u32) -> u32 {
-    package_new_with(e, this, 0, u32::MAX, 0, 0, 0, 0)
+    package_fields(e, this, 0, u32::MAX, 0, [0; 3])
 }
 
 // Typed from 00432870
@@ -1523,6 +1578,24 @@ pub fn package_new_with(
     action_complete: u8,
     activated: u8,
     done_once: u8,
+) -> u32 {
+    package_fields(
+        e,
+        this,
+        package,
+        index,
+        target,
+        [action_complete, activated, done_once],
+    )
+}
+
+fn package_fields(
+    e: &mut Engine,
+    this: u32,
+    package: u32,
+    index: u32,
+    target: u32,
+    [action_complete, activated, done_once]: [u8; 3],
 ) -> u32 {
     with_word(e, this, KIND_PACKAGE, VTABLE_PACKAGE, package);
     e.mem.set_u32(this.wrapping_add(0x10), index);

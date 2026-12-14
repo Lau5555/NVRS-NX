@@ -12,14 +12,6 @@ use engine_core::typed_call;
 
 /// `004b71d0`: whether the interface manager is ready (a `bool`).
 const MANAGER_IS_READY: u32 = 0x004b_71d0;
-/// `HUDMainMenu` functions that the static wrappers forward to: one word, a
-/// byte, a byte, nothing.
-const HUD_FORWARD_WORD: u32 = 0x0077_f2f0;
-/// `HUDMainMenu::SetGunScopeVisible` (Xbox PDB).
-const HUD_SET_GUN_SCOPE_VISIBLE: u32 = 0x0077_f3c0;
-const HUD_FORWARD_FLAG: u32 = 0x0077_f420;
-const HUD_FORWARD_SECOND_FLAG: u32 = 0x0077_f490;
-const HUD_FORWARD_CALL: u32 = 0x0077_f270;
 
 /// A byte global returned by [`fn_00709d10`].
 const FLAG_BYTE: u32 = 0x011d_b0ce;
@@ -53,8 +45,6 @@ const NI_CAMERA_SET_VIEW_FRUSTUM: u32 = 0x00a6_faf0;
 /// `00a6fb90` (the camera's), thiscall on the camera with a `float` and a
 /// zero word.
 const CAMERA_SET_UNIT: u32 = 0x00a6_fb90;
-/// `0057dd70`: one `float` in, a `float` in ST0 out (the frustum's tangent).
-const TANGENT: u32 = 0x0057_dd70;
 
 /// The vtable of the `BSSimpleArray<Tile::Value *>` of `00709e80` (RTTI
 /// `.?AV?$BSSimpleArray@PAUValue@Tile@@$07@@`).
@@ -85,8 +75,9 @@ pub fn fn_00709b80(e: &mut Engine, this: u32, flag: u8, first: f32, second: f32,
 
 /// The manager's mode word.
 #[inline(always)]
-fn manager_mode(e: &Engine) -> u32 {
-    e.mem.u32(in_place::manager(e).wrapping_add(MANAGER_MODE))
+fn manager_mode(e: &mut Engine) -> u32 {
+    let manager = super::interface_cpp::current_manager(e);
+    e.mem.u32(manager.wrapping_add(MANAGER_MODE))
 }
 
 // Typed from 00709bc0
@@ -110,32 +101,48 @@ pub fn fn_00709c00(e: &mut Engine) -> bool {
 // Typed from 00709c20
 /// Static wrapper (cdecl): forwards its argument to `0077f2f0`.
 pub fn fn_00709c20(e: &mut Engine, argument: u32) {
-    e.call(HUD_FORWARD_WORD, &args![argument]);
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0077_f2f0,
+        crate::interface::framed::hudmainmenu_invoke_global(e, crate::word_as(argument))
+    );
 }
 
 // Typed from 00709c40
 /// `Interface::SetGunScopeVisible` (Xbox PDB): forwards the flag (as a
 /// zero-extended word) to `HUDMainMenu::SetGunScopeVisible`.
 pub fn interface_set_gun_scope_visible(e: &mut Engine, visible: u8) {
-    e.call(HUD_SET_GUN_SCOPE_VISIBLE, &args![visible]);
+    typed_call!(crate::interface::FAMILY, 0x0077_f3c0, crate::interface::components::hud_main_menu_set_gun_scope_visible(e, crate::word_as(visible)); words visible);
 }
 
 // Typed from 00709c60
 /// Static wrapper (cdecl): forwards its byte argument to `0077f420`.
 pub fn fn_00709c60(e: &mut Engine, flag: u8) {
-    e.call(HUD_FORWARD_FLAG, &args![flag]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_f420,
+        crate::interface::menu_navigation::hudmainmenu_update_in_order_2(e, crate::word_as(flag))
+    );
 }
 
 // Typed from 00709c80
 /// Static wrapper (cdecl): forwards its byte argument to `0077f490`.
 pub fn fn_00709c80(e: &mut Engine, flag: u8) {
-    e.call(HUD_FORWARD_SECOND_FLAG, &args![flag]);
+    engine_core::typed_call!(
+        crate::interface::FAMILY,
+        0x0077_f490,
+        crate::interface::menu_navigation::hudmainmenu_update_in_order_3(e, crate::word_as(flag))
+    );
 }
 
 // Typed from 00709ca0
 /// Static wrapper: calls `0077f270`.
 pub fn fn_00709ca0(e: &mut Engine) {
-    e.call(HUD_FORWARD_CALL, &[]);
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0077_f270,
+        crate::interface::components::hudmainmenu_initialize_globals(e)
+    );
 }
 
 // Typed from 00709cb0
@@ -225,13 +232,29 @@ pub fn fn_00709d50(e: &mut Engine, camera: u32, scale: f32) {
         // NiFrustum: +0 left, +4 right, +8 top, +0xc bottom, +0x10 near,
         // +0x14 far, +0x18 ortho (a byte: the constructor's `false`, which the exe stores again).
         let f = frustum.addr();
-        let tangent = e.call(TANGENT, &args![angle]).f32();
+        let tangent = typed_call!(
+            crate::forms::FAMILY,
+            0x0057_dd70,
+            crate::forms::fallout_shared::sqrt_estimate(e, crate::word_as(angle))
+        );
         e.mem.set_f32(f, -tangent * unit * aspect);
-        let tangent = e.call(TANGENT, &args![angle]).f32();
+        let tangent = typed_call!(
+            crate::forms::FAMILY,
+            0x0057_dd70,
+            crate::forms::fallout_shared::sqrt_estimate(e, crate::word_as(angle))
+        );
         e.mem.set_f32(f.wrapping_add(4), tangent * unit * aspect);
-        let tangent = e.call(TANGENT, &args![angle]).f32();
+        let tangent = typed_call!(
+            crate::forms::FAMILY,
+            0x0057_dd70,
+            crate::forms::fallout_shared::sqrt_estimate(e, crate::word_as(angle))
+        );
         e.mem.set_f32(f.wrapping_add(0xc), -tangent * unit);
-        let tangent = e.call(TANGENT, &args![angle]).f32();
+        let tangent = typed_call!(
+            crate::forms::FAMILY,
+            0x0057_dd70,
+            crate::forms::fallout_shared::sqrt_estimate(e, crate::word_as(angle))
+        );
         e.mem.set_f32(f.wrapping_add(8), tangent * unit);
         e.mem.set_u8(f.wrapping_add(0x18), 0);
         e.mem.set_f32(f.wrapping_add(0x10), 1.0);

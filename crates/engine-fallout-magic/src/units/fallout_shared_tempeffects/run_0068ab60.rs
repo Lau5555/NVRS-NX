@@ -46,7 +46,7 @@ pub fn fn_0068abb0(
     max_size: u16,
     grow_by: u16,
 ) -> Ptr<NiTArray> {
-    fn_0068ac40(e, this, max_size, grow_by);
+    e.call(0x0068_ac40, &engine_core::args![this, max_size, grow_by]);
     e.mem.set_u32(this.addr(), NI_T_PRIMITIVE_ARRAY_VTABLE);
     this
 }
@@ -86,7 +86,7 @@ const DEALLOCATE: u32 = 0x0040_1030;
 /// [`fn_0068ab80`], then frees `this` (`00401030`) when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn fn_0068abe0(e: &mut Engine, this: Ptr<NiTArray>, flags: u32) -> Ptr<NiTArray> {
-    fn_0068ab80(e, this);
+    e.call(0x0068_ab80, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }
@@ -98,7 +98,7 @@ pub fn fn_0068abe0(e: &mut Engine, this: Ptr<NiTArray>, flags: u32) -> Ptr<NiTAr
 /// [`fn_0068ab60`], then frees `this` (`00401030`) when bit 0 of `flags` is
 /// set. Returns `this`.
 pub fn fn_0068ac10(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_0068ab60(e, this);
+    e.call(0x0068_ab60, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(DEALLOCATE, &args![this]);
     }

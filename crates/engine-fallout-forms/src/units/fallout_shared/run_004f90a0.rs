@@ -162,7 +162,7 @@ pub fn bgs_addon_node_compare(e: &mut Engine, this: Ptr, form: Ptr) -> bool {
 /// `+0xc`. Returns `this`.
 // Translation incomplete: 004f91b0 - C++ exception unwinding frame (FS:[0]) not translated.
 pub fn bgs_addon_node_sound_handle_extra_construct(e: &mut Engine, this: Ptr) -> Ptr {
-    let tag = fn_004f9230(e);
+    let tag: Ptr = e.call(0x004f_9230, &[]).ptr();
     e.call(EXTRA_DATA_CONSTRUCT, &args![this, tag]);
     e.mem.set_u32(this.addr(), SOUND_HANDLE_EXTRA_VTABLE);
     e.call(SOUND_HANDLE_CONSTRUCT, &args![this.addr() + 0xc]);
@@ -192,7 +192,7 @@ pub fn bgs_addon_node_sound_handle_extra_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    bgs_addon_node_sound_handle_extra_destruct(e, this);
+    e.call(0x004f_9270, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(FREE_SIZED, &args![this, SOUND_HANDLE_EXTRA_SIZE]);
     }
@@ -271,7 +271,7 @@ pub fn bgs_constructible_object_construct(e: &mut Engine, this: Ptr) -> Ptr {
     e.call(CONSTRUCTIBLE_OBJECT_BASE_CONSTRUCT, &args![this]);
     set_constructible_object_vtables(e, this);
     e.call(SET_FORM_TYPE, &args![this, CONSTRUCTIBLE_OBJECT_FORM_TYPE]);
-    bgs_constructible_object_initialize_data(e, this);
+    e.call(0x004f_9570, &engine_core::args![this]);
     this
 }
 
@@ -284,7 +284,7 @@ pub fn bgs_constructible_object_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    bgs_constructible_object_destruct(e, this);
+    e.call(0x004f_94b0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -472,8 +472,9 @@ mod tests {
         e.call_log = Some(vec![]);
         assert_eq!(e.call(0x004f_91b0, &args![this]).u32(), this.addr());
         let log = e.call_log.take().unwrap();
-        assert_eq!(log[1], (EXTRA_DATA_CONSTRUCT, vec![this.addr(), 0x0abc]));
-        assert_eq!(log[2], (SOUND_HANDLE_CONSTRUCT, vec![this.addr() + 0xc]));
+        assert_eq!(log[1], (0x004f_9230, vec![]));
+        assert_eq!(log[2], (EXTRA_DATA_CONSTRUCT, vec![this.addr(), 0x0abc]));
+        assert_eq!(log[3], (SOUND_HANDLE_CONSTRUCT, vec![this.addr() + 0xc]));
         assert_eq!(e.mem.u32(this.addr()), SOUND_HANDLE_EXTRA_VTABLE);
     }
 
@@ -569,11 +570,13 @@ mod tests {
         let this = Ptr::<()>::new(e.mem.alloc(0x18));
         e.call_log = Some(vec![]);
         e.call(0x004f_9240, &args![this, 0u32]);
-        assert_eq!(e.call_log.take().unwrap().len(), 4);
+        let log = e.call_log.take().unwrap();
+        assert_eq!(log[1], (0x004f_9270, vec![this.addr()]));
+        assert_eq!(log.len(), 5);
         e.call_log = Some(vec![]);
         assert_eq!(e.call(0x004f_9240, &args![this, 1u32]).u32(), this.addr());
         let log = e.call_log.take().unwrap();
-        assert_eq!(log[4], (FREE_SIZED, vec![this.addr(), 0x18]));
+        assert_eq!(log[5], (FREE_SIZED, vec![this.addr(), 0x18]));
     }
 
     #[test]
@@ -648,11 +651,13 @@ mod tests {
         let this = Ptr::<()>::new(e.mem.alloc(0xc4));
         e.call_log = Some(vec![]);
         e.call(0x004f_9480, &args![this, 0u32]);
-        assert_eq!(e.call_log.take().unwrap().len(), 3);
+        let log = e.call_log.take().unwrap();
+        assert_eq!(log[1], (0x004f_94b0, vec![this.addr()]));
+        assert_eq!(log.len(), 4);
         e.call_log = Some(vec![]);
         assert_eq!(e.call(0x004f_9480, &args![this, 1u32]).u32(), this.addr());
         assert_eq!(
-            e.call_log.take().unwrap()[3],
+            e.call_log.take().unwrap()[4],
             (OPERATOR_DELETE, vec![this.addr()])
         );
     }

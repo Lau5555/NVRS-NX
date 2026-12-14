@@ -38,8 +38,6 @@ const HEIGHT_UP: u32 = 0x0106_b158;
 /// collects the infos, and the map method that fills it.
 const INFO_LIST_CONSTRUCTOR: u32 = 0x0069_aee0;
 const INFO_LIST_DESTRUCTOR: u32 = 0x0069_af10;
-/// `TES::GetNavMeshInfoMap`.
-const GET_NAV_MESH_INFO_MAP: u32 = 0x0045_af00;
 const INFO_MAP_COLLECT: u32 = 0x006b_7910;
 /// `NiPointer` helpers: default constructor, constructor from a pointer (cdecl: out, pointer;
 /// returns out), assignment, destructor, the held pointer (`NiPointer::operator*`).
@@ -47,19 +45,14 @@ const POINTER_CONSTRUCT: u32 = 0x0042_fb00;
 const POINTER_CONSTRUCT_FROM_CDECL: u32 = 0x0046_4fc0;
 const POINTER_ASSIGN: u32 = 0x0042_f4c0;
 const POINTER_DESTRUCT: u32 = 0x0042_fa40;
-const POINTER_DEREFERENCE: u32 = 0x0045_8b50;
 /// Looks a form up by its id (cdecl) and `__RTDynamicCast` (cdecl).
 const LOOKUP_FORM: u32 = 0x0048_39c0;
 const RT_DYNAMIC_CAST: u32 = 0x00ec_43fb;
-/// `BSSimpleArray::Remove(index, count)` (`this`, index, count).
-const ARRAY_REMOVE: u32 = 0x006b_f8f0;
 /// `BSSimpleArray` emptiness test (`iSize == 0`).
 const ARRAY_IS_EMPTY: u32 = 0x0076_b610;
 /// Unpacks the six edge bits the triangle flags hold for an edge (`this`, edge, out value,
 /// out flag, out flag).
 const UNPACK_EDGE_BITS: u32 = 0x0069_1040;
-/// `floor` of a `float` (cdecl, result in ST0).
-const FLOAT_FLOOR: u32 = 0x0040_6ce0;
 // The ray test of a point against a triangle: [`navmesh_util_query::fn_00697730`]. Appends a
 // triangle to a cell's list: [`navmesh_util_grid::grid_cell_insert`]. The 2D segment-crossing test
 // (cdecl, four points): [`navmesh_util_grid::segments_intersect_2d`].
@@ -111,7 +104,11 @@ fn write_point(e: &mut Engine, address: u32, point: [f32; 3]) {
 #[inline(always)]
 fn cell_index<R: Real>(e: &mut Engine, x: f32, min: f32, length: f32) -> u32 {
     let position = float((real::<R>(x) - real::<R>(min)) / real::<R>(length));
-    low_word(fistp_chop64(e.call(FLOAT_FLOOR, &args![position]).f64()))
+    low_word(fistp_chop64(f64::from(typed_call!(
+        crate::crt::FAMILY,
+        0x0040_6ce0,
+        crate::crt::game_wrappers::floor_float(e, position)
+    ))))
 }
 
 // Typed from 006953b0
@@ -129,7 +126,12 @@ pub fn nav_mesh_fix_portals_from_nav_mesh_deletion(e: &mut Engine, deleted_info:
     e.with_stack(0x10, |e, list| {
         e.call(INFO_LIST_CONSTRUCTOR, &args![list]);
         let tes: u32 = e.global(TES_INSTANCE);
-        let map = e.call(GET_NAV_MESH_INFO_MAP, &args![tes]).u32();
+        let map = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0045_af00,
+            crate::cell_refs::tes_p2::tes_get_nav_mesh_info_map(e, crate::word_as(tes))
+        )
+        .addr();
         e.call(INFO_MAP_COLLECT, &args![map, list]);
         let mut index = 0u32;
         while index < array_size(e, list) {
@@ -187,7 +189,12 @@ pub fn nav_mesh_fix_portals_from_nav_mesh_deletion(e: &mut Engine, deleted_info:
                                 e.call(POINTER_DESTRUCT, &args![temporary]);
                             });
                         }
-                        if e.call(POINTER_DEREFERENCE, &args![mesh_pointer]).u32() != 0 {
+                        if typed_call!(
+                            crate::cell_refs::FAMILY,
+                            0x0045_8b50,
+                            crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(mesh_pointer))
+                        ) != 0
+                        {
                             let mesh = typed_call!(
                                 leaf::FAMILY,
                                 0x0055_9450,
@@ -245,13 +252,10 @@ pub fn nav_mesh_fix_portals_from_nav_mesh_deletion(e: &mut Engine, deleted_info:
                             }
                         }
                         if entry < adjacent_count {
-                            e.call(ARRAY_REMOVE, &args![adjacent, entry, 1u32]);
+                            typed_call!(crate::ai::FAMILY, 0x006b_f8f0, crate::ai::methods::bs_simple_array_item_change_remove(e, crate::word_as(adjacent), crate::word_as(entry), true); words adjacent, entry, 1u32);
                             adjacent_count -= 1;
                         } else {
-                            e.call(
-                                ARRAY_REMOVE,
-                                &args![preferred, entry.wrapping_sub(adjacent_count), 1u32],
-                            );
+                            typed_call!(crate::ai::FAMILY, 0x006b_f8f0, crate::ai::methods::bs_simple_array_item_change_remove(e, crate::word_as(preferred), crate::word_as(entry.wrapping_sub(adjacent_count)), true); words preferred, entry.wrapping_sub(adjacent_count), 1u32);
                             preferred_count -= 1;
                         }
                         entry -= 1;

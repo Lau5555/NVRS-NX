@@ -162,7 +162,7 @@ pub fn tes_spell_list_add_spell(e: &mut Engine, this: Ptr, spell: u32) -> bool {
 pub fn tes_spell_list_add_spell_ov3(e: &mut Engine, this: Ptr, form: u32) -> bool {
     let tes = e.global::<u32>(TES);
     if e.call(TES_FLAG, &args![tes]).bool() {
-        tes_spell_list_add_spell(e, this, form);
+        e.inline_helper().call(0x0048_d170, &args![this, form]);
         return true;
     }
     let spell = e
@@ -178,7 +178,9 @@ pub fn tes_spell_list_add_spell_ov3(e: &mut Engine, this: Ptr, form: u32) -> boo
         )
         .u32();
     if spell != 0 {
-        tes_spell_list_add_spell(e, this, spell)
+        e.inline_helper()
+            .call(0x0048_d170, &args![this, spell])
+            .bool()
     } else if leveled != 0 {
         e.call(ADD_LEVELED_SPELL, &args![this, leveled]).bool()
     } else {
@@ -334,7 +336,7 @@ pub fn tes_spell_list_copy_component(e: &mut Engine, this: Ptr, other: u32) {
     if source == 0 {
         return;
     }
-    tes_spell_list_free_spell_list(e, this);
+    e.inline_helper().call(0x0048_d0f0, &args![this]);
     let from = e.call(SPELL_LIST, &args![source]).u32();
     let to = e.call(SPELL_LIST, &args![this]).u32();
     copy_items(e, from, to);
@@ -486,7 +488,11 @@ pub fn tes_spell_list_compare_component(e: &mut Engine, this: Ptr, other: u32) -
         let item = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let spell = e.mem.u32(item);
         if spell != 0 {
-            if !fn_0048d830(e, Ptr::new(source), spell) {
+            if !e
+                .inline_helper()
+                .call(0x0048_d830, &args![source, spell])
+                .bool()
+            {
                 return true;
             }
             count = count.wrapping_add(1);
@@ -504,7 +510,11 @@ pub fn tes_spell_list_compare_component(e: &mut Engine, this: Ptr, other: u32) -
         if e.mem.u32(item) != 0 {
             let item = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
             let spell = e.mem.u32(item);
-            if !fn_0048d880(e, Ptr::new(source), spell) {
+            if !e
+                .inline_helper()
+                .call(0x0048_d880, &args![source, spell])
+                .bool()
+            {
                 return true;
             }
             count = count.wrapping_add(1);

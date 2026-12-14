@@ -20,18 +20,23 @@ pub mod ai_queries;
 pub mod anim_keys;
 pub mod animation;
 pub mod archives;
+pub mod audio;
 pub mod cell_refs;
 pub mod collision;
 pub mod crt;
 pub mod culling;
 pub mod dispatch;
 pub mod distant_terrain;
+pub mod door_lock;
 pub mod draw;
 pub mod draw_f;
+pub mod env;
 pub mod extra_data;
 pub mod facegen;
 pub mod forms;
+pub mod game_sound;
 pub mod game_update;
+pub mod garbage;
 pub mod geometry;
 pub mod havok;
 pub mod hud;
@@ -39,12 +44,17 @@ pub mod interface;
 pub mod lights;
 pub mod lockfree;
 pub mod magic;
+#[path = "main/mod.rs"]
+pub mod main_unit;
+pub mod misc_arrays;
 pub mod multibound;
 pub(crate) mod native;
 pub mod navmesh_edges;
+pub mod nimain;
 pub mod particles;
 pub mod pathing;
 pub mod process;
+pub mod refr_3d;
 pub mod render;
 pub mod save;
 pub mod scene;
@@ -53,7 +63,19 @@ pub mod script_lines;
 pub mod scripts;
 pub mod setup;
 pub mod shader;
+pub mod sky;
 pub mod speedtree;
+pub mod task_queue;
+pub mod wrapped;
+
+/// A word as the typed callee's parameter reads it ([`engine_core::abi::Arg::take`]): what a call by address passes,
+/// so a pointer goes as its address and a flag as its low byte.
+#[inline(always)]
+pub(crate) fn word_as<P: engine_core::abi::Arg>(value: impl engine_core::abi::OneWord) -> P {
+    const { assert!(P::WORDS == 1, "word_as requires a one-word parameter") };
+    let mut at = 0;
+    P::take(&[value.one_word()], &mut at)
+}
 
 /// The function a virtual call on `this` through vtable `slot` reaches: the word in that slot of
 /// `this`'s vtable, read as `Engine::vcall` reads both words (an unmapped object or vtable stops here
@@ -114,7 +136,7 @@ macro_rules! image {
 /// its tests read (a family left out here is never registered; the repository hygiene test
 /// `every_declared_family_is_provided` finds a `pub static .. : Family` of any crate that no list
 /// or `provide` call names).
-pub static FAMILIES: [&engine_core::typed::Family; 38] = [
+pub static FAMILIES: [&engine_core::typed::Family; 50] = [
     &crate::lockfree::LOCKFREE,
     &crate::culling::CULLING,
     &crate::pathing::PATHING,
@@ -153,6 +175,18 @@ pub static FAMILIES: [&engine_core::typed::Family; 38] = [
     &crate::speedtree::SPEEDTREE,
     &crate::magic::MAGIC,
     &crate::distant_terrain::DISTANT_TERRAIN,
+    &crate::game_sound::GAME_SOUND,
+    &crate::task_queue::TASK_QUEUE,
+    &crate::misc_arrays::MISC_ARRAYS,
+    &crate::garbage::GARBAGE,
+    &crate::audio::AUDIO,
+    &crate::main_unit::MAIN,
+    &crate::env::ENV,
+    &crate::nimain::NIMAIN,
+    &crate::door_lock::DOOR_LOCK,
+    &crate::sky::SKY,
+    &crate::wrapped::WRAPPED,
+    &crate::refr_3d::REFR_3D,
 ];
 
 /// This crate's part in `Engine::new`, as the `engine` facade takes each engine crate's: it
@@ -178,7 +212,7 @@ mod tests {
     use engine_core::typed::{parse_switch, Family, Mode};
 
     /// This crate's families, in the order `units::funcs` provides them.
-    fn families() -> [&'static Family; 38] {
+    fn families() -> [&'static Family; 50] {
         crate::FAMILIES
     }
 
@@ -191,7 +225,10 @@ mod tests {
     /// (2026-11-23), ai_queries, cell_refs and navmesh_edges on their tests (2026-11-25), interface, ai,
     /// forms, extra_data and scene_node on their tests (2026-11-25), game_update on its tests
     /// (2026-11-28), havok on its tests (2026-11-30), speedtree on its tests (2026-12-01),
-    /// magic on its tests (2026-12-05), distant_terrain on its tests (2026-12-06);
+    /// magic on its tests (2026-12-05), distant_terrain on its tests (2026-12-06), task_queue and
+    /// misc_arrays on their tests (2026-12-06),
+    /// audio on its tests (2026-12-07), main on its tests (2026-12-07), game_sound, refr_3d and env on their tests
+    /// (2026-12-08), and garbage, nimain, door_lock, sky and wrapped on their differential tests;
     /// `NV_TYPED=off` or `<family>:off` turns one off.
     #[test]
     fn families_past_their_gate_are_on_by_default() {
@@ -241,7 +278,19 @@ mod tests {
                 "havok",
                 "speedtree",
                 "magic",
-                "distant_terrain"
+                "distant_terrain",
+                "game_sound",
+                "task_queue",
+                "misc_arrays",
+                "garbage",
+                "audio",
+                "main",
+                "env",
+                "nimain",
+                "door_lock",
+                "sky",
+                "wrapped",
+                "refr_3d"
             ]
         );
         let defaults = parse_switch(None, &families).unwrap();
@@ -252,11 +301,11 @@ mod tests {
         assert!(off.iter().all(|m| *m == Mode::Off));
         let one_off = parse_switch(Some("shader:off"), &families).unwrap();
         assert_eq!(one_off[3], Mode::Off);
-        assert!(one_off.iter().filter(|m| **m == Mode::On).count() == 37);
+        assert!(one_off.iter().filter(|m| **m == Mode::On).count() == families.len() - 1);
         // `NV_TYPED=geometry:off` still turns the geometry family (index 12) off, and only it.
         let geometry_off = parse_switch(Some("geometry:off"), &families).unwrap();
         assert_eq!(geometry_off[12], Mode::Off);
-        assert!(geometry_off.iter().filter(|m| **m == Mode::On).count() == 37);
+        assert!(geometry_off.iter().filter(|m| **m == Mode::On).count() == families.len() - 1);
     }
 
     /// No two of this crate's families (with the core's) hold the same address, past their gate or not:

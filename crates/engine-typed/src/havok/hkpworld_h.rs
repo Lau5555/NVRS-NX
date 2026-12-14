@@ -9,7 +9,7 @@
 use super::world::router_alloc;
 use engine_core::ptr::Ptr;
 use engine_core::x87::x87_quiet;
-use engine_core::{args, Engine};
+use engine_core::{args, typed_call, Engine};
 
 /// The reference-counted base's add / remove (`00c90510`, `00c905b0`).
 const ADD_REFERENCE: u32 = 0x00c9_0510;
@@ -23,19 +23,16 @@ const LOCK_COUNT_DOWN: u32 = 0x00c9_1190;
 const FLUSH_PENDING: u32 = 0x00c9_1120;
 const FLUSH_BODY_PENDING: u32 = 0x00c9_1140;
 const ENQUEUE_OPERATION: u32 = 0x00c9_1160;
-/// The phantom remove's steps (`00d00820`, `00d07b50`, `00cb5d00`).
-const FIRE_PHANTOM_REMOVED: u32 = 0x00d0_0820;
+/// The phantom remove's steps after its listeners (`00d07b50`, `00cb5d00`).
 const PHANTOM_BEFORE_REMOVE: u32 = 0x00d0_7b50;
 const REMOVE_PHANTOM_BP: u32 = 0x00cb_5d00;
-/// The step's beginning (`00d022b0`) and the heap watch (`00d01d20`).
+/// The step's beginning (`00d022b0`).
 const STEP_BEGIN_ST: u32 = 0x00d0_22b0;
-const WATCH_HEAP_MEMORY: u32 = 0x00d0_1d20;
 /// The constraint add's steps (`00cf3e60`, `00cb3ca0`) and the action add (`00c97370`).
 const CONSTRAINT_PREPARE: u32 = 0x00cf_3e60;
 const ADD_CONSTRAINT_SI: u32 = 0x00cb_3ca0;
 const ADD_ACTION: u32 = 0x00c9_7370;
 /// The collision filter's constructor (`00cbfba0`) and the filter update (`00c96ff0`).
-const COLLISION_FILTER_CONSTRUCT: u32 = 0x00cb_fba0;
 const UPDATE_COLLISION_FILTER_ON_WORLD: u32 = 0x00c9_6ff0;
 /// The default filter's five vtables (`.rdata`), at +0, +8, +0xC, +0x10 and +0x14.
 const NULL_FILTER_VTABLE_0: u32 = 0x010c_646c;
@@ -119,11 +116,16 @@ fn operations_locked(e: &Engine, world: u32) -> bool {
 }
 
 /// Builds an operation record (kind byte first) on the stack and hands it to the queue.
-fn queue_operation(e: &mut Engine, this: Ptr, kind: u8, fill: impl FnOnce(&mut Engine, u32)) {
+pub(super) fn queue_operation(
+    e: &mut Engine,
+    this: Ptr,
+    kind: u8,
+    store_fields: impl FnOnce(&mut Engine, u32),
+) {
     e.with_stack(0x20, |e, operation| {
         let operation = operation.addr();
         e.mem.set_u8(operation, kind);
-        fill(e, operation);
+        store_fields(e, operation);
         e.call(ENQUEUE_OPERATION, &args![this, operation]);
     });
 }
@@ -312,7 +314,11 @@ pub fn remove_phantom(e: &mut Engine, this: Ptr, phantom: u32) {
         return;
     }
     begin_critical_section(e, world);
-    e.call(FIRE_PHANTOM_REMOVED, &args![this, phantom]);
+    typed_call!(
+        super::FAMILY,
+        0x00d0_0820,
+        super::listeners::world_phantom_removed(e, this, phantom)
+    );
     e.call(PHANTOM_BEFORE_REMOVE, &args![phantom]);
     e.call(REMOVE_PHANTOM_BP, &args![this, phantom]);
     remove_phantom_from_list(e, world, phantom);
@@ -332,7 +338,11 @@ pub fn init_mt_step(e: &mut Engine, this: Ptr, queue: u32, time: f32) -> u32 {
     let world = this.addr();
     if e.mem.u32(world.wrapping_add(WATCHDOG)) != 0 {
         e.call(LOCK_COUNT_UP, &args![this]);
-        e.call(WATCH_HEAP_MEMORY, &args![this]);
+        typed_call!(
+            super::FAMILY,
+            0x00d0_1d20,
+            super::simulation_operations::hkp_world_memory_util_watch_heap_memory(e, this)
+        );
         e.call(LOCK_COUNT_DOWN, &args![this]);
     }
     let time = x87_quiet(time);
@@ -424,7 +434,11 @@ pub fn set_collision_filter(
     let filter = if filter == 0 {
         let block = router_alloc(e, 0x30);
         e.mem.set_u16(block.wrapping_add(4), 0x30);
-        e.call(COLLISION_FILTER_CONSTRUCT, &args![block]);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00cb_fba0,
+            crate::havok::lifecycle::construct_2(e, crate::word_as(block))
+        );
         e.mem.set_u32(block, NULL_FILTER_VTABLE_0);
         e.mem.set_u32(block.wrapping_add(8), NULL_FILTER_VTABLE_8);
         e.mem.set_u32(block.wrapping_add(0xc), NULL_FILTER_VTABLE_C);

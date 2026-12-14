@@ -151,7 +151,7 @@ pub fn fn_0058b510(e: &mut Engine, this: Ptr, first: u32, second: u32) -> u32 {
     {
         return result;
     }
-    let mut take = fn_0058b470(e, this);
+    let mut take = e.call(0x0058_b470, &engine_core::args![this]).bool();
     if !take {
         let object = e.call(PATH_00891170, &args![this]).u32();
         take = !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, object));
@@ -159,14 +159,14 @@ pub fn fn_0058b510(e: &mut Engine, this: Ptr, first: u32, second: u32) -> u32 {
     if take {
         result = this.addr();
     }
-    let count = fn_0058b600(e, this);
+    let count = e.call(0x0058_b600, &engine_core::args![this]).u32();
     if count == 0 {
         return result;
     }
     let mut found = 0;
     let mut index = 0;
     while index < count {
-        let child = fn_0058b630(e, this, index);
+        let child = e.call(0x0058_b630, &engine_core::args![this, index]).ptr();
         if !child.is_null() {
             found = fn_0058b510(e, child, first, second);
         }
@@ -201,8 +201,18 @@ pub fn fn_0058b6c0(e: &mut Engine, this: Ptr, index: u32) {
     if e.mem.u32(this.addr() + FORM_ARRAY) == 0 {
         return;
     }
-    let next = fn_0058b630(e, this, index.wrapping_add(1));
-    let previous = fn_0058b630(e, this, index.wrapping_sub(1));
+    let next: Ptr = e
+        .call(
+            0x0058_b630,
+            &engine_core::args![this, index.wrapping_add(1)],
+        )
+        .ptr();
+    let previous: Ptr = e
+        .call(
+            0x0058_b630,
+            &engine_core::args![this, index.wrapping_sub(1)],
+        )
+        .ptr();
     if !next.is_null() {
         e.call(SETTER_008D7DC0, &args![next, previous]);
     }

@@ -50,16 +50,8 @@ const VTABLE_EXTRA_OPEN_CLOSE_ACTIVATE_REF: u32 = 0x0101_51a8;
 /// `BSSimpleList::AddHead(&item)` and the remover of the first node holding the item, both
 /// `thiscall(head, &item)`; the remover of a list's head node (`thiscall(node)`).
 pub(super) const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
-pub(super) const LIST_REMOVE_ITEM: u32 = 0x0090_5330;
-const LIST_REMOVE_HEAD: u32 = 0x0063_f7b0;
 /// The form type the dropped item search looks for.
 const FORM_TYPE_DROPPED_MATCH: u8 = 0x28;
-/// `BSStringT<char>`'s copy constructor (`thiscall(string, source)`), its constructor from a C
-/// string (`thiscall(string, text)`) and its set from one (`thiscall(string, text, 0)`); the empty C
-/// string in the read-only data.
-const STRING_COPY_NEW: u32 = 0x0040_47f0;
-const STRING_FROM_CHARS_NEW: u32 = 0x0040_c0e0;
-const STRING_SET: u32 = 0x0040_37f0;
 const EMPTY_TEXT: u32 = 0x0101_1584;
 /// The -1.0 the children's timer getter answers without the extra data.
 const NO_TIMER: u32 = 0x0101_2054;
@@ -114,7 +106,15 @@ pub(super) fn add_unless_held(e: &mut Engine, head: u32, item: u32) {
 pub(super) fn remove_item(e: &mut Engine, head: u32, item: u32) {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), item);
-        e.call(LIST_REMOVE_ITEM, &args![head, slot]);
+        engine_core::typed_call!(
+            crate::ai::FAMILY,
+            0x0090_5330,
+            crate::ai::combat_behavior::remove_list_item_by_pointer(
+                e,
+                crate::word_as(head),
+                crate::word_as(slot)
+            )
+        );
     });
 }
 
@@ -351,25 +351,32 @@ pub fn add_dropped_item(e: &mut Engine, this: u32, dropper: u32) {
 }
 
 // Typed from 0041df00
-/// The first reference of the dropped item list whose base form (+0x20, `007af430` in place) has
-/// form type 0x28 (`00401170` in place); 0 without the list, at its first null item, or with no
+/// The first reference of the dropped item list whose base form (+0x20, `007af430`) has
+/// form type 0x28 (`00401170`); 0 without the list, at its first null item, or with no
 /// match.
 pub fn first_dropped_of_type_28(e: &mut Engine, this: u32) -> u32 {
+    use engine_core::typed::leaf;
     let extra = first_of_kind(e, this, KIND_DROPPED_ITEM_LIST);
     if extra == 0 {
         return 0;
     }
     let mut node = extra.wrapping_add(EXTRA_PAYLOAD);
     while node != 0 {
-        let item = e.mem.u32(node);
+        let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
+        let item = e.mem.u32(slot);
         if item == 0 {
             return 0;
         }
-        let form = word_at(e, item, 0x20);
-        if e.mem.u8(form.wrapping_add(4)) == FORM_TYPE_DROPPED_MATCH {
+        let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, item));
+        let kind = typed_call!(
+            crate::dispatch::FAMILY,
+            0x0040_1170,
+            crate::dispatch::form_words::byte_at_4(e, engine_core::Ptr::new(form))
+        );
+        node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
+        if kind == FORM_TYPE_DROPPED_MATCH {
             return item;
         }
-        node = e.mem.u32(node.wrapping_add(4));
     }
     0
 }
@@ -660,11 +667,20 @@ pub fn set_activate_flag(e: &mut Engine, this: u32, flag: bool) {
 /// (+0x18, `004047f0`), or an empty one (`0040c0e0`) without the extra data. Answers `out`.
 pub fn activate_text(e: &mut Engine, this: u32, out: u32) -> u32 {
     match first_of_kind(e, this, KIND_ACTIVATE_REF) {
-        0 => e.call(STRING_FROM_CHARS_NEW, &args![out, EMPTY_TEXT]),
-        extra => e.call(
-            STRING_COPY_NEW,
-            &args![out, extra.wrapping_add(ACTIVATE_TEXT)],
-        ),
+        0 => engine_core::abi::RetVal::into_ret(typed_call!(
+            crate::magic::FAMILY,
+            0x0040_c0e0,
+            crate::magic::lifecycle::construct(e, crate::word_as(out), crate::word_as(EMPTY_TEXT))
+        )),
+        extra => engine_core::abi::RetVal::into_ret(typed_call!(
+            crate::magic::FAMILY,
+            0x0040_47f0,
+            crate::magic::methods::effectitem_query_in_order(
+                e,
+                crate::word_as(out),
+                crate::word_as(extra.wrapping_add(ACTIVATE_TEXT))
+            )
+        )),
     };
     out
 }
@@ -679,9 +695,15 @@ pub fn set_activate_text(e: &mut Engine, this: u32, text: u32) {
         extra = add_activate_ref(e, this);
     }
     if extra != 0 {
-        e.call(
-            STRING_SET,
-            &args![extra.wrapping_add(ACTIVATE_TEXT), text, 0u32],
+        engine_core::typed_call!(
+            crate::magic::FAMILY,
+            0x0040_37f0,
+            crate::magic::effect_processing::bs_string_set(
+                e,
+                crate::word_as(extra.wrapping_add(ACTIVATE_TEXT)),
+                crate::word_as(text),
+                crate::word_as(0u32)
+            )
         );
     }
 }
@@ -735,7 +757,11 @@ pub fn remove_activate_child(e: &mut Engine, this: u32, child: u32) {
     while node != 0 && !is_empty(e, node) {
         let entry = e.mem.u32(node);
         if e.mem.u32(entry) == child {
-            e.call(LIST_REMOVE_HEAD, &args![node]);
+            typed_call!(
+                crate::sky::FAMILY,
+                0x0063_f7b0,
+                crate::sky::runs::pop_first_node(e, crate::word_as(node))
+            );
             e.call(OPERATOR_DELETE, &args![entry]);
             break;
         }

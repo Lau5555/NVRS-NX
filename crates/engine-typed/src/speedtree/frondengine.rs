@@ -10,7 +10,7 @@ use super::{
     branch, frond_leaf_geometry, geometry, idv_random, indexedgeometry, run_00b0eca0, speedtreert,
     spline, tree_file, FAMILY,
 };
-use crate::{crt, forms, image, scene};
+use crate::{crt, forms, image, lockfree, scene};
 use engine_core::abi::OneWord;
 use engine_core::abi::{Arg, Words};
 use engine_core::ptr::{Inline, Ptr};
@@ -26,10 +26,6 @@ const SIN: u32 = 0x00ec_a060;
 
 /// `[010173f0]`: the `npos` the string assignments pass as their count.
 const STRING_NPOS: u32 = 0x0101_73f0;
-/// The exception object constructor (`00b09480`: this, message string, flag), the base
-/// exception constructor (`00ec78e0`) and `_CxxThrowException` (`00ec7894`; it does not return).
-const BASE_EXCEPTION_CONSTRUCT: u32 = 0x00ec_78e0;
-const THROW: u32 = 0x00ec_7894;
 /// The throw information of the file's `throw` statements (`01170384`) and of the "frond
 /// vertices exceed" exception (`0117105c`), and that exception's vtable (`010a307c`).
 const THROW_INFO: u32 = 0x0117_0384;
@@ -37,9 +33,6 @@ const OVERFLOW_THROW_INFO: u32 = 0x0117_105c;
 const OVERFLOW_EXCEPTION_VTABLE: u32 = 0x010a_307c;
 /// `vsprintf` (`00ec6cc4`).
 const VSPRINTF: u32 = 0x00ec_6cc4;
-/// The proxy allocation of the checked-iterator `std::vector` constructor (`0044d670`, `cdecl`,
-/// `(1, 0)`).
-const ALLOCATE_PROXY: u32 = 0x0044_d670;
 const FLOAT_VECTOR_PUSH: u32 = 0x0065_78e0;
 const FLOAT_VECTOR_AT: u32 = 0x0065_78b0;
 const FLOAT_VECTOR_TIDY: u32 = 0x0065_f240;
@@ -70,8 +63,7 @@ const DEFAULT_REACHED_MESSAGE: u32 = 0x010a_55f8;
 /// The destructor the linker shares between the empty classes (`CVec`, `CIdvRandom`): it does
 /// nothing (`00aa7830`).
 const TRIVIAL_DESTRUCTOR: u32 = 0x00aa_7830;
-/// The float-vector copy and uninitialised copy helpers used by `00b1d5d0`.
-const FLOAT_COPY_RANGE: u32 = 0x0044_d600;
+/// The float-vector uninitialised copy helper used by `00b1d5d0`.
 const FLOAT_CONSTRUCT_RANGE: u32 = 0x0060_c320;
 /// The most elements the guide vector (`0xFFFFFFFF / 0x38`) and the texture vector
 /// (`0xFFFFFFFF / 0x2C`) can hold.
@@ -367,7 +359,7 @@ fn construct_vector(
     this: Ptr,
     reserve_empty_storage: impl FnOnce(&mut Engine, Ptr),
 ) -> Ptr {
-    let proxy = e.call(ALLOCATE_PROXY, &args![1u32, 0u32]).u32();
+    let proxy = super::allocate_proxy(e);
     if proxy != 0 {
         e.mem.set_u32(proxy, this.addr());
     }
@@ -400,7 +392,15 @@ fn throw_formatted(e: &mut Engine, format: u32, value: u32) {
             0x00b0_9480,
             tree_file::construct_parse_error(e, object, text, 0)
         );
-        e.call(THROW, &args![object, THROW_INFO]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_7894,
+            crate::dispatch::runtime_objects::cxx_throw_exception(
+                e,
+                crate::word_as(object),
+                crate::word_as(THROW_INFO)
+            )
+        );
     });
 }
 
@@ -423,7 +423,15 @@ fn throw_default_reached(e: &mut Engine) {
             0x00b0_9480,
             tree_file::construct_parse_error(e, object, message, 0)
         );
-        e.call(THROW, &args![object, THROW_INFO]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_7894,
+            crate::dispatch::runtime_objects::cxx_throw_exception(
+                e,
+                crate::word_as(object),
+                crate::word_as(THROW_INFO)
+            )
+        );
     });
 }
 
@@ -1149,14 +1157,26 @@ pub fn compute(e: &mut Engine, this: Ptr, geometry: Ptr, lighting: Ptr) {
                 format_string(e, frame, Ptr::new(VERTICES_EXCEED_MESSAGE), 0xFFFFu32)
             );
             let exception = frame.addr() + 0x20;
-            e.call(BASE_EXCEPTION_CONSTRUCT, &args![exception]);
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_78e0,
+                crate::dispatch::lifecycle::construct_10(e, crate::word_as(exception))
+            );
             e.mem.set_u32(exception, OVERFLOW_EXCEPTION_VTABLE);
             typed_call!(
                 forms::FAMILY,
                 0x0044_a500,
                 forms::debug_string::copy_construct(e, exception + 0x0C, text.addr())
             );
-            e.call(THROW, &args![exception, OVERFLOW_THROW_INFO]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00ec_7894,
+                crate::dispatch::runtime_objects::cxx_throw_exception(
+                    e,
+                    crate::word_as(exception),
+                    crate::word_as(OVERFLOW_THROW_INFO)
+                )
+            );
         });
         return;
     }
@@ -3308,7 +3328,11 @@ pub fn assign_float_vector(e: &mut Engine, this: Ptr, other: Ptr) -> Ptr {
             e.mem.u32(o + 0x10),
             e.mem.u32(t + 0x0C),
         );
-        e.call(FLOAT_COPY_RANGE, &args![first, last, target]);
+        typed_call!(
+            lockfree::FAMILY,
+            0x0044_d600,
+            lockfree::library::copy_range(e, first, last, target)
+        );
         let end = e
             .mem
             .u32(t + 0x0C)
@@ -3323,7 +3347,11 @@ pub fn assign_float_vector(e: &mut Engine, this: Ptr, other: Ptr) -> Ptr {
             .u32(o + 0x0C)
             .wrapping_add(vector_len(e, t, 4).wrapping_mul(4));
         let (first, target) = (e.mem.u32(o + 0x0C), e.mem.u32(t + 0x0C));
-        e.call(FLOAT_COPY_RANGE, &args![first, middle, target]);
+        typed_call!(
+            lockfree::FAMILY,
+            0x0044_d600,
+            lockfree::library::copy_range(e, first, middle, target)
+        );
         let (end, last) = (e.mem.u32(t + 0x10), e.mem.u32(o + 0x10));
         let result = e
             .call(FLOAT_CONSTRUCT_RANGE, &args![middle, last, end, t + 8])

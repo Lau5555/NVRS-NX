@@ -773,54 +773,71 @@ impl Engine {
 /// enforces that too). `f`'s crate must be this crate or one below it, or the name does not resolve;
 /// a callee above stays `e.call`.
 ///
-/// `typed_call!(FAMILY, ADDR, f(e); words a, b)` is for a callee that takes no parameters and whose
-/// callers push words it never reads (an empty function shared by many signatures): the words are
-/// evaluated, go along by address, as the translations pass them, and stay out of the Rust call.
+/// Where the translation uses [`Engine::inline_helper`], write
+/// `typed_call!(FAMILY, ADDR, f(e, a, b); inline)`. Neither route spends a slice step
+/// for the helper itself. Calls it makes still step normally.
+///
+/// Use `; words` when the caller pushes a full word but the Rust parameter reads only part of it.
+/// List the same values in the same order, e.g. `f(e, word_as(flags)); words flags`. A callee with
+/// no parameters may ignore every word (`f(e); words a, b`). If the executable pushes extra words
+/// after the last parameter that the callee never reads, mark just that tail:
+/// `f(e, x); words x; unused a, b`. All the words still go by address, in order.
+///
+/// A thunk that forwards the caller's return registers uses `; registers` with the pushed words.
+/// When the destination goes by address, narrowing its answer to the Rust return type first would
+/// discard bits that the thunk forwards.
 #[macro_export]
 macro_rules! typed_call {
-    ($family:expr, $addr:expr, $($f:ident)::+ ($e:ident) ; words $($w:expr),+ $(,)?) => {{
-        let words = $crate::args![$($w),+];
+    ($family:expr, $addr:expr, $($f:ident)::+ ($e:ident $(, $a:expr)* $(,)?) ; inline) => {
+        $crate::typed_call!(@bind inline, $family, $addr, [$($f)::+], $e, [], $($a,)*)
+    };
+    ($family:expr, $addr:expr, $($f:ident)::+ ($e:ident $(, $a:expr)+ $(,)?) ; words $($w:expr),+ $(,)? ; unused $($tail:expr),+ $(,)?) => {
+        $crate::typed_call!($family, $addr, $($f)::+($e, $($a),+); words $($w),+, $($tail),+)
+    };
+    ($family:expr, $addr:expr, $($f:ident)::+ ($e:ident $(, $a:expr)* $(,)?) ; $mode:ident $($w:expr),* $(,)?) => {{
+        let words = $crate::args![$($w),*];
         if $e.typed_direct($family, $addr) {
             if cfg!(debug_assertions) && $e.typed_noting_direct() {
                 $e.typed_note_direct($addr, &words);
             }
             $e.typed_slice_step($addr);
-            $($f)::+($e)
+            $crate::typed_call!(@direct $mode, $($f)::+($e $(, $a)*))
         } else {
-            $crate::abi::RetVal::from_ret($e.call($addr, &words))
+            $crate::typed_call!(@address $mode, $e.call($addr, &words))
         }
     }};
-    ($family:expr, $addr:expr, $($f:ident)::+ ($e:ident $(, $a:expr)+) ; words $($w:expr),+ $(,)?) => {{
-        let words = $crate::args![$($w),+];
-        if $e.typed_direct($family, $addr) {
-            if cfg!(debug_assertions) && $e.typed_noting_direct() {
-                $e.typed_note_direct($addr, &words);
-            }
-            $e.typed_slice_step($addr);
-            $($f)::+($e $(, $a)+)
-        } else {
-            $crate::abi::RetVal::from_ret($e.call($addr, &words))
-        }
+    (@direct words, $value:expr) => { $value };
+    (@address words, $value:expr) => { $crate::abi::RetVal::from_ret($value) };
+    (@direct registers, $value:expr) => {{
+        let result = $value;
+        $crate::abi::RetVal::into_ret(result)
     }};
+    (@address registers, $value:expr) => { $value };
     ($family:expr, $addr:expr, $($f:ident)::+ ($e:ident $(, $a:expr)* $(,)?)) => {
-        $crate::typed_call!(@bind $family, $addr, [$($f)::+], $e, [], $($a,)*)
+        $crate::typed_call!(@bind step, $family, $addr, [$($f)::+], $e, [], $($a,)*)
     };
     // Each argument into a local of its own (macro hygiene keeps the `arg`s of each round apart).
-    (@bind $family:expr, $addr:expr, [$($f:tt)*], $e:ident, [$($bound:ident)*], $a:expr, $($rest:expr,)*) => {{
+    (@bind $mode:ident, $family:expr, $addr:expr, [$($f:tt)*], $e:ident, [$($bound:ident)*], $a:expr, $($rest:expr,)*) => {{
         let arg = $a;
-        $crate::typed_call!(@bind $family, $addr, [$($f)*], $e, [$($bound)* arg], $($rest,)*)
+        $crate::typed_call!(@bind $mode, $family, $addr, [$($f)*], $e, [$($bound)* arg], $($rest,)*)
     }};
-    (@bind $family:expr, $addr:expr, [$($f:tt)*], $e:ident, [$($bound:ident)*],) => {
+    (@bind $mode:ident, $family:expr, $addr:expr, [$($f:tt)*], $e:ident, [$($bound:ident)*],) => {
         if $e.typed_direct($family, $addr) {
             if cfg!(debug_assertions) && $e.typed_noting_direct() {
                 $e.typed_note_direct($addr, &$crate::args![$($bound),*]);
             }
-            $e.typed_slice_step($addr);
+            $crate::typed_call!(@slice $mode, $e, $addr);
             $($f)*($e, $($bound),*)
         } else {
-            $crate::abi::RetVal::from_ret($e.call($addr, &$crate::args![$($bound),*]))
+            $crate::abi::RetVal::from_ret(
+                $crate::typed_call!(@caller $mode, $e).call($addr, &$crate::args![$($bound),*])
+            )
         }
     };
+    (@slice step, $e:ident, $addr:expr) => { $e.typed_slice_step($addr) };
+    (@slice inline, $e:ident, $addr:expr) => {};
+    (@caller step, $e:ident) => { $e };
+    (@caller inline, $e:ident) => { $e.inline_helper() };
 }
 
 #[cfg(test)]
@@ -916,12 +933,32 @@ mod tests {
         e.slice_hook = Some(record_call);
         e.slice_left = 0;
         let answer = e.call(CALLER, &[5]).u32();
-        e.slice_hook = None;
-        let calls = CALLS.with(|c| std::mem::take(&mut *c.borrow_mut()));
+        let calls = CALLS.take();
         e.call_log = Some(vec![]);
         assert_eq!(e.call(CALLER, &[5]).u32(), answer);
+        assert_eq!(CALLS.take(), calls);
+        e.slice_hook = None;
         let log = e.call_log.take().unwrap();
         (answer, calls, log)
+    }
+
+    #[test]
+    fn an_inline_helper_has_the_same_steps_direct_by_address_and_traced() {
+        fn caller(e: &mut Engine, x: u32) -> u32 {
+            let a: u32 = crate::typed_call!(FAMILY, LEAF, typed_leaf(e, x); inline);
+            e.call(OTHER, &[a]).u32()
+        }
+        for (spec, value) in [("off", 6), ("stand_in", 1005)] {
+            let mut e = engine(crate::entry!(0x0040_1020, caller(u32) -> u32).1);
+            apply_families(&mut e, &[&STAND_IN], Some(spec));
+            let (answer, steps, log) = observe(&mut e);
+            assert_eq!(answer, 2 * value);
+            assert_eq!(steps, [CALLER, OTHER]);
+            assert_eq!(
+                log,
+                [(CALLER, vec![5]), (LEAF, vec![5]), (OTHER, vec![value])]
+            );
+        }
     }
 
     /// The acceptance test of the seam: with no family, or the family off, a caller that goes
@@ -1100,6 +1137,62 @@ mod tests {
         let off = engine(typed());
         assert!(on.typed_direct(FAMILY, LEAF));
         assert!(!off.typed_direct(FAMILY, LEAF));
+    }
+
+    #[test]
+    fn unused_tail_follows_the_consumed_words_once_on_both_routes() {
+        fn first(_: &mut Engine, value: u32) -> u32 {
+            value
+        }
+        let run = |e: &mut Engine, direct: bool| {
+            assert_eq!(e.typed_direct(FAMILY, LEAF), direct);
+            let mut next = 0u32;
+            let mut count = || {
+                next += 1;
+                next
+            };
+            let result = crate::typed_call!(FAMILY, LEAF, first(e, 1u32); words count(); unused count(), count());
+            assert_eq!((result, next), (1, 3));
+            if !direct || cfg!(debug_assertions) {
+                assert_eq!(
+                    e.call_log.as_mut().unwrap().pop(),
+                    Some((LEAF, vec![1, 2, 3]))
+                );
+            }
+        };
+        let mut e = Engine::new_untyped();
+        e.register(LEAF, |_, a| Ret {
+            eax: a[0],
+            ..Ret::default()
+        });
+        e.call_log = Some(vec![]);
+        run(&mut e, false);
+        e.typed.members.insert(LEAF, FAMILY.bit());
+        e.typed.allowed = FAMILY.bit();
+        e.typed_force_direct();
+        run(&mut e, true);
+    }
+
+    #[test]
+    fn forwarding_registers_keeps_the_address_result_and_widens_a_direct_answer() {
+        const VALUE: u32 = 0x1234_5678;
+        fn low_byte(_: &mut Engine, value: u8) -> u8 {
+            value
+        }
+        let call = |e: &mut Engine| crate::typed_call!(FAMILY, LEAF, low_byte(e, VALUE.to_le_bytes()[0]); registers VALUE);
+        let mut e = Engine::new_untyped();
+        e.register(LEAF, |_, a| Ret {
+            eax: a[0],
+            edx: !a[0],
+            st0: 1.5,
+        });
+        let result = call(&mut e);
+        assert_eq!((result.eax, result.edx, result.st0), (VALUE, !VALUE, 1.5));
+        e.typed.members.insert(LEAF, FAMILY.bit());
+        e.typed.allowed = FAMILY.bit();
+        e.typed_sync();
+        let direct = call(&mut e);
+        assert_eq!((direct.eax, direct.edx, direct.st0), (0x78, 0, 0.0));
     }
 
     /// `typed_call!`'s `; words` form: the words evaluated once and first, passed by address, left out
@@ -1428,7 +1521,7 @@ mod tests {
 
     const WIDE_ID: FamilyId = FamilyId::new(40);
     const LAST_ID: FamilyId = FamilyId::new(63);
-    const WIDE_LEAF: u32 = 0x0040_1080;
+    const WIDE_LEAF: u32 = 0x0040_1088;
     const LAST_LEAF: u32 = 0x0040_1090;
     const WIDE_CALLER: u32 = 0x0040_10a0;
 
@@ -1438,7 +1531,7 @@ mod tests {
         past_gate: false,
         threads: Threads::Both,
         stage2: true,
-        funcs: || vec![crate::entry!(0x0040_1080, typed_leaf(u32) -> u32)],
+        funcs: || vec![crate::entry!(0x0040_1088, typed_leaf(u32) -> u32)],
     };
     static LAST: Family = Family {
         name: "last_63",
@@ -1460,7 +1553,7 @@ mod tests {
     /// applied to [`STAND_IN`] (number 3), [`WIDE`] (40) and [`LAST`] (63).
     fn wide_engine(spec: Option<&str>) -> Engine {
         let mut e = Engine::new_untyped();
-        let (wide, f) = crate::entry!(0x0040_1080, translated_leaf(u32) -> u32);
+        let (wide, f) = crate::entry!(0x0040_1088, translated_leaf(u32) -> u32);
         e.register(wide, f);
         let (last, f) = crate::entry!(0x0040_1090, translated_leaf(u32) -> u32);
         e.register(last, f);
@@ -1825,7 +1918,7 @@ mod tests {
         let engine = |worked_out: bool| {
             let mut e = Engine::new_untyped_from_kept_table();
             e.typed.registered_log = Some(Vec::new());
-            let (wide, f) = crate::entry!(0x0040_1080, translated_leaf(u32) -> u32);
+            let (wide, f) = crate::entry!(0x0040_1088, translated_leaf(u32) -> u32);
             e.register(wide, f);
             // Called once, so the call cache holds the translation at this member's address: the
             // worked-out path has to clear that entry, or the calls at the end of the test would

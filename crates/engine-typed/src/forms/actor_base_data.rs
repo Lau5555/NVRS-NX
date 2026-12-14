@@ -31,6 +31,7 @@
 //! float made an integer through `x87::fistp_chop` (the exe's `FISTP` under the truncating control
 //! word it sets around it). Comparisons are of the values the exe compares.
 
+use super::leveled_list;
 use super::{tesform, FAMILY};
 use crate::scene;
 use crate::{cell_refs, crt, extra_data};
@@ -45,25 +46,15 @@ const FLOATS_NEAR: u32 = 0x0040_eb10;
 const MESSAGE_LOG: u32 = 0x005b_5e40;
 const EXTRA_LIST_CLEAR_A: u32 = 0x0041_aeb0;
 const EXTRA_LIST_CLEAR_B: u32 = 0x0041_af50;
-const TLS_FLAG_ONE_SET: u32 = 0x0046_23f0;
 const CREATE_FORM_OF_TYPE: u32 = 0x0046_5110;
-const TES_CONTAINER_CONSTRUCT: u32 = 0x0048_1610;
-const TES_CONTAINER_DESTRUCT: u32 = 0x0048_1680;
 const TES_CONTAINER_SIZE: u32 = 0x0c;
 const DYNAMIC_CAST: u32 = 0x00ec_43fb;
 const ATEXIT: u32 = 0x00ec_658f;
-const LIST_REMOVE_HEAD: u32 = 0x0063_f7b0;
 const LIST_COUNT_ITEMS: u32 = 0x005a_e380;
 const LIST_TAKE_HEAD: u32 = 0x005a_e3d0;
-const LIST_APPEND: u32 = 0x0090_5820;
 const SAVE_LOAD_GAME_GLOBAL: u32 = 0x011d_e45c;
-const USE_SAVE_GAME_BLOCKS: u32 = 0x0086_2110;
-const SAVE_BYTES: u32 = 0x0085_79b0;
-const SAVE_NUMERIC_ID: u32 = 0x0085_7a10;
 const SAVE_DEBUG_SWITCH: u32 = 0x011d_e4e8;
 const SOURCE_FILE_PATH: u32 = 0x0101_b210;
-const LOAD_BYTES: u32 = 0x0085_79e0;
-const LOAD_NUMERIC_ID: u32 = 0x0085_7aa0;
 const TEXT_LOAD_HEADER_PLAIN: u32 = 0x0101_56a8;
 const TEXT_LOAD_HEADER_FORM: u32 = 0x0101_5718;
 const TEXT_LOAD_OVERRUN_PLAIN: u32 = 0x0101_54a0;
@@ -71,14 +62,6 @@ const TEXT_LOAD_OVERRUN_FORM: u32 = 0x0101_5588;
 const TEXT_LOAD_UNDERRUN_PLAIN: u32 = 0x0101_5440;
 const TEXT_LOAD_UNDERRUN_FORM: u32 = 0x0101_5500;
 const LEVEL_SOURCE_OBJECT: u32 = 0x011d_ea3c;
-const BUILD_TEMPLATE_CONTAINER: u32 = 0x0048_8350;
-const CLEAR_ACTOR_PROCESS_FLAGS: u32 = 0x0088_4f80;
-const SET_OBJECT_REFERENCE: u32 = 0x0057_5690;
-const GET_INVENTORY_CHANGES: u32 = 0x004b_f220;
-const INVENTORY_CHANGES_STEP_A: u32 = 0x004d_1440;
-const INVENTORY_CHANGES_STEP_B: u32 = 0x004d_1610;
-const INVENTORY_CHANGES_STEP_C: u32 = 0x004d_1960;
-const ACTOR_LEVEL: u32 = 0x0087_f9f0;
 const GET_CHANGE: u32 = 0x0084_a6d0;
 const KARMA_ACTOR_VALUE: u32 = 0x17;
 const TES_ACTOR_BASE_DATA_VTABLE: u32 = 0x0101_b0dc;
@@ -141,7 +124,6 @@ const PATH_MANAGER_GUARD: u32 = 0x011c_5298;
 const PATH_MANAGER_OBJECT: u32 = 0x011c_5290;
 const PATH_MANAGER_ATEXIT: u32 = 0x00fc_8480;
 const PATH_MANAGER_CONSTRUCT: u32 = 0x006e_b820;
-const PATH_MANAGER_CLEAR_INVENTORY_POINTERS: u32 = 0x006e_bd10;
 
 // Field offsets.
 const BASE_FLAGS: u32 = 0x04;
@@ -214,12 +196,12 @@ fn buffer_position(e: &mut Engine, save_load: u32) -> u32 {
 }
 
 /// The head node of the faction list (`005d8a70`, `this + 0x2c`).
-fn faction_list_head(this: u32) -> u32 {
+pub(super) fn faction_list_head(this: u32) -> u32 {
     at(this, FACTION_LIST)
 }
 
 /// The item of a list node.
-fn node_item(e: &mut Engine, node: u32) -> u32 {
+pub(super) fn node_item(e: &mut Engine, node: u32) -> u32 {
     let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
     e.mem.u32(slot)
 }
@@ -243,7 +225,7 @@ fn base_flag(e: &mut Engine, this: u32, mask: u32) -> bool {
 }
 
 /// `fistp_chop`'s integer's low half: a float made a `u16` field as the exe stores it.
-fn chopped_half(value: f64) -> u16 {
+pub(super) fn chopped_half(value: f64) -> u16 {
     let whole = fistp_chop(value);
     low_half(u32::from_ne_bytes(whole.to_ne_bytes()))
 }
@@ -362,7 +344,11 @@ pub fn clear_faction_list(e: &mut Engine, this: u32) {
     while head != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, head)) {
         let item = node_item(e, head);
         e.call(OPERATOR_DELETE, &args![item]);
-        e.call(LIST_REMOVE_HEAD, &args![head]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0063_f7b0,
+            crate::sky::runs::pop_first_node(e, crate::word_as(head))
+        );
     }
 }
 
@@ -379,7 +365,15 @@ pub fn copy_faction_list(e: &mut Engine, this: u32, source: u32) {
             let copy = e.call(OPERATOR_NEW, &args![8u32]).u32();
             copy_memory(e, copy, rank, 8);
             with_item(e, copy, |e, slot| {
-                e.call(LIST_APPEND, &args![tail, slot]);
+                engine_core::typed_call!(
+                    crate::ai::FAMILY,
+                    0x0090_5820,
+                    crate::ai::actor_state::highprocess_update_operator_new(
+                        e,
+                        crate::word_as(tail),
+                        crate::word_as(slot)
+                    )
+                );
             });
         }
         let next = node_next(e, tail);
@@ -546,10 +540,15 @@ pub fn apply_template(e: &mut Engine, this: u32, actor: u32) {
         return;
     }
     e.with_stack(TES_CONTAINER_SIZE, |e, container| {
-        e.call(TES_CONTAINER_CONSTRUCT, &args![container]);
-        e.call(
-            BUILD_TEMPLATE_CONTAINER,
-            &args![component, actor, container],
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0048_1610,
+            crate::forms::lifecycle::tes_container_tes_container(e, crate::word_as(container))
+        );
+        typed_call!(
+            FAMILY,
+            0x0048_8350,
+            leveled_list::add_for_reference(e, component, actor, container.addr())
         );
         let list = container.addr().wrapping_add(4);
         let first = node_item(e, list);
@@ -578,9 +577,14 @@ pub fn apply_template(e: &mut Engine, this: u32, actor: u32) {
                 extra_data::access::container_changes(e, extra_list)
             );
             let manager = typed_call!(FAMILY, 0x0047_d0b0, path_manager_instance(e));
-            e.call(
-                PATH_MANAGER_CLEAR_INVENTORY_POINTERS,
-                &args![manager, changes],
+            engine_core::typed_call!(
+                crate::pathing::FAMILY,
+                0x006e_bd10,
+                crate::pathing::path_messages::clear_request_references(
+                    e,
+                    crate::word_as(manager),
+                    crate::word_as(changes)
+                )
             );
         }
         let extra_list = actor.wrapping_add(0x44);
@@ -588,7 +592,11 @@ pub fn apply_template(e: &mut Engine, this: u32, actor: u32) {
         let extra_list = actor.wrapping_add(0x44);
         e.call(EXTRA_LIST_CLEAR_B, &args![extra_list]);
         if e.vcall(actor, 0x100, &args![]).bool() {
-            e.call(CLEAR_ACTOR_PROCESS_FLAGS, &args![actor]);
+            typed_call!(
+                crate::ai::FAMILY,
+                0x0088_4f80,
+                crate::ai::actor_p2_speed::clear_cached_speeds(e, crate::word_as(actor))
+            );
         }
         let saved_form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, actor));
         let template_base = typed_call!(
@@ -601,23 +609,54 @@ pub fn apply_template(e: &mut Engine, this: u32, actor: u32) {
             0x0056_b020,
             cell_refs::refr_members::set_leveled_creature(e, actor, saved_form, first_entry_word)
         );
-        e.call(SET_OBJECT_REFERENCE, &args![actor, template_base]);
+        typed_call!(
+            crate::cell_refs::FAMILY,
+            0x0057_5690,
+            crate::cell_refs::operations::tes_object_refr_set_object_reference(
+                e,
+                crate::word_as(actor),
+                crate::word_as(template_base)
+            )
+        );
         typed_call!(
             cell_refs::FAMILY,
             0x0056_5730,
             cell_refs::script::init_script(e, actor)
         );
-        let changes = e.call(GET_INVENTORY_CHANGES, &args![actor]).u32();
-        e.call(INVENTORY_CHANGES_STEP_A, &args![changes]);
-        e.call(INVENTORY_CHANGES_STEP_B, &args![changes]);
-        e.call(INVENTORY_CHANGES_STEP_C, &args![changes]);
+        let changes = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004b_f220,
+            crate::forms::component_queries::inventory_changes_get_inventory_changes(
+                e,
+                crate::word_as(actor)
+            )
+        );
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004d_1440,
+            crate::forms::inventory_stacks::collect_leveled_objects(e, crate::word_as(changes))
+        );
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004d_1610,
+            crate::forms::inventory_stacks::convert_container_objects(e, crate::word_as(changes))
+        );
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004d_1960,
+            crate::forms::inventory_stacks::collect_scripted_stacks(e, crate::word_as(changes))
+        );
         // `0042cde0`: the list its first word points at holds no item and no next node.
         let list = e.mem.u32(changes);
         if e.mem.u32(list.wrapping_add(4)) == 0 && e.mem.u32(list) == 0 {
             let extra_list = actor.wrapping_add(0x44);
             e.call(EXTRA_LIST_CLEAR_A, &args![extra_list]);
         }
-        e.call(TES_CONTAINER_DESTRUCT, &args![container]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0048_1680,
+            crate::forms::operations::tescontainer_destruct(e, crate::word_as(container))
+        );
     });
 }
 
@@ -640,13 +679,21 @@ pub fn path_manager_instance(e: &mut Engine) -> u32 {
 /// template (the component's slot 0x10), the flag put back; the new form.
 pub fn create_template_actor_base(e: &mut Engine, source: u32, template: u32) -> u32 {
     let handler = e.mem.u32(BGS_SAVE_LOAD_GAME);
-    let saved = e.call(TLS_FLAG_ONE_SET, &args![handler, 0u32]).u8();
+    let saved = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0046_23f0,
+        crate::forms::inventory_updates::tesdatahandler_clear(
+            e,
+            crate::word_as(handler),
+            crate::word_as(0u32)
+        )
+    );
     let form_type = form_type(e, source);
     let form = e.call(CREATE_FORM_OF_TYPE, &args![form_type]).u32();
     e.vcall(form, 0x108, &args![source]);
     e.vcall(form.wrapping_add(0x30), 0x10, &args![template]);
     let handler = e.mem.u32(BGS_SAVE_LOAD_GAME);
-    e.call(TLS_FLAG_ONE_SET, &args![handler, saved]);
+    engine_core::typed_call!(crate::forms::FAMILY, 0x0046_23f0, crate::forms::inventory_updates::tesdatahandler_clear(e, crate::word_as(handler), crate::word_as(saved)); words handler, saved);
     form
 }
 
@@ -920,7 +967,11 @@ pub fn set_faction_rank(e: &mut Engine, this: u32, faction: u32, rank: i8) {
         let entry = node_item(e, node);
         if entry != 0 && e.mem.u32(entry) == faction {
             if rank == -1 {
-                e.call(LIST_REMOVE_HEAD, &args![node]);
+                typed_call!(
+                    crate::sky::FAMILY,
+                    0x0063_f7b0,
+                    crate::sky::runs::pop_first_node(e, crate::word_as(node))
+                );
             } else {
                 e.mem.set_i8(entry.wrapping_add(4), rank);
             }
@@ -1033,7 +1084,11 @@ pub fn init_item(e: &mut Engine, this: u32, form: u32) {
         if e.mem.u32(entry) != 0 {
             node = node_next(e, node);
         } else {
-            e.call(LIST_REMOVE_HEAD, &args![node]);
+            typed_call!(
+                crate::sky::FAMILY,
+                0x0063_f7b0,
+                crate::sky::runs::pop_first_node(e, crate::word_as(node))
+            );
         }
     }
     resolve_field(e, this, VOICE_TYPE, file, Some(RTTI_VOICE_TYPE), None);
@@ -1267,7 +1322,14 @@ pub fn alignment_for_karma(e: &mut Engine, karma: f32) -> i32 {
 pub fn karmic_title(e: &mut Engine, actor: u32) -> u32 {
     let mut title = 0u32;
     if actor != 0 {
-        let level = i32::from(e.call(ACTOR_LEVEL, &args![actor]).u16());
+        let level = i32::from(
+            engine_core::abi::RetVal::into_ret(typed_call!(
+                crate::ai::FAMILY,
+                0x0087_f9f0,
+                crate::ai::actor_core_values::base_calculated_level(e, crate::word_as(actor))
+            ))
+            .u16(),
+        );
         let level_index = (level - 1).clamp(0, 0x31);
         let karma = e
             .vcall(actor.wrapping_add(0xa4), 8, &args![KARMA_ACTOR_VALUE])
@@ -1401,7 +1463,14 @@ fn log_save_function(
 pub fn save_size(e: &mut Engine, this: u32, flags: u32) -> u16 {
     let mut size: u16 = 0;
     let save_load = e.mem.u32(SAVE_LOAD_GAME_GLOBAL);
-    if e.call(USE_SAVE_GAME_BLOCKS, &args![save_load]).bool() {
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0086_2110,
+        crate::forms::record_streams::tes_save_load_game_use_save_game_blocks(
+            e,
+            crate::word_as(save_load)
+        )
+    ) {
         size = size.wrapping_add(6);
     }
     if flags & 2 != 0 {
@@ -1428,7 +1497,16 @@ pub fn save_size(e: &mut Engine, this: u32, flags: u32) -> u16 {
 /// `bytes` bytes of the stack word holding `value` written to the save buffer.
 fn save_word(e: &mut Engine, save_load: u32, value: u32, bytes: u32) {
     with_item(e, value, |e, slot| {
-        e.call(SAVE_BYTES, &args![save_load, slot, bytes]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0085_79b0,
+            crate::forms::operations::tessaveloadgame_invoke_memcpy(
+                e,
+                crate::word_as(save_load),
+                crate::word_as(slot),
+                crate::word_as(bytes)
+            )
+        );
     });
 }
 
@@ -1445,20 +1523,54 @@ pub fn save_game(e: &mut Engine, this: u32, flags: u32) {
     if save_debug_enabled(e) {
         start = buffer_position(e, save_load);
     }
-    if e.call(USE_SAVE_GAME_BLOCKS, &args![save_load]).bool() {
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0086_2110,
+        crate::forms::record_streams::tes_save_load_game_use_save_game_blocks(
+            e,
+            crate::word_as(save_load)
+        )
+    ) {
         save_word(e, save_load, TAG_KOBL, 4);
         block_size_slot = buffer_position(e, save_load);
         e.with_stack(4, |e, size| {
-            e.call(SAVE_BYTES, &args![save_load, size, 2u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79b0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy(
+                    e,
+                    crate::word_as(save_load),
+                    crate::word_as(size),
+                    2u32
+                )
+            );
         });
     }
     if flags & 2 != 0 {
-        e.call(SAVE_BYTES, &args![save_load, at(this, BASE_FLAGS), 0x18u32]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0085_79b0,
+            crate::forms::operations::tessaveloadgame_invoke_memcpy(
+                e,
+                crate::word_as(save_load),
+                crate::word_as(at(this, BASE_FLAGS)),
+                0x18u32
+            )
+        );
     }
     let mut count = 0u16;
     let count_slot = buffer_position(e, save_load);
     e.with_stack(4, |e, zero| {
-        e.call(SAVE_BYTES, &args![save_load, zero, 2u32]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0085_79b0,
+            crate::forms::operations::tessaveloadgame_invoke_memcpy(
+                e,
+                crate::word_as(save_load),
+                crate::word_as(zero),
+                2u32
+            )
+        );
     });
     let mut node = faction_list_head(this);
     while node != 0 {
@@ -1468,11 +1580,29 @@ pub fn save_game(e: &mut Engine, this: u32, flags: u32) {
             let numeric_id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, faction));
             let rank = e.mem.u8(entry.wrapping_add(4));
             with_item(e, numeric_id, |e, id_slot| {
-                e.call(SAVE_NUMERIC_ID, &args![save_load, id_slot, 4u32]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0085_7a10,
+                    crate::forms::record_streams::tes_save_load_game_save_numeric_id(
+                        e,
+                        crate::word_as(save_load),
+                        crate::word_as(id_slot),
+                        crate::word_as(4u32)
+                    )
+                );
             });
             e.with_stack(4, |e, rank_slot| {
                 e.mem.set_u8(rank_slot.addr(), rank);
-                e.call(SAVE_BYTES, &args![save_load, rank_slot, 1u32]);
+                typed_call!(
+                    crate::forms::FAMILY,
+                    0x0085_79b0,
+                    crate::forms::operations::tessaveloadgame_invoke_memcpy(
+                        e,
+                        crate::word_as(save_load),
+                        crate::word_as(rank_slot),
+                        1u32
+                    )
+                );
             });
             count = count.wrapping_add(1);
         }
@@ -1490,7 +1620,14 @@ pub fn save_game(e: &mut Engine, this: u32, flags: u32) {
             TEXT_SAVE_PLAIN,
         );
     }
-    if e.call(USE_SAVE_GAME_BLOCKS, &args![save_load]).bool() {
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0086_2110,
+        crate::forms::record_streams::tes_save_load_game_use_save_game_blocks(
+            e,
+            crate::word_as(save_load)
+        )
+    ) {
         let end = buffer_position(e, save_load);
         if end > block_size_slot.wrapping_add(0xffff) {
             e.call(
@@ -1544,9 +1681,25 @@ pub fn load_game(e: &mut Engine, this: u32, flags: u32, _unused: u32) {
     let save_load = e.mem.u32(SAVE_LOAD_GAME_GLOBAL);
     let mut block_size = 0u16;
     let mut block_start = 0u32;
-    if e.call(USE_SAVE_GAME_BLOCKS, &args![save_load]).bool() {
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0086_2110,
+        crate::forms::record_streams::tes_save_load_game_use_save_game_blocks(
+            e,
+            crate::word_as(save_load)
+        )
+    ) {
         let tag = e.with_stack(4, |e, tag| {
-            e.call(LOAD_BYTES, &args![save_load, tag, 4u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79e0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+                    e,
+                    crate::word_as(save_load),
+                    crate::word_as(tag),
+                    4u32
+                )
+            );
             e.mem.u32(tag.addr())
         });
         if tag != TAG_KOBL {
@@ -1563,23 +1716,68 @@ pub fn load_game(e: &mut Engine, this: u32, flags: u32, _unused: u32) {
         block_start = buffer_position(e, save_load);
         block_size = e.with_stack(4, |e, size| {
             e.mem.set_u16(size.addr(), 0);
-            e.call(LOAD_BYTES, &args![save_load, size, 2u32]);
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79e0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+                    e,
+                    crate::word_as(save_load),
+                    crate::word_as(size),
+                    2u32
+                )
+            );
             e.mem.u16(size.addr())
         });
     }
     if flags & 2 != 0 {
-        e.call(LOAD_BYTES, &args![save_load, at(this, BASE_FLAGS), 0x18u32]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0085_79e0,
+            crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+                e,
+                crate::word_as(save_load),
+                crate::word_as(at(this, BASE_FLAGS)),
+                0x18u32
+            )
+        );
     }
     typed_call!(FAMILY, 0x0047_c9d0, clear_faction_list(e, this));
     let count = e.with_stack(4, |e, count| {
-        e.call(LOAD_BYTES, &args![save_load, count, 2u32]);
+        typed_call!(
+            crate::forms::FAMILY,
+            0x0085_79e0,
+            crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+                e,
+                crate::word_as(save_load),
+                crate::word_as(count),
+                2u32
+            )
+        );
         e.mem.u16(count.addr())
     });
     for _ in 0..count {
         let (id, rank) = e.with_stack(8, |e, slot| {
             let slot = slot.addr();
-            e.call(LOAD_NUMERIC_ID, &args![save_load, slot, 4u32]);
-            e.call(LOAD_BYTES, &args![save_load, slot + 4, 1u32]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0085_7aa0,
+                crate::forms::actor_forms::tes_save_load_game_load_numeric_id(
+                    e,
+                    crate::word_as(save_load),
+                    crate::word_as(slot),
+                    crate::word_as(4u32)
+                )
+            );
+            typed_call!(
+                crate::forms::FAMILY,
+                0x0085_79e0,
+                crate::forms::operations::tessaveloadgame_invoke_memcpy_2(
+                    e,
+                    crate::word_as(save_load),
+                    crate::word_as(slot + 4),
+                    1u32
+                )
+            );
             (e.mem.u32(slot), e.mem.u8(slot + 4))
         });
         let faction = typed_call!(FAMILY, 0x0048_39c0, tesform::form_by_id(e, id));
@@ -1593,7 +1791,14 @@ pub fn load_game(e: &mut Engine, this: u32, flags: u32, _unused: u32) {
             });
         }
     }
-    if e.call(USE_SAVE_GAME_BLOCKS, &args![save_load]).bool() {
+    if engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0086_2110,
+        crate::forms::record_streams::tes_save_load_game_use_save_game_blocks(
+            e,
+            crate::word_as(save_load)
+        )
+    ) {
         let position = buffer_position(e, save_load);
         let entry = e.mem.u32(save_load.wrapping_add(SAVE_LOAD_LOAD_ENTRY));
         let expected = u32::from(block_size).wrapping_add(block_start);

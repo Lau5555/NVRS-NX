@@ -178,7 +178,7 @@ fn now(e: &mut Engine) -> u32 {
 /// vtable and initializes it empty (`009f65f0(this, 0, 0)`). Returns `this`.
 pub fn fn_009f61b0(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), CHOICE_ARRAY_VTABLE);
-    fn_009f65f0(e, this, 0, 0);
+    e.call(0x009f_65f0, &engine_core::args![this, 0u32, 0u32]);
     this
 }
 
@@ -363,12 +363,15 @@ pub fn fn_009f4060(e: &mut Engine, this: Ptr) {
 pub fn fn_009f3a70(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base, SANDBOX_ACTOR_PACKAGE_DATA_VTABLE);
-    fn_009f4060(e, this);
+    e.call(0x009f_4060, &engine_core::args![this]);
     e.call(
         ARRAY_RELEASE_008454F0,
         &args![base + POTENTIAL_TARGETS, 1u32],
     );
-    fn_009f61e0(e, Ptr::new(base + POTENTIAL_TARGETS));
+    e.call(
+        0x009f_61e0,
+        &engine_core::args![Ptr::<()>::new(base + POTENTIAL_TARGETS)],
+    );
     e.call(ACTOR_PACKAGE_DATA_DESTRUCT, &args![this]);
 }
 
@@ -381,7 +384,7 @@ pub fn sand_box_actor_package_data_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_009f3a70(e, this);
+    e.call(0x009f_3a70, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -603,16 +606,21 @@ pub fn sand_box_actor_package_data_handle_deleted_reference(
     if e.mem.u32(base + CURRENT_TARGET_OBJECT) == reference {
         found = true;
     }
-    let targets = Ptr::new(base + POTENTIAL_TARGETS);
+    let targets: Ptr = Ptr::new(base + POTENTIAL_TARGETS);
     let mut count = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, targets))
         .into_ret()
         .i32();
     let mut index = 0i32;
     while index < count {
-        let choice = fn_009f6190(e, targets, index as u32);
+        let choice: Ptr = e
+            .call(0x009f_6190, &engine_core::args![targets, index as u32])
+            .ptr();
         if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, choice)) == reference {
             found = true;
-            fn_009f63a0(e, targets, index as u32, 1);
+            e.call(
+                0x009f_63a0,
+                &engine_core::args![targets, index as u32, 1u32],
+            );
             count = count.wrapping_sub(1);
         } else {
             index = index.wrapping_add(1);
@@ -745,17 +753,18 @@ pub fn sand_box_actor_package_data_should_pick_new_procedure(
         .call(MOBILE_OBJECT_GET_CURRENT_PACKAGE, &args![actor])
         .u32();
     if package != 0 {
-        let package = Ptr::new(package);
+        let package: Ptr = Ptr::new(package);
         let mut changed = false;
-        if e.mem.u8(base + BED) != 0 && !fn_009f4600(e, package) {
+        if e.mem.u8(base + BED) != 0 && !e.call(0x009f_4600, &engine_core::args![package]).bool() {
             e.mem.set_u8(base + BED, 0);
             changed = true;
         }
-        if e.mem.u8(base + FOOD) != 0 && !fn_009f45e0(e, package) {
+        if e.mem.u8(base + FOOD) != 0 && !e.call(0x009f_45e0, &engine_core::args![package]).bool() {
             e.mem.set_u8(base + FOOD, 0);
             changed = true;
         }
-        if e.mem.u8(base + CHAIR) != 0 && !fn_009f4620(e, package) {
+        if e.mem.u8(base + CHAIR) != 0 && !e.call(0x009f_4620, &engine_core::args![package]).bool()
+        {
             e.mem.set_u8(base + CHAIR, 0);
             changed = true;
         }
@@ -774,7 +783,11 @@ pub fn sand_box_actor_package_data_should_pick_new_procedure(
             return true;
         }
     }
-    if !fn_009f4300(e, this, actor, true) {
+    if !e
+        .inline_helper()
+        .call(0x009f_4300, &args![this, actor, true])
+        .bool()
+    {
         return false;
     }
     if e.mem.u8(base + SHOULD_PICK_NEW_PROCEDURE) != 0 {
@@ -804,7 +817,7 @@ pub fn sand_box_actor_package_data_should_pick_new_procedure(
     if fn_009f3c90(e, this, Ptr::NULL) {
         return true;
     }
-    if fn_009f3d50(e, this) && fn_009f3e20(e, this) != 0 {
+    if fn_009f3d50(e, this) && e.inline_helper().call(0x009f_3e20, &args![this]).u8() != 0 {
         let activity = e.mem.u32(base + ACTIVITY);
         let wanted = e
             .mem
@@ -814,7 +827,10 @@ pub fn sand_box_actor_package_data_should_pick_new_procedure(
     let hour = e.call(CALENDAR_GET_HOUR, &args![CALENDAR]).f64();
     let hour = f32::from_bits(x87_store32(hour));
     let last = f32::from_bits(x87_quiet_bits(e.mem.u32(base + LAST_TIME_CHANGED)));
-    let passed = sand_box_actor_package_data_get_time_difference(e, this, last, hour);
+    let passed = e
+        .inline_helper()
+        .call(0x009f_41f0, &args![this, last, hour])
+        .f32();
     let passed = x87_load32(x87_store32(f64::from(passed)));
     let duration = x87_load32(e.mem.u32(base + PROCEDURE_DURATION));
     // FCOMPP of the duration with the time passed, C0 and C2 tested: true
@@ -982,7 +998,12 @@ fn copy_point(e: &mut Engine, from: u32, to: u32) {
 /// added to the potential targets.
 fn add_choice(e: &mut Engine, data: u32, target: u32, procedure: u32) {
     e.with_stack(CHOICE_SIZE, |e, item| {
-        let item = fn_009f3800(e, item, Ptr::new(target), procedure, 1);
+        let item = e
+            .call(
+                0x009f_3800,
+                &engine_core::args![item, Ptr::<()>::new(target), procedure, 1u32],
+            )
+            .ptr();
         fn_009f6340(e, Ptr::new(data + POTENTIAL_TARGETS), item);
     });
 }
@@ -1163,15 +1184,15 @@ pub fn sand_box_actor_package_data_scan_world(e: &mut Engine, this: Ptr, actor: 
         );
         package
     });
-    let package = Ptr::new(package);
-    if fn_009f45e0(e, package) {
+    let package: Ptr = Ptr::new(package);
+    if e.call(0x009f_45e0, &engine_core::args![package]).bool() {
         let food = e.call(ACTOR_GET_BEST_FOOD_ITEM, &args![actor]).u32();
         if food != 0 && typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, food)) != 0 {
             add_choice(e, base, 0, 2);
             e.mem.set_u8(base + FOOD, 1);
         }
     }
-    if fn_009f5690(e, package) {
+    if e.call(0x009f_5690, &engine_core::args![package]).bool() {
         add_choice(e, base, 0, 3);
     }
 }
@@ -1244,7 +1265,7 @@ pub fn fn_009f5070(e: &mut Engine, reference: Ptr, functor: Ptr) -> bool {
     if package == 0 {
         return false;
     }
-    let package = Ptr::new(package);
+    let package: Ptr = Ptr::new(package);
     if e.call(REFERENCE_TEST_0057B500, &args![reference]).bool() {
         return false;
     }
@@ -1253,7 +1274,9 @@ pub fn fn_009f5070(e: &mut Engine, reference: Ptr, functor: Ptr) -> bool {
     match kind.wrapping_sub(0x1d) {
         // 0x30
         0x13 => {
-            if fn_009f54b0(e, package) && may_use(e, reference, actor) {
+            if e.call(0x009f_54b0, &engine_core::args![package]).bool()
+                && may_use(e, reference, actor)
+            {
                 let form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
                 let collection = form + 0x30;
                 e.call(IDLE_COLLECTION_VALUE_0092B440, &args![collection]);
@@ -1289,19 +1312,19 @@ pub fn fn_009f5070(e: &mut Engine, reference: Ptr, functor: Ptr) -> bool {
                 return false;
             }
             let furniture = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, reference));
-            if fn_009f4600(e, package)
+            if e.call(0x009f_4600, &engine_core::args![package]).bool()
                 && e.call(FURNITURE_CAN_SLEEP_ON, &args![furniture]).bool()
                 && may_use(e, reference, actor)
             {
                 add_choice(e, data, reference, 1);
                 e.mem.set_u8(data + BED, 1);
-            } else if fn_009f4620(e, package)
+            } else if e.call(0x009f_4620, &engine_core::args![package]).bool()
                 && e.call(FURNITURE_CAN_SIT_ON, &args![furniture]).bool()
                 && may_use(e, reference, actor)
             {
                 add_choice(e, data, reference, 0);
                 e.mem.set_u8(data + CHAIR, 1);
-            } else if fn_009f4620(e, package)
+            } else if e.call(0x009f_4620, &engine_core::args![package]).bool()
                 && !e.call(FURNITURE_CAN_SIT_ON, &args![furniture]).bool()
                 && !e.call(FURNITURE_CAN_SLEEP_ON, &args![furniture]).bool()
                 && may_use(e, reference, actor)
@@ -1312,7 +1335,9 @@ pub fn fn_009f5070(e: &mut Engine, reference: Ptr, functor: Ptr) -> bool {
         }
         // 0x1D, 0x2F
         0x00 | 0x12 => {
-            if fn_009f45e0(e, package) && may_use(e, reference, actor) {
+            if e.call(0x009f_45e0, &engine_core::args![package]).bool()
+                && may_use(e, reference, actor)
+            {
                 add_choice(e, data, reference, 2);
                 e.mem.set_u8(data + FOOD, 1);
             }
@@ -1543,8 +1568,13 @@ pub fn sand_box_actor_package_data_save_game(e: &mut Engine, this: Ptr, buffer: 
     e.call(SAVE_VARIABLE_SIZED_VALUE, &args![buffer, count]);
     let mut index = 0u32;
     while index < count {
-        let choice = fn_009f6190(e, Ptr::new(targets), index);
-        fn_009f3850(e, choice, buffer);
+        let choice = e
+            .call(
+                0x009f_6190,
+                &engine_core::args![Ptr::<()>::new(targets), index],
+            )
+            .u32();
+        e.inline_helper().call(0x009f_3850, &args![choice, buffer]);
         index += 1;
     }
 }
@@ -1621,7 +1651,7 @@ pub fn fn_009f4700(e: &mut Engine, this: Ptr, actor: Ptr, package: Ptr) {
     e.mem.set_f32(base + PROCEDURE_DURATION, 0.0);
     let time = now(e);
     if time >= e.mem.u32(base + NEXT_TIME_TO_SCAN_WORLD) {
-        fn_009f4060(e, this);
+        e.call(0x009f_4060, &engine_core::args![this]);
         sand_box_actor_package_data_scan_world(e, this, actor);
         let time = now(e);
         let first = setting(e, SETTING_INT, SETTING_SCAN_DELAY_A);
@@ -1632,7 +1662,8 @@ pub fn fn_009f4700(e: &mut Engine, this: Ptr, actor: Ptr, package: Ptr) {
         e.mem
             .set_u32(base + NEXT_TIME_TO_SCAN_WORLD, time.wrapping_add(delay));
     }
-    let in_activity = fn_009f3d50(e, this) && fn_009f3e20(e, this) != 0;
+    let in_activity =
+        fn_009f3d50(e, this) && e.inline_helper().call(0x009f_3e20, &args![this]).u8() != 0;
     let mut weights = [0i32; 6];
     if in_activity {
         let activity = e.mem.u32(base + ACTIVITY);
@@ -1662,7 +1693,7 @@ pub fn fn_009f4700(e: &mut Engine, this: Ptr, actor: Ptr, package: Ptr) {
         }
     }
     let mut total = 0i32;
-    let targets = Ptr::new(base + POTENTIAL_TARGETS);
+    let targets: Ptr = Ptr::new(base + POTENTIAL_TARGETS);
     let count = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, targets))
         .into_ret()
         .i32();
@@ -1684,7 +1715,9 @@ pub fn fn_009f4700(e: &mut Engine, this: Ptr, actor: Ptr, package: Ptr) {
         let far_squared = x87_store32(x87_mul(x87_load32(far), x87_m32(far)));
         let mut index = 0i32;
         while index < count {
-            let choice = fn_009f6190(e, targets, index as u32);
+            let choice: Ptr = e
+                .call(0x009f_6190, &engine_core::args![targets, index as u32])
+                .ptr();
             index += 1;
             let base_score = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, choice))
                 .into_ret()
@@ -1795,7 +1828,9 @@ pub fn fn_009f4700(e: &mut Engine, this: Ptr, actor: Ptr, package: Ptr) {
         let mut remaining = draw.wrapping_rem(total);
         let mut index = 0i32;
         while index < count {
-            let choice = fn_009f6190(e, targets, index as u32);
+            let choice: Ptr = e
+                .call(0x009f_6190, &engine_core::args![targets, index as u32])
+                .ptr();
             let score = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, choice))
                 .into_ret()
                 .i32();
@@ -1806,7 +1841,9 @@ pub fn fn_009f4700(e: &mut Engine, this: Ptr, actor: Ptr, package: Ptr) {
             index += 1;
         }
         e.with_stack(CHOICE_SIZE, |e, chosen| {
-            let choice = fn_009f6190(e, targets, index as u32);
+            let choice: Ptr = e
+                .call(0x009f_6190, &engine_core::args![targets, index as u32])
+                .ptr();
             for word in 0..4 {
                 let value = e.mem.u32(choice.addr() + 4 * word);
                 e.mem.set_u32(chosen.addr() + 4 * word, value);
@@ -1908,7 +1945,7 @@ pub fn fn_009f38b0(e: &mut Engine, this: Ptr, buffer: Ptr) {
 /// (`009f4060`), asks for a new procedure (`bShouldPickNewProcedure` +0x34
 /// set) and sets the state (+4) to 1.
 pub fn fn_009f41c0(e: &mut Engine, this: Ptr) {
-    fn_009f4060(e, this);
+    e.call(0x009f_4060, &engine_core::args![this]);
     let base = this.addr();
     e.mem.set_u8(base + SHOULD_PICK_NEW_PROCEDURE, 1);
     e.mem.set_u32(base + STATE, 1);
@@ -1927,11 +1964,13 @@ pub fn sand_box_actor_package_data_forget_target_and_pick_procedure(
 ) {
     let base = this.addr();
     if e.mem.u32(base + CURRENT_TARGET_OBJECT) != 0 {
-        let targets = Ptr::new(base + POTENTIAL_TARGETS);
+        let targets: Ptr = Ptr::new(base + POTENTIAL_TARGETS);
         let count = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, targets)) as i32;
         let mut index: i32 = 0;
         while index < count {
-            let choice = fn_009f6190(e, targets, index as u32);
+            let choice: Ptr = e
+                .call(0x009f_6190, &engine_core::args![targets, index as u32])
+                .ptr();
             let target = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, choice));
             if target == e.mem.u32(base + CURRENT_TARGET_OBJECT) {
                 e.mem.set_u32(choice.addr() + 8, 0);
@@ -1939,7 +1978,8 @@ pub fn sand_box_actor_package_data_forget_target_and_pick_procedure(
             index = index.wrapping_add(1);
         }
     }
-    fn_009f4700(e, this, actor, package);
+    e.inline_helper()
+        .call(0x009f_4700, &args![this, actor, package]);
 }
 
 // Translated from 009f5ca0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1997,12 +2037,15 @@ pub fn sand_box_actor_package_data_load_game(e: &mut Engine, this: Ptr, buffer: 
         e.call(LOAD_FORM_ID, &args![buffer, base + offset]);
     }
     let count = e.call(LOAD_VARIABLE_SIZED_VALUE, &args![buffer]).u32();
-    let targets = Ptr::new(base + POTENTIAL_TARGETS);
-    fn_009f6200(e, targets, count, 1);
+    let targets = Ptr::<()>::new(base + POTENTIAL_TARGETS);
+    e.inline_helper()
+        .call(0x009f_6200, &engine_core::args![targets, count, 1]);
     let mut index = 0u32;
     while index < count {
-        let choice = fn_009f6190(e, targets, index);
-        fn_009f38b0(e, choice, buffer);
+        let choice = e
+            .call(0x009f_6190, &engine_core::args![targets, index])
+            .u32();
+        e.inline_helper().call(0x009f_38b0, &args![choice, buffer]);
         index = index.wrapping_add(1);
     }
 }
@@ -2054,11 +2097,13 @@ pub fn sand_box_actor_package_data_init_load_game(e: &mut Engine, this: Ptr, buf
         let target = e.mem.u32(base + PREV_TARGET_OBJECT);
         e.call(SET_TARGETED, &args![target, 1u32]);
     }
-    let targets = Ptr::new(base + POTENTIAL_TARGETS);
+    let targets: Ptr = Ptr::new(base + POTENTIAL_TARGETS);
     let count = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, targets));
     let mut index = 0u32;
     while index < count {
-        let choice = fn_009f6190(e, targets, index);
+        let choice: Ptr = e
+            .call(0x009f_6190, &engine_core::args![targets, index])
+            .ptr();
         e.call(CHOICE_INIT_LOAD_GAME_009A4F40, &args![choice, buffer]);
         index = index.wrapping_add(1);
     }
@@ -2066,11 +2111,16 @@ pub fn sand_box_actor_package_data_init_load_game(e: &mut Engine, this: Ptr, buf
     let mut index: i32 = 0;
     let mut dropped = false;
     while index < count {
-        let choice = fn_009f6190(e, targets, index as u32);
+        let choice: Ptr = e
+            .call(0x009f_6190, &engine_core::args![targets, index as u32])
+            .ptr();
         if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, choice)) == 0 {
             let procedure = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, choice));
             if e.call(PROCEDURE_TEST_0092A980, &args![procedure]).u8() != 0 {
-                fn_009f63a0(e, targets, index as u32, 1);
+                e.call(
+                    0x009f_63a0,
+                    &engine_core::args![targets, index as u32, 1u32],
+                );
                 count = count.wrapping_sub(1);
                 dropped = true;
                 continue;
@@ -2189,7 +2239,7 @@ pub fn bs_simple_array_sand_box_choice_list_item_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_009f61e0(e, this);
+    e.call(0x009f_61e0, &engine_core::args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }

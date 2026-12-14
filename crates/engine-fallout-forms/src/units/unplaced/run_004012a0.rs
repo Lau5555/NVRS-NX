@@ -99,7 +99,7 @@ pub fn fn_004018b0(e: &mut Engine, limit: f32) -> Ptr {
     let mut found = Ptr::NULL;
     let mut index = 0u32;
     while index < e.global::<u32>(SORTED_FORM_COUNT_011C3180) && found.is_null() {
-        let form = fn_00401930(e, index);
+        let form = e.call(0x0040_1930, &engine_core::args![index]).ptr();
         if !form.is_null() {
             let key = e.call(0x0096_11e0, &args![form]).u32();
             // FILD qword (the word zero-extended), FLD the limit, FCOMPP; C0 clear means
@@ -203,7 +203,7 @@ pub fn fn_004017a0(e: &mut Engine, form: Ptr) {
 /// Unnamed in the engine map (`ECX` only, plain `RET`): removes the form from the sorted
 /// list (`004017a0`). The destructor `004012d0` runs it.
 pub fn fn_00401330(e: &mut Engine, this: Ptr) {
-    fn_004017a0(e, this);
+    e.call(0x0040_17a0, &engine_core::args![this]);
 }
 
 // Translated from 004012d0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -214,7 +214,7 @@ pub fn fn_00401330(e: &mut Engine, this: Ptr) {
 /// (the `TESForm` destructor).
 pub fn fn_004012d0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x0101_144c);
-    fn_00401330(e, this);
+    e.call(0x0040_1330, &engine_core::args![this]);
     e.call(0x0048_3630, &args![this]);
 }
 
@@ -248,7 +248,7 @@ pub fn fn_00401350(e: &mut Engine, this: Ptr) {
         e.call(0x0050_f9a0, &args![this, cast]);
     }
     e.call(0x0048_4ab0, &args![this, 1u32]);
-    fn_004016a0(e, this);
+    e.inline_helper().call(0x0040_16a0, &args![this]);
 }
 
 // Translated from 00401510 (decompiled, FalloutNV.exe 1.4.0.525)

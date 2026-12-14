@@ -59,6 +59,20 @@ const DIRTY: u8 = 0x6b;
 const MAX_CALLS: usize = 20_000;
 const FLOAT_SWEEP: usize = 64;
 
+/// What the crt family's `sprintf_s` (`00406d00`) reads, so it runs as it is on both sides: a
+/// thread block in the C locale (`__lookuptable` and `__lookuptable_s` with it), the invalid
+/// parameter handler for a null or short buffer (it returns), and each of `formats` at its address.
+fn crt_printf(e: &mut Engine, formats: &[(u32, &[u8])]) {
+    let thread = e.mem.alloc(0x214);
+    rt_fixture::thread_data(e, thread);
+    printf_fixture::install_printf(e, thread);
+    invalid_parameter_fixture::install_invalid_parameter(e, |_, _| Ret::default());
+    for &(at, text) in formats {
+        e.map(at, text.len() as u32 + 1);
+        e.mem.set_cstr(at, text);
+    }
+}
+
 fn log(e: &mut Engine, tag: u32, word: u32) {
     let n = e.mem.u32(LOG);
     assert!(8 * n + 12 <= LOG_SIZE, "the stand-ins' log is full");
@@ -105,9 +119,10 @@ fn world(e: &mut Engine) {
         });
     }
     // `MemoryManager::Allocate` and `Deallocate` (`operator new` and `delete` are native), and the
-    // Gamebryo allocator behind `00aa13e0` and `00aa1460` (native in the CRT family): the reference
-    // at `011f6080`, through a word to an allocator whose vtable's +4 allocates (thiscall: after the
-    // allocator, the first word points at the size) and +8 frees (block, 3, size).
+    // Gamebryo allocator behind `00aa13e0`, `00aa1460` (native in the CRT family) and `00aa10f0`
+    // (native in the dispatch family): the reference at `011f6080`, through a word to an allocator
+    // whose vtable's +4 allocates (thiscall: after the allocator, the first word points at the size)
+    // and +8 frees (block, 3, size; or block, 9, -1).
     stand_in(e, 0x00aa_3e40, 2, |e, a| dirty(e, a[1]).into_ret());
     stand_in(e, 0x00aa_4060, 2, |_, _| Ret::default());
     const NI_FREE: u32 = 0x00ff_e104;
@@ -161,6 +176,8 @@ const CRT_BY_ADDRESS: &[u32] = &[
     0x0040_1000,
     0x0040_1460,
     0x0040_3d30,
+    0x0040_6d30,
+    0x0040_6d50,
     0x00ec_44d0,
     0x00ec_5fce,
     0x00ec_6130,
@@ -208,6 +225,7 @@ impl Trees for Diff {
 /// The families of [`Trees::trees`] but the crt family.
 fn tree_families(d: Diff) -> Diff {
     d.family(&scene::SCENE)
+        .family(&engine_typed::interface::INTERFACE)
         .family(&speedtree::SPEEDTREE)
         .family(&havok::HAVOK)
         .family(&dispatch::DISPATCH)
@@ -220,11 +238,38 @@ fn tree_families(d: Diff) -> Diff {
         .family(&facegen::FACEGEN)
         .family(&magic::MAGIC)
         .family(&draw_f::DRAW_F)
+        .goes_by_address(&[0x0063_3ba0])
+        .goes_by_address(&[0x00ec_6da0, 0x0043_b1d0])
         .family(&leaf::LEAVES)
         // The cast inside `NiDynamicCast`. (`atan2`'s translation calls its dispatcher, `00ed60eb`, by
         // address, so it needs no listing.)
         .translation_calls_plainly(&[0x0065_3290])
-        // A reference's scale, the cell references' (typed_cell_refs.rs).
-        .goes_by_address(&[0x0056_7400])
+        // The reference doubles for scale and collision setup.
+        .goes_by_address(&[0x0056_7400, 0x0056_ea90])
+        // The geometry data's flag byte setters (`cell_refs`) and the vector copy (`lockfree`).
+        .goes_by_address(&[0x0044_10d0, 0x0044_10f0, 0x0044_d600])
         .max_calls(MAX_CALLS)
+}
+
+/// The list node pool a property list's add (`00439fd0`) takes its node from: its lock's imports
+/// and the exe's nodes per block (`01188f7c`, 0x800).
+fn node_pool(e: &mut Engine) {
+    const POOL_BLOCK_NODES: u32 = 0x0118_8f7c;
+    const NODES_PER_BLOCK: u32 = 0x800;
+    lock_imports(e);
+    if !e.mem.is_mapped(POOL_BLOCK_NODES) {
+        e.map(POOL_BLOCK_NODES & !0xfff, 0x1000);
+    }
+    e.mem.set_u32(POOL_BLOCK_NODES, NODES_PER_BLOCK);
+}
+
+fn lock_imports(e: &mut Engine) {
+    stand_in(e, 0x00fd_f1d0, 0, |_, _| 0x1234u32.into_ret());
+    stand_in(e, 0x00fd_f1bc, 3, |e, a| {
+        let old = e.mem.u32(a[0]);
+        if old == a[2] {
+            e.mem.set_u32(a[0], a[1]);
+        }
+        old.into_ret()
+    });
 }

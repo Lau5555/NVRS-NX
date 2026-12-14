@@ -12,9 +12,6 @@ use super::layout::{Counter, SimpleArray};
 use engine_core::ptr::Ptr;
 use engine_core::{args, Engine};
 
-/// Callees.
-/// `00aa1070` (cdecl, size): the memory manager's allocate.
-const MM_ALLOCATE: u32 = 0x00aa_1070;
 /// `00403d30` (cdecl, destination, value, size): `memset`.
 const MEMORY_SET: u32 = 0x0040_3d30;
 /// `008454f0` (thiscall, array, free): the `BSSimpleArray` clear.
@@ -27,12 +24,8 @@ const TRIANGLE_INIT: u32 = 0x0064_4400;
 const EDGE_INFO_INIT: u32 = 0x0069_23f0;
 const DOOR_INIT: u32 = 0x0069_2520;
 const OBSTACLES_INIT: u32 = 0x0082_2860;
-/// The appends' grow and construct-element callees.
-const VERTEX_GROW: u32 = 0x0097_8bc0;
 const VERTEX_CONSTRUCT: u32 = 0x0069_b9d0;
 const TRIANGLE_GROW: u32 = 0x006f_31f0;
-const TRIANGLE_CONSTRUCT: u32 = 0x0064_4490;
-const EDGE_INFO_GROW: u32 = 0x0097_8bc0;
 const EDGE_INFO_CONSTRUCT: u32 = 0x0069_2320;
 const EDGE_INFO_COPY_CONSTRUCT: u32 = 0x0069_1c60;
 const AVOID_NODE_GROW: u32 = 0x0069_25b0;
@@ -42,7 +35,6 @@ const POINTER_ASSIGN: u32 = 0x006e_5cc0;
 const POINTER_RELEASE: u32 = 0x0045_cec0;
 /// `00438af0` (thiscall, map): removes every item; `00aa10f0` (cdecl): frees the bucket table.
 const REMOVE_ALL: u32 = 0x0043_8af0;
-const FREE_TABLE: u32 = 0x00aa_10f0;
 /// `0065de30` (one word, 0) and `006b8310`: the POV item's value reset and free.
 const POV_RESET_VALUE: u32 = 0x0065_de30;
 const POV_FREE_ITEM: u32 = 0x006b_8310;
@@ -75,7 +67,12 @@ fn map_base_body(e: &mut Engine, this: Ptr<Counter>, vtable: u32, buckets: u32) 
     e.set(this, Counter::buckets, buckets);
     e.mem.set_u32(this.addr() + MAP_COUNT, 0);
     let size = buckets.wrapping_shl(2);
-    let table = e.call(MM_ALLOCATE, &args![size]).u32();
+    let table = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_1070,
+        crate::dispatch::runtime_objects::allocate_bytes(e, crate::word_as(size))
+    ))
+    .u32();
     e.set(this, Counter::bucket_array, table);
     e.call(MEMORY_SET, &args![table, 0u32, size]);
     this
@@ -138,7 +135,11 @@ pub fn pov_map_base_drop(e: &mut Engine, this: Ptr<Counter>) {
     e.set(this, Counter::vtable, MAP_ITEM_BASE_VTABLE);
     e.call(REMOVE_ALL, &args![this]);
     let table = e.get(this, Counter::bucket_array);
-    e.call(FREE_TABLE, &args![table]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_10f0,
+        crate::dispatch::object_callbacks::release(e, crate::word_as(table))
+    );
 }
 
 // Typed from 00691f30
@@ -180,7 +181,11 @@ pub fn vertex_array_drop(e: &mut Engine, this: Ptr<SimpleArray>) {
 /// Appends a copy of the 12-byte vertex at `value` (`thiscall(array, value) -> u32`): the next
 /// index (`00978bc0`), the element constructed (`0069b9d0`), then the three words copied.
 pub fn vertex_array_add(e: &mut Engine, this: Ptr<SimpleArray>, value: Ptr) -> u32 {
-    let index = e.call(VERTEX_GROW, &args![this]).u32();
+    let index = engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0097_8bc0,
+        crate::ai::process_lists::fn_00978bc0(e, crate::word_as(this))
+    );
     let buffer = e.get(this, SimpleArray::data);
     let element = index.wrapping_mul(12).wrapping_add(buffer);
     e.call(VERTEX_CONSTRUCT, &args![this, element, 1u32]);
@@ -212,7 +217,16 @@ pub fn triangle_array_add(e: &mut Engine, this: Ptr<SimpleArray>, value: Ptr) ->
     let index = e.call(TRIANGLE_GROW, &args![this]).u32();
     let buffer = e.get(this, SimpleArray::data);
     let element = index.wrapping_shl(4).wrapping_add(buffer);
-    e.call(TRIANGLE_CONSTRUCT, &args![this, element, 1u32]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0064_4490,
+        crate::forms::actor_forms::construct_3(
+            e,
+            crate::word_as(this),
+            crate::word_as(element),
+            crate::word_as(1u32)
+        )
+    );
     let buffer = e.get(this, SimpleArray::data);
     let element = index.wrapping_shl(4).wrapping_add(buffer);
     for word in 0..4 {
@@ -239,7 +253,11 @@ pub fn edge_info_array_drop(e: &mut Engine, this: Ptr<SimpleArray>) {
 /// next index (`00978bc0`), the element constructed (`00692320`), then copy-constructed from
 /// `value` (`00691c60`).
 pub fn edge_info_array_add(e: &mut Engine, this: Ptr<SimpleArray>, value: Ptr) -> u32 {
-    let index = e.call(EDGE_INFO_GROW, &args![this]).u32();
+    let index = engine_core::typed_call!(
+        crate::ai::FAMILY,
+        0x0097_8bc0,
+        crate::ai::process_lists::fn_00978bc0(e, crate::word_as(this))
+    );
     let buffer = e.get(this, SimpleArray::data);
     let element = index.wrapping_mul(12).wrapping_add(buffer);
     e.call(EDGE_INFO_CONSTRUCT, &args![this, element, 1u32]);
