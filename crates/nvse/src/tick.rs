@@ -135,6 +135,11 @@ fn state(e: &mut Engine) -> &mut State {
 }
 
 // Translated from xNVSE 6.4.9 (xNVSE/NVSE at 0ccd23a), Hooks_Gameplay.cpp: HandleMainLoopHook.
+/// Bloque 140 (port a la Switch): lo que el host quiere correr en el hilo principal del juego, una
+/// vez por vuelta del bucle (los comandos de consola de `comandos.txt`). Correrlos desde el hilo del
+/// host tomaba el lugar compartido de NVSE con otro motor y el hilo principal entraba en pánico.
+pub static GANCHO_HOST: std::sync::OnceLock<fn(&mut Engine)> = std::sync::OnceLock::new();
+
 fn tick(e: &mut Engine, _: &[u32]) -> Option<u32> {
     let (first, per_frame) = {
         let n = e.ext::<Nvse>();
@@ -142,6 +147,9 @@ fn tick(e: &mut Engine, _: &[u32]) -> Option<u32> {
     };
     if first {
         first_frame(e);
+    }
+    if let Some(gancho) = GANCHO_HOST.get() {
+        gancho(e);
     }
     // `MainGameLoop`, only when a built-in listens to it (no other work in a frame otherwise).
     if per_frame {

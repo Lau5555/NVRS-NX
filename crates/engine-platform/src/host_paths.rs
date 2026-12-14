@@ -486,7 +486,7 @@ fn folder_key(folder: &str, meta: &std::fs::Metadata) -> String {
 /// the one read with them. The lock is held only to look and to keep, not while reading.
 pub fn folder_matches(folder: &str, part: &str) -> Option<Vec<String>> {
     let key = fold(part);
-    let meta = std::fs::metadata(folder).ok()?;
+    let meta = std::fs::metadata(sin_barra(folder)).ok()?;
     let at = folder_key(folder, &meta);
     let modified = meta.modified().ok();
     // The generation before the reading: a [`forget`] during it keeps this reading from being
@@ -501,7 +501,7 @@ pub fn folder_matches(folder: &str, part: &str) -> Option<Vec<String>> {
         kept.as_ref().map_or(0, |l| l.generation)
     };
     let now = SystemTime::now();
-    let names: Vec<String> = std::fs::read_dir(folder)
+    let names: Vec<String> = std::fs::read_dir(sin_barra(folder))
         .ok()?
         .filter_map(Result::ok)
         .filter_map(|e| e.file_name().into_string().ok())
@@ -640,6 +640,46 @@ fn several_lines(several: Vec<Several>) -> Vec<String> {
         .collect()
 }
 
+/// Whether `p` is there on this system, for the game's path lookups. On a PC a link whose target
+/// is gone is still an entry of its folder, hence [`std::fs::symlink_metadata`]; a console's card
+/// (FAT32/exFAT) has no links, so there [`std::fs::metadata`] asks the same (bloque 64: `lstat`
+/// was the call that died in a game thread asking for `Data/`).
+pub fn there(p: impl AsRef<std::path::Path>) -> bool {
+    #[cfg(target_os = "horizon")]
+    let found = std::fs::metadata(sin_barra(&p.as_ref().to_string_lossy()));
+    #[cfg(not(target_os = "horizon"))]
+    let found = std::fs::symlink_metadata(p);
+    found.is_ok()
+}
+
+/// Bloque 66: el nombre del dispositivo va primero y libnx no entiende una barra delante.
+///
+/// En la consola el juego nombra sus carpetas en la unidad `Z:` como texto, y `unix_text` las deja
+/// `/sdmc:/switch/fnv-game-link/Data/...` (la forma que el resto del puerto vuelve a `sdmc:` al
+/// abrir). Preguntarle al sistema de archivos por `/sdmc:` es otra cosa: libnx busca un dispositivo
+/// con ese nombre, no lo encuentra y `_stat_r` se cae leyendo su tabla (Data Abort en 0x0+0x40,
+/// corrida del 65, `host_paths::folder_matches` desde `files::open_or_make` en un hilo del juego).
+/// La búsqueda sin mayúsculas de [`resolve`] empieza justamente por ahí, así que sin esto el primer
+/// camino que resuelve mata al proceso.
+#[cfg(target_os = "horizon")]
+fn sin_barra(p: &str) -> String {
+    let Some(rest) = p.strip_prefix('/') else {
+        return p.to_string();
+    };
+    // `/sdmc:/x` -> `sdmc:/x`.
+    if rest.split('/').next().is_some_and(|d| d.contains(':')) {
+        return rest.to_string();
+    }
+    // `/switch/...` (la unidad `Z:` sin dispositivo) -> `sdmc:/switch/...`: en la consola todo lo
+    // que no nombra un dispositivo está en la tarjeta.
+    format!("sdmc:{p}")
+}
+
+#[cfg(not(target_os = "horizon"))]
+fn sin_barra(p: &str) -> String {
+    p.to_string()
+}
+
 /// The game's path `game` as this system's path ([`unix_text`], then [`resolve`] against this
 /// system's folders, a folder holding two names for one part said once in the log). A drive
 /// other than `Z:` is absent ([`absent_drive_path`], said once per drive), a stream missing
@@ -652,7 +692,7 @@ pub fn host_path(game: &str) -> PathBuf {
     if !text.starts_with('/') {
         return PathBuf::from(text);
     }
-    let mut exists = |p: &str| std::fs::symlink_metadata(p).is_ok();
+    let mut exists = |p: &str| there(p);
     let mut matches = folder_matches;
     let (found, several) = match resolve(&text, &mut Look::new(&mut exists, &mut matches)) {
         Ok(resolved) => resolved,
@@ -675,7 +715,7 @@ pub fn host_folders(game: &str) -> Vec<PathBuf> {
     if !text.starts_with('/') {
         return vec![PathBuf::from(text)];
     }
-    let mut exists = |p: &str| std::fs::symlink_metadata(p).is_ok();
+    let mut exists = |p: &str| there(p);
     let mut matches = folder_matches;
     let all = match folders(&text, &mut Look::new(&mut exists, &mut matches)) {
         Ok(all) => all,
@@ -700,7 +740,7 @@ pub fn host_path_under(folder: &Path, rel: &Path) -> PathBuf {
     if !text.starts_with('/') {
         return joined;
     }
-    let mut exists = |p: &str| std::fs::symlink_metadata(p).is_ok();
+    let mut exists = |p: &str| there(p);
     let mut matches = folder_matches;
     match resolve(text, &mut Look::new(&mut exists, &mut matches)) {
         Ok((found, several)) => {
@@ -726,7 +766,7 @@ pub fn host_folders_under(folder: &Path, rel: &Path) -> Vec<PathBuf> {
     if !text.starts_with('/') {
         return vec![joined];
     }
-    let mut exists = |p: &str| std::fs::symlink_metadata(p).is_ok();
+    let mut exists = |p: &str| there(p);
     let mut matches = folder_matches;
     let all: Vec<PathBuf> = folders(text, &mut Look::new(&mut exists, &mut matches))
         .unwrap_or_default()

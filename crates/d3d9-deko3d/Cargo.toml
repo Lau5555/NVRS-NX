@@ -1,0 +1,13 @@
+[package]
+name = "d3d9-deko3d"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "El backend deko3d del port directo: consume los paquetes nativos de d3d9-stream (etapa 2: contador)"
+
+[dependencies]
+d3d9-stream = { path = "../d3d9-stream" }
+# La interfaz GameWindow que publica la capa de ventana de Horizon (`compat/window.rs`).
+raw-window-handle = "=0.6.2"

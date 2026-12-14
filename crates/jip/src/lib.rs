@@ -44,6 +44,25 @@
 //! `host::Host::start_with`; in the engine crates' own tests only through
 //! `test_support::install_into` (the `test-support` feature), for their end-to-end seam tests.
 
+/// nvrs-01: `eprintln!`/`println!` sin pánico. El macro de std entra en pánico cuando la escritura
+/// falla, y en la consola `stdout`/`stderr` dejan de aceptar escrituras a los pocos segundos
+/// (`stderr.txt` se queda en ~2.010 B): con `panic = "abort"` eso cierra el proceso entero. Fue el
+/// cuelgue del hilo del sonido (`ds-mix`, bloque 86) y el del volcado de hilos (bloque 119). Igual
+/// que aquel arreglo: se escribe y se ignora el error. Definido antes de los módulos, vale para
+/// todo el crate.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
 pub mod actor_hooks;
 pub mod ai_hooks;
 pub mod commands;

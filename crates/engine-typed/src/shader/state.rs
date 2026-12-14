@@ -798,9 +798,25 @@ pub fn cached_stage_state(
     value: u32,
     bank: u32,
 ) -> bool {
-    let Some(slot) = slot_of(e, STAGE_SLOT_OF_STATE, state, 8) else {
-        return false;
-    };
+    match cached_stage_value(e, this, state) {
+        Some((cached, which)) => {
+            e.set_global(value, cached);
+            e.set_global(bank, which);
+            true
+        }
+        None => false,
+    }
+}
+
+/// [`cached_stage_state`]'s answer as values (the cached value and its bank byte) instead of through
+/// the two out addresses.
+#[inline(always)]
+pub(crate) fn cached_stage_value(
+    e: &mut Engine,
+    this: Ptr<StageStateCache>,
+    state: u32,
+) -> Option<(u32, u8)> {
+    let slot = slot_of(e, STAGE_SLOT_OF_STATE, state, 8)?;
     type C = StageStateCache;
     for (set, values, which) in [
         (C::abSetB, C::auiValuesB, 0u8),
@@ -808,12 +824,10 @@ pub fn cached_stage_state(
     ] {
         if e.global::<u8>(elem_addr(this, set, slot, 1)) != 0 {
             let cached = e.global::<u32>(elem_addr(this, values, slot, 4));
-            e.set_global(value, cached);
-            e.set_global(bank, which);
-            return true;
+            return Some((cached, which));
         }
     }
-    false
+    None
 }
 
 // Typed from 00e89250

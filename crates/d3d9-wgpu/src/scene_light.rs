@@ -905,6 +905,56 @@ fn depth_pipeline(device: &wgpu::Device, cache: Option<&wgpu::PipelineCache>, ms
     (l, p)
 }
 
+/// Whether this device's shaders can load the scene's depth at all: every step reads it with
+/// `textureLoad`, and a backend that writes GLSL (deko3d's, the console's only one) has no load
+/// from a depth texture — it refuses the module ("WGSL `textureLoad` from depth textures is not
+/// supported in GLSL"), and a frame recorded with the refused pipeline would be dropped whole
+/// (run 46: four refused pipelines and the picture frozen). Asked once per run by making the
+/// distances' pipeline inside an error scope; refused, the step stays off and says why once.
+pub(crate) fn possible(device: &wgpu::Device, cache: Option<&wgpu::PipelineCache>) -> bool {
+    /// 0: not asked yet; 1: the depth is read; 2: it is not.
+    static ANSWER: AtomicU8 = AtomicU8::new(0);
+    match ANSWER.load(Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => {
+            // Bloque 60: un backend que escribe GLSL (deko3d, el único de la consola) no puede
+            // cargar una textura de profundidad, y se sabe sin preguntar: naga 30 rechaza
+            // `textureLoad` sobre la clase `Depth` al escribir GLSL (`Error::Custom` en su
+            // writer.rs) y GLSL no tiene `texelFetch` para samplers de sombra, así que ni
+            // `textureSample` ni `textureSampleLevel` devuelven la profundidad: no hay reemplazo
+            // en el shader. Preguntarlo con un `error scope` contestaba «no hubo error» en la
+            // consola, el hilo de la luz hacía los pipelines igual y moría imprimiendo el rechazo
+            // (`eprintln!` a `stderr` desde un hilo secundario).
+            if cfg!(target_os = "horizon") {
+                ANSWER.store(2, Ordering::Relaxed);
+                crate::say(
+                    "NV_D3D9 wgpu: scene light: el pipeline NO se crea: este backend escribe GLSL y no puede cargar la profundidad (naga rechaza `textureLoad` de una textura de profundidad y GLSL no tiene `texelFetch` para samplers de sombra); la oclusión ambiental queda apagada sin hacer un solo pipeline rechazado",
+                );
+                return false;
+            }
+            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let (layout, pipeline) = depth_pipeline(device, cache, false);
+            let refused = crate::device::block_on(scope.pop());
+            drop(pipeline);
+            drop(layout);
+            if let Some(e) = refused {
+                ANSWER.store(2, Ordering::Relaxed);
+                crate::say(&format!(
+                    "NV_D3D9 wgpu: scene light: el pipeline NO se crea: este backend no puede cargar la profundidad del juego y el paso no dibujaría nada; la oclusión ambiental queda apagada ({e})"
+                ));
+                false
+            } else {
+                ANSWER.store(1, Ordering::Relaxed);
+                crate::say(
+                    "NV_D3D9 wgpu: scene light: el pipeline se creó (la profundidad se carga con `textureLoad`)",
+                );
+                true
+            }
+        }
+    }
+}
+
 /// The half-resolution occlusion's step (the same for either depth).
 fn occlusion_pipeline(device: &wgpu::Device, cache: Option<&wgpu::PipelineCache>) -> Made {
     let l = layout(device, &[FLOAT_TEXTURE]);
@@ -1209,6 +1259,11 @@ impl Gpu {
         t: &Targets<'_>,
         cache: Option<&wgpu::PipelineCache>,
     ) {
+        // Nothing where its shaders cannot load the depth ([`possible`]): the pipeline it draws
+        // with is not there, and the frame that used it would be refused whole.
+        if !possible(device, cache) {
+            return;
+        }
         let ms = t.samples > 1;
         let k = usize::from(ms);
         for need in self.needs(t).into_iter().flatten() {

@@ -250,7 +250,7 @@ mod host {
         PAGE_NOACCESS, PAGE_READWRITE,
     };
 
-    pub fn reserve(len: usize) -> *mut u8 {
+    pub fn reserve(len: usize) -> (*mut u8, *mut u8) {
         // SAFETY: a new reservation wherever the system puts it; nothing existing is touched.
         let p = unsafe { VirtualAlloc(None, len, MEM_RESERVE, PAGE_NOACCESS) };
         assert!(
@@ -258,7 +258,7 @@ mod host {
             "could not reserve {len:#x} bytes of address space for guest memory: {}",
             std::io::Error::last_os_error()
         );
-        p.cast()
+        (p.wrapping_add(super::TABLE).cast(), p.cast())
     }
 
     /// # Safety
@@ -336,7 +336,7 @@ mod host {
 /// need the system's own pages to be 4 KiB, which they are not on macOS on Apple silicon,
 /// 16 KiB, nor on some 64-bit ARM Linux systems, 16 or 64 KiB; `MAP_FIXED` needs an address on
 /// a page of the system's own.)
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "horizon")))]
 mod host {
     use std::ffi::{c_int, c_void};
 
@@ -425,9 +425,10 @@ mod host {
         p
     }
 
-    pub fn reserve(len: usize) -> *mut u8 {
+    pub fn reserve(len: usize) -> (*mut u8, *mut u8) {
         // SAFETY: a new mapping wherever the system puts it; nothing existing is touched.
-        unsafe { fresh(std::ptr::null_mut(), len) }.cast()
+        let p = unsafe { fresh(std::ptr::null_mut(), len) };
+        (p.wrapping_add(super::TABLE).cast(), p.cast())
     }
 
     /// Nothing to do: the block is readable and writable from the start, and a page not yet
@@ -463,13 +464,286 @@ mod host {
     }
 }
 
+/// Horizon: the guest space is two blocks of the heap, with a translation between guest addresses
+/// and the heap's. Horizon has no `mmap`, and `svcMapMemory` maps only what libnx's `virtmem`
+/// reserved in the Stack region, which cannot hold the guest space: on 2.0.0+ that call maps there
+/// and nowhere else, and libnx's find wants one unmapped span as large as the ask plus its guard,
+/// while the process mirrors its thread stacks in that region. An ask that reaches the extenders'
+/// static data at 0x7F000000 is refused (a 39-bit process has 2 GB of Stack, and Ryujinx's has
+/// 0x78000000), so [`reserve`] takes two blocks of the heap ([`memalign`]) and translates:
+///
+/// - the low window, [`LOW`] bytes (1 GiB) at the block [`LOW_BASE`], holding guest addresses
+///   0x00000000..[`LOW`]: the executable's image at 0x400000, the heap's lower range, the became-32
+///   -bit process's own memory;
+/// - the high window, [`HIGH`] bytes (32 MiB) at the block [`HIGH_BASE`], holding guest addresses
+///   [`HIGH_START`] (0x7E000000)..0x80000000: the platform layer's own addresses, the render
+///   helpers' blocks, the extenders' code at 0x7E800000 and their static data
+///   ([`super::BUILTIN_DATA`], 0x7F000000), which `install_rows_and_extenders` maps.
+///
+/// The hole between the windows (1 GiB..0x7E000000) and every address at or above 0x80000000 have
+/// no memory: an access there stops the run, naming the range asked ([`locate`]). The heap's upper
+/// range (0x80000000..[`super::HEAP_END`]) is out of reach, so a run that outgrows the low window's
+/// GiB stops there; the start file says how much the console gave.
+///
+/// The table of mapped pages is a third block of the heap of its own ([`TABLE_SRC`]), aligned to a
+/// page: host memory, so nothing has to map it, and the windows hold guest bytes only. A page of a
+/// window is readable and writable from the start (the heap's memory is), and the table is what
+/// [`super::Mem`] checks before an access; handing a page back ([`decommit`]) zeroes its bytes in
+/// place, so committing it again reads zero, as a page of a fresh mapping does.
+#[cfg(target_os = "horizon")]
+mod host {
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // newlib's heap, and the kernel's own query (libnx's `svcGetInfo`).
+    extern "C" {
+        fn memalign(alignment: usize, size: usize) -> *mut c_void;
+        fn free(ptr: *mut c_void);
+        fn svcGetInfo(out: *mut u64, id: u32, handle: u32, id1: u64) -> u32;
+    }
+
+    /// libnx's `CUR_PROCESS_HANDLE`.
+    const CUR_PROCESS: u32 = 0xFFFF_8001;
+
+    /// The page the blocks are aligned to (the console's own pages are 4 KiB).
+    const PAGE: usize = 1 << 12;
+    /// The guest bytes the low window holds: 768 MiB. It was 1 GiB, the block this port's runs
+    /// got before the reservation, and all of it that the console's heap gives in one piece; runs
+    /// 49 and 50 then died loading an exterior with the process heap full (a 512 KiB and a 200 KiB
+    /// allocation refused) while the game had not asked the guest for anything near the GiB, so a
+    /// quarter of the window goes back to the heap the host, the mirrors and deko3d's blocks share.
+    /// Bloque 145 (port a la Switch): de vuelta a 1 GiB. Desde el 118 el host reusa los bloques de
+    /// deko3d y su heap ronda 670-750 MB; la sesión del 143 murió con la ventana de 768 MiB llena
+    /// (10 MB de un búfer de sonido en 0x2f621000, al entrar a un interior). Si el heap no da 1 GiB
+    /// en un bloque, [`low_window`] baja a tres cuartos, como antes.
+    pub const LOW: usize = 0x4000_0000;
+    /// The first guest address the high window holds (0x7E000000, [`super::HEAP_LOW_END`]: the
+    /// platform layer's own addresses start there) and the bytes it holds (32 MiB, through
+    /// 0x80000000, where the built-ins' static data, [`super::BUILTIN_DATA`], ends).
+    pub const HIGH_START: usize = super::HEAP_LOW_END as usize;
+    pub const HIGH: usize = 0x0200_0000;
+
+    const _: () = assert!(
+        LOW % PAGE == 0
+            && HIGH % PAGE == 0
+            && HIGH_START % PAGE == 0
+            && PAGE == super::PAGE
+            && LOW <= HIGH_START
+            && HIGH_START == super::PLATFORM_AREA.start as usize
+            && HIGH_START <= super::EXTENDER_CODE.start as usize
+            && HIGH_START + HIGH == super::PLATFORM_AREA.end as usize
+    );
+
+    /// What [`reserve`] has not done yet ([`NONE`]) and what it has ([`READY`]).
+    const NONE: usize = 0;
+    const READY: usize = 1;
+    static MODE: AtomicUsize = AtomicUsize::new(NONE);
+
+    /// The host address of guest address 0 (the low window's first byte) and the bytes the window
+    /// has: [`LOW`], or less on a console whose heap gives less (then the run's ceiling for every
+    /// guest address below [`HIGH_START`]).
+    static LOW_BASE: AtomicUsize = AtomicUsize::new(0);
+    static LOW_LEN: AtomicUsize = AtomicUsize::new(0);
+    /// The host address of guest address [`HIGH_START`] (the high window's first byte), 0 when the
+    /// console has no block for the window.
+    static HIGH_BASE: AtomicUsize = AtomicUsize::new(0);
+    /// The host buffer the table of mapped pages lives in: a block of the heap of its own, never
+    /// part of a window (host memory, so nothing maps it).
+    static TABLE_SRC: AtomicUsize = AtomicUsize::new(0);
+
+    /// The host address of guest address [`HIGH_START`], 0 when the run has no high window (before
+    /// [`reserve`] and after [`release`]): [`super::Space::host_of`] sends the guest addresses the
+    /// window holds there.
+    pub fn high() -> *mut u8 {
+        HIGH_BASE.load(Ordering::Relaxed) as *mut u8
+    }
+
+    /// One `svcGetInfo` value, 0 when the kernel does not answer it (libnx's `R_SUCCEEDED`, which
+    /// is `res == 0`).
+    fn info(id: u32) -> u64 {
+        let mut v = 0u64;
+        // SAFETY: a query of the process's own numbers into a local.
+        if unsafe { svcGetInfo(&mut v, id, CUR_PROCESS, 0) } == 0 {
+            v
+        } else {
+            0
+        }
+    }
+
+    /// The address space the kernel gave this process, in the start file: the ceiling the two
+    /// windows are measured against (the alias region, the heap's, the ASLR region's and the
+    /// stack's, `svcGetInfo` 2/3, 4/5, 12/13 and 14/15).
+    fn log_regions() {
+        crate::engine::start_mark(&format!(
+            "[start] 5a1 guest memory: alias {:#x}+{:#x} heap {:#x}+{:#x} aslr {:#x}+{:#x} \
+             stack {:#x}+{:#x}",
+            info(2),
+            info(3),
+            info(4),
+            info(5),
+            info(12),
+            info(13),
+            info(14),
+            info(15)
+        ));
+    }
+
+    /// The guest space, as `(the host address of guest address 0, the table of mapped pages)`.
+    pub fn reserve(_len: usize) -> (*mut u8, *mut u8) {
+        crate::engine::start_mark(&format!(
+            "[start] 5a1 guest memory: dos ventanas de heap, 0..{LOW:#x} y {HIGH_START:#x}..{:#x}, \
+             en vez de una reserva de stack (no cubre 0x7F000000)",
+            HIGH_START + HIGH
+        ));
+        log_regions();
+        let low = low_window();
+        // SAFETY: a fresh block of the heap, aligned to a page; nothing else holds it.
+        let high = unsafe { memalign(PAGE, HIGH) };
+        if high.is_null() {
+            crate::engine::start_mark(&format!(
+                "[start] 5a1 guest memory: sin memoria para la ventana alta ({HIGH:#x} bytes): \
+                 0x7F000000 no tiene memoria"
+            ));
+        } else {
+            // SAFETY: `high` is HIGH bytes of ours, fresh: every byte reads zero, as a page of a
+            // fresh mapping does.
+            unsafe { std::ptr::write_bytes(high.cast::<u8>(), 0, HIGH) };
+            HIGH_BASE.store(high as usize, Ordering::Relaxed);
+            crate::engine::start_mark(&format!(
+                "[start] 5a1 guest memory: ventana alta {HIGH_START:#x}..{:#x} ({HIGH:#x} bytes) \
+                 en {high:p}, a cero",
+                HIGH_START + HIGH
+            ));
+        }
+        // SAFETY: a fresh block of the heap of the table's size, aligned to a page.
+        let table = unsafe { memalign(PAGE, super::TABLE) };
+        if table.is_null() {
+            crate::engine::start_mark(
+                "[start] 5a1 guest memory: sin memoria para la tabla de páginas",
+            );
+            panic!(
+                "guest memory: the console has no {:#x} bytes for the table of mapped pages",
+                super::TABLE
+            );
+        }
+        // SAFETY: `table` is TABLE bytes of ours, fresh: every page starts UNMAPPED.
+        unsafe { std::ptr::write_bytes(table.cast::<u8>(), super::UNMAPPED, super::TABLE) };
+        TABLE_SRC.store(table as usize, Ordering::Relaxed);
+        MODE.store(READY, Ordering::Relaxed);
+        (low.cast(), table.cast())
+    }
+
+    /// The low window: [`LOW`] bytes of the heap, or three quarters, a half, a quarter of them (a
+    /// console in Applet Mode has far less memory than a 32-bit process can address). The size it
+    /// gets is the run's ceiling below [`HIGH_START`], and the start file says it.
+    fn low_window() -> *mut u8 {
+        for share in [4, 3, 2, 1] {
+            let size = LOW / 4 * share;
+            // SAFETY: a fresh block of the heap, aligned to a page; nothing else holds it.
+            let p = unsafe { memalign(PAGE, size) };
+            crate::engine::start_mark(&format!(
+                "[start] 5a1 guest memory: ventana baja {share}/4 ({size:#x}) dieron {p:p}"
+            ));
+            if p.is_null() {
+                continue;
+            }
+            LOW_BASE.store(p as usize, Ordering::Relaxed);
+            LOW_LEN.store(size, Ordering::Relaxed);
+            crate::engine::start_mark(&format!(
+                "[start] 5a1 guest memory: ventana baja 0x0..{size:#x} ({size:#x} bytes, {} MiB) \
+                 en {p:p}: las páginas de más arriba hasta {HIGH_START:#x} no tienen memoria",
+                size >> 20
+            ));
+            return p.cast();
+        }
+        panic!("guest memory: the console has no block for the guest space (asked {LOW:#x} bytes)");
+    }
+
+    /// Where `[p, p + len)` is: `(the guest address of its first byte, the host address of its
+    /// window's guest address 0, the window's bytes)`. Stops the run when the range is in the hole
+    /// between the windows or past the high window's end, naming the range asked.
+    ///
+    /// # Safety
+    /// Only the checks: the caller promises the range lies inside a window when it returns.
+    unsafe fn locate(p: *mut u8, len: usize) -> (usize, usize, usize) {
+        let start = p as usize;
+        let end = start.checked_add(len).unwrap_or(usize::MAX);
+        let low = LOW_BASE.load(Ordering::Relaxed);
+        let low_len = LOW_LEN.load(Ordering::Relaxed);
+        let high = HIGH_BASE.load(Ordering::Relaxed);
+        if start >= low && end <= low + low_len {
+            return (start - low, low, low_len);
+        }
+        if high != 0 && start >= high && end <= high + HIGH {
+            return (start - high + HIGH_START, high, HIGH);
+        }
+        panic!(
+            "guest memory: {len:#x} bytes at {start:#x} (guest {:#x}..{:#x}) have no memory: the \
+             windows of the guest space are 0x0..{low_len:#x} at {low:#x} and {HIGH_START:#x}..\
+             {:#x} at {high:#x}",
+            start.wrapping_sub(low),
+            end.wrapping_sub(low),
+            HIGH_START + HIGH
+        );
+    }
+
+    /// Nothing to do: a window is the heap's memory, readable and writable from the start (only
+    /// the table says which of its pages may be used). What is checked is that the range is a
+    /// window's at all ([`locate`]).
+    ///
+    /// # Safety
+    /// `[p, p + len)` lies inside a block from [`reserve`].
+    pub unsafe fn commit(p: *mut u8, len: usize) {
+        // The table of mapped pages is host memory of its own ([`TABLE_SRC`]): not a window.
+        if p as usize == TABLE_SRC.load(Ordering::Relaxed) {
+            return;
+        }
+        locate(p, len);
+    }
+
+    /// # Safety
+    /// `[p, p + len)` lies inside a block from [`reserve`], and nothing refers into it.
+    pub unsafe fn decommit(p: *mut u8, len: usize) {
+        if p as usize == TABLE_SRC.load(Ordering::Relaxed) {
+            return;
+        }
+        locate(p, len);
+        std::ptr::write_bytes(p, 0, len);
+    }
+
+    /// # Safety
+    /// `p` is the table of mapped pages of a block from [`reserve`], and nothing uses the block
+    /// after this.
+    pub unsafe fn release(_p: *mut u8, _len: usize) {
+        if MODE.swap(NONE, Ordering::Relaxed) != READY {
+            return;
+        }
+        // The table first (nothing reads it after this), then the windows. A failure here would
+        // leave only memory behind, so a drop does not panic over it.
+        let table = TABLE_SRC.swap(0, Ordering::Relaxed);
+        if table != 0 {
+            free(table as *mut c_void);
+        }
+        let high = HIGH_BASE.swap(0, Ordering::Relaxed);
+        if high != 0 {
+            free(high as *mut c_void);
+        }
+        let low = LOW_BASE.swap(0, Ordering::Relaxed);
+        if low != 0 {
+            free(low as *mut c_void);
+        }
+        LOW_LEN.store(0, Ordering::Relaxed);
+    }
+}
 #[cfg(not(any(windows, unix)))]
 compile_error!("guest memory: no virtual memory calls for this host");
 
 /// The host block that holds the guest space, reserved by `host::reserve`: first the table of
-/// mapped pages, [`TABLE`] bytes committed when the block is made (so it starts all zero:
-/// [`UNMAPPED`]), page `p`'s byte at `base - TABLE + p` ([`MAPPED`], [`KEPT`] or
-/// [`UNMAPPED`]); then the [`SPACE`] bytes of the guest space, guest address `a` at host address
+/// mapped pages, [`TABLE`] bytes ([`UNMAPPED`] from the start), page `p`'s byte at
+/// `flags + p` ([`MAPPED`], [`KEPT`] or [`UNMAPPED`]); then the [`SPACE`] bytes of the guest
+/// space, guest address `a` at host address `base + a`. On Horizon the guest space is two blocks
+/// of the host's heap and the table one of its own ([`host`]): `flags` is not `base - TABLE`
+/// there, and the guest addresses the high window holds are at [`Space::high`], not at
 /// `base + a`.
 /// (The table below the guest space rather than above it: its distance from `base` then fits
 /// in the instruction that loads from it, where 4 GB would take an instruction of its own on
@@ -479,6 +753,14 @@ compile_error!("guest memory: no virtual memory calls for this host");
 struct Space {
     /// The host address of guest address 0.
     base: *mut u8,
+    /// The first byte of the table of mapped pages: `base - TABLE` on Windows and unix, where
+    /// the table is the block's own first bytes; a block of the host's heap on Horizon
+    /// ([`host`]).
+    flags: *mut u8,
+    /// The host address of guest address [`host::HIGH_START`]: Horizon's high window, the one
+    /// part of the guest space that `base` does not hold ([`host`]).
+    #[cfg(target_os = "horizon")]
+    high: *mut u8,
     /// Whether this `Space` releases the block when dropped: false for a real thread's view of
     /// the shared memory ([`Mem::view`]), whose block the shared `Mem` owns.
     owned: bool,
@@ -558,11 +840,17 @@ fn unlocked<T>(m: &mut Mutex<T>) -> &mut T {
 
 impl Space {
     fn new() -> Self {
-        let block = host::reserve(TABLE + SPACE);
-        // SAFETY: the table lies inside the block just reserved.
-        unsafe { host::commit(block, TABLE) };
+        // The table of mapped pages, then the guest space; Horizon gives the guest space alone,
+        // with the table in a block of the host's heap of its own ([`host::reserve`]).
+        let (base, flags) = host::reserve(TABLE + SPACE);
+        // SAFETY: `flags` is the table's TABLE bytes (on Windows the block's first bytes,
+        // reserved and not yet committed; elsewhere memory of ours already).
+        unsafe { host::commit(flags, TABLE) };
         Space {
-            base: block.wrapping_add(TABLE),
+            base,
+            flags,
+            #[cfg(target_os = "horizon")]
+            high: host::high(),
             owned: true,
             #[cfg(any(test, feature = "test-support"))]
             written: [0; WRITTEN_WORDS],
@@ -648,11 +936,31 @@ impl Space {
         true
     }
 
-    /// Where page `p`'s byte of the table of mapped pages is (`p` at most [`PAGES`]). Worked
-    /// out from `base` like the guest bytes, so one load of `base` serves both.
+    /// Where page `p`'s byte of the table of mapped pages is (`p` at most [`PAGES`]).
     #[inline(always)]
     fn flag(&self, p: usize) -> *mut u8 {
-        self.base.wrapping_sub(TABLE).wrapping_add(p)
+        self.flags.wrapping_add(p)
+    }
+
+    /// The host address of guest address `a`: `base` plus `a`, the guest space being one block of
+    /// address space.
+    #[cfg(not(target_os = "horizon"))]
+    #[inline(always)]
+    fn host_of(&self, a: usize) -> *mut u8 {
+        self.base.wrapping_add(a)
+    }
+
+    /// The host address of guest address `a`: `base` plus `a`, or the high window plus `a` less
+    /// its first guest address, for the addresses that window holds (Horizon's guest space is two
+    /// blocks of the heap, [`host`]).
+    #[cfg(target_os = "horizon")]
+    #[inline(always)]
+    fn host_of(&self, a: usize) -> *mut u8 {
+        if a >= host::HIGH_START {
+            self.high.wrapping_add(a - host::HIGH_START)
+        } else {
+            self.base.wrapping_add(a)
+        }
     }
 }
 
@@ -667,7 +975,7 @@ impl Drop for Space {
         }
         // SAFETY: the block (which starts with the table) is this `Space`'s own, and nothing uses
         // it after this.
-        unsafe { host::release(self.base.wrapping_sub(TABLE), TABLE + SPACE) }
+        unsafe { host::release(self.flags, TABLE + SPACE) }
     }
 }
 
@@ -800,10 +1108,10 @@ impl StoreLog {
 pub struct Mem {
     /// The guest space: one block of host address space, guest address `a` at host address
     /// `base + a`, and just below `base`, in the same block, the table of mapped pages ([`Space`],
-    /// module documentation). Guest accesses read and write only pages the table marks
-    /// [`MAPPED`]. On Windows the only pages of the guest space committed are those and the ones
-    /// the table marks [`KEPT`]; elsewhere the whole block is readable and writable from the
-    /// start (`host`).
+    /// module documentation). On Horizon the guest space is two blocks of the heap, the high one
+    /// holding [`host::HIGH_START`]..0x80000000 ([`Space::host_of`]). Guest accesses read and
+    /// write only pages the table marks [`MAPPED`]. Unless the block is reserved with its pages
+    /// committed one by one, the whole block is readable and writable from the start (`host`).
     space: Space,
     /// How many pages the table marks [`KEPT`] (at most [`KEEP_MAX`]).
     kept: usize,
@@ -1505,10 +1813,13 @@ impl Mem {
 
     /// A `Mem` on the guest space at `base` that doesn't own it (a view, [`Mem::view`]): no heap
     /// of its own, no diagnostics.
-    fn view_at(base: *mut u8, shared: Shared) -> Self {
+    fn view_at(base: *mut u8, flags: *mut u8, shared: Shared) -> Self {
         Mem {
             space: Space {
                 base,
+                flags,
+                #[cfg(target_os = "horizon")]
+                high: host::high(),
                 owned: false,
                 #[cfg(any(test, feature = "test-support"))]
                 written: [!0; WRITTEN_WORDS],
@@ -1573,7 +1884,7 @@ impl Mem {
             mem: std::ptr::NonNull::dangling(),
             lock: Box::leak(Box::new(Mutex::new(()))),
         };
-        let mut view = Mem::view_at(self.space.base, shared);
+        let mut view = Mem::view_at(self.space.base, self.space.flags, shared);
         view.view_check = checked;
         view.pools = self.pools.clone();
         // The thread's free blocks go on with the thread (this memory becomes its view).
@@ -1592,7 +1903,7 @@ impl Mem {
     /// Another view of the shared memory (a new real thread's, [`Mem::start_sharing`]).
     pub fn view(&self) -> Mem {
         let shared = self.shared.expect("a view of memory that isn't shared");
-        let mut view = Mem::view_at(self.space.base, shared);
+        let mut view = Mem::view_at(self.space.base, self.space.flags, shared);
         view.pools = self.pools.clone();
         view.view_check = self.view_check;
         view.checking = self.view_check;
@@ -2606,7 +2917,7 @@ impl Mem {
 
     /// The host address of page `p`'s first byte (`p` at most [`PAGES`]).
     fn host_page(&self, p: usize) -> *mut u8 {
-        self.space.base.wrapping_add(p << PAGE_BITS)
+        self.space.host_of(p << PAGE_BITS)
     }
 
     /// Sets the table's bytes of pages `from..to` (at most [`PAGES`]) to `state`, and the bits of
@@ -2651,7 +2962,7 @@ impl Mem {
     /// used only once that byte says the page is mapped.
     #[inline(always)]
     fn host_at(&self, a: u32) -> *mut u8 {
-        self.space.base.wrapping_add(a as usize)
+        self.space.host_of(a as usize)
     }
 
     /// Reads `buf.len()` bytes; faults on the first unmapped byte.
@@ -2819,6 +3130,7 @@ impl Mem {
     #[cold]
     #[inline(never)]
     fn read_fault(&self, a: u32) -> ! {
+        native_trace_to_file(&format!("read of unmapped memory at {a:08x}"));
         match self.freed_block_of(a) {
             Some(block) => panic!("read of unmapped memory at {a:08x} ({block})"),
             None => panic!("read of unmapped memory at {a:08x}{}", moved_note(a)),
@@ -5781,5 +6093,53 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+
+/// `NVSW_FAULT_LOG=FILE` (a diagnostic, Switch port): the native return addresses of the thread
+/// that met a fault, appended to FILE with the address of this function (to undo the load offset
+/// against the ELF with `addr2line`). Walks the stack with libgcc's `_Unwind_Backtrace`.
+#[cold]
+#[inline(never)]
+pub fn native_trace_to_file(what: &str) {
+    use std::io::Write;
+    use std::os::raw::{c_int, c_void};
+    let Some(path) = std::env::var_os("NVSW_FAULT_LOG") else {
+        return;
+    };
+    extern "C" {
+        fn _Unwind_Backtrace(
+            trace: extern "C" fn(*mut c_void, *mut c_void) -> c_int,
+            arg: *mut c_void,
+        ) -> c_int;
+        fn _Unwind_GetIP(ctx: *mut c_void) -> usize;
+    }
+    extern "C" fn each(ctx: *mut c_void, arg: *mut c_void) -> c_int {
+        // SAFETY: `arg` is the `Vec` below, alive for the walk.
+        let ips = unsafe { &mut *(arg as *mut Vec<usize>) };
+        // SAFETY: `ctx` is the unwinder's context for this frame.
+        ips.push(unsafe { _Unwind_GetIP(ctx) });
+        if ips.len() >= 80 {
+            5 // _URC_END_OF_STACK
+        } else {
+            0 // _URC_NO_REASON
+        }
+    }
+    let mut ips: Vec<usize> = Vec::with_capacity(80);
+    // SAFETY: `each` only pushes into `ips`.
+    unsafe { _Unwind_Backtrace(each, &mut ips as *mut Vec<usize> as *mut c_void) };
+    let thread = std::thread::current();
+    let mut line = format!(
+        "{what} en {:?}: ancla native_trace_to_file={:#x} pila",
+        thread.name().unwrap_or("?"),
+        native_trace_to_file as usize
+    );
+    for ip in &ips {
+        line.push_str(&format!(" {ip:#x}"));
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{line}");
+        let _ = f.flush();
     }
 }
