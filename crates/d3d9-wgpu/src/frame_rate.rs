@@ -935,9 +935,11 @@ pub mod panel {
         SunShadows,
         Water,
         Distances,
+        GameThreads,
+        DrawingThread,
     }
 
-    const ROWS: [Row; 12] = [
+    const ROWS: [Row; 14] = [
         Row::Profile,
         Row::Preset,
         Row::Resolution,
@@ -950,12 +952,16 @@ pub mod panel {
         Row::SunShadows,
         Row::Water,
         Row::Distances,
+        Row::GameThreads,
+        Row::DrawingThread,
     ];
 
     /// Los valores de cada fila, como se ven. Sin acentos: la fuente del overlay es ASCII.
     const PROFILE: [&str; 4] = ["30 FPS Stock Clocks", "Alto", "Medio", "Bajo"];
     const PRESET: [&str; 2] = ["fixes", "vanilla"];
-    const RESOLUTION: [&str; 4] = ["1280x720", "960x544", "1600x900", "1920x1080"];
+    /// Bloque 27: `640x480` es la del `FalloutPrefs-switch.ini` (bloque 148), con la que corre hoy;
+    /// sin ella en la lista el panel la cambiaba por `1280x720` al guardar cualquier cosa.
+    const RESOLUTION: [&str; 5] = ["1280x720", "960x544", "1600x900", "1920x1080", "640x480"];
     const LIMITS: [&str; 4] = ["30", "40", "60", "0 (sin limite)"];
     /// Los mismos límites en número, para el pacer del backend.
     const LIMIT_VALUES: [u32; 4] = [30, 40, 60, 0];
@@ -965,10 +971,20 @@ pub mod panel {
     const ANISO: [&str; 4] = ["OFF", "2x", "4x", "8x"];
     const AMBIENT: [&str; 4] = ["OFF", "0.5", "0.7", "1.0"];
     const SHADOWS: [&str; 3] = ["OFF", "Solo entorno", "Entorno + Personajes"];
-    const DISTANCES: [&str; 3] = ["Cerca", "Media", "Alta"];
+    /// Bloque 27: `Switch` son las de `FalloutPrefs-switch.ini` (LOD 2,5 / 2,5 / 3,0, pasto 0).
+    const DISTANCES: [&str; 4] = ["Cerca", "Media", "Alta", "Switch"];
+    /// Las dos opciones de hilos del launcher de nv-rs (`[nv-rs Threads]`): el índice 0 es el de
+    /// fábrica en los dos (hilos en paralelo, `bSteppedThreads=0`; hilo de render propio,
+    /// `bRenderThread=1`).
+    const GAME_THREADS: [&str; 2] = ["En paralelo", "De a uno (lento)"];
+    const DRAWING_THREAD: [&str; 2] = ["Propio", "Hilo principal"];
 
     /// La resolución de cada valor, en píxeles.
-    const SIZES: [(u32, u32); 4] = [(1280, 720), (960, 544), (1600, 900), (1920, 1080)];
+    const LOD_ACTORS: [&str; 4] = ["6.0", "9.0", "15.0", "2.5"];
+    const LOD_OBJECTS: [&str; 4] = ["4.0", "6.0", "10.0", "2.5"];
+    const LOD_ITEMS: [&str; 4] = ["4.0", "6.0", "10.0", "3.0"];
+    const GRASS_FADE: [&str; 4] = ["3000", "5000", "7000", "0.0000"];
+    const SIZES: [(u32, u32); 5] = [(1280, 720), (960, 544), (1600, 900), (1920, 1080), (640, 480)];
 
     fn values(row: Row) -> &'static [&'static str] {
         match row {
@@ -984,6 +1000,8 @@ pub mod panel {
             Row::SunShadows => &SHADOWS,
             Row::Water => &ONOFF,
             Row::Distances => &DISTANCES,
+            Row::GameThreads => &GAME_THREADS,
+            Row::DrawingThread => &DRAWING_THREAD,
         }
     }
 
@@ -1000,6 +1018,8 @@ pub mod panel {
             Row::Ambient => "Oclusion ambiental nv-rs",
             Row::SunShadows => "Sombras solares nv-rs",
             Row::Water => "Reflejos de agua",
+            Row::GameThreads => "Hilos del juego",
+            Row::DrawingThread => "Hilo de dibujo",
             Row::Distances => "Distancias de vision",
         }
     }
@@ -1008,14 +1028,23 @@ pub mod panel {
     fn restarts(row: Row) -> bool {
         matches!(
             row,
-            Row::Resolution | Row::Textures | Row::Multisample | Row::Anisotropy | Row::Water | Row::Distances
+            Row::Resolution
+                | Row::Textures
+                | Row::Multisample
+                | Row::Anisotropy
+                | Row::Water
+                | Row::Distances
+                | Row::GameThreads
+                | Row::DrawingThread
         )
     }
 
     /// Lo que el panel tiene elegido (el índice de cada fila) y en qué fila está el cursor.
     struct Chosen {
-        values: [usize; 12],
+        values: [usize; 14],
         row: usize,
+        /// Bloque 28: hay cambios sin guardar (se guardan solos al cerrar o al cambiar de pestaña).
+        dirty: bool,
     }
 
     static CHOSEN: Mutex<Option<Chosen>> = Mutex::new(None);
@@ -1025,11 +1054,233 @@ pub mod panel {
     static HELD: Mutex<[bool; 11]> = Mutex::new([false; 11]);
     /// La última línea de estado (lo que dijo el disco al guardar).
     static SAID: Mutex<Option<String>> = Mutex::new(None);
-    /// La pestaña que se ve: 0 la de ajustes del lanzador, 1 la de mods (`.esm` / `.esp`). Se
-    /// cambia con L y R mientras el panel está abierto.
+    /// La pestaña que se ve: 0 gráficos, 1 nv-rs (la tabla entera del launcher), 2 mods
+    /// (`.esm` / `.esp`), 3 depuración. Se cambia con L y R mientras el panel está abierto.
     static TAB: AtomicUsize = AtomicUsize::new(0);
-    /// Bloque 154 (port de Switch): las pestañas (ajustes, mods, depuración).
-    const TABS: usize = 3;
+    /// Bloque 27 (port de Switch): las pestañas (gráficos, nv-rs, mods, depuración).
+    const TABS: usize = 4;
+    const TAB_LINE: &str =
+        " L/R: pestana anterior/siguiente (Graficos, nv-rs, Mods, Debug)   L+R+- cerrar\n";
+
+    /// Bloque 27: la tabla de opciones de nv-rs, la misma que lee el host (`host::game_ini`) y
+    /// muestra el launcher en la PC: sección, clave, variable, valor de fábrica y comentario.
+    const NVRS_TABLE: &str = include_str!("../../host/data/game_ini.tsv");
+    /// Las claves que la pestaña nv-rs no muestra: las que ya están en la de gráficos y las que en
+    /// la Switch no hacen nada (ventana sin bordes, renderer, prioridad de fondo de Windows y los
+    /// shaders preparados del Direct3D 9 real; el launcher también las esconde fuera de Windows).
+    const NVRS_HIDDEN: [&str; 13] = [
+        "sPreset",
+        "bBorderless",
+        "sRenderer",
+        "iFrameLimit",
+        "bShowFrameRate",
+        "bAmbientOcclusion",
+        "fAmbientOcclusionStrength",
+        "bSunShadows",
+        "bSunShadowsCharacters",
+        "bSteppedThreads",
+        "bRenderThread",
+        "bNotBackground",
+        "bShaderWarm",
+    ];
+    const MENU_LIMITS: [&str; 4] = ["0", "30", "60", "120"];
+
+    /// Una opción de la pestaña nv-rs y lo que vale ahora (el `Fallout-switch.ini`, o la de
+    /// fábrica si el archivo no la nombra).
+    struct NvKey {
+        section: String,
+        key: String,
+        value: String,
+        changed: bool,
+    }
+
+    struct NvRs {
+        list: Vec<NvKey>,
+        cursor: usize,
+        top: usize,
+    }
+
+    static NVRS: Mutex<Option<NvRs>> = Mutex::new(None);
+
+    fn load_nvrs() -> NvRs {
+        let fallout = read(&fallout_path());
+        let list = NVRS_TABLE
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+            .filter_map(|line| {
+                let mut field = line.split('\t');
+                let section = field.next()?;
+                let key = field.next()?;
+                let _variable = field.next()?;
+                let default = field.next()?;
+                Some((section, key, default))
+            })
+            .filter(|(_, key, _)| !NVRS_HIDDEN.contains(key))
+            .map(|(section, key, default)| NvKey {
+                section: section.to_string(),
+                key: key.to_string(),
+                value: get(&fallout, section, key).unwrap_or_else(|| default.to_string()),
+                changed: false,
+            })
+            .collect();
+        NvRs {
+            list,
+            cursor: 0,
+            top: 0,
+        }
+    }
+
+    /// Los valores por los que pasa una opción con Izquierda/Derecha: las `b` son sí/no, el límite
+    /// de los menús unos pocos números; el resto se ve y no se cambia acá.
+    fn nvrs_values(key: &str) -> Option<&'static [&'static str]> {
+        if key.starts_with('b') {
+            Some(&["0", "1"])
+        } else if key == "iMenuFrameLimit" {
+            Some(&MENU_LIMITS)
+        } else {
+            None
+        }
+    }
+
+    /// Un paso del mando en la pestaña nv-rs: Arriba/Abajo eligen, ZL/ZR saltan una página,
+    /// Izquierda/Derecha cambian el valor y A guarda lo cambiado en `Fallout-switch.ini` (el
+    /// `Fallout.ini` que nvhost le da al juego, de donde el host lee `[nv-rs ...]`) y en
+    /// `settings.ini`. Todo se aplica al reiniciar el juego.
+    fn pad_nvrs(pressed: &[bool; 11]) -> bool {
+        let mut guard = NVRS.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(load_nvrs());
+        }
+        let Some(nv) = guard.as_mut() else {
+            return false;
+        };
+        if nv.list.is_empty() {
+            return false;
+        }
+        let last = nv.list.len() - 1;
+        if pressed[0] {
+            nv.cursor = if nv.cursor == 0 { last } else { nv.cursor - 1 };
+        }
+        if pressed[1] {
+            nv.cursor = if nv.cursor == last { 0 } else { nv.cursor + 1 };
+        }
+        if pressed[8] {
+            nv.cursor = nv.cursor.saturating_sub(MOD_ROWS);
+        }
+        if pressed[9] {
+            nv.cursor = (nv.cursor + MOD_ROWS).min(last);
+        }
+        if pressed[2] || pressed[3] {
+            let entry = &mut nv.list[nv.cursor];
+            match nvrs_values(&entry.key) {
+                Some(list) => {
+                    let at = list.iter().position(|v| *v == entry.value.trim()).unwrap_or(0);
+                    let next = if pressed[2] {
+                        (at + list.len() - 1) % list.len()
+                    } else {
+                        (at + 1) % list.len()
+                    };
+                    entry.value = list[next].to_string();
+                    entry.changed = true;
+                }
+                None => {
+                    *SAID.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(format!("{}: se cambia en el .ini, no desde el panel", entry.key));
+                }
+            }
+        }
+        if pressed[4] {
+            save_nvrs(nv);
+        }
+        if nv.cursor < nv.top {
+            nv.top = nv.cursor;
+        }
+        if nv.cursor >= nv.top + MOD_ROWS {
+            nv.top = nv.cursor + 1 - MOD_ROWS;
+        }
+        false
+    }
+
+    /// Guarda lo cambiado en la pestaña nv-rs en `Fallout-switch.ini` y en `settings.ini`.
+    fn save_nvrs(nv: &mut NvRs) {
+        let changed: Vec<&NvKey> = nv.list.iter().filter(|k| k.changed).collect();
+        let mut fallout = read(&fallout_path());
+        let mut settings = read(&settings_path());
+        for k in &changed {
+            fallout = set(&fallout, &k.section, &k.key, &k.value);
+            settings = set(&settings, &k.section, &k.key, &k.value);
+        }
+        let n = changed.len();
+        let made = write(&fallout_path(), &fallout).and_then(|()| write(&settings_path(), &settings));
+        let saved = made.is_ok();
+        *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(match made {
+            Ok(()) => format!("guardado: {n} opciones en Fallout-switch.ini (al reiniciar)"),
+            Err(e) => format!("no guardo: {e}"),
+        });
+        if saved {
+            for k in nv.list.iter_mut() {
+                k.changed = false;
+            }
+        }
+    }
+
+    /// Bloque 28: guarda lo que quedó sin guardar en las pestañas de gráficos y nv-rs. Se llama al
+    /// cerrar el panel (B o L + R + -) y al cambiar de pestaña: hasta el 27 sólo guardaba la A de
+    /// la misma pestaña, y lo elegido en una se perdía si se guardaba en otra.
+    fn save_pending() {
+        {
+            let mut guard = state_guard();
+            if let Some(chosen) = guard.as_mut() {
+                if chosen.dirty && save(chosen).is_ok() {
+                    chosen.dirty = false;
+                }
+            }
+        }
+        let mut guard = NVRS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(nv) = guard.as_mut() {
+            if nv.list.iter().any(|k| k.changed) {
+                save_nvrs(nv);
+            }
+        }
+    }
+
+    /// El texto de la pestaña nv-rs.
+    fn nvrs_text() -> String {
+        let mut guard = NVRS.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(load_nvrs());
+        }
+        let Some(nv) = guard.as_ref() else {
+            return String::new();
+        };
+        let mut out = String::new();
+        out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 2/4 nv-rs\n");
+        out.push_str(TAB_LINE);
+        out.push_str(" Arriba/Abajo  ZL/ZR pagina  Izq/Der cambiar  A guardar (y al cerrar)  B cerrar\n");
+        out.push_str(" Todo se aplica al reiniciar el juego   + cambiado sin guardar\n");
+        let end = (nv.top + MOD_ROWS).min(nv.list.len());
+        for i in nv.top..end {
+            let k = &nv.list[i];
+            let cursor = if i == nv.cursor { '>' } else { ' ' };
+            let section = k.section.trim_start_matches("nv-rs ");
+            let value = match (k.key.starts_with('b'), k.value.trim()) {
+                (true, "1") => "si",
+                (true, _) => "no",
+                (false, v) => v,
+            };
+            let mark = if k.changed { '+' } else { ' ' };
+            let name: String = format!("{section}: {}", k.key).chars().take(44).collect();
+            out.push_str(&format!("{cursor} {name:<44}{value:>6}{mark}\n"));
+        }
+        if nv.list.len() > MOD_ROWS {
+            out.push_str(&format!(" {}-{} de {}\n", nv.top + 1, end, nv.list.len()));
+        }
+        let said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(line) = said.as_ref() {
+            out.push_str(&format!(" {line}\n"));
+        }
+        out
+    }
 
     /// Bloque 154: una entrada de la pestaña de depuración (`debug.txt`: `Etiqueta | comando`).
     struct DebugEntry {
@@ -1175,8 +1426,8 @@ Matar enemigos cercanos | killall
             return String::new();
         };
         let mut out = String::new();
-        out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 3/3 Debug\n");
-        out.push_str(" L/R: pestana anterior/siguiente (Settings, Mods, Debug)   L+R+- cerrar\n");
+        out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 4/4 Debug\n");
+        out.push_str(TAB_LINE);
         out.push_str(" Arriba/Abajo elegir   ZL/ZR pagina   A ejecutar   B cerrar\n");
         out.push_str(" Lista editable en la SD: switch/nv-rs-deko3d/debug.txt\n");
         if debug.list.is_empty() {
@@ -1215,12 +1466,15 @@ Matar enemigos cercanos | killall
         root().join("own/game/Documents/My Games/FalloutNV")
     }
 
+    /// Bloque 27: el panel escribe en las copias de la Switch que nvhost pone como `Fallout.ini` y
+    /// `FalloutPrefs.ini` del juego en cada arranque (bloques 104 y 148). Hasta el 26 escribía en
+    /// los del juego, y el arranque siguiente los pisaba: nada de lo guardado llegaba.
     fn fallout_path() -> PathBuf {
-        profile_dir().join("Fallout.ini")
+        root().join("Fallout-switch.ini")
     }
 
     fn prefs_path() -> PathBuf {
-        profile_dir().join("FalloutPrefs.ini")
+        root().join("FalloutPrefs-switch.ini")
     }
 
     /// El directorio de plugins del juego: de aquí salen los `.esm` y los `.esp`.
@@ -1356,7 +1610,7 @@ Matar enemigos cercanos | killall
         }
     }
 
-    /// La pestaña que se ve (0 ajustes, 1 mods).
+    /// La pestaña que se ve (0 gráficos, 1 nv-rs, 2 mods, 3 depuración).
     pub fn tab() -> usize {
         TAB.load(Ordering::Relaxed)
     }
@@ -1461,24 +1715,15 @@ Matar enemigos cercanos | killall
     /// Clocks` es el que el juego no puede pasar sin: `sPreset=fixes` (con `bShaderWarm`, que
     /// compila los shaders en los menús en vez de en mitad del exterior) y `bSteppedThreads=0`
     /// (los hilos del juego en paralelo: la corrida 56 los tuvo de uno en uno).
-    fn profile_values(index: usize) -> [usize; 12] {
+    fn profile_values(index: usize) -> [usize; 14] {
         match index {
             // Perfil, sPreset, resolución, límite, contador, texturas, AA, aniso, AO, sombras,
-            // agua, distancias.
-            0 => [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1],
-            1 => [1, 0, 0, 2, 1, 0, 1, 3, 2, 2, 1, 2],
-            2 => [2, 0, 0, 2, 0, 1, 2, 2, 1, 1, 1, 1],
-            _ => [3, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0],
-        }
-    }
-
-    /// Lo que el perfil rápido pone en las líneas que no son del panel (hierba y AI).
-    fn profile_extras(index: usize) -> (&'static str, &'static str) {
-        match index {
-            0 => ("80", "4"),
-            1 => ("20", "6"),
-            2 => ("40", "4"),
-            _ => ("120", "3"),
+            // agua, distancias, hilos del juego, hilo de dibujo.
+            // Bloque 27: el de fábrica es el de las copias de la Switch (640x480, distancias Switch).
+            0 => [0, 0, 4, 0, 0, 1, 0, 1, 0, 0, 0, 3, 0, 0],
+            1 => [1, 0, 0, 2, 1, 0, 1, 3, 2, 2, 1, 2, 0, 0],
+            2 => [2, 0, 0, 2, 0, 1, 2, 2, 1, 1, 1, 1, 0, 0],
+            _ => [3, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0],
         }
     }
 
@@ -1501,7 +1746,6 @@ Matar enemigos cercanos | killall
     /// y `FalloutPrefs.ini` (lo que lee el juego).
     fn save(chosen: &Chosen) -> Result<(), String> {
         let v = chosen.values;
-        let (grass, threads) = profile_extras(v[0]);
         let mut settings = read(&settings_path());
         let mut fallout = read(&fallout_path());
         let mut prefs = read(&prefs_path());
@@ -1522,15 +1766,16 @@ Matar enemigos cercanos | killall
                 "bSunShadowsCharacters",
                 u8::from(v[9] > 1).to_string(),
             ),
-            ("nv-rs Threads", "bSteppedThreads", "0".to_string()),
+            // Bloque 26: las dos filas de hilos (nvhost las lee al arrancar; `entorno.txt` manda).
+            ("nv-rs Threads", "bSteppedThreads", u8::from(v[12] == 1).to_string()),
+            ("nv-rs Threads", "bRenderThread", u8::from(v[13] == 0).to_string()),
         ];
         for (section, key, value) in &ours {
             settings = set(&settings, section, key, value);
             fallout = set(&fallout, section, key, value);
         }
-        fallout = set(&fallout, "General", "bUseThreadedAI", "1");
-        fallout = set(&fallout, "General", "iNumHWThreads", threads);
-        fallout = set(&fallout, "Grass", "iMinGrassSize", grass);
+        // Bloque 27: `bUseThreadedAI`, `iNumHWThreads` e `iMinGrassSize` quedan como los tiene
+        // `Fallout-switch.ini` (0, 3 y 80, medidos en la consola); el perfil ya no los pisa.
         let (width, height) = SIZES[v[2]];
         let graphical = [
             ("Display", "iSize W", width.to_string()),
@@ -1539,14 +1784,11 @@ Matar enemigos cercanos | killall
             ("Display", "iMultiSample", [0, 2, 4][v[6]].to_string()),
             ("Display", "iMaxAnisotropy", [1, 2, 4, 8][v[7]].to_string()),
             ("Water", "bUseWaterReflections", u8::from(v[10] == 1).to_string()),
-            ("Display", "fLODFadeOutMultActors", ["6.0", "9.0", "15.0"][v[11]].to_string()),
-            ("Display", "fLODFadeOutMultObjects", ["4.0", "6.0", "10.0"][v[11]].to_string()),
-            ("Display", "fLODFadeOutMultItems", ["4.0", "6.0", "10.0"][v[11]].to_string()),
-            (
-                "Display",
-                "fGrassStartFadeDistance",
-                ["3000", "5000", "7000"][v[11]].to_string(),
-            ),
+            // Bloque 27: el juego las lee de `[LOD]` y `[Grass]`; en `[Display]` no hacían nada.
+            ("LOD", "fLODFadeOutMultActors", LOD_ACTORS[v[11]].to_string()),
+            ("LOD", "fLODFadeOutMultObjects", LOD_OBJECTS[v[11]].to_string()),
+            ("LOD", "fLODFadeOutMultItems", LOD_ITEMS[v[11]].to_string()),
+            ("Grass", "fGrassStartFadeDistance", GRASS_FADE[v[11]].to_string()),
         ];
         for (section, key, value) in &graphical {
             prefs = set(&prefs, section, key, value);
@@ -1641,8 +1883,26 @@ Matar enemigos cercanos | killall
         values[6] = num("Display", "iMultiSample", &[0, 2, 4], &prefs);
         values[7] = num("Display", "iMaxAnisotropy", &[1, 2, 4, 8], &prefs);
         values[10] = num("Water", "bUseWaterReflections", &[0, 1], &prefs);
-        values[11] = 1;
-        Chosen { values, row: 0 }
+        // Bloque 27: las distancias se leen (antes eran siempre «Media»).
+        values[11] = get(&prefs, "LOD", "fLODFadeOutMultObjects")
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .and_then(|v| {
+                LOD_OBJECTS
+                    .iter()
+                    .position(|c| c.parse::<f32>().is_ok_and(|c| (c - v).abs() < 0.01))
+            })
+            .unwrap_or(1);
+        values[12] = usize::from(
+            get(&settings, "nv-rs Threads", "bSteppedThreads").as_deref() == Some("1"),
+        );
+        values[13] = usize::from(
+            get(&settings, "nv-rs Threads", "bRenderThread").as_deref() == Some("0"),
+        );
+        Chosen {
+            values,
+            row: 0,
+            dirty: false,
+        }
     }
 
     /// Escribe el perfil por defecto cuando no hay ninguno: la corrida 56 arrancó sin
@@ -1659,6 +1919,7 @@ Matar enemigos cercanos | killall
         let chosen = Chosen {
             values: profile_values(0),
             row: 0,
+            dirty: false,
         };
         let made = save(&chosen);
         *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(match made {
@@ -1684,6 +1945,9 @@ Matar enemigos cercanos | killall
             return held;
         }
         let now = !OPEN.load(Ordering::Relaxed);
+        if !now {
+            save_pending();
+        }
         OPEN.store(now, Ordering::Relaxed);
         if now {
             let guard = state_guard();
@@ -1717,8 +1981,12 @@ Matar enemigos cercanos | killall
             state[i] = now;
         }
         if pressed[5] {
+            save_pending();
             OPEN.store(false, Ordering::Relaxed);
             return true;
+        }
+        if pressed[6] || pressed[7] {
+            save_pending();
         }
         // L y R cambian de pestaña (bloque 154: tres, la última la de depuración).
         if pressed[6] {
@@ -1728,9 +1996,12 @@ Matar enemigos cercanos | killall
             TAB.store((TAB.load(Ordering::Relaxed) + 1) % TABS, Ordering::Relaxed);
         }
         if TAB.load(Ordering::Relaxed) == 1 {
-            return pad_mods(&pressed);
+            return pad_nvrs(&pressed);
         }
         if TAB.load(Ordering::Relaxed) == 2 {
+            return pad_mods(&pressed);
+        }
+        if TAB.load(Ordering::Relaxed) == 3 {
             return pad_debug(&pressed);
         }
         let mut guard = state_guard();
@@ -1754,12 +2025,17 @@ Matar enemigos cercanos | killall
             };
             chosen.values[chosen.row] = next;
             if row == Row::Profile {
+                // Un perfil rápido cambia los gráficos, no los hilos (bloque 26).
+                let (game, drawing) = (chosen.values[12], chosen.values[13]);
                 chosen.values = profile_values(next);
+                chosen.values[12] = game;
+                chosen.values[13] = drawing;
             }
             apply(chosen);
+            chosen.dirty = true;
         }
-        if pressed[4] {
-            let _ = save(chosen);
+        if pressed[4] && save(chosen).is_ok() {
+            chosen.dirty = false;
         }
         false
     }
@@ -1839,9 +2115,12 @@ Matar enemigos cercanos | killall
     /// la fila elegida y `*` en las que se aplican al reiniciar.
     pub fn text() -> String {
         if TAB.load(Ordering::Relaxed) == 1 {
-            return mods_text();
+            return nvrs_text();
         }
         if TAB.load(Ordering::Relaxed) == 2 {
+            return mods_text();
+        }
+        if TAB.load(Ordering::Relaxed) == 3 {
             return debug_text();
         }
         let guard = state_guard();
@@ -1849,9 +2128,9 @@ Matar enemigos cercanos | killall
             return String::new();
         };
         let mut out = String::new();
-        out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 1/3 Settings\n");
-        out.push_str(" L/R: pestana anterior/siguiente (Settings, Mods, Debug)   L+R+- cerrar\n");
-        out.push_str(" Arriba/Abajo elegir   Izq/Der cambiar   A guardar   B cerrar\n");
+        out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 1/4 Graficos\n");
+        out.push_str(TAB_LINE);
+        out.push_str(" Arriba/Abajo elegir   Izq/Der cambiar   A guardar (y al cerrar)   B cerrar\n");
         out.push_str(" * se aplica al reiniciar el juego\n");
         for (i, &row) in ROWS.iter().enumerate() {
             if i == 0 {
@@ -1859,6 +2138,9 @@ Matar enemigos cercanos | killall
             }
             if row == Row::FrameLimit {
                 out.push_str(" GRAFICOS Y RENDIMIENTO\n");
+            }
+            if row == Row::GameThreads {
+                out.push_str(" HILOS\n");
             }
             let cursor = if i == chosen.row { '>' } else { ' ' };
             let star = if restarts(row) { '*' } else { ' ' };
@@ -1886,8 +2168,8 @@ Matar enemigos cercanos | killall
             return String::new();
         };
         let mut out = String::new();
-        out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 2/3 Mods\n");
-        out.push_str(" L/R: pestana anterior/siguiente (Settings, Mods, Debug)   L+R+- cerrar\n");
+        out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 3/4 Mods\n");
+        out.push_str(TAB_LINE);
         out.push_str(" Arriba/Abajo elegir   A activar/desactivar   ZL/ZR prioridad   B cerrar\n");
         let masters = mods.list.iter().filter(|m| m.esm).count();
         let plugins = mods.list.len() - masters;

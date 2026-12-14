@@ -759,6 +759,44 @@ unsafe fn create_with_stack(
     rc
 }
 
+/// Bloque 25 (idea de NoXblivion): en libnx, `mutexLock` con el mutex tomado entra directo a
+/// `svcArbitrateLock` y el hilo duerme; despertarlo cuesta ~17 µs. Con `NVSW_MUTEX_GIRO_US=N` en
+/// `entorno.txt` el `mutexLock` (el de libnx, el de los locks de newlib y los mutex de std, que
+/// pasan todos por él) prueba `mutexTryLock` durante N µs antes de dormir. Con 0 (por omisión) es
+/// el de siempre. Lo fija `nvhost` después de leer el entorno, en ticks del contador del sistema
+/// (19,2 MHz); no se lee el entorno acá porque el entorno mismo toma un mutex.
+pub static MUTEX_GIRO_TICKS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+unsafe extern "C" {
+    fn __real_mutexLock(m: *mut u32);
+    fn mutexTryLock(m: *mut u32) -> bool;
+}
+
+#[inline(always)]
+fn ticks() -> u64 {
+    let t: u64;
+    unsafe { core::arch::asm!("mrs {}, cntpct_el0", out(reg) t, options(nomem, nostack)) };
+    t
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __wrap_mutexLock(m: *mut u32) {
+    let giro = MUTEX_GIRO_TICKS.load(core::sync::atomic::Ordering::Relaxed);
+    if giro != 0 {
+        let fin = ticks() + giro;
+        loop {
+            if unsafe { mutexTryLock(m) } {
+                return;
+            }
+            if ticks() >= fin {
+                break;
+            }
+            core::hint::spin_loop();
+        }
+    }
+    unsafe { __real_mutexLock(m) }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __wrap_threadCreate(
     t: *mut c_void,

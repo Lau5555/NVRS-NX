@@ -9,7 +9,8 @@ fn main() {
     // Los `__wrap_*` de `compat.rs` que el target del port anterior pasaba al linker
     // (abort, exit, _exit, _stat_r). Van acá, y no en el target, porque cambiar el target recompila
     // todo el árbol.
-    for sym in ["abort", "exit", "_exit", "_stat_r"] {
+    // Bloque 25: `mutexLock` (gira antes de dormir, `NVSW_MUTEX_GIRO_US`).
+    for sym in ["abort", "exit", "_exit", "_stat_r", "mutexLock"] {
         println!("cargo:rustc-link-arg-bins=--wrap={sym}");
     }
     for dir in [

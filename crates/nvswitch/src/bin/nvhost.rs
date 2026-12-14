@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 24;
+const PARCHE: u32 = 28;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1009,6 +1009,15 @@ fn memoria() -> String {
     })
 }
 
+/// Bloque 26: el valor de `clave` en el `settings.ini` que guarda el panel (L + R + -), si está.
+fn ajuste_del_panel(clave: &str) -> Option<String> {
+    let text = std::fs::read_to_string("sdmc:/switch/nv-rs-switch/settings.ini").ok()?;
+    text.lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(k, _)| k.trim() == clave)
+        .map(|(_, v)| v.trim().to_string())
+}
+
 /// El esquema de hilos con el que corre el juego, de los `.ini` que dejó el panel de ajustes:
 /// `sPreset` (`vanilla` o `fixes`) y `bSteppedThreads` (1 = un hilo por vez, que es de donde salen
 /// los 149-316 ms por frame de la corrida 56; 0 = los hilos del juego en paralelo). Hasta el 58 el
@@ -1429,7 +1438,19 @@ fn main() {
         // proceso en el pipeline #10; con `stepped` el hilo que sale queda dormido (como en el 57).
         // Bloque 103: los hilos del juego en paralelo otra vez. `Real::exit` ya no desenrolla (termina
         // el hilo y lo duerme, como `Cooperative::exit`), que era lo que cerraba el proceso con `real`.
-        std::env::set_var("NV_THREADS", "real");
+        //
+        // Bloque 26: la fila «Hilos del juego» del panel (`bSteppedThreads` en `settings.ini`) elige:
+        // `1` los corre de a uno (`stepped`); cualquier otro valor o ninguno, en paralelo como
+        // desde el 103. `entorno.txt` (se aplica después) puede pisarlo.
+        let de_a_uno = ajuste_del_panel("bSteppedThreads").as_deref() == Some("1");
+        std::env::set_var("NV_THREADS", if de_a_uno { "stepped" } else { "real" });
+        // Bloque 27: la corrida es una partida del launcher (`host::fixes::is_play_run`): sólo así
+        // el host lee las claves `[nv-rs ...]` del `Fallout.ini` del juego (la copia de
+        // `Fallout-switch.ini`, donde guarda el panel). Sin esto se ignoraban todas las de la
+        // pestaña nv-rs y las de gráficos que son de nv-rs (límite, contador, AO, sombras).
+        if std::env::var_os("NV_SETTINGS").is_none() {
+            std::env::set_var("NV_SETTINGS", "sdmc:/switch/nv-rs-switch/settings.ini");
+        }
         // El host no crea ni completa los `.ini` del juego en esta corrida (`first_profile` se
         // salta con esta variable): los que haya los escribió el panel y el juego no los lee.
         std::env::set_var("NV_NO_GAME_INI", "1");
@@ -1460,6 +1481,10 @@ fn main() {
                 }
             }
         }
+        // Bloque 25: giro de `mutexLock` antes de dormir (`compat::__wrap_mutexLock`).
+        let giro_us: u64 = std::env::var("NVSW_MUTEX_GIRO_US").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0).min(1000);
+        compat::MUTEX_GIRO_TICKS.store(giro_us * 192 / 10, std::sync::atomic::Ordering::Relaxed);
+        log(&format!("[nvhost] bloque 25: mutexLock gira {giro_us} µs antes de dormir ({} ticks)", giro_us * 192 / 10));
         // Bloque 148: la línea vieja del 60 («vanilla, hilos de a uno») ya no era cierta desde el 103
         // y el 134; la que manda es la de `hilos:` más abajo.
         heap::contar(std::env::var("NVSW_CONTAR_MEMORIA").is_ok_and(|v| v.trim() == "1"));
@@ -1546,9 +1571,31 @@ fn main() {
     // Bloque 91: las llamadas de D3D9 en un hilo de render propio (en PC es el modo de juego): el
     // frame se graba y se envía mientras el juego sigue con el siguiente, y las consultas de
     // oclusión no esperan a la GPU.
-    choice.render_thread = true;
-    log("[nvhost] bloque 91: hilo de render encendido (render_thread = true)");
+    //
+    // Bloque 26: deja de ser fijo. `NV_RENDER_THREAD` (`entorno.txt`) manda; si no está, la fila
+    // «Hilo de dibujo» del panel (`bRenderThread` en `settings.ini`, `0` = en el hilo del juego);
+    // sin ninguna de las dos, encendido como desde el 91.
+    let (render_thread, de_donde) = match std::env::var("NV_RENDER_THREAD") {
+        Ok(v) if !v.trim().is_empty() => (v.trim() != "0", "NV_RENDER_THREAD"),
+        _ => match ajuste_del_panel("bRenderThread") {
+            Some(v) => (v != "0", "bRenderThread del panel"),
+            None => (true, "por omisión"),
+        },
+    };
+    choice.render_thread = render_thread;
+    log(&format!(
+        "[nvhost] bloque 26: hilo de render {} (render_thread = {render_thread}, {de_donde})",
+        if render_thread { "encendido" } else { "apagado: las llamadas de D3D9 van en el hilo del juego" }
+    ));
     log(&format!("[nvhost] bloque 151: {}", choice.describe()));
+    // Bloque 27: si el `Fallout.ini` del juego entró (partida del launcher) o por qué no.
+    match host::fixes::play_run_taken_as_test(&choice, |name| std::env::var(name).ok()) {
+        Some(why) => log(&format!("[nvhost] bloque 27: las claves [nv-rs ...] del Fallout.ini NO se leen: {why}")),
+        None if std::env::var_os("NV_SETTINGS").is_some() => {
+            log("[nvhost] bloque 27: partida del launcher: se leen las claves [nv-rs ...] del Fallout.ini")
+        }
+        None => log("[nvhost] bloque 27: sin NV_SETTINGS: las claves [nv-rs ...] del Fallout.ini no se leen"),
+    }
     let started = host::Host::start_with(&data, &choice);
     // Qué devolvió exactamente `host::start`: el host listo, o el `Err` del host con su mensaje.
     // Un `Ok` seguido de la vuelta al hbmenu y un `Err` dicen cosas distintas: el primero deja al

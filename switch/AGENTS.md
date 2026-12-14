@@ -666,3 +666,32 @@ candado propio de DirectSound + funciones en registros (~+5 %), desenfoque del P
 SD limpiada el 8/12 (pedido del usuario): se borraron `nvswitch-nulo.nro` y `nvswitch-a5.nro`. Quedan
 `nvswitch.nro` (el del forwarder, hoy la A 0.24) y `nvswitch-b.nro`. En sphaira, mientras la B está en el
 forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
+
+
+### Bloques 25–28 (11/12) — opciones del launcher en el panel L + R + − (B)
+
+- **25** (sin commit hasta acá): `NVSW_MUTEX_GIRO_US`, el giro de `mutexLock` antes de dormir
+  (`compat.rs`, `build.rs`). Sin medición propia anotada.
+- **26:** dos filas nuevas en el panel, «Hilos del juego» (`bSteppedThreads`) e «Hilo de dibujo»
+  (`bRenderThread`), y `nvhost` las lee de `settings.ini` en vez de fijar `render_thread = true`
+  (`NV_RENDER_THREAD` del entorno sigue mandando). NRO 0.26 `e868ca17…`.
+  Medición en la B, quieto en la misma zona (`build/console/b26base`, `b26rt0`): con ~310–370 dibujos
+  **18,3–19,3 FPS con el hilo propio contra 18,4 en el principal**; con ~580–620 dibujos **14,1–14,2
+  contra 13,4–13,5**. El hilo de render propio no cuesta nada y gana ~5 % con carga: queda «Propio».
+- **27:** el panel no cambiaba nada salvo el contador, por tres causas:
+  1. escribía `own/.../Fallout.ini` y `FalloutPrefs.ini`, que el arranque pisa con
+     `Fallout-switch.ini` / `FalloutPrefs-switch.ini` (bloques 104 y 148): ahora escribe en esas copias;
+  2. el host sólo lee las claves `[nv-rs ...]` del `Fallout.ini` en una partida del launcher
+     (`host::fixes::is_play_run`: `NV_SETTINGS` puesto y ninguna variable de prueba ni de arreglo):
+     `nvhost` pone `NV_SETTINGS=sdmc:/switch/nv-rs-switch/settings.ini` y lo dice en el log
+     (`bloque 27: partida del launcher: se leen las claves [nv-rs ...]`);
+  3. las distancias iban en `[Display]` y el juego las lee de `[LOD]` y `[Grass]`.
+  Además: `640x480` y distancias «Switch» en las listas (si no, guardar las pisaba), el perfil ya no
+  toca `iNumHWThreads`/`bUseThreadedAI`/`iMinGrassSize`, y una **pestaña nv-rs** con la tabla del
+  launcher (`host/data/game_ini.tsv`, sin las claves de Gráficos ni las que sólo sirven en Windows):
+  57 opciones, Izq/Der cambia, A guarda. Pestañas: Gráficos, nv-rs, Mods, Debug. NRO 0.27 `7e57213d…`.
+  Verificado en la consola: `FalloutPrefs.ini del juego = … 1280x720` y reflejos encendidos después de
+  guardar en el panel. A 1280x720 con reflejos la escena cae a **12–14 FPS** (entrada con retraso).
+- **28:** el panel guarda solo al cerrar (B o L + R + −) y al cambiar de pestaña si quedó algo sin
+  guardar (antes sólo la A de la misma pestaña). NRO 0.28 `adde9a72…`, en `nvswitch-b.nro` y en el
+  forwarder (`nvswitch.nro`), SHA verificado bajándolo. Sin probar todavía en la consola.
