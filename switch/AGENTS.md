@@ -695,3 +695,18 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - **28:** el panel guarda solo al cerrar (B o L + R + −) y al cambiar de pestaña si quedó algo sin
   guardar (antes sólo la A de la misma pestaña). NRO 0.28 `adde9a72…`, en `nvswitch-b.nro` y en el
   forwarder (`nvswitch.nro`), SHA verificado bajándolo. Sin probar todavía en la consola.
+
+### Bloque 29 (14/12) — base nueva: nv-rs main 8da4958c
+
+- Recuperación: el commit local 9f0f2f2 (bloques 25–28) quedó en `~/fnv/archivo-942ddce7/nv-rs-switch.bundle`
+  (Freebuff archivó y borró el proyecto 942ddce7 el 13/12). Rearmado desde el registro sobre esta rama
+  (`switch-bloques-25-28`), los 4 archivos son idénticos al bundle y el NRO B 0.28 compilado de nuevo da
+  **el mismo SHA** que el de la SD (`adde9a72…`): el build es reproducible. ELF en `~/fnv/nro/nvhost-b28.elf`.
+- Base: `nv-rs-phase.zip` (main 8da4958c, ~11.500 funciones nativas, 14/12) importado sobre f03e427e.
+  Fusión del bloque 28 con tres conflictos:
+  1. `engine-platform/src/d3dx.rs`: `file_bytes` de upstream (no lee más allá de lo que describe el
+     encabezado DDS) + el cambio de texturas del bloque 80 aplicado sobre esos bytes;
+  2. `engine-typed/src/shader/mod.rs`: los módulos nuevos de upstream + `setup_cache`;
+  3. `host/src/lib.rs`: `this_display` devuelve dos valores (upstream sacó el rechazo de tarjetas sin
+     BC); `horizon_display` se adaptó.
+- Sin medir todavía.

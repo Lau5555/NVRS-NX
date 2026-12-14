@@ -2,8 +2,9 @@ nv-rs (upstream)
 ================
 
 repo:        https://github.com/slaterain/nv-rs
-pin:         main @ fe101090  (fe101090, 8/12/2026; antes a9596a2a)
-tarball:     work/upstream/nv-rs-fe101090.tar.gz (git archive --prefix=nv-rs/)
-sha256:      6bc3fd96faac815edcf34fb685f54273313a6f38e7ba0c2490bcfcbc06227e6d
-base del overlay: 11a1dfaa (sha256 4e97c34e…), el pin del port anterior. overlay/ es la fusión de
-             tres vías (port anterior sobre 11a1dfaa) → a9596a2a.
+pin:         main @ 8da4958c  (14/12/2026; antes fe101090)
+origen:      zip nv-rs-phase.zip (raíz nv-rs-main/, comentario del zip = 8da4958c0745a0c2a423fa1d4e035835d3d35c21),
+             importado como commit sobre f03e427e (el main público al 14/12); 8da4958c no está en
+             ningún ref público de slaterain/nv-rs al 14/12.
+sha256 zip:  18d91a211faa35bf4118e41fdda07ebc1193fe4de23a8a5b71ede142d9e8217d
+fusión:      bloque 29 = el port (bloque 28, sobre fe101090) fusionado en esa base; 3 conflictos.
