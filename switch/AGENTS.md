@@ -709,4 +709,8 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   2. `engine-typed/src/shader/mod.rs`: los módulos nuevos de upstream + `setup_cache`;
   3. `host/src/lib.rs`: `this_display` devuelve dos valores (upstream sacó el rechazo de tarjetas sin
      BC); `horizon_display` se adaptó.
-- Sin medir todavía.
+- Build: en la PC el `rustc` de `engine-typed` llegó a 4,5 GB y el OOM lo mató (14/12 19:34, con `-j 1`).
+  Desde ahora se compila en GitHub Actions (`.github/workflows/switch-build.yml`, runner de 16 GB, `-j 3`,
+  ~23 min en frío; libs de deko3d/uam del release `deko3d-libs`). El artefacto trae el NRO y el ELF.
+- NRO 0.29 `2ec91950…` (run 49412719065), en `nvswitch-b.nro` y en el forwarder (`nvswitch.nro`), SHA
+  verificado bajándolo. ELF en `~/fnv/nro/nvhost-b29.elf`. Sin probar todavía en la consola.
