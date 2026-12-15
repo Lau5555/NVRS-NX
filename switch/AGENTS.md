@@ -829,3 +829,6 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - **39**: la ventana alta (0x7E000000.., donde están las pilas y la TLS de los ayudantes del hilo de
   dibujo y del culling en paralelo, `HELPER_AREA`) también sin la tabla de páginas, dentro del camino
   fuera de línea. El perfil con el hilo de dibujo mostró 4,4 % del ayudante en `load_checked`.
+- **39** medido: normal **10,9 FPS** (igual que 36/37); con el hilo de dibujo 8,0 (antes 7,4–7,7): el
+  trabajo del ayudante baja de ~68 a **~62 ms** por frame (`draw.txt`: 1.200 trabajos en 74,2 s) y el
+  principal sigue esperando en `00b63a90` en todos; `NV_PAR_RENDER=1` con 2 ayudantes 10,7.
