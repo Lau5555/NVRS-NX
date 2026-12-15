@@ -849,3 +849,8 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
     nada medido para Switch 1.
   - `horizon-nx-switch` es Minecraft en Rust (no aplica). NoXblivion, F3NX y FNV-NX son
     recompilaciones de 360 (otra base). Ya vistos: MultithreadedPhysicsNV (no aplica).
+- **40** (`NV_STAGE_TIME=1` → `etapas.txt` cada 30 s): sin la variable, **10,9 FPS** (igual que el 39).
+  **Con `NV_STAGE_TIME=1` la carga de la partida se traba (2 de 2, con y sin hilo de dibujo)**: el
+  principal espera la sección crítica `011d5a9c` (dueño hilo 13), el 13 el spinlock `20788460`
+  (dueño 14) y el 14 la sección `011c5cf0` (dueño el principal). El aid sólo lee el reloj: destapa
+  una carrera latente de la carga. Los tiempos por paso se sacan con el perfilador.
