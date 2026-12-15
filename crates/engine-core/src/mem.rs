@@ -3260,11 +3260,29 @@ impl Mem {
         self.load_checked(a)
     }
 
+    /// Switch (bloque 39): la dirección de host de `a` cuando sus 8 bytes caen en la ventana alta
+    /// (el área de la plataforma: las pilas y la TLS de los ayudantes del hilo de dibujo y del
+    /// culling en paralelo, `HELPER_AREA`), sin la tabla de páginas: memoria del heap de Horizon,
+    /// siempre respaldada, como la ventana baja ([`host::unchecked`]). `None` con la lectura sin
+    /// tabla apagada (`NVSW_MEM_CHECADA=1`) o sin ventana alta.
+    #[cfg(target_os = "horizon")]
+    #[inline(always)]
+    fn high_unchecked(&self, a: u32) -> Option<*mut u8> {
+        let off = (a as usize).wrapping_sub(host::HIGH_START);
+        (self.space.unchecked != 0 && off < host::HIGH - 8 && !self.space.high.is_null())
+            .then(|| self.space.high.wrapping_add(off))
+    }
+
     /// [`Mem::load`] by the table of mapped pages: inline everywhere but on Horizon, where the
     /// unchecked window takes almost every load and this stays out of the callers.
     #[cfg_attr(target_os = "horizon", inline(never))]
     #[cfg_attr(not(target_os = "horizon"), inline(always))]
     fn load_checked<const N: usize>(&self, a: u32) -> [u8; N] {
+        #[cfg(target_os = "horizon")]
+        if let Some(h) = self.high_unchecked(a) {
+            // SAFETY: eight bytes of the high window ([`Mem::high_unchecked`]).
+            return unsafe { std::ptr::read_unaligned(h.cast::<[u8; N]>()) };
+        }
         let p = self.host_at(a);
         if self.fast_at(a) {
             // SAFETY: the `N` bytes start in a mapped page and end in it or in the next one,
@@ -3354,6 +3372,12 @@ impl Mem {
     #[cfg_attr(target_os = "horizon", inline(never))]
     #[cfg_attr(not(target_os = "horizon"), inline(always))]
     fn store_checked<const N: usize>(&self, a: u32, b: [u8; N]) {
+        #[cfg(target_os = "horizon")]
+        if let Some(h) = self.high_unchecked(a) {
+            // SAFETY: as in `Mem::load_checked`.
+            unsafe { std::ptr::write_unaligned(h.cast::<[u8; N]>(), b) };
+            return;
+        }
         let p = self.host_at(a);
         if self.fast_at(a) {
             // SAFETY: the `N` bytes start in a mapped page and end in it or in the next one,
