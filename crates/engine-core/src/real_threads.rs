@@ -4023,11 +4023,33 @@ thread_local! {
 /// si la pasó.
 pub fn hand_section_to_draw_helper(e: &Engine, a: u32) -> bool {
     let me = ctx(e).id;
-    section_words(e, a).is_some_and(|(owner, _)| {
-        owner
-            .compare_exchange(me, DRAW_ID, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
-    })
+    let mut antes = u32::MAX;
+    let hecho = section_words(e, a).is_some_and(|(owner, _)| {
+        let r = owner.compare_exchange(me, DRAW_ID, Ordering::SeqCst, Ordering::SeqCst);
+        antes = r.unwrap_or_else(|v| v);
+        r.is_ok()
+    });
+    // Bloque 51: los primeros 40 intentos, al registro de secciones.
+    {
+        use std::sync::atomic::AtomicU32;
+        static N: AtomicU32 = AtomicU32::new(0);
+        if N.fetch_add(1, Ordering::Relaxed) < 40 {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("sdmc:/switch/nv-rs-switch/pases.txt")
+            {
+                use std::io::Write;
+                let _ = writeln!(
+                    f,
+                    "pase {a:08x} renderizador {:08x} hilo {me} dueño antes {antes} cuenta {} hecho {hecho}",
+                    e.mem.u32(0x011f_4748),
+                    e.mem.u32(a.wrapping_add(8))
+                );
+            }
+        }
+    }
+    hecho
 }
 
 /// Bloque 49: en la unión, la sección que [`hand_section_to_draw_helper`] pasó vuelve a este hilo

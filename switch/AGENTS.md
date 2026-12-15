@@ -948,3 +948,10 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   un trabajo en curso (`entra-otro`). Además, `NVSW_UNION_CANDADO=1`: con una cola en curso
   (`tail_in_flight`), la entrada del principal al candado del renderizador es un punto de unión
   (`draw_thread::join_at_renderer_lock`).
+- **50** medido (diagnóstico): sólo dos eventos. Primero el ayudante **sale** de `20ef7340` con
+  dueño el principal y cuenta 2: `00b6b790`, llamado directo desde `first_person_node` en la cola,
+  cierra el modo 2 que el principal abrió antes del trabajo. Después entra y se traba. El
+  principal no entra durante el trabajo. Entonces el trabajo llevaba la cola y el principal tenía
+  el candado (cuenta 2), pero el pase del bloque 49 no ocurrió.
+- **51**: `pases.txt` anota cada intento de pase (renderizador, dirección, hilo, dueño antes,
+  cuenta y resultado) y si cada trabajo lleva la cola (los primeros 40).

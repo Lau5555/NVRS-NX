@@ -817,6 +817,20 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
     });
     crate::conflictos::empieza();
     // Bloque 49: con la cola del frame en el trabajo, el candado del renderizador va con ella.
+    // Bloque 51: los primeros 40 trabajos con la cola o sin ella, a `pases.txt`.
+    {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if N.fetch_add(1, Relaxed) < 40 {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("sdmc:/switch/nv-rs-switch/pases.txt")
+            {
+                use std::io::Write;
+                let _ = writeln!(f, "trabajo con cola {tail_posted}");
+            }
+        }
+    }
     let section = if tail_posted {
         let renderer = e.mem.u32(RENDERER);
         let a = renderer.wrapping_add(0x180);
