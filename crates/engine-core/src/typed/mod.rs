@@ -828,15 +828,6 @@ impl Engine {
     }
 }
 
-/// Switch (bloque 38): el lado por dirección de un [`typed_call!`] fuera del cuerpo de quien llama
-/// (frío y nunca en línea: una función por sitio, lejos del código caliente).
-#[doc(hidden)]
-#[cold]
-#[inline(never)]
-pub fn by_address_cold<R>(f: impl FnOnce() -> R) -> R {
-    f()
-}
-
 /// A call between typed functions: `typed_call!(FAMILY, ADDR, path::f(e, a, b))`, where `e` is the
 /// `&mut Engine` in scope and `ADDR` the exe address `f` is registered at. A Rust call when the
 /// family's direct flag is set, else [`Engine::call`] with the same words; the result has `f`'s
@@ -908,13 +899,9 @@ macro_rules! typed_call {
             $crate::typed_call!(@slice $mode, $e, $addr);
             $($f)*($e, $($bound),*)
         } else {
-            // Switch (bloque 38): la llamada por dirección (rara en juego) en una función fría
-            // propia: el empaquetado de las palabras y el `call` salen del cuerpo de quien llama.
-            $crate::typed::by_address_cold(|| {
-                $crate::abi::RetVal::from_ret(
-                    $crate::typed_call!(@caller $mode, $e).call($addr, &$crate::args![$($bound),*])
-                )
-            })
+            $crate::abi::RetVal::from_ret(
+                $crate::typed_call!(@caller $mode, $e).call($addr, &$crate::args![$($bound),*])
+            )
         }
     };
     (@slice step, $e:ident, $addr:expr) => { $e.typed_slice_step($addr) };

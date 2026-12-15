@@ -823,3 +823,9 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - Upstream: `slaterain/nv-rs` main sigue en `f03e427e` (14/12). Las ramas `claude/draw-call-cost`
   (estados y constantes repetidos sin mandar: ya está en la base), `draw-late`, `draw-c4h`,
   `hand-back-off-main` y `contrib-chazm-perf` son de oct.–nov. y no entraron a main.
+- **38** (el lado por dirección de `typed_call!` en un cierre frío): **no compila en CI**: `rustc` de
+  `engine-typed` muere por memoria (SIGKILL, dos intentos) con miles de cierres nuevos. Revertido en
+  el 39 (queda el arreglo del comentario de `Cargo.toml`).
+- **39**: la ventana alta (0x7E000000.., donde están las pilas y la TLS de los ayudantes del hilo de
+  dibujo y del culling en paralelo, `HELPER_AREA`) también sin la tabla de páginas, dentro del camino
+  fuera de línea. El perfil con el hilo de dibujo mostró 4,4 % del ayudante en `load_checked`.
