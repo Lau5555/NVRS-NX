@@ -854,3 +854,7 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   principal espera la sección crítica `011d5a9c` (dueño hilo 13), el 13 el spinlock `20788460`
   (dueño 14) y el 14 la sección `011c5cf0` (dueño el principal). El aid sólo lee el reloj: destapa
   una carrera latente de la carga. Los tiempos por paso se sacan con el perfilador.
+- INI liviano sobre el 40 (`bUseRefractionShader=0`, `bDoCanopyShadowPass=0`, `bDoActorShadows=0`,
+  sombras de actores 0): **10,9 / 10,9**, los mismos 940 draws. En la escena fija esas pasadas no
+  cuestan nada (no hay agua ni sombras). Ya estaban apagados pasto, sombras y reflejos; los
+  multiplicadores de LOD ya son bajos. Por el INI no queda CPU que ganar en esta escena.
