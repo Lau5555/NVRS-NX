@@ -2490,6 +2490,10 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
     if on_draw_helper() {
         anotar_seccion_del_ayudante(e, section.addr());
         anotar_paso_de_seccion(e, "entra", section.addr());
+    } else if crate::draw_thread::job_in_flight() {
+        // Bloque 50: también las entradas de los otros hilos con un trabajo en curso.
+        anotar_paso_de_seccion(e, "entra-otro", section.addr());
+        crate::draw_thread::join_at_renderer_lock(e, section.addr());
     }
     let r = ctx(e);
     let (w, me) = (r.world, r.id);

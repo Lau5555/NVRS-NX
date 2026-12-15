@@ -941,3 +941,10 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   ayudante al mandar el trabajo**, con la cuenta tal cual, si el dueño es el principal, **y vuelve
   al principal en la unión** si el ayudante todavía lo tiene
   (`real_threads::hand_section_to_draw_helper` / `take_section_back_from_draw_helper`).
+- **49** medido: sigue trabado y el dueño sigue siendo el principal. Cuando el principal manda el
+  trabajo todavía no tiene el candado (no hubo pase); lo toma después, entre el render del mundo y
+  la unión antes de la presentación.
+- **50**: el registro `NVSW_SECCIONES_AYUDANTE=<dir>` anota también las entradas de otros hilos con
+  un trabajo en curso (`entra-otro`). Además, `NVSW_UNION_CANDADO=1`: con una cola en curso
+  (`tail_in_flight`), la entrada del principal al candado del renderizador es un punto de unión
+  (`draw_thread::join_at_renderer_lock`).

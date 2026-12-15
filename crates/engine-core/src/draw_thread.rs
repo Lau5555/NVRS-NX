@@ -194,6 +194,8 @@ struct Run {
     tail_taken: bool,
     /// Bloque 49: la sección del renderizador pasada al ayudante con el trabajo (0: ninguna).
     section_handed: u32,
+    /// Bloque 50: el trabajo mandado y todavía sin unir lleva la cola del frame.
+    tail_in_flight: bool,
 }
 
 /// Bloque 42: el resto del frame después del pase del mundo, para el ayudante.
@@ -277,6 +279,7 @@ pub fn turn_on(e: &Engine, hooks: Hooks) {
         tail: None,
         tail_taken: false,
         section_handed: 0,
+        tail_in_flight: false,
     });
     ON.fetch_add(1, Relaxed);
 }
@@ -367,6 +370,30 @@ pub fn finish_at(e: &mut Engine, at: u32) {
         return;
     }
     finish_posted(e, at);
+}
+
+/// Bloque 50: si hay un trabajo del ayudante mandado y todavía sin unir (en cualquier corrida).
+#[inline]
+pub fn job_in_flight() -> bool {
+    POSTED.load(Relaxed) != 0
+}
+
+/// Bloque 50 (Switch): `NVSW_UNION_CANDADO=1`, con la cola del frame en el ayudante, la entrada del
+/// principal al candado del renderizador (`[011f4748] + 0x180`) es un punto de unión: en el orden
+/// del original ese candado lo toma después del dibujo, así que el dibujo ya terminó.
+pub fn join_at_renderer_lock(e: &mut Engine, section: u32) {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+    if real_threads::on_draw_helper() || !switch_on("NVSW_UNION_CANDADO", &V) {
+        return;
+    }
+    let renderer = e.mem.u32(RENDERER);
+    if renderer == 0 || section != renderer.wrapping_add(0x180) {
+        return;
+    }
+    if !with_run(e.kernel.id(), |r| r.tail_in_flight).unwrap_or(false) {
+        return;
+    }
+    finish_at(e, section);
 }
 
 /// `Main::OnIdle`'s entry.
@@ -559,6 +586,7 @@ fn finish_posted(e: &mut Engine, at: u32) {
     let Some((slot, hooks, section)) = with_run(id, |r| {
         let slot = r.pending.take()?;
         let section = std::mem::take(&mut r.section_handed);
+        r.tail_in_flight = false;
         r.counts.joined += 1;
         if std::mem::take(&mut r.in_pass) {
             r.counts.same_pass += 1;
@@ -815,6 +843,7 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
         r.second_taken = true;
         r.tail_taken = tail_posted;
         r.section_handed = section.unwrap_or(0);
+        r.tail_in_flight = tail_posted;
         r.in_pass = true;
         r.counts.posted += 1;
         (r.counts.posted % COUNTS_EVERY == 1)
