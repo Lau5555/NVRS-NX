@@ -3,7 +3,8 @@
 # Sube el entorno base (perf/entorno-base.txt) más las líneas extra, abre «nv-rs switch B» (tiene
 # que estar seleccionada en el HOME: mirar antes con sysagent.screen), Continue, 180 s quieto,
 # cierra, baja los logs a ~/fnv/medidas/SALIDA, vuelve a dejar el entorno base y dice las medianas.
-# Con PERFIL=1 además corta perfil-host.txt a los 10 s y a los 100 s de estar en el mundo.
+# Con PERFIL=1 además corta perfil-host.txt a los 10 s y a los 100 s de estar en el mundo (espera
+# a que perf.txt pase de 600 draws por frame: antes el corte A caía en la carga de la partida).
 set -u -o pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export SYSAGENT_HOST="${SYSAGENT_HOST:-192.168.1.40}"
@@ -30,6 +31,13 @@ def get(n):
     try: f.retrbinary('RETR /switch/nv-rs-switch/'+n,b.write)
     except Exception: pass
     f.quit(); return b.getvalue()
+import re
+t0=time.time()
+while time.time()-t0<300:
+    d=[float(x) for x in re.findall(r'([\d.]+) draws por frame',get('perf.txt').decode('latin1'))]
+    if d and d[-1]>600: break
+    time.sleep(10)
+print('mundo a los %.0f s'%(time.time()-t0))
 time.sleep(10); open(D+'/perfil-A.txt','wb').write(get('perfil-host.txt')); print('corte A')
 time.sleep(90); open(D+'/perfil-B.txt','wb').write(get('perfil-host.txt')); print('corte B')
 PY

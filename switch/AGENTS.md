@@ -764,3 +764,13 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   llamada de Rust a Rust sin `typed_call!` a ese miembro no ve lo registrado. Las familias
   `dual`/`moved`/`freed` siguen como antes.
 - La CPU en el mundo está a **1020 MHz**; en las pantallas de carga sube a 1785 (lo hace el sistema).
+- **32 medido:** 9,9 FPS (escena), 9,8 con perfil. Las familias quedan en directo (19 direcciones van
+  por dirección) y `compose_registers` aparece en el perfil: los caminos en registros se toman, pero
+  el frame casi no cambia (el mundo de la 0.29 dibuja 941 draws contra 814 en el bloque 24). Efecto
+  lateral: `.text` +17,6 MB porque la búsqueda quedó en línea en cada `typed_call!` → **33** la saca.
+- `medir.sh` con `PERFIL=1` cortaba el perfil durante la carga de la partida (23 % de «sueño» en
+  `install_io_wait` era la carga, no el mundo): ahora espera >600 draws en `perf.txt`.
+- Perfil del mundo del 32 (`perfiles/b32/`): `render_pass` 43 % inclusivo, culling (`bs_process`)
+  31 %, `run_main` 17 %, `update_downward` 14 %, scripts 7 %; el principal espera ~5 % a los hilos de
+  IA (`scripts after the AI tasks`, `wait_without_taking` → `svcSleepThread`). `with_stack` 5,4 %
+  repartido en funciones de ≤0,4 % cada una.

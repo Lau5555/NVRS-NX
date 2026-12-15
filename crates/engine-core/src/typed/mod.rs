@@ -418,10 +418,18 @@ impl Engine {
         if self.typed.direct & family.bit() == 0 {
             return false;
         }
-        if self.typed.overridden_fams & family.bit() != 0 && self.typed.overridden.contains(&addr) {
+        if self.typed.overridden_fams & family.bit() != 0 && self.typed_overridden(addr) {
             return false;
         }
         !cfg!(debug_assertions) || self.typed_direct_checked(family, addr)
+    }
+
+    /// Switch (bloque 33): si `addr` tiene algo registrado encima ([`State::overridden`]). Fuera de
+    /// línea: `typed_direct` se expande en cada `typed_call!` y la búsqueda en línea agrandaba
+    /// `.text` 17,6 MB (bloque 32); en cada sitio queda sólo la prueba del bit de la familia.
+    #[inline(never)]
+    fn typed_overridden(&self, addr: u32) -> bool {
+        self.typed.overridden.contains(&addr)
     }
 
     /// [`Engine::typed_direct`]'s checks in a build with debug assertions, with the flag set.
