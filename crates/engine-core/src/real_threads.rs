@@ -2509,6 +2509,8 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
     let mut woken = false;
     #[cfg(target_os = "horizon")]
     let (desde, mut avisado, mut avisado2) = (std::time::Instant::now(), false, false);
+    #[cfg(target_os = "horizon")]
+    estado_pon(e, me, 4, a, ms_ahora());
     loop {
         if ctx(e).suspend.load(Ordering::Relaxed) {
             // Suspended meanwhile: it parks without taking the section.
@@ -2558,6 +2560,8 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
             std::thread::park();
         }
     }
+    #[cfg(target_os = "horizon")]
+    estado_quita(me);
     waiting.fetch_sub(1, Ordering::SeqCst);
     guard(&w.section_parkers).retain(|o| !std::sync::Arc::ptr_eq(o, &parker));
     if stop.is_none() {
@@ -2629,10 +2633,21 @@ fn ms_ahora() -> u32 {
     INICIO.get_or_init(std::time::Instant::now).elapsed().as_millis() as u32
 }
 
+/// Bloque 45: la casilla del hilo `id`; los ayudantes (ids desde `0x10000`, como el de dibujo)
+/// van a la última.
+#[cfg(target_os = "horizon")]
+fn casilla(id: u32) -> usize {
+    if id >= 0x1_0000 {
+        CASILLAS - 1
+    } else {
+        id as usize
+    }
+}
+
 /// Bloque 127: el estado del hilo `id` (sin candado; sólo lo escribe ese hilo).
 #[cfg(target_os = "horizon")]
 fn estado_pon(e: &Engine, id: u32, tipo: u32, dato: u32, desde: u32) {
-    let Some(c) = ESTADOS.get(id as usize) else { return };
+    let Some(c) = ESTADOS.get(casilla(id)) else { return };
     let r = std::sync::atomic::Ordering::Relaxed;
     c[1].store(dato, r);
     c[2].store(desde, r);
@@ -2647,7 +2662,7 @@ fn estado_pon(e: &Engine, id: u32, tipo: u32, dato: u32, desde: u32) {
 
 #[cfg(target_os = "horizon")]
 fn estado_quita(id: u32) {
-    if let Some(c) = ESTADOS.get(id as usize) {
+    if let Some(c) = ESTADOS.get(casilla(id)) {
         c[0].store(0, std::sync::atomic::Ordering::Relaxed);
     }
 }
@@ -2698,11 +2713,13 @@ pub fn volcar_estados() {
         let que = match tipo {
             1 => format!("espera objetos sin plazo (primero {:x})", c[1].load(r)),
             2 => format!("espera objetos con plazo (primero {:x})", c[1].load(r)),
+            4 => format!("espera la sección crítica {:08x}", c[1].load(r)),
             _ => format!("racha de Sleep({})", c[1].load(r)),
         };
         let pila: Vec<String> = c[4..12].iter().map(|a| a.load(r)).filter(|a| *a != 0).map(|a| format!("{a:08x}")).collect();
         lineas.push(format!(
-            "[engine-core] bloque 127: hilo {id}: {que}, hace {} ms, última vez hace {} ms, pila [{}]",
+            "[engine-core] bloque 127: hilo {}: {que}, hace {} ms, última vez hace {} ms, pila [{}]",
+            if id == CASILLAS - 1 { "ayudante".to_string() } else { id.to_string() },
             ahora.wrapping_sub(c[2].load(r)),
             ahora.wrapping_sub(c[3].load(r)),
             pila.join(" ")

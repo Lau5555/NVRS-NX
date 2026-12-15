@@ -892,3 +892,17 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   otros hilos. Cada línea leída y escrita en el mismo trabajo va a `conflictos.txt` con la pila
   nativa (`addr2line` contra el ELF, como `NVSW_FAULT_LOG`). Ganchos sólo en el camino con tabla,
   así que el juego normal no paga nada. Además, `secciones.txt` anota sólo combinaciones nuevas.
+- **44** medido. Variante 3D con `NVSW_CONFLICTOS`: **214 conflictos en el primer trabajo**
+  (herramienta: `~/fnv/medidas/herramientas/conflictos.py ELF conflictos.txt`). Casi todos vienen
+  de que el principal **dibuja la interfaz con el mismo renderizador global**: cámara `011f474c`,
+  modo de shader `011f91b8`, acumulador `011f95f0`, pase `011ad8ec`, etapas `0126f680`, texturas
+  prestadas, nodos de las listas de dibujo y estado del renderizador `20ef7xxx`. Unos pocos son
+  lógica (agua `006317f0`, iluminación de objetos, cámara del jugador). **Conclusión**: el
+  ayudante tiene que dibujar todo el frame (mundo, interfaz, espacio de imagen) y el principal
+  quedarse sólo con la lógica.
+  Cola entera con `NVSW_SECCIONES_AYUDANTE`: la sección de la traba, `20ef7340`, es el candado de
+  texturas del renderizador (`[011f4748]+0x180`). El ayudante lo toma en `00b6b2a0`
+  (BSRenderedTexture) y `00e74120`, desde el espacio de imagen `00c03d80`.
+- **45**: el volcado del bloque 127 incluye al ayudante (ids desde `0x10000` en la última casilla)
+  y el estado "espera la sección crítica X", para ver qué espera el ayudante mientras retiene el
+  candado.
