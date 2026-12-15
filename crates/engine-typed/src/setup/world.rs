@@ -402,7 +402,9 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
     let only_3d = engine_core::draw_thread::tail_3d_only();
     if engine_core::draw_thread::tail_wanted(e) {
         if only_3d {
-            engine_core::draw_thread::set_tail(e, Box::new(move |w: &mut Engine| world_frame_tail_3d(w, tail)));
+            engine_core::draw_thread::set_tail(e, Box::new(move |w: &mut Engine| {
+                world_frame_tail_3d(w, tail);
+            }));
         } else {
             engine_core::draw_thread::set_tail(e, Box::new(move |w: &mut Engine| world_frame_tail(w, tail)));
         }
