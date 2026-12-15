@@ -744,3 +744,23 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
      cambiar nada, bajarlo y pasarlo como `--ini`.
 - **Espacio:** el scratchpad vive en `/tmp/claude-1000`, que tiene cuota. Un ELF de la B pesa ~700 MB:
   no dejar copias ahí; guardarlos directo en `~/fnv/nro/`.
+
+### Bloques 30–32 (14/12) — familias typed apagadas por registros encima (PLAN-CPU paso 1)
+
+- **30:** log en `stderr.txt` (`[typed] …`) de las familias encendidas (53, todas las reales) y de
+  cada registro que apaga una. Ocho familias pasaban a ir **enteras** por dirección: `dispatch` (9)
+  por el inflate del host (`00b43fe0`, `host/src/native_inflate.rs`), `topic_search` (5) por JIP
+  (`0061a310`), `script_lines` (12) y `scripts` (11) por xNVSE/JIP, `wrapped` (42) por
+  `host/direct_files.rs`, `interface` (44) por JIP, `havok` (49) y `main` (56) por
+  `host/phys_blend.rs`. Por eso `compose`, `invert_non_uniform`, etc. volvían a `with_stack`.
+  La escena no se midió: la carga se trabó (el atasco conocido de las secciones críticas del
+  cargador, `011d5a9c`, ver «Bloque 4»; no lo trae este cambio).
+- **31:** lista fija con esos 8 miembros. 9,8 FPS (sin cambio): detrás de cada uno había más
+  registros en las mismas familias (`00b45db0` inflateEnd, `004512a0`, `005e1160`, `007304b0`,
+  `008705d0`). El análisis estático no sirve (las traducciones registran casi todo: 6.822 cruces).
+- **32:** arreglo general en `engine-core/src/typed/mod.rs`: en una familia en modo `on`, lo
+  registrado encima de un miembro saca **sólo esa dirección** del modo directo (`State::overridden`,
+  mirado en `typed_direct` sólo por las familias que tienen alguno). Límite documentado: una
+  llamada de Rust a Rust sin `typed_call!` a ese miembro no ve lo registrado. Las familias
+  `dual`/`moved`/`freed` siguen como antes.
+- La CPU en el mundo está a **1020 MHz**; en las pantallas de carga sube a 1785 (lo hace el sistema).
