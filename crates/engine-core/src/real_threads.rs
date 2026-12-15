@@ -2438,13 +2438,32 @@ fn anotar_seccion_del_ayudante(e: &Engine, section: u32) {
 fn anotar_paso_de_seccion(e: &Engine, que: &str, section: u32) {
     use std::sync::atomic::{AtomicU32, AtomicU8};
     static PEDIDO: AtomicU8 = AtomicU8::new(2);
+    static FILTRO: AtomicU32 = AtomicU32::new(0);
     static N: AtomicU32 = AtomicU32::new(0);
     let mut p = PEDIDO.load(Ordering::Relaxed);
     if p == 2 {
-        p = u8::from(std::env::var("NVSW_SECCIONES_AYUDANTE").is_ok_and(|v| v.trim() == "todas"));
+        // Bloque 47: `todas` o la dirección en hexadecimal de una sola sección (en el 46, la del
+        // modo de render llenó las 3000 líneas).
+        let v = std::env::var("NVSW_SECCIONES_AYUDANTE").unwrap_or_default();
+        let v = v.trim();
+        p = if v == "todas" {
+            1
+        } else if let Ok(a) = u32::from_str_radix(v.trim_start_matches("0x"), 16).map_err(|_| ()).and_then(|a| if a >= 0x1_0000 { Ok(a) } else { Err(()) }) {
+            FILTRO.store(a, Ordering::Relaxed);
+            1
+        } else {
+            0
+        };
         PEDIDO.store(p, Ordering::Relaxed);
     }
-    if p == 0 || N.fetch_add(1, Ordering::Relaxed) >= 3000 {
+    if p == 0 {
+        return;
+    }
+    let filtro = FILTRO.load(Ordering::Relaxed);
+    if filtro != 0 && filtro != section {
+        return;
+    }
+    if N.fetch_add(1, Ordering::Relaxed) >= 3000 {
         return;
     }
     let (duenio, cuenta) = (

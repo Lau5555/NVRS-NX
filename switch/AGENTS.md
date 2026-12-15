@@ -913,3 +913,6 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - **46**: `NVSW_SECCIONES_AYUDANTE=todas` anota cada entrada y salida del ayudante, y cada salida
   de otro hilo de una sección cuyo dueño es el ayudante, en orden, con la cuenta, el dueño y la
   pila (las primeras 3000).
+- **46** medido: el registro se llenó con la sección del modo de render (`20ef7440`), 1500
+  entradas y 1500 salidas equilibradas desde `00b66570`, antes de llegar a `20ef7340`.
+- **47**: `NVSW_SECCIONES_AYUDANTE=<dirección hex>` anota sólo esa sección.
