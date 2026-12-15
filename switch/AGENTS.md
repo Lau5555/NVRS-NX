@@ -858,3 +858,12 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   sombras de actores 0): **10,9 / 10,9**, los mismos 940 draws. En la escena fija esas pasadas no
   cuestan nada (no hay agua ni sombras). Ya estaban apagados pasto, sombras y reflejos; los
   multiplicadores de LOD ya son bajos. Por el INI no queda CPU que ganar en esta escena.
+- **41** (fase E0): `RemoveAllParts` nativo (`engine-typed/src/cell_refs/reference_queries.rs`) con el
+  orden partes → cola del cargador, como el bloque 131 en la unidad traducida. La copia nativa (la que
+  corre con la familia en directo desde el 32) seguía con el orden del exe y cerraba el círculo
+  partes → FaceGen (`011d5a9c`) → cola (spinlock del cargador) → partes. **3 de 3 cargas con
+  `NV_STAGE_TIME=1` sin trabarse** (antes 2 de 2 trabadas), 10,9 FPS en las tres.
+  `NV_ORDEN_BIPED=exe` vuelve al orden del exe (una carga así pasó por suerte: es una carrera).
+- Tiempos por paso del principal (`etapas.txt`, 41, ms por frame): pase del mundo 25,5 (primera mitad
+  16,7, segunda 3,1), antes del corte 8,4, interfaz 1,0, cierre 0,04; `st_u` 10,8, `st_p1` 17,9,
+  `st_p2` 7,8.
