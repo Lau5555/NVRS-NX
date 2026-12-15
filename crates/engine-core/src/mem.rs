@@ -782,7 +782,8 @@ struct Space {
     high: *mut u8,
     /// Switch (bloque 35): una lectura en `[host::UNCHECKED_FROM, + unchecked)` va directo a la
     /// ventana baja sin la tabla de páginas ([`host::unchecked`]); como el «unchecked memory access»
-    /// de MKDD-NX. Las escrituras siguen por la tabla (la copia compacta del culling las sigue).
+    /// de MKDD-NX. Las escrituras también, después de la prueba de sus diagnósticos (`store_diag`:
+    /// la marca de páginas de la copia compacta del culling sigue igual).
     #[cfg(target_os = "horizon")]
     unchecked: usize,
     /// Whether this `Space` releases the block when dropped: false for a real thread's view of
@@ -3266,6 +3267,13 @@ impl Mem {
     /// other effect.
     #[inline(always)]
     pub(crate) fn u32_in_page(&self, a: u32) -> Option<u32> {
+        #[cfg(target_os = "horizon")]
+        if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < self.space.unchecked {
+            // SAFETY: as in `Mem::load`'s unchecked read.
+            return Some(u32::from_le_bytes(unsafe {
+                std::ptr::read_unaligned(self.space.base.add(a as usize).cast::<[u8; 4]>())
+            }));
+        }
         let p = self.host_at(a);
         if self.fast_at(a) || self.in_one_mapped_page(a, 4) {
             // SAFETY: as in `Mem::load` and `Mem::load_slow`: four mapped bytes.
@@ -3318,6 +3326,12 @@ impl Mem {
             return self.store_watched(a, b);
         }
         debug_assert!(N <= 8);
+        #[cfg(target_os = "horizon")]
+        if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < self.space.unchecked {
+            // SAFETY: as in `Mem::load`'s unchecked read: eight bytes of the low window.
+            unsafe { std::ptr::write_unaligned(self.space.base.add(a as usize).cast::<[u8; N]>(), b) };
+            return;
+        }
         let p = self.host_at(a);
         if self.fast_at(a) {
             // SAFETY: the `N` bytes start in a mapped page and end in it or in the next one,
