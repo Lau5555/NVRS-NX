@@ -86,6 +86,47 @@ apaga.
   servir los bloques de reescritura (registros, `with_stack`, código más chico como en el 36–38).
 - **Meta:** principal < 33 ms.
 
+## Fase 0: resultados (15/12)
+
+- `draw.txt` (corrida sobre el 33): el trabajo del ayudante tarda **~68 ms por frame**; el principal
+  espera ~69 ms en `00b63a90` en los 1.200 frames. Cero solapamiento.
+- Perfil de todos los hilos con el hilo de dibujo (sobre el 37, 7,7 FPS): el ayudante es el hilo 37,
+  ocupado 50 %; el principal sólo 40 % (el resto espera). El trabajo del ayudante:
+
+  | Parte | % |
+  |---|---|
+  | Dibujo del juego (el mismo código que en el principal) | 53 |
+  | Modelo D3D9: con el hilo de dibujo no hay dibujo nativo | **15** |
+  | Otros | 10 |
+  | Paquete / estado propio (`OwnView::read_into`…) | **8** |
+  | Maquinaria de nv-rs | 5,5 |
+  | Memoria por la tabla (`load_checked`/`store_checked`: las direcciones del ayudante caen fuera de la ventana baja) | **4,4** |
+  | libc | 3 |
+
+  ~27 % es costo propio del ayudante: sin él, el trabajo bajaría a ~45–50 ms.
+- **Por qué el principal se une enseguida** (`fn_008706b0`, `main_p2.rs`): justo después del mundo
+  vienen la cuenta de refracción (`00b63a90`), las normales de refracción (`00874920`), la primera
+  persona y sus destinos, y el resto del dibujo (`00875110`). Todo usa el acumulador del mundo.
+
+## Fase 2, corregida
+
+Unirse en el próximo `OnIdle` sólo solaparía la cola del frame (interfaz, present), que es chica. El
+solapamiento que sirve es con **la lógica del frame siguiente**:
+
+1. El trabajo del ayudante es todo el dibujo del frame N (mundo + refracción + primera persona + el
+   resto de `00875110`), no sólo el mundo.
+2. La unión se mueve al principio del culling del frame N+1: el culling vuelve a llenar el
+   acumulador que el dibujo usa. Entre el corte y esa unión, el principal corre la cola de N y la
+   lógica de N+1 (`run_main`, scripts, escena: ~40–50 ms).
+3. El paquete tiene que cubrir lo que la lógica de N+1 cambia y el dibujo de N lee (objetos,
+   transformaciones, luces, propiedades de shader, búferes de geometría), no sólo lo que cambia la
+   cola. Es el modelo de NVForever («todo el frame desfasado un frame»).
+4. Antes, lo barato: el dibujo nativo con el hilo de dibujo (−15 %), el camino sin tabla para las
+   direcciones del ayudante (−4 %) y el paquete por tabla directa (−8 %).
+
+Techo con esto: max(lógica + culling del principal, dibujo del ayudante) ≈ max(~50, ~45) ms →
+**~20 FPS**. Para 30, los dos tienen que bajar de 33 ms (fase 3 y 4).
+
 ## Cuánto se puede esperar
 
 | Hasta | Principal | FPS |
