@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 39;
+const PARCHE: u32 = 40;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1134,6 +1134,9 @@ fn apartar_ini_del_host() {
 /// frames» no distingue una carga larga de un cuelgue; el perfilador sí: sus tablas siguen
 /// saliendo y dicen en qué función está el motor.
 #[cfg(target_os = "horizon")]
+/// Bloque 40: el frame de main de la última línea de `etapas.txt`.
+static ETAPAS_DESDE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn latido() {
     use std::sync::atomic::Ordering::Relaxed;
     // Un archivo abierto una vez y nunca cerrado: en el # 43 y el # 44 la pantalla se paró y con
@@ -1192,6 +1195,24 @@ fn latido() {
                 }
                 l.push_str(&format!(" (frame {})", FRAMES_SEEN.load(Relaxed)));
                 log(&l);
+            }
+        }
+        // Bloque 40: con `NV_STAGE_TIME=1`, los tiempos por etapa del frame (los de `engine_core::stage_time`,
+        // que en PC lee el registro de frames del host y acá nadie leía) a `etapas.txt` cada 30 s, en ms por
+        // frame de main: el plan de sacar el dibujo del hilo principal necesita la cola del frame paso a paso.
+        if vueltas % 6 == 0 && engine_core::stage_time::on() {
+            let ahora = FRAMES_SEEN.load(Relaxed);
+            let n = ahora.saturating_sub(ETAPAS_DESDE.swap(ahora, Relaxed)).max(1) as f64;
+            let v = engine_core::stage_time::take();
+            let mut l = format!("frame {ahora} ({n:.0} frames):");
+            for (i, (us, calls)) in v.iter().enumerate() {
+                if *us > 0.0 || *calls > 0 {
+                    l.push_str(&format!(" {}={:.2}ms/{:.1}", engine_core::stage_time::NAMES[i], us / 1000.0 / n, *calls as f64 / n));
+                }
+            }
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("sdmc:/switch/nv-rs-switch/etapas.txt") {
+                use std::io::Write;
+                let _ = writeln!(f, "{l}");
             }
         }
         if vueltas % 12 == 0 {
