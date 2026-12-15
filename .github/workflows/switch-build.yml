@@ -24,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: switch-build-${{ github.ref }}
+  group: switch-build-${{ github.ref }}-${{ inputs.ref }}
   cancel-in-progress: true
 
 jobs:
