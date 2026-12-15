@@ -805,3 +805,12 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   demás casi nada (IA ~2,5 %, render ~4 %, sonido ~4 %). Los núcleos 1 y 2 están libres: lo único que
   multiplica los FPS es sacar trabajo del principal. Los ~5 % que el principal espera a la IA son los
   ayudantes corriendo en serie después de que el principal suelta el semáforo al final de su dibujo.
+- **35** medido: 10,1 FPS (dos corridas; `NVSW_MEM_CHECADA=1` no llegó al mundo). El orden y la
+  lectura sin tabla no ganan nada solos, y `.text` creció a 144 MB (la prueba en línea delante del
+  camino de siempre). Con 35: `NV_PAR_RENDER=1` 1 ayudante/mín. 32 10,1; 2 ayudantes/mín. 64 9,9;
+  `NV_PAR_BONES=on` 9,7 (el peor frame baja de ~310 a ~190–210 ms en los tres).
+- **36** (en Horizon el camino con la tabla fuera de línea; `.text` 116 MB, NRO 142 MB): **10,9 FPS
+  / 92 ms en dos corridas** (antes 10,1). Achicar el código sí gana → **37**: las unidades traducidas
+  frías (`engine-fallout-*`, gamebryo, speedtree, jip, johnnyguitar, nvse) con `opt-level = "s"`.
+- En Switch nadie crea el registro de tirones (`HitchLog::from_env` lo llama el bucle del binario de
+  PC): `NVSW_TIRONES` del 35 no escribe nada.
