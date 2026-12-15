@@ -832,3 +832,20 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - **39** medido: normal **10,9 FPS** (igual que 36/37); con el hilo de dibujo 8,0 (antes 7,4–7,7): el
   trabajo del ayudante baja de ~68 a **~62 ms** por frame (`draw.txt`: 1.200 trabajos en 74,2 s) y el
   principal sigue esperando en `00b63a90` en todos; `NV_PAR_RENDER=1` con 2 ayudantes 10,7.
+- **Repaso (15/12)**:
+  - `LuMarans30/nv-rs` (port a Android, ARM64; clon en `~/fnv/repos/lumarans-nv-rs`): misma base que
+    la nuestra (upstream hasta el #1527). No tiene cambios de rendimiento en el motor: lo suyo es
+    lanzador, toque, AAudio y archivos por SAF. Tiene tres arreglos de cuelgue que se pueden traer si
+    aparecen en Switch: `a5a24765` (forma de equipo nula en `Actor::PickAnimations`), `4f67b9e2`
+    (HUD sin sus tiles al arrancar) y `9f6c8bd2` (FOV inválido desde scripts NVSE). La rama
+    `feat/bc-texture-fallback` no hace falta: Maxwell tiene BC.
+  - `fnvOunce` (Descargas/REPOS V2): el mismo `FalloutNV.exe` de PC recompilado estático a ARM64,
+    para **Switch 2** (60 FPS en exteriores; sin medición en Switch 1). Las mismas ideas que nv-rs:
+    culling nativo (`hook_cull.cpp`, `NiAVObject::Cull` + `BSCullingProcess::Process`), orden alfa
+    nativo, grupo de etapas de textura, matemática Ni a mano, un sistema de trabajos (cola Vyukov,
+    3 obreros). Dos datos: su recorrido de culling en paralelo y el orden alfa nativo **vienen
+    apagados por defecto** (cuelgues en sesiones largas), y su escritura con orden x86 (stores
+    release salvo en la pila) arregló corrupción entre hilos que se veía a los ~8 min. No aporta
+    nada medido para Switch 1.
+  - `horizon-nx-switch` es Minecraft en Rust (no aplica). NoXblivion, F3NX y FNV-NX son
+    recompilaciones de 360 (otra base). Ya vistos: MultithreadedPhysicsNV (no aplica).
