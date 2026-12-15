@@ -4018,7 +4018,7 @@ thread_local! {
 /// side's state and command slot).
 /// Bloque 49 (Switch): la sección crítica `a`, si su dueño es este hilo, pasa al ayudante de dibujo
 /// (la cuenta queda): el candado del renderizador que el principal tiene durante todo su frame
-/// (`[011f4748] + 0x180`, entre la apertura y el cierre del frame del renderizador) va con el
+/// (`[011f4748] + 0x80`, entre la apertura y el cierre del frame del renderizador) va con el
 /// dibujo del frame al ayudante, como en el original, donde lo tiene el hilo que dibuja. Devuelve
 /// si la pasó.
 pub fn hand_section_to_draw_helper(e: &Engine, a: u32) -> bool {

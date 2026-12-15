@@ -80,6 +80,9 @@ const NAVMESH_DRAWING: u32 = 0x210;
 const LOADING_MENU: u32 = 0x011d_a0c0;
 /// The renderer (`011f4748`, `NiDX9Renderer`) and its Direct3D 9 device (+0x288).
 const RENDERER: u32 = 0x011f_4748;
+/// Bloque 52: el candado del renderizador que se tiene entre la apertura y el cierre de su frame
+/// (`20ef7340` con el renderizador en `20ef72c0`; el 49 usó `+0x180`, el candado del modo de render).
+const RENDERER_LOCK: u32 = 0x80;
 const RENDERER_DEVICE: u32 = 0x288;
 
 /// What the draw family hands from main's cut to the thread that draws, and back (`engine_typed::draw::capture`'s
@@ -379,7 +382,7 @@ pub fn job_in_flight() -> bool {
 }
 
 /// Bloque 50 (Switch): `NVSW_UNION_CANDADO=1`, con la cola del frame en el ayudante, la entrada del
-/// principal al candado del renderizador (`[011f4748] + 0x180`) es un punto de unión: en el orden
+/// principal al candado del renderizador (`[011f4748] + 0x80`) es un punto de unión: en el orden
 /// del original ese candado lo toma después del dibujo, así que el dibujo ya terminó.
 pub fn join_at_renderer_lock(e: &mut Engine, section: u32) {
     static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
@@ -387,7 +390,7 @@ pub fn join_at_renderer_lock(e: &mut Engine, section: u32) {
         return;
     }
     let renderer = e.mem.u32(RENDERER);
-    if renderer == 0 || section != renderer.wrapping_add(0x180) {
+    if renderer == 0 || section != renderer.wrapping_add(RENDERER_LOCK) {
         return;
     }
     if !with_run(e.kernel.id(), |r| r.tail_in_flight).unwrap_or(false) {
@@ -833,7 +836,7 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
     }
     let section = if tail_posted {
         let renderer = e.mem.u32(RENDERER);
-        let a = renderer.wrapping_add(0x180);
+        let a = renderer.wrapping_add(RENDERER_LOCK);
         (renderer != 0 && real_threads::hand_section_to_draw_helper(e, a)).then_some(a)
     } else {
         None

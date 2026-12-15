@@ -955,3 +955,7 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   el candado (cuenta 2), pero el pase del bloque 49 no ocurrió.
 - **51**: `pases.txt` anota cada intento de pase (renderizador, dirección, hilo, dueño antes,
   cuenta y resultado) y si cada trabajo lleva la cola (los primeros 40).
+- **51** medido: el pase buscaba en el lugar equivocado. El renderizador está en `20ef72c0`, así
+  que el candado de la traba (`20ef7340`) está en **`+0x80`**; `+0x180` es `20ef7440`, el del modo
+  de render. El trabajo llevaba la cola (un solo trabajo antes de la traba).
+- **52**: el pase y la unión usan `RENDERER_LOCK = 0x80`.
