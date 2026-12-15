@@ -886,3 +886,9 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   `00b63a90` (casi nada). Para solapar, el paquete tiene que cubrir también el renderer (cámara,
   estado de render, destinos) y todo lo que cambian la interfaz y la lógica del frame siguiente. Hace
   falta una herramienta que anote las lecturas del ayudante fuera de las copias.
+- **44**: herramienta de cobertura de la fase B, `NVSW_CONFLICTOS=1` con `NVSW_MEM_CHECADA=1`
+  (`engine-core/src/conflictos.rs`). Mientras hay un trabajo del ayudante en curso, anota en dos
+  tablas de bits (líneas de 32 bytes, 8 MB cada una) lo que lee el ayudante y lo que escriben los
+  otros hilos. Cada línea leída y escrita en el mismo trabajo va a `conflictos.txt` con la pila
+  nativa (`addr2line` contra el ELF, como `NVSW_FAULT_LOG`). Ganchos sólo en el camino con tabla,
+  así que el juego normal no paga nada. Además, `secciones.txt` anota sólo combinaciones nuevas.

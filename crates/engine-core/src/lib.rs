@@ -84,6 +84,7 @@ pub(crate) mod alloc_count;
 pub mod call_count;
 pub mod call_trace;
 pub mod census;
+pub mod conflictos;
 pub mod cxx_exception;
 pub mod d3dx_direct;
 pub mod device_time;

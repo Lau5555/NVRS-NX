@@ -761,6 +761,7 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
                 tail(w);
             }
         }));
+        crate::conflictos::termina();
         let back = (hooks.hand_back)(w);
         // The run time is in the slot before the device's close lets main's join through (counted there only when the
         // join is clean: a stop comes back at it); the frame's column takes only a job that drew to its end.
@@ -779,7 +780,9 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
             std::panic::resume_unwind(payload);
         }
     });
+    crate::conflictos::empieza();
     if !real_threads::post_draw(e, job) {
+        crate::conflictos::termina();
         // Refused after the cut: the device's cut closed with nothing in its slot, and the halves drawn on main in
         // the serial order, with the packet that was cut.
         (hooks.device_finish)(e);

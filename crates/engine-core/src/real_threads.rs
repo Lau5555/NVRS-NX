@@ -2405,10 +2405,22 @@ fn anotar_seccion_del_ayudante(e: &Engine, section: u32) {
         p = u8::from(std::env::var("NVSW_SECCIONES_AYUDANTE").is_ok_and(|v| v.trim() == "1"));
         PEDIDO.store(p, Ordering::Relaxed);
     }
-    if p == 0 || N.fetch_add(1, Ordering::Relaxed) >= 400 {
+    if p == 0 || N.load(Ordering::Relaxed) >= 400 {
         return;
     }
-    let pila: Vec<String> = e.call_stack.iter().rev().take(8).map(|a| format!("{a:08x}")).collect();
+    // Bloque 44: sólo las combinaciones nuevas de sección y pila (en el 43 una sola, la del modo de
+    // render, llenó las 400 líneas).
+    let clave: (u32, Vec<u32>) = (section, e.call_stack.iter().rev().take(8).copied().collect());
+    {
+        static VISTAS: std::sync::Mutex<Vec<(u32, Vec<u32>)>> = std::sync::Mutex::new(Vec::new());
+        let mut v = VISTAS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if v.contains(&clave) {
+            return;
+        }
+        v.push(clave.clone());
+    }
+    N.fetch_add(1, Ordering::Relaxed);
+    let pila: Vec<String> = clave.1.iter().map(|a| format!("{a:08x}")).collect();
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

@@ -3283,6 +3283,14 @@ impl Mem {
             // SAFETY: eight bytes of the high window ([`Mem::high_unchecked`]).
             return unsafe { std::ptr::read_unaligned(h.cast::<[u8; N]>()) };
         }
+        // Bloque 44: el diagnóstico de conflictos sólo con la lectura sin tabla apagada.
+        #[cfg(target_os = "horizon")]
+        if self.space.unchecked == 0
+            && crate::conflictos::activo()
+            && crate::real_threads::on_draw_helper()
+        {
+            crate::conflictos::lectura(a, N);
+        }
         let p = self.host_at(a);
         if self.fast_at(a) {
             // SAFETY: the `N` bytes start in a mapped page and end in it or in the next one,
@@ -3368,6 +3376,19 @@ impl Mem {
         self.store_checked(a, b)
     }
 
+    /// Bloque 44: una escritura de otro hilo que el ayudante de dibujo para el diagnóstico de
+    /// conflictos ([`crate::conflictos`]), con la escritura sin tabla apagada.
+    #[cfg(target_os = "horizon")]
+    #[inline(always)]
+    fn conflicto_de_escritura(&self, a: u32, n: usize) {
+        if self.space.unchecked == 0
+            && crate::conflictos::activo()
+            && !crate::real_threads::on_draw_helper()
+        {
+            crate::conflictos::escritura(a, n);
+        }
+    }
+
     /// [`Mem::store`] by the table of mapped pages, as [`Mem::load_checked`] for loads.
     #[cfg_attr(target_os = "horizon", inline(never))]
     #[cfg_attr(not(target_os = "horizon"), inline(always))]
@@ -3378,6 +3399,8 @@ impl Mem {
             unsafe { std::ptr::write_unaligned(h.cast::<[u8; N]>(), b) };
             return;
         }
+        #[cfg(target_os = "horizon")]
+        self.conflicto_de_escritura(a, N);
         let p = self.host_at(a);
         if self.fast_at(a) {
             // SAFETY: the `N` bytes start in a mapped page and end in it or in the next one,
@@ -3393,6 +3416,8 @@ impl Mem {
     #[cold]
     #[inline(never)]
     fn store_watched<const N: usize>(&self, a: u32, b: [u8; N]) {
+        #[cfg(target_os = "horizon")]
+        self.conflicto_de_escritura(a, N);
         if self.other_diag {
             self.store_diagnostics(a, &b);
         }
