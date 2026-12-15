@@ -31,13 +31,13 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
-os.environ.setdefault("SYSAGENT_HOST", "192.168.0.10")
+os.environ.setdefault("SYSAGENT_HOST", "192.168.1.40")  # DHCP: buscarla por la MAC 70:2c:09:74:13:45
 import sysagent  # noqa: E402
 
 IP = os.environ["SYSAGENT_HOST"]
 SD = "/switch/nv-rs-switch"
-TITULO = "056D48DC072F2000"  # el forwarder «nv-rs switch» (7/12)
-REFERENCIA = ROOT / "build" / "console" / "referencias" / "home-nvrs-seleccionado.jpg"
+TITULO = os.environ.get("NVSW_TITULO", "05FC7BA04DE58000")  # la tarjeta «nv-rs switch B» (14/12)
+REFERENCIA = HERE / "referencias" / "home-nvrs-seleccionado.jpg"
 # El ícono de la primera tarjeta seleccionada y el nombre arriba de ella (1280x720).
 ZONAS = [(107, 195, 362, 450), (130, 140, 340, 180)]
 UMBRAL = 12.0  # diferencia media por canal (0-255) que se acepta
@@ -71,7 +71,7 @@ def reportes():
     return sorted(os.path.basename(x) for x in ls if TITULO.lower() in x.lower())
 
 
-AVISO = ROOT / "build" / "console" / "referencias" / "aviso-cerrado-por-error.jpg"
+AVISO = HERE / "referencias" / "aviso-cerrado-por-error.jpg"
 # El signo de exclamación y el texto del aviso (no el botón, que cambia de color con el foco).
 ZONAS_AVISO = [(600, 80, 680, 160), (340, 305, 940, 355)]
 
@@ -117,7 +117,7 @@ def preparar(ini: pathlib.Path | None, perfil: bool):
     # bytes (copia local verificada) y queda como la más nueva; las partidas del jugador no se tocan.
     sav = f"{SD}/own/game/Documents/My Games/FalloutNV/Saves/Save1_Exterior.fos"
     # La copia local de la escena fija es la del port anterior (verificada por su SHA abajo).
-    loc = pathlib.Path("$PORT_ANTERIOR/build/console/Save1_Exterior.fos").read_bytes()
+    loc = pathlib.Path(os.path.expanduser("~/fnv/backup-sd-nvrs-2026-12-07/switch/nv-rs-deko3d/own/game/Documents/My Games/FalloutNV/Saves/Save1_Exterior.fos")).read_bytes()
     import hashlib
     assert hashlib.sha256(loc).hexdigest() == "47e8806b59ac46c0bdd4aa0ac49cb5e317cb394d708d207227f74514469268e7", "la copia local de Save1_Exterior cambió"
     f.storbinary(f"STOR {sav}", io.BytesIO(loc))
@@ -223,7 +223,7 @@ def cerrar(salida: pathlib.Path, antes: set[str]):
     cap = salida / "despues-de-cerrar.jpg"
     for _ in range(6):
         sysagent.screen(str(cap))
-        if diferencia_zonas(cap, AVISO, ZONAS_AVISO) <= UMBRAL:
+        if AVISO.exists() and diferencia_zonas(cap, AVISO, ZONAS_AVISO) <= UMBRAL:
             sysagent.cmd("click A")
             time.sleep(2)
             continue

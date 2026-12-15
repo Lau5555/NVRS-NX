@@ -366,6 +366,13 @@ impl State {
         }
         if self.allowed != 0 {
             if let Some(&bit) = self.members.get(&addr) {
+                // Switch (bloque 31): miembros que ninguna llamada tipada nombra (sólo se llaman por
+                // dirección, así que lo registrado encima se ejecuta igual). Registrar encima no
+                // apaga su familia entera.
+                if SOLO_POR_DIRECCION.contains(&addr) {
+                    eprintln!("[typed] {addr:08x} registrado encima: la familia {} sigue en directo", bit.trailing_zeros());
+                    return;
+                }
                 // Switch (bloque 30): qué registro apaga una familia entera (va a stderr.txt).
                 if self.allowed & bit != 0 {
                     eprintln!(
@@ -379,6 +386,22 @@ impl State {
         }
     }
 }
+
+/// Switch (bloque 31): miembros de familias que el host, JIP o xNVSE registran encima y que ninguna
+/// llamada tipada nombra: sus llamadores van por dirección (`e.call`) y ven lo registrado. Revisado el
+/// 14/12 sobre nv-rs 8da4958c: ni `typed_call!`/`typed_direct` con la dirección o una constante suya,
+/// ni llamadas directas a la función de Rust del miembro. Antes, `00b43fe0` (el inflate del host)
+/// apagaba `dispatch` entera (206 funciones, las matrices en registros de los bloques 21-24).
+const SOLO_POR_DIRECCION: [u32; 8] = [
+    0x00b4_3fe0, // inflateInit_ (host/native_inflate.rs) — dispatch
+    0x0061_a310, // dueño del tema del diálogo (jip/world_hooks.rs) — topic_search
+    0x005e_0d20, // líneas del script (xNVSE) — script_lines
+    0x005a_a1a0, // destructor del script (jip/nvse) — scripts
+    0x0043_c3b0, // desplazamiento de archivo (host/direct_files.rs) — wrapped
+    0x0070_52f0, // mensaje de la interfaz (jip) — interface
+    0x00c6_5a80, // transformada hk→ni (host/phys_blend.rs) — havok
+    0x0087_06b0, // dibujo del frame (host/phys_blend.rs) — main
+];
 
 impl Engine {
     /// Whether a [`typed_call!`](crate::typed_call) of `family` at `addr` is a Rust call now. In a
