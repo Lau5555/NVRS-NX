@@ -35,7 +35,10 @@ jobs:
       - name: Liberar disco
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
+          # engine-typed solo llega a ~5 GB; con otros crates en paralelo el runner (16 GB) se quedó sin memoria.
+          sudo swapoff -a || true
+          sudo fallocate -l 10G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+          free -h; df -h /
 
       - uses: actions/checkout@v4
 
