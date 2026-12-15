@@ -554,6 +554,25 @@ mod host {
     /// The host address of guest address [`HIGH_START`], 0 when the run has no high window (before
     /// [`reserve`] and after [`release`]): [`super::Space::host_of`] sends the guest addresses the
     /// window holds there.
+    /// Switch (bloque 35): los bytes desde [`UNCHECKED_FROM`] que [`super::Mem`] lee sin mirar la
+    /// tabla de páginas ([`super::Space::unchecked`]): la ventana baja entera menos 8 (memoria del
+    /// heap, siempre respaldada; una página devuelta se lee en cero, como recién comprometida). 0
+    /// con `NVSW_MEM_CHECADA=1` o `NV_BLOCK_CHECK`, que necesitan ver cada lectura.
+    pub fn unchecked() -> usize {
+        let checked = ["NVSW_MEM_CHECADA", "NV_BLOCK_CHECK"]
+            .iter()
+            .any(|v| std::env::var(v).is_ok_and(|x| !x.trim().is_empty() && x.trim() != "0"));
+        let len = LOW_LEN.load(Ordering::Relaxed);
+        if checked || len <= UNCHECKED_FROM + 8 {
+            0
+        } else {
+            len - UNCHECKED_FROM - 8
+        }
+    }
+
+    /// Switch (bloque 35): las lecturas por debajo siguen mirando la tabla (punteros casi nulos).
+    pub const UNCHECKED_FROM: usize = 0x1_0000;
+
     pub fn high() -> *mut u8 {
         HIGH_BASE.load(Ordering::Relaxed) as *mut u8
     }
@@ -761,6 +780,11 @@ struct Space {
     /// part of the guest space that `base` does not hold ([`host`]).
     #[cfg(target_os = "horizon")]
     high: *mut u8,
+    /// Switch (bloque 35): una lectura en `[host::UNCHECKED_FROM, + unchecked)` va directo a la
+    /// ventana baja sin la tabla de páginas ([`host::unchecked`]); como el «unchecked memory access»
+    /// de MKDD-NX. Las escrituras siguen por la tabla (la copia compacta del culling las sigue).
+    #[cfg(target_os = "horizon")]
+    unchecked: usize,
     /// Whether this `Space` releases the block when dropped: false for a real thread's view of
     /// the shared memory ([`Mem::view`]), whose block the shared `Mem` owns.
     owned: bool,
@@ -851,6 +875,8 @@ impl Space {
             flags,
             #[cfg(target_os = "horizon")]
             high: host::high(),
+            #[cfg(target_os = "horizon")]
+            unchecked: host::unchecked(),
             owned: true,
             #[cfg(any(test, feature = "test-support"))]
             written: [0; WRITTEN_WORDS],
@@ -1820,6 +1846,8 @@ impl Mem {
                 flags,
                 #[cfg(target_os = "horizon")]
                 high: host::high(),
+                #[cfg(target_os = "horizon")]
+                unchecked: host::unchecked(),
                 owned: false,
                 #[cfg(any(test, feature = "test-support"))]
                 written: [!0; WRITTEN_WORDS],
@@ -3217,6 +3245,12 @@ impl Mem {
     #[inline(always)]
     fn load<const N: usize>(&self, a: u32) -> [u8; N] {
         debug_assert!(N <= 8);
+        #[cfg(target_os = "horizon")]
+        if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < self.space.unchecked {
+            // SAFETY: `[a, a + 8)` lies in the low window, heap memory of the guest space that
+            // stays allocated for the run ([`host::unchecked`]). A plain load, as below.
+            return unsafe { std::ptr::read_unaligned(self.space.base.add(a as usize).cast::<[u8; N]>()) };
+        }
         let p = self.host_at(a);
         if self.fast_at(a) {
             // SAFETY: the `N` bytes start in a mapped page and end in it or in the next one,

@@ -302,6 +302,9 @@ pub(crate) struct State {
     /// Switch (bloque 32): miembros con algo registrado encima (van por dirección), y sus familias.
     pub(crate) overridden: Vec<u32>,
     pub(crate) overridden_fams: FamilyBits,
+    /// Switch (bloque 35): filtro de 256 bits de [`State::overridden`] ([`overridden_slot`]): casi
+    /// todas las llamadas de una familia con miembros pisados salen sin recorrer la lista.
+    pub(crate) overridden_filter: [u64; 4],
     /// The differential test's direct run: every `typed_call!` goes direct with the call log on,
     /// and notes itself in the log ([`Engine::typed_note_direct`]).
     forced: bool,
@@ -351,6 +354,7 @@ impl State {
             members: self.members.clone(),
             overridden: self.overridden.clone(),
             overridden_fams: self.overridden_fams,
+            overridden_filter: self.overridden_filter,
             ..State::default()
         }
     }
@@ -382,6 +386,8 @@ impl State {
                         self.overridden.push(addr);
                     }
                     self.overridden_fams |= bit;
+                    let k = overridden_slot(addr);
+                    self.overridden_filter[k >> 6] |= 1 << (k & 63);
                     eprintln!(
                         "[typed] {addr:08x} registrado encima: sólo esa dirección va por dirección (familia {})",
                         bit.trailing_zeros()
@@ -429,7 +435,9 @@ impl Engine {
     /// `.text` 17,6 MB (bloque 32); en cada sitio queda sólo la prueba del bit de la familia.
     #[inline(never)]
     fn typed_overridden(&self, addr: u32) -> bool {
-        self.typed.overridden.contains(&addr)
+        let k = overridden_slot(addr);
+        self.typed.overridden_filter[k >> 6] & (1 << (k & 63)) != 0
+            && self.typed.overridden.contains(&addr)
     }
 
     /// [`Engine::typed_direct`]'s checks in a build with debug assertions, with the flag set.
@@ -700,6 +708,13 @@ pub(crate) fn apply_families(e: &mut Engine, families: &[&Family], spec: Option<
         }
     }
     switch_on(e, &on);
+}
+
+/// Switch (bloque 35): la casilla de `addr` en [`State::overridden_filter`] (0..256). Las funciones
+/// del exe empiezan alineadas a 16: se mezclan los bits desde el 4.
+#[inline(always)]
+fn overridden_slot(addr: u32) -> usize {
+    ((addr >> 4) ^ (addr >> 12)) as usize & 255
 }
 
 /// The families of `families` that the switch `spec` has on, each with its mode, in order.
