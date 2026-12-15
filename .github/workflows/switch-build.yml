@@ -7,6 +7,9 @@ name: switch-build
 on:
   workflow_dispatch:
     inputs:
+      ref:
+        description: Commit o rama a compilar (vacío = la del workflow); usa la caché de la imagen de esta rama
+        default: ''
       jobs:
         description: Jobs de cargo (-j)
         default: '3'
@@ -41,6 +44,8 @@ jobs:
           free -h; df -h /
 
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Libs de deko3d y uam
         env:
