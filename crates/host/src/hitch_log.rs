@@ -1650,10 +1650,23 @@ fn lines() -> &'static Lines {
             }
             before(info)
         }));
-        Lines::new(
-            Box::new(ErrStream),
-            engine_platform::d3d9real::note_report_hitch,
-        )
+        // Switch (bloque 35): `NVSW_TIRONES=ruta` manda las líneas a un archivo propio (en la
+        // consola stderr deja de llegar a la SD a los pocos segundos). Sin búfer: la app se cierra
+        // con HOME, sin vaciar nada.
+        let out: Box<dyn Write + Send> = match std::env::var("NVSW_TIRONES")
+            .ok()
+            .filter(|p| !p.trim().is_empty())
+            .and_then(|p| {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(p.trim())
+                    .ok()
+            }) {
+            Some(f) => Box::new(f),
+            None => Box::new(ErrStream),
+        };
+        Lines::new(out, engine_platform::d3d9real::note_report_hitch)
     })
 }
 
