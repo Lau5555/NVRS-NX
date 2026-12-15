@@ -723,11 +723,13 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   103 ms**, 941 draws. El render ocupa ~8 ms: el freno sigue siendo el hilo principal. Más lento que
   lo anotado antes (12,2–12,4 en el bloque 24 de la A; 12–14 en el 27 a 1280x720 con reflejos), pero
   esas no son corridas iguales: falta el perfil para saber si la caída es de la base nueva.
-- **Perfil del host (pendiente):** la primera corrida con `NVSW_PERFIL_HOST=1` no se completó (la
-  tarjeta no se encontró y, al reintentar, se llenó la cuota de `/tmp/claude-1000`). Repetir con
-  `NVSW_PERFIL_HOST=1`, `NVSW_PERFIL_COMPLETO=5`, `NVSW_PERFIL_HILO=5`, cortes a 90 s, y confirmar en
-  `perfil-D.txt` que el principal sigue siendo el hilo 5. Al terminar, el `entorno.txt` de la SD
-  vuelve a las tres líneas de arriba.
+- **Perfil del host (14/12, `perfiles/b29/`):** `NVSW_PERFIL_HOST=1`, `COMPLETO=5`, `HILO=5`, cortes a
+  90 s en el mundo (9,4 FPS, 941 draws). El principal sigue siendo el hilo 5. Ojo: `resta.py` recorta
+  a 2.000 direcciones por hilo (perdía el 46 % del hilo 5); usar `perfil_funciones.py B,A`.
+  **`with_stack` volvió a 7,9 %**, y lo que más pesa son `compose`, `invert_non_uniform`,
+  `update_world_transform`, `inverse_4x4` y `transpose`: los caminos en registros de los bloques
+  21–24 no se toman con la base nueva. Plan completo en `PLAN-CPU.md`. El `entorno.txt` de la SD
+  volvió a las tres líneas de arriba.
 - **corrida.py, lo que falla hoy** (arreglado sólo en una copia del scratchpad; falta pasarlo acá):
   1. `TITULO`: la tarjeta «nv-rs switch B» es **`05FC7BA04DE58000`**, no `056D48DC072F2000`.
   2. `build/console/referencias/` no existe en este repo (se perdió con el proyecto de Freebuff):
