@@ -187,7 +187,15 @@ struct Run {
     counts: Counts,
     /// Bloque 153 (port de Switch): la consulta del sol del pase que envió el job, corrida en el OnIdle siguiente.
     sol_diferido: Option<[u32; 4]>,
+    /// Bloque 42 (Switch, `NVSW_COLA_AYUDANTE=1`): el resto del frame después del pase del mundo
+    /// ([`set_tail`]), que el próximo trabajo corre después de las dos mitades.
+    tail: Option<Tail>,
+    /// El trabajo enviado se llevó la cola: el principal no la corre ([`take_tail_taken`]).
+    tail_taken: bool,
 }
+
+/// Bloque 42: el resto del frame después del pase del mundo, para el ayudante.
+pub type Tail = Box<dyn FnOnce(&mut Engine) + Send>;
 
 /// A run's counts ([`counts`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -264,6 +272,8 @@ pub fn turn_on(e: &Engine, hooks: Hooks) {
         noted: Vec::new(),
         counts: Counts::default(),
         sol_diferido: None,
+        tail: None,
+        tail_taken: false,
     });
     ON.fetch_add(1, Relaxed);
 }
@@ -359,10 +369,70 @@ pub fn finish_at(e: &mut Engine, at: u32) {
 /// `Main::OnIdle`'s entry.
 pub const ON_IDLE: u32 = 0x0086_e650;
 
+/// Bloque 42 (Switch): `NVSW_COLA_AYUDANTE=1`, el resto del frame después del pase del mundo va al
+/// trabajo del ayudante ([`set_tail`]); `NVSW_UNION_TARDIA=1`, además el principal no se une en
+/// `OnIdle` sino en la próxima unión (la entrada de `008706b0`, después de la lógica del frame
+/// siguiente), y la consulta del sol diferida corre ahí ([`late_idle`]).
+fn switch_on(name: &str, cell: &std::sync::atomic::AtomicU8) -> bool {
+    let mut v = cell.load(Relaxed);
+    if v == 2 {
+        v = u8::from(std::env::var(name).is_ok_and(|v| v.trim() == "1"));
+        cell.store(v, Relaxed);
+        eprintln!("NV_DRAW_THREAD: bloque 42: {name} = {}", v == 1);
+    }
+    v == 1
+}
+
+/// Bloque 42: si el principal tiene que dejar la cola del frame pedida para el ayudante.
+pub fn tail_wanted(e: &Engine) -> bool {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+    ON.load(Relaxed) != 0 && switch_on("NVSW_COLA_AYUDANTE", &V) && is_on(e)
+}
+
+fn late_join() -> bool {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+    switch_on("NVSW_UNION_TARDIA", &V)
+}
+
+/// Bloque 42: deja pedida la cola del frame; el próximo trabajo enviado la corre después de las dos
+/// mitades. Si no se envía ninguno (frame en serie, ayudante ocupado), [`take_tail_taken`] da falso
+/// y el principal la corre como siempre.
+pub fn set_tail(e: &mut Engine, tail: Tail) {
+    with_run(e.kernel.id(), |r| {
+        r.tail = Some(tail);
+        r.tail_taken = false;
+    });
+}
+
+/// Bloque 42: si el trabajo enviado en este pase se llevó la cola (y la pedida que sobró, fuera).
+pub fn take_tail_taken(e: &mut Engine) -> bool {
+    with_run(e.kernel.id(), |r| {
+        r.tail = None;
+        std::mem::take(&mut r.tail_taken)
+    })
+    .unwrap_or(false)
+}
+
+/// Bloque 42: con `NVSW_UNION_TARDIA=1`, la consulta del sol diferida, después de la unión de
+/// `008706b0` (el principal ya no se une en `OnIdle`).
+pub fn late_idle(e: &mut Engine) {
+    if ON.load(Relaxed) == 0 || !late_join() {
+        return;
+    }
+    let sol = with_run(e.kernel.id(), |r| r.sol_diferido.take()).flatten();
+    if let Some([object, flag, accumulator, root_child]) = sol {
+        e.call(SUN_QUERY, &args![object, flag, accumulator, root_child]);
+    }
+}
+
 /// `Main::OnIdle`'s entry (`0086e650`): [`finish`], and a save's or a load's serial frames end.
 #[inline]
 pub fn idle(e: &mut Engine) {
     if ON.load(Relaxed) == 0 {
+        return;
+    }
+    if late_join() && posted(e) {
+        with_run(e.kernel.id(), |r| r.save_or_load = false);
         return;
     }
     finish_at(e, ON_IDLE);
@@ -649,6 +719,9 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
     }));
     let job_slot = slot.clone();
     let clock = clock_at_post(e);
+    // Bloque 42: la cola del frame va con el trabajo (si el principal la dejó pedida).
+    let tail = with_run(id, |r| r.tail.take()).flatten();
+    let tail_posted = tail.is_some();
     let job: real_threads::DrawJob = Box::new(move |w: &mut Engine| {
         let start = Instant::now();
         let clock_from = clock_onto_job(w, clock);
@@ -663,6 +736,9 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
         let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             call_first(w, camera, accumulator, third);
             call_second(w, camera, accumulator, third);
+            if let Some(tail) = tail {
+                tail(w);
+            }
         }));
         let back = (hooks.hand_back)(w);
         // The run time is in the slot before the device's close lets main's join through (counted there only when the
@@ -695,6 +771,7 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
     let print = with_run(id, |r| {
         r.pending = Some(slot);
         r.second_taken = true;
+        r.tail_taken = tail_posted;
         r.in_pass = true;
         r.counts.posted += 1;
         (r.counts.posted % COUNTS_EVERY == 1)

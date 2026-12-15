@@ -383,6 +383,25 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
         }
     }
 
+    // Bloque 42 (Switch, `NVSW_COLA_AYUDANTE=1`): todo lo que sigue al pase del mundo
+    // ([`world_frame_tail`]) queda pedido para el trabajo del hilo de dibujo, que lo corre después
+    // de las dos mitades, en el mismo orden del stream. Sin trabajo enviado, lo corre el principal.
+    let tail = WorldFrameTail {
+        this: this.addr(),
+        target,
+        renderer,
+        image_space,
+        byte_flag,
+        accumulator,
+        frame,
+        draw_world,
+        saved_owner_flag,
+        margins,
+        margins_enabled,
+    };
+    if engine_core::draw_thread::tail_wanted(e) {
+        engine_core::draw_thread::set_tail(e, Box::new(move |w: &mut Engine| world_frame_tail(w, tail)));
+    }
     typed_call!(
         FAMILY,
         0x0087_3200,
@@ -395,6 +414,44 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
             accumulator_flag
         )
     );
+    if !engine_core::draw_thread::take_tail_taken(e) {
+        world_frame_tail(e, tail);
+    }
+}
+
+/// Bloque 42: lo que [`world_frame`] corre después del pase del mundo (los valores que usa, copiados).
+#[derive(Clone, Copy)]
+struct WorldFrameTail {
+    this: u32,
+    target: u32,
+    renderer: u32,
+    image_space: u32,
+    byte_flag: u8,
+    accumulator: u32,
+    frame: u32,
+    draw_world: bool,
+    saved_owner_flag: u8,
+    margins: u8,
+    margins_enabled: bool,
+}
+
+/// Bloque 42: el resto de [`world_frame`] después del pase del mundo, en el principal o en el
+/// trabajo del hilo de dibujo (`engine_core::draw_thread::set_tail`).
+fn world_frame_tail(e: &mut Engine, t: WorldFrameTail) {
+    let WorldFrameTail {
+        this,
+        target,
+        renderer,
+        image_space,
+        byte_flag,
+        accumulator,
+        frame,
+        draw_world,
+        saved_owner_flag,
+        margins,
+        margins_enabled,
+    } = t;
+    let this = Ptr::new(this);
     // Port-added: the world is drawn (`engine_core::world_drawn`, as the translation notes it).
     engine_core::world_drawn::world_drawn(e);
     if draw_world && accumulator != 0 {
