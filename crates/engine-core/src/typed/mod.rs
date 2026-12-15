@@ -366,6 +366,13 @@ impl State {
         }
         if self.allowed != 0 {
             if let Some(&bit) = self.members.get(&addr) {
+                // Switch (bloque 30): qué registro apaga una familia entera (va a stderr.txt).
+                if self.allowed & bit != 0 {
+                    eprintln!(
+                        "[typed] {addr:08x} registrado encima: la familia {} pasa a ir por dirección",
+                        bit.trailing_zeros()
+                    );
+                }
                 self.allowed &= !bit;
                 self.direct &= !bit;
             }
@@ -569,11 +576,20 @@ impl Engine {
         if self.typed.forced {
             return;
         }
+        let before = self.typed.direct;
         self.typed.direct = if self.diagnosing_direct() {
             0
         } else {
             self.typed.allowed
         };
+        // Switch (bloque 30): un diagnóstico encendido apaga el modo directo de todas las familias.
+        if before != 0 && self.typed.direct == 0 {
+            eprintln!(
+                "[typed] modo directo apagado por un diagnóstico (block check {}, call trace {})",
+                self.mem.block_check_on(),
+                self.call_trace().is_some()
+            );
+        }
     }
 }
 
@@ -690,6 +706,12 @@ fn switch_on(e: &mut Engine, on: &[(&Family, Mode)]) {
         }
     }
     e.typed.allowed = allowed;
+    // Switch (bloque 30): las familias encendidas, una vez al aplicar el interruptor.
+    eprintln!(
+        "[typed] familias encendidas ({}): {:#018x}",
+        on.len(),
+        allowed
+    );
     e.typed.dual = dual;
     e.typed.moved = moved;
     e.typed.freed = freed;
