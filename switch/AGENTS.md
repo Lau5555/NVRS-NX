@@ -933,3 +933,11 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   renderizador, al final de `0086ff70`. Sin trabajo en curso no hace nada. Con la cola en el
   ayudante debería sacar la traba; el solapamiento queda en lo que el principal corre entre el
   render (`008706b0`) y la presentación.
+- **48** medido: la traba se invirtió. Ahora **el ayudante espera `20ef7340` y el dueño es el
+  principal**, que abrió el frame del renderizador antes del dibujo del mundo y lo tiene tomado
+  mientras espera al ayudante en la unión. En el original todo el render corre en el mismo hilo y
+  el candado admite reentradas.
+- **49**: con la cola en el trabajo, el candado del renderizador (`[011f4748]+0x180`) **pasa al
+  ayudante al mandar el trabajo**, con la cuenta tal cual, si el dueño es el principal, **y vuelve
+  al principal en la unión** si el ayudante todavía lo tiene
+  (`real_threads::hand_section_to_draw_helper` / `take_section_back_from_draw_helper`).

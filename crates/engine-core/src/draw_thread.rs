@@ -192,6 +192,8 @@ struct Run {
     tail: Option<Tail>,
     /// El trabajo enviado se llevó la cola: el principal no la corre ([`take_tail_taken`]).
     tail_taken: bool,
+    /// Bloque 49: la sección del renderizador pasada al ayudante con el trabajo (0: ninguna).
+    section_handed: u32,
 }
 
 /// Bloque 42: el resto del frame después del pase del mundo, para el ayudante.
@@ -274,6 +276,7 @@ pub fn turn_on(e: &Engine, hooks: Hooks) {
         sol_diferido: None,
         tail: None,
         tail_taken: false,
+        section_handed: 0,
     });
     ON.fetch_add(1, Relaxed);
 }
@@ -553,13 +556,14 @@ fn finish_posted(e: &mut Engine, at: u32) {
         return;
     }
     let id = e.kernel.id();
-    let Some((slot, hooks)) = with_run(id, |r| {
+    let Some((slot, hooks, section)) = with_run(id, |r| {
         let slot = r.pending.take()?;
+        let section = std::mem::take(&mut r.section_handed);
         r.counts.joined += 1;
         if std::mem::take(&mut r.in_pass) {
             r.counts.same_pass += 1;
         }
-        Some((slot, r.hooks))
+        Some((slot, r.hooks, section))
     })
     .flatten() else {
         return;
@@ -568,6 +572,9 @@ fn finish_posted(e: &mut Engine, at: u32) {
     let start = Instant::now();
     let joined =
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (hooks.device_finish)(e)));
+    if section != 0 {
+        real_threads::take_section_back_from_draw_helper(e, section);
+    }
     let (back, job_ns, clock_moved, ends_at_post) = {
         let mut s = lock_slot(&slot);
         (
@@ -781,8 +788,19 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
         }
     });
     crate::conflictos::empieza();
+    // Bloque 49: con la cola del frame en el trabajo, el candado del renderizador va con ella.
+    let section = if tail_posted {
+        let renderer = e.mem.u32(RENDERER);
+        let a = renderer.wrapping_add(0x180);
+        (renderer != 0 && real_threads::hand_section_to_draw_helper(e, a)).then_some(a)
+    } else {
+        None
+    };
     if !real_threads::post_draw(e, job) {
         crate::conflictos::termina();
+        if let Some(a) = section {
+            real_threads::take_section_back_from_draw_helper(e, a);
+        }
         // Refused after the cut: the device's cut closed with nothing in its slot, and the halves drawn on main in
         // the serial order, with the packet that was cut.
         (hooks.device_finish)(e);
@@ -796,6 +814,7 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
         r.pending = Some(slot);
         r.second_taken = true;
         r.tail_taken = tail_posted;
+        r.section_handed = section.unwrap_or(0);
         r.in_pass = true;
         r.counts.posted += 1;
         (r.counts.posted % COUNTS_EVERY == 1)
