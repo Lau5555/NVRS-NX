@@ -3879,6 +3879,8 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
             e.call(0x0087_8860, &args![0u32]);
         }
     }
+    // Bloque 48: la unión antes de la presentación (ver la versión tipada).
+    engine_core::draw_thread::finish_at(e, 0x00c4_58f0);
     e.call(0x00c4_58f0, &args![]);
     if e.call(0x004e_9530, &args![renderer]).u32() != 0 {
         e.call(0x00b6_b730, &args![]);

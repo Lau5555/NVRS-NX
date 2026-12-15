@@ -6127,6 +6127,10 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
     }
     // The present notification xNVSE patches in (I-8): the seam is kept here.
     e.site(0x0087_055e, &[]);
+    // Bloque 48: con la cola del frame en el ayudante (`NVSW_COLA_AYUDANTE`), la unión antes de la
+    // presentación y del cierre del frame del renderizador (`00b6b730`): el ayudante abre ese frame
+    // en el espacio de imagen y tiene que haberlo hecho antes (sin trabajo en curso, nada).
+    engine_core::draw_thread::finish_at(e, 0x00c4_58f0);
     e.call(0x00c4_58f0, &args![]);
     if typed_call!(
         crate::cell_refs::FAMILY,

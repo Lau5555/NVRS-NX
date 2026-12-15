@@ -929,3 +929,7 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   `008706b0`) tiene que ir al ayudante, y el principal se tiene que unir antes del próximo uso del
   candado del renderizador. El ayudante tiene el candado todo el frame, así que cualquier creación
   de recursos de la lógica (calcomanías, carga de texturas) espera al ayudante.
+- **48**: unión `finish_at(0x00c4_58f0)` antes de la presentación y del cierre del frame del
+  renderizador, al final de `0086ff70`. Sin trabajo en curso no hace nada. Con la cola en el
+  ayudante debería sacar la traba; el solapamiento queda en lo que el principal corre entre el
+  render (`008706b0`) y la presentación.
