@@ -13,6 +13,18 @@ fn main() {
     for sym in ["abort", "exit", "_exit", "_stat_r", "mutexLock"] {
         println!("cargo:rustc-link-arg-bins=--wrap={sym}");
     }
+    // Bloque 34: las funciones calientes juntas al principio de `.text` (rust-lld,
+    // `--symbol-ordering-file`), como el `hot_order.ld` de MKDD-NX: el `.text` mide ~130 MB y el
+    // A57 tiene 48 KB de caché de instrucciones y un iTLB chico; sin orden, lo caliente queda
+    // repartido por todo el binario. La lista sale del perfil del hilo principal
+    // (`switch/scripts/perf/orden_funciones.py`); un símbolo que ya no existe se ignora.
+    let orden = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../switch/config/orden-funciones.txt");
+    println!("cargo:rerun-if-changed={}", orden.display());
+    println!("cargo:rerun-if-changed=build.rs");
+    if orden.exists() && std::env::var("NVSW_SIN_ORDEN").is_err() {
+        println!("cargo:rustc-link-arg-bins=--symbol-ordering-file={}", orden.display());
+        println!("cargo:rustc-link-arg-bins=--no-warn-symbol-ordering");
+    }
     for dir in [
         "/opt/devkitpro/libnx/lib",
         "/opt/devkitpro/portlibs/switch/lib",
