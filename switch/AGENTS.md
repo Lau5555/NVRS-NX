@@ -967,3 +967,12 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   `00709b40` (interfaz) y `007028b0` (menús).
 - **53**: unión `finish_at(0x0070_28b0)` antes del dibujo de los menús. El solapamiento queda en
   casi nada, pero sirve para verificar que el ayudante dibuja bien la cola entera.
+- **53** medido: **estable** (11 tramos, sin trabas ni caídas, 940 draws). **7,8 FPS**: la unión
+  antes de los menús espera en cada frame (1200/1200, el trabajo ~65 ms). **Pero el 3D sale negro**
+  (el HUD y el sonido andan; lo vio el usuario y se confirmó en `quieto-0061.jpg`). Sin la cola (b42)
+  el 3D se ve bien. Hipótesis: después de mandar el trabajo, el principal sigue en `world_pass` con
+  `scope_restore` y los dos `extra_pass`. Esos dibujos se graban detrás de todo el ayudante, incluida
+  la copia final del espacio de imagen, al revés del orden original, y la tapan.
+  **Desde ahora, cada medición se revisa con capturas.**
+- **54**: diagnóstico `NVSW_SIN_PASES_EXTRA=1`: con la cola en curso, saltea los dos `extra_pass`
+  (`draw_thread::tail_in_flight`).

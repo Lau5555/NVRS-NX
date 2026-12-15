@@ -786,6 +786,12 @@ fn timed<R>(column: Column, body: impl FnOnce() -> R) -> R {
 /// the camera motion test when asked, the sun's query on `object` when it is set (`00642860` on it
 /// first), the pass bytes cleared and the node's flag put back. The exception frame's unwinding and
 /// the security cookie are not the exe's work here (as in the translation).
+/// Bloque 54: `NVSW_SIN_PASES_EXTRA=1` (diagnóstico).
+fn sin_pases_extra() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("NVSW_SIN_PASES_EXTRA").is_ok_and(|v| v.trim() == "1"))
+}
+
 pub fn world_pass(
     e: &mut Engine,
     this: Ptr,
@@ -883,8 +889,12 @@ pub fn world_pass(
             let accumulator = held(e, this.wrapping_add(MAIN_WORLD_ACCUM));
             e.mem.set_u8(accumulator.wrapping_add(at), 0);
         }
-        timed(Column::ExtraPass1, || extra_pass(e, this, target, false));
-        timed(Column::ExtraPass2, || extra_pass(e, this, target, true));
+        // Bloque 54 (diagnóstico): `NVSW_SIN_PASES_EXTRA=1` los saltea con la cola del frame en el
+        // ayudante (¿tapan la copia final del espacio de imagen, grabados después del ayudante?).
+        if !(engine_core::draw_thread::tail_in_flight(e) && sin_pases_extra()) {
+            timed(Column::ExtraPass1, || extra_pass(e, this, target, false));
+            timed(Column::ExtraPass2, || extra_pass(e, this, target, true));
+        }
         // `0043d4d0`: the setting's value at +4.
         if e.mem.i32(SETTING_THREADS.wrapping_add(4)) > 1 {
             typed_call!(

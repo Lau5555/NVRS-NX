@@ -375,6 +375,11 @@ pub fn finish_at(e: &mut Engine, at: u32) {
     finish_posted(e, at);
 }
 
+/// Bloque 54: si el trabajo mandado y todavía sin unir de esta corrida lleva la cola del frame.
+pub fn tail_in_flight(e: &Engine) -> bool {
+    with_run(e.kernel.id(), |r| r.tail_in_flight).unwrap_or(false)
+}
+
 /// Bloque 50: si hay un trabajo del ayudante mandado y todavía sin unir (en cualquier corrida).
 #[inline]
 pub fn job_in_flight() -> bool {
