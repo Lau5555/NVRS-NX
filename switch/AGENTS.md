@@ -814,3 +814,12 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   frías (`engine-fallout-*`, gamebryo, speedtree, jip, johnnyguitar, nvse) con `opt-level = "s"`.
 - En Switch nadie crea el registro de tirones (`HitchLog::from_env` lo llama el bucle del binario de
   PC): `NVSW_TIRONES` del 35 no escribe nada.
+- **37** (unidades frías con `opt-level = "s"`; `.text` 112 MB, NRO 140 MB): **10,9 FPS / 92 ms** en dos
+  corridas, igual mediana que el 36 pero el peor frame baja de 249–268 a 203–212 ms y la ventana más
+  lenta sube de 9,9–10,2 a 10,1–10,6. Se queda.
+- **Fase 0 del plan del hilo principal** (`draw.txt` de la SD, corrida de 7,4 FPS sobre el 33): con
+  `NV_DRAW_THREAD`, el trabajo del ayudante tarda **~68 ms por frame** (en el principal el mismo dibujo
+  es ~40 ms) y el principal espera ~69 ms en `00b63a90` en los 1.200 frames: cero solapamiento.
+- Upstream: `slaterain/nv-rs` main sigue en `f03e427e` (14/12). Las ramas `claude/draw-call-cost`
+  (estados y constantes repetidos sin mandar: ya está en la base), `draw-late`, `draw-c4h`,
+  `hand-back-off-main` y `contrib-chazm-perf` son de oct.–nov. y no entraron a main.
