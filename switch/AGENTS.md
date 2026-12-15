@@ -798,3 +798,10 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - Perfil del 32 por módulo (tiempo propio del principal): `engine_typed::shader` 19 %, `engine::`
   9,6 %, `draw` 8,4 %, `render` 6,8 %, `culling` 6,1 %, `dispatch` 5,4 %. Ninguna función pasa
   1,5 %: ~48 µs por draw a 1020 MHz, perfil plano de código que espera memoria/instrucciones.
+- **Hilo de dibujo en la base nueva** (`NV_NATIVE_DRAW=0 NV_DRAW_THREAD=1 NV_DRAW_THREAD_CHECK=1`, sobre
+  el 33): llega al mundo sin caerse, pero **7,4 FPS** (sin el hilo, con `NV_NATIVE_DRAW=0`: 9,6). El mismo
+  cuadro que en el bloque 12: el trabajo en el ayudante cuesta más y el principal lo espera enseguida.
+- **Reparto de los hilos** (perfil del 32, mundo): el principal está ocupado ~94 % del tiempo; los
+  demás casi nada (IA ~2,5 %, render ~4 %, sonido ~4 %). Los núcleos 1 y 2 están libres: lo único que
+  multiplica los FPS es sacar trabajo del principal. Los ~5 % que el principal espera a la IA son los
+  ayudantes corriendo en serie después de que el principal suelta el semáforo al final de su dibujo.
