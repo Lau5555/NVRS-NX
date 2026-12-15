@@ -1844,26 +1844,43 @@ pub fn biped_anim_remove_all_parts(e: &mut Engine, this: Ptr) {
     const MODEL_LOADER: u32 = 0x011c_3b3c;
     const PART_LOCK: u32 = 0x011c_5cf0;
     const SLOT_COUNT: u32 = 0x14;
+    // Switch (bloque 41): el mismo orden que el bloque 131 puso en la unidad traducida
+    // (`bipedanim.rs`): partes y después la cola del cargador. Esta copia nativa es la que corre con
+    // la familia en directo y seguía con el orden del exe (cola → partes). Con hilos reales cerraba
+    // el círculo partes → FaceGen (`LoadFaceGenModel`) → cola (`ModelLoader::LoadFile` de una cabeza)
+    // → partes: la carga trabada con `NV_STAGE_TIME=1`. `NV_ORDEN_BIPED=exe` vuelve al del exe.
+    let partes_primero = cfg!(target_os = "horizon") && !orden_biped_del_exe();
+    if partes_primero {
+        engine_core::typed_call!(
+            crate::game_update::FAMILY,
+            0x0045_38a0,
+            crate::game_update::tes_helpers::enter_lock(e, crate::word_as(PART_LOCK), 0u32)
+        );
+    }
     let loader = e.mem.u32(MODEL_LOADER);
     engine_core::typed_call!(
         crate::cell_refs::FAMILY,
         0x004a_aef0,
         crate::cell_refs::lifecycle::model_loader_invoke(e, crate::word_as(Ptr::<()>::new(loader)))
     );
-    engine_core::typed_call!(
-        crate::game_update::FAMILY,
-        0x0045_38a0,
-        crate::game_update::tes_helpers::enter_lock(e, crate::word_as(PART_LOCK), 0u32)
-    );
+    if !partes_primero {
+        engine_core::typed_call!(
+            crate::game_update::FAMILY,
+            0x0045_38a0,
+            crate::game_update::tes_helpers::enter_lock(e, crate::word_as(PART_LOCK), 0u32)
+        );
+    }
     for slot in 0..SLOT_COUNT {
         engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_aff0, crate::cell_refs::operations::bipedanim_invoke_objects_offset(e, crate::word_as(this), crate::word_as(slot), crate::word_as(1u8), crate::word_as(Ptr::<()>::NULL)); words this, slot, 1u8, Ptr::<()>::NULL);
         engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004a_b020, crate::cell_refs::operations::bipedanim_update_must_defer(e, crate::word_as(this), crate::word_as(components::component_buffered(this, slot)), crate::word_as(1u8), crate::word_as(Ptr::<()>::NULL)); words this, components::component_buffered(this, slot), 1u8, Ptr::<()>::NULL);
     }
-    engine_core::typed_call!(
-        crate::game_update::FAMILY,
-        0x0045_38c0,
-        crate::game_update::tes_helpers::leave_lock(e, crate::word_as(PART_LOCK))
-    );
+    if !partes_primero {
+        engine_core::typed_call!(
+            crate::game_update::FAMILY,
+            0x0045_38c0,
+            crate::game_update::tes_helpers::leave_lock(e, crate::word_as(PART_LOCK))
+        );
+    }
     let loader = e.mem.u32(MODEL_LOADER);
     engine_core::typed_call!(
         crate::cell_refs::FAMILY,
@@ -1873,6 +1890,20 @@ pub fn biped_anim_remove_all_parts(e: &mut Engine, this: Ptr) {
             crate::word_as(Ptr::<()>::new(loader))
         )
     );
+    if partes_primero {
+        engine_core::typed_call!(
+            crate::game_update::FAMILY,
+            0x0045_38c0,
+            crate::game_update::tes_helpers::leave_lock(e, crate::word_as(PART_LOCK))
+        );
+    }
+}
+
+/// Bloque 41: `NV_ORDEN_BIPED=exe` deja el orden de candados del exe en `RemoveAllParts` (como el
+/// interruptor del bloque 131 en `bipedanim.rs`).
+fn orden_biped_del_exe() -> bool {
+    static EXE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *EXE.get_or_init(|| std::env::var("NV_ORDEN_BIPED").is_ok_and(|v| v.trim() == "exe"))
 }
 
 // Typed from 004ab5b0
