@@ -875,3 +875,14 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - **43**: diagnóstico `NVSW_SECCIONES_AYUDANTE=1` (las secciones que toma el ayudante, con su pila,
   a `secciones.txt`) y `NVSW_COLA_AYUDANTE=3d` (al ayudante sólo la parte 3D: refracción, primera
   persona, `00875110`, agua; interfaz, márgenes y cierre en el principal).
+- **43** medido. Cola entera + diagnóstico: se traba igual (el diagnóstico se llenó con la sección
+  `20ef7440` de `00b66520`, la preparación del modo de render, tomada y soltada cada frame).
+  **Cola sólo 3D: lee la dirección 0 en el primer frame**, y no en la cola sino en la **primera mitad
+  del mundo** en el ayudante: `world_draw_first` → `hand_camera` → `set_camera_data`, `vcall` 0x4c
+  sobre la palabra `+0x8b8` del renderer (el objeto de estado de render), que el paquete no copia.
+  Con la cola en el ayudante el principal ya no espera en `00b63a90` y corre la interfaz mientras el
+  ayudante dibuja el mundo: la interfaz cambia esa palabra. Traza con `NVSW_FAULT_LOG` + addr2line.
+  **Conclusión para la fase B**: el paquete sólo cubre lo que cambia el principal entre el corte y
+  `00b63a90` (casi nada). Para solapar, el paquete tiene que cubrir también el renderer (cámara,
+  estado de render, destinos) y todo lo que cambian la interfaz y la lógica del frame siguiente. Hace
+  falta una herramienta que anote las lecturas del ayudante fuera de las copias.

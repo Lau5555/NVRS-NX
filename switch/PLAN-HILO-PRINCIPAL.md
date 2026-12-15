@@ -122,6 +122,18 @@ Se hace en pasos chicos: primero sólo la refracción y la primera persona al ay
 ayudante ≈40 ms, así que no limita.
 **Criterio de salida:** ≥15 FPS y 20 minutos sin cuelgues ni objetos rotos.
 
+### Resultado de los prototipos (bloques 42–43)
+
+- Fase E0 cerrada (bloque 41): la traba de la carga se arregló.
+- Mover la cola al ayudante sin ampliar el paquete no sirve:
+  - con la cola entera, la carga se traba (el ayudante se queda con una sección crítica);
+  - con sólo la parte 3D, el principal sigue de largo hasta la interfaz y el ayudante lee el estado
+    de render del renderer (`+0x8b8`) ya cambiado (nulo).
+- Paso siguiente de B: **medir la cobertura**. Hay que anotar qué lee el ayudante fuera de las
+  copias del paquete (direcciones y funciones) mientras el principal corre la interfaz. Con esa
+  lista se amplía el corte, y se repite hasta que la interfaz pueda correr en paralelo. Después,
+  lo mismo con la lógica del frame siguiente.
+
 ## Fase C: el culling fuera del principal (pipeline de 3)
 
 - El culling de N+1 corre en el núcleo 2 mientras el principal ya hace la lógica de N+2. La
