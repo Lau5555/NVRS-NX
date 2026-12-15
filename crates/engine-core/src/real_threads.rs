@@ -2393,7 +2393,36 @@ fn take_section(owner: &AtomicU32, me: u32) -> bool {
 /// one compare-exchange on the section's own owner word when it is free (no shared lock), else
 /// its spin count of tries, then the thread parks until the owner's leave wakes it. The kernel
 /// lock, if this thread holds it, is given back while it waits.
+/// Bloque 43 (Switch, diagnóstico de la fase B): las secciones críticas que toma el ayudante de
+/// dibujo, con las últimas funciones de su pila, a `sdmc:/switch/nv-rs-switch/secciones.txt`
+/// (las primeras 400). Sólo con `NVSW_SECCIONES_AYUDANTE=1`.
+fn anotar_seccion_del_ayudante(e: &Engine, section: u32) {
+    use std::sync::atomic::{AtomicU32, AtomicU8};
+    static PEDIDO: AtomicU8 = AtomicU8::new(2);
+    static N: AtomicU32 = AtomicU32::new(0);
+    let mut p = PEDIDO.load(Ordering::Relaxed);
+    if p == 2 {
+        p = u8::from(std::env::var("NVSW_SECCIONES_AYUDANTE").is_ok_and(|v| v.trim() == "1"));
+        PEDIDO.store(p, Ordering::Relaxed);
+    }
+    if p == 0 || N.fetch_add(1, Ordering::Relaxed) >= 400 {
+        return;
+    }
+    let pila: Vec<String> = e.call_stack.iter().rev().take(8).map(|a| format!("{a:08x}")).collect();
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("sdmc:/switch/nv-rs-switch/secciones.txt")
+    {
+        use std::io::Write;
+        let _ = writeln!(f, "seccion {section:08x} pila [{}]", pila.join(" "));
+    }
+}
+
 fn enter_critical_section(e: &mut Engine, section: Ptr) {
+    if on_draw_helper() {
+        anotar_seccion_del_ayudante(e, section.addr());
+    }
     let r = ctx(e);
     let (w, me) = (r.world, r.id);
     w.safe_point();

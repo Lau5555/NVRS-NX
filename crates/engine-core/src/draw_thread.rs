@@ -383,10 +383,31 @@ fn switch_on(name: &str, cell: &std::sync::atomic::AtomicU8) -> bool {
     v == 1
 }
 
+/// `NVSW_COLA_AYUDANTE`: 0 apagado, 1 toda la cola (`1`), 2 sólo la parte 3D (`3d`, bloque 43).
+fn tail_mode() -> u8 {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(9);
+    let mut v = V.load(Relaxed);
+    if v == 9 {
+        v = match std::env::var("NVSW_COLA_AYUDANTE").as_deref().map(str::trim) {
+            Ok("1") => 1,
+            Ok("3d") => 2,
+            _ => 0,
+        };
+        V.store(v, Relaxed);
+        eprintln!("NV_DRAW_THREAD: bloque 43: NVSW_COLA_AYUDANTE modo {v}");
+    }
+    v
+}
+
 /// Bloque 42: si el principal tiene que dejar la cola del frame pedida para el ayudante.
 pub fn tail_wanted(e: &Engine) -> bool {
-    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
-    ON.load(Relaxed) != 0 && switch_on("NVSW_COLA_AYUDANTE", &V) && is_on(e)
+    ON.load(Relaxed) != 0 && tail_mode() != 0 && is_on(e)
+}
+
+/// Bloque 43: con `NVSW_COLA_AYUDANTE=3d`, al ayudante va sólo la parte 3D de la cola; la interfaz,
+/// los márgenes y el cierre del frame quedan en el principal.
+pub fn tail_3d_only() -> bool {
+    tail_mode() == 2
 }
 
 fn late_join() -> bool {

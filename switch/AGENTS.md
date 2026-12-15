@@ -867,3 +867,11 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - Tiempos por paso del principal (`etapas.txt`, 41, ms por frame): pase del mundo 25,5 (primera mitad
   16,7, segunda 3,1), antes del corte 8,4, interfaz 1,0, cierre 0,04; `st_u` 10,8, `st_p1` 17,9,
   `st_p2` 7,8.
+- **42** (prototipo de la fase B: `NVSW_COLA_AYUDANTE=1` lleva todo lo que `world_frame` corre después
+  del pase del mundo al trabajo del ayudante; `NVSW_UNION_TARDIA=1` saca la unión de `OnIdle`).
+  Apagado: **10,8 FPS** (igual). Hilo de dibujo sin la cola: 8,0. **Con la cola: la carga se traba
+  2 de 2**: el principal espera la sección `20ef7340`, dueño el ayudante (`65792`). Obstáculo para la
+  unión tardía: `00876850` (cierre del frame) vacía los acumuladores del mundo y es punto de unión.
+- **43**: diagnóstico `NVSW_SECCIONES_AYUDANTE=1` (las secciones que toma el ayudante, con su pila,
+  a `secciones.txt`) y `NVSW_COLA_AYUDANTE=3d` (al ayudante sólo la parte 3D: refracción, primera
+  persona, `00875110`, agua; interfaz, márgenes y cierre en el principal).

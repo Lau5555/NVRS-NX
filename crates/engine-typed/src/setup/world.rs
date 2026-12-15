@@ -399,8 +399,13 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
         margins,
         margins_enabled,
     };
+    let only_3d = engine_core::draw_thread::tail_3d_only();
     if engine_core::draw_thread::tail_wanted(e) {
-        engine_core::draw_thread::set_tail(e, Box::new(move |w: &mut Engine| world_frame_tail(w, tail)));
+        if only_3d {
+            engine_core::draw_thread::set_tail(e, Box::new(move |w: &mut Engine| world_frame_tail_3d(w, tail)));
+        } else {
+            engine_core::draw_thread::set_tail(e, Box::new(move |w: &mut Engine| world_frame_tail(w, tail)));
+        }
     }
     typed_call!(
         FAMILY,
@@ -416,6 +421,8 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
     );
     if !engine_core::draw_thread::take_tail_taken(e) {
         world_frame_tail(e, tail);
+    } else if only_3d {
+        world_frame_tail_rest(e, tail);
     }
 }
 
@@ -435,9 +442,9 @@ struct WorldFrameTail {
     margins_enabled: bool,
 }
 
-/// Bloque 42: el resto de [`world_frame`] después del pase del mundo, en el principal o en el
-/// trabajo del hilo de dibujo (`engine_core::draw_thread::set_tail`).
-fn world_frame_tail(e: &mut Engine, t: WorldFrameTail) {
+/// Bloque 43: la parte 3D del resto de [`world_frame`] (lo que va hasta el agua); devuelve si va
+/// el marcador de referencia.
+fn world_frame_tail_3d(e: &mut Engine, t: WorldFrameTail) -> bool {
     let WorldFrameTail {
         this,
         target,
@@ -452,6 +459,7 @@ fn world_frame_tail(e: &mut Engine, t: WorldFrameTail) {
         margins_enabled,
     } = t;
     let this = Ptr::new(this);
+    let _ = (target, margins, margins_enabled);
     // Port-added: the world is drawn (`engine_core::world_drawn`, as the translation notes it).
     engine_core::world_drawn::world_drawn(e);
     if draw_world && accumulator != 0 {
@@ -569,6 +577,35 @@ fn world_frame_tail(e: &mut Engine, t: WorldFrameTail) {
         });
     }
 
+    reference_marker
+}
+
+/// Bloque 43: la parte del resto de [`world_frame`] que no es 3D (marcador, interfaz, márgenes y
+/// cierre del frame).
+fn world_frame_tail_rest(e: &mut Engine, t: WorldFrameTail) {
+    world_frame_tail_rest_with(e, t, None);
+}
+
+fn world_frame_tail_rest_with(e: &mut Engine, t: WorldFrameTail, marker: Option<bool>) {
+    let WorldFrameTail {
+        this,
+        target,
+        renderer,
+        image_space,
+        byte_flag,
+        accumulator,
+        frame,
+        draw_world,
+        saved_owner_flag,
+        margins,
+        margins_enabled,
+    } = t;
+    let this = Ptr::new(this);
+    let _ = (draw_world, saved_owner_flag, accumulator);
+    let reference_marker = marker.unwrap_or_else(|| {
+        let bit_nine = e.call(0x00b8_b390, &args![image_space, 9u32]).bool();
+        bit_nine && world_word(e) == 0 && setting_byte(e, 0x011d_eadc) != 0
+    });
     if reference_marker && world_word(e) == 0 {
         timed(Column::TargetMarker, || screen_position_of_reference(e));
     }
@@ -639,6 +676,13 @@ fn world_frame_tail(e: &mut Engine, t: WorldFrameTail) {
             )
         )
     });
+}
+
+/// Bloque 42: el resto de [`world_frame`] después del pase del mundo, en el principal o en el
+/// trabajo del hilo de dibujo (`engine_core::draw_thread::set_tail`).
+fn world_frame_tail(e: &mut Engine, t: WorldFrameTail) {
+    let marker = world_frame_tail_3d(e, t);
+    world_frame_tail_rest_with(e, t, Some(marker));
 }
 
 /// The end of [`world_frame`]'s screen margins: the scissor's end (`00b540d0`) when they were set,
