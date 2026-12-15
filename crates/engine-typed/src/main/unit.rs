@@ -5989,6 +5989,9 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
         0x0055_9450,
         leaf::word_at_0(e, 0x011d_ec64u32)
     );
+    // Bloque 53: con la cola del frame en el ayudante, la unión antes del dibujo de los menús (que
+    // usa el mismo renderizador; el 52 cayó con el principal dibujándolos al lado del ayudante).
+    engine_core::draw_thread::finish_at(e, 0x0070_28b0);
     typed_call!(
         crate::interface::FAMILY,
         0x0070_28b0,

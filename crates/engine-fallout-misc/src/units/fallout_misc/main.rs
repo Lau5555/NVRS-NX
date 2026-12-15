@@ -3829,6 +3829,8 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
         0x0055_9450,
         leaf::word_at_0(e, 0x011d_ec64u32)
     );
+    // Bloque 53: la unión antes del dibujo de los menús (ver la versión tipada).
+    engine_core::draw_thread::finish_at(e, 0x0070_28b0);
     e.call(0x0070_28b0, &args![pending_target, holder_value]);
     let threads = e.call(0x004e_a970, &args![]).u32();
     e.call(0x00ba_2fa0, &args![threads]);

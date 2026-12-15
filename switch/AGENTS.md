@@ -959,3 +959,11 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   que el candado de la traba (`20ef7340`) está en **`+0x80`**; `+0x180` es `20ef7440`, el del modo
   de render. El trabajo llevaba la cola (un solo trabajo antes de la traba).
 - **52**: el pase y la unión usan `RENDERER_LOCK = 0x80`.
+- **52** medido: **el pase del candado funciona** (`dueño antes 1, cuenta 2, hecho true`).
+  Corrieron tres trabajos con la cola y **no hay traba**. Después el principal cayó leyendo
+  `0x34`: estaba dibujando **los menús** (`007028b0` → `00713fb0` → `scene_draw_now` →
+  acumulador → `is_skinned`) al mismo tiempo que el ayudante dibujaba la cola. Es el conflicto
+  del bloque 44. Después de `008706b0`, `0086ff70` corre `005d4a40` (scripts), `00b55a10`,
+  `00709b40` (interfaz) y `007028b0` (menús).
+- **53**: unión `finish_at(0x0070_28b0)` antes del dibujo de los menús. El solapamiento queda en
+  casi nada, pero sirve para verificar que el ayudante dibuja bien la cola entera.
