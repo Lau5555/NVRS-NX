@@ -906,3 +906,10 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - **45**: el volcado del bloque 127 incluye al ayudante (ids desde `0x10000` en la última casilla)
   y el estado "espera la sección crítica X", para ver qué espera el ayudante mientras retiene el
   candado.
+- **45** medido (cola entera): el principal espera `20ef7340` **dentro de `OnIdle`** (`0086e650` →
+  `0086a850`), es decir, ya pasó la unión. El ayudante no aparece en el volcado: no espera nada y
+  sigue siendo el dueño del candado con su trabajo ya terminado. Hipótesis: en la cola el ayudante
+  entra al candado más veces de las que sale, y el par se cierra en otra parte del frame.
+- **46**: `NVSW_SECCIONES_AYUDANTE=todas` anota cada entrada y salida del ayudante, y cada salida
+  de otro hilo de una sección cuyo dueño es el ayudante, en orden, con la cuenta, el dueño y la
+  pila (las primeras 3000).

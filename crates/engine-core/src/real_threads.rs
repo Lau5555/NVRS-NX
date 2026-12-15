@@ -2431,9 +2431,46 @@ fn anotar_seccion_del_ayudante(e: &Engine, section: u32) {
     }
 }
 
+/// Bloque 46 (Switch, diagnóstico): `NVSW_SECCIONES_AYUDANTE=todas`, cada entrada y salida de
+/// sección del ayudante de dibujo, y cada salida de otro hilo de una sección cuyo dueño es el
+/// ayudante, en orden, con la cuenta y el dueño de antes y la pila del juego, a
+/// `sdmc:/switch/nv-rs-switch/secciones.txt` (las primeras 3000).
+fn anotar_paso_de_seccion(e: &Engine, que: &str, section: u32) {
+    use std::sync::atomic::{AtomicU32, AtomicU8};
+    static PEDIDO: AtomicU8 = AtomicU8::new(2);
+    static N: AtomicU32 = AtomicU32::new(0);
+    let mut p = PEDIDO.load(Ordering::Relaxed);
+    if p == 2 {
+        p = u8::from(std::env::var("NVSW_SECCIONES_AYUDANTE").is_ok_and(|v| v.trim() == "todas"));
+        PEDIDO.store(p, Ordering::Relaxed);
+    }
+    if p == 0 || N.fetch_add(1, Ordering::Relaxed) >= 3000 {
+        return;
+    }
+    let (duenio, cuenta) = (
+        section_words(e, section).map_or(0, |(o, _)| o.load(Ordering::Relaxed)),
+        e.mem.u32(section.wrapping_add(8)),
+    );
+    let pila: Vec<String> = e.call_stack.iter().rev().take(8).map(|a| format!("{a:08x}")).collect();
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("sdmc:/switch/nv-rs-switch/secciones.txt")
+    {
+        use std::io::Write;
+        let _ = writeln!(
+            f,
+            "{que} {section:08x} hilo {} dueño {duenio} cuenta {cuenta} pila [{}]",
+            ctx(e).id,
+            pila.join(" ")
+        );
+    }
+}
+
 fn enter_critical_section(e: &mut Engine, section: Ptr) {
     if on_draw_helper() {
         anotar_seccion_del_ayudante(e, section.addr());
+        anotar_paso_de_seccion(e, "entra", section.addr());
     }
     let r = ctx(e);
     let (w, me) = (r.world, r.id);
@@ -2754,6 +2791,9 @@ fn leave_critical_section(e: &mut Engine, section: Ptr) {
     let Some((owner, waiting)) = section_words(e, a) else {
         return leave_section_in_table(e, section);
     };
+    if on_draw_helper() || owner.load(Ordering::Relaxed) >= 0x1_0000 {
+        anotar_paso_de_seccion(e, "sale", a);
+    }
     let count_at = a.wrapping_add(8);
     let count = e.mem.u32(count_at);
     if count == 0 {
