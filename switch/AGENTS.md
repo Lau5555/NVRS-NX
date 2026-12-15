@@ -916,3 +916,16 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - **46** medido: el registro se llenó con la sección del modo de render (`20ef7440`), 1500
   entradas y 1500 salidas equilibradas desde `00b66570`, antes de llegar a `20ef7340`.
 - **47**: `NVSW_SECCIONES_AYUDANTE=<dirección hex>` anota sólo esa sección.
+- **47** medido: **causa de la traba de la cola entera**. El ayudante entra a `20ef7340` en
+  `00b6b2a0` (BeginUsingRenderTargetGroup) desde el espacio de imagen (`00c03d80`). Con
+  `00b6b8d0` (modo 2, texturas de render) la salida está en `00b6b790` y queda equilibrada. Con
+  `00b6b890` (renderizador en modo 0 → **modo 1, el frame del renderizador**) el candado queda
+  tomado hasta el cierre del frame `00b6b730`, que corre en el principal al final de `0086ff70`. El
+  principal ya lo había corrido antes de que el ayudante abriera el frame, así que el frame queda
+  abierto con el ayudante como dueño, y el principal se traba en el frame siguiente en
+  `004a0370` (calcomanías, **lo primero de `0086ff70`**), que toma el mismo candado.
+  `0086ff70`: `004a0370` (candado) → lógica → `008706b0` (render) → presentación `00c458f0`
+  → cierre `00b6b730`. **Para la fase B**: el cierre del frame (y lo que dibuja después de
+  `008706b0`) tiene que ir al ayudante, y el principal se tiene que unir antes del próximo uso del
+  candado del renderizador. El ayudante tiene el candado todo el frame, así que cualquier creación
+  de recursos de la lógica (calcomanías, carga de texturas) espera al ayudante.
