@@ -299,6 +299,9 @@ pub(crate) struct State {
     space: Option<&'static moved::Moved>,
     /// The addresses of the families that are on, with the family's bit.
     pub(crate) members: AddrMap<u32, FamilyBits>,
+    /// Switch (bloque 32): miembros con algo registrado encima (van por dirección), y sus familias.
+    pub(crate) overridden: Vec<u32>,
+    pub(crate) overridden_fams: FamilyBits,
     /// The differential test's direct run: every `typed_call!` goes direct with the call log on,
     /// and notes itself in the log ([`Engine::typed_note_direct`]).
     forced: bool,
@@ -346,6 +349,8 @@ impl State {
             freed: self.freed,
             space: self.space,
             members: self.members.clone(),
+            overridden: self.overridden.clone(),
+            overridden_fams: self.overridden_fams,
             ..State::default()
         }
     }
@@ -366,11 +371,21 @@ impl State {
         }
         if self.allowed != 0 {
             if let Some(&bit) = self.members.get(&addr) {
-                // Switch (bloque 31): miembros que ninguna llamada tipada nombra (sólo se llaman por
-                // dirección, así que lo registrado encima se ejecuta igual). Registrar encima no
-                // apaga su familia entera.
-                if SOLO_POR_DIRECCION.contains(&addr) {
-                    eprintln!("[typed] {addr:08x} registrado encima: la familia {} sigue en directo", bit.trailing_zeros());
+                // Switch (bloque 32): en una familia en modo `on` (sin campos movidos), lo registrado
+                // encima de un miembro saca sólo esa dirección del modo directo: sus `typed_call!`
+                // van por dirección y ven lo registrado; el resto de la familia sigue en directo.
+                // Antes una sola dirección (p. ej. el inflate del host en `00b43fe0`) mandaba por
+                // dirección a la familia entera (`dispatch`: 206 funciones). Límite: una llamada de
+                // Rust a Rust sin `typed_call!` a ese miembro no ve lo registrado.
+                if bit & (self.dual | self.moved | self.freed) == 0 {
+                    if !self.overridden.contains(&addr) {
+                        self.overridden.push(addr);
+                    }
+                    self.overridden_fams |= bit;
+                    eprintln!(
+                        "[typed] {addr:08x} registrado encima: sólo esa dirección va por dirección (familia {})",
+                        bit.trailing_zeros()
+                    );
                     return;
                 }
                 // Switch (bloque 30): qué registro apaga una familia entera (va a stderr.txt).
@@ -387,22 +402,6 @@ impl State {
     }
 }
 
-/// Switch (bloque 31): miembros de familias que el host, JIP o xNVSE registran encima y que ninguna
-/// llamada tipada nombra: sus llamadores van por dirección (`e.call`) y ven lo registrado. Revisado el
-/// 14/12 sobre nv-rs 8da4958c: ni `typed_call!`/`typed_direct` con la dirección o una constante suya,
-/// ni llamadas directas a la función de Rust del miembro. Antes, `00b43fe0` (el inflate del host)
-/// apagaba `dispatch` entera (206 funciones, las matrices en registros de los bloques 21-24).
-const SOLO_POR_DIRECCION: [u32; 8] = [
-    0x00b4_3fe0, // inflateInit_ (host/native_inflate.rs) — dispatch
-    0x0061_a310, // dueño del tema del diálogo (jip/world_hooks.rs) — topic_search
-    0x005e_0d20, // líneas del script (xNVSE) — script_lines
-    0x005a_a1a0, // destructor del script (jip/nvse) — scripts
-    0x0043_c3b0, // desplazamiento de archivo (host/direct_files.rs) — wrapped
-    0x0070_52f0, // mensaje de la interfaz (jip) — interface
-    0x00c6_5a80, // transformada hk→ni (host/phys_blend.rs) — havok
-    0x0087_06b0, // dibujo del frame (host/phys_blend.rs) — main
-];
-
 impl Engine {
     /// Whether a [`typed_call!`](crate::typed_call) of `family` at `addr` is a Rust call now. In a
     /// play or release build one load and one test, and `addr` isn't read. A build with debug
@@ -417,6 +416,9 @@ impl Engine {
         #[cfg(any(test, feature = "test-support"))]
         self.typed.asked_direct.set(true);
         if self.typed.direct & family.bit() == 0 {
+            return false;
+        }
+        if self.typed.overridden_fams & family.bit() != 0 && self.typed.overridden.contains(&addr) {
             return false;
         }
         !cfg!(debug_assertions) || self.typed_direct_checked(family, addr)
