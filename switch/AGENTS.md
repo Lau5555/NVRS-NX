@@ -46,7 +46,10 @@ Freebuff (`nv-rs-directo`, bloque 49) son **sólo de lectura**: se copia lo que 
 
 ## Consola y PC
 
-- Consola **192.168.0.10**: sys-agent `:6000` (`export SYSAGENT_HOST=192.168.0.10`), FTP `:6001`.
+- Consola: **la IP cambia por DHCP** (192.168.0.10 en la red vieja; 192.168.1.37 hasta el 13/12;
+  **192.168.1.40** el 14/12). Buscarla por la MAC `70:2c:09:74:13:45` (`ip neigh | grep 70:2c:09`).
+  Los scripts tienen la IP fija: exportar `SYSAGENT_HOST=<ip>` / `IP=<ip>` (consola.sh); `escena.sh`
+  y `perf/*.sh` la tienen escrita adentro. sys-agent `:6000`, FTP `:6001`.
   Herramientas: `$PORT_ANTERIOR/scripts/sysagent.py`, `$PORT_ANTERIOR/nv-rs-deko3d/scripts/corrida.py`
   (abre por el forwarder, carga y cierra con `applicationTerminate`).
 - SD: `sdmc:/switch/nv-rs-switch/` (las 21 partidas ya copiadas en `own/game/Documents/My
@@ -713,4 +716,29 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   Desde ahora se compila en GitHub Actions (`.github/workflows/switch-build.yml`, runner de 16 GB, `-j 3`,
   ~23 min en frío; libs de deko3d/uam del release `deko3d-libs`). El artefacto trae el NRO y el ELF.
 - NRO 0.29 `2ec91950…` (run 49412719065), en `nvswitch-b.nro` y en el forwarder (`nvswitch.nro`), SHA
-  verificado bajándolo. ELF en `~/fnv/nro/nvhost-b29.elf`. Sin probar todavía en la consola.
+  verificado bajándolo. ELF en `~/fnv/nro/nvhost-b29.elf`.
+- **Escena fija de la 0.29 (14/12, 1280x720, entorno de la SD: `DKP_CHUNK_POOL=128`,
+  `DKP_SUBMIT_UNLOCKED=1`, `NV_NATIVE_DRAW=1`):** log «build del parche 29», 0 aborts, 180 s quieto
+  sin crash. **9,7 FPS** de mediana (14 tramos, 8,8–14,1), 103 ms por frame, peor 238 ms, **lógica
+  103 ms**, 941 draws. El render ocupa ~8 ms: el freno sigue siendo el hilo principal. Más lento que
+  lo anotado antes (12,2–12,4 en el bloque 24 de la A; 12–14 en el 27 a 1280x720 con reflejos), pero
+  esas no son corridas iguales: falta el perfil para saber si la caída es de la base nueva.
+- **Perfil del host (pendiente):** la primera corrida con `NVSW_PERFIL_HOST=1` no se completó (la
+  tarjeta no se encontró y, al reintentar, se llenó la cuota de `/tmp/claude-1000`). Repetir con
+  `NVSW_PERFIL_HOST=1`, `NVSW_PERFIL_COMPLETO=5`, `NVSW_PERFIL_HILO=5`, cortes a 90 s, y confirmar en
+  `perfil-D.txt` que el principal sigue siendo el hilo 5. Al terminar, el `entorno.txt` de la SD
+  vuelve a las tres líneas de arriba.
+- **corrida.py, lo que falla hoy** (arreglado sólo en una copia del scratchpad; falta pasarlo acá):
+  1. `TITULO`: la tarjeta «nv-rs switch B» es **`05FC7BA04DE58000`**, no `056D48DC072F2000`.
+  2. `build/console/referencias/` no existe en este repo (se perdió con el proyecto de Freebuff):
+     faltan `home-nvrs-seleccionado.jpg` y `aviso-cerrado-por-error.jpg`. Se rehacen con una captura
+     (`sysagent.screen`) mirada antes de usarla; `cerrar` tiene que tolerar que falte el aviso.
+  3. `ZONAS` compara la **primera** tarjeta del HOME. Después de jugar, la B queda primera; si otra
+     app se abrió después, queda más atrás y la búsqueda se mueve: mirar la captura antes de lanzar.
+  4. La copia de `Save1_Exterior.fos` apunta a `$PORT_ANTERIOR/...` (literal, no existe). La buena
+     está en `~/fnv/backup-sd-nvrs-2026-12-07/switch/nv-rs-deko3d/own/game/Documents/My Games/
+     FalloutNV/Saves/Save1_Exterior.fos` (SHA `47e8806b…`, el que verifica el script).
+  5. El `.ini` de la SD (`Fallout-switch.ini`, 20.423 B) **no es** el de `config/`: para medir sin
+     cambiar nada, bajarlo y pasarlo como `--ini`.
+- **Espacio:** el scratchpad vive en `/tmp/claude-1000`, que tiene cuota. Un ELF de la B pesa ~700 MB:
+  no dejar copias ahí; guardarlos directo en `~/fnv/nro/`.
