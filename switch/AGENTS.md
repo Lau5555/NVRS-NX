@@ -774,3 +774,27 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   31 %, `run_main` 17 %, `update_downward` 14 %, scripts 7 %; el principal espera ~5 % a los hilos de
   IA (`scripts after the AI tasks`, `wait_without_taking` → `svcSleepThread`). `with_stack` 5,4 %
   repartido en funciones de ≤0,4 % cada una.
+
+### Bloques 33–35 (15/12)
+
+- **33** (búsqueda de pisados fuera de línea): escena **10,1 FPS** / 99 ms. Variantes sin compilar:
+  `NV_CULL_COMPACT=1` 10,3 (y 10,6 en la corrida de candados) → **entra al entorno base**;
+  `NV_NATIVE_DRAW=0` no llega al mundo; `NV_DRAW_THREAD=1` lo rechaza la base nueva («not working
+  yet: the first posted frame stops the run»); `NVSW_NUCLEOS=12` (principal solo en el núcleo 0)
+  9,5; `NV_PAR_RENDER=1` con 2 ayudantes (sobre el 32) 9,4.
+- **Candados** (`NV_LOCK_STATS`, 900 frames del mundo): el principal espera el candado del núcleo
+  5,6 ms por frame de media, pero en **picos**: 112 de 900 frames, de hasta 0,56 s. Alguien lo
+  tiene tomado mucho tiempo (sospecha: E/S de la SD bajo el candado, la lección de MKDD-NX). El
+  registro de tirones nombra al dueño pero va a stderr → **35** agrega `NVSW_TIRONES=ruta`.
+- **0.28** recompilada en CI (entrada `ref` del workflow; pkg.devkitpro.org da 403 a los runners,
+  sólo sirve la caché de la imagen de esta rama): el juego se detiene al cargar la partida con los
+  archivos de la SD de la 0.29. No se siguió.
+- **34**: `--symbol-ordering-file` (rust-lld) con las 3.547 funciones calientes del perfil del 32
+  (5,7 MB) al principio de `.text` (idea del `hot_order.ld` de MKDD-NX). `NVSW_SIN_ORDEN` al compilar
+  lo apaga; la lista se regenera con `scripts/perf/orden_funciones.py`.
+- **35**: lecturas y escrituras de la memoria del juego en [64 KiB, ventana baja) sin la tabla de
+  páginas (el heap de Horizon siempre está respaldado; «unchecked memory access» de MKDD-NX;
+  `NVSW_MEM_CHECADA=1` lo apaga) + filtro de 256 bits para los miembros pisados + `NVSW_TIRONES`.
+- Perfil del 32 por módulo (tiempo propio del principal): `engine_typed::shader` 19 %, `engine::`
+  9,6 %, `draw` 8,4 %, `render` 6,8 %, `culling` 6,1 %, `dispatch` 5,4 %. Ninguna función pasa
+  1,5 %: ~48 µs por draw a 1020 MHz, perfil plano de código que espera memoria/instrucciones.
