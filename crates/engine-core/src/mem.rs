@@ -3250,8 +3250,21 @@ impl Mem {
         if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < self.space.unchecked {
             // SAFETY: `[a, a + 8)` lies in the low window, heap memory of the guest space that
             // stays allocated for the run ([`host::unchecked`]). A plain load, as below.
-            return unsafe { std::ptr::read_unaligned(self.space.base.add(a as usize).cast::<[u8; N]>()) };
+            return unsafe {
+                std::ptr::read_unaligned(self.space.base.add(a as usize).cast::<[u8; N]>())
+            };
         }
+        // Switch (bloque 36): en Horizon el camino con la tabla queda fuera de línea: en cada
+        // lectura queda una comparación y la carga (el 35 agrandó `.text` 14 MB con la prueba en
+        // línea delante del camino de siempre).
+        self.load_checked(a)
+    }
+
+    /// [`Mem::load`] by the table of mapped pages: inline everywhere but on Horizon, where the
+    /// unchecked window takes almost every load and this stays out of the callers.
+    #[cfg_attr(target_os = "horizon", inline(never))]
+    #[cfg_attr(not(target_os = "horizon"), inline(always))]
+    fn load_checked<const N: usize>(&self, a: u32) -> [u8; N] {
         let p = self.host_at(a);
         if self.fast_at(a) {
             // SAFETY: the `N` bytes start in a mapped page and end in it or in the next one,
@@ -3329,9 +3342,18 @@ impl Mem {
         #[cfg(target_os = "horizon")]
         if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < self.space.unchecked {
             // SAFETY: as in `Mem::load`'s unchecked read: eight bytes of the low window.
-            unsafe { std::ptr::write_unaligned(self.space.base.add(a as usize).cast::<[u8; N]>(), b) };
+            unsafe {
+                std::ptr::write_unaligned(self.space.base.add(a as usize).cast::<[u8; N]>(), b)
+            };
             return;
         }
+        self.store_checked(a, b)
+    }
+
+    /// [`Mem::store`] by the table of mapped pages, as [`Mem::load_checked`] for loads.
+    #[cfg_attr(target_os = "horizon", inline(never))]
+    #[cfg_attr(not(target_os = "horizon"), inline(always))]
+    fn store_checked<const N: usize>(&self, a: u32, b: [u8; N]) {
         let p = self.host_at(a);
         if self.fast_at(a) {
             // SAFETY: the `N` bytes start in a mapped page and end in it or in the next one,
