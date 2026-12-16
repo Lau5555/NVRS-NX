@@ -1140,3 +1140,9 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   `extents`, `scene_graph.rs:239`) lee el destino actual del renderizador mientras el ayudante lo cambia.
 - **66**: en `extents`, con un trabajo de dibujo en curso y desde el principal, el destino se toma como el de la
   pantalla (lo que ve el orden original en OnIdle: el frame ya terminó).
+- **66 medido**: solapamiento 10,4 FPS sin falla. El usuario ve parpadeo de la luz (grabado: saltos de brillo de
+  ~25 % durante ~1 frame, cada pocos segundos). Causa (decomp `Main::OnIdle_UpdateImageSpace` 0086fd90): el
+  principal reinicia los parámetros del espacio de imagen a la base (`00b8b500`/`00b8b9a0`) y los rearma con el
+  clima mientras el ayudante corre la cola (HDR/espacio de imagen) del frame anterior.
+- **67**: con un trabajo en curso, `update_image_space` se guarda y corre después de la unión de `008706b0`
+  (`NVSW_ISM_DIFERIDO=0` lo apaga).

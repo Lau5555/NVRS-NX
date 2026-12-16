@@ -337,6 +337,8 @@ pub fn fn_008706b0(e: &mut Engine, this: Ptr, target: u32, menu_background: u8, 
     engine_core::draw_thread::finish_at(e, 0x0087_06b0);
     // Bloque 42: con la unión tardía, la consulta del sol diferida corre acá, después de unirse.
     engine_core::draw_thread::late_idle(e);
+    // Bloque 67: la actualización del espacio de imagen diferida, ya unido el dibujo.
+    crate::game_update::image_space::run_deferred(e);
     let first = typed_call!(
         crate::multibound::FAMILY,
         0x0045_0b80,

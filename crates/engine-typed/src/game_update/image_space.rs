@@ -229,6 +229,42 @@ fn in_context<R>(e: &mut Engine, body: impl FnOnce(&mut Engine) -> R) -> R {
 /// weather instance with a positive strength applied this frame; the manager finishes (`00b8d020`,
 /// `00b8b440` with 0).
 pub fn update_image_space(e: &mut Engine, _this: u32, running: u8) {
+    // Switch (bloque 67): con el dibujo del frame anterior todavía en el ayudante (unión tardía), el ayudante lee estos
+    // valores en el espacio de imagen de la cola; reiniciarlos a la base y rearmarlos ahora se veía como un parpadeo de la
+    // luz. Se corre después de la unión de `008706b0` ([`run_deferred`]). `NVSW_ISM_DIFERIDO=0` lo deja como antes.
+    if ism_diferido()
+        && engine_core::draw_thread::job_in_flight()
+        && !engine_core::real_threads::on_draw_helper()
+    {
+        DEFERRED.store(1 + u32::from(running != 0), std::sync::atomic::Ordering::Relaxed);
+        return;
+    }
+    update_image_space_now(e, running);
+}
+
+static DEFERRED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn ism_diferido() -> bool {
+    use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+    static ON: AtomicU8 = AtomicU8::new(2);
+    let mut v = ON.load(Relaxed);
+    if v == 2 {
+        v = u8::from(std::env::var("NVSW_ISM_DIFERIDO").map_or(true, |x| x.trim() != "0"));
+        ON.store(v, Relaxed);
+        engine_core::draw_thread::decir(&format!("bloque 67: actualización del espacio de imagen diferida: {}", v == 1));
+    }
+    v == 1
+}
+
+/// Bloque 67: la actualización del espacio de imagen que [`update_image_space`] dejó para después de la unión.
+pub fn run_deferred(e: &mut Engine) {
+    let d = DEFERRED.swap(0, std::sync::atomic::Ordering::Relaxed);
+    if d != 0 {
+        update_image_space_now(e, (d - 1) as u8);
+    }
+}
+
+fn update_image_space_now(e: &mut Engine, running: u8) {
     let m = manager(e);
     typed_call!(FAMILY, 0x00b8_b500, manager_start_frame(e, m));
     let m = manager(e);
