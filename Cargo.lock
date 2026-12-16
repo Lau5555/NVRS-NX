@@ -1539,6 +1539,7 @@ dependencies = [
  "d3d9-wgpu",
  "engine-core",
  "host",
+ "qos",
  "raw-window-handle",
 ]
 
