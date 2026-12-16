@@ -1464,12 +1464,15 @@ impl Default for PadDeadZones {
 pub(crate) struct ExtendState {
     /// This engine's id (a shared slot's holder names it).
     pub(crate) id: u64,
-    pub(crate) slots: std::collections::HashMap<std::any::TypeId, ExtSlot>,
+    /// Keyed by `TypeId` with [`crate::engine::AddrHasher`] (port-added, nv-rs switch bloque 68):
+    /// `ext::<T>()` runs on hot paths of every frame, and SipHash of the id cost ~0.4 % of the main
+    /// thread on the Switch; a `TypeId` is already a hash, so the cheap mix spreads it as well.
+    pub(crate) slots: crate::engine::AddrMap<std::any::TypeId, ExtSlot>,
     pub(crate) chains: crate::engine::AddrMap<u32, Chain>,
     /// The links running through [`Engine::call_next`], per game thread (`thread_host::current_id`):
     /// each thread has its own call stack (`thread_host` swaps them), so a link's depth means
     /// something only on its own thread.
-    pub(crate) active: std::collections::HashMap<u32, Vec<Active>>,
+    pub(crate) active: crate::engine::AddrMap<u32, Vec<Active>>,
     pub(crate) sites: crate::engine::AddrMap<u32, SiteHandlers>,
     pub(crate) tables: ScriptTables,
     /// xNVSE's `TogglePlayerControlsAlt::g_disabledControls` (`Hooks_Gameplay.cpp`): the controls
@@ -1804,9 +1807,9 @@ impl ExtendState {
     pub(crate) fn new() -> ExtendState {
         ExtendState {
             id: next_engine_id(),
-            slots: std::collections::HashMap::new(),
+            slots: crate::engine::AddrMap::default(),
             chains: Default::default(),
-            active: std::collections::HashMap::new(),
+            active: crate::engine::AddrMap::default(),
             sites: Default::default(),
             tables: ScriptTables::default(),
             controls_alt: Default::default(),
@@ -1839,7 +1842,7 @@ impl ExtendState {
                 })
                 .collect(),
             chains: self.chains.clone(),
-            active: std::collections::HashMap::new(),
+            active: crate::engine::AddrMap::default(),
             sites: self.sites.clone(),
             tables: self.tables,
             controls_alt: self.controls_alt.clone(),

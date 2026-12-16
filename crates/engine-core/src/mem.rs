@@ -1187,8 +1187,10 @@ pub struct Mem {
     /// The sizes the C runtime's heap blocks and the game's memory manager's were asked for
     /// (`malloc`, `realloc`, `__calloc_crt`, `MemoryManager::Allocate`), as `HeapSize` answers
     /// them for `_msize` ([`Mem::alloc_asked`]). Kept with the heap so one lock covers both
-    /// with real threads.
-    asked: HashMap<u32, u32>,
+    /// with real threads. With [`crate::engine::AddrHasher`] (port-added, nv-rs switch bloque 68):
+    /// every `malloc` and `free` of the game inserts or removes here, and SipHash of the address
+    /// was the main thread's most called hash on the Switch.
+    asked: crate::engine::AddrMap<u32, u32>,
     /// The thread heap's tables (`mem/pools.rs`, `NV_THREAD_HEAP`), shared by every view; `None`
     /// with it off.
     pools: Option<std::sync::Arc<pools::Tables>>,
@@ -1823,7 +1825,7 @@ impl Mem {
             touch: None,
             store_log: None,
             read_audit: None,
-            asked: HashMap::new(),
+            asked: crate::engine::AddrMap::default(),
             pools: thread_heap_from_env().then(|| std::sync::Arc::new(pools::Tables::new())),
             pool_stocks: None,
             pool_cache: Default::default(),
@@ -1873,7 +1875,7 @@ impl Mem {
             touch: None,
             store_log: None,
             read_audit: None,
-            asked: HashMap::new(),
+            asked: crate::engine::AddrMap::default(),
             pools: None,
             pool_stocks: None,
             pool_cache: Default::default(),

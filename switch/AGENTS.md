@@ -1153,3 +1153,16 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   solapamiento 67 15,3/17,1. Nada se separa del ruido. Referencia nueva en movimiento: ~16–17 FPS.
 - phaseone/main (6f23f73a2, 15/12) ya está entero en nuestra rama; ellos convierten a nativo (74 %, engine-bs 23 %),
   sin trabajo de deko3d.
+- **67 con ráfaga (16/12, `~/fnv/medidas/parpadeo67`)**: el parpadeo sigue con el solapamiento: con la cámara quieta
+  la misma imagen alterna de brillo (26,8 → 31,0 → 26,8; 24,9 → 28,5 → 25,1 → 28,6). El diferido del espacio de
+  imagen no alcanza; hay otra carrera principal/ayudante. **El usuario lo deja para después**: los hilos los van a
+  resolver las próximas actualizaciones de nv-rs. El foco pasa al hilo principal sin consola.
+- **Dónde se va el principal** (perfil63serie + cuentas del 61): ~940 dibujos por frame en la escena fija a ~72 µs
+  cada uno (camino común) ≈ 68 ms de ~90. Las esperas son ~3 % (2,5 % `present` esperando al hilo de render; el
+  candado del audio 0,3 %): el principal calcula el 96 % del tiempo. La lectura/escritura de memoria ya es una
+  rama y una carga (36/39). `with_stack` (5 %) es la suma de los cierres inlineados de cada llamador.
+- **68**: SipHash fuera de tres mapas calientes (`hash_one` ~0,8 % propio del principal; llamadores sacados del
+  desensamblado del 63): `ExtendState::slots` (`TypeId`, cada `ext::<T>()`), `ExtendState::active` (cada
+  `call_next`) y `Mem::asked` (cada `malloc`/`free` del juego) pasan a `AddrMap` (`AddrHasher`). Queda SipHash en
+  mapas de jip/nvse/johnnyguitar (~0,3 %). `NV_SETUP_TIME` escribe a stderr, que ahora sí llega (`stderr.txt`):
+  usarlo en la próxima corrida para repartir los 72 µs por fase.
