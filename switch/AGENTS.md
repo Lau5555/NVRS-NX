@@ -1224,3 +1224,11 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   el Pip-Boy medido sin `NV_B_GPU_TIEMPOS` (los timestamps por dibujo esperan a la GPU: sólo una corrida aparte
   para repartir), y un par `CAPTURAS=extremos` (`corrida.py`: sin capturas en medio, una al final) para medir lo
   que cuestan las capturas. Pendiente de código: recorrido desde el propio juego y A/B dentro de la corrida.
+- **Bloque 76: recorrido desde el juego** (`NVSW_RECORRIDO=1`, o los segundos; 1 = 170). El hilo del mando
+  (`horizon_window.rs`, `Recorrido`) pone los sticks él mismo: espera tres segundos seguidos de más de 600 dibujos
+  por frame (el mundo, con `latido::dibujos()` nuevo), 10 s para asentar, y repite avanzar 3 s / volver 3 s /
+  girar 1,2 s / quieto 0,5 s, con dos giros a la derecha y dos a la izquierda (cada cuatro ciclos vuelve al rumbo:
+  el error de un giro no se acumula). Las fases van al log desde el latido (`[nvhost] bloque 76: recorrido…`); el
+  hilo del mando no escribe en la SD. `medir.sh RECORRIDO=juego` lo usa y no manda órdenes por red (por red,
+  dos corridas iguales del 66 dieron 15,9 y 16,9 FPS). `sesion-6b.sh` pasa al 76: ABBA 66/76 quieto (el 66 no lo
+  tiene) y un par `rec-1`/`rec-2` para ver si el recorrido del juego repite.

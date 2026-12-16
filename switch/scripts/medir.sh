@@ -9,6 +9,8 @@ set -u -o pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export SYSAGENT_HOST="${SYSAGENT_HOST:-192.168.1.40}"
 D="$HOME/fnv/medidas/$1"; shift; mkdir -p "$D"
+# RECORRIDO=juego (bloque 76): el recorrido lo hace el propio juego (NVSW_RECORRIDO), sin órdenes por red.
+[ "${RECORRIDO:-0}" = juego ] && set -- "$@" NVSW_RECORRIDO=1
 BASE="$HERE/perf/entorno-base.txt"
 INI="${INI:-$HERE/../config/Fallout-switch-sd.ini}"
 python3 - "$BASE" "$@" <<'PY'

@@ -714,6 +714,7 @@ fn start_pad() {
 /// principal ([`start_pad`]); acá sólo se lee.
 fn pad_loop(mut pad: PadState) {
     let mut feed = PadFeed::new();
+    let mut recorrido = Recorrido::desde_entorno();
     let mut last = std::time::Instant::now();
     loop {
         std::thread::sleep(PAD_EVERY);
@@ -728,6 +729,104 @@ fn pad_loop(mut pad: PadState) {
         let now = std::time::Instant::now();
         let ms = now.duration_since(last).as_secs_f64() * 1000.0;
         last = now;
-        feed.step(pad.buttons_cur, pad.sticks, ms);
+        let mut sticks = pad.sticks;
+        if let Some(r) = recorrido.as_mut() {
+            r.sticks(now, &mut sticks);
+        }
+        feed.step(pad.buttons_cur, sticks, ms);
+    }
+}
+
+/// Bloque 76: `NVSW_RECORRIDO=1` (o los segundos que dure; 1 = 170) mueve al personaje desde el
+/// propio juego, para medir con el mismo recorrido en cada corrida. Hasta el 75 lo hacía la PC por
+/// red (`medir.sh RECORRIDO=1`): cada orden era una conexión nueva con su latencia, el ciclo
+/// arrancaba cuando el guion pasaba de paso y siempre giraba a la derecha, así que el error de cada
+/// giro se sumaba y dos corridas iguales terminaban mirando escenas distintas (15,9 contra 16,9 FPS,
+/// el mismo NRO). Como el `input_script` de renut: los tiempos los lleva este hilo (cada 10 ms),
+/// empieza cuando el juego ya dibuja el mundo y el ciclo vuelve al punto de partida (dos giros a la
+/// derecha, dos a la izquierda), así que el error de un giro no se acumula. Sólo medición: sin la
+/// variable no existe.
+struct Recorrido {
+    duracion: f64,
+    fase: FaseRecorrido,
+}
+
+enum FaseRecorrido {
+    /// Mirando los dibujos por frame una vez por segundo: tres seguidos de más de 600 es el mundo.
+    Esperando { muestra: std::time::Instant, presentados: u64, dibujos: u64, seguidos: u32 },
+    /// Desde `inicio` (10 s después de ver el mundo, para que asiente).
+    Andando { inicio: std::time::Instant },
+    Terminado,
+}
+
+impl Recorrido {
+    /// Avanzar 3 s, volver 3 s, girar 1,2 s y quieto 0,5 s: el ciclo de `medir.sh`.
+    const ANDAR: f64 = 3.0;
+    const GIRAR: f64 = 1.2;
+    const PAUSA: f64 = 0.5;
+    const ASENTAR: f64 = 10.0;
+
+    fn desde_entorno() -> Option<Self> {
+        let v = std::env::var("NVSW_RECORRIDO").ok()?;
+        let n: f64 = v.trim().parse().ok().filter(|n: &f64| *n > 0.0)?;
+        let duracion = if n == 1.0 { 170.0 } else { n };
+        d3d9_wgpu::latido::recorrido_fase(1);
+        Some(Self {
+            duracion,
+            fase: FaseRecorrido::Esperando {
+                muestra: std::time::Instant::now(),
+                presentados: d3d9_wgpu::latido::presentados(),
+                dibujos: d3d9_wgpu::latido::dibujos(),
+                seguidos: 0,
+            },
+        })
+    }
+
+    /// Los sticks del recorrido en `ahora`, encima de los del mando (que sigue andando para los
+    /// botones: cerrar el juego, el Pip-Boy).
+    fn sticks(&mut self, ahora: std::time::Instant, sticks: &mut [[i32; 2]; 2]) {
+        match &mut self.fase {
+            FaseRecorrido::Esperando { muestra, presentados, dibujos, seguidos } => {
+                if ahora.duration_since(*muestra).as_secs_f64() < 1.0 {
+                    return;
+                }
+                let (p, d) = (d3d9_wgpu::latido::presentados(), d3d9_wgpu::latido::dibujos());
+                let frames = p.saturating_sub(*presentados);
+                let mundo = frames > 0 && d.saturating_sub(*dibujos) / frames > 600;
+                *seguidos = if mundo { *seguidos + 1 } else { 0 };
+                (*muestra, *presentados, *dibujos) = (ahora, p, d);
+                if *seguidos >= 3 {
+                    self.fase = FaseRecorrido::Andando {
+                        inicio: ahora + std::time::Duration::from_secs_f64(Self::ASENTAR),
+                    };
+                }
+            }
+            FaseRecorrido::Andando { inicio } => {
+                let Some(t) = ahora.checked_duration_since(*inicio).map(|d| d.as_secs_f64()) else {
+                    return;
+                };
+                if !matches!(d3d9_wgpu::latido::recorrido(), (2, _)) {
+                    d3d9_wgpu::latido::recorrido_fase(2);
+                }
+                if t >= self.duracion {
+                    d3d9_wgpu::latido::recorrido_fase(3);
+                    self.fase = FaseRecorrido::Terminado;
+                    return;
+                }
+                let ciclo = 2.0 * Self::ANDAR + Self::GIRAR + Self::PAUSA;
+                let n = (t / ciclo) as u64;
+                let e = t - n as f64 * ciclo;
+                // La y de libnx va hacia arriba (como el `setStick` de sys-agent que usaba la PC).
+                if e < Self::ANDAR {
+                    sticks[0] = [0, 0x7fff];
+                } else if e < 2.0 * Self::ANDAR {
+                    sticks[0] = [0, -0x7fff];
+                } else if e < 2.0 * Self::ANDAR + Self::GIRAR {
+                    // Ciclos 0 y 1 a la derecha, 2 y 3 a la izquierda: cada cuatro vuelve al rumbo.
+                    sticks[1] = [if n % 4 < 2 { 0x4000 } else { -0x4000 }, 0];
+                }
+            }
+            FaseRecorrido::Terminado => {}
+        }
     }
 }

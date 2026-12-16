@@ -12316,7 +12316,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         self.collect_lighting(false);
         self.presents += 1;
         // El frame que `perf.txt` llama así, para el latido de `nvhost`.
-        crate::latido::presentado(self.presents);
+        crate::latido::presentado(self.presents, self.draws);
         let escena = arranque.elapsed();
         if let Some(line) = self.gpu_times.as_mut().and_then(GpuTimes::frame) {
             eprintln!("{line}");

@@ -161,8 +161,31 @@ pub mod latido {
         FPS.load(Ordering::Relaxed) as f32 / 10.0
     }
 
-    /// El frame que `perf.txt` va a llamar así.
-    pub(crate) fn presentado(presents: u64) {
+    /// Los dibujos del device hasta el último frame presentado (los mismos que cuenta `perf.txt`).
+    static DIBUJOS: AtomicU64 = AtomicU64::new(0);
+    /// Bloque 76: la fase del recorrido desde el juego (`NVSW_RECORRIDO`) en los 8 bits de arriba
+    /// (0 apagado, 1 esperando el mundo, 2 andando, 3 terminado) y el frame presentado en que entró.
+    static RECORRIDO: AtomicU64 = AtomicU64::new(0);
+
+    /// Los dibujos hasta el último frame presentado.
+    pub fn dibujos() -> u64 {
+        DIBUJOS.load(Ordering::Relaxed)
+    }
+
+    /// La fase del recorrido y el frame presentado en que empezó.
+    pub fn recorrido() -> (u8, u64) {
+        let v = RECORRIDO.load(Ordering::Relaxed);
+        ((v >> 56) as u8, v & ((1 << 56) - 1))
+    }
+
+    /// El hilo del mando cambia de fase: queda con el frame presentado de ahora.
+    pub fn recorrido_fase(fase: u8) {
+        RECORRIDO.store((u64::from(fase) << 56) | (presentados() & ((1 << 56) - 1)), Ordering::Relaxed);
+    }
+
+    /// El frame que `perf.txt` va a llamar así, con los dibujos del device hasta él.
+    pub(crate) fn presentado(presents: u64, draws: u64) {
+        DIBUJOS.store(draws, Ordering::Relaxed);
         PRESENTADOS.store(presents, Ordering::Relaxed);
     }
 

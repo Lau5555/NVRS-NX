@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 75;
+const PARCHE: u32 = 76;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1170,9 +1170,23 @@ fn latido() {
     // que en la consola deja de escribirse a los pocos segundos; acá queda en `log.txt`.
     let mut nativo_dicho = false;
     let mut vueltas: u32 = 0;
+    let mut recorrido_dicho = (0u8, 0u64);
     loop {
         std::thread::sleep(std::time::Duration::from_secs(5));
         vueltas += 1;
+        // Bloque 76: las fases del recorrido desde el juego, dichas acá (el hilo del mando no escribe
+        // en la SD: abrir archivos desde otros hilos ya tumbó el proceso, ver `audio.txt`).
+        let fase = d3d9_wgpu::latido::recorrido();
+        if fase != recorrido_dicho {
+            recorrido_dicho = fase;
+            let que = match fase.0 {
+                1 => "esperando el mundo",
+                2 => "andando",
+                3 => "terminado",
+                _ => "apagado",
+            };
+            avisar(&format!("[nvhost] bloque 76: recorrido desde el juego {que} (frame presentado {})", fase.1));
+        }
         if !nativo_dicho && engine_core::native_draw::ever() {
             nativo_dicho = true;
             log(&format!("[nvhost] bloque 102: el dibujo nativo abrió su primera sección (latido {vueltas}, frame presentado {})", d3d9_wgpu::latido::presentados()));
