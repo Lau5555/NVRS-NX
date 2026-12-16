@@ -1250,3 +1250,34 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   1,5 FPS de media pero triplicó la dispersión (nfsmw: apagado). (6) No leer de memoria de subida (no cacheada en
   la Switch, futari: 91 % de su hilo). (7) Nuestros eventos y relojes no tienen el problema de candados de renut
   (fila 65: 0,4 % del principal en esperas) ni el de `mallinfo`.
+- **Segunda lectura (16/12): measuring/optimization-paths/known-issues/performance-history/native-renderer/startup de
+  masseffect-nx; measuring/toolchain/platform-notes/mesa/console-overlays de nfsmw-nx; pgo-lto/four-core-mode/
+  render-thread-for-ports/deko3d-port-faq/deko3d-shader-optimisations/porting-start-here de renut-nx.** Lo que nos toca:
+  - **Prioridades de Horizon:** sólo 0x3B se reparte por turnos (~10 ms); las demás son cooperativas (un hilo ocupado
+    no suelta su núcleo ante iguales o menores). Nuestros 77 hilos nuevos son todos 0x3B (log del bloque 93) y el
+    principal 0x2C: no hay hambre entre iguales, pero el hilo de render/cola compite por turnos con los del juego y el
+    principal lo espera ~3 ms por frame («respuestas»). masseffect subió su render a 0x2B: +1,8 FPS. Candidato a
+    bloque: render/cola a 0x2C o 0x2B con un interruptor, medido con ABBA. Regla de nfsmw: bajar al que acapara, no
+    subir al que pasa hambre; un hilo de presentación con la misma prioridad que el render llevó los frames de más
+    de 50 ms del 8 al 48 %. El núcleo preferido no fija; la máscara exclusiva sí, pero empeoró los peores frames.
+  - **SD:** ~2,3 ms fijos por llamada de lectura más 69,5 MB/s (masseffect): abrir/leer de a poco es caro. Apoya el 77;
+    revisar si el principal lee archivos en el mundo.
+  - **Ruido:** 2–4 % entre sesiones (renut), ~3 FPS corrida a corrida (masseffect); pares de 15 s marcan mal, usar
+    mitades de 30 s o más y un control que no hace nada. Contar sólo ventanas en movimiento; reportar la fracción de
+    frames de más de 50 ms además de la media. Dos procesos medidos a la vez dieron todo 60 % más lento (nfsmw).
+  - **Relojes leídos con cronómetro por paquete/dibujo** (~50.000 lecturas por frame) costaron ~¼ del hilo de anillo de
+    nfsmw: muestrear 1 de cada N. Nosotros no medimos por dibujo salvo `NV_DRAW_ITEMS`/`NV_B_GPU_TIEMPOS`.
+  - **PGO:** renut no publica ganancia de PGO/LTO propia (sólo tiempos y tamaños); masseffect: LTO y PGO sin ganancia
+    (su primer +5 % fue ruido de sesión); nfsmw: LTO+PGO+orden de funciones ~+12 % junto con llamadas directas. Trampas:
+    perfil viejo descartado en silencio (verificar con los avisos de desajuste encendidos), contadores de hilos que
+    salen negativos (`-fprofile-correction`), entrenar con los perfiladores apagados, UB que aparece al inlinear
+    (xxHash con LTO+PGO rompió las claves de caché de nfsmw).
+  - **Cuatro núcleos:** NPDM en `sdmc:/atmosphere/contents/<id>/exefs/main.npdm` (CPU 0–3, núcleo 0, prioridades 28–59,
+    principal 44, espacio de 39 bits); id de sphaira = primeros 8 bytes del SHA-256 de la ruta del NRO; lanzar dos
+    veces. renut no publica ganancia de FPS sólo por el núcleo 3; el sistema deja ~55 % libre. Nuestro `compat.rs` ya
+    tiene `NVSW_NUCLEO3` y vuelve a poner la máscara tras `pthread_create` (bloques 93 y 150).
+  - **Varios de Horizon:** nunca leer `cntvct_el0` (fallo); `apmSetPerformanceConfiguration` vuelve antes de cambiar
+    el reloj; el modo rápido de CPU baja la GPU a 76,8 MHz; `std::thread::detach` aborta con libnx 4.12; `fflush` no
+    llega a la SD, hace falta `fsync` para que sobreviva a un cierre desde HOME (caché DKSH).
+  - **Shaders (uam de renut):** la mayoría de las ganancias de sus pases son estáticas (instrucciones, GPR); pocas con
+    A/B en consola. El total estimado de una ronda fue −5 % PS / −10 % VS pesado por GPU. Esperar poco de 447 en FPS.
