@@ -437,9 +437,26 @@ fn tail_mode() -> u8 {
     v
 }
 
+/// Bloque 55: `NVSW_COLA_HASTA=K` (0..=5): al ayudante van los pasos de la parte 3D de la cola
+/// anteriores a `K`; el principal se une y hace el resto (para encontrar qué paso deja el 3D negro).
+pub fn tail_cut() -> Option<u8> {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(99);
+    let mut v = V.load(Relaxed);
+    if v == 99 {
+        v = std::env::var("NVSW_COLA_HASTA")
+            .ok()
+            .and_then(|s| s.trim().parse::<u8>().ok())
+            .filter(|k| *k <= 5)
+            .unwrap_or(98);
+        V.store(v, Relaxed);
+        eprintln!("NV_DRAW_THREAD: bloque 55: NVSW_COLA_HASTA {v}");
+    }
+    (v <= 5).then_some(v)
+}
+
 /// Bloque 42: si el principal tiene que dejar la cola del frame pedida para el ayudante.
 pub fn tail_wanted(e: &Engine) -> bool {
-    ON.load(Relaxed) != 0 && tail_mode() != 0 && is_on(e)
+    ON.load(Relaxed) != 0 && (tail_mode() != 0 || tail_cut().is_some()) && is_on(e)
 }
 
 /// Bloque 43: con `NVSW_COLA_AYUDANTE=3d`, al ayudante va sólo la parte 3D de la cola; la interfaz,

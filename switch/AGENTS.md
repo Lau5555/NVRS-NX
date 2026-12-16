@@ -976,3 +976,10 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   **Desde ahora, cada medición se revisa con capturas.**
 - **54**: diagnóstico `NVSW_SIN_PASES_EXTRA=1`: con la cola en curso, saltea los dos `extra_pass`
   (`draw_thread::tail_in_flight`).
+- **54** medido (`NVSW_SIN_PASES_EXTRA=1`): **sigue negro** (estable, 7,9 FPS). Los pases extra
+  no eran la causa.
+- **55**: bisección de la cola. `NVSW_COLA_HASTA=K` (0..=5): el ayudante corre los pasos de la parte
+  3D anteriores a K (0 aviso del mundo y dueño, 1 agua con primera persona, 2 refracción,
+  3 primera persona y `00875110`, 4 agua) y el principal, después de la unión en `0087_5fd0`, los
+  demás más el resto (marcador, interfaz, márgenes, cierre). `=5` es la parte 3D entera en el
+  ayudante. El modo `3d` ahora también se une antes del resto.
