@@ -2396,6 +2396,28 @@ fn take_section(owner: &AtomicU32, me: u32) -> bool {
 /// Bloque 43 (Switch, diagnóstico de la fase B): las secciones críticas que toma el ayudante de
 /// dibujo, con las últimas funciones de su pila, a `sdmc:/switch/nv-rs-switch/secciones.txt`
 /// (las primeras 400). Sólo con `NVSW_SECCIONES_AYUDANTE=1`.
+/// Bloque 64: `NVSW_SECCIONES_AYUDANTE` puesto (los diagnósticos de secciones de 43–47), leído una vez. Apagado, las
+/// entradas y salidas de secciones no llaman a los diagnósticos (antes, dos llamadas fuera de línea por sección:
+/// ~0,2 ms por frame en el ayudante, perfil del 63).
+#[inline(always)]
+fn secciones_diag() -> bool {
+    use std::sync::atomic::AtomicU8;
+    static PEDIDO: AtomicU8 = AtomicU8::new(2);
+    match PEDIDO.load(Ordering::Relaxed) {
+        0 => false,
+        1 => true,
+        _ => secciones_diag_leer(&PEDIDO),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn secciones_diag_leer(p: &std::sync::atomic::AtomicU8) -> bool {
+    let on = std::env::var("NVSW_SECCIONES_AYUDANTE").is_ok_and(|v| !v.trim().is_empty());
+    p.store(u8::from(on), Ordering::Relaxed);
+    on
+}
+
 fn anotar_seccion_del_ayudante(e: &Engine, section: u32) {
     use std::sync::atomic::{AtomicU32, AtomicU8};
     static PEDIDO: AtomicU8 = AtomicU8::new(2);
@@ -2488,11 +2510,15 @@ fn anotar_paso_de_seccion(e: &Engine, que: &str, section: u32) {
 
 fn enter_critical_section(e: &mut Engine, section: Ptr) {
     if on_draw_helper() {
-        anotar_seccion_del_ayudante(e, section.addr());
-        anotar_paso_de_seccion(e, "entra", section.addr());
+        if secciones_diag() {
+            anotar_seccion_del_ayudante(e, section.addr());
+            anotar_paso_de_seccion(e, "entra", section.addr());
+        }
     } else if crate::draw_thread::job_in_flight() {
         // Bloque 50: también las entradas de los otros hilos con un trabajo en curso.
-        anotar_paso_de_seccion(e, "entra-otro", section.addr());
+        if secciones_diag() {
+            anotar_paso_de_seccion(e, "entra-otro", section.addr());
+        }
         crate::draw_thread::join_at_renderer_lock(e, section.addr());
     }
     let r = ctx(e);
@@ -2839,7 +2865,7 @@ fn leave_critical_section(e: &mut Engine, section: Ptr) {
     let Some((owner, waiting)) = section_words(e, a) else {
         return leave_section_in_table(e, section);
     };
-    if on_draw_helper() || owner.load(Ordering::Relaxed) >= 0x1_0000 {
+    if secciones_diag() && (on_draw_helper() || owner.load(Ordering::Relaxed) >= 0x1_0000) {
         anotar_paso_de_seccion(e, "sale", a);
     }
     let count_at = a.wrapping_add(8);
