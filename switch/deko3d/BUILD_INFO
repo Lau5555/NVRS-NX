@@ -1,0 +1,6 @@
+uam v1.1.0 5a5afc2bae8b55409ab36ba45be63fcb73f68993
+patch 33563e16d665c1ea0d6bcc450a064e646ce2de17fbd7d1168af9b0ff69086228 patches/uam/console-library.patch
+deko3d v0.5.0 5cc144dcf5606fbcd78430f6c62923546e5f9cf4
+patch d02173d644a4f31e27278523465e8952b6912a4799d188a55e55a028f53466b6 patches/deko3d/alpha-dst-blend-factor.patch
+patch 823d36e1f6e542bd83bc674fee264753fd0f41457f962867c5d72ca4f9b9ccb5 patches/deko3d/release-reports.patch
+dekotools c15523cea963c04fad77a46f23c3a96d26a86ab9

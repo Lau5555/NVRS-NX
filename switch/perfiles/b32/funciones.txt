@@ -1,0 +1,62 @@
+muestras con dirección: 33387 de 33387
+hilo 5: 33387 muestras
+
+== por categoría (tiempo propio)
+   64.1%  NATIVO (engine_typed / plataforma)
+   18.4%  otros
+   14.3%  maquinaria de nv-rs (call/vcall/pila/x87/memoria)
+    1.4%  libc (memcpy, memset...)
+    1.3%  código TRADUCIDO del exe (fn_/run_)
+    0.4%  esperas/candados (svc, mutex)
+
+== top 50 funciones (tiempo propio)
+   5.71%  [otros] ??
+   5.38%  [maquinar] <engine_core::engine::Engine>::with_stack
+   1.50%  [maquinar] <engine_core::typed::moved::Store>::load
+   1.46%  [NATIVO (] engine_typed::culling::bound::plane_distance
+   1.40%  [NATIVO (] engine_typed::shader::accumulator::set_world_transform
+   1.28%  [maquinar] <engine_core::engine::Engine>::vcall
+   1.18%  [NATIVO (] engine_typed::render::stage::texture_data_values
+   1.13%  [NATIVO (] engine_typed::render::stream::prepare_streams
+   1.08%  [maquinar] <engine_core::engine::Engine>::call
+   1.05%  [NATIVO (] engine_typed::shader::batch::standard_set_up_and_draw
+   0.92%  [NATIVO (] engine_typed::render::draw::draw_packed
+   0.90%  [NATIVO (] engine_typed::render::stage::apply
+   0.85%  [NATIVO (] engine_typed::dispatch::math::compose_registers
+   0.85%  [NATIVO (] engine_typed::shader::batch::render_group
+   0.81%  [NATIVO (] engine_typed::draw::lighting30::constants_with
+   0.78%  [NATIVO (] engine_typed::draw::alpha::render_next_alpha
+   0.78%  [otros] <d3d9_stream::native::Recorder>::emit
+   0.75%  [NATIVO (] engine_typed::culling::visible::read_children_ahead
+   0.75%  [NATIVO (] engine_platform::dsound::cursors_at
+   0.74%  [NATIVO (] engine_typed::shader::state::set_render_state
+   0.71%  [NATIVO (] engine_typed::shader::state::apply_stage_states
+   0.69%  [otros] core::array::try_from_fn
+   0.68%  [NATIVO (] engine_platform::d3d9device::native::direct_binding
+   0.67%  [otros] <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one
+   0.65%  [NATIVO (] engine_typed::shader::batch::render_pass
+   0.64%  [otros] <d3d9_stream::native::Recorder>::set_constants_with
+   0.63%  [libc (me] memset
+   0.63%  [maquinar] <engine_core::engine::Engine>::push_frame
+   0.59%  [NATIVO (] engine_typed::shader::constants::set_shader_constants
+   0.55%  [NATIVO (] engine_typed::shader::state::set_stage_state
+   0.55%  [NATIVO (] engine_typed::culling::process::do_culling
+   0.53%  [NATIVO (] engine_typed::shader::accumulator::make_matrix
+   0.52%  [NATIVO (] engine_typed::render::passes::render_passes
+   0.52%  [libc (me] memcpy
+   0.51%  [NATIVO (] engine_typed::shader::batch::compare_by_depth
+   0.51%  [maquinar] <engine_core::engine::Engine>::call_next
+   0.50%  [otros] <core::iter::adapters::filter_map::FilterMap<core::iter::adapters::flatten::FlatMap<core::iter::adapters::enumerate::Enu
+   0.49%  [NATIVO (] engine_typed::shader::accumulator::process_commands
+   0.49%  [NATIVO (] engine_typed::shader::state::set_sampler_state
+   0.48%  [maquinar] <engine_core::mem::Mem>::zero_raw
+   0.47%  [NATIVO (] engine_typed::shader::state::apply_sampler_states
+   0.46%  [NATIVO (] engine_typed::shader::state::set_alpha_test_of
+   0.46%  [código T] engine_bs::units::bsshader::run_00bb4520::fn_00bb4740
+   0.45%  [NATIVO (] engine_typed::dispatch::math::inverse_4x4
+   0.45%  [maquinar] <engine_core::engine::Engine>::ext
+   0.45%  [NATIVO (] engine_platform::d3dx::matrix
+   0.44%  [NATIVO (] engine_typed::render::pass::geometry_pass
+   0.43%  [NATIVO (] engine_typed::shader::state::set_blend
+   0.43%  [otros] <u32 as core::slice::cmp::SliceContains>::slice_contains
+   0.43%  [NATIVO (] engine_typed::culling::fade::decide

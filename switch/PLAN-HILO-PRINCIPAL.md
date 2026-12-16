@@ -1,0 +1,192 @@
+# Plan: hilo principal y 30 FPS (rearmado el 15/12)
+
+Meta: **30 FPS estables en la escena fija, a relojes de fábrica** (sin OC ni LSFG). Hay que llegar
+a 33 ms por frame en **cada** hilo que esté en el camino del frame.
+
+## Dónde estamos
+
+Bloque 40, escena fija, 1280×720: **10,9 FPS, 92 ms por frame**, 940 draws. El principal está
+ocupado ~94 % del tiempo. Los demás hilos del juego casi no trabajan: IA 2,5 %, render 4 %, audio 4 %.
+
+El frame del principal, aproximado (perfiles inclusivos del 23, 32 y 37):
+
+| Parte | % | ms |
+|---|---|---|
+| Armado del dibujo (`world_pass` y la cola: refracción, primera persona, `00875110`, interfaz) | ~36 | ~33 |
+| Culling (`BSCullingProcess`, el recorrido de la escena) | ~28 | ~26 |
+| Lógica (scripts, IA, física, escena, `run_main`) | ~36 | ~33 |
+
+Cada draw cuesta ~48 µs en total. El perfil es plano: ninguna función pasa del 2 %.
+
+## Lo que ya se probó y no sirve (no repetir)
+
+| Prueba | Resultado |
+|---|---|
+| Hilo de dibujo tal como está | 7,4 → 8,0 FPS. El ayudante tarda 62 ms y el principal lo espera en `00b63a90` todos los frames |
+| `NV_PAR_RENDER`, culling en paralelo (1 o 2 ayudantes) | 9,4–10,7 |
+| `bMTRendering=1` (la segunda pasada de culling de la 360) | igual (bloque 7) |
+| `NV_PAR_BONES`, `NV_PAR_TASKS`, `NVSW_NUCLEOS=12` | 9,5–10,9 |
+| `NV_DRAW_ITEMS` (repetir draws quietos) | peor (bloque 11) |
+| INI: hilos de Xbox (`bUseThreadedAI`, partículas, sangre), `bMultiThreadAudio` | 10,6–11,0 |
+| INI liviano (refracción, sombra de copas, sombras de actores) | 10,9: en la escena no cuestan |
+| PGO, LTO thin, orden de funciones, lectura sin tabla | 0 |
+| `opt-level=s` en crates fríos, tabla fuera de línea (bloques 36–37) | +0,8 FPS en total |
+| Saltear la espera de `00b63a90` | 8,4 y un pánico |
+
+**Conclusión:** los ajustes sueltos ya no dan más. Hay que sacar el dibujo del principal y
+solaparlo con la lógica.
+
+## Cómo lo resolvieron otros
+
+- **Ports de 360 (NoXblivion 25–34 FPS en Switch 1, Katamari)**: el motor de 360 ya tiene un hilo
+  de envío de dibujo que corre un frame detrás de la lógica.
+- **OpenMW/OSG** (modo `DrawThreadPerContext`) dibuja el frame N mientras el principal corre la
+  lógica de N+1. Lo difícil es marcar o copiar lo que la lógica cambia mientras se dibuja.
+- **Bethesda** desde Skyrim tiene los datos de render por duplicado.
+- **Wine CSMT**, el modo de cola de materiales de Source (`mat_queue_mode 2`) y Mesa sólo sacan la
+  capa de la API. Eso ya lo tenemos (el hilo de render) y no alcanza.
+
+Nuestro camino es el de OSG y la 360: **un pipeline de 2 etapas, y después de 3**.
+
+## Objetivo de arquitectura
+
+```
+núcleo 0 (principal):  lógica N+1 ─────────── culling N+1 │ lógica N+2 ...
+núcleo 1 (ayudante):   dibujo N  (mundo + cola) ──────────│ dibujo N+1 ...
+núcleo 2 (fase C):     culling N+1 mientras el principal hace la lógica N+2
+```
+
+Techo de cada etapa: el FPS es 1000 / max(ms de cada hilo).
+
+---
+
+## Fase E0, primero: la traba de la carga
+
+Hay un bloqueo latente entre el principal y los hilos de carga. Ya apareció en los bloques 4
+(`bMultiThreadAudio`), 30 y 40 (`NV_STAGE_TIME`): el principal espera la sección crítica
+`011d5a9c` (cargador de modelos), su dueño (el hilo 13) espera el spinlock `20788460`, y el dueño
+de ese (el hilo 14) espera `011c5cf0`, que tiene el principal.
+
+Cualquier cambio de tiempos lo destapa, y el desfase de la fase B cambia todos los tiempos. Por
+eso va antes:
+
+- usar `NV_STAGE_TIME=1` como reproductor (2 de 2);
+- identificar los tres candados en el código traducido;
+- encontrar el orden de toma que viola el ciclo. Es una carrera del juego original o del port.
+
+**Salida:** 3 cargas seguidas con `NV_STAGE_TIME=1` sin trabarse. De paso queda la herramienta de
+medición por pasos funcionando.
+
+## Fase A: abaratar el trabajo del ayudante (62 → ≤40 ms)
+
+Hoy el ayudante gasta ~27 % en costo propio, que el principal no tiene. Sin esto el solapamiento no
+compensa.
+
+| # | Cambio | Ahorro esperado | Cómo |
+|---|---|---|---|
+| A1 | **Dibujo nativo en el ayudante** | −15 % del ayudante (~9 ms) | Hoy `native_draw` se apaga con el hilo de dibujo (`resources_on`, `section_pass`) porque sólo el principal abre secciones. El ayudante abre su propia sección de grabación. Sus paquetes entran al stream en el punto de unión, en orden y antes de lo que el principal emita después. Los recursos nativos (shaders, búferes) se crean igual que hoy. |
+| A2 | **Paquete por tabla directa** | −8 % (~5 ms) | `OwnView::find` hace un hash y una cadena por lectura. Al cortar se arma una tabla directa de rangos por página, y se reusa la del frame anterior si no cambió. |
+| A3 | **Menos copias y `malloc`** | −3–4 % | Búferes del corte reusados entre frames (sin `Vec` nuevos) y `memcpy` en bloques. |
+| ✓ | Ventana alta sin tabla (bloque 39) | −4 % | Hecho: 68 → 62 ms. |
+
+**Criterio de salida:** el trabajo medio en `draw.txt` ≤40 ms y el hilo de dibujo ≥ al principal
+solo (≥10,9 FPS). **Si A1 no baja ≥6 ms, se revisa antes de seguir.**
+
+## Fase B: un frame de desfase (el salto grande)
+
+1. **El trabajo del ayudante pasa a ser todo el dibujo 3D del frame N**: mundo, cuenta de refracción
+   (`00b63a90`), normales (`00874920`), primera persona (`00874c10`/`00874b50`) y el resto
+   (`00875110`). La interfaz (`00875fd0`) queda en el principal al principio, porque lee el estado de
+   los menús.
+2. **La unión pasa al comienzo del culling del frame N+1** (antes de `00873200`), que es donde se
+   vuelven a llenar los acumuladores. Entre el corte y la unión, el principal corre la interfaz de
+   N y la lógica de N+1.
+3. **El paquete cubre lo que la lógica de N+1 escribe y el dibujo de N lee**:
+   - transformaciones de mundo;
+   - propiedades de shader y materiales;
+   - matrices de huesos y geometría dinámica (partículas, piel);
+   - luces;
+   - el estado de la cámara.
+
+   Se arma así: el corte copia lo que cada objeto acumulado tiene de dibujo. Para eso se extiende
+   la copia de estado propio que ya existe y se mide cuánto pesa.
+4. **Liberaciones diferidas:** un objeto que la lógica de N+1 suelta mientras N lo dibuja va a una
+   cuarentena hasta la unión. Se engancha `NiRefObject::DeleteThis` y el `free` del heap del juego.
+5. **Comprobación:** `NV_DRAW_THREAD_CHECK` compara lo dibujado contra el camino de un solo hilo.
+   Además, capturas de la escena fija y del Pip-Boy, menús y carga, para buscar parpadeos.
+
+Se hace en pasos chicos: primero sólo la refracción y la primera persona al ayudante (unión en
+`00875110`), después la unión al próximo frame.
+
+**Esperado:** principal = lógica + culling + interfaz ≈ 33 + 26 + ~3 = **~60 ms → ~16–17 FPS**, y el
+ayudante ≈40 ms, así que no limita.
+**Criterio de salida:** ≥15 FPS y 20 minutos sin cuelgues ni objetos rotos.
+
+### Resultado de los prototipos (bloques 42–43)
+
+- Fase E0 cerrada (bloque 41): la traba de la carga se arregló.
+- Mover la cola al ayudante sin ampliar el paquete no sirve:
+  - con la cola entera, la carga se traba (el ayudante se queda con una sección crítica);
+  - con sólo la parte 3D, el principal sigue de largo hasta la interfaz y el ayudante lee el estado
+    de render del renderer (`+0x8b8`) ya cambiado (nulo).
+- Paso siguiente de B: **medir la cobertura**. Hay que anotar qué lee el ayudante fuera de las
+  copias del paquete (direcciones y funciones) mientras el principal corre la interfaz. Con esa
+  lista se amplía el corte, y se repite hasta que la interfaz pueda correr en paralelo. Después,
+  lo mismo con la lógica del frame siguiente.
+
+## Fase C: el culling fuera del principal (pipeline de 3)
+
+- El culling de N+1 corre en el núcleo 2 mientras el principal ya hace la lógica de N+2. La
+  latencia sube a 2 frames (66 ms a 30 FPS), aceptable.
+- El culling lee posiciones y escribe los acumuladores. Necesita la foto de la lógica de N+1, la
+  misma que la fase B. Los acumuladores van en juego doble: uno se llena mientras el otro se dibuja.
+- Alternativa más barata, si la foto sale cara: que el culling en paralelo (`NV_PAR_RENDER`) pague
+  la pena. Hoy pierde por el reparto, y con el principal libre de dibujo hay que medirlo de nuevo.
+
+**Esperado:** principal ≈ lógica 33 ms → **~25–28 FPS**, núcleo 2 ≈26 ms, ayudante ≈40 ms. El
+ayudante pasa a ser el límite: hay que bajarlo a ≤33 ms (fase D).
+
+## Fase D: lo que queda, función por función (de 25 a 30)
+
+Con perfil por hilo en cada uno de los tres:
+
+- **Principal (lógica):**
+  - el despacho `typed` y `Engine::call` (~3–5 %);
+  - `Store::load`;
+  - la emulación x87 de los tests de planos;
+  - los picos del candado del kernel (112 de 900 frames, hasta 0,56 s: son los tirones), buscando al
+    dueño y achicando la sección.
+- **Ayudante (dibujo):**
+  - costo por draw: estados de render, `set_constants_one_pass`, texturas;
+  - el filtro de repetidos;
+  - reunir draws por material.
+- **Núcleo 2 (culling):** `NiBound::WhichSide` y el recorrido sin marcos de pila, como `hook_cull` de
+  fnvOunce.
+
+**Criterio:** los tres hilos ≤33 ms en la escena fija → **30 FPS**.
+
+## En paralelo
+
+- Traer del port a Android los arreglos de cuelgue (`a5a24765`, `4f67b9e2`, `9f6c8bd2`) si aparecen.
+- CI: el runner a veces se queda sin memoria (bloques 34, 38, 40). Si se repite, más swap; **no
+  tocar `-j`**.
+
+## Hitos
+
+| Fase | FPS esperado | Riesgo |
+|---|---|---|
+| E0 | 10,9 (estabilidad) | medio: carrera difícil de reproducir sin el aid |
+| A | ~11 (12 con el hilo de dibujo) | bajo |
+| B | 15–17 | **alto**: cubrir todo lo que la lógica cambia y liberaciones diferidas |
+| C | 22–28 | medio: acumuladores dobles |
+| D | 30 | medio: es trabajo largo de reescritura, función por función |
+
+Si después de B el principal no baja de ~60 ms, se replantea antes de C. Si los 30 no se alcanzan
+a relojes de fábrica, el último recurso es OC de CPU (1785 MHz da ~+75 %) y no LSFG.
+
+## Cómo se mide cada paso
+
+- `medir.sh` ×2 en la escena fija (mediana de FPS, peor frame, rango).
+- `draw.txt`: el trabajo del ayudante y las esperas del principal en cada unión.
+- El perfilador por hilo (`PERFIL=1`, `hilos.py`, `top.py`). `NV_STAGE_TIME`, cuando E0 esté hecha.
+- La consola sólo se usa con la pantalla de HOME libre.
