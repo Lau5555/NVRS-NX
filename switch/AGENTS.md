@@ -1206,3 +1206,9 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   **92,0 ms**, registros **92,7 ms**. Los 72 µs del «plain» de `keep.rs` son la muestra con caché fría (en
   descanso, 31–38 µs): repetir a 48 µs no gana. Para ajustes lineales de `perf.txt`: separar poblaciones antes de
   creer la ordenada.
+- **Sesión de consola lista para el 6b** (`switch/scripts/sesion-6b.sh [NRO|-] [corridas...]`): sube el 75 a
+  `nvswitch-b.nro` y `nvswitch.nro` verificando el SHA, y corre 10 mediciones con capturas (dos arranques,
+  `NVSW_UAM_FLAGS=447` ×2, cuatro de Pip-Boy con `NV_B_GPU_TIEMPOS=1`: base, 447, compresión, aniso 4; `NV_AO=1`;
+  `NVSW_BIND_DIFF=0`). Antes de cada una mira el HOME y se detiene si está ocupado. ~1 h. Resumen en
+  `~/fnv/medidas/s6b-resumen.txt`. `medir.sh` y `corrida.py` traídos al día desde `switch-phase` (recorrido,
+  `home_libre`) y `medir.sh` con `PIPBOY=1`.

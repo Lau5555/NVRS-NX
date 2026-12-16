@@ -80,6 +80,13 @@ def diferencia(a: pathlib.Path, b: pathlib.Path) -> float:
     return diferencia_zonas(a, b, ZONAS)
 
 
+def home_libre(a: pathlib.Path) -> bool:
+    """HOME en reposo con «nv-rs switch B» primera (16/12: siempre va a estar primera). Mira sólo la
+    tarjeta, no el título de arriba: si el HOME perdió el foco el título no se ve, pero `lanzar`
+    lo recupera con el primer DLEFT (que vuelve a la primera tarjeta sin moverse)."""
+    return diferencia_zonas(a, REFERENCIA, ZONAS[:1]) <= UMBRAL
+
+
 def diferencia_zonas(a: pathlib.Path, b: pathlib.Path, zonas) -> float:
     from PIL import Image, ImageChops, ImageStat
 
