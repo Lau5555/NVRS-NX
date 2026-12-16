@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sesion-6b.sh [-] [corrida...] — la sesión de consola del plan 6b (bloques 70–76), de una vez y sin ráfagas.
+# sesion-6b.sh [-] [corrida...] — la sesión de consola del plan 6b (bloques 70–77), de una vez y sin ráfagas.
 #   Cada corrida dice qué NRO usa (~/fnv/nro/<bNN>/nvswitch-b.nro) y se sube sólo cuando cambia, con el SHA
 #   verificado. "-" como primer argumento: no subir nada (se mide lo que ya está en la SD).
 #   corridas: las de la lista de abajo por nombre (por omisión, todas en orden).
@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 export SYSAGENT_HOST="${SYSAGENT_HOST:-192.168.1.40}"
 SUBIR=1
 if [ $# -gt 0 ] && [ "$1" = "-" ]; then SUBIR=0; shift; fi
-for b in b66 b76; do [ -f "$HOME/fnv/nro/$b/nvswitch-b.nro" ] || { echo "falta ~/fnv/nro/$b/nvswitch-b.nro"; exit 1; }; done
+for b in b66 b77; do [ -f "$HOME/fnv/nro/$b/nvswitch-b.nro" ] || { echo "falta ~/fnv/nro/$b/nvswitch-b.nro"; exit 1; }; done
 RESUMEN="$HOME/fnv/medidas/s6b-resumen.txt"
 
 # nombre | modo | NRO | entorno extra (separado por espacios). Modos: quieto (la escena fija, ~1 % de ruido: para
@@ -20,25 +20,25 @@ RESUMEN="$HOME/fnv/medidas/s6b-resumen.txt"
 # deriva entre sesiones), la primera corrida de una caché de shaders nueva no cuenta, FPS sin instrumentar.
 # El 66 no tiene el recorrido desde el juego: el ABBA contra él va quieto.
 CORRIDAS=(
-  "arranque|quieto|b76|"                                    # calienta la caché nueva (uam de renut): no cuenta
-  "base66-1|quieto|b66|"                                    # ABBA 66/76/76/66: el 6b entero contra su base
-  "b76-1|quieto|b76|"
-  "b76-2|quieto|b76|"
+  "arranque|quieto|b77|"                                    # calienta la caché nueva (uam de renut): no cuenta
+  "base66-1|quieto|b66|"                                    # ABBA 66/77/77/66: el 6b entero contra su base
+  "b77-1|quieto|b77|"
+  "b77-2|quieto|b77|"
   "base66-2|quieto|b66|"
-  "extremos-1|quieto|b76|CAPTURAS=extremos"                # sin capturas en medio: contra b76-1/2 (costo del pixelPeek)
-  "rec-1|recorrido|b76|"                                    # el recorrido del juego: ¿dos iguales dan lo mismo?
-  "rec-2|recorrido|b76|"
-  "f447-0|quieto|b76|NVSW_UAM_FLAGS=447"                   # calienta la caché de 447: no cuenta
-  "f447-1|quieto|b76|NVSW_UAM_FLAGS=447"
-  "bind-todo|quieto|b76|NVSW_BIND_DIFF=0"                  # E4b apagado
-  "f447-2|quieto|b76|NVSW_UAM_FLAGS=447"
-  "extremos-2|quieto|b76|CAPTURAS=extremos"
-  "pip-base|pipboy|b76|"                                    # FPS del Pip-Boy sin timestamps (antes ~6,5 FPS)
-  "pip-f447|pipboy|b76|NVSW_UAM_FLAGS=447"
-  "pip-compresion|pipboy|b76|NVSW_COMPRESION=1"
-  "pip-aniso4|pipboy|b76|NVSW_ANISO_MAX=4"
-  "pip-tiempos|pipboy|b76|NV_B_GPU_TIEMPOS=1"               # sólo para repartir la GPU: los timestamps por dibujo frenan
-  "ao|recorrido|b76|NV_AO=1"                                # oclusión ambiental: mirar las capturas
+  "extremos-1|quieto|b77|CAPTURAS=extremos"                # sin capturas en medio: contra b77-1/2 (costo del pixelPeek)
+  "rec-1|recorrido|b77|"                                    # el recorrido del juego: ¿dos iguales dan lo mismo?
+  "rec-2|recorrido|b77|"
+  "f447-0|quieto|b77|NVSW_UAM_FLAGS=447"                   # calienta la caché de 447: no cuenta
+  "f447-1|quieto|b77|NVSW_UAM_FLAGS=447"
+  "bind-todo|quieto|b77|NVSW_BIND_DIFF=0"                  # E4b apagado
+  "f447-2|quieto|b77|NVSW_UAM_FLAGS=447"
+  "extremos-2|quieto|b77|CAPTURAS=extremos"
+  "pip-base|pipboy|b77|"                                    # FPS del Pip-Boy sin timestamps (antes ~6,5 FPS)
+  "pip-f447|pipboy|b77|NVSW_UAM_FLAGS=447"
+  "pip-compresion|pipboy|b77|NVSW_COMPRESION=1"
+  "pip-aniso4|pipboy|b77|NVSW_ANISO_MAX=4"
+  "pip-tiempos|pipboy|b77|NV_B_GPU_TIEMPOS=1"               # sólo para repartir la GPU: los timestamps por dibujo frenan
+  "ao|recorrido|b77|NV_AO=1"                                # oclusión ambiental: mirar las capturas
 )
 # Reglas de renut (docs/porting-a-360-game-prompt.md): control de la misma sesión en orden ABBA (la consola
 # deriva entre sesiones), la primera corrida de una caché de shaders nueva no cuenta, FPS sin instrumentar.

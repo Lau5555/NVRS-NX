@@ -663,6 +663,13 @@ struct Perf {
     espera: std::time::Duration,
     /// Bloque 92: las cuentas de `d3d9_stream::hitch` al empezar la ventana (son acumuladas).
     hitch: [u64; hitch::COUNTS],
+    /// Bloque 77: `perf.txt` abierto una vez y nunca cerrado (como `latido.txt`). Hasta el 76 se
+    /// abría y cerraba en cada línea desde el hilo principal, en medio de `present`: abrir un
+    /// archivo de la SD puede quedarse esperando si la tarjeta se traba (los ports de renut y
+    /// futari-nx sacaron sus escrituras del hilo del juego por tirones de cientos de ms).
+    archivo: Option<std::fs::File>,
+    /// Lo que tardó la última escritura de `perf.txt` (va al final de la línea siguiente).
+    escritura: std::time::Duration,
 }
 
 impl Default for Perf {
@@ -684,6 +691,8 @@ impl Default for Perf {
                 hitch::set_on(true);
                 hitch::snapshot()
             },
+            archivo: None,
+            escritura: std::time::Duration::ZERO,
         }
     }
 }
@@ -12402,14 +12411,25 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                     ahora[C::Pipelines as usize].saturating_sub(previo[C::Pipelines as usize]),
                     ms(C::PipelineNs),
                 );
-                if let Ok(mut f) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open("sdmc:/switch/nv-rs-switch/perf.txt")
-                {
-                    let _ = std::io::Write::write_all(&mut f, line.as_bytes());
-                    let _ = std::io::Write::flush(&mut f);
+                // Bloque 77: lo que costó la escritura anterior, al final de esta línea.
+                let line = format!(
+                    "{}; escritura de perf {:.1} ms\n",
+                    line.trim_end_matches('\n'),
+                    self.perf.escritura.as_secs_f64() * 1000.0
+                );
+                let antes_de_escribir = std::time::Instant::now();
+                if self.perf.archivo.is_none() {
+                    self.perf.archivo = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open("sdmc:/switch/nv-rs-switch/perf.txt")
+                        .ok();
                 }
+                if let Some(f) = self.perf.archivo.as_mut() {
+                    let _ = std::io::Write::write_all(f, line.as_bytes());
+                    let _ = std::io::Write::flush(f);
+                }
+                self.perf.escritura = antes_de_escribir.elapsed();
                 self.perf.at = now;
                 self.perf.frames = 0;
                 self.perf.worst = std::time::Duration::ZERO;

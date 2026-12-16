@@ -1232,3 +1232,21 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   hilo del mando no escribe en la SD. `medir.sh RECORRIDO=juego` lo usa y no manda órdenes por red (por red,
   dos corridas iguales del 66 dieron 15,9 y 16,9 FPS). `sesion-6b.sh` pasa al 76: ABBA 66/76 quieto (el 66 no lo
   tiene) y un par `rec-1`/`rec-2` para ver si el recorrido del juego repite.
+- **Bloque 77: `perf.txt` abierto una sola vez.** Hasta el 76 el hilo principal lo abría y cerraba en cada línea, en
+  medio de `present` (cada 120 frames). futari-nx tuvo tirones de 1.022 y 277 ms por escrituras a la SD desde un
+  hilo del juego, y renut sacó las suyas del hilo de render; nuestro latido ya había visto que abrir un archivo
+  nuevo se queda esperando si la tarjeta se traba. Ahora queda abierto (como `latido.txt`; no en otro hilo: el 67
+  mostró que un hilo escribiendo al cerrar tumba el proceso) y cada línea termina con `escritura de perf X ms`, lo
+  que tardó la anterior. La sesión 6b pasa al 77.
+- **Lo leído de renut ultimate y sus enlaces (16/12)**, lo que nos sirve: (1) PGO + LTO fue su mayor ganancia
+  (+9,2 % en SASRT), pero un perfil viejo se descarta en silencio (SASRT perdió 9 %, N&B 13 %) y hay que entrenar en
+  la escena que importa: el nuestro (4/12, `~/fnv/pgo`) es anterior a 60 bloques: si se repite, reentrenar en el
+  mundo. masseffect-nx también midió LTO y PGO sin ganancia. (2) Cuatro núcleos: NPDM del forwarder con CPU 0–3 en
+  `atmosphere/contents/<id>/exefs/main.npdm` (el id de sphaira sale del SHA-256 de la ruta del NRO); ojo: el
+  `pthread_create` de libnx le da a cada hilo la máscara entera, hay que sacarle el núcleo 3 a los hilos del juego
+  (renut envuelve `svcSetThreadCoreMask`), y el sistema usa ~la mitad del núcleo 3: sólo audio y compilación de
+  shaders. (3) El modo rápido oficial de CPU baja la GPU a 76,8 MHz (masseffect: 3,2–4,5 FPS); el nuestro sólo
+  corre en la carga. (4) Medir sin OC (a nfsmw y masseffect los engañó días). (5) Un hilo de presentación subió
+  1,5 FPS de media pero triplicó la dispersión (nfsmw: apagado). (6) No leer de memoria de subida (no cacheada en
+  la Switch, futari: 91 % de su hilo). (7) Nuestros eventos y relojes no tienen el problema de candados de renut
+  (fila 65: 0,4 % del principal en esperas) ni el de `mallinfo`.
