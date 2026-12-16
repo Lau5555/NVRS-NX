@@ -1212,3 +1212,15 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   `NVSW_BIND_DIFF=0`). Antes de cada una mira el HOME y se detiene si está ocupado. ~1 h. Resumen en
   `~/fnv/medidas/s6b-resumen.txt`. `medir.sh` y `corrida.py` traídos al día desde `switch-phase` (recorrido,
   `home_libre`) y `medir.sh` con `PIPBOY=1`.
+- **Cómo medimos contra renut ultimate base (16/12, sin consola).** Sus reglas: nada de capturas durante lo
+  medido (`pixelPeek` frena el juego ~250 ms), control de la misma sesión en orden ABBA (la consola deriva unos %
+  entre sesiones), la primera corrida con caché de shaders nueva no cuenta, FPS con el juego sin instrumentar
+  (sus timestamps por ítem «leen más rápido» que lo que da el frame), entradas desde el propio juego mejor que por
+  red, y A/B dentro de la misma corrida (mitades alternas de 4 s) para sacar el ruido de la escena. Lo nuestro,
+  revisado en las 100 corridas guardadas: relojes en el mundo siempre 1020/460,8/1331,2 MHz, SoC 43–46 °C, la
+  batería no pesa (la misma escena da 92,0–92,9 ms en 5 sesiones, con 89 % y con 62 %), y el juego escribe poco
+  (~300 líneas de log por corrida, `perf.txt` cada 120 frames): **la forma de medir no explica los FPS**.
+  Corregido en `sesion-6b.sh`: control 66/75/75/66 en la misma sesión, corridas de calentamiento que no cuentan,
+  el Pip-Boy medido sin `NV_B_GPU_TIEMPOS` (los timestamps por dibujo esperan a la GPU: sólo una corrida aparte
+  para repartir), y un par `CAPTURAS=extremos` (`corrida.py`: sin capturas en medio, una al final) para medir lo
+  que cuestan las capturas. Pendiente de código: recorrido desde el propio juego y A/B dentro de la corrida.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# sesion-6b.sh [NRO] [corrida...] — la sesión de consola del plan 6b (bloques 70–75), de una vez y sin ráfagas.
-#   NRO: el nvswitch-b.nro a subir (por omisión ~/fnv/nro/b75/nvswitch-b.nro); "-" no sube nada.
+# sesion-6b.sh [-] [corrida...] — la sesión de consola del plan 6b (bloques 70–75), de una vez y sin ráfagas.
+#   Cada corrida dice qué NRO usa (~/fnv/nro/<bNN>/nvswitch-b.nro) y se sube sólo cuando cambia, con el SHA
+#   verificado. "-" como primer argumento: no subir nada (se mide lo que ya está en la SD).
 #   corridas: las de la lista de abajo por nombre (por omisión, todas en orden).
 # Antes de cada corrida mira el HOME (captura + corrida.home_libre): si el juego está abierto o la tarjeta de
 # «nv-rs switch B» no está primera, se detiene (el usuario puede estar usando la consola). Cada corrida es un
@@ -8,11 +9,33 @@
 set -u -o pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export SYSAGENT_HOST="${SYSAGENT_HOST:-192.168.1.40}"
-NRO="$HOME/fnv/nro/b75/nvswitch-b.nro"
-if [ $# -gt 0 ] && { [ "$1" = "-" ] || [ -f "$1" ]; }; then NRO="$1"; shift; fi
+SUBIR=1
+if [ $# -gt 0 ] && [ "$1" = "-" ]; then SUBIR=0; shift; fi
+for b in b66 b75; do [ -f "$HOME/fnv/nro/$b/nvswitch-b.nro" ] || { echo "falta ~/fnv/nro/$b/nvswitch-b.nro"; exit 1; }; done
 RESUMEN="$HOME/fnv/medidas/s6b-resumen.txt"
 
-# nombre | modo (recorrido o pipboy) | entorno extra (separado por espacios)
+# nombre | modo (recorrido o pipboy) | NRO (b75 o b66) | entorno extra (separado por espacios)
+# Reglas de renut (docs/porting-a-360-game-prompt.md): control de la misma sesión en orden ABBA (la consola
+# deriva entre sesiones), la primera corrida de una caché de shaders nueva no cuenta, FPS sin instrumentar.
+CORRIDAS=(
+  "arranque|recorrido|b75|"                                 # calienta la caché nueva (uam de renut): no cuenta
+  "base66-1|recorrido|b66|"                                 # ABBA 66/75/75/66: el 6b entero contra su base
+  "b75-1|recorrido|b75|"
+  "b75-2|recorrido|b75|"
+  "base66-2|recorrido|b66|"
+  "extremos-1|recorrido|b75|CAPTURAS=extremos"             # sin capturas en medio: contra b75-1/2 (costo del pixelPeek)
+  "f447-0|recorrido|b75|NVSW_UAM_FLAGS=447"                # calienta la caché de 447: no cuenta
+  "f447-1|recorrido|b75|NVSW_UAM_FLAGS=447"
+  "bind-todo|recorrido|b75|NVSW_BIND_DIFF=0"               # E4b apagado
+  "f447-2|recorrido|b75|NVSW_UAM_FLAGS=447"
+  "extremos-2|recorrido|b75|CAPTURAS=extremos"
+  "pip-base|pipboy|b75|"                                    # FPS del Pip-Boy sin timestamps (antes ~6,5 FPS)
+  "pip-f447|pipboy|b75|NVSW_UAM_FLAGS=447"
+  "pip-compresion|pipboy|b75|NVSW_COMPRESION=1"
+  "pip-aniso4|pipboy|b75|NVSW_ANISO_MAX=4"
+  "pip-tiempos|pipboy|b75|NV_B_GPU_TIEMPOS=1"               # sólo para repartir la GPU: los timestamps por dibujo frenan
+  "ao|recorrido|b75|NV_AO=1"                                # oclusión ambiental: mirar las capturas
+)
 CORRIDAS=(
   "arranque1|recorrido|"                                   # la caché de shaders se rehace (uam nuevo): tirones
   "arranque2|recorrido|"                                   # caché caliente: contra la base 66 (15,9 / 16,9)
@@ -56,22 +79,27 @@ PY
 }
 
 home_libre || exit 1
-if [ "$NRO" != "-" ]; then
-  echo "== subiendo $NRO"; subir "$NRO" || { echo "la subida no verificó: no se mide"; exit 1; }
-fi
+ACTUAL=""
 echo "== sesión 6b $(date '+%d/%m %H:%M')" >> "$RESUMEN"
 for c in "${CORRIDAS[@]}"; do
-  IFS='|' read -r nombre modo extra <<< "$c"
+  IFS='|' read -r nombre modo nro extra <<< "$c"
   if [ $# -gt 0 ] && ! printf '%s\n' "$@" | grep -qx "$nombre"; then continue; fi
   home_libre || { echo "== sesión detenida antes de $nombre" | tee -a "$RESUMEN"; exit 1; }
-  echo "== $nombre ($modo) ${extra}"
+  if [ "$SUBIR" = 1 ] && [ "$nro" != "$ACTUAL" ]; then
+    echo "== subiendo $nro"; subir "$HOME/fnv/nro/$nro/nvswitch-b.nro" || { echo "la subida no verificó: no se mide" | tee -a "$RESUMEN"; exit 1; }
+    ACTUAL="$nro"
+  fi
+  echo "== $nombre ($modo, $nro) ${extra}"
+  CAP=todas; consola=""
+  for v in $extra; do case "$v" in CAPTURAS=*) CAP="${v#CAPTURAS=}";; *) consola="$consola $v";; esac; done
+  extra="$consola"
   if [ "$modo" = pipboy ]; then
     PIPBOY=1 "$HERE/medir.sh" "s6b-$nombre" $extra 2>&1 | tee "$HOME/fnv/medidas/s6b-$nombre.salida" | tail -6
   else
-    RECORRIDO=1 "$HERE/medir.sh" "s6b-$nombre" $extra 2>&1 | tee "$HOME/fnv/medidas/s6b-$nombre.salida" | tail -6
+    CAPTURAS="$CAP" RECORRIDO=1 "$HERE/medir.sh" "s6b-$nombre" $extra 2>&1 | tee "$HOME/fnv/medidas/s6b-$nombre.salida" | tail -6
   fi
   {
-    echo "-- $nombre: ${extra:-entorno base}"
+    echo "-- $nombre ($nro): ${extra:-entorno base}"
     tail -3 "$HOME/fnv/medidas/s6b-$nombre.salida"
     grep -h "etapas sin naga\|pipelines atados\|scene light" "$HOME/fnv/medidas/s6b-$nombre/log.txt" 2>/dev/null | tail -3
   } >> "$RESUMEN"

@@ -211,11 +211,18 @@ def quieto(salida: pathlib.Path, segundos: int):
             return
         time.sleep(15)
         k += 1
-        if k % 2 == 0:
+        # CAPTURAS=extremos (16/12, de renut: «no screenshots during a measured race», el pixelPeek frena
+        # el juego ~250 ms): ninguna en medio de la medición, una al final. Por omisión, una cada 30 s.
+        if k % 2 == 0 and os.environ.get("CAPTURAS", "todas") != "extremos":
             try:
                 sysagent.screen(str(salida / f"quieto-{int(time.time() - t0):04d}.jpg"))
             except Exception:
                 pass
+    if os.environ.get("CAPTURAS", "todas") == "extremos":
+        try:
+            sysagent.screen(str(salida / f"quieto-fin-{int(time.time() - t0):04d}.jpg"))
+        except Exception:
+            pass
     decir("espera terminada:", segundos, "s")
 
 
