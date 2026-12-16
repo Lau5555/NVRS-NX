@@ -303,7 +303,18 @@ impl DeviceInterface for Dispositivo {
             };
             entradas.push((e.binding, recurso));
         }
-        DispatchBindGroup::custom(GrupoLigado(Arc::new(BindGroupDk { disposicion, entradas })))
+        // Plan 6b, E4a: en orden de binding (el de los desplazamientos dinámicos) y con cuáles son
+        // dinámicos, una vez acá y no en cada dibujo que lo ata.
+        entradas.sort_by_key(|(b, _)| *b);
+        let dinamicos = entradas
+            .iter()
+            .map(|(b, _)| {
+                disposicion.entradas.iter().any(|e| {
+                    e.binding == *b && matches!(e.ty, wgpu::BindingType::Buffer { has_dynamic_offset: true, .. })
+                })
+            })
+            .collect();
+        DispatchBindGroup::custom(GrupoLigado(Arc::new(BindGroupDk { disposicion, entradas, dinamicos })))
     }
 
     fn create_pipeline_layout(&self, desc: &wgpu::PipelineLayoutDescriptor<'_>) -> DispatchPipelineLayout {
@@ -951,7 +962,10 @@ pub(crate) enum Ligado {
 #[derive(Debug)]
 pub(crate) struct BindGroupDk {
     pub disposicion: Arc<DisposicionDk>,
+    /// En orden de binding.
     pub entradas: Vec<(u32, Ligado)>,
+    /// Si cada entrada es un buffer con desplazamiento dinámico.
+    pub dinamicos: Vec<bool>,
 }
 
 #[derive(Debug)]

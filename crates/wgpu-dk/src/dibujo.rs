@@ -95,7 +95,8 @@ impl<'a> Estado<'a> {
     /// El recurso de un binding de WGSL en los grupos atados.
     fn recurso(&self, b: naga::ResourceBinding) -> Option<&'a Ligado> {
         let (g, _) = self.grupos.get(b.group as usize)?.as_ref()?;
-        g.entradas.iter().find(|(n, _)| *n == b.binding).map(|(_, l)| l)
+        // En orden de binding (create_bind_group).
+        g.entradas.binary_search_by_key(&b.binding, |(n, _)| *n).ok().map(|k| &g.entradas[k].1)
     }
 
     /// Ata lo que un dibujo o un despacho lee y depende de más de una orden: los buffers e imágenes
@@ -111,20 +112,17 @@ impl<'a> Estado<'a> {
                 let (Some((g, desp)), Some(ranuras)) = (self.grupos[i], disp.ranuras.grupos.get(i)) else {
                     continue;
                 };
-                // Las entradas en orden de binding: así vienen también los desplazamientos dinámicos.
-                let mut entradas: Vec<&(u32, Ligado)> = g.entradas.iter().collect();
-                entradas.sort_by_key(|(b, _)| *b);
+                // Las entradas ya vienen en orden de binding: así vienen también los desplazamientos
+                // dinámicos.
                 let mut dinamicos = desp.iter();
-                for (binding, ligado) in entradas {
+                for (k_entrada, (binding, ligado)) in g.entradas.iter().enumerate() {
                     let Ok(k) = ranuras.binary_search_by_key(binding, |r| r.binding) else {
                         continue;
                     };
                     let r = ranuras[k];
                     match ligado {
                         Ligado::Buffer { buffer, desde, tam } => {
-                            let dinamico = g.disposicion.entradas.iter().any(|e| {
-                                e.binding == *binding && matches!(e.ty, wgpu::BindingType::Buffer { has_dynamic_offset: true, .. })
-                            });
+                            let dinamico = g.dinamicos[k_entrada];
                             let extra = if dinamico { u64::from(dinamicos.next().copied().unwrap_or(0)) } else { 0 };
                             if buffer.direccion == 0 {
                                 continue;
