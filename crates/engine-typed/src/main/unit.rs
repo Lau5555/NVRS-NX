@@ -6355,8 +6355,15 @@ fn frame_end_0086ff70(e: &mut Engine) {
     // Bloque 48: con la cola del frame en el ayudante (`NVSW_COLA_AYUDANTE`), la unión antes de la
     // presentación y del cierre del frame del renderizador (`00b6b730`): el ayudante abre ese frame
     // en el espacio de imagen y tiene que haberlo hecho antes (sin trabajo en curso, nada).
-    engine_core::draw_thread::finish_at(e, 0x00c4_58f0);
-    e.call(0x00c4_58f0, &args![]);
+    // Bloque 59: el recorte de la lista global (`00c458f0`, suelta referencias: borra nodos y objetos de
+    // Havok) no corre en el ayudante al lado de la lógica del principal: queda para la unión, en el principal.
+    if engine_core::real_threads::on_draw_helper() {
+        engine_core::draw_thread::defer_to_join(Box::new(|w: &mut Engine| {
+            w.call(0x00c4_58f0, &args![]);
+        }));
+    } else {
+        e.call(0x00c4_58f0, &args![]);
+    }
     if typed_call!(
         crate::cell_refs::FAMILY,
         0x004e_9530,

@@ -1015,3 +1015,14 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - **58**: en el ayudante, `present` (d3d9device) calcula la respuesta y deja la presentación real
   para la unión (`draw_thread::defer_to_join`). El principal la hace después de `device_finish`, o
   sea después de los comandos del ayudante. Los rectángulos van nulos.
+- **58** medido, capturas OK en las dos variantes:
+  - `b58-fin`: **8,9 FPS**, estable, 13 tramos. Unión en OnIdle (`0086e650`), unos 50 ms de espera
+    por frame. Trabajo del ayudante: unos 75 ms.
+  - `b58-solape` (`NVSW_UNION_TARDIA=1 NVSW_CANDADO_COMPARTIDO=1`): **9,8 FPS** durante 3 tramos y
+    después una falla en `nv-draw`, lectura de 0x10. Al liberar un árbol de NiNode (`scene/node.rs`)
+    se borra una restricción de Havok (`bhk_constraint` → `havok/deletion`) mientras el principal
+    corre la lógica y la física.
+  - Techo: con el trabajo del ayudante en ~75 ms, el solapamiento perfecto da ~13 FPS. Hay que
+    bajar el costo del ayudante, que es más lento que en serie.
+- **59**: el recorte de la lista global (`00c458f0`, suelta referencias: borra nodos y Havok) no
+  corre en el ayudante. Queda para la unión, en el principal (`defer_to_join`).
