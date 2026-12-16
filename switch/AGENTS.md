@@ -1133,3 +1133,10 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - **64**: `capture::image` copia en un búfer de la pila del host hasta 512 bytes (sin `malloc`), y los
   diagnósticos de secciones (43–47) detrás de una lectura en línea.
 - **64** no compiló: el runner perdió la conexión (memoria). **65** = 64 + `NVSW_NUCLEO_DIBUJO=n` (el ayudante fijo en el núcleo n, solo).
+- **65 medido** (primeras dos): solapamiento **10,2 FPS** (63: 9,9), trabajo del ayudante ~75 ms (antes ~80): sacar
+  `malloc` de `capture::image` sirve. Con `NVSW_NUCLEO_DIBUJO=1 NVSW_NUCLEOS=2` (ayudante solo en el 1, el resto en
+  el 2): **7,2**, mucho peor: los demás hilos amontonados en un núcleo. Descartado ese reparto.
+  La corrida de 10,2 terminó con la falla del 59: el principal en OnIdle (`0086e650` → `set_camera_fov` →
+  `extents`, `scene_graph.rs:239`) lee el destino actual del renderizador mientras el ayudante lo cambia.
+- **66**: en `extents`, con un trabajo de dibujo en curso y desde el principal, el destino se toma como el de la
+  pantalla (lo que ve el orden original en OnIdle: el frame ya terminó).

@@ -230,7 +230,16 @@ fn extents<R: Real>(e: &mut Engine, camera: u32) -> (u32, u32) {
             (ld(e, PORT_RIGHT) - ld(e, PORT_LEFT)).store(),
         )
     };
-    if renderer != 0 && e.vcall(renderer, SLOT_TARGET, &args![]).u32() != 0 {
+    // Switch (bloque 66): con el dibujo del frame anterior todavía en el ayudante (la unión tardía del 57–59), el
+    // principal llega a OnIdle con el renderizador a mitad de ese frame: su destino actual es el que el ayudante está
+    // usando (o un grupo a medio cambiar, nulo: la lectura de la dirección 0 del 59 y del 65). En serie, acá el frame ya
+    // terminó y el destino es el de la pantalla: el principal lo toma así, como en el orden original.
+    let drawing_elsewhere = engine_core::draw_thread::job_in_flight()
+        && !engine_core::real_threads::on_draw_helper();
+    if renderer != 0
+        && !drawing_elsewhere
+        && e.vcall(renderer, SLOT_TARGET, &args![]).u32() != 0
+    {
         let current = e.vcall(renderer, SLOT_TARGET, &args![]).u32();
         let default = e.vcall(renderer, SLOT_DEFAULT_TARGET, &args![]).u32();
         if current != default {
