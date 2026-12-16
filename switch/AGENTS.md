@@ -1146,3 +1146,10 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   clima mientras el ayudante corre la cola (HDR/espacio de imagen) del frame anterior.
 - **67**: con un trabajo en curso, `update_image_space` se guarda y corre después de la unión de `008706b0`
   (`NVSW_ISM_DIFERIDO=0` lo apaga).
+- **Medición con recorrido (16/12)**: el usuario mostró que la escena fija tiene viento/partículas que pesan de más
+  (perfil 63 serie: `draw_alpha_group` ~23 % del principal). `RECORRIDO=1 ./medir.sh`: ida y vuelta 3 s + giro de
+  cámara. Ruido grande entre corridas (draws 300–430 según hacia dónde mira). Resultados (dos corridas c/u):
+  base 66 15,9/16,9; ini A (`uGridsToLoad=3`, búfer 16) 15,6/18,3; `NV_WAIT_SPIN_US=50` 13,6/17,4 (descartado);
+  solapamiento 67 15,3/17,1. Nada se separa del ruido. Referencia nueva en movimiento: ~16–17 FPS.
+- phaseone/main (6f23f73a2, 15/12) ya está entero en nuestra rama; ellos convierten a nativo (74 %, engine-bs 23 %),
+  sin trabajo de deko3d.
