@@ -172,7 +172,9 @@ Todos dan el mismo resultado que antes:
 desde el injerto de Horizon); arreglado en el 81. Fallan dos que ya fallaban antes de estos cambios:
 `typed::tests::families_after_a_setup_that_applied_one_go_on_through_apply_families` y
 `families_past_31_go_on_off_and_direct_as_the_others_do` (la familia 40 sigue directa después de registrar un
-enganche). Pendiente revisarlas: pueden ser un cambio de la rama del switch en las familias.
+enganche). **No es un error:** el injerto 3 (`68b1702cb`) cambió a propósito que un enganche sobre una
+dirección mande por dirección sólo esa dirección (`overridden`, filtro de 256 bits), no la familia entera; las
+dos pruebas esperan lo de upstream. Actualizarlas cuando se toque esa parte.
 
 **Revisado y no tocado:**
 - `nine()` en `dispatch/math.rs` (`try_from_fn<9>`, 0,37 %): cada lectura en Horizon ya es resta, comparación y
