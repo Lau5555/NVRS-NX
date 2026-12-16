@@ -1184,3 +1184,20 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   host con `NV_DRAW_ITEMS=1` para ubicar esos ~10 ms (primera corrida cuando vuelva la consola).
 - Docs actualizados (16/12): `PLAN-HILO-PRINCIPAL.md` (estado al 16/12, meta revisada ~20 FPS, recorrido, camino 1
   en pausa), `PLAN-CPU.md` (68–69), `PLAN-DEKO3D.md` (en espera), `UPSTREAM.txt`, `upstream-sync.md`, `README.md`.
+- **Plan 6b arrancado (16/12, sin consola; `PLAN-DEKO3D.md` reescrito)**: la semántica D3D9 de `d3d9-wgpu` se
+  queda; salen las capas entre ella y la GPU, siguiendo a renut/banjo-nx.
+  - **70 (E1)**: `switch/deko3d/uam-renut` = el uam de renut-nx (frontend residente + pases de banjo-nx) con
+    `dkp_uam.cpp` (API C de wgpu-dk). El CI lo compila (`switch/scripts/build_uam_renut.sh`, caché por hash) y
+    reemplaza el `libuam.a` del release; entrada `uam: stock` para volver. `NVSW_UAM_FLAGS` (0 por omisión)
+    elige pases y entra en la clave de la caché DKSH (los archivos llevan `-f<flags>`). Ojo: con otro
+    `libuam.a` la caché de la SD se rehace entera la primera vez (clave por hash de la lib).
+  - **71 (E2a)**: caché previa a naga (archivos `pre-…` en `shader_cache_b`): una etapa con acierto no parsea
+    ni valida WGSL ni escribe GLSL; el módulo naga es perezoso. `NVSW_SHADER_PREVIA=0` vuelve atrás. El log
+    de pipelines dice cuántas etapas salieron de memoria, de la SD y por naga.
+  - **72 (E2b)**: la luz de escena (AO, `NV_AO=1`) ya puede crearse en la consola: wgpu-dk pasa a textura float
+    las profundidades que sólo se cargan, y `scene_light::possible` pregunta con `wgpu_deko3d::llega_a_glsl`.
+    Verificado en la PC con los 6 programas reales (sin la reescritura fallan 4). Medir su costo de GPU.
+    `NVSW_PROFUNDIDAD_FLOAT=0` la apaga.
+  - **73 (E4a)**: grupos de ligado preparados al crearlos (orden y dinámicos), sin Vec ni sort por dibujo.
+  - Medir cuando vuelva la consola: arranque y tirones (dos corridas: la primera rehace la caché), luego
+    `NVSW_UAM_FLAGS=447` (lo que usa renut) contra 0 en escena fija y Pip-Boy, con capturas; `NV_AO=1` aparte.
