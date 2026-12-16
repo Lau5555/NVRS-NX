@@ -1006,3 +1006,7 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   reentrada al candado del frame del renderizador (+0x80) pasado al ayudante. La cuenta del candado
   pasa a ser atómica. Junto con `NVSW_UNION_TARDIA=1`, la lógica del frame siguiente corre mientras
   el ayudante termina el frame.
+- Corrida del usuario (b56, entorno normal, `~/fnv/medidas/run-usuario-2227`): sin errores. Juego
+  10–14 FPS a 1020 MHz. El tramo final de 18–19,5 FPS fue **overclock de CPU puesto a mano para
+  probar** (fuera del log): unas 1,45 veces más FPS. Confirma el límite de CPU del hilo principal. El
+  objetivo sigue siendo 30 FPS **sin overclock**.
