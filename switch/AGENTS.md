@@ -743,7 +743,8 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   5. El `.ini` de la SD (`Fallout-switch.ini`, 20.423 B) **no es** el de `config/`: para medir sin
      cambiar nada, bajarlo y pasarlo como `--ini`.
 - **Espacio:** el scratchpad vive en `/tmp/claude-1000`, que tiene cuota. Un ELF de la B pesa ~700 MB:
-  no dejar copias ahí; guardarlos directo en `~/fnv/nro/`.
+  no dejar copias ahí; guardarlos directo en `~/fnv/nro/`. Lo que ya no se usa va a la SD conectada a la PC
+  (más abajo, «Almacenamiento extra»).
 
 ### Bloques 30–32 (14/12) — familias typed apagadas por registros encima (PLAN-CPU paso 1)
 
@@ -1303,3 +1304,19 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   `corrida.py` ahora borra y baja `gpu-shaders.txt`: la corrida `pip-tiempos` de la sesión trae el shader.
 - **`llvm-addr2line-21` de la PC** en lugar del de devkitA64: el de devkitA64 se queda sin memoria (código 137)
   con algunas direcciones del ELF de ~650 MB.
+
+### Almacenamiento extra: la SD conectada a la PC (16/12)
+
+- El disco de la PC está casi lleno (98–100 %): un artefacto del CI trae NRO + ELF, ~800 MB. Lo que ya no se usa
+  va a la **SD conectada a la PC** (vfat, 115 GB, `/run/media/lautym/CAB5-12F1`), carpeta
+  `fnv port nx data/respaldo-pc/`. No es la SD de la Switch; ésa queda sólo como último recurso y nunca mientras
+  la consola está en uso.
+- Procedimiento: copiar, verificar cada archivo por SHA-256 **leyendo de la tarjeta** (antes soltar la caché con
+  `dd if=ARCHIVO iflag=nocache count=0`; `iflag=direct` falla en vfat con «Invalid input») y recién entonces borrar
+  el original. No tocar el resto de la tarjeta.
+- 16/12: movidos `~/fnv/nro/` b50–b61, b63, b65, b67 y b73 (4,3 GB, 32 archivos verificados). En la PC quedan b62
+  (el ELF de `perfil62b`, el que usa `scripts/perf/perfil-asm.py`), b66 y b78 (el ABBA de la sesión) y b83 (el
+  NRO de la sesión, **sin ELF**: se bajó sólo el NRO del zip del artefacto por falta de lugar; el ELF está en el
+  artefacto del run 49867025704 del CI, que vence a los 30 días: `retention-days` del workflow).
+- Para bajar sólo el NRO de un artefacto:
+  `gh api repos/Lau5555/NVRS-NX/actions/artifacts/<id>/zip > art.zip && unzip art.zip nvswitch-b.nro SHA256SUMS`.
