@@ -232,3 +232,16 @@ a relojes de fábrica, el último recurso es OC de CPU (1785 MHz da ~+75 %) y no
 - `draw.txt`: el trabajo del ayudante y las esperas del principal en cada unión.
 - El perfilador por hilo (`PERFIL=1`, `hilos.py`, `top.py`). `NV_STAGE_TIME`, cuando E0 esté hecha.
 - La consola sólo se usa con la pantalla de HOME libre.
+
+## Candidato: el render nativo del PR #21 de phaseone (16/12)
+
+Abierto como borrador (5omeOtherGuy). Sus tres commits de CPU ya están en la rama (157beb713, 24c0e5232,
+7cb6280c3). Lo que falta es `NV_NATIVE_RENDERER=1`: `engine-typed/src/draw/extract.rs` reemplaza en el hilo
+principal el armado por dibujo de Gamebryo (`set_world_view_constants`, luces, constantes de shader, setters de
+`NiDX9RenderState`, `Chunk::push`) por una escena SoA por frame (`Cmd::NativeScene`). El hilo de render la prepara,
+recorta en CPU y dibuja con `Device::execute_draw` (`d3d9-wgpu/src/device/native_scene.rs`); el nivel bindless de
+`native_tier.rs` es aparte y opcional. En PC: Doc Mitchell 11,43 → 5,25 ms, Goodsprings 16,84 → 11,13. Aquí el costo
+por dibujo del principal es ~62 µs × ~940 (≈58 de los 92 ms): es el mayor candidato. Riesgos: el PR mismo informa más
+tirones en interiores y transiciones; se apaga solo si una fila de arreglos engancha el camino de dibujo; conflicto
+en `d3d9-wgpu/src/lib.rs`; no probado contra `NV_NATIVE_DRAW`. Paso siguiente: portarlo a una rama aparte con
+el interruptor apagado por defecto y medirlo en ABBA.
