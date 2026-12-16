@@ -3132,7 +3132,28 @@ impl Mem {
     }
 
     /// [`Mem::zero`] without the write watch.
+    ///
+    /// Bloque 82 (Switch): the common case (the bytes in one mapped page: a heap block being
+    /// handed out) first, one `memset` and no more; the walk page by page and its fault apart
+    /// ([`Mem::zero_pages`]). With the walk in the body every call saved and restored twelve
+    /// registers for it (two thirds of its 0,48 % of the main thread in the 62's profile). The
+    /// same bytes zeroed and the same faults.
     fn zero_raw(&self, addr: u32, len: u32) {
+        let off = (addr as usize) & (PAGE - 1);
+        if len != 0
+            && len as usize <= PAGE - off
+            && self.page_state((addr >> PAGE_BITS) as usize) == MAPPED
+        {
+            // SAFETY: `[addr, addr + len)` lies in one mapped page, as in `zero_pages`.
+            unsafe { std::ptr::write_bytes(self.host_at(addr), 0, len as usize) };
+            return;
+        }
+        self.zero_pages(addr, len);
+    }
+
+    /// [`Mem::zero_raw`] page by page.
+    #[inline(never)]
+    fn zero_pages(&self, addr: u32, len: u32) {
         let mut a = addr;
         let mut left = len as usize;
         while left > 0 {
@@ -3154,7 +3175,30 @@ impl Mem {
 
     /// Reads bytes. Panics with the address on a fault: a translated
     /// function touched memory that was never provided.
+    ///
+    /// Bloque 82 (Switch): the bytes in one mapped page first, one copy and no more; the rest
+    /// ([`Mem::read_paged`]) apart, as in [`Mem::zero_raw`] (half of its 0,26 % of the main thread
+    /// was saving registers for the walk). The same bytes read and the same faults: a page the
+    /// touch census marked is not `MAPPED` and goes the old way, where it is counted.
     pub fn read(&self, addr: u32, buf: &mut [u8]) {
+        let off = (addr as usize) & (PAGE - 1);
+        if !buf.is_empty()
+            && buf.len() <= PAGE - off
+            && self.page_state((addr >> PAGE_BITS) as usize) == MAPPED
+        {
+            // SAFETY: `[addr, addr + len)` lies in one mapped page; `buf` is host memory of its
+            // own, as in `read_pages`.
+            unsafe {
+                std::ptr::copy_nonoverlapping(self.host_at(addr), buf.as_mut_ptr(), buf.len())
+            };
+            return;
+        }
+        self.read_paged(addr, buf);
+    }
+
+    /// [`Mem::read`] page by page.
+    #[inline(never)]
+    fn read_paged(&self, addr: u32, buf: &mut [u8]) {
         if let Err(Fault(a)) = self.try_read(addr, buf) {
             self.read_fault(a)
         }
