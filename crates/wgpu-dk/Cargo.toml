@@ -1,0 +1,21 @@
+[package]
+name = "wgpu-dk"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "nv-rs-switch, versión B: un backend custom de wgpu 30 directo sobre deko3d (sin wgpu-core ni wgpu-hal)"
+
+# d3d9-wgpu lo toma con el nombre del puente del port anterior:
+#   wgpu_deko3d = { package = "wgpu-dk", path = "../wgpu-dk" }
+# así el código de d3d9-wgpu (que llama `wgpu_deko3d::instance()`) no cambia.
+
+[dependencies]
+log = "0.4"
+raw-window-handle = { version = "0.6", default-features = false }
+# `custom` y ningún backend nativo: wgpu queda como la capa que despacha a los traits de este
+# crate, sin compilar wgpu-core ni wgpu-hal.
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "custom"] }
+wgpu-types = "=30.0.1"
+# Paso 4: WGSL → GLSL (el mismo naga que wgpu 30; el GLSL tiene que salir igual que en la A para
+# que las claves de la caché de shaders coincidan).
+naga = { version = "=30.0.1", features = ["wgsl-in", "glsl-out"] }
