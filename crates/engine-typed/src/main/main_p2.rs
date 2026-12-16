@@ -335,6 +335,8 @@ pub fn fn_00870680(e: &mut Engine, this: Ptr) {
 pub fn fn_008706b0(e: &mut Engine, this: Ptr, target: u32, menu_background: u8, flag: u8) {
     stage_time::point(Point::DrawIn);
     engine_core::draw_thread::finish_at(e, 0x0087_06b0);
+    // Bloque 42: con la unión tardía, la consulta del sol diferida corre acá, después de unirse.
+    engine_core::draw_thread::late_idle(e);
     let first = typed_call!(
         crate::multibound::FAMILY,
         0x0045_0b80,

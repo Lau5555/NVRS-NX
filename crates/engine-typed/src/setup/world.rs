@@ -383,6 +383,37 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
         }
     }
 
+    // Bloque 42 (Switch, `NVSW_COLA_AYUDANTE=1`): todo lo que sigue al pase del mundo
+    // ([`world_frame_tail`]) queda pedido para el trabajo del hilo de dibujo, que lo corre después
+    // de las dos mitades, en el mismo orden del stream. Sin trabajo enviado, lo corre el principal.
+    let tail = WorldFrameTail {
+        this: this.addr(),
+        target,
+        renderer,
+        image_space,
+        byte_flag,
+        accumulator,
+        frame,
+        draw_world,
+        saved_owner_flag,
+        margins,
+        margins_enabled,
+    };
+    let only_3d = engine_core::draw_thread::tail_3d_only();
+    let hasta = engine_core::draw_thread::tail_cut();
+    if engine_core::draw_thread::tail_wanted(e) {
+        if let Some(k) = hasta {
+            engine_core::draw_thread::set_tail(e, Box::new(move |w: &mut Engine| {
+                world_frame_tail_3d_steps(w, tail, 0, k);
+            }));
+        } else if only_3d {
+            engine_core::draw_thread::set_tail(e, Box::new(move |w: &mut Engine| {
+                world_frame_tail_3d(w, tail);
+            }));
+        } else {
+            engine_core::draw_thread::set_tail(e, Box::new(move |w: &mut Engine| world_frame_tail(w, tail)));
+        }
+    }
     typed_call!(
         FAMILY,
         0x0087_3200,
@@ -395,11 +426,69 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
             accumulator_flag
         )
     );
+    if !engine_core::draw_thread::take_tail_taken(e) {
+        world_frame_tail(e, tail);
+    } else if let Some(k) = hasta {
+        // Bloque 55: el principal se une y sigue desde el paso `k`.
+        engine_core::draw_thread::finish_at(e, 0x0087_5fd0);
+        let marker = world_frame_tail_3d_steps(e, tail, k, 5);
+        world_frame_tail_rest_with(e, tail, Some(marker));
+    } else if only_3d {
+        engine_core::draw_thread::finish_at(e, 0x0087_5fd0);
+        world_frame_tail_rest(e, tail);
+    }
+}
+
+/// Bloque 42: lo que [`world_frame`] corre después del pase del mundo (los valores que usa, copiados).
+#[derive(Clone, Copy)]
+struct WorldFrameTail {
+    this: u32,
+    target: u32,
+    renderer: u32,
+    image_space: u32,
+    byte_flag: u8,
+    accumulator: u32,
+    frame: u32,
+    draw_world: bool,
+    saved_owner_flag: u8,
+    margins: u8,
+    margins_enabled: bool,
+}
+
+/// Bloque 43: la parte 3D del resto de [`world_frame`] (lo que va hasta el agua); devuelve si va
+/// el marcador de referencia.
+fn world_frame_tail_3d(e: &mut Engine, t: WorldFrameTail) -> bool {
+    world_frame_tail_3d_steps(e, t, 0, 5)
+}
+
+/// Bloque 55: los pasos `[from, to)` de la parte 3D de la cola (0: el aviso del mundo dibujado y el
+/// dueño; 1: el agua con la primera persona; 2: la refracción; 3: la primera persona y el resto del
+/// dibujo, `00875110`; 4: el pase del agua). Lo que pasa de un paso a otro se vuelve a leer del
+/// juego (`water_drawn` es `water_active && draw_world`).
+fn world_frame_tail_3d_steps(e: &mut Engine, t: WorldFrameTail, from: u8, to: u8) -> bool {
+    let paso = |k: u8| from <= k && k < to;
+    let WorldFrameTail {
+        this,
+        target,
+        renderer,
+        image_space,
+        byte_flag,
+        accumulator,
+        frame,
+        draw_world,
+        saved_owner_flag,
+        margins,
+        margins_enabled,
+    } = t;
+    let this = Ptr::new(this);
+    let _ = (target, margins, margins_enabled);
     // Port-added: the world is drawn (`engine_core::world_drawn`, as the translation notes it).
-    engine_core::world_drawn::world_drawn(e);
-    if draw_world && accumulator != 0 {
-        let owner = e.call(0x0043_b230, &args![accumulator]).u32();
-        set_flag(e, owner, saved_owner_flag);
+    if paso(0) {
+        engine_core::world_drawn::world_drawn(e);
+        if draw_world && accumulator != 0 {
+            let owner = e.call(0x0043_b230, &args![accumulator]).u32();
+            set_flag(e, owner, saved_owner_flag);
+        }
     }
 
     let water_group = typed_call!(
@@ -415,9 +504,8 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
     let bit_nine = e.call(0x00b8_b390, &args![image_space, 9u32]).bool();
     let reference_marker = bit_nine && world_word(e) == 0 && setting_byte(e, 0x011d_eadc) != 0;
 
-    let mut water_drawn = false;
-    if water_active && draw_world {
-        water_drawn = true;
+    let water_drawn = water_active && draw_world;
+    if water_drawn && paso(1) {
         timed(Column::FirstPersonNode, || {
             typed_call!(
                 FAMILY,
@@ -429,11 +517,13 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
             texture_group(e, this, frame, byte_flag, 0)
         });
     }
-    if typed_call!(
-        crate::scripts::FAMILY,
-        0x005b_9b00,
-        crate::scripts::methods::tesscriptfunctions_test_limit(e)
-    ) {
+    if paso(2)
+        && typed_call!(
+            crate::scripts::FAMILY,
+            0x005b_9b00,
+            crate::scripts::methods::tesscriptfunctions_test_limit(e)
+        )
+    {
         let accumulator_slot = typed_call!(
             leaf::FAMILY,
             0x0055_9450,
@@ -462,7 +552,8 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
         }
     }
 
-    if draw_world {
+    if !paso(3) {
+    } else if draw_world {
         timed(Column::FirstPersonSetup, || {
             typed_call!(
                 crate::main_unit::FAMILY,
@@ -497,7 +588,7 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
         both_threads(e, 0x16);
     }
 
-    if water_active {
+    if water_active && paso(4) {
         let accumulator_slot = typed_call!(
             leaf::FAMILY,
             0x0055_9450,
@@ -512,6 +603,35 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
         });
     }
 
+    reference_marker
+}
+
+/// Bloque 43: la parte del resto de [`world_frame`] que no es 3D (marcador, interfaz, márgenes y
+/// cierre del frame).
+fn world_frame_tail_rest(e: &mut Engine, t: WorldFrameTail) {
+    world_frame_tail_rest_with(e, t, None);
+}
+
+fn world_frame_tail_rest_with(e: &mut Engine, t: WorldFrameTail, marker: Option<bool>) {
+    let WorldFrameTail {
+        this,
+        target,
+        renderer,
+        image_space,
+        byte_flag,
+        accumulator,
+        frame,
+        draw_world,
+        saved_owner_flag,
+        margins,
+        margins_enabled,
+    } = t;
+    let this = Ptr::new(this);
+    let _ = (draw_world, saved_owner_flag, accumulator);
+    let reference_marker = marker.unwrap_or_else(|| {
+        let bit_nine = e.call(0x00b8_b390, &args![image_space, 9u32]).bool();
+        bit_nine && world_word(e) == 0 && setting_byte(e, 0x011d_eadc) != 0
+    });
     if reference_marker && world_word(e) == 0 {
         timed(Column::TargetMarker, || screen_position_of_reference(e));
     }
@@ -582,6 +702,13 @@ pub fn world_frame(e: &mut Engine, this: Ptr, target: u32, skip_world: u8) {
             )
         )
     });
+}
+
+/// Bloque 42: el resto de [`world_frame`] después del pase del mundo, en el principal o en el
+/// trabajo del hilo de dibujo (`engine_core::draw_thread::set_tail`).
+fn world_frame_tail(e: &mut Engine, t: WorldFrameTail) {
+    let marker = world_frame_tail_3d(e, t);
+    world_frame_tail_rest_with(e, t, Some(marker));
 }
 
 /// The end of [`world_frame`]'s screen margins: the scissor's end (`00b540d0`) when they were set,

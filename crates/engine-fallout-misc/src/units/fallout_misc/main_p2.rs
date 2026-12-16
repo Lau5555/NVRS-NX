@@ -379,6 +379,7 @@ pub fn fn_00870680(e: &mut Engine, this: Ptr) {
 pub fn fn_008706b0(e: &mut Engine, this: Ptr, target: u32, menu_background: u8, flag: u8) {
     stage_time::point(Point::DrawIn);
     engine_core::draw_thread::finish_at(e, 0x0087_06b0);
+    engine_core::draw_thread::late_idle(e);
     let first = e.call(INDEXED_GLOBAL, &args![0u32]).u32();
     let byte_131 = e
         .call(0x0087_0770, &engine_core::args![Ptr::<()>::new(first)])

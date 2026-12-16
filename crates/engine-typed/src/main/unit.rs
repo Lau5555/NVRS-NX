@@ -6020,6 +6020,19 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
             e.call(0x0087_06b0, &args![me, 0u32, rendered, 0u32]);
         }
     }
+    // Bloque 57: con la cola del frame en el ayudante y `NVSW_FIN_AYUDANTE=1`, el final del frame (todo
+    // lo que sigue al render: scripts, HUD, menús, espera de hilos, controles y captura, recorte, cierre
+    // y presentación, cámara, desbloqueo del renderizador) va al trabajo en curso, que lo corre después
+    // de la cola, en el mismo orden; el principal vuelve enseguida.
+    if engine_core::draw_thread::frame_end_to_helper(e) {
+        let _ = (renderer, pending_target);
+        engine_core::draw_thread::append_to_job(
+            e,
+            Box::new(|w: &mut Engine| frame_end_0086ff70(w)),
+        );
+        engine_core::draw_thread::seal_job(e);
+        return;
+    }
     if typed_call!(
         crate::scripts::FAMILY,
         0x005d_4a40,
@@ -6038,6 +6051,9 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
         0x0055_9450,
         leaf::word_at_0(e, 0x011d_ec64u32)
     );
+    // Bloque 53: con la cola del frame en el ayudante, la unión antes del dibujo de los menús (que
+    // usa el mismo renderizador; el 52 cayó con el principal dibujándolos al lado del ayudante).
+    engine_core::draw_thread::finish_at(e, 0x0070_28b0);
     typed_call!(
         crate::interface::FAMILY,
         0x0070_28b0,
@@ -6176,7 +6192,227 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
     }
     // The present notification xNVSE patches in (I-8): the seam is kept here.
     e.site(0x0087_055e, &[]);
+    // Bloque 48: con la cola del frame en el ayudante (`NVSW_COLA_AYUDANTE`), la unión antes de la
+    // presentación y del cierre del frame del renderizador (`00b6b730`): el ayudante abre ese frame
+    // en el espacio de imagen y tiene que haberlo hecho antes (sin trabajo en curso, nada).
+    engine_core::draw_thread::finish_at(e, 0x00c4_58f0);
     e.call(0x00c4_58f0, &args![]);
+    if typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004e_9530,
+        crate::cell_refs::fields::teswater_read_u32_at_200(e, crate::word_as(renderer))
+    ) != 0
+    {
+        e.call(0x00b6_b730, &args![]);
+    }
+    if pending_target != 0 {
+        let manager = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_0ea0,
+            crate::cell_refs::fields::bgsdecalmanager_read_texture_manager(e)
+        );
+        e.call(0x00b6_da10, &args![manager, pending_target]);
+    }
+    let holder_value = typed_call!(
+        leaf::FAMILY,
+        0x0055_9450,
+        leaf::word_at_0(e, SCENE_GRAPH_HOLDER)
+    );
+    typed_call!(
+        crate::culling::FAMILY,
+        0x00c5_1f20,
+        crate::culling::scene_graph::camera_under_first_child(e, crate::word_as(holder_value))
+    );
+    e.call(0x004a_03c0, &args![renderer]);
+    if processor_count(e) > 1 {
+        typed_call!(
+            crate::ai::FAMILY,
+            0x008c_80e0,
+            crate::ai::run_008c7790::set_second_flag(e, 0u8)
+        );
+    }
+}
+
+/// Bloque 57: el final de [`fn_0086ff70`] (lo que sigue al render), en el ayudante de dibujo, después de la cola
+/// del frame. Una copia del final de la función (el renderizador vuelto a pedir; el destino pendiente es 0).
+fn frame_end_0086ff70(e: &mut Engine) {
+    let renderer = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x0043_c4b0,
+        crate::cell_refs::fields::model_loader_renderer(e)
+    );
+    let pending_target = 0u32;
+    if typed_call!(
+        crate::scripts::FAMILY,
+        0x005d_4a40,
+        crate::scripts::commands::fn_005d4a40(e)
+    ) == 1
+    {
+        e.call(0x00b5_5a10, &args![]);
+    }
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0070_9b40,
+        crate::interface::interface_cpp_p2::fn_00709b40(e)
+    );
+    let holder_value = typed_call!(
+        leaf::FAMILY,
+        0x0055_9450,
+        leaf::word_at_0(e, 0x011d_ec64u32)
+    );
+    // Bloque 53: con la cola del frame en el ayudante, la unión antes del dibujo de los menús (que
+    // usa el mismo renderizador; el 52 cayó con el principal dibujándolos al lado del ayudante).
+    engine_core::draw_thread::finish_at(e, 0x0070_28b0);
+    typed_call!(
+        crate::interface::FAMILY,
+        0x0070_28b0,
+        crate::interface::interface_cpp::interface_click(
+            e,
+            crate::word_as(pending_target),
+            crate::word_as(holder_value)
+        )
+    );
+    let threads = typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004e_a970,
+        crate::cell_refs::fields::teswater_return_constant_2(e)
+    );
+    typed_call!(
+        crate::shader::FAMILY,
+        0x00ba_2fa0,
+        crate::shader::tasks::wait_threads(e, crate::word_as(threads))
+    );
+    if typed_call!(
+        leaf::FAMILY,
+        0x0055_9450,
+        leaf::word_at_0(e, 0x011d_ec64u32)
+    ) != 0
+    {
+        let value = typed_call!(
+            leaf::FAMILY,
+            0x0055_9450,
+            leaf::word_at_0(e, 0x011d_ec64u32)
+        );
+        let manager = typed_call!(
+            crate::cell_refs::FAMILY,
+            0x004a_0ea0,
+            crate::cell_refs::fields::bgsdecalmanager_read_texture_manager(e)
+        );
+        e.call(0x00b6_da10, &args![manager, value]);
+        pointer_set(e, 0x011d_ec64, 0);
+    }
+    let controls = typed_call!(
+        crate::interface::FAMILY,
+        0x007f_df30,
+        crate::interface::fields::controls_get_instance(e)
+    );
+    if engine_core::abi::RetVal::into_ret(typed_call!(
+        crate::game_update::FAMILY,
+        0x00a2_4660,
+        crate::game_update::controls::control_state(
+            e,
+            crate::word_as(controls),
+            crate::word_as(0x1eu32),
+            1u32
+        )
+    ))
+    .u32()
+        != 0
+    {
+        let controls = typed_call!(
+            crate::interface::FAMILY,
+            0x007f_df30,
+            crate::interface::fields::controls_get_instance(e)
+        );
+        let pressed = u32::from(typed_call!(
+            crate::game_update::FAMILY,
+            0x00a2_4180,
+            crate::game_update::controls::keyboard_state(
+                e,
+                crate::word_as(controls),
+                crate::word_as(0x9du32),
+                0u32
+            )
+        )) != 0;
+        if pressed || byte_flag(e, 0x011d_ea40) {
+            let shown = !byte_flag(e, 0x011d_ea40);
+            e.set_global(0x011d_ea40, u8::from(shown));
+            if shown {
+                e.set_global(0x011d_ea44, 0u32);
+                let address = typed_call!(
+                    crate::multibound::FAMILY,
+                    0x0043_d4d0,
+                    crate::multibound::getters::setting_value(
+                        e,
+                        engine_core::Ptr::new(0x011d_eecc)
+                    )
+                );
+                let count = e.mem.u32(address);
+                typed_call!(
+                    crate::game_update::FAMILY,
+                    0x0045_ce80,
+                    crate::game_update::tes_settings::set_word_4_through(
+                        e,
+                        engine_core::Ptr::new(0x011d_eecc),
+                        crate::word_as(count.wrapping_add(1))
+                    )
+                );
+                let address = typed_call!(
+                    crate::multibound::FAMILY,
+                    0x0043_d4d0,
+                    crate::multibound::getters::setting_value(
+                        e,
+                        engine_core::Ptr::new(0x011d_eecc)
+                    )
+                );
+                let count = e.mem.u32(address);
+                let text = typed_call!(
+                    crate::game_update::FAMILY,
+                    0x0040_3df0,
+                    crate::game_update::readers::setting_string(e, 0x011d_eb04u32)
+                );
+                e.with_stack(0x104, |e, buffer| {
+                    e.call(
+                        0x0040_6d00,
+                        &args![buffer, 0x104u32, 0x0108_2ca4u32, text, count],
+                    );
+                    e.call(API_CREATE_DIRECTORY, &args![buffer, 0u32]);
+                });
+                let address = typed_call!(
+                    crate::multibound::FAMILY,
+                    0x0043_d4d0,
+                    crate::multibound::getters::setting_value(
+                        e,
+                        engine_core::Ptr::new(0x011d_ee00)
+                    )
+                );
+                let value = e.mem.u32(address);
+                typed_call!(FAMILY, 0x0086_d4c0, fn_0086d4c0(e, Ptr::new(TIMER), value));
+            } else {
+                typed_call!(FAMILY, 0x0086_d4c0, fn_0086d4c0(e, Ptr::new(TIMER), 0));
+            }
+        } else {
+            typed_call!(
+                crate::main_unit::FAMILY,
+                0x0087_8860,
+                crate::main_unit::misc_018::fn_00878860(e, 0u32)
+            );
+        }
+    }
+    // The present notification xNVSE patches in (I-8): the seam is kept here.
+    e.site(0x0087_055e, &[]);
+    // Bloque 48: con la cola del frame en el ayudante (`NVSW_COLA_AYUDANTE`), la unión antes de la
+    // presentación y del cierre del frame del renderizador (`00b6b730`): el ayudante abre ese frame
+    // en el espacio de imagen y tiene que haberlo hecho antes (sin trabajo en curso, nada).
+    // Bloque 59: el recorte de la lista global (`00c458f0`, suelta referencias: borra nodos y objetos de
+    // Havok) no corre en el ayudante al lado de la lógica del principal: queda para la unión, en el principal.
+    if engine_core::real_threads::on_draw_helper() {
+        engine_core::draw_thread::defer_to_join(Box::new(|w: &mut Engine| {
+            w.call(0x00c4_58f0, &args![]);
+        }));
+    } else {
+        e.call(0x00c4_58f0, &args![]);
+    }
     if typed_call!(
         crate::cell_refs::FAMILY,
         0x004e_9530,

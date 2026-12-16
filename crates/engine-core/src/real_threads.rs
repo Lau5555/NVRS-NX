@@ -76,7 +76,9 @@
 use crate::abi::{AbiFn, Ret};
 use crate::engine::AddrMap;
 use crate::ptr::Ptr;
-use crate::thread_host::{RunState, Signalled, ThreadHost, MAIN_THREAD_ID};
+use crate::thread_host::{
+    anotar_pila, RunState, Signalled, ThreadHost, MAIN_THREAD_ID, STACK_KIB,
+};
 use crate::Engine;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -123,8 +125,10 @@ fn unlocked_import(name: &str) -> bool {
         || name.starts_with("D3DXPlane")
 }
 
-/// The bytes of a real game thread's OS stack, as the stepped host's coroutines have.
-const THREAD_STACK: usize = 64 << 20;
+/// The bytes of a real game thread's OS stack, as the stepped host's coroutines have (bloque 63:
+/// 64 MiB before; the Switch's split heap did not always give that, see
+/// [`crate::thread_host::STACK_KIB`]).
+const THREAD_STACK: usize = 1 << 20;
 
 fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -1512,15 +1516,37 @@ pub(crate) fn start_thread(e: &mut Engine, i: usize) {
     let t = &mut e.kernel.threads.list[i];
     t.state = RunState::Running;
     let (id, start, parameter) = (t.id, t.start, t.parameter);
-    let engine = SendEngine(Box::new(world.context(id, i)));
-    std::thread::Builder::new()
-        .name(format!("game thread {id}"))
-        .stack_size(THREAD_STACK)
-        .spawn(move || {
-            qos::thread_started();
-            run_thread(engine, world, i, start, parameter)
-        })
-        .expect("a real game thread");
+    // Bloque 63: la pila baja de 64 MiB a 1 MiB y, si el sistema no la da, se prueba con la mitad
+    // antes de rendirse, como la corrutina del host cooperativo: el `OutOfMemory` del 62 al crear
+    // una pila de 64 MiB mataba la corrida entera. El contexto del hilo se rehace en cada intento
+    // porque viaja dentro del cierre.
+    let mut intento = 0;
+    loop {
+        let kib = STACK_KIB[intento.min(STACK_KIB.len() - 1)];
+        let engine = SendEngine(Box::new(world.context(id, i)));
+        let spawned = std::thread::Builder::new()
+            .name(format!("game thread {id}"))
+            .stack_size(kib << 10)
+            .spawn(move || {
+                qos::thread_started();
+                run_thread(engine, world, i, start, parameter)
+            });
+        match spawned {
+            Ok(_) => {
+                anotar_pila(intento, kib);
+                break;
+            }
+            Err(e) => {
+                intento += 1;
+                if intento == STACK_KIB.len() {
+                    panic!(
+                        "a real game thread: {e} (ni con {} KiB)",
+                        STACK_KIB[STACK_KIB.len() - 1]
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// `ExitThread`'s unwind (no panic message: [`std::panic::resume_unwind`]).
@@ -2367,7 +2393,108 @@ fn take_section(owner: &AtomicU32, me: u32) -> bool {
 /// one compare-exchange on the section's own owner word when it is free (no shared lock), else
 /// its spin count of tries, then the thread parks until the owner's leave wakes it. The kernel
 /// lock, if this thread holds it, is given back while it waits.
+/// Bloque 43 (Switch, diagnóstico de la fase B): las secciones críticas que toma el ayudante de
+/// dibujo, con las últimas funciones de su pila, a `sdmc:/switch/nv-rs-switch/secciones.txt`
+/// (las primeras 400). Sólo con `NVSW_SECCIONES_AYUDANTE=1`.
+fn anotar_seccion_del_ayudante(e: &Engine, section: u32) {
+    use std::sync::atomic::{AtomicU32, AtomicU8};
+    static PEDIDO: AtomicU8 = AtomicU8::new(2);
+    static N: AtomicU32 = AtomicU32::new(0);
+    let mut p = PEDIDO.load(Ordering::Relaxed);
+    if p == 2 {
+        p = u8::from(std::env::var("NVSW_SECCIONES_AYUDANTE").is_ok_and(|v| v.trim() == "1"));
+        PEDIDO.store(p, Ordering::Relaxed);
+    }
+    if p == 0 || N.load(Ordering::Relaxed) >= 400 {
+        return;
+    }
+    // Bloque 44: sólo las combinaciones nuevas de sección y pila (en el 43 una sola, la del modo de
+    // render, llenó las 400 líneas).
+    let clave: (u32, Vec<u32>) = (section, e.call_stack.iter().rev().take(8).copied().collect());
+    {
+        static VISTAS: std::sync::Mutex<Vec<(u32, Vec<u32>)>> = std::sync::Mutex::new(Vec::new());
+        let mut v = VISTAS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if v.contains(&clave) {
+            return;
+        }
+        v.push(clave.clone());
+    }
+    N.fetch_add(1, Ordering::Relaxed);
+    let pila: Vec<String> = clave.1.iter().map(|a| format!("{a:08x}")).collect();
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("sdmc:/switch/nv-rs-switch/secciones.txt")
+    {
+        use std::io::Write;
+        let _ = writeln!(f, "seccion {section:08x} pila [{}]", pila.join(" "));
+    }
+}
+
+/// Bloque 46 (Switch, diagnóstico): `NVSW_SECCIONES_AYUDANTE=todas`, cada entrada y salida de
+/// sección del ayudante de dibujo, y cada salida de otro hilo de una sección cuyo dueño es el
+/// ayudante, en orden, con la cuenta y el dueño de antes y la pila del juego, a
+/// `sdmc:/switch/nv-rs-switch/secciones.txt` (las primeras 3000).
+fn anotar_paso_de_seccion(e: &Engine, que: &str, section: u32) {
+    use std::sync::atomic::{AtomicU32, AtomicU8};
+    static PEDIDO: AtomicU8 = AtomicU8::new(2);
+    static FILTRO: AtomicU32 = AtomicU32::new(0);
+    static N: AtomicU32 = AtomicU32::new(0);
+    let mut p = PEDIDO.load(Ordering::Relaxed);
+    if p == 2 {
+        // Bloque 47: `todas` o la dirección en hexadecimal de una sola sección (en el 46, la del
+        // modo de render llenó las 3000 líneas).
+        let v = std::env::var("NVSW_SECCIONES_AYUDANTE").unwrap_or_default();
+        let v = v.trim();
+        p = if v == "todas" {
+            1
+        } else if let Ok(a) = u32::from_str_radix(v.trim_start_matches("0x"), 16).map_err(|_| ()).and_then(|a| if a >= 0x1_0000 { Ok(a) } else { Err(()) }) {
+            FILTRO.store(a, Ordering::Relaxed);
+            1
+        } else {
+            0
+        };
+        PEDIDO.store(p, Ordering::Relaxed);
+    }
+    if p == 0 {
+        return;
+    }
+    let filtro = FILTRO.load(Ordering::Relaxed);
+    if filtro != 0 && filtro != section {
+        return;
+    }
+    if N.fetch_add(1, Ordering::Relaxed) >= 3000 {
+        return;
+    }
+    let (duenio, cuenta) = (
+        section_words(e, section).map_or(0, |(o, _)| o.load(Ordering::Relaxed)),
+        e.mem.u32(section.wrapping_add(8)),
+    );
+    let pila: Vec<String> = e.call_stack.iter().rev().take(8).map(|a| format!("{a:08x}")).collect();
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("sdmc:/switch/nv-rs-switch/secciones.txt")
+    {
+        use std::io::Write;
+        let _ = writeln!(
+            f,
+            "{que} {section:08x} hilo {} dueño {duenio} cuenta {cuenta} pila [{}]",
+            ctx(e).id,
+            pila.join(" ")
+        );
+    }
+}
+
 fn enter_critical_section(e: &mut Engine, section: Ptr) {
+    if on_draw_helper() {
+        anotar_seccion_del_ayudante(e, section.addr());
+        anotar_paso_de_seccion(e, "entra", section.addr());
+    } else if crate::draw_thread::job_in_flight() {
+        // Bloque 50: también las entradas de los otros hilos con un trabajo en curso.
+        anotar_paso_de_seccion(e, "entra-otro", section.addr());
+        crate::draw_thread::join_at_renderer_lock(e, section.addr());
+    }
     let r = ctx(e);
     let (w, me) = (r.world, r.id);
     w.safe_point();
@@ -2378,8 +2505,33 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
     };
     let count_at = a.wrapping_add(8);
     if owner.load(Ordering::Relaxed) == me {
-        e.mem.set_u32(count_at, e.mem.u32(count_at).wrapping_add(1));
+        // Bloque 57: la cuenta, atómica (con el candado del frame compartido la tocan dos hilos).
+        match crate::draw_thread::lock_sharing_on()
+            .then(|| e.mem.atomic_u32(count_at))
+            .flatten()
+        {
+            Some(c) => {
+                c.fetch_add(1, Ordering::SeqCst);
+            }
+            None => e.mem.set_u32(count_at, e.mem.u32(count_at).wrapping_add(1)),
+        }
         return;
+    }
+    // Bloque 57: el candado del frame del renderizador, pasado al ayudante con la cola, lo toma el
+    // principal como reentrada (`NVSW_CANDADO_COMPARTIDO=1`): los dos son el hilo del frame.
+    if crate::draw_thread::lock_sharing_on()
+        && owner.load(Ordering::SeqCst) == DRAW_ID
+        && crate::draw_thread::lock_shared_with_main(e, a)
+    {
+        if let Some(c) = e.mem.atomic_u32(count_at) {
+            // Con la cuenta previa mayor que 0 el ayudante ya no puede llegar a 0 mientras el
+            // principal la tenga (su salida baja de 2 o más), y el dueño no cambia con cuenta.
+            if c.fetch_add(1, Ordering::SeqCst) != 0 {
+                return;
+            }
+            // Lo soltó todo justo antes: la entrada vuelve a la cuenta y sigue el camino normal.
+            c.fetch_sub(1, Ordering::SeqCst);
+        }
     }
     if take_section(owner, me) {
         e.mem.set_u32(count_at, 1);
@@ -2440,6 +2592,10 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
     // section, which then never comes free): the stop wakes the section's waiters.
     let mut stop = None;
     let mut woken = false;
+    #[cfg(target_os = "horizon")]
+    let (desde, mut avisado, mut avisado2) = (std::time::Instant::now(), false, false);
+    #[cfg(target_os = "horizon")]
+    estado_pon(e, me, 4, a, ms_ahora());
     loop {
         if ctx(e).suspend.load(Ordering::Relaxed) {
             // Suspended meanwhile: it parks without taking the section.
@@ -2464,9 +2620,33 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
             break;
         }
         if !parker.woken.load(Ordering::SeqCst) {
+            // Bloque 120 (port a la Switch): con tope de 1 s, para avisar una espera larga; el bucle
+            // vuelve a probar el dueño en cada vuelta, como tras un despertar espurio.
+            #[cfg(target_os = "horizon")]
+            {
+                std::thread::park_timeout(Duration::from_secs(1));
+                let ya = desde.elapsed().as_secs();
+                if ya >= 15 && avisado && !avisado2 {
+                    avisado2 = true;
+                    aviso_espera(&format!("[engine-core] bloque 129: segundo volcado, hilo {me} lleva {ya} s"));
+                    volcar_hilos(e, w);
+                }
+                if ya >= 5 && !avisado {
+                    avisado = true;
+                    let duenio = owner.load(Ordering::Relaxed);
+                    aviso_espera(&format!(
+                        "[engine-core] bloque 120: hilo {me} lleva {ya} s esperando la sección crítica {a:08x}; dueño hilo {duenio} (en [{}])",
+                        call_words(w, crate::thread_cpu::call_of(w.run, duenio))
+                    ));
+                    volcar_hilos(e, w);
+                }
+            }
+            #[cfg(not(target_os = "horizon"))]
             std::thread::park();
         }
     }
+    #[cfg(target_os = "horizon")]
+    estado_quita(me);
     waiting.fetch_sub(1, Ordering::SeqCst);
     guard(&w.section_parkers).retain(|o| !std::sync::Arc::ptr_eq(o, &parker));
     if stop.is_none() {
@@ -2515,6 +2695,139 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
     }
 }
 
+/// Bloque 120 (port a la Switch): una línea en log.txt de la SD (stderr no sirve en la consola).
+#[cfg(target_os = "horizon")]
+/// nv-rs-deko3d, bloques 126–127: qué hace cada hilo del juego que espera un objeto o duerme en
+/// racha (`Sleep` seguido, como el de un spinlock del juego traducido), con desde cuándo y su pila.
+/// El 126 lo anotaba con un texto y un candado global en cada espera, y eso cambió los tiempos lo
+/// bastante para esconder el cuelgue (0 de 14 cargas). El 127 anota sólo números, cada hilo en su
+/// casilla (atómicos `Relaxed`, sin candado ni memoria nueva); [`volcar_estados`] arma el texto
+/// recién cuando el bloque 120 ve una espera larga.
+/// Casilla: [0] tipo (0 nada, 1 objetos sin plazo, 2 objetos con plazo, 3 racha de Sleep),
+/// [1] primer handle o ms del Sleep, [2] desde (ms del proceso), [3] última vez, [4..12] pila.
+#[cfg(target_os = "horizon")]
+const CASILLAS: usize = 64;
+#[cfg(target_os = "horizon")]
+static ESTADOS: [[std::sync::atomic::AtomicU32; 12]; CASILLAS] =
+    [const { [const { std::sync::atomic::AtomicU32::new(0) }; 12] }; CASILLAS];
+#[cfg(target_os = "horizon")]
+static INICIO: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "horizon")]
+fn ms_ahora() -> u32 {
+    INICIO.get_or_init(std::time::Instant::now).elapsed().as_millis() as u32
+}
+
+/// Bloque 45: la casilla del hilo `id`; los ayudantes (ids desde `0x10000`, como el de dibujo)
+/// van a la última.
+#[cfg(target_os = "horizon")]
+fn casilla(id: u32) -> usize {
+    if id >= 0x1_0000 {
+        CASILLAS - 1
+    } else {
+        id as usize
+    }
+}
+
+/// Bloque 127: el estado del hilo `id` (sin candado; sólo lo escribe ese hilo).
+#[cfg(target_os = "horizon")]
+fn estado_pon(e: &Engine, id: u32, tipo: u32, dato: u32, desde: u32) {
+    let Some(c) = ESTADOS.get(casilla(id)) else { return };
+    let r = std::sync::atomic::Ordering::Relaxed;
+    c[1].store(dato, r);
+    c[2].store(desde, r);
+    c[3].store(ms_ahora(), r);
+    let n = e.call_stack.len();
+    for (k, slot) in c[4..12].iter().enumerate() {
+        let at = (n + k).checked_sub(8);
+        slot.store(at.and_then(|i| e.call_stack.get(i)).copied().unwrap_or(0), r);
+    }
+    c[0].store(tipo, r);
+}
+
+#[cfg(target_os = "horizon")]
+fn estado_quita(id: u32) {
+    if let Some(c) = ESTADOS.get(casilla(id)) {
+        c[0].store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Bloques 127–129: los estados anotados, la llamada y la espera al render de cada hilo registrado
+/// (128) y el estado de cada hilo según el kernel (129: corriendo, esperando, terminado...).
+#[cfg(target_os = "horizon")]
+fn volcar_hilos(e: &Engine, w: &World) {
+    volcar_estados();
+    for (t, inicio, llamada, render) in crate::thread_cpu::todos(w.run) {
+        aviso_espera(&format!(
+            "[engine-core] bloque 128: hilo {t}: inicio {inicio:08x}, en [{}], espera al render {render}",
+            call_words(w, llamada)
+        ));
+    }
+    w.kernel.lock(w);
+    let lineas: Vec<String> = e
+        .kernel
+        .threads
+        .list
+        .iter()
+        .map(|t| {
+            let mut estado = format!("{:?}", t.state);
+            estado.truncate(120);
+            format!(
+                "[engine-core] bloque 129: hilo {} (handle {:x}, inicio {:08x}): {estado}, suspendido {}",
+                t.id, t.handle, t.start, t.suspend_count
+            )
+        })
+        .collect();
+    w.kernel.unlock();
+    for l in lineas {
+        aviso_espera(&l);
+    }
+}
+
+/// Bloques 126–127: todos los estados anotados, al log.
+#[cfg(target_os = "horizon")]
+pub fn volcar_estados() {
+    let r = std::sync::atomic::Ordering::Relaxed;
+    let ahora = ms_ahora();
+    let mut lineas = Vec::new();
+    for (id, c) in ESTADOS.iter().enumerate() {
+        let tipo = c[0].load(r);
+        if tipo == 0 {
+            continue;
+        }
+        let que = match tipo {
+            1 => format!("espera objetos sin plazo (primero {:x})", c[1].load(r)),
+            2 => format!("espera objetos con plazo (primero {:x})", c[1].load(r)),
+            4 => format!("espera la sección crítica {:08x}", c[1].load(r)),
+            _ => format!("racha de Sleep({})", c[1].load(r)),
+        };
+        let pila: Vec<String> = c[4..12].iter().map(|a| a.load(r)).filter(|a| *a != 0).map(|a| format!("{a:08x}")).collect();
+        lineas.push(format!(
+            "[engine-core] bloque 127: hilo {}: {que}, hace {} ms, última vez hace {} ms, pila [{}]",
+            if id == CASILLAS - 1 { "ayudante".to_string() } else { id.to_string() },
+            ahora.wrapping_sub(c[2].load(r)),
+            ahora.wrapping_sub(c[3].load(r)),
+            pila.join(" ")
+        ));
+    }
+    aviso_espera(&format!("[engine-core] bloque 127: {} hilos anotados", lineas.len()));
+    for l in lineas {
+        aviso_espera(&l);
+    }
+}
+
+pub fn aviso_espera(linea: &str) {
+    // Bloque 129: de a uno (dos hilos que agregaban a la vez se pisaban en la SD: el volcado del
+    // 128 perdió los hilos 10–15) y además en cuelgue.txt, que no escribe nadie más.
+    static UNO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _g = UNO.lock().unwrap_or_else(|p| p.into_inner());
+    for ruta in ["sdmc:/switch/nv-rs-switch/log.txt", "sdmc:/switch/nv-rs-switch/cuelgue.txt"] {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(ruta) {
+            let _ = std::io::Write::write_all(&mut f, format!("{linea}\n").as_bytes());
+        }
+    }
+}
+
 // Real threads: replaces KERNEL32.DLL LeaveCriticalSection (import)
 /// Counts a hold down (as on Windows and the stepped host, whoever calls it); at 0 the section is
 /// free, and one thread waiting for it wakes to try for it again, as Windows wakes one: the first
@@ -2526,12 +2839,36 @@ fn leave_critical_section(e: &mut Engine, section: Ptr) {
     let Some((owner, waiting)) = section_words(e, a) else {
         return leave_section_in_table(e, section);
     };
-    let count_at = a.wrapping_add(8);
-    let count = e.mem.u32(count_at);
-    if count == 0 {
-        return;
+    if on_draw_helper() || owner.load(Ordering::Relaxed) >= 0x1_0000 {
+        anotar_paso_de_seccion(e, "sale", a);
     }
-    e.mem.set_u32(count_at, count - 1);
+    let count_at = a.wrapping_add(8);
+    // Bloque 57: la cuenta, atómica (ver la entrada).
+    let count = match crate::draw_thread::lock_sharing_on()
+        .then(|| e.mem.atomic_u32(count_at))
+        .flatten()
+    {
+        Some(c) => {
+            let mut v = c.load(Ordering::SeqCst);
+            loop {
+                if v == 0 {
+                    return;
+                }
+                match c.compare_exchange(v, v - 1, Ordering::SeqCst, Ordering::SeqCst) {
+                    Ok(_) => break v,
+                    Err(now) => v = now,
+                }
+            }
+        }
+        None => {
+            let count = e.mem.u32(count_at);
+            if count == 0 {
+                return;
+            }
+            e.mem.set_u32(count_at, count - 1);
+            count
+        }
+    };
     if count == 1 {
         owner.store(0, Ordering::SeqCst);
         if waiting.load(Ordering::SeqCst) > 0 {
@@ -2663,6 +3000,21 @@ fn try_enter_section_in_table(e: &mut Engine, section: Ptr) -> i32 {
 // Real threads: replaces KERNEL32.DLL Sleep (import)
 /// Sleeps for real (`Sleep(0)` gives the rest of the time slice up); a safe point.
 fn sleep(e: &mut Engine, ms: u32) {
+    // Bloques 126–127: una racha de `Sleep` (cada uno a menos de 20 ms del anterior), anotada en
+    // la casilla del hilo cuando pasa de 1 s (sólo números).
+    #[cfg(target_os = "horizon")]
+    {
+        thread_local! {
+            static RACHA: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) };
+        }
+        let ahora = ms_ahora();
+        let (inicio, ultimo) = RACHA.with(|r| r.get());
+        let desde = if inicio != 0 && ahora.wrapping_sub(ultimo) < 20 { inicio } else { ahora.max(1) };
+        RACHA.with(|r| r.set((desde, ahora)));
+        if ahora.wrapping_sub(desde) >= 1000 {
+            estado_pon(e, ctx(e).id, 3, ms, desde);
+        }
+    }
     let started = timed_wait().then(std::time::Instant::now);
     keeping_table_last_error(e, |e| real_sleep(ctx(e).world, ms));
     if let Some(t) = started {
@@ -2883,7 +3235,17 @@ impl ThreadHost for Real {
                 }
             }
             let me = waiter.as_ref().expect("listed above");
+            #[cfg(target_os = "horizon")]
+            estado_pon(
+                e,
+                ctx(e).id,
+                if timeout.is_some() { 2 } else { 1 },
+                handles.first().copied().unwrap_or(0),
+                ms_ahora(),
+            );
             keeping_table_last_error(e, |_| w.wait_for_objects(me, timeout));
+            #[cfg(target_os = "horizon")]
+            estado_quita(ctx(e).id);
         };
         if let Some(me) = waiter {
             guard(&w.waiters).retain(|o| !std::sync::Arc::ptr_eq(o, &me));
@@ -2924,7 +3286,52 @@ impl ThreadHost for Real {
             !crate::thread_host::on_main(e),
             "ExitThread on the main thread ends the process (not provided)"
         );
+        // nv-rs-deko3d, bloque 103: en la Switch el target es `panic-strategy: abort`, y
+        // `resume_unwind` cierra el proceso (bloque 63: el pipeline #10 moría así). El hilo
+        // termina sin desenrollar, como `Cooperative::exit`.
+        #[cfg(target_os = "horizon")]
+        salir_sin_desenrollar(e, code);
+        #[cfg(not(target_os = "horizon"))]
         std::panic::resume_unwind(Box::new(ThreadExit(code)));
+    }
+}
+
+/// nv-rs-deko3d, bloque 103: cuántos hilos del juego terminaron por [`salir_sin_desenrollar`].
+pub static SALIDAS_SIN_DESENROLLAR: AtomicU64 = AtomicU64::new(0);
+
+/// nv-rs-deko3d, bloque 103: `ExitThread` de un hilo real sin desenrollar. Hace lo que hace el final
+/// de [`run_thread`] cuando el `catch_unwind` atrapa el [`ThreadExit`] (el hilo queda `Finished` con
+/// su código, se avisa a quien lo espera y su handle queda señalado), pero desde adentro de la
+/// llamada: antes devuelve todos los tomados del lock del dispositivo y del kernel que tenía este
+/// hilo (los guardas de [`locked_call`] y [`device_call`] no van a correr su `Drop`) y sale del
+/// huésped. Después el hilo duerme para siempre: su pila no se libera, como en `Cooperative::exit`.
+#[cfg(target_os = "horizon")]
+fn salir_sin_desenrollar(e: &mut Engine, code: u32) -> ! {
+    let world = ctx(e).world;
+    let i = e.thread_index();
+    // Bloque 124: qué hilo termina así y en qué llamada estaba. El deadlock de la carga (p123-off)
+    // terminó en un spinlock cuyo dueño no esperaba nada: si es un hilo que salió por acá con el
+    // spinlock tomado (un LightLock del juego, que este camino no suelta), lo dice esta línea.
+    {
+        let me = ctx(e).id;
+        aviso_espera(&format!(
+            "[engine-core] bloque 124: hilo {me} termina sin desenrollar (código {code}) en [{}]",
+            call_words(world, crate::thread_cpu::call_of(world.run, me))
+        ));
+    }
+    world.device.release_all();
+    world.kernel.release_all();
+    world.leave_guest();
+    world.kernel.lock(world);
+    let t = &mut e.kernel.threads.list[i];
+    t.state = RunState::Finished { code };
+    let handle = t.handle;
+    crate::thread_host::signal(e);
+    object_signalled(e, handle);
+    world.kernel.unlock();
+    SALIDAS_SIN_DESENROLLAR.fetch_add(1, Ordering::Relaxed);
+    loop {
+        std::thread::park();
     }
 }
 
@@ -2975,7 +3382,10 @@ fn hang_secs(value: Option<&str>) -> Option<u64> {
 /// Whether `still` seconds without a new frame print a dump ([`watch_for_hangs`]): `secs` and `2 * secs` after the
 /// last frame, and only once main has begun a first one (the start-up before it can be long).
 fn hang_dump_due(frames: u64, still: u64, secs: u64) -> bool {
-    frames > 0 && (still == secs || still == 2 * secs)
+    // Bloque 119 (port a la Switch): pasado el arranque (más de 100 frames), que con los registros
+    // del volcado tarda más que cualquier umbral razonable y gastaba el tope de tres volcados.
+    let pasado_el_arranque = if cfg!(target_os = "horizon") { frames > 100 } else { frames > 0 };
+    pasado_el_arranque && (still == secs || still == 2 * secs)
 }
 
 /// `NV_HANG_DUMP`'s watchdog: a thread of its own that looks at main's frame count once a second and, when it has
@@ -3175,6 +3585,19 @@ pub(crate) fn dump_threads(w: &World, why: &str) {
             hex(&calls)
         ));
     }
+    // Bloque 119 (port a la Switch): stderr deja de aceptar escrituras a los pocos segundos y
+    // `eprint!` entra entonces en pánico (abort): el volcado va a su propio archivo de la SD.
+    #[cfg(target_os = "horizon")]
+    {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("sdmc:/switch/nv-rs-switch/hang-dump.txt")
+        {
+            let _ = std::io::Write::write_all(&mut f, out.as_bytes());
+        }
+    }
+    #[cfg(not(target_os = "horizon"))]
     eprint!("{out}");
 }
 
@@ -3639,6 +4062,51 @@ thread_local! {
 
 /// Whether this OS thread is the drawing helper (the device model sends its calls to the drawing
 /// side's state and command slot).
+/// Bloque 49 (Switch): la sección crítica `a`, si su dueño es este hilo, pasa al ayudante de dibujo
+/// (la cuenta queda): el candado del renderizador que el principal tiene durante todo su frame
+/// (`[011f4748] + 0x80`, entre la apertura y el cierre del frame del renderizador) va con el
+/// dibujo del frame al ayudante, como en el original, donde lo tiene el hilo que dibuja. Devuelve
+/// si la pasó.
+pub fn hand_section_to_draw_helper(e: &Engine, a: u32) -> bool {
+    let me = ctx(e).id;
+    let mut antes = u32::MAX;
+    let hecho = section_words(e, a).is_some_and(|(owner, _)| {
+        let r = owner.compare_exchange(me, DRAW_ID, Ordering::SeqCst, Ordering::SeqCst);
+        antes = r.unwrap_or_else(|v| v);
+        r.is_ok()
+    });
+    // Bloque 51: los primeros 40 intentos, al registro de secciones.
+    {
+        use std::sync::atomic::AtomicU32;
+        static N: AtomicU32 = AtomicU32::new(0);
+        if N.fetch_add(1, Ordering::Relaxed) < 40 {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("sdmc:/switch/nv-rs-switch/pases.txt")
+            {
+                use std::io::Write;
+                let _ = writeln!(
+                    f,
+                    "pase {a:08x} renderizador {:08x} hilo {me} dueño antes {antes} cuenta {} hecho {hecho}",
+                    e.mem.u32(0x011f_4748),
+                    e.mem.u32(a.wrapping_add(8))
+                );
+            }
+        }
+    }
+    hecho
+}
+
+/// Bloque 49: en la unión, la sección que [`hand_section_to_draw_helper`] pasó vuelve a este hilo
+/// si el ayudante todavía la tiene (si la soltó, queda libre).
+pub fn take_section_back_from_draw_helper(e: &Engine, a: u32) {
+    let me = ctx(e).id;
+    if let Some((owner, _)) = section_words(e, a) {
+        let _ = owner.compare_exchange(DRAW_ID, me, Ordering::SeqCst, Ordering::SeqCst);
+    }
+}
+
 pub fn on_draw_helper() -> bool {
     DRAW_HELPER.with(Cell::get)
 }
@@ -3732,6 +4200,25 @@ pub fn draw_posted() -> bool {
 /// waits, so a barrier does not wait for it, and it gives back the kernel and device locks it
 /// holds until the job is done (the job's platform and device calls take them), as a wait on an
 /// object gives back the kernel lock. The job's panic waits for [`join_draw`].
+/// Bloque 57 (Switch): `f`, una espera nativa, fuera del código del juego, como [`wait_draw`]: los
+/// candados del kernel y del dispositivo soltados y el hilo sin contar como corriendo código del
+/// juego (un pedido de parar el mundo no lo espera), y todo de vuelta después.
+pub fn outside_guest<R>(e: &Engine, f: impl FnOnce() -> R) -> R {
+    let world = e.real.as_ref().map(|r| r.world);
+    let held = world.map(|w| (w.kernel.release_all(), w.device.release_all()));
+    let counted = world.is_some_and(World::leave_guest);
+    let r = f();
+    if let Some(world) = world {
+        if counted {
+            world.enter_guest();
+        }
+        let (kernel, device) = held.unwrap_or_default();
+        world.device.take_again(world, device);
+        world.kernel.take_again(world, kernel);
+    }
+    r
+}
+
 pub fn wait_draw(e: &Engine) -> bool {
     let Some(d) = DRAW.get() else {
         return false;
@@ -6969,6 +7456,7 @@ fn device_words(
     args: &[u32],
     direct: impl FnOnce(&mut Engine, &'static crate::native_draw::Direct) -> bool,
 ) -> Ret {
+    let _timed = crate::device_time::Timer::start();
     if crate::native_draw::ever() {
         if let Some((addr, r)) = native_ready(e, this, slot) {
             if let Some(h) = r.hooks {
@@ -7054,6 +7542,7 @@ fn device_typed(
     typed: impl FnOnce(&mut Engine, &'static DeviceWriter) -> u32,
     direct: impl FnOnce(&mut Engine, &'static crate::native_draw::Direct) -> bool,
 ) -> Ret {
+    let _timed = crate::device_time::Timer::start();
     if crate::native_draw::ever() {
         if let Some((addr, r)) = native_ready(e, this, slot) {
             if let (Some(w), Some(h)) = (r.writer, r.hooks) {

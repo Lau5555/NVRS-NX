@@ -27,6 +27,32 @@
 //! draw family cuts nothing. A frame whose post is refused after the cut draws on main in the serial order with
 //! the packet it cut ([`first_half`]).
 
+/// Bloque 152 (port de Switch): en la consola `stderr` deja de llegar a `stderr.txt` segundos después del arranque
+/// (d3d9-wgpu `say`), así que las líneas de este módulo van también a `sdmc:/switch/nv-rs-switch/draw.txt`, abierto
+/// y cerrado por línea. `eprintln!` del módulo pasa por acá.
+pub fn decir(line: &str) {
+    #[cfg(not(target_os = "horizon"))]
+    {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), "{line}");
+    }
+    #[cfg(target_os = "horizon")]
+    {
+        use std::io::Write as _;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("sdmc:/switch/nv-rs-switch/draw.txt")
+        {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+}
+
+macro_rules! eprintln {
+    ($($t:tt)*) => { decir(&format!($($t)*)) };
+}
+
 use crate::real_threads;
 use crate::stage_time::{self, Column};
 use crate::{args, Engine};
@@ -54,6 +80,9 @@ const NAVMESH_DRAWING: u32 = 0x210;
 const LOADING_MENU: u32 = 0x011d_a0c0;
 /// The renderer (`011f4748`, `NiDX9Renderer`) and its Direct3D 9 device (+0x288).
 const RENDERER: u32 = 0x011f_4748;
+/// Bloque 52: el candado del renderizador que se tiene entre la apertura y el cierre de su frame
+/// (`20ef7340` con el renderizador en `20ef72c0`; el 49 usó `+0x180`, el candado del modo de render).
+const RENDERER_LOCK: u32 = 0x80;
 const RENDERER_DEVICE: u32 = 0x288;
 
 /// What the draw family hands from main's cut to the thread that draws, and back (`engine_typed::draw::capture`'s
@@ -159,7 +188,21 @@ struct Run {
     noted: Vec<&'static str>,
     /// What happened, for the tests: posts, frames drawn on main with a handed-off packet, joins.
     counts: Counts,
+    /// Bloque 153 (port de Switch): la consulta del sol del pase que envió el job, corrida en el OnIdle siguiente.
+    sol_diferido: Option<[u32; 4]>,
+    /// Bloque 42 (Switch, `NVSW_COLA_AYUDANTE=1`): el resto del frame después del pase del mundo
+    /// ([`set_tail`]), que el próximo trabajo corre después de las dos mitades.
+    tail: Option<Tail>,
+    /// El trabajo enviado se llevó la cola: el principal no la corre ([`take_tail_taken`]).
+    tail_taken: bool,
+    /// Bloque 49: la sección del renderizador pasada al ayudante con el trabajo (0: ninguna).
+    section_handed: u32,
+    /// Bloque 50: el trabajo mandado y todavía sin unir lleva la cola del frame.
+    tail_in_flight: bool,
 }
+
+/// Bloque 42: el resto del frame después del pase del mundo, para el ayudante.
+pub type Tail = Box<dyn FnOnce(&mut Engine) + Send>;
 
 /// A run's counts ([`counts`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -235,6 +278,11 @@ pub fn turn_on(e: &Engine, hooks: Hooks) {
         closes: Times::default(),
         noted: Vec::new(),
         counts: Counts::default(),
+        sol_diferido: None,
+        tail: None,
+        tail_taken: false,
+        section_handed: 0,
+        tail_in_flight: false,
     });
     ON.fetch_add(1, Relaxed);
 }
@@ -327,8 +375,230 @@ pub fn finish_at(e: &mut Engine, at: u32) {
     finish_posted(e, at);
 }
 
+static DEFERRED: std::sync::Mutex<Vec<Tail>> = std::sync::Mutex::new(Vec::new());
+
+fn lock_deferred() -> std::sync::MutexGuard<'static, Vec<Tail>> {
+    DEFERRED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Bloque 58: en el ayudante, `f` corre en el principal en la unión del trabajo en curso, después de
+/// los comandos del ayudante (la presentación del final del frame: el lado del dibujo no presenta).
+pub fn defer_to_join(f: Tail) {
+    lock_deferred().push(f);
+}
+
+/// Bloque 57: lo que el principal le suma al trabajo en curso después de la cola ([`append_to_job`]) y si
+/// ya no suma más ([`seal_job`]). Un solo trabajo a la vez en el proceso.
+struct Extras {
+    queue: std::collections::VecDeque<Tail>,
+    sealed: bool,
+}
+
+static EXTRAS: std::sync::Mutex<Extras> = std::sync::Mutex::new(Extras {
+    queue: std::collections::VecDeque::new(),
+    sealed: true,
+});
+static EXTRAS_MOVED: std::sync::Condvar = std::sync::Condvar::new();
+
+fn extras() -> std::sync::MutexGuard<'static, Extras> {
+    EXTRAS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Bloque 57: `NVSW_FIN_AYUDANTE=1`, el final del frame (lo que sigue al render en `0086ff70`) va al
+/// trabajo en curso cuando lleva la cola.
+fn frame_end_wanted() -> bool {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+    switch_on("NVSW_FIN_AYUDANTE", &V)
+}
+
+/// Bloque 57: si el final del frame va al ayudante (pedido y con una cola en curso).
+pub fn frame_end_to_helper(e: &Engine) -> bool {
+    !real_threads::on_draw_helper() && frame_end_wanted() && tail_in_flight(e)
+}
+
+/// Bloque 57: suma `f` al trabajo en curso; el ayudante lo corre después de la cola, en orden.
+pub fn append_to_job(_e: &Engine, f: Tail) {
+    extras().queue.push_back(f);
+    EXTRAS_MOVED.notify_all();
+}
+
+/// Bloque 57: el principal ya no suma nada al trabajo en curso.
+pub fn seal_job(_e: &Engine) {
+    extras().sealed = true;
+    EXTRAS_MOVED.notify_all();
+}
+
+/// Bloque 57: en el ayudante, después de la cola: lo que el principal suma, hasta el sello (o 3 s, con
+/// un aviso: el principal nunca selló), fuera del código del juego mientras espera.
+fn run_extras(w: &mut Engine) {
+    loop {
+        let next = real_threads::outside_guest(w, || {
+            let mut g = extras();
+            loop {
+                if let Some(f) = g.queue.pop_front() {
+                    return Some(f);
+                }
+                if g.sealed {
+                    return None;
+                }
+                let (ng, t) = EXTRAS_MOVED
+                    .wait_timeout(g, std::time::Duration::from_secs(3))
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                g = ng;
+                if t.timed_out() && g.queue.is_empty() && !g.sealed {
+                    eprintln!("NV_DRAW_THREAD: bloque 57: 3 s sin sello del principal; el trabajo sigue");
+                    return None;
+                }
+            }
+        });
+        match next {
+            Some(f) => f(w),
+            None => return,
+        }
+    }
+}
+
+/// Bloque 57: si `NVSW_CANDADO_COMPARTIDO=1` (leído una vez): sin él, las secciones críticas siguen con su cuenta
+/// sin atómicos (el camino caliente de siempre).
+pub fn lock_sharing_on() -> bool {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+    switch_on("NVSW_CANDADO_COMPARTIDO", &V)
+}
+
+/// Bloque 57: `NVSW_CANDADO_COMPARTIDO=1`, el principal entra como reentrada al candado `section` que
+/// tiene el ayudante cuando es el del frame del renderizador pasado con el trabajo en curso.
+pub fn lock_shared_with_main(e: &Engine, section: u32) -> bool {
+    !real_threads::on_draw_helper()
+        && lock_sharing_on()
+        && with_run(e.kernel.id(), |r| r.tail_in_flight && r.section_handed == section)
+            .unwrap_or(false)
+}
+
+/// Bloque 54: si el trabajo mandado y todavía sin unir de esta corrida lleva la cola del frame.
+pub fn tail_in_flight(e: &Engine) -> bool {
+    with_run(e.kernel.id(), |r| r.tail_in_flight).unwrap_or(false)
+}
+
+/// Bloque 50: si hay un trabajo del ayudante mandado y todavía sin unir (en cualquier corrida).
+#[inline]
+pub fn job_in_flight() -> bool {
+    POSTED.load(Relaxed) != 0
+}
+
+/// Bloque 50 (Switch): `NVSW_UNION_CANDADO=1`, con la cola del frame en el ayudante, la entrada del
+/// principal al candado del renderizador (`[011f4748] + 0x80`) es un punto de unión: en el orden
+/// del original ese candado lo toma después del dibujo, así que el dibujo ya terminó.
+pub fn join_at_renderer_lock(e: &mut Engine, section: u32) {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+    if real_threads::on_draw_helper() || !switch_on("NVSW_UNION_CANDADO", &V) {
+        return;
+    }
+    let renderer = e.mem.u32(RENDERER);
+    if renderer == 0 || section != renderer.wrapping_add(RENDERER_LOCK) {
+        return;
+    }
+    if !with_run(e.kernel.id(), |r| r.tail_in_flight).unwrap_or(false) {
+        return;
+    }
+    finish_at(e, section);
+}
+
 /// `Main::OnIdle`'s entry.
 pub const ON_IDLE: u32 = 0x0086_e650;
+
+/// Bloque 42 (Switch): `NVSW_COLA_AYUDANTE=1`, el resto del frame después del pase del mundo va al
+/// trabajo del ayudante ([`set_tail`]); `NVSW_UNION_TARDIA=1`, además el principal no se une en
+/// `OnIdle` sino en la próxima unión (la entrada de `008706b0`, después de la lógica del frame
+/// siguiente), y la consulta del sol diferida corre ahí ([`late_idle`]).
+fn switch_on(name: &str, cell: &std::sync::atomic::AtomicU8) -> bool {
+    let mut v = cell.load(Relaxed);
+    if v == 2 {
+        v = u8::from(std::env::var(name).is_ok_and(|v| v.trim() == "1"));
+        cell.store(v, Relaxed);
+        eprintln!("NV_DRAW_THREAD: bloque 42: {name} = {}", v == 1);
+    }
+    v == 1
+}
+
+/// `NVSW_COLA_AYUDANTE`: 0 apagado, 1 toda la cola (`1`), 2 sólo la parte 3D (`3d`, bloque 43).
+fn tail_mode() -> u8 {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(9);
+    let mut v = V.load(Relaxed);
+    if v == 9 {
+        v = match std::env::var("NVSW_COLA_AYUDANTE").as_deref().map(str::trim) {
+            Ok("1") => 1,
+            Ok("3d") => 2,
+            _ => 0,
+        };
+        V.store(v, Relaxed);
+        eprintln!("NV_DRAW_THREAD: bloque 43: NVSW_COLA_AYUDANTE modo {v}");
+    }
+    v
+}
+
+/// Bloque 55: `NVSW_COLA_HASTA=K` (0..=5): al ayudante van los pasos de la parte 3D de la cola
+/// anteriores a `K`; el principal se une y hace el resto (para encontrar qué paso deja el 3D negro).
+pub fn tail_cut() -> Option<u8> {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(99);
+    let mut v = V.load(Relaxed);
+    if v == 99 {
+        v = std::env::var("NVSW_COLA_HASTA")
+            .ok()
+            .and_then(|s| s.trim().parse::<u8>().ok())
+            .filter(|k| *k <= 5)
+            .unwrap_or(98);
+        V.store(v, Relaxed);
+        eprintln!("NV_DRAW_THREAD: bloque 55: NVSW_COLA_HASTA {v}");
+    }
+    (v <= 5).then_some(v)
+}
+
+/// Bloque 42: si el principal tiene que dejar la cola del frame pedida para el ayudante.
+pub fn tail_wanted(e: &Engine) -> bool {
+    ON.load(Relaxed) != 0 && (tail_mode() != 0 || tail_cut().is_some()) && is_on(e)
+}
+
+/// Bloque 43: con `NVSW_COLA_AYUDANTE=3d`, al ayudante va sólo la parte 3D de la cola; la interfaz,
+/// los márgenes y el cierre del frame quedan en el principal.
+pub fn tail_3d_only() -> bool {
+    tail_mode() == 2
+}
+
+fn late_join() -> bool {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+    switch_on("NVSW_UNION_TARDIA", &V)
+}
+
+/// Bloque 42: deja pedida la cola del frame; el próximo trabajo enviado la corre después de las dos
+/// mitades. Si no se envía ninguno (frame en serie, ayudante ocupado), [`take_tail_taken`] da falso
+/// y el principal la corre como siempre.
+pub fn set_tail(e: &mut Engine, tail: Tail) {
+    with_run(e.kernel.id(), |r| {
+        r.tail = Some(tail);
+        r.tail_taken = false;
+    });
+}
+
+/// Bloque 42: si el trabajo enviado en este pase se llevó la cola (y la pedida que sobró, fuera).
+pub fn take_tail_taken(e: &mut Engine) -> bool {
+    with_run(e.kernel.id(), |r| {
+        r.tail = None;
+        std::mem::take(&mut r.tail_taken)
+    })
+    .unwrap_or(false)
+}
+
+/// Bloque 42: con `NVSW_UNION_TARDIA=1`, la consulta del sol diferida, después de la unión de
+/// `008706b0` (el principal ya no se une en `OnIdle`).
+pub fn late_idle(e: &mut Engine) {
+    if ON.load(Relaxed) == 0 || !late_join() {
+        return;
+    }
+    let sol = with_run(e.kernel.id(), |r| r.sol_diferido.take()).flatten();
+    if let Some([object, flag, accumulator, root_child]) = sol {
+        e.call(SUN_QUERY, &args![object, flag, accumulator, root_child]);
+    }
+}
 
 /// `Main::OnIdle`'s entry (`0086e650`): [`finish`], and a save's or a load's serial frames end.
 #[inline]
@@ -336,8 +606,52 @@ pub fn idle(e: &mut Engine) {
     if ON.load(Relaxed) == 0 {
         return;
     }
+    if late_join() && posted(e) {
+        with_run(e.kernel.id(), |r| r.save_or_load = false);
+        return;
+    }
     finish_at(e, ON_IDLE);
-    with_run(e.kernel.id(), |r| r.save_or_load = false);
+    let sol = with_run(e.kernel.id(), |r| {
+        r.save_or_load = false;
+        r.sol_diferido.take()
+    })
+    .flatten();
+    if let Some([object, flag, accumulator, root_child]) = sol {
+        e.call(SUN_QUERY, &args![object, flag, accumulator, root_child]);
+    }
+}
+
+/// La consulta de oclusión del sol (`006426a0`) al final del pase del mundo.
+pub const SUN_QUERY: u32 = 0x0064_26a0;
+
+/// Bloque 153 (port de Switch): con un job del hilo de dibujo pendiente, la consulta del sol del final del pase
+/// del mundo (`006426a0`, que entra como punto de unión y hacía esperar a main ahí mismo, sin solapar nada) se
+/// guarda y se corre en el OnIdle siguiente, después de unir el job. `true`: quedó guardada (main no la llama).
+/// `NVSW_SOL_DIFERIDO=0` la deja como antes.
+pub fn diferir_sol(e: &mut Engine, args4: [u32; 4]) -> bool {
+    use std::sync::atomic::AtomicU8;
+    static PEDIDO: AtomicU8 = AtomicU8::new(2);
+    if ON.load(Relaxed) == 0 {
+        return false;
+    }
+    let mut pedido = PEDIDO.load(Relaxed);
+    if pedido == 2 {
+        pedido = u8::from(std::env::var("NVSW_SOL_DIFERIDO").map_or(true, |v| v.trim() != "0"));
+        PEDIDO.store(pedido, Relaxed);
+        eprintln!("NV_DRAW_THREAD: bloque 153: consulta del sol diferida al OnIdle: {}", pedido == 1);
+    }
+    if pedido == 0 {
+        return false;
+    }
+    with_run(e.kernel.id(), |r| {
+        if r.pending.is_some() {
+            r.sol_diferido = Some(args4);
+            true
+        } else {
+            false
+        }
+    })
+    .unwrap_or(false)
 }
 
 /// A save's or a load's entry (`at`): [`finish`], and the world pass draws on main until the next OnIdle (a save's
@@ -393,21 +707,34 @@ fn finish_posted(e: &mut Engine, at: u32) {
         return;
     }
     let id = e.kernel.id();
-    let Some((slot, hooks)) = with_run(id, |r| {
+    let Some((slot, hooks, section)) = with_run(id, |r| {
         let slot = r.pending.take()?;
+        let section = std::mem::take(&mut r.section_handed);
+        r.tail_in_flight = false;
         r.counts.joined += 1;
         if std::mem::take(&mut r.in_pass) {
             r.counts.same_pass += 1;
         }
-        Some((slot, r.hooks))
+        Some((slot, r.hooks, section))
     })
     .flatten() else {
         return;
     };
     POSTED.fetch_sub(1, Relaxed);
+    // Bloque 57: la unión sella el trabajo (el ayudante no espera más agregados).
+    seal_job(e);
     let start = Instant::now();
     let joined =
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (hooks.device_finish)(e)));
+    if section != 0 {
+        real_threads::take_section_back_from_draw_helper(e, section);
+    }
+    // Bloque 58: lo que el ayudante dejó para después de la unión (la presentación: el lado del dibujo no
+    // presenta), en el principal, después de sus comandos.
+    let deferred = std::mem::take(&mut *lock_deferred());
+    for f in deferred {
+        f(e);
+    }
     let (back, job_ns, clock_moved, ends_at_post) = {
         let mut s = lock_slot(&slot);
         (
@@ -513,6 +840,13 @@ fn serial(
 ) {
     with_run(id, |r| {
         r.counts.serial += 1;
+        // Bloque 152 (port de Switch): el reparto cada 600 frames en serie, también sin motivo anotado.
+        if r.counts.serial % 600 == 1 {
+            eprintln!(
+                "NV_DRAW_THREAD: bloque 152: posted {}, drawn on main {}, serial {}",
+                r.counts.posted, r.counts.on_main, r.counts.serial
+            );
+        }
         if let Some(reason) = reason {
             if !r.noted.contains(&reason) {
                 r.noted.push(reason);
@@ -530,6 +864,14 @@ fn serial(
 fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, overlay: u8) {
     let id = e.kernel.id();
     let Some((hooks, save_or_load)) = with_run(id, |r| (r.hooks, r.save_or_load)) else {
+        {
+            use std::sync::atomic::AtomicU64;
+            static SIN_RUN: AtomicU64 = AtomicU64::new(0);
+            let n = SIN_RUN.fetch_add(1, Relaxed) + 1;
+            if n <= 3 || n % 600 == 0 {
+                eprintln!("NV_DRAW_THREAD: bloque 152: el hilo {id} no tiene corrida registrada ({n} veces)");
+            }
+        }
         call_first(e, camera, accumulator, third);
         return;
     };
@@ -565,6 +907,9 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
     }));
     let job_slot = slot.clone();
     let clock = clock_at_post(e);
+    // Bloque 42: la cola del frame va con el trabajo (si el principal la dejó pedida).
+    let tail = with_run(id, |r| r.tail.take()).flatten();
+    let tail_posted = tail.is_some();
     let job: real_threads::DrawJob = Box::new(move |w: &mut Engine| {
         let start = Instant::now();
         let clock_from = clock_onto_job(w, clock);
@@ -576,11 +921,25 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
             (hooks.device_close)(w);
             panic!("NV_DRAW_THREAD: the drawing helper already held a packet at a new job");
         }
+        // Bloque 56: con la cola, el ayudante cierra el paquete él mismo antes de correrla (el estado
+        // propio de las mitades vuelve a la memoria del juego, como en el orden original: mitades →
+        // cierre → cola); en el 42–55 la cola corría con el paquete abierto, leyendo los valores del
+        // corte, y el principal lo cerraba en la unión, mezclando el estado (el 3D negro).
+        let mut closed_here = false;
         let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             call_first(w, camera, accumulator, third);
             call_second(w, camera, accumulator, third);
+            if let Some(tail) = tail {
+                if let Some(packet) = (hooks.hand_back)(w) {
+                    (hooks.join)(w, packet);
+                }
+                closed_here = true;
+                tail(w);
+                run_extras(w);
+            }
         }));
-        let back = (hooks.hand_back)(w);
+        crate::conflictos::termina();
+        let back = if closed_here { None } else { (hooks.hand_back)(w) };
         // The run time is in the slot before the device's close lets main's join through (counted there only when the
         // join is clean: a stop comes back at it); the frame's column takes only a job that drew to its end.
         let ns = start.elapsed().as_nanos() as u64;
@@ -598,7 +957,39 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
             std::panic::resume_unwind(payload);
         }
     });
+    crate::conflictos::empieza();
+    // Bloque 49: con la cola del frame en el trabajo, el candado del renderizador va con ella.
+    // Bloque 51: los primeros 40 trabajos con la cola o sin ella, a `pases.txt`.
+    {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if N.fetch_add(1, Relaxed) < 40 {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("sdmc:/switch/nv-rs-switch/pases.txt")
+            {
+                use std::io::Write;
+                let _ = writeln!(f, "trabajo con cola {tail_posted}");
+            }
+        }
+    }
+    {
+        let mut g = extras();
+        g.queue.clear();
+        g.sealed = !(tail_posted && frame_end_wanted());
+    }
+    let section = if tail_posted {
+        let renderer = e.mem.u32(RENDERER);
+        let a = renderer.wrapping_add(RENDERER_LOCK);
+        (renderer != 0 && real_threads::hand_section_to_draw_helper(e, a)).then_some(a)
+    } else {
+        None
+    };
     if !real_threads::post_draw(e, job) {
+        crate::conflictos::termina();
+        if let Some(a) = section {
+            real_threads::take_section_back_from_draw_helper(e, a);
+        }
         // Refused after the cut: the device's cut closed with nothing in its slot, and the halves drawn on main in
         // the serial order, with the packet that was cut.
         (hooks.device_finish)(e);
@@ -611,6 +1002,9 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
     let print = with_run(id, |r| {
         r.pending = Some(slot);
         r.second_taken = true;
+        r.tail_taken = tail_posted;
+        r.section_handed = section.unwrap_or(0);
+        r.tail_in_flight = tail_posted;
         r.in_pass = true;
         r.counts.posted += 1;
         (r.counts.posted % COUNTS_EVERY == 1)
@@ -659,6 +1053,13 @@ fn draw_on_main(
     with_run(id, |r| {
         r.second_taken = true;
         r.counts.on_main += 1;
+        // Bloque 152 (port de Switch): cortes dibujados en main (el corte del device o el envío rechazado).
+        if r.counts.on_main % 600 == 1 {
+            eprintln!(
+                "NV_DRAW_THREAD: bloque 152: drawn on main {}, posted {}, serial {}",
+                r.counts.on_main, r.counts.posted, r.counts.serial
+            );
+        }
     });
 }
 
