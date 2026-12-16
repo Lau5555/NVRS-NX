@@ -1074,3 +1074,8 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   El rebase sobre phaseone main y las 64 unidades de compilación no cambian nada: **paso 1 cerrado**.
 - `NV_DRAW_KEEP` (slaterain `claude/draw-b1`) no se injerta: es la línea vieja de `NV_DRAW_ITEMS`, que ya
   está en la base con los arreglos de upstream (#1237). Se vuelve a medir `NV_DRAW_ITEMS=1` (bloque 11: peor).
+- `NV_DRAW_ITEMS=1` sobre el 61 (entorno base, `NV_NATIVE_DRAW=1`): **10,9 / 11,0**, imagen igual. Cuentas:
+  85 % de los dibujos repetidos (48 µs contra 72 µs del camino común), armar 595 µs, 11 % en descanso. El
+  backend no recibe ningún item: con dibujo nativo el mundo va en secciones nativas y `d3d9items` no retiene
+  (`d3d9items.rs:100`). Lo que se ahorra en el armado se lo comen los armados y los descansos.
+- **62 medido**: **10,9 / 10,9**, imagen bien. Neutro en la escena fija; se queda (no cuesta y viene de phaseone).
