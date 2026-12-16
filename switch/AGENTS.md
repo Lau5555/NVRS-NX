@@ -1057,3 +1057,7 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   los archivos que difieren de phaseone son exactamente los injertos. `d3d9-deko3d` queda atrás (rama
   `archivo/d3d9-deko3d`). Guía nueva: `switch/reglas.md`, `switch/inventario.md`, `switch/upstream-sync.md`.
   Medición: ABBA contra la build 59 sin hilo de dibujo.
+- **60** no compiló: el runner mató el rustc de `engine-typed` a los 4,4 min por falta de memoria. phaseone
+  trae 1,47 M líneas en ese crate (antes 1,25 M); en el 59 compilaba en ~7 min.
+- **61**: `engine-typed` en `codegen-units = 64` en release (antes 16) y swap del runner de 4 a 6 GB. `-j 3` sin
+  cambios. El ABBA mide el rebase junto con este cambio.

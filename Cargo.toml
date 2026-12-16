@@ -221,6 +221,12 @@ codegen-units = 1
 # Switch (bloque 37): las unidades traducidas frías (cada una <0,2 % del hilo principal en el perfil del
 # 32) optimizadas por tamaño. El 36 mostró que achicar `.text` gana (116 contra 130 MB: 10,9 contra
 # 10,1 FPS): menos código frío entre el caliente, menos fallos de caché de instrucciones y de iTLB.
+# Switch (bloque 61): engine-typed en 64 unidades de compilación (16 por omisión). Con phaseone main (1,47 M
+# líneas, +18 %) el runner del CI (15 GB + swap) mató el rustc de engine-typed a los 4,4 min: módulos de LLVM más
+# chicos bajan el pico de memoria; el LTO local entre unidades sigue.
+[profile.release.package.engine-typed]
+codegen-units = 64
+
 [profile.release.package.engine-fallout-ai]
 opt-level = "s"
 
