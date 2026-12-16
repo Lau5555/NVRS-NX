@@ -243,5 +243,6 @@ recorta en CPU y dibuja con `Device::execute_draw` (`d3d9-wgpu/src/device/native
 `native_tier.rs` es aparte y opcional. En PC: Doc Mitchell 11,43 → 5,25 ms, Goodsprings 16,84 → 11,13. Aquí el costo
 por dibujo del principal es ~62 µs × ~940 (≈58 de los 92 ms): es el mayor candidato. Riesgos: el PR mismo informa más
 tirones en interiores y transiciones; se apaga solo si una fila de arreglos engancha el camino de dibujo; conflicto
-en `d3d9-wgpu/src/lib.rs`; no probado contra `NV_NATIVE_DRAW`. Paso siguiente: portarlo a una rama aparte con
-el interruptor apagado por defecto y medirlo en ABBA.
+en `d3d9-wgpu/src/lib.rs`; no probado contra `NV_NATIVE_DRAW`. **Decisión del usuario (16/12): no
+se porta.** phaseone está armando el nv-rs que va a resolver buena parte de esto; se sigue su progreso y se trae
+cuando esté en su main.
