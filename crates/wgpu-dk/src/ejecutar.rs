@@ -73,6 +73,16 @@ pub(crate) fn enviar(listas: Vec<Vec<Comando>>) -> u64 {
     if n == 1 || n % 600 == 0 {
         let (hechos, fallidos) = crate::pipelines::resumen();
         let (leidos, compilados, seg) = crate::shader_cache::resumen();
+        #[allow(unused_mut)]
+        let mut atados = [0u64; 3];
+        #[cfg(target_os = "horizon")]
+        unsafe {
+            crate::ffi::dkp_bind_stats(atados.as_mut_ptr())
+        };
+        crate::marca(&format!(
+            "[wgpu-dk] pipelines atados {}: {} repetidos sin escribir nada, {} con los shaders ya atados (NVSW_BIND_DIFF)",
+            atados[0], atados[1], atados[2]
+        ));
         crate::marca(&format!(
             "[wgpu-dk] envío {n}: {} pasadas, {} dibujos ({} salteados), {} despachos, {} clears, {} copias, \
              {} escrituras de la cola ({} KiB), {} comandos sin ejecutar, {} pipelines atados sin objeto, {} barreras; \

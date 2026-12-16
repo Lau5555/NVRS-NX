@@ -79,6 +79,25 @@ enum { stat_block_create, stat_block_destroy, stat_cmdbuf_create, stat_cmd_free,
        stat_barrier_full, stat_count };
 static uint64_t stat_calls[stat_count], stat_ticks[stat_count];
 
+// nv-rs switch (plan 6b, E4b): dkp_bind by differences. Kept apart from stat_* (dkp_stats' layout).
+// 0: binds, 1: the same pipeline again (nothing written), 2: new pipeline with the same shaders.
+static uint64_t bind_diff_stats[3];
+static int bind_diff_state = -1; // -1: not read yet; 0 off; 1 on
+static bool bind_diff_enabled(void) {
+    int s = __atomic_load_n(&bind_diff_state, __ATOMIC_RELAXED);
+    if (s < 0) {
+        const char *v = getenv("NVSW_BIND_DIFF");
+        s = !(v && v[0] == '0' && v[1] == 0);
+        __atomic_store_n(&bind_diff_state, s, __ATOMIC_RELAXED);
+    }
+    return s != 0;
+}
+void dkp_bind_stats(uint64_t *out) {
+    for (int i = 0; i < 3; ++i)
+        out[i] = __atomic_load_n(&bind_diff_stats[i], __ATOMIC_RELAXED);
+}
+#define bind_count(i) __atomic_fetch_add(&bind_diff_stats[i], 1, __ATOMIC_RELAXED)
+
 // What the backend holds now: blocks made and not destroyed, and their bytes (a parked block still
 // holds its memory). Said with every allocation the driver refuses: a run that dies on a full heap
 // says there how much was live when it did.
@@ -337,6 +356,10 @@ typedef struct {
     // Bloque 132: una copia (motor de copia) desde la última barrera Full: la próxima es Full.
     bool copied;
     Pipeline *pipeline;
+    // nv-rs switch (plan 6b, E4b): the pipeline whose states are on the GPU now, so dkp_bind writes
+    // only the states that differ (renut's exact-key memos). Forgotten at every pass and segment: a
+    // segment's batch may run after another recording's, and a pass is where this backend starts over.
+    const Pipeline *bound;
     uint32_t stencil_ref;
     uint32_t discard_mask;
     bool depth_discard;
@@ -1108,6 +1131,7 @@ static bool end_segment(Command *cmd) {
         ++cmd->list_count;
     }
     cmd->entries = 0;
+    cmd->bound = NULL;
     return true;
 }
 
@@ -1585,6 +1609,7 @@ void dkp_pass(void *command, const DkpPassDesc *desc) {
                                   desc->stencil_clear ? 0xff : 0, (uint8_t)desc->stencil_value);
     cmd->in_pass = true;
     cmd->pipeline = NULL;
+    cmd->bound = NULL;
     cmd->discard_mask = desc->discard_mask;
     cmd->depth_discard = depth && desc->depth_discard;
     cmd->colors_bound = desc->color_count;
@@ -1627,26 +1652,53 @@ static void apply_stencil(Command *cmd) {
 
 void dkp_bind(void *command, void *pipeline_ptr) {
     stat_hit(stat_bind);
+    bind_count(0);
     Command *cmd = command;
     Pipeline *p = pipeline_ptr;
     if (!require(cmd, cmd->in_pass && p && p->ctx == cmd->ctx) || !begin(cmd, 640))
         return;
-    const DkShader *shaders[] = {&p->shaders[0], &p->shaders[1]};
-    dkCmdBufBindShaders(cmd->buffer, DkStageFlag_GraphicsMask, shaders, 2);
-    dkCmdBufBindRasterizerState(cmd->buffer, &p->raster);
-    dkCmdBufBindMultisampleState(cmd->buffer, &p->multisample);
-    dkCmdBufSetSampleMask(cmd->buffer, p->sample_mask);
-    dkCmdBufBindColorState(cmd->buffer, &p->color);
-    dkCmdBufBindColorWriteState(cmd->buffer, &p->writes);
-    if (p->color_count)
+    // E4b: what the pipeline bound before already wrote is skipped (contents compared, so two pipeline
+    // objects with the same state share it). NVSW_BIND_DIFF=0 writes everything, as before.
+    const Pipeline *q = bind_diff_enabled() ? cmd->bound : NULL;
+    if (q == p) {
+        cmd->pipeline = p;
+        bind_count(1);
+        return;
+    }
+#define SAME(field) (q && memcmp(&q->field, &p->field, sizeof(p->field)) == 0)
+    if (!SAME(shaders)) {
+        const DkShader *shaders[] = {&p->shaders[0], &p->shaders[1]};
+        dkCmdBufBindShaders(cmd->buffer, DkStageFlag_GraphicsMask, shaders, 2);
+    } else
+        bind_count(2);
+    if (!SAME(raster))
+        dkCmdBufBindRasterizerState(cmd->buffer, &p->raster);
+    if (!SAME(multisample))
+        dkCmdBufBindMultisampleState(cmd->buffer, &p->multisample);
+    if (!SAME(sample_mask))
+        dkCmdBufSetSampleMask(cmd->buffer, p->sample_mask);
+    if (!SAME(color))
+        dkCmdBufBindColorState(cmd->buffer, &p->color);
+    if (!SAME(writes))
+        dkCmdBufBindColorWriteState(cmd->buffer, &p->writes);
+    if (p->color_count &&
+        !(q && q->color_count == p->color_count && memcmp(q->blends, p->blends, p->color_count * sizeof(p->blends[0])) == 0))
         dkCmdBufBindBlendStates(cmd->buffer, 0, p->blends, p->color_count);
-    dkCmdBufBindDepthStencilState(cmd->buffer, &p->depth_stencil);
-    dkCmdBufBindVtxAttribState(cmd->buffer, p->attribs, p->attrib_count);
-    dkCmdBufBindVtxBufferState(cmd->buffer, p->buffers, p->buffer_count);
-    dkCmdBufSetPrimitiveRestart(cmd->buffer, p->restart_enable, p->restart_index);
-    if (p->depth_bias)
+    if (!SAME(depth_stencil))
+        dkCmdBufBindDepthStencilState(cmd->buffer, &p->depth_stencil);
+    if (!(q && q->attrib_count == p->attrib_count &&
+          memcmp(q->attribs, p->attribs, p->attrib_count * sizeof(p->attribs[0])) == 0))
+        dkCmdBufBindVtxAttribState(cmd->buffer, p->attribs, p->attrib_count);
+    if (!(q && q->buffer_count == p->buffer_count &&
+          memcmp(q->buffers, p->buffers, p->buffer_count * sizeof(p->buffers[0])) == 0))
+        dkCmdBufBindVtxBufferState(cmd->buffer, p->buffers, p->buffer_count);
+    if (!(SAME(restart_enable) && SAME(restart_index)))
+        dkCmdBufSetPrimitiveRestart(cmd->buffer, p->restart_enable, p->restart_index);
+    if (p->depth_bias && !(q && q->depth_bias && SAME(bias_constant) && SAME(bias_clamp) && SAME(bias_slope)))
         dkCmdBufSetDepthBias(cmd->buffer, p->bias_constant, p->bias_clamp, p->bias_slope);
+#undef SAME
     cmd->pipeline = p;
+    cmd->bound = p;
     apply_stencil(cmd);
 }
 
