@@ -955,6 +955,9 @@ impl Space {
         self.owned = false;
         let kept = Space {
             base: self.base,
+            // The block's own table (Linux and macOS: its first bytes); the field came with the
+            // Horizon layer and the spare was not given it, so engine-core's tests did not build.
+            flags: self.flags,
             owned: true,
             written: [0; WRITTEN_WORDS],
             reuse: false,

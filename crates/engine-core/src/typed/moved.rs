@@ -1110,8 +1110,23 @@ impl Store {
     /// The word at `a`: a guest address or a handle. In the moved form a guest word that is the
     /// family's own poison stops the run: typed code read a moved field of a K1 stub without
     /// [`K1::place`], and would have taken the poison for the value.
+    ///
+    /// Bloque 81 (Switch): the guest store in line, the other two out of it ([`Store::load_moved`]).
+    /// With all three in one body (676 bytes on the Switch) it stayed a call and every load saved and
+    /// restored ten registers for the dual store's path, around a guest load of four instructions:
+    /// ~80 % of its 1,37 % of the main thread in the 62's profile, where only the guest store runs.
+    /// The same loads and checks in each form.
     #[inline]
     pub fn load(self, e: &Engine, a: u32) -> u32 {
+        match self {
+            Store::Guest => e.mem.u32(a),
+            _ => self.load_moved(e, a),
+        }
+    }
+
+    /// [`Store::load`] of the moved and dual stores.
+    #[inline(never)]
+    fn load_moved(self, e: &Engine, a: u32) -> u32 {
         match self {
             Store::Guest => e.mem.u32(a),
             Store::Moved { moved, family, .. } => {
@@ -1139,9 +1154,18 @@ impl Store {
         }
     }
 
-    /// Stores `v` at `a`.
+    /// Stores `v` at `a`. Bloque 81: the guest store in line, as in [`Store::load`].
     #[inline]
     pub fn store(self, e: &Engine, a: u32, v: u32) {
+        match self {
+            Store::Guest => e.mem.set_u32(a, v),
+            _ => self.store_moved(e, a, v),
+        }
+    }
+
+    /// [`Store::store`] of the moved and dual stores.
+    #[inline(never)]
+    fn store_moved(self, e: &Engine, a: u32, v: u32) {
         match self {
             Store::Guest => e.mem.set_u32(a, v),
             Store::Moved { moved, .. } => {
