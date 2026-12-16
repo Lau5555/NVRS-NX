@@ -58,6 +58,15 @@ jobs:
           gh release download deko3d-libs -R "$GITHUB_REPOSITORY" -D switch/deko3d/lib -p '*.a' -p SHA256SUMS
           (cd switch/deko3d/lib && sha256sum -c SHA256SUMS)
 
+      # 16/12: las máquinas de GitHub mandaban credenciales viejas a Docker Hub («unauthorized: incorrect username or
+      # password» al bajar moby/buildkit, tres veces seguidas; sin usuario Docker Hub responde bien). Sin sesión,
+      # las imágenes públicas se bajan como anónimo.
+      - name: Docker Hub sin credenciales
+        run: |
+          docker logout || true
+          docker logout docker.io || true
+          rm -f ~/.docker/config.json
+
       - uses: docker/setup-buildx-action@v3
 
       - name: Imagen de toolchain (devkitA64 + nightly)
