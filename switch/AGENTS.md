@@ -991,3 +991,8 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   el 3D negro.
 - **56**: con la cola, el ayudante cierra el paquete él mismo (`hand_back` + `join` en el ayudante)
   antes de correrla. El principal recibe `None` y su unión no cierra nada.
+- **56** medido: **el 3D se ve bien** con la cola entera en el ayudante (capturas `quieto-0062` y
+  `quieto-0187`: escena, actor, arma y HUD correctos). El 3D negro de 53–54 era el orden del
+  paquete. Estable (11 tramos), 940 draws, **7,8 FPS**: la unión antes de los menús (`007028b0`)
+  espera el trabajo entero en cada frame (1200/1200, ~65 ms). Sin solapamiento todavía; cola en el
+  ayudante = correcta.
