@@ -1092,3 +1092,10 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
     (`Threaded::submit`) desde el cierre del frame `00b6b730`; después el candado del núcleo desde el audio
     (`set_volume`, `update_position`) y el fin de frame del principal. `perfil_funciones.py` ahora debería
     resolver esos stubs (pendiente).
+- **63** (rama `switch-b63`): fusión de `slaterain/claude/draw-late` (70 commits, 23/11): `NV_DRAW_THREAD_LATE=1`.
+  El principal pasa sin unirse por la cuenta del acumulador (`00b63a90`), la consulta del sol y el resto de
+  los dibujos del frame (`LATE_POINTS`); el trabajo sigue en el ayudante hasta el próximo punto que une (agua,
+  refracción, reinicio de listas, OnIdle). Los cursores del acumulador, las cadenas de repuesto y las cuentas
+  de los contenedores pasan a ser estado propio del dibujo. Conflictos: `finish_posted` (nuestra sección del
+  bloque 49 + su salto tardío) y dos constantes de `shader/batch.rs`; `docs/PLAYTESTING.md` borrado en la base.
+  Apagado por defecto. Se mide con `NV_NATIVE_DRAW=0 NV_DRAW_THREAD=1 NV_DRAW_THREAD_CHECK=1 NV_DRAW_THREAD_LATE=1`.
