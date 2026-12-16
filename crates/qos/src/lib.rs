@@ -179,6 +179,7 @@ pub fn apply_at_start(on: bool, by: Option<&str>) -> String {
 /// At the start of each thread the port starts, on that thread: its call (when start-up turned
 /// it on). A refusal is said once a run.
 pub fn thread_started() {
+    horizon::prioridad_pedida();
     if cfg!(not(windows)) {
         return;
     }
@@ -446,3 +447,99 @@ mod tests {
         assert!(refused.contains("refused it (error 5)"), "{refused}");
     }
 }
+
+/// Bloque 78 (Switch): la prioridad de cada hilo del port por su nombre, con
+/// `NVSW_PRIORIDADES="nv-render=2c,nv-wgpu-submit=2c"` (hex, con o sin `0x`; 0x1c a 0x3b, el rango del
+/// NPDM). Cada nombre vale como prefijo (`nv-wgpu-finish` cubre `nv-wgpu-finish 0`, `1`...). En Horizon
+/// sólo 0x3b se reparte por turnos; con otra prioridad un hilo ocupado no suelta su núcleo ante iguales
+/// o menores. Los hilos nuevos nacen en 0x3b y el principal en 0x2c (el NPDM): el de render compite por
+/// turnos con los del juego y el principal lo espera. Sin la variable no cambia nada. Lo hecho queda en
+/// [`avisos_de_prioridad`], que el latido de `nvhost` lleva a `log.txt` (este hilo no escribe en la SD).
+pub mod horizon {
+    use std::sync::Mutex;
+
+    static AVISOS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// `"nv-render=2c, nv-wgpu-submit=0x2b"` -> `[("nv-render", 0x2c), ("nv-wgpu-submit", 0x2b)]`;
+    /// lo que no se entiende o cae fuera de 0x1c..=0x3b queda afuera.
+    pub fn leer(texto: &str) -> Vec<(String, u32)> {
+        texto
+            .split([',', ';'])
+            .filter_map(|par| {
+                let (nombre, valor) = par.split_once('=')?;
+                let nombre = nombre.trim();
+                let valor = valor.trim();
+                let valor = valor.strip_prefix("0x").or_else(|| valor.strip_prefix("0X")).unwrap_or(valor);
+                let prio = u32::from_str_radix(valor, 16).ok()?;
+                (!nombre.is_empty() && (0x1c..=0x3b).contains(&prio)).then(|| (nombre.to_string(), prio))
+            })
+            .collect()
+    }
+
+    /// La prioridad pedida para `nombre`: la del prefijo más largo que coincide.
+    pub fn para(pedidas: &[(String, u32)], nombre: &str) -> Option<u32> {
+        pedidas
+            .iter()
+            .filter(|(p, _)| nombre.starts_with(p.as_str()))
+            .max_by_key(|(p, _)| p.len())
+            .map(|&(_, prio)| prio)
+    }
+
+    /// En el hilo que arranca: si `NVSW_PRIORIDADES` le pide una prioridad, se la pone.
+    pub fn prioridad_pedida() {
+        #[cfg(target_os = "horizon")]
+        {
+            let Ok(texto) = std::env::var("NVSW_PRIORIDADES") else {
+                return;
+            };
+            let Some(nombre) = std::thread::current().name().map(str::to_string) else {
+                return;
+            };
+            let Some(prio) = para(&leer(&texto), &nombre) else {
+                return;
+            };
+            unsafe extern "C" {
+                fn svcGetThreadPriority(out: *mut i32, handle: u32) -> u32;
+                fn svcSetThreadPriority(handle: u32, priority: u32) -> u32;
+            }
+            let mut antes = -1i32;
+            // SAFETY: 0xFFFF8000 es el pseudo-handle del hilo actual; `antes` vive en esta pila.
+            let leido = unsafe { svcGetThreadPriority(&mut antes, 0xFFFF_8000) };
+            let rc = unsafe { svcSetThreadPriority(0xFFFF_8000, prio) };
+            let antes = if leido == 0 { format!("0x{antes:x}") } else { format!("? ({leido:#x})") };
+            let linea = format!(
+                "[nvhost] bloque 78: hilo \"{nombre}\" de prioridad {antes} a 0x{prio:x} (resultado {rc:#x})"
+            );
+            AVISOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(linea);
+        }
+    }
+
+    /// Lo que se hizo desde la última llamada (y se vacía).
+    pub fn avisos_de_prioridad() -> Vec<String> {
+        std::mem::take(&mut *AVISOS.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn lee_pares_y_descarta_lo_que_no_sirve() {
+            let p = leer("nv-render=2c, nv-wgpu-submit=0x2B;malo=zz;bajo=1b;alto=3c;=2c;nv-draw=3b");
+            assert_eq!(
+                p,
+                vec![("nv-render".into(), 0x2c), ("nv-wgpu-submit".into(), 0x2b), ("nv-draw".into(), 0x3b)]
+            );
+        }
+
+        #[test]
+        fn gana_el_prefijo_mas_largo() {
+            let p = leer("nv-wgpu=30,nv-wgpu-submit=2c");
+            assert_eq!(para(&p, "nv-wgpu-submit"), Some(0x2c));
+            assert_eq!(para(&p, "nv-wgpu-finish 1"), Some(0x30));
+            assert_eq!(para(&p, "nv-render"), None);
+        }
+    }
+}
+
+pub use horizon::avisos_de_prioridad;

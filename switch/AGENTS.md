@@ -1281,3 +1281,14 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
     llega a la SD, hace falta `fsync` para que sobreviva a un cierre desde HOME (caché DKSH).
   - **Shaders (uam de renut):** la mayoría de las ganancias de sus pases son estáticas (instrucciones, GPR); pocas con
     A/B en consola. El total estimado de una ronda fue −5 % PS / −10 % VS pesado por GPU. Esperar poco de 447 en FPS.
+- **Bloque 78 (16/12): `NVSW_PRIORIDADES`.** Prioridad por nombre de hilo (prefijo; hex 0x1c–0x3b), puesta por el
+  propio hilo al arrancar en `qos::thread_started` (`crates/qos`, módulo `horizon`), que llaman `nv-render`,
+  `nv-wgpu-submit`, `game thread N`, `render helper N`, `nv-draw` y los demás del port. Ejemplo:
+  `NVSW_PRIORIDADES=nv-render=2c,nv-wgpu-submit=2c`. El latido lleva a `log.txt` una línea por hilo cambiado
+  («bloque 78: hilo "nv-render" de prioridad 0x3b a 0x2c») y el arranque dice la prioridad del principal. Sin la
+  variable no cambia nada. Motivo: sólo 0x3b se reparte por turnos en Horizon; el render compite con los hilos del
+  juego en 0x3b y el principal lo espera ~3 ms por frame. masseffect subió su render a 0x2B (+1,8 FPS). En la sesión:
+  prio-2c y prio-2b en ABBA contra prio-base y b78-1/2, y una con recorrido. Riesgo a mirar: con 0x2b el render no
+  suelta su núcleo ante el principal; ver los frames de más de 50 ms y que el audio no corte.
+- **`sesion-6b.sh` tenía dos listas `CORRIDAS` viejas (del 75 y anterior) después de la buena:** bash usaba la última
+  (sin columna de NRO). Borradas el 16/12; la sesión ahora mide el 78 (que incluye 76 y 77).

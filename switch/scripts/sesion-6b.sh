@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sesion-6b.sh [-] [corrida...] — la sesión de consola del plan 6b (bloques 70–77), de una vez y sin ráfagas.
+# sesion-6b.sh [-] [corrida...] — la sesión de consola del plan 6b (bloques 70–78), de una vez y sin ráfagas.
 #   Cada corrida dice qué NRO usa (~/fnv/nro/<bNN>/nvswitch-b.nro) y se sube sólo cuando cambia, con el SHA
 #   verificado. "-" como primer argumento: no subir nada (se mide lo que ya está en la SD).
 #   corridas: las de la lista de abajo por nombre (por omisión, todas en orden).
@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 export SYSAGENT_HOST="${SYSAGENT_HOST:-192.168.1.40}"
 SUBIR=1
 if [ $# -gt 0 ] && [ "$1" = "-" ]; then SUBIR=0; shift; fi
-for b in b66 b77; do [ -f "$HOME/fnv/nro/$b/nvswitch-b.nro" ] || { echo "falta ~/fnv/nro/$b/nvswitch-b.nro"; exit 1; }; done
+for b in b66 b78; do [ -f "$HOME/fnv/nro/$b/nvswitch-b.nro" ] || { echo "falta ~/fnv/nro/$b/nvswitch-b.nro"; exit 1; }; done
 RESUMEN="$HOME/fnv/medidas/s6b-resumen.txt"
 
 # nombre | modo | NRO | entorno extra (separado por espacios). Modos: quieto (la escena fija, ~1 % de ruido: para
@@ -20,58 +20,31 @@ RESUMEN="$HOME/fnv/medidas/s6b-resumen.txt"
 # deriva entre sesiones), la primera corrida de una caché de shaders nueva no cuenta, FPS sin instrumentar.
 # El 66 no tiene el recorrido desde el juego: el ABBA contra él va quieto.
 CORRIDAS=(
-  "arranque|quieto|b77|"                                    # calienta la caché nueva (uam de renut): no cuenta
-  "base66-1|quieto|b66|"                                    # ABBA 66/77/77/66: el 6b entero contra su base
-  "b77-1|quieto|b77|"
-  "b77-2|quieto|b77|"
+  "arranque|quieto|b78|"                                    # calienta la caché nueva (uam de renut): no cuenta
+  "base66-1|quieto|b66|"                                    # ABBA 66/78/78/66: el 6b entero contra su base
+  "b78-1|quieto|b78|"
+  "b78-2|quieto|b78|"
   "base66-2|quieto|b66|"
-  "extremos-1|quieto|b77|CAPTURAS=extremos"                # sin capturas en medio: contra b77-1/2 (costo del pixelPeek)
-  "rec-1|recorrido|b77|"                                    # el recorrido del juego: ¿dos iguales dan lo mismo?
-  "rec-2|recorrido|b77|"
-  "f447-0|quieto|b77|NVSW_UAM_FLAGS=447"                   # calienta la caché de 447: no cuenta
-  "f447-1|quieto|b77|NVSW_UAM_FLAGS=447"
-  "bind-todo|quieto|b77|NVSW_BIND_DIFF=0"                  # E4b apagado
-  "f447-2|quieto|b77|NVSW_UAM_FLAGS=447"
-  "extremos-2|quieto|b77|CAPTURAS=extremos"
-  "pip-base|pipboy|b77|"                                    # FPS del Pip-Boy sin timestamps (antes ~6,5 FPS)
-  "pip-f447|pipboy|b77|NVSW_UAM_FLAGS=447"
-  "pip-compresion|pipboy|b77|NVSW_COMPRESION=1"
-  "pip-aniso4|pipboy|b77|NVSW_ANISO_MAX=4"
-  "pip-tiempos|pipboy|b77|NV_B_GPU_TIEMPOS=1"               # sólo para repartir la GPU: los timestamps por dibujo frenan
-  "ao|recorrido|b77|NV_AO=1"                                # oclusión ambiental: mirar las capturas
-)
-# Reglas de renut (docs/porting-a-360-game-prompt.md): control de la misma sesión en orden ABBA (la consola
-# deriva entre sesiones), la primera corrida de una caché de shaders nueva no cuenta, FPS sin instrumentar.
-CORRIDAS=(
-  "arranque|recorrido|b75|"                                 # calienta la caché nueva (uam de renut): no cuenta
-  "base66-1|recorrido|b66|"                                 # ABBA 66/75/75/66: el 6b entero contra su base
-  "b75-1|recorrido|b75|"
-  "b75-2|recorrido|b75|"
-  "base66-2|recorrido|b66|"
-  "extremos-1|recorrido|b75|CAPTURAS=extremos"             # sin capturas en medio: contra b75-1/2 (costo del pixelPeek)
-  "f447-0|recorrido|b75|NVSW_UAM_FLAGS=447"                # calienta la caché de 447: no cuenta
-  "f447-1|recorrido|b75|NVSW_UAM_FLAGS=447"
-  "bind-todo|recorrido|b75|NVSW_BIND_DIFF=0"               # E4b apagado
-  "f447-2|recorrido|b75|NVSW_UAM_FLAGS=447"
-  "extremos-2|recorrido|b75|CAPTURAS=extremos"
-  "pip-base|pipboy|b75|"                                    # FPS del Pip-Boy sin timestamps (antes ~6,5 FPS)
-  "pip-f447|pipboy|b75|NVSW_UAM_FLAGS=447"
-  "pip-compresion|pipboy|b75|NVSW_COMPRESION=1"
-  "pip-aniso4|pipboy|b75|NVSW_ANISO_MAX=4"
-  "pip-tiempos|pipboy|b75|NV_B_GPU_TIEMPOS=1"               # sólo para repartir la GPU: los timestamps por dibujo frenan
-  "ao|recorrido|b75|NV_AO=1"                                # oclusión ambiental: mirar las capturas
-)
-CORRIDAS=(
-  "arranque1|recorrido|"                                   # la caché de shaders se rehace (uam nuevo): tirones
-  "arranque2|recorrido|"                                   # caché caliente: contra la base 66 (15,9 / 16,9)
-  "f447-1|recorrido|NVSW_UAM_FLAGS=447"                    # pases de banjo-nx: la primera rehace su caché
-  "f447-2|recorrido|NVSW_UAM_FLAGS=447"
-  "pip-base|pipboy|NV_B_GPU_TIEMPOS=1"                     # GPU por pasada en el Pip-Boy (antes ~153 ms)
-  "pip-f447|pipboy|NV_B_GPU_TIEMPOS=1 NVSW_UAM_FLAGS=447"
-  "pip-compresion|pipboy|NV_B_GPU_TIEMPOS=1 NVSW_COMPRESION=1"
-  "pip-aniso4|pipboy|NV_B_GPU_TIEMPOS=1 NVSW_ANISO_MAX=4"
-  "ao|recorrido|NV_AO=1"                                   # oclusión ambiental: mirar las capturas
-  "bind-todo|recorrido|NVSW_BIND_DIFF=0"                   # E4b apagado, contra arranque2
+  "prio-2c-1|quieto|b78|NVSW_PRIORIDADES=nv-render=2c,nv-wgpu-submit=2c"   # bloque 78: render y cola a la del principal
+  "prio-2b-1|quieto|b78|NVSW_PRIORIDADES=nv-render=2b,nv-wgpu-submit=2b"   # bloque 78: por encima del principal (masseffect)
+  "prio-base|quieto|b78|"                                   # control del medio (ABBA con b78-1/2)
+  "prio-2b-2|quieto|b78|NVSW_PRIORIDADES=nv-render=2b,nv-wgpu-submit=2b"
+  "prio-2c-2|quieto|b78|NVSW_PRIORIDADES=nv-render=2c,nv-wgpu-submit=2c"
+  "extremos-1|quieto|b78|CAPTURAS=extremos"                # sin capturas en medio: contra b78-1/2 (costo del pixelPeek)
+  "rec-1|recorrido|b78|"                                    # el recorrido del juego: ¿dos iguales dan lo mismo?
+  "rec-2|recorrido|b78|"
+  "rec-prio|recorrido|b78|NVSW_PRIORIDADES=nv-render=2c,nv-wgpu-submit=2c"  # bloque 78 andando (pasar a 2b si 2b ganó quieto)
+  "f447-0|quieto|b78|NVSW_UAM_FLAGS=447"                   # calienta la caché de 447: no cuenta
+  "f447-1|quieto|b78|NVSW_UAM_FLAGS=447"
+  "bind-todo|quieto|b78|NVSW_BIND_DIFF=0"                  # E4b apagado
+  "f447-2|quieto|b78|NVSW_UAM_FLAGS=447"
+  "extremos-2|quieto|b78|CAPTURAS=extremos"
+  "pip-base|pipboy|b78|"                                    # FPS del Pip-Boy sin timestamps (antes ~6,5 FPS)
+  "pip-f447|pipboy|b78|NVSW_UAM_FLAGS=447"
+  "pip-compresion|pipboy|b78|NVSW_COMPRESION=1"
+  "pip-aniso4|pipboy|b78|NVSW_ANISO_MAX=4"
+  "pip-tiempos|pipboy|b78|NV_B_GPU_TIEMPOS=1"               # sólo para repartir la GPU: los timestamps por dibujo frenan
+  "ao|recorrido|b78|NV_AO=1"                                # oclusión ambiental: mirar las capturas
 )
 
 home_libre() {
@@ -127,7 +100,7 @@ for c in "${CORRIDAS[@]}"; do
   {
     echo "-- $nombre ($nro): ${extra:-entorno base}"
     tail -3 "$HOME/fnv/medidas/s6b-$nombre.salida"
-    grep -h "etapas sin naga\|pipelines atados\|scene light" "$HOME/fnv/medidas/s6b-$nombre/log.txt" 2>/dev/null | tail -3
+    grep -h "etapas sin naga\|pipelines atados\|scene light\|bloque 78" "$HOME/fnv/medidas/s6b-$nombre/log.txt" 2>/dev/null | tail -3
   } >> "$RESUMEN"
   sleep 20
 done

@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 77;
+const PARCHE: u32 = 78;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1187,6 +1187,10 @@ fn latido() {
             };
             avisar(&format!("[nvhost] bloque 76: recorrido desde el juego {que} (frame presentado {})", fase.1));
         }
+        // Bloque 78: las prioridades que `NVSW_PRIORIDADES` puso al arrancar cada hilo.
+        for linea in qos::avisos_de_prioridad() {
+            avisar(&linea);
+        }
         if !nativo_dicho && engine_core::native_draw::ever() {
             nativo_dicho = true;
             log(&format!("[nvhost] bloque 102: el dibujo nativo abrió su primera sección (latido {vueltas}, frame presentado {})", d3d9_wgpu::latido::presentados()));
@@ -1409,6 +1413,19 @@ fn main() {
             "[nvhost] bloque 64: el hilo principal es 0x{:x}",
             compat::hilo_actual()
         ));
+        // Bloque 78: la prioridad del principal, para leer junto con la de los hilos que cambia
+        // `NVSW_PRIORIDADES` (los nuevos nacen en 0x3b, bloque 93).
+        {
+            unsafe extern "C" {
+                fn svcGetThreadPriority(out: *mut i32, handle: u32) -> u32;
+            }
+            let mut prio = -1i32;
+            // SAFETY: el pseudo-handle del hilo actual; `prio` vive en esta pila.
+            let rc = unsafe { svcGetThreadPriority(&mut prio, 0xFFFF_8000) };
+            log(&format!(
+                "[nvhost] bloque 78: el hilo principal tiene prioridad 0x{prio:x} (resultado {rc:#x})"
+            ));
+        }
         // Bloque 73: lo que va a pedir libnx al abrir nvdrv (el símbolo que quedó en el link).
         log(&format!(
             "[nvhost] bloque 73: memoria de transferencia de nvdrv {} MiB",

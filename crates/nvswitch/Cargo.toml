@@ -17,6 +17,8 @@ raw-window-handle = "=0.6.2"
 host = { path = "../host" }
 # Bloque 102: el latido lee si el dibujo nativo abrió alguna sección (`native_draw::ever`).
 engine-core = { path = "../engine-core" }
+# Bloque 78: las prioridades por nombre de hilo (`NVSW_PRIORIDADES`) que el latido lleva a `log.txt`.
+qos = { path = "../qos" }
 
 [[bin]]
 name = "nvswitch"
