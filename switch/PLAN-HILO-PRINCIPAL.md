@@ -5,10 +5,11 @@ a 33 ms por frame en **cada** hilo que esté en el camino del frame.
 
 ## Estado al 16/12 (rama `switch-b63`, bloques 63–78)
 
-**Meta revisada.** Con lo medido, 30 FPS estables sin OC no son realistas: la lógica sola (backend nulo,
-bloque 2) corre a ~11,4 FPS en la escena fija y, aunque el dibujo saliera entero del principal, la lógica marca
-un techo de ~20 FPS. **Meta intermedia: ~20 FPS estables sin OC.** Para 30 haría falta además recortar la escena
-(ini), OC, o un tope variable (30 en interiores, 20–25 en exteriores densos).
+**Meta: 30 FPS estables sin OC (decisión del usuario, 16/12; no se baja a 20).** Lo medido marca lo que
+falta: la lógica sola (backend nulo, bloque 2) corre a ~11,4 FPS en la escena fija y, aunque el dibujo saliera
+entero del principal, la lógica sola da un techo de ~20 FPS. Para 30 hay que bajar también la lógica (lo que
+traiga phaseone y funciones reescritas), además del dibujo. ~20 FPS es sólo un hito en el camino, no la meta;
+OC y LSFG siguen siendo el último recurso.
 
 **Medición nueva (recorrido).** La escena fija con viento no representa el juego (lo marcó el usuario): las
 partículas del viento la hunden. Desde el 66 se mide con `RECORRIDO=1` (`scripts/medir.sh`: adelante 3 s, atrás

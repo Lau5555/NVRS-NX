@@ -19,7 +19,7 @@ shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. â
 | World, walking around (Goodsprings) | **~16â€“17 FPS** at stock clocks (1020 MHz CPU) |
 | World, fixed windy scene (~940 draws) | **~11 FPS** |
 | Pip-Boy open | **~6.5 FPS** (one blur draw costs ~60 ms of GPU) |
-| Goal | ~20 FPS stable at stock clocks; 30 would also need a lighter scene, overclock or a variable cap |
+| Goal | 30 FPS stable at stock clocks (~20 FPS is a milestone on the way, not the goal) |
 
 The renderer is nv-rs's `d3d9-wgpu` over **`crates/wgpu-dk`**, a custom wgpu backend written directly on
 deko3d (no wgpu-core, no wgpu-hal), with nv-rs's native draw packets (`NV_NATIVE_DRAW=1`).

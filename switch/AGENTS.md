@@ -1182,7 +1182,7 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   los registros abaratan cada dibujo ~10 µs pero suman ~10 ms por frame fuera de los dibujos; en 940 dibujos se
   anulan. Lo único que el modo cambia fuera de `keep.rs` es `native_draw` y sólo con `check`. Falta un perfil del
   host con `NV_DRAW_ITEMS=1` para ubicar esos ~10 ms (primera corrida cuando vuelva la consola).
-- Docs actualizados (16/12): `PLAN-HILO-PRINCIPAL.md` (estado al 16/12, meta revisada ~20 FPS, recorrido, camino 1
+- Docs actualizados (16/12): `PLAN-HILO-PRINCIPAL.md` (estado al 16/12, meta 30 FPS sin OC con ~20 como hito, recorrido, camino 1
   en pausa), `PLAN-CPU.md` (68–69), `PLAN-DEKO3D.md` (en espera), `UPSTREAM.txt`, `upstream-sync.md`, `README.md`.
 - **Plan 6b arrancado (16/12, sin consola; `PLAN-DEKO3D.md` reescrito)**: la semántica D3D9 de `d3d9-wgpu` se
   queda; salen las capas entre ella y la GPU, siguiendo a renut/banjo-nx.
