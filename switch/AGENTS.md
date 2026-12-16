@@ -1099,3 +1099,11 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   de los contenedores pasan a ser estado propio del dibujo. Conflictos: `finish_posted` (nuestra sección del
   bloque 49 + su salto tardío) y dos constantes de `shader/batch.rs`; `docs/PLAYTESTING.md` borrado en la base.
   Apagado por defecto. Se mide con `NV_NATIVE_DRAW=0 NV_DRAW_THREAD=1 NV_DRAW_THREAD_CHECK=1 NV_DRAW_THREAD_LATE=1`.
+- **63 medido** (`late63-1/2`, `hilo63`, `base63`):
+  - base (dibujo nativo, sin hilo): **10,9**. Hilo de dibujo sin unión tardía: **8,0** (igual que en 33–39).
+  - `NV_DRAW_THREAD_LATE=1`: **7,9** durante 3 tramos y después **pánico en las dos corridas**: el ayudante
+    (`nv-draw`) lee la dirección 0 en `world_draw_first` → `hand_camera` → `set_camera_data` (`camera.rs:336`,
+    `vcall` sobre el objeto de estado de render del renderizador). Es la falla del bloque 43: el paquete no copia
+    el estado del renderizador y el principal, que ya no se une, lo cambia.
+  - **Descartado.** Aun antes de caerse no gana: el ayudante sigue costando ~2× el dibujo en serie y el techo del
+    solapamiento queda debajo de la base. La palanca no es dónde se une sino **por qué el ayudante tarda el doble**.
