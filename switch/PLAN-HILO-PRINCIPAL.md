@@ -29,14 +29,15 @@ resolver las próximas actualizaciones de nv-rs. El parpadeo se arregla después
 
 **Foco actual: el costo por dibujo en el principal, sin consola.**
 
-- Escena fija: ~940 dibujos por frame. Ajuste lineal de `perf.txt` (bloque 61, 22 ventanas): **62,6 µs por
-  dibujo + 33 ms fijos por frame**. El principal calcula el 96 % del tiempo (esperas ~3–7 %, casi todo el ritmo
-  del GPU en `present`).
-- `NV_DRAW_ITEMS=1` (registros de dibujo): **52,4 µs por dibujo (−16 %) pero +10 ms fijos por frame**; por eso
-  queda neutro (10,9 contra 10,9). Encontrar y sacar esos 10 ms es la mejora más grande a mano en el principal
-  (~10 ms por frame en la escena fija, más con menos dibujos). Lo siguiente: un perfil del host con
-  `NV_DRAW_ITEMS=1` contra la base, y los medidores del 69 (`NVSW_ITEMS_LOG`, `NV_SETUP_TIME` +
-  `NVSW_SETUP_LOG`).
+- Escena fija: ~940 dibujos por frame, ~92 ms. El principal calcula el 96 % del tiempo (esperas ~3–7 %, casi todo
+  el ritmo del GPU en `present`).
+- **`NV_DRAW_ITEMS=1` (registros de dibujo): cerrado, no gana (revisado el 16/12 sin consola).** En las ventanas de
+  la escena (≥900 dibujos, 18 por corrida) da **92,7 ms contra 92,0** de la base. El «+10 ms fijos / −10 µs por
+  dibujo» del ajuste lineal salía de sólo 3 ventanas de 387–600 dibujos (la transición a la cámara automática), no
+  de la escena. Y los «72 µs del camino común» del informe de `keep.rs` son la muestra `plain` (1 de cada N
+  dibujos repetibles corrida sin repetir), con la caché fría: los dibujos en descanso, que también corren sin
+  repetir, dan 31–38 µs. Repetir a 48 µs no le gana al camino común en caliente. No hace falta el perfil con
+  registros que estaba pendiente.
 - 68: SipHash fuera de tres mapas calientes (~0,5–0,8 %). Lo demás suelto ya es <1 % por función
   (`PLAN-CPU.md`).
 

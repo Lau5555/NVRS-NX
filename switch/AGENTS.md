@@ -1201,3 +1201,8 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   - **73 (E4a)**: grupos de ligado preparados al crearlos (orden y dinámicos), sin Vec ni sort por dibujo.
   - Medir cuando vuelva la consola: arranque y tirones (dos corridas: la primera rehace la caché), luego
     `NVSW_UAM_FLAGS=447` (lo que usa renut) contra 0 en escena fija y Pip-Boy, con capturas; `NV_AO=1` aparte.
+- **`NV_DRAW_ITEMS`, cerrado (16/12, sin consola)**: el «+10 ms fijos» del ajuste lineal lo hacían 3 ventanas de
+  387–600 dibujos por corrida (transición a la cámara automática). En la escena (18 ventanas ≥900 dibujos): base
+  **92,0 ms**, registros **92,7 ms**. Los 72 µs del «plain» de `keep.rs` son la muestra con caché fría (en
+  descanso, 31–38 µs): repetir a 48 µs no gana. Para ajustes lineales de `perf.txt`: separar poblaciones antes de
+  creer la ordenada.

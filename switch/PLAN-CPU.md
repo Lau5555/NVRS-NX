@@ -142,3 +142,6 @@ que el 36 mostró que cuesta).
 **Lo grande que queda es el costo por dibujo** (`PLAN-HILO-PRINCIPAL.md`, «Estado al 16/12»): 62,6 µs por
 dibujo + 33 ms fijos por frame, y con `NV_DRAW_ITEMS=1` 52,4 µs + 43,4 ms. El próximo paso es encontrar los
 ~10 ms fijos que agregan los registros (perfil del host con y sin ellos).
+
+
+**Corrección (16/12, sin consola):** ese ajuste no vale. Las 3 ventanas de 387–600 dibujos de cada corrida tiran de la recta; en las de la escena (≥900 dibujos) base 92,0 ms y registros 92,7 ms: iguales. Los 72 µs del «camino común» son una muestra con caché fría (en descanso, 31–38 µs). `NV_DRAW_ITEMS` queda descartado.
