@@ -438,6 +438,16 @@ pub fn set_cull_mode(e: &mut Engine, this: Ptr<NiDX9RenderState>, index: u32, lo
     cache_render_state(e, this.addr(), 0x16, value, 0, lock);
 }
 
+/// Bloque 84 (Switch): a leaf setter's call while a kept draw record is being built (`NV_DRAW_ITEMS`),
+/// out of line, as the device sends below. In the 62's profile `set_sampler_state` (0,34 % of the main
+/// thread) spent about a third in a prologue that saves all ten callee-saved registers and a 320-byte
+/// frame, for these rare paths, on every call; most calls find the value cached and return. The same
+/// [`keep::leaf`] call, with the same leaf and body.
+#[inline(never)]
+fn kept(e: &mut Engine, leaf: impl FnOnce() -> keep::Leaf, body: impl FnOnce(&mut Engine)) {
+    keep::leaf(e, leaf(), body)
+}
+
 // Typed from 00e88780
 /// `NiDX9RenderState::SetRenderState` (Gamebryo's name), virtual slot 0x68, `thiscall(cache, state,
 /// value, unused, lock)`: nothing while the state is locked; else the lock byte is stored, and the
@@ -451,14 +461,17 @@ pub fn set_render_state(
     lock: u8,
 ) {
     if keep::building() {
-        let leaf = keep::Leaf::RenderState {
-            this: this.addr(),
-            state,
-            value,
-            unused,
-            lock,
-        };
-        return keep::leaf(e, leaf, |e| render_state_now(e, this, state, value, lock));
+        return kept(
+            e,
+            move || keep::Leaf::RenderState {
+                this: this.addr(),
+                state,
+                value,
+                unused,
+                lock,
+            },
+            move |e| render_state_now(e, this, state, value, lock),
+        );
     }
     render_state_now(e, this, state, value, lock);
 }
@@ -473,10 +486,22 @@ fn render_state_now(e: &mut Engine, this: Ptr<NiDX9RenderState>, state: u32, val
     capture::set_own_at(e, locked, lock);
     let cached = elem_addr(this, NiDX9RenderState::auiRenderStates, state, 8);
     if capture::main_must_send(e, capture::own_at::<u32>(e, cached) == value) {
-        let device = capture::own_get(e, this, NiDX9RenderState::m_pkD3DDevice9);
-        engine_core::real_threads::device_set_render_state(e, device, state, value);
-        capture::set_own_at(e, cached, value);
+        send_render_state(e, this, state, value, cached);
     }
+}
+
+/// [`render_state_now`]'s send, out of line (bloque 84): the device call and the cached value.
+#[inline(never)]
+fn send_render_state(
+    e: &mut Engine,
+    this: Ptr<NiDX9RenderState>,
+    state: u32,
+    value: u32,
+    cached: u32,
+) {
+    let device = capture::own_get(e, this, NiDX9RenderState::m_pkD3DDevice9);
+    engine_core::real_threads::device_set_render_state(e, device, state, value);
+    capture::set_own_at(e, cached, value);
 }
 
 /// Slot `table[state]` (16-bit) when it is below `slots`.
@@ -498,14 +523,17 @@ pub fn set_stage_state(
     unused: u32,
 ) {
     if keep::building() {
-        let leaf = keep::Leaf::StageState {
-            this: this.addr(),
-            stage,
-            state,
-            value,
-            unused,
-        };
-        return keep::leaf(e, leaf, |e| stage_state_now(e, this, stage, state, value));
+        return kept(
+            e,
+            move || keep::Leaf::StageState {
+                this: this.addr(),
+                stage,
+                state,
+                value,
+                unused,
+            },
+            move |e| stage_state_now(e, this, stage, state, value),
+        );
     }
     stage_state_now(e, this, stage, state, value);
 }
@@ -529,10 +557,22 @@ fn stage_state_now(
         8,
     );
     if capture::main_must_send(e, capture::own_at::<u32>(e, cached) == value) {
-        let device = capture::own_get(e, this, NiDX9RenderState::m_pkD3DDevice9);
-        engine_core::real_threads::device_set_stage_state(e, device, stage, state, value);
+        send_stage_state(e, this, stage, state, value);
     }
     capture::set_own_at(e, cached, value);
+}
+
+/// [`stage_state_now`]'s device call, out of line (bloque 84).
+#[inline(never)]
+fn send_stage_state(
+    e: &mut Engine,
+    this: Ptr<NiDX9RenderState>,
+    stage: u32,
+    state: u32,
+    value: u32,
+) {
+    let device = capture::own_get(e, this, NiDX9RenderState::m_pkD3DDevice9);
+    engine_core::real_threads::device_set_stage_state(e, device, stage, state, value);
 }
 
 // Typed from 00e910a0
@@ -547,14 +587,17 @@ pub fn set_sampler_state(
     unused: u32,
 ) {
     if keep::building() {
-        let leaf = keep::Leaf::SamplerState {
-            this: this.addr(),
-            stage,
-            state,
-            value,
-            unused,
-        };
-        return keep::leaf(e, leaf, |e| sampler_state_now(e, this, stage, state, value));
+        return kept(
+            e,
+            move || keep::Leaf::SamplerState {
+                this: this.addr(),
+                stage,
+                state,
+                value,
+                unused,
+            },
+            move |e| sampler_state_now(e, this, stage, state, value),
+        );
     }
     sampler_state_now(e, this, stage, state, value);
 }
@@ -580,6 +623,19 @@ fn sampler_state_now(
     if !capture::main_must_send(e, capture::own_at::<u32>(e, cached) == value) {
         return;
     }
+    send_sampler_state(e, this, stage, state, value, cached);
+}
+
+/// [`sampler_state_now`]'s send, out of line (bloque 84): the cached value, then the device call.
+#[inline(never)]
+fn send_sampler_state(
+    e: &mut Engine,
+    this: Ptr<NiDX9RenderState>,
+    stage: u32,
+    state: u32,
+    value: u32,
+    cached: u32,
+) {
     capture::set_own_at(e, cached, value);
     let device = capture::own_get(e, this, NiDX9RenderState::m_pkD3DDevice9);
     engine_core::real_threads::device_set_sampler_state(e, device, stage, state, value);
@@ -590,12 +646,15 @@ fn sampler_state_now(
 /// differs.
 pub fn set_texture(e: &mut Engine, this: Ptr<NiDX9RenderState>, stage: u32, texture: u32) {
     if keep::building() {
-        let leaf = keep::Leaf::Texture {
-            this: this.addr(),
-            stage,
-            texture,
-        };
-        return keep::leaf(e, leaf, |e| texture_now(e, this, stage, texture));
+        return kept(
+            e,
+            move || keep::Leaf::Texture {
+                this: this.addr(),
+                stage,
+                texture,
+            },
+            move |e| texture_now(e, this, stage, texture),
+        );
     }
     texture_now(e, this, stage, texture);
 }
@@ -640,12 +699,15 @@ fn set_cached(
 /// `thiscall(cache, shader, keep)`: the vertex shader (`SetVertexShader`).
 pub fn set_vertex_shader(e: &mut Engine, this: Ptr<NiDX9RenderState>, shader: u32, keep: u8) {
     if keep::building() {
-        let leaf = keep::Leaf::VertexShader {
-            this: this.addr(),
-            shader,
-            keep,
-        };
-        return keep::leaf(e, leaf, |e| vertex_shader_now(e, this, shader, keep));
+        return kept(
+            e,
+            move || keep::Leaf::VertexShader {
+                this: this.addr(),
+                shader,
+                keep,
+            },
+            move |e| vertex_shader_now(e, this, shader, keep),
+        );
     }
     vertex_shader_now(e, this, shader, keep);
 }
@@ -668,12 +730,15 @@ fn vertex_shader_now(e: &mut Engine, this: Ptr<NiDX9RenderState>, shader: u32, k
 /// `thiscall(cache, shader, keep)`: the pixel shader (`SetPixelShader`).
 pub fn set_pixel_shader(e: &mut Engine, this: Ptr<NiDX9RenderState>, shader: u32, keep: u8) {
     if keep::building() {
-        let leaf = keep::Leaf::PixelShader {
-            this: this.addr(),
-            shader,
-            keep,
-        };
-        return keep::leaf(e, leaf, |e| pixel_shader_now(e, this, shader, keep));
+        return kept(
+            e,
+            move || keep::Leaf::PixelShader {
+                this: this.addr(),
+                shader,
+                keep,
+            },
+            move |e| pixel_shader_now(e, this, shader, keep),
+        );
     }
     pixel_shader_now(e, this, shader, keep);
 }
@@ -698,12 +763,15 @@ fn pixel_shader_now(e: &mut Engine, this: Ptr<NiDX9RenderState>, shader: u32, ke
 /// current one is saved when asked, and the new one is cached and sent.
 pub fn set_declaration(e: &mut Engine, this: Ptr<NiDX9RenderState>, declaration: u32, keep: u8) {
     if keep::building() {
-        let leaf = keep::Leaf::Declaration {
-            this: this.addr(),
-            declaration,
-            keep,
-        };
-        return keep::leaf(e, leaf, |e| declaration_now(e, this, declaration, keep));
+        return kept(
+            e,
+            move || keep::Leaf::Declaration {
+                this: this.addr(),
+                declaration,
+                keep,
+            },
+            move |e| declaration_now(e, this, declaration, keep),
+        );
     }
     declaration_now(e, this, declaration, keep);
 }
