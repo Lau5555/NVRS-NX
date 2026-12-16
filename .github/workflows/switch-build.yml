@@ -13,6 +13,9 @@ on:
       jobs:
         description: Jobs de cargo (-j)
         default: '3'
+      uam:
+        description: "uam: renut (switch/deko3d/uam-renut, plan 6b E1) o stock (el libuam.a del release deko3d-libs)"
+        default: renut
   push:
     branches: [switch-phase, 'switch-*']
     paths-ignore:
@@ -66,6 +69,25 @@ jobs:
           load: true
           cache-from: type=gha,scope=toolchain
           cache-to: type=gha,mode=max,scope=toolchain
+
+      # Plan 6b, E1: el uam de renut-nx (frontend residente y los pases de banjo-nx detrás de NVSW_UAM_FLAGS) en
+      # lugar del libuam.a del release. Compilado una vez por versión del código (caché) con el toolchain de arriba.
+      - name: Caché del uam de renut
+        if: ${{ (inputs.uam || 'renut') == 'renut' }}
+        id: uamcache
+        uses: actions/cache@v4
+        with:
+          path: uam-renut-lib
+          key: uam-renut-${{ hashFiles('switch/deko3d/uam-renut/**', 'switch/scripts/build_uam_renut.sh', 'switch/ci/Containerfile') }}
+
+      - name: uam de renut
+        if: ${{ (inputs.uam || 'renut') == 'renut' }}
+        run: |
+          if [ ! -f uam-renut-lib/libuam.a ]; then
+            CONTAINER_ENGINE=docker switch/scripts/build_uam_renut.sh "$GITHUB_WORKSPACE/uam-renut-lib" "$IMAGE"
+          fi
+          cp uam-renut-lib/libuam.a switch/deko3d/lib/libuam.a
+          sha256sum switch/deko3d/lib/libuam.a
 
       - name: Caché de cargo y target
         uses: actions/cache@v4

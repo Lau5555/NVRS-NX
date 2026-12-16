@@ -26,6 +26,21 @@ const UAM: &str = match option_env!("WGPU_DEKO3D_UAM") {
     // En la PC no se enlaza libuam: no se compila nada.
     None => "pc",
 };
+/// nv-rs switch (plan 6b, E1): los pases de codegen del uam de renut-nx (`NVSW_UAM_FLAGS`, el mismo número que
+/// lee `dkp_uam.cpp`: decimal o `0x` hexadecimal; sin la variable, 0 = pases apagados). Cambian el DKSH, así que
+/// van en la clave y en el nombre del archivo.
+pub(crate) fn uam_flags() -> u32 {
+    static FLAGS: LazyLock<u32> = LazyLock::new(|| {
+        let Ok(v) = std::env::var("NVSW_UAM_FLAGS") else { return 0 };
+        let v = v.trim();
+        match v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")) {
+            Some(hex) => u32::from_str_radix(hex, 16).unwrap_or(0),
+            None => v.parse().unwrap_or(0),
+        }
+    });
+    *FLAGS
+}
+
 const MAGIC: [u8; 8] = *b"DKSHCACH";
 /// Magic, format, stage, key, GLSL length, compile time, DKSH length, DKSH checksum.
 const HEADER: usize = 64;
@@ -65,8 +80,15 @@ pub fn get_or_compile(stage: i32, glsl: &str, compile: impl FnOnce() -> Result<A
         ffi::UAM_FRAGMENT => "fragment",
         _ => "compute",
     };
-    let key = fnv128(&[&FORMAT.to_le_bytes()[..], UAM.as_bytes(), &stage.to_le_bytes(), glsl.as_bytes()]);
-    let path = DIR.as_ref().map(|dir| dir.join(format!("uam-{UAM}-v{FORMAT}-{key:032x}.dksh")));
+    let flags = uam_flags();
+    let key = fnv128(&[
+        &FORMAT.to_le_bytes()[..],
+        UAM.as_bytes(),
+        &flags.to_le_bytes(),
+        &stage.to_le_bytes(),
+        glsl.as_bytes(),
+    ]);
+    let path = DIR.as_ref().map(|dir| dir.join(format!("uam-{UAM}-f{flags}-v{FORMAT}-{key:032x}.dksh")));
     if let Some(path) = &path {
         let start = Instant::now();
         if let Some((dksh, compiled_in)) = load(path, key, stage, glsl.len()) {

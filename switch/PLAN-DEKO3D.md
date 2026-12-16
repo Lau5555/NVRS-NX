@@ -1,107 +1,67 @@
-# Plan: render de nv-rs directo sobre deko3d (sin Direct3D 9 ni wgpu en la Switch)
+# Plan 6b: render de nv-rs directo sobre deko3d (sin wgpu ni naga en la Switch)
 
-Estado: propuesto el 16/12. **En espera** (16/12, tarde): el usuario eligió priorizar el hilo principal (lo
-único que hoy sube FPS); este plan aliviana el hilo de render, que no es el freno. Fase 0 hecha: phaseone
-(`6f23f73a2`, 15/12) y slaterain (`f03e427e4`, 12/12) ya están enteros en la rama y ninguno empezó un backend
-propio. `crates/d3d9-deko3d` quedó sólo en la rama vieja `switch-phase` (no se injertó en el rebase).
-Meta del proyecto: 30 FPS sin overclock. Este plan no llega solo a 30: le saca a la Switch las capas
-que no hacen falta y abre optimizaciones que sólo da deko3d. El cuello sigue siendo el hilo principal.
+Estado: **en curso desde el 16/12** (pedido del usuario: "hacelo completo, como sea mejor"). Reemplaza la
+propuesta anterior del mismo día.
 
 ## Dónde estamos
 
 ```text
-HOY (B, NV_NATIVE_DRAW=1)
-juego traducido (engine-gamebryo, engine-bs)              hilo principal
-  ├─ dibujo nativo (engine-core/native_draw) ──► Cmd::Packets ─┐
-  └─ API D3D9 emulada (engine-platform/d3d9device) ──► Cmd ────┤   (recursos, presentación, resto)
-                                                               ▼
-d3d9-stream (cola) ─► d3d9-wgpu (device.rs 15k, shaders → WGSL)    hilo de render
-                   ─► API wgpu ─► wgpu-dk (WGSL → GLSL, deko3d) ─► GPU
-
-META
-juego traducido ─► dibujo nativo (todas las pasadas + recursos + presentación) ─► Cmd::Packets
-                ─► d3d9-stream ─► backend deko3d directo (d3d9-deko3d) ─► GPU
+HOY (B)
+juego ─► dibujo nativo + D3D9 emulado (engine-platform) ─► d3d9-stream (hilo de render)
+      ─► d3d9-wgpu: semántica D3D9 (42k líneas) ─► API wgpu (despacho dinámico, `custom`)
+      ─► wgpu-dk: graba `Vec<Comando>` ─► al enviar: deko3d
+shaders: SM3 ─► WGSL (sm/wgsl.rs) ─► naga (parse + validación) ─► GLSL 450 ─► uam 1.1.0 de serie ─► DKSH (caché SD)
 ```
 
-- Upstream ya tiene su plan "dx9-removal" (etapas 0–6). Las secciones nativas cubren **todas las
-  pasadas** (`native_draw::Pass`: Half, ShadowMaps, Water, FirstPerson, Scene, ImageSpace, Menu,
-  Interface, Movie). Quedan los recursos (etapa 4, PR 4.1–4.4 con interruptores), la presentación
-  (5) y el borrado del lado D3D9 (6).
-- Lo propio del port es sólo `wgpu-dk`. `d3d9-deko3d` tiene las etapas 2 (contador) y 3.1 (pantalla
-  de color); la 3, el dibujo real, nunca se hizo.
-- Medido: la emulación de D3D9 pesaba 10–15 % del hilo principal (9,6 → 10,9 FPS con el dibujo
-  nativo). El hilo de render (d3d9-wgpu + wgpu-dk) está ocupado 9–14 ms por frame y no es el freno hoy.
+Medido: el hilo de render está ocupado 9–14 ms por frame y **no es el freno** (el principal sí). El GPU ~24 ms
+en el mundo; el Pip-Boy **sí está limitado por el GPU** (un desenfoque de ~60 ms). La luz de escena (oclusión
+ambiental) está apagada en la Switch porque naga no deja leer profundidad en GLSL.
 
-## Principios
+## Decisión de arquitectura
 
-1. **No tocar el núcleo de upstream** (engine-gamebryo, engine-bs, native_draw): seguir sus etapas y
-   traer sus PR. Todo lo de la Switch vive en crates propios (`d3d9-deko3d`) o detrás de `cfg(horizon)`.
-2. **Un paso por bloque**, con interruptor de entorno, capturas y FPS en cada medición. Comparación
-   contra el camino actual con la misma partida.
-3. **Reusar antes que reescribir**: el conversor de shaders (`d3d9-wgpu/src/sm`), los formatos
-   (`format.rs`), la traducción de estados de los paquetes (`device/packet.rs`, `device/native.rs`)
-   y la caché de shaders de `wgpu-dk` se adaptan, no se rehacen.
+Lo que hay que conservar es la **semántica de D3D9** (estados, formatos, conversiones de shaders, consultas, los
+casos raros del juego): son 42k líneas de `d3d9-wgpu` que upstream sigue corrigiendo. Reescribirlas para deko3d
+daría años de divergencia y no movería el freno. Lo que sobra son **las capas entre esa semántica y la GPU**:
+la API de wgpu con despacho dinámico, la grabación intermedia de `wgpu-dk`, WGSL y naga.
 
-## Fases
+Por eso el 6b se hace así (el modelo de renut/banjo-nx: un backend fino que escribe las palabras de comando de
+deko3d, shaders en GLSL compilados por un uam con pases propios, caché DKSH armada en la PC):
 
-### Fase 0 — requisitos y línea base (1–2 bloques)
-- **Antes de empezar (pedido del usuario, 16/12):** revisar el estado del fork phaseone (`phase-1ne/nv-rs`) y
-  de slaterain. Qué etapas de "dx9-removal" ya entraron (recursos nativos 4.x, presentación 5, borrado del lado
-  D3D9 6), qué ramas de dibujo o backend nuevas hay y si alguien empezó un backend propio. Sincronizar antes
-  (todos los commits) y ajustar las fases de este plan a lo que ya hicieron.
-- Terminar el 59 y `NV_DRAW_KEEP`.
-- Perfil de la escena fija con el mejor entorno: el reparto del hilo principal (juego / armado del
-  dibujo / emulación D3D9 / grabación) y del hilo de render (d3d9-wgpu / wgpu-dk / deko3d).
-- `NV_NATIVE_DRAW_STATS=1`: qué comandos D3D9 siguen llegando por frame y de dónde.
-- **Puerta:** números de base y la lista exacta de lo que todavía va por D3D9.
+```text
+META
+juego ─► dibujo nativo ─► d3d9-stream ─► d3d9-wgpu (semántica D3D9, sin cambios de upstream)
+      ─► wgpu-nx: fachada estática con la forma de la API de wgpu, escrita directo sobre deko3d
+         (cada `set_*`/`draw` escribe en el DkCmdBuf; sin dyn, sin Vec intermedio)
+shaders: SM3 ─► GLSL directo (sm/glsl.rs) ─► uam de renut (parches + pases) ─► DKSH (caché precompilada)
+```
 
-### Fase 1 — todo nativo en el hilo principal, con el backend de hoy (2–4 bloques)
-- Encender lo de upstream que ya existe: recursos nativos (PR 4.1–4.4, `NV_NATIVE_TEXTURES` y
-  compañía) y medir uno por uno.
-- Si upstream no terminó la etapa 4 o la 5, adaptar lo justo para Horizon. Si se puede, mandarlo
-  como PR a upstream.
-- **Puerta:** 0 comandos D3D9 por frame en el mundo, imagen igual en las capturas y FPS ≥ base.
-- Ganancia esperada: la parte de D3D9 que queda en el principal, unos pocos %.
+`d3d9-wgpu` se compila en Horizon contra `wgpu = { package = "wgpu-nx" }` (el mismo truco que hoy usa
+`wgpu_deko3d = { package = "wgpu-dk" }`): el código de upstream no cambia y sus arreglos siguen entrando.
 
-### Fase 2 — backend deko3d directo para los paquetes (el grueso, 6–10 bloques)
-`d3d9-deko3d` etapa 3: consume `Cmd::Packets` (`d3d9_stream::native::entries`) y dibuja con deko3d,
-sin wgpu.
-- 2a. **Recursos y presentación**: texturas, buffers, shaders, declaraciones, destinos de render y
-  swapchain, sobre la memoria y la presentación que ya resuelve `wgpu-dk` (`memoria.rs`, `dk.rs`).
-- 2b. **Estado y dibujo**: la entrada de cada paquete (`RenderStates`, `StageStates`, `Textures`,
-  `Shader`, `Constants`, `Draw*`, `Target`, `Clear`, `StretchRect`, `QueryIssue`) a estado de deko3d
-  (`DkCmdBuf`), con la traducción de `device/packet.rs`.
-- 2c. **Shaders**: SM3 del juego → (conversor de d3d9-wgpu) → GLSL → DKSH, con la caché de la SD.
-  Si se puede, generar el GLSL directo sin pasar por WGSL, lo que abre la lectura de profundidad
-  que hoy bloquea naga (la luz de escena).
-- Convivencia: `NV_D3D9_DEKO3D=1` elige el backend nuevo; el actual queda de respaldo hasta la fase 4.
-- **Puerta:** las capturas iguales en la escena fija, menús, Pip-Boy, carga y video. Hilo de render
-  por debajo del actual.
-- Ganancia esperada: hilo de render más liviano (sin wgpu ni el modelo D3D9 del lado del render) y
-  menos latencia. Al principal le da poco directamente.
+## Etapas (un bloque o más cada una, interruptor y capturas en cada medición)
 
-### Fase 3 — lo que sólo da deko3d (3–6 bloques)
-- **Listas de comandos guardadas**: los registros que `NV_DRAW_KEEP` repite pasan a listas de deko3d
-  grabadas una vez y reenviadas (`DkCmdList`) mientras no cambian. Ahorra en los dos hilos.
-- Buffers de constantes persistentes en memoria compartida CPU/GPU, sin copias por dibujo.
-- Descriptores de texturas y samplers fijos por recurso, no armados en cada dibujo.
-- Shaders precompilados en la SD (lista de pipelines del juego), sin compilar en el primer uso: se
-  van los tirones de 400 ms.
-- **Puerta:** FPS y peores frames contra la fase 2, con capturas.
+| Etapa | Qué | Gana | Riesgo |
+|---|---|---|---|
+| **E1** | uam de renut-nx: frontend residente (−20 % de compilación medido por ellos) y los pases de banjo-nx detrás de `NVSW_UAM_FLAGS` (1 PRMT, 2 offsets, 4 desplazamientos, 8 caché de interpolación, 16 elección por shader, 256 uniones uniformes). Los arreglos de corrección (planificación determinista, stall 2, sin dual issue) ya estaban en nuestro `console-library.patch`. Compilado en el CI desde `switch/deko3d/uam-renut`; flags en la clave de la caché DKSH | compilación; GPU según flags (medir) | bajo: con flags 0 el código sale como el de serie |
+| **E2** | GLSL directo: `sm/glsl.rs` al lado de `sm/wgsl.rs` (mismo IR del SM3) y `ShaderSource::Glsl` en `wgpu-dk`. Los efectos propios que leen profundidad (luz de escena) con GLSL escrito a mano | luz de escena encendida, sin naga en los shaders del juego | medio: los bindings los fija el emisor |
+| **E3** | `wgpu-nx`: la fachada. Tipos y métodos que usa `d3d9-wgpu` (~25 objetos, ~60 métodos; descriptores y enums de `wgpu-types` tal cual), sobre los objetos de `wgpu-dk` sin traits; las pasadas escriben el DkCmdBuf al vuelo. Sale el crate `wgpu` del NRO | hilo de render (despacho y doble grabación) | alto: todo el render pasa por acá; el camino de hoy queda detrás de `NV_WGPU_NX=0` hasta igualar capturas |
+| **E4** | Lo de deko3d (renut §4–5): constantes empujadas (`dkCmdBufPushConstants` por grupos de 64 B que cambiaron), memos con clave exacta (pipelines, ligados, framebuffers), barreras fusionadas, profundidad Z24S8, entrega de profundidad sin copia, caché DKSH armada en la PC desde la lista de pipelines de la consola | hilo de render y GPU, sin tirones | medio, cada uno con su interruptor |
+| **E5** | Limpieza: naga y wgpu fuera del NRO, documentación, créditos (renut / masterspike52, banjo-nx, uam: zlib/MIT/MPL) | — | — |
 
-### Fase 4 — limpieza (1–2 bloques)
-- Sacar `d3d9-wgpu` y `wgpu-dk` del NRO de la Switch (siguen en el repo para la PC y upstream).
-- Archivar el código de respaldo y documentar en `AGENTS.md`.
+## Reglas
 
-## Riesgos
+1. **No tocar `d3d9-wgpu`** salvo agregados chicos y aislados (`sm/glsl.rs`, `cfg(target_os = "horizon")`), para
+   seguir trayendo upstream sin conflictos.
+2. **Cada etapa con interruptor** y el camino anterior de respaldo hasta que las capturas den igual (escena fija,
+   recorrido, menús, Pip-Boy, carga, video).
+3. **Sin consola, sin ráfagas**: el código avanza en la PC y el CI; la consola mide cuando el usuario la libera.
+4. Lo de renut se toma con su licencia y se acredita (uam: zlib para lo propio, MIT `mesa-imported/`, MPL-2.0 los
+   parches de SwitchWakerHD; los pases de banjo-nx: MIT).
 
-- **Deriva de upstream**: la etapa 4/5 de upstream puede cambiar el formato de los paquetes. Por eso
-  la fase 2 consume `d3d9_stream::native` tal cual y se adapta con cada base nueva.
-- **Corrección**: d3d9-wgpu tiene años de casos raros (formatos, estados, consultas). Los paquetes
-  de upstream ya traen tests (`d3d9-wgpu/tests/packets`): correrlos contra el backend nuevo en la PC
-  con un modo nulo/contador antes de ir a la consola.
-- **Tiempo**: 13–24 bloques en total. La fase 2 es la más larga.
-- **Ganancia**: el principal baja poco por este plan (la emulación D3D9 ya se fue casi toda con el
-  dibujo nativo). Lo grande para los 30 FPS sigue siendo sacar trabajo del principal
-  (`NV_DRAW_KEEP`, hilo de dibujo con unión tardía, `draw-late` de upstream). La fase 3 es donde los
-  dos caminos se juntan.
+## Qué esperar
+
+- FPS en el mundo: poco (el freno es el principal). En el Pip-Boy y escenas pesadas de GPU: lo que dé E1 (renut midió
+  25–42 % menos de GPU en sus escenas pesadas con sus pases, en shaders de otra forma).
+- Imagen: la luz de escena encendida (E2), menos manchas si las había (E1, parches 7–8).
+- Tirones: menos compilación en juego (E1 frontend residente, E4 caché precompilada).
+- Un hilo de render más liviano (E3–E4), que deja margen cuando el principal baje.
