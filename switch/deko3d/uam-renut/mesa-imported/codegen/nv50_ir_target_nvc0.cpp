@@ -23,8 +23,12 @@
 
 #include "codegen/nv50_ir_target_nvc0.h"
 
-// banjo-nx (2026-10-19): the per-thread GPR cap of the compile in progress (0: none).
-static thread_local int g_banjoGprCap = 0;
+// banjo-nx (2026-10-19): the GPR cap of the compile in progress (0: none).
+// nv-rs switch (bloque 86): a plain static, not thread_local. Every compile runs under dkp_uam.cpp's one lock (uam is
+// not reentrant: banjoFlags is a plain static too), so one value serves; and a C++ thread_local faulted at address 0 on
+// the thread that compiles (a thread nv-rs makes, without the C++ TLS block libnx's threadCreate sets up): the 78 and
+// the 83 died on the first compute shader (Atmosphere crash report, 16/12).
+static int g_banjoGprCap = 0;
 extern "C" int nv50_ir_banjo_gpr_cap() { return g_banjoGprCap; }
 extern "C" void nv50_ir_set_banjo_gpr_cap(int cap) { g_banjoGprCap = cap; }
 
