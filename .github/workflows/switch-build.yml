@@ -1,0 +1,123 @@
+# Build de nv-rs switch B (nvhost) para la Switch, en un runner de GitHub (16 GB de RAM).
+# Hace lo mismo que switch/scripts/build.sh, pero sobre la raíz del repo. Deja el NRO y el ELF
+# (con la tabla de líneas, para simbolizar perfiles) como artefacto del run.
+# Las libs de deko3d/uam precompiladas (switch/deko3d/BUILD_INFO) vienen del release deko3d-libs.
+name: switch-build
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit o rama a compilar (vacío = la del workflow); usa la caché de la imagen de esta rama
+        default: ''
+      jobs:
+        description: Jobs de cargo (-j)
+        default: '3'
+  push:
+    branches: [switch-phase, 'switch-*']
+    paths-ignore:
+      - 'switch/capturas/**'
+      - 'switch/perfiles/**'
+      - '**.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: switch-build-${{ github.ref }}-${{ inputs.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      IMAGE: bevy-horizon-toolchain:local
+      JOBS: ${{ inputs.jobs || '3' }}
+    steps:
+      - name: Liberar disco
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          # Colchón chico: con 10 GB el runner se ahogó en swap y perdió la conexión (14/12).
+          sudo swapoff -a || true
+          sudo fallocate -l 4G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+          free -h; df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Libs de deko3d y uam
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p switch/deko3d/lib
+          gh release download deko3d-libs -R "$GITHUB_REPOSITORY" -D switch/deko3d/lib -p '*.a' -p SHA256SUMS
+          (cd switch/deko3d/lib && sha256sum -c SHA256SUMS)
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Imagen de toolchain (devkitA64 + nightly)
+        uses: docker/build-push-action@v6
+        with:
+          context: switch/ci
+          file: switch/ci/Containerfile
+          tags: ${{ env.IMAGE }}
+          load: true
+          cache-from: type=gha,scope=toolchain
+          cache-to: type=gha,mode=max,scope=toolchain
+
+      - name: Caché de cargo y target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/cargo-registry
+            target
+          key: switch-${{ hashFiles('Cargo.lock', 'switch/ci/Containerfile') }}-${{ github.sha }}
+          restore-keys: |
+            switch-${{ hashFiles('Cargo.lock', 'switch/ci/Containerfile') }}-
+            switch-
+
+      - name: Compilar nvhost
+        run: |
+          mkdir -p ~/cargo-registry
+          COMMAND="cargo build --release -j $JOBS -Z build-std=core,alloc,std,panic_unwind -Z json-target-spec --target /src/nv-rs/aarch64-nintendo-horizon.json -p nvswitch --bin nvhost"
+          docker run --rm \
+            -e RUSTUP_TOOLCHAIN=nightly -e CARGO_TARGET_DIR=/src/nv-rs/target \
+            -e CARGO_PROFILE_RELEASE_DEBUG=line-tables-only -e COMMAND="$COMMAND" \
+            -e BEVY_HORIZON_UAM_LIB=/src/deko3d/lib \
+            -v "$HOME/cargo-registry:/usr/local/cargo/registry" \
+            -v "$GITHUB_WORKSPACE:/src/nv-rs" \
+            -v "$GITHUB_WORKSPACE/switch/deko3d/lib:/src/deko3d/lib:ro" \
+            -v "$GITHUB_WORKSPACE/switch/deko3d/include:/src/deko3d/include:ro" \
+            -w /src/nv-rs "$IMAGE" sh -c 'set -e
+              STD_LIB="$(rustc --print sysroot)/lib/rustlib/src/rust/library"
+              cargo update -p libc --precise 0.2.190
+              if grep -A2 "^name = \"libc\"" Cargo.lock | grep -q "^source = "; then echo "error: libc de crates.io" >&2; exit 1; fi
+              cargo update -p libc --manifest-path "$STD_LIB/Cargo.toml"
+              if grep -A2 "^name = \"libc\"" "$STD_LIB/Cargo.lock" | grep -q "^source = "; then echo "error: std libc de crates.io" >&2; exit 1; fi
+              # engine-typed primero y solo (~5 GB): con otros crates grandes en paralelo el runner
+              # se quedó sin memoria. Mismas opciones y features que el build entero: no se recompila.
+              eval "$(echo "$COMMAND" | sed "s/-p nvswitch --bin nvhost/-p engine-typed/")"
+              eval "$COMMAND"'
+
+      - name: Empaquetar el NRO
+        run: |
+          mkdir -p out
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/src/nv-rs" -v "$GITHUB_WORKSPACE/out:/src/out" \
+            -v "$GITHUB_WORKSPACE/switch/assets:/src/assets:ro" -w /src/nv-rs "$IMAGE" sh -c 'set -e
+              O=target/aarch64-nintendo-horizon/release
+              VER="0.$(sed -n "s/^const PARCHE: u32 = \([0-9]*\);.*/\1/p" crates/nvswitch/src/bin/nvhost.rs)"; echo "version del NRO: $VER"
+              nacptool --create "nv-rs switch B" "nv-rs-switch" "$VER" "$O/nvhost.nacp"
+              elf2nro "$O/nvhost" /src/out/nvswitch-b.nro --nacp="$O/nvhost.nacp" --icon=/src/assets/icon-b.jpg
+              cp "$O/nvhost" "/src/out/nvhost-b$(echo $VER | cut -d. -f2).elf"'
+          sudo chown -R "$(id -u):$(id -g)" out target ~/cargo-registry
+          (cd out && sha256sum * | tee SHA256SUMS)
+          echo "### NRO" >> "$GITHUB_STEP_SUMMARY"; sed 's/^/    /' out/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nvswitch-b-${{ github.sha }}
+          path: out/
+          retention-days: 30
