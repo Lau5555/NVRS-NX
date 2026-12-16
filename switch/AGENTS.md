@@ -1079,3 +1079,6 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   backend no recibe ningún item: con dibujo nativo el mundo va en secciones nativas y `d3d9items` no retiene
   (`d3d9items.rs:100`). Lo que se ahorra en el armado se lo comen los armados y los descansos.
 - **62 medido**: **10,9 / 10,9**, imagen bien. Neutro en la escena fija; se queda (no cuesta y viene de phaseone).
+- `NV_DRAW_ITEMS=1` con `NV_NATIVE_DRAW=0` (62): los items sí llegan al backend (232.543 dibujados, 8.709
+  registros), pero **10,4 FPS** contra **10,7** sin items (repetir 59 µs, común 94 µs). **Descartado.**
+  Dato: `NV_NATIVE_DRAW=0` en la base nueva da 10,7 (antes 9,6); el nativo sigue un poco arriba (10,9).
