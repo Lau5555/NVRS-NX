@@ -1069,3 +1069,8 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   - `5a2d4ed30` (bucle `update_low`, distancia de fundido sin pila, orden por profundidad con búfer del
     host): `render/passes.rs` de phaseone con el `typed_call!` de `005bf7b0` de upstream (946a2549b) repuesto.
   - Los commits del renderizador nativo (`NV_NATIVE_RENDERER`) quedan afuera: son otro backend (fase 6).
+- **ABBA 59 contra 61** (sin hilo de dibujo, escena fija, 940 draws): 59 **10,9**, 61 **10,9**, 61 **10,9**
+  (repetida: la primera quedó en el «Continue?» del menú por un toque perdido), 59 **10,9**. Capturas bien.
+  El rebase sobre phaseone main y las 64 unidades de compilación no cambian nada: **paso 1 cerrado**.
+- `NV_DRAW_KEEP` (slaterain `claude/draw-b1`) no se injerta: es la línea vieja de `NV_DRAW_ITEMS`, que ya
+  está en la base con los arreglos de upstream (#1237). Se vuelve a medir `NV_DRAW_ITEMS=1` (bloque 11: peor).
