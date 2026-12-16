@@ -1889,8 +1889,30 @@ impl Engine {
 
     /// Takes a local of `size` bytes (rounded up to 8, zeroed) from game thread `thread`'s stack,
     /// making the stack at its first local; answers the local and the top to put back.
+    ///
+    /// Bloque 83 (Switch): a thread whose stack is made and has room (every call but the first and
+    /// a full stack) takes its local here; making the stack and the full stack's panic go apart
+    /// ([`Engine::push_frame_making`]), so this one saves fewer registers (a third of its 0,48 %
+    /// of the main thread in the 62's profile was the prologue and epilogue). The same local, top
+    /// and zeroing.
     #[inline]
     fn push_frame(&mut self, thread: usize, size: u32) -> (u32, u32) {
+        if let Some(&Some((base, top))) = self.guest_stacks.get(thread) {
+            let bytes = u64::from(size.max(1)).div_ceil(8) * 8;
+            let need = bytes + u64::from(FRAME_GAP);
+            if u64::from(top - base) >= need {
+                let block = top - need as u32;
+                self.guest_stacks[thread] = Some((base, block));
+                self.mem.zero(block, bytes as u32);
+                return (block, top);
+            }
+        }
+        self.push_frame_making(thread, size)
+    }
+
+    /// [`Engine::push_frame`] when the stack is not made yet or is full (which panics).
+    #[inline(never)]
+    fn push_frame_making(&mut self, thread: usize, size: u32) -> (u32, u32) {
         let (base, top) = self.guest_stack(thread);
         // In 64 bits, so a size near 4 GB stops here before anything is written.
         let bytes = u64::from(size.max(1)).div_ceil(8) * 8;
