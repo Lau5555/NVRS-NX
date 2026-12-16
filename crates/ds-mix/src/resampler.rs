@@ -1374,10 +1374,22 @@ impl AplFrames {
         let need = need.max(0);
         let (whole, part) = (self.step as i32, self.step - (self.step as i32) as f32);
         let (mut u, mut t, mut done) = (self.u, self.t, 0);
+        // Bloque 79 (Switch): el primer paso de `t` sin salto. Se cumple casi una vez de cada dos sin
+        // patrón (22050 o 44100 Hz contra 48000) y en el ELF del 62 era un `b.lt` mal predicho en el
+        // hilo principal (`dsound::cursors_at`, la parte sin carriles: ~0,1 %); ahora es `fcsel`. La
+        // resta se hace siempre y se elige: las mismas operaciones `f32`, el mismo resultado bit a bit
+        // (`period_without_branches_is_the_same`). El bucle de los carriles de abajo ya salía sin salto
+        // (`fcsel`/`cinc`): su costo es la cadena de sumas, que no se puede acortar sin cambiar bits.
         while (u < 3 || !self.lanes) && done < self.frames {
             done += 1;
             u += whole;
             t += part;
+            // (Sin `std::hint::select_unpredictable`, más nuevo que el `rust-version` 1.75 del
+            // workspace: así también sale `fcsel` en aarch64, visto en el ensamblador.)
+            let less = t - 1.0;
+            let over = t >= 1.0;
+            t = if over { less } else { t };
+            u += i32::from(over);
             while t >= 1.0 {
                 t -= 1.0;
                 u += 1;
@@ -1562,6 +1574,73 @@ mod tests {
                         counter.period(),
                         apl.fed() - before,
                         "{frequency} then {retuned}, lanes {lanes}, period {period}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Bloque 79: [`AplFrames::period`] con el primer paso sin salto da lo mismo, bit a bit, que la versión con saltos
+    /// (copiada acá tal como estaba): el frame que toma y el estado que deja, período por período, con
+    /// las frecuencias del juego, las raras, cambios de frecuencia y los dos núcleos.
+    #[test]
+    fn period_without_branches_is_the_same() {
+        fn reference(a: &mut AplFrames) -> u64 {
+            let need = ((a.frames as f32) * a.step + a.t + a.u as f32) as i32 + 1;
+            let need = need.max(0);
+            let (whole, part) = (a.step as i32, a.step - (a.step as i32) as f32);
+            let (mut u, mut t, mut done) = (a.u, a.t, 0);
+            while (u < 3 || !a.lanes) && done < a.frames {
+                done += 1;
+                u += whole;
+                t += part;
+                while t >= 1.0 {
+                    t -= 1.0;
+                    u += 1;
+                }
+            }
+            if a.lanes {
+                let mut fc = t * LA;
+                let fd = part * LA;
+                let mut e = u - 3;
+                while done < a.frames {
+                    fc += fd;
+                    if fc <= LA {
+                        e += 1;
+                        fc -= LA;
+                    }
+                    e += whole;
+                    done += 1;
+                }
+                (u, t) = (e + 3, fc * LA_INVERSE);
+            }
+            a.u = i32::from(u == need) - 1;
+            a.t = t;
+            need as u64
+        }
+        let frequencies = [
+            4000, 8000, 11025, 16000, 16537, 22050, 22071, 24000, 30000, 32000, 37000, 44100,
+            47999, 48000, 48001, 60000, 88200, 96000, 100000,
+        ];
+        for lanes in [true, false] {
+            for &frequency in &frequencies {
+                let retuned = frequencies[(frequency as usize / 7) % frequencies.len()];
+                let mut new = AplFrames::new(frequency, 48000, lanes);
+                let mut old = new;
+                for period in 0..3000 {
+                    if period == 1500 {
+                        new.retune(retuned, 48000);
+                        old.retune(retuned, 48000);
+                    }
+                    let (n, o) = (new.period(), reference(&mut old));
+                    assert_eq!(
+                        n, o,
+                        "{frequency}/{retuned}, lanes {lanes}, period {period}"
+                    );
+                    assert_eq!(
+                        (new.u, new.t.to_bits()),
+                        (old.u, old.t.to_bits()),
+                        "{frequency}/{retuned}, lanes {lanes}, period {period}"
                     );
                 }
             }
