@@ -1,0 +1,27 @@
+# Inventario del rebase sobre phaseone main (16/12)
+
+Cada injerto es un commit de `switch-rebase` (un diff de `8da4958c0..switch-phase` aplicado con tres vías; todos
+entraron limpios). Lo que no está acá viene de phaseone sin cambios.
+
+## Injertado
+
+| # | Qué | Rutas | Por qué |
+|---|---|---|---|
+| 1 | Target de Horizon, CI, libc y raw-window-handle de terceros | `aarch64-nintendo-horizon.json`, `.cargo/`, `.github/`, `third_party/` | compilar para la Switch; phaseone no tiene forma propia |
+| 2 | Backend de la Switch y workspace | `crates/nvswitch`, `crates/wgpu-dk`, `crates/d3d9-wgpu` (límite de FPS, ventana de Horizon, tiempos de GPU), `Cargo.toml` (miembros, `raw-window-handle` parcheado, `opt-level="s"` del bloque 37), `Cargo.lock` | el binario `nvhost` y el dibujo sobre deko3d |
+| 3 | Plataforma de Horizon | `crates/engine-platform` (archivos, audio, mando, ventana, d3d9real), `crates/host`, `crates/ds-mix` (audout), `crates/qos`, `crates/nvse`, `crates/jip`, `crates/johnnyguitar`, `engine-core` (hilos del host, memoria, motor, diagnósticos) | correr en Horizon |
+| 4 | Optimizaciones medidas del motor | `engine-typed` (caché de armado `setup_cache`, etapas de render, matemática, culling, lotes y tareas de shaders), `engine-bs`, `engine-fallout-cell/forms/interface` | cada una con su medición en `AGENTS.md` (bloques 19–37) |
+| 5 | Hilo de dibujo, bloques 42–59, **apagado por defecto** | `engine-core` (`draw_thread.rs`, `real_threads.rs`, `native_draw.rs`), `engine-typed` (`main`, `setup`, `draw/cut.rs`), `engine-fallout-misc` | fase B; todo detrás de `NV_DRAW_THREAD` y `NVSW_*` |
+| 6 | Carpeta `switch/` | bitácora, planes, scripts, perfiles, config | herramientas y registro del port |
+
+## Lo que la base ya tiene en otra forma
+
+Nada de lo injertado tiene forma propia en phaseone: es la Switch o mediciones nuestras. A revisar en cada sync:
+si phaseone hace nativa una función que nuestro injerto 4 optimizó a mano, gana la forma de phaseone y se mide.
+
+## Queda atrás
+
+| Qué | Por qué |
+|---|---|
+| `crates/d3d9-deko3d` | sin uso (nvswitch no depende de él; etapas 2 y 3.1). Archivado en la rama `archivo/d3d9-deko3d` para `PLAN-DEKO3D.md` |
+| Historia de `switch-phase` | la rama queda como referencia, sin cambios |

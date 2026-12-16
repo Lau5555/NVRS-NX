@@ -1051,3 +1051,9 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   principal (`culling/scene_graph.rs` desde OnIdle, `main/unit.rs:1418`) y `exit(3)`: la carrera entre la
   lógica y el ayudante no está cerrada del todo. La fase B no le gana a la base mientras el ayudante tarde
   el doble que el dibujo en serie.
+- **60 — rebase sobre phaseone main (16/12)**: rama `switch-rebase` (worktree `~/fnv/repos/nvrs-switch-rebase`).
+  Arranca como phaseone main `6f23f73a2`, que contiene slaterain main `f03e427e4`, más 6 injertos (target y CI,
+  backend, plataforma, motor, hilo de dibujo apagado, `switch/`), todos aplicados limpios. Prueba de cierre:
+  los archivos que difieren de phaseone son exactamente los injertos. `d3d9-deko3d` queda atrás (rama
+  `archivo/d3d9-deko3d`). Guía nueva: `switch/reglas.md`, `switch/inventario.md`, `switch/upstream-sync.md`.
+  Medición: ABBA contra la build 59 sin hilo de dibujo.
