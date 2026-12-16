@@ -1082,3 +1082,13 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - `NV_DRAW_ITEMS=1` con `NV_NATIVE_DRAW=0` (62): los items sí llegan al backend (232.543 dibujados, 8.709
   registros), pero **10,4 FPS** contra **10,7** sin items (repetir 59 µs, común 94 µs). **Descartado.**
   Dato: `NV_NATIVE_DRAW=0` en la base nueva da 10,7 (antes 9,6); el nativo sigue un poco arriba (10,9).
+- **Perfil del 62** (`~/fnv/medidas/perfil62b`, 90 s en el mundo, 10,9 FPS): el primer intento salió en la carga
+  con `main … Stopped` y `exit(3)` (sin pánico ni `falla.txt`; el motivo va a stderr, que no llega). La
+  repetición entró bien: intermitente, para vigilar.
+  - Tiempo propio del principal: nativo 58,6 %, maquinaria 15,9 % (`with_stack` 5,6 % repartido en ≤0,3 % por
+    llamador), traducido 1,3 %. **Ninguna función pasa el 1,2 %.** El paso 3 (regla del 10 %) no tiene blanco.
+  - El 8,3 % «sin símbolo» son los stubs `svc*` de libnx (sin tamaño en `nm`): `svcWaitProcessWideKeyAtomic`
+    4,6 %, `svcArbitrateLock` 2,8 %. Pilas: lo mayor es `present` esperando al hilo de render
+    (`Threaded::submit`) desde el cierre del frame `00b6b730`; después el candado del núcleo desde el audio
+    (`set_volume`, `update_position`) y el fin de frame del principal. `perfil_funciones.py` ahora debería
+    resolver esos stubs (pendiente).
