@@ -32,7 +32,8 @@
 //!   EXECUTION_SPEED, StateMask 0})` on the thread itself
 //!   (<https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setthreadinformation>).
 //!
-//! No priority changes. Values from the Windows SDK's processthreadsapi.h (the `windows` crate
+//! No priority changes on Windows (on the Switch, block 78's [`horizon`] module can set them by thread
+//! name, only when `NVSW_PRIORIDADES` asks). Values from the Windows SDK's processthreadsapi.h (the `windows` crate
 //! 0.58's metadata, `Win32::System::Threading`): ProcessPowerThrottling 4, ThreadPowerThrottling
 //! 3, both `*_CURRENT_VERSION` 1, `*_EXECUTION_SPEED` 1, `PROCESS_POWER_THROTTLING_IGNORE_TIMER_
 //! RESOLUTION` 4. The calls sit behind [`System`] so the decisions are tested without changing
@@ -452,8 +453,10 @@ mod tests {
 /// `NVSW_PRIORIDADES="nv-render=2c,nv-wgpu-submit=2c"` (hex, con o sin `0x`; 0x1c a 0x3b, el rango del
 /// NPDM). Cada nombre vale como prefijo (`nv-wgpu-finish` cubre `nv-wgpu-finish 0`, `1`...). En Horizon
 /// sólo 0x3b se reparte por turnos; con otra prioridad un hilo ocupado no suelta su núcleo ante iguales
-/// o menores. Los hilos nuevos nacen en 0x3b y el principal en 0x2c (el NPDM): el de render compite por
-/// turnos con los del juego y el principal lo espera. Sin la variable no cambia nada. Lo hecho queda en
+/// o menores. Los hilos nuevos nacen en 0x3b (bloque 93) y el principal más alto (el arranque lo dice en
+/// `log.txt`; se espera 0x2c): el de render compite por turnos con los del juego y el principal lo espera.
+/// Hilos del dibujo que pasan por acá en la Switch: `nv-render` (d3d9-stream), `nv-wgpu-finish 0` y
+/// `nv-wgpu-submit` (d3d9-wgpu, bloque 94). Sin la variable no cambia nada. Lo hecho queda en
 /// [`avisos_de_prioridad`], que el latido de `nvhost` lleva a `log.txt` (este hilo no escribe en la SD).
 pub mod horizon {
     use std::sync::Mutex;

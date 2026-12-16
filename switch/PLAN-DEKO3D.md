@@ -5,6 +5,10 @@ propuesta anterior del mismo día.
 
 ## Dónde estamos
 
+**16/12:** las etapas del 6b están en los bloques 70–75 y la medición en 76–77 (recorrido desde el juego,
+`perf.txt` abierto una vez); el 78 agrega prioridades de hilos. Todo sin medir: lo decide `scripts/sesion-6b.sh`
+con el NRO del 78.
+
 ```text
 HOY (B)
 juego ─► dibujo nativo + D3D9 emulado (engine-platform) ─► d3d9-stream (hilo de render)

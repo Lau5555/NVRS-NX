@@ -3,7 +3,7 @@
 Meta: **30 FPS estables en la escena fija, a relojes de fábrica** (sin OC ni LSFG). Hay que llegar
 a 33 ms por frame en **cada** hilo que esté en el camino del frame.
 
-## Estado al 16/12 (rama `switch-b63`, bloques 63–69)
+## Estado al 16/12 (rama `switch-b63`, bloques 63–78)
 
 **Meta revisada.** Con lo medido, 30 FPS estables sin OC no son realistas: la lógica sola (backend nulo,
 bloque 2) corre a ~11,4 FPS en la escena fija y, aunque el dibujo saliera entero del principal, la lógica marca
@@ -40,6 +40,20 @@ resolver las próximas actualizaciones de nv-rs. El parpadeo se arregla después
   registros que estaba pendiente.
 - 68: SipHash fuera de tres mapas calientes (~0,5–0,8 %). Lo demás suelto ya es <1 % por función
   (`PLAN-CPU.md`).
+- **Regla del usuario (16/12): ninguna mejora de FPS se descarta por chica.** Las de 0,5–2 % se hacen con
+  interruptor y se miden en ABBA; sólo una medición que no gana o empeora las descarta.
+- **78: prioridad de los hilos de dibujo (`NVSW_PRIORIDADES`), sin medir.** En Horizon sólo 0x3b se reparte por
+  turnos; los hilos nuevos nacen en 0x3b, así que `nv-render`, `nv-wgpu-finish 0` y `nv-wgpu-submit` compiten
+  con los del juego y el principal espera al render ~3 ms por frame. Con la variable (p. ej.
+  `nv-render=2c,nv-wgpu-submit=2c`) cada hilo se la pone al arrancar; `log.txt` dice la del principal y cada
+  cambio. Antecedente: masseffect subió su render a 0x2B (+1,8 FPS). En `sesion-6b.sh`: prio-2c y prio-2b en
+  ABBA contra prio-base y una con recorrido. Mirar frames >50 ms y el audio con 0x2b.
+
+**Lo que sigue sin consola:** nada urgente. phaseone (PR #21, render nativo) sigue en borrador: se revisa cada
+tanto y se trae cuando esté en su main (`prs-phaseone` en `AGENTS.md`).
+
+**Con la consola:** `scripts/sesion-6b.sh` con el NRO del 78 (`~/fnv/nro/b78`): 25 corridas, ~2 h, deciden qué
+queda encendido de 70–78.
 
 ## Dónde estamos (15/12, histórico)
 
