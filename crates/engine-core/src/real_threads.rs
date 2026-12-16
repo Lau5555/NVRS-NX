@@ -4399,10 +4399,35 @@ fn make_draw_helper(e: &mut Engine, world: Option<&'static World>) -> &'static D
         .stack_size(THREAD_STACK)
         .spawn(move || {
             qos::thread_started();
+            pin_draw_helper();
             run_draw_helper(engine, world, d)
         })
         .expect("the drawing helper's thread");
     d
+}
+
+/// Bloque 65 (Switch): `NVSW_NUCLEO_DIBUJO=n` (0-3) fija el hilo del ayudante de dibujo al núcleo `n`, solo
+/// (`svcSetThreadCoreMask` sobre el hilo actual). Con `NVSW_NUCLEOS` (los núcleos de los demás hilos nuevos) se
+/// arma el reparto: el principal en el 0, el ayudante en el 1, el resto en el 2. Sin la variable, nada cambia.
+fn pin_draw_helper() {
+    #[cfg(target_os = "horizon")]
+    {
+        unsafe extern "C" {
+            fn svcSetThreadCoreMask(handle: u32, preferred_core: i32, affinity_mask: u32) -> u32;
+        }
+        let Some(n) = std::env::var("NVSW_NUCLEO_DIBUJO")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|&n| n < 4)
+        else {
+            return;
+        };
+        // 0xFFFF8000: el pseudo-handle del hilo actual.
+        let rc = unsafe { svcSetThreadCoreMask(0xFFFF_8000, n as i32, 1 << n) };
+        crate::draw_thread::decir(&format!(
+            "bloque 65: el ayudante de dibujo fijo en el núcleo {n} (resultado {rc:#x})"
+        ));
+    }
 }
 
 /// The drawing helper's body: waits for each job, runs it on its engine, marks it finished.
