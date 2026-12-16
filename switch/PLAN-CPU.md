@@ -184,6 +184,15 @@ dos pruebas esperan lo de upstream. Actualizarlas cuando se toque esa parte.
   `enter_critical_section` (24 %): funciones grandes; el mismo arreglo es posible pero hay que mirar caso por caso
   qué camino obliga a guardar registros.
 
+### Bloque 84 (16/12): setters de estados con el camino raro fuera de línea
+
+`set_render_state`, `set_stage_state` y `set_sampler_state` (~0,5 % del principal en el 62, un tercio en el
+prólogo): el envío al dispositivo (`send_*`) y la grabación de registros de dibujo (`kept`, los siete setters)
+van `#[inline(never)]`, mismas llamadas en el mismo orden. Verificado en el ELF del 84 contra el del 62:
+cuerpos 4804/4984/5164 B → 1592/1980/2064 B, marcos 320–336 B → 144–160 B, pero 5 pares de registros
+guardados en vez de 6: la búsqueda en caché (`own_at`) ya necesita varios. Esperado ~0,1 %, no 0,2–0,3 %.
+Sin medir (no entra en la sesión del 83).
+
 ### Candidatos a nativo (pedido del usuario, 16/12: «hacer nativo todo, evitar emulación»)
 
 Funciones calientes cuyo costo es *emulación pura*: leen y escriben objetos del juego en memoria emulada y
