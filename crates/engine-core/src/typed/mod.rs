@@ -424,20 +424,32 @@ impl Engine {
         if self.typed.direct & family.bit() == 0 {
             return false;
         }
-        if self.typed.overridden_fams & family.bit() != 0 && self.typed_overridden(addr) {
+        if self.typed.overridden_fams & family.bit() != 0
+            && self.typed_overridden_filter(addr)
+            && self.typed_overridden_listed(addr)
+        {
             return false;
         }
         !cfg!(debug_assertions) || self.typed_direct_checked(family, addr)
     }
 
-    /// Switch (bloque 33): si `addr` tiene algo registrado encima ([`State::overridden`]). Fuera de
-    /// línea: `typed_direct` se expande en cada `typed_call!` y la búsqueda en línea agrandaba
-    /// `.text` 17,6 MB (bloque 32); en cada sitio queda sólo la prueba del bit de la familia.
-    #[inline(never)]
-    fn typed_overridden(&self, addr: u32) -> bool {
+    /// Switch (bloque 85): la prueba del filtro de [`State::overridden_filter`] para `addr`, en
+    /// línea. En un `typed_call!` `addr` es constante y esto queda en dos instrucciones (leer la
+    /// palabra, probar el bit) en vez de la llamada a una función que hacía lo mismo y volvía: en el
+    /// perfil del 62 esa función era 0,70 % del hilo principal, casi todo llamada y vuelta, con 19
+    /// direcciones registradas encima.
+    #[inline(always)]
+    fn typed_overridden_filter(&self, addr: u32) -> bool {
         let k = overridden_slot(addr);
         self.typed.overridden_filter[k >> 6] & (1 << (k & 63)) != 0
-            && self.typed.overridden.contains(&addr)
+    }
+
+    /// Switch (bloque 33): si `addr` tiene algo registrado encima ([`State::overridden`]), cuando
+    /// el filtro ya dijo que puede. Fuera de línea: `typed_direct` se expande en cada `typed_call!`
+    /// y la búsqueda en línea agrandaba `.text` 17,6 MB (bloque 32).
+    #[inline(never)]
+    fn typed_overridden_listed(&self, addr: u32) -> bool {
+        self.typed.overridden.contains(&addr)
     }
 
     /// [`Engine::typed_direct`]'s checks in a build with debug assertions, with the flag set.
