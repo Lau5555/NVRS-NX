@@ -1292,3 +1292,14 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   suelta su núcleo ante el principal; ver los frames de más de 50 ms y que el audio no corte.
 - **`sesion-6b.sh` tenía dos listas `CORRIDAS` viejas (del 75 y anterior) después de la buena:** bash usaba la última
   (sin columna de NRO). Borradas el 16/12; la sesión ahora mide el 78 (que incluye 76 y 77).
+- **Bloques 79–83 (16/12, sin consola):** reescrituras chicas del hilo principal encontradas con el perfil a nivel
+  de instrucción (`scripts/perf/perfil-asm.py`, ver `PLAN-CPU.md`, «Actualización 16/12, tarde»): contador de
+  audio sin salto, `Recorder::emit` sin `dyn`, `Store::load/store`, `Mem::zero_raw/read` y `push_frame` con el
+  caso común primero. Mismo resultado (pruebas contra la versión anterior). Se miden juntos: NRO del 83 contra
+  el 78 en la misma sesión. Las pruebas de engine-core vuelven a compilar; dos de familias fallaban de antes.
+- **Pip-Boy, sin consola:** las imágenes se crean en bloques (no lineales) y el sesgo del muestreador es 0: no
+  son la causa de los 60 ms del desenfoque. Hipótesis por revisar con el WGSL: una textura de barrido grande sin
+  mipmaps muestreada con coordenadas multiplicadas (`c0.w`) que destroza la caché de texturas.
+  `corrida.py` ahora borra y baja `gpu-shaders.txt`: la corrida `pip-tiempos` de la sesión trae el shader.
+- **`llvm-addr2line-21` de la PC** en lugar del de devkitA64: el de devkitA64 se queda sin memoria (código 137)
+  con algunas direcciones del ELF de ~650 MB.

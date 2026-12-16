@@ -50,11 +50,12 @@ resolver las próximas actualizaciones de nv-rs. El parpadeo se arregla después
   cambio. Antecedente: masseffect subió su render a 0x2B (+1,8 FPS). En `sesion-6b.sh`: prio-2c y prio-2b en
   ABBA contra prio-base y una con recorrido. Mirar frames >50 ms y el audio con 0x2b.
 
-**Lo que sigue sin consola:** nada urgente. phaseone (PR #21, render nativo) sigue en borrador: se revisa cada
+**Lo que sigue sin consola:** reescrituras chicas del principal con el perfil a nivel de instrucción (79–83 hechas,
+`PLAN-CPU.md`) y la lista de candidatos a nativo. phaseone (PR #21, render nativo) sigue en borrador: se revisa cada
 tanto y se trae cuando esté en su main (`prs-phaseone` en `AGENTS.md`).
 
-**Con la consola:** `scripts/sesion-6b.sh` con el NRO del 78 (`~/fnv/nro/b78`): 25 corridas, ~2 h, deciden qué
-queda encendido de 70–78.
+**Con la consola:** `scripts/sesion-6b.sh` con el NRO del 83 (`~/fnv/nro/b83`, incluye 76–83): 29 corridas, ~2,5 h,
+deciden qué queda encendido de 70–78 y miden 79–83 juntos (ABBA 78/83/83/78).
 
 ## Dónde estamos (15/12, histórico)
 

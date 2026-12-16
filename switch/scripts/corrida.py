@@ -107,7 +107,9 @@ def preparar(ini: pathlib.Path | None, perfil: bool):
         f.retrbinary(f"RETR {SD}/Fallout-switch.ini", b.write)
         assert b.getvalue() == data, "el .ini de la SD no coincide"
         decir("Fallout-switch.ini =", ini.name, len(data), "B")
-    for n in ("perf.txt", "profile.txt", "log.txt", "stderr.txt", "start.txt", "aviso.txt", "latido.txt", "perfil.txt", "cuelgue.txt", "perfil-host.txt"):
+    # gpu-shaders.txt (NV_B_GPU_TIEMPOS: el WGSL de los dibujos más caros) se escribe agregando: se borra
+    # para que cada corrida baje sólo los suyos.
+    for n in ("perf.txt", "profile.txt", "log.txt", "stderr.txt", "start.txt", "aviso.txt", "latido.txt", "perfil.txt", "cuelgue.txt", "perfil-host.txt", "gpu-shaders.txt"):
         try:
             f.delete(f"{SD}/{n}")
         except Exception:
@@ -253,6 +255,11 @@ def cerrar(salida: pathlib.Path, antes: set[str]):
                 break
             except Exception:
                 time.sleep(2)
+    # Sólo existe con NV_B_GPU_TIEMPOS=1 (el shader del desenfoque del Pip-Boy): un intento, sin esperas.
+    try:
+        sysagent.get(f"{SD}/gpu-shaders.txt", str(salida / "gpu-shaders.txt"))
+    except Exception:
+        pass
     f = ftp()
     for r in reportes():
         if r not in antes:

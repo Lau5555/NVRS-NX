@@ -145,3 +145,55 @@ dibujo + 33 ms fijos por frame, y con `NV_DRAW_ITEMS=1` 52,4 µs + 43,4 ms. El p
 
 
 **Corrección (16/12, sin consola):** ese ajuste no vale. Las 3 ventanas de 387–600 dibujos de cada corrida tiran de la recta; en las de la escena (≥900 dibujos) base 92,0 ms y registros 92,7 ms: iguales. Los 72 µs del «camino común» son una muestra con caché fría (en descanso, 31–38 µs). `NV_DRAW_ITEMS` queda descartado.
+## Actualización 16/12, tarde (bloques 79–83, sin consola)
+
+**Método nuevo: el perfil a nivel de instrucción** (`scripts/perf/perfil-asm.py`, sobre `perfil62b` y
+`nvhost-b62.elf`). El tiempo propio por función no alcanza: hay que ver *qué instrucciones* se llevan las
+muestras antes de reescribir. Con eso se descartó una hipótesis falsa (el contador de audio ya era sin saltos
+en el bucle caliente) y apareció un patrón que no se veía: **funciones chicas que pagan un prólogo grande**
+porque llevan adentro un camino raro (pánico, otra variante) que obliga a guardar muchos registros.
+
+| Bloque | Qué | Perfil del 62 | Esperado |
+|---|---|---|---|
+| 79 | `AplFrames::period` (`dsound::cursors_at`): el primer paso de `t` sin salto (`b.lt` → `fcsel`) | ~0,1 % | ≤0,1 % |
+| 80 | `Recorder::emit`: sin `&mut dyn Iterator` por estado; `Bits::take` como iterador simple | ~0,85 % (`Map<Enumerate>`, `FilterMap<FlatMap>`) | parte de eso |
+| 81 | `Store::load`/`store`: el camino guest en línea, `moved`/`dual` aparte (en la Switch sólo corre guest) | 1,37 % + 0,32 %, ~62 % y ~53 % en el prólogo | ~1 % |
+| 82 | `Mem::zero_raw` y `Mem::read`: una página mapeada primero (`memset`/`memcpy`), el recorrido aparte | 0,48 % + 0,26 %, 67 % y 49 % en el prólogo | ~0,4 % |
+| 83 | `push_frame`: pila hecha y con lugar primero; hacerla y el pánico aparte | 0,48 %, 35 % en el prólogo | ~0,05–0,15 % |
+
+Todos dan el mismo resultado que antes:
+- 79 y 80 tienen pruebas contra la versión anterior copiada en el test; 79 además, un hash de la salida
+  del mezclador y del contador igual en debug y release.
+- 81–83 pasan las 1260 pruebas de engine-core.
+- Ninguno se mide por separado en la sesión (están por debajo del ruido): entran juntos en el NRO del 83 y se
+  comparan contra el 78 en la misma sesión.
+
+**Pruebas de engine-core:** no compilaban (al `Space` de repuesto de `keep_as_spare` le faltaba `flags`
+desde el injerto de Horizon); arreglado en el 81. Fallan dos que ya fallaban antes de estos cambios:
+`typed::tests::families_after_a_setup_that_applied_one_go_on_through_apply_families` y
+`families_past_31_go_on_off_and_direct_as_the_others_do` (la familia 40 sigue directa después de registrar un
+enganche). Pendiente revisarlas: pueden ser un cambio de la rama del switch en las familias.
+
+**Revisado y no tocado:**
+- `nine()` en `dispatch/math.rs` (`try_from_fn<9>`, 0,37 %): cada lectura en Horizon ya es resta, comparación y
+  carga; el costo es esperar la memoria. Una lectura de 36 bytes de una vez ahorraría ~0,1 % tocando `mem.rs`.
+- `first_in_bucket` (0,44 %): casi todo son lecturas de `Store`, que el 81 ya mejora.
+- `set_sampler_state` (37 % en el prólogo), `set_stage_state` (27 %), `device_set_constants` (24 %),
+  `enter_critical_section` (24 %): funciones grandes; el mismo arreglo es posible pero hay que mirar caso por caso
+  qué camino obliga a guardar registros.
+
+### Candidatos a nativo (pedido del usuario, 16/12: «hacer nativo todo, evitar emulación»)
+
+Funciones calientes cuyo costo es *emulación pura*: leen y escriben objetos del juego en memoria emulada y
+llaman por vtable. No se achican con ajustes; sólo reescribiéndolas con estructuras nativas (lo que va
+haciendo phaseone; coordinar con su main, no portar sus PRs a medio hacer).
+
+| Función | % del principal (62) | Qué hace en emulación |
+|---|---|---|
+| `render::stage::texture_data_values` | 0,74 % | sigue `texture +0x24` bajo el candado del renderer y 4–6 slots de vtable de los datos de textura, por dibujo y etapa |
+| `render::stage::apply` | 0,70 % | estados de etapa por la memoria del juego y su caché |
+| `shader::state::set_render_state` / `set_stage_state` / `set_sampler_state` / `set_texture` / `apply_*` | ~2,5 % | cada estado pasa por la memoria emulada y una caché por estado (Paso 3) |
+| `render::stream::prepare_streams` | 0,61 % | lee los flujos de vértices del objeto del juego |
+| `dispatch::math::compose_registers` + `nine` | ~1 % | matrices leídas palabra por palabra de la memoria emulada |
+| `lockfree::iface::first_in_bucket(_copy)` | ~0,9 % | el mapa sin candados del juego recorrido en memoria emulada |
+| `Engine::call` / `vcall` / `call_next` / `typed_overridden` | ~3,3 % | llamadas por dirección: cada función que siga emulada las paga |

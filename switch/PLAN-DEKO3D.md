@@ -6,8 +6,8 @@ propuesta anterior del mismo día.
 ## Dónde estamos
 
 **16/12:** las etapas del 6b están en los bloques 70–75 y la medición en 76–77 (recorrido desde el juego,
-`perf.txt` abierto una vez); el 78 agrega prioridades de hilos. Todo sin medir: lo decide `scripts/sesion-6b.sh`
-con el NRO del 78.
+`perf.txt` abierto una vez); el 78 agrega prioridades de hilos y 79–83 reescrituras chicas del hilo principal. Todo sin medir: lo decide
+`scripts/sesion-6b.sh` con el NRO del 83.
 
 ```text
 HOY (B)
