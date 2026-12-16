@@ -1026,3 +1026,22 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
     bajar el costo del ayudante, que es más lento que en serie.
 - **59**: el recorte de la lista global (`00c458f0`, suelta referencias: borra nodos y Havok) no
   corre en el ayudante. Queda para la unión, en el principal (`defer_to_join`).
+- **Repaso (16/12) de upstream, la versión de 360 y fnv_decomp**:
+  - `slaterain/nv-rs` main sigue en `f03e427e` (nuestra base). Ramas sin integrar que tocan el
+    dibujo:
+    - `claude/draw-late` (70 commits, 23/11): unión tardía del hilo de dibujo hecha de raíz.
+      `NV_DRAW_THREAD_LATE` pasa seis uniones; los arreglos de cursores del acumulador, las cadenas
+      de repuesto de las listas y las cuentas de los contenedores pasan a ser estado propio del
+      dibujo. Es lo mismo que intentamos en 57–59 desde el otro lado.
+    - `claude/draw-b1` (29 commits): `NV_D3D9_ONE_PASS` y `NV_DRAW_WRITER` ya están en la base.
+      Falta `NV_DRAW_KEEP`: registros de dibujo guardados y repetidos entre frames, con las partes
+      que siguen a la cámara o al tiempo vueltas a llamar. Ataca el costo del armado del dibujo.
+    - `hand-back-off-main`: liberaciones de memoria del principal en un hilo aparte.
+  - FNV-NX (recompilación estática de la 360, ReXGlue + deko3d): **~16 FPS** en la primera
+    habitación en la Switch (1/12), así que tampoco llega a 30. Usa **cuatro núcleos** con un
+    NPDM del forwarder (`four_core_mode`, CPU 0–3 por el reemplazo de ExeFS de Atmosphere) y pone
+    audio y trabajo de fondo en el núcleo 3. Nosotros tenemos la máscara 0x7: tres núcleos.
+  - fnv_decomp: `bUseThreadedAI` (`011dfb68`, AITaskManager::UpdateTasks en 3 hilos de IA) ya se
+    midió (11,0, sin ganancia). `bUseThreadedMorpher`, `bUseThreadedParticleSystem` y
+    `bUseThreadedTempEffects` (`011ded20`, `011deaec`, `011decbc`) no tienen lectores en el
+    decomp: en PC no hacen nada.
