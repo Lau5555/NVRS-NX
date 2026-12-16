@@ -914,8 +914,12 @@ impl SamplerInterface for Muestreador {}
 pub(crate) struct ShaderDk {
     /// El WGSL que arma d3d9-wgpu.
     pub wgsl: String,
-    /// Paso 4: el módulo de naga ya validado (`None` si no pasó).
-    pub naga: Option<crate::shaders::Modulo>,
+    etiqueta: Option<String>,
+    /// Plan 6b, E2a: la huella del WGSL, para la caché previa a naga (`shader_cache::previa`).
+    pub huella: u128,
+    /// Paso 4: el módulo de naga ya validado (`None` si no pasó). Con la caché previa se parsea
+    /// recién cuando un pipeline no encuentra su programa hecho.
+    naga: std::sync::OnceLock<Option<crate::shaders::Modulo>>,
 }
 
 #[derive(Debug)]
@@ -1007,24 +1011,44 @@ impl Drop for PipelineDk {
 
 impl ShaderDk {
     fn nuevo(wgsl: String, etiqueta: Option<&str>) -> Self {
+        let d = Self {
+            huella: crate::shader_cache::huella(&wgsl),
+            wgsl,
+            etiqueta: etiqueta.map(str::to_owned),
+            naga: std::sync::OnceLock::new(),
+        };
+        // Sin la caché previa, naga al crear el módulo, como antes.
+        if !crate::shader_cache::previa_activa() {
+            d.naga();
+        }
+        d
+    }
+
+    /// El módulo de naga (parseado y validado la primera vez que se pide).
+    pub(crate) fn naga(&self) -> Option<&crate::shaders::Modulo> {
         use std::sync::atomic::AtomicU32;
         static MALOS: AtomicU32 = AtomicU32::new(0);
-        let naga = if wgsl.is_empty() {
-            None
-        } else {
-            match crate::shaders::parsear(&wgsl) {
-                Ok(m) => Some(m),
-                Err(e) => {
-                    let n = MALOS.fetch_add(1, Ordering::Relaxed) + 1;
-                    if n <= 10 {
-                        let primera = e.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
-                        crate::marca(&format!("[wgpu-dk] shader {} no valida en naga: {primera}", etiqueta.unwrap_or("sin nombre")));
-                    }
-                    None
+        self.naga
+            .get_or_init(|| {
+                if self.wgsl.is_empty() {
+                    return None;
                 }
-            }
-        };
-        Self { wgsl, naga }
+                match crate::shaders::parsear(&self.wgsl) {
+                    Ok(m) => Some(m),
+                    Err(e) => {
+                        let n = MALOS.fetch_add(1, Ordering::Relaxed) + 1;
+                        if n <= 10 {
+                            let primera = e.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+                            crate::marca(&format!(
+                                "[wgpu-dk] shader {} no valida en naga: {primera}",
+                                self.etiqueta.as_deref().unwrap_or("sin nombre")
+                            ));
+                        }
+                        None
+                    }
+                }
+            })
+            .as_ref()
     }
 }
 

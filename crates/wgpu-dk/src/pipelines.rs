@@ -34,20 +34,29 @@ fn hecho() {
     let n = HECHOS.fetch_add(1, Ordering::Relaxed) + 1;
     if n == 1 || n % 100 == 0 {
         let (leidos, compilados, seg) = crate::shader_cache::resumen();
+        let (mem, sd, naga) = crate::shader_cache::previa_resumen();
         crate::marca(&format!(
-            "[wgpu-dk] {n} pipelines creados ({} sin crear); programas: {leidos} de la caché, {compilados} compilados ({seg:.1} s)",
+            "[wgpu-dk] {n} pipelines creados ({} sin crear); programas: {leidos} de la caché, {compilados} compilados ({seg:.1} s); \
+             etapas sin naga: {mem} en memoria, {sd} de la SD; {naga} por naga",
             FALLIDOS.load(Ordering::Relaxed)
         ));
     }
 }
 
-/// El GLSL y el DKSH de una etapa.
+/// El GLSL y el DKSH de una etapa: de la caché previa a naga si está, si no por naga.
 fn etapa(e: &Etapa, tipo: naga::ShaderStage, uam: i32, mapa: &naga::back::glsl::BindingMap) -> Result<(std::sync::Arc<[u8]>, Vec<Combinada>), String> {
-    let Some(m) = &e.modulo.naga else {
-        return Err("el módulo no pasó la validación de naga".into());
+    let por_naga = || {
+        let Some(m) = e.modulo.naga() else {
+            return Err("el módulo no pasó la validación de naga".to_string());
+        };
+        let g = shaders::glsl(m, e.entrada.as_deref(), tipo, mapa)?;
+        Ok((shaders::dksh(uam, &g.texto)?, g.texturas))
     };
-    let g = shaders::glsl(m, e.entrada.as_deref(), tipo, mapa)?;
-    Ok((shaders::dksh(uam, &g.texto)?, g.texturas))
+    if crate::shader_cache::previa_activa() {
+        crate::shader_cache::previa(uam, e.modulo.huella, e.entrada.as_deref(), mapa, por_naga)
+    } else {
+        por_naga()
+    }
 }
 
 /// Cuántos pipelines se crearon y cuántos no (para el log de los envíos).
@@ -57,7 +66,7 @@ pub(crate) fn resumen() -> (u32, u32) {
 
 /// Si algún programa del pipeline ata recursos (grupos o inmediatos).
 fn usa_recursos(p: &PipelineDk) -> bool {
-    [&p.vertices, &p.fragmento, &p.computo].into_iter().flatten().any(|e| match &e.modulo.naga {
+    [&p.vertices, &p.fragmento, &p.computo].into_iter().flatten().any(|e| match e.modulo.naga() {
         Some(m) => m.module.global_variables.iter().any(|(_, v)| v.binding.is_some() || v.space == naga::AddressSpace::Immediate),
         None => true,
     })

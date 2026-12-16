@@ -206,3 +206,202 @@ pub(crate) fn resumen() -> (u32, u32, f64) {
     let s = STATS.lock().unwrap();
     (s.read, s.compiled, s.compiling.as_secs_f64())
 }
+
+// ------------------------------------------------------------------------------------------------
+// nv-rs switch (plan 6b, E2a): la caché previa a naga.
+//
+// Lo de arriba guarda el DKSH por su GLSL, pero para tener el GLSL naga tiene que parsear y validar
+// el WGSL entero, procesar overrides y escribir GLSL: decenas de ms por programa en la consola,
+// aunque después el DKSH salga de la SD. Lo que sale de una etapa (el DKSH y las texturas
+// combinadas que reflejó naga) depende sólo del WGSL, la entrada, la etapa, el mapa de ranuras y el
+// traductor (`shaders.rs` y la versión de naga), así que con eso de clave un acierto no toca naga.
+// `NVSW_SHADER_PREVIA=0` la apaga (todo pasa por naga, como antes).
+
+use std::collections::HashMap;
+
+use crate::shaders::Combinada;
+
+/// Bump cuando cambie qué entra en la clave o el formato del contenido.
+const PRE_FORMAT: u32 = 1;
+
+/// El traductor de WGSL a GLSL: el código de `shaders.rs` y la versión de naga (build.rs).
+static TRADUCTOR: LazyLock<u128> = LazyLock::new(|| {
+    fnv128(&[include_str!("shaders.rs").as_bytes(), option_env!("WGPU_DK_NAGA").unwrap_or("?").as_bytes()])
+});
+
+static PREVIA: LazyLock<bool> = LazyLock::new(|| std::env::var("NVSW_SHADER_PREVIA").map_or(true, |v| v.trim() != "0"));
+
+/// Si la caché previa está prendida (por omisión sí).
+pub(crate) fn previa_activa() -> bool {
+    *PREVIA
+}
+
+/// La huella de un texto (el WGSL de un módulo, una vez al crearlo).
+pub(crate) fn huella(texto: &str) -> u128 {
+    fnv128(&[texto.as_bytes()])
+}
+
+type Etapa = (Arc<[u8]>, Vec<Combinada>);
+
+/// Las etapas ya resueltas en esta corrida (muchos pipelines comparten programa).
+static MEMORIA: Mutex<Option<HashMap<u128, Etapa>>> = Mutex::new(None);
+
+#[derive(Default)]
+struct Previa {
+    memoria: u32,
+    sd: u32,
+    naga: u32,
+}
+static PREVIA_STATS: Mutex<Previa> = Mutex::new(Previa { memoria: 0, sd: 0, naga: 0 });
+
+/// Aciertos en memoria, aciertos en la SD y etapas que pasaron por naga en esta corrida.
+pub(crate) fn previa_resumen() -> (u32, u32, u32) {
+    let s = PREVIA_STATS.lock().unwrap();
+    (s.memoria, s.sd, s.naga)
+}
+
+fn rb(out: &mut Vec<u8>, b: &naga::ResourceBinding) {
+    out.extend_from_slice(&b.group.to_le_bytes());
+    out.extend_from_slice(&b.binding.to_le_bytes());
+}
+
+fn clave_previa(stage: i32, wgsl: u128, entrada: Option<&str>, mapa: &naga::back::glsl::BindingMap) -> u128 {
+    let mut m = Vec::with_capacity(mapa.len() * 9);
+    // BTreeMap: en orden, así la misma disposición da la misma clave.
+    for (b, n) in mapa {
+        rb(&mut m, b);
+        m.push(*n);
+    }
+    let (hay, entrada) = match entrada {
+        Some(e) => (1u8, e.as_bytes()),
+        None => (0u8, &[][..]),
+    };
+    fnv128(&[
+        &PRE_FORMAT.to_le_bytes()[..],
+        &TRADUCTOR.to_le_bytes(),
+        UAM.as_bytes(),
+        &uam_flags().to_le_bytes(),
+        &stage.to_le_bytes(),
+        &wgsl.to_le_bytes(),
+        &[hay],
+        &(entrada.len() as u32).to_le_bytes(),
+        entrada,
+        &(mapa.len() as u32).to_le_bytes(),
+        &m,
+    ])
+}
+
+/// Combinadas y DKSH en un solo contenido: n, n × (ranura, textura, ¿muestreador?, muestreador), DKSH.
+fn codificar(e: &Etapa) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4 + e.1.len() * 18 + e.0.len());
+    out.extend_from_slice(&(e.1.len() as u32).to_le_bytes());
+    for c in &e.1 {
+        out.push(c.ranura);
+        rb(&mut out, &c.textura);
+        let m = c.muestreador.unwrap_or(naga::ResourceBinding { group: 0, binding: 0 });
+        out.push(u8::from(c.muestreador.is_some()));
+        rb(&mut out, &m);
+    }
+    out.extend_from_slice(&e.0);
+    out
+}
+
+fn decodificar(b: &[u8]) -> Option<Etapa> {
+    let u32_at = |at: usize| b.get(at..at + 4).map(|s| u32::from_le_bytes(s.try_into().unwrap()));
+    let n = u32_at(0)? as usize;
+    if n > 64 {
+        return None;
+    }
+    let mut at = 4;
+    let mut combinadas = Vec::with_capacity(n);
+    for _ in 0..n {
+        let ranura = *b.get(at)?;
+        let textura = naga::ResourceBinding { group: u32_at(at + 1)?, binding: u32_at(at + 5)? };
+        let hay = *b.get(at + 9)?;
+        let m = naga::ResourceBinding { group: u32_at(at + 10)?, binding: u32_at(at + 14)? };
+        combinadas.push(Combinada { ranura, textura, muestreador: (hay != 0).then_some(m) });
+        at += 18;
+    }
+    let dksh = b.get(at..)?;
+    if dksh.is_empty() {
+        return None;
+    }
+    Some((Arc::from(dksh), combinadas))
+}
+
+/// La etapa de UAM `stage` del WGSL de huella `wgsl`: de esta corrida, de la SD (sin naga) o hecha
+/// por `hacer` (naga, y el DKSH de la caché de abajo o de UAM) y guardada.
+pub(crate) fn previa(
+    stage: i32,
+    wgsl: u128,
+    entrada: Option<&str>,
+    mapa: &naga::back::glsl::BindingMap,
+    hacer: impl FnOnce() -> Result<Etapa, String>,
+) -> Result<Etapa, String> {
+    let key = clave_previa(stage, wgsl, entrada, mapa);
+    if let Some(e) = MEMORIA.lock().unwrap().get_or_insert_with(HashMap::new).get(&key) {
+        PREVIA_STATS.lock().unwrap().memoria += 1;
+        return Ok(e.clone());
+    }
+    // En el encabezado: la etapa marcada como previa, y sin largo de fuente.
+    let tag = 0x100 | stage;
+    let flags = uam_flags();
+    let path = DIR.as_ref().map(|dir| dir.join(format!("pre-{UAM}-f{flags}-v{PRE_FORMAT}-{key:032x}.dksh")));
+    if let Some(path) = &path {
+        if let Some((contenido, _)) = load(path, key, tag, 0) {
+            if let Some(e) = decodificar(&contenido) {
+                PREVIA_STATS.lock().unwrap().sd += 1;
+                MEMORIA.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, e.clone());
+                return Ok(e);
+            }
+            let _ = fs::remove_file(path);
+        }
+    }
+    let start = Instant::now();
+    let e = hacer()?;
+    let took = start.elapsed();
+    PREVIA_STATS.lock().unwrap().naga += 1;
+    if let Some(path) = &path {
+        // `store` comparte el nombre temporal: se escribe con STATS tomado, como abajo.
+        let _guard = STATS.lock().unwrap();
+        if let Err(err) = store(path, key, tag, 0, took, &codificar(&e)) {
+            log::warn!(target: LOG, "storing {}: {err}", path.display());
+        }
+    }
+    MEMORIA.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, e.clone());
+    Ok(e)
+}
+
+#[cfg(test)]
+mod pruebas_previa {
+    use super::*;
+
+    #[test]
+    fn ida_y_vuelta_y_clave() {
+        let e: Etapa = (
+            Arc::from(&[1u8, 2, 3, 4][..]),
+            vec![
+                Combinada { ranura: 3, textura: naga::ResourceBinding { group: 1, binding: 2 }, muestreador: None },
+                Combinada {
+                    ranura: 7,
+                    textura: naga::ResourceBinding { group: 2, binding: 0 },
+                    muestreador: Some(naga::ResourceBinding { group: 2, binding: 1 }),
+                },
+            ],
+        );
+        let d = decodificar(&codificar(&e)).expect("decodifica");
+        assert_eq!(&*d.0, &*e.0);
+        assert_eq!(d.1, e.1);
+        assert!(decodificar(&codificar(&(Arc::from(&[][..]), Vec::new()))).is_none());
+
+        let mut mapa = naga::back::glsl::BindingMap::default();
+        mapa.insert(naga::ResourceBinding { group: 0, binding: 1 }, 4);
+        let a = clave_previa(0, 9, Some("vs"), &mapa);
+        assert_eq!(a, clave_previa(0, 9, Some("vs"), &mapa));
+        assert_ne!(a, clave_previa(4, 9, Some("vs"), &mapa));
+        assert_ne!(a, clave_previa(0, 10, Some("vs"), &mapa));
+        assert_ne!(a, clave_previa(0, 9, None, &mapa));
+        mapa.insert(naga::ResourceBinding { group: 0, binding: 2 }, 5);
+        assert_ne!(a, clave_previa(0, 9, Some("vs"), &mapa));
+    }
+}

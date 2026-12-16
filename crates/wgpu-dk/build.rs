@@ -3,6 +3,21 @@ use std::{env, path::PathBuf, process::Command};
 /// Compiles native/bridge.c and links the patched deko3d and UAM that scripts/build_uam.sh
 /// builds, on Horizon.
 fn main() {
+    // nv-rs switch (plan 6b, E2a): la versión de naga entra en la clave de la caché previa a naga
+    // (src/shader_cache.rs), porque otra versión puede escribir otro GLSL.
+    let lock = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../Cargo.lock");
+    println!("cargo:rerun-if-changed={}", lock.display());
+    if let Ok(texto) = std::fs::read_to_string(&lock) {
+        let mut lineas = texto.lines();
+        while let Some(l) = lineas.next() {
+            if l == "name = \"naga\"" {
+                if let Some(v) = lineas.next().and_then(|v| v.strip_prefix("version = ")) {
+                    println!("cargo:rustc-env=WGPU_DK_NAGA={}", v.trim_matches('"'));
+                }
+                break;
+            }
+        }
+    }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("horizon") {
         return;
     }
