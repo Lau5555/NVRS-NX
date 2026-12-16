@@ -52,6 +52,7 @@ pub fn update_world_transform(e: &mut Engine, this: Ptr<NiAVObject>) {
         copy_transform(e, world, parent_world);
         return;
     }
+    let local = this.at(NiAVObject::m_kLocal);
     // Switch (bloque 23): the product in registers straight into `world` (`compose` reads all of
     // `parent_world` and `local` first, and `world` is a third block), without the local and its copy.
     if dispatch::math::registers_ok(e)
@@ -59,7 +60,6 @@ pub fn update_world_transform(e: &mut Engine, this: Ptr<NiAVObject>) {
         && dispatch::math::compose_direct(e)
     {
         e.typed_slice_step(0x0062_c250);
-        let local = this.at(NiAVObject::m_kLocal);
         dispatch::math::compose_registers(e, parent_world, world, local);
         return;
     }
