@@ -1107,3 +1107,16 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
     el estado del renderizador y el principal, que ya no se une, lo cambia.
   - **Descartado.** Aun antes de caerse no gana: el ayudante sigue costando ~2× el dibujo en serie y el techo del
     solapamiento queda debajo de la base. La palanca no es dónde se une sino **por qué el ayudante tarda el doble**.
+- **Por qué el ayudante tarda el doble** (63, perfil de todos los hilos: `~/fnv/medidas/perfil63hilo` con hilo
+  de dibujo, 7,8 FPS, contra `perfil63serie`, `NV_NATIVE_DRAW=0` en serie, 10,3 FPS; scripts `hilos.py` y
+  `comparar.py` en el scratchpad):
+  - Con el hilo de dibujo, el principal está ocupado el 41 % (~52 ms) y el ayudante el 51 % (~66 ms): **se turnan**,
+    la suma da el frame (128 ms).
+  - Lo que el ayudante paga y el principal en serie no (ms por frame): `OwnView::read_into` 2,4 (lecturas por
+    el paquete), `load_checked`/`store_checked` 2,2 (memoria con tabla), `Slot::submit` 0,9, `malloc`/`free` 0,6,
+    `on_draw_helper` 0,3, `anotar_paso_de_seccion` 0,2 (el diagnóstico del 46: se llama en cada sección aunque
+    esté apagado), candados ~0,5. Unos **7–8 ms**.
+  - El resto: las mismas funciones de estado y armado, cada una ~20–40 % más lenta en el ayudante (caché fría:
+    lee lo que el principal acaba de escribir en otro núcleo). Unos 10 ms.
+  - Aun bajando todo eso, el ayudante quedaría en ~50 ms y **sin solapamiento no gana**: la unión tardía (63)
+    se cae por el estado del renderizador que el paquete no copia.
