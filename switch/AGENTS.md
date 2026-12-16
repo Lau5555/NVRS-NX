@@ -1120,3 +1120,4 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
     lee lo que el principal acaba de escribir en otro núcleo). Unos 10 ms.
   - Aun bajando todo eso, el ayudante quedaría en ~50 ms y **sin solapamiento no gana**: la unión tardía (63)
     se cae por el estado del renderizador que el paquete no copia.
+- `NV_RENDER_THREAD_FRAMES=2` sobre el 62: **10,9 / 10,9** (igual). La espera de `present` no se mueve con eso.
