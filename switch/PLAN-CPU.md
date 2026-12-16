@@ -193,6 +193,25 @@ cuerpos 4804/4984/5164 B → 1592/1980/2064 B, marcos 320–336 B → 144–160 
 guardados en vez de 6: la búsqueda en caché (`own_at`) ya necesita varios. Esperado ~0,1 %, no 0,2–0,3 %.
 Sin medir (no entra en la sesión del 83).
 
+### Bloque 85 (16/12): el filtro de lo registrado encima, en línea
+
+`typed_overridden` (0,70 % del principal en el 62) era casi todo llamada y vuelta: con 19 direcciones
+registradas encima (8 familias), cada `typed_call!` de esas familias llamaba a una función que leía una
+palabra del filtro y probaba un bit. Con la dirección constante en cada sitio, la prueba en línea son dos
+instrucciones; sólo `contains` (cuando el filtro dice que puede) queda fuera. 115.702 sitios: +2
+instrucciones cada uno (~0,9 MB de `.text`, sólo los que corren cuentan). Esperado ~0,4–0,6 %.
+
+### Mirado el 16/12 y anotado (no son reescrituras chicas)
+
+- **Caché de llamadas de `Engine::call`/`vcall`** (~0,7 % juntos en una sola instrucción: la lectura de la
+  entrada): la tabla es de 512 KB (32.768 grupos de 16 B, índice por hash), así que los accesos se dispersan
+  y fallan en la L1 de datos (32 KB). Upstream midió en PC que la mitad era más lenta; en la Switch no se
+  sabe. Se podría probar con el tamaño por variable en una sesión; el arreglo de fondo es nativo (llamadas
+  directas, sin tabla).
+- **Compresión DXT en el principal** (`d3dx_tex::dxt::newton_rgb`, 0,36 %): D3DX genera los mips que le
+  faltan a un DDS (decodifica, filtra y vuelve a comprimir) al cargar texturas, sobre todo andando. Candidato:
+  guardar en la SD la textura ya traducida (clave FNV-1a de los bytes, como `texture_key`).
+
 ### Candidatos a nativo (pedido del usuario, 16/12: «hacer nativo todo, evitar emulación»)
 
 Funciones calientes cuyo costo es *emulación pura*: leen y escriben objetos del juego en memoria emulada y
