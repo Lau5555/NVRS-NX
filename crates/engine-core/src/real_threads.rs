@@ -2505,8 +2505,27 @@ fn enter_critical_section(e: &mut Engine, section: Ptr) {
     };
     let count_at = a.wrapping_add(8);
     if owner.load(Ordering::Relaxed) == me {
-        e.mem.set_u32(count_at, e.mem.u32(count_at).wrapping_add(1));
+        // Bloque 57: la cuenta, atómica (con el candado del frame compartido la tocan dos hilos).
+        match e.mem.atomic_u32(count_at) {
+            Some(c) => {
+                c.fetch_add(1, Ordering::SeqCst);
+            }
+            None => e.mem.set_u32(count_at, e.mem.u32(count_at).wrapping_add(1)),
+        }
         return;
+    }
+    // Bloque 57: el candado del frame del renderizador, pasado al ayudante con la cola, lo toma el
+    // principal como reentrada (`NVSW_CANDADO_COMPARTIDO=1`): los dos son el hilo del frame.
+    if owner.load(Ordering::SeqCst) == DRAW_ID && crate::draw_thread::lock_shared_with_main(e, a) {
+        if let Some(c) = e.mem.atomic_u32(count_at) {
+            // Con la cuenta previa mayor que 0 el ayudante ya no puede llegar a 0 mientras el
+            // principal la tenga (su salida baja de 2 o más), y el dueño no cambia con cuenta.
+            if c.fetch_add(1, Ordering::SeqCst) != 0 {
+                return;
+            }
+            // Lo soltó todo justo antes: la entrada vuelve a la cuenta y sigue el camino normal.
+            c.fetch_sub(1, Ordering::SeqCst);
+        }
     }
     if take_section(owner, me) {
         e.mem.set_u32(count_at, 1);
@@ -2818,11 +2837,29 @@ fn leave_critical_section(e: &mut Engine, section: Ptr) {
         anotar_paso_de_seccion(e, "sale", a);
     }
     let count_at = a.wrapping_add(8);
-    let count = e.mem.u32(count_at);
-    if count == 0 {
-        return;
-    }
-    e.mem.set_u32(count_at, count - 1);
+    // Bloque 57: la cuenta, atómica (ver la entrada).
+    let count = match e.mem.atomic_u32(count_at) {
+        Some(c) => {
+            let mut v = c.load(Ordering::SeqCst);
+            loop {
+                if v == 0 {
+                    return;
+                }
+                match c.compare_exchange(v, v - 1, Ordering::SeqCst, Ordering::SeqCst) {
+                    Ok(_) => break v,
+                    Err(now) => v = now,
+                }
+            }
+        }
+        None => {
+            let count = e.mem.u32(count_at);
+            if count == 0 {
+                return;
+            }
+            e.mem.set_u32(count_at, count - 1);
+            count
+        }
+    };
     if count == 1 {
         owner.store(0, Ordering::SeqCst);
         if waiting.load(Ordering::SeqCst) > 0 {
@@ -4154,6 +4191,25 @@ pub fn draw_posted() -> bool {
 /// waits, so a barrier does not wait for it, and it gives back the kernel and device locks it
 /// holds until the job is done (the job's platform and device calls take them), as a wait on an
 /// object gives back the kernel lock. The job's panic waits for [`join_draw`].
+/// Bloque 57 (Switch): `f`, una espera nativa, fuera del código del juego, como [`wait_draw`]: los
+/// candados del kernel y del dispositivo soltados y el hilo sin contar como corriendo código del
+/// juego (un pedido de parar el mundo no lo espera), y todo de vuelta después.
+pub fn outside_guest<R>(e: &Engine, f: impl FnOnce() -> R) -> R {
+    let world = e.real.as_ref().map(|r| r.world);
+    let held = world.map(|w| (w.kernel.release_all(), w.device.release_all()));
+    let counted = world.is_some_and(World::leave_guest);
+    let r = f();
+    if let Some(world) = world {
+        if counted {
+            world.enter_guest();
+        }
+        let (kernel, device) = held.unwrap_or_default();
+        world.device.take_again(world, device);
+        world.kernel.take_again(world, kernel);
+    }
+    r
+}
+
 pub fn wait_draw(e: &Engine) -> bool {
     let Some(d) = DRAW.get() else {
         return false;

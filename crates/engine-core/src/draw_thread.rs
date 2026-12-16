@@ -375,6 +375,87 @@ pub fn finish_at(e: &mut Engine, at: u32) {
     finish_posted(e, at);
 }
 
+/// Bloque 57: lo que el principal le suma al trabajo en curso después de la cola ([`append_to_job`]) y si
+/// ya no suma más ([`seal_job`]). Un solo trabajo a la vez en el proceso.
+struct Extras {
+    queue: std::collections::VecDeque<Tail>,
+    sealed: bool,
+}
+
+static EXTRAS: std::sync::Mutex<Extras> = std::sync::Mutex::new(Extras {
+    queue: std::collections::VecDeque::new(),
+    sealed: true,
+});
+static EXTRAS_MOVED: std::sync::Condvar = std::sync::Condvar::new();
+
+fn extras() -> std::sync::MutexGuard<'static, Extras> {
+    EXTRAS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Bloque 57: `NVSW_FIN_AYUDANTE=1`, el final del frame (lo que sigue al render en `0086ff70`) va al
+/// trabajo en curso cuando lleva la cola.
+fn frame_end_wanted() -> bool {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+    switch_on("NVSW_FIN_AYUDANTE", &V)
+}
+
+/// Bloque 57: si el final del frame va al ayudante (pedido y con una cola en curso).
+pub fn frame_end_to_helper(e: &Engine) -> bool {
+    !real_threads::on_draw_helper() && frame_end_wanted() && tail_in_flight(e)
+}
+
+/// Bloque 57: suma `f` al trabajo en curso; el ayudante lo corre después de la cola, en orden.
+pub fn append_to_job(_e: &Engine, f: Tail) {
+    extras().queue.push_back(f);
+    EXTRAS_MOVED.notify_all();
+}
+
+/// Bloque 57: el principal ya no suma nada al trabajo en curso.
+pub fn seal_job(_e: &Engine) {
+    extras().sealed = true;
+    EXTRAS_MOVED.notify_all();
+}
+
+/// Bloque 57: en el ayudante, después de la cola: lo que el principal suma, hasta el sello (o 3 s, con
+/// un aviso: el principal nunca selló), fuera del código del juego mientras espera.
+fn run_extras(w: &mut Engine) {
+    loop {
+        let next = real_threads::outside_guest(w, || {
+            let mut g = extras();
+            loop {
+                if let Some(f) = g.queue.pop_front() {
+                    return Some(f);
+                }
+                if g.sealed {
+                    return None;
+                }
+                let (ng, t) = EXTRAS_MOVED
+                    .wait_timeout(g, std::time::Duration::from_secs(3))
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                g = ng;
+                if t.timed_out() && g.queue.is_empty() && !g.sealed {
+                    eprintln!("NV_DRAW_THREAD: bloque 57: 3 s sin sello del principal; el trabajo sigue");
+                    return None;
+                }
+            }
+        });
+        match next {
+            Some(f) => f(w),
+            None => return,
+        }
+    }
+}
+
+/// Bloque 57: `NVSW_CANDADO_COMPARTIDO=1`, el principal entra como reentrada al candado `section` que
+/// tiene el ayudante cuando es el del frame del renderizador pasado con el trabajo en curso.
+pub fn lock_shared_with_main(e: &Engine, section: u32) -> bool {
+    static V: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+    !real_threads::on_draw_helper()
+        && switch_on("NVSW_CANDADO_COMPARTIDO", &V)
+        && with_run(e.kernel.id(), |r| r.tail_in_flight && r.section_handed == section)
+            .unwrap_or(false)
+}
+
 /// Bloque 54: si el trabajo mandado y todavía sin unir de esta corrida lleva la cola del frame.
 pub fn tail_in_flight(e: &Engine) -> bool {
     with_run(e.kernel.id(), |r| r.tail_in_flight).unwrap_or(false)
@@ -622,6 +703,8 @@ fn finish_posted(e: &mut Engine, at: u32) {
         return;
     };
     POSTED.fetch_sub(1, Relaxed);
+    // Bloque 57: la unión sella el trabajo (el ayudante no espera más agregados).
+    seal_job(e);
     let start = Instant::now();
     let joined =
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (hooks.device_finish)(e)));
@@ -828,6 +911,7 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
                 }
                 closed_here = true;
                 tail(w);
+                run_extras(w);
             }
         }));
         crate::conflictos::termina();
@@ -864,6 +948,11 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
                 let _ = writeln!(f, "trabajo con cola {tail_posted}");
             }
         }
+    }
+    {
+        let mut g = extras();
+        g.queue.clear();
+        g.sealed = !(tail_posted && frame_end_wanted());
     }
     let section = if tail_posted {
         let renderer = e.mem.u32(RENDERER);

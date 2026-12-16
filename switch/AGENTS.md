@@ -996,3 +996,13 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   paquete. Estable (11 tramos), 940 draws, **7,8 FPS**: la unión antes de los menús (`007028b0`)
   espera el trabajo entero en cada frame (1200/1200, ~65 ms). Sin solapamiento todavía; cola en el
   ayudante = correcta.
+- **LTO/PGO** (pregunta): no. LTO thin ya se midió en el 20 (sin ganancia, y el enlazado roza los
+  7 GB: el runner se queda sin memoria). PGO está en la lista de lo que no se repite.
+- **57**: `NVSW_FIN_AYUDANTE=1` (con la cola). El final de `0086ff70` después del render (scripts,
+  HUD, menús, espera de hilos, controles, cierre y presentación, cámara, desbloqueo) se suma al
+  trabajo en curso con `append_to_job` + `seal_job`. El ayudante lo corre después de la cola
+  (`run_extras`, fuera del código del juego mientras espera, 3 s de tope con aviso) y el principal
+  vuelve enseguida. La unión sella el trabajo. `NVSW_CANDADO_COMPARTIDO=1`: el principal entra como
+  reentrada al candado del frame del renderizador (+0x80) pasado al ayudante. La cuenta del candado
+  pasa a ser atómica. Junto con `NVSW_UNION_TARDIA=1`, la lógica del frame siguiente corre mientras
+  el ayudante termina el frame.
