@@ -129,17 +129,62 @@ impl<const W: usize> Bits<W> {
         }
     }
     /// The set bits in order, cleared.
-    fn take(&mut self) -> impl Iterator<Item = usize> {
-        let words = std::mem::replace(&mut self.0, [0; W]);
-        words.into_iter().enumerate().flat_map(|(k, mut w)| {
-            std::iter::from_fn(move || {
-                (w != 0).then(|| {
-                    let b = w.trailing_zeros() as usize;
-                    w &= w - 1;
-                    64 * k + b
-                })
-            })
-        })
+    fn take(&mut self) -> Taken<W> {
+        Taken {
+            words: std::mem::replace(&mut self.0, [0; W]),
+            k: 0,
+        }
+    }
+}
+
+/// Bloque 80 (Switch): [`Bits::take`]'s bits as a plain iterator. It was
+/// `enumerate().flat_map(from_fn)`, which [`Recorder::emit`] (once a draw, on the game's thread) walked
+/// through `&mut dyn Iterator`: each bit a virtual call into an adapter chain that could not be
+/// inlined (~0,85 % of the main thread in the 62's profile, `Map<Enumerate<..>>` and
+/// `FilterMap<FlatMap<..>>`). The same bits in the same order (`taken_is_the_old_order`).
+struct Taken<const W: usize> {
+    words: [u64; W],
+    k: usize,
+}
+
+impl<const W: usize> Iterator for Taken<W> {
+    type Item = usize;
+
+    #[inline]
+    fn next(&mut self) -> Option<usize> {
+        while self.k < W {
+            let w = &mut self.words[self.k];
+            if *w != 0 {
+                let b = w.trailing_zeros() as usize;
+                *w &= *w - 1;
+                return Some(64 * self.k + b);
+            }
+            self.k += 1;
+        }
+        None
+    }
+}
+
+/// A list entry of [`Recorder::emit`]: its first word written once its count is known (none when
+/// empty). Generic (bloque 80): the items' adapters inline into it.
+#[inline]
+fn list_entry(
+    arena: &mut Vec<u32>,
+    kind: u32,
+    items: impl Iterator<Item = [u32; 4]>,
+    words: usize,
+) {
+    let head = arena.len();
+    arena.push(0);
+    let mut n = 0;
+    for item in items {
+        arena.extend_from_slice(&item[..words]);
+        n += 1;
+    }
+    if n == 0 {
+        arena.pop();
+    } else {
+        arena[head] = kind | (n << 8);
     }
 }
 
@@ -794,25 +839,11 @@ impl Recorder {
     pub fn emit(&mut self) {
         let (cur, sent) = (&self.cur, &mut self.sent);
         let arena = &mut self.arena;
-        // A list entry: its first word written once its count is known (none when empty).
-        let mut list = |kind: u32, items: &mut dyn Iterator<Item = [u32; 4]>, words: usize| {
-            let head = arena.len();
-            arena.push(0);
-            let mut n = 0;
-            for item in items {
-                arena.extend_from_slice(&item[..words]);
-                n += 1;
-            }
-            if n == 0 {
-                arena.pop();
-            } else {
-                arena[head] = kind | (n << 8);
-            }
-        };
         let m = &mut self.to_draw;
-        list(
+        list_entry(
+            arena,
             RS,
-            &mut m.rs.take().filter_map(|i| {
+            m.rs.take().filter_map(|i| {
                 let v = cur.rs[i];
                 (cur.rs_known.get(i) && (!sent.rs_known.get(i) || sent.rs[i] != v)).then(|| {
                     sent.rs[i] = v;
@@ -822,9 +853,10 @@ impl Recorder {
             }),
             2,
         );
-        list(
+        list_entry(
+            arena,
             TSS,
-            &mut m.tss.take().filter_map(|i| {
+            m.tss.take().filter_map(|i| {
                 let (s, k) = (i / STAGE_KINDS, i % STAGE_KINDS);
                 let v = cur.tss[s][k];
                 (cur.tss_known.get(i) && (!sent.tss_known.get(i) || sent.tss[s][k] != v)).then(
@@ -837,9 +869,10 @@ impl Recorder {
             }),
             2,
         );
-        list(
+        list_entry(
+            arena,
             SS,
-            &mut m.ss.take().filter_map(|i| {
+            m.ss.take().filter_map(|i| {
                 let (s, k) = (i / SAMPLER_KINDS, i % SAMPLER_KINDS);
                 let v = cur.ss[s][k];
                 (s < DRAWN_SLOTS
@@ -853,9 +886,10 @@ impl Recorder {
             }),
             2,
         );
-        list(
+        list_entry(
+            arena,
             TEX,
-            &mut m.tex.take().filter_map(|s| {
+            m.tex.take().filter_map(|s| {
                 if s >= DRAWN_SLOTS || sent.tex[s] == cur.tex[s] {
                     return None;
                 }
@@ -864,9 +898,10 @@ impl Recorder {
             }),
             2,
         );
-        list(
+        list_entry(
+            arena,
             STREAM,
-            &mut m.streams.take().filter_map(|s| {
+            m.streams.take().filter_map(|s| {
                 if sent.streams[s] == cur.streams[s] {
                     return None;
                 }
@@ -2194,5 +2229,61 @@ mod stage2_tests {
                 "QueryGetData",
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod taken_tests {
+    use super::Bits;
+
+    /// Bloque 80: [`super::Taken`] gives the bits [`Bits::take`] gave before (its old
+    /// `enumerate().flat_map(from_fn)`, copied here), in the same order, and leaves them cleared.
+    #[test]
+    fn taken_is_the_old_order() {
+        fn old<const W: usize>(words: [u64; W]) -> Vec<usize> {
+            words
+                .into_iter()
+                .enumerate()
+                .flat_map(|(k, mut w)| {
+                    std::iter::from_fn(move || {
+                        (w != 0).then(|| {
+                            let b = w.trailing_zeros() as usize;
+                            w &= w - 1;
+                            64 * k + b
+                        })
+                    })
+                })
+                .collect()
+        }
+        let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let special = [0, 1, 1 << 63, u64::MAX, 0x8000_0000_0000_0001];
+        for round in 0..4000 {
+            let mut words = [0u64; 5];
+            for (i, w) in words.iter_mut().enumerate() {
+                *w = match round % 4 {
+                    0 => next(),
+                    1 => next() & next() & next(),
+                    2 => special[(round / 4 + i) % special.len()],
+                    _ => {
+                        if next() % 3 == 0 {
+                            0
+                        } else {
+                            1 << (next() % 64)
+                        }
+                    }
+                };
+            }
+            let mut bits = Bits(words);
+            assert_eq!(bits.take().collect::<Vec<_>>(), old(words), "{words:x?}");
+            assert!(!bits.any());
+            let mut one = Bits([words[0]]);
+            assert_eq!(one.take().collect::<Vec<_>>(), old([words[0]]));
+        }
     }
 }
