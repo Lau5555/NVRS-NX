@@ -1010,3 +1010,8 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   10–14 FPS a 1020 MHz. El tramo final de 18–19,5 FPS fue **overclock de CPU puesto a mano para
   probar** (fuera del log): unas 1,45 veces más FPS. Confirma el límite de CPU del hilo principal. El
   objetivo sigue siendo 30 FPS **sin overclock**.
+- **57** medido: las dos variantes abortan al arrancar el juego con `a Present from the drawing
+  side` (`d3d9-stream/src/runner.rs:706`): el slot del ayudante no presenta.
+- **58**: en el ayudante, `present` (d3d9device) calcula la respuesta y deja la presentación real
+  para la unión (`draw_thread::defer_to_join`). El principal la hace después de `device_finish`, o
+  sea después de los comandos del ayudante. Los rectángulos van nulos.

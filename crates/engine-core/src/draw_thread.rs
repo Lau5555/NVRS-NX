@@ -375,6 +375,18 @@ pub fn finish_at(e: &mut Engine, at: u32) {
     finish_posted(e, at);
 }
 
+static DEFERRED: std::sync::Mutex<Vec<Tail>> = std::sync::Mutex::new(Vec::new());
+
+fn lock_deferred() -> std::sync::MutexGuard<'static, Vec<Tail>> {
+    DEFERRED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Bloque 58: en el ayudante, `f` corre en el principal en la unión del trabajo en curso, después de
+/// los comandos del ayudante (la presentación del final del frame: el lado del dibujo no presenta).
+pub fn defer_to_join(f: Tail) {
+    lock_deferred().push(f);
+}
+
 /// Bloque 57: lo que el principal le suma al trabajo en curso después de la cola ([`append_to_job`]) y si
 /// ya no suma más ([`seal_job`]). Un solo trabajo a la vez en el proceso.
 struct Extras {
@@ -710,6 +722,12 @@ fn finish_posted(e: &mut Engine, at: u32) {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (hooks.device_finish)(e)));
     if section != 0 {
         real_threads::take_section_back_from_draw_helper(e, section);
+    }
+    // Bloque 58: lo que el ayudante dejó para después de la unión (la presentación: el lado del dibujo no
+    // presenta), en el principal, después de sus comandos.
+    let deferred = std::mem::take(&mut *lock_deferred());
+    for f in deferred {
+        f(e);
     }
     let (back, job_ns, clock_moved, ends_at_post) = {
         let mut s = lock_slot(&slot);
