@@ -2697,6 +2697,25 @@ fn clear_answer(e: &mut Engine, this: Ptr, count: u32, rects: Ptr, flags: u32) -
 /// (the viewer draws), so it answers `D3D_OK` outside a scene and `D3DERR_INVALIDCALL` inside
 /// one.
 fn present(e: &mut Engine, this: Ptr, source: u32, dest: u32, window: u32, dirty: u32) -> u32 {
+    // Bloque 58 (Switch): en el ayudante de dibujo (el final del frame, `NVSW_FIN_AYUDANTE`) la
+    // presentación queda para la unión, en el principal, después de los comandos del ayudante (el lado
+    // del dibujo no presenta). Los rectángulos y la región se ignoran ahí (el juego pasa nulos).
+    if engine_core::real_threads::on_draw_helper() {
+        let model = if device(e, this).in_scene || device(e, this).lost {
+            D3DERR_INVALIDCALL
+        } else {
+            D3D_OK
+        };
+        let _ = (source, dest, dirty);
+        engine_core::draw_thread::defer_to_join(Box::new(move |e: &mut Engine| {
+            present_now(e, this, 0, 0, window, 0);
+        }));
+        return model;
+    }
+    present_now(e, this, source, dest, window, dirty)
+}
+
+fn present_now(e: &mut Engine, this: Ptr, source: u32, dest: u32, window: u32, dirty: u32) -> u32 {
     if crate::queue_check::enabled() {
         // Diagnostic only (`NV_QUEUE_CHECK`, not exe behaviour): the frame ends here.
         crate::queue_check::frame(e);

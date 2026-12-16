@@ -1452,13 +1452,43 @@ impl Voices {
 
     /// The output thread's call for one stream ([`super::sound_out::Source::render`]).
     fn render_stream(&mut self, which: Which, rate: u32, channels: u16, out: &mut [f32]) {
+        /// The cuts the game's clock made ([`Pace`]), counted for `stderr`.
+        static PACE_CUTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         // The stream's layout is the one its voices are mixed in; a stream that does not have it
         // (one being replaced) gets silence.
+        // Un búfer que el mezclador no llena se queda con lo del anterior: se entrega silencio (el
+        // mezclador suma, no escribe, así que lo que no se mezcle tiene que ser cero).
         if channels != self.out(which).place.layout.channels || channels == 0 {
+            out.fill(0.0);
             return;
         }
         if self.out(which).parked {
+            out.fill(0.0);
             return;
+        }
+        // Una vez por corrida: qué pide el dispositivo y con qué ritmo toca cada voz (una voz a otra
+        // frecuencia que la del dispositivo pasa por el convertidor de DirectSound).
+        {
+            static CENSO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !CENSO.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                let mut ritmos = String::new();
+                for at in self.playing.iter() {
+                    if let Some(v) = self.all.get(at) {
+                        ritmos.push_str(&format!(
+                            " [{}/{} {}{}{}]",
+                            v.rate,
+                            v.device,
+                            if v.stream { "propio" } else { "juego" },
+                            if v.converter.is_some() { " conv" } else { "" },
+                            if v.feed.is_some() { " feed" } else { "" }
+                        ));
+                    }
+                }
+                super::sound_out::audout::linea(&format!(
+                    "mezcla: el dispositivo pide {rate} Hz y {channels} canales; {} voces sonando:{ritmos}",
+                    self.playing.len()
+                ));
+            }
         }
         let width = usize::from(channels);
         let quiet = self.out(which).silence.min(out.len() / width);
@@ -1477,6 +1507,18 @@ impl Voices {
                 p.mixed += skip;
             } else if lag < -cap {
                 hold = true;
+            }
+        }
+        if skip > 0 || hold {
+            // A cut made by the game's clock is heard, so it is counted on stderr (the first five,
+            // then every hundredth): a port whose frames are slow moves that clock in jumps.
+            let cut = PACE_CUTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if cut < 5 || cut % 100 == 0 {
+                eprintln!(
+                    "sound: pace: {skip} frames thrown away and {} of silence (the game's clock is \
+                     not the device's), {cut} so far",
+                    if hold { frames } else { 0 }
+                );
             }
         }
         if skip > 0 {
@@ -3751,7 +3793,14 @@ fn refresh_3d(e: &mut Engine) {
         .sound
         .buffers
         .iter()
-        .filter(|(_, b)| b.flags & DSBCAPS_CTRL3D != 0 && b.flags & DSBCAPS_PRIMARYBUFFER == 0)
+        // Switch (bloque 19): only the playing ones. The game commits the listener every frame from the audio
+        // thread, under the kernel lock, and recomputing every 3D buffer it ever made held main's platform calls
+        // (~4 % of its frame); a stopped buffer is brought up to date when it starts again ([`play`]).
+        .filter(|(_, b)| {
+            b.flags & DSBCAPS_CTRL3D != 0
+                && b.flags & DSBCAPS_PRIMARYBUFFER == 0
+                && matches!(b.play, Play::Playing { .. })
+        })
         .map(|(&at, _)| at)
         .collect();
     update_voices(e, &ats, None);
@@ -4292,6 +4341,11 @@ fn play(e: &mut Engine, this: Ptr, reserved: u32, priority: u32, flags: u32) -> 
     let was_playing = matches!(buffer(e, this).play, Play::Playing { .. });
     buffer(e, this).play = play;
     heard(e, this, "Play");
+    // Bloque 19: a 3D buffer starting to play takes the listener's settings now ([`refresh_3d`] skips the
+    // stopped ones).
+    if !was_playing && buffer(e, this).flags & DSBCAPS_CTRL3D != 0 {
+        update_voices(e, &[this.addr()], None);
+    }
     let Play::Playing { base, .. } = play else {
         unreachable!()
     };

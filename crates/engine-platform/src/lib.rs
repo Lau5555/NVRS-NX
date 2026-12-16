@@ -34,6 +34,26 @@
 #![cfg_attr(test, allow(clippy::type_complexity))]
 #![cfg_attr(test, allow(clippy::useless_vec))]
 
+
+/// nvrs-01: `eprintln!`/`println!` sin pánico. El macro de std entra en pánico cuando la escritura
+/// falla, y en la consola `stdout`/`stderr` dejan de aceptar escrituras a los pocos segundos
+/// (`stderr.txt` se queda en ~2.010 B): con `panic = "abort"` eso cierra el proceso entero. Fue el
+/// cuelgue del hilo del sonido (`ds-mix`, bloque 86) y el del volcado de hilos (bloque 119). Igual
+/// que aquel arreglo: se escribe y se ignora el error. Definido antes de los módulos, vale para
+/// todo el crate.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
 #[allow(unused_imports)]
 use crate::prelude::*;
 
@@ -71,7 +91,6 @@ macro_rules! device {
     }};
 }
 
-/// [`device!`] to read, where `$e` is `&Engine` or something else in it is borrowed beside it.
 macro_rules! device_ref {
     ($e:expr) => {{
         let held = $crate::device_held(&$e);
@@ -246,6 +265,48 @@ pub(crate) fn finish_drawing_at_exit(
     found
 }
 
+/// Bloque 64: el id del hilo del kernel que llama (`svcGetThreadId`), el mismo número que lista el
+/// reporte de Atmosphère: dice qué hilo pide cada cosa. Fuera de Horizon no hay kernel que
+/// preguntar y contesta 0.
+#[cfg(target_os = "horizon")]
+pub fn horizon_thread_id() -> u64 {
+    unsafe extern "C" {
+        fn svcGetThreadId(out: *mut u64, handle: u32) -> u32;
+    }
+    let mut id = 0u64;
+    unsafe { svcGetThreadId(&mut id, 0xFFFF_8000) };
+    id
+}
+
+#[cfg(not(target_os = "horizon"))]
+pub fn horizon_thread_id() -> u64 {
+    0
+}
+
+/// A line in nvhost's `log.txt` (`sdmc:/switch/nv-rs-switch/log.txt`), written and flushed at once:
+/// on the console a run that returns to the home menu leaves nothing else behind. Bloque 64: el
+/// final de la corrida deja en el log qué hilo la cierra y con qué estado.
+pub fn log_mark(line: &str) {
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("sdmc:/switch/nv-rs-switch/log.txt")
+    {
+        let _ = writeln!(file, "{line}");
+        let _ = file.flush();
+    }
+}
+
+/// Bloque 67: para los hilos del sonido y espera a que salgan, antes de que libnx desmonte el
+/// sistema de archivos en su `__appExit` (`compat` lo engancha en `userAppExit`, que libnx llama
+/// primero): si no, el hilo escribe en `audio.txt` con el `devoptab` ya ido y muere en `_write_r`
+/// (0x0+0x20).
+#[cfg(target_os = "horizon")]
+pub fn stop_sound_for_exit() {
+    crate::sound_out::audout::stop_for_exit(std::time::Duration::from_millis(500));
+}
+
 /// At the end of the process, after the drawing job: the render thread (`d3d9_stream::stop_render_at_exit`)
 /// stops at the end of the chunk it is carrying out, waiting at most `limit`, so the graphics
 /// driver is not inside a Present when the process's exit tears it down (a segfault and a core
@@ -271,7 +332,21 @@ fn stop_render_at_exit(limit: std::time::Duration) {
 /// thread does when a panic inside this function reaches its `catch_unwind` (`run_on_main_thread`),
 /// ends the process at once with the new status: parking there would leave the window's loop
 /// keeping the process alive, and what panicked the first time is not run again.
+#[track_caller]
 pub fn end_process(code: i32) -> ! {
+    // Bloque 64: quién cierra el proceso y con qué estado, antes de desmontar nada. `track_caller`
+    // deja el `archivo:línea` de quien lo pidió: la otra mitad de la respuesta a «¿qué lo cierra?».
+    // Va a `log.txt` (lo que se mira en la consola) y también a `stderr.txt`, por si el archivo del
+    // log ya no se puede abrir cuando se cierra.
+    let at = std::panic::Location::caller();
+    let line = format!(
+        "[nvhost] bloque 64: el proceso se cierra con estado {code}, pedido desde {}:{} (hilo 0x{:x})",
+        at.file(),
+        at.line(),
+        horizon_thread_id()
+    );
+    log_mark(&line);
+    eprintln!("{line}");
     static OWNER: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
     match exit_caller(&OWNER) {
         ExitCaller::First => {}

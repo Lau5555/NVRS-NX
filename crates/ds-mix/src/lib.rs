@@ -28,6 +28,17 @@
 #[cfg(test)]
 #[path = "../../engine-platform/src/alloc_count.rs"]
 mod alloc_count;
+
+/// Bloque 86: `eprintln!` sin pánico. El de std entra en pánico si la escritura falla, y en la consola
+/// stderr deja de aceptar escrituras a los pocos segundos: el hilo del sonido cerraba el proceso
+/// (`audout::give`, corridas 83 y 85). Definido antes de los módulos, vale para los de todo el crate.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 pub mod ds3d;
 pub mod dsfx;
 pub mod mixer;

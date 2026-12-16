@@ -133,6 +133,17 @@ const START: &str = "play.sh";
 /// look or not (a copy given by hand, one inside a prefix the look does not know, every game
 /// folder on macOS).
 fn refused_here(path: &Path) -> Option<&'static str> {
+    // nv-rs-deko3d, bloque 125: en la Switch no hay carpetas del jugador que proteger (ni HOME, ni
+    // Steam, ni Proton): se escribe sólo dentro de la carpeta propia del port en la SD.
+    #[cfg(target_os = "horizon")]
+    {
+        let p = path.to_string_lossy();
+        return if p.starts_with("sdmc:/switch/nv-rs-switch/own/") && !p.contains("/../") {
+            None
+        } else {
+            Some("fuera de sdmc:/switch/nv-rs-switch/own/")
+        };
+    }
     #[cfg(windows)]
     {
         let profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
@@ -743,6 +754,21 @@ fn run_checked(
                     target.display()
                 ));
             }
+            // Bloque 125: en la Switch sin `create_dir_all` (la carpeta ya está en la SD; en la
+            // consola crear carpetas desde el NRO trabó el arranque) y, como el sistema de archivos
+            // de Horizon no deja renombrar sobre un archivo que existe, el anterior se borra antes
+            // del rename (el temporal ya está completo en la SD).
+            #[cfg(target_os = "horizon")]
+            let written = {
+                let _ = dir;
+                write_part(temporary, bytes).and_then(|()| {
+                    if std::fs::metadata(target).is_ok() {
+                        std::fs::remove_file(target)?;
+                    }
+                    std::fs::rename(temporary, target)
+                })
+            };
+            #[cfg(not(target_os = "horizon"))]
             let written = dir
                 .as_deref()
                 .map_or(Ok(()), std::fs::create_dir_all)

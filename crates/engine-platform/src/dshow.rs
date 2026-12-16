@@ -78,7 +78,7 @@
 use super::mixer::Feed;
 use crate::{Engine, Ptr};
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Where the platform's DirectShow functions sit (code addresses no exe code uses).
 pub const CODE_BASE: u32 = 0x7e00_0800;
@@ -508,6 +508,10 @@ fn add_filter(e: &mut Engine, this: Ptr, filter: Ptr, name: Ptr) -> u32 {
 /// track stopped every game thread for its decoding time under the cooperative thread host
 /// (350 to 400 ms of main's frame for a two-minute track, at each new track:
 /// `build43-scratch/measure/lag1`, 2026-10-31).
+/// La pila del hilo que decodifica la música ([`render`]): la que el anfitrión da de fábrica
+/// (2 MiB) no la hubo con el mundo cargando, y el decodificador no toca su pila.
+const DECODER_STACK: usize = 256 << 10;
+
 fn render(e: &mut Engine, this: Ptr, out_pin: Ptr) -> u32 {
     let at = graph_of(e, this);
     let pin = e.mem.alloc(4);
@@ -573,19 +577,43 @@ fn render(e: &mut Engine, this: Ptr, out_pin: Ptr) -> u32 {
     if state!(e).sound.show.hold {
         samples.hold();
     }
+    // El decodificador lleva pila propia y pequeña ([`DECODER_STACK`]): con el mundo cargando el
+    // anfitrión no dio la de fábrica y el `expect` mataba la corrida justo al cambiar de pista
+    // (`build43`: `Os { code: 12, kind: OutOfMemory }` en Goodsprings, con el sonido del mundo ya
+    // abierto). Sin hilo, la pista se decodifica acá y el juego sigue.
+    let unstarted = Arc::new(Mutex::new(Some(decoding)));
+    let mine = unstarted.clone();
     let fed = samples.clone();
-    let decode = std::thread::Builder::new()
+    let started = std::thread::Builder::new()
         .name("nv-music-decode".into())
+        .stack_size(DECODER_STACK)
         .spawn(move || {
             qos::thread_started();
+            let Some(decoding) = mine.lock().unwrap().take() else {
+                return;
+            };
             decode_stream(decoding, &fed)
-        })
-        .expect("an OS thread to decode the music on");
+        });
+    let decode = match started {
+        Ok(thread) => Some(thread),
+        Err(_) => {
+            // Sin hilo: la pista se decodifica dentro de `Render`, como antes de que el anfitrión
+            // le diera uno (350 a 400 ms del hilo de la música por dos minutos de pista), y la
+            // corrida sigue en vez de morir.
+            if let Some(decoding) = unstarted.lock().unwrap().take() {
+                crate::sound_out::audout::linea(
+                    "música: el anfitrión no dio hilo para decodificar; la pista va en la llamada",
+                );
+                decode_stream(decoding, &samples);
+            }
+            None
+        }
+    };
     let g = graph(e, at);
     g.stream_bytes = total;
     g.duration = (total * 8 * 10_000_000 / bitrate) as i64;
     g.samples = samples;
-    g.decode = Some(decode);
+    g.decode = decode;
     g.sample_rate = rate;
     g.channels = channels;
     let what = format!(

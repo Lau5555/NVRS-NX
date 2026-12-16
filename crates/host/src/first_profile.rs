@@ -379,6 +379,17 @@ pub fn first_start(
     game_folder: &std::path::Path,
     table: &str,
 ) -> Result<(), String> {
+    // Bloque 60: el host no crea ni completa `Fallout.ini`/`FalloutPrefs.ini`. Lo que escribía es
+    // un archivo a medias (las secciones de nv-rs y unas claves, sin las del juego), y es lo que el
+    // juego lee con `GetPrivateProfile*` en su primer frame: con `NV_NO_GAME_INI` la corrida
+    // arranca sin ellos, como la base 57 (valores del juego, 640x480). En el escritorio, sin la
+    // variable, sigue igual que siempre.
+    if std::env::var("NV_NO_GAME_INI").is_ok_and(|v| !v.trim().is_empty() && v.trim() != "0") {
+        eprintln!(
+            "first start: NV_NO_GAME_INI: Fallout.ini and FalloutPrefs.ini are not made or changed"
+        );
+        return Ok(());
+    }
     let profile = documents.join("My Games").join("FalloutNV");
     let settings_file = crate::fixes::settings_file();
     let write = |target: &std::path::Path, bytes: Vec<u8>| -> Result<(), String> {

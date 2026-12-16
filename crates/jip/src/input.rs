@@ -382,9 +382,13 @@ pub fn install(e: &mut Engine, answers_installed: bool) {
 fn hook_xinput_get_state(e: &mut Engine, a: &[u32]) -> Ret {
     let out = a.get(1).copied().unwrap_or(0);
     if out != GAME_PAD_STATE {
+        // Bloque 155 (Switch): la respuesta guardada arranca en «no conectado» y sólo la renueva la
+        // lectura de `Controls::Poll`; `InterfaceManager::Idle` (`0070c4a0`) pone con esta llamada el
+        // `_Has360Controller` de los menús, que mostraban los textos de teclado («Continue A)»,
+        // «Reset R)»). La conexión se pregunta de verdad; el estado sigue siendo el de JIP.
+        let result = e.call_next(XINPUT_SLOT.addr(), &args![0u32, out]).u32();
         let bytes = e.mem.bytes(GAME_PAD_STATE, 16);
         e.mem.write(out, &bytes);
-        let result = slot(e).last_result.load(Relaxed);
         return Ret {
             eax: result,
             ..Ret::default()

@@ -121,6 +121,40 @@ pub struct Voice {
 /// The most frames a fed voice takes from its [`Feed`] at a time (about 1.4 s at 48000 Hz).
 const TAKE: usize = 1 << 16;
 
+/// Lo más que se guarda entero de una pista, en bytes: unos 8 minutos de 16 bits estéreo a
+/// 48000 Hz. La corrida 55 murió en `Voice::fed_by` (`vec![0; frames * frame_bytes]`): el
+/// `rust_oom` abortó el proceso (`abort` -> `_exit` -> `__appExit`) y el reporte de Atmosphère
+/// muestra el rebote del hilo del mando, no esta causa. Ese bloque se pide dos veces por pista (el
+/// `Feed` decodificado y la copia que la `Voice` va leyendo), así que una pista enorme o un heap
+/// partido bastan para que no entre.
+const FEED_LIMIT: usize = 96 << 20;
+
+/// `frames * frame_bytes` bytes en cero, o nada si no entran: pedirlos con `vec!` y que no entren
+/// mata el proceso entero, y una pista sin sonido es un fallo que se puede oír y del que se sigue.
+fn room(frames: usize, frame_bytes: usize) -> Option<Vec<u8>> {
+    let bytes = frames.checked_mul(frame_bytes)?;
+    if bytes > FEED_LIMIT {
+        return None;
+    }
+    let mut data = Vec::new();
+    data.try_reserve_exact(bytes).ok()?;
+    data.resize(bytes, 0);
+    Some(data)
+}
+
+/// La pista que no se guardó, dicha una vez (sin la línea no se sabe que faltó música).
+fn said_unheld(frames: usize, frame_bytes: usize) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static SAID: AtomicBool = AtomicBool::new(false);
+    if SAID.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    eprintln!(
+        "[ds-mix] la pista no entra ({:.1} MB: {frames} frames de {frame_bytes} B): se oye en silencio",
+        frames.saturating_mul(frame_bytes) as f64 / 1_048_576.0
+    );
+}
+
 /// A stream's samples while another thread decodes them (`super::dshow`'s music, which Windows'
 /// MP3 Decoder DMO decodes while its graph runs): room for all of its frames (`frame_bytes`
 /// each), the runs of them decoded so far, and the frame a reader is waiting for. A reader that
@@ -150,13 +184,28 @@ struct Fed {
 }
 
 impl Feed {
-    /// Room for `frames` frames of `frame_bytes` bytes, none of them decoded.
+    /// Room for `frames` frames of `frame_bytes` bytes, none of them decoded. A stream that does
+    /// not fit says it has 0 frames and its decoder stops ([`room`]): the voice that asks for it
+    /// takes no memory and is heard as silence.
     pub fn new(frames: usize, frame_bytes: usize) -> Feed {
+        let Some(data) = room(frames, frame_bytes) else {
+            said_unheld(frames, frame_bytes);
+            return Feed {
+                frames: 0,
+                frame_bytes,
+                state: std::sync::Mutex::new(Fed {
+                    let_go: true,
+                    ended: true,
+                    ..Fed::default()
+                }),
+                changed: std::sync::Condvar::new(),
+            };
+        };
         Feed {
             frames,
             frame_bytes,
             state: std::sync::Mutex::new(Fed {
-                data: vec![0; frames * frame_bytes],
+                data,
                 ..Fed::default()
             }),
             changed: std::sync::Condvar::new(),
@@ -268,7 +317,9 @@ impl Feed {
     /// and waited for first. Answers the frames copied: none when the decoder stopped without
     /// it (it failed; its panic goes on to the game's next call on the graph, `super::dshow`).
     pub fn take(&self, at: usize, to: &mut [u8], most: usize) -> std::ops::Range<usize> {
-        if at >= self.frames {
+        // Una voz que no tiene sitio para la pista ([`room`]) no copia nada: sin esto, el
+        // `to[bytes]` de abajo corta el proceso.
+        if at >= self.frames || to.len() < self.frames.saturating_mul(self.frame_bytes) {
             return at..at;
         }
         let mut f = self.lock();
@@ -316,7 +367,10 @@ impl Voice {
 
     /// A voice of the 16-bit stream `feed` decodes, not playing.
     pub fn fed_by(feed: std::sync::Arc<Feed>, channels: u16) -> Voice {
-        let mut v = Voice::new(vec![0; feed.frames() * feed.frame_bytes()], channels, 16);
+        // La copia de la pista que el mezclador va leyendo, o ninguna: la corrida 55 abortó el
+        // proceso en este `vec!` ([`room`]).
+        let data = room(feed.frames(), feed.frame_bytes()).unwrap_or_default();
+        let mut v = Voice::new(data, channels, 16);
         v.feed = Some(feed);
         v
     }

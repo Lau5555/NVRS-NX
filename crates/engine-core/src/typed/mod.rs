@@ -299,6 +299,12 @@ pub(crate) struct State {
     space: Option<&'static moved::Moved>,
     /// The addresses of the families that are on, with the family's bit.
     pub(crate) members: AddrMap<u32, FamilyBits>,
+    /// Switch (bloque 32): miembros con algo registrado encima (van por dirección), y sus familias.
+    pub(crate) overridden: Vec<u32>,
+    pub(crate) overridden_fams: FamilyBits,
+    /// Switch (bloque 35): filtro de 256 bits de [`State::overridden`] ([`overridden_slot`]): casi
+    /// todas las llamadas de una familia con miembros pisados salen sin recorrer la lista.
+    pub(crate) overridden_filter: [u64; 4],
     /// The differential test's direct run: every `typed_call!` goes direct with the call log on,
     /// and notes itself in the log ([`Engine::typed_note_direct`]).
     forced: bool,
@@ -346,6 +352,9 @@ impl State {
             freed: self.freed,
             space: self.space,
             members: self.members.clone(),
+            overridden: self.overridden.clone(),
+            overridden_fams: self.overridden_fams,
+            overridden_filter: self.overridden_filter,
             ..State::default()
         }
     }
@@ -366,6 +375,32 @@ impl State {
         }
         if self.allowed != 0 {
             if let Some(&bit) = self.members.get(&addr) {
+                // Switch (bloque 32): en una familia en modo `on` (sin campos movidos), lo registrado
+                // encima de un miembro saca sólo esa dirección del modo directo: sus `typed_call!`
+                // van por dirección y ven lo registrado; el resto de la familia sigue en directo.
+                // Antes una sola dirección (p. ej. el inflate del host en `00b43fe0`) mandaba por
+                // dirección a la familia entera (`dispatch`: 206 funciones). Límite: una llamada de
+                // Rust a Rust sin `typed_call!` a ese miembro no ve lo registrado.
+                if bit & (self.dual | self.moved | self.freed) == 0 {
+                    if !self.overridden.contains(&addr) {
+                        self.overridden.push(addr);
+                    }
+                    self.overridden_fams |= bit;
+                    let k = overridden_slot(addr);
+                    self.overridden_filter[k >> 6] |= 1 << (k & 63);
+                    eprintln!(
+                        "[typed] {addr:08x} registrado encima: sólo esa dirección va por dirección (familia {})",
+                        bit.trailing_zeros()
+                    );
+                    return;
+                }
+                // Switch (bloque 30): qué registro apaga una familia entera (va a stderr.txt).
+                if self.allowed & bit != 0 {
+                    eprintln!(
+                        "[typed] {addr:08x} registrado encima: la familia {} pasa a ir por dirección",
+                        bit.trailing_zeros()
+                    );
+                }
                 self.allowed &= !bit;
                 self.direct &= !bit;
             }
@@ -389,7 +424,20 @@ impl Engine {
         if self.typed.direct & family.bit() == 0 {
             return false;
         }
+        if self.typed.overridden_fams & family.bit() != 0 && self.typed_overridden(addr) {
+            return false;
+        }
         !cfg!(debug_assertions) || self.typed_direct_checked(family, addr)
+    }
+
+    /// Switch (bloque 33): si `addr` tiene algo registrado encima ([`State::overridden`]). Fuera de
+    /// línea: `typed_direct` se expande en cada `typed_call!` y la búsqueda en línea agrandaba
+    /// `.text` 17,6 MB (bloque 32); en cada sitio queda sólo la prueba del bit de la familia.
+    #[inline(never)]
+    fn typed_overridden(&self, addr: u32) -> bool {
+        let k = overridden_slot(addr);
+        self.typed.overridden_filter[k >> 6] & (1 << (k & 63)) != 0
+            && self.typed.overridden.contains(&addr)
     }
 
     /// [`Engine::typed_direct`]'s checks in a build with debug assertions, with the flag set.
@@ -569,11 +617,20 @@ impl Engine {
         if self.typed.forced {
             return;
         }
+        let before = self.typed.direct;
         self.typed.direct = if self.diagnosing_direct() {
             0
         } else {
             self.typed.allowed
         };
+        // Switch (bloque 30): un diagnóstico encendido apaga el modo directo de todas las familias.
+        if before != 0 && self.typed.direct == 0 {
+            eprintln!(
+                "[typed] modo directo apagado por un diagnóstico (block check {}, call trace {})",
+                self.mem.block_check_on(),
+                self.call_trace().is_some()
+            );
+        }
     }
 }
 
@@ -653,6 +710,13 @@ pub(crate) fn apply_families(e: &mut Engine, families: &[&Family], spec: Option<
     switch_on(e, &on);
 }
 
+/// Switch (bloque 35): la casilla de `addr` en [`State::overridden_filter`] (0..256). Las funciones
+/// del exe empiezan alineadas a 16: se mezclan los bits desde el 4.
+#[inline(always)]
+fn overridden_slot(addr: u32) -> usize {
+    ((addr >> 4) ^ (addr >> 12)) as usize & 255
+}
+
 /// The families of `families` that the switch `spec` has on, each with its mode, in order.
 fn families_on<'a>(families: &[&'a Family], spec: Option<&str>) -> Vec<(&'a Family, Mode)> {
     check_table(families).unwrap_or_else(|why| panic!("{why}"));
@@ -690,6 +754,12 @@ fn switch_on(e: &mut Engine, on: &[(&Family, Mode)]) {
         }
     }
     e.typed.allowed = allowed;
+    // Switch (bloque 30): las familias encendidas, una vez al aplicar el interruptor.
+    eprintln!(
+        "[typed] familias encendidas ({}): {:#018x}",
+        on.len(),
+        allowed
+    );
     e.typed.dual = dual;
     e.typed.moved = moved;
     e.typed.freed = freed;

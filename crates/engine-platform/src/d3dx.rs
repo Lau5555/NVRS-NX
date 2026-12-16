@@ -1635,6 +1635,16 @@ fn file_bytes(e: &Engine, data: u32, size: u32) -> Vec<u8> {
     bytes
 }
 
+/// Bloque 80: un reemplazo de los bytes de un archivo de textura antes de crearla (el host instala
+/// el de los íconos del mando): `Some` con los bytes que se usan en su lugar.
+pub type CambioDeTextura = Box<dyn Fn(&[u8]) -> Option<Vec<u8>> + Send + Sync>;
+static CAMBIO_DE_TEXTURA: std::sync::OnceLock<CambioDeTextura> = std::sync::OnceLock::new();
+
+/// Bloque 80: instala el reemplazo (el primero vale).
+pub fn cambiar_texturas(cambio: CambioDeTextura) {
+    let _ = CAMBIO_DE_TEXTURA.set(cambio);
+}
+
 fn create_from_file(
     e: &mut Engine,
     device: Ptr,
@@ -1644,6 +1654,11 @@ fn create_from_file(
     cube: bool,
 ) -> u32 {
     let bytes = file_bytes(e, data.addr(), size);
+    // Bloque 80: los íconos del mando, cambiados por los de la letra de la Switch en esa posición.
+    let bytes = match CAMBIO_DE_TEXTURA.get().and_then(|cambio| cambio(&bytes)) {
+        Some(otros) => otros,
+        None => bytes,
+    };
     let call = if cube {
         "CreateCubeTextureFromFileInMemory"
     } else {

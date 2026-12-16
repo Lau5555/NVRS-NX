@@ -119,6 +119,20 @@ pub fn call_of(run: usize, thread: u32) -> u32 {
         .unwrap_or(0)
 }
 
+/// nv-rs-deko3d, bloque 128: todos los hilos registrados de la corrida `run`: (hilo, inicio,
+/// llamada de plataforma actual, espera al render). Sólo se lee al detectar un cuelgue.
+pub fn todos(run: usize) -> Vec<(u32, u32, u32, u32)> {
+    CLOCKS
+        .lock()
+        .map(|c| {
+            c.iter()
+                .filter(|k| k.run == run)
+                .map(|k| (k.thread, k.start, k.call.load(Relaxed), k.render_wait.load(Relaxed)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Game thread `thread`'s start address (0 when not registered).
 pub fn start_of(run: usize, thread: u32) -> u32 {
     CLOCKS

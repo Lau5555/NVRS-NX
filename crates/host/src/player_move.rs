@@ -526,6 +526,10 @@ fn quiet_game_panics(on: bool) {
                 .name()
                 .is_some_and(|n| n.starts_with("game "));
             if game && QUIET_GAME_PANICS.load(std::sync::atomic::Ordering::Relaxed) {
+                // Callado en stderr (el motor espera panics en una sonda), pero no invisible: la
+                // marca va al archivo del arranque. Sin ella, un panic en un hilo del juego deja
+                // el proceso terminado sin decir dónde.
+                crate::panic_mark!(info);
                 return;
             }
             before(info)
@@ -1239,11 +1243,18 @@ impl PlayerMovement {
     /// first time its message loop finds the queue empty, the end of its first frame. Recorded
     /// as stage `main`.
     pub fn start_main(&mut self, e: &mut Engine) {
+        crate::start_mark("[start] 8o.1 main del juego: se crea su hilo");
         self.main_thread = Some(engine::thread_host::start_main_thread(
             WIN_MAIN,
             vec![IMAGE_BASE, 0, 0, SW_SHOWDEFAULT],
         ));
+        crate::start_mark("[start] 8o.2 hilo de main creado: su arranque corre hasta el primer frame");
         self.main_frame(e);
+        crate::start_mark(&format!(
+            "[start] 8o.3 main devolvió el motor: {} frames, parada: {:?}",
+            self.main_frames,
+            self.main_stop.as_deref().unwrap_or("ninguna")
+        ));
     }
 
     /// Whether the game's `main` runs as the main thread ([`PlayerMovement::start_main`]).
@@ -1617,6 +1628,36 @@ impl crate::Host {
         self.join();
         let framed = self.movement.main_frame(&mut self.engine);
         self.end_if_main_ended();
+        // Horizon: cada 600 frames, qué presenta el renderer. Una pantalla negra no distingue «el
+        // device nunca se creó» (ningún `Present`) de «presenta y no se ve»; esto sí.
+        #[cfg(target_os = "horizon")]
+        {
+            // El mando: en partida el stick izquierdo anda (W/A/S/D) y en los menús y las cargas
+            // lleva el cursor. FalloutNV.exe deja el ratón capturado en el menú principal, así que
+            // el ratón exclusivo no alcanza para distinguirlos: lo dice `uncap::screen`.
+            engine_platform::d3d9real::set_in_play(matches!(
+                crate::uncap::screen(&self.engine),
+                crate::uncap::Screen::Play
+            ));
+            static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            static MARKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let frame = FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if frame == 1 || frame % 600 == 0 {
+                if MARKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 40 {
+                    let presents = engine_platform::d3d9real::present_count(&mut self.engine);
+                    crate::start_mark(&format!(
+                        "[start] 8r frame {frame}: presents {presents:?}, device {}, wgpu_draws {}, \
+                         backend {:?}, pantalla {}",
+                        engine_platform::d3d9real::any_real_device(&self.engine),
+                        engine_platform::d3d9real::wgpu_draws(),
+                        engine_platform::d3d9real::backends().map(|b| b.name()),
+                        crate::uncap::screen(&self.engine).name(),
+                    ));
+                    // Lo que la plataforma dijo por `stderr`: se sincroniza para que fsdev lo publique.
+                    crate::flush_stderr();
+                }
+            }
+        }
         framed
     }
 
@@ -1696,6 +1737,21 @@ impl crate::Host {
                 .any(|&(at, c, hold)| c == code && frame >= at && frame < at + hold);
             let held = down.contains(&code) || scripted || window_keys[code as usize];
             engine_platform::dinput::key(&mut self.engine, code, held);
+        }
+        // Bloque 61: cada tecla y cada clic que el mando cambió va además a la cola del juego como
+        // el mensaje de ventana que Windows le manda (WM_KEYDOWN/WM_KEYUP y
+        // WM_LBUTTONDOWN/WM_LBUTTONUP), que es lo que mira su procedimiento (`0086a0a0`). El estado
+        // de DirectInput de arriba lo leen los controles; los menús se quedaban sin ver la cruceta
+        // ni A/B porque la cola no llevaba mensajes de tecla.
+        for aviso in engine_platform::d3d9real::take_pad_avisos() {
+            match aviso {
+                engine_platform::d3d9real::PadAviso::Tecla(code, down) => {
+                    engine_platform::window::post_key(&mut self.engine, code, down);
+                }
+                engine_platform::d3d9real::PadAviso::Clic(down) => {
+                    engine_platform::window::post_mouse_button(&mut self.engine, down);
+                }
+            }
         }
     }
 
