@@ -1132,3 +1132,4 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
     `setup_geometry_constants` y `geometry_pass`). ~4 ms de espera + `calloc`/`free`.
 - **64**: `capture::image` copia en un búfer de la pila del host hasta 512 bytes (sin `malloc`), y los
   diagnósticos de secciones (43–47) detrás de una lectura en línea.
+- **64** no compiló: el runner perdió la conexión (memoria). **65** = 64 + `NVSW_NUCLEO_DIBUJO=n` (el ayudante fijo en el núcleo n, solo).
