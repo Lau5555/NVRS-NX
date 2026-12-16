@@ -1045,3 +1045,9 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
     midió (11,0, sin ganancia). `bUseThreadedMorpher`, `bUseThreadedParticleSystem` y
     `bUseThreadedTempEffects` (`011ded20`, `011deaec`, `011decbc`) no tienen lectores en el
     decomp: en PC no hacen nada.
+- **59** medido (`b59-solape`, `NVSW_UNION_TARDIA=1 NVSW_CANDADO_COMPARTIDO=1`): imagen bien (`quieto-0155`),
+  12 tramos, **9,8 FPS** (rango 7,5–18,3), por debajo de la base sin hilo de dibujo (10,9). Unión en
+  `00b5fd60`, unos 50 ms por frame; trabajo del ayudante unos 81 ms. Al final, una lectura de 0 en el
+  principal (`culling/scene_graph.rs` desde OnIdle, `main/unit.rs:1418`) y `exit(3)`: la carrera entre la
+  lógica y el ayudante no está cerrada del todo. La fase B no le gana a la base mientras el ayudante tarde
+  el doble que el dibujo en serie.
