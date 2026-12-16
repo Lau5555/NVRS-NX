@@ -50,6 +50,7 @@ pub mod misc;
 pub mod particle_property;
 pub mod pp_lighting;
 pub mod property;
+pub mod setup_cache;
 mod shader_inline;
 pub mod shadow_maps;
 pub mod sky;
