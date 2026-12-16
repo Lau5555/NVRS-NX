@@ -1061,3 +1061,11 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   trae 1,47 M líneas en ese crate (antes 1,25 M); en el 59 compilaba en ~7 min.
 - **61**: `engine-typed` en `codegen-units = 64` en release (antes 16) y swap del runner de 4 a 6 GB. `-j 3` sin
   cambios. El ABBA mide el rebase junto con este cambio.
+- **62** (rama `switch-b62`, paso 2 del plan): tres commits de CPU de `phaseone/perf/full-pipeline-opt`.
+  - `774bb4e46` (Havok, barridos 3-ejes con memoria del host): entró limpio.
+  - `e4d43f9b2` (`point3_dot` rápido, matemática NiTransform, culling paralelo, empaquetado de quads): en
+    `compose`, `multiply` y `update_world_transform` queda nuestra versión en registros (bloques 21–23).
+    En `culling/par.rs` va la de phaseone.
+  - `5a2d4ed30` (bucle `update_low`, distancia de fundido sin pila, orden por profundidad con búfer del
+    host): `render/passes.rs` de phaseone con el `typed_call!` de `005bf7b0` de upstream (946a2549b) repuesto.
+  - Los commits del renderizador nativo (`NV_NATIVE_RENDERER`) quedan afuera: son otro backend (fase 6).
