@@ -1121,3 +1121,14 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   - Aun bajando todo eso, el ayudante quedaría en ~50 ms y **sin solapamiento no gana**: la unión tardía (63)
     se cae por el estado del renderizador que el paquete no copia.
 - `NV_RENDER_THREAD_FRAMES=2` sobre el 62: **10,9 / 10,9** (igual). La espera de `present` no se mueve con eso.
+- **Camino 1 (decidido el 16/12): el ayudante dibuja todo el frame y el principal queda con la lógica.**
+  - Punto de partida en el 63 (entorno del 59: `NVSW_COLA_AYUDANTE=1 NVSW_FIN_AYUDANTE=1 NVSW_UNION_TARDIA=1
+    NVSW_CANDADO_COMPARTIDO=1` con `NV_NATIVE_DRAW=0 NV_DRAW_THREAD=1 NV_DRAW_THREAD_CHECK=1`): **9,9 FPS**,
+    estable, capturas bien. Trabajo del ayudante ~80 ms; el principal lo espera ~49 ms en `00b5fd60`.
+  - Perfil (`perfil63solape`): principal ocupado ~48 ms, ayudante ~77 ms. **El ayudante es el cuello.** Inclusivo:
+    primera mitad ~27 %, segunda ~32 %; los scripts del fin de frame no pesan.
+  - Pilas de espera del ayudante (`perfil63pilas`, `NVSW_PERFIL_HILO=37`): 1.862 muestras en el candado de
+    `malloc` de newlib (`rmutexLock`), **1.633 desde `capture::image`** (un `vec!` por llamada, desde
+    `setup_geometry_constants` y `geometry_pass`). ~4 ms de espera + `calloc`/`free`.
+- **64**: `capture::image` copia en un búfer de la pila del host hasta 512 bytes (sin `malloc`), y los
+  diagnósticos de secciones (43–47) detrás de una lectura en línea.

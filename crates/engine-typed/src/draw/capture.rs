@@ -1762,8 +1762,36 @@ pub fn image<R>(
         return f(e, object);
     }
     note_keep_read(e, object.wrapping_add(from), to - from);
+    // Bloque 64: los bytes en un búfer de la pila del host hasta `IMAGE_STACK` (antes un `vec!` por llamada:
+    // `calloc` y el candado de `malloc` de newlib, que el ayudante de dibujo comparte con el principal).
+    let n = (to - from) as usize;
+    if n <= IMAGE_STACK {
+        let mut buf = [0u8; IMAGE_STACK];
+        let bytes = &mut buf[..n];
+        let ok = if let Some(v) = served(&e.own_view) {
+            if v.read_into(object, from, bytes) {
+                true
+            } else {
+                missed(object, from, v.poison);
+                false
+            }
+        } else if !held() {
+            return f(e, object);
+        } else {
+            image_copy_into(e, object, from, bytes)
+        };
+        if !ok {
+            return f(e, object);
+        }
+        let size = (to - from + 3) & !3;
+        return e.with_stack(size, |e, block| {
+            let block = block.addr();
+            e.mem.write(block, &buf[..n]);
+            f(e, block.wrapping_sub(from))
+        });
+    }
     let held = if let Some(v) = served(&e.own_view) {
-        let mut bytes = vec![0u8; (to - from) as usize];
+        let mut bytes = vec![0u8; n];
         if v.read_into(object, from, &mut bytes) {
             Some(bytes)
         } else {
@@ -1783,6 +1811,20 @@ pub fn image<R>(
         let block = block.addr();
         e.mem.write(block, &bytes);
         f(e, block.wrapping_sub(from))
+    })
+}
+
+/// Bloque 64: el tamaño hasta el que [`image`] copia en la pila del host.
+const IMAGE_STACK: usize = 512;
+
+/// [`image_copy`] into `bytes` (its length is the range's), without a heap block.
+fn image_copy_into(e: &Engine, object: u32, from: u32, bytes: &mut [u8]) -> bool {
+    PACKET.with(|p| {
+        let p = p.borrow();
+        let Some(p) = p.as_ref() else {
+            return false;
+        };
+        p.serves(e) && p.read_or_miss(object, from, bytes)
     })
 }
 
