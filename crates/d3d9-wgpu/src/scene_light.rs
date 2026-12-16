@@ -926,6 +926,31 @@ pub(crate) fn possible(device: &wgpu::Device, cache: Option<&wgpu::PipelineCache
             // en el shader. Preguntarlo con un `error scope` contestaba «no hubo error» en la
             // consola, el hilo de la luz hacía los pipelines igual y moría imprimiendo el rechazo
             // (`eprintln!` a `stderr` desde un hilo secundario).
+            // nv-rs switch (plan 6b, E2b): wgpu-dk lee la profundidad como textura float antes de
+            // naga (`wgpu_deko3d::profundidad_legible`): se le pregunta, con los seis programas de
+            // este paso, si llegan a GLSL, sin armar un solo pipeline.
+            #[cfg(target_os = "horizon")]
+            {
+                if wgpu_deko3d::profundidad_legible() {
+                    let mut motivo = None;
+                    'todos: for stage in [Stage::Depth, Stage::Occlusion, Stage::Apply] {
+                        for ms in [false, true] {
+                            if let Err(e) = wgpu_deko3d::llega_a_glsl(&shader(stage, ms)) {
+                                motivo = Some(format!("{stage:?} (multisample {ms}): {}", e.lines().next().unwrap_or("")));
+                                break 'todos;
+                            }
+                        }
+                    }
+                    match motivo {
+                        None => {
+                            ANSWER.store(1, Ordering::Relaxed);
+                            crate::say("NV_D3D9 wgpu: scene light: la profundidad se lee como textura float (wgpu-dk); los seis programas llegan a GLSL");
+                            return true;
+                        }
+                        Some(m) => crate::say(&format!("NV_D3D9 wgpu: scene light: un programa no llega a GLSL: {m}")),
+                    }
+                }
+            }
             if cfg!(target_os = "horizon") {
                 ANSWER.store(2, Ordering::Relaxed);
                 crate::say(

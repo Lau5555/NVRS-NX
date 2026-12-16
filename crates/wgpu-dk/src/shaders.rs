@@ -21,11 +21,185 @@ pub(crate) struct Modulo {
 
 /// Parsea y valida el WGSL (una vez por módulo).
 pub(crate) fn parsear(wgsl: &str) -> Result<Modulo, String> {
+    let fuente = profundidad_como_float(wgsl);
+    let wgsl: &str = &fuente;
     let module = naga::front::wgsl::parse_str(wgsl).map_err(|e| e.emit_to_string(wgsl))?;
     let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
         .validate(&module)
         .map_err(|e| e.emit_to_string(wgsl))?;
     Ok(Modulo { module, info })
+}
+
+// ------------------------------------------------------------------------------------------------
+// Plan 6b, E2b: la profundidad leída como textura float.
+//
+// naga no escribe en GLSL un `textureLoad` de una textura de profundidad (GLSL no tiene `texelFetch`
+// para samplers de sombra), y por eso la luz de escena de d3d9-wgpu estaba apagada en la consola.
+// Pero el hardware lee una imagen de profundidad con un `sampler2D` común: `texelFetch` da la
+// profundidad en `.r`. Así que antes de naga, cada variable `texture_depth_2d` o
+// `texture_depth_multisampled_2d` que sólo se usa con `textureLoad`, `textureDimensions` y
+// `textureNumSamples` pasa a ser `texture_2d<f32>` / `texture_multisampled_2d<f32>`, y cada
+// `textureLoad` de ella toma `.x`. Una que se usa de otra forma (comparaciones, muestreo, pasada a
+// una función) queda como está.
+
+/// Si `NVSW_PROFUNDIDAD_FLOAT=0` no apaga la reescritura (por omisión prendida).
+pub fn profundidad_legible() -> bool {
+    static SI: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("NVSW_PROFUNDIDAD_FLOAT").map_or(true, |v| v.trim() != "0"));
+    *SI
+}
+
+fn es_ident(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_'
+}
+
+/// Las posiciones de `nombre` como identificador entero en `s`.
+fn apariciones(s: &str, nombre: &str) -> Vec<usize> {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut desde = 0;
+    while let Some(i) = s[desde..].find(nombre) {
+        let i = desde + i;
+        let fin = i + nombre.len();
+        if (i == 0 || !es_ident(b[i - 1])) && (fin >= b.len() || !es_ident(b[fin])) {
+            out.push(i);
+        }
+        desde = fin;
+    }
+    out
+}
+
+/// Si en `i` (una aparición de una variable) está el primer argumento de una llamada: el nombre de
+/// la función y la posición de su `(`.
+fn llamada_que_la_recibe(s: &str, i: usize) -> Option<(&str, usize)> {
+    let antes = s[..i].trim_end();
+    let antes = antes.strip_suffix('(')?;
+    let paren = antes.len();
+    let antes = antes.trim_end();
+    let b = antes.as_bytes();
+    let mut ini = b.len();
+    while ini > 0 && es_ident(b[ini - 1]) {
+        ini -= 1;
+    }
+    Some((&antes[ini..], paren))
+}
+
+/// La posición del `)` que cierra el `(` de `abre`.
+fn cierre(s: &str, abre: usize) -> Option<usize> {
+    let mut nivel = 0i32;
+    for (k, c) in s.as_bytes()[abre..].iter().enumerate() {
+        match c {
+            b'(' => nivel += 1,
+            b')' => {
+                nivel -= 1;
+                if nivel == 0 {
+                    return Some(abre + k);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+pub(crate) fn profundidad_como_float(wgsl: &str) -> std::borrow::Cow<'_, str> {
+    if !profundidad_legible() || !wgsl.contains("texture_depth_") {
+        return std::borrow::Cow::Borrowed(wgsl);
+    }
+    let mut s = wgsl.to_string();
+    for (depth, float) in [
+        ("texture_depth_multisampled_2d", "texture_multisampled_2d<f32>"),
+        ("texture_depth_2d", "texture_2d<f32>"),
+    ] {
+        // Las declaraciones `var NOMBRE: <depth>;` de este tipo.
+        let mut buscar = 0;
+        while let Some(k) = s[buscar..].find(depth) {
+            let k = buscar + k;
+            buscar = k + depth.len();
+            // Que sea el tipo entero (no `texture_depth_2d_array`).
+            if s.as_bytes().get(k + depth.len()).is_some_and(|&c| es_ident(c)) {
+                continue;
+            }
+            let antes = s[..k].trim_end();
+            let Some(antes) = antes.strip_suffix(':') else { continue };
+            let antes = antes.trim_end();
+            let b = antes.as_bytes();
+            let mut ini = b.len();
+            while ini > 0 && es_ident(b[ini - 1]) {
+                ini -= 1;
+            }
+            let nombre = antes[ini..].to_string();
+            if !antes[..ini].trim_end().ends_with("var") {
+                continue;
+            }
+            // Todos sus usos, aparte de la declaración: primer argumento de una función permitida.
+            let usos: Vec<usize> = apariciones(&s, &nombre).into_iter().filter(|&i| i != ini).collect();
+            let mut cargas = Vec::new();
+            let mut sirve = !usos.is_empty();
+            for &i in &usos {
+                match llamada_que_la_recibe(&s, i) {
+                    Some(("textureLoad", paren)) => cargas.push(paren),
+                    Some(("textureDimensions" | "textureNumSamples", _)) => {}
+                    _ => {
+                        sirve = false;
+                        break;
+                    }
+                }
+            }
+            if !sirve {
+                continue;
+            }
+            let mut cierres = Vec::new();
+            for &p in &cargas {
+                match cierre(&s, p) {
+                    Some(c) => cierres.push(c),
+                    None => {
+                        sirve = false;
+                        break;
+                    }
+                }
+            }
+            if !sirve {
+                continue;
+            }
+            // Todas las ediciones de atrás para adelante, así las posiciones de antes siguen
+            // valiendo (WGSL deja declarar la variable después de usarla).
+            let mut ediciones: Vec<(usize, Option<usize>)> = cierres.into_iter().map(|c| (c + 1, None)).collect();
+            ediciones.push((k, Some(depth.len())));
+            ediciones.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
+            for (en, reemplazo) in ediciones {
+                match reemplazo {
+                    Some(largo) => s.replace_range(en..en + largo, float),
+                    None => s.insert_str(en, ".x"),
+                }
+            }
+            // La declaración ya no dice `depth`: se sigue buscando desde el principio.
+            buscar = 0;
+        }
+    }
+    std::borrow::Cow::Owned(s)
+}
+
+/// Si cada punto de entrada de `wgsl` llega a GLSL con este traductor (cada recurso en su propia
+/// ranura): para que un efecto pregunte antes de armar pipelines que se rechazarían (un pipeline
+/// rechazado tira el frame entero). El motivo del primer rechazo en el error.
+pub fn llega_a_glsl(wgsl: &str) -> Result<(), String> {
+    let m = parsear(wgsl)?;
+    let mut mapa = glsl::BindingMap::default();
+    let mut n = 0u8;
+    for (_, v) in m.module.global_variables.iter() {
+        if let Some(b) = &v.binding {
+            mapa.entry(b.clone()).or_insert_with(|| {
+                n = n.wrapping_add(1);
+                n - 1
+            });
+        }
+    }
+    mapa.insert(INMEDIATOS, n);
+    for e in &m.module.entry_points {
+        glsl(&m, Some(&e.name), e.stage, &mapa)?;
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------------------

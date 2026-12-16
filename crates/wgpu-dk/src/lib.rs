@@ -34,6 +34,8 @@ mod shader_cache;
 mod shaders;
 
 pub use objetos::Instancia;
+/// Plan 6b, E2b: si las texturas de profundidad se pueden cargar (`textureLoad`) desde WGSL.
+pub use shaders::{llega_a_glsl, profundidad_legible};
 
 /// La instancia de wgpu sobre deko3d. Es lo único que d3d9-wgpu cambia en Horizon.
 pub fn instance() -> wgpu::Instance {

@@ -225,3 +225,43 @@ fn la_barrera_va_solo_donde_hay_riesgo() {
     let otra = Accesos { lee: vec![b], escribe: vec![(t, true)] };
     assert!(!r.choca(&otra), "recursos distintos: sin barrera");
 }
+
+/// Plan 6b, E2b: la profundidad cargada con `textureLoad` llega a GLSL (como en la luz de escena).
+#[test]
+fn profundidad_cargada_llega_a_glsl() {
+    use crate::shaders;
+    let wgsl = "
+fn depth_at(xy: vec2<i32>) -> f32 {
+    let c = clamp(xy, vec2<i32>(0), vec2<i32>(textureDimensions(depth_tex)) - 1);
+    return textureLoad(depth_tex, c, 0);
+}
+@group(0) @binding(1) var depth_tex: texture_depth_2d;
+@group(0) @binding(2) var ms_tex: texture_depth_multisampled_2d;
+@group(0) @binding(3) var sombra: texture_depth_2d;
+@group(0) @binding(4) var cmp: sampler_comparison;
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    let q = vec2<i32>(p.xy);
+    let s = textureSampleCompareLevel(sombra, cmp, p.xy, 0.5);
+    let n = f32(textureNumSamples(ms_tex));
+    return vec4<f32>(depth_at(q), textureLoad(ms_tex, q, (0)), s, n);
+}
+";
+    let fuente = shaders::profundidad_como_float(wgsl);
+    assert!(fuente.contains("var depth_tex: texture_2d<f32>;"), "{fuente}");
+    assert!(fuente.contains("var ms_tex: texture_multisampled_2d<f32>;"), "{fuente}");
+    assert!(fuente.contains("var sombra: texture_depth_2d;"), "la de comparación queda: {fuente}");
+    assert!(fuente.contains("textureLoad(depth_tex, c, 0).x"), "{fuente}");
+    assert!(fuente.contains("textureLoad(ms_tex, q, (0)).x"), "{fuente}");
+
+    let m = shaders::parsear(wgsl).expect("valida en naga");
+    let mut mapa = naga::back::glsl::BindingMap::default();
+    for (b, n) in [(1, 0u8), (2, 1), (3, 2), (4, 2)] {
+        mapa.insert(naga::ResourceBinding { group: 0, binding: b }, n);
+    }
+    let g = shaders::glsl(&m, None, naga::ShaderStage::Fragment, &mapa).expect("GLSL");
+    assert!(g.texto.contains("texelFetch"), "{}", g.texto);
+    assert!(g.texto.contains("sampler2DMS"), "{}", g.texto);
+
+    // Sin profundidad, el texto queda igual (sin copia).
+    assert!(matches!(shaders::profundidad_como_float("fn f() {}"), std::borrow::Cow::Borrowed(_)));
+}
