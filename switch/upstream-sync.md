@@ -34,8 +34,14 @@ git. De ahí hasta `6f23f73a2` entraron 342 commits (716 archivos).
 
 | Rama | Base | Qué trae | Estado |
 |---|---|---|---|
-| `perf/full-pipeline-opt` | phaseone | matemática rápida (point3_dot, NiTransform), culling en paralelo, empaquetado de quads, orden de profundidad | candidato (paso 2) |
-| `claude/draw-b1` → `NV_DRAW_KEEP` | slaterain | registros de dibujo guardados y repetidos | candidato (paso 2) |
-| `claude/draw-late` | slaterain | unión tardía del hilo de dibujo con el estado propio de listas y acumuladores | referencia para la fase B |
+| `perf/full-pipeline-opt` | phaseone | matemática rápida (point3_dot, NiTransform), culling en paralelo, empaquetado de quads, orden de profundidad | **integrada** (bloque 62; neutra en la escena fija) |
+| `claude/draw-b1` → `NV_DRAW_KEEP` | slaterain | registros de dibujo guardados y repetidos | no se injerta: es la línea vieja de `NV_DRAW_ITEMS`, que ya está en la base |
+| `claude/draw-late` | slaterain | unión tardía del hilo de dibujo con el estado propio de listas y acumuladores | **fusionada** (bloque 63, `NV_DRAW_THREAD_LATE`); camino 1 en pausa |
 | `claude/hand-back-off-main` | slaterain | liberaciones del principal en otro hilo | menor (mueve trabajo) |
 | `fix-exit-crash-30` | phaseone | esperar la última presentación antes de salir | revisar si aplica a la Switch |
+
+## Revisión 16/12
+
+`git fetch` de las dos bases: sin commits nuevos (slaterain `f03e427e4`, phaseone `6f23f73a2`). La rama de trabajo
+es `switch-b63` (bloques 63–69 encima de `switch-rebase`). El usuario espera que las próximas actualizaciones de
+nv-rs resuelvan los hilos (hilo de dibujo): al llegar, sincronizar primero y volver a medir el solapamiento.

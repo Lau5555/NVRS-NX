@@ -14,38 +14,39 @@ shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. �
 
 | | |
 |---|---|
-| Base | nv-rs `main@fe101090` (2026-12-07) |
+| Base | [phase-1ne/nv-rs](https://github.com/phase-1ne/nv-rs) `main@6f23f73a2` (2026-12-15), which contains nv-rs `main@f03e427e4` |
 | Boot, menu, saves, sound, controller | ✅ |
-| World (fixed scene, Goodsprings) | **~12 FPS** at stock clocks (1020 MHz CPU) |
+| World, walking around (Goodsprings) | **~16–17 FPS** at stock clocks (1020 MHz CPU) |
+| World, fixed windy scene (~940 draws) | **~11 FPS** |
 | Pip-Boy open | **~6.5 FPS** (one blur draw costs ~60 ms of GPU) |
-| Goal | 30 FPS outside, stock clocks |
+| Goal | ~20 FPS stable at stock clocks; 30 would also need a lighter scene, overclock or a variable cap |
 
-Two renderers, same results:
+The renderer is nv-rs's `d3d9-wgpu` over **`crates/wgpu-dk`**, a custom wgpu backend written directly on
+deko3d (no wgpu-core, no wgpu-hal), with nv-rs's native draw packets (`NV_NATIVE_DRAW=1`).
 
-- **A** (commit "versión A"): nv-rs's `d3d9-wgpu` over `wgpu-core` + `wgpu-hal` + a C bridge
-  (`third_party/wgpu_deko3d`) to deko3d.
-- **B** (commit "versión B", the tip of this branch): the same `d3d9-wgpu` over **`crates/wgpu-dk`**,
-  a custom wgpu backend written directly on deko3d (no wgpu-core, no wgpu-hal).
-
-**The bottleneck is the game's main thread, not the GPU**: ~82–88 ms of CPU per frame in the world,
-~24 ms of GPU. Things measured that did *not* help: nv-rs's draw thread (`NV_DRAW_THREAD`, 7.8–9.1
-FPS, the main thread waits for the whole frame at `00b63a90`), `bMTRendering`, `NV_PAR_*`,
-`NV_DRAW_ITEMS`, PGO, LTO. Everything is in the log (`AGENTS.md`, Spanish), block by block.
+**The bottleneck is the game's main thread, not the GPU.** With a null renderer the game logic alone runs at
+~11.4 FPS in the fixed scene. The main thread is busy ~96 % of the time and its profile is flat (no function
+above 1.2 %); most of it is preparing each draw (~63 µs a draw). Things measured that did *not* help:
+nv-rs's draw thread (the overlapped mode works since block 66 but has light flicker and no gain yet),
+`bMTRendering`, `NV_PAR_*`, `NV_DRAW_ITEMS` (−16 % a draw, but +10 ms a frame elsewhere: under study),
+PGO, LTO, more frames in flight. Everything is in the log (`AGENTS.md`, Spanish), block by block; the plans are
+`PLAN-HILO-PRINCIPAL.md` and `PLAN-CPU.md`.
 
 ## Help wanted
 
-1. **Render one frame behind** (game logic of frame N+1 while frame N draws), the NVForever model.
-   Estimated ceiling ~18–20 FPS. The draw thread as it exists blocks on the main thread.
-2. **More native (typed) code on the main thread hot path**: the profile per function is in
-   `AGENTS.md` (block 19).
+1. **Render one frame behind** (game logic of frame N+1 while frame N draws). nv-rs's draw thread with the
+   late join (`NV_DRAW_THREAD=1`, blocks 63–67) overlaps already, but the helper takes ~75 ms a frame and a
+   main/helper race makes the light flicker. Waiting for nv-rs's own threading work.
+2. **Cheaper per-draw set-up on the main thread**: where `NV_DRAW_ITEMS`'s extra ~10 ms a frame go
+   (`PLAN-CPU.md`, 2026-12-16 update).
 3. **Pip-Boy blur shader `fs255346e1`**: 60.7 ms of GPU in a single draw.
-4. Rebase on newer nv-rs `main`.
+4. Keep up with phaseone / nv-rs `main` (`upstream-sync.md`).
 
 ## What's in this branch
 
-- The repository root is nv-rs `fe101090` **with the port applied**: `crates/nvswitch` (the Horizon
-  host, binary `nvhost`), `crates/wgpu-dk`, `crates/d3d9-deko3d`, the changes in `engine-*`, `host`
-  and `d3d9-wgpu`, `third_party/libc` (newlib/libnx for `std`), `aarch64-nintendo-horizon.json`
+- The repository root is phaseone `main@6f23f73a2` **with the port applied** (`inventario.md` lists the
+  grafts): `crates/nvswitch` (the Horizon host, binary `nvhost`), `crates/wgpu-dk`, the changes in
+  `engine-*`, `host` and `d3d9-wgpu`, `third_party/libc` (newlib/libnx for `std`), `aarch64-nintendo-horizon.json`
   (target, `panic-strategy: unwind`) and `.cargo/config.toml`.
 - `switch/` (this folder): the development log `AGENTS.md`, the scripts used on the PC and the
   console (`scripts/`, written for the author's setup: read before running), the `.ini` files,

@@ -1,6 +1,9 @@
 # Plan: render de nv-rs directo sobre deko3d (sin Direct3D 9 ni wgpu en la Switch)
 
-Estado: propuesto el 16/12, **arranca después de los tests en curso** (bloque 59 y `NV_DRAW_KEEP`).
+Estado: propuesto el 16/12. **En espera** (16/12, tarde): el usuario eligió priorizar el hilo principal (lo
+único que hoy sube FPS); este plan aliviana el hilo de render, que no es el freno. Fase 0 hecha: phaseone
+(`6f23f73a2`, 15/12) y slaterain (`f03e427e4`, 12/12) ya están enteros en la rama y ninguno empezó un backend
+propio. `crates/d3d9-deko3d` quedó sólo en la rama vieja `switch-phase` (no se injertó en el rebase).
 Meta del proyecto: 30 FPS sin overclock. Este plan no llega solo a 30: le saca a la Switch las capas
 que no hacen falta y abre optimizaciones que sólo da deko3d. El cuello sigue siendo el hilo principal.
 

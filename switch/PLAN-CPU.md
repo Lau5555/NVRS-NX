@@ -120,3 +120,25 @@ Juntos: de **~9,7 a ~12–13 FPS** en la escena fija. **Con reescribir funciones
 el principal tendría que bajar de ~105 a 33 ms. Para eso hace falta el dibujo desfasado un frame
 (modelo NVForever, techo medido ~16–20 FPS) y, al final, overclock/LSFG. Este plan baja el piso
 para que esos cambios arranquen de más arriba.
+
+## Actualización 16/12 (bloques 61–69, base phaseone `6f23f73a2`)
+
+Perfil de la base con dibujo nativo (`~/fnv/medidas/perfil62b`, ELF `nvhost-b62.elf`, hilo 5): el reparto es el
+mismo que arriba. Maquinaria ~10,7 % (`with_stack` 5,5 % = la suma de los cierres inlineados de cada llamador,
+≤0,3 % por llamador), `shader` 18 %, `draw` 9,5 %, `render` 6,1 %, culling 4,8 %. Esperas 7,4 % (`present`
+esperando al GPU 4,6 %, el candado del audio ~0,3 %). **Ninguna función propia pasa del 1,2 %.**
+
+Hecho:
+- **68**: `RandomState::hash_one` (SipHash, ~0,7–0,8 %) fuera de los tres llamadores calientes, sacados del
+  desensamblado: `ExtendState::slots` (`TypeId`, cada `ext::<T>()`), `ExtendState::active` (cada `call_next`) y
+  `Mem::asked` (cada `malloc`/`free`). Pasan a `AddrMap`. Queda SipHash en mapas de jip/nvse/johnnyguitar (~0,3 %).
+- **69**: medidores del armado a archivo (`NV_SETUP_TIME` + `NVSW_SETUP_LOG`) y con tiempo real
+  (`NV_DRAW_ITEMS` + `NVSW_ITEMS_LOG`).
+
+Revisado y sin margen: la lectura/escritura de memoria (una rama y una carga desde los bloques 36/39), la
+profundidad de la cola de render, `typed_overridden` (filtro de 256 bits; meterlo en línea agranda `.text`, lo
+que el 36 mostró que cuesta).
+
+**Lo grande que queda es el costo por dibujo** (`PLAN-HILO-PRINCIPAL.md`, «Estado al 16/12»): 62,6 µs por
+dibujo + 33 ms fijos por frame, y con `NV_DRAW_ITEMS=1` 52,4 µs + 43,4 ms. El próximo paso es encontrar los
+~10 ms fijos que agregan los registros (perfil del host con y sin ellos).

@@ -1,9 +1,46 @@
-# Plan: hilo principal y 30 FPS (rearmado el 15/12)
+# Plan: hilo principal y FPS (rearmado el 15/12, revisado el 16/12)
 
 Meta: **30 FPS estables en la escena fija, a relojes de fábrica** (sin OC ni LSFG). Hay que llegar
 a 33 ms por frame en **cada** hilo que esté en el camino del frame.
 
-## Dónde estamos
+## Estado al 16/12 (rama `switch-b63`, bloques 63–69)
+
+**Meta revisada.** Con lo medido, 30 FPS estables sin OC no son realistas: la lógica sola (backend nulo,
+bloque 2) corre a ~11,4 FPS en la escena fija y, aunque el dibujo saliera entero del principal, la lógica marca
+un techo de ~20 FPS. **Meta intermedia: ~20 FPS estables sin OC.** Para 30 haría falta además recortar la escena
+(ini), OC, o un tope variable (30 en interiores, 20–25 en exteriores densos).
+
+**Medición nueva (recorrido).** La escena fija con viento no representa el juego (lo marcó el usuario): las
+partículas del viento la hunden. Desde el 66 se mide con `RECORRIDO=1` (`scripts/medir.sh`: adelante 3 s, atrás
+3 s y giro, durante los 180 s). Referencia en movimiento: **~16–17 FPS** (base 66: 15,9 / 16,9). Ruido de
+±1–2 FPS entre corridas (300–430 dibujos según hacia dónde mira): hacen falta 4+ corridas para decidir ±1 FPS.
+
+| Prueba (recorrido, dos corridas) | FPS | Lectura |
+|---|---|---|
+| Base 66 | 15,9 / 16,9 | referencia |
+| Ini recortado A (`uGridsToLoad=3`, búfer 16) | 15,6 / 18,3 | no concluyente |
+| `NV_WAIT_SPIN_US=50` (`wait_spin`, `available_parallelism`=1 en Horizon) | 13,6 / 17,4 | descartado |
+| Solapamiento 67 (hilo de dibujo, camino 1) | 15,3 / 17,1 | igual a la base |
+
+**Camino 1 (fase B: dibujo entero en el ayudante) — en pausa.** Bloques 63–67: el solapamiento es estable
+(sin caídas desde el 66, estiramiento de imagen arreglado), pero tiene **parpadeo de luz** (el 67 lo redujo,
+no lo sacó: ráfaga `parpadeo67`) y no supera a la base. El usuario decidió (16/12) dejarlo: los hilos los van a
+resolver las próximas actualizaciones de nv-rs. El parpadeo se arregla después.
+
+**Foco actual: el costo por dibujo en el principal, sin consola.**
+
+- Escena fija: ~940 dibujos por frame. Ajuste lineal de `perf.txt` (bloque 61, 22 ventanas): **62,6 µs por
+  dibujo + 33 ms fijos por frame**. El principal calcula el 96 % del tiempo (esperas ~3–7 %, casi todo el ritmo
+  del GPU en `present`).
+- `NV_DRAW_ITEMS=1` (registros de dibujo): **52,4 µs por dibujo (−16 %) pero +10 ms fijos por frame**; por eso
+  queda neutro (10,9 contra 10,9). Encontrar y sacar esos 10 ms es la mejora más grande a mano en el principal
+  (~10 ms por frame en la escena fija, más con menos dibujos). Lo siguiente: un perfil del host con
+  `NV_DRAW_ITEMS=1` contra la base, y los medidores del 69 (`NVSW_ITEMS_LOG`, `NV_SETUP_TIME` +
+  `NVSW_SETUP_LOG`).
+- 68: SipHash fuera de tres mapas calientes (~0,5–0,8 %). Lo demás suelto ya es <1 % por función
+  (`PLAN-CPU.md`).
+
+## Dónde estamos (15/12, histórico)
 
 Bloque 40, escena fija, 1280×720: **10,9 FPS, 92 ms por frame**, 940 draws. El principal está
 ocupado ~94 % del tiempo. Los demás hilos del juego casi no trabajan: IA 2,5 %, render 4 %, audio 4 %.
@@ -32,6 +69,10 @@ Cada draw cuesta ~48 µs en total. El perfil es plano: ninguna función pasa del
 | PGO, LTO thin, orden de funciones, lectura sin tabla | 0 |
 | `opt-level=s` en crates fríos, tabla fuera de línea (bloques 36–37) | +0,8 FPS en total |
 | Saltear la espera de `00b63a90` | 8,4 y un pánico |
+| Ayudante de dibujo en un núcleo propio (`NVSW_NUCLEO_DIBUJO=1 NVSW_NUCLEOS=2`, bloque 65) | 7,2 / 6,9 |
+| `NV_RENDER_THREAD_FRAMES=2` (bloques 15 y 18) | igual: la espera en `present` es el GPU, no la cola |
+| `NV_WAIT_SPIN_US=50` (recorrido, bloque 66) | 13,6 / 17,4 contra 15,9 / 16,9 |
+| `NV_DRAW_ITEMS=1` sobre la base nueva (61, 62) | 10,9 / 10,4: −16 % por dibujo, +10 ms fijos (sin resolver) |
 
 **Conclusión:** los ajustes sueltos ya no dan más. Hay que sacar el dibujo del principal y
 solaparlo con la lógica.

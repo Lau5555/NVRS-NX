@@ -1176,3 +1176,11 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   `NV_SETUP_TIME=1` + `NVSW_SETUP_LOG=<archivo>`: las líneas por fase también a archivo (stderr deja de llegar
   a la SD a los pocos segundos). Corrida propuesta: base con `NV_SETUP_TIME` contra `NV_DRAW_ITEMS=1`, las dos
   con recorrido, y comparar los ms por segundo del armado con los FPS.
+- **Ajuste lineal de `perf.txt` (16/12, sin consola)**: ms por frame contra dibujos por frame, ventanas del mundo con
+  peor <400 ms. Base 61 (`abba61-2/3/3b`, 22 ventanas): **62,6 µs por dibujo + 33,0 ms fijos**. Con
+  `NV_DRAW_ITEMS=1` (`items61-1/2`, 22): **52,4 µs + 43,4 ms**. El 59 (`abba61-1/4`, 23): 57,9 + 37,3. O sea:
+  los registros abaratan cada dibujo ~10 µs pero suman ~10 ms por frame fuera de los dibujos; en 940 dibujos se
+  anulan. Lo único que el modo cambia fuera de `keep.rs` es `native_draw` y sólo con `check`. Falta un perfil del
+  host con `NV_DRAW_ITEMS=1` para ubicar esos ~10 ms (primera corrida cuando vuelva la consola).
+- Docs actualizados (16/12): `PLAN-HILO-PRINCIPAL.md` (estado al 16/12, meta revisada ~20 FPS, recorrido, camino 1
+  en pausa), `PLAN-CPU.md` (68–69), `PLAN-DEKO3D.md` (en espera), `UPSTREAM.txt`, `upstream-sync.md`, `README.md`.
