@@ -42,6 +42,10 @@ juego traducido ─► dibujo nativo (todas las pasadas + recursos + presentaci�
 ## Fases
 
 ### Fase 0 — requisitos y línea base (1–2 bloques)
+- **Antes de empezar (pedido del usuario, 16/12):** revisar el estado del fork phaseone (`phase-1ne/nv-rs`) y
+  de slaterain. Qué etapas de "dx9-removal" ya entraron (recursos nativos 4.x, presentación 5, borrado del lado
+  D3D9 6), qué ramas de dibujo o backend nuevas hay y si alguien empezó un backend propio. Sincronizar antes
+  (todos los commits) y ajustar las fases de este plan a lo que ya hicieron.
 - Terminar el 59 y `NV_DRAW_KEEP`.
 - Perfil de la escena fija con el mejor entorno: el reparto del hilo principal (juego / armado del
   dibujo / emulación D3D9 / grabación) y del hilo de render (d3d9-wgpu / wgpu-dk / deko3d).
