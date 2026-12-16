@@ -1166,3 +1166,13 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   `call_next`) y `Mem::asked` (cada `malloc`/`free` del juego) pasan a `AddrMap` (`AddrHasher`). Queda SipHash en
   mapas de jip/nvse/johnnyguitar (~0,3 %). `NV_SETUP_TIME` escribe a stderr, que ahora sí llega (`stderr.txt`):
   usarlo en la próxima corrida para repartir los 72 µs por fase.
+- **Registros (`NV_DRAW_ITEMS`) en régimen** (`items61-2/items.txt`, ventana 240k→280k dibujos): 25.423 repetidos
+  a 48,4 µs, 177 armados a 595 µs, 14.005 en descanso a 37,8 µs ≈ **47 µs de media contra 72 del camino común
+  (−34 %)**, y sin embargo 10,9 FPS como sin registros. Falta saber dónde se va lo ahorrado: el informe no tenía
+  tiempo real. Con la lógica sola a ~11,4 FPS (backend nulo, bloque 2) el freno es el principal, así que la
+  ganancia debería verse.
+- **69**: instrumentos para resolverlo en la próxima corrida. `NV_DRAW_ITEMS` + `NVSW_ITEMS_LOG`: cada línea
+  suma la ventana en segundos, los dibujos por segundo y los ms por segundo dentro de los dibujos guardados.
+  `NV_SETUP_TIME=1` + `NVSW_SETUP_LOG=<archivo>`: las líneas por fase también a archivo (stderr deja de llegar
+  a la SD a los pocos segundos). Corrida propuesta: base con `NV_SETUP_TIME` contra `NV_DRAW_ITEMS=1`, las dos
+  con recorrido, y comparar los ms por segundo del armado con los FPS.

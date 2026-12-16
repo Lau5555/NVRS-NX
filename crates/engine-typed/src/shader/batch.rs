@@ -647,6 +647,23 @@ pub fn render_standard(e: &mut Engine, pass: Ptr<RenderPass>, first: u32, second
 /// phase ([`PHASES`]): which part of the path a cache or a faster call would have to take on, and a third the
 /// constant set-up's (`super::geometry::setup_geometry_constants`) own parts.
 pub(crate) mod setup_time {
+
+    /// Switch (bloque 68): stderr deja de llegar a la SD a los pocos segundos; con `NVSW_SETUP_LOG` las líneas
+    /// también van a ese archivo (como `NVSW_ITEMS_LOG` en `draw::keep`).
+    fn out_line(line: &str) {
+        eprintln!("{line}");
+        static PATH: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();
+        if let Some(path) = PATH.get_or_init(|| std::env::var_os("NVSW_SETUP_LOG")) {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(f, "{line}");
+            }
+        }
+    }
+
+    macro_rules! out {
+        ($($t:tt)*) => { out_line(&format!($($t)*)) };
+    }
     use std::cell::Cell;
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
@@ -752,7 +769,7 @@ pub(crate) mod setup_time {
         SINCE.with(|s| s.set(Some(now)));
         let ms_a_second = |t: Duration| t.as_secs_f64() * 1e3 / elapsed.as_secs_f64();
         let us_each = |t: Duration, n: u64| t.as_secs_f64() * 1e6 / n.max(1) as f64;
-        eprintln!(
+        out!(
             "NV_SETUP_TIME: the standard draws' set-ups and draw: keepable {kn} ({:.1} ms a second, {:.1} us \
              each), others {on} ({:.1} ms a second, {:.1} us each), over {:.1} s",
             ms_a_second(kt),
@@ -773,14 +790,14 @@ pub(crate) mod setup_time {
                     secs * 1e6 / draws
                 ));
             }
-            eprintln!("{}", line.trim_end_matches(';'));
+            out!("{}", line.trim_end_matches(';'));
         };
         line("by phase", 0..FIRST_PART);
         line("the constants by part", FIRST_PART..COUNT);
         // The device calls of this thread through the typed writer, in and out of the standard draws.
         let (calls, t) = engine_core::device_time::take();
         let secs = t as f64 / engine_core::device_time::ticks_per_second();
-        eprintln!(
+        out!(
             "NV_SETUP_TIME: device calls through the writer: {:.0} a second, {:.1} ms a second, {:.2} us each, \
              {:.1} a standard draw",
             calls as f64 / elapsed.as_secs_f64(),
@@ -790,7 +807,7 @@ pub(crate) mod setup_time {
         );
         if super::super::setup_cache::mode() != super::super::setup_cache::Mode::Off {
             let [iu, im, id, wu, wm, wd] = super::super::setup_cache::take_counts();
-            eprintln!(
+            out!(
                 "NV_SETUP_TIME: set-up cache ({:?}): inverse {iu} used, {im} made, {id} differed; world-view {wu} used, \
                  {wm} made, {wd} differed",
                 super::super::setup_cache::mode()

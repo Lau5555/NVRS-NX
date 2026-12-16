@@ -1737,7 +1737,26 @@ fn report_now(k: &mut Keep) {
     if k.stats.seen % every != 0 {
         return;
     }
-    let line = summary(&k.stats, k.records.len());
+    let mut line = summary(&k.stats, k.records.len());
+    // Port (Switch, bloque 68): the window's wall time and the share of it the kept draws took (builds, replays, rests
+    // and samples), so a run with the records on compares with one off by milliseconds a second, not only per draw.
+    {
+        static LAST: std::sync::Mutex<Option<(Instant, u64)>> = std::sync::Mutex::new(None);
+        let s = &k.stats;
+        let total = s.build_ns + s.replay_ns + s.rest_ns + s.sample_ns;
+        let now = Instant::now();
+        let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((then, before)) = *last {
+            let secs = now.duration_since(then).as_secs_f64().max(1e-9);
+            let ms = total.saturating_sub(before) as f64 / 1e6;
+            line = format!(
+                "{line}; window {secs:.1} s, {:.0} draws a second, kept draws {:.1} ms a second",
+                every as f64 / secs,
+                ms / secs
+            );
+        }
+        *last = Some((now, total));
+    }
     // Port (Switch): stderr stops reaching the SD after a few seconds, so the counters can also go to the file
     // named by `NVSW_ITEMS_LOG`.
     if let Some(path) = std::env::var_os("NVSW_ITEMS_LOG") {
