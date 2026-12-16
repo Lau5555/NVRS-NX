@@ -983,3 +983,11 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   3 primera persona y `00875110`, 4 agua) y el principal, después de la unión en `0087_5fd0`, los
   demás más el resto (marcador, interfaz, márgenes, cierre). `=5` es la parte 3D entera en el
   ayudante. El modo `3d` ahora también se une antes del resto.
+- **Repaso del código 42–55**: **error de diseño en el 42**. La cola corría en el ayudante **con
+  el paquete de valores todavía adoptado**: leía los valores del corte por los accesores y la
+  memoria del juego sin el estado propio de las mitades, que volvía recién en `capture::end`, en la
+  unión del principal. Además, sus escrituras directas a bytes del estado propio contaban como del
+  principal en la regla de la unión. Orden original: mitades → cierre → cola. Candidato fuerte para
+  el 3D negro.
+- **56**: con la cola, el ayudante cierra el paquete él mismo (`hand_back` + `join` en el ayudante)
+  antes de correrla. El principal recibe `None` y su unión no cierra nada.

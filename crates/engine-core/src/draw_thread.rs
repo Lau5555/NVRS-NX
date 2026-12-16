@@ -814,15 +814,24 @@ fn first_half_on(e: &mut Engine, camera: u32, accumulator: u32, third: u32, over
             (hooks.device_close)(w);
             panic!("NV_DRAW_THREAD: the drawing helper already held a packet at a new job");
         }
+        // Bloque 56: con la cola, el ayudante cierra el paquete él mismo antes de correrla (el estado
+        // propio de las mitades vuelve a la memoria del juego, como en el orden original: mitades →
+        // cierre → cola); en el 42–55 la cola corría con el paquete abierto, leyendo los valores del
+        // corte, y el principal lo cerraba en la unión, mezclando el estado (el 3D negro).
+        let mut closed_here = false;
         let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             call_first(w, camera, accumulator, third);
             call_second(w, camera, accumulator, third);
             if let Some(tail) = tail {
+                if let Some(packet) = (hooks.hand_back)(w) {
+                    (hooks.join)(w, packet);
+                }
+                closed_here = true;
                 tail(w);
             }
         }));
         crate::conflictos::termina();
-        let back = (hooks.hand_back)(w);
+        let back = if closed_here { None } else { (hooks.hand_back)(w) };
         // The run time is in the slot before the device's close lets main's join through (counted there only when the
         // join is clean: a stop comes back at it); the frame's column takes only a job that drew to its end.
         let ns = start.elapsed().as_nanos() as u64;
