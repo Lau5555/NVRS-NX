@@ -721,6 +721,13 @@ impl Drop for TextureDk {
     }
 }
 
+/// `NVSW_COMPRESION=1`: los render targets con compresión del hardware (por omisión no).
+fn compresion() -> bool {
+    static SI: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("NVSW_COMPRESION").is_ok_and(|v| v.trim() == "1"));
+    *SI
+}
+
 /// La imagen de deko3d para una textura (como `create_texture` del puente del port anterior).
 pub(crate) fn textura_nativa(
     size: wgpu::Extent3d,
@@ -760,6 +767,11 @@ pub(crate) fn textura_nativa(
     }
     if storage {
         flags |= dk::DkImageFlags_UsageLoadStore;
+    } else if uso.contains(wgpu::TextureUsages::RENDER_ATTACHMENT) && compresion() {
+        // Plan 6b, E4c: compresión de color y profundidad del hardware en los render targets (como la
+        // swapchain y los ejemplos de deko3d): menos ancho de banda en las pasadas que leen y escriben
+        // pantallas enteras (el desenfoque del Pip-Boy). Sin validar en la consola: a pedido.
+        flags |= dk::DkImageFlags_HwCompression;
     }
     let desc = crate::ffi::TextureDesc { ty, format, flags, width, height, depth, mips, samples: muestras };
     #[cfg(target_os = "horizon")]
@@ -879,6 +891,16 @@ impl Drop for SamplerDk {
     }
 }
 
+/// Plan 6b, E4c: `NVSW_ANISO_MAX=N` (1 a 16) topa la anisotropía que pide el juego (o
+/// `NV_WGPU_ANISOTROPY`); por omisión sin tope. Para medir cuánto de la GPU se va en eso (la sospecha
+/// del desenfoque del Pip-Boy, 60 ms en un dibujo).
+fn aniso_max() -> u16 {
+    static TOPE: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| {
+        std::env::var("NVSW_ANISO_MAX").ok().and_then(|v| v.trim().parse::<u16>().ok()).map_or(16, |n| n.clamp(1, 16))
+    });
+    *TOPE
+}
+
 /// El muestreador de deko3d (como `create_sampler` del puente). -1 en la PC o sin ranuras libres.
 fn muestreador_nativo(d: &wgpu::SamplerDescriptor<'_>) -> i32 {
     let Some(ctx) = nativo::ctx() else {
@@ -896,7 +918,7 @@ fn muestreador_nativo(d: &wgpu::SamplerDescriptor<'_>) -> i32 {
         compare_enable: u32::from(d.compare.is_some()),
         compare_op: d.compare.map_or(dk::DkCompareOp_Less, conv::compare),
         border: conv::border(d.border_color),
-        max_anisotropy: f32::from(d.anisotropy_clamp),
+        max_anisotropy: f32::from(d.anisotropy_clamp.min(aniso_max())),
     };
     #[cfg(target_os = "horizon")]
     {
