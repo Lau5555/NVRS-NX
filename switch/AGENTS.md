@@ -1303,3 +1303,16 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   `corrida.py` ahora borra y baja `gpu-shaders.txt`: la corrida `pip-tiempos` de la sesión trae el shader.
 - **`llvm-addr2line-21` de la PC** en lugar del de devkitA64: el de devkitA64 se queda sin memoria (código 137)
   con algunas direcciones del ELF de ~650 MB.
+- **Tirones al crear pipelines (corrida del usuario, 17/12, NRO del 86, `~/fnv/medidas/usuario-1217-0230`):**
+  el 2 FPS en VATS y los cortes de 0,5–4,5 s al entrar a zonas nuevas son programas que no estaban en la caché
+  de la SD: 66 compilados por naga + UAM en plena partida, 45 s en total (~0,7 s de media, el peor 4,5 s), en el
+  hilo del dispositivo, así que el principal espera el present y se congela todo. La primera corrida de la misma
+  sesión salió entera de la SD (0 compilados) y no tuvo esos cortes. Lo compilado se guardó (132 archivos nuevos
+  en `shader_cache_b`, familia `a8b9809387e9a96c-f0`, 176 programas en total): esos no se repiten en el 86.
+  Pero la clave lleva el hash de `libuam.a` y el de `shaders.rs` + naga, así que un build que cambie cualquiera
+  de los dos recompila todo de nuevo (en la SD conviven las familias `f882…`, `8fce…`, `a8b9…-f447` y `a8b9…-f0`).
+  Opciones: (1) compilar en otro hilo y saltear los dibujos de ese pipeline hasta que esté (sin congelamiento,
+  un objeto que aparece un instante tarde); (2) llenar la caché desde la PC con un UAM para x86 y el WGSL de
+  cada shader (`sdp-convert` ya convierte los paquetes, pero el WGSL depende del enlace de cada dibujo:
+  formatos de vértices, varyings, recorte, así que habría que volcar los enlaces que se usan); (3) no
+  cambiar UAM ni `shaders.rs` sin necesidad, para no invalidar la caché.
