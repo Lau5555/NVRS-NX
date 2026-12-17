@@ -3,8 +3,8 @@
 //! A player who changes nothing gets the `fixes` set; `vanilla` is the original's behaviour, and every
 //! comparison, gate and recording pins it (the maintainer, 2026-11-02). [`Choice`] is read once at
 //! start-up and [`install`] binds it before the first frame: a fix that is on is registered over the
-//! translation at its exe address, a fix that is off registers nothing, so the translation runs as
-//! it is and no call tests a flag. The translations themselves are never edited for a fix.
+//! translation at its exe address or sets per-game state shared by the translation and native code.
+//! A fix that is off installs nothing.
 //!
 //! [`crate::Host::start`] installs nothing: tests and tools run the original. The viewer reads the
 //! choice ([`Choice::read`]) and calls [`crate::Host::start_with`].
@@ -66,11 +66,13 @@ pub static FIXES: &[Fix] = &[
     crate::player_high_process::FIX,
     crate::grid_shift_wait::FIX,
     TEXTURE_READ_FIRST,
+    PART_LOCK_BEFORE_FACE_GEN,
     crate::cell_entry_wait::FIX,
     SCRIPTS_AFTER_AI_TASKS,
     crate::cell_offsets::FIX,
     FACIAL_HAIR_BY_RACE_FOLDER,
     crate::patch_data::STRIP_LOD_WATER,
+    crate::lod_fixes::FIX,
     crate::direct_files::FIX,
     crate::crash_fixes::FIX,
     crate::quit_audio_stop::FIX,
@@ -260,6 +262,51 @@ fn install_texture_read_first(e: &mut Engine) {
     let (at, f) = engine::entry!(0x00e6_dc40, fn_00e6dc40_reading_first(Ptr, Ptr) -> bool);
     e.register(at, f);
     let (at, f) = engine::entry!(0x00a5_fe30, fn_00a5fe30_reading_first(u32, Ptr, Ptr, u8) -> Ptr);
+    e.register(at, f);
+}
+
+/// Loading a save could hang three game threads on each other for good (#1474): main, loading a
+/// character's face (`BipedAnim::LoadFaceGenModel`, `004ae790`), holds the biped part lock
+/// (`011c5cf0`) while it asks the FaceGen manager (`00651b50`), which takes the face-gen lock
+/// (`011d5a9c`, in `00652140`); an IO thread building a head (`QueuedHead::Run`, `0043ecb0`) holds
+/// the face-gen lock and looks a model up under the model loader's map lock
+/// (`ModelLoader::LoadFile`); a thread in `RemoveAllParts` (`004aae70`, the background clone
+/// thread's character animation) holds the map lock and waits for the part lock: part, face-gen,
+/// map, part. With the row `004ae790` leaves the part lock once the `Meshes\<model path>` name is
+/// built, before the FaceGen manager is asked. The native and translated loaders read the same
+/// per-game slot. Registering over the loader would disable direct calls in its whole family.
+/// `RemoveAllParts` keeps the exe's map-then-part order: the garbage collector holds the map lock
+/// (tried, `00868250`) while it destroys bipeds through `RemoveAllParts`
+/// (`GarbageCollector::Update` `00868850` every frame on main, `Add` `00868560`, `ClearAll`
+/// `00868d70`), so taking the part lock first there would hang it against the collector.
+///
+/// The part lock also kept two biped face loads (main's and a `QueuedHelmet::Run`'s) of the same
+/// `.egm` from building at once: `00651b50` looks the key up and puts the built model in under
+/// separate holds of the face-gen lock, and the second insert would replace the first's entry and
+/// let go of the model the first caller was answered. So the row also registers
+/// `engine::units::fallout_shared_facegen::bsfacegenmanager::fn_00651b50_rechecking_before_insert`,
+/// which looks the key up again under the face-gen lock before it inserts and answers the entry
+/// already there, if any; it holds that lock across the look-up and the insert only (which take it
+/// anyway), never across the build, and adds no lock order. It also makes a missing model map (the
+/// manager's +0x1194, null until the first face load) under that lock and hands it over only once
+/// it is set up, so two first loads at once make one map rather than each storing its own and
+/// dropping the other's entries. Vanilla asks the FaceGen manager under
+/// the part lock and inserts without looking again.
+pub const PART_LOCK_BEFORE_FACE_GEN: Fix = Fix {
+    name: "part lock left before face-gen loads",
+    env: "NV_PART_LOCK_FACE_GEN",
+    addresses: &[0x0065_1b50],
+    summary: "a character's face is loaded without the biped part lock held, so a load can no longer hang three game threads on each other",
+    install: install_part_lock_before_face_gen,
+};
+
+fn install_part_lock_before_face_gen(e: &mut Engine) {
+    use engine::units::fallout_shared_facegen::bsfacegenmanager::fn_00651b50_rechecking_before_insert;
+    e.ext_free::<engine_core::extend::PartLockBeforeFaceGen>();
+    let (at, f) = engine::entry!(
+        0x0065_1b50,
+        fn_00651b50_rechecking_before_insert(u32, u32, u32, u32, u8, u32, u8) -> u32
+    );
     e.register(at, f);
 }
 
@@ -649,6 +696,7 @@ pub const OFF_IN_EVERY_PRESET: &[&str] = &[
     HAVOK_REF_COUNTS.env,
     GRID_STEPS.env,
     JG_INSTALLED.env,
+    crate::lod_fixes::FIX.env,
 ];
 
 /// The rows that register nothing at an exe address: the menu limit paces the uncapped step;
@@ -663,6 +711,7 @@ const NO_ADDRESS: &[&str] = &[
     JIP_GAME_PATCHES.name,
     JG_EDITOR_IDS.name,
     JG_INSTALLED.name,
+    crate::lod_fixes::FIX.name,
     UIO.name,
     SCRIPT_ERROR_GUARD.name,
     IMOD_EVENT_FORM_CHECK.name,
@@ -2098,6 +2147,87 @@ mod tests {
         assert!(nvse::args::game_inline(&mut e));
     }
 
+    /// Freeze the three owners at their second lock. Try rather than block so the vanilla
+    /// cycle is observable without leaving three deadlocked threads in the test process.
+    #[test]
+    fn the_native_face_load_lets_the_clone_thread_break_the_lock_cycle() {
+        use engine::engine_typed::cell_refs::{CELL_REFS, FAMILY};
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        use std::sync::{Arc, Barrier, Mutex};
+
+        const LOAD_FACE: u32 = 0x004a_e790;
+        const PART_LOCK: u32 = 0x011c_5cf0;
+        const SLOT_ONE_PART: u32 = 0x40;
+        const MODEL_PATH: u32 = 0x14;
+        const GET_PATH: u32 = 0x1234_5678;
+        const ENTER: u32 = 0x0045_38a0;
+        const LEAVE: u32 = 0x0045_38c0;
+        const STRING_CALLS: [u32; 4] = [0x0040_37b0, 0x0040_6d30, 0x0040_6d50, 0x0040_37d0];
+        const GET_EGM: u32 = 0x0065_3520;
+        const LOAD_MODEL: u32 = 0x0065_1b50;
+        const MODEL: u32 = 0x7272;
+
+        for fixed in [false, true] {
+            let mut e = Engine::new_untyped_for_test();
+            e.typed_apply_for_test(&[&CELL_REFS], "cell_refs");
+            if fixed {
+                (PART_LOCK_BEFORE_FACE_GEN.install)(&mut e);
+            }
+            assert!(e.typed_family_direct(FAMILY));
+            let biped = e.mem.alloc(SLOT_ONE_PART + 4);
+            let model = e.mem.alloc(4);
+            let table = e.mem.alloc(MODEL_PATH + 4);
+            e.mem.set_u32(biped + SLOT_ONE_PART, model);
+            e.mem.set_u32(model, table);
+            e.mem.set_u32(table + MODEL_PATH, GET_PATH);
+            let part = Arc::new(AtomicBool::new(false));
+            for (address, enter) in [(ENTER, true), (LEAVE, false)] {
+                let part = part.clone();
+                e.register_double(address, move |_, args| {
+                    assert_eq!(args[0], PART_LOCK);
+                    assert_ne!(part.swap(enter, SeqCst), enter);
+                    Ret::default()
+                });
+            }
+            for call in STRING_CALLS.into_iter().chain([GET_PATH, GET_EGM]) {
+                e.register_double(call, |_, _| Ret::default());
+            }
+            let clone_part = part.clone();
+            e.register_double(LOAD_MODEL, move |_, _| {
+                let face = Mutex::new(());
+                let map = Mutex::new(());
+                let owners = Barrier::new(3);
+                std::thread::scope(|threads| {
+                    let io = threads.spawn(|| {
+                        let _face = face.lock().unwrap();
+                        owners.wait();
+                        let blocked = map.try_lock().is_err();
+                        owners.wait();
+                        blocked
+                    });
+                    let clone = threads.spawn(|| {
+                        let _map = map.lock().unwrap();
+                        owners.wait();
+                        let blocked = clone_part.swap(true, SeqCst);
+                        owners.wait();
+                        if !blocked {
+                            clone_part.store(false, SeqCst);
+                        }
+                        blocked
+                    });
+                    owners.wait();
+                    let main = face.try_lock().is_err();
+                    owners.wait();
+                    assert!(main && io.join().unwrap());
+                    assert_eq!(clone.join().unwrap(), !fixed);
+                });
+                MODEL.into_ret()
+            });
+            assert_eq!(e.call(LOAD_FACE, &[biped, 1]).u32(), MODEL);
+            assert!(!part.load(SeqCst));
+        }
+    }
+
     /// EXTENDER-HOOKS R2 and docs/ENGINE_CRATE.md, "Typed code": what a fix overrides is listed, so
     /// typed code keeps calling it by address.
     #[test]
@@ -3167,6 +3297,31 @@ bJGEditorIDs=0
         assert!(!fixes.is_on(&JG_INSTALLED));
         let on = Choice::from_parts(None, env_of(&[("NV_JG_INSTALLED", "1")])).unwrap();
         assert!(on.is_on(&JG_INSTALLED));
+    }
+
+    /// LOD Fixes and Improvements built in: off in every preset, on only by its own variable or
+    /// `Fallout.ini` line, in either preset.
+    #[test]
+    fn lod_fixes_installed_is_off_in_every_preset() {
+        let row = &crate::lod_fixes::FIX;
+        assert_eq!(row.env, "NV_LOD_FIXES_INSTALLED");
+        assert!(OFF_IN_EVERY_PRESET.contains(&row.env));
+        assert!(!Choice::vanilla().is_on(row));
+        assert!(!Choice::from_parts(None, no_env).unwrap().is_on(row));
+        let on = Choice::from_parts(None, env_of(&[("NV_LOD_FIXES_INSTALLED", "1")])).unwrap();
+        assert!(on.is_on(row));
+        for preset in ["fixes", "vanilla"] {
+            let line = with_ini(
+                Some(&format!("Preset={preset}\n")),
+                "[nv-rs Fixes]
+bLODFixesInstalled=1
+",
+                &[],
+            );
+            assert!(line.is_on(row), "{preset}");
+        }
+        let off = Choice::from_parts(None, env_of(&[("NV_LOD_FIXES_INSTALLED", "0")])).unwrap();
+        assert!(!off.is_on(row));
     }
 
     /// The switch from its variable: `1` on, `0` off, anything else a stop. Alone it makes the run

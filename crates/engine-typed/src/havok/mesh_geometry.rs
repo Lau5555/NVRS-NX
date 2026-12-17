@@ -35,7 +35,6 @@ use engine_core::prelude::*;
 use engine_core::x87::rsqrt_estimate;
 layout! {
 
-
     pub struct HkpExtendedMeshShape: 0x100 {
 
         0xb0 m_numBitsForSubpartIndex: u32,
@@ -261,7 +260,6 @@ const FOUR_D: u32 = 0x0101_db80;
 const FOUR_PI_D: u32 = 0x010c_bf50;
 const GEOMETRY_SIGN_MASK: u32 = 0x010c_44d0;
 const GEOMETRY_X87_SQRT: u32 = 0x00ec_6040;
-const GET_ORIGINAL_VERTICES: u32 = 0x00d5_9200;
 const GRADIENT_EPSILON: u32 = 0x0101_41cc;
 const GROWTH_AS_DOUBLE: u32 = 0x0102_90f0;
 const HALF_AS_DOUBLE: u32 = 0x0101_1588;
@@ -1709,8 +1707,7 @@ fn merge_leaf(e: &mut Engine, leaf: u32, transform: u32, out: u32) {
         return;
     }
     {
-        let parameters = args![Ptr::<()>::new(leaf), x87_quiet(volume)];
-        e.inline_helper().call(0x00ce_bfd0, &parameters);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00ce_bfd0, crate::havok::inertia_tensor::hkpinertiatensorcomputer_numeric::scaling_a_record_scales_its_mass_and_rows(e, Ptr::<()>::new(leaf), x87_quiet(volume)));
     };
     e.with_stack(0x130, |e, frame| {
         let array = frame.addr();
@@ -1795,7 +1792,7 @@ fn next_corner(k: u32) -> u32 {
     (9i32 >> (k.wrapping_mul(2) & 31)) as u32 & 3
 }
 
-fn normalised(e: &Engine, v: Vec4) -> Vec4 {
+pub(super) fn normalised(e: &Engine, v: Vec4) -> Vec4 {
     let squares = zip_with(v, v, |a, b| a * b);
     scaled(v, inverse_length(e, sum3(squares)))
 }
@@ -3177,7 +3174,7 @@ pub fn hkp_inertia_tensor_computer_compute_box_surface_mass_properties(
             Ptr::new(hollow)); inline);
         subtract_record(e, outer, hollow, out);
         let scale = to_float(f64::from(mass) / (f64::from(outer_volume) - f64::from(inner_volume)));
-        {let parameters=args![Ptr::<()>::new(out), scale]; e.inline_helper().call(0x00ce_bfd0,&parameters);};
+        {engine_core::typed_call!(crate::havok::FAMILY, 0x00ce_bfd0, crate::havok::inertia_tensor::hkpinertiatensorcomputer_numeric::scaling_a_record_scales_its_mass_and_rows(e, Ptr::<()>::new(out), scale));};
     });
     0
 }
@@ -4107,7 +4104,7 @@ pub fn compute_recursive_shape_volume_mass_properties(
             }
             5 => {
                 e.mem.set_u32(array + 8, 0x8000_0000);
-                e.call(GET_ORIGINAL_VERTICES, &args![shape, array]);
+                engine_core::typed_call!(crate::havok::FAMILY, 0x00d5_9200, crate::havok::convex_geometry::hkpconvexverticesshape_dispatch::hkp_convex_vertices_shape_get_original_vertices(e,crate::word_as(shape),crate::word_as(array)));
                 e.mem.set_u32(source, e.mem.u32(array));
                 e.mem.set_u32(source + 4, e.mem.u32(array + 4));
                 e.mem.set_u32(source + 8, 0x10);
@@ -4225,7 +4222,7 @@ pub fn hkp_inertia_tensor_computer_compute_shape_volume_mass_properties(
             }
         }
         let scale = to_float(f64::from(mass) / f64::from(e.mem.f32(record + VOLUME)));
-        {let parameters=args![Ptr::<()>::new(record), scale]; e.inline_helper().call(0x00ce_bfd0,&parameters);};
+        {engine_core::typed_call!(crate::havok::FAMILY, 0x00ce_bfd0, crate::havok::inertia_tensor::hkpinertiatensorcomputer_numeric::scaling_a_record_scales_its_mass_and_rows(e, Ptr::<()>::new(record), scale));};
         // 00cf075c..00cf078f copy the record in place, with no call: the two floats through the
         // x87 stack, then the four vectors.
         e.mem.set_f32(out + VOLUME, x87_quiet(e.mem.f32(record + VOLUME)));
@@ -5613,8 +5610,6 @@ pub fn minimize_along_line(
         let load = float_to_x87;
         let step = x87_quiet(step);
 
-
-
         let mut best;
         let mut low;
         let mut high;
@@ -6458,7 +6453,6 @@ pub fn get_is_box_geometry(
             let vertex = block + 0x10 * k;
             engine_core::typed_call!(crate::havok::FAMILY, 0x00c7_f700, crate::havok::maths::set_rotated_dir(e, crate::word_as(vertex), crate::word_as(rows), crate::word_as(vertex)));
         }
-
 
         for axis in 0..3u32 {
             let first = x87_quiet(e.mem.f32(block + 4 * axis));
@@ -10088,7 +10082,6 @@ pub fn mesh_append_from_geometry(
         }
         e.mem.set_i32(vertex_map + 4, vertex_count);
 
-
         let bucket_count = e.mem.i32(buckets + 4);
         if bucket_count > 0 {
             let first = e.mem.u32(buckets);
@@ -10440,7 +10433,6 @@ pub fn mesh_cut_and_cap(e: &mut Engine, this: Ptr, out: Ptr, plane: Ptr) -> Ptr 
                         break 'cleanup;
                     }
 
-
                     let mut ring_index = 0i32;
                     let mut count = e.mem.i32(rings + 4);
                     while ring_index < count {
@@ -10616,7 +10608,6 @@ pub fn mesh_cut_and_cap(e: &mut Engine, this: Ptr, out: Ptr, plane: Ptr) -> Ptr 
                             ring_index += 1;
                         }
 
-
                         let mut ring_index = 0i32;
                         while ring_index < e.mem.i32(rings + 4) {
                             let ring = ring_at(e, rings, ring_index);
@@ -10694,7 +10685,6 @@ pub fn mesh_cut_and_cap(e: &mut Engine, this: Ptr, out: Ptr, plane: Ptr) -> Ptr 
                             }
                             ring_index += 1;
                         }
-
 
                         local_hk_map(e, map_vertices);
                         let mut ring_index = 0i32;
@@ -10782,7 +10772,6 @@ pub fn mesh_cut_and_cap(e: &mut Engine, this: Ptr, out: Ptr, plane: Ptr) -> Ptr 
                         }
                         {let parameters=args![Ptr::<()>::new(t)]; e.inline_helper().call(0x00e2_4b70,&parameters).i32()};
 
-
                         local_hk_map(e, map_links);
                         let mut ring_index = 0i32;
                         while ring_index < e.mem.i32(rings + 4) {
@@ -10838,7 +10827,6 @@ pub fn mesh_cut_and_cap(e: &mut Engine, this: Ptr, out: Ptr, plane: Ptr) -> Ptr 
                                 let element = pool_take_element(e, pool, 0xa08, |e| {
                                     {let parameters=args![Ptr::<()>::new(pool)]; e.inline_helper().call(0x00e2_3530,&parameters).u32()}
                                 });
-
 
                                 pool_link_front(e, pool, element);
                                 let mut corners = [0u32; 3];
@@ -11184,7 +11172,6 @@ pub fn mesh_fill_holes(e: &mut Engine, this: Ptr, config: Ptr) {
                 let element =
                     {let parameters=args![Ptr::<()>::new(mesh + MESH_TRIANGLE_POOL), Ptr::<()>::new(scratch)]; e.inline_helper().call(0x00e2_41a0,&parameters).u32()};
 
-
                 let part = e.mem.u32(first + 0x30);
                 e.mem.set_u32(element + 0x30, part);
                 for link in 0..3u32 {
@@ -11263,7 +11250,6 @@ pub fn mesh_retriangulate_from_planes(e: &mut Engine, this: Ptr) {
     e.with_stack(0x870, |e, frame| {
         let s = frame.addr();
 
-
         let a = s + 0x1c;
         let c = s + 0x28;
         let b = s + 0x34;
@@ -11306,8 +11292,6 @@ pub fn mesh_retriangulate_from_planes(e: &mut Engine, this: Ptr) {
         }
         let mut part = 0i32;
         if e.mem.i32(a + 4) > 0 {
-
-
 
             let minus_one = e.mem.u32(0x0101_2054);
             let zero = e.mem.u32(0x0101_1d78);
@@ -11465,7 +11449,6 @@ pub fn mesh_retriangulate_from_planes(e: &mut Engine, this: Ptr) {
                                 {let parameters=args![Ptr::<()>::new(pool)]; e.inline_helper().call(0x00e2_3530,&parameters).u32()}
                             });
 
-
                             pool_link_front(e, pool, element);
                             e.mem.set_u32(element + TRIANGLE_INDEX, 0xffff_ffff);
                             for link in 0..3u32 {
@@ -11492,7 +11475,6 @@ pub fn mesh_retriangulate_from_planes(e: &mut Engine, this: Ptr) {
 
                     memory_allocator(e);
                 }
-
 
                 engine_core::typed_call!(crate::havok::FAMILY, 0x00e2_7df0, crate::havok::components::hkgp_triangulator_scalar_deleting_destructor(e, crate::word_as(Ptr::<()>::new(t)), crate::word_as(0u8)); words Ptr::<()>::new(t), 0u8);
 

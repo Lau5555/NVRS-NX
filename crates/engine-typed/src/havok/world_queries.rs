@@ -60,7 +60,6 @@ layout! {
         0x8c fOriginalDamping: f32,
     }
 
-
     pub struct HkQuaternion: 0x10 {
         0x00 x: f32,
         0x04 y: f32,
@@ -68,14 +67,11 @@ layout! {
         0x0c w: f32,
     }
 
-
     pub struct BhkPickData: 0xb0 {
         0x80 rootCollidable: Ptr,
     }
 }
 layout! {
-
-
 
     pub struct HkpCharacterProxy: 0xC0 {
 
@@ -232,9 +228,7 @@ const DOUBLE_NINE_TENTHS: u32 = 0x0106_b9e8;
 const DOUBLE_TEN: u32 = 0x0102_0758;
 const DOUBLE_TENTH: u32 = 0x0101_ffa0;
 const DOUBLE_ZERO: u32 = 0x0101_2060;
-const ENTITY_IS_ACTIVE: u32 = 0x00c9_bff0;
 const ENTITY_LISTENER_VTABLE: u32 = 0x010c_8488;
-const ENTITY_REMOVE_LISTENER: u32 = 0x00c9_c670;
 const FAR_DISTANCE: u32 = 0x0104_da48;
 const FLOAT_HALF: u32 = 0x0101_6248;
 const FLOAT_ONE: u32 = 0x0101_2068;
@@ -443,7 +437,7 @@ fn clear_pointers(e: &mut Engine, array: u32, count: u32) {
     );
 }
 
-fn collidable_owner(e: &Engine, collidable: u32, kind: u8) -> u32 {
+pub(super) fn collidable_owner(e: &Engine, collidable: u32, kind: u8) -> u32 {
     if e.mem.u8(collidable + 0x18) == kind {
         collidable.wrapping_add(e.mem.i8(collidable + 0x10) as i32 as u32)
     } else {
@@ -539,7 +533,7 @@ fn construct_collector(e: &mut Engine, base: u32, inline: u32) {
     e.mem.set_u32(base + 0x18, INLINE_EIGHT);
 }
 
-fn copy_points(e: &mut Engine, dst: u32, src: u32, bytes: u32) {
+pub(super) fn copy_points(e: &mut Engine, dst: u32, src: u32, bytes: u32) {
     let mut done = 0;
     while done < bytes {
         let chunk = e.mem.u64(src.wrapping_add(done));
@@ -548,7 +542,7 @@ fn copy_points(e: &mut Engine, dst: u32, src: u32, bytes: u32) {
     }
 }
 
-fn copy_quiet(e: &mut Engine, dst: u32, src: u32) {
+pub(super) fn copy_quiet(e: &mut Engine, dst: u32, src: u32) {
     let bits = x87_quiet_bits(e.mem.u32(src));
     e.mem.set_u32(dst, bits);
 }
@@ -571,7 +565,7 @@ fn destruct_collector(e: &mut Engine, base: u32, reset: bool) {
     }
 }
 
-fn dot3(a: [f32; 4], b: [f32; 4]) -> f32 {
+pub(super) fn dot3(a: [f32; 4], b: [f32; 4]) -> f32 {
     let product = |i: usize| a[i] * b[i];
     product(2) + (product(1) + product(0))
 }
@@ -882,7 +876,7 @@ fn normalized(e: &Engine, v: [f32; 4]) -> [f32; 4] {
     v.map(|lane| scale * lane)
 }
 
-fn normalizing_scale(e: &Engine, sum: f32) -> f32 {
+pub(super) fn normalizing_scale(e: &Engine, sum: f32) -> f32 {
     let zero: f32 = e.global(FLOAT_ZERO);
     let three: f32 = e.global(FLOAT_THREE);
     let half: f32 = e.global(FLOAT_HALF);
@@ -1366,7 +1360,7 @@ fn sqrtss(bits: u32) -> u32 {
     }
 }
 
-fn stack_allocate(e: &mut Engine, bytes: u32) -> u32 {
+pub(super) fn stack_allocate(e: &mut Engine, bytes: u32) -> u32 {
     let router = memory_router(e);
     let top = e.mem.u32(router);
     e.mem.set_u32(
@@ -1424,8 +1418,16 @@ fn support_check_body(
     let flags_data = e.mem.u32(f + 0x40);
     e.mem.set_u32(f + 0xd4, flags_data);
     {
-        let parameters = args![this, Ptr::<()>::new(me + 0x74), Ptr::<()>::new(f + 0x50)];
-        e.inline_helper().call(0x00ca_d440, &parameters);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00ca_d440,
+            crate::havok::proxy_integration::hkpcharacterproxy_request::notify_listeners_at_slot_4(
+                e,
+                this,
+                Ptr::<()>::new(me + 0x74),
+                Ptr::<()>::new(f + 0x50)
+            )
+        );
     };
     let count = e.mem.i32(f + 0x9c);
     reserve_array(e, f + 0x30, count, 0x10);
@@ -1539,8 +1541,16 @@ fn support_variant_body(e: &mut Engine, this: Ptr<HkpCharacterProxy>, v: u32, s:
     store4(e, f + 0x60, [maximum_speed; 4]);
     e.mem.set_u32(f + 0xb4, flags_data);
     {
-        let parameters = args![this, Ptr::<()>::new(me + 0x74), Ptr::<()>::new(f + 0x40)];
-        e.inline_helper().call(0x00ca_d440, &parameters);
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
+            0x00ca_d440,
+            crate::havok::proxy_integration::hkpcharacterproxy_request::notify_listeners_at_slot_4(
+                e,
+                this,
+                Ptr::<()>::new(me + 0x74),
+                Ptr::<()>::new(f + 0x40)
+            )
+        );
     };
     e.call(SIMPLEX_SOLVE, &args![f + 0x40, f + 0x90]);
     let relative = sub4(load4(e, f + 0xa0), load4(e, me + 0x10));
@@ -4360,7 +4370,7 @@ pub fn object_is_active(e: &mut Engine, object: Ptr) -> bool {
     }
     e.with_stack(4, |e, out| {
         e.mem.set_u32(out.addr(), me);
-        let flag = e.call(ENTITY_IS_ACTIVE, &args![body, out]).u32();
+        let flag = engine_core::typed_call!(crate::havok::FAMILY, 0x00c9_bff0, crate::havok::entity_lifecycle::hkpentity_sdk::hkp_entity_is_active(e,crate::word_as(body),crate::word_as(out)); registers body, out).u32();
         e.mem.u8(flag) != 0
     })
 }
@@ -5454,7 +5464,7 @@ pub fn initialize_proxy(e: &mut Engine, this: Ptr<HkpCharacterProxy>, cinfo: Ptr
     while e.mem.i32(me + 0x90) > index {
         let bodies = e.mem.u32(me + 0x8c);
         let body = e.mem.u32(bodies.wrapping_add(4 * index as u32));
-        e.call(ENTITY_REMOVE_LISTENER, &args![body, me + 8]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00c9_c670, crate::havok::entity_lifecycle::hkpentity_sdk::listener_remove_writes_before_the_data_when_absent(e,crate::word_as(body),crate::word_as(me + 8)));
         index += 1;
     }
     e.mem.set_u32(me + 0x90, 0);
@@ -5490,7 +5500,7 @@ pub fn remove_proxy_listener(e: &mut Engine, this: Ptr<HkpCharacterProxy>, liste
 // Typed from 00cad740
 pub fn hkp_character_proxy_entity_removed_callback(e: &mut Engine, this: Ptr, entity: Ptr) {
     let listener = if this.addr() != 8 { this.addr() } else { 0 };
-    e.call(ENTITY_REMOVE_LISTENER, &args![entity, listener]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00c9_c670, crate::havok::entity_lifecycle::hkpentity_sdk::listener_remove_writes_before_the_data_when_absent(e,crate::word_as(entity),crate::word_as(listener)));
     let proxy = this.addr().wrapping_sub(8);
     forget_owner(e, proxy, 1, entity.addr(), 0x8c);
 }
@@ -5549,7 +5559,7 @@ pub fn destroy_proxy(e: &mut Engine, this: Ptr<HkpCharacterProxy>) {
     while e.mem.i32(me + 0x90) > index {
         let bodies = e.mem.u32(me + 0x8c);
         let body = e.mem.u32(bodies.wrapping_add(4 * index as u32));
-        e.call(ENTITY_REMOVE_LISTENER, &args![body, me + 8]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00c9_c670, crate::havok::entity_lifecycle::hkpentity_sdk::listener_remove_writes_before_the_data_when_absent(e,crate::word_as(body),crate::word_as(me + 8)));
         index += 1;
     }
     e.mem.set_u32(me + 0x90, 0);
@@ -5680,7 +5690,7 @@ pub fn integrate_proxy(e: &mut Engine, this: Ptr<HkpCharacterProxy>, step: Ptr, 
         construct_collector(e, f + 0x3b0, f + 0x3d0);
         construct_collector(e, f + 0x10, f + 0x30);
         {
-            let parameters = args![
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00ca_de20, crate::havok::proxy_integration::hkpcharacterproxy_proxy_motion::hkp_character_proxy_integrate_implementation(e,
                 this,
                 step,
                 velocity,
@@ -5688,8 +5698,7 @@ pub fn integrate_proxy(e: &mut Engine, this: Ptr<HkpCharacterProxy>, step: Ptr, 
                 Ptr::<()>::new(f + 0x10),
                 Ptr::<()>::new(0),
                 0
-            ];
-            e.inline_helper().call(0x00ca_de20, &parameters);
+            ));
         };
         destruct_collector(e, f + 0x10, true);
         destruct_collector(e, f + 0x3b0, false);
@@ -5710,7 +5719,7 @@ pub fn integrate_and_move_proxy(
         construct_collector(e, f + 0x3b0, f + 0x3d0);
         construct_collector(e, f + 0x10, f + 0x30);
         {
-            let parameters = args![
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00ca_de20, crate::havok::proxy_integration::hkpcharacterproxy_proxy_motion::hkp_character_proxy_integrate_implementation(e,
                 this,
                 step,
                 velocity,
@@ -5718,8 +5727,7 @@ pub fn integrate_and_move_proxy(
                 Ptr::<()>::new(f + 0x10),
                 out,
                 limit
-            ];
-            e.inline_helper().call(0x00ca_de20, &parameters);
+            ));
         };
         destruct_collector(e, f + 0x10, true);
         destruct_collector(e, f + 0x3b0, false);

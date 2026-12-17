@@ -69,6 +69,7 @@
 00646260	0	JIP
 00646360	0	JIP
 00646d00	0	JIP
+00651b50	0	nv-rs part lock left before face-gen loads
 0068f320	0	ITR
 006dd6f0	0	nv-rs crash and leak fixes
 007006c0	1	nv-rs screen fades cover wide screens
@@ -210,7 +211,7 @@
 00c905b0	0	nv-rs Havok reference counts without the global lock
 00c90670	0	nv-rs Havok reference counts without the global lock
 00c90740	0	nv-rs Havok reference counts without the global lock
-00cad480	5	ITR
+00cad480	0	ITR
 00caf4d0	0	ITR
 00d1f5a0	0	ITR
 00d1f690	0	ITR

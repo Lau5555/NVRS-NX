@@ -184,7 +184,7 @@ impl List {
 /// notes are for readers of Fallout.ini): the key, the name ([`LABEL_MAX`] with any
 /// [`EXPERIMENTAL`] mark), the text ([`ABOUT_MAX`]). No key names, values or engine words; a
 /// row with none here gets [`plain_of`] its note.
-const PLAIN: [(&str, &str, &str); 49] = [
+const PLAIN: &[(&str, &str, &str)] = &[
     ("bAmbientOcclusion", "Ambient occlusion", "A soft shade in corners, creases and where things meet the ground. Costs a little speed."),
     ("fAmbientOcclusionStrength", "Ambient occlusion strength", "How strong the ambient occlusion's shade is, from 0.1 (faint) to 1.0 (all of it)."),
     ("bSunShadows", "Sun shadows", "Objects cast shadows on the ground and on each other from the sun, and faintly from the moon at night, out to about 140 m. Costs about 1 ms a frame."),
@@ -211,11 +211,13 @@ const PLAIN: [(&str, &str, &str); 49] = [
     ("bPlayerHighProcess", "Very fast movement crash fix", "Moving very fast across areas no longer crashes the game when you reach an area that is still being set up."),
     ("bGridShiftWait", "Very fast movement freeze fix", "Moving very fast across areas no longer freezes the game when an area finishes loading just as you cross into the next."),
     ("bTextureReadFirst", "Textures read ahead of drawing", "Texture files are read and unpacked first, so drawing does not wait for them."),
+    ("bPartLockFaceGen", "Save loading hang fix", "Loading a save with people nearby no longer hangs on the loading screen while their faces are being made."),
     ("bCellEntryWait", "No pause entering new areas", "Entering a new outdoor area no longer pauses for the areas loaded ahead; they load in the background afterwards."),
     ("bScriptsAfterAITasks", "Script and physics freeze fix", "Scripts on objects and quests that move or turn objects no longer freeze or stop the game by running at the same moment as the physics."),
     ("bCellOffsets", "Faster area loads with mods", "Areas from mods (and from YUP or TTW) are found through a table made as the game loads, not by searching the file each time."),
     ("bFacialHairByRaceFolder", "Facial hair kept to its race", "Facial hair a race mod brings for its own heads is offered only to that race in the character menu."),
     ("bStripLodWater", "No hidden water under the Strip", "The distant water under the Strip's ground, which is never seen, is no longer made."),
+    ("bLODFixesInstalled", "Full distant LOD", "Distant buildings and objects made with LOD generators draw whole, not only the first part of each block, as with LOD Fixes and Improvements."),
     ("bDirectFiles", "More mods and larger files", "The game reads its files directly, without its limits of about 140 plugins and 2 GB for a file or an archive."),
     ("bCosaveKeep", "Other plugins' save data kept", "Save data of plugins not built in (JohnnyGuitar's, ShowOff's and others) is written back while the same files are loaded."),
     ("bJIPInstalled", "JIP LN NVSE built in", "Mods that need JIP LN NVSE (MCM, oHUD and others) find it built in, with its commands and game patches. Off turns JIP LN off: mods that need it then say so."),
@@ -1719,7 +1721,7 @@ mod tests {
             .about()
             .is_some_and(|t| t.contains("Off turns JIP LN off")));
         assert_eq!(Row::FrameLimit.about(), None);
-        for (key, label, text) in PLAIN {
+        for &(key, label, text) in PLAIN {
             for word in label.split_whitespace().chain(text.split_whitespace()) {
                 assert!(!is_jargon(word), "{key}: {word}");
             }
