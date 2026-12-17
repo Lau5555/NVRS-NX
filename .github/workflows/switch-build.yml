@@ -41,9 +41,12 @@ jobs:
       - name: Liberar disco
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          # Colchón chico: con 10 GB el runner se ahogó en swap y perdió la conexión (14/12).
+          # Con 10 GB el runner se ahogó en swap y perdió la conexión (14/12); con 6 GB, desde el merge de
+          # phase-1ne main del 17/12 (Havok nativo en engine-typed) se quedó sin memoria tres veces (también
+          # con 128 unidades). Prueba: 12 GB, con swappiness baja para que el swap sea sólo el colchón del pico.
           sudo swapoff -a || true
-          sudo fallocate -l 6G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+          sudo fallocate -l 12G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+          sudo sysctl -w vm.swappiness=10
           free -h; df -h /
 
       - uses: actions/checkout@v4
