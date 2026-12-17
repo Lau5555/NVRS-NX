@@ -37,3 +37,5 @@ mod point_light;
 mod property;
 #[path = "typed_nimain/quaternion.rs"]
 mod quaternion;
+#[path = "typed_nimain/stream.rs"]
+mod stream;
