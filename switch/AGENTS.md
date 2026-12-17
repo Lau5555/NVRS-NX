@@ -1316,3 +1316,14 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   cada shader (`sdp-convert` ya convierte los paquetes, pero el WGSL depende del enlace de cada dibujo:
   formatos de vértices, varyings, recorte, así que habría que volcar los enlaces que se usan); (3) no
   cambiar UAM ni `shaders.rs` sin necesidad, para no invalidar la caché.
+- **Bloque 161 (17/12): la lista de pipelines también en la Switch.** nv-rs ya prepara antes del menú, pero en
+  dos partes: los módulos (los 763 del log, «made ahead on the module threads») y los pipelines de su lista
+  (`d3d9-wgpu/data/pipelines.txt`, 275 entradas grabadas en la PC: intro, menú, carga, Doc Mitchell, creación
+  del personaje, Goodsprings; más la lista local que cada partida va sumando). La lista sólo se lee con
+  `NV_WGPU_CACHE`, que pone el launcher de la PC: en la Switch nunca se cargaba (ninguna línea «pipeline list»
+  en el log), así que cada pipeline compilaba con UAM en su primer dibujo. Ahora nvhost pone
+  `NV_WGPU_CACHE=sdmc:/switch/nv-rs-switch/wgpu-cache` (`NVSW_LISTA=0` lo apaga; `corrida.py preparar` crea la
+  carpeta) y `cache::write_replacing` borra el archivo viejo antes del rename en Horizon (libnx no reemplaza;
+  sin eso la segunda escritura de la lista fallaba y no se escribía más). Qué mirar: la línea «pipeline list: N
+  entries», cuánto tarda el arranque hasta el menú (la primera vez compila lo que falte en la caché de la SD),
+  que `wgpu-cache/pipelines.txt` crezca entre partidas, y que VATS/zonas ya vistas no corten.

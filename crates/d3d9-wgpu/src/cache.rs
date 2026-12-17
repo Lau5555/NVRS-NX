@@ -168,7 +168,18 @@ pub(crate) fn write_replacing(path: &Path, bytes: &[u8]) -> std::io::Result<()> 
     }
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
-    let r = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
+    let r = std::fs::write(&tmp, bytes).and_then(|()| {
+        std::fs::rename(&tmp, path).or_else(|e| {
+            // nv-rs switch (bloque 161): libnx's rename (fsFsRenameFile) won't replace a file, so
+            // the second save of the pipeline list failed and none more were written that run.
+            if cfg!(target_os = "horizon") && path.exists() {
+                std::fs::remove_file(path)?;
+                std::fs::rename(&tmp, path)
+            } else {
+                Err(e)
+            }
+        })
+    });
     if r.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }

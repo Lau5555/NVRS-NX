@@ -1503,6 +1503,18 @@ fn main() {
         if std::env::var_os("NV_SETTINGS").is_none() {
             std::env::set_var("NV_SETTINGS", "sdmc:/switch/nv-rs-switch/settings.ini");
         }
+        // Bloque 161: la lista de pipelines de `d3d9-wgpu` (la que trae nv-rs, `data/pipelines.txt`,
+        // y la que va sumando cada partida) sólo se lee con `NV_WGPU_CACHE`, que en la PC pone el
+        // launcher. Sin ella la Switch hacía antes del menú sólo los módulos (763), y cada pipeline
+        // nuevo compilaba con UAM en el dibujo que lo pedía: 0,7 s de media y hasta 4,5 s de
+        // congelamiento (VATS, zonas nuevas; corrida del 17/12). Con la lista, los pipelines que ya
+        // se vieron se hacen antes de jugar (y su DKSH queda en `shader_cache_b`). La carpeta la crea
+        // la PC (`corrida.py preparar`, o un MKD por FTP); `NVSW_LISTA=0` la apaga.
+        if std::env::var_os("NV_WGPU_CACHE").is_none()
+            && std::env::var("NVSW_LISTA").as_deref() != Ok("0")
+        {
+            std::env::set_var("NV_WGPU_CACHE", "sdmc:/switch/nv-rs-switch/wgpu-cache");
+        }
         // El host no crea ni completa los `.ini` del juego en esta corrida (`first_profile` se
         // salta con esta variable): los que haya los escribió el panel y el juego no los lee.
         std::env::set_var("NV_NO_GAME_INI", "1");

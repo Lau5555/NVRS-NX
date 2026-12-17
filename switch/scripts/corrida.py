@@ -107,6 +107,11 @@ def preparar(ini: pathlib.Path | None, perfil: bool):
         f.retrbinary(f"RETR {SD}/Fallout-switch.ini", b.write)
         assert b.getvalue() == data, "el .ini de la SD no coincide"
         decir("Fallout-switch.ini =", ini.name, len(data), "B")
+    # Bloque 161: la carpeta de la lista de pipelines (NV_WGPU_CACHE); el NRO no crea carpetas.
+    try:
+        f.mkd(f"{SD}/wgpu-cache")
+    except Exception:
+        pass
     # gpu-shaders.txt (NV_B_GPU_TIEMPOS: el WGSL de los dibujos más caros) se escribe agregando: se borra
     # para que cada corrida baje sólo los suyos.
     for n in ("perf.txt", "profile.txt", "log.txt", "stderr.txt", "start.txt", "aviso.txt", "latido.txt", "perfil.txt", "cuelgue.txt", "perfil-host.txt", "gpu-shaders.txt"):
