@@ -8,7 +8,7 @@
 # medir.sh con capturas; todo queda en ~/fnv/medidas/s6b-<nombre>/ y el resumen en ~/fnv/medidas/s6b-resumen.txt.
 set -u -o pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-export SYSAGENT_HOST="${SYSAGENT_HOST:-192.168.1.40}"
+export SYSAGENT_HOST="${SYSAGENT_HOST:-192.168.1.37}"
 SUBIR=1
 if [ $# -gt 0 ] && [ "$1" = "-" ]; then SUBIR=0; shift; fi
 for b in b66 b78f b86; do [ -f "$HOME/fnv/nro/$b/nvswitch-b.nro" ] || { echo "falta ~/fnv/nro/$b/nvswitch-b.nro"; exit 1; }; done

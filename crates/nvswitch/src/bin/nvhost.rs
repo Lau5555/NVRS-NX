@@ -1095,6 +1095,42 @@ fn poner_fallout_ini_de_la_switch() {
     const PA: &str = "sdmc:/switch/nv-rs-switch/own/game/Documents/My Games/FalloutNV/FalloutPrefs.ini";
     match std::fs::read_to_string(PDE) {
         Ok(texto) => {
+            // Bloque 163: `NVSW_RES=960x540` (en `entorno.txt`; medición, apagado por defecto) dibuja
+            // el juego a menos píxeles sin tocar `FalloutPrefs-switch.ini`: cambia `iSize W` e
+            // `iSize H` sólo en la copia que lee el juego. `Present` estira el back buffer a la
+            // pantalla con filtro cuando los tamaños difieren (`d3d9-wgpu`, `blit_into`), así que
+            // no hace falta nada más para medir cuánto baja la GPU (el HUD también queda a esa
+            // resolución).
+            let texto = match std::env::var("NVSW_RES").ok().as_deref().map(str::trim).and_then(|v| v.split_once('x')) {
+                Some((w, h)) if w.parse::<u32>().is_ok_and(|w| (320..=1920).contains(&w))
+                    && h.parse::<u32>().is_ok_and(|h| (240..=1080).contains(&h)) =>
+                {
+                    let fin = if texto.contains("\r\n") { "\r\n" } else { "\n" };
+                    let mut hecho = (false, false);
+                    let mut nuevo: String = texto
+                        .lines()
+                        .map(|l| match l.split_once('=').map(|(k, _)| k.trim()) {
+                            Some("iSize W") => { hecho.0 = true; format!("iSize W={w}") }
+                            Some("iSize H") => { hecho.1 = true; format!("iSize H={h}") }
+                            _ => l.to_string(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(fin);
+                    nuevo.push_str(fin);
+                    if !(hecho.0 && hecho.1) {
+                        log("[nvhost] bloque 163: NVSW_RES pedido pero FalloutPrefs-switch.ini no tiene iSize W/H: queda como está");
+                        texto
+                    } else {
+                        log(&format!("[nvhost] bloque 163: resolución del juego {w}x{h} (NVSW_RES)"));
+                        nuevo
+                    }
+                }
+                Some(_) => {
+                    log("[nvhost] bloque 163: NVSW_RES no válido (ANCHOxALTO): queda la resolución del ini");
+                    texto
+                }
+                None => texto,
+            };
             let tam = |k: &str| texto.lines().filter_map(|l| l.split_once('=')).find(|(a, _)| a.trim() == k)
                 .map_or("-".to_string(), |(_, v)| v.trim().to_string());
             match std::fs::write(PA, texto.as_bytes()) {

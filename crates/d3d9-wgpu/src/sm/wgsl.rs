@@ -493,6 +493,41 @@ pub const COUNT_TARGET: u32 = 4;
 
 const COMPONENTS: [char; 4] = ['x', 'y', 'z', 'w'];
 
+/// The prelude the converter writes: [`PRELUDE`], or with `NV_D3D9_MUL=rapida` (Switch, bloque
+/// 163: measurement first, off by default) the hardware's own multiplication in place of
+/// Direct3D 9's "0 times anything is 0". `m4` and `m1` then cost one instruction instead of a
+/// multiply, two compares and a select (every `mul`, `mad`, `dp3`, `dp4`, `lrp` and `nrm` goes
+/// through them), and `inf()` gives the largest finite float so that `rcp(0)` and `rsq(0)`,
+/// multiplied by 0, still give 0 rather than NaN. The WGSL text changes, so the shader cache keys
+/// change with it.
+fn prelude() -> &'static str {
+    static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        if std::env::var("NV_D3D9_MUL").is_ok_and(|v| v.trim().eq_ignore_ascii_case("rapida")) {
+            fast_prelude()
+        } else {
+            PRELUDE.to_owned()
+        }
+    })
+}
+
+fn fast_prelude() -> String {
+    let swaps = [
+        (
+            "    return select(a * b, vec4<f32>(0.0), (a == vec4<f32>(0.0)) | (b == vec4<f32>(0.0)));\n",
+            "    return a * b;\n",
+        ),
+        ("    return select(a * b, 0.0, (a == 0.0) | (b == 0.0));\n", "    return a * b;\n"),
+        ("    return bitcast<f32>(0x7f800000u);\n", "    return bitcast<f32>(0x7f7fffffu);\n"),
+    ];
+    let mut p = PRELUDE.to_owned();
+    for (from, to) in swaps {
+        assert_eq!(p.matches(from).count(), 1, "the prelude changed: {from}");
+        p = p.replace(from, to);
+    }
+    p
+}
+
 /// The common functions every converted shader starts with.
 const PRELUDE: &str = "diagnostic(off, derivative_uniformity);
 
@@ -825,7 +860,7 @@ impl Gen<'_> {
         if self.vertex() && self.link.clip == Clip::Distances {
             self.out.push_str("enable clip_distances;\n");
         }
-        self.out.push_str(PRELUDE);
+        self.out.push_str(prelude());
         if self.link.storage {
             self.out.push_str(STORAGE_DECLARATIONS);
             self.out.push('\n');
@@ -1898,6 +1933,14 @@ mod tests {
         assert!(PRELUDE.contains("clip: array<vec4<f32>, 6>,\n}"));
         assert!(PRELUDE.contains("struct Consts {\n    c: array<vec4<f32>, 256>,\n}"));
         assert_eq!(CONSTS_SIZE, 16 * 256);
+    }
+
+    #[test]
+    fn fast_prelude_multiplies_directly() {
+        let p = fast_prelude();
+        assert!(!p.contains("select(a * b"));
+        assert_eq!(p.matches("    return a * b;\n").count(), 2);
+        assert!(p.contains("0x7f7fffffu") && !p.contains("0x7f800000u"));
     }
 
     fn converts(tokens: &[u32], link: &Link) -> String {
