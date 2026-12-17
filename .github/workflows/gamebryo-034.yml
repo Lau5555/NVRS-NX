@@ -17,7 +17,7 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # engine-typed alone took this runner past its memory (exit 143 while checking it): more swap.
@@ -59,3 +59,26 @@ jobs:
         run: >-
           cargo test --locked -p engine --test typed_interface -- every_family_holds
           no_address_is_in_two the_engine_starts no_family_past no_slot_answer no_member_of
+      # Step 7 of CONTRIBUTING.md: four planted faults, each a one-line change to the native code,
+      # each of which one differential test has to catch. Built once with all four in.
+      - name: Planted faults
+        if: ${{ !cancelled() }}
+        run: |
+          f=crates/engine-typed/src/nimain/stream.rs
+          plant() { grep -qF "$1" "$f" || { echo "missing: $1"; exit 1; }; sed -i "s|$(printf '%s' "$1" | sed 's/[][\.*^$|]/\\&/g')|$2|" "$f"; }
+          plant 'let count = read_u32(e, this).wrapping_add(1);' 'let count = read_u32(e, this);'
+          plant 'e.set(this, NiTPointerMap::m_uiCount, count.wrapping_add(1));' 'e.set(this, NiTPointerMap::m_uiCount, count);'
+          plant 'e.mem.set_u32(user_at, 1);' 'e.mem.set_u32(user_at, 2);'
+          plant 'if text == b"bhkConvexListShape" {' 'if text == b"bhkConvexListShapX" {'
+          git diff --stat
+          cargo test --locked -p engine --test typed_nimain --no-run
+          failed=0
+          for t in stream_load_groups stream_name_map_set_at stream_load_header stream_load_rtti; do
+            if cargo test --locked -p engine --test typed_nimain -- --exact "stream::$t" >"$t.log" 2>&1; then
+              echo "NOT CAUGHT: $t"; failed=1
+            else
+              echo "caught by $t:"; grep -m3 -E "differ|mismatch|panicked" "$t.log" || true
+            fi
+          done
+          git checkout -- "$f"
+          exit $failed
