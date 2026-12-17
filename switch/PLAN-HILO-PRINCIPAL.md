@@ -5,6 +5,10 @@ a 33 ms por frame en **cada** hilo que esté en el camino del frame.
 
 ## Estado al 16/12 (rama `switch-b63`, bloques 63–78)
 
+**Sesión 6b (16/12, bloques 70–86, ABBA):** quieto 66/78f/86 = 10,9 FPS (~92 ms): los bloques 79–85 no se
+notan; prioridades 2b/2c sin efecto. Andando (`NVSW_RECORRIDO`): 12,7 / 13,0 FPS. Qué hacer cuando phaseone
+termine el port a Rust y por qué los 30 FPS pasan por repartir núcleos: `PLAN-DESPUES-DE-PHASEONE.md`.
+
 **Meta: 30 FPS estables sin OC (decisión del usuario, 16/12; no se baja a 20).** Lo medido marca lo que
 falta: la lógica sola (backend nulo, bloque 2) corre a ~11,4 FPS en la escena fija y, aunque el dibujo saliera
 entero del principal, la lógica sola da un techo de ~20 FPS. Para 30 hay que bajar también la lógica (lo que
