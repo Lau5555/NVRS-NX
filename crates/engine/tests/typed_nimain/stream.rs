@@ -2580,7 +2580,8 @@ fn stream_load_stream() {
             4 => e.mem.set_u32(this + LOAD_STATUS, 3),
             _ => {}
         }
-        e.mem.set_u32(this + THREAD, words(e, &[0]));
+        let thread = words(e, &[0]);
+        e.mem.set_u32(this + THREAD, thread);
         if case >= 5 {
             large_array(e, this + OBJECTS, &[0, 0], 0, 0);
         } else {
