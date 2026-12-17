@@ -9,7 +9,7 @@
 //! 0x5c4-byte object whose vtable holds the slots a case calls.
 
 use engine_core::prelude::*;
-use engine_core::typed::diff::{Diff, Input};
+use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::types::{NiTArray, NiTPointerMap};
 use engine_typed::nimain::{stream, NIMAIN};
 
@@ -838,37 +838,44 @@ fn pointer_map(e: &mut Engine, buckets: u32, keys: &[u32], copy: u8) -> u32 {
     map
 }
 
-fn map_destructor_test(entry: (u32, AbiFn)) {
-    Diff::new(entry)
-        .family(&NIMAIN)
-        .inputs(&[Input::Flag, Input::Of(&[0, 1, 3])])
-        .setup(|e, c| {
-            world2(e);
-            let keys: Vec<u32> = [0x10u32, 0x20, 0x30]
-                .iter()
-                .take(c.word(1) as usize)
-                .map(|_| e.mem.alloc(4))
-                .collect();
-            vec![pointer_map(e, 2, &keys, c.word(0) as u8)]
-        })
-        .run()
-        .assert_same();
+fn map_destructor_inputs() -> Vec<Input> {
+    vec![Input::Flag, Input::Of(&[0, 1, 3])]
+}
+
+fn map_destructor_setup(e: &mut Engine, c: &Case) -> Vec<u32> {
+    world2(e);
+    let keys: Vec<u32> = [0x10u32, 0x20, 0x30]
+        .iter()
+        .take(c.word(1) as usize)
+        .map(|_| e.mem.alloc(4))
+        .collect();
+    vec![pointer_map(e, 2, &keys, c.word(0) as u8)]
 }
 
 #[test]
 fn stream_loader_map_destruct() {
-    map_destructor_test(entry!(
+    Diff::new(entry!(
         0x00a6_3850,
         stream::loader_map_destruct(Ptr<NiTPointerMap>)
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&map_destructor_inputs())
+    .setup(map_destructor_setup)
+    .run()
+    .assert_same();
 }
 
 #[test]
 fn stream_name_map_destruct() {
-    map_destructor_test(entry!(
+    Diff::new(entry!(
         0x00a6_3910,
         stream::name_map_destruct(Ptr<NiTPointerMap>)
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&map_destructor_inputs())
+    .setup(map_destructor_setup)
+    .run()
+    .assert_same();
 }
 
 #[test]
@@ -914,65 +921,92 @@ fn stream_name_map_set_value() {
     .assert_same();
 }
 
-fn scalar_deleting_destructor_test(entry: (u32, AbiFn)) {
-    Diff::new(entry)
-        .family(&NIMAIN)
-        .inputs(&[Input::Of(&[0, 1, 2, 3])])
-        .setup(|e, c| {
-            world2(e);
-            let keys = [e.mem.alloc(4)];
-            vec![pointer_map(e, 2, &keys, 1), c.word(0)]
-        })
-        .run()
-        .assert_same();
+fn scalar_deleting_destructor_inputs() -> Vec<Input> {
+    vec![Input::Of(&[0, 1, 2, 3])]
+}
+
+fn scalar_deleting_destructor_setup(e: &mut Engine, c: &Case) -> Vec<u32> {
+    world2(e);
+    let keys = [e.mem.alloc(4)];
+    vec![pointer_map(e, 2, &keys, 1), c.word(0)]
 }
 
 #[test]
 fn stream_loader_map_root_delete() {
-    scalar_deleting_destructor_test(entry!(
+    Diff::new(entry!(
         0x00a6_39e0,
         stream::loader_map_root_delete(Ptr<NiTPointerMap>, u32) -> Ptr<NiTPointerMap>
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&scalar_deleting_destructor_inputs())
+    .setup(scalar_deleting_destructor_setup)
+    .run()
+    .assert_same();
 }
 
 #[test]
 fn stream_loader_map_middle_delete() {
-    scalar_deleting_destructor_test(entry!(
+    Diff::new(entry!(
         0x00a6_3a20,
         stream::loader_map_middle_delete(Ptr<NiTPointerMap>, u32) -> Ptr<NiTPointerMap>
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&scalar_deleting_destructor_inputs())
+    .setup(scalar_deleting_destructor_setup)
+    .run()
+    .assert_same();
 }
 
 #[test]
 fn stream_name_map_root_delete() {
-    scalar_deleting_destructor_test(entry!(
+    Diff::new(entry!(
         0x00a6_3a60,
         stream::name_map_root_delete(Ptr<NiTPointerMap>, u32) -> Ptr<NiTPointerMap>
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&scalar_deleting_destructor_inputs())
+    .setup(scalar_deleting_destructor_setup)
+    .run()
+    .assert_same();
 }
 
 #[test]
 fn stream_name_map_middle_delete() {
-    scalar_deleting_destructor_test(entry!(
+    Diff::new(entry!(
         0x00a6_3aa0,
         stream::name_map_middle_delete(Ptr<NiTPointerMap>, u32) -> Ptr<NiTPointerMap>
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&scalar_deleting_destructor_inputs())
+    .setup(scalar_deleting_destructor_setup)
+    .run()
+    .assert_same();
 }
 
 #[test]
 fn stream_register_map_base_delete() {
-    scalar_deleting_destructor_test(entry!(
+    Diff::new(entry!(
         0x00a6_3b60,
         stream::register_map_base_delete(Ptr<NiTPointerMap>, u32) -> Ptr<NiTPointerMap>
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&scalar_deleting_destructor_inputs())
+    .setup(scalar_deleting_destructor_setup)
+    .run()
+    .assert_same();
 }
 
 #[test]
 fn stream_register_map_delete() {
-    scalar_deleting_destructor_test(entry!(
+    Diff::new(entry!(
         0x00a6_3ba0,
         stream::register_map_delete(Ptr<NiTPointerMap>, u32) -> Ptr<NiTPointerMap>
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&scalar_deleting_destructor_inputs())
+    .setup(scalar_deleting_destructor_setup)
+    .run()
+    .assert_same();
 }
 
 #[test]
@@ -1013,67 +1047,68 @@ fn stream_groups_array_delete() {
 const FILE_DELETE: u32 = 0x0340_0600;
 const FILE_IS_VALID: u32 = 0x0340_0700;
 
-fn file_test(entry: (u32, AbiFn), slot: u32) {
-    Diff::new(entry)
-        .family(&NIMAIN)
-        .inputs(&[
-            Input::Of(&[0, 1, 2]),
-            Input::Of(&[0, 1, 0x1_00]),
-            Input::Of(&[0, 1]),
-        ])
-        .setup(move |e, c| {
-            world2(e);
-            e.register(STRNCPY_S, |e, a| strncpy_s(e, a));
-            e.register(NI_PATH_STANDARDIZE, |_, _| Ret::default());
-            e.register(FILE_DELETE, |e, a| {
-                e.mem.set_u32(a[0] + 0xc, a[1] + 0x40);
-                Ret::default()
-            });
-            let usable = c.word(0) == 2;
-            e.register_double(FILE_IS_VALID, move |_, _| usable.into_ret());
-            let file = if c.word(0) == 0 {
-                0
-            } else {
-                ni_stream(e, &[(0, FILE_DELETE), (4, FILE_IS_VALID)])
-            };
-            e.register_double(NI_FILE_GET_FILE, move |_, _| file.into_ret());
-            let result = c.word(1);
-            e.register_double(SLOT_TARGET, move |e, a| {
-                e.mem.set_u32(a[0] + LAST_ERROR, a[1]);
-                result.into_ret()
-            });
-            let this = ni_stream(e, &[(slot, SLOT_TARGET)]);
-            let path = if c.word(2) == 0 {
-                text(e, "")
-            } else {
-                text(e, "Meshes\\Clutter\\Bucket.nif")
-            };
-            vec![this, path]
-        })
-        .run()
-        .assert_same();
+fn file_inputs() -> Vec<Input> {
+    vec![
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[0, 1, 0x1_00]),
+        Input::Of(&[0, 1]),
+    ]
+}
+
+fn file_setup(e: &mut Engine, c: &Case, slot: u32) -> Vec<u32> {
+    world2(e);
+    e.register(STRNCPY_S, |e, a| strncpy_s(e, a));
+    e.register(NI_PATH_STANDARDIZE, |_, _| Ret::default());
+    e.register(FILE_DELETE, |e, a| {
+        e.mem.set_u32(a[0] + 0xc, a[1] + 0x40);
+        Ret::default()
+    });
+    let usable = c.word(0) == 2;
+    e.register_double(FILE_IS_VALID, move |_, _| usable.into_ret());
+    let file = if c.word(0) == 0 {
+        0
+    } else {
+        ni_stream(e, &[(0, FILE_DELETE), (4, FILE_IS_VALID)])
+    };
+    e.register_double(NI_FILE_GET_FILE, move |_, _| file.into_ret());
+    let result = c.word(1);
+    e.register_double(SLOT_TARGET, move |e, a| {
+        e.mem.set_u32(a[0] + LAST_ERROR, a[1]);
+        result.into_ret()
+    });
+    let this = ni_stream(e, &[(slot, SLOT_TARGET)]);
+    let path = if c.word(2) == 0 {
+        text(e, "")
+    } else {
+        text(e, "Meshes\\Clutter\\Bucket.nif")
+    };
+    vec![this, path]
 }
 
 #[test]
 fn stream_load_from_file() {
-    file_test(
-        entry!(
-            0x00a6_3be0,
-            stream::load_from_file(Ptr<stream::NiStream>, Ptr) -> u8
-        ),
-        4,
-    );
+    Diff::new(entry!(
+        0x00a6_3be0,
+        stream::load_from_file(Ptr<stream::NiStream>, Ptr) -> u8
+    ))
+    .family(&NIMAIN)
+    .inputs(&file_inputs())
+    .setup(move |e, c| file_setup(e, c, 4))
+    .run()
+    .assert_same();
 }
 
 #[test]
 fn stream_save_to_file() {
-    file_test(
-        entry!(
-            0x00a6_40b0,
-            stream::save_to_file(Ptr<stream::NiStream>, Ptr) -> u8
-        ),
-        0x10,
-    );
+    Diff::new(entry!(
+        0x00a6_40b0,
+        stream::save_to_file(Ptr<stream::NiStream>, Ptr) -> u8
+    ))
+    .family(&NIMAIN)
+    .inputs(&file_inputs())
+    .setup(move |e, c| file_setup(e, c, 0x10))
+    .run()
+    .assert_same();
 }
 
 const AS_NODE: u32 = 0x0340_0800;
@@ -2137,42 +2172,49 @@ fn stream_fixed_strings_set_size() {
     .assert_same();
 }
 
-fn array_delete_test(entry: (u32, AbiFn)) {
-    Diff::new(entry)
-        .family(&NIMAIN)
-        .inputs(&[Input::Of(&[0, 1, 3])])
-        .setup(|e, c| {
-            world2(e);
-            e.register(OBJECT_ARRAY_FREE_STORAGE, |_, _| Ret::default());
-            e.register(FIXED_STRINGS_FREE_STORAGE, |_, _| Ret::default());
-            let array = e.mem.alloc(0x18);
-            large_array(e, array, &[1, 2], 2, 2);
-            vec![array, c.word(0)]
-        })
-        .run()
-        .assert_same();
+fn array_delete_inputs() -> Vec<Input> {
+    vec![Input::Of(&[0, 1, 3])]
+}
+
+fn array_delete_setup(e: &mut Engine, c: &Case) -> Vec<u32> {
+    world2(e);
+    e.register(OBJECT_ARRAY_FREE_STORAGE, |_, _| Ret::default());
+    e.register(FIXED_STRINGS_FREE_STORAGE, |_, _| Ret::default());
+    let array = e.mem.alloc(0x18);
+    large_array(e, array, &[1, 2], 2, 2);
+    vec![array, c.word(0)]
 }
 
 #[test]
 fn stream_object_array_base_delete() {
-    array_delete_test(entry!(
+    Diff::new(entry!(
         0x00a6_52d0,
         stream::object_array_base_delete(
             Ptr<stream::NiTLargeArray>,
             u32,
         ) -> Ptr<stream::NiTLargeArray>
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&array_delete_inputs())
+    .setup(array_delete_setup)
+    .run()
+    .assert_same();
 }
 
 #[test]
 fn stream_fixed_strings_array_base_delete() {
-    array_delete_test(entry!(
+    Diff::new(entry!(
         0x00a6_6070,
         stream::fixed_strings_array_base_delete(
             Ptr<stream::NiTLargeArray>,
             u32,
         ) -> Ptr<stream::NiTLargeArray>
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&array_delete_inputs())
+    .setup(array_delete_setup)
+    .run()
+    .assert_same();
 }
 
 /// A stream with all its parts filled for the destructors: input and output streams when
@@ -2589,33 +2631,40 @@ fn stream_fixed_strings_add() {
     .assert_same();
 }
 
-fn map_delete_test(entry: (u32, AbiFn)) {
-    Diff::new(entry)
-        .family(&NIMAIN)
-        .inputs(&[Input::Flag, Input::Of(&[0, 1, 3])])
-        .setup(|e, c| {
-            world2(e);
-            let keys = [e.mem.alloc(4), e.mem.alloc(4)];
-            vec![pointer_map(e, 2, &keys, c.word(0) as u8), c.word(1)]
-        })
-        .run()
-        .assert_same();
+fn map_delete_inputs() -> Vec<Input> {
+    vec![Input::Flag, Input::Of(&[0, 1, 3])]
+}
+
+fn map_delete_setup(e: &mut Engine, c: &Case) -> Vec<u32> {
+    world2(e);
+    let keys = [e.mem.alloc(4), e.mem.alloc(4)];
+    vec![pointer_map(e, 2, &keys, c.word(0) as u8), c.word(1)]
 }
 
 #[test]
 fn stream_loader_map_delete() {
-    map_delete_test(entry!(
+    Diff::new(entry!(
         0x00a6_6030,
         stream::loader_map_delete(Ptr<NiTPointerMap>, u32) -> Ptr<NiTPointerMap>
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&map_delete_inputs())
+    .setup(map_delete_setup)
+    .run()
+    .assert_same();
 }
 
 #[test]
 fn stream_name_map_delete() {
-    map_delete_test(entry!(
+    Diff::new(entry!(
         0x00a6_6050,
         stream::name_map_delete(Ptr<NiTPointerMap>, u32) -> Ptr<NiTPointerMap>
-    ));
+    ))
+    .family(&NIMAIN)
+    .inputs(&map_delete_inputs())
+    .setup(map_delete_setup)
+    .run()
+    .assert_same();
 }
 
 fn allocation_doubles(e: &mut Engine) {

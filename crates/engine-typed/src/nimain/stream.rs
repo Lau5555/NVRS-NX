@@ -17,7 +17,7 @@
 use crate::image;
 use engine_core::ptr::{Inline, Ptr};
 use engine_core::types::{NiTArray, NiTPointerMap};
-use engine_core::{args, entry, AbiFn, Engine};
+use engine_core::{args, entry, typed_call, AbiFn, Engine};
 
 /// Import slots of `InterlockedIncrement` and `InterlockedDecrement`.
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
@@ -1112,7 +1112,7 @@ fn open_file(e: &mut Engine, this: Ptr<NiStream>, path: Ptr, mode: u32) -> u32 {
     let name = this.byte_add(NiStream::m_acFileName.off);
     e.call(STRCPY_S, &args![name, 0x104u32, path]);
     e.call(NI_PATH_STANDARDIZE, &args![name]);
-    set_file_path(e, this, name);
+    typed_call!(super::NIMAIN, 0x00a6_36f0, set_file_path(e, this, name));
     e.call(NI_FILE_GET_FILE, &args![name, mode, 0x8000u32])
         .u32()
 }
@@ -1146,7 +1146,12 @@ pub fn load_from_file(e: &mut Engine, this: Ptr<NiStream>, path: Ptr) -> u8 {
 /// 1 to 3 set, then the same for each non-null child of the node the object answers to virtual
 /// function `+0xc` (`AsNode`; the child count is the `u16` at `+0xa6`, the children at `+0xa0`,
 /// both read again each pass). The stream (`ECX`) is only passed on.
-pub fn mark_subtree(e: &mut Engine, this: Ptr<NiStream>, object: Ptr) {
+pub fn mark_subtree(e: &mut Engine, _this: Ptr<NiStream>, object: Ptr) {
+    mark(e, object);
+}
+
+/// [`mark_subtree`] below the stream argument, which the code only passes on.
+fn mark(e: &mut Engine, object: Ptr) {
     let flags_at = object.addr().wrapping_add(0x30);
     let flags = e.mem.u32(flags_at);
     e.mem.set_u32(flags_at, (flags & 0xffff_ffef) | 0xe);
@@ -1159,7 +1164,7 @@ pub fn mark_subtree(e: &mut Engine, this: Ptr<NiStream>, object: Ptr) {
         let children = e.mem.u32(node.wrapping_add(0xa0));
         let child = e.mem.u32(children.wrapping_add(index.wrapping_mul(4)));
         if child != 0 {
-            mark_subtree(e, this, Ptr::new(child));
+            mark(e, Ptr::new(child));
         }
         index += 1;
     }
@@ -1183,7 +1188,7 @@ pub fn fix_old_node_flags(e: &mut Engine, this: Ptr<NiStream>) {
             while class != 0 {
                 if class == NODE_CLASS_RECORD {
                     if e.mem.u32(object.wrapping_add(0x18)) == 0 {
-                        mark_subtree(e, this, Ptr::new(object));
+                        mark(e, Ptr::new(object));
                     }
                     break;
                 }
@@ -1357,7 +1362,11 @@ pub fn save_fixed_string(e: &mut Engine, this: Ptr<NiStream>, string: Ptr) {
         write_from(e, this, NO_STRING_INDEX, 4, 4);
         return;
     }
-    let index = fixed_string_index(e, this, string);
+    let index = typed_call!(
+        super::NIMAIN,
+        0x00a6_33f0,
+        fixed_string_index(e, this, string)
+    );
     write_u32(e, this, index);
 }
 
@@ -1433,8 +1442,16 @@ fn leave_cleanup(e: &mut Engine) {
 /// top-level objects, the fixed strings and the sizes.
 pub fn remove_all_objects(e: &mut Engine, this: Ptr<NiStream>) {
     enter_cleanup(e);
-    object_array_remove_all(e, this.at(NiStream::m_kTopObjects));
-    fixed_strings_remove_all(e, this.at(NiStream::m_kFixedStrings));
+    typed_call!(
+        super::NIMAIN,
+        0x00a6_4250,
+        object_array_remove_all(e, this.at(NiStream::m_kTopObjects))
+    );
+    typed_call!(
+        super::NIMAIN,
+        0x00a6_37d0,
+        fixed_strings_remove_all(e, this.at(NiStream::m_kFixedStrings))
+    );
     let sizes = this.at(NiStream::m_kObjectSizes);
     let count = e.get(sizes, NiTLargeArray::m_uiSize);
     for index in 0..count {
@@ -1487,7 +1504,7 @@ pub fn read_multiple_link_ids(e: &mut Engine, this: Ptr<NiStream>) -> u32 {
     let count = read_u32(e, this);
     set_add(e, this.at(NiStream::m_kLinkIDBlocks), count);
     for _ in 0..count {
-        read_link_id(e, this);
+        typed_call!(super::NIMAIN, 0x00a6_45b0, read_link_id(e, this));
     }
     count
 }
@@ -1765,7 +1782,11 @@ pub fn prepare_groups(e: &mut Engine, this: Ptr<NiStream>) {
 /// block sizes and their indices.
 pub fn free_load_data(e: &mut Engine, this: Ptr<NiStream>) {
     enter_cleanup(e);
-    object_array_remove_all(e, this.at(NiStream::m_kObjects));
+    typed_call!(
+        super::NIMAIN,
+        0x00a6_4250,
+        object_array_remove_all(e, this.at(NiStream::m_kObjects))
+    );
     reset_link_data(e, this);
     leave_cleanup(e);
 }
@@ -1923,7 +1944,7 @@ pub fn fixed_strings_set_size(e: &mut Engine, this: Ptr<NiTLargeArray>, new_size
     if new_size == 0 {
         e.set(this, NiTLargeArray::m_pBase, 0);
     } else {
-        let created = new_fixed_strings(e, new_size);
+        let created = typed_call!(super::NIMAIN, 0x00a6_3ae0, new_fixed_strings(e, new_size));
         e.set(this, NiTLargeArray::m_pBase, created);
         let mut index = 0u32;
         if e.get(this, NiTLargeArray::m_uiSize) != 0 {
@@ -2010,7 +2031,7 @@ pub fn destruct(e: &mut Engine, this: Ptr<NiStream>) {
             e.vcall(stream, 0, &args![1u32]);
         }
     }
-    remove_all_objects(e, this);
+    typed_call!(super::NIMAIN, 0x00a6_44f0, remove_all_objects(e, this));
     let procedure = e.get(this, NiStream::m_pkBGLoadProc);
     if procedure != 0 {
         e.vcall(procedure, 0, &args![1u32]);
@@ -2314,7 +2335,11 @@ pub fn load_rtti(e: &mut Engine, this: Ptr<NiStream>) -> bool {
 pub fn load_fixed_strings(e: &mut Engine, this: Ptr<NiStream>) -> bool {
     let strings = this.at(NiStream::m_kFixedStrings);
     let count = read_u32(e, this);
-    fixed_strings_set_size(e, strings, count);
+    typed_call!(
+        super::NIMAIN,
+        0x00a6_5140,
+        fixed_strings_set_size(e, strings, count)
+    );
     let longest = read_u32(e, this);
     let buffer = ni_allocate(e, longest.wrapping_add(1));
     let mut counter = 0u32;
@@ -2331,7 +2356,11 @@ pub fn load_fixed_strings(e: &mut Engine, this: Ptr<NiStream>) -> bool {
             };
             e.with_stack(4, |e, holder| {
                 e.mem.set_u32(holder.addr(), handle);
-                fixed_strings_set_at(e, strings, index, holder);
+                typed_call!(
+                    super::NIMAIN,
+                    0x00a6_3730,
+                    fixed_strings_set_at(e, strings, index, holder)
+                );
             });
             if handle != empty_handle(e) {
                 handle_release(e, handle);
@@ -2351,7 +2380,11 @@ pub fn load_fixed_strings(e: &mut Engine, this: Ptr<NiStream>) -> bool {
 /// clean-up as `FreeLoadData`.
 fn clean_up_after_load(e: &mut Engine, this: Ptr<NiStream>) {
     enter_cleanup(e);
-    object_array_remove_all(e, this.at(NiStream::m_kObjects));
+    typed_call!(
+        super::NIMAIN,
+        0x00a6_4250,
+        object_array_remove_all(e, this.at(NiStream::m_kObjects))
+    );
     reset_link_data(e, this);
     leave_cleanup(e);
 }
@@ -2388,10 +2421,10 @@ pub fn load_stream(e: &mut Engine, this: Ptr<NiStream>) -> bool {
     e.set(this, NiStream::m_uiPostLink, 0);
     e.set(this, NiStream::m_uiLink, 0);
     e.set(this, NiStream::m_uiLoad, 0);
-    remove_all_objects(e, this);
+    typed_call!(super::NIMAIN, 0x00a6_44f0, remove_all_objects(e, this));
     let version = e.get(this, NiStream::m_uiNifFileVersion);
     let has_class_table = version >= 0x0500_0001;
-    if has_class_table && !load_rtti(e, this) {
+    if has_class_table && !typed_call!(super::NIMAIN, 0x00a6_5800, load_rtti(e, this)) {
         return false;
     }
     if e.get(this, NiStream::m_uiNifFileVersion) > 0x1402_0004
@@ -2401,11 +2434,13 @@ pub fn load_stream(e: &mut Engine, this: Ptr<NiStream>) -> bool {
     {
         return false;
     }
-    if e.get(this, NiStream::m_uiNifFileVersion) > 0x1401_0000 && !load_fixed_strings(e, this) {
+    if e.get(this, NiStream::m_uiNifFileVersion) > 0x1401_0000
+        && !typed_call!(super::NIMAIN, 0x00a6_5b00, load_fixed_strings(e, this))
+    {
         return false;
     }
     if e.get(this, NiStream::m_uiNifFileVersion) > 0x0500_0005 {
-        load_groups(e, this);
+        typed_call!(super::NIMAIN, 0x00a6_47f0, load_groups(e, this));
     }
     let objects = this.at(NiStream::m_kObjects);
     let total = e.get(objects, NiTLargeArray::m_uiMaxSize);
@@ -2430,7 +2465,7 @@ pub fn load_stream(e: &mut Engine, this: Ptr<NiStream>) -> bool {
                 e.vcall(object, OBJECT_SLOT_LOAD_BINARY, &args![this]);
             }
         } else if !e.vcall(this.addr(), SLOT_LOAD_OBJECT, &args![]).bool() {
-            free_load_data(e, this);
+            typed_call!(super::NIMAIN, 0x00a6_4ca0, free_load_data(e, this));
             return false;
         }
         let index = e.get(this, NiStream::m_uiLoad);
@@ -2457,7 +2492,7 @@ pub fn load_stream(e: &mut Engine, this: Ptr<NiStream>) -> bool {
         suspend_if_requested(e, this);
         run_post_process_functions(e, this);
         if e.get(this, NiStream::m_eBackgroundLoadStatus) != STATUS_CANCELLED {
-            fix_old_node_flags(e, this);
+            typed_call!(super::NIMAIN, 0x00a6_3d10, fix_old_node_flags(e, this));
             clean_up_after_load(e, this);
             return true;
         }
@@ -2540,9 +2575,17 @@ pub fn fixed_strings_add(e: &mut Engine, this: Ptr<NiTLargeArray>, value: Ptr) -
     }
     if e.get(this, NiTLargeArray::m_uiMaxSize) <= size {
         let grow = e.get(this, NiTLargeArray::m_uiGrowBy);
-        fixed_strings_set_size(e, this, grow.wrapping_add(size));
+        typed_call!(
+            super::NIMAIN,
+            0x00a6_5140,
+            fixed_strings_set_size(e, this, grow.wrapping_add(size))
+        );
     }
-    fixed_strings_set_at(e, this, size, value);
+    typed_call!(
+        super::NIMAIN,
+        0x00a6_3730,
+        fixed_strings_set_at(e, this, size, value)
+    );
     size
 }
 
@@ -2554,7 +2597,7 @@ pub fn loader_map_delete(
     this: Ptr<NiTPointerMap>,
     flags: u32,
 ) -> Ptr<NiTPointerMap> {
-    loader_map_destruct(e, this);
+    typed_call!(super::NIMAIN, 0x00a6_3850, loader_map_destruct(e, this));
     delete_if_flagged(e, this.addr(), flags);
     this
 }
@@ -2563,7 +2606,7 @@ pub fn loader_map_delete(
 /// Scalar deleting destructor of the type name map: [`name_map_destruct`], then
 /// the object freed when bit 0 of `flags` is set. Returns `this`.
 pub fn name_map_delete(e: &mut Engine, this: Ptr<NiTPointerMap>, flags: u32) -> Ptr<NiTPointerMap> {
-    name_map_destruct(e, this);
+    typed_call!(super::NIMAIN, 0x00a6_3910, name_map_destruct(e, this));
     delete_if_flagged(e, this.addr(), flags);
     this
 }
@@ -2708,7 +2751,7 @@ pub fn scalar_deleting_destructor(
     this: Ptr<NiStream>,
     flags: u32,
 ) -> Ptr<NiStream> {
-    destruct(e, this);
+    typed_call!(super::NIMAIN, 0x00a6_5300, destruct(e, this));
     delete_if_flagged(e, this.addr(), flags);
     this
 }
@@ -2760,7 +2803,11 @@ pub fn register_fixed_string(e: &mut Engine, this: Ptr<NiStream>, string: Ptr) -
             }
         }
     }
-    fixed_strings_add(e, strings, string);
+    typed_call!(
+        super::NIMAIN,
+        0x00a6_5f80,
+        fixed_strings_add(e, strings, string)
+    );
     true
 }
 
@@ -2773,7 +2820,11 @@ pub fn register_fixed_string(e: &mut Engine, this: Ptr<NiStream>, string: Ptr) -
 /// `+0x4c`). Returns whether the class was found.
 pub fn load_object(e: &mut Engine, this: Ptr<NiStream>) -> bool {
     e.with_stack(0x100 + 0x100, |e, name| {
-        load_c_string_into(e, this, name.addr());
+        typed_call!(
+            super::NIMAIN,
+            0x00a6_4d80,
+            load_c_string_into(e, this, name.addr())
+        );
         let loaders = e.mem.u32(LOADERS);
         let function = e.with_stack(4, |e, function| {
             let found = e.call(MAP_GET_AT, &args![loaders, name, function]).bool();
@@ -2831,7 +2882,11 @@ pub fn save_rtti(e: &mut Engine, this: Ptr<NiStream>) {
                 });
                 if !known {
                     let count = e.get(map, NiTPointerMap::m_uiCount);
-                    name_map_set_at(e, map, name, count);
+                    typed_call!(
+                        super::NIMAIN,
+                        0x00a6_43e0,
+                        name_map_set_at(e, map, name, count)
+                    );
                 }
                 index += 1;
                 if index >= e.get(objects, NiTLargeArray::m_uiSize) {
@@ -2878,7 +2933,7 @@ pub fn save_rtti(e: &mut Engine, this: Ptr<NiStream>) {
             let mut at = 0u32;
             loop {
                 let name = e.mem.u32(names.wrapping_add(at.wrapping_mul(4)));
-                save_c_string(e, this, name);
+                typed_call!(super::NIMAIN, 0x00a6_4160, save_c_string(e, this, name));
                 at += 1;
                 if at >= total {
                     break;
@@ -2919,7 +2974,7 @@ pub fn save_rtti(e: &mut Engine, this: Ptr<NiStream>) {
                 }
             }
         }
-        name_map_destruct(e, map);
+        typed_call!(super::NIMAIN, 0x00a6_3910, name_map_destruct(e, map));
     });
 }
 
@@ -2947,13 +3002,13 @@ pub fn save_stream(e: &mut Engine, this: Ptr<NiStream>) -> bool {
         &args![this.at(NiStream::m_kObjectSizes), count],
     );
     e.vcall(this.addr(), SLOT_SAVE_HEADER, &args![]);
-    save_rtti(e, this);
+    typed_call!(super::NIMAIN, 0x00a6_65f0, save_rtti(e, this));
     let position = e
         .vcall(this.addr(), SLOT_PRE_SAVE_OBJECT_SIZE_TABLE, &args![])
         .u32();
-    save_fixed_strings(e, this);
-    prepare_groups(e, this);
-    save_groups(e, this);
+    typed_call!(super::NIMAIN, 0x00a6_3ee0, save_fixed_strings(e, this));
+    typed_call!(super::NIMAIN, 0x00a6_4b80, prepare_groups(e, this));
+    typed_call!(super::NIMAIN, 0x00a6_4010, save_groups(e, this));
     let sizes = this.at(NiStream::m_kObjectSizes);
     let mut index = 0u32;
     while index < e.get(objects, NiTLargeArray::m_uiSize) {
@@ -2969,7 +3024,11 @@ pub fn save_stream(e: &mut Engine, this: Ptr<NiStream>) -> bool {
     }
     e.vcall(this.addr(), SLOT_SAVE_TOP_LEVEL_OBJECTS, &args![]);
     e.vcall(this.addr(), SLOT_SAVE_OBJECT_SIZE_TABLE, &args![position]);
-    object_array_remove_all(e, objects);
+    typed_call!(
+        super::NIMAIN,
+        0x00a6_4250,
+        object_array_remove_all(e, objects)
+    );
     e.call(MAP_REMOVE_ALL, &args![this.at(NiStream::m_kRegisterMap)]);
     true
 }
