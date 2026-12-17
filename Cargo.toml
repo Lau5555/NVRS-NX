@@ -224,8 +224,11 @@ codegen-units = 1
 # Switch (bloque 61): engine-typed en 64 unidades de compilación (16 por omisión). Con phaseone main (1,47 M
 # líneas, +18 %) el runner del CI (15 GB + swap) mató el rustc de engine-typed a los 4,4 min: módulos de LLVM más
 # chicos bajan el pico de memoria; el LTO local entre unidades sigue.
+# nv-rs switch (17/12): 128 desde el merge de phase-1ne main (58559be9b, ~89.000 líneas más, sobre todo
+# Havok nativo): con 64 el runner de 16 GB se quedó sin memoria dos veces compilando nvhost (-j 3 sin
+# cambios). Con 16 → 64 (bloque 61) el ABBA no cambió (10,9 / 10,9 FPS).
 [profile.release.package.engine-typed]
-codegen-units = 64
+codegen-units = 128
 
 [profile.release.package.engine-fallout-ai]
 opt-level = "s"
