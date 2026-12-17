@@ -82,3 +82,49 @@ jobs:
           done
           git checkout -- "$f"
           exit $failed
+
+  # Every other test file that names one of the batch's addresses (CONTRIBUTING.md: each
+  # typed_*.rs file naming a converted address or callee is run), one runner each.
+  other-test-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        test:
+          - typed_array_emitter
+          - typed_anim_keys
+          - typed_branches
+          - typed_cell_refs
+          - typed_dispatch
+          - typed_gamebryo_animation
+          - typed_geometry
+          - typed_havok
+          - typed_havok_005_character_proxy
+          - typed_havok_005_constraint_chain
+          - typed_havok_bhk
+          - typed_havok_convex_shapes
+          - typed_lifecycle
+          - typed_multibound
+          - typed_particles
+          - typed_shader
+          - havok_bodies
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: More swap
+        run: |
+          sudo fallocate -l 16G /mnt/swap-more
+          sudo chmod 600 /mnt/swap-more
+          sudo mkswap /mnt/swap-more
+          sudo swapon /mnt/swap-more
+      - name: Install ALSA's development files
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+      - name: Install the pinned Rust tools (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: '. -> target'
+          shared-key: gamebryo-034
+          save-if: false
+      - name: Run ${{ matrix.test }}
+        run: cargo test --locked -p engine --test ${{ matrix.test }}

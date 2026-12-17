@@ -558,7 +558,7 @@ fn stream_get_version_from_string() {
             e.mem.set_u8(a[0] + s.len() as u32, 0);
             0u32.into_ret()
         });
-        e.register(STRTOK_S, |e, a| strtok_s(e, a));
+        e.register(STRTOK_S, strtok_s);
         e.register(ATOL, |e, a| {
             let digits = c_string(e, a[0]);
             let n = digits
@@ -602,7 +602,7 @@ fn stream_take_default_path() {
     .setup(|e, c| {
         world(e);
         e.mem.set_u8(USE_DEFAULT_PATH, c.word(0) as u8);
-        e.register(STRNCPY_S, |e, a| strncpy_s(e, a));
+        e.register(STRNCPY_S, strncpy_s);
         let this = ni_stream(e, &[]);
         e.mem.write(this + FILE_PATH, b"meshes\\clutter\\\0");
         let buffer = e.mem.alloc(0x104);
@@ -621,7 +621,7 @@ fn stream_set_file_path() {
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
-        e.register(STRNCPY_S, |e, a| strncpy_s(e, a));
+        e.register(STRNCPY_S, strncpy_s);
         e.register(NI_PATH_STANDARDIZE, |e, a| {
             let first = e.mem.u8(a[0]);
             e.mem.set_u8(a[0], first.to_ascii_lowercase());
@@ -656,7 +656,14 @@ fn stream_fixed_strings_set_at() {
         world(e);
         let array = e.mem.alloc(0x18);
         let used = c.word(2);
-        large_array(e, array, &[STRING_A, EMPTY, STRING_B], used, used - 1);
+        // Every slot holds a handle: the ones past the used size are empty strings.
+        large_array(
+            e,
+            array,
+            &[STRING_A, EMPTY, STRING_B, EMPTY, EMPTY, EMPTY],
+            used,
+            used - 1,
+        );
         let handle = match c.word(1) {
             0 => EMPTY,
             1 => STRING_A,
@@ -1057,7 +1064,7 @@ fn file_inputs() -> Vec<Input> {
 
 fn file_setup(e: &mut Engine, c: &Case, slot: u32) -> Vec<u32> {
     world2(e);
-    e.register(STRNCPY_S, |e, a| strncpy_s(e, a));
+    e.register(STRNCPY_S, strncpy_s);
     e.register(NI_PATH_STANDARDIZE, |_, _| Ret::default());
     e.register(FILE_DELETE, |e, a| {
         e.mem.set_u32(a[0] + 0xc, a[1] + 0x40);
@@ -1091,6 +1098,7 @@ fn stream_load_from_file() {
         0x00a6_3be0,
         stream::load_from_file(Ptr<stream::NiStream>, Ptr) -> u8
     ))
+    .translation_calls_plainly(&[0x00a6_36f0])
     .family(&NIMAIN)
     .inputs(&file_inputs())
     .setup(move |e, c| file_setup(e, c, 4))
@@ -1104,6 +1112,7 @@ fn stream_save_to_file() {
         0x00a6_40b0,
         stream::save_to_file(Ptr<stream::NiStream>, Ptr) -> u8
     ))
+    .translation_calls_plainly(&[0x00a6_36f0])
     .family(&NIMAIN)
     .inputs(&file_inputs())
     .setup(move |e, c| file_setup(e, c, 0x10))
@@ -1375,6 +1384,7 @@ fn stream_save_fixed_string() {
         0x00a6_41f0,
         stream::save_fixed_string(Ptr<stream::NiStream>, Ptr)
     ))
+    .translation_calls_plainly(&[0x00a6_33f0])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
@@ -1478,6 +1488,7 @@ fn stream_remove_all_objects() {
         0x00a6_44f0,
         stream::remove_all_objects(Ptr<stream::NiStream>)
     ))
+    .translation_calls_plainly(&[0x00a6_37d0, 0x00a6_4250])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 2])])
     .setup(|e, c| {
@@ -1607,6 +1618,7 @@ fn stream_read_multiple_link_ids() {
         0x00a6_4670,
         stream::read_multiple_link_ids(Ptr<stream::NiStream>) -> u32
     ))
+    .translation_calls_plainly(&[0x00a6_45b0])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, c| {
@@ -1708,7 +1720,6 @@ const NAME_MAP_VTABLE: u32 = 0x0109_bf7c;
 // More offsets in `NiStream`.
 const BS_VERSION: u32 = 0x004;
 const AUTHOR: u32 = 0x008;
-const PROCESS_SCRIPT: u32 = 0x048;
 const EXPORT_SCRIPT: u32 = 0x088;
 const SAVE_LITTLE_ENDIAN: u32 = 0x1e4;
 const REGISTER_MAP: u32 = 0x274;
@@ -2018,6 +2029,7 @@ fn stream_free_load_data() {
         0x00a6_4ca0,
         stream::free_load_data(Ptr<stream::NiStream>)
     ))
+    .translation_calls_plainly(&[0x00a6_4250])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 2])])
     .setup(|e, c| {
@@ -2156,6 +2168,7 @@ fn stream_fixed_strings_set_size() {
         0x00a6_5140,
         stream::fixed_strings_set_size(Ptr<stream::NiTLargeArray>, u32)
     ))
+    .translation_calls_plainly(&[0x00a6_3ae0])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 3, 5]), Input::Flag])
     .setup(|e, c| {
@@ -2255,6 +2268,7 @@ fn full_stream(e: &mut Engine, streams: bool, procedure: bool) -> u32 {
 #[test]
 fn stream_destruct() {
     Diff::new(entry!(0x00a6_5300, stream::destruct(Ptr<stream::NiStream>)))
+        .translation_calls_plainly(&[0x00a6_37d0, 0x00a6_4250, 0x00a6_44f0])
         .family(&NIMAIN)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, c| vec![full_stream(e, c.word(0) != 0, c.word(1) != 0)])
@@ -2268,6 +2282,7 @@ fn stream_scalar_deleting_destructor() {
         0x00a6_6350,
         stream::scalar_deleting_destructor(Ptr<stream::NiStream>, u32) -> Ptr<stream::NiStream>
     ))
+    .translation_calls_plainly(&[0x00a6_37d0, 0x00a6_4250, 0x00a6_44f0, 0x00a6_5300])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 3]), Input::Flag])
     .setup(|e, c| vec![full_stream(e, c.word(1) != 0, true), c.word(0)])
@@ -2467,7 +2482,14 @@ fn stream_load_rtti() {
         };
         let data = [class_table(names), class_indices(indices), vec![0; 8]].concat();
         let this = loading_stream(e, &data);
-        e.mem.set_u32(this + FILE_VERSION, c.word(1));
+        // Placeholders (bit 15) only mean something after 20.2.0.4; before it the index is taken
+        // whole and lands past the table.
+        let version = if c.word(0) >= 2 {
+            0x1402_0007
+        } else {
+            c.word(1)
+        };
+        e.mem.set_u32(this + FILE_VERSION, version);
         large_array(e, this + OBJECTS, &[0; 4], 0, 0);
         e.mem.set_u32(this + OBJECTS + 8, indices.len() as u32);
         vec![this]
@@ -2482,6 +2504,7 @@ fn stream_load_fixed_strings() {
         0x00a6_5b00,
         stream::load_fixed_strings(Ptr<stream::NiStream>) -> bool
     ))
+    .translation_calls_plainly(&[0x00a6_3730, 0x00a6_3ae0, 0x00a6_5140])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Flag])
     .setup(|e, c| {
@@ -2511,6 +2534,19 @@ fn stream_load_stream() {
         0x00a6_5c60,
         stream::load_stream(Ptr<stream::NiStream>) -> bool
     ))
+    .translation_calls_plainly(&[
+        0x00a6_3730,
+        0x00a6_37d0,
+        0x00a6_3ae0,
+        0x00a6_3d10,
+        0x00a6_4250,
+        0x00a6_44f0,
+        0x00a6_47f0,
+        0x00a6_4ca0,
+        0x00a6_5140,
+        0x00a6_5800,
+        0x00a6_5b00,
+    ])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
     .setup(|e, c| {
@@ -2615,6 +2651,7 @@ fn stream_fixed_strings_add() {
         0x00a6_5f80,
         stream::fixed_strings_add(Ptr<stream::NiTLargeArray>, Ptr) -> u32
     ))
+    .translation_calls_plainly(&[0x00a6_3730, 0x00a6_3ae0, 0x00a6_5140])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
@@ -2648,6 +2685,7 @@ fn stream_loader_map_delete() {
         0x00a6_6030,
         stream::loader_map_delete(Ptr<NiTPointerMap>, u32) -> Ptr<NiTPointerMap>
     ))
+    .translation_calls_plainly(&[0x00a6_3850])
     .family(&NIMAIN)
     .inputs(&map_delete_inputs())
     .setup(map_delete_setup)
@@ -2661,6 +2699,7 @@ fn stream_name_map_delete() {
         0x00a6_6050,
         stream::name_map_delete(Ptr<NiTPointerMap>, u32) -> Ptr<NiTPointerMap>
     ))
+    .translation_calls_plainly(&[0x00a6_3910])
     .family(&NIMAIN)
     .inputs(&map_delete_inputs())
     .setup(map_delete_setup)
@@ -2797,6 +2836,7 @@ fn stream_register_fixed_string() {
         0x00a6_6480,
         stream::register_fixed_string(Ptr<stream::NiStream>, Ptr) -> bool
     ))
+    .translation_calls_plainly(&[0x00a6_3730, 0x00a6_3ae0, 0x00a6_5140, 0x00a6_5f80])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
@@ -2816,6 +2856,7 @@ fn stream_load_object() {
         0x00a6_64e0,
         stream::load_object(Ptr<stream::NiStream>) -> bool
     ))
+    .translation_calls_plainly(&[0x00a6_4d80])
     .family(&NIMAIN)
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, c| {
@@ -2882,6 +2923,7 @@ fn stream_save_rtti() {
         0x00a6_65f0,
         stream::save_rtti(Ptr<stream::NiStream>)
     ))
+    .translation_calls_plainly(&[0x00a6_3910, 0x00a6_4160, 0x00a6_43e0])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, c| {
@@ -2910,6 +2952,16 @@ fn stream_save_stream() {
         0x00a6_6850,
         stream::save_stream(Ptr<stream::NiStream>) -> bool
     ))
+    .translation_calls_plainly(&[
+        0x00a6_3910,
+        0x00a6_3ee0,
+        0x00a6_4010,
+        0x00a6_4160,
+        0x00a6_4250,
+        0x00a6_43e0,
+        0x00a6_4b80,
+        0x00a6_65f0,
+    ])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, c| {
