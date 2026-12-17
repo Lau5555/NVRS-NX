@@ -154,14 +154,19 @@ def lanzar(salida: pathlib.Path):
     cap = salida / "home-antes-de-A.jpg"
     # 7/12: el orden del HOME cambia (otro juego abierto queda primero); primero hacia la izquierda
     # y, si no aparece, hacia la derecha.
-    for paso in range(36):
+    for paso in range(40):
         time.sleep(0.9)
         sysagent.screen(str(cap))
         d = diferencia(cap, REFERENCIA)
         if d <= UMBRAL:
             decir(f"HOME: «nv-rs switch» seleccionada (diferencia {d:.1f}, paso {paso})")
             break
-        sysagent.cmd("click DLEFT" if paso < 12 else "click DRIGHT")
+        # 17/12: tras cerrar, el cursor puede quedar en la fila de abajo (llegó a «Modo de espera»):
+        # a los 12 pasos sube una vez a las tarjetas y sigue a la izquierda; después, a la derecha.
+        if paso == 12:
+            sysagent.cmd("click DUP")
+        else:
+            sysagent.cmd("click DLEFT" if paso < 24 else "click DRIGHT")
     else:
         raise SystemExit(f"no encontré «nv-rs switch» en la primera tarjeta (diferencia {d:.1f}): no aprieto A")
     sysagent.cmd("click A")
