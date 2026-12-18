@@ -178,6 +178,8 @@ pub fn bs_cube_map_camera_bs_cube_map_camera(e: &mut Engine, this: Ptr, owner: u
 /// vector) and the three axis vectors of the cube faces (`011a946c`, `011a9478`, `011a9484`;
 /// three `float`s each).
 const LOOK_AT_WORLD_POINT_00A701B0: u32 = 0x00a7_01b0;
+/// `BSCubeMapCamera::SetupTransformation` (`00bd7200`, the shader family's), by address.
+const SETUP_TRANSFORMATION_00BD7200: u32 = 0x00bd_7200;
 const AXIS_011A946C: u32 = 0x011a_946c;
 const AXIS_011A9478: u32 = 0x011a_9478;
 const AXIS_011A9484: u32 = 0x011a_9484;
@@ -440,7 +442,7 @@ fn restore_background(e: &mut Engine, saved: [u32; 4]) {
 /// targets begun (`00b6b8d0(7, StopOffscreen())`).
 fn begin_face(e: &mut Engine, this: Ptr, face: u32) {
     let base = this.addr();
-    bs_cube_map_camera_setup_transformation(e, this, face);
+    e.call(SETUP_TRANSFORMATION_00BD7200, &args![this, face]);
     let target = e.mem.u32(base + POINTER_130);
     let rendered = if target != 0 {
         e.mem.u32(target + 0x30)

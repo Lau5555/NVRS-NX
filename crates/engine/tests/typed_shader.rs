@@ -31,6 +31,8 @@ mod batch_lifecycle;
 mod bs_shader;
 #[path = "typed_shader/creators.rs"]
 mod creators;
+#[path = "typed_shader/cube_map_camera.rs"]
+mod cube_map_camera;
 #[path = "typed_shader/distant_tree.rs"]
 mod distant_tree;
 #[path = "typed_shader/dx9_renderer.rs"]

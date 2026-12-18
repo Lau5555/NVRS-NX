@@ -40,6 +40,7 @@ pub mod batch;
 pub mod bs_shader;
 pub mod constants;
 pub mod creators;
+pub mod cube_map_camera;
 pub mod distant_tree;
 pub mod dx9_renderer;
 pub mod dx9_renderer_ops;
@@ -258,6 +259,10 @@ fn funcs() -> Vec<(u32, AbiFn)> {
             batch::start_grouping_alphas(Ptr<_>, Ptr<_>, u8, Ptr<_>, u8)
         ),
         entry!(0x00b9_aec0, batch::stop_grouping_alphas(Ptr<_>)),
+        entry!(0x00bd_7610, cube_map_camera::rtti(Ptr) -> u32),
+        entry!(0x00bd_74a0, cube_map_camera::destruct(Ptr)),
+        entry!(0x00bd_8290, cube_map_camera::construct(Ptr, u32) -> Ptr),
+        entry!(0x00bd_7200, cube_map_camera::setup_transformation(Ptr, u32)),
         entry!(0x00b9_abc0, batch::add_pass(Ptr<_>, Ptr<_>, u32)),
         entry!(
             0x00b9_b3b0,
