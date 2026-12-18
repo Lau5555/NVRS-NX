@@ -63,9 +63,8 @@ fn distant_tree_rtti() {
 fn clone_world(e: &mut Engine, case: &Case) {
     world(e);
     let block = if case.word(0) != 0 { OBJECT } else { 0 };
-    e.register_double(0x00aa_13e0, move |_, a| {
-        ret(if block == 0 { 0 } else { a[0] })
-    });
+    // The block (`OBJECT`, a mapped page), or none.
+    e.register_double(0x00aa_13e0, move |_, _| ret(block));
     // The constructor (`00bb7170`) is the family's: its callees stand in, the shader property's
     // constructor, `GetMaxInstances` and the memory manager's allocation (a fresh block).
     e.register(0x00ba_8e50, |_, a| ret(a[0]));
