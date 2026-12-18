@@ -44,6 +44,7 @@ pub mod compound_build;
 pub mod fade;
 pub mod fade_node;
 pub mod layout;
+pub mod ordered_node;
 mod par;
 pub mod particles;
 #[doc(hidden)]
@@ -131,6 +132,11 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b4_e380, fade_node::release_sdm()),
         entry!(0x00b4_dfd0, fade_node::set_range(Ptr, f32, f32)),
         entry!(0x00b4_e030, fade_node::near_enough(Ptr, Ptr, f32) -> bool),
+        entry!(0x00bc_2c50, ordered_node::copy_members(Ptr, u32, u32)),
+        entry!(0x00bc_2d70, ordered_node::on_visible(Ptr, u32)),
+        entry!(0x00bc_2e00, ordered_node::create_clone(Ptr, u32) -> u32),
+        entry!(0x00bc_2e80, ordered_node::load_binary(Ptr, Ptr)),
+        entry!(0x00bc_2ee0, ordered_node::save_binary(Ptr, u32)),
         entry!(
             0x00a5_9e00,
             visible::cull(Ptr<NiAVObject>, Ptr<NiCullingProcess>)
