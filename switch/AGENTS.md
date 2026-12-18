@@ -1380,5 +1380,8 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 - **169**: el disparo perdido era un toque corto del gatillo apretado y soltado entre dos consultas del juego: el
   hilo del mando lee cada 10 ms y deja sólo el último estado, y el juego pregunta una vez por frame (60-70 ms a
   15 FPS). Ahora lo apretado desde la última consulta cuenta como apretado en la siguiente (`PULSADOS` en
-  `horizon_window.rs`, botones y gatillos). Si el juego preguntara dos veces por frame, la segunda ya no lo ve;
-  `XInputGetCapabilities` también consume la marca, pero el juego no la importa.
+  `horizon_window.rs`, botones y gatillos). 169b, tras «un tiro funciona, luego se retrasa»: soltar y volver a
+  apretar entre dos consultas se veía como «sigue apretado» (sin disparo nuevo); ahora también se recuerdan las
+  sueltas (`SOLTADOS`) y cada consulta ve en orden suelto y después apretado. Si el juego preguntara dos veces
+  por frame, la segunda consulta ve el paso siguiente; `XInputGetCapabilities` también consulta, pero el juego no
+  la importa.

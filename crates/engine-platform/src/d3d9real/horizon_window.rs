@@ -626,34 +626,58 @@ fn publicar_mando(buttons: u64, sticks: [[i32; 2]; 2]) {
         ],
     };
     if let Ok(mut ultimo) = MANDO.lock() {
+        // Bloque 169: lo apretado y lo soltado desde la última consulta del juego, para que no se
+        // pierda ninguno de los dos (ver [`PULSADOS`]).
+        let antes = ultimo.map_or(0, |m| bits_de(&m));
+        let ahora = bits_de(&mando);
+        PULSADOS.fetch_or(ahora & !antes, Ordering::Relaxed);
+        SOLTADOS.fetch_or(antes & !ahora, Ordering::Relaxed);
         *ultimo = Some(mando);
     }
-    // Bloque 169: lo apretado desde la última consulta del juego, para que no se pierda.
-    let gatillos = u16::from(mando.left_trigger != 0) | (u16::from(mando.right_trigger != 0) << 1);
-    PULSADOS.fetch_or(u32::from(mando.buttons) | (u32::from(gatillos) << 16), Ordering::Relaxed);
 }
 
-/// Bloque 169: los botones (bits 0..16, máscaras de XInput) y los gatillos (bit 16 el izquierdo,
-/// 17 el derecho) apretados alguna vez desde la última consulta del juego. El hilo del mando lee
-/// cada 10 ms y deja sólo el último estado, y el juego pregunta una vez por frame (60-70 ms a
-/// 15 FPS): un toque corto del gatillo, apretado y soltado entre dos consultas, no llegaba nunca
-/// (el usuario, 18/12: «a veces al disparar no responde»). La consulta lo ve apretado una vez y
-/// suelto en la siguiente, que es la pulsación que el juego busca.
+/// Bloque 169: los botones de un estado (bits 0..16, máscaras de XInput) y sus gatillos (bit 16
+/// el izquierdo, 17 el derecho) en una palabra.
+fn bits_de(m: &super::MandoSwitch) -> u32 {
+    u32::from(m.buttons) | (u32::from(m.left_trigger != 0) << 16) | (u32::from(m.right_trigger != 0) << 17)
+}
+
+/// Bloque 169: el hilo del mando lee cada 10 ms y deja sólo el último estado, y el juego pregunta
+/// una vez por frame (60-70 ms a 15 FPS), así que se perdía lo que pasaba entre dos consultas: un
+/// toque corto del gatillo (apretado y soltado) no llegaba, y soltarlo y volver a apretarlo se veía
+/// como «sigue apretado», sin disparo nuevo (el usuario, 18/12: «un tiro funciona, luego se
+/// retrasa»). Cada consulta del juego ve, en orden, lo que pasó desde la anterior: si soltó algo
+/// que la consulta anterior vio apretado, ahora lo ve suelto (y apretado en la siguiente si se
+/// volvió a apretar); si apretó algo, lo ve apretado aunque ya lo haya soltado. Bits como en
+/// [`bits_de`]: apretados desde la última consulta ([`PULSADOS`]) y soltados ([`SOLTADOS`]).
 static PULSADOS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static SOLTADOS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// Lo que vio la última consulta del juego (bits como en [`bits_de`]).
+static VISTO: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 /// El último estado del mando, como `XInputGetState(0)` lo devuelve (`None` antes de la primera
 /// lectura).
 pub fn mando_actual() -> Option<super::MandoSwitch> {
-    let mut mando = MANDO.lock().ok().and_then(|ultimo| *ultimo)?;
-    // Bloque 169: lo apretado desde la última consulta cuenta como apretado ahora.
-    let pulsados = PULSADOS.swap(0, Ordering::Relaxed);
-    mando.buttons |= pulsados as u16;
-    if pulsados & (1 << 16) != 0 {
-        mando.left_trigger = 255;
+    let (mut mando, pulsados, soltados) = {
+        let ultimo = MANDO.lock().ok()?;
+        // Bajo el candado del mando, para que el hilo del mando no sume entre el estado y las marcas.
+        ((*ultimo)?, PULSADOS.swap(0, Ordering::Relaxed), SOLTADOS.swap(0, Ordering::Relaxed))
+    };
+    // Bloque 169 (ver [`PULSADOS`]).
+    let visto = VISTO.load(Ordering::Relaxed);
+    let ahora = bits_de(&mando);
+    // Lo que la consulta anterior vio apretado y se soltó desde entonces: suelto ahora. Si además
+    // se volvió a apretar (sigue apretado o hubo una pulsación), apretado en la próxima consulta.
+    let suelto = visto & soltados;
+    let de_nuevo = suelto & (ahora | pulsados);
+    if de_nuevo != 0 {
+        PULSADOS.fetch_or(de_nuevo, Ordering::Relaxed);
     }
-    if pulsados & (1 << 17) != 0 {
-        mando.right_trigger = 255;
-    }
+    let ver = (ahora | pulsados) & !suelto;
+    VISTO.store(ver, Ordering::Relaxed);
+    mando.buttons = ver as u16;
+    mando.left_trigger = if ver & (1 << 16) != 0 { 255 } else { 0 };
+    mando.right_trigger = if ver & (1 << 17) != 0 { 255 } else { 0 };
     Some(mando)
 }
 
