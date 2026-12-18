@@ -7,7 +7,7 @@
 use super::bs_shader::clear_pass;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
-use engine_core::{args, typed_call, Engine};
+use engine_core::{args, typed_call, Engine, Ret};
 
 /// CRT `_splitpath_s`, `strcat_s`, `_makepath_s` and `strcpy_s` (`cdecl`).
 const SPLITPATH_S: u32 = 0x00ec_7f1e;
@@ -50,9 +50,16 @@ const RENDERER_FORGET_SHADER: u32 = 0x00e7_5340;
 const PASS: u32 = 0x5c;
 const PASS_FLAG: u32 = 0x64;
 
-/// The memory manager (`011f6238`) and its `Deallocate` (`00aa4060`).
+/// The memory manager (`011f6238`), its `Allocate` (`00aa3e40`) and `Deallocate` (`00aa4060`).
 const MEMORY_MANAGER: u32 = 0x011f_6238;
+const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
+/// The include handler's path maker (`cdecl`: base path, file name, out buffer) and
+/// `FileFinder::GetFile` (`cdecl`: path, 0, 0x4000, 0x20).
+const INCLUDE_PATH: u32 = 0x00af_e830;
+const GET_FILE: u32 = 0x00af_df20;
+/// `E_FAIL`.
+const E_FAIL: u32 = 0x8000_4005;
 
 // Typed from 00be2200
 /// `BSShader::BSShader` (Xbox PDB), `thiscall`: the `NiD3DDefaultShader` base, the vtable, the pass
@@ -246,4 +253,58 @@ pub fn clear_stage_textures(e: &mut Engine, _this: Ptr, pass: u32) {
         }
         index += 1;
     }
+}
+
+// Typed from 00be0ce0
+/// A shader vtable slot (unnamed; the first at `010b00e4` slot 73), `thiscall`: `this`'s slot +0x128
+/// with the pass (+0x5c), whose EAX, EDX and ST0 are this function's. Uniform form: `this`.
+pub fn pass_slot_entry(e: &mut Engine, words: &[u32]) -> Ret {
+    let this = words[0];
+    let pass = e.mem.u32(this.wrapping_add(PASS));
+    e.vcall(this, 0x128, &args![pass])
+}
+
+// Typed from 00be1eb0
+/// The shader include handler's `Open` (vtable `010bc610` slot 0, `stdcall(this, type, file name,
+/// parent, data, size)`): the path made from `this`'s base path (+4) and the file name (a 0x104-byte
+/// buffer) and the file got. No file, or one not open (byte +0x2c; then deleted through slot 0 with 1):
+/// `E_FAIL`. Otherwise a block of the file's size (slot +0x28) from the memory manager goes to `*data`,
+/// the file's read function (+8, `cdecl`: file, block, size, the address of a 1, 1) fills it, its
+/// position (+4) moves on, `*size` gets the bytes read and the file is deleted. Answers 0 (`S_OK`).
+pub fn include_open(
+    e: &mut Engine,
+    this: u32,
+    _kind: u32,
+    file_name: u32,
+    _parent: u32,
+    data: Ptr,
+    size: Ptr,
+) -> u32 {
+    let base_path = e.mem.u32(this.wrapping_add(4));
+    e.with_stack(0x108, |e, frame| {
+        let flag = frame.addr();
+        let path = flag + 4;
+        e.call(INCLUDE_PATH, &args![base_path, file_name, path]);
+        let file = e
+            .call(GET_FILE, &args![path, 0u32, 0x4000u32, 0x20u32])
+            .u32();
+        if file == 0 {
+            return E_FAIL;
+        }
+        if e.mem.u8(file + 0x2c) == 0 {
+            e.vcall(file, 0, &args![1u32]);
+            return E_FAIL;
+        }
+        let bytes = e.vcall(file, 0x28, &args![]).u32();
+        let block = e.call(MEMORY_ALLOCATE, &args![MEMORY_MANAGER, bytes]).u32();
+        e.mem.set_u32(data.addr(), block);
+        let read = e.mem.u32(file + 8);
+        e.mem.set_u32(flag, 1);
+        let got = e.call(read, &args![file, block, bytes, flag, 1u32]).u32();
+        let position = e.mem.u32(file + 4).wrapping_add(got);
+        e.mem.set_u32(file + 4, position);
+        e.mem.set_u32(size.addr(), got);
+        e.vcall(file, 0, &args![1u32]);
+        0
+    })
 }

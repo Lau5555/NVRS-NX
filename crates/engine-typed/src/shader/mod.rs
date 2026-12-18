@@ -66,6 +66,7 @@ pub mod tall_grass;
 pub mod tasks;
 pub mod textures;
 
+use self::shader_base::pass_slot_entry;
 use effects::forward_to_effect_0;
 use geometry::{eye_pos_words, lights_words};
 
@@ -266,6 +267,12 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00bd_74a0, cube_map_camera::destruct(Ptr)),
         entry!(0x00bd_8290, cube_map_camera::construct(Ptr, u32) -> Ptr),
         entry!(0x00bd_7200, cube_map_camera::setup_transformation(Ptr, u32)),
+        entry!(0x00bd_7620, cube_map_camera::accumulate(Ptr, u32)),
+        entry!(0x00bd_77c0, cube_map_camera::render_faces(Ptr)),
+        entry!(
+            0x00bd_7bb0,
+            cube_map_camera::render_faces_image_space(Ptr, u32)
+        ),
         entry!(0x00be_2200, shader_base::construct(Ptr) -> Ptr),
         entry!(0x00be_0f10, shader_base::destruct(Ptr)),
         entry!(0x00be_0b30, shader_base::vertex_shader_construct(Ptr, Ptr) -> Ptr),
@@ -277,6 +284,11 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00be_0dc0, shader_base::compiled_path(Ptr, Ptr, Ptr, u32)),
         entry!(0x00be_0e30, shader_base::free_data(u32, u32) -> u32),
         entry!(0x00be_0fb0, shader_base::clear_stage_textures(Ptr, u32)),
+        (0x00be_0ce0, pass_slot_entry as AbiFn),
+        entry!(
+            0x00be_1eb0,
+            shader_base::include_open(u32, u32, u32, u32, Ptr, Ptr) -> u32
+        ),
         entry!(0x00b9_abc0, batch::add_pass(Ptr<_>, Ptr<_>, u32)),
         entry!(
             0x00b9_b3b0,

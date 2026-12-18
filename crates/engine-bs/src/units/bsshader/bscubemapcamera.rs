@@ -456,6 +456,9 @@ fn begin_face(e: &mut Engine, this: Ptr, face: u32) {
     e.call(BEGIN_TARGETS_00B6B8D0, &args![7u32, group]);
 }
 
+/// `00bd7620`, the camera's accumulation into an object (native, so called by address).
+const ACCUMULATE_INTO_00BD7620: u32 = 0x00bd_7620;
+
 /// The face rendered in mode 7: with a list (+0x134), `00b71360(0, list, 1.0)`, the rendered
 /// texture (+0x130) taken from the list's +0x10c and `00bd7620` with the list.
 fn render_face_mode_7(e: &mut Engine, this: Ptr) {
@@ -468,7 +471,7 @@ fn render_face_mode_7(e: &mut Engine, this: Ptr) {
     let list = e.mem.u32(base + 0x134);
     assign_from(e, base + POINTER_130, list + 0x10c);
     let list = e.mem.u32(base + 0x134);
-    fn_00bd7620(e, this, list);
+    e.call(ACCUMULATE_INTO_00BD7620, &args![this, list]);
 }
 
 /// The culling process on the stack (0xc8 bytes) made for a face: `00a69400` with 0, the vtable
