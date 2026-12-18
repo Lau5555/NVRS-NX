@@ -44,7 +44,7 @@ pub fn bolt_pass_entry(e: &mut Engine, words: &[u32]) -> Ret {
 pub(super) fn bolt_count(e: &mut Engine) -> u32 {
     let mut count = e.global::<u32>(BOLT_COUNT);
     if count == 0 {
-        count = if e.global::<u32>(SHADER_MODEL).cast_signed() < 2 {
+        count = if (e.global::<u32>(SHADER_MODEL) as i32) < 2 {
             0x4b
         } else {
             0xeb
@@ -69,12 +69,12 @@ pub fn get_segment_indices(e: &mut Engine) -> u32 {
     let block = e.call(MEMORY_ALLOCATE, &args![MEMORY_MANAGER, size]).u32();
     e.set_global(SEGMENT_INDICES, block);
     for index in 0..count {
-        let mut value = f64::from(index.cast_signed());
-        if index.cast_signed() < 0 {
+        let mut value = f64::from(index as i32);
+        if (index as i32) < 0 {
             value = x87_add(value, x87_m32(e.global::<u32>(TWO_TO_32)));
         }
         let value = x87_load32(x87_store32(value));
-        let segments = f64::from(e.global::<u32>(SEGMENTS).cast_signed());
+        let segments = f64::from(e.global::<u32>(SEGMENTS) as i32);
         let segments = x87_load32(x87_store32(segments));
         let low = x87_quiet_bits(x87_store32(x87_div(value, segments)));
         let high = x87_quiet_bits(x87_store32(x87_div(x87_add(value, 1.0), segments)));

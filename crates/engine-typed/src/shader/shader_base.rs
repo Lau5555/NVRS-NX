@@ -243,9 +243,9 @@ pub fn clear_stage_textures(e: &mut Engine, _this: Ptr, pass: u32) {
     if pass == 0 {
         return;
     }
-    let count = e.mem.u32(pass + 0x18).cast_signed();
+    let count = e.mem.u32(pass + 0x18) as i32;
     let mut index = 0u32;
-    while index.cast_signed() < count {
+    while (index as i32) < count {
         let array = e.mem.u32(pass + 0x24);
         let stage = e.mem.u32(array.wrapping_add(4 * index));
         if e.mem.u32(stage + 0xc) != 1 {
