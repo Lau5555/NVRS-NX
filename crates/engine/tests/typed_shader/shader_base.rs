@@ -28,7 +28,10 @@ fn logged<const TAG: u32>(e: &mut Engine, a: &[u32]) -> Ret {
     ret(a.first().copied().unwrap_or(0))
 }
 
-fn stand_in(e: &mut Engine, stand_ins: &[(u32, fn(&mut Engine, &[u32]) -> Ret)]) {
+/// A stand-in: the address and what runs there.
+type StandIn = (u32, fn(&mut Engine, &[u32]) -> Ret);
+
+fn stand_in(e: &mut Engine, stand_ins: &[StandIn]) {
     e.map(LOG, 0x1000);
     for &(addr, f) in stand_ins {
         e.register(addr, f);
