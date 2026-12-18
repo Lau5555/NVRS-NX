@@ -776,6 +776,12 @@ fn timed<R>(column: Column, body: impl FnOnce() -> R) -> R {
     body()
 }
 
+/// Bloque 54: `NVSW_SIN_PASES_EXTRA=1` (diagnóstico).
+fn sin_pases_extra() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("NVSW_SIN_PASES_EXTRA").is_ok_and(|v| v.trim() == "1"))
+}
+
 // Typed from 00873200
 /// `thiscall(main, object, _, skip_pass, overlay)`: the world pass. The root's child culled into the
 /// world accumulator (its byte +0x38 on unless `skip_pass`, +0x3a and the first-person
@@ -786,12 +792,6 @@ fn timed<R>(column: Column, body: impl FnOnce() -> R) -> R {
 /// the camera motion test when asked, the sun's query on `object` when it is set (`00642860` on it
 /// first), the pass bytes cleared and the node's flag put back. The exception frame's unwinding and
 /// the security cookie are not the exe's work here (as in the translation).
-/// Bloque 54: `NVSW_SIN_PASES_EXTRA=1` (diagnóstico).
-fn sin_pases_extra() -> bool {
-    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *V.get_or_init(|| std::env::var("NVSW_SIN_PASES_EXTRA").is_ok_and(|v| v.trim() == "1"))
-}
-
 pub fn world_pass(
     e: &mut Engine,
     this: Ptr,

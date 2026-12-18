@@ -6028,7 +6028,7 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
         let _ = (renderer, pending_target);
         engine_core::draw_thread::append_to_job(
             e,
-            Box::new(|w: &mut Engine| frame_end_0086ff70(w)),
+            Box::new(|w: &mut Engine| frame_end_in_helper(w)),
         );
         engine_core::draw_thread::seal_job(e);
         return;
@@ -6235,7 +6235,7 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
 
 /// Bloque 57: el final de [`fn_0086ff70`] (lo que sigue al render), en el ayudante de dibujo, después de la cola
 /// del frame. Una copia del final de la función (el renderizador vuelto a pedir; el destino pendiente es 0).
-fn frame_end_0086ff70(e: &mut Engine) {
+fn frame_end_in_helper(e: &mut Engine) {
     let renderer = typed_call!(
         crate::cell_refs::FAMILY,
         0x0043_c4b0,

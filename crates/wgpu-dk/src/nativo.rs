@@ -126,8 +126,15 @@ pub(crate) fn recoger() {
             return;
         };
         let hecho = terminado(n);
-        for x in vencidos(&n.basura, hecho) {
-            liberar(n.ctx, x);
+        // Bloque 166: de a un hilo (el de envío y `poll` recogen los dos), así lo tirado se libera
+        // en el orden en que se tiró: una vista antes que su textura. Sólo la basura: los avisos
+        // pueden volver a entrar a wgpu y quedan afuera.
+        {
+            static LIBERANDO: Mutex<()> = Mutex::new(());
+            let _uno = LIBERANDO.lock().unwrap_or_else(|e| e.into_inner());
+            for x in vencidos(&n.basura, hecho) {
+                liberar(n.ctx, x);
+            }
         }
         for aviso in vencidos(&n.avisos, hecho) {
             aviso();

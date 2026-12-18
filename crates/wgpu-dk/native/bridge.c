@@ -256,9 +256,10 @@ typedef struct {
 
 typedef struct {
     Texture *texture;
-    // Bloque 166: its own context, so freeing it never reads its texture (a texture freed first,
-    // as the swap chain's images are, left `texture->ctx` pointing at reused memory: the crash of
-    // 17/12, `mutexLock` on garbage in `dkp_view_free`).
+    // Bloque 166: its own context, so freeing it never reads its texture. Two threads collected
+    // the garbage at once (the submitter and `poll`): one could free a texture while the other
+    // still held its view, and `texture->ctx` was then reused memory (the crash of 17/12,
+    // `mutexLock` on garbage in `dkp_view_free`).
     Context *ctx;
     DkImageView view;
     int32_t slot, storage_slot; // image descriptor ids, or -1

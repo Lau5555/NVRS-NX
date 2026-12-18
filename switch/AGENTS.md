@@ -1343,10 +1343,17 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   `NVSW_RES=ANCHOxALTO` queda como opción (cambia iSize W/H sólo en la copia del ini que lee el juego).
   **165**: en el preludio directo, `rcp`, `rsq`, `lg`, `pw` y `nrm` pasan a la operación del hardware con un tope en el
   mayor finito (un clamp en vez de hasta tres comparaciones y selects por llamada); `0·resultado` sigue en 0.
+- **Higiene (18/12)**: `sin_pases_extra` (bloque 54) estaba entre el marcador `// Typed from 00873200` y `world_pass` (le
+  robaba el marcador); la copia del final del frame del bloque 57 se llama `frame_end_in_helper`; los `.xz` de
+  `perfiles/b29` y `b32` salen del repo (no admite binarios; copia en `~/fnv/medidas/perfiles-repo`). Pendiente:
+  `frame_end_in_helper` es una copia de ~150 líneas del final de `fn_0086ff70`; conviene una sola función para los dos
+  caminos (riesgo: el original cambia y la copia no).
 - **166 (18/12) — partida del usuario con la b161 (`~/fnv/medidas/usuario-1218-2204`)**: un crash (Atmosphère,
   User Break) en el hilo de envío: `dkp_view_free` → `mutexLock` sobre basura. La vista llegaba a su contexto por
   `view->texture->ctx`; con la textura ya liberada (las imágenes de la cadena se liberan directo, sin la cola de
-  basura) eso es memoria reciclada. Ahora la vista guarda su propio `ctx`. Para traducir las direcciones de un
+  basura) eso es memoria reciclada. Revisión: la causa es una carrera, el hilo de envío y `poll` recogían la
+  basura a la vez y liberaban fuera del candado; uno podía liberar una textura mientras el otro tenía su vista.
+  Ahora la vista guarda su propio `ctx` y la basura se libera de a un hilo, en el orden en que se tiró. Para traducir las direcciones de un
   crash usar `nm -n` con `ulimit -v` y buscar por bisección: `addr2line` sobre el ELF de 665 MB se queda sin
   memoria y tira la PC. También: el modo rápido (1785) se pedía en todo menú, VATS/Pip-Boy/diálogos incluidos;
   ahora sólo en cargas y en el menú principal (`NVSW_BOOST_MENUS=1` vuelve a lo de antes). Y el retraso de los
