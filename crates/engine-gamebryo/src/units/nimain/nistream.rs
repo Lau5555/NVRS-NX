@@ -141,13 +141,6 @@ const LOADER_MAP_SET_AT: u32 = 0x00a6_42a0;
 const POST_PROCESS_ADD: u32 = 0x00a6_4330;
 /// `00a644a0`: frees the storage of the fixed strings array (cdecl).
 const FIXED_STRINGS_FREE_STORAGE: u32 = 0x00a6_44a0;
-/// `NiStream`'s `ReadLinkID`, `RemoveAllObjects`, `LoadRTTI`, `FreeLoadData` and destructor, native
-/// (the nimain family's), so called by address.
-const READ_LINK_ID_00A645B0: u32 = 0x00a6_45b0;
-const REMOVE_ALL_OBJECTS_00A644F0: u32 = 0x00a6_44f0;
-const LOAD_RTTI_00A65800: u32 = 0x00a6_5800;
-const FREE_LOAD_DATA_00A64CA0: u32 = 0x00a6_4ca0;
-const DESTRUCTOR_00A65300: u32 = 0x00a6_5300;
 /// `00a47600`: frees the storage of an object array (cdecl).
 const OBJECT_ARRAY_FREE_STORAGE: u32 = 0x00a4_7600;
 /// `00aa3040`: the call on the stream's thread handle made when the
@@ -1603,7 +1596,7 @@ pub fn ni_stream_read_multiple_link_ids(e: &mut Engine, this: Ptr<NiStream>) -> 
     let count = read_u32(e, this);
     set_add(e, this.at(NiStream::m_kLinkIDBlocks), count);
     for _ in 0..count {
-        e.call(READ_LINK_ID_00A645B0, &args![this]);
+        ni_stream_read_link_id(e, this);
     }
     count // 00a646d4/00a646e7: MOV EAX,[ESP+8] (the count), left in EAX at 00a646f5.
 }
@@ -2069,7 +2062,7 @@ pub fn ni_stream_destructor(e: &mut Engine, this: Ptr<NiStream>) {
             e.vcall(stream, 0, &args![1u32]);
         }
     }
-    e.call(REMOVE_ALL_OBJECTS_00A644F0, &args![this]);
+    ni_stream_remove_all_objects(e, this);
     let procedure = e.get(this, NiStream::m_pkBGLoadProc);
     if procedure != 0 {
         e.vcall(procedure, 0, &args![1u32]);
@@ -2449,10 +2442,10 @@ pub fn ni_stream_load_stream(e: &mut Engine, this: Ptr<NiStream>) -> bool {
     e.set(this, NiStream::m_uiPostLink, 0);
     e.set(this, NiStream::m_uiLink, 0);
     e.set(this, NiStream::m_uiLoad, 0);
-    e.call(REMOVE_ALL_OBJECTS_00A644F0, &args![this]);
+    ni_stream_remove_all_objects(e, this);
     let version = e.get(this, NiStream::m_uiNifFileVersion);
     let has_class_table = version >= 0x0500_0001;
-    if has_class_table && !e.call(LOAD_RTTI_00A65800, &args![this]).bool() {
+    if has_class_table && !ni_stream_load_rtti(e, this) {
         return false;
     }
     if e.get(this, NiStream::m_uiNifFileVersion) > 0x1402_0004
@@ -2491,7 +2484,7 @@ pub fn ni_stream_load_stream(e: &mut Engine, this: Ptr<NiStream>) -> bool {
                 e.vcall(object, OBJECT_SLOT_LOAD_BINARY, &args![this]);
             }
         } else if !e.vcall(this.addr(), SLOT_LOAD_OBJECT, &args![]).bool() {
-            e.call(FREE_LOAD_DATA_00A64CA0, &args![this]);
+            ni_stream_free_load_data(e, this);
             return false;
         }
         let index = e.get(this, NiStream::m_uiLoad);
@@ -2762,7 +2755,7 @@ pub fn ni_stream_scalar_deleting_destructor(
     this: Ptr<NiStream>,
     flags: u32,
 ) -> Ptr<NiStream> {
-    e.call(DESTRUCTOR_00A65300, &args![this]);
+    ni_stream_destructor(e, this);
     delete_if_flagged(e, this.addr(), flags);
     this
 }
