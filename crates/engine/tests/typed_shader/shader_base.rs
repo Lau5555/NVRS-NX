@@ -1,0 +1,199 @@
+//! `BSShader`'s small helpers (`engine_typed::shader::shader_base`, batch bs-029) against the
+//! translation.
+//!
+//! What stands in: the CRT's path and string calls, the shader program and texture stage calls and the
+//! memory manager's free, each logging every word it is handed. The renderer state slots
+//! (`set_state_slot`, a leaf) run on both sides over a mapped, cleared slot table.
+
+use super::{ret, set, Native};
+use engine_core::prelude::*;
+use engine_core::typed::diff::{Diff, Input};
+use engine_core::{entry, Engine};
+use engine_typed::shader::{self, shader_base};
+
+const LOG: u32 = 0x0e20_0000;
+
+/// Logs every word a stand-in is handed, under its tag, and answers the first.
+fn logged<const TAG: u32>(e: &mut Engine, a: &[u32]) -> Ret {
+    for (i, w) in (0u32..).zip(a.iter()) {
+        let n = e.mem.u32(LOG);
+        if n >= 0x1f0 {
+            break;
+        }
+        e.mem.set_u32(LOG + 4 + 8 * n, TAG | (i << 8));
+        e.mem.set_u32(LOG + 8 + 8 * n, *w);
+        e.mem.set_u32(LOG, n + 1);
+    }
+    ret(a.first().copied().unwrap_or(0))
+}
+
+fn stand_in(e: &mut Engine, stand_ins: &[(u32, fn(&mut Engine, &[u32]) -> Ret)]) {
+    e.map(LOG, 0x1000);
+    for &(addr, f) in stand_ins {
+        e.register(addr, f);
+    }
+}
+
+#[test]
+fn vertex_shader_construct() {
+    Diff::new(entry!(
+        0x00be_0b30,
+        shader_base::vertex_shader_construct(Ptr, Ptr) -> Ptr
+    ))
+    .family(&shader::SHADER)
+    .main_thread(0)
+    .inputs(&[Input::Word])
+    .setup(|e, c| {
+        stand_in(e, &[(0x00e8_97d0, logged::<1>)]);
+        let this = e.mem.alloc(0x40);
+        for k in 0..0x10 {
+            set(e, this + 4 * k, 0xdead_0000 + k);
+        }
+        vec![this, c.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn make_path() {
+    // No path buffer, or one.
+    Diff::new(entry!(0x00be_0c00, shader_base::make_path(Ptr, Ptr)))
+        .family(&shader::SHADER)
+        .main_thread(0)
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            stand_in(
+                e,
+                &[
+                    (0x00ec_7f1e, logged::<1>),
+                    (0x00ec_6bd2, logged::<2>),
+                    (0x00ec_825b, logged::<3>),
+                ],
+            );
+            let file = e.mem.alloc(0x20);
+            let path = if c.word(0) != 0 {
+                e.mem.alloc(0x104)
+            } else {
+                0
+            };
+            vec![file, path]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn setup_default_stage() {
+    // The index, the mode (3 or another), the sampler value and the filter flag.
+    Diff::new(entry!(
+        0x00be_0cf0,
+        shader_base::setup_default_stage(Ptr, u32, u32, u32, bool)
+    ))
+    .family(&shader::SHADER)
+    .main_thread(0)
+    .inputs(&[
+        Input::Of(&[0, 3]),
+        Input::Of(&[3, 0, 2]),
+        Input::Word,
+        Input::Flag,
+    ])
+    .setup(|e, c| {
+        stand_in(
+            e,
+            &[
+                (0x00e8_8fc0, logged::<1>),
+                (0x00e7_de90, logged::<2>),
+                (0x00e7_def0, logged::<3>),
+            ],
+        );
+        // The renderer state slot table (all slot 0) and the state block.
+        e.map(0x0126_f000, 0x1000);
+        let block = e.mem.alloc(0xc0);
+        let stage = e.mem.alloc(0x60);
+        set(e, stage + 0x10, block);
+        set(e, stage + 0x5c, 0x1111_1111);
+        vec![stage, c.word(0), c.word(1), c.word(2), c.word(3)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn compiled_path() {
+    // Which of the buffer, source and name are there, the cache root's first byte and the HDR flag.
+    Diff::new(entry!(
+        0x00be_0dc0,
+        shader_base::compiled_path(Ptr, Ptr, Ptr, u32)
+    ))
+    .family(&shader::SHADER)
+    .main_thread(0)
+    .inputs(&[Input::Of(&[7, 6, 5, 3]), Input::Flag, Input::Flag])
+    .setup(|e, c| {
+        stand_in(e, &[(0x00ec_65a6, logged::<1>), (0x00ec_6bd2, logged::<2>)]);
+        e.map(0x011f_9000, 0x1000);
+        e.mem.set_u8(0x011f_9200, u8::from(c.word(1) != 0));
+        e.mem.set_u8(0x011f_941e, u8::from(c.word(2) != 0));
+        let which = c.word(0);
+        let word = |e: &mut Engine, bit: u32| {
+            if which & bit != 0 {
+                e.mem.alloc(0x104)
+            } else {
+                0
+            }
+        };
+        let buffer = word(e, 1);
+        let source = word(e, 2);
+        let name = word(e, 4);
+        vec![buffer, source, name, 0x5555]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn free_data() {
+    Diff::new(entry!(0x00be_0e30, shader_base::free_data(u32, u32) -> u32))
+        .family(&shader::SHADER)
+        .main_thread(0)
+        .inputs(&[Input::Word])
+        .setup(|e, c| {
+            stand_in(e, &[(0x00aa_4060, logged::<1>)]);
+            vec![0x1234, c.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn clear_stage_textures() {
+    // No pass, or a pass of 0, 1, 3 or a negative count of stages; the stages' +0xc marks.
+    Diff::new(entry!(
+        0x00be_0fb0,
+        shader_base::clear_stage_textures(Ptr, u32)
+    ))
+    .family(&shader::SHADER)
+    .main_thread(0)
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        let count = match c.word(0) {
+            1 => 0u32,
+            2 => 1,
+            4 => 0xffff_ffff,
+            _ => 3,
+        };
+        let array = e.mem.alloc(0xc);
+        for (k, mark) in (0u32..).zip([0u32, 1, 2]) {
+            let stage = e.mem.alloc(0x10);
+            set(e, stage + 8, 0x8800 + k);
+            set(e, stage + 0xc, mark);
+            set(e, array + 4 * k, stage);
+        }
+        let pass = e.mem.alloc(0x28);
+        set(e, pass + 0x18, count);
+        set(e, pass + 0x24, array);
+        vec![0, if c.word(0) == 0 { 0 } else { pass }]
+    })
+    .run()
+    .assert_same();
+}

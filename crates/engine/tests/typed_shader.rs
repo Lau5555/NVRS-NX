@@ -57,6 +57,8 @@ mod program_creator_hlsl;
 mod program_factory;
 #[path = "typed_shader/property.rs"]
 mod property;
+#[path = "typed_shader/shader_base.rs"]
+mod shader_base;
 #[path = "typed_shader/sky.rs"]
 mod sky;
 #[path = "typed_shader/sky_property.rs"]

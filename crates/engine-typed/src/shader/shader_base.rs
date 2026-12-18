@@ -1,0 +1,192 @@
+//! `BSShader`'s small helpers (batch bs-029): the shader source and compiled file paths, the default
+//! texture stage's set-up, the free of a shader's data, the clear of a pass's stage textures, and
+//! `NiD3DVertexShader`'s constructor.
+//!
+//! No float maths: words, bytes and the CRT's string calls.
+
+use engine_core::ptr::Ptr;
+use engine_core::typed::leaf;
+use engine_core::{args, typed_call, Engine};
+
+/// CRT `_splitpath_s`, `strcat_s`, `_makepath_s` and `strcpy_s` (`cdecl`).
+const SPLITPATH_S: u32 = 0x00ec_7f1e;
+const STRCAT_S: u32 = 0x00ec_6bd2;
+const MAKEPATH_S: u32 = 0x00ec_825b;
+const STRCPY_S: u32 = 0x00ec_65a6;
+/// The shader root path (`011f9308`), the compiled-shader cache root (`011f9200`, used when its first
+/// byte is set), the HDR flag (`011f941e`) and the folder it appends (`010bc608`).
+const SHADER_ROOT: u32 = 0x011f_9308;
+const CACHE_ROOT: u32 = 0x011f_9200;
+const HDR: u32 = 0x011f_941e;
+const HDR_FOLDER: u32 = 0x010b_c608;
+/// The path buffers' size.
+const PATH_SIZE: u32 = 0x104;
+
+/// `NiD3DShaderProgram::NiD3DShaderProgram` (renderer, program type) and `NiD3DVertexShader`'s vtable.
+const SHADER_PROGRAM_CONSTRUCT: u32 = 0x00e8_97d0;
+const VERTEX_SHADER_VTABLE: u32 = 0x010e_f87c;
+
+/// The texture stage's state setter (`thiscall` on its state block at +0x10: state, value, a third
+/// word), its mode setter and `NiD3DTextureStage::SetFilterMode`.
+const STAGE_STATE: u32 = 0x00e8_8fc0;
+const STAGE_MODE: u32 = 0x00e7_de90;
+const SET_FILTER_MODE: u32 = 0x00e7_def0;
+
+/// The memory manager (`011f6238`) and its `Deallocate` (`00aa4060`).
+const MEMORY_MANAGER: u32 = 0x011f_6238;
+const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
+
+// Typed from 00be0b30
+/// `NiD3DVertexShader::NiD3DVertexShader` (Xbox PDB), `thiscall(renderer)`: the program base with the
+/// renderer and type 0, the byte +0x2c and the words +0x30 to +0x38 cleared, the vtable. Answers `this`.
+pub fn vertex_shader_construct(e: &mut Engine, this: Ptr, renderer: Ptr) -> Ptr {
+    let base = this.addr();
+    e.call(SHADER_PROGRAM_CONSTRUCT, &args![base, renderer, 0u32]);
+    e.mem.set_u8(base + 0x2c, 0);
+    for offset in [0x30u32, 0x34, 0x38] {
+        e.mem.set_u32(base + offset, 0);
+    }
+    e.mem.set_u32(base, VERTEX_SHADER_VTABLE);
+    this
+}
+
+// Typed from 00be0c00
+/// `BSShader::MakePath` (Xbox PDB), `cdecl(file, path)`: nothing without a path buffer. Otherwise the
+/// file name is split (drive 0x10, folder 0x104, name 0x80, extension 8 bytes on the stack), the shader
+/// root split into the same drive and a second folder, the file's folder appended to the root's and the
+/// path made of the drive, the joined folder, the name and the extension (0x104 bytes).
+pub fn make_path(e: &mut Engine, file: Ptr, path: Ptr) {
+    if path.addr() == 0 {
+        return;
+    }
+    e.with_stack(0x2a4, |e, frame| {
+        let frame = frame.addr();
+        let extension = frame;
+        let drive = frame + 8;
+        let name = frame + 0x18;
+        let root_folder = frame + 0x98;
+        let file_folder = frame + 0x19c;
+        e.call(
+            SPLITPATH_S,
+            &args![
+                file,
+                drive,
+                0x10u32,
+                file_folder,
+                PATH_SIZE,
+                name,
+                0x80u32,
+                extension,
+                8u32
+            ],
+        );
+        e.call(
+            SPLITPATH_S,
+            &args![
+                SHADER_ROOT,
+                drive,
+                0x10u32,
+                root_folder,
+                PATH_SIZE,
+                0u32,
+                0u32,
+                0u32,
+                0u32
+            ],
+        );
+        e.call(STRCAT_S, &args![root_folder, PATH_SIZE, file_folder]);
+        e.call(
+            MAKEPATH_S,
+            &args![path, PATH_SIZE, drive, root_folder, name, extension],
+        );
+    });
+}
+
+// Typed from 00be0cf0
+/// `BSShader::SetupDefaultStage` (Xbox PDB), `cdecl(stage, index, mode, sampler, filter)`: the index at
+/// +4 and as state 0xb, the states 1, 2, 4 and 5 (1, 2, 1, 2), the byte +0x5e cleared, state 0x18 to 0,
+/// the stage mode 0 when `mode` is 3 and 3 otherwise, the renderer states 5, 6 and 7 to the sampler
+/// value, and the filter mode 6 with the flag, 2 without. The state block (+0x10) is read again before
+/// each call.
+pub fn setup_default_stage(
+    e: &mut Engine,
+    stage: Ptr,
+    index: u32,
+    mode: u32,
+    sampler: u32,
+    filter: bool,
+) {
+    let stage = stage.addr();
+    let block = e.mem.u32(stage + 0x10);
+    e.mem.set_u32(stage + 4, index);
+    e.call(STAGE_STATE, &args![block, 0xbu32, index, 0u32]);
+    for (state, value) in [(1u32, 1u32), (2, 2), (4, 1), (5, 2)] {
+        let block = e.mem.u32(stage + 0x10);
+        e.call(STAGE_STATE, &args![block, state, value, 0u32]);
+    }
+    let block = e.mem.u32(stage + 0x10);
+    e.mem.set_u8(stage + 0x5e, 0);
+    e.call(STAGE_STATE, &args![block, 0x18u32, 0u32, 0u32]);
+    let stage_mode = if mode == 3 { 0u32 } else { 3 };
+    e.call(STAGE_MODE, &args![stage, stage_mode]);
+    for state in [5u32, 6, 7] {
+        let block = e.mem.u32(stage + 0x10);
+        typed_call!(
+            leaf::FAMILY,
+            0x00e8_90c0,
+            leaf::set_state_slot(e, block, state, sampler, 0u32, 0u32)
+        );
+    }
+    let filter_mode = u32::from(filter) * 4 + 2;
+    e.call(SET_FILTER_MODE, &args![stage, filter_mode]);
+}
+
+// Typed from 00be0dc0
+/// The compiled shader file's path (unnamed, `BSShader`'s unit), `cdecl(buffer, source, name, _)`:
+/// nothing when the buffer, the source path or the name is null. Otherwise the cache root (or the shader
+/// root when the cache root is empty) copied into the buffer, the HDR folder appended when the HDR flag is
+/// set, then the name.
+pub fn compiled_path(e: &mut Engine, buffer: Ptr, source: Ptr, name: Ptr, _unread: u32) {
+    let buffer = buffer.addr();
+    if buffer == 0 || source.addr() == 0 || name.addr() == 0 {
+        return;
+    }
+    let root = if e.global::<u8>(CACHE_ROOT) != 0 {
+        CACHE_ROOT
+    } else {
+        SHADER_ROOT
+    };
+    e.call(STRCPY_S, &args![buffer, PATH_SIZE, root]);
+    if e.global::<u8>(HDR) != 0 {
+        e.call(STRCAT_S, &args![buffer, PATH_SIZE, HDR_FOLDER]);
+    }
+    e.call(STRCAT_S, &args![buffer, PATH_SIZE, name]);
+}
+
+// Typed from 00be0e30
+/// A shader vtable slot (unnamed), `thiscall(data)` with `this` unread: gives the data back to the
+/// memory manager. Answers 0.
+pub fn free_data(e: &mut Engine, _this: u32, data: u32) -> u32 {
+    e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, data]);
+    0
+}
+
+// Typed from 00be0fb0
+/// A shader vtable slot (unnamed; the first at `010af420` slot 74), `thiscall(pass)` with `this` unread:
+/// nothing without a pass. Otherwise the texture word (+8) of each of its stages (count +0x18, signed;
+/// array +0x24, read for each) whose +0xc is not 1 is cleared.
+pub fn clear_stage_textures(e: &mut Engine, _this: Ptr, pass: u32) {
+    if pass == 0 {
+        return;
+    }
+    let count = e.mem.u32(pass + 0x18).cast_signed();
+    let mut index = 0u32;
+    while index.cast_signed() < count {
+        let array = e.mem.u32(pass + 0x24);
+        let stage = e.mem.u32(array.wrapping_add(4 * index));
+        if e.mem.u32(stage + 0xc) != 1 {
+            e.mem.set_u32(stage + 8, 0);
+        }
+        index += 1;
+    }
+}

@@ -56,6 +56,7 @@ pub mod pp_lighting;
 pub mod program_creator_hlsl;
 pub mod program_factory;
 pub mod property;
+pub mod shader_base;
 mod shader_inline;
 pub mod shadow_maps;
 pub mod sky;
@@ -265,6 +266,15 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00bd_74a0, cube_map_camera::destruct(Ptr)),
         entry!(0x00bd_8290, cube_map_camera::construct(Ptr, u32) -> Ptr),
         entry!(0x00bd_7200, cube_map_camera::setup_transformation(Ptr, u32)),
+        entry!(0x00be_0b30, shader_base::vertex_shader_construct(Ptr, Ptr) -> Ptr),
+        entry!(0x00be_0c00, shader_base::make_path(Ptr, Ptr)),
+        entry!(
+            0x00be_0cf0,
+            shader_base::setup_default_stage(Ptr, u32, u32, u32, bool)
+        ),
+        entry!(0x00be_0dc0, shader_base::compiled_path(Ptr, Ptr, Ptr, u32)),
+        entry!(0x00be_0e30, shader_base::free_data(u32, u32) -> u32),
+        entry!(0x00be_0fb0, shader_base::clear_stage_textures(Ptr, u32)),
         entry!(0x00b9_abc0, batch::add_pass(Ptr<_>, Ptr<_>, u32)),
         entry!(
             0x00b9_b3b0,
