@@ -41,6 +41,8 @@ mod dx9_renderer;
 mod dx9_renderer_ops;
 #[path = "typed_shader/effects.rs"]
 mod effects;
+#[path = "typed_shader/fog.rs"]
+mod fog;
 #[path = "typed_shader/loaders.rs"]
 mod loaders;
 #[path = "typed_shader/misc.rs"]

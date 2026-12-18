@@ -45,6 +45,7 @@ pub mod distant_tree;
 pub mod dx9_renderer;
 pub mod dx9_renderer_ops;
 pub mod effects;
+pub mod fog;
 pub mod geometry;
 pub mod layout;
 pub mod lighting;
@@ -259,6 +260,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
             batch::start_grouping_alphas(Ptr<_>, Ptr<_>, u8, Ptr<_>, u8)
         ),
         entry!(0x00b9_aec0, batch::stop_grouping_alphas(Ptr<_>)),
+        entry!(0x00bb_8180, fog::construct(Ptr) -> Ptr),
         entry!(0x00bd_7610, cube_map_camera::rtti(Ptr) -> u32),
         entry!(0x00bd_74a0, cube_map_camera::destruct(Ptr)),
         entry!(0x00bd_8290, cube_map_camera::construct(Ptr, u32) -> Ptr),

@@ -48,6 +48,8 @@ const NODE_SAVE_BINARY: u32 = 0x00a5_e880;
 const NODE_IS_EQUAL: u32 = 0x00a5_e600;
 const NODE_CONSTRUCT: u32 = 0x00a5_ecb0;
 const NODE_DESTRUCT: u32 = 0x00a5_e930;
+/// `NiNode::CopyMembers` (`00a5dc80`, `thiscall(node, copy, cloning process)`).
+const NODE_COPY_MEMBERS: u32 = 0x00a5_dc80;
 /// `NiAlphaProperty`'s vtable, the property constructor, the fixed string from a text.
 const ALPHA_PROPERTY_VTABLE: u32 = 0x0101_62dc;
 const PROPERTY_CONSTRUCT: u32 = 0x00a5_c200;
@@ -213,6 +215,30 @@ pub fn create(e: &mut Engine) -> Ptr {
     } else {
         Ptr::new(0)
     }
+}
+
+// Typed from 00b4e3f0
+/// `BSFadeNode::CreateClone` (Xbox PDB), `thiscall(node, cloning process)`: a new node (0xe4 bytes,
+/// constructed; 0 when the allocation failed) given the `NiNode` members, flags 0x2c000 cleared, both
+/// distances (through the x87 stack) and the type copied. Answers the clone.
+pub fn create_clone(e: &mut Engine, this: Ptr, cloning: u32) -> Ptr {
+    let block = e.call(NEW_OBJECT, &args![FADE_NODE_SIZE]).u32();
+    let clone = if block != 0 {
+        typed_call!(FAMILY, 0x00b4_e150, construct(e, Ptr::new(block))).addr()
+    } else {
+        0
+    };
+    e.call(NODE_COPY_MEMBERS, &args![this, clone, cloning]);
+    let t = this.addr();
+    let flags = get(e, clone, FLAGS);
+    put(e, clone, FLAGS, flags & 0xfffd_3fff);
+    let near = x87_quiet_bits(get(e, t, NEAR));
+    put(e, clone, NEAR, near);
+    let far = x87_quiet_bits(get(e, t, FAR));
+    put(e, clone, FAR, far);
+    let mult_type = get(e, t, MULT_TYPE);
+    put(e, clone, MULT_TYPE, mult_type);
+    Ptr::new(clone)
 }
 
 // Typed from 00b4e270

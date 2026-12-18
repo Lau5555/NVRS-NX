@@ -128,6 +128,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b4_e1e0, fade_node::destruct(Ptr)),
         entry!(0x00b4_ed40, fade_node::deleting_destruct(Ptr, u32) -> Ptr),
         entry!(0x00b4_eaa0, fade_node::create() -> Ptr),
+        entry!(0x00b4_e3f0, fade_node::create_clone(Ptr, u32) -> Ptr),
         entry!(0x00b4_e270, fade_node::init_sdm()),
         entry!(0x00b4_e380, fade_node::release_sdm()),
         entry!(0x00b4_dfd0, fade_node::set_range(Ptr, f32, f32)),

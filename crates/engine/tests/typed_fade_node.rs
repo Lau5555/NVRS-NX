@@ -1,7 +1,7 @@
 //! The differential test of `BSFadeNode`'s own small functions (`engine_typed::culling::fade_node`,
 //! batch bs-029) against their translations: the type setter, the stream jumps to `NiNode`, the simple
 //! list's clear, the most alpha, the fade-node mark, the constructor, destructor, deleting destructor
-//! and create function, and the static set-up and tear-down of the shared alpha property and animation
+//! and create function, the clone, and the static set-up and tear-down of the shared alpha property and animation
 //! name, `SetRange` and the draw-distance test.
 //!
 //! What stands in: every callee outside the family (`NiNode`'s stream functions, constructor and
@@ -246,6 +246,45 @@ fn fade_node_construct_and_create() {
             }
             e.mem.set_u32(0x0101_6970, ONE);
             vec![]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn fade_node_create_clone() {
+    // The allocation (failing: the copy goes to address 0, which the world maps), the clone's flags
+    // left by the copy, the distances (a signalling NaN among them) and the type.
+    Diff::new(entry!(0x00b4_e3f0, fade_node::create_clone(Ptr, u32) -> Ptr))
+        .culling()
+        .inputs(&[
+            Input::Flag,
+            Input::Of(&[0, 0xffff_ffff]),
+            Input::Of(&[ONE, 0x7f80_0001]),
+            Input::Word,
+        ])
+        .setup(|e, c| {
+            world(e);
+            e.mem.set_u32(0x0101_6970, 0x4580_0000);
+            if c.word(0) == 0 {
+                e.register(0x00aa_13e0, |_, _| ret(0));
+                e.map(0, 0x1000);
+            }
+            // The member copy logs what it is handed and leaves `flags` in the clone.
+            e.mem.set_u32(ANSWER + 8, c.word(1));
+            e.register(0x00a5_dc80, |e, a| {
+                let flags = e.mem.u32(ANSWER + 8);
+                e.mem.set_u32(a[1].wrapping_add(0x30), flags);
+                e.mem.set_u32(ANSWER + 0x10, a[0]);
+                e.mem.set_u32(ANSWER + 0x14, a[1]);
+                e.mem.set_u32(ANSWER + 0x18, a[2]);
+                ret(0)
+            });
+            let node = e.mem.alloc(0xe4);
+            e.mem.set_u32(node + 0xac, c.word(2));
+            e.mem.set_u32(node + 0xb0, c.word(2) ^ 0x0040_0000);
+            e.mem.set_u32(node + 0xc4, c.word(3));
+            vec![node, 0x0b00_0000]
         })
         .run()
         .assert_same();
