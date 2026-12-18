@@ -44,6 +44,7 @@ fn lifecycle_stand_ins(e: &mut Engine) {
 
 /// An alpha-group list (head, tail, count) at `at` holding geometry groups at these distances.
 fn alpha_list_at(e: &mut Engine, at: u32, distances: &[u32]) {
+    set(e, at, 0);
     let mut prev = 0;
     for distance in distances {
         let group = e.mem.alloc(0x24);
@@ -256,28 +257,25 @@ fn renderer_rtti() {
 fn renderer_destruct() {
     Diff::new(entry!(0x00b9_aa80, batch::renderer_destruct(Ptr<_>)))
         .common()
-        .inputs(&[
-            Input::Of(&[0, 1, 2]),
-            Input::Of(&[0, 1]),
-            Input::Of(&[0, 1]),
-        ])
+        .inputs(&[Input::Flag, Input::Flag, Input::Flag])
         .translation_calls_plainly(&[0x00b9_9bc0])
         .float_sweep(0)
         .setup(|e, c| {
             let w = world(e);
             lifecycle_stand_ins(e);
             let br = w.br;
-            // The pass groups after their count word, or none.
-            let count = c.word(0);
-            if count == 0 {
+            // The four pass groups after their count word, or none (and then no map entries naming
+            // them).
+            if c.word(0) == 0 {
                 set(e, br + 8, 0);
+                set(e, br + 0x10, 0);
             } else {
-                let block = e.mem.alloc(4 + 0x68 * count);
-                set(e, block, count);
+                let block = e.mem.alloc(4 + 0x68 * 4);
+                set(e, block, 4);
                 list_at(e, block + 4, &w.passes[..2]);
                 set(e, block + 4 + 0x64, 2);
                 set(e, br + 8, block + 4);
-                set(e, br + 0x1c, count);
+                set(e, br + 0x1c, 4);
             }
             let instance = if c.word(1) != 0 { e.mem.alloc(4) } else { 0 };
             set(e, br + 0x28, instance);

@@ -86,7 +86,6 @@ const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 const MEMORY_FREE: u32 = 0x00aa_4060;
 const RENDERER_CONSTRUCT: u32 = 0x00b9_a5b0;
-const ACTIVE_INSERT_FIRST: u32 = 0x00b9_8e20;
 const SETUP_TYPES_FC_FD: u32 = 0x00b7_dde0;
 const SETUP_TYPE_CA: u32 = 0x00b7_ded0;
 const SETUP_TYPE_D1: u32 = 0x00b7_dfe0;
@@ -1776,7 +1775,11 @@ pub fn insert_active(e: &mut Engine, this: Ptr<ActivePass>, item: u32, compare: 
             if previous == 0 {
                 e.with_stack(4, |e, slot| {
                     e.set_global(slot.addr(), item);
-                    e.call(ACTIVE_INSERT_FIRST, &args![this, slot]);
+                    typed_call!(
+                        FAMILY,
+                        0x00b9_8e20,
+                        active_insert_first(e, this.cast(), slot.addr())
+                    );
                 });
             } else {
                 let added = e.call(MEMORY_ALLOCATE, &args![MEMORY_MANAGER, 8u32]).u32();

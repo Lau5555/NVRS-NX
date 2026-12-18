@@ -2232,7 +2232,6 @@ fn add_pass() {
             0x00b9_9770,
             0x00b9_9a90,
             0x00b9_9b00,
-            0x00b9_8e20,
         ])
         .float_sweep(0)
         .setup(|_e, c| {
@@ -2265,7 +2264,6 @@ fn register_pass() {
         0x00b9_9770,
         0x00b9_9a90,
         0x00b9_9b00,
-        0x00b9_8e20,
     ])
     .float_sweep(0)
     .setup(|_e, c| {
@@ -2294,7 +2292,6 @@ fn register_alpha() {
         0x00b9_9770,
         0x00b9_9a90,
         0x00b9_9b00,
-        0x00b9_8e20,
     ])
     .float_sweep(0)
     .setup(|e, c| {
@@ -2400,13 +2397,7 @@ fn add_to_group() {
         // The fade alpha: opaque, or below 1 (the blocked test's second half).
         Input::Of(&[ONE, HALF]),
     ])
-    .translation_calls_plainly(&[
-        0x00b9_8e20,
-        0x00b9_9770,
-        0x00b9_9a50,
-        0x00b9_9a90,
-        0x00b9_9b00,
-    ])
+    .translation_calls_plainly(&[0x00b9_9770, 0x00b9_9a50, 0x00b9_9a90, 0x00b9_9b00])
     .float_sweep(FLOAT_SWEEP)
     .setup(|e, c| {
         let w = world(e);
@@ -2445,7 +2436,7 @@ fn insert_active() {
             Input::Of(&[0, 0x8, 0x10, 0x11, 0x12, 0x10010]),
             Input::Of(TWO_WAYS),
         ])
-        .translation_calls_plainly(&[0x00b9_8e20])
+        .translation_calls_plainly(&[])
         .float_sweep(0)
         .setup(|e, c| {
             let w = world(e);
@@ -2530,7 +2521,6 @@ fn process_commands() {
         0x00b9_9770,
         0x00b9_9a90,
         0x00b9_9b00,
-        0x00b9_8e20,
     ])
     .float_sweep(FLOAT_SWEEP)
     .setup(|e, c| {
@@ -2581,7 +2571,6 @@ fn register_object() {
         0x00b9_9770,
         0x00b9_9a90,
         0x00b9_9b00,
-        0x00b9_8e20,
     ])
     .float_sweep(0)
     .setup(|e, c| {
@@ -3271,7 +3260,6 @@ fn append_virtual_registers_through_the_typed_slot() {
         0x00b9_9770,
         0x00b9_9a90,
         0x00b9_9b00,
-        0x00b9_8e20,
     ])
     .float_sweep(0)
     .setup(|e, c| {
@@ -3350,7 +3338,6 @@ fn register_object_typed_render_passes() {
         0x00b9_9770,
         0x00b9_9a90,
         0x00b9_9b00,
-        0x00b9_8e20,
         0x00b6_6760,
         0x0040_19d0,
         // The pass list's construction, as in `check_create_pass_array`.
@@ -5458,7 +5445,7 @@ fn render_skinned_typed_setups() {
 // camera object), a second batch renderer, alpha holders and sorted alpha groups, and stand-ins for what
 // the draw calls outside the two families (the scene renderer's camera hand-over, the render mode
 // preparation and table, the fog ambient set-up, the render pass tree, the reflection
-// copy's renderer calls, the decal pass, a holder's own list draw, a sorted group's
+// copy's renderer calls, the decal pass, a holder's own list draw, a batch renderer's deleting
 // destructor and the list's `RemoveAll`).
 
 use engine_typed::draw::{self, alpha as dalpha, drivers, own, packet};
@@ -5471,10 +5458,12 @@ fn draw_stand_ins(e: &mut Engine) {
         0x00b9_7550,
         0x00b6_b8d0,
         0x00b6_da10,
-        0x00b9_a410,
     ] {
         e.register(addr, |_, _| ret(0));
     }
+    // A drawn alpha group's destructor (`00b9a410`) is the family's and runs: its own batch renderer's
+    // deleting destructor (slot 0) answers 0.
+    e.register(VT_FN, |_, _| ret(0));
     // A batch renderer's slot 0x90 (its pass types drawn).
     e.register(VT_FN + 0x90, slot_answer::<0x90>);
     // The render object's camera data slot (copying what its pointers point to, so the digest compares the
