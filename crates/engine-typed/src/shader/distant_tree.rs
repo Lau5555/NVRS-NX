@@ -21,9 +21,7 @@ const VTABLE: u32 = 0x010b_9c40;
 const NO_LIGHTING_RTTI: u32 = 0x011f_a05c;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
-/// The class's constructor (`00bb7170`), the shader property's destructor body (`00baa0e0`) and
-/// member copy (`00ba8b10`).
-const CONSTRUCT: u32 = 0x00bb_7170;
+/// The shader property's member copy (`00ba8b10`).
 const SHADER_PROPERTY_COPY_MEMBERS: u32 = 0x00ba_8b10;
 const CHECK_CREATE_SILHOUETTE_PASSES: u32 = 0x00ba_9820;
 const RENDER_PASS_ARRAY_ADD: u32 = 0x00ba_9ee0;

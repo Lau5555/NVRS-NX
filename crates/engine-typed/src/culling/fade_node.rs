@@ -379,5 +379,6 @@ fn near_enough_body<R: Real>(e: &mut Engine, t: u32, camera: u32, scale: u32) ->
     }
     let distance = R::load((R::load(distance) * R::load(adjust)).store());
     let far = R::load(get(e, t, FAR)) * R::load(e.global::<u32>(DISTANCE_MULTIPLIER));
-    !(far < distance)
+    // Not below: at least, or unordered (a NaN).
+    far.partial_cmp(&distance) != Some(core::cmp::Ordering::Less)
 }

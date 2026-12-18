@@ -118,7 +118,7 @@ pub fn construct(e: &mut Engine, this: Ptr, owner: u32) -> Ptr {
     e.with_stack(0x1c, |e, frustum| {
         e.call(FRUSTUM_CONSTRUCT, &args![frustum, 0u32]);
         let angle = f64::from_bits(e.global::<u64>(HALF_FIELD_OF_VIEW));
-        let tangent = e.call(TAN, &args![angle]).f64() as f32;
+        let tangent = crate::anim_keys::narrow(e.call(TAN, &args![angle]).f64());
         let f = frustum.addr();
         let negative = x87_quiet_bits((-tangent).to_bits());
         let tangent = x87_quiet_bits(tangent.to_bits());
@@ -191,13 +191,13 @@ pub fn setup_transformation(e: &mut Engine, this: Ptr, face: u32) {
     };
     e.with_stack(0x18, |e, local| {
         let at = local.addr();
-        for (k, v) in point.iter().enumerate() {
-            e.mem.set_u32(at + 4 * k as u32, v.to_bits());
+        for (k, v) in (0u32..).zip(point) {
+            e.mem.set_u32(at + 4 * k, v.to_bits());
         }
         let up_at = match up {
             Some(up) => {
-                for (k, v) in up.iter().enumerate() {
-                    e.mem.set_u32(at + 0xc + 4 * k as u32, v.to_bits());
+                for (k, v) in (0u32..).zip(up) {
+                    e.mem.set_u32(at + 0xc + 4 * k, v.to_bits());
                 }
                 at + 0xc
             }

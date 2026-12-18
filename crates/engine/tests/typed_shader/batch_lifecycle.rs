@@ -264,6 +264,11 @@ fn renderer_destruct() {
             let w = world(e);
             lifecycle_stand_ins(e);
             let br = w.br;
+            // A holder whose own batch renderer is this one reaches its slot 0 through the vtable the
+            // destructor has just stored (`010b7dc8`): a deleting destructor answering 0.
+            e.map(0x010b_7000, 0x1000);
+            set(e, 0x010b_7dc8, 0x00ff_7f00);
+            e.register(0x00ff_7f00, |_, _| ret(0));
             // The four pass groups after their count word, or none (and then no map entries naming
             // them).
             if c.word(0) == 0 {

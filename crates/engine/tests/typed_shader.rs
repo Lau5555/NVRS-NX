@@ -15170,6 +15170,9 @@ fn acceptance_reading_stand_ins(e: &mut Engine) {
 
 fn acceptance_world(e: &mut Engine, setups: &[AcceptanceSetup]) -> (DrawW, Vec<u32>, Vec<u32>) {
     let d = draw_world(e);
+    // A drawn alpha group's destructor (`00b9a410`, the shader family's) is condition 4's: the blocks the
+    // draw frees, handed back to main. This census is of the draw's own reads, so it stands in here.
+    e.register(0x00b9_a410, |_, _| ret(0));
     let mut passes: Vec<u32> = d.w.passes.to_vec();
     passes.push(d.w.skin_pass);
     acc_slots(e, d.w.acc, true);

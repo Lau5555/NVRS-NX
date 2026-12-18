@@ -2233,7 +2233,7 @@ pub fn renderer_construct(
 // Typed from 00b9aa70
 /// `BSBatchRenderer`'s `GetRTTI` (slot 8 of its vtable): `&ms_RTTI`.
 pub fn renderer_rtti(_e: &mut Engine, _this: Ptr) -> u32 {
-    BATCH_RENDERER_RTTI
+    BATCH_RENDERER_RTTI // own: the record's address only, nothing read or written
 }
 
 // Typed from 00b9aa80

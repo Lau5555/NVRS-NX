@@ -67,9 +67,10 @@ fn clone_world(e: &mut Engine, case: &Case) {
         ret(if block == 0 { 0 } else { a[0] })
     });
     // The constructor (`00bb7170`) is the family's: its callees stand in, the shader property's
-    // constructor and `GetMaxInstances`.
+    // constructor, `GetMaxInstances` and the memory manager's allocation (a fresh block).
     e.register(0x00ba_8e50, |_, a| ret(a[0]));
     e.register(0x00bb_6030, |_, _| ret(3));
+    e.register(0x00aa_3e40, |e, a| ret(e.mem.alloc(a[1].max(4))));
     e.register(0x00ba_8b10, |_, _| Ret::default());
 }
 
