@@ -562,7 +562,21 @@ pub(super) fn setup_bv(e: &mut Engine) {
     e.register(0x0096_ad30, viewer_strings_grow);
     e.register(0x00a9_0180, viewer_strings_grow);
     e.register(0x00a6_4900, logged::<0x2d>);
-    e.register(0x00a6_3520, logged::<0x2e>);
+    // The loader map `ms_pkLoaders` (`011f4784`), empty: `NiStream::UnregisterLoader` (`00a63520`, the
+    // nimain family's) and the map's `RemoveAt` (the dispatch family's) run on both sides; the hash
+    // (slot 4) logs the class name and answers bucket 0, which holds nothing.
+    let loader_vt = e.mem.alloc(0x10);
+    e.mem.set_u32(loader_vt + 4, 0x00ff_5f00);
+    e.register(0x00ff_5f00, |e, a| {
+        log(e, 0x2e, a.get(1).copied().unwrap_or(0));
+        ret(0)
+    });
+    let loader_buckets = e.mem.alloc(4);
+    let loaders = e.mem.alloc(0x10);
+    e.mem.set_u32(loaders, loader_vt);
+    e.mem.set_u32(loaders + 4, 1);
+    e.mem.set_u32(loaders + 8, loader_buckets);
+    e.mem.set_u32(0x011f_4784, loaders);
     e.register(0x00e9_8aa0, logged::<0x2f>);
     e.register(0x00eb_6b90, |e, a| {
         log(e, 0x6b90, a[0]);
