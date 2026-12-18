@@ -114,6 +114,15 @@ fn counted(e: &mut Engine, count: u32) -> u32 {
     o
 }
 
+/// A counted render target (0x40 bytes) whose +0x30 is the rendered texture the faces write.
+fn render_target(e: &mut Engine, count: u32, rendered: u32) -> u32 {
+    let o = e.mem.alloc(0x40);
+    set(e, o, VT);
+    set(e, o + 4, count);
+    set(e, o + 0x30, rendered);
+    o
+}
+
 fn camera(e: &mut Engine) -> u32 {
     e.mem.alloc(0x140)
 }
@@ -368,12 +377,12 @@ fn faces_camera(e: &mut Engine, column: u32, mask: u32, scene: bool, count: u32,
     }
     let held = counted(e, 2);
     set(e, rendered + 0x30, held);
-    let target = counted(e, 3);
-    set(e, target + 0x30, rendered);
+    let target = render_target(e, 3, rendered);
     set(e, cam + 0x130, target);
     let list = e.mem.alloc(0x120);
     e.mem.set_u16(list + 0x110, mask as u16);
-    let texture = counted(e, 1);
+    // The list's texture, which mode 7 makes the camera's target: it renders into the same texture.
+    let texture = render_target(e, 1, rendered);
     set(e, list + 0x10c, texture);
     set(e, cam + 0x134, list);
     let scene = if scene { e.mem.alloc(0x10) } else { 0 };

@@ -112,7 +112,7 @@ fn bs_shader_create() {
     // The allocation succeeds or fails.
     Diff::new(entry!(0x00bb_0660, shader::bs_shader::make_shader_1e() -> Ptr<_>))
         .shader_translated()
-        .goes_by_address(&[0x00be_2200, 0x00be_0f10])
+        .goes_by_address(&[0x00be_2200, 0x00be_0f10, 0x00bb_04b0])
         .goes_by_address(&[0x00aa_13e0])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
@@ -148,7 +148,7 @@ fn bs_shader_destroy_and_release() {
         shader::bs_shader::shader_destroy(Ptr<_>)
     ))
     .shader_translated()
-    .goes_by_address(&[0x00be_2200, 0x00be_0f10])
+    .goes_by_address(&[0x00be_2200, 0x00be_0f10, 0x00bb_0550])
     .inputs(&[Input::Flag, Input::Of(&[0, 2, 1])])
     .setup(|e, case| {
         pages(e);
@@ -171,7 +171,7 @@ fn bs_shader_destroy_and_release() {
         shader::bs_shader::shader_release(Ptr<_>) -> bool
     ))
     .shader_translated()
-    .goes_by_address(&[0x00be_2200, 0x00be_0f10])
+    .goes_by_address(&[0x00be_2200, 0x00be_0f10, 0x00bb_0550])
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
         pages(e);
@@ -190,7 +190,7 @@ fn bs_shader_destroy_and_release() {
         shader::bs_shader::shader_delete(Ptr<_>, u32) -> Ptr<_>
     ))
     .shader_translated()
-    .goes_by_address(&[0x00be_2200, 0x00be_0f10])
+    .goes_by_address(&[0x00be_2200, 0x00be_0f10, 0x00bb_0550])
     // The translation calls the destructor as a plain Rust function.
     .goes_by_address(&[0x00aa_1460])
     .inputs(&[Input::Of(&[0, 1, 0xffff_fffe])])
