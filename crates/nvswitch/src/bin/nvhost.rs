@@ -1798,6 +1798,18 @@ fn main() {
     if !comandos.is_empty() {
         log(&format!("[nvhost] bloque 110: {} comandos de consola programados", comandos.len()));
     }
+    // Bloque 170: el registro de tirones de nv-rs (`host::hitch_log`): una línea por frame que se
+    // nota como salto, con la causa probable y dónde se fue el tiempo. En la PC lo arranca su bucle
+    // de frames; acá nadie lo creaba, así que `NVSW_TIRONES` (el archivo de sus líneas, bloque 35)
+    // quedaba vacío. Sólo con `NVSW_TIRONES` puesto: sin él no se cuenta nada (los contadores se
+    // encienden con el registro).
+    let mut tirones = std::env::var("NVSW_TIRONES")
+        .is_ok_and(|v| !v.trim().is_empty())
+        .then(host::hitch_log::HitchLog::from_env)
+        .flatten();
+    if tirones.is_some() {
+        log("[nvhost] bloque 170: registro de tirones encendido (NVSW_TIRONES)");
+    }
     loop {
         game.set_keys_down(&[]);
         game.mouse([0; 3], [false; 8]);
@@ -1805,6 +1817,9 @@ fn main() {
             break;
         }
         frames += 1;
+        if let Some(t) = tirones.as_mut() {
+            t.record(&mut game.engine, None);
+        }
         // Lo que mira el latido: un frame que no termina deja este número quieto.
         #[cfg(target_os = "horizon")]
         FRAMES_SEEN.store(frames, std::sync::atomic::Ordering::Relaxed);

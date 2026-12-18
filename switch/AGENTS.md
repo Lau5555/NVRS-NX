@@ -1385,3 +1385,25 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   sueltas (`SOLTADOS`) y cada consulta ve en orden suelto y después apretado. Si el juego preguntara dos veces
   por frame, la segunda consulta ve el paso siguiente; `XInputGetCapabilities` también consulta, pero el juego no
   la importa.
+- **Partida del 18/12 con la 169b (usuario)**: fluido al cambiar de celda; en combate, después de disparar, el
+  control pierde la fluidez. Perf: ~16 FPS de media en el mundo, la lógica sube a 140-165 ms por frame en los
+  tramos de combate y hay congelamientos de 2 a 11 s fuera de las cargas (frames 3004, 10205, 12005, 12965…).
+  `tirones.txt` quedó vacío: nvhost nunca creaba `HitchLog`.
+- **170**: con `NVSW_TIRONES` en `entorno.txt`, nvhost crea el registro de tirones de nv-rs y lo llama después de
+  cada frame (`record(engine, None)`, sin las marcas de etapas). Sin la variable no existe ni enciende contadores.
+
+### Arreglos de motor a futuro (cuando nv-rs esté estable; idea, no implementar todavía)
+
+Candidatos de la comunidad de PC para los tirones en combate y la carga en el hilo principal (el usuario recuerda
+que en el original pausar ayudaba al hilo principal; coincide con la carga en segundo plano apagada en nuestro INI):
+1. **New Vegas Heap Replacer (NVHR)**: el asignador del juego, nativo y más rápido (coordinar con phaseone).
+2. **New Vegas Tick Fix (NVTF)**: precisión del reloj, tablas hash más grandes (`bRedoHashtables`), espera de las
+   secciones críticas, física dependiente de los FPS.
+3. **lStewieAl's Tweaks & Engine Fixes**: filtrar los de rendimiento (combate, IA, carga de celdas).
+4. **JIP LN NVSE**: ver qué arreglos de motor faltan en la crate `jip`.
+5. **New Vegas Stutter Remover (NVSR)**: viejo, como referencia (suavizado de frames, secciones críticas).
+6. **New Vegas Anti Crash (NVAC)**: estabilidad.
+7. INI: marcas en los personajes (`bSkinnedDecals`, `uMaxSkinDecals`, `uMaxSkinDecalsPerActor`), lo primero a probar
+   para el disparo; carga en segundo plano (`bUseBackgroundFileLoader`, `bBackgroundLoadLipFiles`,
+   `bUseThreadedAI`, hoy en 0, riesgo de crashes); `iPreloadSizeLimit` (hoy 25 MB).
+Ordenarlos con lo que diga `tirones.txt`.
