@@ -2778,7 +2778,15 @@ pub fn hkp_aabb_phantom_set_aabb(e: &mut Engine, this: Ptr, aabb: Ptr) {
     let own = this.addr() + FIELD_B0;
     super::capsule_triangle_agent::copy_vec(e, aabb.addr(), own);
     super::capsule_triangle_agent::copy_vec(e, aabb.addr() + FIELD_10, own + FIELD_10);
-    e.call(0x00d0_7ec0, &args![this, own]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00d0_7ec0,
+        crate::havok::physics_context::hkpphantom_service::hkp_phantom_update_broad_phase(
+            e,
+            crate::word_as(this),
+            crate::word_as(own)
+        )
+    );
 }
 
 // Typed from 00cf2cb0
@@ -3057,10 +3065,7 @@ pub fn sort_pair_list(e: &mut Engine, list: u32) {
     let count = e.mem.i32(list + FIELD_4);
     if count > 1 {
         let data = e.mem.u32(list);
-        e.call(
-            0x00d0_4200,
-            &args![data, 0i32, count.wrapping_sub(1), ARGUMENT],
-        );
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00d0_4200, crate::havok::multi_shape::hkpmultithreadedsimulation_scene::hk_algorithm_quick_sort_recursive_hkp_typed_broad_phase_handle_pair(e,crate::word_as(data),crate::word_as(0i32),crate::word_as(count.wrapping_sub(1)),crate::word_as(ARGUMENT)));
     }
 }
 
