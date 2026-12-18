@@ -270,3 +270,31 @@ fn fog_property_equality_streaming_and_viewer_strings() {
     .run()
     .assert_same();
 }
+
+#[test]
+fn fog_property_rtti_and_deleting_destructor() {
+    Diff::new(entry!(0x00a9_9f20, fog_property::get_rtti(Ptr) -> u32))
+        .family(&NIMAIN)
+        .control_words(&[MAIN_THREAD])
+        .inputs(&[Input::Word])
+        .run()
+        .assert_same();
+    // The flags: bit 0 frees the 0x2c bytes, the other bits are not read.
+    Diff::new(entry!(
+        0x00a9_9f40,
+        fog_property::scalar_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .family(&NIMAIN)
+    .goes_by_address(&[0x00aa_10f0, 0x00aa_1460])
+    .control_words(&[MAIN_THREAD])
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, c| {
+        init_fog_globals(e);
+        e.register(0x00aa_10f0, |_, _| Ret::default());
+        e.register(0x00aa_1460, |_, _| Ret::default());
+        let this = e.mem.alloc(0x2c);
+        vec![this, c.word(0)]
+    })
+    .run()
+    .assert_same();
+}

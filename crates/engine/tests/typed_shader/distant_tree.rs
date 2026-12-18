@@ -66,7 +66,10 @@ fn clone_world(e: &mut Engine, case: &Case) {
     e.register_double(0x00aa_13e0, move |_, a| {
         ret(if block == 0 { 0 } else { a[0] })
     });
-    e.register(0x00bb_7170, |_, a| ret(a[0]));
+    // The constructor (`00bb7170`) is the family's: its callees stand in, the shader property's
+    // constructor and `GetMaxInstances`.
+    e.register(0x00ba_8e50, |_, a| ret(a[0]));
+    e.register(0x00bb_6030, |_, _| ret(3));
     e.register(0x00ba_8b10, |_, _| Ret::default());
 }
 
@@ -97,6 +100,40 @@ fn distant_tree_clone_and_create() {
     .setup(|e, case| {
         clone_world(e, case);
         Vec::new()
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn distant_tree_construct() {
+    // The instance count: none, a few, and one whose block size overflows.
+    Diff::new(entry!(
+        0x00bb_7170,
+        shader::distant_tree::construct(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .inputs(&[
+        Input::Of(&[0, 3, 0x0800_0000, 0x0800_0001]),
+        Input::Of(&[0, 0xcc]),
+    ])
+    .setup(|e, case| {
+        world(e);
+        e.map(0x0310_0000, 0x1000);
+        e.mem.set_u32(0x0310_0000, case.word(0));
+        e.register(0x00ba_8e50, |_, a| ret(a[0]));
+        e.register(0x00bb_6030, |e, _| ret(e.mem.u32(0x0310_0000)));
+        // A large size answers no block, as the memory manager would.
+        e.register(0x00aa_3e40, |e, a| {
+            ret(if a[1] > 0x1000 {
+                0
+            } else {
+                e.mem.alloc(a[1].max(4))
+            })
+        });
+        let this = e.mem.alloc(0x68);
+        e.mem.write(this, &[case.word(1) as u8; 0x68]);
+        vec![this]
     })
     .run()
     .assert_same();

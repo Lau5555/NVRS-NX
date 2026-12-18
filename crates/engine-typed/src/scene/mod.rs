@@ -525,6 +525,10 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x004d_ee70, frame::renderer_height(Ptr) -> u32),
         entry!(0x0071_2e60, frame::set_viewport(Ptr, Ptr)),
         entry!(0x00b6_b260, frame::render_target_group(Ptr) -> u32),
+        entry!(
+            0x00b6_b2a0,
+            frame::begin_using_render_target_group(Ptr, u32, u32) -> u8
+        ),
         entry!(0x00ba_3770, frame::rendered_texture_of(Ptr) -> u32),
         entry!(0x00ba_37a0, frame::set_texture(Ptr, u32)),
         entry!(0x00ba_39a0, frame::return_rendered_texture(Ptr)),

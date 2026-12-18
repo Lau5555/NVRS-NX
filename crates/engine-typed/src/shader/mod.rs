@@ -431,6 +431,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
             tall_grass::tall_grass_pass_word(Ptr<_>, u32, u32, u32, Ptr<_>, u32, u32, u32) -> u32
         ),
         // The distant tree shader property.
+        entry!(0x00bb_7170, distant_tree::construct(Ptr<_>) -> Ptr<_>),
         entry!(0x00bb_7200, distant_tree::get_rtti(Ptr<_>) -> u32),
         entry!(0x00bb_7210, distant_tree::create_clone(Ptr<_>, u32) -> u32),
         entry!(
