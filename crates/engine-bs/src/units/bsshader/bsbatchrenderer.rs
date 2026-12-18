@@ -73,6 +73,12 @@ const GEOMETRY_GROUP_CONSTRUCTOR: u32 = 0x00b9_a560;
 const POINTER_LIST_REMOVE_ALL: u32 = 0x00b7_1300;
 /// Word of the thread's TLS block the constructor sets to 0x26 and restores.
 const TLS_WORD_2B4: u32 = 0x2b4;
+/// The 16-bit list push-front (`00b98e20`, this unit; thiscall, one word: the item's address).
+const ACTIVE_INSERT_FIRST_B98E20: u32 = 0x00b9_8e20;
+/// The `BSBatchRenderer` constructor (`00b9a5b0`, this unit; thiscall, two words).
+const BATCH_RENDERER_CONSTRUCTOR: u32 = 0x00b9_a5b0;
+/// The geometry group destructor (`00b9a410`, this unit; thiscall).
+const GEOMETRY_GROUP_DESTRUCTOR: u32 = 0x00b9_a410;
 
 /// The group slots +0x3C..+0x74 (13 `pGeometryGroupsA`, 2 `pAlphaGroupA`,
 /// Xbox PDB) and the word each group of the kind-99 renderer is built with.
@@ -1305,7 +1311,7 @@ pub fn fn_00b99770(e: &mut Engine, this: Ptr, item: u32, compare: u32) {
             if previous == 0 {
                 e.with_stack(4, |e, slot| {
                     e.mem.set_u32(slot.addr(), item);
-                    fn_00b98e20(e, this, slot);
+                    e.call(ACTIVE_INSERT_FIRST_B98E20, &[this.addr(), slot.addr()]);
                 });
             } else {
                 let added = e.call(MEMORY_ALLOCATE, &[MEMORY_MANAGER, 8]).u32();
@@ -1904,7 +1910,7 @@ pub fn fn_00b9aa80(e: &mut Engine, this: Ptr<BSBatchRenderer>) {
     for slot in (0x3c..=0x6c).step_by(4).chain([0x70, 0x74]) {
         let group = e.mem.u32(base + slot);
         if group != 0 {
-            bs_batch_renderer_geometry_group_destructor(e, Ptr::new(group));
+            e.call(GEOMETRY_GROUP_DESTRUCTOR, &[group]);
             e.call(MEMORY_DEALLOCATE, &[MEMORY_MANAGER, group]);
         }
     }
@@ -1949,7 +1955,8 @@ pub fn fn_00b9abc0(e: &mut Engine, this: Ptr, pass: u32, prepend: u8) {
             let block = e.call(OPERATOR_NEW, &[0x98]).u32();
             let renderer = if block != 0 {
                 let passes = e.mem.u32(base + 4);
-                fn_00b9a5b0(e, Ptr::new(block), passes, 100).addr()
+                e.call(BATCH_RENDERER_CONSTRUCTOR, &[block, passes, 100])
+                    .u32()
             } else {
                 0
             };
@@ -2145,7 +2152,7 @@ pub fn bs_batch_renderer_stop_grouping_alphas(e: &mut Engine, this: Ptr<BSBatchR
             e.call(ALPHA_LIST_REMOVE, &[base + list, base + slot]);
             let group = e.mem.u32(base + slot);
             if group != 0 {
-                bs_batch_renderer_geometry_group_destructor(e, Ptr::new(group));
+                e.call(GEOMETRY_GROUP_DESTRUCTOR, &[group]);
                 e.call(MEMORY_DEALLOCATE, &[MEMORY_MANAGER, group]);
             }
         }

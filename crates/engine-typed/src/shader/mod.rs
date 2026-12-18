@@ -236,6 +236,28 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b9_9630, batch::sort_list(Ptr<_>, u32)),
         entry!(0x00b9_9840, batch::list_append(Ptr<_>, u32)),
         entry!(0x00b9_9890, batch::list_prepend(Ptr<_>, u32)),
+        entry!(0x00b9_8e20, batch::active_insert_first(Ptr<_>, u32)),
+        entry!(0x00b9_98e0, batch::alpha_list_construct(Ptr<_>) -> u32),
+        entry!(0x00b9_98f0, batch::alpha_list_destruct(Ptr<_>)),
+        entry!(0x00b9_a530, batch::pass_group_construct(Ptr<_>) -> Ptr<_>),
+        entry!(0x00b9_9bb0, batch::pass_group_destruct(Ptr<_>) -> u32),
+        entry!(
+            0x00b9_9b70,
+            batch::persistent_list_delete(Ptr<_>, u32) -> Ptr<_>
+        ),
+        entry!(0x00b9_a410, batch::holder_destruct(Ptr<_>)),
+        entry!(0x00b9_a560, batch::holder_construct(Ptr<_>, u32) -> Ptr<_>),
+        entry!(
+            0x00b9_a5b0,
+            batch::renderer_construct(Ptr<_>, u32, i32) -> Ptr<_>
+        ),
+        entry!(0x00b9_aa70, batch::renderer_rtti(Ptr<_>) -> u32),
+        entry!(0x00b9_aa80, batch::renderer_destruct(Ptr<_>)),
+        entry!(
+            0x00b9_ac80,
+            batch::start_grouping_alphas(Ptr<_>, Ptr<_>, u8, Ptr<_>, u8)
+        ),
+        entry!(0x00b9_aec0, batch::stop_grouping_alphas(Ptr<_>)),
         entry!(0x00b9_abc0, batch::add_pass(Ptr<_>, Ptr<_>, u32)),
         entry!(
             0x00b9_b3b0,
