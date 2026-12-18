@@ -891,7 +891,10 @@ mod tests {
             std::thread::spawn(move || wait_batch(&shared))
         };
         std::thread::sleep(std::time::Duration::from_millis(20));
-        assert!(!waiter.is_finished(), "nothing decoded yet: the wait goes on");
+        assert!(
+            !waiter.is_finished(),
+            "nothing decoded yet: the wait goes on"
+        );
         go.send(()).unwrap();
         waiter.join().expect("the wait ends");
         assert!(batch_ready(&shared));
