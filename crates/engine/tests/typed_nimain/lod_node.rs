@@ -27,7 +27,6 @@ const NI_SIZED_DELETE: u32 = 0x00aa_1460;
 const ARRAY_SET_AT: u32 = 0x0096_ae90;
 const NOTHING_STUB: u32 = 0x00a8_9af0;
 const POINTER_ASSIGN: u32 = 0x0066_b0d0;
-const STREAM_GET_OBJECT: u32 = 0x00a6_3430;
 const FAKE_READ: u32 = 0x00ff_2900;
 const FAKE_WRITE: u32 = 0x00ff_2904;
 const FAKE_SAVE_LINK: u32 = 0x00ff_2908;
