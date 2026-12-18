@@ -9,6 +9,7 @@
 use super::{ret, set, Native};
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
+use engine_core::typed::leaf;
 use engine_core::{entry, Engine};
 use engine_typed::shader::{self, cube_map_camera};
 
@@ -389,7 +390,8 @@ fn faces_camera(e: &mut Engine, column: u32, mask: u32, scene: bool, count: u32,
 fn cube_map_camera_accumulate() {
     // No object or one; the renderer's mode and byte; the accumulator's count; a column swept.
     Diff::new(entry!(0x00bd_7620, cube_map_camera::accumulate(Ptr, u32)))
-        .family(&shader::SHADER)
+        .family(&leaf::LEAVES)
+        .goes_by_address(&[0x00bd_7200, 0x00bd_7620])
         .main_thread(0)
         .inputs(&[
             Input::Flag,
@@ -413,7 +415,8 @@ fn cube_map_camera_accumulate() {
 fn cube_map_camera_render_faces() {
     // The mode (7 or another), the face mask, a scene or none, the accumulator's count.
     Diff::new(entry!(0x00bd_77c0, cube_map_camera::render_faces(Ptr)))
-        .family(&shader::SHADER)
+        .family(&leaf::LEAVES)
+        .goes_by_address(&[0x00bd_7200, 0x00bd_7620])
         .main_thread(0)
         .inputs(&[
             Input::Of(&[0, 7]),
@@ -439,7 +442,8 @@ fn cube_map_camera_render_faces_image_space() {
         0x00bd_7bb0,
         cube_map_camera::render_faces_image_space(Ptr, u32)
     ))
-    .family(&shader::SHADER)
+    .family(&leaf::LEAVES)
+    .goes_by_address(&[0x00bd_7200, 0x00bd_7620])
     .main_thread(0)
     .inputs(&[
         Input::Of(&[0xffff_ffff, 0, 3, 4, 5, 6]),

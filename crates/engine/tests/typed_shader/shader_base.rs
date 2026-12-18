@@ -8,6 +8,7 @@
 use super::{ret, set, Native};
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
+use engine_core::typed::leaf;
 use engine_core::{entry, AbiFn, Engine};
 use engine_typed::shader::{self, shader_base};
 
@@ -38,7 +39,7 @@ fn stand_in(e: &mut Engine, stand_ins: &[(u32, fn(&mut Engine, &[u32]) -> Ret)])
 fn construct_and_destruct() {
     // The pass pointer the vector constructor leaves: none, one counted twice, the last count.
     Diff::new(entry!(0x00be_2200, shader_base::construct(Ptr) -> Ptr))
-        .family(&shader::SHADER)
+        .family(&leaf::LEAVES)
         .main_thread(0)
         .inputs(&[Input::Of(&[0, 2, 1])])
         .setup(|e, c| {
@@ -59,7 +60,7 @@ fn construct_and_destruct() {
 
     // The same passes held when it is destroyed.
     Diff::new(entry!(0x00be_0f10, shader_base::destruct(Ptr)))
-        .family(&shader::SHADER)
+        .family(&leaf::LEAVES)
         .main_thread(0)
         .inputs(&[Input::Of(&[0, 2, 1])])
         .setup(|e, c| {
@@ -159,7 +160,7 @@ fn setup_default_stage() {
         0x00be_0cf0,
         shader_base::setup_default_stage(Ptr, u32, u32, u32, bool)
     ))
-    .family(&shader::SHADER)
+    .family(&leaf::LEAVES)
     .main_thread(0)
     .inputs(&[
         Input::Of(&[0, 3]),
