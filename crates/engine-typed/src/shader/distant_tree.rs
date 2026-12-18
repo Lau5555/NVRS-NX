@@ -81,7 +81,7 @@ pub fn construct(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(base + SHADER, 8);
     let count = e.call(GET_MAX_INSTANCES, &args![]).u32();
     e.mem.set_u32(base + INSTANCE_COUNT, count);
-    let size = count.checked_mul(0x20).unwrap_or(u32::MAX);
+    let size = count.saturating_mul(0x20);
     let block = e.call(MEMORY_ALLOCATE, &args![MEMORY_MANAGER, size]).u32();
     e.mem.set_u32(base + INSTANCES, block);
     e.mem.set_u32(base + SHADER_PROPERTY_TYPE, 0x18);

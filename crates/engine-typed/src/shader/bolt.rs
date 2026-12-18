@@ -65,7 +65,7 @@ pub fn get_segment_indices(e: &mut Engine) -> u32 {
         return block;
     }
     let count = bolt_count(e).wrapping_mul(e.global::<u32>(SEGMENTS));
-    let size = count.wrapping_mul(4).checked_mul(4).unwrap_or(u32::MAX);
+    let size = count.wrapping_mul(4).saturating_mul(4);
     let block = e.call(MEMORY_ALLOCATE, &args![MEMORY_MANAGER, size]).u32();
     e.set_global(SEGMENT_INDICES, block);
     for index in 0..count {
