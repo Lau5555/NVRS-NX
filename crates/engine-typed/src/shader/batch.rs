@@ -1867,156 +1867,6 @@ fn count_up(e: &mut Engine, group: Ptr<PassGroup>, list: Ptr<PassList>) {
     vset(e, group, PassGroup::uiCount, total);
 }
 
-#[cfg(test)]
-mod keep_tests {
-    use super::*;
-
-    /// Which plain draws may be kept (review of #1108): none of the pass types with set-ups of their own or the
-    /// shadow light shader's special ones, no skinned geometry, and only the shadow light shader's four slots.
-    #[test]
-    fn only_the_standard_set_ups_unskinned_draws_are_kept() {
-        let mut e = Engine::new();
-        let vtable = e.mem.alloc(0x100);
-        let shader = e.mem.alloc(0x10);
-        let geometry = e.mem.alloc(0x100);
-        e.mem.set_u32(shader, vtable);
-        let slots = [
-            (slot::GEOMETRY_A, 0x00b7_d200),
-            (slot::GEOMETRY_B, 0x00b7_dab0),
-            (slot::GEOMETRY_DONE, 0x00b7_c320),
-            (slot::DRAW, 0x00e8_12f0),
-        ];
-        for (at, target) in slots {
-            e.mem.set_u32(vtable + at, target);
-        }
-        assert!(keepable(&e, 0x60, geometry, shader));
-        for pass in [0xfc, 0xfd, 0x102, 0xca, 0xd1, 4, 5, 0x250, 0x251] {
-            assert!(!keepable(&e, pass, geometry, shader), "pass {pass:#x}");
-        }
-        e.mem.set_u32(geometry + 0xbc, 0x1234);
-        assert!(!keepable(&e, 0x60, geometry, shader), "skinned");
-        e.mem.set_u32(geometry + 0xbc, 0);
-        for (at, target) in slots {
-            e.mem.set_u32(vtable + at, target + 0x10);
-            assert!(!keepable(&e, 0x60, geometry, shader), "slot {at:#x}");
-            e.mem.set_u32(vtable + at, target);
-        }
-        // render_standard's gate (review of #1145): the switch on and a draw of render_pass's (first or later).
-        use crate::draw::keep::{set_mode_for_tests, Mode};
-        set_mode_for_tests(Some(Mode::On));
-        assert!(kept(&e, 1, 0x60, geometry, shader) && kept(&e, 2, 0x60, geometry, shader));
-        assert!(!kept(&e, 0, 0x60, geometry, shader), "not from render_pass");
-        assert!(!kept(&e, 1, 0xfc, geometry, shader), "not keepable");
-        set_mode_for_tests(Some(Mode::Off));
-        assert!(!kept(&e, 1, 0x60, geometry, shader), "the switch off");
-        set_mode_for_tests(None);
-    }
-
-    /// render_pass keys its plain draws (review of #1145): the first after the pass's begin reaches render_standard
-    /// with [`AFTER_BEGIN`] 1, the next of the same type and shader (no begin) with 2, a draw after another begin
-    /// with 1 again; outside render_pass it is 0.
-    #[test]
-    fn render_pass_tells_the_first_plain_draw_after_its_begin_apart() {
-        use engine_core::abi::Ret;
-        thread_local! {
-            static SEEN: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
-        }
-        /// TEST DATA: the stand-ins at the callees' addresses (the families are off in a bare engine).
-        fn begin(e: &mut Engine, a: &[u32]) -> Ret {
-            e.mem.set_u32(CURRENT_PASS_TYPE, a[0]);
-            e.mem.set_u32(CURRENT_SHADER, a[1]);
-            Ret::default()
-        }
-        fn standard(_: &mut Engine, _: &[u32]) -> Ret {
-            SEEN.with(|s| s.borrow_mut().push(AFTER_BEGIN.with(std::cell::Cell::get)));
-            Ret::default()
-        }
-        fn zero(_: &mut Engine, _: &[u32]) -> Ret {
-            Ret::default()
-        }
-        let mut e = Engine::new();
-        e.mem.map(0x011f_0000, 0x1_0000);
-        e.register(0x00b9_9390, begin);
-        e.register(0x00e7_2c20, zero);
-        e.register(0x00b9_8e80, standard);
-        e.register(0x0400_5000, zero);
-        let vtable = e.mem.alloc(0x400);
-        for i in 0..0x100 {
-            e.mem.set_u32(vtable + 4 * i, 0x0400_5000);
-        }
-        let pass = |e: &mut Engine, shader: u32| {
-            let geometry = e.mem.alloc(0x100);
-            e.mem.set_u32(geometry, vtable);
-            e.set(
-                Ptr::<NiGeometry>::new(geometry),
-                NiGeometry::m_spShader,
-                shader,
-            );
-            let pass = Ptr::<RenderPass>::new(e.mem.alloc(0x10));
-            e.set(pass, RenderPass::pGeometry, Ptr::new(geometry));
-            e.set(pass, RenderPass::usPassEnum, 0x60u16);
-            pass
-        };
-        let (a, b) = (e.mem.alloc(0x80), e.mem.alloc(0x80));
-        let (first, second, other) = (pass(&mut e, a), pass(&mut e, a), pass(&mut e, b));
-        for p in [first, second, other, first] {
-            render_pass(&mut e, p, 0x60, 0, 0, 0);
-        }
-        assert_eq!(SEEN.with(|s| s.take()), [1, 2, 1, 1]);
-        assert_eq!(AFTER_BEGIN.with(std::cell::Cell::get), 0);
-    }
-
-    /// Every order-dependent choice gives another key, the first draw after a begin too.
-    #[test]
-    fn each_order_choice_is_its_own_part_of_the_key() {
-        let base = keep_order((false, false, false), 0, 0, 2);
-        let all = [
-            keep_order((true, false, false), 0, 0, 2),
-            keep_order((false, true, false), 0, 0, 2),
-            keep_order((false, false, true), 0, 0, 2),
-            keep_order((false, false, false), 1, 0, 2),
-            keep_order((false, false, false), 0xff, 0, 2),
-            keep_order((false, false, false), 0, 1, 2),
-            keep_order((false, false, false), 0, 0xff, 2),
-            keep_order((false, false, false), 0, 0, 1),
-        ];
-        let mut seen = vec![base];
-        seen.extend(all);
-        let n = seen.len();
-        seen.sort_unstable();
-        seen.dedup();
-        assert_eq!(seen.len(), n, "{all:x?}");
-        assert_eq!(
-            keep_order((true, true, true), 0xff, 1, 1),
-            7 | 0xff << 3 | 1 << 11 | 1 << 19
-        );
-    }
-
-    /// How a plain draw came: set for one draw of `render_pass` (1 after a begin, 2 a later one), put back after it,
-    /// also when a stop unwinds through the draw; 0 outside, where nothing is kept.
-    #[test]
-    fn the_first_draw_after_a_begin_is_told_apart_for_one_draw() {
-        let now = || AFTER_BEGIN.with(std::cell::Cell::get);
-        assert_eq!(now(), 0);
-        {
-            let _first = AfterBegin::now(true);
-            assert_eq!(now(), 1);
-            {
-                let _later = AfterBegin::now(false);
-                assert_eq!(now(), 2);
-            }
-            assert_eq!(now(), 1, "the outer draw's again");
-        }
-        assert_eq!(now(), 0);
-        let stopped = std::panic::catch_unwind(|| {
-            let _first = AfterBegin::now(true);
-            panic!("a C++ exception");
-        });
-        assert!(stopped.is_err());
-        assert_eq!(now(), 0, "put back by the unwind");
-    }
-}
-
 // The batch renderer's construction, destruction and alpha grouping (batch bs-029).
 
 /// The batch renderer's vtable and its `ms_RTTI` (`011ffe3c`).
@@ -2597,4 +2447,154 @@ pub fn stop_grouping_alphas(e: &mut Engine, this: Ptr<BSBatchRenderer>) {
         e.set_global(base.wrapping_add(slot), 0u32);
     }
     e.set_global(base.wrapping_add(0x38), 0u8);
+}
+
+#[cfg(test)]
+mod keep_tests {
+    use super::*;
+
+    /// Which plain draws may be kept (review of #1108): none of the pass types with set-ups of their own or the
+    /// shadow light shader's special ones, no skinned geometry, and only the shadow light shader's four slots.
+    #[test]
+    fn only_the_standard_set_ups_unskinned_draws_are_kept() {
+        let mut e = Engine::new();
+        let vtable = e.mem.alloc(0x100);
+        let shader = e.mem.alloc(0x10);
+        let geometry = e.mem.alloc(0x100);
+        e.mem.set_u32(shader, vtable);
+        let slots = [
+            (slot::GEOMETRY_A, 0x00b7_d200),
+            (slot::GEOMETRY_B, 0x00b7_dab0),
+            (slot::GEOMETRY_DONE, 0x00b7_c320),
+            (slot::DRAW, 0x00e8_12f0),
+        ];
+        for (at, target) in slots {
+            e.mem.set_u32(vtable + at, target);
+        }
+        assert!(keepable(&e, 0x60, geometry, shader));
+        for pass in [0xfc, 0xfd, 0x102, 0xca, 0xd1, 4, 5, 0x250, 0x251] {
+            assert!(!keepable(&e, pass, geometry, shader), "pass {pass:#x}");
+        }
+        e.mem.set_u32(geometry + 0xbc, 0x1234);
+        assert!(!keepable(&e, 0x60, geometry, shader), "skinned");
+        e.mem.set_u32(geometry + 0xbc, 0);
+        for (at, target) in slots {
+            e.mem.set_u32(vtable + at, target + 0x10);
+            assert!(!keepable(&e, 0x60, geometry, shader), "slot {at:#x}");
+            e.mem.set_u32(vtable + at, target);
+        }
+        // render_standard's gate (review of #1145): the switch on and a draw of render_pass's (first or later).
+        use crate::draw::keep::{set_mode_for_tests, Mode};
+        set_mode_for_tests(Some(Mode::On));
+        assert!(kept(&e, 1, 0x60, geometry, shader) && kept(&e, 2, 0x60, geometry, shader));
+        assert!(!kept(&e, 0, 0x60, geometry, shader), "not from render_pass");
+        assert!(!kept(&e, 1, 0xfc, geometry, shader), "not keepable");
+        set_mode_for_tests(Some(Mode::Off));
+        assert!(!kept(&e, 1, 0x60, geometry, shader), "the switch off");
+        set_mode_for_tests(None);
+    }
+
+    /// render_pass keys its plain draws (review of #1145): the first after the pass's begin reaches render_standard
+    /// with [`AFTER_BEGIN`] 1, the next of the same type and shader (no begin) with 2, a draw after another begin
+    /// with 1 again; outside render_pass it is 0.
+    #[test]
+    fn render_pass_tells_the_first_plain_draw_after_its_begin_apart() {
+        use engine_core::abi::Ret;
+        thread_local! {
+            static SEEN: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        /// TEST DATA: the stand-ins at the callees' addresses (the families are off in a bare engine).
+        fn begin(e: &mut Engine, a: &[u32]) -> Ret {
+            e.mem.set_u32(CURRENT_PASS_TYPE, a[0]);
+            e.mem.set_u32(CURRENT_SHADER, a[1]);
+            Ret::default()
+        }
+        fn standard(_: &mut Engine, _: &[u32]) -> Ret {
+            SEEN.with(|s| s.borrow_mut().push(AFTER_BEGIN.with(std::cell::Cell::get)));
+            Ret::default()
+        }
+        fn zero(_: &mut Engine, _: &[u32]) -> Ret {
+            Ret::default()
+        }
+        let mut e = Engine::new();
+        e.mem.map(0x011f_0000, 0x1_0000);
+        e.register(0x00b9_9390, begin);
+        e.register(0x00e7_2c20, zero);
+        e.register(0x00b9_8e80, standard);
+        e.register(0x0400_5000, zero);
+        let vtable = e.mem.alloc(0x400);
+        for i in 0..0x100 {
+            e.mem.set_u32(vtable + 4 * i, 0x0400_5000);
+        }
+        let pass = |e: &mut Engine, shader: u32| {
+            let geometry = e.mem.alloc(0x100);
+            e.mem.set_u32(geometry, vtable);
+            e.set(
+                Ptr::<NiGeometry>::new(geometry),
+                NiGeometry::m_spShader,
+                shader,
+            );
+            let pass = Ptr::<RenderPass>::new(e.mem.alloc(0x10));
+            e.set(pass, RenderPass::pGeometry, Ptr::new(geometry));
+            e.set(pass, RenderPass::usPassEnum, 0x60u16);
+            pass
+        };
+        let (a, b) = (e.mem.alloc(0x80), e.mem.alloc(0x80));
+        let (first, second, other) = (pass(&mut e, a), pass(&mut e, a), pass(&mut e, b));
+        for p in [first, second, other, first] {
+            render_pass(&mut e, p, 0x60, 0, 0, 0);
+        }
+        assert_eq!(SEEN.with(|s| s.take()), [1, 2, 1, 1]);
+        assert_eq!(AFTER_BEGIN.with(std::cell::Cell::get), 0);
+    }
+
+    /// Every order-dependent choice gives another key, the first draw after a begin too.
+    #[test]
+    fn each_order_choice_is_its_own_part_of_the_key() {
+        let base = keep_order((false, false, false), 0, 0, 2);
+        let all = [
+            keep_order((true, false, false), 0, 0, 2),
+            keep_order((false, true, false), 0, 0, 2),
+            keep_order((false, false, true), 0, 0, 2),
+            keep_order((false, false, false), 1, 0, 2),
+            keep_order((false, false, false), 0xff, 0, 2),
+            keep_order((false, false, false), 0, 1, 2),
+            keep_order((false, false, false), 0, 0xff, 2),
+            keep_order((false, false, false), 0, 0, 1),
+        ];
+        let mut seen = vec![base];
+        seen.extend(all);
+        let n = seen.len();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), n, "{all:x?}");
+        assert_eq!(
+            keep_order((true, true, true), 0xff, 1, 1),
+            7 | 0xff << 3 | 1 << 11 | 1 << 19
+        );
+    }
+
+    /// How a plain draw came: set for one draw of `render_pass` (1 after a begin, 2 a later one), put back after it,
+    /// also when a stop unwinds through the draw; 0 outside, where nothing is kept.
+    #[test]
+    fn the_first_draw_after_a_begin_is_told_apart_for_one_draw() {
+        let now = || AFTER_BEGIN.with(std::cell::Cell::get);
+        assert_eq!(now(), 0);
+        {
+            let _first = AfterBegin::now(true);
+            assert_eq!(now(), 1);
+            {
+                let _later = AfterBegin::now(false);
+                assert_eq!(now(), 2);
+            }
+            assert_eq!(now(), 1, "the outer draw's again");
+        }
+        assert_eq!(now(), 0);
+        let stopped = std::panic::catch_unwind(|| {
+            let _first = AfterBegin::now(true);
+            panic!("a C++ exception");
+        });
+        assert!(stopped.is_err());
+        assert_eq!(now(), 0, "put back by the unwind");
+    }
 }

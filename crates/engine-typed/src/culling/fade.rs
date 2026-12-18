@@ -46,7 +46,6 @@ const DISTANCE_MULTIPLIER: u32 = 0x011a_d7f4;
 const MAX_FADE_INCREMENT: u32 = 0x011a_d7f8;
 const FRAME_TIME: u32 = 0x011f_63a0;
 const FADE_COUNTER: u32 = 0x011f_9138;
-const MAX_ALPHA_ACCESS: u32 = 0x011f_9134;
 /// 0.2 (the scale for a type whose multiplier is not positive) and 600.0 (the snap radius).
 const UNSCALED_DISTANCE: u32 = 0x0101_df44;
 const SNAP_RADIUS: u32 = 0x0101_786c;
