@@ -1341,3 +1341,5 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   **164**: la multiplicación directa es la de la Switch por defecto (`inf()` da el mayor finito, así `rcp(0)·0`
   sigue en 0); `NV_D3D9_MUL=d3d9` vuelve a la regla exacta para buscar un píxel roto. En PC sigue la exacta.
   `NVSW_RES=ANCHOxALTO` queda como opción (cambia iSize W/H sólo en la copia del ini que lee el juego).
+  **165**: en el preludio directo, `rcp`, `rsq`, `lg`, `pw` y `nrm` pasan a la operación del hardware con un tope en el
+  mayor finito (un clamp en vez de hasta tres comparaciones y selects por llamada); `0·resultado` sigue en 0.

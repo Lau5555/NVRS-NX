@@ -526,6 +526,28 @@ fn fast_prelude() -> String {
         ),
         ("    return select(a * b, 0.0, (a == 0.0) | (b == 0.0));\n", "    return a * b;\n"),
         ("    return bitcast<f32>(0x7f800000u);\n", "    return bitcast<f32>(0x7f7fffffu);\n"),
+        // Bloque 165: the edge cases the hardware already gives once a result is kept finite. rcp
+        // and rsq of 0 give the largest finite (so 0 times it is still 0), of an infinity 0; log
+        // of 0 the most negative finite, so pow(0, y) is exp2(y * that): 0 above 0, 1 at 0, the
+        // largest finite below 0; a zero vector normalises to 0. One clamp instead of up to three
+        // compares and selects.
+        (
+            "    return select(select(select(1.0 / x, 0.0, abs(x) == inf()), inf(), x == 0.0), 1.0, x == 1.0);\n",
+            "    return clamp(1.0 / x, -inf(), inf());\n",
+        ),
+        (
+            "    let a = abs(x);\n    return select(select(select(inverseSqrt(a), 0.0, a == inf()), inf(), a == 0.0), 1.0, a == 1.0);\n",
+            "    return min(inverseSqrt(abs(x)), inf());\n",
+        ),
+        ("    return select(log2(abs(x)), -inf(), x == 0.0);\n", "    return max(log2(abs(x)), -inf());\n"),
+        (
+            "    let zero = select(select(1.0, inf(), b < 0.0), 0.0, b > 0.0);\n    return select(exp2(m1(b, lg(a))), zero, a == 0.0);\n",
+            "    return min(exp2(b * lg(a)), inf());\n",
+        ),
+        (
+            "    return m4(a, vec4<f32>(select(inverseSqrt(d), inf(), d == 0.0)));\n",
+            "    return a * min(inverseSqrt(d), inf());\n",
+        ),
     ];
     let mut p = PRELUDE.to_owned();
     for (from, to) in swaps {
@@ -1948,6 +1970,10 @@ mod tests {
         assert!(!p.contains("select(a * b"));
         assert_eq!(p.matches("    return a * b;\n").count(), 2);
         assert!(p.contains("0x7f7fffffu") && !p.contains("0x7f800000u"));
+        assert!(!p.contains("abs(x) == inf()") && !p.contains("a == inf()") && !p.contains("d == 0.0"));
+        assert!(p.contains("    return min(exp2(b * lg(a)), inf());\n"));
+        // The direct prelude is valid WGSL.
+        naga::front::wgsl::parse_str(&format!("{p}\n@fragment fn main() {{}}\n")).unwrap();
     }
 
     fn converts(tokens: &[u32], link: &Link) -> String {
