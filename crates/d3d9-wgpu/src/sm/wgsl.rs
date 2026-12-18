@@ -493,9 +493,10 @@ pub const COUNT_TARGET: u32 = 4;
 
 const COMPONENTS: [char; 4] = ['x', 'y', 'z', 'w'];
 
-/// The prelude the converter writes: [`PRELUDE`], or with `NV_D3D9_MUL=rapida` (Switch, bloque
-/// 163: measurement first, off by default) the hardware's own multiplication in place of
-/// Direct3D 9's "0 times anything is 0". `m4` and `m1` then cost one instruction instead of a
+/// The prelude the converter writes: [`PRELUDE`], or the hardware's own multiplication in place of
+/// Direct3D 9's "0 times anything is 0": by default on the Switch (bloque 164: the GPU's time in the
+/// fixed scene went from ~61 to 25 ms a frame, the pictures alike), with `NV_D3D9_MUL=rapida`
+/// elsewhere; `NV_D3D9_MUL=d3d9` keeps the exact rule on the Switch (to look for a broken pixel). `m4` and `m1` then cost one instruction instead of a
 /// multiply, two compares and a select (every `mul`, `mad`, `dp3`, `dp4`, `lrp` and `nrm` goes
 /// through them), and `inf()` gives the largest finite float so that `rcp(0)` and `rsq(0)`,
 /// multiplied by 0, still give 0 rather than NaN. The WGSL text changes, so the shader cache keys
@@ -503,7 +504,13 @@ const COMPONENTS: [char; 4] = ['x', 'y', 'z', 'w'];
 fn prelude() -> &'static str {
     static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     P.get_or_init(|| {
-        if std::env::var("NV_D3D9_MUL").is_ok_and(|v| v.trim().eq_ignore_ascii_case("rapida")) {
+        let pedido = std::env::var("NV_D3D9_MUL").ok();
+        let rapida = match pedido.as_deref().map(str::trim) {
+            Some(v) if v.eq_ignore_ascii_case("rapida") => true,
+            Some(v) if v.eq_ignore_ascii_case("d3d9") => false,
+            _ => cfg!(target_os = "horizon"),
+        };
+        if rapida {
             fast_prelude()
         } else {
             PRELUDE.to_owned()

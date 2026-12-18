@@ -1327,3 +1327,17 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   sin eso la segunda escritura de la lista fallaba y no se escribía más). Qué mirar: la línea «pipeline list: N
   entries», cuánto tarda el arranque hasta el menú (la primera vez compila lo que falte en la caché de la SD),
   que `wgpu-cache/pipelines.txt` crezca entre partidas, y que VATS/zonas ya vistas no corten.
+- **Merge de phase-1ne main (17/12, `58559be9b`, Havok nativo, arreglo del #39, LOD Fixes)**: compila en CI con
+  `codegen-units=128` en engine-typed y 12 GB de swap (sin eso el runner se queda sin memoria; a veces igual hay que
+  relanzar). ABBA contra la b161: escena fija 10,8/10,9 contra 10,9/10,9; caminando sin diferencia fuera del ruido.
+  Cuidado: si los relojes del log (bloque 115) marcan 1428 MHz todo el tiempo, quedó un override temporal del
+  overlay de sys-clk (no se guarda en `config.ini`); el juego pide 1785 en la carga y 1020 jugando.
+- **163–164 (17/12) — la escena fija estaba limitada por la GPU**: con `NV_B_GPU_TIEMPOS=1`, ~61 ms de GPU por frame
+  a 460,8 MHz, casi todo en la pasada principal a 1280x720 (da 10,9 FPS con la CPU a 1020 o a 1428). El traductor
+  emulaba en cada `mul`/`mad`/`dp*`/`lrp`/`nrm` la regla de D3D9 «0 por cualquier cosa da 0» (multiplicar, dos
+  comparaciones y un select). ABCD DCBA (`~/fnv/medidas/gpu-1217`), GPU por frame: base 62,7/59,7 ms; multiplicación
+  directa 25,0/25,1; `NVSW_RES=960x540` 33,2/33,1; las dos 18,2/18,2. Capturas: la multiplicación directa igual a la
+  base. FPS 10,9 → 11,9: con la GPU libre manda el hilo principal (~84 ms de lógica; render y cola casi ociosos).
+  **164**: la multiplicación directa es la de la Switch por defecto (`inf()` da el mayor finito, así `rcp(0)·0`
+  sigue en 0); `NV_D3D9_MUL=d3d9` vuelve a la regla exacta para buscar un píxel roto. En PC sigue la exacta.
+  `NVSW_RES=ANCHOxALTO` queda como opción (cambia iSize W/H sólo en la copia del ini que lee el juego).
