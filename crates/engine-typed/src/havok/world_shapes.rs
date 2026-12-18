@@ -334,7 +334,7 @@ pub fn bhk_world_init(e: &mut Engine, this: Ptr, cinfo: Ptr) {
     e.vcall(this.addr(), SLOT_3, &args![cinfo]);
     let world = e.vcall(this.addr(), SLOT_4, &args![]).u32();
     if world != 0 {
-        e.call(0x00cb_fd20, &args![e.mem.u32(world + FIELD_80)]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_fd20, crate::havok::box_contacts::hkpagentregisterutil_service::hkp_agent_register_util_register_all_agents(e,crate::word_as(e.mem.u32(world + FIELD_80))));
     }
     e.mem.set_u32(tls + FIELD_2B4, saved_tls);
 }
@@ -552,7 +552,7 @@ pub fn bhk_ragdoll_share_data_destruct(e: &mut Engine, this: Ptr) {
             &args![MEMORY_MANAGER, block.wrapping_sub(distance)],
         );
     }
-    e.call(0x00a5_d3d0, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00c7de30
@@ -916,7 +916,7 @@ pub fn bhk_ref_object_destruct(e: &mut Engine, this: Ptr) {
         e.call(0x00c9_05b0, &args![object]);
     }
     e.mem.set_u32(word, saved);
-    e.call(0x00a5_d3d0, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00c87fc0
@@ -991,7 +991,7 @@ pub fn weapon_object_kill(e: &mut Engine, this: u32) {
         )
         .addr();
         if controller != 0 {
-            e.call(0x00a5_c480, &args![node, controller]);
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_c480, crate::nimain::object_net::remove_controller(e, crate::word_as(node), crate::word_as(controller)); registers node, controller);
         }
     }
     e.mem.set_u32(word, saved);
@@ -1132,8 +1132,7 @@ pub fn bhk_list_shape_init(e: &mut Engine, this: Ptr, info: u32) {
     let children = e.mem.u32(info + FIELD_4);
     let wanted = e.mem.u32(info + FIELD_8);
     let block = super::allocator_tables::component_allocate_sized(e, LIST_SIZE);
-    let list = e
-        .call(0x00cf_5640, &args![block, children, wanted, 1u32])
+    let list = engine_core::typed_call!(crate::havok::FAMILY, 0x00cf_5640, crate::havok::mesh_agents::hkplistshape_link::hkp_list_shape_constructor(e,crate::word_as(block),crate::word_as(children),crate::word_as(wanted),crate::word_as(1u32)); registers block, children, wanted, 1u32)
         .u32();
     let key = e.vcall(list + FIELD_10, SLOT, &args![]).u32();
     let count = wanted.min(e.mem.u32(info + FIELD_14));
@@ -1814,7 +1813,7 @@ pub fn hkpackednitristripsshape_construct(e: &mut Engine) -> u32 {
     if block == 0 {
         return 0;
     }
-    e.call(0x00a5_d3a0, &args![block]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(block)); registers block);
     e.mem.set_u16(block + FIELD_10, 0);
     e.mem.set_u32(block, DATA_VTABLE);
     for offset in [FIELD_8, FIELD_C, FIELD_14, FIELD_18, FIELD_20, FIELD_24] {
@@ -1838,7 +1837,7 @@ pub fn hkpackednitristripsshape_destruct(e: &mut Engine, this: u32) {
             e.call(0x00aa_4060, &args![MEMORY_MANAGER, block]);
         }
     }
-    e.call(0x00a5_d3d0, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00ca4440
@@ -3142,7 +3141,11 @@ pub fn ni_extra_data_construct(e: &mut Engine, this: Ptr) -> Ptr {
     const EMPTY_FIXED_STRING: u32 = 0x0109_b220;
     const STEP: u32 = 8;
     let object = this.addr();
-    e.call(0x00a7_b2e0, &args![this]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b2e0,
+        crate::nimain::extra_data::construct(e, this)
+    );
     e.mem.set_u32(object, OBJECT_VTABLE);
     e.mem.set_u32(object + FIELD_14, 0);
     e.mem.set_u32(object + FIELD_20, 1);
@@ -3153,7 +3156,7 @@ pub fn ni_extra_data_construct(e: &mut Engine, this: Ptr) -> Ptr {
     let handle = e.call(0x00a5_b690, &args![NAME_STRING]).u32();
     e.with_stack(FRAME_BYTES, |e, cell| {
         e.mem.set_u32(cell.addr(), handle);
-        e.call(0x00a5_b950, &args![this, cell]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(this), crate::word_as(cell)); registers this, cell);
         let handle = e.mem.u32(cell.addr());
         if handle != e.mem.u32(EMPTY_FIXED_STRING) {
             e.call(0x00fd_f1c4, &args![handle.wrapping_sub(STEP)]);
@@ -3180,7 +3183,11 @@ pub fn ni_extra_data_destruct(e: &mut Engine, this: Ptr) {
         0x00aa_10f0,
         crate::dispatch::object_callbacks::release(e, crate::word_as(data))
     );
-    e.call(0x00a7_b300, &args![this]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b300,
+        crate::nimain::extra_data::destruct(e, this)
+    );
 }
 
 // Typed from 00cc2080
@@ -3210,7 +3217,11 @@ pub fn bhkextradata_update_interlocked_increment(e: &mut Engine, this: Ptr, obje
 // Typed from 00cc21f0
 pub fn bhk_extra_data_link_object(e: &mut Engine, this: Ptr, stream: u32) {
     let (word, saved) = super::actions::enter_scope(e);
-    e.call(0x00a7_b3b0, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b3b0,
+        crate::nimain::extra_data::link_object(e, this, crate::word_as(stream))
+    );
     let mut remaining = e.call(0x00a6_3460, &args![stream]).u32();
     if remaining > 0 {
         loop {

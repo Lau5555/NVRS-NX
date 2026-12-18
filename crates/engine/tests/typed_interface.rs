@@ -3178,7 +3178,7 @@ fn interface_copy_or_deep_copy_node_diff() {
         .goes_by_address(&[0x0045_7ba0])
         .goes_by_address(&[0x004a_d050, 0x004a_d270])
         .goes_by_address(&[0x004b_5bf0])
-        .run()
+        .goes_by_address(&[0x00a5_d2c0]).run()
         .assert_same();
 }
 
@@ -6247,6 +6247,11 @@ const SLOT_WORDS_NOT_COMPARED: &[(&str, &str)] = &[
         "havok/object_patches.rs",
         "let lookup = e.mem.u32(name_vtable + 0x10);",
     ),
+    // The writer saves its table before the registry callback and calls the saved slot by address.
+    (
+        "havok/packfile_agents/hkpackfilewriter_state.rs",
+        "let target = e.mem.u32(vtable + 0xc);",
+    ),
 ];
 
 /// The scan of the typed sources for [`bodies_answered_in_place`].
@@ -7047,6 +7052,9 @@ fn no_family_past_its_gate_holds_an_overridable_address() {
         ("anim_keys", 0x00a2_e1b0),
         ("main", 0x0086_e650),
         ("main", 0x0086_ff70),
+        // ITR can replace the character proxy listener notification and manifold update.
+        ("havok", 0x00ca_d480),
+        ("havok", 0x00ca_f4d0),
         ("havok", 0x0062_3cb0),
         ("pathing", 0x0068_f320),
         ("havok", 0x00d4_cca0),
@@ -7425,6 +7433,8 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
         (0x00c5_244a, "culling"),
         (0x00a0_968c, "dispatch"),
         (0x006f_6df1, "distant_terrain"),
+        (0x006f_67d7, "distant_terrain"),
+        (0x006f_eeea, "distant_terrain"),
         (0x00a7_d6e2, "geometry"),
         (0x0055_18a5, "game_update"),
         (0x0086_fe75, "game_update"),
@@ -11717,7 +11727,7 @@ fn map_menu_update_current_page_diff() {
     .goes_by_address(NATIVES_BY_ADDRESS)
     .goes_by_address(&[0x0096_6bb0, 0x0058_82a0])
     .goes_by_address(&[0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0, 0x0058_6440, 0x005e_8d40])
+    .goes_by_address(&[0x0054_95f0, 0x0058_6440, 0x005e_8d40, 0x00a6_7050])
     .goes_by_address(&[0x0043_8ed0, 0x004e_4430, 0x005e_91d0])
     .goes_by_address(&[0x0095_2d60])
     .goes_by_address(&[0x0058_6400])
@@ -11770,7 +11780,7 @@ fn map_menu_toggle_notes_challenge_mode_diff() {
     .in_map_menu(&[Arg::MapMenu, Arg::Byte], &[0, 6, 3], 4000)
     .goes_by_address(&[0x0096_6bb0])
     .goes_by_address(&[0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0])
+    .goes_by_address(&[0x0054_95f0, 0x00a6_7050])
     .goes_by_address(&[0x0057_5d10])
     .run()
     .assert_same();
@@ -12808,7 +12818,7 @@ fn map_menu_do_wheel_move_diff() {
         2000,
     )
     .goes_by_address(&[0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0])
+    .goes_by_address(&[0x0054_95f0, 0x00a6_7050])
     .goes_by_address(&[0x0095_2d60])
     .goes_by_address(&[0x0057_5d10, 0x0057_5d70])
     .run()
@@ -12827,7 +12837,7 @@ fn map_menu_zoom_map_diff() {
     ))
     .in_map_world(&[Arg::MapMenu, Arg::Byte, Arg::F32], &[8, 9, 1, 2, 7], 2000)
     .goes_by_address(&[0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0])
+    .goes_by_address(&[0x0054_95f0, 0x00a6_7050])
     .max_cases(128)
     .goes_by_address(&[0x0095_2d60])
     .goes_by_address(&[0x0057_5d10, 0x0057_5d70])
@@ -12861,7 +12871,7 @@ fn map_menu_update_local_map_diff() {
     ))
     .in_map_world(&[Arg::MapMenu], &[8, 0, 7, 10], 3000)
     .goes_by_address(&[0x0047_7ba0, 0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0])
+    .goes_by_address(&[0x0054_95f0, 0x00a6_7050])
     .goes_by_address(&[0x0051_7fd0])
     .goes_by_address(&[0x0055_6870])
     .goes_by_address(&[0x0057_5d10, 0x0057_5d70])
@@ -13005,7 +13015,7 @@ fn map_menu_fn_0079ffb0_diff() {
     .goes_by_address(&[0x00aa_13e0])
     .goes_by_address(&[0x0087_9d90])
     .goes_by_address(&[0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0])
+    .goes_by_address(&[0x0054_95f0, 0x00a6_7050])
     .goes_by_address(&[
         0x0043_91c0,
         0x0043_9340,
@@ -16201,6 +16211,7 @@ fn roulette_prepare_3d_elements_diff() {
     .goes_by_address(&[0x0043_8170, 0x0050_4e00])
     .goes_by_address(&[0x0043_81b0, 0x0044_7080])
     .max_calls(4000)
+    .goes_by_address(&[0x00a5_d680])
     .run()
     .assert_same();
 }
@@ -16235,6 +16246,7 @@ fn roulette_create_diff() {
     .goes_by_address(&[0x0043_8170, 0x0050_4e00])
     .goes_by_address(&[0x0043_81b0, 0x0044_7080])
     .max_calls(4000)
+    .goes_by_address(&[0x00a5_d680])
     .run()
     .assert_same();
 }

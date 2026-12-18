@@ -8,9 +8,11 @@ use engine_typed::particles::{array_emitter, PARTICLES};
 // These other families have their own direct-call tests. Keep their calls by
 // address here so the fixtures can supply deterministic random draws and allocations.
 const EXTERNAL: &[u32] = &[
+    0x00a5_3c30,
     0x00ec_adb8,
     0x00aa_13e0,
     0x00aa_1460,
+    0x00a7_b300,
     0x00ec_6130,
     0x00ec_658f,
     0x00aa_1070,

@@ -872,7 +872,7 @@ pub fn bhkextendedmeshshape_construct(e: &mut Engine) -> u32 {
     if block == 0 {
         return 0;
     }
-    e.call(0x00a5_d3a0, &args![block]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(block)); registers block);
     e.mem.set_u32(block, DATA_VTABLE);
     e.mem.set_u32(block + FIELD_8, 0);
     e.mem.set_u32(block + FIELD_C, 0);
@@ -959,7 +959,7 @@ pub fn bhkextendedmeshshape_destruct(e: &mut Engine, this: Ptr) {
         e.call(0x00aa_4060, &args![MEMORY_MANAGER, array - STEP]);
     }
     e.mem.set_u32(word, saved);
-    e.call(0x00a5_d3d0, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00cd06d0
@@ -3150,7 +3150,16 @@ pub fn hkp_pred_gsk_agent3_cleanup(e: &mut Engine, entry: Ptr, data: Ptr, a: u32
     const CACHE: u32 = 0xc;
     const FIELD_2: u32 = 2;
     let (entry, data) = (entry.addr(), data.addr());
-    e.call(0x00da_d640, &args![data + CACHE, a, b]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00da_d640,
+        crate::havok::gsk_contacts::hkpgskmanifoldutil_manifold::hkgsk_manifold_cleanup(
+            e,
+            crate::word_as(data + CACHE),
+            crate::word_as(a),
+            crate::word_as(b)
+        )
+    );
     let next = component_end_of_block(e, data);
     e.mem.set_u8(entry + FIELD_2, 0);
     next
@@ -4236,7 +4245,7 @@ pub fn build_jacobian_from_viscous_surface_modifier(
         if e.mem.u16(next) == LIMIT_2 {
             e.call(0x00d7_2190, &args![next, copy, 1u32, cursor]);
         } else {
-            e.call(0x00d6_f460, &args![next, id, copy, cursor]);
+            engine_core::typed_call!(crate::havok::FAMILY,0x00d6_f460,crate::havok::collision_builders::hkpbuildjacobianfromatoms_link::hk_solver_build_jacobian_from_atoms_not_contact(e,crate::word_as(next),crate::word_as(id),crate::word_as(copy),crate::word_as(cursor)));
         }
     });
 }

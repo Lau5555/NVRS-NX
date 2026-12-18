@@ -96,8 +96,6 @@ const ATEXIT: u32 = 0x00ec_658f;
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 const FIXED_STRING_FROM_CHARS: u32 = 0x00a5_b690;
-const OBJECT_CONSTRUCT: u32 = 0x00a5_d3a0;
-const OBJECT_DESTRUCT: u32 = 0x00a5_d3d0;
 const TIME_CONTROLLER_CONSTRUCT: u32 = 0x00a6_d220;
 const TIME_CONTROLLER_DESTRUCT: u32 = 0x00a6_d290;
 const TIME_CONTROLLER_IS_EQUAL: u32 = 0x00a6_cc80;
@@ -113,7 +111,6 @@ const STREAM_RESOLVE_LINK_ID: u32 = 0x00a6_4620;
 const STREAM_READ_MULTIPLE_LINK_IDS: u32 = 0x00a6_4670;
 const STREAM_GET_NUMBER_OF_LINK_IDS: u32 = 0x00a6_3460;
 const STREAM_GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
-const CLONE_MAP_GET_AT: u32 = 0x00a5_3c30;
 const SEQUENCE_DETACH: u32 = 0x00a3_0880;
 const SEQUENCE_ATTACH_TO_TARGET: u32 = 0x00a3_2c70;
 const SEQUENCE_CONSTRUCT: u32 = 0x00a3_2a10;
@@ -123,10 +120,6 @@ const MAP_GET_AT: u32 = 0x0085_3130;
 const SET_REALLOC: u32 = 0x00e8_e3a0;
 const SET_ADD: u32 = 0x00e8_ea60;
 const ARRAY_ALLOCATE: u32 = 0x00c1_d790;
-const ARRAY_FREE: u32 = 0x00a4_7600;
-const ARRAY_REMOVE_AT: u32 = 0x00a4_7540;
-const LISTENER_CONSTRUCT: u32 = 0x00a4_14f0;
-const LISTENER_DESTRUCT: u32 = 0x00a4_1450;
 const PALETTE_ITEM_SET: u32 = 0x00a6_e550;
 const PALETTE_MAP_REMOVE_AT: u32 = 0x00aa_0250;
 
@@ -291,7 +284,12 @@ fn construct_listener(e: &mut Engine, this: Ptr) {
         e.mem.set_u32(this.addr() + LISTENER, 0);
         return;
     }
-    let constructed = e.call(LISTENER_CONSTRUCT, &args![listener]).u32();
+    let constructed = typed_call!(
+        FAMILY,
+        0x00a4_14f0,
+        super::anim_note_listener::construct_receivers(e, Ptr::new(listener))
+    )
+    .addr();
     e.mem.set_u32(this.addr() + LISTENER, constructed);
 }
 
@@ -344,7 +342,7 @@ fn adopt_sequence(e: &mut Engine, this: Ptr, sequence: u32) {
 /// Answers `this`.
 pub fn av_object_palette_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     e.mem.set_u32(this.addr(), NI_AV_OBJECT_PALETTE_VTABLE);
-    e.call(OBJECT_DESTRUCT, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
     if flags & 1 != 0 {
         typed_call!(
             crate::crt::FAMILY,
@@ -824,7 +822,16 @@ pub fn take_sequence_out(e: &mut Engine, this: Ptr, sequence: u32, out: Ptr) {
         return;
     }
     e.with_stack(4, |e, removed| {
-        e.call(ARRAY_REMOVE_AT, &args![sequences, removed, index]);
+        typed_call!(
+            FAMILY,
+            0x00a4_7540,
+            super::sequence_native::controllers_remove_at(
+                e,
+                Ptr::new(sequences.addr()),
+                removed,
+                index
+            )
+        );
         let taken = e.mem.u32(removed.addr());
         if taken != 0 {
             release(e, taken);
@@ -1045,7 +1052,11 @@ pub fn sequence_array_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flag
     let this: Ptr<NiTArray> = this.cast();
     let elements = e.get(this, NiTArray::m_pBase);
     e.mem.set_u32(this.addr(), ARRAY_VTABLE);
-    e.call(ARRAY_FREE, &args![elements]);
+    typed_call!(
+        FAMILY,
+        0x00a4_7600,
+        super::sequence_native::controllers_delete_storage(e, Ptr::new(elements))
+    );
     if flags & 1 != 0 {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }
@@ -1070,7 +1081,11 @@ pub fn controller_manager_destructor(e: &mut Engine, this: Ptr) {
     let listener = e.mem.u32(this.addr() + LISTENER);
     e.mem.set_u32(this.addr() + 0x74, 0);
     if listener != 0 {
-        e.call(LISTENER_DESTRUCT, &args![listener]);
+        typed_call!(
+            FAMILY,
+            0x00a4_1450,
+            super::anim_note_listener::destruct_receivers(e, Ptr::new(listener))
+        );
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, listener]);
     }
     let palette = e.mem.u32(this.addr() + OBJECT_PALETTE);
@@ -1078,7 +1093,11 @@ pub fn controller_manager_destructor(e: &mut Engine, this: Ptr) {
         release(e, palette);
     }
     let blend_storage = e.mem.u32(this.addr() + TEMP_BLEND_SEQS);
-    e.call(ARRAY_FREE, &args![blend_storage]);
+    typed_call!(
+        FAMILY,
+        0x00a4_7600,
+        super::sequence_native::controllers_delete_storage(e, Ptr::new(blend_storage))
+    );
     typed_call!(
         FAMILY,
         0x00a2_e460,
@@ -1092,7 +1111,11 @@ pub fn controller_manager_destructor(e: &mut Engine, this: Ptr) {
     );
     let elements = e.get(sequences, NiTArray::m_pBase);
     e.mem.set_u32(sequences.addr(), ARRAY_VTABLE);
-    e.call(ARRAY_FREE, &args![elements]);
+    typed_call!(
+        FAMILY,
+        0x00a4_7600,
+        super::sequence_native::controllers_delete_storage(e, Ptr::new(elements))
+    );
     e.call(TIME_CONTROLLER_DESTRUCT, &args![this]);
 }
 
@@ -1188,7 +1211,7 @@ pub fn default_av_object_palette_construct(
     scene: Ptr,
     hash_size: u32,
 ) -> Ptr {
-    e.call(OBJECT_CONSTRUCT, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(this)); registers this);
     let a = this.addr();
     e.mem.set_u32(a, NI_DEFAULT_AV_OBJECT_PALETTE_VTABLE);
     e.mem.set_u32(a + 0xc, hash_size);
@@ -1284,7 +1307,7 @@ pub fn default_av_object_palette_scalar_deleting_destructor(
         crate::dispatch::object_callbacks::release(e, crate::word_as(table))
     );
     e.mem.set_u32(this.addr(), NI_AV_OBJECT_PALETTE_VTABLE);
-    e.call(OBJECT_DESTRUCT, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
     if flags & 1 != 0 {
         typed_call!(
             crate::crt::FAMILY,
@@ -1609,7 +1632,11 @@ pub fn controller_manager_process_clone(e: &mut Engine, this: Ptr, process: Ptr)
     }
     let map = e.mem.u32(process.addr());
     let clone = e.with_stack(4, |e, found| {
-        e.call(CLONE_MAP_GET_AT, &args![map, this, found]);
+        typed_call!(
+            FAMILY,
+            0x00a5_3c30,
+            super::sequence_map::pointer_map_get_at(e, Ptr::new(map), this.addr(), found)
+        );
         e.mem.u32(found.addr())
     });
     let pool = this.byte_add(TEMP_BLEND_SEQS);
@@ -1898,7 +1925,11 @@ pub fn sequence_array_set_size(e: &mut Engine, this: Ptr, new_size: u32) {
     } else {
         e.set(this, NiTArray::m_pBase, 0);
     }
-    e.call(ARRAY_FREE, &args![old_storage]);
+    typed_call!(
+        FAMILY,
+        0x00a4_7600,
+        super::sequence_native::controllers_delete_storage(e, Ptr::new(old_storage))
+    );
 }
 
 // Typed from 00a6e980

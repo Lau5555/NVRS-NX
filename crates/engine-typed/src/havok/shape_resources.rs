@@ -79,7 +79,6 @@ const CINFO_VECTOR_CONSTANT: u32 = 0x0101_2068;
 const CLAMP_HIGH_DOUBLE: u32 = 0x0101_2070;
 const CLAMP_LOW_DOUBLE: u32 = 0x0101_1598;
 const CLASS_RTTI: u32 = 0x0126_82dc;
-const CLONE_MAP_GET_AT: u32 = 0x00a5_3c30;
 const COLLISION_BASE_LOAD_BINARY: u32 = 0x00a8_0fd0;
 const COLLISION_BASE_SAVE_BINARY: u32 = 0x00a8_1040;
 const COLLISION_CLASS_RTTI: u32 = 0x0126_7b70;
@@ -88,7 +87,6 @@ const COLLISION_FIXED_STRING_CREATE: u32 = 0x00a5_b690;
 const COLLISION_INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 const COLLISION_INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 const COLLISION_NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
-const COLLISION_SET_NAME: u32 = 0x00a5_b950;
 const COUNT_LIQUID_ACTION: u32 = 0x0126_841c;
 const COUNT_SHAPE: u32 = 0x0126_8678;
 const DEBUG_DISPLAY_NAME: u32 = 0x010c_43d8;
@@ -127,7 +125,6 @@ const LIST_CLEAR: u32 = 0x00b4_df30;
 const LIST_INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 const LIST_INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 const LOGGER: u32 = 0x0126_8360;
-const MATERIAL_PROPERTY_CONSTRUCT: u32 = 0x00a7_5650;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MESH_SHAPE_CONSTRUCT: u32 = 0x00ca_4bc0;
 const NAME_ACTIVE: u32 = 0x010c_4418;
@@ -149,7 +146,6 @@ const NI_GET_VIEWER_STRING_BOOL: u32 = 0x00a7_d370;
 const NI_GET_VIEWER_STRING_TEXT: u32 = 0x00a7_d5e0;
 const NI_TRI_STRIPS_CONSTRUCT: u32 = 0x00a7_1cc0;
 const NI_TRI_STRIPS_RTTI: u32 = 0x011f_4a70;
-const OBJECT_LOAD_BINARY: u32 = 0x00a5_d610;
 const POINT_EQUAL: u32 = 0x0043_90c0;
 const LIQUID_ACTION_POOL: u32 = 0x011f_6238;
 const PROPERTY_ID: u32 = 0x0126_7b70;
@@ -392,7 +388,7 @@ fn build_subpart_geometry(
         .u32();
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), handle);
-        e.call(COLLISION_SET_NAME, &args![display, slot]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(display), crate::word_as(slot)); registers display, slot);
     });
     release_fixed_string(e, handle);
     let radius = e
@@ -415,7 +411,7 @@ fn build_subpart_geometry(
     let material = if memory == 0 {
         0
     } else {
-        e.call(MATERIAL_PROPERTY_CONSTRUCT, &args![memory]).u32()
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_5650, crate::nimain::material_property::construct(e, crate::word_as(memory)); registers memory).u32()
     };
     let (red, green, blue) = (
         e.mem.u32(colour.addr()),
@@ -770,7 +766,7 @@ fn load_old_mesh_shape(e: &mut Engine, this: Ptr<BhkNiTriStripsShape>, stream: u
             );
         });
     });
-    e.call(OBJECT_LOAD_BINARY, &args![this, stream_ptr]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d610, crate::nimain::object::load_binary(e, crate::word_as(this), crate::word_as(stream_ptr)); registers this, stream_ptr);
     e.with_stack(0xc0, |e, block| {
         let base = block.addr();
         typed_call!(
@@ -822,7 +818,11 @@ fn load_old_mesh_shape(e: &mut Engine, this: Ptr<BhkNiTriStripsShape>, stream: u
 fn map_get(e: &mut Engine, key: u32) -> u32 {
     e.with_stack(4, |e, out| {
         e.mem.set_u32(out.addr(), 0);
-        e.call(CLONE_MAP_GET_AT, &args![TARGET_MAP, key, out]);
+        engine_core::typed_call!(
+            crate::animation::FAMILY,
+            0x00a5_3c30,
+            crate::animation::sequence_map::pointer_map_get_at(e, Ptr::new(TARGET_MAP), key, out)
+        );
         e.mem.u32(out.addr())
     })
 }
@@ -1145,7 +1145,7 @@ fn show_debug_display(e: &mut Engine, this: Ptr<BhkNiCollisionObject>) {
                 crate::word_as(DEBUG_DISPLAY_NAME)
             )
         );
-        e.call(COLLISION_SET_NAME, &args![display, name]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(display), crate::word_as(name)); registers display, name);
         let handle = e.mem.u32(name.addr());
         collision_release_fixed_string(e, handle);
     });
@@ -1832,7 +1832,11 @@ pub fn copy_collision_members(
 
         let clone = e.with_stack(4, |e, slot| {
             e.mem.set_u32(slot.addr(), destination.addr());
-            if e.call(CLONE_MAP_GET_AT, &args![map, body, slot]).bool() {
+            if engine_core::typed_call!(
+                crate::animation::FAMILY,
+                0x00a5_3c30,
+                crate::animation::sequence_map::pointer_map_get_at(e, Ptr::new(map), body, slot)
+            ) {
                 e.mem.u32(slot.addr())
             } else {
                 e.vcall(body, 0x48, &args![process]).u32()
@@ -2834,7 +2838,7 @@ pub fn bhk_ni_tri_strips_shape_build_display_geometry(
             .u32();
         e.with_stack(4, |e, slot| {
             e.mem.set_u32(slot.addr(), handle);
-            e.call(COLLISION_SET_NAME, &args![display, slot]);
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(display), crate::word_as(slot)); registers display, slot);
         });
         release_fixed_string(e, handle);
         let radius = engine_core::typed_call!(

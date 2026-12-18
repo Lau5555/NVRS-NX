@@ -9281,6 +9281,7 @@ fn execute_place_pick_marker() {
             _ => unreachable!(),
         })
         .goes_by_address(&[0x005d_be60, 0x0046_98a0, 0x0057_5d70])
+        .goes_by_address(&[0x00a5_92c0])
         .run()
         .assert_same();
 }
@@ -9309,6 +9310,7 @@ fn execute_script_dump_texture_palette() {
             13 => prepare_texture_palette_categories_follow_the_path_variant_7(e),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x00e7_a9a0])
         .run()
         .assert_same();
 }

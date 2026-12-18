@@ -205,7 +205,11 @@ pub fn queued_tree_use_distant_3d(e: &mut Engine, this: Ptr) {
         crate::cell_refs::methods::tesobjectcell_address_of_offset_2(e, crate::word_as(child))
     )
     .addr();
-    e.call(0x00a6_7050, &args![data, ARGUMENT]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a6_7050,
+        crate::nimain::geometry_data::set_consistency(e, crate::word_as(data), ARGUMENT)
+    );
     engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0044_10d0, crate::cell_refs::queue::set_byte_38(e, crate::word_as(data), crate::word_as(ARGUMENT_2)); words data, ARGUMENT_2);
     engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0044_10f0, crate::cell_refs::queue::set_byte_39(e, crate::word_as(data), 1u8); words data, 1u32);
     e.call(0x00b5_7e30, &args![child, 0u32, 0u32]);
@@ -494,10 +498,17 @@ pub fn bipedanim_invoke_body_mod_texture_name(
 pub fn biped_anim_load_face_gen_model(e: &mut Engine, this: Ptr, slot: u32) -> Ptr {
     const PART_LOCK: u32 = 0x011c_5cf0;
     const P_PART: u32 = 4;
-    const ARGUMENT: u32 = 8;
-    const ARGUMENT_2: u32 = 0x104;
+    const STRING_SIZE: u32 = 8;
+    const PATH_CAPACITY: u32 = 0x104;
     const MESHES_PREFIX: u32 = 0x0101_6fac;
-    const SLOT: u32 = 0x14;
+    const GET_MODEL_PATH: u32 = 0x14;
+    let leave_part = |e: &mut Engine| {
+        engine_core::typed_call!(
+            crate::game_update::FAMILY,
+            0x0045_38c0,
+            crate::game_update::tes_helpers::leave_lock(e, crate::word_as(PART_LOCK))
+        );
+    };
     engine_core::typed_call!(
         crate::game_update::FAMILY,
         0x0045_38a0,
@@ -510,36 +521,44 @@ pub fn biped_anim_load_face_gen_model(e: &mut Engine, this: Ptr, slot: u32) -> P
                 .addr(),
         ),
     );
+    let leave_early = !part.is_null()
+        && e.ext_get::<engine_core::extend::PartLockBeforeFaceGen>()
+            .is_some();
     let mut result = Ptr::<()>::NULL;
     if !part.is_null() {
-        let text = Ptr::<()>::new(e.mem.alloc(ARGUMENT));
+        let text = Ptr::<()>::new(e.mem.alloc(STRING_SIZE));
         engine_core::typed_call!(
             crate::magic::FAMILY,
             0x0040_37b0,
             crate::magic::lifecycle::calendar_get_date_string(e, crate::word_as(text))
         );
-        let buffer = Ptr::<()>::new(e.mem.alloc(ARGUMENT_2));
+        let buffer = Ptr::<()>::new(e.mem.alloc(PATH_CAPACITY));
         engine_core::typed_call!(
             crate::crt::FAMILY,
             0x0040_6d30,
             crate::crt::game_wrappers::strcpy_s(
                 e,
                 crate::word_as(buffer),
-                crate::word_as(ARGUMENT_2),
+                crate::word_as(PATH_CAPACITY),
                 crate::word_as(MESHES_PREFIX)
             )
         );
-        let path = e.vcall(part.addr(), SLOT, &args![]).u32();
+        let path = e.vcall(part.addr(), GET_MODEL_PATH, &args![]).u32();
         engine_core::typed_call!(
             crate::crt::FAMILY,
             0x0040_6d50,
             crate::crt::game_wrappers::strcat_s(
                 e,
                 crate::word_as(buffer),
-                crate::word_as(ARGUMENT_2),
+                crate::word_as(PATH_CAPACITY),
                 crate::word_as(path)
             )
         );
+        // The path now belongs to this call. Holding the part lock into FaceGen would
+        // close the cycle with the head loader and the background clone thread.
+        if leave_early {
+            leave_part(e);
+        }
         let file = engine_core::typed_call!(
             crate::facegen::FAMILY,
             0x0065_3520,
@@ -564,11 +583,9 @@ pub fn biped_anim_load_face_gen_model(e: &mut Engine, this: Ptr, slot: u32) -> P
         e.mem.free(buffer.addr());
         e.mem.free(text.addr());
     }
-    engine_core::typed_call!(
-        crate::game_update::FAMILY,
-        0x0045_38c0,
-        crate::game_update::tes_helpers::leave_lock(e, crate::word_as(PART_LOCK))
-    );
+    if !leave_early {
+        leave_part(e);
+    }
     result
 }
 
@@ -628,7 +645,7 @@ pub fn biped_anim_clone_helmet(
         super::components::component_ni_pointer_assign(e, handle, deep);
         super::components::component_ni_pointer_get_2(e, handle)
     } else {
-        e.call(0x00a5_d2c0, &args![file, cloning]).ptr::<()>()
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d2c0, crate::nimain::object::clone_with_process(e, crate::word_as(file), crate::word_as(cloning)); registers file, cloning).ptr::<()>()
     };
     let mut result = Ptr::<()>::NULL;
     if !copy.is_null() {

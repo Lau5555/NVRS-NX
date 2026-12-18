@@ -13,6 +13,7 @@ trait ParticleCase {
 impl ParticleCase for Diff {
     fn ni_particle(self) -> Diff {
         self.family(&particles::PARTICLES).goes_by_address(&[
+            0x00a5_3c30,
             0x0040_1050,
             0x0043_9180,
             0x0045_7990,
@@ -403,6 +404,7 @@ fn update_ctlr_set_target_moves_the_controller_to_the_end() {
     // and the target present.
     Diff::new(entry!(0x00c2_7290, update_ctlr::set_target(Ptr<_>, Ptr<_>)))
         .ni_particle()
+        .goes_by_address(&[0x00a6_7260])
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2]), Input::Flag])
         .setup(|e, case| {
             update_ctlr_stand_ins(e);
@@ -646,6 +648,7 @@ fn update_task_destructor_releases_the_system_and_destroys() {
             }
             vec![task]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
 }
@@ -757,6 +760,7 @@ fn update_task_vector_deleting_destructor_destroys_one_or_an_array() {
         }
         vec![task, case.word(0)]
     })
+    .goes_by_address(&[0x00a5_d3d0])
     .run()
     .assert_same();
 }
@@ -862,6 +866,7 @@ fn update_task_constructor_clears_the_fields() {
         task_stand_ins(e);
         vec![e.mem.alloc(0x14)]
     })
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -2450,6 +2455,7 @@ fn collider_deleting_destructor_releases_the_next() {
         }
         vec![this, case.word(2)]
     })
+    .goes_by_address(&[0x00a5_d3d0])
     .run()
     .assert_same();
 }

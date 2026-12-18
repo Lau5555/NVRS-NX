@@ -1779,7 +1779,11 @@ pub fn bs_attach_points_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     const ATTACH_POINTS_ARRAY: u32 = 0xc;
     const STEP: u32 = 4;
     const FIELD_1: u32 = 1;
-    e.call(0x00a7_b2c0, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b2c0,
+        crate::nimain::extra_data::save_binary(e, this, stream)
+    );
     e.with_stack(FRAME_BYTES, |e, count| {
         let count = count.addr();
         let total = u32::from(e.mem.u16(this.addr() + FIELD_18));
@@ -1891,7 +1895,7 @@ pub fn bhk_pose_array_dtor(e: &mut Engine, this: Ptr) {
         e.call(0x00aa_4060, &args![MEMORY_MANAGER, poses]);
     }
     e.mem.set_u32(context, saved);
-    e.call(0x00a5_d3d0, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00cf4bc0
@@ -3012,7 +3016,11 @@ pub fn test_device_check(e: &mut Engine, this: Ptr) -> bool {
     if !e.call(0x00e7_4c00, &args![this]).bool() {
         return true;
     }
-    e.call(0x00e7_4120, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00e7_4120,
+        crate::shader::dx9_renderer_ops::perform_precache(e, crate::word_as(this))
+    );
     let object = e.mem.u32(this.addr().wrapping_add(OBJECT_8C8));
     e.call(0x00e8_b560, &args![object]);
     let device = e.mem.u32(this.addr().wrapping_add(DEVICE));

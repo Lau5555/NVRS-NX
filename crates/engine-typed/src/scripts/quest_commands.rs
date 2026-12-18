@@ -282,7 +282,6 @@ const FOV_LIMIT: u32 = 0x0103_b1a4;
 const PUSH_ACTOR_AWAY: u32 = 0x005f_5950;
 const GENERAL_RTTI_ACTOR: u32 = 0x0118_46d4;
 const GENERAL_RTTI_TES_OBJECT_REFR: u32 = 0x0118_41cc;
-const GET_D3D_FORMAT_STRING: u32 = 0x00e7_a9a0;
 const GET_D3D_TEXTURE: u32 = 0x0059_bb30;
 const GET_DEFAULT_OPEN_CONDITION: u32 = 0x005a_27e0;
 const GET_FORM_AS_HEALTH_FORM: u32 = 0x0048_72e0;
@@ -400,7 +399,6 @@ const N045_PLAYER: u32 = 0x011d_ea3c;
 const N045_POINT_PLUS: u32 = 0x0043_9e90;
 const N045_ROTATION_TO_VECTOR: u32 = 0x00c4_b8a0;
 const N045_TES: u32 = 0x011d_ea10;
-const N045_TO_EULER_ANGLES: u32 = 0x00a5_92c0;
 const NAME_SLOT: u32 = 0x130;
 const NODE_ACTOR: u32 = 0x0103_b178;
 const NODE_DYNAMIC: u32 = 0x0103_b160;
@@ -2477,7 +2475,11 @@ pub fn script_dump_texture_palette(e: &mut Engine, a: ScriptArgs) -> bool {
         )
         .addr();
         let format_id = e.call(D3D_FORMAT_ID, &args![surface]).u32();
-        let format_name = e.call(GET_D3D_FORMAT_STRING, &args![format_id]).u32();
+        let format_name = engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00e7_a9a0,
+            crate::shader::dx9_renderer_ops::get_d3d_format_string(e, crate::word_as(format_id))
+        );
         let texture = ni_pointer_get(e, slot);
         let owner = e.vcall(texture, 8, &args![]).u32();
         let owner_name = ni_pointer_get(e, owner);
@@ -5449,10 +5451,7 @@ pub fn place_pick_marker(e: &mut Engine, args: ScriptArgs) -> bool {
                 e.mem.u32(at(0x13c)),
             );
             e.call(N045_ROTATION_TO_VECTOR, &args![at(0x190), x, y, z]);
-            e.call(
-                N045_TO_EULER_ANGLES,
-                &args![at(0x190), at(0x34), at(0x30), at(0x2c)],
-            );
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_92c0, crate::nimain::matrix3::to_euler_angles_xyz(e, crate::word_as(at(0x190)), crate::word_as(at(0x34)), crate::word_as(at(0x30)), crate::word_as(at(0x2c))); registers at(0x190), at(0x34), at(0x30), at(0x2c));
             e.mem.set_u8(at(0x35), 1);
             let arg0 = at(0xf0);
             let arg1 = at(0x28);

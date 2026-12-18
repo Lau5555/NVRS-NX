@@ -136,13 +136,10 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x00e8_f040, answer_at::<0x604>);
     e.register(0x00e8_f360, answer_at::<0x608>);
     e.register(0x00e8_fc50, answer_at::<0x60c>);
-    e.register(0x00e8_bf90, answer_at::<0x614>);
-    e.register(0x00e6_b8f0, answer_at::<0x618>);
     e.register(0x00a9_0180, answer_at::<0x61c>);
     e.register(0x00ba_3aa0, answer_at::<0x620>);
     e.register(0x0053_7d60, answer_at::<0x62c>);
     e.register(0x00e7_6660, answer_at::<0x630>);
-    e.register(0x00e6_9b40, answer_at::<0x634>);
     e.register(0x00e7_a200, answer_at::<0x638>);
     e.register(0x00a8_55f0, answer_at::<0x63c>);
     e.register(0x00e8_eee0, answer_at::<0x640>);
@@ -298,6 +295,7 @@ fn families(d: Diff) -> Diff {
         .family(&crt::CRT)
         // draw_f's helpers: off until its gate, so by address, as in play; run in their own tests.
         .goes_by_address(DRAW_F_HELPERS)
+        .goes_by_address(&[0x00a5_3c30])
         .max_calls(MAX_CALLS)
         .max_cases(240)
 }
@@ -1295,7 +1293,7 @@ fn bone_world(
 ) -> (u32, u32, u32) {
     stand_ins(e);
     let r = renderer_world(e, &[]);
-    set(e, RETS + 0x614, 0x0e17_0001);
+    set(e, r.vertex_manager + 0x3c, 0x0e17_0001);
     let skin = e.mem.alloc(0x40);
     let data = e.mem.alloc(0x50);
     set(e, skin + 8, data);
@@ -1902,7 +1900,8 @@ fn pack_stream() {
         let chip = e.mem.alloc(0x18);
         set(e, chip + 8, vertex_buffer);
         set(e, chip + 0x14, 0x80);
-        set(e, RETS + 0x634, chip);
+        set(e, chips, chip);
+        set(e, chips + 4, chip);
         let locked = e.mem.alloc(0x200);
         set(e, RETS + 0x700, locked);
         // The vertex buffer's Lock fails (the vertex lock then answers null) or works.

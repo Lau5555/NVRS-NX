@@ -27,8 +27,6 @@ const SHAPE_DATA_CONSTRUCT: u32 = 0x00a7_b630;
 pub(super) const SHAPE_CONSTRUCT: u32 = 0x00a7_4480;
 /// `NiGeometryData`'s setters: the consistency and the additional
 /// data; the values the trees' static geometry gets and the method of strips with tangents.
-const SET_CONSISTENCY: u32 = 0x00a6_7050;
-const SET_ADDITIONAL_DATA: u32 = 0x00a6_7260;
 const CONSISTENCY_STATIC: u32 = 0x4000;
 const KEEP_POSITIONS_AND_INDICES: u8 = 0x11;
 const COMPRESS_FLAGS: u8 = 1;
@@ -63,7 +61,6 @@ const PROPERTY_SLOT_E4: u32 = 0xe4;
 pub(super) const PREPARE_OBJECT: u32 = 0x00b5_7e30;
 pub(super) const RENDERER: u32 = 0x0043_c4b0;
 pub(super) const PRECACHE_GEOMETRY: u32 = 0xec;
-const PERFORM_PRECACHE: u32 = 0x00e7_4120;
 
 /// The normal that takes a NaN normal's place, 255.0 (`double`), the shade a full one becomes and the
 /// y of the direction the billboard is made from (floats).
@@ -359,7 +356,15 @@ fn fill_wind_vertices(e: &mut Engine, holder: u32, floats: u32, count: u16) {
 /// The flags every tree geometry gets: never changed again, positions and indices kept.
 fn set_static(e: &mut Engine, data: impl Fn(&mut Engine) -> u32) {
     let geometry = data(e);
-    e.call(SET_CONSISTENCY, &args![geometry, CONSISTENCY_STATIC]);
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a6_7050,
+        crate::nimain::geometry_data::set_consistency(
+            e,
+            crate::word_as(geometry),
+            CONSISTENCY_STATIC
+        )
+    );
     let geometry = data(e);
     typed_call!(
         crate::cell_refs::FAMILY,
@@ -1004,7 +1009,15 @@ fn leaf_level(
         .vcall(property, PROPERTY_ADDITIONAL_DATA, &args![0u32])
         .u32();
     let data = level_object(e, this, BSTreeModel::pspLeafData, level);
-    e.call(SET_ADDITIONAL_DATA, &args![data, additional]);
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a6_7260,
+        crate::nimain::geometry_data::set_additional_data(
+            e,
+            crate::word_as(data),
+            crate::word_as(additional)
+        )
+    );
     set_static(e, |e| {
         level_object(e, this, BSTreeModel::pspLeafData, level)
     });
@@ -1197,5 +1210,9 @@ fn precache_billboard(e: &mut Engine, this: Ptr<BSTreeModel>) {
         0x0043_c4b0,
         crate::cell_refs::fields::model_loader_renderer(e)
     );
-    e.call(PERFORM_PRECACHE, &args![renderer]);
+    typed_call!(
+        crate::shader::FAMILY,
+        0x00e7_4120,
+        crate::shader::dx9_renderer_ops::perform_precache(e, crate::word_as(renderer))
+    );
 }

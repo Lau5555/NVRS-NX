@@ -24,8 +24,6 @@ const STREAM_GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
 const NAMES_SET_SIZE: u32 = 0x0096_ad30;
 const NAMES_SET_AT: u32 = 0x0096_ae90;
 const CONTROLLERS_SET_SIZE: u32 = 0x00a4_7770;
-const CONTROLLERS_GET_AT: u32 = 0x00a4_7540;
-const CONTROLLERS_DELETE: u32 = 0x00a4_7600;
 const SIZED_DELETE: u32 = 0x00aa_1460;
 /// `NiSequence`'s fields, as the code reads them: the name (+8), the names array (+0xc), the
 /// controllers array (+0x1c), the text keys (+0x2c). An `NiTArray`'s elements are at +4, its
@@ -194,6 +192,7 @@ fn load_binary_reads_the_name_reference_and_object_names() {
         });
         vec![t, stream]
     })
+    .goes_by_address(&[0x00a5_d610])
     .run()
     .assert_same();
 }
@@ -206,6 +205,7 @@ fn destructor_releases_controllers_and_frees_names() {
         0x00a4_78f0,
         sequence_native::fn_00a478f0(Ptr<NiSequence>) -> u32
     ))
+    .family(&engine_typed::animation::ANIMATION)
     .inputs(&[
         Input::Of(&[0, 1, 2]),
         Input::Of(&[0, 1, 2, 3]),
@@ -216,26 +216,19 @@ fn destructor_releases_controllers_and_frees_names() {
     .setup(|e, case| {
         counting(e);
         e.register(CHAR_FREE, |_, _| Ret::default());
-        e.register(CONTROLLERS_DELETE, |_, _| Ret::default());
+        e.register(0x00aa_4060, |_, _| Ret::default());
         e.register(OBJECT_DESTRUCT, |_, _| 0x55u32.into_ret());
-        e.register_double(CONTROLLERS_GET_AT, |e, a| {
-            let element = e
-                .mem
-                .u32(a[0].wrapping_add(ARRAY_BASE))
-                .wrapping_add(4 * a[2]);
-            let object = e.mem.u32(element);
-            e.mem.set_u32(a[1], object);
-            if object != 0 {
-                let count = e.mem.u32(object.wrapping_add(4)).wrapping_add(1);
-                e.mem.set_u32(object.wrapping_add(4), count);
-            }
-            element.into_ret()
-        });
         let this = e.new_object::<NiSequence>();
         let t = this.addr();
         // The controllers array: its size is the case's, its elements objects by the mode.
         let controller_size = u16::try_from(case.word(0)).unwrap();
-        let controllers = init_array(e, t + CONTROLLERS, 4, controller_size);
+        let block = e.mem.alloc(4 + 16);
+        e.mem.set_u32(block, 4);
+        let controllers = block + 4;
+        e.mem.set_u32(t + CONTROLLERS + ARRAY_BASE, controllers);
+        e.mem.set_u16(t + CONTROLLERS + ARRAY_CAPACITY, 4);
+        e.mem.set_u16(t + CONTROLLERS + ARRAY_SIZE, controller_size);
+        let mut held_count = 0u16;
         for index in 0..u32::from(controller_size) {
             let held = match case.word(2) {
                 0 => false,
@@ -245,8 +238,10 @@ fn destructor_releases_controllers_and_frees_names() {
             if held {
                 let object = counted(e, 1);
                 e.mem.set_u32(controllers.wrapping_add(4 * index), object);
+                held_count += 1;
             }
         }
+        e.mem.set_u16(t + CONTROLLERS + ARRAY_HELD, held_count);
         // The names array: its size is the case's, its entries text by the flag.
         let name_size = u16::try_from(case.word(1)).unwrap();
         let names = init_array(e, t + NAMES, 4, name_size);
@@ -266,6 +261,7 @@ fn destructor_releases_controllers_and_frees_names() {
         vec![t]
     })
     .goes_by_address(&[0x00aa_10f0])
+    .goes_by_address(&[0x00a5_d3d0])
     .run()
     .assert_same();
 }
@@ -366,12 +362,17 @@ fn array_destructor_deletes_on_bit_0() {
         0x00a4_7ba0,
         sequence_native::fn_00a47ba0(Ptr, u32) -> Ptr
     ))
+    .family(&engine_typed::animation::ANIMATION)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
-        e.register(CONTROLLERS_DELETE, |_, _| Ret::default());
+        counting(e);
         e.register(0x00aa_4060, |_, _| Ret::default());
+        let block = e.mem.alloc(12);
+        e.mem.set_u32(block, 2);
+        let obj = counted(e, 1);
+        e.mem.set_u32(block + 4, obj);
         let this = e.mem.alloc(0x10);
-        e.mem.set_u32(this.wrapping_add(ARRAY_BASE), 0x4000);
+        e.mem.set_u32(this.wrapping_add(ARRAY_BASE), block + 4);
         vec![this, case.word(0)]
     })
     .run()
@@ -410,6 +411,7 @@ fn constructor_sets_up_arrays_and_copies_the_name() {
         vec![t, name, case.word(1), case.word(2)]
     })
     .goes_by_address(&[0x00aa_1070])
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }

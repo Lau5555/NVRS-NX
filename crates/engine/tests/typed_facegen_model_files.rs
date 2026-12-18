@@ -38,6 +38,10 @@ const BATCH_NATIVES: &[u32] = &[
     0x0060_7310,
     0x0043_fad0,
     0x005d_d6f0,
+    0x00a6_7050,
+    0x00a6_7360,
+    0x00a6_73d0,
+    0x00a6_7410,
     0x00ec_7894,
 ];
 
@@ -780,6 +784,7 @@ fn facegen_model_files_precache_geometry() {
         }
         vec![object, 7, case.word(1)]
     })
+    .goes_by_address(&[0x00e7_4120])
     .run()
     .assert_same();
 }

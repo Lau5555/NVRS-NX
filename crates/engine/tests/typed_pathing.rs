@@ -11965,6 +11965,7 @@ fn add_entity_listener() {
         flag_cell(e, case.word(0));
         vec![e.mem.alloc(8), case.word(1)]
     })
+    .goes_by_address(&[0x00c9_c5b0])
     .run()
     .assert_same();
 }
@@ -11986,6 +11987,7 @@ fn add_activation_listener() {
         flag_cell(e, case.word(0));
         vec![e.mem.alloc(8), case.word(1)]
     })
+    .goes_by_address(&[0x00c9_c700])
     .run()
     .assert_same();
 }
@@ -12007,6 +12009,7 @@ fn remove_entity_listener() {
         flag_cell(e, case.word(0));
         vec![e.mem.alloc(8), case.word(1)]
     })
+    .goes_by_address(&[0x00c9_c670])
     .run()
     .assert_same();
 }
@@ -12028,6 +12031,7 @@ fn remove_activation_listener() {
         flag_cell(e, case.word(0));
         vec![e.mem.alloc(8), case.word(1)]
     })
+    .goes_by_address(&[0x00c9_c0f0])
     .run()
     .assert_same();
 }
@@ -12058,6 +12062,7 @@ fn register_listeners() {
         flag_cell(e, case.word(0));
         vec![manager(e, case.word(1)), 0x501]
     })
+    .goes_by_address(&[0x00c9_c700, 0x00c9_c5b0])
     .run()
     .assert_same();
 }
@@ -12080,6 +12085,7 @@ fn unregister_listeners() {
         flag_cell(e, case.word(0));
         vec![manager(e, case.word(1)), 0x501]
     })
+    .goes_by_address(&[0x00c9_c0f0, 0x00c9_c670])
     .run()
     .assert_same();
 }
@@ -29481,6 +29487,7 @@ fn losm_debug_geometry() {
         .goes_by_address(&[0x00aa_13e0])
         .goes_by_address(&[0x0043_9410])
         .goes_by_address(&[0x004b_6e90])
+        .goes_by_address(&[0x00a7_5650])
         .run()
         .assert_same();
     }
@@ -35714,6 +35721,7 @@ fn remove_obstacle_for_reference() {
         vec![manager, ops_reference(e)]
     })
     .goes_by_address(&[0x006e_5cc0])
+    .goes_by_address(&[0x00c9_c0f0, 0x00c9_c670])
     .run()
     .assert_same();
 }
@@ -35945,6 +35953,7 @@ fn manager_delete() {
         })
         .goes_by_address(NATIVES_BY_ADDRESS)
         .goes_by_address(&[0x00aa_10f0])
+        .goes_by_address(&[0x00c9_c0f0, 0x00c9_c670])
         .run()
         .assert_same();
 }
@@ -36029,6 +36038,7 @@ fn manager_release() {
         })
         .goes_by_address(&[0x00b0_0a00, 0x00b0_0bc0, 0x00b0_0c20])
         .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x00c9_c0f0, 0x00c9_c670])
         .run()
         .assert_same();
 }
@@ -36083,6 +36093,7 @@ fn clear_all_obstacles() {
         vec![manager]
     })
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x00c9_c0f0, 0x00c9_c670])
     .run()
     .assert_same();
 }
@@ -36122,6 +36133,7 @@ fn handle_queued_refs_to_add() {
         vec![manager]
     })
     .goes_by_address(&[0x006e_5cc0])
+    .goes_by_address(&[0x00c9_c0f0, 0x00c9_c670, 0x00c9_c700, 0x00c9_c5b0])
     .run()
     .assert_same();
 }
@@ -36719,6 +36731,7 @@ fn prepare_obstacle() {
             vec![data]
         })
         .goes_by_address(&[0x004b_3800])
+        .goes_by_address(&[0x00a5_92c0])
         .run()
         .assert_same();
 }
@@ -37095,6 +37108,7 @@ fn draw_obstacles() {
         })
         .goes_by_address(&[0x00aa_13e0])
         .goes_by_address(&[0x0043_fa80])
+        .goes_by_address(&[0x00a7_5650])
         .run()
         .assert_same();
 }
@@ -62728,6 +62742,7 @@ fn navmeshrender_render_constructor() {
     })
     .goes_by_address(&[0x00aa_1070])
     .goes_by_address(&[0x0043_9410])
+    .goes_by_address(&[0x00a5_b230, 0x00a7_5650])
     .run()
     .assert_same();
 }
@@ -62766,6 +62781,7 @@ fn navmeshrender_init_sdm() {
         })
         .goes_by_address(&[0x00aa_1070])
         .goes_by_address(&[0x0043_9410])
+        .goes_by_address(&[0x00a5_b230, 0x00a7_5650])
         .run()
         .assert_same();
 }
@@ -63292,6 +63308,7 @@ fn navmeshrender_add_draw_only_nav_meshes() {
     })
     .goes_by_address(&[0x0043_9410, 0x009f_6540])
     .goes_by_address(&[0x004b_6e90])
+    .goes_by_address(&[0x00a5_b950, 0x00a7_46e0])
     .run()
     .assert_same();
 }

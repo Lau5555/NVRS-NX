@@ -235,8 +235,7 @@ pub fn forward_remove_all(e: &mut Engine, this: Ptr) {
 
 // Typed from 004392c0
 pub fn ni_property_destruct(e: &mut Engine, this: Ptr) {
-    const NI_PROPERTY_DESTRUCT_TARGET: u32 = 0x00a5_c240;
-    e.call(NI_PROPERTY_DESTRUCT_TARGET, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_c240, crate::nimain::object_net::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 004393c0
@@ -965,8 +964,7 @@ pub fn call_slot_10(e: &mut Engine, this: Ptr, data: u32, count: u32) {
 
 // Typed from 004a7090
 pub fn bgsprimitive_forward_ni_object_destruct(e: &mut Engine, this: Ptr) {
-    const BGSPRIMITIVE_FORWARD_NI_OBJECT_DESTRUCT_TARGET: u32 = 0x00a5_d3d0;
-    e.call(BGSPRIMITIVE_FORWARD_NI_OBJECT_DESTRUCT_TARGET, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 004a7220
@@ -1153,8 +1151,11 @@ pub fn renderer_forward(e: &mut Engine, size: u32) -> u32 {
 
 // Typed from 004deb10
 pub fn screensplatter_forward(e: &mut Engine, this: Ptr) {
-    const SCREENSPLATTER_FORWARD_TARGET: u32 = 0x00a7_b300;
-    e.call(SCREENSPLATTER_FORWARD_TARGET, &args![this]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b300,
+        crate::nimain::extra_data::destruct(e, this)
+    );
 }
 
 // Typed from 004ebb30
@@ -2223,12 +2224,12 @@ pub fn initialize_data_forward_to_member_memset(e: &mut Engine, this: Ptr) {
 
 // Typed from 0052baf0
 pub fn tesimagespacemodifier_forward_key_interpolator_construct(e: &mut Engine, this: Ptr) -> u32 {
-    const TESIMAGESPACEMODIFIER_FORWARD_KEY_INTERPOLATOR_CONSTRUCT_TARGET: u32 = 0x00a3_c340;
-    e.call(
-        TESIMAGESPACEMODIFIER_FORWARD_KEY_INTERPOLATOR_CONSTRUCT_TARGET,
-        &args![this, 0u32],
+    engine_core::typed_call!(
+        crate::animation::FAMILY,
+        0x00a3_c340,
+        crate::animation::float_interpolator::construct_with_data(e, this, Ptr::NULL)
     )
-    .u32()
+    .addr()
 }
 
 // Typed from 0052d220
@@ -5470,8 +5471,7 @@ pub fn forward_28(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr) {
 
 // Typed from 00a5d7a0
 pub fn forward_29(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr) {
-    const FORWARD_29_TARGET: u32 = 0x00a5_c290;
-    e.call(FORWARD_29_TARGET, &args![this, first, second]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_c290, crate::nimain::object_net::copy_members(e, crate::word_as(this), crate::word_as(first), crate::word_as(second)); registers this, first, second);
 }
 
 // Typed from 00aa0ab0
@@ -5561,8 +5561,7 @@ pub fn forward_33(e: &mut Engine, this: Ptr, stream: u32) -> u32 {
 
 // Typed from 00ba87d0
 pub fn forward_34(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
-    const FORWARD_34_TARGET: u32 = 0x00a5_d470;
-    e.call(FORWARD_34_TARGET, &args![this, other]).bool()
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d470, crate::nimain::object::is_equal(e, crate::word_as(this), crate::word_as(other)); registers this, other).bool()
 }
 
 // Typed from 00bc3770
@@ -5642,15 +5641,22 @@ pub fn attach_point_pair_set_second(e: &mut Engine, this: Ptr, source: Ptr) -> u
 
 // Typed from 00c65160
 pub fn ni_stream_forward(e: &mut Engine, this: Ptr, stream: Ptr) {
-    const NI_STREAM_FORWARD_TARGET: u32 = 0x00a7_b3b0;
-    e.call(NI_STREAM_FORWARD_TARGET, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b3b0,
+        crate::nimain::extra_data::link_object(e, this, stream)
+    );
 }
 
 // Typed from 00c65290
 pub fn bs_attach_points_is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
-    const BS_ATTACH_POINTS_IS_EQUAL_TARGET: u32 = 0x00a7_b3d0;
-    e.call(BS_ATTACH_POINTS_IS_EQUAL_TARGET, &args![this, other])
-        .u8()
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b3d0,
+        crate::nimain::extra_data::is_equal(e, this, other);
+        registers this, other
+    )
+    .u8()
 }
 
 // Typed from 00c657f0
@@ -6224,19 +6230,20 @@ pub fn bhk_ragdoll_template_copy_members(
     destination: u32,
     cloning: u32,
 ) {
-    const BHK_RAGDOLL_TEMPLATE_COPY_MEMBERS_TARGET: u32 = 0x00a7_b330;
-    e.call(
-        BHK_RAGDOLL_TEMPLATE_COPY_MEMBERS_TARGET,
-        &args![this, destination, cloning],
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b330,
+        crate::nimain::extra_data::copy_members(e, this, crate::word_as(destination), cloning)
     );
 }
 
 // Typed from 00cb9920
 pub fn bhkragdolltemplate_forward_extra_data_is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
-    const BHKRAGDOLLTEMPLATE_FORWARD_EXTRA_DATA_IS_EQUAL_TARGET: u32 = 0x00a7_b3d0;
-    e.call(
-        BHKRAGDOLLTEMPLATE_FORWARD_EXTRA_DATA_IS_EQUAL_TARGET,
-        &args![this, other],
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b3d0,
+        crate::nimain::extra_data::is_equal(e, this, other);
+        registers this, other
     )
     .u8()
 }
@@ -6245,11 +6252,7 @@ pub fn bhkragdolltemplate_forward_extra_data_is_equal(e: &mut Engine, this: Ptr,
 pub fn hkp_hinge_constraint_data_get_constraint_info(e: &mut Engine, this: Ptr, info: Ptr) {
     const OFFSET: u32 = 0x10;
     const ARGUMENT_2: u32 = 0x9c;
-    const HKP_HINGE_CONSTRAINT_DATA_GET_CONSTRAINT_INFO_TARGET: u32 = 0x00d2_1a60;
-    e.call(
-        HKP_HINGE_CONSTRAINT_DATA_GET_CONSTRAINT_INFO_TARGET,
-        &args![this.addr().wrapping_add(OFFSET), ARGUMENT_2, info],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_1a60, crate::havok::constraint_tools::hkpconstraintdata_scene::hkp_constraint_data_get_constraint_info_util(e,crate::word_as(this.addr().wrapping_add(OFFSET)),crate::word_as(ARGUMENT_2),crate::word_as(info)));
 }
 
 // Typed from 00cbf1d0
@@ -6266,8 +6269,7 @@ pub fn hk_memory_allocator_can_alloc_single_block(e: &mut Engine, this: Ptr, byt
 
 // Typed from 00cc1960
 pub fn bhk_extra_data_process_clone(e: &mut Engine, this: Ptr, clone: u32) -> u32 {
-    const BHK_EXTRA_DATA_PROCESS_CLONE_TARGET: u32 = 0x00a5_d430;
-    e.call(BHK_EXTRA_DATA_PROCESS_CLONE_TARGET, &args![this, clone])
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d430, crate::nimain::object::process_clone(e, crate::word_as(this), crate::word_as(clone)); registers this, clone)
         .u32()
 }
 
@@ -6776,10 +6778,14 @@ pub fn hkp_bv_tree_stream_agent_linear_cast(
 // Typed from 00d2ddd0
 pub fn hkp_bv_tree_stream_agent_invalidate_tim(e: &mut Engine, this: Ptr, param: u32) {
     const OFFSET: u32 = 0x30;
-    const HKP_BV_TREE_STREAM_AGENT_INVALIDATE_TIM_TARGET: u32 = 0x00da_3510;
-    e.call(
-        HKP_BV_TREE_STREAM_AGENT_INVALIDATE_TIM_TARGET,
-        &args![this.addr().wrapping_add(OFFSET), param],
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00da_3510,
+        crate::havok::packfile_agents::hkpagent1nmachine_contact::hk_agent1n_machine_invalidate_tim(
+            e,
+            crate::word_as(this.addr().wrapping_add(OFFSET)),
+            crate::word_as(param)
+        )
     );
 }
 
@@ -6847,11 +6853,7 @@ pub fn hkpcollectioncollectionagent3_forward(
     first: u32,
     second: u32,
 ) -> u32 {
-    const HKPCOLLECTIONCOLLECTIONAGENT3_FORWARD_TARGET: u32 = 0x00da_3510;
-    e.call(
-        HKPCOLLECTIONCOLLECTIONAGENT3_FORWARD_TARGET,
-        &args![first, second],
-    )
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00da_3510, crate::havok::packfile_agents::hkpagent1nmachine_contact::hk_agent1n_machine_invalidate_tim(e,crate::word_as(first),crate::word_as(second)); registers first, second)
     .u32()
 }
 
@@ -6864,41 +6866,40 @@ pub fn hkpcollectioncollectionagent3_forward_2(
     third: f32,
     fourth: u32,
 ) -> u32 {
-    const HKPCOLLECTIONCOLLECTIONAGENT3_FORWARD_2_TARGET: u32 = 0x00da_35f0;
-    e.call(
-        HKPCOLLECTIONCOLLECTIONAGENT3_FORWARD_2_TARGET,
-        &args![
-            first,
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00da_35f0, crate::havok::packfile_agents::hkpagent1nmachine_contact::hk_agent1n_machine_warp_time(e,crate::word_as(first),crate::word_as(engine_core::x87::x87_quiet(second)),crate::word_as(engine_core::x87::x87_quiet(third)),crate::word_as(fourth)); registers first,
             engine_core::x87::x87_quiet(second),
             engine_core::x87::x87_quiet(third),
-            fourth
-        ],
-    )
+            fourth)
     .u32()
 }
 
 // Typed from 00d36850
 pub fn hkp_list_agent_invalidate_tim(e: &mut Engine, this: Ptr, word: u32) {
     const OFFSET: u32 = 0x10;
-    const HKP_LIST_AGENT_INVALIDATE_TIM_TARGET: u32 = 0x00da_3510;
-    e.call(
-        HKP_LIST_AGENT_INVALIDATE_TIM_TARGET,
-        &args![this.addr().wrapping_add(OFFSET), word],
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00da_3510,
+        crate::havok::packfile_agents::hkpagent1nmachine_contact::hk_agent1n_machine_invalidate_tim(
+            e,
+            crate::word_as(this.addr().wrapping_add(OFFSET)),
+            crate::word_as(word)
+        )
     );
 }
 
 // Typed from 00d36870
 pub fn hkp_list_agent_warp_time(e: &mut Engine, this: Ptr, from: f32, to: f32, word: u32) {
     const OFFSET: u32 = 0x10;
-    const HKP_LIST_AGENT_WARP_TIME_TARGET: u32 = 0x00da_35f0;
-    e.call(
-        HKP_LIST_AGENT_WARP_TIME_TARGET,
-        &args![
-            this.addr().wrapping_add(OFFSET),
-            engine_core::x87::x87_quiet(from),
-            engine_core::x87::x87_quiet(to),
-            word
-        ],
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00da_35f0,
+        crate::havok::packfile_agents::hkpagent1nmachine_contact::hk_agent1n_machine_warp_time(
+            e,
+            crate::word_as(this.addr().wrapping_add(OFFSET)),
+            crate::word_as(engine_core::x87::x87_quiet(from)),
+            crate::word_as(engine_core::x87::x87_quiet(to)),
+            crate::word_as(word)
+        )
     );
 }
 
@@ -6911,11 +6912,7 @@ pub fn hkplistagent_forward_linear_cast_body(
     d: u32,
     f: u32,
 ) {
-    const HKPLISTAGENT_FORWARD_LINEAR_CAST_BODY_TARGET: u32 = 0x00d3_4810;
-    e.call(
-        HKPLISTAGENT_FORWARD_LINEAR_CAST_BODY_TARGET,
-        &args![a, b, c, d, f],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d3_4810, crate::havok::convex_list::hkpconvexlistagent_link::forwarding_cast_builds_one_or_two_collectors_and_negates_the_vector(e,crate::word_as(a),crate::word_as(b),crate::word_as(c),crate::word_as(d),crate::word_as(f)));
 }
 
 // Typed from 00d36940
@@ -7040,11 +7037,13 @@ pub fn forward_38(e: &mut Engine, object: Ptr) -> u32 {
 
 // Typed from 00d4de30
 pub fn hkpbreakableconstraintdata_forward_build_atoms(e: &mut Engine, params: u32, third: u32) {
-    const ARGUMENT_4: u32 = 8;
-    const HKPBREAKABLECONSTRAINTDATA_FORWARD_BUILD_ATOMS_TARGET: u32 = 0x00d6_f2b0;
-    e.call(
-        HKPBREAKABLECONSTRAINTDATA_FORWARD_BUILD_ATOMS_TARGET,
-        &args![params, third, 0u32, ARGUMENT_4],
+    const ARGUMENT_4: u8 = 8;
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00d6_f2b0,
+        crate::havok::collision_builders::hkpbuildjacobianfromatoms_sweep::both_header_records_hold_the_ids_the_value_and_the_flag(
+            e, Ptr::new(params), Ptr::new(third), 0.0, ARGUMENT_4
+        )
     );
 }
 
@@ -7052,44 +7051,28 @@ pub fn hkpbreakableconstraintdata_forward_build_atoms(e: &mut Engine, params: u3
 pub fn hkp_wheel_constraint_data_get_constraint_info(e: &mut Engine, this: Ptr, info: u32) {
     const OFFSET: u32 = 0x10;
     const ARGUMENT_2: u32 = 0x124;
-    const HKP_WHEEL_CONSTRAINT_DATA_GET_CONSTRAINT_INFO_TARGET: u32 = 0x00d2_1a60;
-    e.call(
-        HKP_WHEEL_CONSTRAINT_DATA_GET_CONSTRAINT_INFO_TARGET,
-        &args![this.addr().wrapping_add(OFFSET), ARGUMENT_2, info],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_1a60, crate::havok::constraint_tools::hkpconstraintdata_scene::hkp_constraint_data_get_constraint_info_util(e,crate::word_as(this.addr().wrapping_add(OFFSET)),crate::word_as(ARGUMENT_2),crate::word_as(info)));
 }
 
 // Typed from 00d4f070
 pub fn hkp_stiff_spring_constraint_data_get_constraint_info(e: &mut Engine, this: Ptr, info: u32) {
     const OFFSET: u32 = 0x10;
     const ARGUMENT_2: u32 = 0x38;
-    const HKP_STIFF_SPRING_CONSTRAINT_DATA_GET_CONSTRAINT_INFO_TARGET: u32 = 0x00d2_1a60;
-    e.call(
-        HKP_STIFF_SPRING_CONSTRAINT_DATA_GET_CONSTRAINT_INFO_TARGET,
-        &args![this.addr().wrapping_add(OFFSET), ARGUMENT_2, info],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_1a60, crate::havok::constraint_tools::hkpconstraintdata_scene::hkp_constraint_data_get_constraint_info_util(e,crate::word_as(this.addr().wrapping_add(OFFSET)),crate::word_as(ARGUMENT_2),crate::word_as(info)));
 }
 
 // Typed from 00d4f880
 pub fn prismatic_get_constraint_info(e: &mut Engine, this: Ptr, info: u32) {
     const OFFSET: u32 = 0x10;
     const ARGUMENT_2: u32 = 0xc0;
-    const PRISMATIC_GET_CONSTRAINT_INFO_TARGET: u32 = 0x00d2_1a60;
-    e.call(
-        PRISMATIC_GET_CONSTRAINT_INFO_TARGET,
-        &args![this.addr().wrapping_add(OFFSET), ARGUMENT_2, info],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_1a60, crate::havok::constraint_tools::hkpconstraintdata_scene::hkp_constraint_data_get_constraint_info_util(e,crate::word_as(this.addr().wrapping_add(OFFSET)),crate::word_as(ARGUMENT_2),crate::word_as(info)));
 }
 
 // Typed from 00d52f10
 pub fn hkp_hinge_limits_data_get_constraint_info(e: &mut Engine, this: Ptr, info: Ptr) {
     const OFFSET: u32 = 0x10;
     const ARGUMENT_2: u32 = 0x84;
-    const HKP_HINGE_LIMITS_DATA_GET_CONSTRAINT_INFO_TARGET: u32 = 0x00d2_1a60;
-    e.call(
-        HKP_HINGE_LIMITS_DATA_GET_CONSTRAINT_INFO_TARGET,
-        &args![this.addr().wrapping_add(OFFSET), ARGUMENT_2, info],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_1a60, crate::havok::constraint_tools::hkpconstraintdata_scene::hkp_constraint_data_get_constraint_info_util(e,crate::word_as(this.addr().wrapping_add(OFFSET)),crate::word_as(ARGUMENT_2),crate::word_as(info)));
 }
 
 // Typed from 00d54210
@@ -7100,11 +7083,7 @@ pub fn hkp_ball_and_socket_constraint_data_get_constraint_info(
 ) {
     const OFFSET: u32 = 0x10;
     const ARGUMENT_2: u32 = 0x38;
-    const HKP_BALL_AND_SOCKET_CONSTRAINT_DATA_GET_CONSTRAINT_INFO_TARGET: u32 = 0x00d2_1a60;
-    e.call(
-        HKP_BALL_AND_SOCKET_CONSTRAINT_DATA_GET_CONSTRAINT_INFO_TARGET,
-        &args![this.addr().wrapping_add(OFFSET), ARGUMENT_2, info],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_1a60, crate::havok::constraint_tools::hkpconstraintdata_scene::hkp_constraint_data_get_constraint_info_util(e,crate::word_as(this.addr().wrapping_add(OFFSET)),crate::word_as(ARGUMENT_2),crate::word_as(info)));
 }
 
 // Typed from 00d54f80
@@ -7192,10 +7171,12 @@ pub fn hksolverallocator_forward_array_insert_at(
 // Typed from 00d5f950
 pub fn hk_free_list_allocator_print_statistics(e: &mut Engine, _this: Ptr, stream: u32) {
     const PRINT_STATISTICS_FORMAT: u32 = 0x010d_1400;
-    const HK_FREE_LIST_ALLOCATOR_PRINT_STATISTICS_TARGET: u32 = 0x00cc_0410;
-    e.call(
-        HK_FREE_LIST_ALLOCATOR_PRINT_STATISTICS_TARGET,
-        &args![stream, PRINT_STATISTICS_FORMAT],
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00cc_0410,
+        crate::havok::packfile_agents::forwarded_words_streaming::print_formatted_arguments(
+            e, &args![stream, PRINT_STATISTICS_FORMAT]
+        ); registers stream, PRINT_STATISTICS_FORMAT
     );
 }
 
@@ -7247,11 +7228,7 @@ pub fn forward_decompose_4x4_col_transform(e: &mut Engine, matrix: u32, decompos
 pub fn point_to_plane_get_constraint_info(e: &mut Engine, this: Ptr, info: u32) {
     const OFFSET: u32 = 0x10;
     const ARGUMENT_2: u32 = 0x94;
-    const POINT_TO_PLANE_GET_CONSTRAINT_INFO_TARGET: u32 = 0x00d2_1a60;
-    e.call(
-        POINT_TO_PLANE_GET_CONSTRAINT_INFO_TARGET,
-        &args![this.addr().wrapping_add(OFFSET), ARGUMENT_2, info],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_1a60, crate::havok::constraint_tools::hkpconstraintdata_scene::hkp_constraint_data_get_constraint_info_util(e,crate::word_as(this.addr().wrapping_add(OFFSET)),crate::word_as(ARGUMENT_2),crate::word_as(info)));
 }
 
 // Typed from 00d87a70
@@ -7272,23 +7249,17 @@ pub fn call_slot_0_2(e: &mut Engine, object: u32) -> u32 {
 // Typed from 00da4900
 pub fn forward_visit_all_agents(e: &mut Engine, track: u32, input: u32) {
     const VISIT_CALLBACK: u32 = 0x00da_40e0;
-    const FORWARD_VISIT_ALL_AGENTS_TARGET: u32 = 0x00da_44d0;
-    e.call(
-        FORWARD_VISIT_ALL_AGENTS_TARGET,
-        &args![track, input, VISIT_CALLBACK],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00da_44d0, crate::havok::packfile_agents::hkpagent1nmachine_contact::hk_agent1n_machine_visit_all_agents(e,crate::word_as(track),crate::word_as(input),crate::word_as(VISIT_CALLBACK)));
 }
 
 // Typed from 00da6dc0
 pub fn forward_39(e: &mut Engine, _unused_0: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
-    const FORWARD_39_TARGET: u32 = 0x00da_42b0;
-    e.call(FORWARD_39_TARGET, &args![a, d, b, c]).u32()
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00da_42b0, crate::havok::packfile_agents::hkpagent1nmachine_contact::hk_agent1n_machine_destroy(e,crate::word_as(a),crate::word_as(d),crate::word_as(b),crate::word_as(c)); registers a, d, b, c).u32()
 }
 
 // Typed from 00da6e10
 pub fn forward_40(e: &mut Engine, _unused_0: u32, first: u32, second: u32) -> u32 {
-    const FORWARD_40_TARGET: u32 = 0x00da_3510;
-    e.call(FORWARD_40_TARGET, &args![first, second]).u32()
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00da_3510, crate::havok::packfile_agents::hkpagent1nmachine_contact::hk_agent1n_machine_invalidate_tim(e,crate::word_as(first),crate::word_as(second)); registers first, second).u32()
 }
 
 // Typed from 00da6e30
@@ -7300,16 +7271,10 @@ pub fn forward_41(
     third: f32,
     fourth: u32,
 ) -> u32 {
-    const FORWARD_41_TARGET: u32 = 0x00da_35f0;
-    e.call(
-        FORWARD_41_TARGET,
-        &args![
-            first,
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00da_35f0, crate::havok::packfile_agents::hkpagent1nmachine_contact::hk_agent1n_machine_warp_time(e,crate::word_as(first),crate::word_as(engine_core::x87::x87_quiet(second)),crate::word_as(engine_core::x87::x87_quiet(third)),crate::word_as(fourth)); registers first,
             engine_core::x87::x87_quiet(second),
             engine_core::x87::x87_quiet(third),
-            fourth
-        ],
-    )
+            fourth)
     .u32()
 }
 
@@ -7412,11 +7377,7 @@ pub fn point_to_path_calc_pivot(e: &mut Engine, this: Ptr, transform: u32, outpu
 pub fn pulley_get_constraint_info(e: &mut Engine, this: Ptr, info: u32) {
     const OFFSET: u32 = 0x10;
     const ARGUMENT_2: u32 = 0x70;
-    const PULLEY_GET_CONSTRAINT_INFO_TARGET: u32 = 0x00d2_1a60;
-    e.call(
-        PULLEY_GET_CONSTRAINT_INFO_TARGET,
-        &args![this.addr().wrapping_add(OFFSET), ARGUMENT_2, info],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_1a60, crate::havok::constraint_tools::hkpconstraintdata_scene::hkp_constraint_data_get_constraint_info_util(e,crate::word_as(this.addr().wrapping_add(OFFSET)),crate::word_as(ARGUMENT_2),crate::word_as(info)));
 }
 
 // Typed from 00df0680
@@ -7667,11 +7628,7 @@ pub fn hkp_vehicle_instance_apply_action(e: &mut Engine, this: Ptr, step_info: u
 pub fn hkp_rotational_constraint_data_get_constraint_info(e: &mut Engine, this: Ptr, info: Ptr) {
     const OFFSET: u32 = 0x10;
     const ARGUMENT_2: u32 = 0x74;
-    const HKP_ROTATIONAL_CONSTRAINT_DATA_GET_CONSTRAINT_INFO_TARGET: u32 = 0x00d2_1a60;
-    e.call(
-        HKP_ROTATIONAL_CONSTRAINT_DATA_GET_CONSTRAINT_INFO_TARGET,
-        &args![this.addr().wrapping_add(OFFSET), ARGUMENT_2, info],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d2_1a60, crate::havok::constraint_tools::hkpconstraintdata_scene::hkp_constraint_data_get_constraint_info_util(e,crate::word_as(this.addr().wrapping_add(OFFSET)),crate::word_as(ARGUMENT_2),crate::word_as(info)));
 }
 
 // Typed from 00e3c9c0
@@ -7763,9 +7720,17 @@ pub fn hkxattributegroup_forward_find_attribute_object_by_name_2(
 
 // Typed from 00e752a0
 pub fn forward_add_to_batch(e: &mut Engine, this: Ptr, object: u32) -> u32 {
-    const FORWARD_ADD_TO_BATCH_TARGET: u32 = 0x00e7_4a40;
-    e.call(FORWARD_ADD_TO_BATCH_TARGET, &args![this, object])
-        .u32()
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00e7_4a40,
+        crate::shader::dx9_renderer_ops::add_to_batch(
+            e,
+            crate::word_as(this),
+            crate::word_as(object)
+        );
+        registers this, object
+    )
+    .u32()
 }
 
 // Typed from 00e80570
@@ -8174,9 +8139,12 @@ pub fn forward_82(
 // Typed from 00fb56c0
 pub fn forward_ni_main_sdm_construct(e: &mut Engine) -> u32 {
     const NI_MAIN_SDM: u32 = 0x011f_4414;
-    const FORWARD_NI_MAIN_SDM_CONSTRUCT_TARGET: u32 = 0x00a8_a5f0;
-    e.call(FORWARD_NI_MAIN_SDM_CONSTRUCT_TARGET, &args![NI_MAIN_SDM])
-        .u32()
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_a5f0,
+        crate::nimain::main_sdm::construct(e, crate::word_as(NI_MAIN_SDM))
+    )
+    .addr()
 }
 
 // Typed from 00fb5860

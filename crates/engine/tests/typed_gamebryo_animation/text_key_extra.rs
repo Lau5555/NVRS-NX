@@ -27,6 +27,7 @@ fn register_streamables_registers_every_key() {
         e.register(0x00a5_7850, |_, _| Ret::default());
         vec![this.addr(), if case.word(1) == 1 { 0x77 } else { 0x78 }]
     })
+    .goes_by_address(&[0x00a7_b290])
     .run()
     .assert_same();
 }
@@ -74,7 +75,7 @@ fn create_builds_an_empty_object() {
         });
         vec![]
     })
-    .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00aa_13e0, 0x00a7_b2e0])
     .run()
     .assert_same();
 }
@@ -121,6 +122,7 @@ fn is_equal_compares_counts_times_and_texts() {
         e.register_double(0x00a5_d470, move |_, _| base.into_ret());
         vec![a, b]
     })
+    .goes_by_address(&[0x00a5_d470])
     .run()
     .assert_same();
 }
@@ -165,6 +167,10 @@ fn copy_members_copies_the_keys_of_a_text_key_object() {
         });
         e.register(0x00a7_b330, |_, _| Ret::default());
         e.register(0x00aa_3e40, |e, a| e.mem.alloc(a[1]).into_ret());
+        e.map(0x0109_b000, 0x1000);
+        e.mem.set_u32(0x0109_b220, 0x9000);
+        e.register(0x00fd_f1c0, |_, _| 2u32.into_ret());
+        e.register(0x00fd_f1c4, |_, _| 1u32.into_ret());
         e.register(0x0040_1050, |e, a| {
             for i in 0..a[2] {
                 e.mem
@@ -172,13 +178,9 @@ fn copy_members_copies_the_keys_of_a_text_key_object() {
             }
             Ret::default()
         });
-        e.register(0x00a5_7890, |e, a| {
-            let text = e.mem.u32(a[1]);
-            e.mem.set_u32(a[0].wrapping_add(4), text);
-            Ret::default()
-        });
         vec![this, clone, case.word(2)]
     })
+    .goes_by_address(&[0x00a7_b330])
     .run()
     .assert_same();
 }
@@ -201,13 +203,14 @@ fn save_binary_writes_the_count_and_each_key() {
         e.mem.set_u32(stream.wrapping_add(0x250), output);
         e.mem.set_u32(output.wrapping_add(0xc), 0x0300_0010);
         e.register(0x00a7_b2c0, |_, _| Ret::default());
-        e.register(0x00a5_7930, |_, _| Ret::default());
+        e.register(0x00a6_41f0, |_, _| Ret::default());
         e.register(0x0300_0010, |e, a| {
             assert_eq!(e.mem.u32(a[3]), 4);
             e.mem.u32(a[3]).into_ret()
         });
         vec![this.addr(), stream]
     })
+    .goes_by_address(&[0x00a7_b2c0])
     .run()
     .assert_same();
 }
@@ -228,11 +231,14 @@ fn destructor_destroys_the_keys_last_first() {
             e.mem.set_u32(block, case.word(0));
             e.set(this, NiTextKeyExtraData::m_pKeys, block.wrapping_add(4));
         }
-        e.register(0x00a5_7870, |_, _| Ret::default());
+        e.map(0x0109_b000, 0x1000);
+        e.mem.set_u32(0x0109_b220, 0);
+        e.register(0x00fd_f1c4, |_, _| 1u32.into_ret());
         e.register(0x00aa_4060, |_, _| Ret::default());
         e.register(0x00a7_b300, |_, _| Ret::default());
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00a7_b300])
     .run()
     .assert_same();
 }
@@ -266,12 +272,15 @@ fn create_clone_builds_and_copies() {
         e.register(0x00aa_13e0, |e, a| e.mem.alloc(a[0]).into_ret());
         e.register(0x00a7_b2e0, |_, _| Ret::default());
         e.register(0x00a7_b330, |_, _| Ret::default());
+        e.map(0x0109_b000, 0x1000);
+        e.mem.set_u32(0x0109_b220, 0);
+        e.register(0x00fd_f1c0, |_, _| 2u32.into_ret());
+        e.register(0x00fd_f1c4, |_, _| 1u32.into_ret());
         e.register(0x00aa_3e40, |e, a| e.mem.alloc(a[1]).into_ret());
         e.register(0x0040_1050, |_, _| Ret::default());
-        e.register(0x00a5_7890, |_, _| Ret::default());
         vec![this, case.word(0)]
     })
-    .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00aa_13e0, 0x00a7_b2e0, 0x00a7_b330])
     .run()
     .assert_same();
 }
@@ -305,6 +314,7 @@ fn load_binary_reads_the_count_and_each_key() {
         e.register(0x00a5_78d0, |_, _| Ret::default());
         vec![this.addr(), stream]
     })
+    .goes_by_address(&[0x00a7_b4a0])
     .run()
     .assert_same();
 }
@@ -327,7 +337,7 @@ fn scalar_deleting_destructor_deletes_on_bit_0() {
         e.register(0x00aa_1460, |_, _| Ret::default());
         vec![this.addr(), case.word(0)]
     })
-    .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00aa_1460, 0x00a7_b300])
     .run()
     .assert_same();
 }
@@ -406,7 +416,7 @@ fn get_viewer_strings_lists_each_key() {
         e.register(0x00aa_10f0, |_, _| Ret::default());
         vec![this, strings]
     })
-    .goes_by_address(&[0x00aa_1070, 0x00aa_10f0])
+    .goes_by_address(&[0x00aa_1070, 0x00aa_10f0, 0x00a7_b580])
     .run()
     .assert_same();
 }

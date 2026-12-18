@@ -2675,7 +2675,6 @@ pub fn bhk_character_controller_init_front_back(e: &mut Engine, this: Ptr<Ctl>) 
 }
 
 const NODE_SIZE: u32 = 0xac;
-const SET_NAME: u32 = 0x00a5_b950;
 const DISPLAY_ARGUMENT: u32 = 0x011a_9b7c;
 
 // Typed from 00c6fd80
@@ -2758,7 +2757,7 @@ fn build_display_node(e: &mut Engine, this: Ptr<Ctl>, node: u32) {
     let name = e.call(FIXED_STRING_CREATE, &args![DISPLAY_NAME]).u32();
     let name = e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), name);
-        e.call(SET_NAME, &args![display, slot]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(display), crate::word_as(slot)); registers display, slot);
         e.mem.u32(slot.addr())
     });
     release_fixed_string(e, name);
@@ -2829,7 +2828,6 @@ pub fn bhk_character_controller_kill_display_geometry(e: &mut Engine, this: Ptr<
 const LISTENER: u32 = 0x410;
 /// The triangle preparation (`00cd72a0`) and the capsule-triangle collision (`00cd6520`).
 const TRIANGLE_PREPARE: u32 = 0x00cd_72a0;
-const CAPSULE_VS_TRIANGLE: u32 = 0x00cd_6520;
 /// `double` 3.0.
 const DOUBLE_THREE: u32 = 0x0102_1928;
 
@@ -3068,20 +3066,7 @@ fn capsule_against_triangle(
     e.mem.set_f32(f + 0x94, y);
     let triangle_radius = x87_quiet_bits(e.mem.u32(triangle + 0x10));
     let capsule_radius = x87_quiet_bits(e.global::<u32>(FLOAT_TWENTIETH));
-    e.call(
-        CAPSULE_VS_TRIANGLE,
-        &args![
-            f + 0x80,
-            capsule_radius,
-            f + 0xc0,
-            triangle_radius,
-            f + 0x3c,
-            0u32,
-            0u32,
-            f + 0x100,
-            0u32
-        ],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00cd_6520, crate::havok::collision_utilities::hkpcollidecapsuleutil_callback::hk_collide_capsule_util_caps_vs_tri(e,crate::word_as(f + 0x80),crate::word_as(capsule_radius),crate::word_as(f + 0xc0),crate::word_as(triangle_radius),crate::word_as(f + 0x3c),crate::word_as(0u32),crate::word_as(0u32),crate::word_as(f + 0x100),crate::word_as(0u32)));
     let first = e.mem.f32(f + 0x11c);
     let second = e.mem.f32(f + 0x13c);
     0.0 <= first && 0.0 <= second

@@ -219,6 +219,7 @@ fn constructor_sets_the_defaults_and_makes_the_array() {
         let this = e.mem.alloc(0x30);
         vec![this, case.word(0), case.f32(1).to_bits(), case.word(2)]
     })
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -250,6 +251,7 @@ fn destructor_releases_the_items_and_frees_the_array() {
             }
             vec![this]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
 }
@@ -426,6 +428,7 @@ fn process_clone_maps_the_single_interpolator() {
         .family(&ANIMATION)
         .inputs(&[Input::Flag, Input::Flag, Input::Flag, Input::Of(&[0, 3])])
         .setup(|e, case| {
+            e.map(0, 0x1000);
             vtable(e, OBJECT_VTABLE, &[(0x68, ITEM_PROCESS_CLONE)]);
             e.register(ITEM_PROCESS_CLONE, |_, _| Ret::default());
             e.register(0x00a5_d430, |_, _| Ret::default());
@@ -440,23 +443,19 @@ fn process_clone_maps_the_single_interpolator() {
             let single = if case.word(1) != 0 { counted(e, 1) } else { 0 };
             e.mem.set_u32(this + 0x18, single);
             let cloning = e.mem.alloc(0x10);
-            let map = e.mem.alloc(0x100);
+            let clone = e.mem.alloc(0x28);
+            let mut entries = Vec::new();
+            if case.word(0) != 0 {
+                entries.push((object, clone));
+            }
+            if case.word(2) != 0 && single != 0 {
+                entries.push((single, single.wrapping_add(0x100)));
+            }
+            let map = super::pointer_map(e, &entries);
             e.mem.set_u32(cloning, map);
-            let found_this = case.word(0) != 0;
-            let found_single = case.word(2) != 0;
-            e.register_double(0x00a5_3c30, move |e, a| {
-                let key = a[1];
-                let answer = if key == object {
-                    found_this
-                } else {
-                    found_single
-                };
-                e.mem.set_u32(a[2], key.wrapping_add(0x100));
-                answer.into_ret()
-            });
             vec![this, cloning]
         })
-        .local_at(0x00a5_3c30, 2, 4)
+        .goes_by_address(&[0x00a5_d430])
         .run()
         .assert_same();
 }
@@ -660,6 +659,7 @@ fn copy_members_clones_the_items_unless_manager_controlled() {
         let destination = e.mem.alloc(0x30);
         vec![this, destination, 0x5000]
     })
+    .goes_by_address(&[0x00a5_d450])
     .run()
     .assert_same();
 }
@@ -687,6 +687,7 @@ fn deleting_destructor_deletes_on_bit_0() {
         vec![this, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00a5_d3d0])
     .run()
     .assert_same();
 }
@@ -868,6 +869,7 @@ fn load_binary_reads_every_format() {
         })
         .local_at(STREAM_READ, 1, 4)
         .local_at(STREAM_READ, 3, 4)
+        .goes_by_address(&[0x00a5_d610])
         .run()
         .assert_same();
 }

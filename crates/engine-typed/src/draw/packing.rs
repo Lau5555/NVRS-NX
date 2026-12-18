@@ -127,7 +127,6 @@ pub fn unlock_vertices(e: &mut Engine, this: Ptr, buffer: u32) -> bool {
 /// `cdecl`, five words).
 const ARRAY_SET_SIZE: u32 = 0x00a9_0180;
 const ARRAY_SET_AT: u32 = 0x00ba_3aa0;
-const MAP_GET_AT: u32 = 0x00a5_3c30;
 const NEW_RECORD: u32 = 0x00e9_5230;
 const RECORD_LOCK: u32 = 0x00e9_87c0;
 const NEW_CHIP: u32 = 0x0053_7d60;
@@ -233,9 +232,16 @@ pub fn create_chip(e: &mut Engine, this: Ptr, buffer_data: u32, index: u32) -> u
         } else {
             stride | 0x8000_0000
         };
-        let found = e
-            .call(MAP_GET_AT, &args![base.wrapping_add(0xc), key, record_slot])
-            .bool();
+        let found = engine_core::typed_call!(
+            crate::animation::FAMILY,
+            0x00a5_3c30,
+            crate::animation::sequence_map::pointer_map_get_at(
+                e,
+                Ptr::new(base.wrapping_add(0xc)),
+                key,
+                Ptr::new(record_slot)
+            )
+        );
         if !found || e.mem.u32(record_slot) == 0 {
             let device = e.mem.u32(base.wrapping_add(8));
             let made = e
@@ -260,7 +266,16 @@ pub fn create_chip(e: &mut Engine, this: Ptr, buffer_data: u32, index: u32) -> u
                 &args![record, size, offset_slot, second_slot, 0u32, flag_word],
             )
             .u32();
-        e.call(MAP_GET_AT, &args![base.wrapping_add(0x1c), key, chip_slot]);
+        engine_core::typed_call!(
+            crate::animation::FAMILY,
+            0x00a5_3c30,
+            crate::animation::sequence_map::pointer_map_get_at(
+                e,
+                Ptr::new(base.wrapping_add(0x1c)),
+                key,
+                Ptr::new(chip_slot)
+            )
+        );
         let mut chip = e.mem.u32(chip_slot);
         if chip == 0 {
             let offset = e.mem.u32(offset_slot);
@@ -431,11 +446,10 @@ pub fn build_declaration(e: &mut Engine, this: Ptr) -> u32 {
 }
 
 /// What a stream's pack calls: the buffer data's update (`00e8f040`, `thiscall`, one word), the
-/// stream's chip maker (`00e69b40`, `thiscall(buffer data, stream)`), the entry packer (`00e7a200`,
-/// `thiscall`, nine words: the geometry family's element pack, a direct call while that family is on)
-/// and the data's own pack of the derived vectors (`00a855f0`, `thiscall`, eight words).
+/// entry packer (`00e7a200`, `thiscall`, nine words: the geometry family's element pack, a direct
+/// call while that family is on) and the data's own pack of the derived vectors (`00a855f0`,
+/// `thiscall`, eight words).
 const BUFFER_DATA_UPDATE: u32 = 0x00e8_f040;
-const NEW_STREAM_CHIP: u32 = 0x00e6_9b40;
 const PACK_DERIVED: u32 = 0x00a8_55f0;
 
 /// What an entry of the declaration does in a stream's pack, by its usage: packed always, packed with
@@ -562,7 +576,11 @@ pub fn pack_stream(
                 ) {
                     return 0;
                 }
-                result = e.call(NEW_STREAM_CHIP, &args![buffer_data, stream]).u32();
+                result = typed_call!(
+                    crate::shader::FAMILY,
+                    0x00e6_9b40,
+                    crate::shader::dx9_renderer::stream_chip_at(e, Ptr::new(buffer_data), stream)
+                );
                 flags = 0xfff;
             }
             let manager = e.mem.u32(base.wrapping_add(0xc));

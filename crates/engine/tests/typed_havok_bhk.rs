@@ -96,6 +96,7 @@ impl Hk for Diff {
     fn hk(self) -> Diff {
         self.family(&engine_typed::havok::HAVOK)
             .goes_by_address(&[
+                0x00a5_3c30,
                 0x00aa_0ad0,
                 0x00ba_87d0,
                 0x00c6_57f0,
@@ -150,6 +151,7 @@ mod phantom_area {
             crate::serializable::destructor_calls(e);
             vec![e.mem.alloc(0x18)]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
     }
@@ -166,6 +168,7 @@ mod phantom_area {
                 e.register(0x00a5_d3a0, nothing);
                 vec![]
             })
+            .goes_by_address(&[0x00a5_d3a0])
             .run()
             .assert_same();
     }
@@ -189,6 +192,7 @@ mod phantom_area {
             let this = clone_source(e);
             vec![this, 0x7700]
         })
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
     }
@@ -240,11 +244,13 @@ mod phantom_area {
             phantom::bhk_aabb_phantom_load_binary(Ptr, Ptr)
         ))
         .hk()
+        .goes_by_address(&[0x00a6_2150])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, c| {
             let (this, stream, _) = swap_setup(e, c.word(0) as u8);
             vec![this, stream]
         })
+        .goes_by_address(&[0x00a5_d610])
         .run()
         .assert_same();
     }
@@ -256,6 +262,7 @@ mod phantom_area {
             phantom::bhk_aabb_phantom_save_binary(Ptr, Ptr)
         ))
         .hk()
+        .goes_by_address(&[0x00a6_2150])
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, c| {
             let (this, stream, _) = swap_setup(e, c.word(0) as u8);
@@ -574,6 +581,7 @@ mod actions_area {
                 crate::serializable::destructor_calls(e);
                 vec![e.mem.alloc(0x20)]
             })
+            .goes_by_address(&[0x00a5_d3d0])
             .run()
             .assert_same();
     }
@@ -748,6 +756,7 @@ mod actions_area {
             crate::serializable::destructor_calls(e);
             vec![e.mem.alloc(0x20)]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
     }
@@ -769,6 +778,7 @@ mod actions_area {
             let stream = e.mem.alloc(0x40);
             vec![this, stream]
         })
+        .goes_by_address(&[0x00a5_d610])
         .run()
         .assert_same();
     }
@@ -1147,6 +1157,7 @@ mod actions_area {
             dashpot_chain(e);
             vec![e.mem.alloc(0x20)]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
     }
@@ -1167,6 +1178,7 @@ mod actions_area {
             e.register(SIZED_DELETE, nothing);
             vec![e.mem.alloc(0x20), c.word(1)]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
     }
@@ -1221,6 +1233,7 @@ mod actions_area {
                 e.register(0x00a5_d3a0, nothing);
                 vec![]
             })
+            .goes_by_address(&[0x00a5_d3a0])
             .run()
             .assert_same();
     }
@@ -1248,6 +1261,7 @@ mod actions_area {
             e.register(0x0900_00d0, nothing);
             vec![this, 0x7700]
         })
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
     }
@@ -1273,6 +1287,7 @@ mod actions_area {
             e.register(STREAM_LOAD_LINK_ID, nothing);
             vec![this, stream]
         })
+        .goes_by_address(&[0x00a5_d610])
         .run()
         .assert_same();
     }
@@ -1467,7 +1482,7 @@ mod constraints_area {
     const NI_COPY_MEMBERS: u32 = 0x00a5_d450;
     /// `bhkBallAndSocketConstraint`'s vtable (written by its constructor).
     const VTABLE_CLASS: u32 = 0x010c_8b0c;
-    const BALL_AND_SOCKET_DATA_CONSTRUCT: u32 = 0x00d5_4290;
+
     const COUNT_CLASS: u32 = 0x0126_8648;
     const COUNT_BASE: u32 = 0x0126_8188;
 
@@ -1531,6 +1546,7 @@ mod constraints_area {
             crate::serializable::destructor_calls(e);
             vec![e.mem.alloc(0x18)]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
     }
@@ -1580,6 +1596,7 @@ mod constraints_area {
                 e.register(0x00a5_d3a0, nothing);
                 vec![]
             })
+            .goes_by_address(&[0x00a5_d3a0])
             .run()
             .assert_same();
     }
@@ -1609,7 +1626,9 @@ mod constraints_area {
             let this = wrapper_with_data(e);
             let block = e.mem.alloc(0x60);
             route_allocation(e, block);
-            e.register(BALL_AND_SOCKET_DATA_CONSTRUCT, |_, a| answer(a[0]));
+            e.map(0x0104_d000, 0x1000);
+            e.mem.set_f32(0x0104_da48, 10.0);
+            e.register(0x00ca_9360, nothing);
             e.register(ADD_REFERENCE, nothing);
             e.register(REMOVE_REFERENCE, nothing);
             let destination = if c.word(0) == 0 { 0 } else { e.mem.alloc(0x50) };
@@ -1634,7 +1653,9 @@ mod constraints_area {
             e.mem.set_u32(word, 0x55);
             let block = e.mem.alloc(0x60);
             route_allocation(e, block);
-            e.register(BALL_AND_SOCKET_DATA_CONSTRUCT, |_, a| answer(a[0]));
+            e.map(0x0104_d000, 0x1000);
+            e.mem.set_f32(0x0104_da48, 10.0);
+            e.register(0x00ca_9360, nothing);
             let this = e.mem.alloc(0x20);
             if c.word(0) == 1 {
                 e.mem.set_u32(this + 4, 0x1234);
@@ -1685,6 +1706,7 @@ mod constraints_area {
             e.mem.set_f32(process + 0x10, 1.0);
             vec![this, process]
         })
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
     }
@@ -1940,6 +1962,7 @@ mod constraints_area {
                 e.register(0x00a5_d3a0, nothing);
                 vec![]
             })
+            .goes_by_address(&[0x00a5_d3a0])
             .run()
             .assert_same();
     }
@@ -1970,7 +1993,7 @@ mod constraints_area {
             0x00cc_8e60,
             constraints::hk_ball_socket_chain_cinfo_load_binary(Ptr, Ptr) -> u32
         ))
-        .goes_by_address(&[0x00d5_3200])
+        .goes_by_address(&[0x00d5_3200, 0x00d5_3d30])
         .inputs(&[Input::Of(&[0, 2, 5, 0xffff_ffff])])
         .setup(|e, c| {
             let (this, _, stream) = chain_stream_setup(e, c.word(0));
@@ -3888,6 +3911,7 @@ mod blend_controller_area {
             e.mem.set_u32(scope, 0x1234);
             vec![controller]
         })
+        .goes_by_address(&[0x00a5_c480])
         .run()
         .assert_same();
     }
@@ -4466,6 +4490,7 @@ mod blend_controller_area {
                 crate::serializable::destructor_calls(e);
                 vec![e.mem.alloc(0x14)]
             })
+            .goes_by_address(&[0x00a5_d3d0])
             .run()
             .assert_same();
         }
@@ -4483,6 +4508,7 @@ mod blend_controller_area {
                     e.mem.set_u32(this + 0x10, 0x2222);
                     vec![this]
                 })
+                .goes_by_address(&[0x00a5_d3a0])
                 .run()
                 .assert_same();
         }
@@ -4500,6 +4526,7 @@ mod blend_controller_area {
                     e.register(0x00a5_d3a0, nothing);
                     vec![]
                 })
+                .goes_by_address(&[0x00a5_d3a0])
                 .run()
                 .assert_same();
         }
@@ -4610,6 +4637,7 @@ mod blend_controller_area {
                 let this = object(e, 0x40, &[(0xc4, SLOT_C4)], &[]);
                 vec![this, 0x7700]
             })
+            .goes_by_address(&[0x00a5_d3a0])
             .run()
             .assert_same();
         }
@@ -4720,6 +4748,7 @@ mod blend_controller_area {
                 let node = object(e, 0x40, &[(0xdc, 0x0900_00dc)], &[]);
                 vec![this, node, 0]
             })
+            .goes_by_address(&[0x00a5_b950])
             .run()
             .assert_same();
         }
@@ -4942,6 +4971,7 @@ mod blend_controller_area {
                 let stream = e.mem.alloc(0x100);
                 vec![this, stream]
             })
+            .goes_by_address(&[0x00a5_d610])
             .run()
             .assert_same();
         }
@@ -4961,6 +4991,7 @@ mod blend_controller_area {
                 crate::serializable::destructor_calls(e);
                 vec![e.mem.alloc(0x10)]
             })
+            .goes_by_address(&[0x00a5_d3d0])
             .run()
             .assert_same();
         }
@@ -5041,6 +5072,7 @@ mod blend_controller_area {
                 e.register(0x00aa_1460, nothing);
                 vec![e.mem.alloc(0x10), c.word(0)]
             })
+            .goes_by_address(&[0x00a5_d3d0])
             .run()
             .assert_same();
         }
@@ -5061,6 +5093,7 @@ mod blend_controller_area {
                     });
                     vec![]
                 })
+                .goes_by_address(&[0x00a5_d3a0])
                 .run()
                 .assert_same();
         }
@@ -5200,6 +5233,7 @@ mod blend_controller_area {
                 e.mem.set_u32(thread + SCOPE_WORD, 0x77);
                 vec![this, process]
             })
+            .goes_by_address(&[0x00a5_d3a0])
             .run()
             .assert_same();
         }
@@ -5522,6 +5556,7 @@ mod blend_controller_area {
                 crate::serializable::destructor_calls(e);
                 vec![e.mem.alloc(0x14)]
             })
+            .goes_by_address(&[0x00a5_d3d0])
             .run()
             .assert_same();
         }
@@ -5870,6 +5905,7 @@ mod blend_controller_area {
                 crate::serializable::destructor_calls(e);
                 vec![e.mem.alloc(0x18)]
             })
+            .goes_by_address(&[0x00a5_d3d0])
             .run()
             .assert_same();
         }
@@ -5891,6 +5927,7 @@ mod blend_controller_area {
                 }
                 vec![this]
             })
+            .goes_by_address(&[0x00a5_d3a0])
             .run()
             .assert_same();
         }
@@ -5908,6 +5945,7 @@ mod blend_controller_area {
                     e.register_double(OPERATOR_NEW, move |_, _| answer(block));
                     vec![]
                 })
+                .goes_by_address(&[0x00a5_d3a0])
                 .run()
                 .assert_same();
         }
@@ -5933,6 +5971,7 @@ mod blend_controller_area {
                 e.mem.set_u32(thread + SCOPE_WORD, 0x77);
                 vec![this, 0x3000]
             })
+            .goes_by_address(&[0x00a5_d3a0])
             .run()
             .assert_same();
         }
@@ -6263,6 +6302,7 @@ mod blend_controller_area {
                 crate::serializable::destructor_calls(e);
                 vec![e.mem.alloc(0x20)]
             })
+            .goes_by_address(&[0x00a5_d3d0])
             .run()
             .assert_same();
         }
@@ -6281,6 +6321,7 @@ mod blend_controller_area {
                 quiet(e, &[LOAD, READ_CINFO]);
                 vec![slot_object(e, &[(0xac, READ_CINFO)]), 0x2000]
             })
+            .goes_by_address(&[0x00a5_d610])
             .run()
             .assert_same();
         }

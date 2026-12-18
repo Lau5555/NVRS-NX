@@ -36,6 +36,7 @@ mod packed_agd;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::{entry, Engine};
+use engine_typed::collision;
 use engine_typed::geometry::{self, pack};
 
 /// The scene family's functions this file's code calls typed (the scene lane's switched callers): by
@@ -1180,6 +1181,7 @@ fn update() {
             set(e, UPDATE_TASK_OWNER, 0x5150);
             vec![controller, update]
         })
+        .goes_by_address(&[0x00a5_6f90])
         .run()
         .assert_same();
 }
@@ -1661,7 +1663,8 @@ fn load_binary() {
         ])
         .max_cases(700)
         .setup(load_world)
-        .goes_by_address(&[0x00a2_9680])
+        .goes_by_address(&[0x00a2_9680, 0x00a6_7aa0])
+        .goes_by_address(&[0x00a5_d610])
         .run()
         .assert_same();
 }
@@ -1689,7 +1692,8 @@ fn load_binary_short_reads() {
             set(e, SHORT_READS, 1);
             args
         })
-        .goes_by_address(&[0x00a2_9680])
+        .goes_by_address(&[0x00a2_9680, 0x00a6_7aa0])
+        .goes_by_address(&[0x00a5_d610])
         .run()
         .assert_same();
 }
@@ -1951,6 +1955,7 @@ fn destruct() {
         })
         .goes_by_address(&[0x00aa_1460])
         .goes_by_address(&[0x00aa_10f0])
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
 }
@@ -2152,6 +2157,7 @@ fn create_tangent_space() {
             vec![geometry]
         })
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00a5_be90])
         .run()
         .assert_same();
 }
@@ -2270,6 +2276,7 @@ fn create_tangent_space_second_shape() {
             vec![geometry]
         })
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00a5_be90])
         .run()
         .assert_same();
 }
@@ -2494,11 +2501,20 @@ fn pick_geometry() {
         pick::pick_geometry(Ptr, Ptr, Ptr, Ptr) -> bool
     ))
     .family(&geometry::GEOMETRY)
+    .family(&collision::COLLISION)
     .goes_by_address(crate::SCENE_HELPERS)
     .family(&leaf::LEAVES)
-    .translation_calls_plainly(&[0x00e9_93d0, 0x00e9_a280, 0x00e9_9330])
+    .translation_calls_plainly(&[0x00e9_93d0, 0x00e9_a280])
     .goes_by_address(&[0x00ea_db90])
-    .goes_by_address(&[0x0053_4780])
+    .goes_by_address(&[
+        0x0053_4780,
+        0x00a6_7360,
+        0x00a6_73d0,
+        0x00a6_7410,
+        0x00a6_75b0,
+        0x00a6_7660,
+        0x00a6_7720,
+    ])
     .max_calls(MAX_CALLS)
     .inputs(PICK_INPUTS)
     .max_cases(800)
@@ -2544,11 +2560,20 @@ fn pick_geometry_second_shape() {
         pick::pick_geometry(Ptr, Ptr, Ptr, Ptr) -> bool
     ))
     .family(&geometry::GEOMETRY)
+    .family(&collision::COLLISION)
     .goes_by_address(crate::SCENE_HELPERS)
     .family(&leaf::LEAVES)
-    .translation_calls_plainly(&[0x00e9_93d0, 0x00e9_a280, 0x00e9_9330])
+    .translation_calls_plainly(&[0x00e9_93d0, 0x00e9_a280])
     .goes_by_address(&[0x00ea_db90])
-    .goes_by_address(&[0x0053_4780])
+    .goes_by_address(&[
+        0x0053_4780,
+        0x00a6_7360,
+        0x00a6_73d0,
+        0x00a6_7410,
+        0x00a6_75b0,
+        0x00a6_7660,
+        0x00a6_7720,
+    ])
     .max_calls(MAX_CALLS)
     .inputs(PICK_INPUTS)
     .max_cases(400)
@@ -2571,11 +2596,19 @@ fn pick_strips_and_shape_second_shape() {
     ] {
         Diff::new(function)
             .family(&geometry::GEOMETRY)
+            .family(&collision::COLLISION)
             .goes_by_address(crate::SCENE_HELPERS)
             .family(&leaf::LEAVES)
-            .translation_calls_plainly(&[0x00e9_9330])
             .goes_by_address(&[0x00ea_db90])
-            .goes_by_address(&[0x0053_4780])
+            .goes_by_address(&[
+                0x0053_4780,
+                0x00a6_7360,
+                0x00a6_73d0,
+                0x00a6_7410,
+                0x00a6_75b0,
+                0x00a6_7660,
+                0x00a6_7720,
+            ])
             .max_calls(MAX_CALLS)
             .inputs(PICK_INPUTS)
             .max_cases(250)
@@ -2594,11 +2627,19 @@ fn pick_strips_and_shape_second_shape() {
 fn pick_strips() {
     Diff::new(entry!(0x00e9_93d0, pick::pick_strips(Ptr, Ptr, Ptr, Ptr) -> bool))
         .family(&geometry::GEOMETRY)
+        .family(&collision::COLLISION)
         .goes_by_address(crate::SCENE_HELPERS)
         .family(&leaf::LEAVES)
-        .translation_calls_plainly(&[0x00e9_9330])
         .goes_by_address(&[0x00ea_db90])
-        .goes_by_address(&[0x0053_4780])
+        .goes_by_address(&[
+            0x0053_4780,
+            0x00a6_7360,
+            0x00a6_73d0,
+            0x00a6_7410,
+            0x00a6_75b0,
+            0x00a6_7660,
+            0x00a6_7720,
+        ])
         .max_calls(MAX_CALLS)
         .inputs(PICK_INPUTS)
         .max_cases(500)
@@ -2616,11 +2657,19 @@ fn pick_strips() {
 fn pick_shape() {
     Diff::new(entry!(0x00e9_a280, pick::pick_shape(Ptr, Ptr, Ptr, Ptr) -> bool))
         .family(&geometry::GEOMETRY)
+        .family(&collision::COLLISION)
         .goes_by_address(crate::SCENE_HELPERS)
         .family(&leaf::LEAVES)
-        .translation_calls_plainly(&[0x00e9_9330])
         .goes_by_address(&[0x00ea_db90])
-        .goes_by_address(&[0x0053_4780])
+        .goes_by_address(&[
+            0x0053_4780,
+            0x00a6_7360,
+            0x00a6_73d0,
+            0x00a6_7410,
+            0x00a6_75b0,
+            0x00a6_7660,
+            0x00a6_7720,
+        ])
         .max_calls(MAX_CALLS)
         .inputs(PICK_INPUTS)
         .max_cases(500)
@@ -2975,8 +3024,10 @@ fn pick_real_triangles() {
     .family(&geometry::GEOMETRY)
     .goes_by_address(crate::SCENE_HELPERS)
     .family(&leaf::LEAVES)
+    .family(&collision::COLLISION)
     .family(&dispatch::DISPATCH)
-    .translation_calls_plainly(&[0x00e9_93d0, 0x00e9_a280, 0x00e9_9330])
+    .goes_by_address(&[0x00a6_7360, 0x00a6_73d0, 0x00a6_7410])
+    .translation_calls_plainly(&[0x00e9_93d0, 0x00e9_a280])
     .ignore_calls(&[0x004b_3800, 0x004b_6190, 0x004a_3760, 0x0043_9e90])
     .max_calls(MAX_CALLS)
     .inputs(PICK_REAL_INPUTS)

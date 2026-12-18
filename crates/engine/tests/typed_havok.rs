@@ -13,6 +13,8 @@
 
 /// A word's size, the step `snapshot` reads regions by.
 const WORD: u32 = 4;
+#[path = "typed_havok/capsule_constants.rs"]
+mod capsule_constants;
 #[path = "typed_lifecycle/snapshot.rs"]
 mod snapshot;
 
@@ -276,6 +278,8 @@ impl Hk for Diff {
                 0x00cf_7060,
                 0x00d0_81e0,
                 0x00aa_0ad0,
+                0x00a5_3c30,
+                0x00a6_2150,
                 0x00c8_4cc0,
                 0x00c8_76f0,
                 0x00c8_7700,
@@ -1695,10 +1699,6 @@ fn simulation_broad_phase(e: &mut Engine, world: u32) {
         log(e, SIMULATION_SLOT, e.mem.u32(a[1]));
         ret(0)
     });
-    e.register(0x00d1_a330, |e, a| {
-        log(e, 0xa330, e.mem.u32(a[1]));
-        ret(0)
-    });
 }
 
 #[test]
@@ -2030,6 +2030,8 @@ fn agent_world(e: &mut Engine) {
 /// [`agent_world`] past the common world: the router's and the stream's indices and blocks and
 /// `TlsGetValue`.
 fn agent_bits(e: &mut Engine) {
+    e.map(0x010d_5000, 0x1000);
+    e.mem.set_f32(0x010d_51c4, 1e-6);
     e.mem.set_u32(0x0126_8108, ROUTER_INDEX);
     e.mem.set_u32(0x0126_835c, PROFILE_INDEX);
     words(e, LOG + 0x3f00, &[0x4000_0000]);
@@ -2067,7 +2069,7 @@ fn havok_bv_tree_process() {
         agents::bv_tree_process(Ptr, u32, u32, u32, u32) -> u32
     ))
     .allow_nan_payloads()
-    .goes_by_address(&[0x00d2_d4b0])
+    .goes_by_address(&[0x00d2_d4b0, 0x00da_4aa0])
     .max_calls(MAX_CALLS)
     .float_sweep(FLOAT_SWEEP)
     .goes_by_address(&[0x00c8_5750, 0x00cb_21e0])
@@ -2165,9 +2167,10 @@ fn havok_pred_gsk_process() {
         ]))
         .max_cases(400)
         .setup(|e, c| {
+            e.map(0x0100_0000, 0x0030_0000);
+            e.mem.set_f32(0x0101_8a90, 0.5);
+
             agent_world(e);
-            e.register(0x00db_60c0, words_slot);
-            e.register(0x00db_4180, words_slot);
             e.register(0x00da_e3a0, add_points);
             let kinds = c.word(2);
             let shape_a = gsk_shape(e, c, kinds & 0xff);
@@ -2182,10 +2185,14 @@ fn havok_pred_gsk_process() {
             let owner = block(e, 0x70, &[0x5555_5555; 28]);
             words(e, owner + 8, &[played(c, MF, 7)]);
             e.mem.set_u32(owner + 0x60, settings);
-            let pair = block(e, 0x70, &[body_a, body_b, 0, owner, 0x0bad_0002]);
+            let manager = object(e, 0x30, &[(0x14, VT_FN + 0x14)], &[]);
+            e.register(VT_FN + 0x14, words_slot);
+            let pair = block(e, 0x70, &[body_a, body_b, 0, owner, manager]);
             e.mem.set_u32(pair + 0x60, played(c, MF, 4));
             let counts = c.word(1);
             let data = block(e, 0x60, &[0x4444_4444; 24]);
+            // Seed one vertex for each side of the separating simplex.
+            words(e, data, &[0, 0, 0x0202_0101]);
             e.mem.set_u8(data + 0xb, c.word(3) as u8);
             words(e, data + 0xc, &[counts]);
             for k in 0..8u32 {
@@ -2195,10 +2202,12 @@ fn havok_pred_gsk_process() {
             let entry = block(e, 4, &[0x9999_9999]);
             let input = block(e, 0x10, &played_n(c, MF, 3, 4));
             let collector = e.mem.alloc(0x3100);
-            e.mem.set_u32(collector, 0x0123_4560);
+            let contacts = e.mem.alloc(0x300);
+            e.mem.set_u32(collector, contacts);
             let list = if c.word(4) == 1 {
                 let records = block(e, 0x10, &[0; 4]);
-                block(e, 8, &[0, records])
+                let pending = e.mem.alloc(0x60);
+                block(e, 8, &[pending, records])
             } else {
                 0
             };
@@ -3148,13 +3157,14 @@ fn havok_process_agent() {
             ]))
             .max_cases(600)
             .setup(|e, c| {
+                e.map(0x0100_0000, 0x0030_0000);
+                e.mem.set_f32(0x0101_8a90, 0.5);
+
                 body_world(e);
                 agent_bits(e);
                 e.register(0x00cf_e1d0, first_word);
                 e.register(0x00cf_1510, words_slot);
                 e.register(0x00d2_d4f0, query_tree);
-                e.register(0x00db_60c0, words_slot);
-                e.register(0x00db_4180, words_slot);
                 e.register(0x00da_4aa0, words_slot);
                 e.mem.set_u32(LOG + 0x3f80, 3);
                 let dispatcher = e.mem.alloc(0x1800);
@@ -3170,11 +3180,14 @@ fn havok_process_agent() {
                     words(e, dispatcher + record + 0x16d8, &[VT_FN + 0x44]);
                     words(e, dispatcher + record + 0x16dc, &[agent]);
                 }
-                let leaves = object(e, 0x10, &[], &[0x0bad_cafe]);
+                let leaves = object(e, 0x60, &[(0x3c, 0x00cd_8080)], &[0x0bad_cafe]);
                 let (motion_a, motion_b) = (motion(e, c, 6, 0), motion(e, c, 6, 1));
                 let first = block(e, 0x10, &[leaves, 0, motion_a, 0]);
                 let second = block(e, 0x10, &[leaves, 0, motion_b, 0]);
-                let entry = e.mem.alloc(0x80);
+                let entry = e.mem.alloc(0x100);
+                if agent == 0x00d4_1a30 {
+                    e.mem.set_u32(entry + 0x38, 0x0202_0101);
+                }
                 e.mem.set_u8(entry, c.word(0) as u8);
                 e.mem.set_u8(entry + 1, 1);
                 e.mem.set_u8(entry + 2, c.word(4) as u8);
@@ -3200,7 +3213,7 @@ fn havok_process_agent() {
                 e.mem.set_u32(ctx + 8, c.word(3));
                 words(e, ctx + 0x50, &[time, played(c, 6, 5), played(c, 6, 6)]);
                 e.mem.set_u32(ctx + 0x60, state);
-                let output = block(e, 0x10, &[0x0300_3f00, 0x0bad_0005]);
+                let output = block(e, 0x3100, &[0x0300_3f00, 0x0bad_0005]);
                 vec![entry, ctx, output]
             })
             .run()
@@ -4183,29 +4196,6 @@ fn havok_export_cache() {
         .assert_same();
 }
 
-/// The GSK solver (`00daad40`, `(object, A, B, transform, result)`): logs its words, writes the
-/// result (the four words at `KNOBS + 0x10`), the object's simplex sizes and changed flag (the
-/// words at `KNOBS`, `+4`, `+8`) and the two simplex vectors the closest point's second and third
-/// arms read (object `+0xa0` and `+0x130`, from `KNOBS + 0x20` and `+0x30`), so that each arm reads
-/// words of its own.
-fn feature_slot(e: &mut Engine, a: &[u32]) -> Ret {
-    for w in a {
-        log(e, 0xad40, *w);
-    }
-    for k in 0..4 {
-        let w = e.mem.u32(KNOBS + 0x10 + 4 * k);
-        e.mem.set_u32(a[4] + 4 * k, w);
-        let second = e.mem.u32(KNOBS + 0x20 + 4 * k);
-        e.mem.set_u32(a[0] + 0xa0 + 4 * k, second);
-        let third = e.mem.u32(KNOBS + 0x30 + 4 * k);
-        e.mem.set_u32(a[0] + 0x130 + 4 * k, third);
-    }
-    let [first, second, changed] = [0u32, 4, 8].map(|k| e.mem.u32(KNOBS + k));
-    words(e, a[0], &[first, second]);
-    e.mem.set_u32(a[0] + 0x14, changed);
-    ret(0)
-}
-
 /// A shape's vertices stand-in (slot 0x3c, `(this, ids, count, out)`): logs its words and writes, for
 /// each id, the four words at `KNOBS + 0x80` plus 0x10 times the id's low three bits (REVIEW-1299 N3:
 /// the first arm's vertex is not zero, so an offset moved onto another zero area shows).
@@ -4244,6 +4234,8 @@ fn havok_closest_point() {
             gsk::closest_point(Ptr, Ptr, Ptr, Ptr) -> u32
         ))
         .hk()
+        // The translated rows-times-vector wrapper calls its inlined body.
+        .ignore_calls(&[0x004b_4ad0])
         .control_words(&[word])
         .inputs(&inputs(&[
             &[
@@ -4259,8 +4251,9 @@ fn havok_closest_point() {
         ]))
         .max_cases(250)
         .setup(|e, c| {
+            e.map(0x0100_0000, 0x0030_0000);
             batch_world(e);
-            e.register(0x00da_ad40, feature_slot);
+            e.mem.set_f32(0x0101_41cc, 0.0001);
             e.register(VT_FN + 0x3c, vertices_slot);
             for k in 0..8u32 {
                 words(e, KNOBS + 0x80 + 0x10 * k, &played_n(c, 7, k as usize, 4));
@@ -4313,8 +4306,7 @@ fn havok_init_triangle() {
         .max_cases(120)
         .setup(|e, c| {
             batch_world(e);
-            e.register(0x00da_fcd0, words_slot);
-            let triangle = block(e, 0x50, &[0x5555_5555; 20]);
+            let triangle = object(e, 0x70, &[(0x3c, 0x00d2_0370), (0x38, 0x00d2_0270)], &[3]);
             e.mem.set_u8(triangle + 0x17, c.word(0) as u8);
             for k in 0..3u32 {
                 words(
@@ -4374,6 +4366,32 @@ fn havok_closest_segments() {
         .run()
         .assert_same();
     });
+}
+
+#[test]
+fn havok_closest_segments_preserves_the_exponent_before_clamping() {
+    const LENGTHS: &[u32] = &[10.0f32.to_bits(), 1_000_000.0f32.to_bits()];
+    // At length 1e6 the determinant fits in f32, but its square does not.
+    // The two segments cross in their interiors at both scales.
+    Diff::new(entry!(
+        0x00d2_2e40,
+        gsk::closest_segments(Ptr, Ptr, Ptr, Ptr, Ptr) -> u32
+    ))
+    .hk()
+    .inputs(&[Input::Of(LENGTHS)])
+    .setup(|e, c| {
+        world(e);
+        let length = c.word(0);
+        let half = f32::from_bits(length) * 0.5;
+        let a = block(e, 0x10, &[0; 4]);
+        let u = block(e, 0x10, &[length, 0, 0, 0]);
+        let start = block(e, 0x10, &[half.to_bits(), (-half).to_bits(), 0, 0]);
+        let v = block(e, 0x10, &[0, length, 0, 0]);
+        let out = e.mem.alloc(0x30);
+        vec![a, u, start, v, out]
+    })
+    .run()
+    .assert_same();
 }
 
 #[test]
@@ -10077,7 +10095,6 @@ fn havok_create_and_add_constraint_instance() {
         let allocator = e.mem.u32(LOG + 0x3f10);
         e.mem.set_u32(allocator + 4, KNOBS + 0x200);
         e.mem.set_u32(KNOBS, KNOBS + 0x300);
-        e.register(0x00cf_3e60, words_slot);
         let data = block(e, 0x20, &[0x1111_1111, 0x2222_2222, c.word(2), 0x3333_3333]);
 
         let data_vt = vtable(e, &[(0x20, VT_FN + 0x20)]);
@@ -11223,7 +11240,6 @@ fn havok_hkpworld_add_constraint() {
             e.register(0x00fd_f100, |_, _| ret(0));
             e.register(0x00fd_f04c, |_, _| ret(0));
             e.register(0x00ff_2108, owner_slot);
-            e.register(0x00cf_3e60, words_slot);
             // Adding to the islands answers a word of its own, which `addConstraint` returns.
             e.map(HW_ENTITIES, 0x1000);
             e.register(HW_ENTITIES_SLOT, hw_entities_slot);
@@ -11760,7 +11776,6 @@ fn havok_hkp_world_add_physics_system() {
             0x00c9_4bd0,
             0x00c9_0510,
             0x00d0_7b90,
-            0x00cf_3e60,
             0x00cf_7690,
             0x00cf_7c10,
             0x00cf_7ae0,
@@ -12197,8 +12212,6 @@ const WORLD_K_QUEUE_ENQUEUE: u32 = 0x00cf_7690;
 
 const WORLD_K_SORT_CONSTRAINT_SLAVES: u32 = 0x00c9_c860;
 
-const WORLD_K_COLLIDABLE_RESET_AGENTS: u32 = 0x00d0_8210;
-
 const WORLD_K_REMOVE_DUPLICATE_PAIRS: u32 = 0x00cf_7130;
 
 const WORLD_K_DELETE_CRITICAL_SECTION: u32 = 0x00fd_f058;
@@ -12366,12 +12379,7 @@ fn world_k_filter_entity(
     e.mem.set_u32(KNOBS + 0x24, entries);
     filter_removal(e, island, Some(entries));
     e.register(WORLD_K_QUEUE_ENQUEUE, words_slot);
-    for at in [
-        WORLD_K_COLLIDABLE_RESET_AGENTS,
-        WORLD_K_REMOVE_DUPLICATE_PAIRS,
-    ] {
-        e.register(at, words_slot);
-    }
+    e.register(WORLD_K_REMOVE_DUPLICATE_PAIRS, words_slot);
     entity
 }
 
@@ -12396,6 +12404,7 @@ fn havok_world_update_collision_filter_on_entity() {
         Input::Of(&[0, 1]),
         Input::Of(&[0, 1]),
     ])
+    .goes_by_address(&[0x00d0_8210])
     .setup(|e, c| {
         let w = world_k_filter_world(e, c.word(0) as i32);
         let entity =
@@ -16046,6 +16055,14 @@ fn havok_ball_socket_chain_build_jacobian() {
 /// The capsule's `float` constants and exe pages on top of the agent world.
 fn capsule_world(e: &mut Engine) {
     agent_world(e);
+    capsule_constants::install(e);
+    e.register(0x00ec_6040, |_, a| {
+        let mut i = 0;
+        Ret {
+            st0: f64::take(a, &mut i).sqrt(),
+            ..Ret::default()
+        }
+    });
     for page in [
         0x0101_2000,
         0x0101_6000,
@@ -16528,27 +16545,6 @@ fn havok_capsule_capsule_get_penetrations() {
     .assert_same();
 }
 
-/// Fills the three contacts of a manifold array: distances around the tolerance already
-/// stored (below it for the first, at it for the second, above for the third), the contact
-/// words numbered by slot, and answers 0.
-fn manifold_caps(e: &mut Engine, a: &[u32]) -> Ret {
-    let contacts = a[4];
-    for slot in 0..3u32 {
-        let at = contacts + 0x20 * slot;
-        let tolerance = e.mem.f32(at + 0x1c);
-        let distance = match slot {
-            0 => tolerance - 1.0,
-            1 => tolerance,
-            _ => tolerance + 1.0,
-        };
-        e.mem.set_f32(at + 0x1c, distance);
-        for word in 0..8u32 {
-            e.mem.set_u32(at + 4 * word, 0x1000 * slot + word);
-        }
-    }
-    ret(0)
-}
-
 #[test]
 fn havok_capsule_capsule_manifold_fragment() {
     // The tolerance word; the radius words; the matrix lanes.
@@ -16557,6 +16553,7 @@ fn havok_capsule_capsule_manifold_fragment() {
         capsule_capsule_agent::manifold_fragment(Ptr, Ptr, Ptr, Ptr) -> u32
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040, 0x00ed_2808, 0x00ed_2795])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f80_0000, 0x7f80_0001])],
         &[Input::Of(&[0x3f00_0000])],
@@ -16564,7 +16561,6 @@ fn havok_capsule_capsule_manifold_fragment() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        e.register(0x00cd_58b0, manifold_caps);
         let input = block(e, 0x10, &[0, 0, c.word(0), 0]);
         let first = capsule_pair_body(e, c.word(1), &floats(c, 2, 0, 16));
         let second = capsule_pair_body(e, c.word(1), &floats(c, 2, 0, 16));
@@ -16583,6 +16579,7 @@ fn havok_capsule_capsule_closest_point_fragment() {
         capsule_capsule_agent::closest_point_fragment(Ptr, Ptr, Ptr, Ptr) -> u32
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040, 0x00ed_2808, 0x00ed_2795])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f80_0000, 0x7f80_0001])],
         &[Input::Of(&[0x3f00_0000])],
@@ -16590,11 +16587,6 @@ fn havok_capsule_capsule_closest_point_fragment() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        e.register(0x00cd_6260, |e, a| {
-            let out = a[5];
-            e.mem.set_u32(out, a[4]);
-            ret(a[0] & 1)
-        });
         let input = block(e, 0x10, &[0, 0, c.word(0), 0]);
         let first = capsule_pair_body(e, c.word(1), &floats(c, 2, 0, 16));
         let second = capsule_pair_body(e, c.word(1), &floats(c, 2, 0, 16));
@@ -16605,14 +16597,6 @@ fn havok_capsule_capsule_closest_point_fragment() {
     .assert_same();
 }
 
-/// The closest point helper stand-in: writes the tolerance into the contact and answers a
-/// status the frame's first word decides (even: found, odd: not).
-fn closest_point_caps(e: &mut Engine, a: &[u32]) -> Ret {
-    let frame = a[0];
-    e.mem.set_u32(a[5], a[4]);
-    ret(e.mem.u32(frame) & 1)
-}
-
 #[test]
 fn havok_capsule_capsule_get_closest_points() {
     // The tolerance word; the radius words; the matrix lanes; the first frame word.
@@ -16621,6 +16605,7 @@ fn havok_capsule_capsule_get_closest_points() {
         capsule_capsule_agent::get_closest_points_agent(Ptr, Ptr, Ptr, Ptr, Ptr)
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040, 0x00ed_2808, 0x00ed_2795])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f80_0000, 0x7f80_0001])],
         &[Input::Of(&[0x3f00_0000])],
@@ -16628,7 +16613,6 @@ fn havok_capsule_capsule_get_closest_points() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        e.register(0x00cd_6260, closest_point_caps);
         e.register(0x0900_0104, |e, a| {
             log(e, 0x104, a[0]);
             log(e, 0x105, e.mem.u32(a[0] + 0x20));
@@ -16653,6 +16637,7 @@ fn havok_capsule_capsule_get_closest_points_static() {
         capsule_capsule_agent::get_closest_points_static(Ptr, Ptr, Ptr, Ptr)
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040, 0x00ed_2808, 0x00ed_2795])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f80_0000, 0x7f80_0001])],
         &[Input::Of(&[0x3f00_0000])],
@@ -16660,7 +16645,6 @@ fn havok_capsule_capsule_get_closest_points_static() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        e.register(0x00cd_6260, closest_point_caps);
         e.register(0x0900_0104, |_, _| ret(0));
         let collector = object(e, 0x10, &[(4, 0x0900_0104)], &[]);
         let input = block(e, 0x10, &[c.f32(2).to_bits(), 0, c.word(0), 0]);
@@ -16697,6 +16681,7 @@ fn havok_capsule_capsule_process_collision() {
         capsule_capsule_agent::process_collision(Ptr, Ptr, Ptr, Ptr, Ptr)
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040, 0x00ed_2808, 0x00ed_2795])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f80_0000, 0x7f80_0001])],
         &[Input::Of(&[0x3f00_0000])],
@@ -16705,7 +16690,6 @@ fn havok_capsule_capsule_process_collision() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        e.register(0x00cd_58b0, manifold_caps);
         e.register(0x0900_0030, |e, a| {
             log(e, 0x30, a[0]);
             log(e, 0x31, a[1]);
@@ -16749,6 +16733,7 @@ fn havok_capsule_triangle_agent3_process() {
         capsule_triangle_agent3::process(Ptr, Ptr, Ptr, Ptr, Ptr) -> u32
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040])
     .inputs(&[
         Input::Of(&[0x3f00_0000, 0x4000_0000, 0xbf80_0000]),
         Input::Of(&[0, 1]),
@@ -16763,24 +16748,8 @@ fn havok_capsule_triangle_agent3_process() {
         let manager_ten = c.word(2);
         let manager_twelve = c.word(3);
         let shape_answer = c.word(4);
-        // The tolerance the utility's stand-in reads back, at a fixed word.
+        // Use the tolerance bits to vary the triangle slot result.
         e.mem.set_f32(LOG + 0x3f90, f32::from_bits(c.word(0)));
-        e.register(0x00cd_6520, |e, a| {
-            let (contacts, cache_out) = (a[7], a[8]);
-            let tolerance = e.mem.f32(LOG + 0x3f90);
-            for n in 0..3u32 {
-                let at = contacts + 0x20 * n;
-                for k in 0..4u32 {
-                    e.mem.set_u32(at + 4 * k, 0x1000 * n + k);
-                    e.mem.set_u32(at + 0x10 + 4 * k, 0x2000 * n + k);
-                }
-                let gap = tolerance * (0.5 + 0.5 * n as f32);
-                e.mem.set_f32(at + 0x1c, gap);
-                e.mem.set_u8(cache_out + 8 * n, 2 * n as u8);
-                e.mem.set_u16(cache_out + 8 * n + 2, 0x77);
-            }
-            ret(0)
-        });
         e.mem.set_u32(LOG + 0x3f94, manager_ten);
         e.mem.set_u32(LOG + 0x3f98, manager_twelve);
         e.mem.set_u32(LOG + 0x3f9c, shape_answer);
@@ -17263,7 +17232,7 @@ fn havok_world_m_construct() {
         0x00c9_9ff0,
         world_m::construct(Ptr, u32, u32, u32) -> Ptr
     ))
-    .hk()
+    .goes_by_address(&[0x00c6_9010])
     .goes_by_address(&[0x00c8_7c30, 0x00c8_5750, 0x00ec_61c0, 0x00c9_05b0])
     .setup(|e, _| {
         let prepared = world_queries::prepare_world_constructor_initialises_fields_and_arrays(e);
@@ -17294,6 +17263,7 @@ fn havok_world_m_scalar_deleting_destructor() {
         e.mem.set_u8(this - 1, 5);
         vec![this, c.word(0)]
     })
+    .goes_by_address(&[0x00a5_d3d0])
     .run()
     .assert_same();
 }
@@ -17461,6 +17431,7 @@ fn havok_wheel_constraint_destruct() {
             let this = block(e, 0x10, &[0x5555_5555; 4]);
             vec![this]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
 }
@@ -17493,6 +17464,7 @@ fn havok_wheel_constraint_scalar_deleting_destructor() {
         let this = block(e, 0x10, &[0x5555_5555; 4]);
         vec![this, c.word(0)]
     })
+    .goes_by_address(&[0x00a5_d3d0])
     .run()
     .assert_same();
 }
@@ -17516,6 +17488,7 @@ fn havok_wheel_constraint_factory() {
             e.register_double(0x00a5_d3a0, |_, _| Ret::default());
             vec![]
         })
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
 }
@@ -17631,6 +17604,7 @@ fn havok_wheel_constraint_create_clone() {
         e.mem.set_f32(context + 0x10, 1.0);
         vec![this, context]
     })
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -17773,6 +17747,7 @@ fn havok_unary_action_destructor() {
             let this = block(e, 0x20, &[0x5555_5555; 8]);
             vec![this]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
 }
@@ -17789,6 +17764,7 @@ fn havok_unary_action_load_binary() {
             e.register(0x00a5_d610, |_, _| Ret::default());
             vec![this, e.mem.alloc(0x100)]
         })
+        .goes_by_address(&[0x00a5_d610])
         .run()
         .assert_same();
 }
@@ -18075,28 +18051,6 @@ fn triangle_shape_with_slots(e: &mut Engine, slots: &[(u32, u32)]) -> u32 {
     shape
 }
 
-/// The capsule-vs-triangle utility stand-in: three contacts (gaps below, at and above the
-/// tolerance at `LOG + 0x3f90`, the first one's normal lane 3 the smallest), feature kinds
-/// 2, 1 and 0, and the feature entries' words.
-fn caps_vs_tri(e: &mut Engine, a: &[u32]) -> Ret {
-    let (out, features) = (a[7], a[8]);
-    let tolerance = e.mem.f32(LOG + 0x3f90);
-    for n in 0..3u32 {
-        let at = out + 0x20 * n;
-        for k in 0..4u32 {
-            e.mem.set_u32(at + 4 * k, 0x1000 * n + k);
-            e.mem.set_u32(at + 0x10 + 4 * k, 0x2000 * n + k);
-        }
-        let gap = tolerance * (n as f32 - 1.0);
-        e.mem.set_f32(at + 0x1c, gap);
-        if features != 0 {
-            e.mem.set_u8(features + 8 * n, 2 - n as u8);
-            e.mem.set_u16(features + 8 * n + 2, 0x33);
-        }
-    }
-    ret(0)
-}
-
 /// The pair fixture: input block (two bodies, a word, the manager), the two bodies and a
 /// triangle shape whose slot 0x40 answers the word at `LOG + 0x3f9c`.
 fn triangle_pair(e: &mut Engine, c: &Case) -> (u32, u32, u32) {
@@ -18111,10 +18065,7 @@ fn triangle_pair(e: &mut Engine, c: &Case) -> (u32, u32, u32) {
 
 /// The contact manager's doubles and the triangle shape's: the slot addresses are those of
 /// the objects `triangle_pair` and the tests make.
-fn triangle_doubles(e: &mut Engine, word: u32) {
-    // The tolerance the utility's stand-in reads back, and the words it derives.
-    e.mem.set_u32(LOG + 0x3f90, word);
-    e.register(0x00cd_6520, caps_vs_tri);
+fn triangle_doubles(e: &mut Engine) {
     e.register(0x0900_0030, |e, a| {
         log(e, 0x30, a[0]);
         log(e, 0x31, a[1]);
@@ -18178,13 +18129,13 @@ fn havok_capsule_triangle_collide_fragment() {
         capsule_triangle_agent::collide_fragment(Ptr, Ptr, Ptr, u32, u32, u32)
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f00_0000, 0x7f80_0001])],
         &SWEPT8,
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        e.register(0x00cd_6520, caps_vs_tri);
         let manager = e.mem.alloc(0x10);
         let shape_a = capsule_shape(e, ONE, [ONE, HALF, MINUS_ONE, ONE], [0, ONE, HALF, ONE]);
         let shape_b = triangle_shape_with_slots(e, &[]);
@@ -18241,7 +18192,7 @@ fn havok_capsule_triangle_closest_point_fragment() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        triangle_doubles(e, c.word(0));
+        triangle_doubles(e);
         let (input, first, second) = triangle_pair(e, c);
         let capsule = e.mem.u32(first);
         let capsule_table = vtable(e, &[(0x40, 0x0900_0040)]);
@@ -18270,7 +18221,7 @@ fn havok_capsule_triangle_get_closest_points() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        triangle_doubles(e, c.word(0));
+        triangle_doubles(e);
         let (input, first, second) = triangle_pair(e, c);
         let capsule = e.mem.u32(first);
         let capsule_table = vtable(e, &[(0x40, 0x0900_0040)]);
@@ -18305,7 +18256,7 @@ fn havok_capsule_triangle_get_closest_points_static() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        triangle_doubles(e, c.word(0));
+        triangle_doubles(e);
         let (input, first, second) = triangle_pair(e, c);
         let capsule = e.mem.u32(first);
         let capsule_table = vtable(e, &[(0x40, 0x0900_0040)]);
@@ -18334,7 +18285,7 @@ fn havok_capsule_triangle_get_penetrations() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        triangle_doubles(e, c.word(0));
+        triangle_doubles(e);
         let (input, first, second) = triangle_pair(e, c);
         e.register(0x0900_0104, |e, a| {
             log(e, 0x104, a[0]);
@@ -18363,7 +18314,7 @@ fn havok_capsule_triangle_get_penetrations_static() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        triangle_doubles(e, c.word(0));
+        triangle_doubles(e);
         let (input, first, second) = triangle_pair(e, c);
         e.register(0x00cd_72a0, |_, _| ret(0));
         e.register(0x0900_0104, |_, _| ret(0));
@@ -18458,21 +18409,6 @@ fn havok_capsule_triangle_symmetric_linear_cast() {
     .inputs(&inputs(&[&SWEPT8, &[Input::Of(&[0, 1])]]))
     .setup(|e, c| {
         capsule_world(e);
-        e.register(0x00da_f8e0, |e, a| {
-            for w in a.iter().take(5) {
-                log(e, 0xf8e0, *w);
-            }
-            // The copy's path vector and the two collectors' words.
-            for lane in 0..4u32 {
-                log(e, 0xf8e1, e.mem.u32(a[2] + 0x50 + 4 * lane));
-                log(e, 0xf8e2, e.mem.u32(a[3] + 4 * lane));
-            }
-            log(e, 0xf8e3, e.mem.u32(a[3] + 0x20));
-            if a[4] != 0 {
-                log(e, 0xf8e4, e.mem.u32(a[4] + 0x20));
-            }
-            ret(0)
-        });
         let body = |e: &mut Engine| {
             let shape = capsule_shape(e, ONE, [ONE; 4], [0; 4]);
             let motion =
@@ -18482,6 +18418,10 @@ fn havok_capsule_triangle_symmetric_linear_cast() {
         let first = body(e);
         let second = body(e);
         let input = block(e, 0x70, &floats(c, 0, 0, 16));
+        let dispatcher = e.mem.alloc(0x1000);
+        e.mem.set_u32(input, dispatcher);
+        e.mem.set_u32(dispatcher + 0x9a8, VT_FN + 0x20);
+        e.register(VT_FN + 0x20, words_slot);
         let start = if c.word(8) == 1 { e.mem.alloc(0x10) } else { 0 };
         vec![first, second, input, 0x5555, start]
     })
@@ -18497,6 +18437,7 @@ fn havok_capsule_triangle_process_collision() {
         capsule_triangle_agent::process_collision(Ptr, Ptr, Ptr, Ptr, Ptr)
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f00_0000, 0x7f80_0001])],
         &SWEPT8,
@@ -18504,7 +18445,7 @@ fn havok_capsule_triangle_process_collision() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        triangle_doubles(e, c.word(0));
+        triangle_doubles(e);
         let (input, first, second) = triangle_pair(e, c);
         e.register(0x0900_0000, |_, _| ret(0));
         let agent = object(e, 0x20, &[(0, 0x0900_0000)], &[]);
@@ -18530,13 +18471,14 @@ fn havok_capsule_triangle_symmetric_queries() {
         capsule_triangle_agent::symmetric_get_penetrations(Ptr, Ptr, Ptr, Ptr, u32)
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f00_0000, 0xbf00_0000])],
         &SWEPT8,
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        triangle_doubles(e, c.word(0));
+        triangle_doubles(e);
         let (input, first, second) = triangle_pair(e, c);
         let agent = e.mem.alloc(0x40);
         vec![agent, first, second, input, 0x4444]
@@ -18548,13 +18490,14 @@ fn havok_capsule_triangle_symmetric_queries() {
         capsule_triangle_agent::symmetric_penetrations_static(Ptr, Ptr, Ptr, u32)
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f00_0000, 0xbf00_0000])],
         &SWEPT8,
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        triangle_doubles(e, c.word(0));
+        triangle_doubles(e);
         let (input, first, second) = triangle_pair(e, c);
         e.register(0x00cd_72a0, |_, _| ret(0));
         vec![first, second, input, 0x4444]
@@ -18566,6 +18509,7 @@ fn havok_capsule_triangle_symmetric_queries() {
         capsule_triangle_agent::symmetric_get_closest_points(Ptr, Ptr, Ptr, Ptr, u32)
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f00_0000, 0x7f80_0001])],
         &SWEPT8,
@@ -18573,7 +18517,7 @@ fn havok_capsule_triangle_symmetric_queries() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        triangle_doubles(e, c.word(0));
+        triangle_doubles(e);
         let (input, first, second) = triangle_pair(e, c);
         let capsule = e.mem.u32(first);
         let capsule_table = vtable(e, &[(0x40, 0x0900_0040)]);
@@ -18589,6 +18533,7 @@ fn havok_capsule_triangle_symmetric_queries() {
         capsule_triangle_agent::symmetric_closest_points_static(Ptr, Ptr, Ptr, u32)
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f00_0000, 0x7f80_0001])],
         &SWEPT8,
@@ -18596,7 +18541,7 @@ fn havok_capsule_triangle_symmetric_queries() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        triangle_doubles(e, c.word(0));
+        triangle_doubles(e);
         let (input, first, second) = triangle_pair(e, c);
         let capsule = e.mem.u32(first);
         let capsule_table = vtable(e, &[(0x40, 0x0900_0040)]);
@@ -18617,6 +18562,7 @@ fn havok_capsule_triangle_symmetric_process_collision() {
         capsule_triangle_agent::symmetric_process_collision(Ptr, Ptr, Ptr, Ptr, Ptr)
     ))
     .hk()
+    .goes_by_address(&[0x00ec_6040])
     .inputs(&inputs(&[
         &[Input::Of(&[0x3f00_0000, 0x7f80_0001])],
         &SWEPT8,
@@ -18624,7 +18570,7 @@ fn havok_capsule_triangle_symmetric_process_collision() {
     ]))
     .setup(|e, c| {
         capsule_world(e);
-        triangle_doubles(e, c.word(0));
+        triangle_doubles(e);
         let (input, first, second) = triangle_pair(e, c);
         e.register(0x0900_0000, |_, _| ret(0));
         let agent = object(e, 0x20, &[(0, 0x0900_0000)], &[]);
@@ -18653,19 +18599,39 @@ fn havok_bv_tree_agent3_calc_statistics() {
         bv_tree_agent3::calc_statistics(u32, u32, u32, Ptr)
     ))
     .hk()
-    .inputs(&[Input::Of(&[0x1111]), Input::Of(&[0x2222])])
+    .inputs(&[Input::Of(&[1, 2])])
     .setup(|e, c| {
         world(e);
-        e.register(0x00d9_7250, |e, a| {
-            log(e, 0x7250, a[0]);
-            log(e, 0x7251, a[1]);
-            log(e, 0x7252, a[2]);
+        let count = c.word(0);
+        let machine = e.mem.alloc(0x10);
+        let sectors = e.mem.alloc(count * 4);
+        e.mem.set_u32(machine, sectors);
+        e.mem.set_u32(machine + 4, count);
+        e.mem.set_u32(machine + 8, 0x8000_0000 | count);
+        for i in 0..count {
+            let sector = e.mem.alloc(0x20);
+            e.mem.set_u32(sectors + i * 4, sector);
+            e.mem.set_u32(sector, 0x10);
+            e.mem.set_u8(sector + 0x10, u8::from(i + 1 == count));
+            e.mem.set_u8(sector + 0x13, 0x10);
+        }
+        e.register(0x0900_0214, |e, a| {
+            log(e, 0x214, a[3]);
             ret(0)
         });
         e.register(0x0900_0218, |_, _| ret(0));
         e.register(0x0900_021c, |_, _| ret(0));
-        let collector = object(e, 0x20, &[(0x18, 0x0900_0218), (0x1c, 0x0900_021c)], &[]);
-        vec![0x9999, c.word(0), c.word(1), collector]
+        let collector = object(
+            e,
+            0x20,
+            &[
+                (0x14, 0x0900_0214),
+                (0x18, 0x0900_0218),
+                (0x1c, 0x0900_021c),
+            ],
+            &[],
+        );
+        vec![0x9999, machine, 0x2222, collector]
     })
     .run()
     .assert_same();
@@ -18678,7 +18644,7 @@ fn havok_bv_tree_agent3_table_entries() {
         0x00d2_d460,
         bv_tree_agent3::table_entry_20(u32, u32, u32) -> u32
     ))
-    .hk()
+    .goes_by_address(&[0x00da_3510])
     .inputs(&[Input::Of(&[0x1111, 0x3333]), Input::Of(&[0x2222])])
     .setup(|e, c| {
         world(e);
@@ -18695,7 +18661,7 @@ fn havok_bv_tree_agent3_table_entries() {
         0x00d2_d480,
         bv_tree_agent3::table_entry_24(u32, u32, f32, f32, u32) -> u32
     ))
-    .hk()
+    .goes_by_address(&[0x00da_35f0])
     .inputs(&[
         Input::Of(&[0x1111]),
         Input::F32Swept(0x7f80_0001),
@@ -20323,36 +20289,68 @@ fn havok_bv_tree_agent_process_collision() {
         Input::F32Swept(0x3f00_0000),
     ])
     .max_cases(16)
-    .setup(|e, c| {
-        world(e);
-        let null_agent = null_agent_at_static_address(e);
-        let real_agent = logging_agent(e);
-        let entries = [
-            (
-                1u32,
-                0u32,
-                if c.word(0) == 1 {
-                    real_agent
-                } else {
-                    null_agent
-                },
-            ),
-            (5, 0, real_agent),
-        ];
-        let (first, second, input, output, agent) = agent_world_for(e, c, &entries);
-        e.register(0x0900_001c, |e, a| {
-            log(e, 0x1c, a[1]);
-            for k in 0..8u32 {
-                e.mem
-                    .set_f32(a[3] + 4 * k, if k < 4 { k as f32 } else { 10.0 + k as f32 });
+    .setup(bv_collision_case)
+    .run()
+    .assert_same();
+}
+
+fn bv_collision_case(e: &mut Engine, c: &Case) -> Vec<u32> {
+    world(e);
+    let null_agent = null_agent_at_static_address(e);
+    let real_agent = logging_agent(e);
+    let table = e.mem.u32(real_agent);
+    e.mem.set_u32(table + 0x18, 0x0900_0318);
+    e.register(0x0900_0318, words_slot);
+    let entries = [
+        (
+            1u32,
+            0u32,
+            if c.word(0) == 1 {
+                real_agent
+            } else {
+                null_agent
+            },
+        ),
+        (5, 0, real_agent),
+    ];
+    let (first, second, input, output, agent) = agent_world_for(e, c, &entries);
+    e.register(0x0900_001c, |e, a| {
+        log(e, 0x1c, a[1]);
+        for k in 0..8u32 {
+            e.mem
+                .set_f32(a[3] + 4 * k, if k < 4 { k as f32 } else { 10.0 + k as f32 });
+        }
+        ret(0)
+    });
+    e.mem.set_u32(LOG + 0x3f98, c.word(2));
+    words(e, agent + 0x20, &[0, 0, 0, 0]);
+    words(e, agent + 0x30, &[0x4200_0000; 4]);
+    e.mem.set_f32(input + 0x58, c.f32(3));
+    vec![agent, first, second, input, output]
+}
+
+#[test]
+fn hkp_symmetric_agent_linear_cast_mopp_agent_process_collision() {
+    Diff::new(entry!(0x00d3_1610,engine_typed::havok::mesh_agents::hkpmoppagent_state::hkp_symmetric_agent_linear_cast_mopp_agent_process_collision(u32,u32,u32,u32,Ptr)))
+    .hk()
+    .inputs(&[Input::Of(&[0,1]),Input::Of(&[0,1]),Input::Of(&[0,1]),Input::F32Swept(0x3f00_0000)])
+    .max_cases(16)
+    .setup(|e,c|{
+        let mut args=bv_collision_case(e,c);
+        args.swap(1,2);
+        let output=args[4];
+        e.mem.set_f32(output+0x3030,0.25);
+        e.map(0x010c_4c00,16);
+        words(e,0x010c_4c00,&[SIGN,SIGN,SIGN,0]);
+        e.register(0x0900_0318, |e,a|{
+            let cursor=e.mem.u32(a[4]);
+            for (lane,v) in [1.0f32,2.0,3.0,4.0,0.5,0.0,0.0,2.0].into_iter().enumerate(){
+                e.mem.set_f32(cursor+4*lane as u32,v);
             }
+            e.mem.set_u32(a[4],cursor+0x30);
             ret(0)
         });
-        e.mem.set_u32(LOG + 0x3f98, c.word(2));
-        words(e, agent + 0x20, &[0, 0, 0, 0]);
-        words(e, agent + 0x30, &[0x4200_0000; 4]);
-        e.mem.set_f32(input + 0x58, c.f32(3));
-        vec![agent, first, second, input, output]
+        args
     })
     .run()
     .assert_same();
@@ -20393,6 +20391,7 @@ fn havok_triangle_shape_destructor() {
             let this = block(e, 0x20, &[0x5555_5555; 8]);
             vec![this]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
 }
@@ -20417,6 +20416,7 @@ fn havok_triangle_shape_construct() {
             e.mem.set_u32(this + 0x10, 6);
             vec![this]
         })
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
 }
@@ -20442,6 +20442,7 @@ fn havok_triangle_shape_scalar_deleting_destructor() {
         let this = block(e, 0x20, &[0x5555_5555; 8]);
         vec![this, c.word(0)]
     })
+    .goes_by_address(&[0x00a5_d3d0])
     .run()
     .assert_same();
 }
@@ -20515,6 +20516,7 @@ fn havok_triangle_shape_allocate_and_construct() {
         e.register_double(0x00a5_d3a0, |_, _| Ret::default());
         vec![]
     })
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -20605,6 +20607,7 @@ fn havok_triangle_shape_create_clone() {
         e.register_double(TS_CLONE_UNLOCK, |_, _| Ret::default());
         vec![this, 0x4242]
     })
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -20850,6 +20853,7 @@ fn havok_hf_destructor() {
             let this = block(e, 0x20, &[0x5555_5555; 8]);
             vec![this]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
 }
@@ -21097,6 +21101,7 @@ fn havok_hf_create_clone() {
         e.register_double(TS_CLONE_UNLOCK, |_, _| Ret::default());
         vec![this, 0x4242]
     })
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -21326,6 +21331,7 @@ fn havok_world_object_destruct() {
             let this = block(e, 0x20, &[0x5555_5555; 8]);
             vec![this]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
 }
@@ -21493,6 +21499,7 @@ fn havok_world_object_link_object() {
             let this = object(e, 0x100, &[(0xb4, WO_SLOT_B4)], &[0; 8]);
             vec![this, 0x55]
         })
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
 }
@@ -21677,6 +21684,7 @@ fn havok_world_object_create_display_geometry() {
         };
         vec![this, node]
     })
+    .goes_by_address(&[0x00a5_b950])
     .run()
     .assert_same();
 }
@@ -21737,6 +21745,7 @@ fn havok_world_object_load_binary() {
             e.mem.set_u32(stream + 4, c.word(1));
             vec![this, stream]
         })
+        .goes_by_address(&[0x00a5_d610])
         .run()
         .assert_same();
 }
@@ -21925,6 +21934,7 @@ fn havok_transform_shape_destructor() {
             let this = block(e, 0x20, &[0x5555_5555; 8]);
             vec![this]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
 }
@@ -22012,6 +22022,7 @@ fn havok_transform_shape_allocate_and_construct() {
         e.register_double(0x00a5_d3a0, |_, _| Ret::default());
         vec![]
     })
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -22205,6 +22216,7 @@ fn havok_transform_shape_create_clone() {
             }
             vec![this, 0x4242]
         })
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
 }
@@ -22325,6 +22337,7 @@ fn havok_transform_shape_build_display_geometry() {
         }
         vec![this, parent, 0x77]
     })
+    .goes_by_address(&[0x00a5_b950])
     .run()
     .assert_same();
 }
@@ -24014,6 +24027,7 @@ fn havok_env_cell_mopp_create() {
         let objects = block(e, 8, &[0, 0x9000]);
         vec![this, objects, 2, c.f32(1).to_bits()]
     })
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -24087,6 +24101,7 @@ fn havok_env_cell_mopp_tri_sampled_shape_construct() {
         e.mem.set_u32(0x0126_82cc, 1);
         vec![this, cinfo]
     })
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -24103,6 +24118,7 @@ fn havok_env_cell_mopp_bv_tree_shape_construct() {
             e.mem.set_u32(0x0126_82cc, u32::MAX);
             vec![this]
         })
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
 }
@@ -24158,6 +24174,7 @@ fn havok_env_cell_mopp_bv_tree_shape_scalar_deleting_destructor() {
         e.register(0x00aa_1460, |_, _| Ret::default());
         vec![this, c.word(0)]
     })
+    .goes_by_address(&[0x00a5_d3d0])
     .run()
     .assert_same();
 }
@@ -24198,7 +24215,7 @@ crate::serializable::destructor_calls(e);
         let this = block(e, 0x20, &[0x5555_5555; 8]);
         vec![this, c.word(0)]
     })
-    .run()
+    .goes_by_address(&[0x00a5_d3d0]).run()
     .assert_same();
 }
 
@@ -25651,8 +25668,11 @@ fn havok_ragdoll_scalar_accessors() {
     .inputs(&[Input::Of(&[0x1000, 0x2000])])
     .setup(|e, c| {
         ragdoll_world(e);
-        e.register_double(0x00d2_1a60, |_, _| Ret::default());
-        vec![block(e, 0x140, &[0xcdcd_cdcd; 0x50]), c.word(0)]
+        let data = e.mem.alloc(0x140);
+        e.mem
+            .set_u16(data + 0x10, if c.word(0) == 0x1000 { 1 } else { 5 });
+        e.mem.set_u16(data + 0x18, 1);
+        vec![data, e.mem.alloc(0x20)]
     })
     .run()
     .assert_same();
@@ -26095,9 +26115,11 @@ fn havok_ragdoll_limits_units() {
     .inputs(&[Input::Of(&[0x1000])])
     .setup(|e, _c| {
         ragdoll_world(e);
-        e.register_double(0x00d2_1a60, |_, _| Ret::default());
         let info = e.mem.alloc(0x20);
-        vec![block(e, 0x100, &[0xcdcd_cdcd; 0x40]), info]
+        let data = e.mem.alloc(0x100);
+        e.mem.set_u16(data + 0x10, 5);
+        e.mem.set_u16(data + 0x18, 1);
+        vec![data, info]
     })
     .run()
     .assert_same();
@@ -26572,9 +26594,17 @@ fn destructible_body(e: &mut Engine) -> u32 {
 }
 
 fn cached_shape(e: &mut Engine, world: u32, body: u32) {
+    e.map(0x0101_6248, 4);
+    e.map(0x010e_c7f0, 16);
+    e.map(0x011b_6d70, 16);
+    e.mem.set_f32(0x0101_6248, 0.5);
+    e.mem.set_f64(0x0101_1588, 0.5);
+    words(e, 0x010e_c7f0, &[ONE; 4]);
+    words(e, 0x011b_6d70, &[0x4eff_ffff; 4]);
+    e.mem.set_u16(body + 0x52, 0);
     let dispatcher = e.mem.alloc(0x114);
     e.mem.set_u32(world + 0x80, dispatcher);
-    let shape = e.mem.alloc(0x10);
+    let shape = object(e, 0x40, &[(0x1c, VT_FN + 0x1c)], &[]);
     e.mem.set_u32(body + 0x10, shape);
     e.mem.set_u32(body + 0x54, 0);
 }
@@ -26960,9 +26990,7 @@ fn havok_rigid_body_cinfo_construct() {
         .assert_same();
 }
 
-/// A motion constructor double at `address`: writes a vtable whose slots 0x1c, 0x2c and 0xc are
-/// doubles into the buffer, and answers it.
-fn motion_construct_double(e: &mut Engine, address: u32) {
+fn motion_vtables(e: &mut Engine) {
     const FIXED: u32 = 0x010c_6cdc;
     const BOX: u32 = 0x010c_6dc4;
     const THIN_BOX: u32 = 0x010c_6e34;
@@ -26976,7 +27004,12 @@ fn motion_construct_double(e: &mut Engine, address: u32) {
         (0x1c, 0x00d1_e750),
         (0x2c, 0x00c8_6380),
     ];
-    for (table, methods) in [(FIXED, fixed), (BOX, box_slots), (THIN_BOX, box_slots)] {
+    for (table, methods) in [
+        (FIXED, fixed),
+        (0x010c_6bec, fixed),
+        (BOX, box_slots),
+        (THIN_BOX, box_slots),
+    ] {
         e.map(table, 0x30);
         for &(slot, method) in methods {
             e.mem.set_u32(table + slot, method);
@@ -26984,19 +27017,6 @@ fn motion_construct_double(e: &mut Engine, address: u32) {
                 e.register_double(method, |_, _| Ret::default());
             }
         }
-    }
-
-    e.register_double(address, |e, a| {
-        let buffer = a[0];
-        let table = e.mem.alloc(0x40);
-        for slot in [0x1cu32, 0x2c, 0xc] {
-            e.mem.set_u32(table + slot, 0x0072_0000 + slot);
-        }
-        e.mem.set_u32(buffer, table);
-        ret(buffer)
-    });
-    for slot in [0x1cu32, 0x2c, 0xc] {
-        e.register_double(0x0072_0000 + slot, |_, _| Ret::default());
     }
 }
 
@@ -27060,7 +27080,7 @@ fn havok_rigid_body_create_dynamic_rigid_motion() {
         } else {
             0
         };
-        motion_construct_double(e, 0x00d1_dfa0);
+        motion_vtables(e);
         // The box motion's constructor (00d1e690) runs and fills its diagonal with this 1.0.
         e.set_global(0x0101_2068, 1.0f32);
         // The min helper (00c9e0f0) runs natively; the max helper's double keeps the same
@@ -27192,10 +27212,6 @@ fn warped_world(e: &mut Engine, locked: u32) -> u32 {
     let lock_record = e.mem.alloc(0x40);
     e.mem.set_u32(0x0126_81d4, lock_record);
     e.mem.set_u32(0x0126_81d8, 7);
-    e.register_double(0x00c9_bff0, |e, a| {
-        e.mem.set_u8(a[1], 1);
-        ret(a[1])
-    });
     let simulation = block(e, 0x40, &[0; 0x10]);
     let simulation_table = e.mem.alloc(0x40);
     e.mem.set_u32(simulation, simulation_table);
@@ -27233,10 +27249,8 @@ fn havok_rigid_body_warped() {
                 3 => {
                     let world = e.mem.u32(this + 8);
                     e.mem.set_u8(world + 0xd6, 1);
-                    e.register_double(0x00c9_bff0, |e, a| {
-                        e.mem.set_u8(a[1], 0);
-                        ret(a[1])
-                    });
+                    let island = e.mem.u32(this + 0xcc);
+                    e.mem.set_u8(island + 0x26, 0);
                 }
                 _ => {}
             }
@@ -27455,7 +27469,7 @@ fn havok_rigid_body_ctor_fixed_motion() {
             e.mem.set_u32(cinfo + 0x08, 0);
             e.mem.set_u32(cinfo + 0x04, 0);
             e.mem.set_u32(cinfo + 0xb0, c.word(4));
-            motion_construct_double(e, 0x00d1_dfa0);
+            motion_vtables(e);
             e.register_double(0x00ca_9360, |_, _| Ret::default());
             // The box motion's constructor (00d1e690) runs on the base constructor's stand-in
             // and fills its diagonal with this 1.0.
@@ -27558,7 +27572,7 @@ fn havok_rigid_body_clone() {
             e.register_double(0x0079_0014, |_, _| Ret::default());
             e.mem.set_u32(this + 0xe0, motion);
             // The cinfo constructor and the callees of the new body's construction.
-            motion_construct_double(e, 0x00d1_dfa0);
+            motion_vtables(e);
             for address in [0x00ca_9360, 0x00d2_1960] {
                 e.register_double(address, |_, _| Ret::default());
             }

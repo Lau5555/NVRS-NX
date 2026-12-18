@@ -21,11 +21,8 @@ const SKIN_GET_VIEWER_STRINGS: u32 = 0x00a8_6920;
 /// `operator new` (`cdecl`: size), the `NiObject` constructor (`thiscall`), the `cdecl` allocate
 /// (size), and the memory manager with its allocate (`thiscall`: size).
 const OPERATOR_NEW: u32 = 0x00aa_13e0;
-const OBJECT_CONSTRUCTOR: u32 = 0x00a5_d3a0;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_MANAGER_ALLOCATE: u32 = 0x00aa_3e40;
-/// The cloning process's map lookup (`thiscall` on the map: key, address of the result word).
-const CLONE_MAP_LOOKUP: u32 = 0x00a5_3c30;
 /// The class's virtual table and size.
 const VTABLE: u32 = 0x0106_9a84;
 const SIZE: u32 = 0x40;
@@ -79,7 +76,7 @@ fn partition(e: &Engine, this: This, index: u32) -> u32 {
 
 /// The constructor `00a6c7c0` inlines, in its store order.
 fn construct(e: &mut Engine, object: This) {
-    e.call(OBJECT_CONSTRUCTOR, &args![object]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(object)); registers object);
     e.set(object, DismemberSkinInstance::m_spSkinData, 0);
     e.set(object, DismemberSkinInstance::m_spSkinPartition, 0);
     e.set(object, DismemberSkinInstance::m_pkRootParent, 0);
@@ -102,7 +99,11 @@ fn construct(e: &mut Engine, object: This) {
 /// The cloning process's lookup of `key` (its map at +0) into the word at `found`.
 fn clone_lookup(e: &mut Engine, cloning: Ptr, key: u32, found: Ptr) -> bool {
     let map = e.mem.u32(cloning.addr());
-    e.call(CLONE_MAP_LOOKUP, &args![map, key, found]).bool()
+    engine_core::typed_call!(
+        crate::animation::FAMILY,
+        0x00a5_3c30,
+        crate::animation::sequence_map::pointer_map_get_at(e, Ptr::new(map), key, found)
+    )
 }
 
 /// One transfer through the binary stream at `binary` (its function at `slot`), the answer added to
@@ -291,7 +292,7 @@ pub fn create_object(e: &mut Engine) -> This {
     if block == 0 {
         return object;
     }
-    e.call(OBJECT_CONSTRUCTOR, &args![object]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(object)); registers object);
     for field in [
         DismemberSkinInstance::m_spSkinData,
         DismemberSkinInstance::m_spSkinPartition,

@@ -28,10 +28,7 @@ const NI_BLEND_INTERPOLATOR_VTABLE: u32 = 0x0109_697c;
 const NI_INTERPOLATOR_CONSTRUCTOR: u32 = 0x00a5_6ff0;
 const NI_INTERPOLATOR_DESTRUCTOR: u32 = 0x00a5_7010;
 /// `NiObject::ProcessClone` (`00a5d430`, `RET 4`).
-const NI_OBJECT_PROCESS_CLONE: u32 = 0x00a5_d430;
 /// The clone map lookup (`00a53c30`, `thiscall (map, key, &value)`, answers whether the key was
-/// found).
-const CLONE_MAP_LOOKUP: u32 = 0x00a5_3c30;
 /// `NiBlendInterpolator::InterpArrayItem::LoadBinary` (`00a377b0`, `thiscall (item, stream)`).
 const ITEM_LOAD_BINARY: u32 = 0x00a3_77b0;
 /// `NiStream::ResolveLinkID` (`00a64620`, `thiscall`).
@@ -219,6 +216,33 @@ pub fn interp_array_item_assign(e: &mut Engine, this: Ptr, other: Ptr) -> Ptr {
     e.mem.set_u8(to + ITEM_PRIORITY, priority);
     copy_float(e, from + ITEM_EASE_SPINNER, to + ITEM_EASE_SPINNER);
     copy_float(e, from + ITEM_UPDATE_TIME, to + ITEM_UPDATE_TIME);
+    this
+}
+
+// Typed from 00a36890
+/// `NiBlendInterpolator::NiBlendInterpolator()` default constructor: runs the `NiInterpolator`
+/// constructor, zeroes the threshold/flags/counts/arrays, sets all four time/sum floats to
+/// `INVALID_FLOAT`, installs the vtable, sets `m_ucSingleIdx = 0xff` and both priorities `0x80`.
+pub fn construct_default(e: &mut Engine, this: Ptr) -> Ptr {
+    let a = this.addr();
+    typed_call!(FAMILY, 0x00a5_6ff0, super::interpolator::construct(e, this));
+    e.mem.set_u32(a + WEIGHT_THRESHOLD, 0);
+    for (offset, byte) in [
+        (SINGLE_TIME, FLAGS),
+        (HIGH_SUM_OF_WEIGHTS, ARRAY_SIZE),
+        (NEXT_HIGH_SUM_OF_WEIGHTS, INTERP_COUNT),
+    ] {
+        store_invalid(e, a + offset);
+        e.mem.set_u8(a + byte, 0);
+    }
+    e.mem.set_u32(a + INTERP_ARRAY, 0);
+    e.mem.set_u32(a + SINGLE_INTERPOLATOR, 0);
+    let unset = x87_quiet_bits(e.mem.u32(INVALID_FLOAT));
+    e.mem.set_u32(a, NI_BLEND_INTERPOLATOR_VTABLE);
+    e.mem.set_u32(a + HIGH_EASE_SPINNER, unset);
+    e.mem.set_u8(a + SINGLE_INDEX, 0xff);
+    e.mem.set_u8(a + HIGH_PRIORITY, 0x80);
+    e.mem.set_u8(a + NEXT_HIGH_PRIORITY, 0x80);
     this
 }
 
@@ -477,11 +501,15 @@ pub fn guarantee_time_range(e: &mut Engine, this: Ptr, start: f32, end: f32) {
 /// `ProcessClone` (vtable +0x68) of every item's interpolator, then sets the clone's single
 /// interpolator to the clone of this one's (when the map has it) or this one's own.
 pub fn process_clone(e: &mut Engine, this: Ptr, cloning: Ptr) {
-    e.call(NI_OBJECT_PROCESS_CLONE, &args![this, cloning]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d430, crate::nimain::object::process_clone(e, crate::word_as(this), crate::word_as(cloning)); registers this, cloning);
     e.with_stack(4, |e, found| {
         e.mem.set_u32(found.addr(), 0);
         let map = e.mem.u32(cloning.addr());
-        e.call(CLONE_MAP_LOOKUP, &args![map, this, found]);
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x00a5_3c30,
+            super::sequence_map::pointer_map_get_at(e, Ptr::new(map), this.addr(), found)
+        );
         let clone = e.mem.u32(found.addr());
         let mut i = 0u8;
         while i < byte(e, this, ARRAY_SIZE) {
@@ -496,7 +524,11 @@ pub fn process_clone(e: &mut Engine, this: Ptr, cloning: Ptr) {
             return;
         }
         let map = e.mem.u32(cloning.addr());
-        let value = if e.call(CLONE_MAP_LOOKUP, &args![map, single, found]).bool() {
+        let value = if engine_core::typed_call!(
+            super::FAMILY,
+            0x00a5_3c30,
+            super::sequence_map::pointer_map_get_at(e, Ptr::new(map), single, found)
+        ) {
             e.mem.u32(found.addr())
         } else {
             e.mem.u32(this.addr() + SINGLE_INTERPOLATOR)

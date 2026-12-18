@@ -1548,7 +1548,7 @@ pub fn ni_object_construct(
     const FIELD_40: u32 = 0x40;
     const FIELD_EA: u32 = 0xea;
     let t = this.addr();
-    e.call(0x00a5_d3a0, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(this)); registers this);
     e.mem.set_u32(t, OCCLUSION_PLANE_VTABLE);
     for word in 0..COUNT {
         let v = e.mem.u32(center.addr() + VALUE * word);
@@ -2866,7 +2866,7 @@ pub fn bhk_rigid_body_is_active(e: &mut Engine, this: Ptr) -> bool {
         return false;
     }
     e.with_stack(FRAME_BYTES, |e, flag| {
-        let reported = e.call(0x00c9_bff0, &args![entity, flag]).u32();
+        let reported = engine_core::typed_call!(crate::havok::FAMILY, 0x00c9_bff0, crate::havok::entity_lifecycle::hkpentity_sdk::hkp_entity_is_active(e,crate::word_as(entity),crate::word_as(flag)); registers entity, flag).u32();
         engine_core::typed_call!(
             crate::cell_refs::FAMILY,
             0x0056_09f0,
