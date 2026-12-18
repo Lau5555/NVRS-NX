@@ -263,9 +263,12 @@ fn bs_shader_precipitation_pass() {
         let stage = w.stage;
         e.mem.set_u32(stage + 0x60, case.word(0));
         e.register(super::VT_FN + 0x10, |_, _| Ret::default());
-        for addr in [0x00e8_04d0, 0x00be_0cf0, 0x00e8_02b0] {
+        for addr in [0x00e8_04d0, 0x00e8_02b0, 0x00e8_8fc0] {
             e.register(addr, |_, _| Ret::default());
         }
+        // `SetupDefaultStage` is the family's and runs: its stage state calls stand in (above), the
+        // address and filter modes and the renderer state slots run on the stage's cache.
+        e.map(0x0126_f000, 0x1000);
         e.register_double(0x00e7_edf0, move |e, a| {
             e.mem.set_u32(a[0], stage);
             Ret::default()
