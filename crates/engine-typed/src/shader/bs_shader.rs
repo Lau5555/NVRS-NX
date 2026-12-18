@@ -10,13 +10,11 @@ use engine_core::{args, typed_call, Engine};
 
 use super::FAMILY;
 
-/// `BSShader::BSShader` (`00be2200`), the shader's vtable (`010b8e80`) and the three words
+/// The shader's vtable (`010b8e80`) and the three words
 /// copied to +0xa0 (`011a9b7c`, `011a9b80`, `011a9b84`).
-const BS_SHADER_CONSTRUCT: u32 = 0x00be_2200;
 const SHADER_VTABLE: u32 = 0x010b_8e80;
 const SHADER_DEFAULT_WORDS: u32 = 0x011a_9b7c;
-/// `BSShader::~BSShader` (`00be0f10`), `00be0870` and the Ni free (`00aa1460`).
-const BS_SHADER_DESTRUCT: u32 = 0x00be_0f10;
+/// `00be0870` and the Ni free (`00aa1460`).
 const SHADER_RELEASE: u32 = 0x00be_0870;
 /// The precipitation shader's global vertex shaders (`012005d0`, four pointers), pixel shaders
 /// (`012005c8`, two) and pass (`012005e0`).
@@ -59,7 +57,7 @@ pub(super) fn clear_pointer(e: &mut Engine, slot: u32) {
 }
 
 /// A pass pointer cleared: its count at +0x64 lowered, the pass deleted at 0, the slot cleared.
-fn clear_pass(e: &mut Engine, slot: u32) {
+pub(super) fn clear_pass(e: &mut Engine, slot: u32) {
     let pass = e.mem.u32(slot);
     if pass != 0 {
         let left = e.mem.u32(pass + 0x64).wrapping_sub(1);
@@ -88,7 +86,7 @@ fn clear_globals(e: &mut Engine) {
 /// `011a9b7c` copied to +0xa0.. and the byte +0x24 set to 1. Answers `this`.
 pub fn shader_construct(e: &mut Engine, this: Ptr) -> Ptr {
     let base = this.addr();
-    e.call(BS_SHADER_CONSTRUCT, &args![base]);
+    typed_call!(FAMILY, 0x00be_2200, super::shader_base::construct(e, this));
     e.mem.set_u32(base, SHADER_VTABLE);
     e.mem.set_u32(base + 0x9c, 0);
     for offset in [0xa0u32, 0xa4, 0xa8] {
@@ -153,7 +151,7 @@ pub fn shader_destroy(e: &mut Engine, this: Ptr) {
     if held != 0 {
         release_reference(e, held);
     }
-    e.call(BS_SHADER_DESTRUCT, &args![base]);
+    typed_call!(FAMILY, 0x00be_0f10, super::shader_base::destruct(e, this));
 }
 
 // Typed from 00bb09b0

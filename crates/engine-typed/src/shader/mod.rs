@@ -266,6 +266,8 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00bd_74a0, cube_map_camera::destruct(Ptr)),
         entry!(0x00bd_8290, cube_map_camera::construct(Ptr, u32) -> Ptr),
         entry!(0x00bd_7200, cube_map_camera::setup_transformation(Ptr, u32)),
+        entry!(0x00be_2200, shader_base::construct(Ptr) -> Ptr),
+        entry!(0x00be_0f10, shader_base::destruct(Ptr)),
         entry!(0x00be_0b30, shader_base::vertex_shader_construct(Ptr, Ptr) -> Ptr),
         entry!(0x00be_0c00, shader_base::make_path(Ptr, Ptr)),
         entry!(

@@ -1,9 +1,10 @@
-//! `BSShader`'s small helpers (batch bs-029): the shader source and compiled file paths, the default
-//! texture stage's set-up, the free of a shader's data, the clear of a pass's stage textures, and
-//! `NiD3DVertexShader`'s constructor.
+//! `BSShader`'s constructor, destructor and small helpers (batch bs-029): the shader source and compiled
+//! file paths, the default texture stage's set-up, the free of a shader's data, the clear of a pass's
+//! stage textures, and `NiD3DVertexShader`'s constructor.
 //!
 //! No float maths: words, bytes and the CRT's string calls.
 
+use super::bs_shader::clear_pass;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
 use engine_core::{args, typed_call, Engine};
@@ -32,9 +33,65 @@ const STAGE_STATE: u32 = 0x00e8_8fc0;
 const STAGE_MODE: u32 = 0x00e7_de90;
 const SET_FILTER_MODE: u32 = 0x00e7_def0;
 
+/// `NiD3DDefaultShader`'s constructor and destructor, `BSShader`'s vtable (no RTTI locator before
+/// it), the compiler's vector constructor and destructor iterators with the `NiPointer` element's
+/// constructor and the pass pointer's destructor, the renderer (`011f9508`) and its method that
+/// forgets a shader (`thiscall`, the shader).
+const DEFAULT_SHADER_CONSTRUCT: u32 = 0x00e7_c6b0;
+const DEFAULT_SHADER_DESTRUCT: u32 = 0x00e7_c540;
+const VTABLE: u32 = 0x010b_c618;
+const VECTOR_CONSTRUCT: u32 = 0x00ec_782f;
+const VECTOR_DESTRUCT: u32 = 0x00ec_5fce;
+const POINTER_CONSTRUCT: u32 = 0x00b5_4620;
+const PASS_POINTER_DESTRUCT: u32 = 0x00b7_9930;
+const RENDERER: u32 = 0x011f_9508;
+const RENDERER_FORGET_SHADER: u32 = 0x00e7_5340;
+/// The pass pointer (one element) and the byte after it.
+const PASS: u32 = 0x5c;
+const PASS_FLAG: u32 = 0x64;
+
 /// The memory manager (`011f6238`) and its `Deallocate` (`00aa4060`).
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
+
+// Typed from 00be2200
+/// `BSShader::BSShader` (Xbox PDB), `thiscall`: the `NiD3DDefaultShader` base, the vtable, the pass
+/// pointer constructed (a one-element array) and cleared, the byte after it cleared. Answers `this`.
+pub fn construct(e: &mut Engine, this: Ptr) -> Ptr {
+    let base = this.addr();
+    e.call(DEFAULT_SHADER_CONSTRUCT, &args![base]);
+    e.mem.set_u32(base, VTABLE);
+    e.call(
+        VECTOR_CONSTRUCT,
+        &args![
+            base + PASS,
+            4u32,
+            1u32,
+            POINTER_CONSTRUCT,
+            PASS_POINTER_DESTRUCT
+        ],
+    );
+    clear_pass(e, base + PASS);
+    e.mem.set_u8(base + PASS_FLAG, 0);
+    this
+}
+
+// Typed from 00be0f10
+/// `BSShader::~BSShader` (Xbox PDB), `thiscall`: the vtable, the pass pointer cleared, the shader
+/// handed to the renderer to forget, the pass pointer array destroyed and the `NiD3DDefaultShader`
+/// base destructor.
+pub fn destruct(e: &mut Engine, this: Ptr) {
+    let base = this.addr();
+    e.mem.set_u32(base, VTABLE);
+    clear_pass(e, base + PASS);
+    let renderer = e.global::<u32>(RENDERER);
+    e.call(RENDERER_FORGET_SHADER, &args![renderer, base]);
+    e.call(
+        VECTOR_DESTRUCT,
+        &args![base + PASS, 4u32, 1u32, PASS_POINTER_DESTRUCT],
+    );
+    e.call(DEFAULT_SHADER_DESTRUCT, &args![base]);
+}
 
 // Typed from 00be0b30
 /// `NiD3DVertexShader::NiD3DVertexShader` (Xbox PDB), `thiscall(renderer)`: the program base with the

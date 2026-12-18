@@ -2,9 +2,9 @@
 //! release slot, and two small shader slots (`engine_typed::shader::bs_shader`, from
 //! `run_00bb04b0`) against the translations.
 //!
-//! What stands in: the base shader constructor and destructor, the release, the pass delete, the
-//! interlocked decrement (which counts on memory), the declaration and shader constructors, the
-//! Ni allocation. The objects' virtual slots are test functions past `.text` answering 0.
+//! What stands in: what the base shader constructor and destructor (the family's) reach, the
+//! release, the pass delete, the interlocked decrement (which counts on memory), the declaration and
+//! shader constructors, the Ni allocation. The objects' virtual slots are test functions past `.text` answering 0.
 
 use super::{ret, set, vtable, world, Common};
 use engine_core::prelude::*;
@@ -40,6 +40,22 @@ fn interlocked(e: &mut Engine) {
         e.mem.set_u32(a[0], n);
         ret(n)
     });
+}
+
+/// What `BSShader`'s constructor and destructor (the family's) reach: `NiD3DDefaultShader`'s
+/// constructor and destructor, the vector constructor (its `NiPointer`s cleared) and destructor
+/// iterators, and the renderer's method that forgets a shader.
+fn base_stand_ins(e: &mut Engine) {
+    e.register(0x00e7_c6b0, |_, a| ret(a[0]));
+    e.register(0x00ec_782f, |e, a| {
+        for k in 0..a[2] {
+            e.mem.set_u32(a[0] + 4 * k, 0);
+        }
+        ret(a[0])
+    });
+    for addr in [0x00ec_5fce, 0x00e7_5340, 0x00e7_c540] {
+        e.register(addr, |_, _| Ret::default());
+    }
 }
 
 /// A counted object with a vtable of stand-ins.
@@ -81,7 +97,7 @@ fn bs_shader_construct() {
         set(e, 0x011a_9b7c, 0x3f80_0000);
         set(e, 0x011a_9b80, 0x7f80_0001);
         set(e, 0x011a_9b84, 0);
-        e.register(0x00be_2200, |_, _| Ret::default());
+        base_stand_ins(e);
         let this = e.mem.alloc(0xac);
         e.mem.write(this, &[0xcc; 0xac]);
         vec![this]
@@ -103,7 +119,7 @@ fn bs_shader_create() {
             e.register(0x00e7_6700, |_, _| ret(DECLARATION));
             let block = if case.word(0) != 0 { SHADER } else { 0 };
             e.register_double(0x00aa_13e0, move |_, _| ret(block));
-            e.register(0x00be_2200, |_, _| Ret::default());
+            base_stand_ins(e);
             for slot in [0x8c, 0x94, 0xb4, 0x4c, 0x13c, 0x148, 0x11c, 0xc0] {
                 e.register(super::VT_FN + slot, |_, _| Ret::default());
             }
@@ -135,7 +151,7 @@ fn bs_shader_destroy_and_release() {
         pages(e);
         interlocked(e);
         e.register(0x00e8_0190, |_, _| Ret::default());
-        e.register(0x00be_0f10, |_, _| Ret::default());
+        base_stand_ins(e);
         globals(e, case.word(0));
         let this = e.mem.alloc(0xac);
         if case.word(1) != 0 {
@@ -177,7 +193,7 @@ fn bs_shader_destroy_and_release() {
         pages(e);
         interlocked(e);
         e.register(0x00e8_0190, |_, _| Ret::default());
-        e.register(0x00be_0f10, |_, _| Ret::default());
+        base_stand_ins(e);
         e.register(0x00aa_1460, |_, _| Ret::default());
         let this = e.mem.alloc(0xac);
         vec![this, case.word(0)]

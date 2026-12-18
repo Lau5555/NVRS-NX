@@ -35,6 +35,75 @@ fn stand_in(e: &mut Engine, stand_ins: &[(u32, fn(&mut Engine, &[u32]) -> Ret)])
 }
 
 #[test]
+fn construct_and_destruct() {
+    // The pass pointer the vector constructor leaves: none, one counted twice, the last count.
+    Diff::new(entry!(0x00be_2200, shader_base::construct(Ptr) -> Ptr))
+        .family(&shader::SHADER)
+        .main_thread(0)
+        .inputs(&[Input::Of(&[0, 2, 1])])
+        .setup(|e, c| {
+            stand_in(
+                e,
+                &[
+                    (0x00e7_c6b0, logged::<1>),
+                    (0x00ec_782f, logged::<2>),
+                    (0x00e8_0190, logged::<3>),
+                ],
+            );
+            let this = shader_object(e);
+            pass_at(e, this, c.word(0));
+            vec![this]
+        })
+        .run()
+        .assert_same();
+
+    // The same passes held when it is destroyed.
+    Diff::new(entry!(0x00be_0f10, shader_base::destruct(Ptr)))
+        .family(&shader::SHADER)
+        .main_thread(0)
+        .inputs(&[Input::Of(&[0, 2, 1])])
+        .setup(|e, c| {
+            stand_in(
+                e,
+                &[
+                    (0x00e8_0190, logged::<3>),
+                    (0x00e7_5340, logged::<4>),
+                    (0x00ec_5fce, logged::<5>),
+                    (0x00e7_c540, logged::<6>),
+                ],
+            );
+            e.map(0x011f_9000, 0x1000);
+            set(e, 0x011f_9508, 0x0123_4567);
+            let this = shader_object(e);
+            pass_at(e, this, c.word(0));
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+/// A shader's words, each recognisable.
+fn shader_object(e: &mut Engine) -> u32 {
+    let this = e.mem.alloc(0x70);
+    for k in 0..0x1c {
+        set(e, this + 4 * k, 0xdead_0000 + k);
+    }
+    this
+}
+
+/// A pass at the shader's pass pointer (+0x5c) with `count` references, or none.
+fn pass_at(e: &mut Engine, this: u32, count: u32) {
+    let pass = if count == 0 {
+        0
+    } else {
+        let pass = e.mem.alloc(0x70);
+        set(e, pass + 0x64, count);
+        pass
+    };
+    set(e, this + 0x5c, pass);
+}
+
+#[test]
 fn vertex_shader_construct() {
     Diff::new(entry!(
         0x00be_0b30,
