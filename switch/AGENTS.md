@@ -1374,3 +1374,11 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   antes del primer frame (bloque 64), así que durante la partida no hay colchón; y la memoria de deko3d va por
   el `malloc` de C, que la reserva (de Rust) no cubre. El heap del juego en sí (su ventana de 1 GiB) no fue lo
   que se llenó: fue el del proceso (host, texturas y búferes de deko3d, espejos).
+- **Partida del 18/12 con la 168 (usuario)**: la radio anda perfecta; VATS con varios enemigos (interior) bien;
+  las charlas con NPC a 30 FPS; el retraso de los controles se nota más en interiores (a confirmar en el log si
+  ahí manda la GPU); «a veces al disparar no responde».
+- **169**: el disparo perdido era un toque corto del gatillo apretado y soltado entre dos consultas del juego: el
+  hilo del mando lee cada 10 ms y deja sólo el último estado, y el juego pregunta una vez por frame (60-70 ms a
+  15 FPS). Ahora lo apretado desde la última consulta cuenta como apretado en la siguiente (`PULSADOS` en
+  `horizon_window.rs`, botones y gatillos). Si el juego preguntara dos veces por frame, la segunda ya no lo ve;
+  `XInputGetCapabilities` también consume la marca, pero el juego no la importa.

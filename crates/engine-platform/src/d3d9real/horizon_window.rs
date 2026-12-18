@@ -628,12 +628,33 @@ fn publicar_mando(buttons: u64, sticks: [[i32; 2]; 2]) {
     if let Ok(mut ultimo) = MANDO.lock() {
         *ultimo = Some(mando);
     }
+    // Bloque 169: lo apretado desde la última consulta del juego, para que no se pierda.
+    let gatillos = u16::from(mando.left_trigger != 0) | (u16::from(mando.right_trigger != 0) << 1);
+    PULSADOS.fetch_or(u32::from(mando.buttons) | (u32::from(gatillos) << 16), Ordering::Relaxed);
 }
+
+/// Bloque 169: los botones (bits 0..16, máscaras de XInput) y los gatillos (bit 16 el izquierdo,
+/// 17 el derecho) apretados alguna vez desde la última consulta del juego. El hilo del mando lee
+/// cada 10 ms y deja sólo el último estado, y el juego pregunta una vez por frame (60-70 ms a
+/// 15 FPS): un toque corto del gatillo, apretado y soltado entre dos consultas, no llegaba nunca
+/// (el usuario, 18/12: «a veces al disparar no responde»). La consulta lo ve apretado una vez y
+/// suelto en la siguiente, que es la pulsación que el juego busca.
+static PULSADOS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 /// El último estado del mando, como `XInputGetState(0)` lo devuelve (`None` antes de la primera
 /// lectura).
 pub fn mando_actual() -> Option<super::MandoSwitch> {
-    MANDO.lock().ok().and_then(|ultimo| *ultimo)
+    let mut mando = MANDO.lock().ok().and_then(|ultimo| *ultimo)?;
+    // Bloque 169: lo apretado desde la última consulta cuenta como apretado ahora.
+    let pulsados = PULSADOS.swap(0, Ordering::Relaxed);
+    mando.buttons |= pulsados as u16;
+    if pulsados & (1 << 16) != 0 {
+        mando.left_trigger = 255;
+    }
+    if pulsados & (1 << 17) != 0 {
+        mando.right_trigger = 255;
+    }
+    Some(mando)
 }
 
 /// La primera vez que el juego pregunta por el mando (`XInputGetState(0)`): una línea en `log.txt`,
