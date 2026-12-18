@@ -3,10 +3,14 @@
 //! the constructor, destructor, deleting destructor and create function, and the shared alpha property
 //! and animation name its static set-up makes and its tear-down releases.
 //!
-//! **Floats.** None computed: the most alpha rounds the callback's answer to a float as the exe's
-//! `FSTP` does, and the constructor copies the default distance through the x87 stack, quiet.
+//! **Floats.** The most alpha rounds the callback's answer to a float as the exe's `FSTP` does, and the
+//! constructor copies the default distance through the x87 stack, quiet. `SetRange` only converts an
+//! integer and doubles it (exact at either precision), so it is plain `f32`. The draw-distance test
+//! (`00b4e030`) is written once over [`Real`] (the exe's arithmetic at the running thread's precision),
+//! with its square root of a stored float, stored again, done in place as `f32::sqrt`.
 
 use super::FAMILY;
+use crate::native::{float_precision, Real};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine};
@@ -277,4 +281,77 @@ pub fn release_sdm(e: &mut Engine) {
         e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, name]);
     }
     e.set_global(FADE_NODE_ANIM_NAME, 0u32);
+}
+
+/// The least near distance (`011f914c`, an integer), the type multipliers (`011ad7b8`, eleven floats),
+/// the distance multiplier (`011ad7f4`), the camera's LOD adjust (+0x110) and a node's world translation
+/// (+0x8c).
+const MIN_NEAR_DISTANCE: u32 = 0x011f_914c;
+const MULTIPLIERS: u32 = 0x011a_d7b8;
+const DISTANCE_MULTIPLIER: u32 = 0x011a_d7f4;
+const CAMERA_LOD_ADJUST: u32 = 0x110;
+const WORLD_TRANSLATE: u32 = 0x8c;
+
+// Typed from 00b4dfd0
+/// `BSFadeNode::SetRange` (Xbox PDB), `thiscall(node, near, far)`: when the least near distance (an
+/// integer, as a float) is above `near` it replaces it, and twice it replaces a smaller `far`; both are
+/// stored through the x87 stack (quiet).
+pub fn set_range(e: &mut Engine, this: Ptr, near: f32, far: f32) {
+    // The integer rounded to a float (`FILD`, `FSTP dword`); twice it is exact.
+    #[allow(clippy::cast_precision_loss)]
+    let least = e.global::<u32>(MIN_NEAR_DISTANCE) as i32 as f32;
+    let mut near_bits = near.to_bits();
+    let mut far_bits = far.to_bits();
+    if least > near {
+        near_bits = least.to_bits();
+        let twice = least + least;
+        if far < twice {
+            far_bits = twice.to_bits();
+        }
+    }
+    let t = this.addr();
+    put(e, t, NEAR, x87_quiet_bits(near_bits));
+    put(e, t, FAR, x87_quiet_bits(far_bits));
+}
+
+// Typed from 00b4e030
+/// `thiscall(node, camera, scale)`: whether the node is near enough to be drawn. Type 9 answers false.
+/// For a type in 0..=10 whose multiplier is not 0 the camera's LOD adjust is divided by it. The distance
+/// to the camera (the root of `(dy² + dx²) + dz²`, each difference and the sum stored as floats) times
+/// `scale`, at least 0, times the adjust, must not be beyond the far distance times the distance
+/// multiplier.
+pub fn near_enough(e: &mut Engine, this: Ptr, camera: Ptr, scale: f32) -> bool {
+    if float_precision() {
+        near_enough_body::<f32>(e, this.addr(), camera.addr(), scale.to_bits())
+    } else {
+        near_enough_body::<f64>(e, this.addr(), camera.addr(), scale.to_bits())
+    }
+}
+
+fn near_enough_body<R: Real>(e: &mut Engine, t: u32, camera: u32, scale: u32) -> bool {
+    let mult_type = get(e, t, MULT_TYPE) as i32;
+    let mut adjust = x87_quiet_bits(get(e, camera, CAMERA_LOD_ADJUST));
+    if mult_type == 9 {
+        return false;
+    }
+    if (0..0xb).contains(&mult_type) {
+        let multiplier = R::load(e.global::<u32>(MULTIPLIERS + 4 * mult_type as u32));
+        if multiplier != R::ZERO {
+            adjust = (R::load(adjust) / multiplier).store();
+        }
+    }
+    let [dx, dy, dz] = [0u32, 4, 8].map(|k| {
+        let own = R::load(get(e, t, WORLD_TRANSLATE + k));
+        let other = R::load(get(e, camera, WORLD_TRANSLATE + k));
+        R::load((own - other).store())
+    });
+    let squared = ((dx * dx + dy * dy) + dz * dz).store();
+    let root = f32::from_bits(squared).sqrt().to_bits();
+    let mut distance = (R::load(root) * R::load(scale)).store();
+    if 0.0 > f32::from_bits(distance) {
+        distance = 0;
+    }
+    let distance = R::load((R::load(distance) * R::load(adjust)).store());
+    let far = R::load(get(e, t, FAR)) * R::load(e.global::<u32>(DISTANCE_MULTIPLIER));
+    !(far < distance)
 }

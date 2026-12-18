@@ -2,7 +2,7 @@
 //! batch bs-029) against their translations: the type setter, the stream jumps to `NiNode`, the simple
 //! list's clear, the most alpha, the fade-node mark, the constructor, destructor, deleting destructor
 //! and create function, and the static set-up and tear-down of the shared alpha property and animation
-//! name.
+//! name, `SetRange` and the draw-distance test.
 //!
 //! What stands in: every callee outside the family (`NiNode`'s stream functions, constructor and
 //! destructor, `NiNew` and the sized delete, the memory manager, the property constructor, the fixed
@@ -40,6 +40,7 @@ fn world(e: &mut Engine) -> u32 {
         0x0101_6000,
         0x0109_b000,
         0x010a_8000,
+        0x011a_d000,
         0x011f_6000,
         0x011f_9000,
     ] {
@@ -339,6 +340,91 @@ fn fade_node_static_setup_and_teardown() {
             };
             e.mem.set_u32(0x011f_913c, name);
             vec![]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn fade_node_set_range() {
+    Diff::new(entry!(0x00b4_dfd0, fade_node::set_range(Ptr, f32, f32)))
+        .culling()
+        .inputs(&[
+            Input::F32,
+            Input::F32,
+            Input::Of(&[0, 5, 0x100, 0x7fff_ffff, 0xffff_fff6, 0x0100_0001]),
+        ])
+        .float_sweep(64)
+        .setup(|e, c| {
+            world(e);
+            e.mem.set_u32(0x011f_914c, c.word(2));
+            let node = e.mem.alloc(0xe4);
+            vec![node, c.f32(0).to_bits(), c.f32(1).to_bits()]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The multipliers per type: positive ones, a zero (type 3), a negative one (type 7) and a NaN (type 8).
+const MULTIPLIERS: [u32; 11] = [
+    ONE,
+    0x3f00_0000,
+    0x4000_0000,
+    0,
+    0x4040_0000,
+    ONE,
+    ONE,
+    0xbf80_0000,
+    0x7fc0_0000,
+    ONE,
+    ONE,
+];
+
+#[test]
+fn fade_node_near_enough() {
+    // The type (9 answers at once, 3 has no multiplier, 11 and -1 are outside the table); the node's x,
+    // the camera's z, the scale (negative ones clamp to 0), the LOD adjust, the far distance and the
+    // distance multiplier.
+    Diff::new(entry!(0x00b4_e030, fade_node::near_enough(Ptr, Ptr, f32) -> bool))
+        .culling()
+        // `_CIsqrt`: the typed function takes the root in place.
+        .ignore_calls(&[0x00ec_6040])
+        .inputs(&[
+            Input::Of(&[0, 1, 3, 7, 8, 9, 11, 0xffff_ffff]),
+            Input::F32Swept(0x4220_0000),
+            Input::F32Swept(0xc1a0_0000),
+            Input::F32,
+            Input::F32Swept(ONE),
+            Input::F32Swept(0x4448_0000),
+            Input::Of(&[ONE, 0x3fc0_0000, 0x3f40_0000]),
+        ])
+        .float_sweep(256)
+        .setup(|e, c| {
+            world(e);
+            // `_CIsqrt`: the root of the double it is handed, in ST0.
+            e.register(0x00ec_6040, |_, a| Ret {
+                st0: f64::from_bits(u64::from(a[0]) | (u64::from(a[1]) << 32)).sqrt(),
+                ..Ret::default()
+            });
+            for (i, m) in MULTIPLIERS.iter().enumerate() {
+                e.mem.set_u32(0x011a_d7b8 + 4 * i as u32, *m);
+            }
+            e.mem.set_u32(0x011a_d7f4, c.word(6));
+            let node = e.mem.alloc(0xe4);
+            e.mem.set_u32(node + 0xc4, c.word(0));
+            e.mem.set_u32(node + 0xb0, c.f32(5).to_bits());
+            for (k, v) in [c.f32(1).to_bits(), 0x4120_0000, 0x3f80_0000]
+                .iter()
+                .enumerate()
+            {
+                e.mem.set_u32(node + 0x8c + 4 * k as u32, *v);
+            }
+            let camera = e.mem.alloc(0x120);
+            for (k, v) in [0u32, 0xc000_0000, c.f32(2).to_bits()].iter().enumerate() {
+                e.mem.set_u32(camera + 0x8c + 4 * k as u32, *v);
+            }
+            e.mem.set_u32(camera + 0x110, c.f32(4).to_bits());
+            vec![node, camera, c.f32(3).to_bits()]
         })
         .run()
         .assert_same();

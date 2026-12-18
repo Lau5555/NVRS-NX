@@ -129,6 +129,8 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b4_eaa0, fade_node::create() -> Ptr),
         entry!(0x00b4_e270, fade_node::init_sdm()),
         entry!(0x00b4_e380, fade_node::release_sdm()),
+        entry!(0x00b4_dfd0, fade_node::set_range(Ptr, f32, f32)),
+        entry!(0x00b4_e030, fade_node::near_enough(Ptr, Ptr, f32) -> bool),
         entry!(
             0x00a5_9e00,
             visible::cull(Ptr<NiAVObject>, Ptr<NiCullingProcess>)
