@@ -911,7 +911,17 @@ impl Listed {
         if now {
             shared.save();
         } else {
-            std::thread::spawn(move || shared.save());
+            // Switch (bloque 167): a small stack, and written here when no thread can be made. The
+            // default `spawn` asks a 2 MiB stack and stops the process when the heap has none
+            // left (the run of 18/12 ended there, the heap full after an hour of play).
+            let aside = shared.clone();
+            let made = std::thread::Builder::new()
+                .name("pipeline list".into())
+                .stack_size(256 << 10)
+                .spawn(move || aside.save());
+            if made.is_err() {
+                shared.save();
+            }
         }
     }
 }
@@ -1011,7 +1021,17 @@ impl CasterList {
         if now {
             shared.save();
         } else {
-            std::thread::spawn(move || shared.save());
+            // Switch (bloque 167): a small stack, and written here when no thread can be made. The
+            // default `spawn` asks a 2 MiB stack and stops the process when the heap has none
+            // left (the run of 18/12 ended there, the heap full after an hour of play).
+            let aside = shared.clone();
+            let made = std::thread::Builder::new()
+                .name("pipeline list".into())
+                .stack_size(256 << 10)
+                .spawn(move || aside.save());
+            if made.is_err() {
+                shared.save();
+            }
         }
     }
 }

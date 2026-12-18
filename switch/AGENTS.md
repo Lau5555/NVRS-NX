@@ -1359,3 +1359,12 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   ahora sólo en cargas y en el menú principal (`NVSW_BOOST_MENUS=1` vuelve a lo de antes). Y el retraso de los
   controles: `desired_maximum_frame_latency` 1 en la Switch (dos imágenes en la cadena en vez de tres, un frame
   menos entre el control y la pantalla); `NVSW_LATENCIA=2` vuelve a la de antes.
+- **166 probado por el usuario (18/12)**: Pip-Boy a 30 FPS, VATS mejor (la segunda vez; la primera compila sus
+  pipelines), los controles con menos retraso, el mundo apenas más fluido (ahí manda el hilo principal). Cerró a
+  la hora (`~/fnv/medidas/usuario-1218-2308`): `failed to spawn thread: OutOfMemory` en un `std::thread::spawn`
+  de `d3d9-wgpu` que guarda la lista de pipelines (bloque 161) en un hilo nuevo, con el heap ya lleno tras una
+  hora de juego (texturas 27 → 76 MB, búferes 64 MB más su copia, espejos de lectura 44 MB). No hubo informe de
+  Atmosphère: fue el pánico de std, `exit(3)`.
+- **167**: esos guardados (las dos listas de `device.rs` y `cache.rs`) usan una pila de 256 KiB y, si el hilo no
+  se puede crear, escriben en el momento en vez de cerrar el juego. Pendiente: la presión de memoria en sí
+  (copias de búferes y espejos de lectura; los hilos del juego piden 64 MiB de pila cada uno).

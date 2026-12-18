@@ -668,7 +668,17 @@ impl PipelineCacheFile {
         if now {
             saver.save();
         } else {
-            self.writers.push(std::thread::spawn(move || saver.save()));
+            // Bloque 167: a small stack, and written here when no thread can be made (the
+            // default `spawn` stops the process when the heap has no room for its stack).
+            let aside = saver.clone();
+            match std::thread::Builder::new()
+                .name("pipeline cache".into())
+                .stack_size(256 << 10)
+                .spawn(move || aside.save())
+            {
+                Ok(writer) => self.writers.push(writer),
+                Err(_) => saver.save(),
+            }
         }
     }
 }
