@@ -252,6 +252,44 @@ pub fn render_target_group(e: &mut Engine, this: Ptr) -> u32 {
     at(e, this.addr(), 8)
 }
 
+/// The renderer's error print (`00a29680`), the null-group message, and the critical section imports.
+const PRINT_ERROR: u32 = 0x00a2_9680;
+const NULL_TARGET_MESSAGE: u32 = 0x010a_e590;
+const ENTER_CRITICAL_SECTION: u32 = 0x00fd_f05c;
+const LEAVE_CRITICAL_SECTION: u32 = 0x00fd_f100;
+
+// Typed from 00b6b2a0
+/// `NiRenderer::BeginUsingRenderTargetGroup` (`thiscall(renderer, group, clear mode)`): 0 unless the
+/// frame state (+0x200) is 1 or 2 and no group is in use (+0x208); a null group prints the error and
+/// answers 0. Otherwise, inside the renderer's critical section (+0x80), the renderer's own begin
+/// (slot 0x194, the two words): a non-zero answer marks the group in use and keeps the section
+/// entered, a zero one leaves it. Answers the slot's low byte.
+pub fn begin_using_render_target_group(
+    e: &mut Engine,
+    this: Ptr,
+    group: u32,
+    clear_mode: u32,
+) -> u8 {
+    let t = this.addr();
+    let state = at(e, t, 0x200);
+    if (state != 1 && state != 2) || e.mem.u8(t.wrapping_add(0x208)) != 0 {
+        return 0;
+    }
+    if group == 0 {
+        e.call(PRINT_ERROR, &args![NULL_TARGET_MESSAGE]);
+        return 0;
+    }
+    let section = t.wrapping_add(0x80);
+    e.call(ENTER_CRITICAL_SECTION, &args![section]);
+    let result = e.vcall(t, 0x194, &args![group, clear_mode]).u8();
+    if result != 0 {
+        e.mem.set_u8(t.wrapping_add(0x208), 1);
+        return result;
+    }
+    e.call(LEAVE_CRITICAL_SECTION, &args![section]);
+    result
+}
+
 // Typed from 00ba3770
 /// `ImageSpaceTexture::GetRenderedTexture` (Xbox PDB; `thiscall(this)`): the texture (`+4`) when
 /// the rendered byte (`+1`) is set, otherwise null.

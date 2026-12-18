@@ -21,9 +21,7 @@ const VTABLE: u32 = 0x010b_9c40;
 const NO_LIGHTING_RTTI: u32 = 0x011f_a05c;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
-/// The class's constructor (`00bb7170`), the shader property's destructor body (`00baa0e0`) and
-/// member copy (`00ba8b10`).
-const CONSTRUCT: u32 = 0x00bb_7170;
+/// The shader property's member copy (`00ba8b10`).
 const SHADER_PROPERTY_COPY_MEMBERS: u32 = 0x00ba_8b10;
 const CHECK_CREATE_SILHOUETTE_PASSES: u32 = 0x00ba_9820;
 const RENDER_PASS_ARRAY_ADD: u32 = 0x00ba_9ee0;
@@ -52,7 +50,42 @@ fn new_distant_tree(e: &mut Engine) -> u32 {
     if block == 0 {
         return 0;
     }
-    e.call(CONSTRUCT, &args![block]).u32()
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00bb_7170,
+        construct(e, Ptr::new(block))
+    )
+    .addr()
+}
+
+/// `BSShaderProperty::BSShaderProperty` (`00ba8e50`, `thiscall(this)`) and
+/// `BSDistantTreeShader::GetMaxInstances` (`00bb6030`, no arguments).
+const SHADER_PROPERTY_CONSTRUCT: u32 = 0x00ba_8e50;
+const GET_MAX_INSTANCES: u32 = 0x00bb_6030;
+/// `iShaderPropertyType` (+0x1c), `iShader` (+0x58), `uiInstanceCount` (+0x60).
+const SHADER_PROPERTY_TYPE: u32 = 0x1c;
+const SHADER: u32 = 0x58;
+const INSTANCE_COUNT: u32 = 0x60;
+const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
+
+// Typed from 00bb7170
+/// `BSDistantTreeShaderProperty::BSDistantTreeShaderProperty` (Xbox PDB), `thiscall(this)`: the shader
+/// property constructed, the vtable, `iShader` 8, `uiInstanceCount` from `GetMaxInstances`,
+/// `pInstancesA` a block of 0x20 bytes per instance from the memory manager (0xffffffff bytes when the
+/// size overflows, as the exe's `MUL`/`SETO`/`NEG`/`OR` makes it), `iShaderPropertyType` 0x18. Answers
+/// `this`.
+pub fn construct(e: &mut Engine, this: Ptr) -> Ptr {
+    let base = this.addr();
+    e.call(SHADER_PROPERTY_CONSTRUCT, &args![base]);
+    e.mem.set_u32(base, VTABLE);
+    e.mem.set_u32(base + SHADER, 8);
+    let count = e.call(GET_MAX_INSTANCES, &args![]).u32();
+    e.mem.set_u32(base + INSTANCE_COUNT, count);
+    let size = count.saturating_mul(0x20);
+    let block = e.call(MEMORY_ALLOCATE, &args![MEMORY_MANAGER, size]).u32();
+    e.mem.set_u32(base + INSTANCES, block);
+    e.mem.set_u32(base + SHADER_PROPERTY_TYPE, 0x18);
+    this
 }
 
 // Typed from 00bb7200

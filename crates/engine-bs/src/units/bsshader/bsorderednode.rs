@@ -63,6 +63,8 @@ const SPHERE_SAVE_BINARY: u32 = 0x00eb_5410;
 const NODE_GET_VIEWER_STRINGS: u32 = 0x00a5_ea70;
 const BOUND_GET_VIEWER_STRING: u32 = 0x00a7_fb20;
 const CLASS_RTTI_01201F84: u32 = 0x0120_1f84;
+/// This unit's `CopyMembers` (`00bc2c50`), reached by address.
+const ORDERED_NODE_COPY_MEMBERS: u32 = 0x00bc_2c50;
 /// The labels (`"bHasStaticBound"`, `"Alpha Sort Bound"`).
 const LABEL_HAS_STATIC_BOUND: u32 = 0x010b_a848;
 const LABEL_ALPHA_SORT_BOUND: u32 = 0x010b_a834;
@@ -147,7 +149,7 @@ pub fn fn_00bc2e00(e: &mut Engine, this: Ptr, process: u32) -> u32 {
     } else {
         0
     };
-    fn_00bc2c50(e, this, copy, process);
+    e.call(ORDERED_NODE_COPY_MEMBERS, &args![this, copy, process]);
     copy
 }
 

@@ -86,6 +86,27 @@ pub fn construct(e: &mut Engine, this: Ptr) -> Ptr {
     this
 }
 
+// Typed from 00a99f20
+/// `NiFogProperty::GetRTTI` (Xbox PDB): `&ms_RTTI` (`011f5f34`).
+pub fn get_rtti(_e: &mut Engine, _this: Ptr) -> u32 {
+    FOG_PROPERTY_RTTI
+}
+
+// Typed from 00a99f40
+/// `NiFogProperty`'s scalar deleting destructor, `thiscall(this, flags)`: the `NiObjectNET` destructor
+/// body, then with bit 0 of the flags the 0x2c bytes freed. Answers `this`.
+pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
+    typed_call!(
+        super::FAMILY,
+        0x00a5_c240,
+        object_net::destruct(e, this.cast())
+    );
+    if flags & 1 != 0 {
+        super::helpers::ni_sized_delete(e, this.addr(), FOG_PROPERTY_SIZE);
+    }
+    this
+}
+
 // Typed from 00a99f60
 pub fn create_clone(e: &mut Engine, this: Ptr, cloning_process: Ptr) -> Ptr {
     let base = this.addr();
@@ -270,6 +291,8 @@ pub fn funcs() -> Vec<(u32, AbiFn)> {
     vec![
         entry!(0x00a9_9e50, get_viewer_string(Ptr, u32) -> Ptr),
         entry!(0x00a9_9ed0, construct(Ptr) -> Ptr),
+        entry!(0x00a9_9f20, get_rtti(Ptr) -> u32),
+        entry!(0x00a9_9f40, scalar_deleting_destructor(Ptr, u32) -> Ptr),
         entry!(0x00a9_9f60, create_clone(Ptr, Ptr) -> Ptr),
         entry!(0x00a9_9fd0, create_object() -> Ptr),
         entry!(0x00a9_a030, is_equal(Ptr, Ptr) -> bool),

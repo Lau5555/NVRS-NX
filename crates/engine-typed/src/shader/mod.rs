@@ -37,13 +37,16 @@ use engine_core::{entry, AbiFn};
 
 pub mod accumulator;
 pub mod batch;
+pub mod bolt;
 pub mod bs_shader;
 pub mod constants;
 pub mod creators;
+pub mod cube_map_camera;
 pub mod distant_tree;
 pub mod dx9_renderer;
 pub mod dx9_renderer_ops;
 pub mod effects;
+pub mod fog;
 pub mod geometry;
 pub mod layout;
 pub mod lighting;
@@ -54,6 +57,7 @@ pub mod pp_lighting;
 pub mod program_creator_hlsl;
 pub mod program_factory;
 pub mod property;
+pub mod shader_base;
 mod shader_inline;
 pub mod shadow_maps;
 pub mod sky;
@@ -63,6 +67,8 @@ pub mod tall_grass;
 pub mod tasks;
 pub mod textures;
 
+use self::bolt::bolt_pass_entry;
+use self::shader_base::pass_slot_entry;
 use effects::forward_to_effect_0;
 use geometry::{eye_pos_words, lights_words};
 
@@ -236,6 +242,59 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b9_9630, batch::sort_list(Ptr<_>, u32)),
         entry!(0x00b9_9840, batch::list_append(Ptr<_>, u32)),
         entry!(0x00b9_9890, batch::list_prepend(Ptr<_>, u32)),
+        entry!(0x00b9_8e20, batch::active_insert_first(Ptr<_>, u32)),
+        entry!(0x00b9_98e0, batch::alpha_list_construct(Ptr<_>) -> u32),
+        entry!(0x00b9_98f0, batch::alpha_list_destruct(Ptr<_>)),
+        entry!(0x00b9_a530, batch::pass_group_construct(Ptr<_>) -> Ptr<_>),
+        entry!(0x00b9_9bb0, batch::pass_group_destruct(Ptr<_>) -> u32),
+        entry!(
+            0x00b9_9b70,
+            batch::persistent_list_delete(Ptr<_>, u32) -> Ptr<_>
+        ),
+        entry!(0x00b9_a410, batch::holder_destruct(Ptr<_>)),
+        entry!(0x00b9_a560, batch::holder_construct(Ptr<_>, u32) -> Ptr<_>),
+        entry!(
+            0x00b9_a5b0,
+            batch::renderer_construct(Ptr<_>, u32, i32) -> Ptr<_>
+        ),
+        entry!(0x00b9_aa70, batch::renderer_rtti(Ptr<_>) -> u32),
+        entry!(0x00b9_aa80, batch::renderer_destruct(Ptr<_>)),
+        entry!(
+            0x00b9_ac80,
+            batch::start_grouping_alphas(Ptr<_>, Ptr<_>, u8, Ptr<_>, u8)
+        ),
+        entry!(0x00b9_aec0, batch::stop_grouping_alphas(Ptr<_>)),
+        entry!(0x00bb_8180, fog::construct(Ptr) -> Ptr),
+        entry!(0x00bd_7610, cube_map_camera::rtti(Ptr) -> u32),
+        entry!(0x00bd_74a0, cube_map_camera::destruct(Ptr)),
+        entry!(0x00bd_8290, cube_map_camera::construct(Ptr, u32) -> Ptr),
+        entry!(0x00bd_7200, cube_map_camera::setup_transformation(Ptr, u32)),
+        entry!(0x00bd_7620, cube_map_camera::accumulate(Ptr, u32)),
+        entry!(0x00bd_77c0, cube_map_camera::render_faces(Ptr)),
+        entry!(
+            0x00bd_7bb0,
+            cube_map_camera::render_faces_image_space(Ptr, u32)
+        ),
+        entry!(0x00be_2200, shader_base::construct(Ptr) -> Ptr),
+        entry!(0x00be_0f10, shader_base::destruct(Ptr)),
+        entry!(0x00be_0b30, shader_base::vertex_shader_construct(Ptr, Ptr) -> Ptr),
+        entry!(0x00be_0c00, shader_base::make_path(Ptr, Ptr)),
+        entry!(
+            0x00be_0cf0,
+            shader_base::setup_default_stage(Ptr, u32, u32, u32, bool)
+        ),
+        entry!(0x00be_0dc0, shader_base::compiled_path(Ptr, Ptr, Ptr, u32)),
+        entry!(0x00be_0e30, shader_base::free_data(u32, u32) -> u32),
+        entry!(0x00be_0fb0, shader_base::clear_stage_textures(Ptr, u32)),
+        (0x00be_0ce0, pass_slot_entry as AbiFn),
+        entry!(0x00bc_0f70, bolt::rtti(u32) -> u32),
+        (0x00bc_0c70, bolt_pass_entry as AbiFn),
+        entry!(0x00bc_0b70, bolt::get_segment_indices() -> u32),
+        entry!(0x00bc_0c50, bolt::free_segment_indices()),
+        entry!(
+            0x00be_1eb0,
+            shader_base::include_open(u32, u32, u32, u32, Ptr, Ptr) -> u32
+        ),
         entry!(0x00b9_abc0, batch::add_pass(Ptr<_>, Ptr<_>, u32)),
         entry!(
             0x00b9_b3b0,
@@ -409,6 +468,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
             tall_grass::tall_grass_pass_word(Ptr<_>, u32, u32, u32, Ptr<_>, u32, u32, u32) -> u32
         ),
         // The distant tree shader property.
+        entry!(0x00bb_7170, distant_tree::construct(Ptr<_>) -> Ptr<_>),
         entry!(0x00bb_7200, distant_tree::get_rtti(Ptr<_>) -> u32),
         entry!(0x00bb_7210, distant_tree::create_clone(Ptr<_>, u32) -> u32),
         entry!(

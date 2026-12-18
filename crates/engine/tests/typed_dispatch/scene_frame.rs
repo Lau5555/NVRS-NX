@@ -390,6 +390,48 @@ fn frame_render_target_group() {
     .assert_same();
 }
 
+#[test]
+fn frame_begin_using_render_target_group() {
+    // The frame state (0 to 3); a group in use or not; a null group or one; the renderer's own begin
+    // answering 0, 1 or a word whose low byte is 0.
+    Diff::new(entry!(
+        0x00b6_b2a0,
+        frame::begin_using_render_target_group(Ptr<_>, u32, u32) -> u8
+    ))
+    .frame()
+    .inputs(&[
+        Input::Of(&[1, 2, 0, 3]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0x0a00_0000, 0]),
+        Input::Of(&[1, 0, 0x100]),
+    ])
+    .setup(|e, case| {
+        frame_world(e);
+        // The renderer's begin (slot 0x194): logged, answering the word at +0x210.
+        e.register(VT_FN + 0x194, |e, a| {
+            log(e, 0x194, a[1]);
+            log(e, 0x8194, a.get(2).copied().unwrap_or(0xdead));
+            ret(e.mem.u32(a[0] + 0x210))
+        });
+        // The critical section's enter and leave: logged with the section.
+        e.register(0x00fd_f05c, |e, a| {
+            log(e, 0xf05c, a[0]);
+            ret(0)
+        });
+        e.register(0x00fd_f100, |e, a| {
+            log(e, 0xf100, a[0]);
+            ret(0)
+        });
+        let renderer = object(e, 0x220);
+        e.mem.set_u32(renderer + 0x200, case.word(0));
+        e.mem.set_u8(renderer + 0x208, case.word(1) as u8);
+        e.mem.set_u32(renderer + 0x210, case.word(3));
+        vec![renderer, case.word(2), 7]
+    })
+    .run()
+    .assert_same();
+}
+
 // ---- The image space textures ----
 
 /// An image space texture: the rendered byte (+1, word 0), the borrowed byte (+2, word 1) and the

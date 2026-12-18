@@ -42,7 +42,9 @@ pub mod compound;
 pub mod compound_arrays;
 pub mod compound_build;
 pub mod fade;
+pub mod fade_node;
 pub mod layout;
+pub mod ordered_node;
 mod par;
 pub mod particles;
 #[doc(hidden)]
@@ -114,6 +116,28 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         ),
         entry!(0x00a7_f3f0, bound::merge(Ptr<NiBound>, Ptr<NiBound>)),
         entry!(0x00b4_e490, fade::on_visible(Ptr, Ptr)),
+        entry!(0x00b4_dec0, fade_node::set_lod_mult_type(Ptr, u32)),
+        entry!(0x00b4_dee0, fade_node::load_binary(Ptr, u32)),
+        entry!(0x00b4_def0, fade_node::register_streamables(Ptr, u32) -> bool),
+        entry!(0x00b4_df10, fade_node::save_binary(Ptr, u32)),
+        entry!(0x00b4_df20, fade_node::is_equal(Ptr, u32) -> u32),
+        entry!(0x00b4_df30, fade_node::simple_list_clear(Ptr)),
+        entry!(0x00b4_df80, fade_node::max_alpha(Ptr) -> f32),
+        entry!(0x00b4_dfb0, fade_node::mark_fade_node(u32)),
+        entry!(0x00b4_e150, fade_node::construct(Ptr) -> Ptr),
+        entry!(0x00b4_e1e0, fade_node::destruct(Ptr)),
+        entry!(0x00b4_ed40, fade_node::deleting_destruct(Ptr, u32) -> Ptr),
+        entry!(0x00b4_eaa0, fade_node::create() -> Ptr),
+        entry!(0x00b4_e3f0, fade_node::create_clone(Ptr, u32) -> Ptr),
+        entry!(0x00b4_e270, fade_node::init_sdm()),
+        entry!(0x00b4_e380, fade_node::release_sdm()),
+        entry!(0x00b4_dfd0, fade_node::set_range(Ptr, f32, f32)),
+        entry!(0x00b4_e030, fade_node::near_enough(Ptr, Ptr, f32) -> bool),
+        entry!(0x00bc_2c50, ordered_node::copy_members(Ptr, u32, u32)),
+        entry!(0x00bc_2d70, ordered_node::on_visible(Ptr, u32)),
+        entry!(0x00bc_2e00, ordered_node::create_clone(Ptr, u32) -> u32),
+        entry!(0x00bc_2e80, ordered_node::load_binary(Ptr, Ptr)),
+        entry!(0x00bc_2ee0, ordered_node::save_binary(Ptr, u32)),
         entry!(
             0x00a5_9e00,
             visible::cull(Ptr<NiAVObject>, Ptr<NiCullingProcess>)

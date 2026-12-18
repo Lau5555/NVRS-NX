@@ -37,8 +37,25 @@ fn stand_ins(e: &mut Engine) {
         e.mem.write(a[0], &vec![a[1] as u8; a[2] as usize]);
         ret(a[0])
     });
-    e.register(0x00be_0c00, |e, a| {
-        e.mem.set_u32(a[1], a[0]);
+    // `BSShader::MakePath` is the family's: the C runtime's path calls it makes stand in so the path
+    // buffer's first word ends up the file name's address. `_splitpath_s` puts the file name's address
+    // in its folder buffer (the shader root's split leaves its own buffer), `strcat_s` copies the
+    // appended buffer's first word and `_makepath_s` the folder's into the path.
+    e.map(0x011f_9000, 0x1000);
+    e.register(0x00ec_7f1e, |e, a| {
+        if a[0] != 0x011f_9308 {
+            e.mem.set_u32(a[3], a[0]);
+        }
+        ret(0)
+    });
+    e.register(0x00ec_6bd2, |e, a| {
+        let word = e.mem.u32(a[2]);
+        e.mem.set_u32(a[0], word);
+        ret(0)
+    });
+    e.register(0x00ec_825b, |e, a| {
+        let word = e.mem.u32(a[3]);
+        e.mem.set_u32(a[0], word);
         ret(0)
     });
     e.register(0x0040_6d00, |e, a| {

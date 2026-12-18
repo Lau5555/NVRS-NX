@@ -2,9 +2,9 @@
 //! release slot, and two small shader slots (`engine_typed::shader::bs_shader`, from
 //! `run_00bb04b0`) against the translations.
 //!
-//! What stands in: the base shader constructor and destructor, the release, the pass delete, the
-//! interlocked decrement (which counts on memory), the declaration and shader constructors, the
-//! Ni allocation. The objects' virtual slots are test functions past `.text` answering 0.
+//! What stands in: what the base shader constructor and destructor (the family's) reach, the
+//! release, the pass delete, the interlocked decrement (which counts on memory), the declaration and
+//! shader constructors, the Ni allocation. The objects' virtual slots are test functions past `.text` answering 0.
 
 use super::{ret, set, vtable, world, Common};
 use engine_core::prelude::*;
@@ -42,6 +42,22 @@ fn interlocked(e: &mut Engine) {
     });
 }
 
+/// What `BSShader`'s constructor and destructor (the family's) reach: `NiD3DDefaultShader`'s
+/// constructor and destructor, the vector constructor (its `NiPointer`s cleared) and destructor
+/// iterators, and the renderer's method that forgets a shader.
+fn base_stand_ins(e: &mut Engine) {
+    e.register(0x00e7_c6b0, |_, a| ret(a[0]));
+    e.register(0x00ec_782f, |e, a| {
+        for k in 0..a[2] {
+            e.mem.set_u32(a[0] + 4 * k, 0);
+        }
+        ret(a[0])
+    });
+    for addr in [0x00ec_5fce, 0x00e7_5340, 0x00e7_c540] {
+        e.register(addr, |_, _| Ret::default());
+    }
+}
+
 /// A counted object with a vtable of stand-ins.
 fn counted(e: &mut Engine, count: u32) -> u32 {
     let o = e.mem.alloc(0x10);
@@ -75,13 +91,14 @@ fn bs_shader_construct() {
         0x00bb_04b0,
         shader::bs_shader::shader_construct(Ptr<_>) -> Ptr<_>
     ))
-    .common()
+    .shader_translated()
+    .goes_by_address(&[0x00be_2200, 0x00be_0f10])
     .setup(|e, _| {
         pages(e);
         set(e, 0x011a_9b7c, 0x3f80_0000);
         set(e, 0x011a_9b80, 0x7f80_0001);
         set(e, 0x011a_9b84, 0);
-        e.register(0x00be_2200, |_, _| Ret::default());
+        base_stand_ins(e);
         let this = e.mem.alloc(0xac);
         e.mem.write(this, &[0xcc; 0xac]);
         vec![this]
@@ -94,7 +111,8 @@ fn bs_shader_construct() {
 fn bs_shader_create() {
     // The allocation succeeds or fails.
     Diff::new(entry!(0x00bb_0660, shader::bs_shader::make_shader_1e() -> Ptr<_>))
-        .common()
+        .shader_translated()
+        .goes_by_address(&[0x00be_2200, 0x00be_0f10, 0x00bb_04b0])
         .goes_by_address(&[0x00aa_13e0])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
@@ -103,7 +121,7 @@ fn bs_shader_create() {
             e.register(0x00e7_6700, |_, _| ret(DECLARATION));
             let block = if case.word(0) != 0 { SHADER } else { 0 };
             e.register_double(0x00aa_13e0, move |_, _| ret(block));
-            e.register(0x00be_2200, |_, _| Ret::default());
+            base_stand_ins(e);
             for slot in [0x8c, 0x94, 0xb4, 0x4c, 0x13c, 0x148, 0x11c, 0xc0] {
                 e.register(super::VT_FN + slot, |_, _| Ret::default());
             }
@@ -129,13 +147,14 @@ fn bs_shader_destroy_and_release() {
         0x00bb_0550,
         shader::bs_shader::shader_destroy(Ptr<_>)
     ))
-    .common()
+    .shader_translated()
+    .goes_by_address(&[0x00be_2200, 0x00be_0f10, 0x00bb_0550])
     .inputs(&[Input::Flag, Input::Of(&[0, 2, 1])])
     .setup(|e, case| {
         pages(e);
         interlocked(e);
         e.register(0x00e8_0190, |_, _| Ret::default());
-        e.register(0x00be_0f10, |_, _| Ret::default());
+        base_stand_ins(e);
         globals(e, case.word(0));
         let this = e.mem.alloc(0xac);
         if case.word(1) != 0 {
@@ -151,7 +170,8 @@ fn bs_shader_destroy_and_release() {
         0x00bb_09b0,
         shader::bs_shader::shader_release(Ptr<_>) -> bool
     ))
-    .common()
+    .shader_translated()
+    .goes_by_address(&[0x00be_2200, 0x00be_0f10, 0x00bb_0550])
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
         pages(e);
@@ -169,7 +189,8 @@ fn bs_shader_destroy_and_release() {
         0x00bb_0a50,
         shader::bs_shader::shader_delete(Ptr<_>, u32) -> Ptr<_>
     ))
-    .common()
+    .shader_translated()
+    .goes_by_address(&[0x00be_2200, 0x00be_0f10, 0x00bb_0550])
     // The translation calls the destructor as a plain Rust function.
     .goes_by_address(&[0x00aa_1460])
     .inputs(&[Input::Of(&[0, 1, 0xffff_fffe])])
@@ -177,7 +198,7 @@ fn bs_shader_destroy_and_release() {
         pages(e);
         interlocked(e);
         e.register(0x00e8_0190, |_, _| Ret::default());
-        e.register(0x00be_0f10, |_, _| Ret::default());
+        base_stand_ins(e);
         e.register(0x00aa_1460, |_, _| Ret::default());
         let this = e.mem.alloc(0xac);
         vec![this, case.word(0)]
@@ -247,9 +268,12 @@ fn bs_shader_precipitation_pass() {
         let stage = w.stage;
         e.mem.set_u32(stage + 0x60, case.word(0));
         e.register(super::VT_FN + 0x10, |_, _| Ret::default());
-        for addr in [0x00e8_04d0, 0x00be_0cf0, 0x00e8_02b0] {
+        for addr in [0x00e8_04d0, 0x00e8_02b0, 0x00e8_8fc0] {
             e.register(addr, |_, _| Ret::default());
         }
+        // `SetupDefaultStage` is the family's and runs: its stage state calls stand in (above), the
+        // address and filter modes and the renderer state slots run on the stage's cache.
+        e.map(0x0126_f000, 0x1000);
         e.register_double(0x00e7_edf0, move |e, a| {
             e.mem.set_u32(a[0], stage);
             Ret::default()
