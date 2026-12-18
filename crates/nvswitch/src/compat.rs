@@ -697,7 +697,7 @@ unsafe extern "C" fn thread_start(start: *mut c_void) {
 pub static RELEASE_RESERVE: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 
 /// `threadCreate` con reintentos. En libnx, `threadCreate` toma la pila del heap
-/// (`__libnx_aligned_alloc`, y los hilos del juego piden 64 MiB cada uno) y después la ubica en la
+/// (`__libnx_aligned_alloc`; los hilos del juego pedían 64 MiB cada uno, 1 MiB desde el bloque 63) y después la ubica en la
 /// región de pilas probando hasta 512 direcciones al azar: con el heap del proceso justo (3.091 de
 /// 3.189 MiB en la corrida 54), cualquiera de las dos puede no entrar y la corrida muere en
 /// `thread_host.rs:1057` con `Os { code: 12 }` -> `__appExit` -> el `svcBreak` del mando. Acá se

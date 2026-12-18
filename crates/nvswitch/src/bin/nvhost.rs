@@ -578,6 +578,38 @@ fn sha_del_nro() -> String {
     format!("{} ({total} B)", h.hex())
 }
 
+/// Bloque 168: lo que le queda libre al heap de newlib, para la línea del 115. El kernel cuenta
+/// el heap entero como usado desde el arranque («3185 de 3189 MiB»), así que el latido no dice
+/// cuánto queda; la partida del 18/12 se cerró a la hora sin un número que mostrara cómo se llenó.
+/// `mallinfo` da lo asignado (`uordblks`) y lo libre dentro de lo que ya pidió (`fordblks`); lo que
+/// el heap todavía no pidió (`arena` contra el bloque de libnx) también está libre.
+#[cfg(target_os = "horizon")]
+fn heap_libre() -> String {
+    #[repr(C)]
+    struct Mallinfo {
+        arena: usize,
+        ordblks: usize,
+        smblks: usize,
+        hblks: usize,
+        hblkhd: usize,
+        usmblks: usize,
+        fsmblks: usize,
+        uordblks: usize,
+        fordblks: usize,
+        keepcost: usize,
+    }
+    unsafe extern "C" {
+        fn mallinfo() -> Mallinfo;
+        static fake_heap_start: *const u8;
+        static fake_heap_end: *const u8;
+    }
+    // SAFETY: `mallinfo` toma el candado de malloc y sólo lee; los símbolos los deja libnx.
+    let (m, ini, fin) = unsafe { (mallinfo(), fake_heap_start as usize, fake_heap_end as usize) };
+    let total = fin.saturating_sub(ini);
+    let libre = total.saturating_sub(m.arena) + m.fordblks;
+    format!(", heap libre {} MiB (en uso {} de {} MiB)", libre >> 20, m.uordblks >> 20, total >> 20)
+}
+
 /// El techo de la memoria del proceso en una línea del arranque: el bloque que libnx le dio al
 /// heap (`fake_heap_start`..`fake_heap_end`) y los números del kernel. La corrida 53 agotó el heap
 /// (687 MB vivos, `rust_oom` desde el hilo del audio) y el latido decía «3185 de 3189 MiB» desde el
@@ -1239,7 +1271,7 @@ fn latido() {
             pgo::volcar(u64::from(vueltas / 24), log);
         }
         if vueltas % 6 == 0 {
-            log(&format!("[nvhost] bloque 115: {} (frame {})", telemetria::linea(), FRAMES_SEEN.load(Relaxed)));
+            log(&format!("[nvhost] bloque 115: {}{} (frame {})", telemetria::linea(), heap_libre(), FRAMES_SEEN.load(Relaxed)));
             {
                 // Bloque 118: lo nativo de deko3d desde la línea anterior (~30 s).
                 let st = d3d9_wgpu::nativo::take_stats();

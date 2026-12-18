@@ -1367,4 +1367,10 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
   Atmosphère: fue el pánico de std, `exit(3)`.
 - **167**: esos guardados (las dos listas de `device.rs` y `cache.rs`) usan una pila de 256 KiB y, si el hilo no
   se puede crear, escriben en el momento en vez de cerrar el juego. Pendiente: la presión de memoria en sí
-  (copias de búferes y espejos de lectura; los hilos del juego piden 64 MiB de pila cada uno).
+  (copias de búferes y espejos de lectura). Los hilos del juego ya no piden 64 MiB (bloque 63: 1 MiB).
+- **168**: la línea del 115 dice el heap libre de newlib (`mallinfo`: lo libre dentro de lo pedido más lo que
+  el heap todavía no pidió). El kernel cuenta el heap entero como usado desde el arranque, así que hasta ahora
+  no había número de cuánto quedaba durante la partida. Revisión: la reserva de emergencia de 64 MiB se suelta
+  antes del primer frame (bloque 64), así que durante la partida no hay colchón; y la memoria de deko3d va por
+  el `malloc` de C, que la reserva (de Rust) no cubre. El heap del juego en sí (su ventana de 1 GiB) no fue lo
+  que se llenó: fue el del proceso (host, texturas y búferes de deko3d, espejos).
