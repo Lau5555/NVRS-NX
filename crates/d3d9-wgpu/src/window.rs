@@ -227,7 +227,16 @@ impl Window {
                 height: height.max(1),
                 present_mode: wgpu::PresentMode::Fifo,
                 color_space: wgpu::SurfaceColorSpace::Auto,
-                desired_maximum_frame_latency: 2,
+                // Switch (bloque 166): one frame queued (two swap chain images) instead of two,
+                // a frame less between the pad and the screen (~66 ms at 15 FPS);
+                // `NVSW_LATENCIA=2` gives back the earlier two.
+                desired_maximum_frame_latency: if cfg!(target_os = "horizon")
+                    && std::env::var("NVSW_LATENCIA").map_or(true, |v| v.trim() != "2")
+                {
+                    1
+                } else {
+                    2
+                },
                 alpha_mode: wgpu::CompositeAlphaMode::Auto,
                 view_formats: vec![],
             },

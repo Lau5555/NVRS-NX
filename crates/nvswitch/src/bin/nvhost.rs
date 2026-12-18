@@ -1776,9 +1776,18 @@ fn main() {
         // Lo que mira el latido: un frame que no termina deja este número quieto.
         #[cfg(target_os = "horizon")]
         FRAMES_SEEN.store(frames, std::sync::atomic::Ordering::Relaxed);
-        // Bloque 111: rápido salvo en el mundo.
+        // Bloque 111: rápido en las cargas. Bloque 166: sólo en las cargas y el menú principal; antes
+        // también en VATS, el Pip-Boy y los diálogos (cuentan como menú), que subían la CPU a 1785
+        // sin que el usuario pidiera OC. `NVSW_BOOST_MENUS=1` vuelve a lo de antes.
         #[cfg(target_os = "horizon")]
-        boost::poner(host::uncap::screen(&game.engine) != host::uncap::Screen::Play, |l| log(l));
+        boost::poner(
+            match host::uncap::screen(&game.engine) {
+                host::uncap::Screen::Play => false,
+                host::uncap::Screen::Loading => true,
+                host::uncap::Screen::Menu => host::uncap::main_menu(&game.engine) || boost_en_menus(),
+            },
+            |l| log(l),
+        );
         #[cfg(target_os = "horizon")]
         while comandos.first().is_some_and(|(s, _)| engine_core::reloj_de_arranque() >= *s) {
             let (s, c) = comandos.remove(0);
@@ -1840,4 +1849,12 @@ fn main() {
     }
     log(&format!("[nvhost] {frames} frames; main terminó"));
     host::end_process(0);
+}
+
+/// Bloque 166: `NVSW_BOOST_MENUS=1` (en `entorno.txt`) vuelve a pedir el modo rápido en todos los
+/// menús (VATS, Pip-Boy, diálogos), como antes del 166. Leído una vez.
+#[cfg(target_os = "horizon")]
+fn boost_en_menus() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("NVSW_BOOST_MENUS").is_ok_and(|v| v.trim() == "1"))
 }

@@ -164,6 +164,12 @@ const START_MENU_FLAGS: u32 = 0x1a8;
 const START_MENU_IN_GAME: u32 = 1;
 const START_MENU_CREDITS: u32 = 0x1_0000;
 
+/// The main menu is up (`StartMenu` without its in-game bit): the title screen, not the pause menu.
+pub fn main_menu(e: &Engine) -> bool {
+    let start = e.mem.u32(START_MENU);
+    start != 0 && e.mem.u32(start + START_MENU_FLAGS) & START_MENU_IN_GAME == 0
+}
+
 /// What this frame shows: `OnIdle`'s own tests, read from memory (`0086e89c` to `0086e8d3` for
 /// loading, `011dea2b` for a menu).
 pub fn screen(e: &Engine) -> Screen {

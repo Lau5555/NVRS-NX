@@ -256,6 +256,10 @@ typedef struct {
 
 typedef struct {
     Texture *texture;
+    // Bloque 166: its own context, so freeing it never reads its texture (a texture freed first,
+    // as the swap chain's images are, left `texture->ctx` pointing at reused memory: the crash of
+    // 17/12, `mutexLock` on garbage in `dkp_view_free`).
+    Context *ctx;
     DkImageView view;
     int32_t slot, storage_slot; // image descriptor ids, or -1
 } View;
@@ -794,6 +798,7 @@ void *dkp_view(void *texture_ptr, const DkpViewDesc *desc) {
         return NULL;
     __atomic_fetch_add(&views_alive, 1, __ATOMIC_RELAXED);
     view->texture = texture;
+    view->ctx = texture->ctx;
     view->slot = view->storage_slot = -1;
     dkImageViewDefaults(&view->view, &texture->image);
     view->view.type = desc->type;
@@ -841,7 +846,7 @@ void dkp_view_free(void *ptr) {
     View *view = ptr;
     if (!view)
         return;
-    Context *ctx = view->texture->ctx;
+    Context *ctx = view->ctx;
     mutexLock(&ctx->alloc_lock);
     if (view->slot >= 0) {
         ctx->free_images[ctx->image_top++] = (uint32_t)view->slot;
