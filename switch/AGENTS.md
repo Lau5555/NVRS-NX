@@ -1407,3 +1407,16 @@ que en el original pausar ayudaba al hilo principal; coincide con la carga en se
    para el disparo; carga en segundo plano (`bUseBackgroundFileLoader`, `bBackgroundLoadLipFiles`,
    `bUseThreadedAI`, hoy en 0, riesgo de crashes); `iPreloadSizeLimit` (hoy 25 MB).
 Ordenarlos con lo que diga `tirones.txt`.
+- **Partida del 18/12 con la 170 (registro de tirones, `~/fnv/medidas/usuario-1218-0221`)**: 263 tirones. Causas:
+  `ov_read` del hilo 13 del juego (voces OGG en combate) 97 tirones, 28 s; lecturas de `textures*.bsa` en el hilo
+  principal 70, 21 s; música por DirectShow (hilo 10) 10, 10 s; 6 pipelines hechos al usarse (uno de 1,5 s);
+  ráfagas de 30.000-85.000 bloques de memoria al abrir menús. Nipton con la Legión: 5-8 FPS; centauro de noche
+  6-13. A confirmar: la cara del personaje en tercera persona se ve blanca y lisa; el suelo de Nipton de noche,
+  muy blanco.
+- **171**: un hilo del juego cuyo `ov_read` no encuentra nada decodificado espera su tanda con el candado global
+  suelto y lo despierta el decodificador (`wait_batch`), como ya hacía el hilo principal; antes daba turnos de
+  `Sleep(1)` que volvían a tomar el candado mil veces por segundo. El mismo cambio, con un test, va a la rama de
+  integración del fork (`phase/integracion`, 11 de 11 tests de `vorbisfile` en la PC). Los tests de
+  `engine-platform` no compilan en la PC en esta rama (partes sólo de Horizon: `audout`, `defer_to_join`); ya
+  pasaba. Ojo: pasados `WORKERS_MAX` (4) decodificadores, un sonido se decodifica dentro de `ov_read` con el
+  candado tomado; si los tirones de `ov_read` siguen, mirar ese camino.

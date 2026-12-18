@@ -457,6 +457,15 @@ fn batch_ready(shared: &Shared) -> bool {
     q.lost || q.ended || q.queued >= AHEAD_BATCH
 }
 
+/// Waits until [`batch_ready`] (a game thread's read with real threads), woken by the worker's
+/// notices: each queued chunk, the end, and the worker's loss.
+fn wait_batch(shared: &Shared) {
+    let mut q = lock(shared);
+    while !(q.lost || q.ended || q.queued >= AHEAD_BATCH) {
+        q = shared.1.wait(q).unwrap_or_else(|p| p.into_inner());
+    }
+}
+
 impl Drop for Ahead {
     fn drop(&mut self) {
         if !self.worker {
@@ -731,6 +740,17 @@ pub fn ov_read(
                 if on_main {
                     engine_core::real_threads::without_kernel_lock_mut_if_outermost(e, |_| {
                         wait_queued(&shared)
+                    });
+                    continue;
+                }
+                // Bloque 171: with real threads a game thread waits for its batch the same way, with the kernel lock
+                // given back, woken by the worker: its turns of `Sleep(1)` took the lock again a thousand times a
+                // second while the worker decoded, and main's platform calls queued behind each of them (the hitch
+                // log of 18/12: 97 hitches, 28 s of a session, on game thread 13 in `ov_read`). Stepped threads keep
+                // the turns.
+                if e.real.is_some() {
+                    engine_core::real_threads::without_kernel_lock_mut_if_outermost(e, |_| {
+                        wait_batch(&shared)
                     });
                     continue;
                 }
