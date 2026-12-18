@@ -2,6 +2,7 @@
 
 use super::math_world::{
     object_world, stream_groups_all, stream_lifecycle_doubles, stream_tables, sync_doubles,
+    STREAM_PLAIN_CALLEES,
 };
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
@@ -274,6 +275,7 @@ fn object_clone_helpers_and_copy_members() {
 fn object_create_deep_copy_load_clone_default() {
     Diff::new(entry!(0x00a5_d510, object::create_deep_copy(Ptr, Ptr)))
         .family(&NIMAIN)
+        .translation_calls_plainly(STREAM_PLAIN_CALLEES)
         .goes_by_address(&[NI_FREE])
         .control_words(&[MAIN_THREAD])
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
@@ -329,6 +331,7 @@ fn object_create_deep_copy_load_clone_default() {
 
     Diff::new(entry!(0x00a5_d610, object::load_binary(Ptr, Ptr)))
         .family(&NIMAIN)
+        .translation_calls_plainly(STREAM_PLAIN_CALLEES)
         .control_words(&[MAIN_THREAD])
         .inputs(&[Input::Of(&[
             0x0500_0005,
@@ -360,6 +363,7 @@ fn object_create_deep_copy_load_clone_default() {
 
     Diff::new(entry!(0x00a5_d680, object::clone_default(Ptr) -> Ptr))
         .family(&NIMAIN)
+        .translation_calls_plainly(STREAM_PLAIN_CALLEES)
         .goes_by_address(&[CLONING_PROCESS_CONSTRUCT])
         .control_words(&[MAIN_THREAD])
         .inputs(&[Input::Of(&[0, 1, 2, 3])])

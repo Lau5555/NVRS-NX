@@ -135,7 +135,8 @@ fn stream_setup(e: &mut Engine, _: &Case) -> Vec<u32> {
     register_stream_doubles(e);
     e.register(FAKE_READ, |e, a| {
         if a[2] == 4 {
-            e.mem.write(a[1], &[0x11, 0x22, 0x33, 0x44]);
+            // 1: the counts the stream's native link reads take from it stay at one link.
+            e.mem.write(a[1], &[0x01, 0x00, 0x00, 0x00]);
         }
         a[2].into_ret()
     });

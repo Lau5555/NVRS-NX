@@ -189,6 +189,7 @@ fn extra_data_stream_equality_and_viewer_strings() {
             object_world(e);
             register_stream_doubles(e);
             e.register(SCENE_NOTHING, |_, _| Ret::default());
+            e.register(FAKE_WRITE, |_, a| a[2].into_ret());
             let stream = make_stream(e, 0x1402_0007, FAKE_READ, FAKE_WRITE, FAKE_SAVE_LINK);
             absorb_net_reads(e, stream);
             vec![e.mem.alloc(0x0c), stream]

@@ -428,7 +428,8 @@ fn av_object_streaming_and_viewer_strings() {
             match a[2] {
                 1 => e.mem.set_u8(a[1], u8::from(mode == 1)),
                 2 => e.mem.set_u16(a[1], 0x05a5),
-                4 => e.mem.set_u32(a[1], if mode == 0 { 1 } else { 0x1234_5678 }),
+                // A count the stream's native link reads take: one link or two.
+                4 => e.mem.set_u32(a[1], if mode == 0 { 1 } else { 2 }),
                 _ => {}
             }
             a[2].into_ret()

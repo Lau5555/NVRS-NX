@@ -23,7 +23,6 @@ const EXTERNAL_STEPS: &[u32] = &[
     0x00a6_f450,
     0x00a6_b410,
     0x00a8_f5b0,
-    0x00a6_60a0,
     0x00a9_1290,
     0x00a6_2110,
     0x00a7_e930,
@@ -61,6 +60,16 @@ fn main_sdm_init_and_construct() {
             // from the list node pool.
             pool_world(e, 4);
             empty_loader_map(e);
+            // `NiStream`'s static set-up (`00a660a0`, the family's) runs: its map and array come from
+            // the memory manager and the allocator, and its buckets are cleared.
+            e.register(0x00aa_3e40, |e, a| e.mem.alloc(a[1].max(1)).into_ret());
+            e.register(0x00aa_1070, |e, a| e.mem.alloc(a[0].max(1)).into_ret());
+            e.register(0x00ec_61c0, |e, a| {
+                for i in 0..a[2] {
+                    e.mem.set_u8(a[0] + i, a[1] as u8);
+                }
+                a[0].into_ret()
+            });
             for &step in EXTERNAL_STEPS {
                 e.register(step, |_, _| Ret::default());
             }

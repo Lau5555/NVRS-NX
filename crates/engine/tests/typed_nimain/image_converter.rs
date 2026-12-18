@@ -1,6 +1,6 @@
 //! Differential tests for `NiImageConverter` (`00a76640`..`00a76c10`).
 
-use super::math_world::{object_world, stream_lifecycle_doubles};
+use super::math_world::{object_world, stream_lifecycle_doubles, STREAM_PLAIN_CALLEES};
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::MAIN_THREAD;
@@ -116,6 +116,7 @@ fn setup_destruct(
 fn image_converter_destruction_singleton_and_palette() {
     Diff::new(entry!(0x00a7_6680, image_converter::destruct(Ptr)))
         .family(&NIMAIN)
+        .translation_calls_plainly(STREAM_PLAIN_CALLEES)
         .goes_by_address(&[NI_FREE])
         .control_words(&[MAIN_THREAD])
         .inputs(&[Input::Of(&[0, 2])])
@@ -128,6 +129,7 @@ fn image_converter_destruction_singleton_and_palette() {
         image_converter::scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
     .family(&NIMAIN)
+    .translation_calls_plainly(STREAM_PLAIN_CALLEES)
     .goes_by_address(&[NI_FREE, NI_SIZED_DELETE])
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -137,6 +139,7 @@ fn image_converter_destruction_singleton_and_palette() {
 
     Diff::new(entry!(0x00a7_6ab0, image_converter::init_default()))
         .family(&NIMAIN)
+        .translation_calls_plainly(STREAM_PLAIN_CALLEES)
         .goes_by_address(&[NI_NEW])
         .control_words(&[MAIN_THREAD])
         .inputs(&[Input::Flag])
@@ -157,6 +160,7 @@ fn image_converter_destruction_singleton_and_palette() {
 
     Diff::new(entry!(0x00a7_6b30, image_converter::shutdown_default()))
         .family(&NIMAIN)
+        .translation_calls_plainly(STREAM_PLAIN_CALLEES)
         .control_words(&[MAIN_THREAD])
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, c| {
@@ -179,6 +183,7 @@ fn image_converter_destruction_singleton_and_palette() {
         image_converter::set_image_converter(Ptr)
     ))
     .family(&NIMAIN)
+    .translation_calls_plainly(STREAM_PLAIN_CALLEES)
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
@@ -202,6 +207,7 @@ fn image_converter_destruction_singleton_and_palette() {
         image_converter::set_pixel_data_palette(Ptr, Ptr)
     ))
     .family(&NIMAIN)
+    .translation_calls_plainly(STREAM_PLAIN_CALLEES)
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {

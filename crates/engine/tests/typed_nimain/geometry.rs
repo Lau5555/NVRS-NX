@@ -739,6 +739,9 @@ fn geometry_streaming_equality_process_clone_and_viewer_strings() {
             let vt = make_stub_vtable(e);
             let this = e.mem.alloc(0xc4);
             e.mem.set_u32(this, vt);
+            // The name holds the empty string, as a constructed object's does: the stream's
+            // `LoadFixedString` (the family's) releases what it replaces unless it is that.
+            e.mem.set_u32(this + 8, 0x0109_b228);
             vec![this, stream]
         })
         .run()

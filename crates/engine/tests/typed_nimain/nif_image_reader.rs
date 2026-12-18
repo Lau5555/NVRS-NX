@@ -1,6 +1,6 @@
 //! Differential tests for `NiNIFImageReader` (`00a8ad80`..`00a8aec0`).
 
-use super::math_world::{stream_lifecycle_doubles, sync_doubles};
+use super::math_world::{stream_lifecycle_doubles, sync_doubles, STREAM_PLAIN_CALLEES};
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::MAIN_THREAD;
@@ -19,6 +19,7 @@ const FAKE_GET_RTTI: u32 = 0x00ff_296c;
 fn nif_image_reader_lifecycle_and_can_read_file() {
     Diff::new(entry!(0x00a8_ae50, nif_image_reader::construct(Ptr) -> Ptr))
         .family(&NIMAIN)
+        .translation_calls_plainly(STREAM_PLAIN_CALLEES)
         .control_words(&[MAIN_THREAD])
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
@@ -33,6 +34,7 @@ fn nif_image_reader_lifecycle_and_can_read_file() {
 
     Diff::new(entry!(0x00a8_ada0, nif_image_reader::destruct(Ptr)))
         .family(&NIMAIN)
+        .translation_calls_plainly(STREAM_PLAIN_CALLEES)
         .control_words(&[MAIN_THREAD])
         .inputs(&[Input::Of(&[0])])
         .setup(|e, _| {
@@ -50,6 +52,7 @@ fn nif_image_reader_lifecycle_and_can_read_file() {
         nif_image_reader::scalar_deleting_destructor(Ptr, u32) -> Ptr
     ))
     .family(&NIMAIN)
+    .translation_calls_plainly(STREAM_PLAIN_CALLEES)
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
@@ -67,6 +70,7 @@ fn nif_image_reader_lifecycle_and_can_read_file() {
         nif_image_reader::can_read_file(Ptr, Ptr) -> bool
     ))
     .family(&NIMAIN)
+    .translation_calls_plainly(STREAM_PLAIN_CALLEES)
     .goes_by_address(&[NI_STRICMP])
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&[0, 1, 2])])
@@ -88,6 +92,7 @@ fn nif_image_reader_read_header_and_read_file() {
         nif_image_reader::read_header(Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr) -> bool
     ))
     .family(&NIMAIN)
+    .translation_calls_plainly(STREAM_PLAIN_CALLEES)
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
@@ -134,6 +139,7 @@ fn nif_image_reader_read_header_and_read_file() {
         nif_image_reader::read_file(Ptr, Ptr, u32) -> Ptr
     ))
     .family(&NIMAIN)
+    .translation_calls_plainly(STREAM_PLAIN_CALLEES)
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, c| {

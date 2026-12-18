@@ -231,6 +231,8 @@ pub(super) fn stream_tables(e: &mut Engine, stream: u32) {
 pub(super) fn stream_lifecycle_doubles(e: &mut Engine) {
     sync_doubles(e);
     e.map(0x011a_9000, 0x1000);
+    // `NiStream`'s statics (`bUseDefaultPath` at `011f4780`, the loaders, the clean-up lock).
+    e.map(0x011f_4000, 0x1000);
     e.register(0x00aa_1070, |e, a| e.mem.alloc(a[0].max(1)).into_ret());
     for addr in [0x00aa_10f0u32, 0x00b6_01a0, 0x00a4_7600, 0x00a6_44a0] {
         e.register(addr, |_, _| Ret::default());
@@ -406,3 +408,8 @@ pub(super) fn pool_world(e: &mut Engine, initial_nodes: usize) {
         Ret::default()
     });
 }
+
+/// What `NiStream`'s translation calls plainly of the family's functions its native code calls with
+/// `typed_call!`: the object array's `RemoveAll` and the fixed strings' (from `RemoveAllObjects` and the
+/// destructor). For `Diff::translation_calls_plainly` in tests that reach a stream's clean-up.
+pub(super) const STREAM_PLAIN_CALLEES: &[u32] = &[0x00a6_4250, 0x00a6_37d0];

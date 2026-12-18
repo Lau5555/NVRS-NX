@@ -142,8 +142,10 @@ fn light_streaming_equality_and_viewer_strings() {
             object_world(e);
             register_stream_doubles(e);
             e.register(FAKE_READ, |e, a| {
+                // Every word is 1: the property and affected-node counts the stream's native
+                // link reads take from it stay at one link each.
                 if a[2] == 4 {
-                    e.mem.set_u32(a[1], 0x3f40_0000);
+                    e.mem.set_u32(a[1], 1);
                 }
                 a[2].into_ret()
             });
