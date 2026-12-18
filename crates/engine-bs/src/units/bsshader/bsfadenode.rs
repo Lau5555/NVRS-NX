@@ -47,6 +47,12 @@ layout! {
 /// `ParentRoomList` and `ParentPortalList` (Xbox PDB): `BSSimpleList`s (item, next).
 const PARENT_ROOM_LIST: u32 = 0xd4;
 const PARENT_PORTAL_LIST: u32 = 0xdc;
+/// This unit's functions reached by address: the simple list's clear (`00b4df30`), the most alpha
+/// (`00b4df80`), the constructor (`00b4e150`) and the destructor (`00b4e1e0`).
+const SIMPLE_LIST_CLEAR: u32 = 0x00b4_df30;
+const MOST_ALPHA: u32 = 0x00b4_df80;
+const FADE_NODE_CONSTRUCT: u32 = 0x00b4_e150;
+const FADE_NODE_DESTRUCT: u32 = 0x00b4_e1e0;
 /// `NiAVObject::m_kWorld` (Xbox PDB) translation: x at +0x8C, y, z (the same offset in
 /// the camera, also an `NiAVObject`).
 const WORLD_TRANSLATE: u32 = 0x8c;
@@ -188,7 +194,7 @@ pub fn fn_00b4df30(e: &mut Engine, this: Ptr) {
             e.mem.set_u32(node.wrapping_add(4), 0);
             let node = e.mem.u32(list.wrapping_add(4));
             if node != 0 {
-                fn_00b4df30(e, Ptr::new(node));
+                e.call(SIMPLE_LIST_CLEAR, &args![node]);
                 e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, node]);
             }
             e.mem.set_u32(list.wrapping_add(4), next);
@@ -360,12 +366,12 @@ pub fn bs_fade_node_get_rtti(_e: &mut Engine, _this: Ptr) -> u32 {
 pub fn fn_00b4e1e0(e: &mut Engine, this: Ptr<BSFadeNode>) {
     let t = this.addr();
     e.mem.set_u32(t, FADE_NODE_VTABLE);
-    let rooms = Ptr::new(t.wrapping_add(PARENT_ROOM_LIST));
-    let portals = Ptr::new(t.wrapping_add(PARENT_PORTAL_LIST));
-    fn_00b4df30(e, rooms);
-    fn_00b4df30(e, portals);
-    fn_00b4df30(e, portals);
-    fn_00b4df30(e, rooms);
+    let rooms = t.wrapping_add(PARENT_ROOM_LIST);
+    let portals = t.wrapping_add(PARENT_PORTAL_LIST);
+    e.call(SIMPLE_LIST_CLEAR, &args![rooms]);
+    e.call(SIMPLE_LIST_CLEAR, &args![portals]);
+    e.call(SIMPLE_LIST_CLEAR, &args![portals]);
+    e.call(SIMPLE_LIST_CLEAR, &args![rooms]);
     e.call(NODE_DESTRUCT, &args![this]);
 }
 
@@ -456,7 +462,7 @@ pub fn fn_00b4e380(e: &mut Engine) {
 pub fn bs_fade_node_create_clone(e: &mut Engine, this: Ptr<BSFadeNode>, cloning: u32) -> Ptr {
     let block = e.call(NEW_OBJECT, &args![0xe4u32]).u32();
     let clone = if block != 0 {
-        bs_fade_node_construct(e, Ptr::new(block))
+        e.call(FADE_NODE_CONSTRUCT, &args![block]).ptr()
     } else {
         Ptr::new(0)
     };
@@ -653,7 +659,7 @@ pub fn bs_fade_node_on_visible(e: &mut Engine, this: Ptr<BSFadeNode>, process: P
     }
     let counter = e.global::<u32>(FADE_COUNTER);
     e.set(this, BSFadeNode::iFrameCounter, counter);
-    let most = fn_00b4df80(e, this.cast()).to_bits();
+    let most = e.call(MOST_ALPHA, &args![this]).f32().to_bits();
     let most_value = x87_load32(most);
     let faded_in = (e.get(this, BSFadeNode::m_uFlags) >> 14) & 1 != 0;
     let mut grouping = false;
@@ -748,7 +754,7 @@ pub fn fn_00b4ea20(e: &mut Engine, this: Ptr<BSFadeNode>, update: Ptr, flags: u3
 pub fn fn_00b4eaa0(e: &mut Engine) -> Ptr {
     let block = e.call(NEW_OBJECT, &args![0xe4u32]).u32();
     if block != 0 {
-        bs_fade_node_construct(e, Ptr::new(block)).cast()
+        e.call(FADE_NODE_CONSTRUCT, &args![block]).ptr()
     } else {
         Ptr::new(0)
     }
@@ -871,7 +877,7 @@ pub fn bs_fade_node_check_fade_radius(
 /// `BSFadeNode`'s scalar deleting destructor: `thiscall`, one word (flags). The destructor,
 /// then with bit 0 the block goes back (`00aa1460`, 0xE4 bytes); answers the node.
 pub fn fn_00b4ed40(e: &mut Engine, this: Ptr<BSFadeNode>, flags: u32) -> Ptr<BSFadeNode> {
-    fn_00b4e1e0(e, this);
+    e.call(FADE_NODE_DESTRUCT, &args![this]);
     if flags & 1 != 0 {
         e.call(SIZED_DELETE, &args![this, 0xe4u32]);
     }

@@ -152,15 +152,14 @@ fn sum_of_squares(first: f64, second: f64, third: f64) -> f64 {
     x87_add(sum, x87_mul(third, third))
 }
 
-/// The node's most alpha (`00b4df80`): the callback's answer rounded to a float, else 1.0.
+/// The node's most alpha (`00b4df80`, [`super::fade_node::max_alpha`]), as its bits.
 fn most_alpha(e: &mut Engine, node: u32) -> u32 {
-    let access = e.global::<u32>(MAX_ALPHA_ACCESS);
-    if access != 0 {
-        let value = e.call(access, &args![node]).st0;
-        x87_quiet_bits(x87_store32(value))
-    } else {
-        ONE
-    }
+    typed_call!(
+        FAMILY,
+        0x00b4_df80,
+        super::fade_node::max_alpha(e, Ptr::new(node))
+    )
+    .to_bits()
 }
 
 fn node_on_visible(e: &mut Engine, node: u32, process: u32) {
