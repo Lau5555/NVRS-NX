@@ -27,6 +27,8 @@ use engine_typed::{crt, culling, pathing, render};
 
 #[path = "typed_shader/batch_lifecycle.rs"]
 mod batch_lifecycle;
+#[path = "typed_shader/bolt.rs"]
+mod bolt;
 #[path = "typed_shader/bs_shader.rs"]
 mod bs_shader;
 #[path = "typed_shader/creators.rs"]

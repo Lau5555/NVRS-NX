@@ -37,6 +37,7 @@ use engine_core::{entry, AbiFn};
 
 pub mod accumulator;
 pub mod batch;
+pub mod bolt;
 pub mod bs_shader;
 pub mod constants;
 pub mod creators;
@@ -66,6 +67,7 @@ pub mod tall_grass;
 pub mod tasks;
 pub mod textures;
 
+use self::bolt::bolt_pass_entry;
 use self::shader_base::pass_slot_entry;
 use effects::forward_to_effect_0;
 use geometry::{eye_pos_words, lights_words};
@@ -285,6 +287,10 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00be_0e30, shader_base::free_data(u32, u32) -> u32),
         entry!(0x00be_0fb0, shader_base::clear_stage_textures(Ptr, u32)),
         (0x00be_0ce0, pass_slot_entry as AbiFn),
+        entry!(0x00bc_0f70, bolt::rtti(u32) -> u32),
+        (0x00bc_0c70, bolt_pass_entry as AbiFn),
+        entry!(0x00bc_0b70, bolt::get_segment_indices() -> u32),
+        entry!(0x00bc_0c50, bolt::free_segment_indices()),
         entry!(
             0x00be_1eb0,
             shader_base::include_open(u32, u32, u32, u32, Ptr, Ptr) -> u32
