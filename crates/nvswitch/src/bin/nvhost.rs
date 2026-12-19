@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 86;
+const PARCHE: u32 = 172;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1242,6 +1242,10 @@ fn latido() {
     loop {
         std::thread::sleep(std::time::Duration::from_secs(5));
         vueltas += 1;
+        #[cfg(target_os = "horizon")]
+        if let Some(linea) = d3d9_wgpu::pad_timing::resumen() {
+            avisar(&linea);
+        }
         // Bloque 76: las fases del recorrido desde el juego, dichas acá (el hilo del mando no escribe
         // en la SD: abrir archivos desde otros hilos ya tumbó el proceso, ver `audio.txt`).
         let fase = d3d9_wgpu::latido::recorrido();
@@ -1808,6 +1812,8 @@ fn main() {
         .then(host::hitch_log::HitchLog::from_env)
         .flatten();
     if tirones.is_some() {
+        #[cfg(target_os = "horizon")]
+        d3d9_wgpu::pad_timing::iniciar();
         log("[nvhost] bloque 170: registro de tirones encendido (NVSW_TIRONES)");
     }
     loop {
@@ -1819,6 +1825,8 @@ fn main() {
         frames += 1;
         if let Some(t) = tirones.as_mut() {
             t.record(&mut game.engine, None);
+            #[cfg(target_os = "horizon")]
+            d3d9_wgpu::pad_timing::frame(frames);
         }
         // Lo que mira el latido: un frame que no termina deja este número quieto.
         #[cfg(target_os = "horizon")]

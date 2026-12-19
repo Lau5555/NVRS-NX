@@ -116,6 +116,9 @@ pub(crate) fn nivel_cambiado(data: &[u8]) -> Option<Vec<u8>> {
 #[cfg(target_os = "horizon")]
 pub use wgpu_deko3d as nativo;
 
+#[cfg(target_os = "horizon")]
+pub mod pad_timing;
+
 pub mod sink {
     use std::sync::OnceLock;
 
@@ -187,6 +190,8 @@ pub mod latido {
     pub(crate) fn presentado(presents: u64, draws: u64) {
         DIBUJOS.store(draws, Ordering::Relaxed);
         PRESENTADOS.store(presents, Ordering::Relaxed);
+        #[cfg(target_os = "horizon")]
+        crate::pad_timing::presentado(presents);
     }
 
     /// Los FPS medios que acaba de anotar `perf.txt`.

@@ -1420,3 +1420,11 @@ Ordenarlos con lo que diga `tirones.txt`.
   `engine-platform` no compilan en la PC en esta rama (partes sólo de Horizon: `audout`, `defer_to_join`); ya
   pasaba. Ojo: pasados `WORKERS_MAX` (4) decodificadores, un sonido se decodifica dentro de `ov_read` con el
   candado tomado; si los tirones de `ov_read` siguen, mirar ese camino.
+- **172** (diagnóstico local, pendiente de compilar y medir): con NVSW_TIRONES, el latido imprime
+  [pad172] cada 5 s tras la espera inicial. main sigue el índice de tirones.txt y perf el último
+  presentado en la ventana. Máximos en ms@main: intervalo HID, intervalo entre lecturas de mando,
+  edad de la última muestra al leer, espera desde un cambio sostenido del stick derecho de al
+  menos 4096 unidades hasta la consulta y separación de presentaciones. Los máximos pueden ser
+  de cuadros distintos. No es latencia física hasta pantalla. Comparar al cambiar de celda y al
+  subir los FPS en interiores. El usuario estaba probando gráficos altos con Ignacio Rivas.
+  No hay bug de cara blanca. Brillo del cielo y algunas superficies de prioridad baja.

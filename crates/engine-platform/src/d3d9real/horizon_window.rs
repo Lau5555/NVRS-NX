@@ -632,6 +632,7 @@ fn publicar_mando(buttons: u64, sticks: [[i32; 2]; 2]) {
         let ahora = bits_de(&mando);
         PULSADOS.fetch_or(ahora & !antes, Ordering::Relaxed);
         SOLTADOS.fetch_or(antes & !ahora, Ordering::Relaxed);
+        d3d9_wgpu::pad_timing::muestra([mando.sticks[2], mando.sticks[3]]);
         *ultimo = Some(mando);
     }
 }
@@ -658,8 +659,8 @@ static VISTO: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new
 /// El último estado del mando, como `XInputGetState(0)` lo devuelve (`None` antes de la primera
 /// lectura).
 pub fn mando_actual() -> Option<super::MandoSwitch> {
+    let ultimo = MANDO.lock().ok()?;
     let (mut mando, pulsados, soltados) = {
-        let ultimo = MANDO.lock().ok()?;
         // Bajo el candado del mando, para que el hilo del mando no sume entre el estado y las marcas.
         ((*ultimo)?, PULSADOS.swap(0, Ordering::Relaxed), SOLTADOS.swap(0, Ordering::Relaxed))
     };
@@ -670,6 +671,8 @@ pub fn mando_actual() -> Option<super::MandoSwitch> {
     // se volvió a apretar (sigue apretado o hubo una pulsación), apretado en la próxima consulta.
     let suelto = visto & soltados;
     let de_nuevo = suelto & (ahora | pulsados);
+    d3d9_wgpu::pad_timing::leer([mando.sticks[2], mando.sticks[3]], de_nuevo);
+    drop(ultimo);
     if de_nuevo != 0 {
         PULSADOS.fetch_or(de_nuevo, Ordering::Relaxed);
     }
