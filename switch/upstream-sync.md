@@ -129,3 +129,19 @@ figura cancelado. Al sincronizar main revisar si se integró con otro SHA.
   plataforma a la base de #63. Falló el workspace de cada uno. Esperar
   correcciones antes de cambiar carga, caché y trabajadores en Horizon.
 - #43 continúa en 2969faec4. #65 se cerró sin fusión como PR.
+
+Comprobaciones adicionales del 19/12. Git confirma que las puntas de #58
+a #63 son ancestros del port. El [PR #21](https://github.com/phase-1ne/nv-rs/pull/21)
+continúa en borrador en 97d222ec5, con conflictos. Mantener la decisión del 16/12.
+El [workspace de #69](https://github.com/phase-1ne/nv-rs/actions/runs/50520318418/job/155884180739)
+registró ocho fallos de comprobación de typed_call! en tres conjuntos de
+pruebas de Havok. El [workspace de #68](https://github.com/phase-1ne/nv-rs/actions/runs/50457292279/job/155692007855)
+perdió comunicación con el runner. Esa interrupción no identifica un fallo
+del código.
+
+[CI del port](https://github.com/Lau5555/NVRS-NX/actions/runs/50548806099)
+compiló fc51b2fd378395cfee47593630037195db9e2d4c. NRO y ELF verificados
+contra SHA256SUMS en la PC. NRO SHA-256
+`7ecb44038761af37a62b1f4b1e20c4342e082fda7c66a9a9b062f562af175ec9`.
+El ELF conserva __syscall_thread_detach. El workspace verde corresponde
+al PR original. La rama integrada pasó la compilación de Horizon.

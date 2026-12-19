@@ -5,7 +5,7 @@
 Reducir el trabajo de dibujo del mundo que hace el hilo principal. Antes de
 elegir otro cambio, estimar el máximo ahorro por cuadro sobre la escena
 completa. El ensayo de transferencias XY queda en pausa. Ver al final los
-tiempos de b176 y el alcance propuesto para b182.
+tiempos de b176 y el alcance propuesto para el próximo bloque de render.
 
 ## Diagnóstico inicial de b173 a b175 · Codex · 19/12/2026
 
@@ -684,10 +684,20 @@ equivale a unos 1,2 ms por cuadro en otra base y con instrumentación.
 La copia XY sólo abarca una fracción. Su prueba aislada comparó 4096
 entradas con memoria y llamadas simuladas. No se probó en consola.
 
-Para b182 revisar en draw/drivers.rs y shader/batch.rs el trabajo repetido
+Para el próximo bloque de render revisar en draw/drivers.rs y shader/batch.rs el trabajo repetido
 entre pasadas de una misma geometría. Identificar qué preparación se puede
 compartir sin cambiar el orden, los hooks, los datos mutables o las imágenes.
 Comparar el costo evitado con el de validar y mantener los datos. Evitar
 repetir NV_DRAW_ITEMS o el ayudante antiguo sin resolver sus costos medidos.
 La meta es 33,3 ms para todo el cuadro. Aun eliminando el tramo de 37,21 ms
 quedarían 45,58 ms en fijo a igualdad de los demás costos.
+
+### b182 · integración experimental de Havok
+
+Se asignó b182 a la actualización de phaseone solicitada. No cambia el
+presupuesto de render ni la prioridad del dibujo del mundo. Comparar b181
+y b182 en ABBA con calentamiento, escena fija y recorrido separados.
+Comprobar además apoyo de los pies en pendientes, colisiones y animaciones
+al cambiar de superficie. La compilación en CI no verifica estos casos.
+Guiones locales en ~/fnv/medidas/b182/. Sin mediciones ni acceso a la SD
+durante este bloque. Conservar b176 como referencia instalada.

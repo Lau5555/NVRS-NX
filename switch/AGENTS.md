@@ -1,6 +1,6 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver la revisión de prioridades tras b181 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
+**Retomar el 19/12** — b176 es la última versión verificada en la SD. b182 compilada, sin instalar. Consola no disponible hasta nuevo aviso. Ver [sincronización](upstream-sync.md) y [plan](PLAN-HILO-PRINCIPAL.md).
 
 Camino gráfico actual de Horizon según los Cargo.toml de nvswitch y d3d9-wgpu
 
@@ -1625,3 +1625,9 @@ Entorno restaurado, running=0 y attached=0. Sigue instalada b176.
 Rama experimental con el PR #70 completo sobre b181. No incluye el ensayo
 XY ni cambios de render. El objetivo es corregir física y animación.
 Comparar contra b181 con los diagnósticos desactivados. Ver upstream-sync.md.
+
+[CI Horizon b182](https://github.com/Lau5555/NVRS-NX/actions/runs/50548806099)
+de fc51b2fd3 pasó. Artefactos locales verificados en ~/fnv/nro/b182/.
+La automatización de consola se detuvo antes de acceder a la Switch.
+No quedó programada ninguna instalación. Retomar sólo cuando vuelva a estar
+disponible. Sigue pendiente validar las correcciones y medir contra b181.
