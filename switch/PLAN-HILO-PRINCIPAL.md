@@ -459,3 +459,27 @@ la cámara en primera persona. Repetir caminando con NVSW_RECORRIDO y separar
 menú, carga y mundo. Revisar color, geometría, hilos descartados y tirones.
 El efecto medido corresponde a la integración completa. La preparación de
 render_standard sigue como candidata si no hay mejora fuera del ruido.
+
+### Resultado b177 en consola, 19/12
+
+Mediana de FPS y de lógica en ms por pasada. CPU 1020 MHz, GPU 460,8 MHz
+y memoria 1331,2 MHz en las ocho lecturas del mundo. Se bajó el brillo durante
+el control final. Datos locales en target/medidas/b177.
+
+| Versión | Fija FPS | Fija ms | Recorrido FPS | Recorrido ms |
+|---|---:|---:|---:|---:|
+| b176 A1 | 11,95 | 83,75 | 14,2 | 70,40 |
+| b177 B1 | 11,50 | 86,75 | 13,7 | 73,15 |
+| b177 B2 | 11,45 | 87,30 | 13,8 | 72,45 |
+| b176 A2 | 12,00 | 83,35 | 14,3 | 69,90 |
+
+Promediando las dos medianas por versión, b177 pierde 4,2 % con 941
+dibujos por cuadro y 3,5 % caminando. El recorrido es menos comparable
+(671 a 700 dibujos de mediana). Peor cuadro caminando de B1/B2 de
+135,8/121,3 ms frente a 213 ms en A2. Dos repeticiones no bastan para
+atribuir una mejora de tirones. Sin errores ni falta de cupo en hilos176
+al cierre y sin_hilo=0 en los 231 registros de audio.
+
+Mantener b176 como control. Perfilar la preparación de render_standard
+en ambas bases antes de cambiar código. La medición no aísla qué cambio
+de la integración aumentó el tiempo de lógica.

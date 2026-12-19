@@ -1,6 +1,6 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver b176 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
+**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver el descarte de b177 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
 
 Port nuevo, empezado el 7/12/2026. Camino gráfico: el juego → `d3d9-stream` → **`d3d9-deko3d`**
 (este repo) → deko3d. Sin wgpu, sin naga, sin el puente en C de wgpu.
@@ -1547,3 +1547,9 @@ hierba y gestión de materiales. En batch.rs el comparador de tipos de pasada va
 por typed_call y conserva la ruta por dirección para otros comparadores. No se
 añadieron optimizaciones locales de dibujo a esta medición. Mantener de control
 el NRO de b176 (61178d6d1). Ver upstream-sync.md y PLAN-HILO-PRINCIPAL.md.
+
+Resultado del 19/12. Mantener instalada b176. En ocho lanzamientos ABBA,
+b177 perdió 4,2 % en la escena fija y 3,5 % caminando. Sin errores de hilos
+ni diferencias visuales evidentes en las capturas. Se restauró nvswitch-b.nro
+con lectura y SHA-256 de b176. nvswitch.nro siguió en b176. Entorno restaurado,
+HOME con running=0 y attached=0. Siguiente paso en PLAN-HILO-PRINCIPAL.md.

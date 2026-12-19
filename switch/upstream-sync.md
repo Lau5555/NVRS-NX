@@ -86,3 +86,19 @@ dos conflictos en engine-typed. En render/passes.rs se mantuvo el cálculo de
 distancia del port y se usaron ensure_depth_map y add_depth_map_pass nativos
 también al final de render_passes. En shader/mod.rs se conservaron setup_cache,
 reloads y shader_data. El host mantiene la recuperación de hilos del bloque 176.
+
+El [PR #43 de NiStream](https://github.com/phase-1ne/nv-rs/pull/43)
+(2969faec4) seguía abierto con conflictos el 19/12 y quedó fuera de b177.
+[El mantenedor asumió los arreglos](https://github.com/phase-1ne/nv-rs/pull/43#issuecomment-7870844352).
+Al revisar su integración futura, comprobar que load_stream vuelve a leer
+m_uiLoad tras la llamada virtual. La prueba con tamaños [4, 4] no distingue
+los índices. También queda comprobar que la prueba de load_header alcanza
+la conversión de 10.0.1.2 a 10.0.1.1.
+
+[CI Horizon](https://github.com/Lau5555/NVRS-NX/actions/runs/50510728316)
+compiló 1a8dc795c con tres trabajos. SHA-256 de nvswitch-b.nro
+f94d91c44ba0963d08dd584f5608b6acc8eea5cc6d9fe926cb9ad4056291dec5.
+Conservar b177-native como experimento por la regresión medida en consola.
+El [workspace de upstream](https://github.com/phase-1ne/nv-rs/actions/runs/50492189494/job/155797201970)
+terminó con error durante Havok sin identificar un test fallido. La repetición
+independiente en el fork quedó pendiente por bloqueo del envío de la rama de CI.
