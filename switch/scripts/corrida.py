@@ -238,7 +238,28 @@ def quieto(salida: pathlib.Path, segundos: int):
     decir("espera terminada:", segundos, "s")
 
 
+def soltar_mando_virtual():
+    """sys-agent puede conservar el puesto 1 después del último click, incluso en HOME."""
+    estado_pad = sysagent.cmd("controllerDump") or ""
+    if "attached=0" in estado_pad:
+        return
+    if "attached=1" not in estado_pad:
+        raise RuntimeError("sys-agent no informó el estado del mando virtual")
+    sysagent.cmd("detachController", timeout=1)
+    if "attached=0" not in (sysagent.cmd("controllerDump") or ""):
+        raise RuntimeError("el mando virtual sigue conectado")
+    decir("mando virtual desconectado")
+
+
 def cerrar(salida: pathlib.Path, antes: set[str]):
+    try:
+        volver_al_home(salida)
+    finally:
+        soltar_mando_virtual()
+    bajar_resultados(salida, antes)
+
+
+def volver_al_home(salida: pathlib.Path):
     if estado()[1] == TITULO:
         sysagent.cmd("applicationTerminate")
         decir("applicationTerminate")
@@ -258,6 +279,9 @@ def cerrar(salida: pathlib.Path, antes: set[str]):
         else:
             decir("después de cerrar: pantalla desconocida (ver despues-de-cerrar.jpg)")
         break
+
+
+def bajar_resultados(salida: pathlib.Path, antes: set[str]):
     for n in ("log.txt", "perf.txt", "profile.txt", "latido.txt", "aviso.txt", "start.txt", "stderr.txt", "audio.txt", "cuelgue.txt", "perfil-host.txt"):
         for _ in range(5):
             try:

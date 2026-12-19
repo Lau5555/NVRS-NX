@@ -1435,3 +1435,8 @@ Ordenarlos con lo que diga `tirones.txt`.
     no mide la latencia de cámara al abrir una puerta. Separar usuario 0 de las otras consultas
     (mando_actual se llama antes del filtro), seguir el paquete hasta Present y controlar el costo
     de las capturas. Ver ~/fnv/medidas/b172/informe.md. Entorno original restaurado.
+  - Después de cada prueba por red, también las manuales y las que se interrumpen, ejecutar
+    `detachController` de sys-agent y confirmar `attached=0` en `controllerDump`. No enviar más
+    botones después. El mando virtual quedó en el puesto 1 tras la prueba de la b172, el físico
+    pasó al 2 y el port sólo lee 1 y portátil. Soltar el virtual no renumera el externo que ya está
+    conectado. En HOME, Mandos, Cambiar el orden, L + R en el externo. Confirmar `npad=0` físico.
