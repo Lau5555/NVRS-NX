@@ -3,7 +3,13 @@
 La rama `switch-rebase` arranca como el árbol entero de **phaseone main** y le injerta encima sólo lo del port
 (`switch/inventario.md`). Método y reglas: `switch/reglas.md`.
 
-## Bases
+## Estado del 19/12
+
+La referencia instalada b176 usa phaseone `01e425922`. La serie experimental
+b177–b179 usa `c3c8b150c`. Los resultados de consola figuran en
+[el plan del hilo principal](PLAN-HILO-PRINCIPAL.md).
+
+## Bases históricas del 15/12
 
 | Base | Remoto | Commit | Fecha | Notas |
 |---|---|---|---|---|

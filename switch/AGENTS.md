@@ -1,9 +1,11 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver el diagnóstico b178 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
+**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver el resultado b179 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
 
-Port nuevo, empezado el 7/12/2026. Camino gráfico: el juego → `d3d9-stream` → **`d3d9-deko3d`**
-(este repo) → deko3d. Sin wgpu, sin naga, sin el puente en C de wgpu.
+Camino gráfico actual de Horizon según los Cargo.toml de nvswitch y d3d9-wgpu
+
+`d3d9-stream` → `d3d9-wgpu` → `wgpu-dk` → deko3d. La estructura original
+del 7/12 con overlay quedó atrás. Ver [inventario](inventario.md).
 
 Objetivo: **30 FPS estables en exteriores con los relojes de fábrica**. LSFG y overclock, último
 recurso. El port anterior (`$PORT_ANTERIOR/nv-rs-deko3d`, ~11 FPS en la escena fija) y el intento de
@@ -31,33 +33,32 @@ Freebuff (`nv-rs-directo`, bloque 49) son **sólo de lectura**: se copia lo que 
 - La versión del NRO es `0.<bloque>` (`const PARCHE` en `nvhost.rs`): se ve en el hbmenu.
 - Freebuff está frenado en este proyecto hasta que el usuario diga otra cosa.
 
-## Dónde está cada cosa
+## Retomar una medición
 
-| Ruta | Qué es |
-|---|---|
-| `UPSTREAM.txt` | el pin de nv-rs (`main@a9596a2a`, 7/12) y el SHA-256 del tarball |
-| `overlay/` | archivos de nv-rs con los cambios del port (fusión de tres vías: port anterior sobre `11a1dfaa` → `a9596a2a`). Reemplazos completos |
-| `crates/nvswitch` | el host de Horizon (`nvhost.rs`, `compat.rs`, `build.rs`): el del port anterior, con todo lo aprendido |
-| `crates/d3d9-deko3d` | el backend. Se enchufa con el **nombre de crate `d3d9_wgpu`** (`package = "d3d9-deko3d"` en los `Cargo.toml` de engine-platform, host y nvswitch): el código de nv-rs no cambia |
-| `targets/aarch64-nintendo-horizon.json` | target con `panic-strategy: unwind` y `__eh_frame_start` en el linker script |
-| `scripts/prepare.sh` | extrae el pin en `work/nv-rs` y pone encima overlay, crates propios, target y `.cargo` |
-| `scripts/build.sh` | build en el contenedor `bevy-horizon-toolchain:local` y empaquetado (`build.sh check` = sólo `cargo check`) |
-| `scripts/consola.sh` | FTP a la SD (`subir`, `bajar`, `sha`) |
-| `deko3d/` | `libdeko3d_bh.a`, `libuam.a`, `deko3d.h`, `bin/uam` (receta en el AGENTS.md de `nv-rs-directo`) |
-| `work/`, `build/` | generados, fuera de git |
+- Leer el último bloque y [las reglas](reglas.md). La base de cada integración figura
+  en [upstream-sync.md](upstream-sync.md). No confundir la versión instalada con la experimental.
+- Compilar el NRO y el ELF en `.github/workflows/switch-build.yml` desde `switch-b174`
+  con el SHA de código en `ref` y tres trabajos. La rama del workflow conserva la caché
+  de devkitPro. El CI de pruebas del workspace es independiente.
+- Si el runner pierde conexión, mirar las anotaciones de GitHub antes de atribuir
+  una causa. Desde el 17/12 se compila engine-typed primero, con 128 unidades en
+  release, 12 GB de swap y swappiness 10. Reintentar el mismo SHA si falló el runner.
+- Guardar los artefactos en `~/fnv/nro/bNNN/` y los registros en `~/fnv/medidas/bNNN/`.
+  `target/medidas/` puede borrarse con la limpieza de Cargo.
+- Usar `switch/scripts/sysagent.py` y `switch/scripts/corrida.py` con SYSAGENT_HOST
+  actualizado por DHCP. Confirmar HOME dos veces, juego cerrado y tarjeta correcta
+  antes de abrir. Para las pruebas temporales basta la copia `nvswitch-b.nro`.
+  Al elegir una versión estable verificar las dos rutas, incluida `nvswitch.nro`.
+- Evitar `corrida.py preparar` porque reescribe el guardado de referencia.
+  Crear la carpeta de prueba desde la PC, aislarla con NV_SAVE_OUT y cargar con
+  `65 load Save1_Exterior`. Restaurar entorno, retirar sólo los comandos propios,
+  liberar el mando y verificar running=0 y attached=0.
+- Descartar el calentamiento de caché. ABBA en la misma sesión, sin capturas
+  intermedias ni perfilador durante la ventana. Separar escena fija y recorrido.
 
-## Consola y PC
-
-- Consola: **la IP cambia por DHCP** (192.168.0.10 en la red vieja; 192.168.1.37 hasta el 13/12;
-  **192.168.1.40** el 14/12). Buscarla por la MAC `70:2c:09:74:13:45` (`ip neigh | grep 70:2c:09`).
-  Los scripts tienen la IP fija: exportar `SYSAGENT_HOST=<ip>` / `IP=<ip>` (consola.sh); `escena.sh`
-  y `perf/*.sh` la tienen escrita adentro. sys-agent `:6000`, FTP `:6001`.
-  Herramientas: `$PORT_ANTERIOR/scripts/sysagent.py`, `$PORT_ANTERIOR/nv-rs-deko3d/scripts/corrida.py`
-  (abre por el forwarder, carga y cierra con `applicationTerminate`).
-- SD: `sdmc:/switch/nv-rs-switch/` (las 21 partidas ya copiadas en `own/game/Documents/My
-  Games/FalloutNV/Saves`). Backup de las versiones viejas en `~/fnv/backup-sd-nvrs-2026-12-07/`.
-- Hace falta un **forwarder nuevo** que apunte a `sdmc:/switch/nv-rs-switch/nvswitch.nro`, con 3 o
-  4 núcleos (lo hace el usuario con sphaira).
+La carpeta del port es `sdmc:/switch/nv-rs-switch/`. El backup de las versiones
+anteriores está en `~/fnv/backup-sd-nvrs-2026-12-07/`. Los scripts antiguos
+pueden tener IP fija. sys-agent usa el puerto 6000 y FTP el 6001.
 
 ## Lo aprendido que manda el diseño (medido en el port anterior)
 
@@ -1571,3 +1572,10 @@ b179 ver el candidato en PLAN-HILO-PRINCIPAL.md.
 NVSW_LIGHTING30_DIRECT=1 activa typed_call! para 00bbef90 en el slot
 0x7c. Apagado por defecto. Mantener la lectura del destino tras texturas.
 Comparar 0/1/1/0 en el mismo binario, sin NV_SETUP_TIME.
+
+[CI b179](https://github.com/Lau5555/NVRS-NX/actions/runs/50523569890)
+de dc6e784ba pasó en el segundo intento. El primero perdió comunicación
+con el runner sin diagnóstico de Rust. No se cambió la configuración.
+ABBA con calentamiento aparte. +0,86 % fijo y −0,18 % en movimiento.
+Dejar apagado. Ambas rutas verificadas con el hash de b176 tras restaurar,
+entorno original, running=0 y attached=0. Registros en ~/fnv/medidas/b179/.

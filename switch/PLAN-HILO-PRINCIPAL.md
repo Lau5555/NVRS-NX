@@ -1,6 +1,6 @@
 # Plan: hilo principal y FPS (rearmado el 15/12, revisado el 16/12)
 
-## Próxima medición · Codex · 19/12/2026
+## Diagnóstico inicial de b173 a b175 · Codex · 19/12/2026
 
 En la partida del usuario con b173, 183 de 311 tirones registraron al hilo 13
 (`00c42da0`) en `ov_read` al muestrear quién tenía el bloqueo global. En cuatro
@@ -531,3 +531,34 @@ por dirección si hay hook. Mantener vcall para los demás destinos.
 Los 504,9 ticks por llamada incluyen todo el trabajo de la función.
 Sólo una fracción corresponde al despacho. Comparar contra la misma
 base sin diagnóstico activo y contra b176 antes de cambiar la instalada.
+
+### b179 · despacho directo de constantes Lighting 3.0
+
+Mismo NRO dc6e784ba con NVSW_LIGHTING30_DIRECT en 0/1/1/0, confirmado
+en log.txt. La ruta se comparte con la primera partición de render_skinned.
+typed_call! comprueba la familia draw y los reemplazos antes de entrar
+directamente. No se ensayó un hook personalizado. El cambio de opción
+no mide por separado cuánto tiempo se pasó en el despacho.
+
+Un recorrido previo de calentamiento excluido. Ventanas fijas de 480 cuadros,
+941 dibujos por cuadro. Recorrido interno de 78 s en lanzamientos separados,
+674–698 dibujos de mediana. Se descartó un intento B2 en HOME y se repitió.
+CPU 1020, GPU 460,8 y memoria 1331,2 MHz. Sin NV_SETUP_TIME.
+
+| Orden | Fija FPS | Lógica ms | Peor ms | Recorrido FPS | Lógica ms | Peor ms |
+|---|---:|---:|---:|---:|---:|---:|
+| A1 | 11,65 | 85,75 | 130,8 | 13,90 | 72,00 | 131,0 |
+| B1 | 11,85 | 84,45 | 131,3 | 13,85 | 72,15 | 143,5 |
+| B2 | 11,65 | 85,80 | 322,7 | 14,05 | 71,25 | 184,7 |
+| A2 | 11,65 | 85,85 | 167,9 | 14,05 | 71,20 | 146,8 |
+
+Promedio de medianas B frente a A de +0,86 % fijo y −0,18 % caminando.
+El pico de B2 no se repitió. Sin errores de cierre ni falta de cupo y
+226 registros sin_hilo=0. Diferencia absoluta media de cada canal RGB en
+capturas fijas frente a A1 inferior a 1/255. Las capturas de recorrido
+terminaron en posiciones distintas. No hay mejora fuera del ruido del 2–4 %.
+
+Conservar b176. Para b180 medir por separado luces, matrices y mapas
+en draw/lighting30.rs, constants_with. El desglose anterior de b178
+sólo cubría Shadow Light en detalle. Buscar trabajo repetido antes de
+cambiar otro despacho.
