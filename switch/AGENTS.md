@@ -1,6 +1,6 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver la medición pendiente de b181 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
+**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver el resultado de b181 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
 
 Camino gráfico actual de Horizon según los Cargo.toml de nvswitch y d3d9-wgpu
 
@@ -1603,5 +1603,11 @@ b180, sin cambiar cálculos ni hooks. Separar el calentamiento.
 de 074fc1ace en verde. SHA-256 local del NRO
 `7bf6fb468e100c5618fefbd4bcceeaf75be299476748564c5b0f8337dd53b7a1`.
 El 19/12 sys-agent no respondió antes de la primera comprobación de HOME.
-No hubo escritura en SD. Última versión confirmada b176. Reanudar sin
+No hubo escritura en SD. Última versión confirmada b176. Se retomó sin
 recompilar según PLAN-HILO-PRINCIPAL.md.
+
+Medición completada el 19/12 al recuperarse la conexión. Verificado el hash
+de b181 por lectura de la SD. Las 231.187 llamadas analizadas en Goodsprings
+transformaron una luz direccional y ninguna puntual. Ver el desglose en
+PLAN-HILO-PRINCIPAL.md. Se restauró b176 y se verificaron las dos rutas.
+Entorno original restaurado, running=0 y attached=0.

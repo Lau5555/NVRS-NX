@@ -599,10 +599,10 @@ de especializar un caso. Las funciones de vectores ya usan typed_call! y
 d3dx_direct. Conservar las dos normalizaciones de la ruta direccional hasta
 probar equivalencia numérica y respetar los hooks. Mantener b176 instalada.
 
-### b181 · protocolo pendiente de consola
+### b181 · protocolo y resultado en consola
 
 El NRO y ELF de 074fc1ace están verificados en ~/fnv/nro/b181.
-Consola sin conexión al comenzar, sin mediciones todavía. Guiones locales
+La primera conexión falló. Se retomó con el mismo binario. Guiones locales
 en ~/fnv/medidas/b181. Exportar PYTHONPATH con la ruta absoluta a switch/scripts
 y SYSAGENT_HOST con la IP vigente. Desde ese directorio, con la tarjeta
 de NVRS seleccionada y la consola libre, ejecutar `python3 -u fases.py`.
@@ -620,3 +620,31 @@ conversión de cantidades y entrada a la pila temporal, bucle direccional
 y bucle puntual. Los intervalos incluyen su comprobación de entrada aun
 con cero iteraciones. Usar el grupo sin transformaciones como referencia
 si aparece. No asumir que se pueda quitar la segunda normalización.
+
+#### Resultado b181 · Goodsprings, 19/12
+
+Calentamiento aparte. Ocho ventanas de cinco segundos por escenario, misma
+selección que b180. Los conteos coinciden con Lights en las 16 ventanas.
+En fijo se contaron 130.190 llamadas y en movimiento 100.997. Todas hicieron
+una transformación direccional y cero puntuales. Esto describe estas ventanas
+y no permite eliminar otros casos. Los tiempos son de light_set_up.
+
+| Intervalo | Fija µs/llamada | Fija % | Recorrido µs/llamada | Recorrido % |
+|---|---:|---:|---:|---:|
+| Preparar luces | 3,555 | 39,65 | 3,803 | 40,05 |
+| Color y cabecera | 0,496 | 5,53 | 0,502 | 5,29 |
+| Convertir cantidades y entrar a la pila | 0,647 | 7,21 | 0,687 | 7,23 |
+| Bucle direccional | 4,201 | 46,86 | 4,424 | 46,59 |
+| Comprobar entrada al bucle puntual | 0,067 | 0,74 | 0,079 | 0,84 |
+| Total | 8,965 | 100 | 9,495 | 100 |
+
+CPU 1020 MHz, GPU 460,8 MHz, memoria 1331,2 MHz. Sin errores de cierre
+ni falta de cupo y 58 registros con sin_hilo=0. Diferencia absoluta media
+por canal RGB inferior a 0,5 sobre 255 frente a b180 en fijo. Las capturas
+del recorrido corresponden a posiciones distintas. Sin comparación de FPS
+por tratarse de una corrida instrumentada.
+
+Candidato b182. Evaluar una ruta nativa para el caso de una direccional
+y cero puntuales que reduzca las copias temporales de vectores. Conservar
+ambas normalizaciones, el orden de las operaciones, los hooks y la ruta
+general. Comprobar equivalencia antes de medir ABBA sin instrumentación.
