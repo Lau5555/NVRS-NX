@@ -12,13 +12,19 @@ shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. �
 
 ## Status
 
+[Codex change log, b175–b182 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
+
+As of 2026-12-19, b176 is the last build verified on the console. Experimental
+b182 includes the Havok fixes from phaseone PR #70 and passed the Horizon build.
+Hardware validation is pending. The Goodsprings figures below come from b176.
+
 | | |
 |---|---|
-| Base | [phase-1ne/nv-rs](https://github.com/phase-1ne/nv-rs) `main@6f23f73a2` (2026-12-15), which contains nv-rs `main@f03e427e4` |
+| Base | [phase-1ne/nv-rs](https://github.com/phase-1ne/nv-rs) `01e425922` (b176), `c3c8b150c` plus PR #70 (b182) |
 | Boot, menu, saves, sound, controller | ✅ |
-| World, walking around (Goodsprings) | **~16–17 FPS** at stock clocks (1020 MHz CPU) |
-| World, fixed windy scene (~940 draws) | **~11 FPS** |
-| Pip-Boy open | **~6.5 FPS** (one blur draw costs ~60 ms of GPU) |
+| World, walking around (Goodsprings) | **~14 FPS** at stock clocks (1020 MHz CPU) |
+| World, fixed windy scene (~940 draws) | **~12 FPS** |
+| Pip-Boy open (historical measurement) | **~6.5 FPS** (one blur draw costs ~60 ms of GPU) |
 | Goal | 30 FPS stable at stock clocks (~20 FPS is a milestone on the way, not the goal) |
 
 The renderer is nv-rs's `d3d9-wgpu` over **`crates/wgpu-dk`**, a custom wgpu backend written directly on

@@ -6,7 +6,8 @@ La rama `switch-rebase` arranca como el árbol entero de **phaseone main** y le 
 ## Estado del 19/12
 
 La referencia instalada b176 usa phaseone `01e425922`. La serie experimental
-b177–b179 usa `c3c8b150c`. Los resultados de consola figuran en
+b177–b182 usa `c3c8b150c`. b182 incorpora además el PR #70 en una rama
+experimental. Ver [cambios de Codex](CAMBIOS-CODEX.md). Los resultados de consola figuran en
 [el plan del hilo principal](PLAN-HILO-PRINCIPAL.md).
 
 ## Bases históricas del 15/12

@@ -1,5 +1,9 @@
 # Inventario del rebase sobre phaseone main (16/12)
 
+Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b182](CAMBIOS-CODEX.md).
+
+## Inventario histórico del 16/12
+
 Cada injerto es un commit de `switch-rebase` (un diff de `8da4958c0..switch-phase` aplicado con tres vías; todos
 entraron limpios). Lo que no está acá viene de phaseone sin cambios.
 

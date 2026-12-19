@@ -1,11 +1,41 @@
-# Plan: hilo principal y FPS (rearmado el 15/12, revisado el 16/12)
+# Plan de hilo principal y FPS · actualizado el 19/12/2026
 
-## Prioridad tras b181 · 19/12
+## Prioridad tras b182 · 19/12/2026
+
+[Registro de cambios de Codex b175–b182](CAMBIOS-CODEX.md). b176 instalada,
+b182 compilada y pendiente de consola. La integración de Havok se evalúa por
+separado del trabajo de render.
 
 Reducir el trabajo de dibujo del mundo que hace el hilo principal. Antes de
 elegir otro cambio, estimar el máximo ahorro por cuadro sobre la escena
 completa. El ensayo de transferencias XY queda en pausa. Ver al final los
 tiempos de b176 y el alcance propuesto para el próximo bloque de render.
+
+## Propuesta de Codex b183–b188 · sin ejecutar
+
+Meta de 30 FPS a frecuencia de fábrica, con 33,3 ms disponibles por cuadro.
+En b176, el dibujo en el hilo principal ocupó 52,88 de 82,79 ms en fijo y
+38,33 de 69,64 ms en movimiento. Dentro de esos tiempos, las dos mitades
+del mundo ocuparon 37,21 y 24,87 ms respectivamente. Ver el desglose al final.
+No sumar tiempos anidados. No extrapolar las cifras de PC del PR #21 a Switch.
+
+La numeración es tentativa. Sigue vigente la decisión del 16/12 de esperar
+que phaseone integre el PR #21 en main. Mientras tanto se puede auditar el
+código y estudiar las pasadas actuales. Los pasos de adaptación dependen de
+que esa integración ocurra o de que el usuario cambie la decisión.
+
+| Bloque propuesto | Trabajo | Qué comprobar |
+|---|---|---|
+| b183 | Auditar el PR #21 y el armado actual en `draw/drivers.rs` y `shader/batch.rs`. | Mapear la extracción de escena frente a `NV_NATIVE_DRAW`, los hooks, el orden de pasadas, las copias y las dependencias de wgpu-dk. Identificar trabajo compartible y estimar el ahorro por cuadro. |
+| b184 | Evaluar extracción nativa de escena detrás de un interruptor. | Comparar comandos y datos de la escena con la ruta actual y conservar una salida segura si faltan recursos. |
+| b185 | Evaluar preparar geometrías y materiales en el hilo de render. | Medir costo de copias, espera, sincronización, latencia y trabajo eliminado del principal. Revisar interiores y transiciones. |
+| b186 | Revisar culling y reparto entre los tres núcleos. | Comparar tiempos de cada hilo, esperas y estabilidad con los intentos anteriores. |
+| b187 | Revisar memoria, copias y llamadas emuladas que sigan siendo costosas. | Priorizar por ms recuperables según un perfil actualizado. |
+| b188 | Revisar avances estables de phaseone, con seguimiento continuo. | Integrar main completo según las reglas y comprobar si ya contiene los arreglos del #70. |
+
+Sin consola se puede revisar código, validar equivalencia y compilar en CI.
+La decisión de activar un cambio depende de capturas y ABBA en hardware,
+con calentamiento, relojes de fábrica y diagnósticos desactivados.
 
 ## Diagnóstico inicial de b173 a b175 · Codex · 19/12/2026
 

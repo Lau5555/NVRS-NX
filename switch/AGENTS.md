@@ -2,6 +2,9 @@
 
 **Retomar el 19/12** — b176 es la última versión verificada en la SD. b182 compilada, sin instalar. Consola no disponible hasta nuevo aviso. Ver [sincronización](upstream-sync.md) y [plan](PLAN-HILO-PRINCIPAL.md).
 
+[Cambios de Codex b175–b182](CAMBIOS-CODEX.md) · commits, autoría, resultados,
+experimentos retirados y tareas pendientes. La propuesta b183–b188 sigue sin ejecutar.
+
 Camino gráfico actual de Horizon según los Cargo.toml de nvswitch y d3d9-wgpu
 
 `d3d9-stream` → `d3d9-wgpu` → `wgpu-dk` → deko3d. La estructura original
