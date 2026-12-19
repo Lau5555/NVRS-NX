@@ -1,6 +1,6 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver el resultado b179 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
+**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver el diagnóstico b180 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
 
 Camino gráfico actual de Horizon según los Cargo.toml de nvswitch y d3d9-wgpu
 
@@ -1585,3 +1585,10 @@ entorno original, running=0 y attached=0. Registros en ~/fnv/medidas/b179/.
 Con NV_SETUP_TIME=1, cada ventana registra llamadas y ticks por fase de
 constants_with en NVSW_SETUP_LOG. Incluye las geometrías con esqueleto.
 Mantener NVSW_LIGHTING30_DIRECT apagado. Separar diagnóstico y FPS.
+
+[CI b180](https://github.com/Lau5555/NVRS-NX/actions/runs/50536710074)
+de 5e68fef45 pasó al primer intento. Verificado el SHA-256 del NRO en la SD
+`3fc47cdd0928c44836811e24f2070d06dc0c6a5de36c26e5a20ac6bf339d689c`.
+Luces 37 %, mapas 24 % y modelo 22 % dentro de constants_with. Detalles en
+PLAN-HILO-PRINCIPAL.md. Se restauró b176 y se verificaron las dos copias,
+el entorno original, running=0 y attached=0.

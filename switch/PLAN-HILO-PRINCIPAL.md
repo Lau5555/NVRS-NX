@@ -562,3 +562,39 @@ Conservar b176. Para b180 medir por separado luces, matrices y mapas
 en draw/lighting30.rs, constants_with. El desglose anterior de b178
 sólo cubría Shadow Light en detalle. Buscar trabajo repetido antes de
 cambiar otro despacho.
+
+### b180 · desglose de Lighting 3.0
+
+Diagnóstico del 19/12 con NV_SETUP_TIME=1 y NVSW_LIGHTING30_DIRECT=0.
+Un calentamiento aparte y una corrida por escenario a 1020/460,8/1331,2 MHz.
+En ~/fnv/medidas/b180 ejecutar `python3 resumen.py` para repetir el cálculo.
+Ocho ventanas de cinco segundos por escenario. En fijo se tomaron las últimas
+ocho. En movimiento se apartaron las tres últimas para excluir el final del
+recorrido (frames presentados 1872–2852). NV_SETUP_TIME no marca frames,
+así que la alineación con el recorrido es aproximada.
+
+| Fase | Fija µs/llamada | Fija % | Recorrido µs/llamada | Recorrido % |
+|---|---:|---:|---:|---:|
+| Luces | 9,608 | 37,03 | 9,924 | 37,16 |
+| Mapas de constantes | 6,146 | 23,69 | 6,314 | 23,64 |
+| Inversa de modelo y transformación mundial | 5,614 | 21,64 | 5,773 | 21,62 |
+| Material, color, emisión, glow, paralaje, alfa y niebla | 2,264 | 8,73 | 2,355 | 8,82 |
+| Vista y matriz mundial | 0,935 | 3,60 | 0,967 | 3,62 |
+| Posiciones y refracción | 0,783 | 3,02 | 0,735 | 2,75 |
+| Total de las diez fases | 25,944 | 100 | 26,708 | 100 |
+
+133.958 llamadas fijas y 104.479 en recorrido, con conteos iguales en las
+diez fases. Los porcentajes se calculan sobre ticks de constants_with,
+incluidas geometrías con esqueleto. Se deja fuera del intervalo la escritura
+del contador. No extrapolar los porcentajes al frame ni usar esta corrida
+instrumentada para decidir una mejora de FPS.
+
+Las capturas fijas frente a A2 de b179 difieren en promedio menos de una
+unidad por canal RGB sobre 255. El recorrido termina en otra posición.
+Sin errores de cierre ni falta de cupo. 58 registros con sin_hilo=0.
+
+Para b181 separar en light_set_up la preparación de luces y las transformaciones
+direccionales y puntuales. Contar cuántas luces procesa cada rama antes
+de especializar un caso. Las funciones de vectores ya usan typed_call! y
+d3dx_direct. Conservar las dos normalizaciones de la ruta direccional hasta
+probar equivalencia numérica y respetar los hooks. Mantener b176 instalada.
