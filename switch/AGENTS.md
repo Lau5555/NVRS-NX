@@ -1619,3 +1619,9 @@ dibujo ocupa 52,88 ms de 82,79 en fijo y 38,33 de 69,64 andando. Priorizar
 las dos mitades del mundo. Se archivó localmente el ensayo XY y se retiró
 del árbol sin subir ni compilar un NRO. Ver PLAN-HILO-PRINCIPAL.md.
 Entorno restaurado, running=0 y attached=0. Sigue instalada b176.
+
+### b182 · revisión de Havok de phaseone
+
+Rama experimental con el PR #70 completo sobre b181. No incluye el ensayo
+XY ni cambios de render. El objetivo es corregir física y animación.
+Comparar contra b181 con los diagnósticos desactivados. Ver upstream-sync.md.

@@ -108,3 +108,24 @@ Conservar b177-native como experimento por la regresión medida en consola.
 El [workspace de upstream](https://github.com/phase-1ne/nv-rs/actions/runs/50492189494/job/155797201970)
 terminó con error durante Havok sin identificar un test fallido. La repetición
 independiente en el fork quedó pendiente por bloqueo del envío de la rama de CI.
+
+### b182 · 19/12 · revisión de phaseone
+
+main sigue en c3c8b150c, ya integrado completo desde b177. Se incorpora
+en la rama experimental b182-native el [PR #70](https://github.com/phase-1ne/nv-rs/pull/70)
+abierto, SHA b18303074a065910fbb02385108f6b5e8e1b2e58 sobre 01e425922.
+Sus 13 commits entraron sin conflictos. Los 31 archivos afectados coinciden
+con el PR. Corrige precisión x87, interpolación, contactos, apoyo de los pies
+y los indicadores de movimiento. Incluye pruebas de Havok. Pasaron el
+[workspace del PR](https://github.com/phase-1ne/nv-rs/actions/runs/50494605353/job/155804776474)
+y las cuatro partes de pruebas del motor. El trabajo adicional de Ubuntu
+figura cancelado. Al sincronizar main revisar si se integró con otro SHA.
+
+- [#56](https://github.com/phase-1ne/nv-rs/pull/56) tiene conflictos y
+  correcciones solicitadas en la revisión de a62bbee98. No incorporar aún.
+- [#69](https://github.com/phase-1ne/nv-rs/pull/69) (62353f845) trae 843
+  conversiones Havok. El workspace y las cuatro partes de motor fallaron.
+- Los PR encadenados #64, #66, #67 y #68 añaden colas, tareas, archivos y
+  plataforma a la base de #63. Falló el workspace de cada uno. Esperar
+  correcciones antes de cambiar carga, caché y trabajadores en Horizon.
+- #43 continúa en 2969faec4. #65 se cerró sin fusión como PR.
