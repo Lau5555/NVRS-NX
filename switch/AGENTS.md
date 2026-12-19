@@ -1,6 +1,6 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 19/12** — b174 instalada al inicio. Ver b175 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
+**Retomar el 19/12** — b175 instalada y verificada en ambas rutas. Ver b175 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
 
 Port nuevo, empezado el 7/12/2026. Camino gráfico: el juego → `d3d9-stream` → **`d3d9-deko3d`**
 (este repo) → deko3d. Sin wgpu, sin naga, sin el puente en C de wgpu.
@@ -1475,8 +1475,7 @@ Base b173 más phaseone/main b92c6f083 (126 commits). CI 50438861471 en verde, N
 
 Sobre b174, integración completa hasta 01e425922. Incluye 45 lotes de Havok, animación,
 colisiones, ragdoll y serialización, además de rutinas de Core, Gamebryo y arranque.
-Sin cambios de configuración, render ni mando del port. Comparar contra b174 según
-PLAN-HILO-PRINCIPAL.md. La compilación y el perfil de consola se verifican por separado.
+Sin cambios de configuración, render ni mando del port. Medición ABBA en PLAN-HILO-PRINCIPAL.md.
 
 #### Diagnóstico de audio b175
 
@@ -1485,3 +1484,46 @@ Se acumulan cantidades y microsegundos por camino sin escribir por lectura.
 El commit e47f09731 permite aislar el cambio de base si se necesita un control
 sin instrumentación. No se cambió el límite de trabajadores ni la política de bloqueo.
 No usar corrida.py preparar para estas pruebas porque reescribe Save1_Exterior.fos.
+
+#### Cierre de b175 en la consola (19/12)
+
+- NRO de 45b006d91, 163.968.140 bytes. SHA-256 de nvswitch-b.nro y nvswitch.nro
+  leído de la SD tras el último control de b174, en ambos casos
+  `fa15b90a96f984f982224e9a75704f01eb724577f086b103c32dd975c2b5b3fc`.
+- Para cargar sin modificar partidas se usó `65 load Save1_Exterior` en comandos.txt
+  y NV_SAVE_OUT apuntando a b175-prueba. Entorno original restaurado y archivo
+  temporal retirado después de cada corrida. HOME, running=0 y attached=0.
+- Goodsprings, 941 dibujos por cuadro. b174 dio 11,80 y 11,75 FPS, b175 dio
+  12,00 y 12,55. Conservar b175 para probar combate. No cambiar los cuatro
+  trabajadores sin reproducir el tirón. El registro log.txt superó 1 MiB.
+  Respaldarlo y rotarlo antes de la próxima prueba para recuperar los relojes.
+
+#### Pruebas de juego b175 (19/12)
+
+- Cuatro sesiones en consola, sin cierres inesperados. Evidencia local en
+  `target/medidas/b175/{campo,combate,vats,ritmo}`. Se respaldó el log anterior
+  como log-previo-b175.txt en la SD. Entorno restaurado y attached=0 al cerrar.
+- Se reprodujo el tirón de combate y el de la puerta de HELIOS One. Ver
+  PLAN-HILO-PRINCIPAL.md. El Pip-Boy abrió a 30 FPS. VATS llegó al tutorial
+  con un Powder Ganger seleccionado. Queda pendiente ejecutar la secuencia completa.
+- Gatillo, prioridad baja. Pistola de 9 mm, cargador de 13, sin invulnerabilidad.
+  Seis pulsaciones de ZR espaciadas consumieron seis balas. Con clickSeq y pausas
+  W800 también seis. Con W400 se consumieron tres en dos pruebas de seis pulsaciones
+  cada una. Recargar con Y funcionó. Falta separar cadencia del arma y lectura de
+  XInput antes de atribuirlo al mando.
+
+### b176 — recuperar los hilos terminados de Horizon
+
+En el ELF de b175, `__syscall_thread_detach` es débil y sin definición. El código
+de `pthread_detach` devuelve 88. Al descartar el JoinHandle de un trabajador de
+Vorbis no se liberaban su pila y su handle. En las cuatro pruebas los registros
+del bloque 64 se detuvieron en 94, 95, 96 y 97 entradas respectivamente y los
+archivos nuevos pasaron a decodificarse sin hilo. Ningún caso por límite de cuatro.
+
+En b176, `crates/nvswitch/src/detached.rs` registra los hilos separados. Antes de
+crear otro y en el latido comprueba la señal de salida sin esperar. Sólo entonces
+cierra el hilo y libera el objeto de libnx. Referencia local, bevy-horizon-deko3d
+compat.rs. Con NVSW_TIRONES, [hilos176] da totales de altas, cierres, errores y
+falta de cupo. No cambia el código de los decodificadores ni el bloqueo del motor.
+Verificar en el ELF que la función se enlaza y en combate que se superan las 100
+creaciones, crecen los cierres y no aparecen lecturas sin_hilo.

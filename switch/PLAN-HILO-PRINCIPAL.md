@@ -310,3 +310,75 @@ cámara automática. Capturar fuera de la ventana. Registrar mediana de FPS, ms 
 peor frame y dibujos para detectar diferencias de escena. Repetir en movimiento por
 separado y comprobar animaciones y colisiones. Si el cambio queda dentro del ruido
 de sesión (2–4 %), perfilar el principal antes de elegir otra rutina para pasar a Rust.
+
+### Resultado ABBA del 19/12 · Goodsprings exterior
+
+Misma escena, primera persona, 941 dibujos por cuadro. Cada fila resume cuatro
+bloques completos de perf.txt de 120 cuadros, sin capturas durante esos 480 cuadros.
+FPS y lógica son medianas de los cuatro promedios. El peor cuadro es el máximo.
+
+| Orden | Versión | Cuadros de perf | FPS | Lógica (ms) | Peor (ms) |
+|---|---|---|---:|---:|---:|
+| A1 | b174 | 1325–1804 | 11,80 | 84,65 | 231,8 |
+| B1 | b175 | 2045–2524 | 12,00 | 83,55 | 128,6 |
+| B2 | b175 | 2045–2524 | 12,55 | 79,70 | 127,1 |
+| A2 | b174 | 2045–2524 | 11,75 | 85,25 | 129,2 |
+
+La media de las medianas subió unos 0,5 FPS (+4,2 %). B1 y B2 difieren en
+0,55 FPS. No atribuir una ganancia estable a Havok. El cambio incluye también
+Core, Gamebryo y la instrumentación. No se cambiaron los relojes, pero el límite
+de log.txt impidió verificar las frecuencias. A1 tardó 127,7 s hasta el primer
+frame del menú y las demás alrededor de 46 s. La carga se excluyó del cálculo.
+
+En las dos sesiones completas de b175 hubo 30.097 lecturas desde trabajadores,
+2.041 desde caché, 107 finales y ninguna directa por límite o por falta de hilo.
+Los 365 intentos con espera sumaron 13,10 s entre hilos y 3,035 ms de retorno.
+El cruce de los 50 latidos con tirones.txt dio seis tirones de menú y dos del
+primer cuadro tras cargar. Ninguno mencionó ov_read. Sin giros en estas corridas
+no se midió HID a Present. Repetir con voces en combate, giro y transición por
+puerta antes de tocar la sincronización. Sigue pendiente el perfil en movimiento.
+
+Evidencia local en `target/medidas/b175/` (a1, b1, b2, a2, resumen.py y cruce.py).
+En B1 y B2 el cruce usa el tiempo de cada tirón y el final de ventana de pad173.
+
+### b175 en combate y al cambiar de celda (19/12)
+
+Mando virtual de sys-agent y guardados redirigidos a b175-prueba. Se cargó
+Save1_Exterior con un comando, se equipó una pistola de 9 mm y se crearon
+Powder Gangers y necrófagos en Goodsprings. El combate es artificial y las
+capturas pueden alterar los tiempos. El modo invulnerable se usó para sobrevivir
+en las corridas largas. El recuento de balas se hizo con ese modo apagado.
+
+- **Giro en combate** (combate, main 2165). De los 1209 ms de HID a retorno de
+  Present, 1146 pasaron antes de consultar el mando, 46 hasta enviar el cuadro
+  y 17 hasta volver de Present. El mismo cuadro duró 1202,1 ms y esperó
+  1127,4 ms por el bloqueo global. El muestreo encontró al hilo 9 en DirectShow
+  +0x30. El bloqueo cambió de manos cuatro veces. No mide latencia de pantalla.
+- **Puerta real** (campo). Se llegó a Solar Collection Tower con coc y se colocó
+  al personaje frente al ascensor. El primer B dejó al jugador en la torre.
+  El segundo activó la puerta a HELIOS One Observation Level. Sin capturas
+  durante el cruce. El primer cuadro tras cargar (10086) duró 3466,1 ms y
+  acumuló 3199,6 ms de espera por el bloqueo global. El muestreo también encontró
+  DirectShow +0x30. En 10087 el giro tardó 2188 ms (2061/39/88). En la torre
+  antes de la transición el máximo de giro de los cuadros 4200–9300 fue 102 ms,
+  y en destino entre 10158 y 11100 fue 88 ms.
+- **Sesiones completas**. En campo, 40 de 91 tirones mencionan ov_read. En combate,
+  21 de 41. En ambas hubo un punto a partir del cual se dejó de leer desde
+  trabajadores y se pasó a decodificar dentro de ov_read. En campo, el primer
+  latido con sin_hilo terminó en main 1685. En combate, en 1459. El contador
+  sin_hilo suma lecturas de archivos que fallaron al crear su hilo, no intentos
+  de crear hilos. Ninguna de esas sesiones registró lecturas por el límite de
+  cuatro trabajadores. En combate quedaban 1145 MiB de heap libre en main 1609.
+- **Relojes**. En juego se registraron 1020 MHz de CPU y 460,8 MHz de GPU.
+  La preparación de la partida usó el modo de carga del port.
+
+#### Propuesta para b176
+
+Registrar el error del sistema al crear los hilos de Vorbis y MP3, con recuento
+de intentos y fallos por decodificador. Revisar el ciclo de vida de los recursos
+de los hilos en Horizon. En vorbisfile.rs se suelta el JoinHandle tras el arranque.
+En dshow.rs, si falla el arranque, Render llama directamente a decode_stream.
+Medir ese camino antes de elegir un cambio de sincronización o un grupo fijo de
+trabajadores. La muestra de DirectShow no identifica por sí sola el método ni
+atribuye todo el tiempo de espera a una única llamada. Repetir con enemigos y
+ascensor. Comparar frecuencia de tirones, tiempo de espera y giro hasta Present.

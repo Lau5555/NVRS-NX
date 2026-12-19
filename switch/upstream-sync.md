@@ -53,3 +53,21 @@ nv-rs resuelvan los hilos (hilo de dibujo): al llegar, sincronizar primero y vol
   ni exclusiones. Incluye Havok (#38), Core y Gamebryo (#54), el arreglo de equipo
   faltante (#31) y rutinas nativas de archivos y texturas. En AArch64 el contador
   de Havok usa el reloj monotónico de Rust. Se conserva el backend de la Switch.
+
+### Verificación b175
+
+- [Horizon 50479885532](https://github.com/Lau5555/NVRS-NX/actions/runs/50479885532)
+  pasó. Se despachó el workflow desde switch-b174 con ref de código
+  `45b006d91555f965bbc4c92975130fd34d93427f` y tres trabajos para reutilizar
+  la imagen de herramientas. El intento en frío había recibido HTTP 403 de devkitPro.
+  ELF y NRO verificados en `~/fnv/nro/b175/`.
+- [CI workspace 50480478563](https://github.com/Lau5555/NVRS-NX/actions/runs/50480478563)
+  corre en la rama aislada ci/workspace-b175 con base 01e425922 y pruebas
+  independientes de timing.rs. No incluye la integración de Horizon. El fallo anterior
+  de phase/integracion afectaba main_sdm y nif_image_reader de typed_nimain.
+
+### b176 · 19/12
+
+Se mantiene phaseone 01e425922 y la base b175 45b006d91. El cambio de ejecución
+es exclusivo de Horizon. Usar el workflow switch-build desde switch-b174 con
+el SHA completo de b176 en ref para reutilizar la caché de la imagen.

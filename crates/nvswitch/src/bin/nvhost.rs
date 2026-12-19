@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 175;
+const PARCHE: u32 = 176;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1243,9 +1243,13 @@ fn latido() {
         std::thread::sleep(std::time::Duration::from_secs(5));
         vueltas += 1;
         #[cfg(target_os = "horizon")]
+        compat::detached::collect();
+        #[cfg(target_os = "horizon")]
         if let Some(linea) = d3d9_wgpu::pad_timing::resumen() {
             avisar(&linea);
             avisar(&host::ogg_timing::summary());
+            let (altas, cierres, errores, llenos) = compat::detached::totals();
+            avisar(&format!("[hilos176] detached={altas} cerrados={cierres} errores={errores} sin_cupo={llenos}"));
         }
         // Bloque 76: las fases del recorrido desde el juego, dichas acá (el hilo del mando no escribe
         // en la SD: abrir archivos desde otros hilos ya tumbó el proceso, ver `audio.txt`).

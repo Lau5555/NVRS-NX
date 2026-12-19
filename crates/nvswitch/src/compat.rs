@@ -7,10 +7,13 @@
 //! correcciones del window manager). Acá van las versiones mínimas: pasar la llamada a la función
 //! real (`__real_<nombre>`) y las dos correcciones baratas que nv-rs ya necesita (un `fchmod`
 //! `ENOSYS` es éxito en Horizon). El resto de ese archivo (puntero de hilo, política de núcleos,
-//! cierre de hilos detached, formatos del NWindow) es lo que hay que traer cuando entre el host.
+//! formatos del NWindow) es lo que hay que traer cuando entre el host.
 //!
 //! Además define `sysconf`, `getrandom`, `_getentropy_r`, `_init` y `_fini`, que std y newlib
 //! referencian y devkitA64 no trae para Horizon.
+
+#[path = "detached.rs"]
+pub mod detached;
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 
@@ -807,6 +810,7 @@ pub unsafe extern "C" fn __wrap_threadCreate(
     prio: c_int,
     cpuid: c_int,
 ) -> u32 {
+    detached::collect();
     let start = unsafe { malloc(core::mem::size_of::<ThreadStart>()) }.cast::<ThreadStart>();
     if start.is_null() {
         return LIBNX_OUT_OF_MEMORY;
