@@ -743,6 +743,41 @@ pub(crate) mod setup_time {
         });
     }
 
+    // Switch b180: count Lighting 3.0 calls independently of standard draws.
+    // Special passes skip several phases. Each call visits Properties once.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    pub(crate) enum LightingPhase {
+        Properties,
+        Model,
+        Special,
+        Lights,
+        ViewWorld,
+        Positions,
+        Material,
+        ClipAndStack,
+        Maps,
+        Other,
+    }
+
+    thread_local! {
+        static LIGHTING: std::cell::RefCell<std::collections::BTreeMap<LightingPhase, (u64, u64)>> =
+            const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+    }
+
+    #[inline(always)]
+    pub(crate) fn lighting_part(phase: LightingPhase, started: &mut u64) {
+        if *started != 0 {
+            let took = ticks().wrapping_sub(*started);
+            LIGHTING.with(|parts| {
+                let mut parts = parts.borrow_mut();
+                let entry = parts.entry(phase).or_default();
+                entry.0 += 1;
+                entry.1 += took;
+            });
+            *started = ticks();
+        }
+    }
+
     // Switch b178: slot 0x7c can dispatch to more than the shadow light shader.
     // Charge the phase and the target from one clock read, before recording.
     #[inline(always)]
@@ -820,6 +855,13 @@ pub(crate) mod setup_time {
             let mut line = String::from("NV_SETUP_TIME: slot 0x7c (target calls ticks):");
             for (target, (calls, total)) in targets.take() {
                 line.push_str(&format!(" {target:08x} {calls} {total};"));
+            }
+            out!("{}", line);
+        });
+        LIGHTING.with(|parts| {
+            let mut line = String::from("NV_SETUP_TIME: lighting30 (phase calls ticks):");
+            for (phase, (calls, total)) in parts.take() {
+                line.push_str(&format!(" {phase:?} {calls} {total};"));
             }
             out!("{}", line);
         });

@@ -1579,3 +1579,9 @@ con el runner sin diagnóstico de Rust. No se cambió la configuración.
 ABBA con calentamiento aparte. +0,86 % fijo y −0,18 % en movimiento.
 Dejar apagado. Ambas rutas verificadas con el hash de b176 tras restaurar,
 entorno original, running=0 y attached=0. Registros en ~/fnv/medidas/b179/.
+
+### b180 · costo interno de Lighting 3.0
+
+Con NV_SETUP_TIME=1, cada ventana registra llamadas y ticks por fase de
+constants_with en NVSW_SETUP_LOG. Incluye las geometrías con esqueleto.
+Mantener NVSW_LIGHTING30_DIRECT apagado. Separar diagnóstico y FPS.

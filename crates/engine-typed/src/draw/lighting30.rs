@@ -970,6 +970,9 @@ fn constants_with(
     transform: u32,
     bound: u32,
 ) {
+    use crate::shader::batch::setup_time::{self, LightingPhase as Phase};
+    let mut timed = setup_time::start();
+    let mut part = |phase| setup_time::lighting_part(phase, &mut timed);
     let base = this.addr();
     let block = state.addr();
     let pass = packet::rendering_pass(e);
@@ -988,6 +991,7 @@ fn constants_with(
             );
         }
     }
+    part(Phase::Properties);
     e.with_stack(0x40, |e, frame| {
         let matrix = frame.addr();
         typed_call!(
@@ -1001,6 +1005,7 @@ fn constants_with(
             0x00e6_fbb0,
             accumulator::set_world_transform(e, Ptr::new(renderer), Ptr::new(transform), 0u8)
         );
+        part(Phase::Model);
         let matrix_words = |e: &Engine| -> [u32; 16] {
             let mut words = [0u32; 16];
             for (k, word) in (0u32..).zip(words.iter_mut()) {
@@ -1019,12 +1024,14 @@ fn constants_with(
                 0x00bb_b890,
                 light_position(e, this, words, Ptr::new(transform))
             );
+            part(Phase::Special);
             return;
         }
         if pass_type == 0xe || pass_type == 0xf {
             let current = packet::current_pass(e);
             e.call(SET_UP_DDA0, &args![base, property, current]);
         }
+        part(Phase::Special);
         typed_call!(
             super::FAMILY,
             0x00bb_c050,
@@ -1040,6 +1047,7 @@ fn constants_with(
                 Ptr::new(transform)
             )
         );
+        part(Phase::Lights);
         typed_call!(
             super::FAMILY,
             0x00bb_e6b0,
@@ -1057,6 +1065,7 @@ fn constants_with(
             0x00bb_ba00,
             world_matrix(e, this, skin, Ptr::new(transform))
         );
+        part(Phase::ViewWorld);
         if entry_on(e, REFRACTION_ENTRY) {
             let seconds = f32::from_bits(packet::game_time(e));
             let hours = div_d(seconds, e.global(SECONDS_PER_HOUR));
@@ -1077,6 +1086,7 @@ fn constants_with(
             0x00bb_b890,
             light_position(e, this, words, Ptr::new(transform))
         );
+        part(Phase::Positions);
         typed_call!(
             super::FAMILY,
             0x00bb_bda0,
@@ -1105,6 +1115,7 @@ fn constants_with(
         }
         typed_call!(super::FAMILY, 0x00bb_be30, alpha(e, Ptr::new(property)));
         typed_call!(super::FAMILY, 0x00bb_be80, fog(e, this));
+        part(Phase::Material);
         if pass_type.wrapping_sub(0x1c4) <= 3 {
             let light = packet::rendering_light(e, packet::rendering_pass(e), 0);
             let refused = packet::clip_planes_made(e, light) != 0 || {
@@ -1127,6 +1138,7 @@ fn constants_with(
             }
         }
     });
+    part(Phase::ClipAndStack);
     let words = [geometry, skin, 0, buffers, block, 0, transform, bound, 0, 1];
     for (map_offset, holder_offset, program_offset) in
         [(0x30u32, 0x34u32, 0x44u32), (0x34, 0x48, 0x5c)]
@@ -1142,11 +1154,13 @@ fn constants_with(
         let map = e.global::<u32>(current.wrapping_add(holder_offset));
         group_c::set_constants_of(e, map, program, words);
     }
+    part(Phase::Maps);
     let other = packet::state_property(e, block, 4);
     if other != 0 && packet::ni_property_flags(e, other) & 1 != 0 {
         let target = e.global::<u32>(base.wrapping_add(0x1c));
         e.vcall(target, 0x24, &args![other]);
     }
+    part(Phase::Other);
 }
 
 /// The shader's switch tables (filled at load, read in place): its entries (the pointers at
