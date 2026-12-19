@@ -778,6 +778,24 @@ pub(crate) mod setup_time {
         }
     }
 
+    // Switch b181: bucket by actual loop lengths, including skipped transforms.
+    type LightTotals = std::collections::BTreeMap<(u32, u32), (u64, [u64; 5])>;
+    thread_local! {
+        static LIGHT_TOTALS: std::cell::RefCell<LightTotals> =
+            const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+    }
+
+    pub(crate) fn record_lights(directional: u32, points: u32, marks: [u64; 6]) {
+        LIGHT_TOTALS.with(|cell| {
+            let mut totals = cell.borrow_mut();
+            let (calls, times) = totals.entry((directional, points)).or_default();
+            *calls += 1;
+            for (total, pair) in times.iter_mut().zip(marks.windows(2)) {
+                *total += pair[1].wrapping_sub(pair[0]);
+            }
+        });
+    }
+
     // Switch b178: slot 0x7c can dispatch to more than the shadow light shader.
     // Charge the phase and the target from one clock read, before recording.
     #[inline(always)]
@@ -862,6 +880,15 @@ pub(crate) mod setup_time {
             let mut line = String::from("NV_SETUP_TIME: lighting30 (phase calls ticks):");
             for (phase, (calls, total)) in parts.take() {
                 line.push_str(&format!(" {phase:?} {calls} {total};"));
+            }
+            out!("{}", line);
+        });
+        LIGHT_TOTALS.with(|cell| {
+            let mut line = String::from(
+                "NV_SETUP_TIME: lights (dir point calls setters header counts directions points):",
+            );
+            for ((d, p), (calls, [s, h, c, dt, pt])) in cell.take() {
+                line.push_str(&format!(" {d} {p} {calls} {s} {h} {c} {dt} {pt};"));
             }
             out!("{}", line);
         });

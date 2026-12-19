@@ -1592,3 +1592,9 @@ de 5e68fef45 pasó al primer intento. Verificado el SHA-256 del NRO en la SD
 Luces 37 %, mapas 24 % y modelo 22 % dentro de constants_with. Detalles en
 PLAN-HILO-PRINCIPAL.md. Se restauró b176 y se verificaron las dos copias,
 el entorno original, running=0 y attached=0.
+
+### b181 · luces de Lighting 3.0
+
+NV_SETUP_TIME=1 registra cinco intervalos de light_set_up por combinación
+de luces direccionales y puntuales transformadas. Misma configuración de
+b180, sin cambiar cálculos ni hooks. Separar el calentamiento.

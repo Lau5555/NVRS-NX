@@ -637,6 +637,15 @@ fn light_set_up(
     flag: u32,
     transform: u32,
 ) {
+    use crate::shader::batch::setup_time;
+    let start = setup_time::start();
+    let mark = || {
+        if start != 0 {
+            engine_core::device_time::ticks()
+        } else {
+            0
+        }
+    };
     let kind = packet::pass_type(e, pass);
     let count = u32::from(packet::rendering_pass_byte9(e, pass));
     if (0x1c4..=0x1cb).contains(&kind) {
@@ -658,6 +667,7 @@ fn light_set_up(
             index += 1;
         }
     }
+    let setters = mark();
     if packet::hdr_on(e) != 0 && packet::property_flags(e, property) & 0x400 != 0 {
         let colour = [0u32, 1, 2, 3]
             .map(|k| f32::from_bits(own::constant_word(e, LIGHT_COLOUR_ROW + 4 * k)));
@@ -735,6 +745,7 @@ fn light_set_up(
         };
         own::set_constant_word(e, LIGHT_DATA + 4, second);
     }
+    let header = mark();
     let directional = ftol(e, own::constant_word(e, LIGHT_DATA));
     let points = ftol(e, own::constant_word(e, LIGHT_DATA + 4));
     let mut done = 0u32;
@@ -743,6 +754,7 @@ fn light_set_up(
         let input = frame;
         let output = frame + 0x24;
         let unit = frame + 0xc;
+        let counts = mark();
         #[allow(clippy::cast_possible_wrap)]
         let some_directional = (directional as i32) > 0;
         if !(0x1c4..=0x1c7).contains(&pass_type) && some_directional {
@@ -770,6 +782,7 @@ fn light_set_up(
                 }
             }
         }
+        let directions = mark();
         #[allow(clippy::cast_possible_wrap)]
         let some_points = (points as i32) > 0;
         if some_points {
@@ -798,6 +811,13 @@ fn light_set_up(
                 }
                 own::set_constant_word(e, entry + 0xc, fourth.to_bits());
             }
+        }
+        if start != 0 {
+            setup_time::record_lights(
+                done,
+                if some_points { points } else { 0 },
+                [start, setters, header, counts, directions, mark()],
+            );
         }
     });
 }
