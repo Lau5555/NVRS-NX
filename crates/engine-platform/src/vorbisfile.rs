@@ -276,6 +276,15 @@ fn batch_ready(shared: &Shared) -> bool {
     q.lost || q.ended || q.queued >= AHEAD_BATCH
 }
 
+/// Waits until [`batch_ready`] (a game thread's read with real threads), woken by the worker's
+/// notices: each queued chunk, the end, and the worker's loss.
+fn wait_batch(shared: &Shared) {
+    let mut q = lock(shared);
+    while !(q.lost || q.ended || q.queued >= AHEAD_BATCH) {
+        q = shared.1.wait(q).unwrap_or_else(|p| p.into_inner());
+    }
+}
+
 impl Drop for Ahead {
     fn drop(&mut self) {
         lock(&self.shared).cancelled = true;
@@ -513,6 +522,16 @@ pub fn ov_read(
                 if on_main {
                     engine_core::real_threads::without_kernel_lock_mut_if_outermost(e, |_| {
                         wait_queued(&shared)
+                    });
+                    continue;
+                }
+                // With real threads a game thread waits for its batch the same way, with the kernel lock given back,
+                // woken by the worker: its turns of `Sleep(1)` took the lock again a thousand times a second while the
+                // worker decoded, and main's platform calls queued behind each of them (on a console with three slow
+                // cores, a voice file's decode was most of the frames a fight lost). Stepped threads keep the turns.
+                if e.real.is_some() {
+                    engine_core::real_threads::without_kernel_lock_mut_if_outermost(e, |_| {
+                        wait_batch(&shared)
                     });
                     continue;
                 }
@@ -855,6 +874,36 @@ mod tests {
         let got = e.mem.bytes(result + 8, total as u32).to_vec();
         let want: Vec<u8> = want.into_iter().flat_map(|(_, b)| b).collect();
         assert_eq!(got, want);
+    }
+
+    /// A game thread's wait with real threads ([`wait_batch`]) sleeps until the worker has queued
+    /// a batch or ended, woken by the worker, without turns of its own.
+    #[test]
+    fn a_game_threads_wait_ends_when_the_worker_has_a_batch_or_ended() {
+        let frame = 2;
+        let blocks = AHEAD_BATCH / (2048 * frame) + 2;
+        let steps: Vec<Step> = (0..blocks).map(|_| Step::Samples(2048)).collect();
+        let (go, hold) = std::sync::mpsc::channel();
+        let ahead = Ahead::start(Box::new(Script::new(1, &steps)), frame, Some(hold));
+        let shared = Arc::clone(&ahead.shared);
+        let waiter = {
+            let shared = Arc::clone(&shared);
+            std::thread::spawn(move || wait_batch(&shared))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(
+            !waiter.is_finished(),
+            "nothing decoded yet: the wait goes on"
+        );
+        go.send(()).unwrap();
+        waiter.join().expect("the wait ends");
+        assert!(batch_ready(&shared));
+
+        // A stream shorter than a batch: the wait ends at its end.
+        let steps = [Step::Samples(100)];
+        let ahead = Ahead::start(Box::new(Script::new(1, &steps)), frame, None);
+        wait_batch(&ahead.shared);
+        assert!(lock(&ahead.shared).ended);
     }
 
     /// Waits (ten seconds at most) until the worker behind `shared` has ended.

@@ -3654,7 +3654,14 @@ pub fn physics_system_destruct(e: &mut Engine, this: Ptr) {
     const BODIES: u32 = 8;
     const BASE_VTABLE: u32 = 0x0102_e388;
     e.mem.set_u32(this.addr(), PHYSICS_SYSTEM_VTABLE);
-    e.call(0x00d0_6090, &args![this]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00d0_6090,
+        crate::havok::physics_context::hkpphysicssystem_dispatch::physics_system_remove_all(
+            e,
+            crate::word_as(this)
+        )
+    );
     engine_core::typed_call!(
         crate::havok::FAMILY,
         0x00cb_0c00,
@@ -3815,7 +3822,7 @@ pub fn hkp_phantom_destruct(e: &mut Engine, this: Ptr) {
     const FIELD_8C: u32 = 0x8c;
     let me = this.addr();
     e.mem.set_u32(me, PHANTOM_VTABLE);
-    e.call(0x00d0_7910, &args![this]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d0_7910, crate::havok::physics_context::hkpphantom_dispatch::the_unnamed_listener_call_does_not_sweep_nulls(e,crate::word_as(this)));
     component_release_pointer_array(e, me + FIELD_98);
     component_release_pointer_array(e, me + FIELD_8C);
     engine_core::typed_call!(
@@ -4517,10 +4524,7 @@ pub fn hkpmultirayconvexagent_update_argument(
 ) -> u32 {
     const ARGUMENT: u32 = 0x20;
     let agent = component_allocate_agent_block(e, ARGUMENT);
-    e.call(
-        0x00d3_76b0,
-        &args![Ptr::<()>::new(agent), body_a, body_b.addr(), input, owner],
-    )
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d3_76b0, crate::havok::multi_shape::hkpmultirayconvexagent_geometry::the_constructor_makes_an_id_per_ray_and_grows_the_array_when_needed(e,crate::word_as(Ptr::<()>::new(agent)),crate::word_as(body_a),crate::word_as(body_b.addr()),crate::word_as(input),crate::word_as(owner)); registers Ptr::<()>::new(agent), body_a, body_b.addr(), input, owner)
     .ptr::<()>()
     .addr()
 }
@@ -4536,10 +4540,7 @@ pub fn hkpmultirayconvexagent_install_table_and_call(
     const ARGUMENT: u32 = 0x20;
     const RECORD: u32 = 0x010c_ee10;
     let agent = component_allocate_agent_block(e, ARGUMENT);
-    e.call(
-        0x00d3_76b0,
-        &args![Ptr::<()>::new(agent), body_b, body_a.addr(), input, owner],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d3_76b0, crate::havok::multi_shape::hkpmultirayconvexagent_geometry::the_constructor_makes_an_id_per_ray_and_grows_the_array_when_needed(e,crate::word_as(Ptr::<()>::new(agent)),crate::word_as(body_b),crate::word_as(body_a.addr()),crate::word_as(input),crate::word_as(owner)));
     e.mem.set_u32(agent, RECORD);
     agent
 }
@@ -4624,7 +4625,7 @@ pub fn hkpmultisphereagent_update_argument(
 ) -> u32 {
     const ARGUMENT: u32 = 0x38;
     let block = component_allocate_agent_block(e, ARGUMENT);
-    e.call(0x00d4_4b00, &args![block, first, second, third, fourth])
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_4b00, crate::havok::multi_shape::hkpmultisphereagent_geometry::hkp_multi_sphere_agent_construct(e,crate::word_as(block),crate::word_as(first),crate::word_as(second),crate::word_as(third),crate::word_as(fourth)); registers block, first, second, third, fourth)
         .u32()
 }
 
@@ -4639,7 +4640,18 @@ pub fn hkpmultisphereagent_install_table_and_call(
     const ARGUMENT: u32 = 0x38;
     const RECORD: u32 = 0x010c_f390;
     let block = component_allocate_agent_block(e, ARGUMENT);
-    e.call(0x00d4_4b00, &args![block, second, first, third, fourth]);
+    engine_core::typed_call!(
+        crate::havok::FAMILY,
+        0x00d4_4b00,
+        crate::havok::multi_shape::hkpmultisphereagent_geometry::hkp_multi_sphere_agent_construct(
+            e,
+            crate::word_as(block),
+            crate::word_as(second),
+            crate::word_as(first),
+            crate::word_as(third),
+            crate::word_as(fourth)
+        )
+    );
     e.mem.set_u32(block, RECORD);
     block
 }

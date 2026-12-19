@@ -1596,7 +1596,7 @@ pub fn ni_stream_read_multiple_link_ids(e: &mut Engine, this: Ptr<NiStream>) -> 
     let count = read_u32(e, this);
     set_add(e, this.at(NiStream::m_kLinkIDBlocks), count);
     for _ in 0..count {
-        ni_stream_read_link_id(e, this);
+        e.call(0x00a6_45b0, &args![this]);
     }
     count // 00a646d4/00a646e7: MOV EAX,[ESP+8] (the count), left in EAX at 00a646f5.
 }

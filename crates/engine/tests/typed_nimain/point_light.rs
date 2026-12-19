@@ -2,7 +2,8 @@
 //! H03 seam's size), binary load and save, and the viewer strings.
 
 use super::math_world::{
-    all_viewer_doubles, make_rtti, make_stream, object_world, register_stream_doubles,
+    absorb_net_reads, all_viewer_doubles, make_rtti, make_stream, object_world,
+    register_stream_doubles,
 };
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
@@ -134,13 +135,15 @@ fn stream_setup(e: &mut Engine, _: &Case) -> Vec<u32> {
     register_stream_doubles(e);
     e.register(FAKE_READ, |e, a| {
         if a[2] == 4 {
-            e.mem.write(a[1], &[0x11, 0x22, 0x33, 0x44]);
+            // 1: the counts the stream's native link reads take from it stay at one link.
+            e.mem.write(a[1], &[0x01, 0x00, 0x00, 0x00]);
         }
         a[2].into_ret()
     });
     e.register(FAKE_WRITE, |_, a| a[2].into_ret());
     e.register(FAKE_SAVE_LINK, |_, _| Ret::default());
     let stream = make_stream(e, 0x1402_0007, FAKE_READ, FAKE_WRITE, FAKE_SAVE_LINK);
+    absorb_net_reads(e, stream);
     let this = light(e, [0x1111_1111, 0x2222_2222, 0x3333_3333]);
     vec![this, stream]
 }

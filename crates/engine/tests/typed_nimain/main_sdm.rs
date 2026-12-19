@@ -1,6 +1,6 @@
 //! Differential tests for `NiMainSDM` (`00a89cc0`, `00a8a5f0`).
 
-use super::math_world::object_world;
+use super::math_world::{empty_loader_map, object_world, pool_world};
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::MAIN_THREAD;
@@ -9,8 +9,6 @@ use engine_typed::nimain::{main_sdm, NIMAIN};
 const INITIALIZED: u32 = 0x011f_5b80;
 const CONSTRUCTED_COUNT: u32 = 0x011f_5b84;
 const SHARED_POINT: u32 = 0x011f_426c;
-const REGISTER_LOADER: u32 = 0x00a6_4900;
-const STREAM_CONSTRUCT: u32 = 0x00a6_6150;
 const SET_START_HOOK: u32 = 0x00aa_2060;
 const NI_NEW: u32 = 0x00aa_13e0;
 
@@ -25,7 +23,6 @@ const EXTERNAL_STEPS: &[u32] = &[
     0x00a6_f450,
     0x00a6_b410,
     0x00a8_f5b0,
-    0x00a6_60a0,
     0x00a9_1290,
     0x00a6_2110,
     0x00a7_e930,
@@ -54,13 +51,27 @@ fn main_sdm_init_and_construct() {
             object_world(e);
             e.map(0x0101_e000, 0x1000);
             e.map(0x011a_a000, 0x1000);
+            // `NiStream`'s versions (`011a9b08`..`011a9b10`), read when the init builds a stream.
+            e.map(0x011a_9000, 0x1000);
             e.mem.set_u8(INITIALIZED, c.word(0) as u8);
             e.mem.set_u32(SHARED_POINT, 0x3f80_0000);
             e.mem.set_u32(SHARED_POINT + 4, 0x4000_0000);
             e.mem.set_u32(SHARED_POINT + 8, 0x4040_0000);
             e.register(NI_NEW, |e, a| e.mem.alloc(a[0]).into_ret());
-            e.register(STREAM_CONSTRUCT, |_, a| a[0].into_ret());
-            e.register(REGISTER_LOADER, |_, _| Ret::default());
+            // `NiStream::RegisterLoader` (the family's) runs: the loader map's `SetAt` takes its node
+            // from the list node pool.
+            pool_world(e, 4);
+            empty_loader_map(e);
+            // `NiStream`'s static set-up (`00a660a0`, the family's) runs: its map and array come from
+            // the memory manager and the allocator, and its buckets are cleared.
+            e.register(0x00aa_3e40, |e, a| e.mem.alloc(a[1].max(1)).into_ret());
+            e.register(0x00aa_1070, |e, a| e.mem.alloc(a[0].max(1)).into_ret());
+            e.register(0x00ec_61c0, |e, a| {
+                for i in 0..a[2] {
+                    e.mem.set_u8(a[0] + i, a[1] as u8);
+                }
+                a[0].into_ret()
+            });
             for &step in EXTERNAL_STEPS {
                 e.register(step, |_, _| Ret::default());
             }
