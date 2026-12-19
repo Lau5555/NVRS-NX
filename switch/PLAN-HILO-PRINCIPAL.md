@@ -450,3 +450,12 @@ pero el costo sostenido del hilo principal sigue lejos de 33,3 ms.
 Archivos locales en target/medidas/b176/perfil. Ejecutar analizar.py desde allí
 con nvhost.elf apuntando al ELF de b176. Tras el recorrido se verificó el entorno
 original, el juego cerrado y el mando virtual desconectado.
+
+### b177 · protocolo
+
+Comparar b176 y b177 en Goodsprings con la misma configuración. Ventanas de
+480 cuadros con 941 dibujos en la escena fija, sin capturas intermedias y con
+la cámara en primera persona. Repetir caminando con NVSW_RECORRIDO y separar
+menú, carga y mundo. Revisar color, geometría, hilos descartados y tirones.
+El efecto medido corresponde a la integración completa. La preparación de
+render_standard sigue como candidata si no hay mejora fuera del ruido.

@@ -27,7 +27,7 @@ use engine_typed::distant_terrain::DISTANT_TERRAIN;
 
 /// The game update family's functions these tests reach through `typed_call!`: their own tests run
 /// them, so here they go by address.
-const NATIVES_BY_ADDRESS: &[u32] = &[0x0045_cbc0];
+const NATIVES_BY_ADDRESS: &[u32] = &[0x00b4_e030, 0x0045_cbc0];
 
 const VT_FN: u32 = 0x00ff_4000;
 const VT_SLOTS: u32 = 0x800;
@@ -1113,6 +1113,7 @@ fn move_step() {
         .goes_by_address(&[0x00cb_8fe0, 0x00c6_a350])
         .goes_by_address(&[0x004b_1480, 0x0057_5d70, 0x0057_b0a0, 0x00c6_c3d0])
         .goes_by_address(&[0x0052_4ac0, 0x0055_32a0, 0x00c8_04d0])
+        .goes_by_address(&[0x00b4_e030])
         .run()
         .assert_same();
 }
@@ -1691,6 +1692,7 @@ fn move_pass_with_the_step_in_its_slot() {
         0x0055_32a0,
         0x00c8_04d0,
     ])
+    .goes_by_address(&[0x00b4_e030])
     .run()
     .assert_same();
 }

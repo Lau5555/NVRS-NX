@@ -1538,3 +1538,12 @@ con 117, 164, 136 y 177 cierres al último latido, sin errores ni falta de cupo.
 Cero lecturas sin_hilo en las cuatro. Conservar el cambio. Se recupera la
 decodificación en segundo plano. Queda el autoguardado al viajar y optimizar
 el hilo principal para subir los FPS. Ver PLAN-HILO-PRINCIPAL.md.
+
+### b177 — conversiones nativas de Bethesda (19/12)
+
+Base b176 más phaseone/main c3c8b150c, 104 commits. El paquete #57–63 incorpora
+1314 funciones, entre ellas preparación de pasadas, propiedades de iluminación,
+hierba y gestión de materiales. En batch.rs el comparador de tipos de pasada va
+por typed_call y conserva la ruta por dirección para otros comparadores. No se
+añadieron optimizaciones locales de dibujo a esta medición. Mantener de control
+el NRO de b176 (61178d6d1). Ver upstream-sync.md y PLAN-HILO-PRINCIPAL.md.

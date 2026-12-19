@@ -464,6 +464,10 @@ const ZONE_MAP_LOOKUP: u32 = 0x0085_3130;
 const ZONE_MAP_NEXT: u32 = 0x006b_7f20;
 const ZONE_MAP_SET_AT: u32 = 0x0084_4700;
 const SCENE_CALLS: &[u32] = &[
+    FADE_NODE_SET_RANGE,
+    FADE_NODE_CHECK_FADE_RADIUS,
+    FADE_NODE_CONSTRUCT,
+    NO_LIGHTING_PROPERTY_CONSTRUCT,
     0x0040_1000,
     0x0040_1030,
     0x0040_1050,
@@ -8341,6 +8345,7 @@ fn scene_tes_object_refr_add_master_particle_addon_nodes() {
 2=>prepare_master_particle_addon_nodes_are_switched_on_and_off(e, 2),
 _=>unreachable!(),
 })
+       .goes_by_address(&[0x00c5_05c0])
        .run().assert_same();
 }
 

@@ -924,6 +924,7 @@ fn process_lists_update_high() {
     ))
     .level_0(&SEEDS, 256)
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x00b4_e030])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -932,6 +933,7 @@ fn process_lists_update_high() {
     ))
     .level_0(&SEEDS[..16], 48)
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x00b4_e030])
     .run()
     .assert_same();
 }
@@ -1532,6 +1534,7 @@ fn process_lists_level_0_callees() {
         }
         vec![actor]
     })
+    .goes_by_address(&[0x00b4_e030])
     .run()
     .assert_same();
     // The temporary change list (holding the first actor or not) and each level-0 actor.

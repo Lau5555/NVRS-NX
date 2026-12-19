@@ -1923,6 +1923,7 @@ const RUN_MAIN_TYPED: &[u32] = &[
     0x005d_c960,
     0x0068_3a60,
     0x006e_cd40,
+    0x00bc_2940,
 ];
 
 /// The simple globals and settings of the idle batch, each compared on its own.
@@ -2646,6 +2647,7 @@ fn idle_init_scene_graph() {
         .goes_by_address(&[0x0043_9410])
         .goes_by_address(&[0x0060_aeb0])
         .goes_by_address(&[0x00a5_b950, 0x00a7_5650, 0x00a8_7810, 0x00a8_81e0])
+        .goes_by_address(&[0x00c5_03d0])
         .run()
         .assert_same();
 }
@@ -4013,6 +4015,7 @@ fn main_p2_frame_helpers() {
             .assert_same();
     }
     Diff::new(entry!(0x0087_0610, main_p2::fn_00870610(Ptr)))
+        .goes_by_address(&[0x00a0_d9e0])
         .with_main_stubs()
         .family(&leaf::LEAVES)
         .goes_by_address(&[
@@ -4208,6 +4211,7 @@ fn main_p2_teardown() {
             e.mem.set_u32(0x011d_eda4, sun);
             vec![]
         })
+        .goes_by_address(&[0x00b8_b200])
         .run()
         .assert_same();
     Diff::new(entry!(0x0087_7950, main_p2::fn_00877950() -> u32))
@@ -4464,6 +4468,7 @@ fn main_p2_draw() {
             vec![e.mem.alloc(0x100), 0, 1, 0]
         })
         .goes_by_address(&[0x00bc_5c20])
+        .goes_by_address(&[0x00ba_9420])
         .run()
         .assert_same();
     // 008707c0: the menu-background sequence, without and with the pipboy up.
@@ -4520,6 +4525,7 @@ fn main_p2_draw() {
                 vec![e.mem.alloc(0x100), c.word(1), c.word(2)]
             })
             .goes_by_address(&[0x00bc_5c20])
+            .goes_by_address(&[0x00ba_9420])
             .run()
             .assert_same();
     }
@@ -4577,6 +4583,7 @@ fn main_p2_draw() {
                 vec![e.mem.alloc(0x100), c.word(1), skip]
             })
             .goes_by_address(&[0x00bc_5c20])
+            .goes_by_address(&[0x00ba_9420])
             .run()
             .assert_same();
     }
@@ -4604,6 +4611,7 @@ fn main_p2_draw() {
             vec![e.mem.alloc(0x100), c.word(1)]
         })
         .goes_by_address(&[0x00bc_5c20])
+        .goes_by_address(&[0x00ba_9420])
         .run()
         .assert_same();
 }
@@ -4950,6 +4958,7 @@ fn main_p2_setup() {
         let this = e.mem.alloc(0x100);
         vec![this, c.word(1), CONFIG, 0, c.word(2)]
     })
+    .goes_by_address(&[0x00ba_9420])
     .run()
     .assert_same();
     Diff::new(entry!(0x0087_6a70, main_p2::fn_00876a70(u32, u32)))
@@ -4977,6 +4986,7 @@ fn main_p2_setup() {
             e.register(0x00ec_bf05, |_: &mut Engine, _: &[u32]| ret(u32::MAX));
             vec![e.mem.alloc(0x104)]
         })
+        .goes_by_address(&[0x00c3_bb80, 0x00c3_bbd0, 0x00c3_bc20])
         .run()
         .assert_same();
     Diff::new(entry!(0x0087_6d20, main_p2::main_init_archive()))

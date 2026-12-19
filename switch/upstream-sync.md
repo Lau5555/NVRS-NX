@@ -77,3 +77,12 @@ en verde con 61178d6d1. La [CI workspace independiente](https://github.com/Lau55
 también terminó en verde con la base nativa y las pruebas de contadores de b175.
 No compila el código exclusivo de Horizon. Las dos pruebas de concurrencia de
 detached.rs pasaron en la PC y se verificó el cierre real en la Switch.
+
+### b177 · 19/12
+
+Integración completa de 01e425922..c3c8b150c sobre 99792616d. Los archivos
+que difieren frente a phaseone coinciden con los 1044 de b176. Se resolvieron
+dos conflictos en engine-typed. En render/passes.rs se mantuvo el cálculo de
+distancia del port y se usaron ensure_depth_map y add_depth_map_pass nativos
+también al final de render_passes. En shader/mod.rs se conservaron setup_cache,
+reloads y shader_data. El host mantiene la recuperación de hilos del bloque 176.

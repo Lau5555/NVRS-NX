@@ -526,6 +526,8 @@ const WORLD_SPACE_GET_TERRAIN_MANAGER: u32 = 0x0058_6170;
 const WRITE_PRIVATE_PROFILE_STRING: u32 = 0x00fd_f0bc;
 const ZERO_FILL: u32 = 0x0040_3d30;
 const COMMAND_CALLS: &[u32] = &[
+    DLC_PACKAGE_TAG,
+    SET_FALLOFF_RECURSE,
     0x0040_1000,
     0x0040_1020,
     0x0040_1050,
@@ -6333,6 +6335,7 @@ fn command_query_player_mode() {
             8 => prepare_mode_on_6(e),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x00ba_8b60])
         .run()
         .assert_same();
 }
