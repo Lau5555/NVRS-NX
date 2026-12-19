@@ -1,5 +1,20 @@
 # Registro de sincronización con las bases
 
+## Integración experimental b174 · Codex · 19/12/2026
+
+Codex integró 126 commits de `phaseone/main` hasta `b92c6f083` sobre b173
+en `76e05177f`. Rama local `local/switch-phase-b174` en `~/fnv/repos/nv-switch-b174`,
+remota `switch-b174`. Sin PR abiertos adicionales. La
+[build b174](https://github.com/Lau5555/NVRS-NX/actions/runs/50438861471) pasó.
+Codex verificó el ELF y NRO con SHA256SUMS en `~/fnv/nro/b174/`. No se instaló.
+El merge no cambió `vorbisfile.rs` ni `real_threads.rs`.
+
+En la rama independiente `phase/integracion`, Codex aplicó el ajuste de upstream
+`d29cbafca` como `6edfdaa79` para limitar a dos trabajos la compilación de pruebas
+en Windows. [CI](https://github.com/Lau5555/NVRS-NX/actions/runs/50434961519)
+volvió a fallar en workspace. Falta revisar la causa de esta ejecución.
+[Other systems](https://github.com/Lau5555/NVRS-NX/actions/runs/50434961524) pasó.
+
 La rama `switch-rebase` arranca como el árbol entero de **phaseone main** y le injerta encima sólo lo del port
 (`switch/inventario.md`). Método y reglas: `switch/reglas.md`.
 
