@@ -555,6 +555,7 @@ impl InitHavokCase for Diff {
             .ignore_calls(super::havok_members::RIGID_BODY_MATHS)
             .goes_by_address(&[0x0056_0dc0])
             .goes_by_address(&[0x00a2_9680])
+            .goes_by_address(&[0x00a8_10d0])
             // The extra data lookup (the scene family's) and the quaternion (the collision family's,
             // tested with its node below) stand in.
             .goes_by_address(&[NODE_GET_EXTRA_DATA, QUATERNION_FROM_ROTATION, BSX_FLAGS_SET])
@@ -591,6 +592,7 @@ fn init_havok_for_placeable_water() {
         vec![water_world(e, w, HEIGHTS[case.word(1) as usize])]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a5_bca0])
     .run()
     .assert_same();
 }

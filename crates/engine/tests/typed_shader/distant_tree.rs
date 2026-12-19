@@ -163,6 +163,7 @@ fn distant_tree_delete() {
         set(e, this + 0x64, EXTRA);
         vec![this, case.word(0)]
     })
+    .goes_by_address(&[0x00a5_c240])
     .run()
     .assert_same();
 }
@@ -261,6 +262,7 @@ fn distant_tree_viewer_strings() {
         set(e, strings + 4, STRINGS);
         vec![0x900, strings]
     })
+    .goes_by_address(&[0x00a7_d330])
     .run()
     .assert_same();
 }

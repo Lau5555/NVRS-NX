@@ -5,6 +5,9 @@
 //! The world: a mesh node with a vtable of registered test functions, counted refcounts via
 //! the interlocked doubles, and the particles-data base functions as doubles.
 
+use super::math_world::{
+    all_viewer_doubles, make_rtti, make_stream, object_world, FAKE_STREAM_REG_OBJ,
+};
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
@@ -12,10 +15,13 @@ use engine_typed::nimain::{particle_meshes_data, NIMAIN};
 
 const RTTI: u32 = 0x011f_5f0c;
 const PARTICLES_DATA_REMOVE: u32 = 0x00a9_64c0;
-const PARTICLES_DATA_CONSTRUCTOR: u32 = 0x00a9_63f0;
 const PARTICLES_DATA_DESTRUCTOR: u32 = 0x00a9_6800;
-const LINES_DATA_REGISTER: u32 = 0x00a8_a9b0;
-const LINES_DATA_LINK: u32 = 0x00a8_a9a0;
+const NOTHING_STUB: u32 = 0x00a8_9af0;
+const BOUNDS_DIFFER: u32 = 0x00a9_26b0;
+const FAKE_RTTI: u32 = 0x0330_0008;
+const FAKE_READ: u32 = 0x0330_0100;
+const FAKE_WRITE: u32 = 0x0330_0104;
+const FAKE_SAVE_LINK: u32 = 0x0330_0108;
 const READ_LINK_ID: u32 = 0x00a6_45b0;
 const GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
 const ALLOCATE: u32 = 0x00aa_13e0;
@@ -23,20 +29,15 @@ const NODE_CONSTRUCTOR: u32 = 0x00a5_ecb0;
 const QUATERNION_TO_ROTATION: u32 = 0x004f_0180;
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
-const GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 const ARRAY_SET_AT: u32 = 0x0096_ae90;
 const SIZED_DELETE: u32 = 0x00aa_1460;
 const GEOMETRY_DATA_LOAD: u32 = 0x00a6_7ea0;
 const NI_ALLOC: u32 = 0x00aa_1070;
 const READ_FLOATS: u32 = 0x00a4_1770;
-const COLOR_A_LOAD: u32 = 0x00a6_9800;
-const COLOR_LOAD: u32 = 0x00a5_9be0;
 const MEMSET: u32 = 0x00ec_61c0;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
-const GEOMETRY_DATA_IS_EQUAL: u32 = 0x00a6_7840;
 const GEOMETRY_DATA_SAVE: u32 = 0x00a6_8520;
-const COLOR_A_SAVE: u32 = 0x00a6_98a0;
 
 /// The vtable slots of the mesh node this file uses, and the target registered for each.
 const SLOTS: &[(u32, u32)] = &[
@@ -50,6 +51,7 @@ const SLOTS: &[(u32, u32)] = &[
 ];
 
 fn counting(e: &mut Engine) {
+    e.map(0x011f_4000, 0x1000);
     e.register(INTERLOCKED_INCREMENT, |e, a| {
         let value = e.mem.u32(a[0]).wrapping_add(1);
         e.mem.set_u32(a[0], value);
@@ -109,8 +111,6 @@ fn particle_meshes_data_load_binary() {
         e.register(GEOMETRY_DATA_LOAD, |_, _| Ret::default());
         e.register(NI_ALLOC, |e, a| e.mem.alloc(a[0].max(4)).into_ret());
         e.register(READ_FLOATS, |_, _| Ret::default());
-        e.register(COLOR_A_LOAD, |_, _| Ret::default());
-        e.register(COLOR_LOAD, |_, _| Ret::default());
         e.register(MEMSET, |_, _| Ret::default());
         e.register(MEMORY_DEALLOCATE, |_, _| Ret::default());
         e.register(READ_LINK_ID, |_, _| Ret::default());
@@ -120,7 +120,9 @@ fn particle_meshes_data_load_binary() {
         e.mem.set_u32(stream + 0x24c, input);
         e.mem.set_u32(input + 8, 0x00ff_2a00);
         e.register(0x00ff_2a00, |e, a| {
-            e.mem.write(a[1], &[0u8; 8][..a[2] as usize]);
+            for i in 0..a[2] {
+                e.mem.set_u8(a[1] + i, 0);
+            }
             a[2].into_ret()
         });
         vec![this, stream]
@@ -140,7 +142,6 @@ fn particle_meshes_data_save_binary() {
     .control_words(&[MAIN_THREAD])
     .setup(|e, _| {
         e.register(GEOMETRY_DATA_SAVE, |_, _| Ret::default());
-        e.register(COLOR_A_SAVE, |_, _| Ret::default());
         let (this, _) = data(e, 0, 0);
         let stream = e.mem.alloc(0x260);
         let output = e.mem.alloc(0x10);
@@ -189,10 +190,12 @@ fn particle_meshes_data_register_streamables() {
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Flag])
     .setup(|e, c| {
+        object_world(e);
         let answer = c.word(0);
-        e.register_double(LINES_DATA_REGISTER, move |_, _| answer.into_ret());
+        let stream = make_stream(e, 0x1402_0007, FAKE_READ, FAKE_WRITE, FAKE_SAVE_LINK);
+        e.register_double(FAKE_STREAM_REG_OBJ, move |_, _| answer.into_ret());
         let (this, _) = data(e, 0, 0);
-        vec![this, 0x4444]
+        vec![this, stream]
     })
     .run()
     .assert_same();
@@ -208,14 +211,22 @@ fn particle_meshes_data_is_equal() {
         ) -> bool
     ))
     .family(&NIMAIN)
+    .goes_by_address(&[BOUNDS_DIFFER])
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, c| {
+        object_world(e);
         let base = c.word(0);
         let nodes = c.word(1);
-        e.register_double(GEOMETRY_DATA_IS_EQUAL, move |_, _| base.into_ret());
+        let rtti = make_rtti(e, b"NiParticleMeshesData", 0);
+        e.register_double(FAKE_RTTI, move |_, _| rtti.into_ret());
+        e.register_double(BOUNDS_DIFFER, move |_, _| u32::from(base == 0).into_ret());
+        let vt = e.mem.alloc(0x20);
+        e.mem.set_u32(vt + 8, FAKE_RTTI);
         let (this, _) = data(e, 0, 0);
         let (other, _) = data(e, 0, 0);
+        e.mem.set_u32(this, vt);
+        e.mem.set_u32(other, vt);
         if nodes == 0 {
             e.register(0x0330_005c, |_, _| 0x100u32.into_ret());
         }
@@ -240,7 +251,6 @@ fn particle_meshes_data_constructor() {
     .inputs(&[Input::Flag])
     .setup(|e, c| {
         counting(e);
-        e.register(PARTICLES_DATA_CONSTRUCTOR, |_, _| Ret::default());
         if c.word(0) == 1 {
             e.register(ALLOCATE, |e, a| e.mem.alloc(a[0]).into_ret());
             e.register(NODE_CONSTRUCTOR, |_, a| a[0].into_ret());
@@ -365,7 +375,6 @@ fn particle_meshes_data_create() {
     .expect_stops(|c| c.word(0) == 0)
     .setup(|e, c| {
         counting(e);
-        e.register(PARTICLES_DATA_CONSTRUCTOR, |_, _| Ret::default());
         e.register(NODE_CONSTRUCTOR, |_, a| a[0].into_ret());
         if c.word(0) == 1 {
             e.register(ALLOCATE, |e, a| e.mem.alloc(a[0]).into_ret());
@@ -385,11 +394,12 @@ fn particle_meshes_data_link_object() {
         particle_meshes_data::link_object(Ptr<particle_meshes_data::NiParticleMeshesData>, Ptr)
     ))
     .family(&NIMAIN)
+    .goes_by_address(&[NOTHING_STUB])
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, c| {
+        object_world(e);
         counting(e);
-        e.register(LINES_DATA_LINK, |_, _| Ret::default());
         let linked = if c.word(0) == 1 {
             let linked = e.mem.alloc(0x20);
             e.mem.set_u32(linked + 4, 2);
@@ -399,7 +409,7 @@ fn particle_meshes_data_link_object() {
         };
         e.register_double(GET_OBJECT_FROM_LINK_ID, move |_, _| linked.into_ret());
         let (this, _) = data(e, 0, 0);
-        let stream = e.mem.alloc(0x10);
+        let stream = make_stream(e, 0x0a00_0000, FAKE_READ, FAKE_WRITE, FAKE_SAVE_LINK);
         vec![this, stream]
     })
     .run()
@@ -444,19 +454,14 @@ fn particle_meshes_data_get_viewer_strings() {
         )
     ))
     .family(&NIMAIN)
-    .goes_by_address(&[0x0096_ae90])
+    .goes_by_address(&[0x0096_ae90, 0x00aa_1070])
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
-        e.map(0x011f_4000, 0x3000);
+        object_world(e);
+        all_viewer_doubles(e);
         e.mem.set_u32(RTTI, 0x0109_d000);
         e.mem.set_u32(0x011f_5f64, 0x0109_d100);
-        e.register(0x00a8_0e70, |_, _| Ret::default());
-        e.register(0x00a6_88b0, |_, _| Ret::default());
-        for helper in [0x00a7_d5a0, 0x00a7_d490, 0x00a7_d410] {
-            e.register(helper, |_, a| (a[1] ^ 0x5000).into_ret());
-        }
-        e.register(GET_VIEWER_STRING, |_, _| 0x5000u32.into_ret());
         e.register(ARRAY_SET_SIZE, |_, _| Ret::default());
         e.register(ARRAY_SET_AT, |_, _| Ret::default());
         let strings = e.mem.alloc(0x10);

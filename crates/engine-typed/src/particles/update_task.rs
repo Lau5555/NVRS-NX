@@ -18,9 +18,7 @@ image! {
         0x00 vtable: u32,
         0x04 m_uiRefCount: u32,
         0x08 unknown_08: u32,
-        /// The system to update, reference counted.
         0x0c m_spSystem: u32,
-        /// The update time, as a float's bits.
         0x10 m_fTime: u32,
     }
 }
@@ -31,8 +29,6 @@ const UPDATE_TASK_VTABLE: u32 = 0x010b_e45c;
 const TASK_VTABLE: u32 = 0x0106_9674;
 /// The `NiTask` destructor body (`00a5d3d0`), its constructor (`00a5d3a0`) and the update task's
 /// constructor (`00c25850`).
-const TASK_DESTRUCTOR: u32 = 0x00a5_d3d0;
-const TASK_CONSTRUCTOR: u32 = 0x00a5_d3a0;
 const UPDATE_TASK_CONSTRUCTOR: u32 = 0x00c2_5850;
 /// The imported interlocked increment and decrement, and the critical section's enter and leave.
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
@@ -56,15 +52,11 @@ const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 const MEMORY_FREE: u32 = 0x00aa_4060;
 const SET_REALLOC: u32 = 0x00a3_11e0;
-/// `00e7f900` (unnamed, `thiscall`, one word): the D3D pass release of the object at +8 of the
-/// pool's.
-const D3D_PASS_RELEASE: u32 = 0x00e7_f900;
 /// The byte at `011f5b08`: while set, `DoTask` skips the system update.
 const SKIP_UPDATE: u32 = 0x011f_5b08;
 /// The target's update slot (+0xf4) and the task's own slot +0x94.
 const SYSTEM_UPDATE_SLOT: u32 = 0xf4;
 const TASK_AFTER_SLOT: u32 = 0x94;
-const PARTICLE_SYSTEM_CONSTRUCTOR: u32 = 0x00c1_b5c0;
 /// The `BSStripParticleSystem` and `BSStripPSysData` vtables.
 const STRIP_PARTICLE_SYSTEM_VTABLE: u32 = 0x010b_e35c;
 const STRIP_PSYS_DATA_VTABLE: u32 = 0x010b_e514;
@@ -91,7 +83,7 @@ fn destroy_task(e: &mut Engine, this: u32) {
         release(e, system);
     }
     e.mem.set_u32(this, TASK_VTABLE);
-    e.call(TASK_DESTRUCTOR, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
 }
 
 /// A word's low byte (an 8-bit register of the exe).
@@ -246,7 +238,15 @@ pub fn pool_cleanup(e: &mut Engine) {
         }
         let member = e.mem.u32(object.wrapping_add(8));
         if member != 0 {
-            e.call(D3D_PASS_RELEASE, &args![member, 1u32]);
+            typed_call!(
+                crate::shader::FAMILY,
+                0x00e7_f900,
+                crate::shader::d3d_pass::chain_node_scalar_deleting_destructor(
+                    e,
+                    Ptr::new(member),
+                    1,
+                )
+            );
         }
         e.call(MEMORY_FREE, &args![MEMORY_MANAGER, object]);
     }
@@ -342,7 +342,11 @@ pub fn strip_particle_system(e: &mut Engine) -> Ptr {
     if block == 0 {
         return Ptr::NULL;
     }
-    e.call(PARTICLE_SYSTEM_CONSTRUCTOR, &args![block]);
+    typed_call!(
+        FAMILY,
+        0x00c1_b5c0,
+        super::particle_system::construct(e, Ptr::new(block))
+    );
     e.mem.set_u32(block, STRIP_PARTICLE_SYSTEM_VTABLE);
     Ptr::new(block)
 }
@@ -351,7 +355,7 @@ pub fn strip_particle_system(e: &mut Engine) -> Ptr {
 /// The `NiPSysUpdateTask` constructor: the `NiTask` part, the word at +8 and the system pointer at
 /// +0xc cleared, the class's vtable and the time at +0x10 zero. Answers `this`.
 pub fn update_task_constructor(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(TASK_CONSTRUCTOR, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(this)); registers this);
     let t = this.addr();
     e.mem.set_u32(t + 8, 0);
     e.mem.set_u32(t, UPDATE_TASK_VTABLE);

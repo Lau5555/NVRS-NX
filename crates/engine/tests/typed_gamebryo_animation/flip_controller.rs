@@ -66,7 +66,6 @@ const STREAM_GET_NUMBER_OF_LINK_IDS: u32 = 0x00a6_3460;
 const STREAM_READ_MULTIPLE_LINK_IDS: u32 = 0x00a6_4670;
 const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 const NI_OBJECT_CONSTRUCT: u32 = 0x00a5_d3a0;
-const FLOAT_INTERPOLATOR_CONSTRUCT_WITH_DATA: u32 = 0x00a3_c340;
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 // The base functions the family members forward to.
@@ -263,6 +262,7 @@ fn animation_flip_is_equal() {
         }
         vec![this, other]
     })
+    .goes_by_address(&[0x00a6_cc80])
     .run()
     .assert_same();
 }
@@ -298,6 +298,7 @@ fn animation_flip_create_blend_interpolator() {
         vec![0x5000, 1, case.word(1), 2, case.word(2), 3]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -352,6 +353,7 @@ fn animation_flip_register_streamables() {
         flip_controller::register_streamables(Ptr<_>, Ptr<_>) -> bool
     ))
     .family(&animation::ANIMATION)
+    .goes_by_address(&[0x00a5_7780])
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         world(e);
@@ -489,6 +491,7 @@ fn animation_flip_save_binary() {
         e.mem.set_u32(stream + 0x250, binary);
         vec![this, stream]
     })
+    .goes_by_address(&[0x00a6_d290, 0x00a6_d730])
     .run()
     .assert_same();
 }
@@ -522,6 +525,7 @@ fn animation_flip_destructor() {
             vec![this]
         })
         .goes_by_address(&[0x00aa_10f0])
+        .goes_by_address(&[0x00a6_d290])
         .run()
         .assert_same();
 }
@@ -621,13 +625,13 @@ fn animation_flip_load_binary() {
         e.register(NI_OBJECT_CONSTRUCT, |_, _| Ret::default());
         let keys = e.mem.alloc(0x20);
         e.register_double(MEMORY_ALLOCATE, move |_, _| ret(keys));
-        e.register_double(FLOAT_INTERPOLATOR_CONSTRUCT_WITH_DATA, move |_, _| {
-            ret(interp)
-        });
+        e.mem.set_u32(0x0109_6f34 + 4, VT_FN);
+        e.mem.set_u32(0x0109_6f34 + 0xbc, VT_FN);
         counts(e);
         vec![this, stream]
     })
-    .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00aa_13e0, 0x00a3_c340, 0x00a5_d3a0])
+    .goes_by_address(&[0x00a6_d5e0])
     .run()
     .assert_same();
 }
@@ -692,6 +696,7 @@ fn animation_flip_scalar_deleting_destructor() {
     })
     .goes_by_address(&[0x00aa_1460])
     .goes_by_address(&[0x00aa_10f0])
+    .goes_by_address(&[0x00a6_d290])
     .run()
     .assert_same();
 }
@@ -794,7 +799,7 @@ fn animation_flip_link_object() {
         flip_controller::link_object(Ptr<_>, Ptr<_>)
     ))
     .family(&animation::ANIMATION)
-    .goes_by_address(&[0x0060_bef0, 0x0060_c120])
+    .goes_by_address(&[0x0060_bef0, 0x0060_c120, 0x00a5_7630])
     .inputs(&[Input::Flag, Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         world(e);

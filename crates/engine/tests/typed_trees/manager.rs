@@ -314,6 +314,7 @@ fn manager_construct() {
         construct_world(e, case.word(0), case.word(1), case.word(2));
         vec![dirty(e, 0x20)]
     })
+    .goes_by_address(&[0x00a7_5650])
     .run()
     .assert_same();
 }
@@ -440,6 +441,7 @@ fn manager_create() {
             create_world(e, case.word(1) != 0, case.word(2));
             vec![case.word(0)]
         })
+        .goes_by_address(&[0x00a7_5650])
         .run()
         .assert_same();
 }
@@ -476,6 +478,7 @@ fn manager_singleton() {
             create_world(e, case.word(1) != 0, case.word(2));
             vec![case.word(0)]
         })
+        .goes_by_address(&[0x00a7_5650])
         .run()
         .assert_same();
 }
@@ -499,6 +502,7 @@ fn manager_switches_of_a_new_manager() {
                 e.mem.set_u8(TREES + 4, case.word(0) as u8);
                 vec![]
             })
+            .goes_by_address(&[0x00a7_5650])
             .run()
             .assert_same();
     }
@@ -884,7 +888,7 @@ fn canopy_world(e: &mut Engine, shadow: u32, refused: u32) {
 fn manager_canopy_shadow() {
     Diff::new(entry!(0x0066_5610, tree_manager::canopy_shadow() -> u32))
         .manager()
-        .goes_by_address(&[0x00a7_c190])
+        .goes_by_address(&[0x00a7_c190, 0x00a5_ff10])
         .goes_by_address(&[0x0043_8170])
         .goes_by_address(&[0x0043_81b0])
         .inputs(&[Input::Of(SHADOWS), Input::Of(&[0, 0x74])])

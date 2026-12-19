@@ -405,7 +405,7 @@ pub fn bhk_ni_collision_object_register_streamables(e: &mut Engine, this: Ptr, s
     if !body.is_null() {
         e.vcall(body.addr(), SLOT, &args![stream]);
     }
-    e.call(0x00a8_1010, &args![this, stream]).u8()
+    { let arg0 = this; let arg1 = stream; engine_core::typed_call!(crate::nimain::FAMILY, 0x00a8_1010, crate::nimain::collision_object::register_streamables(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1) }.u8()
 }
 
 // Typed from 00c6b760
@@ -413,7 +413,7 @@ pub fn bhk_ni_collision_object_is_equal(e: &mut Engine, this: Ptr, other: Ptr) -
     const SP_WORLD_OBJECT: u32 = 0x10;
     const M_U_FLAGS: u32 = 0xc;
     const SLOT: u32 = 0x5c;
-    if !e.call(0x00a8_1060, &args![this, other]).bool() {
+    if !{ let arg0 = this; let arg1 = other; engine_core::typed_call!(crate::nimain::FAMILY, 0x00a8_1060, crate::nimain::collision_object::is_equal(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1) }.bool() {
         return 0;
     }
     let body = Ptr::<()>::new(e.mem.u32(this.byte_add(SP_WORLD_OBJECT).addr()));
@@ -812,7 +812,7 @@ pub fn hkp_motion_approx_transform_at(e: &mut Engine, this: Ptr, time: u32, tran
 // Typed from 00c87650
 pub fn bhk_serializable_load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     const SLOT: u32 = 0xac;
-    e.call(0x00a5_d610, &args![this, stream]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d610, crate::nimain::object::load_binary(e, crate::word_as(this), crate::word_as(stream)); registers this, stream);
     e.vcall(this.addr(), SLOT, &args![stream]);
 }
 
@@ -2444,7 +2444,7 @@ pub fn bhkextradata_query_heap_allocate(e: &mut Engine) -> u32 {
     } else {
         0u32
     };
-    e.call(0x00a5_b950, &args![object, FACTORY_NAME]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(object), crate::word_as(FACTORY_NAME)); registers object, FACTORY_NAME);
     object
 }
 
@@ -3485,11 +3485,19 @@ pub fn bhk_stream_swap_hk_array(e: &mut Engine, data: u32, byte_count: i32, arra
     const FIELD_4: u32 = 4;
     const FIELD_8: u32 = 8;
     let n = (byte_count.wrapping_add((byte_count >> SHIFT) & MASK)) >> SHIFT_2;
-    e.call(0x00a6_2150, &args![data, n]);
+    engine_core::typed_call!(
+        crate::animation::FAMILY,
+        0x00a6_2150,
+        crate::animation::pixel_format::swap_words(e, Ptr::new(data), crate::word_as(n))
+    );
     let size = e.mem.u32(array.addr() + FIELD_4);
     let capacity = e.mem.u32(array.addr() + FIELD_8);
     let first = e.mem.u32(array.addr());
-    e.call(0x00a6_2150, &args![data, n]);
+    engine_core::typed_call!(
+        crate::animation::FAMILY,
+        0x00a6_2150,
+        crate::animation::pixel_format::swap_words(e, Ptr::new(data), crate::word_as(n))
+    );
     e.mem.set_u32(array.addr(), first);
     e.mem.set_u32(array.addr() + FIELD_4, size);
     e.mem.set_u32(array.addr() + FIELD_8, capacity);

@@ -559,7 +559,11 @@ pub fn initialize_globals_3(e: &mut Engine) -> u32 {
     e.mem.set_u32(GLOBAL_5, VALUE);
     e.mem.set_u32(GLOBAL_6, VALUE_2);
     e.mem.set_u8(GLOBAL_7, VALUE_3);
-    e.call(0x00a2_91f0, &args![ARGUMENT, 0u32]);
+    engine_core::typed_call!(
+        crate::anim_keys::FAMILY,
+        0x00a2_91f0,
+        crate::anim_keys::key_tables::store_bool_key_row(e, ARGUMENT, 0u32)
+    );
     1
 }
 
@@ -568,7 +572,7 @@ pub fn ni_interp_controller_construct(e: &mut Engine, this: Ptr) -> Ptr {
     const FIELD_8: u32 = 8;
     const MASK: u16 = 0xffdf;
     const NI_INTERP_CONTROLLER_VTABLE: u32 = 0x0109_632c;
-    e.call(0x00a6_d220, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d220, crate::nimain::time_controller::construct(e, crate::word_as(this)); registers this);
     let flags = (e.mem.u16(this.addr() + FIELD_8)) & MASK;
     e.mem.set_u16(this.addr() + FIELD_8, flags);
     e.mem.set_u32(this.addr(), NI_INTERP_CONTROLLER_VTABLE);
@@ -673,7 +677,7 @@ pub fn ni_bool_data_create_object(e: &mut Engine) -> Ptr {
     if object == 0 {
         return Ptr::<()>::NULL;
     }
-    e.call(0x00a5_d3a0, &args![object]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(object)); registers object);
     e.mem.set_u32(object + NUM_KEYS, 0);
     e.mem.set_u32(object + KEYS, 0);
     e.mem.set_u32(object + KEY_TYPE, 0);
@@ -801,7 +805,7 @@ pub fn ni_vertex_color_property_construct(e: &mut Engine, this: u32) -> u32 {
     const FIELD_18: u32 = 0x18;
     const VALUE: u16 = 8;
     const VERTEX_COLOR_PROPERTY_VTABLE: u32 = 0x0109_b72c;
-    e.call(0x00a5_c200, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_c200, crate::nimain::object_net::construct(e, crate::word_as(this)); registers this);
     e.mem.set_u16(this + FIELD_18, VALUE);
     e.mem.set_u32(this, VERTEX_COLOR_PROPERTY_VTABLE);
     this
@@ -812,7 +816,7 @@ pub fn ni_z_buffer_property_construct(e: &mut Engine, this: u32) -> u32 {
     const FIELD_18: u32 = 0x18;
     const VALUE: u16 = 0xf;
     const Z_BUFFER_PROPERTY_VTABLE: u32 = 0x0109_b7fc;
-    e.call(0x00a5_c200, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_c200, crate::nimain::object_net::construct(e, crate::word_as(this)); registers this);
     e.mem.set_u16(this + FIELD_18, VALUE);
     e.mem.set_u32(this, Z_BUFFER_PROPERTY_VTABLE);
     this
@@ -880,7 +884,11 @@ pub fn ni_default_av_object_palette_invoke_map_remove_all(e: &mut Engine, this: 
         )
     );
     let scene = e.mem.u32(this.addr() + FIELD_18);
-    e.call(0x00a6_e870, &args![scene, this]);
+    {
+        let arg0 = scene;
+        let arg1 = this;
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_e870, crate::nimain::default_av_object_palette::recurse_and_add_objects(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+    };
 }
 
 // Typed from 00a6ea00
@@ -932,7 +940,7 @@ pub fn ni_tri_strips_data_install_table_and_call(e: &mut Engine) -> u32 {
     if block == 0 {
         return 0;
     }
-    e.call(0x00a8_a970, &args![block]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a8_a970, crate::nimain::tri_based_geom_data::construct(e, crate::word_as(block)); registers block);
     e.mem.set_u16(block + FIELD_44, 0);
     e.mem.set_u32(block + FIELD_48, 0);
     e.mem.set_u32(block + FIELD_4C, 0);
@@ -957,7 +965,7 @@ pub fn ni_tri_shape_data_create_object(e: &mut Engine) -> Ptr {
     if object == 0 {
         return Ptr::<()>::NULL;
     }
-    e.call(0x00a8_a970, &args![object]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a8_a970, crate::nimain::tri_based_geom_data::construct(e, crate::word_as(object)); registers object);
     e.mem.set_u32(object + TRI_LIST_LENGTH, 0);
     e.mem.set_u32(object + TRI_LIST, 0);
     e.mem.set_u32(object + SHARED_NORMALS, 0);
@@ -981,7 +989,7 @@ pub fn ni_tri_shape_dynamic_data_install_table_and_call(e: &mut Engine) -> u32 {
     if object == 0 {
         return 0;
     }
-    e.call(0x00a7_b690, &args![object]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_b690, crate::nimain::tri_shape_data::construct_default(e, crate::word_as(object)); registers object);
     e.mem.set_u16(object + SHORT_58, 0);
     e.mem.set_u32(object, TRI_SHAPE_DYNAMIC_DATA_VTABLE);
     e.mem.set_u16(object + SHORT_5A, 0);
@@ -1000,17 +1008,31 @@ pub fn ni_extra_data_destruct(e: &mut Engine, this: u32) -> u32 {
         crate::dispatch::object_callbacks::release(e, crate::word_as(values))
     );
     e.mem.set_u32(this + FIELD_10, 0);
-    e.call(0x00a7_b300, &args![this]).u32()
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b300,
+        crate::nimain::extra_data::destruct(e, crate::word_as(this));
+        registers this
+    )
+    .u32()
 }
 
 // Typed from 00a99980
 pub fn ni_extra_data_construct(e: &mut Engine, this: u32, count: u32, values: u32) -> u32 {
     const INTEGERS_EXTRA_DATA_VTABLE: u32 = 0x010a_0c7c;
     const FIELD_10: u32 = 0x10;
-    e.call(0x00a7_b2e0, &args![this]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b2e0,
+        crate::nimain::extra_data::construct(e, crate::word_as(this))
+    );
     e.mem.set_u32(this, INTEGERS_EXTRA_DATA_VTABLE);
     e.mem.set_u32(this + FIELD_10, 0);
-    e.call(0x00a9_9800, &args![this, count, values]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a9_9800,
+        crate::nimain::integers_extra_data::set_array(e, Ptr::new(this), count, Ptr::new(values))
+    );
     this
 }
 
@@ -1028,7 +1050,11 @@ pub fn ni_integers_extra_data_install_table_and_call(e: &mut Engine) -> u32 {
     if object == 0 {
         return 0;
     }
-    e.call(0x00a7_b2e0, &args![object]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b2e0,
+        crate::nimain::extra_data::construct(e, crate::word_as(object))
+    );
     e.mem.set_u32(object, INTEGERS_EXTRA_DATA_VTABLE);
     e.mem.set_u32(object + WORD_10, 0);
     e.mem.set_u32(object + WORD_0C, 0);
@@ -1046,7 +1072,11 @@ pub fn ni_integer_extra_data_construct(e: &mut Engine) -> Ptr {
         crate::crt::ni_file::allocate(e, crate::word_as(ARGUMENT))
     ));
     if !object.is_null() {
-        e.call(0x00a7_b2e0, &args![object]);
+        engine_core::typed_call!(
+            crate::nimain::FAMILY,
+            0x00a7_b2e0,
+            crate::nimain::extra_data::construct(e, crate::word_as(object))
+        );
         e.mem.set_u32(object.addr(), VTABLE);
         e.mem.set_u32(object.addr() + FIELD_C, 0);
     }
@@ -1448,7 +1478,11 @@ pub fn update_release_target(e: &mut Engine, this: Ptr) {
     let count = e.mem.u32(object + FIELD_64).wrapping_sub(1);
     e.mem.set_u32(object + FIELD_64, count);
     if count == 0 {
-        e.call(0x00e8_0190, &args![object]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00e8_0190,
+            crate::shader::d3d_pass::delete_or_recycle(e, engine_core::ptr::Ptr::new(object))
+        );
     }
 }
 
@@ -1775,7 +1809,7 @@ pub fn interlocked_decrement_destruct_2(e: &mut Engine, this: Ptr) -> u32 {
             e.vcall(object, SLOT, &args![]);
         }
     }
-    e.call(0x00a6_d290, &args![this]).u32()
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d290, crate::nimain::time_controller::destruct(e, crate::word_as(this)); registers this).u32()
 }
 
 // Typed from 00c65710
@@ -2127,7 +2161,10 @@ pub fn memory_manager_initialize_globals(e: &mut Engine) {
     const MEMORY_MANAGER: u32 = 0x011f_6238;
     let object = e.mem.u32(GLOBAL_OBJECT);
     if object != 0 {
-        e.call(0x00a9_0ac0, &args![object]);
+        {
+            let arg0 = object;
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a9_0ac0, crate::nimain::old_screen_space::element_pool_destruct(e, crate::word_as(arg0)); registers arg0)
+        };
         e.call(0x00aa_4060, &args![MEMORY_MANAGER, object]);
     }
     e.mem.set_u32(GLOBAL_OBJECT, 0u32);

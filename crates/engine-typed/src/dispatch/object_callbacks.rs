@@ -223,7 +223,7 @@ fn component_controller_viewer_strings(e: &mut Engine, this: u32, strings: u32, 
         )
     );
     let name = e.mem.u32(rtti);
-    let text = e.call(0x00a7_d330, &args![name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(name)); registers name).u32();
     component_append_viewer_string(e, strings, text)
 }
 
@@ -1639,7 +1639,7 @@ pub fn volumetric_fog_shader_property_update_shader_property_viewer_strings(
     const FOG_COLOR_LABEL: u32 = 0x010b_abec;
     e.call(0x00ba_9890, &args![this, strings]);
     let name = e.mem.u32(FOG_RTTI);
-    let text = e.call(0x00a7_d330, &args![name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(name)); registers name).u32();
     component_append_viewer_string(e, strings, text);
     let text = e
         .call(0x00a6_9720, &args![this.addr() + FIELD_60, FOG_COLOR_LABEL])
@@ -1655,7 +1655,11 @@ pub fn update_effect_step(e: &mut Engine, this: Ptr, manager: Ptr, _unused_2: u3
     const ARGUMENT_3: u32 = 0xc8;
     let base = this.addr();
     e.call(0x00ba_3f90, &args![this, 1u32]);
-    e.call(0x00a9_0180, &args![base + EFFECT_TEXTURES, ARGUMENT]);
+    {
+        let arg0 = base + EFFECT_TEXTURES;
+        let arg1 = ARGUMENT;
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a9_0180, crate::nimain::old_screen_space::element_array_set_size(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+    };
     let param = component_new_shader_param(e, ARGUMENT_2);
     component_set_effect_param(e, base, 0, param);
     engine_core::typed_call!(
@@ -1728,7 +1732,7 @@ pub fn tall_grass_tri_strips_update_strips_get_viewer_strings(
     const INSTANCE_COUNT_LABEL: u32 = 0x010b_cd98;
     {
         let grass_viewer_strings_this = this.addr();
-        e.call(0x00a7_1e70, &args![grass_viewer_strings_this, strings]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_1e70, crate::nimain::tri_strips::get_viewer_strings(e, crate::word_as(grass_viewer_strings_this), crate::word_as(strings)); registers grass_viewer_strings_this, strings);
         let text = e
             .call(
                 0x00a7_fb20,
@@ -1756,7 +1760,7 @@ pub fn tall_grass_tri_shape_update_shape_get_viewer_strings(
     const INSTANCE_COUNT_LABEL: u32 = 0x010b_cd98;
     {
         let grass_viewer_strings_this = this.addr();
-        e.call(0x00a7_4690, &args![grass_viewer_strings_this, strings]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_4690, crate::nimain::tri_shape::get_viewer_strings(e, crate::word_as(grass_viewer_strings_this), crate::word_as(strings)); registers grass_viewer_strings_this, strings);
         let text = e
             .call(
                 0x00a7_fb20,
@@ -1779,7 +1783,11 @@ pub fn bs_attach_points_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     const ATTACH_POINTS_ARRAY: u32 = 0xc;
     const STEP: u32 = 4;
     const FIELD_1: u32 = 1;
-    e.call(0x00a7_b2c0, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b2c0,
+        crate::nimain::extra_data::save_binary(e, this, stream)
+    );
     e.with_stack(FRAME_BYTES, |e, count| {
         let count = count.addr();
         let total = u32::from(e.mem.u16(this.addr() + FIELD_18));
@@ -1891,7 +1899,7 @@ pub fn bhk_pose_array_dtor(e: &mut Engine, this: Ptr) {
         e.call(0x00aa_4060, &args![MEMORY_MANAGER, poses]);
     }
     e.mem.set_u32(context, saved);
-    e.call(0x00a5_d3d0, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00cf4bc0
@@ -3012,9 +3020,17 @@ pub fn test_device_check(e: &mut Engine, this: Ptr) -> bool {
     if !e.call(0x00e7_4c00, &args![this]).bool() {
         return true;
     }
-    e.call(0x00e7_4120, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00e7_4120,
+        crate::shader::dx9_renderer_ops::perform_precache(e, crate::word_as(this))
+    );
     let object = e.mem.u32(this.addr().wrapping_add(OBJECT_8C8));
-    e.call(0x00e8_b560, &args![object]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00e8_b560,
+        crate::shader::d3d_light_manager::light_manager_disable_all(e, Ptr::new(object))
+    );
     let device = e.mem.u32(this.addr().wrapping_add(DEVICE));
     if (i32::from_ne_bytes(e.vcall(device, SLOT, &args![]).u32().to_ne_bytes())) < 0 {
         return false;

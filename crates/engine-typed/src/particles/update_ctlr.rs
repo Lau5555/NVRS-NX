@@ -13,19 +13,11 @@ use engine_core::{args, Engine};
 /// The class's `NiRTTI` record and its vtable.
 const RTTI: u32 = 0x0120_2690;
 const VTABLE: u32 = 0x010b_e6b4;
-const TIME_CONTROLLER_CONSTRUCTOR: u32 = 0x00a6_d220;
-const TIME_CONTROLLER_COPY_MEMBERS: u32 = 0x00a6_cfe0;
-const TIME_CONTROLLER_DESTRUCTOR: u32 = 0x00a6_d290;
-const TIME_CONTROLLER_SET_TARGET: u32 = 0x00a6_d450;
-const TIME_CONTROLLER_GET_VIEWER_STRINGS: u32 = 0x00a6_d830;
-const CONTROLLER_SET_NEXT: u32 = 0x00a6_7260;
 /// The imported reference-count decrement.
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 /// `NiObjectNET::m_spControllers` (+0xc) and `NiTimeController::m_spNext` (+0x30).
 const TARGET_CONTROLLERS: u32 = 0x0c;
 const CONTROLLER_NEXT: u32 = 0x30;
-/// `NiGetViewerString` (`00a7d330`).
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 
 // Typed from 00c27130
 /// `NiPSysUpdateCtlr::GetRTTI`: the class's `NiRTTI` record.
@@ -37,7 +29,7 @@ pub fn get_rtti(_e: &mut Engine) -> u32 {
 /// The class's `_scalar_deleting_destructor_`: the time controller's destructor body, then, with bit
 /// 0 of `flags`, the sized delete of 0x34 bytes. Answers `this`.
 pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(TIME_CONTROLLER_DESTRUCTOR, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d290, crate::nimain::time_controller::destruct(e, crate::word_as(this)); registers this);
     if flags & 1 != 0 {
         engine_core::typed_call!(
             crate::crt::FAMILY,
@@ -61,12 +53,12 @@ pub fn create_clone(e: &mut Engine, this: Ptr, process: Ptr) -> Ptr<NiTimeContro
     );
     let clone = Ptr::<NiTimeController>::new(block);
     if block != 0 {
-        e.call(TIME_CONTROLLER_CONSTRUCTOR, &args![block]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d220, crate::nimain::time_controller::construct(e, crate::word_as(block)); registers block);
         e.set(clone, NiTimeController::m_fHiKeyTime, 0);
         e.set(clone, NiTimeController::m_fLoKeyTime, 0);
         e.mem.set_u32(block, VTABLE);
     }
-    e.call(TIME_CONTROLLER_COPY_MEMBERS, &args![this, clone, process]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_cfe0, crate::nimain::time_controller::copy_members(e, crate::word_as(this), crate::word_as(clone), crate::word_as(process)); registers this, clone, process);
     clone
 }
 
@@ -77,7 +69,7 @@ pub fn create_clone(e: &mut Engine, this: Ptr, process: Ptr) -> Ptr<NiTimeContro
 /// the target's list starts at this controller's next, and this controller's next is released and
 /// cleared.
 pub fn set_target(e: &mut Engine, this: Ptr, target: Ptr) {
-    e.call(TIME_CONTROLLER_SET_TARGET, &args![this, target]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d450, crate::nimain::time_controller::set_target(e, crate::word_as(this), crate::word_as(target)); registers this, target);
     let t = this.addr();
     let owner = e.mem.u32(t + NiTimeController::m_pkTarget.off);
     if owner == 0 {
@@ -94,7 +86,15 @@ pub fn set_target(e: &mut Engine, this: Ptr, target: Ptr) {
     if last == t {
         return;
     }
-    e.call(CONTROLLER_SET_NEXT, &args![last, t]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a6_7260,
+        crate::nimain::geometry_data::set_additional_data(
+            e,
+            crate::word_as(last),
+            crate::word_as(t)
+        )
+    );
     let next = e.mem.u32(t + CONTROLLER_NEXT);
     let owner = e.mem.u32(t + NiTimeController::m_pkTarget.off);
     engine_core::typed_call!(
@@ -124,7 +124,7 @@ pub fn factory(e: &mut Engine) -> Ptr<NiTimeController> {
     if block == 0 {
         return Ptr::NULL;
     }
-    e.call(TIME_CONTROLLER_CONSTRUCTOR, &args![block]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d220, crate::nimain::time_controller::construct(e, crate::word_as(block)); registers block);
     let object = Ptr::<NiTimeController>::new(block);
     e.set(object, NiTimeController::m_fHiKeyTime, 0);
     e.mem.set_u32(block, VTABLE);
@@ -136,8 +136,8 @@ pub fn factory(e: &mut Engine) -> Ptr<NiTimeController> {
 /// `NiPSysUpdateCtlr::GetViewerStrings`: the time controller's strings, then the class name
 /// appended to the array.
 pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
-    e.call(TIME_CONTROLLER_GET_VIEWER_STRINGS, &args![this, strings]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d830, crate::nimain::time_controller::get_viewer_strings(e, crate::word_as(this), crate::word_as(strings)); registers this, strings);
     let class_name = e.global::<u32>(RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     push_viewer_string(e, strings, text);
 }

@@ -24,7 +24,6 @@ const DATA_IS_EQUAL: u32 = 0x0310_0030;
 
 /// The callees.
 const BASE_CONSTRUCT: u32 = 0x00a3_8e00;
-const BASE_PROCESS_CLONE: u32 = 0x00a3_8f50;
 const BASE_REGISTER_STREAMABLES: u32 = 0x00a3_8fe0;
 const BASE_IS_EQUAL: u32 = 0x00a3_9030;
 const BASE_GET_VIEWER_STRINGS: u32 = 0x00a3_90a0;
@@ -32,7 +31,6 @@ const BASE_DESTRUCTOR: u32 = 0x00a6_d290;
 const BASE_SET_TARGET: u32 = 0x00a6_d450;
 const BASE_POST_LINK_OBJECT: u32 = 0x00a8_9af0;
 const GET_EXTRA_DATA: u32 = 0x00a5_bdd0;
-const CLONE_MAP_LOOKUP: u32 = 0x00a5_3c30;
 const POINTER_ASSIGN: u32 = 0x0066_b0d0;
 const EXTRA_DATA_NAME_ADDRESS: u32 = 0x00a6_2660;
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
@@ -99,6 +97,7 @@ fn constructor_sets_the_class_and_the_empty_name() {
         e.mem.set_u32(this + 0x3c, 0x5678);
         vec![this]
     })
+    .goes_by_address(&[0x00a6_d290])
     .run()
     .assert_same();
 }
@@ -128,29 +127,27 @@ fn process_clone_assigns_the_cloned_extra_data() {
         0x00a5_7150,
         extra_data_controller::process_clone(Ptr, Ptr)
     ))
+    .family(&engine_typed::animation::ANIMATION)
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, case| {
         common(e);
-        e.register(BASE_PROCESS_CLONE, |_, _| Ret::default());
+        e.register(0x00a6_d0c0, |_, _| Ret::default());
         e.register(POINTER_ASSIGN, |_, _| Ret::default());
         let clone = e.mem.alloc(0x40);
         if case.word(1) != 0 {
             e.mem.set_u32(clone + 0x2c, 0x7100);
         }
-        e.register_double(CLONE_MAP_LOOKUP, move |e, a| {
-            let found = if a[1] == 0x6600 { 0x6611 } else { clone };
-            e.mem.set_u32(a[2], found);
-            word(1)
-        });
         let this = e.mem.alloc(0x40);
         if case.word(0) != 0 {
             e.mem.set_u32(this + 0x2c, 0x7000);
         }
         e.mem.set_u32(this + 0x3c, 0x6600);
+        let map = super::pointer_map(e, &[(this, clone), (0x6600, 0x6611)]);
         let cloning = e.mem.alloc(4);
-        e.mem.set_u32(cloning, 0x9900);
+        e.mem.set_u32(cloning, map);
         vec![this, cloning]
     })
+    .goes_by_address(&[0x00a6_d0c0])
     .run()
     .assert_same();
 }
@@ -224,6 +221,7 @@ fn extra_data_lookup_replaces_the_pointer() {
             e.register_double(GET_EXTRA_DATA, move |_, _| word(answer));
             vec![this]
         })
+        .goes_by_address(&[0x00a6_d290])
         .run()
         .assert_same();
 }
@@ -257,6 +255,7 @@ fn destructor_releases_the_members() {
             }
             vec![this]
         })
+        .goes_by_address(&[0x00a6_d290])
         .run()
         .assert_same();
 }
@@ -283,6 +282,7 @@ fn set_target_drops_the_extra_data_and_looks_it_up_again() {
         let target = if case.word(0) != 0 { 0x7000 } else { 0 };
         vec![this, target]
     })
+    .goes_by_address(&[0x00a6_d290, 0x00a6_d450])
     .run()
     .assert_same();
 }
@@ -305,6 +305,7 @@ fn post_link_object_looks_up_only_with_a_target() {
         }
         vec![this, 0x5000]
     })
+    .goes_by_address(&[0x00a6_d290])
     .run()
     .assert_same();
 }
@@ -380,6 +381,7 @@ fn get_viewer_strings_adds_the_name_and_the_extra_data_name() {
         e.mem.set_u16(strings + 0xe, 2);
         vec![this, strings]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d5e0])
     .run()
     .assert_same();
 }

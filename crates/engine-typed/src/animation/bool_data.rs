@@ -32,11 +32,7 @@ const KEY_AFTER_LOAD_TABLE: u32 = 0x011f_37f8;
 /// `NiObject::LoadBinary` (`00a5d610`) and `NiObject::IsEqual` (`00a5d470`),
 /// `NiObject::CreateDeepCopy` (`00a5d510`), the base `SaveBinary` (`00a89af0`) and
 /// `NiObject::GetViewerStrings` (`00a5d6e0`).
-const NI_OBJECT_LOAD_BINARY: u32 = 0x00a5_d610;
-const NI_OBJECT_IS_EQUAL: u32 = 0x00a5_d470;
-const NI_OBJECT_CREATE_DEEP_COPY: u32 = 0x00a5_d510;
 const NI_OBJECT_SAVE_BINARY: u32 = 0x00a8_9af0;
-const NI_OBJECT_GET_VIEWER_STRINGS: u32 = 0x00a5_d6e0;
 
 /// The key content the exe passes for bool keys (`PUSH 5`).
 const BOOL_KEY_CONTENT: u32 = 5;
@@ -54,9 +50,12 @@ const BINARY_STREAM_WRITE: u32 = 0xc;
 const VERSION_WITH_KEY_TYPE: u32 = 0x0a01_0068;
 const OLD_FILE_KEY_TYPE: u32 = 5;
 
-/// `NiBoolData::ms_RTTI` (`011f4054`), the bool-key equality table (`011f3b58`) and save table
-/// (`011f3ac8`), indexed by key type.
+/// `NiBoolData::ms_RTTI` (`011f4054`), vtable, size, memory manager and key tables.
 const NI_BOOL_DATA_RTTI: u32 = 0x011f_4054;
+const NI_BOOL_DATA_VTABLE: u32 = 0x0109_a1d4;
+const NI_BOOL_DATA_SIZE: u32 = 0x18;
+const MEMORY_MANAGER: u32 = 0x011f_6238;
+const DEALLOCATE: u32 = 0x00aa_4060;
 const KEY_EQUAL_TABLE: u32 = 0x011f_3b58;
 const KEY_SAVE_TABLE: u32 = 0x011f_3ac8;
 
@@ -66,7 +65,6 @@ const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 
 /// `NiGetViewerString` (`00a7d330`) and its unsigned overload (`00a7d510`); the viewer-string
 /// array's grow (`0096ad30`) and store (`0096ae90`).
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const NI_GET_VIEWER_STRING_UNSIGNED: u32 = 0x00a7_d510;
 const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
@@ -148,7 +146,7 @@ pub fn replace_anim(e: &mut Engine, this: Ptr, keys: u32, num_keys: u32, key_typ
 /// (`(keys, count, key size)`) and the key replacement takes it. A count of 0 reads nothing
 /// more.
 pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(NI_OBJECT_LOAD_BINARY, &args![this, stream]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d610, crate::nimain::object::load_binary(e, crate::word_as(this), crate::word_as(stream)); registers this, stream);
     let stream = stream.addr();
     // The frame: the component size word +0, the key type +4, and the argument's own word (the
     // key count) +8.
@@ -219,7 +217,7 @@ pub fn guarantee_keys_at_start_and_end(e: &mut Engine, this: Ptr, start: f32, en
 /// key pair (keys a key size apart) equal by the type's equality function (`011f3b58`); true for
 /// no keys.
 pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
-    if !e.call(NI_OBJECT_IS_EQUAL, &args![this, other]).bool() {
+    if !engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d470, crate::nimain::object::is_equal(e, crate::word_as(this), crate::word_as(other)); registers this, other).bool() {
         return false;
     }
     let this = this.addr();
@@ -282,7 +280,7 @@ pub fn get_sequence_data(e: &mut Engine, this: Ptr, start: f32, end: f32, result
         let count_slot = copy_slot + 4;
         let keys_slot = copy_slot + 8;
         e.mem.set_u32(copy_slot, 0);
-        e.call(NI_OBJECT_CREATE_DEEP_COPY, &args![this, copy_slot]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d510, crate::nimain::object::create_deep_copy(e, crate::word_as(this), crate::word_as(copy_slot)); registers this, copy_slot);
         let copy = e.mem.u32(copy_slot);
         if copy != 0 {
             e.call(INTERLOCKED_INCREMENT, &args![copy.wrapping_add(4)]);
@@ -377,13 +375,40 @@ fn push_viewer_string(e: &mut Engine, strings: Ptr, text: u32) {
 /// the strings array): `NiObject::GetViewerStrings` (`00a5d6e0`), then the class name (the first
 /// word of the `NiRTTI` record) and `m_uiNumKeys`, each appended.
 pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
-    e.call(NI_OBJECT_GET_VIEWER_STRINGS, &args![this, strings]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d6e0, crate::nimain::object::get_viewer_strings(e, crate::word_as(this), crate::word_as(strings)); registers this, strings);
     let class_name: u32 = e.global(NI_BOOL_DATA_RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     push_viewer_string(e, strings, text);
     let count = e.mem.u32(this.addr().wrapping_add(NUM_KEYS));
     let text = e
         .call(NI_GET_VIEWER_STRING_UNSIGNED, &args![NAME_NUM_KEYS, count])
         .u32();
     push_viewer_string(e, strings, text);
+}
+
+// Typed from 00a537e0
+pub fn get_rtti(_e: &mut Engine) -> Ptr {
+    Ptr::new(NI_BOOL_DATA_RTTI)
+}
+
+// Typed from 00a53a10
+pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
+    let keys = e.mem.u32(this.addr().wrapping_add(KEYS));
+    e.mem.set_u32(this.addr(), NI_BOOL_DATA_VTABLE);
+    if keys != 0 {
+        e.call(DEALLOCATE, &args![MEMORY_MANAGER, keys.wrapping_sub(4)]);
+    }
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a5_d3d0,
+        crate::nimain::object::destruct(e, this.cast())
+    );
+    if flags & 1 != 0 {
+        typed_call!(
+            crate::crt::FAMILY,
+            0x00aa_1460,
+            crate::crt::ni_file::free_sized(e, this.addr(), NI_BOOL_DATA_SIZE)
+        );
+    }
+    this
 }

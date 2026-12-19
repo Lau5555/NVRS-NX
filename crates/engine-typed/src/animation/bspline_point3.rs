@@ -34,11 +34,8 @@ const BASE_LOAD_BINARY: u32 = 0x00a5_8080;
 const BASE_SAVE_BINARY: u32 = 0x00a5_8160;
 const BASE_GET_VIEWER_STRINGS: u32 = 0x00a5_8200;
 /// `NiColor::LoadBinary` (`00a59be0`) and `NiColor::SaveBinary` (`00a69780`): three floats.
-const COLOR_LOAD_BINARY: u32 = 0x00a5_9be0;
-const COLOR_SAVE_BINARY: u32 = 0x00a6_9780;
 /// `NiGetViewerString` (`00a7d330`) and its unsigned overload (`00a7d510`); the viewer-string
 /// array's grow (`0096ad30`) and store (`0096ae90`).
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const NI_GET_VIEWER_STRING_UNSIGNED: u32 = 0x00a7_d510;
 const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
@@ -212,10 +209,11 @@ pub fn create_object(e: &mut Engine) -> Ptr {
 /// `cdecl (writer, this + 0x28, 4, &4, 1)`, the answer added to the writer's +4).
 pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     e.call(BASE_SAVE_BINARY, &args![this, stream]);
-    e.call(
-        COLOR_SAVE_BINARY,
-        &args![this.addr().wrapping_add(POINT3_VALUE), stream],
-    );
+    {
+        let arg0 = this.addr().wrapping_add(POINT3_VALUE);
+        let arg1 = stream;
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_9780, crate::nimain::color::color_save_binary(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+    };
     let writer = e.mem.u32(stream.addr().wrapping_add(WRITER));
     let write_function = e.mem.u32(writer.wrapping_add(WRITE_FUNCTION));
     let source = this.addr().wrapping_add(POINT3_HANDLE);
@@ -262,10 +260,11 @@ pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
 /// +4).
 pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     e.call(BASE_LOAD_BINARY, &args![this, stream]);
-    e.call(
-        COLOR_LOAD_BINARY,
-        &args![this.addr().wrapping_add(POINT3_VALUE), stream],
-    );
+    {
+        let arg0 = this.addr().wrapping_add(POINT3_VALUE);
+        let arg1 = stream;
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_9be0, crate::nimain::color::color_load_binary(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+    };
     let reader = e.mem.u32(stream.addr().wrapping_add(READER));
     let read_function = e.mem.u32(reader.wrapping_add(READ_FUNCTION));
     let destination = this.addr().wrapping_add(POINT3_HANDLE);
@@ -303,11 +302,26 @@ fn push_viewer_string(e: &mut Engine, strings: Ptr, text: u32) {
 pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     e.call(BASE_GET_VIEWER_STRINGS, &args![this, strings]);
     let class_name: u32 = e.global(RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     push_viewer_string(e, strings, text);
     let handle = e.mem.u32(this.addr().wrapping_add(POINT3_HANDLE));
     let text = e
         .call(NI_GET_VIEWER_STRING_UNSIGNED, &args![NAME_HANDLE, handle])
         .u32();
     push_viewer_string(e, strings, text);
+}
+
+// Typed from 00a506c0
+/// `NiBSplinePoint3Interpolator::NiBSplinePoint3Interpolator`: runs the base constructor with
+/// `(data, basis_data)`, installs the vtable, stores `handle` at `+0x28`, and returns `this`.
+pub fn construct(e: &mut Engine, this: Ptr, data: u32, handle: u32, basis_data: u32) -> Ptr {
+    typed_call!(
+        super::FAMILY,
+        0x00a5_7f20,
+        super::bspline_interpolator::constructor(e, this.cast(), data, basis_data)
+    );
+    e.mem.set_u32(this.addr(), VTABLE);
+    e.mem
+        .set_u32(this.addr().wrapping_add(POINT3_HANDLE), handle);
+    this
 }

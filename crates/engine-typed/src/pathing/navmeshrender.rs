@@ -105,14 +105,9 @@ const NI_POINT3_CONSTRUCT: u32 = 0x0068_15c0;
 const NI_COLOR_A_DEFAULT_CONSTRUCT: u32 = 0x004a_7800;
 /// `NiColorA(r, g, b, a)`.
 const NI_COLOR_A_CONSTRUCT: u32 = 0x0041_4430;
-const NI_MATERIAL_PROPERTY_CONSTRUCT: u32 = 0x00a7_5650;
 const NI_MATERIAL_SET_AMBIENT: u32 = 0x004b_c450;
 const BS_SHADER_NO_LIGHTING_CONSTRUCT: u32 = 0x00b6_fc90;
-const NI_AV_OBJECT_REMOVE_PROPERTY: u32 = 0x00a5_b230;
-const NI_AV_OBJECT_SET_NAME: u32 = 0x00a5_b950;
 const NI_NODE_CLEAR_CHILDREN: u32 = 0x004d_ef90;
-const NI_LINES_CONSTRUCT: u32 = 0x00a7_46e0;
-const NI_TRI_SHAPE_CONSTRUCT: u32 = 0x00a7_4410;
 const SHADER_PROPERTY_SET_FLAG_RECURSE: u32 = 0x00ba_91a0;
 const SHADER_MANAGER_PREPARE_OBJECT: u32 = 0x00b5_7e30;
 const TEST_OBJECTS_CREATE_BOX: u32 = 0x00c5_5d50;
@@ -279,7 +274,6 @@ fn style_colour(this: u32, index: u32) -> u32 {
 enum Component {
     Zero,
     One,
-    /// A `float` constant of the exe's data.
     Global(u32),
 }
 
@@ -359,7 +353,7 @@ fn new_material(e: &mut Engine) -> u32 {
     if memory == 0 {
         return 0;
     }
-    e.call(NI_MATERIAL_PROPERTY_CONSTRUCT, &args![memory]).u32()
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_5650, crate::nimain::material_property::construct(e, crate::word_as(memory)); registers memory).u32()
 }
 
 /// Sets the `NiPointer<NiMaterialProperty>` at `slot` to a new material whose ambient colour is
@@ -532,7 +526,7 @@ pub fn nav_mesh_render_new(e: &mut Engine, this: Ptr<NavMeshRender>) -> Ptr<NavM
             let property = deref(e, shader_slot);
             typed_call!(crate::cell_refs::FAMILY, 0x0044_1130, crate::cell_refs::model_requests::bs_shader_property_set_flag(e, Ptr::new(property), 0x20, 0); words property, 0x20u32, 0u32);
             let target = deref(e, shape_slot);
-            e.call(NI_AV_OBJECT_REMOVE_PROPERTY, &args![target, 3u32]);
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b230, crate::nimain::av_object::remove_property_discard(e, crate::word_as(target), crate::word_as(3u32)); registers target, 3u32);
             let property = deref(e, shader_slot);
             let target = deref(e, shape_slot);
             engine_core::typed_call!(
@@ -1459,13 +1453,9 @@ const F_UPDATE: u32 = 0x260;
 struct Build {
     this: u32,
     frame: u32,
-    /// Number of vertices of the triangle shape (grows with every triangle drawn in a style
-    /// colour).
     a_count: u32,
-    /// Number of points used in the first and second sets of lines.
     b_count: u32,
     c_count: u32,
-    /// The triangle shape's index buffer and how much of it is written.
     index_buffer: u32,
     index_cursor: u32,
 }
@@ -1579,20 +1569,22 @@ fn new_lines(
     if memory == 0 {
         return 0;
     }
-    e.call(
-        NI_LINES_CONSTRUCT,
-        &args![
-            memory,
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_46e0,
+        crate::nimain::lines::construct(
+            e,
+            crate::word_as(memory),
             count & 0xffff,
             points,
             colours,
-            0u32,
-            0u32,
-            0u32,
+            0,
+            0,
+            0,
             flags
-        ],
+        )
     )
-    .u32()
+    .addr()
 }
 
 /// A shader property in the slot: new `BSShaderNoLightingProperty` (built into `construct` or
@@ -2498,21 +2490,7 @@ fn finish_nav_mesh(e: &mut Engine, build: &mut Build, triangle_count: u32) {
     let shape = if memory == 0 {
         0
     } else {
-        e.call(
-            NI_TRI_SHAPE_CONSTRUCT,
-            &args![
-                memory,
-                a_count & 0xffff,
-                points,
-                0u32,
-                colours,
-                0u32,
-                0u32,
-                0u32,
-                triangle_count & 0xffff,
-                build.index_buffer
-            ],
-        )
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_4410, crate::nimain::tri_shape::construct_from_arrays(e, crate::word_as(memory), crate::word_as(a_count & 0xffff), crate::word_as(points), crate::word_as(0u32), crate::word_as(colours), crate::word_as(0u32), crate::word_as(0u32), crate::word_as(0u32), crate::word_as(triangle_count & 0xffff), crate::word_as(build.index_buffer)); registers memory, a_count & 0xffff, points, 0u32, colours, 0u32, 0u32, 0u32, triangle_count & 0xffff, build.index_buffer)
         .u32()
     };
     pointer_construct(e, frame + F_TRI_SHAPE, shape);
@@ -2526,7 +2504,7 @@ fn finish_nav_mesh(e: &mut Engine, build: &mut Build, triangle_count: u32) {
         )
     );
     let target = deref(e, frame + F_TRI_SHAPE);
-    e.call(NI_AV_OBJECT_SET_NAME, &args![target, frame + F_NAME]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(target), crate::word_as(frame + F_NAME)); registers target, frame + F_NAME);
     typed_call!(
         crate::cell_refs::FAMILY,
         0x0043_81b0,

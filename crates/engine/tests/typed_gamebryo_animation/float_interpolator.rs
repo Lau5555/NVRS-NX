@@ -358,6 +358,7 @@ fn load_binary_reads_the_value_and_resolves_the_data() {
         let this = interpolator(e, if case.word(0) == 1 { old } else { 0 });
         vec![this, stream]
     })
+    .goes_by_address(&[0x00a5_d610])
     .run()
     .assert_same();
 }
@@ -370,6 +371,7 @@ fn save_binary_writes_the_value_and_links_the_data() {
         float_interpolator::save_binary(Ptr, Ptr)
     ))
     .family(&animation::ANIMATION)
+    .goes_by_address(&[0x00a7_24d0])
     .inputs(&[Input::Of(&[0, 1]), Input::F32, Input::Of(&[0, 8])])
     .local_at(0x0270_0104, 3, 4)
     .setup(|e, case| {
@@ -428,6 +430,7 @@ fn create_clone_builds_a_copy_or_copies_into_null() {
             vec![source, case.word(2)]
         })
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
 }
@@ -480,6 +483,7 @@ fn get_viewer_strings_adds_the_name_the_value_and_the_data() {
         e.mem.set_u16(strings + 0xe, step);
         vec![this, strings]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d550, 0x00a7_d5a0])
     .run()
     .assert_same();
 }

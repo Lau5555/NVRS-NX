@@ -46,7 +46,6 @@ const CODE_IS_REDEEMED: u32 = 0x00a2_6020;
 const CODE_SET_REDEEMED: u32 = 0x00a2_6090;
 const CONSOLE_PRINT: u32 = 0x0070_3c00;
 const CUSTOM_INI_NAME: u32 = 0x011a_2ff4;
-const D3D_FORMAT_ID: u32 = 0x00e7_bd20;
 const DATA_HANDLER: u32 = 0x011c_3f2c;
 const DEBUG_OBJECT_SECONDS: u32 = 0x0101_8f5c;
 const DEBUG_TEXT_TABLE_LIST: u32 = 0x0080_2880;
@@ -116,7 +115,6 @@ const FORMAT_RENDERED_TEXTURE: u32 = 0x0103_964c;
 const FORMAT_STAGE: u32 = 0x0103_d08c;
 const FORMAT_TEXTURE_DUMP: u32 = 0x0103_967c;
 const FORMAT_TEXTURE_LINE: u32 = 0x0103_952c;
-const GET_D3D_FORMAT_STRING: u32 = 0x00e7_a9a0;
 const GET_D3D_TEXTURE: u32 = 0x0059_bb30;
 const GET_INVENTORY_CHANGES: u32 = 0x004b_f220;
 const MAIN_SINGLETON: u32 = 0x011d_ea0c;
@@ -199,8 +197,6 @@ const NI_MATRIX_FROM_Z_ANGLE: u32 = 0x004a_0c90;
 const NI_MATRIX_MULTIPLY: u32 = 0x0043_f8d0;
 const NI_POINTER_CONSTRUCT: u32 = 0x0066_94e0;
 const NI_POINTER_DESTRUCT: u32 = 0x0045_cec0;
-const NI_TEXTURING_PROPERTY_CONSTRUCT: u32 = 0x00a6_aa40;
-const NI_TRI_SHAPE_CONSTRUCT: u32 = 0x00a7_4410;
 const NODE_ATTACH_CHILD_SLOT: u32 = 0xdc;
 const NODE_SET_LOCAL_TRANSLATE_XYZ: u32 = 0x004b_c1f0;
 const OBJECT_MARK_SETTING: u32 = 0x011d_e29c;
@@ -241,7 +237,6 @@ const QUERY_TEXT_OFF: u32 = 0x0103_d034;
 const QUERY_TEXT_ON: u32 = 0x0103_d038;
 const RADIAL_BLUR_INSTANCE: u32 = 0x011c_ae48;
 const RADIANS_TO_DEGREES: u32 = 0x0102_f248;
-const RECURSE_REMOVE_FROM_PALETTE: u32 = 0x00a6_e8e0;
 const REFERENCE_LIST_OWNER: u32 = 0x011e_0e80;
 const REFR_GET_NAME_TEXT: u32 = 0x0055_d520;
 const REFR_GET_TARGET_SLOT: u32 = 0x1d0;
@@ -765,21 +760,7 @@ fn local_map_tile(e: &mut Engine, frame: &LocalMapFrame, index: i32) {
     let shape = if block == 0 {
         0
     } else {
-        e.call(
-            NI_TRI_SHAPE_CONSTRUCT,
-            &args![
-                block,
-                LOCAL_MAP_VERTEX_COUNT & 0xffff,
-                positions,
-                normals,
-                colours,
-                uvs,
-                1u32,
-                0u32,
-                (LOCAL_MAP_QUAD_COUNT << 1) as u32,
-                indices
-            ],
-        )
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_4410, crate::nimain::tri_shape::construct_from_arrays(e, crate::word_as(block), crate::word_as(LOCAL_MAP_VERTEX_COUNT & 0xffff), crate::word_as(positions), crate::word_as(normals), crate::word_as(colours), crate::word_as(uvs), crate::word_as(1u32), crate::word_as(0u32), crate::word_as((LOCAL_MAP_QUAD_COUNT << 1) as u32), crate::word_as(indices)); registers block, LOCAL_MAP_VERTEX_COUNT & 0xffff, positions, normals, colours, uvs, 1u32, 0u32, (LOCAL_MAP_QUAD_COUNT << 1) as u32, indices)
         .u32()
     };
     e.vcall(frame.node, NODE_ATTACH_CHILD_SLOT, &args![shape, 1u32]);
@@ -804,7 +785,7 @@ fn local_map_tile(e: &mut Engine, frame: &LocalMapFrame, index: i32) {
         let property = if block == 0 {
             0
         } else {
-            e.call(NI_TEXTURING_PROPERTY_CONSTRUCT, &args![block]).u32()
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_aa40, crate::nimain::texturing_property::construct(e, crate::word_as(block)); registers block).u32()
         };
         let texture = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, texture_slot));
         e.inline_helper().call(
@@ -1271,7 +1252,11 @@ fn rebuild_head(e: &mut Engine, query_reference: u32) {
                 crate::ai::actor_frame::word_at_18(e, crate::word_as(query_object))
             ) != 0
         {
-            e.call(RECURSE_REMOVE_FROM_PALETTE, &args![query_object, skeleton]);
+            {
+                let arg0 = query_object;
+                let arg1 = skeleton;
+                engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_e8e0, crate::nimain::default_av_object_palette::recurse_and_remove_objects(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+            };
             let process = typed_call!(
                 leaf::FAMILY,
                 0x008d_8520,
@@ -1295,7 +1280,11 @@ fn rebuild_head(e: &mut Engine, query_reference: u32) {
                 crate::ai::actor_frame::word_at_18(e, crate::word_as(query_object))
             ) != 0
         {
-            e.call(RECURSE_REMOVE_FROM_PALETTE, &args![query_object, skeleton]);
+            {
+                let arg0 = query_object;
+                let arg1 = skeleton;
+                engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_e8e0, crate::nimain::default_av_object_palette::recurse_and_remove_objects(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+            };
             let process = typed_call!(
                 leaf::FAMILY,
                 0x008d_8520,
@@ -2224,8 +2213,16 @@ pub fn script_output_mem_stats(e: &mut Engine, a: ScriptArgs) -> bool {
             crate::scene::frame::member_at_14(e, crate::word_as(d3d_texture))
         )
         .addr();
-        let format_id = e.call(D3D_FORMAT_ID, &args![surface]).u32();
-        let format_name = e.call(GET_D3D_FORMAT_STRING, &args![format_id]).u32();
+        let format_id = engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00e7_bd20,
+            crate::shader::d3d_system_desc::d3d_format_from_pixel_format(e, Ptr::new(surface))
+        );
+        let format_name = engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00e7_a9a0,
+            crate::shader::dx9_renderer_ops::get_d3d_format_string(e, crate::word_as(format_id))
+        );
         let texture = ni_pointer_get(e, slot);
         let owner = e.vcall(texture, 8, &args![]).u32();
         let owner_name = ni_pointer_get(e, owner);

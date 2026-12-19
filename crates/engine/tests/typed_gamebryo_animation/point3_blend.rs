@@ -91,18 +91,10 @@ fn point3_blend_create() {
                     ret(0)
                 }
             });
-            // Junk the construction must replace.
-            e.register(0x00a3_6890, |e, a| {
-                e.mem.set_u32(a[0], 0xdead_beef);
-                for i in 0..3 {
-                    e.mem.set_u32(a[0] + 0x30 + 4 * i, 0xdead_beef);
-                }
-                e.mem.set_u8(a[0] + 0x3c, 0x77);
-                Ret::default()
-            });
+            super::interp_ctor_env(e);
             vec![]
         })
-        .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00aa_13e0, 0x00a5_d3a0])
         .run()
         .assert_same();
 }
@@ -110,6 +102,7 @@ fn point3_blend_create() {
 #[test]
 fn point3_blend_save_binary() {
     Diff::new(entry!(0x00a5_5ad0, point3_blend::save_binary(Ptr, Ptr)))
+        .goes_by_address(&[0x00a6_9780])
         .setup(|e, _| {
             world(e);
             e.register(0x00a3_7ec0, |_, _| Ret::default());
@@ -170,15 +163,7 @@ fn point3_blend_create_clone() {
                 ret(0)
             }
         });
-        // Junk the construction must replace.
-        e.register(0x00a3_6890, |e, a| {
-            e.mem.set_u32(a[0], 0xdead_beef);
-            for i in 0..3 {
-                e.mem.set_u32(a[0] + 0x30 + 4 * i, 0xdead_beef);
-            }
-            e.mem.set_u8(a[0] + 0x3c, 0x77);
-            Ret::default()
-        });
+        super::interp_ctor_env(e);
         e.register(0x00a3_7510, |e, a| {
             e.mem.set_u32(a[1] + 0x10, 0xabcdef);
             Ret::default()
@@ -188,7 +173,7 @@ fn point3_blend_create_clone() {
         e.mem.set_u8(this + 0x3c, c.word(2) as u8);
         vec![this, c.word(1)]
     })
-    .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00aa_13e0, 0x00a3_6890])
     .run()
     .assert_same();
 }
@@ -198,6 +183,7 @@ fn point3_blend_load_binary() {
     // The point the stream gives, lane by lane: the invalid point's lanes, NaNs, zeros, ordinary
     // values.
     Diff::new(entry!(0x00a5_5e60, point3_blend::load_binary(Ptr, Ptr)))
+        .goes_by_address(&[0x00a5_9be0])
         .inputs(&[
             Input::Of(&[LOWEST, NAN, SNAN, 0, ONE]),
             Input::Of(&[LOWEST, NAN, SNAN, 0, HALF]),
@@ -302,6 +288,7 @@ fn point3_blend_get_viewer_strings() {
         e.mem.set_u16(strings + 0xe, c.word(2) as u16);
         vec![this, strings]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d550])
     .run()
     .assert_same();
 }

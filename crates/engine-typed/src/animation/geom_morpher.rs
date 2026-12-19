@@ -88,11 +88,6 @@ const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 const MARK_AS_CHANGED: u32 = 0x00a6_7090;
 const BOUND_COMPUTE_FROM_DATA: u32 = 0x00a7_ee30;
 const BOUND_MERGE: u32 = 0x00a7_f3f0;
-const TIME_CONTROLLER_PROCESS_CLONE: u32 = 0x00a6_d0c0;
-const MORPH_TARGET_NAME: u32 = 0x00a4_1590;
-const MORPH_TARGET_INTERPOLATOR: u32 = 0x00cc_0760;
-const TIME_CONTROLLER_DESTRUCT: u32 = 0x00a6_d290;
-const TIME_CONTROLLER_SET_TARGET: u32 = 0x00a6_d450;
 const INTERP_CONTROLLER_LOAD_BINARY: u32 = 0x00a2_f910;
 const INTERP_CONTROLLER_LINK_OBJECT: u32 = 0x00c9_a6b0;
 const STREAM_READ_LINK_ID: u32 = 0x00a6_45b0;
@@ -100,7 +95,6 @@ const STREAM_READ_MULTIPLE_LINK_IDS: u32 = 0x00a6_4670;
 const RESOLVE_LINK_ID: u32 = 0x00a6_4620;
 const GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
 const GET_NUMBER_OF_LINK_IDS: u32 = 0x00a6_3460;
-const OBJECT_CLONE: u32 = 0x00a5_d3f0;
 const VECTOR_CONSTRUCTOR_ITERATOR: u32 = 0x0040_1050;
 const INTERP_ITEM_CONSTRUCT: u32 = 0x00a3_a940;
 /// The base class's `RegisterStreamables`, `IsEqual` and `SaveBinary` (`00a2f8b0`,
@@ -136,7 +130,6 @@ const NI_GEOM_MORPHER_CONTROLLER_RTTI: u32 = 0x011f_3728;
 /// `GetViewerStrings`: `NiGetViewerString` (`00a7d330`), its unsigned form (`00a7d510`), the
 /// array's resize and `SetAt`, `sprintf` (`00ec623a`), the allocation (`00aa1070`) and `strcpy_s`
 /// (`00ec65a6`).
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const NI_GET_VIEWER_STRING_UNSIGNED: u32 = 0x00a7_d510;
 const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
 const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
@@ -435,10 +428,10 @@ pub fn queue_update_task(e: &mut Engine, this: Ptr, task: u32, priority: u32) ->
 /// with morph data, slot `0xec` runs and the bound-calculated flag (+0x43) is set.
 pub fn set_target(e: &mut Engine, this: Ptr, target: Ptr) {
     if e.vcall(target.addr(), SLOT_TARGET_CHECK, &args![]).u32() == 0 {
-        e.call(TIME_CONTROLLER_SET_TARGET, &args![this, 0u32]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d450, crate::nimain::time_controller::set_target(e, crate::word_as(this), crate::word_as(0u32)); registers this, 0u32);
         return;
     }
-    e.call(TIME_CONTROLLER_SET_TARGET, &args![this, target]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d450, crate::nimain::time_controller::set_target(e, crate::word_as(this), crate::word_as(target)); registers this, target);
     if e.mem.u32(this.addr().wrapping_add(MORPH_DATA)) != 0 {
         e.vcall(this.addr(), SLOT_AFTER_DATA, &args![]);
         e.mem.set_u8(this.addr().wrapping_add(BOUND_CALCULATED), 1);
@@ -509,7 +502,12 @@ pub fn register_streamables(e: &mut Engine, this: Ptr, stream: Ptr) -> bool {
 pub fn get_interpolator_id(e: &mut Engine, this: Ptr, index: u16) -> u32 {
     let data = e.mem.u32(this.addr().wrapping_add(MORPH_DATA));
     let target = morph_target(e, data, u32::from(index));
-    let name = e.call(MORPH_TARGET_NAME, &args![target]).u32();
+    let name = engine_core::typed_call!(
+        super::FAMILY,
+        0x00a4_1590,
+        super::morph_data::target_name(e, Ptr::new(target))
+    )
+    .addr();
     e.mem.u32(name)
 }
 
@@ -693,7 +691,7 @@ pub fn calculate_morph_bound(e: &mut Engine, this: Ptr) {
 /// each item's interpolator's process clone (slot `0x68`) for the items up to the interpolator
 /// count (a 16-bit index).
 pub fn process_clone(e: &mut Engine, this: Ptr, cloning: u32) {
-    e.call(TIME_CONTROLLER_PROCESS_CLONE, &args![this, cloning]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d0c0, crate::nimain::time_controller::process_clone(e, crate::word_as(this), crate::word_as(cloning)); registers this, cloning);
     let this = this.addr();
     let mut counter = 0u32;
     if interpolator_count(e, this) == 0 {
@@ -794,7 +792,12 @@ pub fn get_interpolator_index(e: &mut Engine, this: Ptr, name: u32) -> u16 {
             loop {
                 let data = e.mem.u32(this.wrapping_add(MORPH_DATA));
                 let target = morph_target(e, data, index);
-                let target_name = e.call(MORPH_TARGET_NAME, &args![target]).u32();
+                let target_name = engine_core::typed_call!(
+                    super::FAMILY,
+                    0x00a4_1590,
+                    super::morph_data::target_name(e, Ptr::new(target))
+                )
+                .addr();
                 let text = e.mem.u32(target_name);
                 if engine_core::typed_call!(
                     crate::crt::FAMILY,
@@ -848,7 +851,12 @@ pub fn get_interpolator_index_fx(e: &mut Engine, this: Ptr, name: Ptr) -> u16 {
         loop {
             let data = e.mem.u32(this.wrapping_add(MORPH_DATA));
             let target = morph_target(e, data, index);
-            let target_name = e.call(MORPH_TARGET_NAME, &args![target]).u32();
+            let target_name = engine_core::typed_call!(
+                super::FAMILY,
+                0x00a4_1590,
+                super::morph_data::target_name(e, Ptr::new(target))
+            )
+            .addr();
             if e.mem.u32(target_name) == e.mem.u32(name.addr()) {
                 return low_half(counter);
             }
@@ -884,7 +892,7 @@ pub fn destructor_body(e: &mut Engine, this: Ptr) {
     if data != 0 {
         release(e, data);
     }
-    e.call(TIME_CONTROLLER_DESTRUCT, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d290, crate::nimain::time_controller::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00a3afe0
@@ -1090,7 +1098,11 @@ pub fn link_object(e: &mut Engine, this: Ptr, stream: Ptr) {
         for i in 0..count {
             let data = e.mem.u32(object.wrapping_add(MORPH_DATA));
             let target = morph_target(e, data, i);
-            let interpolator = e.call(MORPH_TARGET_INTERPOLATOR, &args![target]).u32();
+            let interpolator = typed_call!(
+                crate::shader::FAMILY,
+                0x00cc_0760,
+                crate::shader::program_creator_hlsl::get_name(e, Ptr::new(target))
+            );
             e.vcall(object, SLOT_SET_INTERPOLATOR, &args![interpolator, i]);
         }
     } else if version < 0x1401_0003 {
@@ -1130,7 +1142,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
         let value_word = frame + 0x2c;
         let buffer = frame + 0x38;
         let class_name = e.mem.u32(NI_GEOM_MORPHER_CONTROLLER_RTTI);
-        let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+        let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
         e.mem.set_u32(slot, text);
         add_viewer_string(e, strings, slot);
         let data = e.mem.u32(this.wrapping_add(MORPH_DATA));
@@ -1192,7 +1204,12 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
             if let Some(value_at) = value_at {
                 let value = x87_quiet_bits(e.mem.u32(value_at));
                 e.mem.set_u32(value_word, value);
-                let name = e.call(MORPH_TARGET_NAME, &args![target]).u32();
+                let name = engine_core::typed_call!(
+                    super::FAMILY,
+                    0x00a4_1590,
+                    super::morph_data::target_name(e, Ptr::new(target))
+                )
+                .addr();
                 let name = e.mem.u32(name);
                 let double = x87_load32(e.mem.u32(value_word)).to_bits();
                 e.call(
@@ -1207,7 +1224,12 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
                     ],
                 );
             } else {
-                let name = e.call(MORPH_TARGET_NAME, &args![target]).u32();
+                let name = engine_core::typed_call!(
+                    super::FAMILY,
+                    0x00a4_1590,
+                    super::morph_data::target_name(e, Ptr::new(target))
+                )
+                .addr();
                 let name = e.mem.u32(name);
                 e.call(SPRINTF, &args![buffer, FORMAT_INDEX_NAME, index, name]);
             }
@@ -1278,7 +1300,7 @@ fn copy_members_in(e: &mut Engine, source: u32, target_controller: u32, cloning:
             .wrapping_add(offset);
         let interpolator = e.mem.u32(item);
         if interpolator != 0 {
-            let clone = e.call(OBJECT_CLONE, &args![interpolator, cloning]).u32();
+            let clone = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3f0, crate::nimain::object::find_or_create_clone(e, crate::word_as(interpolator), crate::word_as(cloning)); registers interpolator, cloning).u32();
             let items = e.mem.u32(target_controller.wrapping_add(INTERP_ITEMS));
             assign_pointer(e, items.wrapping_add(offset), clone);
         }

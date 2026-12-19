@@ -2023,6 +2023,7 @@ fn fn_00705830_diff() {
     // the translation.
     .in_arena(&[Arg::Word, Arg::Word, Arg::Byte], CALLEES, &[])
     .goes_by_address(&[0x0056_91b0])
+    .goes_by_address(&[0x00a6_d2d0, 0x00a7_01b0])
     .run()
     .assert_same();
 }
@@ -3178,7 +3179,7 @@ fn interface_copy_or_deep_copy_node_diff() {
         .goes_by_address(&[0x0045_7ba0])
         .goes_by_address(&[0x004a_d050, 0x004a_d270])
         .goes_by_address(&[0x004b_5bf0])
-        .run()
+        .goes_by_address(&[0x00a5_d2c0]).run()
         .assert_same();
 }
 
@@ -3608,6 +3609,7 @@ fn fn_00709b10_diff() {
     .goes_by_address(&[0x0057_dd70, 0x00b6_c0d0])
     .goes_by_address(&[0x0043_c4b0])
     .goes_by_address(&[0x004a_0e10, 0x008d_80e0])
+    .goes_by_address(&[0x00bc_5c20])
     .run()
     .assert_same();
 }
@@ -3634,6 +3636,7 @@ fn fn_00709b30_diff() {
     .goes_by_address(&[0x0057_dd70, 0x00b6_c0d0])
     .goes_by_address(&[0x0043_c4b0])
     .goes_by_address(&[0x004a_0e10, 0x008d_80e0])
+    .goes_by_address(&[0x00bc_5c20])
     .run()
     .assert_same();
 }
@@ -6540,6 +6543,14 @@ impl SlotScan<'_> {
             }
         }
         let before = text[..at].trim_end();
+        // Dispatch through a saved slot compares no address. Follow all other uses of the word.
+        if after.starts_with(", &args![")
+            && before
+                .strip_suffix(".call(")
+                .is_some_and(|receiver| scan_ident_before(receiver, receiver.len()).0 == "e")
+        {
+            return;
+        }
         if before.ends_with("==") || before.ends_with("!=") {
             let left = before[..before.len() - 2].trim_end();
             let (token, _) = scan_ident_before(left, left.len());
@@ -7356,6 +7367,8 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
     // Each checked in its typed body (2026-11-25): the `e.site` call at the seam, behind the
     // same extender test as the translation's.
     const KEPT: &[(u32, &str)] = &[
+        // NiDynamicEffect::CopyMembers keeps JIP H05's full-word copy at the original site.
+        (0x00a6_8d6b, "nimain"),
         // The seams inside members the run converted: each typed body keeps its `e.site`.
         (0x0066_ee50, "forms"),
         (0x0066_ee72, "forms"),
@@ -11727,7 +11740,7 @@ fn map_menu_update_current_page_diff() {
     .goes_by_address(NATIVES_BY_ADDRESS)
     .goes_by_address(&[0x0096_6bb0, 0x0058_82a0])
     .goes_by_address(&[0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0, 0x0058_6440, 0x005e_8d40])
+    .goes_by_address(&[0x0054_95f0, 0x0058_6440, 0x005e_8d40, 0x00a6_7050])
     .goes_by_address(&[0x0043_8ed0, 0x004e_4430, 0x005e_91d0])
     .goes_by_address(&[0x0095_2d60])
     .goes_by_address(&[0x0058_6400])
@@ -11780,7 +11793,7 @@ fn map_menu_toggle_notes_challenge_mode_diff() {
     .in_map_menu(&[Arg::MapMenu, Arg::Byte], &[0, 6, 3], 4000)
     .goes_by_address(&[0x0096_6bb0])
     .goes_by_address(&[0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0])
+    .goes_by_address(&[0x0054_95f0, 0x00a6_7050])
     .goes_by_address(&[0x0057_5d10])
     .run()
     .assert_same();
@@ -12818,7 +12831,7 @@ fn map_menu_do_wheel_move_diff() {
         2000,
     )
     .goes_by_address(&[0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0])
+    .goes_by_address(&[0x0054_95f0, 0x00a6_7050])
     .goes_by_address(&[0x0095_2d60])
     .goes_by_address(&[0x0057_5d10, 0x0057_5d70])
     .run()
@@ -12837,7 +12850,7 @@ fn map_menu_zoom_map_diff() {
     ))
     .in_map_world(&[Arg::MapMenu, Arg::Byte, Arg::F32], &[8, 9, 1, 2, 7], 2000)
     .goes_by_address(&[0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0])
+    .goes_by_address(&[0x0054_95f0, 0x00a6_7050])
     .max_cases(128)
     .goes_by_address(&[0x0095_2d60])
     .goes_by_address(&[0x0057_5d10, 0x0057_5d70])
@@ -12871,7 +12884,7 @@ fn map_menu_update_local_map_diff() {
     ))
     .in_map_world(&[Arg::MapMenu], &[8, 0, 7, 10], 3000)
     .goes_by_address(&[0x0047_7ba0, 0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0])
+    .goes_by_address(&[0x0054_95f0, 0x00a6_7050])
     .goes_by_address(&[0x0051_7fd0])
     .goes_by_address(&[0x0055_6870])
     .goes_by_address(&[0x0057_5d10, 0x0057_5d70])
@@ -13015,7 +13028,7 @@ fn map_menu_fn_0079ffb0_diff() {
     .goes_by_address(&[0x00aa_13e0])
     .goes_by_address(&[0x0087_9d90])
     .goes_by_address(&[0x005e_b7e0])
-    .goes_by_address(&[0x0054_95f0])
+    .goes_by_address(&[0x0054_95f0, 0x00a6_7050])
     .goes_by_address(&[
         0x0043_91c0,
         0x0043_9340,
@@ -15612,6 +15625,7 @@ fn repair_update_diff() {
         interface::repair_services_menu::repair_services_menu_update(Ptr)
     ))
     .in_arena(&[Arg::Ptr], REPAIR_CALLEES, &[])
+    .goes_by_address(&[0x00a6_d2d0, 0x00bc_5c20])
     .run()
     .assert_same();
 }
@@ -16211,6 +16225,8 @@ fn roulette_prepare_3d_elements_diff() {
     .goes_by_address(&[0x0043_8170, 0x0050_4e00])
     .goes_by_address(&[0x0043_81b0, 0x0044_7080])
     .max_calls(4000)
+    .goes_by_address(&[0x00a5_d680])
+    .goes_by_address(&[0x00a6_d2d0, 0x00a7_01b0])
     .run()
     .assert_same();
 }
@@ -16245,6 +16261,8 @@ fn roulette_create_diff() {
     .goes_by_address(&[0x0043_8170, 0x0050_4e00])
     .goes_by_address(&[0x0043_81b0, 0x0044_7080])
     .max_calls(4000)
+    .goes_by_address(&[0x00a5_d680])
+    .goes_by_address(&[0x00a6_d2d0, 0x00a7_01b0])
     .run()
     .assert_same();
 }
@@ -17393,6 +17411,7 @@ fn lock_pick_menu_create_diff() {
     .goes_by_address(&[0x0044_ddc0])
     .goes_by_address(&[0x0056_91b0])
     .max_cases(32)
+    .goes_by_address(&[0x00a6_d2d0, 0x00a7_01b0])
     .run()
     .assert_same();
 }
@@ -17438,6 +17457,7 @@ fn lock_pick_menu_prepare_3d_elements_diff() {
     })
     .goes_by_address(&[0x0043_fa80, 0x0044_7080])
     .goes_by_address(&[0x0052_4ac0])
+    .goes_by_address(&[0x00a6_d2d0, 0x00a7_01b0])
     .run()
     .assert_same();
 }
@@ -17448,6 +17468,7 @@ fn lock_pick_menu_create_3d_camera_diff() {
         0x0078_e900,
         interface::lock_pick_menu::lock_pick_menu_create_3d_camera(Ptr) -> u32
     ))
+    .goes_by_address(&[0x00a7_01b0])
     .in_arena_and(&[Arg::Object], CALLEES, &[], &[0], |e, _| {
         // The camera's construction, viewport, aspect, look-at and LOD stand in (answering
         // nothing): their real code follows the world's random words. The camera is then null,

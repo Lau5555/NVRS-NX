@@ -643,6 +643,7 @@ const WORLD_TRANSFORM: u32 = 0x0046_1130;
 const ZERO: u32 = 0x0101_2060;
 const ZERO_DOUBLE: u32 = 0x0101_2060;
 pub(super) const RECORDS_CALLS: &[u32] = &[
+    0x00a7_46e0,
     0x0043_9410,
     0x0048_a520,
     0x00aa_1070,
@@ -8106,7 +8107,7 @@ fn records_make_triangle() {
        .inputs(&[Input::Of(&[0])])
        .max_calls(4096)
        .setup(|e,_| prepare_make_triangle_takes_its_vertices_by_value(e))
-       .run().assert_same();
+       .goes_by_address(&[0x00a7_4410]).run().assert_same();
 }
 
 #[test]
@@ -8227,7 +8228,7 @@ fn records_make_quad_box() {
        .inputs(&[Input::Of(&[0])])
        .max_calls(4096)
        .setup(|e,_| prepare_make_quad_box_copies_the_eight_corners(e))
-       .run().assert_same();
+       .goes_by_address(&[0x00a7_4410]).run().assert_same();
 }
 
 #[test]
@@ -8710,6 +8711,7 @@ fn records_make_tri_point() {
             2 => prepare_a_failed_shape_allocation_gives_a_null_shape(e),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x00a7_4410])
         .run()
         .assert_same();
 }
@@ -8917,6 +8919,7 @@ fn records_impact_swap_init_item() {
 fn records_pick_children() {
     Diff::new(entry!(0x004b_2800, impact_records::pick_children(Ptr, Ptr, Ptr, f32, Ptr) -> bool))
         .goes_by_address(RECORDS_CALLS)
+        .goes_by_address(&[PICK_OBJECTS])
         .control_words(ROUNDING_BY_THREAD)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .max_calls(4096)
@@ -9141,7 +9144,7 @@ fn records_build_face_nodes() {
        .inputs(&[Input::Of(&[0])])
        .max_calls(4096)
        .setup(|e,_| prepare_the_face_nodes_are_built_and_marked(e))
-       .run().assert_same();
+       .goes_by_address(&[0x00a5_b950]).run().assert_same();
 }
 
 #[test]

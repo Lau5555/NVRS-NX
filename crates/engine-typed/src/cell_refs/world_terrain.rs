@@ -377,13 +377,11 @@ const NEIGHBOUR_OFFSETS: [(i32, i32); 8] = [
     (1, -1),
 ];
 const NI_COLOR_DEFAULT_CONSTRUCT: u32 = 0x004a_7800;
-const NI_LINES_CONSTRUCT: u32 = 0x00a7_46e0;
 const NI_POINT3_DEFAULT_CONSTRUCT: u32 = 0x0068_15c0;
 const NI_POINT3_SAME_XY: u32 = 0x0043_90c0;
 const NODE_ATTACH_BORDER_SLOT: u32 = 0xdc;
 const NODE_SLOT_AS_GEOMETRY: u32 = 0x18;
 const NO_LIGHTING_PROPERTY_CONSTRUCT: u32 = 0x00b6_fc90;
-const OBJECT_ADD_EXTRA_DATA: u32 = 0x00a5_bc40;
 const OFFSET_DATA_SIZE: u32 = 0x18;
 const PERSISTENT_REF_LOCK: u32 = 0x011c_a60c;
 const PREPARE_OBJECT: u32 = 0x00b5_7e30;
@@ -414,8 +412,6 @@ const TERRAIN_BLEND_SECOND: u32 = 0x006f_ce70;
 const TERRAIN_MANAGER_SIZE: u32 = 0x3C;
 const TERRAIN_NI_POINT2_CONSTRUCT: u32 = 0x0045_2dc0;
 const TES_GET_CELL: u32 = 0x0046_1c20;
-const TEXTURING_PROPERTY_AFTER_MAP: u32 = 0x00a6_a150;
-const TEXTURING_PROPERTY_CONSTRUCT: u32 = 0x00a6_aa40;
 const TYPE_BGS_ENCOUNTER_ZONE: u32 = 0x0118_40dc;
 const TYPE_BGS_MUSIC_TYPE: u32 = 0x0118_40fc;
 const TYPE_TES_CHILD_CELL: u32 = 0x0118_ac2c;
@@ -500,7 +496,7 @@ fn build_quadrant_material(e: &mut Engine, data: Ptr<LoadedLandData>, meshes: Pt
             0x0053_9f40,
             crate::cell_refs::fields::tesland_read_extra_data_key(e)
         );
-        e.call(OBJECT_ADD_EXTRA_DATA, &args![mesh, key, extra]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_bc40, crate::nimain::object_net::add_extra_data(e, crate::word_as(mesh), crate::word_as(key), crate::word_as(extra)); registers mesh, key, extra);
     }
     let memory = engine_core::typed_call!(
         crate::crt::FAMILY,
@@ -3538,20 +3534,22 @@ pub fn build_border(e: &mut Engine, this: Ptr<TESObjectLAND>, build: bool) {
         let lines = if memory == 0 {
             0
         } else {
-            e.call(
-                NI_LINES_CONSTRUCT,
-                &args![
-                    memory,
+            engine_core::typed_call!(
+                crate::nimain::FAMILY,
+                0x00a7_46e0,
+                crate::nimain::lines::construct(
+                    e,
+                    crate::word_as(memory),
                     BORDER_VERTICES,
                     positions,
                     colors,
-                    0u32,
-                    0u32,
-                    0u32,
+                    0,
+                    0,
+                    0,
                     flags
-                ],
+                )
             )
-            .u32()
+            .addr()
         };
         engine_core::typed_call!(crate::scene::FAMILY, 0x0066_b0d0, crate::scene::helpers::pointer_assign(e, crate::word_as(slot), crate::word_as(lines)));
         let border = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot));
@@ -3560,10 +3558,10 @@ pub fn build_border(e: &mut Engine, this: Ptr<TESObjectLAND>, build: bool) {
         let texturing = if memory == 0 {
             0
         } else {
-            e.call(TEXTURING_PROPERTY_CONSTRUCT, &args![memory]).u32()
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_aa40, crate::nimain::texturing_property::construct(e, crate::word_as(memory)); registers memory).u32()
         };
         engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0053_3f40, crate::cell_refs::tesland::fn_00533f40(e, crate::word_as(texturing), 0u32));
-        e.call(TEXTURING_PROPERTY_AFTER_MAP, &args![texturing, 0u32, 0u32]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_a150, crate::nimain::texturing_property::set_decal_map(e, crate::word_as(texturing), crate::word_as(0u32), crate::word_as(0u32)); registers texturing, 0u32, 0u32);
         let border = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot));
         engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0043_9410, crate::cell_refs::reference_lifecycle::ni_av_object_attach_property(e, crate::word_as(border), crate::word_as(texturing)));
         let memory = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e, 0x80u32));

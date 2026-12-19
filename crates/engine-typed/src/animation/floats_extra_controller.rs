@@ -39,12 +39,7 @@ const EXTRA_DATA_CONTROLLER_CONSTRUCT: u32 = 0x00a5_72a0;
 const EXTRA_DATA_CONTROLLER_DESTRUCT: u32 = 0x00a5_72d0;
 const EXTRA_DATA_CONTROLLER_IS_EQUAL: u32 = 0x00a5_71e0;
 const EXTRA_DATA_CONTROLLER_GET_VIEWER_STRINGS: u32 = 0x00a5_7420;
-/// The base `LoadBinary` (`00a571a0`) and `SaveBinary` (`00a57130`).
-const BASE_LOAD_BINARY: u32 = 0x00a5_71a0;
-const BASE_SAVE_BINARY: u32 = 0x00a5_7130;
 /// `NiFloatsExtraData::GetValue` (`00a89020`, the float in ST0) and `SetValue` (`00a89000`).
-const FLOATS_EXTRA_DATA_GET_VALUE: u32 = 0x00a8_9020;
-const FLOATS_EXTRA_DATA_SET_VALUE: u32 = 0x00a8_9000;
 /// `NiFloatInterpolator`'s constructor (`00a3c390`), `SetPoseValue` (`00a3c500`) and `NiRTTI`
 /// record.
 const FLOAT_INTERPOLATOR_CONSTRUCT: u32 = 0x00a3_c390;
@@ -74,16 +69,13 @@ const BINARY_STREAM_POSITION: u32 = 0x4;
 const BINARY_STREAM_READ: u32 = 0x8;
 const BINARY_STREAM_WRITE: u32 = 0xc;
 /// `NiGetViewerString` (`00a7d330`) and `NiGetViewerString_ov7` (`00a7d4d0`).
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const NI_GET_VIEWER_STRING_INT: u32 = 0x00a7_d4d0;
 /// `"m_iFloatsExtraDataIndex"`.
 const LABEL_FLOATS_INDEX: u32 = 0x0109_9270;
 /// The viewer-string array's grow (`0096ad30`) and store (`0096ae90`).
 const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
-/// The base class's `CopyMembers` (`00a38ef0`) and the pooled empty `NiFixedString` handle
-/// (`0109b220`), never counted.
-const BASE_COPY_MEMBERS: u32 = 0x00a3_8ef0;
+/// The pooled empty `NiFixedString` handle (`0109b220`), never counted.
 const FIXED_STRING_EMPTY: u32 = 0x0109_b220;
 /// `InterlockedIncrement` and `InterlockedDecrement` (import slots, one word: the address).
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
@@ -144,7 +136,11 @@ fn construct_inline(e: &mut Engine, object: u32) {
 /// assigned to `dest`: when it differs, the new handle is counted unless it is the empty string's,
 /// the old one released unless empty, and the new one stored.
 pub fn copy_members(e: &mut Engine, this: Ptr, dest: Ptr, cloning: Ptr) {
-    e.call(BASE_COPY_MEMBERS, &args![this, dest, cloning]);
+    engine_core::typed_call!(
+        crate::particles::FAMILY,
+        0x00a3_8ef0,
+        crate::particles::modifier_ctlr::copy_members(e, this, dest, cloning)
+    );
     let name = e.mem.u32(this.addr().wrapping_add(EXTRA_DATA_NAME));
     let slot = dest.addr().wrapping_add(EXTRA_DATA_NAME);
     if e.mem.u32(slot) == name {
@@ -191,9 +187,11 @@ pub fn create_pose_interpolator(e: &mut Engine, this: Ptr, _unused: u32) -> Ptr 
     }
     let index = e.mem.u32(this.addr().wrapping_add(FLOATS_INDEX));
     let extra = e.mem.u32(this.addr().wrapping_add(EXTRA_DATA));
-    let value = e
-        .call(FLOATS_EXTRA_DATA_GET_VALUE, &args![extra, index])
-        .f64();
+    let value = f64::from(engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_9020,
+        crate::nimain::floats_extra_data::get_value(e, crate::word_as(extra), index)
+    ));
     e.call(
         FLOAT_INTERPOLATOR_CONSTRUCT,
         &args![block, x87_store32(value)],
@@ -280,9 +278,11 @@ pub fn synchronize_pose_interpolator(e: &mut Engine, this: Ptr, interpolator: Pt
     };
     let index = e.mem.u32(this.addr().wrapping_add(FLOATS_INDEX));
     let extra = e.mem.u32(this.addr().wrapping_add(EXTRA_DATA));
-    let value = e
-        .call(FLOATS_EXTRA_DATA_GET_VALUE, &args![extra, index])
-        .f64();
+    let value = f64::from(engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_9020,
+        crate::nimain::floats_extra_data::get_value(e, crate::word_as(extra), index)
+    ));
     e.call(
         FLOAT_INTERPOLATOR_SET_POSE_VALUE,
         &args![cast, x87_store32(value)],
@@ -342,7 +342,16 @@ pub fn update(e: &mut Engine, this: Ptr, update: Ptr) {
         }
         let stored = x87_quiet_bits(e.mem.u32(value.addr()));
         let index = e.mem.u32(object.wrapping_add(FLOATS_INDEX));
-        e.call(FLOATS_EXTRA_DATA_SET_VALUE, &args![extra, index, stored]);
+        engine_core::typed_call!(
+            crate::nimain::FAMILY,
+            0x00a8_9000,
+            crate::nimain::floats_extra_data::set_value(
+                e,
+                crate::word_as(extra),
+                index,
+                f32::from_bits(stored)
+            )
+        );
     });
 }
 
@@ -351,7 +360,11 @@ pub fn update(e: &mut Engine, this: Ptr, update: Ptr) {
 /// `LoadBinary` (`00a571a0`), the floats index (4 bytes, the component size in the argument's own
 /// stack word), then, for files before 10.1.0.104, one more link ID (`00a645b0`).
 pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(BASE_LOAD_BINARY, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::particles::FAMILY,
+        0x00a5_71a0,
+        crate::particles::modifier_ctlr::load_binary(e, this, stream)
+    );
     let stream_addr = stream.addr();
     e.with_stack(4, |e, component_size| {
         transfer_word(
@@ -373,7 +386,11 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 /// `SaveBinary` (`00a57130`), then the floats index (4 bytes, the component size in the
 /// argument's own stack word).
 pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(BASE_SAVE_BINARY, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::particles::FAMILY,
+        0x00a5_7130,
+        crate::particles::modifier_ctlr::save_binary(e, this, stream)
+    );
     e.with_stack(4, |e, component_size| {
         transfer_word(
             e,
@@ -398,7 +415,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
         &args![this, strings],
     );
     let name = e.mem.u32(RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(name)); registers name).u32();
     add_viewer_string(e, strings, text);
     let index = e.mem.u32(this.addr().wrapping_add(FLOATS_INDEX));
     let text = e

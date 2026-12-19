@@ -1694,7 +1694,11 @@ pub fn bhknicollisionobject_construct(e: &mut Engine, this: Ptr) -> Ptr {
 
 // Typed from 00c6b950
 pub fn bhknicollisionobject_construct_2(e: &mut Engine, this: Ptr, scene_object: Ptr) -> Ptr {
-    e.call(0x00a8_10d0, &args![this, scene_object]);
+    {
+        let arg0 = this;
+        let arg1 = scene_object;
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a8_10d0, crate::nimain::collision_object::construct(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+    };
     component_finish_construction(e, this)
 }
 
@@ -2832,7 +2836,7 @@ pub fn bhkragdolltemplate_query_operator_new(e: &mut Engine) -> Ptr {
             .call(0x00cb_af20, &args![Ptr::<()>::new(block)])
             .ptr::<()>();
     }
-    e.call(0x00a5_b950, &args![object, RAGDOLL_TEMPLATE_NAME]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(object), crate::word_as(RAGDOLL_TEMPLATE_NAME)); registers object, RAGDOLL_TEMPLATE_NAME);
     object
 }
 

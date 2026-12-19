@@ -138,6 +138,7 @@ fn set_target_clears_rejected_targets_and_notifies_with_data() {
         }
         vec![this, target]
     })
+    .goes_by_address(&[0x00a6_d450])
     .run()
     .assert_same();
 }
@@ -193,6 +194,7 @@ fn register_streamables_registers_the_data_and_the_interpolators() {
         e.mem.set_u32(this + 0x38, data);
         vec![this, 0x6000]
     })
+    .goes_by_address(&[0x00a6_d0f0])
     .run()
     .assert_same();
 }
@@ -206,11 +208,15 @@ fn get_interpolator_id_reads_the_target_name() {
     .family(&ANIMATION)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
+        e.map(0, 0x1000);
+        e.mem.set_u32(4, 0x0def_0000);
         let this = e.mem.alloc(0x44);
         let data = morph_data(e, case.word(1), 0);
+        let targets = e.mem.u32(data + 0x10);
+        for i in 0..case.word(1) {
+            e.mem.set_u32(targets + 0x10 * i + 4, 0x0abc_0000 + i);
+        }
         e.mem.set_u32(this + 0x38, data);
-        let name = block(e, 8, &[0x0abc_0000, 0x0def_0000]);
-        e.register_double(0x00a4_1590, move |_, a| ret(name.wrapping_add(a[0] & 4)));
         vec![this, case.word(0)]
     })
     .run()
@@ -433,6 +439,7 @@ fn process_clone_passes_the_clone_to_each_interpolator() {
         e.mem.set_u32(this + 0x3c, array);
         vec![this, case.word(2)]
     })
+    .goes_by_address(&[0x00a6_d0c0])
     .run()
     .assert_same();
 }
@@ -489,6 +496,7 @@ fn is_equal_compares_data_interpolators_and_weights() {
         }
         vec![this, other]
     })
+    .goes_by_address(&[0x00a6_cc80])
     .run()
     .assert_same();
 }
@@ -534,15 +542,12 @@ fn get_interpolator_index_finds_the_named_target() {
         let this = e.mem.alloc(0x44);
         let data = morph_data(e, count, 0);
         e.mem.set_u32(this + 0x38, data);
+        e.map(0, 0x1000);
+        e.mem.set_u32(4, 0x9999);
         let targets = e.mem.u32(data + 0x10);
         for i in 0..count {
-            let name = block(e, 4, &[0x6000 + i]);
-            e.mem.set_u32(targets + 0x10 * i + 4, name);
+            e.mem.set_u32(targets + 0x10 * i + 4, 0x6000 + i);
         }
-        let null_name = block(e, 4, &[0x9999]);
-        e.register_double(0x00a4_1590, move |_, a| {
-            ret(if a[0] == 0 { null_name } else { a[0] + 4 })
-        });
         let match_at = case.word(2);
         e.register_double(0x00aa_1360, move |_, a| {
             ret(u32::from(a[0] != 0x6000 + match_at))
@@ -601,15 +606,12 @@ fn get_interpolator_index_fx_matches_the_name_handle() {
         let this = e.mem.alloc(0x44);
         let data = morph_data(e, count, 0);
         e.mem.set_u32(this + 0x38, data);
+        e.map(0, 0x1000);
+        e.mem.set_u32(4, 0x9999);
         let targets = e.mem.u32(data + 0x10);
         for i in 0..count {
-            let name = block(e, 4, &[0x6000 + i]);
-            e.mem.set_u32(targets + 0x10 * i + 4, name);
+            e.mem.set_u32(targets + 0x10 * i + 4, 0x6000 + i);
         }
-        let null_name = block(e, 4, &[0x9999]);
-        e.register_double(0x00a4_1590, move |_, a| {
-            ret(if a[0] == 0 { null_name } else { a[0] + 4 })
-        });
         e.register_double(MORPH_COUNT, move |_, _| ret(count));
         let wanted = block(e, 4, &[0x6000 + case.word(1)]);
         vec![this, wanted]
@@ -646,6 +648,7 @@ fn destructor_releases_the_data_and_the_items() {
             }
             vec![this]
         })
+        .goes_by_address(&[0x00a6_d290])
         .run()
         .assert_same();
 }
@@ -771,6 +774,7 @@ fn load_binary_reads_the_stream() {
         let this = object(e, 0x44, &[]);
         vec![this, stream]
     })
+    .goes_by_address(&[0x00a6_d5e0])
     .run()
     .assert_same();
 }
@@ -810,6 +814,7 @@ fn save_binary_writes_the_flags_data_and_items() {
         e.mem.set_u32(this + 0x3c, array);
         vec![this, stream]
     })
+    .goes_by_address(&[0x00a6_d730])
     .run()
     .assert_same();
 }
@@ -864,6 +869,7 @@ fn scalar_deleting_destructor_deletes_on_bit_0() {
         vec![e.mem.alloc(0x44), case.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00a6_d290])
     .run()
     .assert_same();
 }
@@ -887,6 +893,7 @@ fn create_object_constructs_a_controller() {
             vec![]
         })
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00a6_d220])
         .run()
         .assert_same();
 }
@@ -910,7 +917,7 @@ fn link_object_links_the_data_weights_and_interpolators() {
         Input::Flag,
         Input::Of(&[0, 1, 2]),
     ])
-    .goes_by_address(&[MORPH_COUNT])
+    .goes_by_address(&[MORPH_COUNT, 0x00cc_0760])
     .setup(|e, case| {
         interlocked(e);
         let version = case.word(0);
@@ -940,6 +947,7 @@ fn link_object_links_the_data_weights_and_interpolators() {
         e.register_double(0x00a6_3460, move |_, _| ret(count));
         vec![this, stream]
     })
+    .goes_by_address(&[0x00a6_d500])
     .run()
     .assert_same();
 }
@@ -953,11 +961,11 @@ fn get_viewer_strings_lists_each_target_with_its_value() {
     .family(&ANIMATION)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
+        e.map(0, 0x1000);
+        e.mem.set_u32(4, 0x0188_0000);
         e.map(0x011f_3000, 0x1000);
         let class_text = block(e, 4, &[0x0155_0000]);
         e.mem.set_u32(0x011f_3728, class_text);
-        let target_name = block(e, 4, &[0x0188_0000]);
-        e.register_double(0x00a4_1590, move |_, _| ret(target_name));
         e.register_double(0x00a7_d330, |_, a| ret(a[0] + 0x10));
         e.register_double(0x00a7_d510, |_, a| ret(a[0] + a[1]));
         let strings = e.mem.alloc(0x10);
@@ -1030,6 +1038,7 @@ fn get_viewer_strings_lists_each_target_with_its_value() {
         vec![this, strings]
     })
     .goes_by_address(&[0x00aa_1070])
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d510])
     .run()
     .assert_same();
 }
@@ -1119,6 +1128,8 @@ fn copy_members_copies_flags_data_and_cloned_interpolators() {
         e.mem.set_u16(source + 0x34, 0x0c);
         vec![source, destination, case.word(5)]
     })
+    .goes_by_address(&[0x00a5_d3f0])
+    .goes_by_address(&[0x00a6_cfe0])
     .run()
     .assert_same();
 }
@@ -1167,6 +1178,8 @@ fn create_clone_copies_the_members() {
         vec![this, 0x9000]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a5_d3f0])
+    .goes_by_address(&[0x00a6_cfe0, 0x00a6_d220])
     .run()
     .assert_same();
 }

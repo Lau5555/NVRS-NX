@@ -9,12 +9,46 @@
 //! from the blend), `bhkCollisionObject::hktoNiTransform`, the motion notification, the vector finish
 //! and the shared zero vector, the square root. Everything else runs translated.
 
+#[path = "gamebryo/crt_thread.rs"]
+mod crt_thread;
+#[path = "speedtree/printf_fixture.rs"]
+mod printf_fixture;
+
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::collision::{self, blend, body, islands};
 use engine_typed::{culling, dispatch, pathing};
+
+#[path = "typed_collision/bounding_volume.rs"]
+mod bounding_volume;
+#[path = "typed_collision/box_bv.rs"]
+mod box_bv;
+#[path = "typed_collision/bv_dispatch.rs"]
+mod bv_dispatch;
+#[path = "typed_collision/bv_harness.rs"]
+mod bv_harness;
+#[path = "typed_collision/capsule_bv.rs"]
+mod capsule_bv;
+#[path = "typed_collision/collision_data.rs"]
+mod collision_data;
+#[path = "typed_collision/distance.rs"]
+mod distance;
+#[path = "typed_collision/distance_ext.rs"]
+mod distance_ext;
+#[path = "typed_collision/intersector_ctors.rs"]
+mod intersector_ctors;
+#[path = "typed_collision/intersectors.rs"]
+mod intersectors;
+#[path = "typed_collision/obb_tree.rs"]
+mod obb_tree;
+#[path = "typed_collision/pick_query.rs"]
+mod pick_query;
+#[path = "typed_nimain/pointer_map.rs"]
+mod pointer_map;
+#[path = "typed_collision/union_bv.rs"]
+mod union_bv;
 
 const VT_FN: u32 = 0x00ff_2000;
 const VT_SLOTS: u32 = 0x200;
@@ -994,3 +1028,20 @@ fn collision_consolidate_sim_islands() {
     .run()
     .assert_same();
 }
+
+#[path = "typed_collision/half_space_bv.rs"]
+mod half_space_bv;
+#[path = "typed_collision/intersector_base.rs"]
+mod intersector_base;
+#[path = "typed_collision/obb_box.rs"]
+mod obb_box;
+#[path = "typed_collision/obb_node_leaf.rs"]
+mod obb_node_leaf;
+#[path = "typed_collision/pick_results.rs"]
+mod pick_results;
+#[path = "typed_collision/primitives.rs"]
+mod primitives;
+#[path = "typed_collision/query_support.rs"]
+mod query_support;
+#[path = "typed_collision/sphere_bv.rs"]
+mod sphere_bv;

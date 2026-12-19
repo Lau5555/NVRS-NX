@@ -51,7 +51,6 @@ const MEMORY_MANAGER_FREE: u32 = 0x00aa_4060;
 const MEMSET: u32 = 0x00ec_61c0;
 const VECTOR_CONSTRUCTOR_ITERATOR: u32 = 0x0040_1050;
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
-const TIME_CONTROLLER_DESTRUCTOR: u32 = 0x00a6_d290;
 /// `BSBlendTreadTransfInterpolator`'s constructor (`00a42f60`); its destructor is
 /// [`tread::destruct`] at `00a42f80`.
 const BLEND_INTERPOLATOR_CONSTRUCTOR: u32 = 0x00a4_2f60;
@@ -187,7 +186,7 @@ pub fn destruct(e: &mut Engine, this: Ptr) {
         0x00aa_10f0,
         crate::dispatch::object_callbacks::release(e, crate::word_as(links))
     );
-    e.call(TIME_CONTROLLER_DESTRUCTOR, &args![object]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d290, crate::nimain::time_controller::destruct(e, crate::word_as(object)); registers object);
 }
 
 /// The fields a new controller gets after the base constructor: no links, no interpolators.
@@ -692,5 +691,35 @@ pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr 
             crate::crt::ni_file::free_sized(e, this.addr(), MULTI_TARGET_SIZE)
         );
     }
+    this
+}
+
+// Typed from 00a36070
+/// `BSMultiTargetTreadTransfController::BSMultiTargetTreadTransfController(interps, links)`:
+/// constructs the `NiInterpController` base, zeroes counts/arrays, installs the vtable, and runs
+/// `create_interps_and_links`.
+pub fn construct_with_counts(e: &mut Engine, this: Ptr, interpolators: u32, links: u32) -> Ptr {
+    let object = this.addr();
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a2_f8c0,
+        crate::dispatch::methods::ni_interp_controller_construct(e, this)
+    );
+    e.mem.set_u32(object + BLEND_INTERPS, 0);
+    e.mem.set_u32(object + LINKS, 0);
+    e.mem.set_u16(object + NUM_INTERPS, 0);
+    e.mem.set_u32(object, MULTI_TARGET_VTABLE);
+    e.mem.set_u16(object + NUM_LINKS, 0);
+    typed_call!(
+        FAMILY,
+        0x00a3_5a80,
+        create_interps_and_links(
+            e,
+            this,
+            crate::word_as(interpolators),
+            crate::word_as(links)
+        );
+        words this, interpolators, links
+    );
     this
 }

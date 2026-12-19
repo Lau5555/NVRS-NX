@@ -37,16 +37,8 @@ const HEAP_ALLOCATE: u32 = 0x00aa_1070;
 /// `NiTimeController` (`00a6d220` constructor, `00a6d290` destructor body, `00a6cc80`
 /// IsEqual, `00a6cfe0` member copy, `00a6d5e0` LoadBinary, `00a6d730` SaveBinary, `00a6d830`
 /// GetViewerStrings).
-const TIME_CONTROLLER_CONSTRUCT: u32 = 0x00a6_d220;
-const TIME_CONTROLLER_DESTRUCT: u32 = 0x00a6_d290;
-const TIME_CONTROLLER_IS_EQUAL: u32 = 0x00a6_cc80;
-const TIME_CONTROLLER_COPY_MEMBERS: u32 = 0x00a6_cfe0;
-const TIME_CONTROLLER_LOAD_BINARY: u32 = 0x00a6_d5e0;
-const TIME_CONTROLLER_SAVE_BINARY: u32 = 0x00a6_d730;
-const TIME_CONTROLLER_GET_VIEWER_STRINGS: u32 = 0x00a6_d830;
 /// `NiObjectNET::GetController` (`00a5c570`) and `RemoveController` (`00a5c480`).
 const GET_CONTROLLER: u32 = 0x00a5_c570;
-const REMOVE_CONTROLLER: u32 = 0x00a5_c480;
 /// Cast helper (`00653290`): the object when it is of the given class, else 0.
 const IS_KIND_OF: u32 = 0x0065_3290;
 /// `bhkBlendController::ms_RTTI` and the `bhkBlendCollisionObject` RTTI.
@@ -84,7 +76,6 @@ const SPRINTF: u32 = 0x0040_6d00;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 /// `NiGetViewerString` and its integer overload; the string array's resize and store.
-const GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const GET_VIEWER_STRING_INT: u32 = 0x00a7_d510;
 const STRING_ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 
@@ -92,33 +83,21 @@ layout! {
     /// `bhkBlendController` (Xbox PDB), 0x5c bytes: an `NiTimeController` (0x34 bytes) followed
     /// by the blend keys.
     pub struct BhkBlendController: 0x5c {
-        /// `m_fLoKeyTime` (Xbox PDB).
         0x14 m_fLoKeyTime: f32,
-        /// `m_fHiKeyTime` (Xbox PDB).
         0x18 m_fHiKeyTime: f32,
-        /// `iLastIndex` (Xbox PDB): the key index the last lookup ended on.
         0x34 iLastIndex: u32,
-        /// `pBlendKeyA` (Xbox PDB): `NiTLargePrimitiveArray<BLENDKEY>`.
         0x38 pBlendKeyA: Inline<NiTLargeArray>,
-        /// `fOriginalGain` (Xbox PDB).
         0x50 fOriginalGain: f32,
-        /// `fOriginalVelGain` (Xbox PDB).
         0x54 fOriginalVelGain: f32,
-        /// `iPriority` (Xbox PDB).
         0x58 iPriority: u32,
     }
 
     /// `NiTLargeArray<T>` (Xbox PDB), 0x18 bytes: vtable, element pointer and four counts.
     pub struct NiTLargeArray: 0x18 {
-        /// `m_pBase` (Xbox PDB): the elements.
         0x04 m_pBase: u32,
-        /// `m_uiMaxSize` (Xbox PDB): capacity.
         0x08 m_uiMaxSize: u32,
-        /// `m_uiSize` (Xbox PDB): one past the highest used index.
         0x0C m_uiSize: u32,
-        /// `m_uiESize` (Xbox PDB): number of non-empty elements.
         0x10 m_uiESize: u32,
-        /// `m_uiGrowBy` (Xbox PDB).
         0x14 m_uiGrowBy: u32,
     }
 }
@@ -260,7 +239,7 @@ pub fn bhk_blend_controller_is_equal(
     this: Ptr<BhkBlendController>,
     other: Ptr<BhkBlendController>,
 ) -> bool {
-    if !e.call(TIME_CONTROLLER_IS_EQUAL, &args![this, other]).bool() {
+    if !engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_cc80, crate::nimain::time_controller::is_equal(e, crate::word_as(this), crate::word_as(other)); registers this, other).bool() {
         return false;
     }
     let count = e.mem.u32(this.addr() + 0x48);
@@ -521,7 +500,7 @@ pub fn fn_00c9ad60(e: &mut Engine, this: Ptr<BhkBlendController>) {
         0x00aa_10f0,
         crate::dispatch::object_callbacks::release(e, crate::word_as(base))
     );
-    e.call(TIME_CONTROLLER_DESTRUCT, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d290, crate::nimain::time_controller::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00c9add0
@@ -542,7 +521,7 @@ pub fn bhk_blend_controller_clear_force_controller(
             .call(GET_CONTROLLER, &args![target, FORCE_CONTROLLER_RTTI])
             .u32();
         if controller != 0 {
-            e.call(REMOVE_CONTROLLER, &args![target, controller]);
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_c480, crate::nimain::object_net::remove_controller(e, crate::word_as(target), crate::word_as(controller)); registers target, controller);
             removed = true;
         }
     }
@@ -553,7 +532,7 @@ pub fn bhk_blend_controller_clear_force_controller(
 // Typed from 00c9aeb0
 pub fn bhk_blend_controller_construct(e: &mut Engine, this: Ptr<BhkBlendController>) -> Ptr {
     let me = this.addr();
-    e.call(TIME_CONTROLLER_CONSTRUCT, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d220, crate::nimain::time_controller::construct(e, crate::word_as(this)); registers this);
     let marker = f32::from_bits(x87_quiet_bits(e.mem.u32(MINUS_ONE)));
     e.mem.set_u32(me, 0x010c_6b14);
     e.mem.set_u32(me + 0x40, 0);
@@ -595,7 +574,7 @@ pub fn bhk_blend_controller_save_binary(
     this: Ptr<BhkBlendController>,
     stream: Ptr,
 ) {
-    e.call(TIME_CONTROLLER_SAVE_BINARY, &args![this, stream]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d730, crate::nimain::time_controller::save_binary(e, crate::word_as(this), crate::word_as(stream)); registers this, stream);
     let count = e.mem.u32(this.addr() + 0x48);
     // The exe's frame: 0x28 bytes, `this` at +0x10, the size word at +0xc, one key at +0x14
     // and the count in the `stream` argument's own slot at +0x24.
@@ -1145,10 +1124,7 @@ pub fn fn_00c9b970(
     process: Ptr,
 ) {
     let scope = enter_scope(e);
-    e.call(
-        TIME_CONTROLLER_COPY_MEMBERS,
-        &args![this, destination, process],
-    );
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_cfe0, crate::nimain::time_controller::copy_members(e, crate::word_as(this), crate::word_as(destination), crate::word_as(process)); registers this, destination, process);
     let last_index = e.get(this, BhkBlendController::iLastIndex);
     e.set(destination, BhkBlendController::iLastIndex, last_index);
     let count = e.mem.u32(this.addr() + 0x48);
@@ -1182,7 +1158,7 @@ pub fn bhk_blend_controller_load_binary(
     stream: Ptr,
 ) {
     let scope = enter_scope(e);
-    e.call(TIME_CONTROLLER_LOAD_BINARY, &args![this, stream]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d5e0, crate::nimain::time_controller::load_binary(e, crate::word_as(this), crate::word_as(stream)); registers this, stream);
     // The exe's frame: 0x40 bytes, the size word at +0x18, the key at +0x20 and the count in
     // the `stream` argument's own slot at +0x3c.
     e.with_stack(0x40, |e, frame| {
@@ -1287,7 +1263,7 @@ pub fn bhk_blend_controller_get_viewer_strings(
     strings: Ptr,
 ) {
     let scope = enter_scope(e);
-    e.call(TIME_CONTROLLER_GET_VIEWER_STRINGS, &args![this, strings]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d830, crate::nimain::time_controller::get_viewer_strings(e, crate::word_as(this), crate::word_as(strings)); registers this, strings);
     // The exe's frame: 0xc4 bytes below the 64-byte boundary, the string slot at +0x28 and
     // the 64-byte print buffer at +0x3c, which sits on that boundary.
     e.with_stack(0xc4 + 0x40, |e, raw| {
@@ -1295,7 +1271,7 @@ pub fn bhk_blend_controller_get_viewer_strings(
         let slot = frame + 0x28;
         let buffer = frame + 0x3c;
         let name = e.mem.u32(BLEND_CONTROLLER_RTTI);
-        let text = e.call(GET_VIEWER_STRING, &args![name]).u32();
+        let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(name)); registers name).u32();
         e.mem.set_u32(slot, text);
         store_text(e, strings.addr(), slot);
         let count = e.mem.u32(this.addr() + 0x48);

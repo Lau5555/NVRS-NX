@@ -47,8 +47,6 @@ const MORPH_TARGET_LOAD_BINARY: u32 = 0x00a4_1940;
 /// The compiler's vector constructor iterator.
 const VECTOR_CONSTRUCTOR_ITERATOR: u32 = 0x0040_1050;
 /// `NiObject`'s `LoadBinary` and destructor body, and the sized delete.
-const NI_OBJECT_LOAD_BINARY: u32 = 0x00a5_d610;
-const NI_OBJECT_DESTRUCT: u32 = 0x00a5_d3d0;
 /// `NiStream::LoadCStringAsFixedString` and `NiStream::LoadFixedString`.
 const LOAD_CSTRING_AS_FIXED_STRING: u32 = 0x00a6_4ea0;
 const LOAD_FIXED_STRING: u32 = 0x00a6_4df0;
@@ -60,11 +58,9 @@ const FLOAT_KEY_AFTER_LOAD_TABLE: u32 = 0x011f_3780;
 /// The Ni allocator, the `NiFloatInterpolator` constructor taking float data, its
 /// `ReplaceKeys`, `NiSprintf` and its `"MT %d"` format, the fixed-string handle for a C string
 /// and `NiColor::LoadBinary`.
-const FLOAT_INTERPOLATOR_CONSTRUCT: u32 = 0x00a3_c340;
 const NI_SPRINTF: u32 = 0x00a3_05b0;
 const TARGET_NAME_FORMAT: u32 = 0x0109_7788;
 const GET_FIXED_STRING: u32 = 0x00a5_b690;
-const COLOR_LOAD_BINARY: u32 = 0x00a5_9be0;
 /// The interpolator's virtual slot that collapses it onto its keys.
 const SLOT_INTERPOLATOR_COLLAPSE: u32 = 0xbc;
 /// The interlocked import slots and `NiRefObject::DeleteThis` (virtual slot 1).
@@ -83,8 +79,6 @@ const BINARY_STREAM_WRITE: u32 = 0xc;
 
 /// `NiObject`'s `RegisterStreamables`, `IsEqual`, `GetViewerStrings` and `SaveBinary`.
 const NI_OBJECT_REGISTER_STREAMABLES: u32 = 0x00a5_d2f0;
-const NI_OBJECT_IS_EQUAL: u32 = 0x00a5_d470;
-const NI_OBJECT_GET_VIEWER_STRINGS: u32 = 0x00a5_d6e0;
 const NI_OBJECT_SAVE_BINARY: u32 = 0x00a8_9af0;
 /// The stream's `RegisterFixedString` slot and `NiStream::SaveFixedString`.
 const SLOT_REGISTER_FIXED_STRING: u32 = 0x20;
@@ -374,7 +368,7 @@ pub fn morph_target_is_equal(e: &mut Engine, this: Ptr, other: Ptr, vertex_count
 /// data's target with the other's and this data's vertex count; a target index past a count
 /// gives a null target).
 pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
-    if !e.call(NI_OBJECT_IS_EQUAL, &args![this, other]).bool() {
+    if !engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d470, crate::nimain::object::is_equal(e, crate::word_as(this), crate::word_as(other)); registers this, other).bool() {
         return false;
     }
     let data = this.addr();
@@ -466,7 +460,7 @@ pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr 
             &args![targets, 3u32],
         );
     }
-    e.call(NI_OBJECT_DESTRUCT, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
     if flags & 1 != 0 {
         engine_core::typed_call!(
             crate::crt::FAMILY,
@@ -495,7 +489,7 @@ pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr 
 /// The key size is pushed as a stack word whose low byte is the size; the three bytes above it
 /// are a stack slot this function never writes, so they are passed as zero here.
 pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(NI_OBJECT_LOAD_BINARY, &args![this, stream]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d610, crate::nimain::object::load_binary(e, crate::word_as(this), crate::word_as(stream)); registers this, stream);
     let object = this.addr();
     let stream = stream.addr();
     // Frame (the exe's stack words from ESP+0x10 after its pushes): the first component size
@@ -572,8 +566,16 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
                     let interpolator = if made == 0 {
                         0
                     } else {
-                        e.call(FLOAT_INTERPOLATOR_CONSTRUCT, &args![made, 0u32])
-                            .u32()
+                        engine_core::typed_call!(
+                            super::FAMILY,
+                            0x00a3_c340,
+                            super::float_interpolator::construct_with_data(
+                                e,
+                                Ptr::new(made),
+                                Ptr::NULL
+                            )
+                        )
+                        .addr()
                     };
                     engine_core::typed_call!(
                         crate::forms::FAMILY,
@@ -633,10 +635,7 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
                     .u32();
                 let mut vertex = 0u32;
                 while vertex < e.mem.u32(object.wrapping_add(NUM_VERTS_PER_TARGET)) {
-                    e.call(
-                        COLOR_LOAD_BINARY,
-                        &args![vertices.wrapping_add(vertex.wrapping_mul(12)), stream],
-                    );
+                    { let arg0 = vertices.wrapping_add(vertex.wrapping_mul(12)); let arg1 = stream; engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_9be0, crate::nimain::color::color_load_binary(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1) };
                     vertex += 1;
                 }
                 let target = e
@@ -705,14 +704,14 @@ pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 /// (`00a7d5e0`) stored with the inline `SetAtGrow` (a target index past the count reads
 /// through a null target, as the exe does).
 pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
-    e.call(NI_OBJECT_GET_VIEWER_STRINGS, &args![this, strings]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d6e0, crate::nimain::object::get_viewer_strings(e, crate::word_as(this), crate::word_as(strings)); registers this, strings);
     let data = this.addr();
     let strings = strings.addr();
     e.with_stack(4, |e, slot| {
         let slot = slot.addr();
         e.mem.set_u32(slot, strings);
         let class_name = e.mem.u32(NI_MORPH_DATA_RTTI);
-        let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+        let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
         e.mem.set_u32(slot, text);
         add_viewer_string(e, strings, slot);
         let count = e.mem.u32(data.wrapping_add(NUM_TARGETS));
@@ -761,4 +760,35 @@ pub fn morph_target_register_streamables(e: &mut Engine, this: Ptr, stream: Ptr)
     let name = this.addr().wrapping_add(TARGET_NAME);
     e.vcall(stream.addr(), SLOT_REGISTER_FIXED_STRING, &args![name])
         .bool()
+}
+
+// Typed from 00a41590
+/// `NiMorphData::MorphTarget::GetName`: returns the address of the name field (`this + 4`).
+pub fn target_name(_e: &mut Engine, this: Ptr) -> Ptr {
+    Ptr::new(this.addr().wrapping_add(TARGET_NAME))
+}
+
+// Typed from 00a415a0
+/// `NiMorphData::CreateObject`: allocates `0x18` bytes, constructs `NiObject`, zeroes target
+/// fields, installs `NiMorphData`'s vtable, and returns the object (or null on failure).
+pub fn create_object(e: &mut Engine) -> Ptr {
+    let block = engine_core::typed_call!(
+        crate::crt::FAMILY,
+        0x00aa_13e0,
+        crate::crt::ni_file::allocate(e, NI_MORPH_DATA_SIZE)
+    );
+    if block == 0 {
+        return Ptr::NULL;
+    }
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a5_d3a0,
+        crate::nimain::object::construct(e, Ptr::new(block))
+    );
+    e.mem.set_u32(block.wrapping_add(NUM_TARGETS), 0);
+    e.mem.set_u32(block.wrapping_add(NUM_VERTS_PER_TARGET), 0);
+    e.mem.set_u32(block.wrapping_add(MORPH_TARGETS), 0);
+    e.mem.set_u8(block.wrapping_add(RELATIVE_TARGETS), 0);
+    e.mem.set_u32(block, NI_MORPH_DATA_VTABLE);
+    Ptr::new(block)
 }

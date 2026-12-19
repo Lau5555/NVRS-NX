@@ -252,6 +252,7 @@ fn guarantee_keys_at_start_and_end_runs_on_each_list_with_keys() {
         }
         vec![this, case.f32(6).to_bits(), case.f32(7).to_bits()]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d490])
     .run()
     .assert_same();
 }
@@ -275,6 +276,7 @@ fn create_builds_empty_transform_data() {
             vec![]
         })
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
 }
@@ -383,6 +385,8 @@ fn is_equal_compares_fields_then_every_key() {
         }
         vec![this, other]
     })
+    .goes_by_address(&[0x00a5_d470])
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d490])
     .run()
     .assert_same();
 }
@@ -415,6 +419,8 @@ fn destructor_body_deletes_every_key_list() {
             }
             vec![this]
         })
+        .goes_by_address(&[0x00a5_d3d0])
+        .goes_by_address(&[0x00a7_d330, 0x00a7_d490])
         .run()
         .assert_same();
 }
@@ -444,6 +450,7 @@ fn set_rotation_keys_deletes_and_takes_or_empties() {
         e.mem.set_u32(this + 0x10, case.word(1));
         vec![this, case.word(2), case.word(3), case.word(4)]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d490])
     .run()
     .assert_same();
 }
@@ -472,6 +479,7 @@ fn set_position_keys_deletes_and_takes_or_empties() {
         e.mem.set_u32(this + 0x14, case.word(1));
         vec![this, case.word(2), case.word(3), case.word(4)]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d490])
     .run()
     .assert_same();
 }
@@ -500,6 +508,7 @@ fn set_scale_keys_deletes_and_takes_or_empties() {
         e.mem.set_u32(this + 0x18, case.word(1));
         vec![this, case.word(2), case.word(3), case.word(4)]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d490])
     .run()
     .assert_same();
 }
@@ -534,6 +543,7 @@ fn scalar_deleting_destructor_deletes_on_bit_0() {
         vec![this, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d490])
     .run()
     .assert_same();
 }
@@ -603,6 +613,8 @@ fn get_sequence_data_copies_each_list_into_the_copy() {
         );
         vec![this, case.f32(8).to_bits(), case.f32(9).to_bits(), out]
     })
+    .goes_by_address(&[0x00a5_d510])
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d490])
     .run()
     .assert_same();
 }
@@ -651,6 +663,8 @@ fn load_binary_reads_the_three_key_lists() {
         vec![this, stream]
     })
     .goes_by_address(&[0x00a2_9680])
+    .goes_by_address(&[0x00a5_d610])
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d490])
     .run()
     .assert_same();
 }
@@ -692,6 +706,7 @@ fn save_binary_writes_each_list() {
         e.mem.set_u32(this + 0x28, 0x7200);
         vec![this, stream]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d490])
     .run()
     .assert_same();
 }
@@ -726,6 +741,8 @@ fn get_viewer_strings_adds_the_class_and_counts() {
         e.mem.set_u16(strings + 0xe, case.word(5) as u16);
         vec![this, strings]
     })
+    .goes_by_address(&[0x00a5_d6e0])
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d490])
     .run()
     .assert_same();
 }

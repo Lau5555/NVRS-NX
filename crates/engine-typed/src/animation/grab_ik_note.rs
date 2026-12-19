@@ -16,7 +16,6 @@ const STATE: u32 = 0x18;
 const OBJECT_SIZE: u32 = 0x1c;
 /// The class's vtable, the `NiObject` constructor, the Ni allocator and the sized delete.
 const VTABLE: u32 = 0x0109_7d34;
-const NI_OBJECT_CONSTRUCTOR: u32 = 0x00a5_d3a0;
 
 /// The factory's body: 0x1C bytes from the Ni allocator, the `NiObject` constructor, the time
 /// and gain 0.0 (one `FLDZ`), the type 1, the vtable and the state 0 (the arm is left as
@@ -30,7 +29,7 @@ fn new_note(e: &mut Engine) -> u32 {
     if object == 0 {
         return 0;
     }
-    e.call(NI_OBJECT_CONSTRUCTOR, &args![object]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(object)); registers object);
     e.mem.set_u32(object + NOTE_TIME, 0);
     e.mem.set_u32(object + NOTE_TYPE, 1);
     e.mem.set_u32(object + GAIN, 0);
@@ -108,9 +107,6 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> Ptr {
 /// string, `ToFloat` and destructor.
 const STRNCMP: u32 = 0x00ec_8a19;
 const STRNCPY: u32 = 0x00ec_c7b0;
-const NI_STRING_CONSTRUCTOR: u32 = 0x00a8_8b80;
-const NI_STRING_TO_FLOAT: u32 = 0x00a8_8c00;
-const NI_STRING_DESTRUCTOR: u32 = 0x00a8_8bc0;
 /// The strings the text key is matched with: `"GrabIK"`, `"Start"`, `"Stop"`.
 const GRAB_IK_TEXT: u32 = 0x0109_7dc4;
 const START_TEXT: u32 = 0x0104_77f4;
@@ -154,14 +150,13 @@ pub fn parse_text_key(e: &mut Engine, this: Ptr, key: Ptr) -> bool {
             return false;
         }
         e.call(STRNCPY, &args![local, text.wrapping_add(9), 4u32]);
-        e.call(NI_STRING_CONSTRUCTOR, &args![argument, local]);
-        if !e
-            .call(NI_STRING_TO_FLOAT, &args![argument, object + GAIN])
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a8_8b80, crate::nimain::string::construct(e, crate::word_as(argument), crate::word_as(local)); registers argument, local);
+        if !engine_core::typed_call!(crate::nimain::FAMILY, 0x00a8_8c00, crate::nimain::string::to_float(e, crate::word_as(argument), crate::word_as(object + GAIN)); registers argument, object + GAIN)
             .bool()
         {
             answer = false;
         }
-        e.call(NI_STRING_DESTRUCTOR, &args![argument]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a8_8bc0, crate::nimain::string::destruct(e, crate::word_as(argument)); registers argument);
         if !answer || e.mem.u8(text.wrapping_add(0xd)) != b' ' {
             return answer;
         }
@@ -225,8 +220,6 @@ pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 /// The viewer-string makers (`cdecl`): the float form (`00a7d550`) and the string form
 /// (`00a7d5e0`); the names `"Arm"`, `"Gain"` and `"State"`, the values `"Left"`, `"Right"`,
 /// the empty string, `"Start"`, `"Stop"` and `"None"`.
-const VIEWER_STRING_FLOAT: u32 = 0x00a7_d550;
-const VIEWER_STRING_TEXT: u32 = 0x00a7_d5e0;
 const ARM_NAME: u32 = 0x0109_7dcc;
 const GAIN_NAME: u32 = 0x0109_7d24;
 const STATE_NAME: u32 = 0x0104_4a7c;
@@ -268,7 +261,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     e.with_stack(4, |e, slot| {
         let slot = slot.addr();
         let text = |e: &mut Engine, name: u32, value: u32| {
-            let made = e.call(VIEWER_STRING_TEXT, &args![name, value]).u32();
+            let made = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d5e0, crate::nimain::viewer_strings::str_value(e, crate::word_as(name), crate::word_as(value)); registers name, value).u32();
             append_viewer_string(e, strings, slot, made);
         };
         let arm = e.mem.u32(object + ARM);
@@ -280,7 +273,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
         }
         text(e, ARM_NAME, EMPTY_TEXT);
         let gain = engine_core::x87::x87_quiet_bits(e.mem.u32(object + GAIN));
-        let made = e.call(VIEWER_STRING_FLOAT, &args![GAIN_NAME, gain]).u32();
+        let made = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d550, crate::nimain::viewer_strings::f32_value(e, crate::word_as(GAIN_NAME), crate::word_as(gain)); registers GAIN_NAME, gain).u32();
         append_viewer_string(e, strings, slot, made);
         let state = e.mem.u32(object + STATE);
         if state == 1 {

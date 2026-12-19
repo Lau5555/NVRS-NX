@@ -27,7 +27,6 @@ const OBJECT_CAST: u32 = 0x0065_3290;
 /// The class's `NiRTTI` record, `NiGetViewerString` (`00a7d330`) and the viewer-string array's
 /// grow (`0096ad30`) and store (`0096ae90`).
 const RTTI: u32 = 0x011f_4238;
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 
@@ -105,6 +104,35 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
         single_interp_controller::get_viewer_strings(e, this, strings)
     );
     let class_name = e.global::<u32>(RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     push_viewer_string(e, strings.addr(), text);
+}
+
+// Typed from 00a4eaa0
+/// `NiPoint3InterpController::CreateBlendInterpolator`: allocates `0x40` bytes and constructs an
+/// `NiBlendPoint3Interpolator` from the second, fourth (`f32`), and fifth stack arguments.
+pub fn create_blend_interpolator(
+    e: &mut Engine,
+    _this: Ptr,
+    _unused_1: u32,
+    second: u32,
+    _unused_3: u32,
+    float_argument: f32,
+    fifth: u32,
+) -> Ptr {
+    const BLEND_POINT3_SIZE: u32 = 0x40;
+    let block = typed_call!(
+        crate::crt::FAMILY,
+        0x00aa_13e0,
+        crate::crt::ni_file::allocate(e, BLEND_POINT3_SIZE)
+    );
+    if block == 0 {
+        return Ptr::NULL;
+    }
+    let float_argument = f32::from_bits(engine_core::x87::x87_quiet_bits(float_argument.to_bits()));
+    typed_call!(
+        FAMILY,
+        0x00a5_5a10,
+        super::point3_blend::construct(e, Ptr::new(block), second, float_argument, fifth)
+    )
 }

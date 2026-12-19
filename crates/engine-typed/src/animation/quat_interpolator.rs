@@ -67,7 +67,6 @@ const ROT_KEY_GEN_INTERP: u32 = 0x00a2_8740;
 const BASE_GET_SEQUENCE_INTERPOLATOR: u32 = 0x00a5_7050;
 const KEY_BASED_CONSTRUCT: u32 = 0x00a3_ca10;
 const KEY_BASED_GET_VIEWER_STRINGS: u32 = 0x00a3_cbf0;
-const VIEWER_STRING: u32 = 0x00a7_d330;
 const VIEWER_STRING_POINTER: u32 = 0x00a7_d5a0;
 const QUATERNION_GET_VIEWER_STRING: u32 = 0x00a6_e190;
 const STRINGS_GROW: u32 = 0x0096_ad30;
@@ -437,7 +436,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     e.with_stack(4, |e, slot| {
         let slot = slot.addr();
         let class_name = e.mem.u32(RTTI);
-        let text = e.call(VIEWER_STRING, &args![class_name]).u32();
+        let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
         push_viewer_string(e, strings.addr(), slot, text);
         let text = e
             .call(
@@ -455,4 +454,33 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
             .u32();
         push_viewer_string(e, strings.addr(), slot, text);
     });
+}
+
+// Typed from 00a48d70
+/// `NiQuaternionInterpolator::CreateObject`: allocates `0x24` bytes, runs
+/// `NiKeyBasedInterpolator::NiKeyBasedInterpolator`, installs the vtable, copies the default
+/// quaternion from `011f4208`, and zeroes `+0x1c` and `+0x20`.
+pub fn create_object(e: &mut Engine) -> u32 {
+    let object = typed_call!(
+        crate::crt::FAMILY,
+        0x00aa_13e0,
+        crate::crt::ni_file::allocate(e, OBJECT_SIZE)
+    );
+    if object == 0 {
+        return 0;
+    }
+    typed_call!(
+        FAMILY,
+        0x00a3_ca10,
+        super::key_based_interp::construct(e, Ptr::new(object))
+    );
+    e.mem.set_u32(object, VTABLE);
+    for word in 0..4u32 {
+        let value = e.mem.u32(DEFAULT_QUATERNION.wrapping_add(word * 4));
+        e.mem
+            .set_u32(object.wrapping_add(QUATERNION_VALUE + word * 4), value);
+    }
+    e.mem.set_u32(object.wrapping_add(DATA), 0);
+    e.mem.set_u32(object.wrapping_add(LAST_INDEX), 0);
+    object
 }

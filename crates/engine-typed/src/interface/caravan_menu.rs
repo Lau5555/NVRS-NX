@@ -74,7 +74,6 @@ const CURSOR_HIDDEN_HEIGHT: u32 = 0x0102_4100;
 const DATA_HANDLER: u32 = 0x011c_3f2c;
 /// The smaller of two integers (cdecl).
 /// `NiObject::Clone_ov2` (`this` only).
-const OBJECT_CLONE: u32 = 0x00a5_d680;
 /// A random integer in `[low, high)` (cdecl: low, high): `00944460`.
 /// `NiControllerManager`'s RTTI record (`011f36ac`).
 const CONTROLLER_MANAGER_RTTI: u32 = 0x011f_36ac;
@@ -84,7 +83,6 @@ const CONTROLLER_MANAGER_RTTI: u32 = 0x011f_36ac;
 const GET_SEQUENCE: u32 = 0x0047_a520;
 /// Activates a sequence (`this` = manager, sequence, 0, 0, 1.0, 0.0, 0): `0047aab0`.
 /// `NiTimeController::StartAnimations` (cdecl, one word).
-const START_ANIMATIONS: u32 = 0x00a6_d2d0;
 /// `BSSimpleArray::AddUninitialized`-like append (`this`, address of the element): `007cb2e0`.
 /// The node pointer the coins and bills are attached to (`011d91e4`, read through `00559450`).
 const MONEY_ROOT: u32 = 0x011d_91e4;
@@ -245,41 +243,23 @@ layout! {
     /// `CaravanMenu` (Xbox PDB, 0xe84 bytes; 0xe88 on PC, whose code makes +0xe80 a
     /// word and adds bytes at +0xe84 to +0xe86).
     pub struct CaravanMenu: 0xe88 {
-        /// `eActiveMenu` (Xbox PDB): 0 ante, 1 deck, 2 game, 3 results.
         0x28 eActiveMenu: i32,
-        /// `eGameState` (Xbox PDB).
         0x2c eGameState: i32,
-        /// `uiPrevIdleTick` (Xbox PDB).
         0xfc uiPrevIdleTick: u32,
-        /// `iPlayerAnte` (Xbox PDB).
         0xadc iPlayerAnte: i32,
-        /// `iNPCAnte` (Xbox PDB).
         0xae0 iNPCAnte: i32,
-        /// `iTotalFunds` (Xbox PDB).
         0xae4 iTotalFunds: i32,
-        /// `iCardsInDeck` (Xbox PDB).
         0xaec iCardsInDeck: u32,
-        /// `iTotalCards` (Xbox PDB).
         0xaf0 iTotalCards: u32,
-        /// `iJumpAmount` (Xbox PDB).
         0xaf4 iJumpAmount: u32,
-        /// `iPrevValue` (Xbox PDB).
         0xaf8 iPrevValue: i32,
-        /// `iNumSteps` (Xbox PDB).
         0xafc iNumSteps: i32,
-        /// `iPrevXLocation` (Xbox PDB).
         0xb00 iPrevXLocation: i32,
-        /// `iSelectedDeckCard` (Xbox PDB).
         0xe2c iSelectedDeckCard: i32,
-        /// `iSelectedTrack` (Xbox PDB).
         0xe30 iSelectedTrack: i32,
-        /// `iSelectedRow` (Xbox PDB).
         0xe34 iSelectedRow: i32,
-        /// `iSelectedColumn` (Xbox PDB).
         0xe38 iSelectedColumn: i32,
-        /// `iFlags` (Xbox PDB).
         0xe74 iFlags: u32,
-        /// `bTutorial` (Xbox PDB).
         0xe78 bTutorial: u8,
     }
 }
@@ -2174,7 +2154,7 @@ fn load_new_money(
     ))
     .u32();
     let source = word_at(e, this.addr(), geometry.wrapping_add(kind.wrapping_mul(4)));
-    let clone = e.call(OBJECT_CLONE, &args![source]).u32();
+    let clone = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d680, crate::nimain::object::clone_default(e, crate::word_as(source)); registers source).u32();
     let choice = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::ai::FAMILY,
         0x0094_4460,
@@ -2223,7 +2203,7 @@ fn load_new_money(
                 e.mem.set_u32(sequence_slot, sequence);
                 let one = 1.0f32.to_bits();
                 engine_core::typed_call!(crate::forms::FAMILY, 0x0047_aab0, crate::forms::components::bgsopencloseform_invoke_sequence_activate(e, crate::word_as(manager.addr()), crate::word_as(sequence), 0u8, 0u8, crate::word_as(one), crate::word_as(0u32), 0u32); words manager.addr(), sequence, 0u32, 0u32, one, 0u32, 0u32);
-                e.call(START_ANIMATIONS, &args![clone]);
+                engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d2d0, crate::nimain::time_controller::start_animations(e, crate::word_as(clone)); registers clone);
             }
         }
         engine_core::typed_call!(crate::ai::FAMILY, 0x007c_b2e0, crate::ai::components::hitdata_update_array_reserve_slot(e, crate::word_as(this.addr() + list), crate::word_as(clone_slot)));
@@ -4814,7 +4794,7 @@ pub fn caravan_menu_prepare_shared_3d_elements(e: &mut Engine, this: Ptr<Caravan
             )
         );
         let table = word_at(e, menu, TABLE_GEOMETRY);
-        e.call(START_ANIMATIONS, &args![table]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d2d0, crate::nimain::time_controller::start_animations(e, crate::word_as(table)); registers table);
     }
     let table = word_at(e, menu, TABLE_GEOMETRY);
     let camera = engine_core::typed_call!(
@@ -5176,7 +5156,7 @@ pub fn caravan_menu_prepare_deck_menu(e: &mut Engine, this: Ptr<CaravanMenu>) {
             )
         );
         let object = word_at(e, menu, model);
-        e.call(START_ANIMATIONS, &args![object]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d2d0, crate::nimain::time_controller::start_animations(e, crate::word_as(object)); registers object);
     }
     for index in 0..0x60 {
         e.mem.set_u32(menu + DECK_FACE_SHADERS + 4 * index, 0);

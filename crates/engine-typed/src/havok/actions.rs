@@ -156,7 +156,6 @@ pub fn bhk_action_remove(e: &mut Engine, this: Ptr) -> u8 {
 }
 
 /// `NiGetViewerString` and the two array helpers of the viewer-string array.
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const STRINGS_GROW: u32 = 0x0096_ad30;
 /// The word the `bhkAction` class passes to `NiGetViewerString`.
 const ACTION_CLASS_NAME_POINTER: u32 = 0x0126_8158;
@@ -173,7 +172,7 @@ pub fn bhk_action_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
         )
     );
     let class_name = e.global::<u32>(ACTION_CLASS_NAME_POINTER);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     let size = u32::from(e.mem.u16(strings.addr() + 0xa));
     if size >= u32::from(e.mem.u16(strings.addr() + 8)) {
         let step = u32::from(e.mem.u16(strings.addr() + 0xe));
@@ -203,11 +202,7 @@ const SERIALIZABLE_SAVE_BINARY: u32 = 0x00c8_7850;
 /// answers the object.
 const STREAM_LOAD_LINK_ID: u32 = 0x00a6_45b0;
 const STREAM_GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
-/// Lookup in the cloning process's map (`00a53c30`, `this` = the map, `(key, out)`, answers a
-/// byte).
-const CLONE_MAP_LOOKUP: u32 = 0x00a5_3c30;
 /// `NiObject::RegisterStreamables` thunk (`00a81fe0`, a jump to `00a5d2f0`; `(this, stream)`).
-const BASE_REGISTER_STREAMABLES: u32 = 0x00a8_1fe0;
 /// The word the `bhkBinaryAction` class passes to `NiGetViewerString`.
 const BINARY_ACTION_CLASS_NAME_POINTER: u32 = 0x0126_8198;
 /// `bhkBinaryAction` class vtable and object counter.
@@ -290,13 +285,21 @@ pub fn bhk_binary_action_copy_members(e: &mut Engine, this: Ptr, clone: Ptr, pro
     let map = e.mem.u32(process.addr());
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), process.addr());
-        if e.call(CLONE_MAP_LOOKUP, &args![map, owner_a, slot]).bool() {
+        if engine_core::typed_call!(
+            crate::animation::FAMILY,
+            0x00a5_3c30,
+            crate::animation::sequence_map::pointer_map_get_at(e, Ptr::new(map), owner_a, slot)
+        ) {
             let found = e.mem.u32(slot.addr());
             let body = if found == 0 { 0 } else { e.mem.u32(found + 8) };
             e.mem.set_u32(cinfo + 4, body);
         }
         if owner_b != 0 {
-            let object = if e.call(CLONE_MAP_LOOKUP, &args![map, owner_b, slot]).bool() {
+            let object = if engine_core::typed_call!(
+                crate::animation::FAMILY,
+                0x00a5_3c30,
+                crate::animation::sequence_map::pointer_map_get_at(e, Ptr::new(map), owner_b, slot)
+            ) {
                 e.mem.u32(slot.addr())
             } else {
                 e.vcall(owner_b, 0x48, &args![process]).u32()
@@ -405,8 +408,17 @@ pub fn bhk_binary_action_register_streamables(e: &mut Engine, this: Ptr, stream:
     if owner != 0 {
         e.vcall(owner, 0x54, &args![stream]);
     }
-    e.call(BASE_REGISTER_STREAMABLES, &args![this, stream])
-        .u32()
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_1fe0,
+        crate::nimain::skin_partition::register_streamables(
+            e,
+            crate::word_as(this),
+            crate::word_as(stream)
+        );
+        registers this, stream
+    )
+    .u32()
 }
 
 // Typed from 00c8aac0
@@ -490,7 +502,7 @@ pub fn bhk_binary_action_get_viewer_strings(e: &mut Engine, this: Ptr, strings: 
         bhk_action_get_viewer_strings(e, this, strings)
     );
     let class_name = e.global::<u32>(BINARY_ACTION_CLASS_NAME_POINTER);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     let size = u32::from(e.mem.u16(strings.addr() + 0xa));
     let capacity = u32::from(e.mem.u16(strings.addr() + 8));
     if size >= capacity {
@@ -796,7 +808,7 @@ pub fn bhk_angular_dashpot_action_get_viewer_strings(e: &mut Engine, this: Ptr, 
         bhk_binary_action_get_viewer_strings(e, this, strings)
     );
     let class_name = e.global::<u32>(DASHPOT_CLASS_NAME_POINTER);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     let size = u32::from(e.mem.u16(strings.addr() + 0xa));
     let capacity = u32::from(e.mem.u16(strings.addr() + 8));
     if size >= capacity {

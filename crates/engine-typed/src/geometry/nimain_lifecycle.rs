@@ -17,7 +17,6 @@ use engine_core::{args, typed_call, Engine};
 use super::FAMILY;
 
 /// `00a59b50` (no stack words): builds the object `00a7e930` keeps.
-const BUILD_OBJECT: u32 = 0x00a5_9b50;
 /// `011f4aa8`: where `00a7e930` keeps the result.
 const BUILT_OBJECT_SLOT: u32 = 0x011f_4aa8;
 /// The vtable `00a7f810` stores and the global it keeps the object in.
@@ -27,7 +26,7 @@ const INSTANCE_SLOT: u32 = 0x011f_4ab4;
 // Typed from 00a7e930
 /// Stores what the builder `00a59b50` answers in `011f4aa8`.
 pub fn build_object(e: &mut Engine) {
-    let result = e.call(BUILD_OBJECT, &args![]).u32();
+    let result = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_9b50, crate::nimain::point3_xenon::build_sqrt_table(e); registers).u32();
     e.mem.set_u32(BUILT_OBJECT_SLOT, result);
 }
 
@@ -194,7 +193,6 @@ pub fn table_object_build(e: &mut Engine) {
     e.mem.set_u8(TABLE_OBJECT_FLAG, 0);
 }
 
-const MATERIAL_LIBRARY_CONSTRUCTOR: u32 = 0x00a8_fce0;
 const MATERIAL_LIBRARY_SLOT: u32 = 0x011f_5e40;
 /// `011f5e44`: the global array of material libraries (data pointer; count at `011f5e4c`).
 const LIBRARY_LIST: u32 = 0x011f_5e44;
@@ -214,7 +212,13 @@ pub fn material_library_create(e: &mut Engine) {
         e.mem.set_u32(MATERIAL_LIBRARY_SLOT, 0);
         return;
     }
-    let object = e.call(MATERIAL_LIBRARY_CONSTRUCTOR, &args![block]).u32();
+    let object = engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_fce0,
+        crate::nimain::single_shader_material_library::construct(e, crate::word_as(block));
+        registers block
+    )
+    .u32();
     e.mem.set_u32(MATERIAL_LIBRARY_SLOT, object);
 }
 
@@ -290,14 +294,11 @@ pub fn material_library_clear(e: &mut Engine) {
     e.call(LIST_REALLOC, &args![LIBRARY_LIST, 0u32]);
 }
 
-/// `00a5dc80` (thiscall, clone and cloning process): the base member copy of `00a93c00`.
-const BASE_COPY_MEMBERS: u32 = 0x00a5_dc80;
-
 // Typed from 00a93c00
 /// A member copy (`thiscall`, the clone and the cloning process; `RET 8`): the base copy
 /// (`00a5dc80`), then the 16-bit word at +0xac and the word at +0xb0 copied into the clone.
 pub fn copy_two_fields(e: &mut Engine, this: Ptr, clone: Ptr, cloning_process: Ptr) {
-    e.call(BASE_COPY_MEMBERS, &args![this, clone, cloning_process]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_dc80, crate::nimain::node::copy_members(e, crate::word_as(this), crate::word_as(clone), crate::word_as(cloning_process)); registers this, clone, cloning_process);
     let half = e.mem.u16(this.addr() + 0xac);
     e.mem.set_u16(clone.addr() + 0xac, half);
     let word = e.mem.u32(this.addr() + 0xb0);
@@ -431,8 +432,6 @@ const UNREGISTER_NAME: u32 = 0x00a6_3520;
 const NI_LINES_DATA_VTABLE: u32 = 0x0109_f23c;
 const NI_LINES_DATA_SIZE: u32 = 0x44;
 const LINES_FLAGS: u32 = 0x40;
-const GEOMETRY_DATA_CONSTRUCT: u32 = 0x00a6_7b20;
-const GEOMETRY_DATA_DEFAULT_CONSTRUCT: u32 = 0x00a6_7c00;
 
 // Typed from 00a8a620
 /// The constructor of the 0x10-byte pool block (`thiscall`, one stack word, returns
@@ -572,25 +571,45 @@ pub fn shutdown_module(e: &mut Engine) {
     for name in SHUTDOWN_NAMES {
         e.call(UNREGISTER_NAME, &args![name]);
     }
-    e.call(0x00a9_fda0, &[]);
-    e.call(0x00a9_28b0, &[]);
-    e.call(0x00a5_cf60, &[]);
-    e.call(0x00a9_a120, &[]);
-    e.call(0x00a7_5a40, &[]);
-    e.call(0x00a9_bb60, &[]);
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a9_fda0,
+        crate::nimain::main_sdm::shutdown_string_pair_arrays(e)
+    );
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a9_28b0, crate::nimain::texture_effect::sdm_shutdown(e); registers);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_cf60, crate::nimain::alpha_property::release_default(e); registers);
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a9_a120,
+        crate::nimain::fog_property::shutdown_default(e)
+    );
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_5a40, crate::nimain::material_property::release_default(e); registers);
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a9_bb60,
+        crate::nimain::main_sdm::shutdown_sequences(e)
+    );
     typed_call!(
         crate::geometry::FAMILY,
         0x00a8_1590,
         crate::geometry::nimain_objects::shade_property_release(e)
     );
-    e.call(0x00a6_f4d0, &[]);
-    e.call(0x00a6_a6f0, &[]);
-    e.call(0x00a8_f620, &[]);
-    e.call(0x00a7_6b30, &[]);
-    e.call(0x00a6_32b0, &[]);
-    e.call(0x00a6_2ae0, &[]);
-    e.call(0x00a9_1930, &[]);
-    e.call(0x00a6_2280, &[]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_f4d0, crate::nimain::stencil_property::sdm_shutdown(e); registers);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_a6f0, crate::nimain::texturing_property::sdm_shutdown(e); registers);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a8_f620, crate::nimain::culling_property::sdm_shutdown(e); registers);
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_6b30,
+        crate::nimain::image_converter::shutdown_default(e)
+    );
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_32b0, crate::nimain::misc::destroy_shutdown_objects(e); registers);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_2ae0, crate::nimain::misc::clear_renderer_instance(e); registers);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a9_1930, crate::nimain::old_screen_space::sdm_shutdown(e); registers);
+    typed_call!(
+        crate::animation::FAMILY,
+        0x00a6_2280,
+        crate::animation::pixel_format::release_replacement_data(e)
+    );
     typed_call!(
         crate::geometry::FAMILY,
         0x00a7_e940,
@@ -601,7 +620,11 @@ pub fn shutdown_module(e: &mut Engine) {
         0x00a8_f730,
         crate::geometry::nimain_lifecycle::destroy_held_object(e)
     );
-    e.call(0x00a8_fcc0, &[]);
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_fcc0,
+        crate::nimain::single_shader_material_library::sdm_shutdown(e)
+    );
     typed_call!(
         crate::geometry::FAMILY,
         0x00a8_ff30,
@@ -647,9 +670,12 @@ pub fn lines_data_construct(
     flags: u32,
 ) -> Ptr {
     let base = this.addr();
-    e.call(
-        GEOMETRY_DATA_CONSTRUCT,
-        &args![base, vertices, geometry_1, 0u32, geometry_2, geometry_3, geometry_4, geometry_5],
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a6_7b20,
+        crate::nimain::geometry_data::construct_with_data(
+            e, this, vertices, geometry_1, 0, geometry_2, geometry_3, geometry_4, geometry_5
+        )
     );
     e.mem.set_u32(base, NI_LINES_DATA_VTABLE);
     if flags != 0 {
@@ -689,7 +715,11 @@ pub fn lines_data_create(e: &mut Engine) -> Ptr {
     if block == 0 {
         return Ptr::new(0);
     }
-    e.call(GEOMETRY_DATA_DEFAULT_CONSTRUCT, &args![block]);
+    typed_call!(
+        crate::nimain::FAMILY,
+        0x00a6_7c00,
+        crate::nimain::geometry_data::construct(e, crate::word_as(block))
+    );
     e.mem.set_u32(block, NI_LINES_DATA_VTABLE);
     e.mem.set_u32(block + LINES_FLAGS, 0);
     Ptr::new(block)

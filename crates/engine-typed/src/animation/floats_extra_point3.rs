@@ -37,8 +37,6 @@ const EMPTY_FIXED_STRING: u32 = 0x0109_b220;
 const NI_POINT3_INTERPOLATOR_RTTI: u32 = 0x011f_3f70;
 /// `NiFloatsExtraData::GetValue` (`00a89020`, the index; a float in ST0) and `SetValue`
 /// (`00a89000`, index and float).
-const FLOATS_GET_VALUE: u32 = 0x00a8_9020;
-const FLOATS_SET_VALUE: u32 = 0x00a8_9000;
 /// The animation family's point3 interpolator construction (from a point) and pose, and the time
 /// controller's skip test.
 /// The class cast (`00653290`: the object when it is of the class, else 0) and the base class's
@@ -48,7 +46,6 @@ const FLOATS_SET_VALUE: u32 = 0x00a8_9000;
 const DYNAMIC_CAST: u32 = 0x0065_3290;
 const BASE_CONSTRUCT: u32 = 0x00a5_72a0;
 const BASE_DESTRUCT: u32 = 0x00a5_72d0;
-const BASE_LOAD_BINARY: u32 = 0x00a5_71a0;
 const BASE_GET_VIEWER_STRINGS: u32 = 0x00a5_7420;
 const BASE_COPY_MEMBERS: u32 = 0x00c3_12f0;
 /// The float a forced controller's scaled time becomes (`01096324`).
@@ -70,7 +67,6 @@ const BINARY_STREAM_READ: u32 = 0x8;
 /// Viewer strings: `NiGetViewerString` (`00a7d330`) and its signed form (`00a7d4d0`), cdecl;
 /// the array's resize (`0096ad30`) and `SetAt` (`0096ae90`); the label
 /// `"m_iFloatsExtraDataIndex"` (`01099270`).
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const NI_GET_VIEWER_STRING_INT: u32 = 0x00a7_d4d0;
 const VIEWER_STRINGS_GROW: u32 = 0x0096_ad30;
 const VIEWER_STRINGS_SET_AT: u32 = 0x0096_ae90;
@@ -105,7 +101,12 @@ fn floats(e: &mut Engine, this: u32) -> [u32; 3] {
     let data = e.mem.u32(this.wrapping_add(EXTRA_DATA));
     [0u32, 1, 2].map(|k| {
         let index = e.mem.u32(this.wrapping_add(FLOATS_INDEX)).wrapping_add(k);
-        x87_store32(e.call(FLOATS_GET_VALUE, &args![data, index]).f64())
+        let value = engine_core::typed_call!(
+            crate::nimain::FAMILY,
+            0x00a8_9020,
+            crate::nimain::floats_extra_data::get_value(e, crate::word_as(data), index)
+        );
+        x87_store32(f64::from(value))
     })
 }
 
@@ -333,7 +334,16 @@ pub fn update(e: &mut Engine, this: Ptr, update: Ptr) {
         for k in 0..3u32 {
             let value = x87_quiet_bits(e.mem.u32(point.wrapping_add(4 * k)));
             let index = e.mem.u32(object.wrapping_add(FLOATS_INDEX)).wrapping_add(k);
-            e.call(FLOATS_SET_VALUE, &args![data, index, value]);
+            engine_core::typed_call!(
+                crate::nimain::FAMILY,
+                0x00a8_9000,
+                crate::nimain::floats_extra_data::set_value(
+                    e,
+                    crate::word_as(data),
+                    index,
+                    f32::from_bits(value)
+                )
+            );
         }
     });
 }
@@ -343,7 +353,11 @@ pub fn update(e: &mut Engine, this: Ptr, update: Ptr) {
 /// (`00a571a0`), then the index (4 bytes; the argument's own stack word is the component size
 /// word).
 pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(BASE_LOAD_BINARY, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::particles::FAMILY,
+        0x00a5_71a0,
+        crate::particles::modifier_ctlr::load_binary(e, this, stream)
+    );
     let stream = stream.addr();
     e.with_stack(4, |e, slot| {
         let slot = slot.addr();
@@ -387,7 +401,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
         let slot = slot.addr();
         e.mem.set_u32(slot, strings);
         let class_name = e.mem.u32(RTTI);
-        let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+        let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
         e.mem.set_u32(slot, text);
         add_viewer_string(e, strings, slot);
         let index = e.mem.u32(this.addr().wrapping_add(FLOATS_INDEX));

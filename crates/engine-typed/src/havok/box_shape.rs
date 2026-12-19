@@ -31,9 +31,7 @@ const CREATE_BOX: u32 = 0x00c5_5920;
 const INTERN_STRING: u32 = 0x00a5_b690;
 /// Unnamed (`00a5b950`, `this` = the geometry, `(pointer to a string handle)`): stores the
 /// handle at `+8`.
-const SET_NAME: u32 = 0x00a5_b950;
 /// `NiGetViewerString` and the two array helpers of the viewer-string array.
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 /// The word the class passes to `NiGetViewerString`, the text `GetViewerString` of the half
 /// extents gets as its prefix, and the vector (`1267e30`) used when the Havok shape is
 /// missing.
@@ -331,7 +329,7 @@ pub fn bhk_box_shape_build_display_geometry(e: &mut Engine, this: Ptr, node: Ptr
                 crate::crt::runtime::atexit(e, crate::word_as(NAME_CLEANUP))
             );
         }
-        e.call(SET_NAME, &args![geometry, NAME_HANDLE]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(geometry), crate::word_as(NAME_HANDLE)); registers geometry, NAME_HANDLE);
         e.vcall(node.addr(), 0xdc, &args![geometry, 1u32]);
     }
     e.mem.set_u32(word, saved);
@@ -356,7 +354,7 @@ pub fn bhk_box_shape_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr)
         )
     );
     let class_name = e.global::<u32>(CLASS_NAME_POINTER);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     append_viewer_string(e, strings.addr(), text);
     let source = half_extents(e, this.addr());
     let extents_text = e.with_stack(0x18, |e, buffer| {

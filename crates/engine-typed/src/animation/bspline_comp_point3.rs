@@ -29,7 +29,6 @@ const DEFAULT_SCALAR: u32 = 0x0109_9a1c;
 /// `NiBSplinePoint3Interpolator`'s constructor (`00a506c0`), member copy (`00a50680`),
 /// `LoadBinary` (`00a50910`), `IsEqual` (`00a508d0`), `SaveBinary` (`00a50880`) and
 /// `GetViewerStrings` (`00a50960`).
-const POINT3_INTERPOLATOR_CONSTRUCTOR: u32 = 0x00a5_06c0;
 const POINT3_INTERPOLATOR_COPY_MEMBERS: u32 = 0x00a5_0680;
 const POINT3_INTERPOLATOR_LOAD_BINARY: u32 = 0x00a5_0910;
 const POINT3_INTERPOLATOR_IS_EQUAL: u32 = 0x00a5_08d0;
@@ -39,7 +38,6 @@ const POINT3_INTERPOLATOR_GET_VIEWER_STRINGS: u32 = 0x00a5_0960;
 /// `NiGetViewerString` (`00a7d330`) and the viewer-string array's grow (`0096ad30`) and store
 /// (`0096ae90`).
 const RTTI: u32 = 0x011f_4014;
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// The interpolator's fields.
@@ -75,9 +73,10 @@ fn new_comp_point3(e: &mut Engine) -> u32 {
     if object == 0 {
         return 0;
     }
-    e.call(
-        POINT3_INTERPOLATOR_CONSTRUCTOR,
-        &args![object, 0u32, INVALID_HANDLE, 0u32],
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x00a5_06c0,
+        super::bspline_point3::construct(e, Ptr::new(object), 0, INVALID_HANDLE, 0)
     );
     let default = x87_quiet_bits(e.global::<u32>(DEFAULT_SCALAR));
     e.mem.set_u32(object, VTABLE);
@@ -267,7 +266,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
         &args![this, strings],
     );
     let class_name = e.global::<u32>(RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     let size = u32::from(e.mem.u16(strings.addr().wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.addr().wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.addr().wrapping_add(0xe)));

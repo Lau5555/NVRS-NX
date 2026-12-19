@@ -1,6 +1,7 @@
 //! `NiParticlesData`'s natives against their translations: creation, RTTI, deleting destructor,
 //! equality, binary load and save, viewer strings.
 
+use super::math_world::{all_viewer_doubles, make_rtti, object_world};
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_core::typed::MAIN_THREAD;
@@ -8,14 +9,8 @@ use engine_typed::nimain::{particles_data, NIMAIN};
 
 const RTTI: u32 = 0x011f_5ef0;
 const ALLOCATE: u32 = 0x00aa_13e0;
-const GEOMETRY_DATA_CONSTRUCTOR: u32 = 0x00a6_7c00;
-const SET_CONSISTENCY: u32 = 0x00a6_7050;
-const GEOMETRY_DATA_IS_EQUAL: u32 = 0x00a6_7840;
+const BOUNDS_DIFFER: u32 = 0x00a9_26b0;
 const GEOMETRY_DATA_SAVE: u32 = 0x00a6_8520;
-const GEOMETRY_DATA_VIEWER: u32 = 0x00a6_88b0;
-const COLOR_A_SAVE: u32 = 0x00a6_98a0;
-const COLOR_A_LOAD: u32 = 0x00a6_9800;
-const COLOR_LOAD: u32 = 0x00a5_9be0;
 const DESTRUCTOR_BODY: u32 = 0x00a9_6800;
 const SIZED_DELETE: u32 = 0x00aa_1460;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
@@ -23,10 +18,6 @@ const NI_ALLOC: u32 = 0x00aa_1070;
 const GEOMETRY_DATA_LOAD: u32 = 0x00a6_7ea0;
 const READ_FLOATS: u32 = 0x00a4_1770;
 const MEMSET: u32 = 0x00ec_61c0;
-const GET_VIEWER_STRING: u32 = 0x00a7_d330;
-const GET_VIEWER_STRING_POINTER: u32 = 0x00a7_d5a0;
-const GET_VIEWER_STRING_USHORT: u32 = 0x00a7_d490;
-const GET_VIEWER_STRING_UCHAR: u32 = 0x00a7_d410;
 const ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 const ARRAY_SET_AT: u32 = 0x0096_ae90;
 const GET_RTTI_TARGET: u32 = 0x0330_0300;
@@ -41,13 +32,12 @@ fn array(e: &mut Engine, object: u32, field: u32, values: &[u32]) {
 }
 
 fn creating(e: &mut Engine, success: bool) {
+    object_world(e);
     if success {
         e.register(ALLOCATE, |e, a| e.mem.alloc(a[0]).into_ret());
     } else {
         e.register(ALLOCATE, |_, _| 0u32.into_ret());
     }
-    e.register(GEOMETRY_DATA_CONSTRUCTOR, |_, _| Ret::default());
-    e.register(SET_CONSISTENCY, |_, _| Ret::default());
 }
 
 #[test]
@@ -129,6 +119,7 @@ fn particles_data_is_equal() {
         ) -> bool
     ))
     .family(&NIMAIN)
+    .goes_by_address(&[BOUNDS_DIFFER])
     .control_words(&[MAIN_THREAD])
     .inputs(&[
         Input::Flag,
@@ -137,10 +128,18 @@ fn particles_data_is_equal() {
         Input::F32,
     ])
     .setup(|e, c| {
-        let base = c.word(0);
-        e.register_double(GEOMETRY_DATA_IS_EQUAL, move |_, _| base.into_ret());
+        object_world(e);
+        let base_ok = c.word(0);
+        let rtti = make_rtti(e, b"NiParticlesData", 0);
+        e.register_double(GET_RTTI_TARGET, move |_, _| rtti.into_ret());
+        e.register_double(BOUNDS_DIFFER, move |_, _| {
+            u32::from(base_ok == 0).into_ret()
+        });
+        let vt = e.mem.alloc(0x20);
+        e.mem.set_u32(vt + 8, GET_RTTI_TARGET);
         let build = |e: &mut Engine, which: u32| {
             let object = e.mem.alloc(0x70);
+            e.mem.set_u32(object, vt);
             e.mem.set_u16(object + 0x08, 2);
             e.mem.set_u16(object + 0x50, 2);
             match which {
@@ -212,7 +211,6 @@ fn particles_data_save_binary() {
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, c| {
         e.register(GEOMETRY_DATA_SAVE, |_, _| Ret::default());
-        e.register(COLOR_A_SAVE, |_, _| Ret::default());
         let stream = stream_world(e);
         let this = e.mem.alloc(0x70);
         for field in [0x4cu32, 0x54, 0x58, 0x5c, 0x60, 0x64] {
@@ -262,8 +260,6 @@ fn particles_data_load_binary() {
             }
             Ret::default()
         });
-        e.register(COLOR_A_LOAD, |_, _| Ret::default());
-        e.register(COLOR_LOAD, |_, _| Ret::default());
         e.register(MEMSET, |e, a| {
             for i in 0..a[2] {
                 e.mem.set_u8(a[0] + i, 0);
@@ -295,21 +291,13 @@ fn particles_data_get_viewer_strings() {
         particles_data::get_viewer_strings(Ptr<particles_data::NiParticlesData>, Ptr)
     ))
     .family(&NIMAIN)
-    .goes_by_address(&[0x0096_ae90])
+    .goes_by_address(&[0x0096_ae90, 0x00aa_1070])
     .control_words(&[MAIN_THREAD])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
-        e.map(0x011f_5000, 0x1000);
+        object_world(e);
+        all_viewer_doubles(e);
         e.mem.set_u32(RTTI, 0x0109_d000);
-        e.register(GEOMETRY_DATA_VIEWER, |_, _| Ret::default());
-        e.register(GET_VIEWER_STRING, |_, _| 0x5000u32.into_ret());
-        for helper in [
-            GET_VIEWER_STRING_POINTER,
-            GET_VIEWER_STRING_USHORT,
-            GET_VIEWER_STRING_UCHAR,
-        ] {
-            e.register(helper, |_, a| (a[1] ^ 0x5000).into_ret());
-        }
         e.register(ARRAY_SET_SIZE, |_, _| Ret::default());
         e.register(ARRAY_SET_AT, |_, _| Ret::default());
         let this = e.mem.alloc(0x70);

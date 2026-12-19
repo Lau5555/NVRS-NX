@@ -467,6 +467,7 @@ fn fn_00537d40_stores_the_vtable_and_destructs() {
             e.register(0x00a7_3080, nothing);
             vec![e.mem.alloc(0x40)]
         })
+        .goes_by_address(&[0x00a7_3080])
         .run()
         .assert_same();
 }
@@ -681,7 +682,13 @@ fn tes_object_land_tes_object_land_builds_the_form() {
     ))
     .family(&CELL_REFS)
     .family(&leaf::LEAVES)
-    .goes_by_address(&[0x0040_3d30, 0x0048_3370, 0x0052_8cb0])
+    .goes_by_address(&[
+        0x0040_3d30,
+        0x0048_3370,
+        0x0052_8cb0,
+        0x00a6_9e00,
+        0x00a6_aa40,
+    ])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, _case| {
         map_unit(e);
@@ -903,6 +910,8 @@ fn tes_object_land_initialize_statics_builds_the_shared_blocks() {
         0x0066_b0d0,
         0x0096_ae90,
         0x00aa_13e0,
+        0x00a6_9e00,
+        0x00a6_aa40,
     ])
     .goes_by_address(&[0x0098_4f60])
     .goes_by_address(&[0x0054_0c50, 0x0059_22e0, 0x0059_2cc0])
@@ -1584,6 +1593,7 @@ fn ni_additional_geometry_data_ni_additional_geometry_data_constructs() {
         e.register(0x005e_03d0, nothing);
         vec![e.mem.alloc(0x40), case.word(0)]
     })
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -1604,6 +1614,7 @@ fn ni_additional_geometry_data_scalar_deleting_destructor_frees() {
         e.register(0x00aa_1460, nothing);
         vec![e.mem.alloc(0x40), case.word(0)]
     })
+    .goes_by_address(&[0x00a7_3080])
     .run()
     .assert_same();
 }
@@ -1624,6 +1635,7 @@ fn bs_packed_additional_geometry_data_scalar_deleting_destructor_frees() {
         e.register(0x00aa_1460, nothing);
         vec![e.mem.alloc(0x40), case.word(0)]
     })
+    .goes_by_address(&[0x00a7_3080])
     .run()
     .assert_same();
 }
@@ -2193,6 +2205,7 @@ fn fn_005348c0_copies_another_land() {
             };
             vec![this, form]
         })
+        .goes_by_address(&[0x00a7_1c40])
         .run()
         .assert_same();
 }
@@ -2330,6 +2343,8 @@ fn tes_object_land_make_land_tri_strips_builds_a_quadrant() {
         vec![this, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1070])
+    .goes_by_address(&[0x00a5_b950])
+    .goes_by_address(&[0x00a7_1c40])
     .run()
     .assert_same();
 }
@@ -2534,7 +2549,16 @@ fn fn_005374f0_builds_and_hides_the_quadrant_meshes() {
             0x00b5_4b60,
             0x0053_9f20,
             0x0040_4ee0,
+            0x00e7_4120,
         ])
+        .goes_by_address(&[
+            0x00a5_b950,
+            0x00a5_bc40,
+            0x00a6_7050,
+            0x00a6_7260,
+            0x00a7_b2e0,
+        ])
+        .goes_by_address(&[0x00a7_1c40])
         .run()
         .assert_same();
 }
@@ -2695,6 +2719,7 @@ fn tes_object_land_load_vertices_reads_the_arrays() {
         }
         vec![this, 0]
     })
+    .goes_by_address(&[0x00a7_1c40])
     .run()
     .assert_same();
 }
@@ -2878,6 +2903,8 @@ fn tes_object_land_save_writes_the_record() {
             0x0048_5990,
             0x004a_0c10,
             0x00ec_62c0,
+            0x00a6_9e00,
+            0x00a6_aa40,
         ])
         .goes_by_address(&[0x0040_1500])
         .goes_by_address(&[0x00ec_7d40])
@@ -2936,6 +2963,7 @@ fn tes_object_land_save_writes_the_record() {
             e.set_global(0x011c_9f04, default_texture);
             vec![this]
         })
+        .goes_by_address(&[0x00a7_1c40])
         .run()
         .assert_same();
 }

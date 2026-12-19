@@ -11,21 +11,11 @@ use engine_core::{args, typed_call, Engine};
 
 /// `NiSkinInstance`'s `LinkObject`, `RegisterStreamables`, `IsEqual`, member copy, `LoadBinary`,
 /// `SaveBinary` and `GetViewerStrings`.
-const SKIN_LINK_OBJECT: u32 = 0x00a8_6380;
-const SKIN_REGISTER_STREAMABLES: u32 = 0x00a8_6460;
-const SKIN_IS_EQUAL: u32 = 0x00a8_64d0;
-const SKIN_COPY_MEMBERS: u32 = 0x00a8_6660;
-const SKIN_LOAD_BINARY: u32 = 0x00a8_6340;
-const SKIN_SAVE_BINARY: u32 = 0x00a8_67a0;
-const SKIN_GET_VIEWER_STRINGS: u32 = 0x00a8_6920;
 /// `operator new` (`cdecl`: size), the `NiObject` constructor (`thiscall`), the `cdecl` allocate
 /// (size), and the memory manager with its allocate (`thiscall`: size).
 const OPERATOR_NEW: u32 = 0x00aa_13e0;
-const OBJECT_CONSTRUCTOR: u32 = 0x00a5_d3a0;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_MANAGER_ALLOCATE: u32 = 0x00aa_3e40;
-/// The cloning process's map lookup (`thiscall` on the map: key, address of the result word).
-const CLONE_MAP_LOOKUP: u32 = 0x00a5_3c30;
 /// The class's virtual table and size.
 const VTABLE: u32 = 0x0106_9a84;
 const SIZE: u32 = 0x40;
@@ -46,7 +36,6 @@ const BINARY_POSITION: u32 = 4;
 const BINARY_READ: u32 = 8;
 const BINARY_WRITE: u32 = 0xc;
 /// The viewer strings' callees and texts.
-const VIEWER_STRING_NAME: u32 = 0x00a7_d330;
 const VIEWER_STRING_BOOL: u32 = 0x00a7_d370;
 const VIEWER_STRING_UNSIGNED: u32 = 0x00a7_d510;
 const STRING_ARRAY_SET_SIZE: u32 = 0x0096_ad30;
@@ -79,7 +68,7 @@ fn partition(e: &Engine, this: This, index: u32) -> u32 {
 
 /// The constructor `00a6c7c0` inlines, in its store order.
 fn construct(e: &mut Engine, object: This) {
-    e.call(OBJECT_CONSTRUCTOR, &args![object]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(object)); registers object);
     e.set(object, DismemberSkinInstance::m_spSkinData, 0);
     e.set(object, DismemberSkinInstance::m_spSkinPartition, 0);
     e.set(object, DismemberSkinInstance::m_pkRootParent, 0);
@@ -102,7 +91,11 @@ fn construct(e: &mut Engine, object: This) {
 /// The cloning process's lookup of `key` (its map at +0) into the word at `found`.
 fn clone_lookup(e: &mut Engine, cloning: Ptr, key: u32, found: Ptr) -> bool {
     let map = e.mem.u32(cloning.addr());
-    e.call(CLONE_MAP_LOOKUP, &args![map, key, found]).bool()
+    engine_core::typed_call!(
+        crate::animation::FAMILY,
+        0x00a5_3c30,
+        crate::animation::sequence_map::pointer_map_get_at(e, Ptr::new(map), key, found)
+    )
 }
 
 /// One transfer through the binary stream at `binary` (its function at `slot`), the answer added to
@@ -151,21 +144,45 @@ pub(super) fn add_viewer_string(e: &mut Engine, strings: Ptr<NiTArray>, slot: u3
 // Typed from 00a6c670
 /// `BSDismemberSkinInstance::LinkObject` (Xbox PDB): a jump to `NiSkinInstance::LinkObject`.
 pub fn link_object(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(SKIN_LINK_OBJECT, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_6380,
+        crate::nimain::skin_instance::link_object(e, crate::word_as(this), crate::word_as(stream));
+        registers this, stream
+    );
 }
 
 // Typed from 00a6c680
 /// `BSDismemberSkinInstance::RegisterStreamables` (Xbox PDB; `thiscall`, `RET 4`: stream): the
 /// base's answer byte as a boolean.
 pub fn register_streamables(e: &mut Engine, this: This, stream: Ptr) -> bool {
-    e.call(SKIN_REGISTER_STREAMABLES, &args![this, stream]).u8() != 0
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_6460,
+        crate::nimain::skin_instance::register_streamables(
+            e,
+            crate::word_as(this),
+            crate::word_as(stream)
+        );
+        registers this, stream
+    )
+    .u8()
+        != 0
 }
 
 // Typed from 00a6c6a0
 /// `BSDismemberSkinInstance::IsEqual` (Xbox PDB; `thiscall`, `RET 4`: other): the base's
 /// comparison, the partition count, then each partition's two bytes and word.
 pub fn is_equal(e: &mut Engine, this: This, other: This) -> bool {
-    if e.call(SKIN_IS_EQUAL, &args![this, other]).u8() == 0 {
+    if engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_64d0,
+        crate::nimain::skin_instance::is_equal(e, crate::word_as(this), crate::word_as(other));
+        registers this, other
+    )
+    .u8()
+        == 0
+    {
         return false;
     }
     let count = e.get(this, DismemberSkinInstance::uiPartitionDataArraySize);
@@ -197,7 +214,17 @@ pub fn is_equal(e: &mut Engine, this: This, other: This) -> bool {
 /// copy, the count, a new partition array from the memory manager (null for none) filled field by
 /// field with the count read again each pass, then the visible byte.
 pub fn copy_members(e: &mut Engine, this: This, clone: This, cloning: Ptr) {
-    e.call(SKIN_COPY_MEMBERS, &args![this, clone, cloning]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_6660,
+        crate::nimain::skin_instance::copy_members(
+            e,
+            crate::word_as(this),
+            crate::word_as(clone),
+            crate::word_as(cloning)
+        );
+        registers this, clone, cloning
+    );
     let count = e.get(this, DismemberSkinInstance::uiPartitionDataArraySize);
     e.set(
         clone,
@@ -291,7 +318,7 @@ pub fn create_object(e: &mut Engine) -> This {
     if block == 0 {
         return object;
     }
-    e.call(OBJECT_CONSTRUCTOR, &args![object]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(object)); registers object);
     for field in [
         DismemberSkinInstance::m_spSkinData,
         DismemberSkinInstance::m_spSkinPartition,
@@ -317,7 +344,12 @@ pub fn create_object(e: &mut Engine) -> This {
 /// the count (one 4-byte component), a new array from the memory manager, the partitions (sizes 1,
 /// 1, 2), then the visible byte as the OR of every partition's enabled byte.
 pub fn load_binary(e: &mut Engine, this: This, stream: Ptr) {
-    e.call(SKIN_LOAD_BINARY, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_6340,
+        crate::nimain::skin_instance::load_binary(e, crate::word_as(this), crate::word_as(stream));
+        registers this, stream
+    );
     let count_field = this.addr() + DismemberSkinInstance::uiPartitionDataArraySize.off;
     let input = e.mem.u32(stream.addr() + STREAM_INPUT);
     e.with_stack(4, |e, size| {
@@ -359,7 +391,12 @@ pub fn load_binary(e: &mut Engine, this: This, stream: Ptr) {
 /// each partition is swapped before the write (its word, then `BSWAP`) and back after it. The size
 /// words are the function's local and its stream argument's word.
 pub fn save_binary(e: &mut Engine, this: This, stream: Ptr) {
-    e.call(SKIN_SAVE_BINARY, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_67a0,
+        crate::nimain::skin_instance::save_binary(e, crate::word_as(this), crate::word_as(stream));
+        registers this, stream
+    );
     let count_field = this.addr() + DismemberSkinInstance::uiPartitionDataArraySize.off;
     let swaps = |e: &Engine| e.mem.u8(stream.addr().wrapping_add(STREAM_NO_SWAP)) != 1;
     e.with_stack(8, |e, frame| {
@@ -402,9 +439,18 @@ pub fn get_viewer_strings(e: &mut Engine, this: This, strings: Ptr<NiTArray>) {
     e.with_stack(VIEWER_FRAME, |e, frame| {
         let slot = frame.addr();
         let buffer = frame.addr() + 4;
-        e.call(SKIN_GET_VIEWER_STRINGS, &args![this, strings]);
+        engine_core::typed_call!(
+            crate::nimain::FAMILY,
+            0x00a8_6920,
+            crate::nimain::skin_instance::get_viewer_strings(
+                e,
+                crate::word_as(this),
+                crate::word_as(strings)
+            );
+            registers this, strings
+        );
         let class_name = e.global::<u32>(CLASS_NAME);
-        let text = e.call(VIEWER_STRING_NAME, &args![class_name]).u32();
+        let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
         e.mem.set_u32(slot, text);
         add_viewer_string(e, strings, slot);
         let count = e.get(this, DismemberSkinInstance::uiPartitionDataArraySize);
@@ -445,7 +491,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: This, strings: Ptr<NiTArray>) {
                     change
                 ],
             );
-            let text = e.call(VIEWER_STRING_NAME, &args![buffer]).u32();
+            let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(buffer)); registers buffer).u32();
             let at = e.get(strings, NiTArray::m_usSize);
             if at >= e.get(strings, NiTArray::m_usMaxSize) {
                 let grow = u32::from(e.get(strings, NiTArray::m_usGrowBy));

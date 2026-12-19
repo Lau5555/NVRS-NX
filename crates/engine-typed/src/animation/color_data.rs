@@ -37,12 +37,6 @@ const COLOR_KEY_CONTENT: u32 = 3;
 /// `NiNew` (`00aa13e0`), the `NiObject` constructor, destructor, `IsEqual`, `CreateDeepCopy`,
 /// `LoadBinary` and `GetViewerStrings` (`00a5d3a0`, `00a5d3d0`, `00a5d470`, `00a5d510`,
 /// `00a5d610`, `00a5d6e0`), and the base `SaveBinary` (`00a89af0`).
-const NI_OBJECT_CONSTRUCT: u32 = 0x00a5_d3a0;
-const NI_OBJECT_DESTRUCT: u32 = 0x00a5_d3d0;
-const NI_OBJECT_IS_EQUAL: u32 = 0x00a5_d470;
-const NI_OBJECT_CREATE_DEEP_COPY: u32 = 0x00a5_d510;
-const NI_OBJECT_LOAD_BINARY: u32 = 0x00a5_d610;
-const NI_OBJECT_GET_VIEWER_STRINGS: u32 = 0x00a5_d6e0;
 const BASE_SAVE_BINARY: u32 = 0x00a8_9af0;
 /// `InterlockedIncrement` / `InterlockedDecrement` (import slots) and
 /// `NiRefObject::DeleteThis` (virtual slot +0x04).
@@ -63,7 +57,6 @@ const BINARY_STREAM_WRITE: u32 = 0xc;
 /// viewer-string array's grow (`0096ad30`; `thiscall`: new size) and store (`0096ae90`;
 /// `thiscall`: index, address of the string).
 const NI_COLOR_DATA_RTTI: u32 = 0x011f_3750;
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const NI_GET_VIEWER_STRING_VALUE: u32 = 0x00a7_d510;
 const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
@@ -176,7 +169,7 @@ pub fn destruct(e: &mut Engine, this: Ptr) {
     let this = this.addr();
     e.mem.set_u32(this, VTABLE);
     delete_keys(e, this);
-    e.call(NI_OBJECT_DESTRUCT, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00a3d150
@@ -193,7 +186,7 @@ pub fn create_object(e: &mut Engine) -> Ptr {
     if object == 0 {
         return Ptr::new(0);
     }
-    e.call(NI_OBJECT_CONSTRUCT, &args![object]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(object)); registers object);
     e.mem.set_u32(object, VTABLE);
     e.mem.set_u32(object.wrapping_add(NUM_KEYS), 0);
     e.mem.set_u32(object.wrapping_add(KEYS), 0);
@@ -206,7 +199,7 @@ pub fn create_object(e: &mut Engine) -> Ptr {
 /// size, then every key pair equal by the type's comparison function (`011f3b28`,
 /// `(key, other key)`, the stride the key size).
 pub fn is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
-    if !e.call(NI_OBJECT_IS_EQUAL, &args![this, other]).bool() {
+    if !engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d470, crate::nimain::object::is_equal(e, crate::word_as(this), crate::word_as(other)); registers this, other).bool() {
         return false;
     }
     let this = this.addr();
@@ -281,7 +274,7 @@ pub fn get_sequence_data(e: &mut Engine, this: Ptr, start: f32, end: f32, result
         let new_count = deep_copy + 4;
         let new_keys = deep_copy + 8;
         e.mem.set_u32(deep_copy, 0);
-        e.call(NI_OBJECT_CREATE_DEEP_COPY, &args![this, deep_copy]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d510, crate::nimain::object::create_deep_copy(e, crate::word_as(this), crate::word_as(deep_copy)); registers this, deep_copy);
         let copy = e.mem.u32(deep_copy);
         if copy != 0 {
             e.call(INTERLOCKED_INCREMENT, &args![copy.wrapping_add(4)]);
@@ -340,7 +333,7 @@ pub fn get_sequence_data(e: &mut Engine, this: Ptr, start: f32, end: f32, result
 /// takes it. A count of 0 reads nothing more. (Unlike `NiFloatData`'s there is no after-load
 /// call and the key size is left to [`replace_anim`].)
 pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(NI_OBJECT_LOAD_BINARY, &args![this, stream]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d610, crate::nimain::object::load_binary(e, crate::word_as(this), crate::word_as(stream)); registers this, stream);
     let stream = stream.addr();
     // The frame: the component size word +0, the key type +4, and the argument's own word (the
     // key count) +8.
@@ -421,9 +414,9 @@ pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 /// (`NiGetViewerString_ov8("m_uiNumKeys", count)`).
 pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     let strings = strings.addr();
-    e.call(NI_OBJECT_GET_VIEWER_STRINGS, &args![this, strings]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d6e0, crate::nimain::object::get_viewer_strings(e, crate::word_as(this), crate::word_as(strings)); registers this, strings);
     let name = e.mem.u32(NI_COLOR_DATA_RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(name)); registers name).u32();
     add_viewer_string(e, strings, text);
     let num_keys = e.mem.u32(this.addr().wrapping_add(NUM_KEYS));
     let text = e

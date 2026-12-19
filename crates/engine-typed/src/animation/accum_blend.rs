@@ -54,7 +54,6 @@ const ACCUM_ITEM_CONSTRUCTOR: u32 = 0x00a3_62f0;
 /// (`00a37510`, `(this, clone, cloning)`), `GetViewerStrings` (`00a38080`), the destructor
 /// (`00a37170`), `AddInterpInfo` (`00a36970`), `RemoveInterpInfo` (`00a36a90`) and
 /// `ReallocateArrays` (`00a37690`).
-const BASE_CONSTRUCT_DEFAULT: u32 = 0x00a3_6890;
 const BASE_IS_EQUAL: u32 = 0x00a3_6fd0;
 const BASE_SAVE_BINARY: u32 = 0x00a3_7ec0;
 const BASE_LOAD_BINARY: u32 = 0x00a3_7980;
@@ -72,13 +71,10 @@ const QUATERNION_EQUAL: u32 = 0x00a9_2660;
 const QUAT_TRANSFORM_SAVE_BINARY: u32 = 0x00a3_8b60;
 const QUAT_TRANSFORM_LOAD_BINARY: u32 = 0x00a3_8bb0;
 const QUAT_TRANSFORM_GET_VIEWER_STRINGS: u32 = 0x00a3_8cb0;
-const MATRIX_SAVE_BINARY: u32 = 0x00a5_9a90;
-const MATRIX_LOAD_BINARY: u32 = 0x00a5_9a30;
 /// `NiBlendAccumTransformInterpolator::ms_RTTI` (`011f371c`, its first word the class name), the
 /// text maker (`00a7d330`, one word: the name) and `NiTArray`'s size slot and element setter
 /// (`0096ad30`, `0096ae90`).
 const RTTI: u32 = 0x011f_371c;
-const VIEWER_STRING: u32 = 0x00a7_d330;
 const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 
@@ -185,7 +181,11 @@ pub fn quat_transform_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
 /// accumulated transform (translation and rotation copied, the scale through the x87), no
 /// accumulation array and the reset mark clear. Answers `this`.
 pub fn default_constructor(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(BASE_CONSTRUCT_DEFAULT, &args![this]);
+    typed_call!(
+        FAMILY,
+        0x00a3_6890,
+        super::blend_interp::construct_default(e, this)
+    );
     let object = this.addr();
     e.mem.set_u32(object, VTABLE);
     copy_words(
@@ -355,10 +355,7 @@ pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
             QUAT_TRANSFORM_SAVE_BINARY,
             &args![item.wrapping_add(DELTA_VALUE), stream],
         );
-        e.call(
-            MATRIX_SAVE_BINARY,
-            &args![item.wrapping_add(REF_FRAME), stream],
-        );
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_9a90, crate::nimain::matrix3::save_binary(e, crate::word_as(item.wrapping_add(REF_FRAME)), crate::word_as(stream)); registers item.wrapping_add(REF_FRAME), stream);
         i = i.wrapping_add(1);
     }
     e.call(
@@ -465,10 +462,7 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
             QUAT_TRANSFORM_LOAD_BINARY,
             &args![item.wrapping_add(DELTA_VALUE), stream],
         );
-        e.call(
-            MATRIX_LOAD_BINARY,
-            &args![item.wrapping_add(REF_FRAME), stream],
-        );
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_9a30, crate::nimain::matrix3::load_binary(e, crate::word_as(item.wrapping_add(REF_FRAME)), crate::word_as(stream)); registers item.wrapping_add(REF_FRAME), stream);
         i = i.wrapping_add(1);
     }
     e.call(
@@ -503,7 +497,7 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> Ptr {
 pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     e.call(BASE_GET_VIEWER_STRINGS, &args![this, strings]);
     let class_name = e.mem.u32(RTTI);
-    let text = e.call(VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     e.with_stack(4, |e, slot| {
         append_viewer_string(e, strings, slot.addr(), text);
     });

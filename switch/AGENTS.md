@@ -1444,3 +1444,7 @@ Ordenarlos con lo que diga `tirones.txt`.
 ### b173 — XInput y giro hasta Present
 
 GetCapabilities y GetState de usuarios distintos de 0 ya no consumen pulsos. En [pad173], hid_swap es el máximo desde el cambio HID hasta que vuelve queue.present del primer Present enviado tras leerlo. tramos_ms separa HID a lectura, lectura a envío y envío a retorno para ese mismo pico. Se sigue el primer giro por envío. perdidos cuenta marcas sobrescritas sin retorno. No mide la pantalla ni garantiza que el juego haya aplicado el giro a ese cuadro.
+
+### b174 — integración experimental
+
+Base b173 más phaseone/main b92c6f083 (126 commits). Pendiente de compilar y comparar con b173 en la misma escena. Sin PR abiertos adicionales.

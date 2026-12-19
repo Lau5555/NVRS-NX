@@ -188,6 +188,7 @@ const WARNING_MIDDLE: u32 = 0x010c_7854;
 const WRAPPER_RELEASE_DELETE: u32 = 0x0900_0204;
 const X87_EXP: u32 = 0x00ec_ae6c;
 const SHAPE_CALLS: &[u32] = &[
+    0x00a5_3c30,
     0x0043_9410,
     0x004a_3970,
     0x0096_ae90,
@@ -4014,6 +4015,7 @@ fn shape_bhk_ni_collision_object_load_binary() {
         0x00c6_c330,
         shape_resources::bhk_ni_collision_object_load_binary(Ptr<BhkNiCollisionObject>, Ptr)
     ))
+    .goes_by_address(&[0x00a8_0fd0])
     .goes_by_address(SHAPE_CALLS)
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
@@ -4157,6 +4159,7 @@ fn shape_bhk_ni_collision_object_set_debug_display() {
         6 => prepare_set_debug_display_shows_a_scaled_node_with_the_display_geometry_variant_1(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00a5_b950])
     .run()
     .assert_same();
 }
@@ -4167,6 +4170,7 @@ fn shape_bhk_ni_collision_object_save_binary() {
         0x00c6_c380,
         shape_resources::bhk_ni_collision_object_save_binary(Ptr<BhkNiCollisionObject>, Ptr)
     ))
+    .goes_by_address(&[0x00a8_1040])
     .goes_by_address(SHAPE_CALLS)
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
@@ -4223,6 +4227,7 @@ fn shape_bhk_extended_mesh_shape_get_viewer_strings() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_get_viewer_strings_appends_the_class_name(e))
+    .goes_by_address(&[0x00a7_d330])
     .run()
     .assert_same();
 }
@@ -4237,6 +4242,7 @@ fn shape_bhk_liquid_action_get_viewer_strings() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_get_viewer_strings_appends_the_class_string(e))
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d5e0])
     .run()
     .assert_same();
 }
@@ -4520,6 +4526,8 @@ fn shape_bhk_packed_ni_tri_strips_shape_build_display_geometry() {
         2 => prepare_display_geometry_starts_a_new_run_when_a_triangle_does_not_continue(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00a5_b950, 0x00a7_5650])
+    .goes_by_address(&[0x00a7_4480, 0x00a7_b690, 0x00a7_b700])
     .run()
     .assert_same();
 }
@@ -4600,6 +4608,7 @@ fn shape_bhk_list_shape_get_viewer_strings() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_get_viewer_strings_adds_both_names_and_formats_each_child(e))
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d4d0])
     .run()
     .assert_same();
 }
@@ -4747,6 +4756,7 @@ fn shape_bhk_ni_tri_strips_shape_get_viewer_strings() {
         1 => prepare_viewer_strings_for_a_small_shape_list_every_part(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d4d0, 0x00a7_d510])
     .run()
     .assert_same();
 }
@@ -4987,6 +4997,8 @@ fn shape_bhk_ni_tri_strips_shape_build_display_geometry() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x00c8_11f0])
+    .goes_by_address(&[0x00a5_b950])
+    .goes_by_address(&[0x00a7_1cc0])
     .run()
     .assert_same();
 }
@@ -5030,6 +5042,7 @@ fn shape_bhk_packed_ni_tri_strips_shape_get_viewer_strings() {
         1 => prepare_viewer_strings_of_a_shape_without_parts_stop_after_the_count(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d4d0, 0x00a7_d510])
     .run()
     .assert_same();
 }
@@ -5045,6 +5058,7 @@ fn shape_bhk_ni_collision_object_add_viewer_strings() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_add_viewer_strings_lists_the_flags_and_the_world_object(e))
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d370, 0x00a7_d5e0, 0x00a8_1160])
     .run()
     .assert_same();
 }
@@ -5145,6 +5159,7 @@ fn shape_bhk_ni_tri_strips_shape_load_binary() {
         5 => prepare_load_binary_of_a_new_stream_appends_the_entries_variant_1(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00a5_d610])
     .run()
     .assert_same();
 }

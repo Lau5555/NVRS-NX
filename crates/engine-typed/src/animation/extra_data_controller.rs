@@ -31,19 +31,15 @@ const EMPTY_FIXED_STRING: u32 = 0x0109_b220;
 /// (`00a38f50`), `RegisterStreamables` (`00a38fe0`), `IsEqual` (`00a39030`), `GetViewerStrings`
 /// (`00a390a0`) and `SetTarget` (`00a6d450`); `PostLinkObject` is `00a89af0`. All `thiscall`.
 const BASE_CONSTRUCTOR: u32 = 0x00a3_8e00;
-const BASE_DESTRUCTOR: u32 = 0x00a6_d290;
 const BASE_PROCESS_CLONE: u32 = 0x00a3_8f50;
 const BASE_REGISTER_STREAMABLES: u32 = 0x00a3_8fe0;
 const BASE_IS_EQUAL: u32 = 0x00a3_9030;
 const BASE_GET_VIEWER_STRINGS: u32 = 0x00a3_90a0;
-const BASE_SET_TARGET: u32 = 0x00a6_d450;
 const BASE_POST_LINK_OBJECT: u32 = 0x00a8_9af0;
 
 /// `NiObjectNET::GetExtraData` (`00a5bdd0`; `thiscall` on the target: address of the name).
 const GET_EXTRA_DATA: u32 = 0x00a5_bdd0;
 /// The cloning process's map lookup (`00a53c30`; `thiscall` on the map: key, address of the
-/// result word; answers whether the key was found).
-const CLONE_MAP_LOOKUP: u32 = 0x00a5_3c30;
 /// `NiPointer` assignment (`0066b0d0`; `thiscall` on the pointer: the new object).
 const POINTER_ASSIGN: u32 = 0x0066_b0d0;
 /// `00a62660` (`thiscall` on an extra data object): the address of its name handle.
@@ -69,7 +65,6 @@ const SLOT_REGISTER_FIXED_STRING: u32 = 0x20;
 /// `NiGetViewerString` (`00a7d330`, `cdecl`: the class name) and
 /// `NiGetViewerString_ov11` (`00a7d5e0`, `cdecl`: label, fixed string); the viewer-string
 /// array's grow (`0096ad30`) and store (`0096ae90`).
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const NI_GET_VIEWER_STRING_FIXED: u32 = 0x00a7_d5e0;
 const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
@@ -129,7 +124,11 @@ pub fn process_clone(e: &mut Engine, this: Ptr, cloning: Ptr) {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), cloning.addr());
         let map = e.mem.u32(cloning.addr());
-        e.call(CLONE_MAP_LOOKUP, &args![map, this, slot]);
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x00a5_3c30,
+            super::sequence_map::pointer_map_get_at(e, Ptr::new(map), this.addr(), slot)
+        );
         if e.mem.u32(this.addr().wrapping_add(TARGET)) == 0 {
             return;
         }
@@ -140,7 +139,11 @@ pub fn process_clone(e: &mut Engine, this: Ptr, cloning: Ptr) {
         }
         let extra = e.mem.u32(this.addr().wrapping_add(EXTRA_DATA));
         let map = e.mem.u32(cloning.addr());
-        e.call(CLONE_MAP_LOOKUP, &args![map, extra, slot]);
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x00a5_3c30,
+            super::sequence_map::pointer_map_get_at(e, Ptr::new(map), extra, slot)
+        );
         let found = e.mem.u32(slot.addr());
         e.call(
             POINTER_ASSIGN,
@@ -233,7 +236,7 @@ pub fn destructor(e: &mut Engine, this: Ptr) {
     if interpolator != 0 {
         release(e, interpolator);
     }
-    e.call(BASE_DESTRUCTOR, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d290, crate::nimain::time_controller::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00a57330
@@ -247,7 +250,7 @@ pub fn set_target(e: &mut Engine, this: Ptr, target: Ptr) {
         release(e, extra);
         e.mem.set_u32(at.wrapping_add(EXTRA_DATA), 0);
     }
-    e.call(BASE_SET_TARGET, &args![this, target]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d450, crate::nimain::time_controller::set_target(e, crate::word_as(this), crate::word_as(target)); registers this, target);
     if e.mem.u32(at.wrapping_add(TARGET)) != 0 {
         fn_00a57240(e, this);
     }
@@ -319,7 +322,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     let strings = strings.addr();
     e.call(BASE_GET_VIEWER_STRINGS, &args![this, strings]);
     let name = e.mem.u32(RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(name)); registers name).u32();
     add_viewer_string(e, strings, text);
     let extra_name = e.mem.u32(this.addr().wrapping_add(EXTRA_DATA_NAME));
     let text = e

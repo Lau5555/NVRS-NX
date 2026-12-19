@@ -25,7 +25,6 @@ const ANGLE_TABLE_NUMERATOR: u32 = 0x0102_8338;
 const ANGLE_TABLE_FIRST: u32 = 0x011f_52e0;
 const ANGLE_TABLE_SECOND: u32 = 0x011f_4ae0;
 /// The `NiObject` base constructor (`00a5d3a0`) and the `NiAdditionalGeometryData` vtable.
-const NI_OBJECT_CONSTRUCTOR: u32 = 0x00a5_d3a0;
 const ADDITIONAL_GEOMETRY_DATA_VTABLE: u32 = 0x0102_e274;
 const MEMBER_INIT: u32 = 0x005e_03d0;
 /// The random helpers' doubles: divisor (`01029790`), factor (`01011590`) and addend (`0101a6b0`).
@@ -232,7 +231,7 @@ pub fn additional_geometry_data_construct(
     last: u32,
 ) -> Ptr {
     let base = this.addr();
-    e.call(NI_OBJECT_CONSTRUCTOR, &args![base]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(base)); registers base);
     e.mem.set_u32(base, ADDITIONAL_GEOMETRY_DATA_VTABLE);
     typed_call!(crate::cell_refs::FAMILY, 0x0054_0830, crate::cell_refs::operations::tesland_construct_3(e, crate::word_as(base + 0x1c), crate::word_as(0u32), crate::word_as(1u32)); words base + 0x1c, 0u32, 1u32);
     e.mem.set_u32(base + 8, 0);
@@ -985,8 +984,6 @@ const CHILD_RTTI_TRI_STRIPS: u32 = 0x011f_4a20;
 const CHILD_RTTI_TRI_SHAPE_DATA: u32 = 0x011f_4a88;
 const CHILD_POINT_CONSTRUCTOR: u32 = 0x0068_15c0;
 const CHILD_INDEX_ALLOCATE: u32 = 0x00aa_1070;
-const CHILD_TRI_SHAPE_DYNAMIC_DATA: u32 = 0x00a8_16a0;
-const CHILD_TRI_SHAPE: u32 = 0x00a7_4480;
 const CHILD_POINT_TIMES: u32 = 0x0045_bb20;
 const CHILD_POINT_PLUS: u32 = 0x0043_9e90;
 const CHILD_TRANSFORM_ROTATE: u32 = 0x004b_4500;
@@ -996,10 +993,6 @@ const CHILD_CLAMP_HIGH: u32 = 0x0040_4010;
 const CHILD_HALF: u32 = 0x0101_1588;
 const CHILD_TWO: u32 = 0x0101_1590;
 const CHILD_CORNER: u32 = 0x0101_2054;
-const CHILD_SET_DATA_BLOCK_COUNT: u32 = 0x00a7_2ca0;
-const CHILD_SET_DATA_BLOCK: u32 = 0x00a7_2bb0;
-const CHILD_SET_DATA_STREAM: u32 = 0x00a7_26a0;
-const CHILD_REMOVE_PROPERTY: u32 = 0x00a5_b230;
 const CHILD_PREPARE_OBJECT: u32 = 0x00b5_7e30;
 const CHILD_DECLINATION_RANGE: u32 = 0x0052_6ac0;
 const CHILD_PLANE: u32 = 0x0052_6ae0;
@@ -1079,28 +1072,12 @@ fn child_new_tri_shape(
         crate::crt::ni_file::allocate(e, 0x5cu32)
     );
     let data = if data_block != 0 {
-        e.call(
-            CHILD_TRI_SHAPE_DYNAMIC_DATA,
-            &args![
-                data_block,
-                vertices,
-                positions,
-                0u32,
-                0u32,
-                coordinates,
-                1u32,
-                0u32,
-                triangles,
-                indices,
-                0u32,
-                0u32
-            ],
-        )
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a8_16a0, crate::nimain::tri_shape_dynamic_data::construct(e, crate::word_as(data_block), crate::word_as(vertices), crate::word_as(positions), crate::word_as(0u32), crate::word_as(0u32), crate::word_as(coordinates), crate::word_as(1u32), crate::word_as(0u32), crate::word_as(triangles), crate::word_as(indices), crate::word_as(0u32), crate::word_as(0u32)); registers data_block, vertices, positions, 0u32, 0u32, coordinates, 1u32, 0u32, triangles, indices, 0u32, 0u32)
         .u32()
     } else {
         0
     };
-    e.call(CHILD_TRI_SHAPE, &args![block, data]).u32()
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_4480, crate::nimain::tri_shape::construct_with_data(e, crate::word_as(block), crate::word_as(data)); registers block, data).u32()
 }
 
 /// `FLD dword` of the float at `addr`.
@@ -2250,29 +2227,14 @@ fn build_child_particles(
     } else {
         0
     };
-    e.call(CHILD_SET_DATA_BLOCK_COUNT, &args![additional, 1u32]);
-    e.call(
-        CHILD_SET_DATA_BLOCK,
-        &args![additional, 0u32, positions, total.wrapping_mul(0xc), 1u32],
-    );
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_2ca0, crate::nimain::additional_geometry_data::set_data_block_count(e, crate::word_as(additional), crate::word_as(1u32)); registers additional, 1u32);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_2bb0, crate::nimain::additional_geometry_data::set_data_block(e, crate::word_as(additional), crate::word_as(0u32), crate::word_as(positions), crate::word_as(total.wrapping_mul(0xc)), crate::word_as(1u32)); registers additional, 0u32, positions, total.wrapping_mul(0xc), 1u32);
     typed_call!(
         crate::draw_f::FAMILY,
         0x0040_1030,
         crate::draw_f::memory::operator_delete(e, crate::word_as(positions))
     );
-    e.call(
-        CHILD_SET_DATA_STREAM,
-        &args![
-            additional,
-            0u32,
-            0u32,
-            0u32,
-            3u32,
-            total & 0xffff,
-            0xcu32,
-            0xcu32
-        ],
-    );
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_26a0, crate::nimain::additional_geometry_data::set_data_stream(e, crate::word_as(additional), crate::word_as(0u32), crate::word_as(0u32), crate::word_as(0u32), crate::word_as(3u32), crate::word_as(total & 0xffff), crate::word_as(0xcu32), crate::word_as(0xcu32)); registers additional, 0u32, 0u32, 0u32, 3u32, total & 0xffff, 0xcu32, 0xcu32);
     typed_call!(
         crate::cell_refs::FAMILY,
         0x0053_9ef0,
@@ -2371,7 +2333,7 @@ fn build_child_particles(
             );
         }
     }
-    e.call(CHILD_REMOVE_PROPERTY, &args![shape, 3u32]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b230, crate::nimain::av_object::remove_property_discard(e, crate::word_as(shape), crate::word_as(3u32)); registers shape, 3u32);
     let snow = u32::from(snow & 0xff != 0);
     let block = typed_call!(
         crate::crt::FAMILY,

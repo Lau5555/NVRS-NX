@@ -48,11 +48,6 @@ const DATA_HANDLER_CREATE_CELL: u32 = 0x0046_1c20;
 const HUD_MODE_SET: u32 = 0x0077_1700;
 const SKY_SET: u32 = 0x0063_e010;
 const FORM_SLOT_NAME: u32 = 0x130;
-const CREATE_DEEP_COPY: u32 = 0x00a5_d510;
-const NI_OBJECT_CLONE: u32 = 0x00a5_d2c0;
-const NI_PICK_CTOR: u32 = 0x00e9_8f20;
-const NI_PICK_DTOR: u32 = 0x00e9_8fa0;
-const NI_PICK_PICK: u32 = 0x00e9_8e20;
 const VECTOR_SUBTRACT: u32 = 0x0043_9ef0;
 const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
 const BS_TEMP_NODE_VTABLE: u32 = 0x0101_7d24;
@@ -123,7 +118,7 @@ pub fn make_new_geom_data(e: &mut Engine, node: Ptr) {
                                 != 0
                             {
                                 let object = ni_pointer_get(e, held);
-                                e.call(CREATE_DEEP_COPY, &args![object, copy]);
+                                engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d510, crate::nimain::object::create_deep_copy(e, crate::word_as(object), crate::word_as(copy)); registers object, copy);
                                 let new_object = ni_pointer_get(e, copy);
                                 typed_call!(
                                     crate::scene::FAMILY,
@@ -200,7 +195,7 @@ pub fn tes_create_deep_copy_same_textures(
 ) -> Ptr {
     let mut copy = Ptr::NULL;
     if !node.is_null() {
-        copy = e.call(NI_OBJECT_CLONE, &args![node, clone_argument]).ptr();
+        copy = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d2c0, crate::nimain::object::clone_with_process(e, crate::word_as(node), crate::word_as(clone_argument)); registers node, clone_argument).ptr();
         typed_call!(FAMILY, 0x0045_7a00, make_new_geom_data(e, copy));
     }
     copy
@@ -881,7 +876,11 @@ pub fn tes_pick_ni(e: &mut Engine, this: Ptr<TES>, pick: Ptr) -> u32 {
             let value = e.mem.u32(delta + 4 * word);
             e.mem.set_u32(direction.addr() + 4 * word, value);
         }
-        e.call(NI_PICK_CTOR, &args![ni_pick, 0u32, 8u32]);
+        typed_call!(
+            crate::collision::FAMILY,
+            0x00e9_8f20,
+            crate::collision::pick_results::pick_construct(e, ni_pick, 0u32, 8u32)
+        );
         let root = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, this));
         typed_call!(
             crate::interface::FAMILY,
@@ -894,9 +893,12 @@ pub fn tes_pick_ni(e: &mut Engine, this: Ptr<TES>, pick: Ptr) -> u32 {
         );
         typed_call!(FAMILY, 0x0045_8b30, fn_00458b30(e, ni_pick, 1));
         let mut result = 0;
-        if e.call(NI_PICK_PICK, &args![ni_pick, origin, direction, 0u32])
-            .bool()
-        {
+        if typed_call!(
+            crate::collision::FAMILY,
+            0x00e9_8e20,
+            crate::collision::pick_results::pick_objects(e, ni_pick, crate::word_as(origin), crate::word_as(direction), crate::word_as(0u32));
+            words ni_pick, origin, direction, 0u32
+        ) {
             let results = typed_call!(
                 crate::scripts::FAMILY,
                 0x0050_0940,
@@ -909,7 +911,11 @@ pub fn tes_pick_ni(e: &mut Engine, this: Ptr<TES>, pick: Ptr) -> u32 {
             );
             result = typed_call!(FAMILY, 0x0045_8b50, fn_00458b50(e, Ptr::new(first)));
         }
-        e.call(NI_PICK_DTOR, &args![ni_pick]);
+        typed_call!(
+            crate::collision::FAMILY,
+            0x00e9_8fa0,
+            crate::collision::pick_results::pick_destruct(e, ni_pick)
+        );
         result
     })
 }
@@ -2825,7 +2831,6 @@ const PARTICLE_CACHE_RELEASE_ORDER: [u32; 8] = [
 const PARTICLE_CACHE_READY: u32 = 0x011c_3f08;
 const VECTOR_CONSTRUCT: u32 = 0x00ec_782f;
 const NI_POINTER_DEFAULT_CONSTRUCT: u32 = 0x0066_94e0;
-const PARTICLE_OBJECT_CLONE: u32 = 0x00a5_d680;
 const LOG_WARNING: u32 = 0x005b_5e40;
 const MESSAGE_MULTIPLE_NAV_MESH_INFO_MAPS: u32 = 0x0101_7f94;
 
@@ -2961,7 +2966,7 @@ pub fn tes_add_temporary_particle_object_to_cache(e: &mut Engine, this: Ptr<TES>
         crate::scene::helpers::pointer_assign(e, crate::word_as(cells), crate::word_as(object))
     );
     for index in 1..3u32 {
-        let clone = e.call(PARTICLE_OBJECT_CLONE, &args![object]).u32();
+        let clone = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d680, crate::nimain::object::clone_default(e, crate::word_as(object)); registers object).u32();
         typed_call!(
             crate::scene::FAMILY,
             0x0066_b0d0,

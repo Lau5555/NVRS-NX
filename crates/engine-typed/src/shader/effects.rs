@@ -17,7 +17,6 @@ const EFFECT_VTABLE: u32 = 0x010b_895c;
 /// destructor (`00a5c240`).
 const PROPERTY_VTABLE: u32 = 0x010b_8488;
 const FREE_RENDER_PASSES: u32 = 0x00ba_a000;
-const BASE_DESTRUCT: u32 = 0x00a5_c240;
 const EFFECT_DESTRUCT: u32 = 0x00ba_3d30;
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
@@ -26,7 +25,6 @@ const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 /// `Setup`'s callees: the array sizer (`00ba3f90`), the `NiTArray` set-size (`00a90180`), the
 /// parameter's constructor and constant map set-up, and its pixel constant and render state.
 const SIZE_ARRAYS: u32 = 0x00ba_3f90;
-const ARRAY_SET_SIZE: u32 = 0x00a9_0180;
 const PARAM_CONSTRUCT: u32 = 0x00b8_a9e0;
 const PARAM_INIT_CONSTANT_MAP: u32 = 0x00b8_ab10;
 const PARAM_SET_PIXEL_CONSTANT: u32 = 0x00b8_a790;
@@ -70,7 +68,7 @@ pub fn property_destroy(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(base + 0x20, 0);
     e.mem.set_u32(base + 0x24, 0);
     e.call(FREE_RENDER_PASSES, &args![base]);
-    e.call(BASE_DESTRUCT, &args![base]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_c240, crate::nimain::object_net::destruct(e, crate::word_as(base)); registers base);
 }
 
 // Typed from 00baa180
@@ -125,7 +123,11 @@ pub fn property_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 pub fn effect_setup(e: &mut Engine, this: Ptr, manager: u32, _unused_1: u32) {
     let base = this.addr();
     e.call(SIZE_ARRAYS, &args![base, 1u32]);
-    e.call(ARRAY_SET_SIZE, &args![base + 0x28, 2u32]);
+    {
+        let arg0 = base + 0x28;
+        let arg1 = 2u32;
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a9_0180, crate::nimain::old_screen_space::element_array_set_size(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+    };
     let block = e
         .call(MEMORY_ALLOCATE, &args![MEMORY_MANAGER, 0x88u32])
         .u32();

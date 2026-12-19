@@ -17,8 +17,6 @@ const SERIALIZABLE_SAVE_BINARY: u32 = 0x00c8_7850;
 const STREAM_UNNAMED_READ: u32 = 0x00a6_45b0;
 const STREAM_GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
 /// The map lookup `CopyMembers` finds the copy of the target with (`00a53c30`, `ECX` = the
-/// map, `(key, out)` with the found value stored at `out`; answers whether it was found).
-const MAP_LOOKUP: u32 = 0x00a5_3c30;
 /// `bhkWorld::Add_ov3` (Xbox PDB, `00c6b3c0`, `ECX` = the world, one word).
 const ERROR_HANDLER: u32 = 0x0126_8360;
 /// The message text, the source file name and the error id of the warning `ProcessEntity` logs
@@ -28,8 +26,6 @@ const WARNING_FILE: u32 = 0x010c_5a5c;
 const WARNING_ID: u32 = 0x234f_24fc;
 /// `NiGetViewerString` for a string (`00a7d5e0`, cdecl `(name, text)`) and for a float-like
 /// word (`00a7d330`, cdecl `(text)`); `sprintf_s` (`00406d00`, cdecl).
-const VIEWER_STRING_TEXT: u32 = 0x00a7_d5e0;
-const VIEWER_STRING: u32 = 0x00a7_d330;
 const FORMAT_TEXT: u32 = 0x0040_6d00;
 /// The vtable of `bhkUnaryAction` and its live-object count.
 const VTABLE_UNARY_ACTION: u32 = 0x0102_009c;
@@ -111,7 +107,11 @@ pub fn copy_members(e: &mut Engine, this: Ptr, source: u32, process: u32) {
         let map = e.mem.u32(process);
         let found = e.with_stack(4, |e, out| {
             e.mem.set_u32(out.addr(), process);
-            let hit = e.call(MAP_LOOKUP, &args![map, object, out]).bool();
+            let hit = engine_core::typed_call!(
+                crate::animation::FAMILY,
+                0x00a5_3c30,
+                crate::animation::sequence_map::pointer_map_get_at(e, Ptr::new(map), object, out)
+            );
             (hit, e.mem.u32(out.addr()))
         });
         if found.0 {
@@ -286,12 +286,12 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, list: u32) {
         )
     );
     let class_text = e.global::<u32>(CLASS_TEXT);
-    let text = e.call(VIEWER_STRING, &args![class_text]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_text)); registers class_text).u32();
     add_viewer_string(e, list, text);
     let entity = target_entity(e, this);
     let text = e.with_stack(0x20, |e, buffer| {
         e.call(FORMAT_TEXT, &args![buffer, 0x20u32, POINTER_FORMAT, entity]);
-        e.call(VIEWER_STRING_TEXT, &args![TARGET_NAME, buffer])
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d5e0, crate::nimain::viewer_strings::str_value(e, crate::word_as(TARGET_NAME), crate::word_as(buffer)); registers TARGET_NAME, buffer)
             .u32()
     });
     add_viewer_string(e, list, text);

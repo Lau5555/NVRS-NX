@@ -494,6 +494,7 @@ fn bool_interp_create_clone() {
     // A failed allocation leaves the clone null, and the member copy writes through it.
     .expect_stops(|case| case.word(0) == 0)
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -613,6 +614,7 @@ fn bool_interp_get_viewer_strings() {
         e.mem.set_u16(strings + 0xe, step);
         vec![this, strings]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d5a0])
     .run()
     .assert_same();
 }

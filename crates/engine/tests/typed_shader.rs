@@ -14,11 +14,22 @@
 //! D3DX helpers, `atexit` and the interlocked imports. The render state cache's `SetRenderState` and
 //! the batch renderer's `AddPass` are the real (family) functions.
 
+#[path = "gamebryo/configure.rs"]
+mod configure;
+
+#[path = "gamebryo/crt_thread.rs"]
+mod crt_thread;
+#[path = "speedtree/printf_fixture.rs"]
+mod printf_fixture;
+
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_core::{entry, Engine};
+
+/// Thread x87 control words covering 24-bit (main thread) and 53-bit (worker threads) rounding.
+const ROUNDING_BY_THREAD: &[u16] = &[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
 use engine_typed::draw::group_c;
 use engine_typed::shader::{
     self, accumulator as acc, batch, constants, geometry, lighting, state, textures,
@@ -27,10 +38,46 @@ use engine_typed::{crt, culling, pathing, render};
 
 #[path = "typed_shader/bs_shader.rs"]
 mod bs_shader;
+#[path = "typed_shader/constant_map.rs"]
+mod constant_map;
 #[path = "typed_shader/creators.rs"]
 mod creators;
+#[path = "typed_shader/d3d_creators_buffers.rs"]
+mod d3d_creators_buffers;
+#[path = "typed_shader/d3d_dx9_render_state.rs"]
+mod d3d_dx9_render_state;
+#[path = "typed_shader/d3d_index_buffers_and_textures.rs"]
+mod d3d_index_buffers_and_textures;
+#[path = "typed_shader/d3d_pass_cache.rs"]
+mod d3d_pass_cache;
+#[path = "typed_shader/d3d_render_state.rs"]
+mod d3d_render_state;
+#[path = "typed_shader/d3d_renderer_lifecycle_and_packers.rs"]
+mod d3d_renderer_lifecycle_and_packers;
+#[path = "typed_shader/d3d_shader_decl_interface.rs"]
+mod d3d_shader_decl_interface;
+#[path = "typed_shader/d3d_shader_factory.rs"]
+mod d3d_shader_factory;
+#[path = "typed_shader/d3d_shaders_core.rs"]
+mod d3d_shaders_core;
+#[path = "typed_shader/d3d_stage_pool_and_vb.rs"]
+mod d3d_stage_pool_and_vb;
+#[path = "typed_shader/d3d_static_fragment.rs"]
+mod d3d_static_fragment;
+#[path = "typed_shader/d3d_system_desc_and_state_group.rs"]
+mod d3d_system_desc_and_state_group;
+#[path = "typed_shader/d3d_texture_data_and_lights.rs"]
+mod d3d_texture_data_and_lights;
+#[path = "typed_shader/d3d_vb_blocks_and_helpers.rs"]
+mod d3d_vb_blocks_and_helpers;
+#[path = "typed_shader/d3d_xenon_misc.rs"]
+mod d3d_xenon_misc;
 #[path = "typed_shader/distant_tree.rs"]
 mod distant_tree;
+#[path = "typed_shader/dx9_renderer.rs"]
+mod dx9_renderer;
+#[path = "typed_shader/dx9_renderer_ops.rs"]
+mod dx9_renderer_ops;
 #[path = "typed_shader/effects.rs"]
 mod effects;
 #[path = "typed_shader/loaders.rs"]
@@ -41,6 +88,10 @@ mod misc;
 mod particle_property;
 #[path = "typed_shader/pp_lighting.rs"]
 mod pp_lighting;
+#[path = "typed_shader/program_creator_hlsl.rs"]
+mod program_creator_hlsl;
+#[path = "typed_shader/program_factory.rs"]
+mod program_factory;
 #[path = "typed_shader/property.rs"]
 mod property;
 #[path = "typed_shader/sky.rs"]
@@ -91,6 +142,31 @@ fn ret(eax: u32) -> Ret {
         eax,
         ..Ret::default()
     }
+}
+
+fn setup_rsg_pools(e: &mut Engine) {
+    if !e.mem.is_mapped(0x0126_f000) {
+        e.map(0x0126_f000, 0x1000);
+    }
+    let make_pool = |e: &mut Engine, count: u32, elem_size: u32| -> u32 {
+        let cap = count + 4;
+        let elems = e.mem.alloc(cap * 4);
+        for i in 0..count {
+            let block = e.mem.alloc(elem_size);
+            e.mem.set_u32(elems + i * 4, block);
+        }
+        let pool = e.mem.alloc(0x18);
+        e.mem.set_u32(pool, elems);
+        e.mem.set_u32(pool + 4, cap);
+        e.mem.set_u32(pool + 8, count);
+        e.mem.set_u32(pool + 0x10, 4);
+        e.mem.set_u32(pool + 0x14, 4);
+        pool
+    };
+    let block_pool = make_pool(e, 4, 0x14);
+    let entry_pool = make_pool(e, 16, 0x10);
+    e.mem.set_u32(0x0126_f718, block_pool);
+    e.mem.set_u32(0x0126_f71c, entry_pool);
 }
 
 fn slot_answer<const S: u32>(e: &mut Engine, a: &[u32]) -> Ret {
@@ -471,6 +547,8 @@ fn world_all(e: &mut Engine, render: bool, dispatch: bool, draw: bool) -> W {
     set(e, renderer + 0x8ac, manager);
     set(e, renderer + 0x8b0, group_obj);
     set(e, renderer + 0x8b8, cache);
+    let vertex_manager = obj(e, 0x40, vt);
+    set(e, renderer + 0x8bc, vertex_manager);
     for (i, w) in [ONE, HALF, TWO, 0x3eaa_aaab, ONE, 0xbf80_0000]
         .iter()
         .enumerate()
@@ -828,6 +906,7 @@ const SHADER_CALLED: &[u32] = &[
     0x00b9_7e30,
     0x00b9_7de0,
     0x00e7_de90,
+    0x00e8_07d0,
     0x00e8_26d0,
 ];
 
@@ -3298,13 +3377,8 @@ fn render_stand_ins(e: &mut Engine) {
         0x00a5_9d30,
         0x005b_f7b0,
         0x004b_3ab0,
-        0x00e6_d760,
         0x00e6_d780,
-        0x00e8_bf90,
-        0x00e8_ef10,
         0x00e8_c1e0,
-        0x00e8_f200,
-        0x00e8_eee0,
         0x0043_b300,
         0x00a7_b850,
         0x00a7_5f10,
@@ -3377,6 +3451,8 @@ fn render_standard_typed_draw() {
     .setup(|e, c| {
         let w = world_with(e, true);
         render_stand_ins(e);
+        let ib_manager = e.mem.alloc(0x4c);
+        set(e, w.renderer + 0x8c0, ib_manager);
         let vt = vtable(e, &[(0x6c, 0x00e8_12f0)]);
         set(e, w.shader, vt);
         let pass = w.passes[0];
@@ -5713,6 +5789,7 @@ fn world_draw_first() {
         vec![camera, d.w.acc, 1]
     })
     .goes_by_address(&[0x0043_9f50])
+    .goes_by_address(&[0x00bc_5c20])
     .run()
     .assert_same();
 }
@@ -5731,6 +5808,7 @@ fn world_draw_second() {
         set(e, d.w.acc + 0x19c, 3);
         vec![d.w.camera, d.w.acc, 1]
     })
+    .goes_by_address(&[0x00bc_5c20])
     .run()
     .assert_same();
 }
@@ -5761,6 +5839,7 @@ fn scene_draw() {
             vec![camera, d.w.acc]
         })
         .goes_by_address(&[0x0043_9f50])
+        .goes_by_address(&[0x00bc_5c20])
         .run()
         .assert_same();
 }
@@ -5787,6 +5866,7 @@ fn accumulator_draw() {
             set(e, d.w.acc + 8, 0);
             vec![d.w.acc]
         })
+        .goes_by_address(&[0x00bc_5c20])
         .run()
         .assert_same();
 }
@@ -5970,6 +6050,7 @@ fn clear_active_lists() {
             set(e, d.w.acc + 0x18c, c.word(0));
             vec![d.w.acc]
         })
+        .goes_by_address(&[0x00bc_5c20])
         .run()
         .assert_same();
 }
@@ -6002,6 +6083,7 @@ fn first_half() {
             set(e, 0x011a_9608, 0x77);
             vec![d.w.acc]
         })
+        .goes_by_address(&[0x00bc_5c20])
         .run()
         .assert_same();
 }
@@ -6081,6 +6163,7 @@ fn draw_alpha_group() {
             alpha_state(e, &d, c.word(0), c.word(2), c.word(3), c.word(5));
             vec![d.w.acc, c.word(0)]
         })
+        .goes_by_address(&[0x00bc_5c20])
         .run()
         .assert_same();
 }
@@ -7454,8 +7537,10 @@ fn begin_done() {
                 let word = e.mem.u32(p.d.w.cache + k);
                 set(e, target + k, word);
             }
-            set(e, RETS + 0x7f8, target);
-            e.register(0x00e7_f7c0, |e, _| ret(e.mem.u32(RETS + 0x7f8)));
+            if !e.mem.is_mapped(0x0126_f728) {
+                e.map(0x0126_f000, 0x1000);
+            }
+            set(e, 0x0126_f728, target);
             if c.word(1) == 0 {
                 set(e, p.pass + 0x44, 0);
             }
@@ -8354,8 +8439,10 @@ fn typed_slot_shader(e: &mut Engine, p: &PassW) -> u32 {
         let word = e.mem.u32(p.d.w.cache + k);
         set(e, target + k, word);
     }
-    set(e, RETS + 0x7f8, target);
-    e.register(0x00e7_f7c0, |e, _| ret(e.mem.u32(RETS + 0x7f8)));
+    if !e.mem.is_mapped(0x0126_f728) {
+        e.map(0x0126_f000, 0x1000);
+    }
+    set(e, 0x0126_f728, target);
     for addr in SETUP_CALLEES {
         e.register(*addr, marked);
     }
@@ -8837,7 +8924,7 @@ fn tall_grass_words(e: &mut Engine, c: &Case) -> Vec<u32> {
     e.register(0x00b7_07d0, |e, _| ret(e.mem.u32(TALL_GRASS_SWITCHES + 4)));
     e.register(0x00ba_a720, |_, _| ret(0));
     e.register(0x00ba_a850, |_, _| ret(0));
-    e.register(0x00e8_07d0, |_, _| ret(0x4242));
+    e.register(VT_FN + 0x2c, |_, _| ret(0));
     set(e, TALL_GRASS_SWITCHES, c.word(4));
     set(e, TALL_GRASS_SWITCHES + 4, c.word(6));
     e.mem.set_u8(0x011f_9ef0, c.word(5) as u8);
@@ -8846,6 +8933,7 @@ fn tall_grass_words(e: &mut Engine, c: &Case) -> Vec<u32> {
     let vt = vtable(e, &[]);
     let this = obj(e, 0x1e0, vt);
     set(e, this + 0x18, w.renderer);
+    set(e, this + 0x1c, w.cache);
     let t = e.mem.alloc(0x34);
     let words = [
         play_bits(c, 1),
@@ -8884,7 +8972,7 @@ fn tall_grass_words(e: &mut Engine, c: &Case) -> Vec<u32> {
     for (k, v) in (0u32..).zip([ONE, 0xc000_0000, 0x4040_0000]) {
         set(e, light + 0xf0 + 4 * k, v);
     }
-    vec![this, 1, 2, 3, 4, state, 6, t, 8]
+    vec![this, 1, 2, 0, 4, state, 6, t, 8]
 }
 
 /// `TallGrassShader::SetupGeometry` (`00baac10`): main-thread code (`f32`, the exe's 24-bit products
@@ -9264,7 +9352,7 @@ fn tall_grass_constants_words(e: &mut Engine, c: &Case) -> Vec<u32> {
         e.mem.set_u64(addr, value);
     }
     e.register(VT_FN + 0x60, |_, _| ret(0));
-    e.register(0x00e8_07d0, |_, _| ret(0x4242));
+    e.register(VT_FN + 0x2c, |_, _| ret(0));
     // `_CIfmod` (the CRT family's, its own tests) stands in: the exe's tables it reads through its
     // descriptor are not in the tests' memory. Both sides get `fmod` of the two doubles.
     e.register(0x00ec_913a, |_, a| {
@@ -9285,6 +9373,7 @@ fn tall_grass_constants_words(e: &mut Engine, c: &Case) -> Vec<u32> {
         set(e, this + 0x1d0 + 4 * k, 0x7777_0000 + k);
     }
     set(e, this + 0x18, w.renderer);
+    set(e, this + 0x1c, w.cache);
     let array = e.mem.alloc(0x30);
     set(e, this + 0x1a4, array);
     let entry = e.mem.alloc(0x30);
@@ -12452,8 +12541,8 @@ fn lighting30_view_matrix() {
         0x00bb_e6b0,
         engine_typed::draw::lighting30::view_matrix(Ptr<_>, Ptr<_>, u32, u32, Ptr<_>)
     ))
-    .common()
-    .goes_by_address(&[0x00ec_44d0])
+    .shader_translated()
+    .goes_by_address(&[0x00ec_44d0, 0x00b7_99a0])
     .main_thread(0)
     .inputs(&[
         Input::Of(&[0, u32::MAX, 0x0000_0040]),
@@ -12463,13 +12552,45 @@ fn lighting30_view_matrix() {
         Input::F32,
     ])
     .float_sweep(FLOAT_SWEEP)
-    .setup(lighting30_view_matrix_words)
+    .setup(|e, c| lighting30_view_matrix_words_inner(e, c, true))
+    .run()
+    .assert_same();
+}
+
+/// Integration check for `lighting30_view_matrix` with the shader family enabled so the real
+/// `make_d3d_matrix_from_ni` (`00b799a0`) builds the transform matrix instead of a stand-in.
+#[test]
+fn lighting30_view_matrix_with_real_d3d_matrix() {
+    Diff::new(entry!(
+        0x00bb_e6b0,
+        engine_typed::draw::lighting30::view_matrix(Ptr<_>, Ptr<_>, u32, u32, Ptr<_>)
+    ))
+    .common()
+    .goes_by_address(&[0x00ec_44d0])
+    .main_thread(0)
+    .inputs(&[
+        Input::Of(&[0, 0x0000_0040]),
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[0x1bd, 0x30, 0x1c7]),
+        Input::Flag,
+        Input::F32,
+    ])
+    .float_sweep(2)
+    .setup(|e, c| lighting30_view_matrix_words_inner(e, c, false))
     .run()
     .assert_same();
 }
 
 /// The words of `lighting30_view_matrix`'s cases (also its own-state check's).
 fn lighting30_view_matrix_words(e: &mut Engine, c: &Case) -> Vec<u32> {
+    lighting30_view_matrix_words_inner(e, c, true)
+}
+
+fn lighting30_view_matrix_words_inner(
+    e: &mut Engine,
+    c: &Case,
+    stand_in_d3d_matrix: bool,
+) -> Vec<u32> {
     let w = world(e);
     lighting30_entries(e, c.word(0));
     matrix_inverse_stand_in(e);
@@ -12482,12 +12603,14 @@ fn lighting30_view_matrix_words(e: &mut Engine, c: &Case) -> Vec<u32> {
             ret(a[0])
         });
     }
-    e.register(0x00b7_99a0, |e, a| {
-        for k in 0..16u32 {
-            e.mem.set_u32(a[0] + 4 * k, 0x3f00_0000 + k);
-        }
-        ret(a[0])
-    });
+    if stand_in_d3d_matrix {
+        e.register(0x00b7_99a0, |e, a| {
+            for k in 0..16u32 {
+                e.mem.set_u32(a[0] + 4 * k, 0x3f00_0000 + k);
+            }
+            ret(a[0])
+        });
+    }
     for k in 0..3u32 {
         set(
             e,
@@ -12508,6 +12631,15 @@ fn lighting30_view_matrix_words(e: &mut Engine, c: &Case) -> Vec<u32> {
         _ => lighting30_pass(e, 0x30, 2, true),
     };
     let transform = e.mem.alloc(0x34);
+    if !stand_in_d3d_matrix {
+        // Non-trivial NiTransform (3x3 rotation, translation, scale) so real 00b799a0 exercises math.
+        let words: [f32; 13] = [
+            0.8, -0.6, 0.0, 0.6, 0.8, 0.0, 0.0, 0.0, 1.0, 10.5, -4.25, 2.75, 1.5,
+        ];
+        for (i, val) in words.iter().enumerate() {
+            e.mem.set_f32(transform + (i as u32) * 4, *val);
+        }
+    }
     vec![this, pass, c.word(2), c.word(3), transform]
 }
 
@@ -12824,7 +12956,7 @@ fn lighting30_setup_constants() {
     ))
     .shader_translated()
     .goes_by_address(LIGHTING30_HELPERS)
-    .goes_by_address(&[0x00c4_c2d0, 0x00b7_1b40, 0x00b7_1ad0])
+    .goes_by_address(&[0x00c4_c2d0, 0x00b7_1b40, 0x00b7_1ad0, 0x00b7_99a0])
     // The shader accumulator's getter is a read of `011f95ec`, done in place (`packet::shader_accumulator`).
     .ignore_calls(&[0x00b4_f5c0])
     .translation_calls_plainly(LIGHTING30_HELPERS)
@@ -18079,6 +18211,7 @@ fn set_defined_constant() {
             map, program, entry, 0, fourth, fifth, 0, properties, 0, 0, 0, 0,
         ]
     })
+    .goes_by_address(&[0x00bc_5c20])
     .run()
     .assert_same();
 }

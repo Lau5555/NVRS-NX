@@ -30,8 +30,6 @@ const DESTRUCTOR_BODY: u32 = 0x00a5_7f80;
 /// `NiBSplineFloatInterpolator`'s constructor (`00a509f0`, `thiscall`: data, handle, basis data),
 /// member copy (`00a50aa0`, `thiscall`: clone, cloning process), `LoadBinary` (`00a50cd0`),
 /// `IsEqual` (`00a50b30`), `SaveBinary` (`00a50c70`) and `GetViewerStrings` (`00a50d30`).
-const FLOAT_INTERPOLATOR_CONSTRUCTOR: u32 = 0x00a5_09f0;
-const FLOAT_INTERPOLATOR_COPY_MEMBERS: u32 = 0x00a5_0aa0;
 const FLOAT_INTERPOLATOR_LOAD_BINARY: u32 = 0x00a5_0cd0;
 const FLOAT_INTERPOLATOR_IS_EQUAL: u32 = 0x00a5_0b30;
 const FLOAT_INTERPOLATOR_SAVE_BINARY: u32 = 0x00a5_0c70;
@@ -42,7 +40,6 @@ const GET_COMPACTED_VALUE_DEGREE3: u32 = 0x00a5_26b0;
 /// `NiGetViewerString` (`00a7d330`, `cdecl (text)`); the viewer-string array's grow
 /// (`0096ad30`, `thiscall (array; new capacity)`) and store (`0096ae90`, `thiscall (array;
 /// index, &string)`).
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// The interpolator's fields.
@@ -77,9 +74,10 @@ fn new_comp_float(e: &mut Engine) -> u32 {
     if object == 0 {
         return 0;
     }
-    e.call(
-        FLOAT_INTERPOLATOR_CONSTRUCTOR,
-        &args![object, 0u32, INVALID_HANDLE, 0u32],
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x00a5_09f0,
+        super::bspline_float::construct(e, Ptr::new(object), 0, INVALID_HANDLE, 0)
     );
     let default = x87_quiet_bits(e.global::<u32>(DEFAULT_SCALAR));
     e.mem.set_u32(object, VTABLE);
@@ -186,9 +184,10 @@ pub fn update(e: &mut Engine, this: Ptr, time: f32, _target: u32, value: Ptr) ->
 /// to a null clone, as the exe does). Answers the clone.
 pub fn create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> Ptr {
     let object = new_comp_float(e);
-    e.call(
-        FLOAT_INTERPOLATOR_COPY_MEMBERS,
-        &args![this, object, cloning],
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x00a5_0aa0,
+        super::bspline_float::copy_members(e, this, Ptr::new(object), cloning)
     );
     let offset = x87_quiet_bits(e.mem.u32(this.addr().wrapping_add(COMP_OFFSET)));
     e.mem.set_u32(object.wrapping_add(COMP_OFFSET), offset);
@@ -262,7 +261,7 @@ pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     e.call(FLOAT_INTERPOLATOR_GET_VIEWER_STRINGS, &args![this, strings]);
     let class_name = e.global::<u32>(RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     let size = u32::from(e.mem.u16(strings.addr().wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.addr().wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.addr().wrapping_add(0xe)));

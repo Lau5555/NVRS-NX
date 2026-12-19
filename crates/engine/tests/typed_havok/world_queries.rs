@@ -5824,6 +5824,7 @@ fn world_bhk_util_functions_prepare_debug_geom() {
         1 => prepare_debug_geometry_colour_goes_through_the_hook_and_the_callback(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00a7_5650])
     .run()
     .assert_same();
 }
@@ -6271,6 +6272,7 @@ fn world_bhk_world_get_viewer_strings() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_viewer_strings_append_the_flags_and_counters_in_order(e))
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d370, 0x00a7_d510])
     .run()
     .assert_same();
 }

@@ -255,7 +255,7 @@ fn blend_transform_create_clone() {
         e.register_double(0x00aa_13e0, move |e, a| {
             if fail { 0 } else { e.mem.alloc(a[0]) }.into_ret()
         });
-        e.register(0x00a3_6890, |_, a| a[0].into_ret());
+        super::interp_ctor_env(e);
         let size = case.word(3) as u8;
         let this = blend(e, size);
         for i in 0..u32::from(size) {
@@ -277,7 +277,8 @@ fn blend_transform_create_clone() {
             .set_u8(this + 0xc, if case.word(2) != 0 { 1 } else { 0 });
         vec![this, case.word(1)]
     })
-    .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00aa_13e0, 0x00a5_d3a0])
+    .goes_by_address(&[0x00a5_d450])
     .run()
     .assert_same();
 }
@@ -413,6 +414,7 @@ fn blend_transform_get_viewer_strings() {
         vec![this, strings]
     })
     .local_at(0x0096_ae90, 2, 4)
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d550])
     .run()
     .assert_same();
 }

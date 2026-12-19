@@ -145,6 +145,7 @@ fn copy_members_copies_value_and_handle() {
         let dest = block(e, 0x2c, &[0; 11]);
         vec![this, dest, c.word(0)]
     })
+    .goes_by_address(&[0x00a5_d450])
     .run()
     .assert_same();
 }
@@ -287,6 +288,7 @@ fn create_clone_builds_and_copies() {
         vec![this, c.word(1)]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a5_d3a0, 0x00a5_d450])
     .run()
     .assert_same();
 }
@@ -311,6 +313,7 @@ fn create_object_builds_a_point3_interpolator() {
             vec![]
         })
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
 }
@@ -320,6 +323,7 @@ fn save_binary_writes_the_value_and_the_handle() {
     // The writer's answer; its position; the point value and the handle.
     Diff::new(entry!(0x00a5_0880, bspline_point3::save_binary(Ptr, Ptr)))
         .family(&ANIMATION)
+        .goes_by_address(&[0x00a6_9780, 0x00a7_24d0])
         .inputs(&[
             Input::Of(&[0, 4, 0xffff_ffff]),
             Input::Of(&[0, 8]),
@@ -417,6 +421,7 @@ fn load_binary_loads_the_point_and_the_handle() {
             let this = block(e, 0x2c, &[0; 11]);
             vec![this, stream]
         })
+        .goes_by_address(&[0x00a5_d610, 0x00a5_9be0])
         .run()
         .assert_same();
 }
@@ -465,6 +470,8 @@ fn viewer_strings_append_the_name_and_the_handle() {
         e.mem.set_u16(strings + 0xe, c.word(2) as u16);
         vec![this, strings]
     })
+    .goes_by_address(&[0x00a5_d6e0])
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d510, 0x00a7_d550])
     .run()
     .assert_same();
 }

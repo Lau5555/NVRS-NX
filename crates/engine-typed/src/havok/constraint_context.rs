@@ -872,7 +872,7 @@ pub fn bhkextendedmeshshape_construct(e: &mut Engine) -> u32 {
     if block == 0 {
         return 0;
     }
-    e.call(0x00a5_d3a0, &args![block]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(block)); registers block);
     e.mem.set_u32(block, DATA_VTABLE);
     e.mem.set_u32(block + FIELD_8, 0);
     e.mem.set_u32(block + FIELD_C, 0);
@@ -959,7 +959,7 @@ pub fn bhkextendedmeshshape_destruct(e: &mut Engine, this: Ptr) {
         e.call(0x00aa_4060, &args![MEMORY_MANAGER, array - STEP]);
     }
     e.mem.set_u32(word, saved);
-    e.call(0x00a5_d3d0, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00cd06d0
@@ -1221,7 +1221,7 @@ pub fn bhk_shape_collection_get_viewer_strings(e: &mut Engine, this: Ptr, string
     e.mem.set_u32(thread + SCOPE_WORD, VALUE);
     e.call(0x00c8_51c0, &args![this, strings]);
     let name = e.mem.u32(CLASS_RTTI);
-    let text = e.call(0x00a7_d330, &args![name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(name)); registers name).u32();
     let array = strings.addr();
     let size = u32::from(e.mem.u16(array + FIELD_A));
     if size >= u32::from(e.mem.u16(array + FIELD_8)) {
@@ -1489,7 +1489,7 @@ pub fn bhk_spring_damper_constraint_motor_get_viewer_strings(
     let saved = e.mem.u32(thread + SCOPE_WORD);
     e.mem.set_u32(thread + SCOPE_WORD, VALUE);
     let name = e.mem.u32(CLASS_RTTI);
-    let text = e.call(0x00a7_d330, &args![name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(name)); registers name).u32();
     let array = strings.addr();
     let size = u32::from(e.mem.u16(array + FIELD_A));
     if size >= u32::from(e.mem.u16(array + FIELD_8)) {
@@ -3840,7 +3840,7 @@ pub fn bhk_height_field_shape_get_viewer_strings(e: &mut Engine, this: Ptr, stri
     e.mem.set_u32(word, VALUE);
     e.call(0x00c8_51c0, &args![this, strings]);
     let class_name = e.mem.u32(CLASS_NAME_POINTER);
-    let text = e.call(0x00a7_d330, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     let size = u32::from(e.mem.u16(strings.addr() + FIELD_A));
     let capacity = u32::from(e.mem.u16(strings.addr() + FIELD_8));
     if size >= capacity {

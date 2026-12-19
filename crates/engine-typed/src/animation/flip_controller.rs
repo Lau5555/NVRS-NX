@@ -66,10 +66,7 @@ const POINTER_ARRAY_ALLOCATE: u32 = 0x005e_0ba0;
 /// (destination, cloning process), `IsEqual`, `RegisterStreamables`, `SaveBinary`, `LinkObject`
 /// and the base destructor.
 const BASE_IS_EQUAL: u32 = 0x00a5_7c10;
-const BASE_REGISTER_STREAMABLES: u32 = 0x00a5_7780;
 const BASE_SAVE_BINARY: u32 = 0x00a5_7c00;
-const BASE_LINK_OBJECT: u32 = 0x00a5_7630;
-const BASE_DESTRUCT: u32 = 0x00a6_d290;
 /// `004dc540` (`thiscall` on a texturing-property map, `RET 4`: the texture): the map's texture
 /// assignment; `00a463e0` (`thiscall` on an `NiTexturingProperty`, `RET 4`: index): the shader map
 /// at that index of the array at +0x2C, or 0.
@@ -85,12 +82,9 @@ const MEMORY_ALLOCATE: u32 = 0x00aa_3e40;
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 /// `NiObject::NiObject` (`00a5d3a0`), the `NiFloatData` vtable and
 /// `NiFloatData::ReplaceAnim` (`00a3cdc0`).
-const NI_OBJECT_CONSTRUCT: u32 = 0x00a5_d3a0;
 const NI_FLOAT_DATA_VTABLE: u32 = 0x0102_dabc;
 const FLOAT_DATA_REPLACE_ANIM: u32 = 0x00a3_cdc0;
 /// `00a3c340` (`thiscall`: an `NiFloatData*`): the `NiFloatInterpolator` constructor taking float
-/// data.
-const FLOAT_INTERPOLATOR_CONSTRUCT_WITH_DATA: u32 = 0x00a3_c340;
 /// `NiStream::m_uiNifFileVersion` +0xD8; files from 10.1.0.104 (`0x0a010068`) on only read the
 /// texture links.
 const STREAM_FILE_VERSION: u32 = 0xd8;
@@ -269,10 +263,11 @@ pub fn get_ctlr_id(e: &mut Engine, this: Ptr) -> u32 {
 /// base `RegisterStreamables` (`00a57780`) answers false; otherwise every non-null texture's
 /// `RegisterStreamables` (slot +0x54; the count read once) and true.
 pub fn register_streamables(e: &mut Engine, this: Ptr, stream: Ptr) -> bool {
-    if !e
-        .call(BASE_REGISTER_STREAMABLES, &args![this, stream])
-        .bool()
-    {
+    if !typed_call!(
+        crate::particles::FAMILY,
+        0x00a5_7780,
+        crate::particles::modifier_ctlr::register_streamables(e, this, stream)
+    ) {
         return false;
     }
     let this = this.addr();
@@ -454,7 +449,7 @@ pub fn destructor(e: &mut Engine, this: Ptr) {
     if interpolator != 0 {
         release(e, interpolator);
     }
-    e.call(BASE_DESTRUCT, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d290, crate::nimain::time_controller::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 00a4f5e0
@@ -540,7 +535,7 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
         let data = if data == 0 {
             0
         } else {
-            e.call(NI_OBJECT_CONSTRUCT, &args![data]);
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3a0, crate::nimain::object::construct(e, crate::word_as(data)); registers data);
             e.mem.set_u32(data, NI_FLOAT_DATA_VTABLE);
             e.mem.set_u32(data.wrapping_add(8), 0);
             e.mem.set_u32(data.wrapping_add(0xc), 0);
@@ -593,8 +588,12 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
         let interpolator = if block == 0 {
             0
         } else {
-            e.call(FLOAT_INTERPOLATOR_CONSTRUCT_WITH_DATA, &args![block, data])
-                .u32()
+            typed_call!(
+                FAMILY,
+                0x00a3_c340,
+                super::float_interpolator::construct_with_data(e, Ptr::new(block), Ptr::new(data))
+            )
+            .addr()
         };
         let old = e.mem.u32(object.wrapping_add(INTERPOLATOR));
         if old != interpolator {
@@ -777,7 +776,11 @@ pub fn create_object(e: &mut Engine) -> Ptr {
 /// (`SetSize`) and each texture taken from the next link (`NiStream::GetObjectFromLinkID`), held
 /// counted in a local and stored with `SetAt(index, &held)`, then the hold released.
 pub fn link_object(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(BASE_LINK_OBJECT, &args![this, stream]);
+    typed_call!(
+        crate::particles::FAMILY,
+        0x00a5_7630,
+        crate::particles::modifier_ctlr::link_object(e, this, stream)
+    );
     let object = this.addr();
     if e.mem.u32(object.wrapping_add(TARGET)) == 0 {
         return;

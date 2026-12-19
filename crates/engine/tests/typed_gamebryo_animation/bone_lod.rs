@@ -56,7 +56,6 @@ const TIME_CONTROLLER_COPY_MEMBERS: u32 = 0x00a6_cfe0;
 const BASE_POST_LINK_OBJECT: u32 = 0x00a8_9af0;
 const STREAM_GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
 const STREAM_READ_LINK_ID: u32 = 0x00a6_45b0;
-const MAP_GET_AT: u32 = 0x00a5_3c30;
 const ARRAY_SET_SIZE: u32 = 0x00a9_0180;
 const ARRAY_SET_AT: u32 = 0x00ba_3aa0;
 const SET_REALLOC: u32 = 0x00a3_11e0;
@@ -253,6 +252,7 @@ fn bone_lod_register_streamables() {
         });
         vec![this, 0x700]
     })
+    .goes_by_address(&[0x00a6_d0f0])
     .run()
     .assert_same();
 }
@@ -281,6 +281,7 @@ fn bone_lod_link_object() {
             e.mem.set_u32(instance + 4, 1);
             vec![this, 0x700]
         })
+        .goes_by_address(&[0x00a6_d500])
         .run()
         .assert_same();
 }
@@ -334,6 +335,7 @@ fn bone_lod_is_equal() {
         }
         vec![this, other]
     })
+    .goes_by_address(&[0x00a6_cc80])
     .run()
     .assert_same();
 }
@@ -441,13 +443,10 @@ fn bone_lod_process_clone() {
             e.mem.set_u32(map + 8, buckets);
             let cloning = e.mem.alloc(4);
             e.mem.set_u32(cloning, map);
-            e.register_double(MAP_GET_AT, move |e, a| {
-                e.mem.set_u32(a[2], clone);
-                word(1)
-            });
             vec![this, cloning]
         })
         .goes_by_address(&[0x00aa_1070, 0x00aa_10f0])
+        .goes_by_address(&[0x00a6_d0c0, 0x00a6_d220, 0x00a9_0180])
         .run()
         .assert_same();
 }
@@ -466,6 +465,7 @@ fn bone_lod_save_binary() {
             let this = controller(e, 3, 1, &[bones, 0], &[0, skins], &[0x71]);
             vec![this, stream]
         })
+        .goes_by_address(&[0x00a6_d730])
         .run()
         .assert_same();
 }
@@ -497,6 +497,7 @@ fn bone_lod_load_binary() {
             vec![this, stream]
         })
         .goes_by_address(&[0x00aa_1070, 0x00aa_10f0])
+        .goes_by_address(&[0x00a6_d220, 0x00a6_d5e0, 0x00a9_0180])
         .run()
         .assert_same();
 }
@@ -512,6 +513,7 @@ fn bone_lod_construct() {
             e.mem.write(block, &[0xcd; 0x68]);
             vec![block]
         })
+        .goes_by_address(&[0x00a6_d220])
         .run()
         .assert_same();
 }
@@ -611,6 +613,7 @@ fn bone_lod_create_clone() {
         vec![this, 0x900]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a6_cfe0, 0x00a6_d220])
     .run()
     .assert_same();
 }
@@ -635,6 +638,7 @@ fn bone_lod_create() {
             vec![]
         })
         .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00a6_d220])
         .run()
         .assert_same();
 }
@@ -665,6 +669,7 @@ fn bone_lod_get_viewer_strings() {
         e.mem.set_u16(strings + 0xe, 1);
         vec![this, strings]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d4d0, 0x00a7_d510])
     .run()
     .assert_same();
 }
@@ -691,6 +696,7 @@ fn bone_lod_scalar_deleting_destructor() {
     })
     .goes_by_address(&[0x00aa_1460])
     .goes_by_address(&[0x00aa_10f0])
+    .goes_by_address(&[0x00a6_d290])
     .run()
     .assert_same();
 }

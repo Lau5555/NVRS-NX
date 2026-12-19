@@ -139,6 +139,7 @@ fn equality_needs_the_base_value_and_handle() {
         e.mem.set_u32(other + 0x20, c.word(6));
         vec![this, other]
     })
+    .goes_by_address(&[0x00a7_d330])
     .run()
     .assert_same();
 }
@@ -162,6 +163,7 @@ fn deleting_destructor_deletes_only_on_bit_0() {
         vec![this, c.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00a5_d3d0])
     .run()
     .assert_same();
 }
@@ -436,6 +438,7 @@ fn viewer_strings_add_name_value_and_handle() {
         e.mem.set_u16(strings + 0xe, c.word(2) as u16);
         vec![this, strings]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d510, 0x00a7_d550])
     .run()
     .assert_same();
 }

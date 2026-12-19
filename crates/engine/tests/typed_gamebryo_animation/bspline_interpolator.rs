@@ -442,6 +442,7 @@ fn copy_members_copies_the_times_shares_the_data_and_clones_the_basis() {
             .set_u32(clone + 0x18, if c.word(4) != 0 { old_basis } else { 0 });
         vec![this, clone, c.word(0)]
     })
+    .goes_by_address(&[0x00a5_d3f0, 0x00a5_d450])
     .run()
     .assert_same();
 }
@@ -518,6 +519,7 @@ fn load_binary_reads_the_times_and_links_both_objects() {
             .set_u32(this + 0x18, if c.word(6) != 0 { old_basis } else { 0 });
         vec![this, stream]
     })
+    .goes_by_address(&[0x00a5_d610])
     .run()
     .assert_same();
 }
@@ -534,6 +536,7 @@ fn save_binary_writes_the_times_and_links() {
         bspline_interpolator::save_binary(Ptr<NiBSplineInterpolator>, Ptr)
     ))
     .family(&ANIMATION)
+    .goes_by_address(&[BASE_SAVE])
     .inputs(&[
         Input::Word,
         Input::Of(&[0, 4, 0xffff_ffff]),
@@ -639,6 +642,7 @@ fn viewer_strings_append_the_name_the_times_and_the_children() {
         e.mem.set_u16(strings + 0xe, c.word(2) as u16);
         vec![this, strings]
     })
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d550])
     .run()
     .assert_same();
 }

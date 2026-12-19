@@ -61,6 +61,7 @@ mod collision_box {
             serializable::destructor_calls(e);
             vec![e.mem.alloc(0x20)]
         })
+        .goes_by_address(&[0x00a5_d3d0])
         .run()
         .assert_same();
     }
@@ -90,6 +91,7 @@ mod collision_box {
             }
             vec![this, world]
         })
+        .goes_by_address(&[0x00a7_d330])
         .run()
         .assert_same();
     }
@@ -166,6 +168,7 @@ mod collision_box {
             }
             vec![this]
         })
+        .goes_by_address(&[0x00a7_d330])
         .run()
         .assert_same();
     }
@@ -193,6 +196,7 @@ mod collision_box {
             let controller = if scenario == 2 { 0 } else { controller };
             vec![this, 0x3000, controller]
         })
+        .goes_by_address(&[0x00a7_d330])
         .run()
         .assert_same();
     }
@@ -229,6 +233,7 @@ mod collision_box {
             e.mem.set_u16(array + 0xe, 4);
             vec![this, array]
         })
+        .goes_by_address(&[0x00a7_d330])
         .run()
         .assert_same();
     }

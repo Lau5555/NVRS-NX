@@ -21,14 +21,11 @@ const SCOPE_WORD: u32 = 0x2b4;
 const ADD_REFERENCE: u32 = 0x00c9_0510;
 const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
 const SERIALIZABLE_COPY_MEMBERS: u32 = 0x00c8_7600;
-const NI_OBJECT_REGISTER_STREAMABLES: u32 = 0x00a8_1fe0;
 /// `NiStream` helpers: `00a63430` answers the next linked object, `00a63460` is called first by
 /// `LinkObject`, `00a64670` reads the link ids.
 const STREAM_GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
 const STREAM_BEFORE_LINKS: u32 = 0x00a6_3460;
 const STREAM_READ_LINK_IDS: u32 = 0x00a6_4670;
-/// The cloning process's map lookup `(key, &value)` (`00a53c30`, answers whether found).
-const MAP_LOOKUP: u32 = 0x00a5_3c30;
 /// `hkpConstraintInstance` constructor (`00cf3ea0`, four stack words).
 const CONSTRAINT_INSTANCE_CONSTRUCT: u32 = 0x00cf_3ea0;
 /// `bhkWorld::Add_ov2` (`00c6b320`) and `bhkWorld::Remove_ov3` (`00c68d50`), one stack word.
@@ -293,7 +290,11 @@ pub fn bhk_constraint_copy_members(e: &mut Engine, this: Ptr, source: u32, proce
     if first != 0 {
         let map = e.mem.u32(process);
         let clone = e.with_stack(4, |e, found| {
-            let hit = e.call(MAP_LOOKUP, &args![map, first, found]).bool();
+            let hit = engine_core::typed_call!(
+                crate::animation::FAMILY,
+                0x00a5_3c30,
+                crate::animation::sequence_map::pointer_map_get_at(e, Ptr::new(map), first, found)
+            );
             hit.then(|| e.mem.u32(found.addr()))
         });
         if let Some(clone) = clone {
@@ -303,7 +304,16 @@ pub fn bhk_constraint_copy_members(e: &mut Engine, this: Ptr, source: u32, proce
         if second != 0 {
             let map = e.mem.u32(process);
             let clone = e.with_stack(4, |e, found| {
-                let hit = e.call(MAP_LOOKUP, &args![map, second, found]).bool();
+                let hit = engine_core::typed_call!(
+                    crate::animation::FAMILY,
+                    0x00a5_3c30,
+                    crate::animation::sequence_map::pointer_map_get_at(
+                        e,
+                        Ptr::new(map),
+                        second,
+                        found
+                    )
+                );
                 if hit {
                     e.mem.u32(found.addr())
                 } else {
@@ -371,8 +381,17 @@ pub fn bhk_constraint_register_streamables(e: &mut Engine, this: Ptr, stream: u3
             e.vcall(owner, 0x54, &args![stream]);
         }
     }
-    e.call(NI_OBJECT_REGISTER_STREAMABLES, &args![this, stream])
-        .u32()
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_1fe0,
+        crate::nimain::skin_partition::register_streamables(
+            e,
+            crate::word_as(this),
+            crate::word_as(stream)
+        );
+        registers this, stream
+    )
+    .u32()
 }
 
 // Typed from 00c89920
@@ -919,7 +938,7 @@ pub fn hk_constraint_cinfo_get_viewer_strings(
     ] {
         let text = e.with_stack(0x20, |e, buffer| {
             e.call(FORMAT_TEXT, &args![buffer, 0x20u32, 0x010c_4430u32, entity]);
-            e.call(VIEWER_STRING_TEXT, &args![label, buffer]).u32()
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d5e0, crate::nimain::viewer_strings::str_value(e, crate::word_as(label), crate::word_as(buffer)); registers label, buffer).u32()
         });
         add_viewer_string(e, list, text);
     }

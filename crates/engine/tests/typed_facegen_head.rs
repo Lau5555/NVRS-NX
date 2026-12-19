@@ -477,6 +477,7 @@ fn facegen_head_apply_coordinates() {
     .max_cases(220)
     .max_calls(100_000)
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x00a6_7360, 0x00a6_73d0, 0x00a6_7410])
     .run()
     .assert_same();
 }
@@ -754,7 +755,13 @@ fn facegen_head_get_compressed_image() {
     ))
     .family(&leaf::LEAVES)
     .ignore_calls(&IMAGE_IGNORED)
-    .goes_by_address(&[0x0045_4af0])
+    .goes_by_address(&[
+        0x0045_4af0,
+        0x00a5_ff10,
+        0x00a7_8090,
+        0x00a7_aff0,
+        0x00a7_b110,
+    ])
     .goes_by_address(&[0x00a7_c190])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3]),

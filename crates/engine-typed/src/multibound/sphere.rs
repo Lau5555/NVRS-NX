@@ -26,13 +26,9 @@ const SPHERE_SIZE: u32 = 0x1c;
 const SPHERE_VTABLE: u32 = 0x0101_ea8c;
 /// A point's `LoadBinary` (`00a59be0`) and `SaveBinary` (`00a69780`); the stream's float load and
 /// save (`00a26df0`, `00a3da50`), cdecl with the float's address.
-const POINT_LOAD_BINARY: u32 = 0x00a5_9be0;
-const POINT_SAVE_BINARY: u32 = 0x00a6_9780;
-const STREAM_LOAD_FLOAT: u32 = 0x00a2_6df0;
 const STREAM_SAVE_FLOAT: u32 = 0x00a3_da50;
 /// `NiGetViewerString` (`00a7d330`), the word at `01203108` it is given, the float overload
 /// (`00a7d550`), a point's (`00a59af0`) and the strings' add (`0096a610`).
-const GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const TYPE_NAME_WORD: u32 = 0x0120_3108;
 const FLOAT_VIEWER_STRING: u32 = 0x00a7_d550;
 const POINT_GET_VIEWER_STRING: u32 = 0x00a5_9af0;
@@ -135,13 +131,19 @@ pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
         0x00c4_f9f0,
         shape::load_binary(e, this.cast(), stream)
     );
-    e.call(
-        POINT_LOAD_BINARY,
-        &args![this.addr().wrapping_add(CENTER), stream],
-    );
-    e.call(
-        STREAM_LOAD_FLOAT,
-        &args![stream, this.addr().wrapping_add(RADIUS)],
+    {
+        let arg0 = this.addr().wrapping_add(CENTER);
+        let arg1 = stream;
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_9be0, crate::nimain::color::color_load_binary(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+    };
+    engine_core::typed_call!(
+        crate::anim_keys::FAMILY,
+        0x00a2_6df0,
+        crate::anim_keys::key_ops::stream_read_u32(
+            e,
+            stream,
+            Ptr::new(this.addr().wrapping_add(RADIUS))
+        )
     );
 }
 
@@ -164,10 +166,11 @@ pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
         0x00c4_fa60,
         shape::save_binary_forward(e, this.cast(), stream)
     );
-    e.call(
-        POINT_SAVE_BINARY,
-        &args![this.addr().wrapping_add(CENTER), stream],
-    );
+    {
+        let arg0 = this.addr().wrapping_add(CENTER);
+        let arg1 = stream;
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_9780, crate::nimain::color::color_save_binary(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+    };
     e.call(
         STREAM_SAVE_FLOAT,
         &args![stream, this.addr().wrapping_add(RADIUS)],
@@ -214,7 +217,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
         shape::get_viewer_strings(e, this.cast(), strings)
     );
     let type_name = e.mem.u32(TYPE_NAME_WORD);
-    let first = e.call(GET_VIEWER_STRING, &args![type_name]).u32();
+    let first = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(type_name)); registers type_name).u32();
     add_viewer_string(e, strings, first);
     let second = e
         .call(

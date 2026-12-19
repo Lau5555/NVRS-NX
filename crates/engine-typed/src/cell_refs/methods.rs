@@ -2435,7 +2435,11 @@ pub fn renderer_invoke_full_screen_mode(e: &mut Engine, x: u32, y: u32) {
 pub fn renderer_initialize_globals(e: &mut Engine) -> u32 {
     const ADAPTER_LIST_POINTER: u32 = 0x011c_70dc;
     if e.mem.u32(ADAPTER_LIST_POINTER) == 0 {
-        let list = e.call(0x00e6_9a60, &args![]).u32();
+        let list = typed_call!(
+            crate::shader::FAMILY,
+            0x00e6_9a60,
+            crate::shader::dx9_renderer::get_system_desc(e)
+        );
         e.mem.set_u32(ADAPTER_LIST_POINTER, list);
     }
     e.mem.u32(ADAPTER_LIST_POINTER)
@@ -2720,7 +2724,15 @@ pub fn tesland_call_member_geometry_data_set_shared(e: &mut Engine, this: Ptr, v
         0x0055_9450,
         engine_core::typed::leaf::word_at_0(e, this.byte_add(FIELD_B8))
     );
-    e.call(0x00a6_7260, &args![held, value]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a6_7260,
+        crate::nimain::geometry_data::set_additional_data(
+            e,
+            crate::word_as(held),
+            crate::word_as(value)
+        )
+    );
 }
 
 // Typed from 0053ca40

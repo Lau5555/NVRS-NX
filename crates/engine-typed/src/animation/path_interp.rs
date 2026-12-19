@@ -74,7 +74,6 @@ const POS_KEY_CURVATURES: u32 = 0x011f_3d38;
 /// (`004a3760`), the sum of two points (`00439e90`), a point's unitizing (`004a0c10`), the cross
 /// product (`004b3800`), the rotation about an axis (`004168a0`), `NiMatrix3::operator*`
 /// (`0043f8d0`) and `_CIatan` (`00ec9050`).
-const POS_KEY_FRAME: u32 = 0x00a2_77c0;
 const POINT_SCALE: u32 = 0x004a_3760;
 const POINT_ADD: u32 = 0x0043_9e90;
 const POINT_UNITIZE: u32 = 0x004a_0c10;
@@ -99,13 +98,11 @@ const KEY_BASED_LOAD_BINARY: u32 = 0x00aa_0ac0;
 const KEY_BASED_SAVE_BINARY: u32 = 0x00a9_5ca0;
 const KEY_BASED_GET_VIEWER_STRINGS: u32 = 0x00a3_cbf0;
 const INTERPOLATOR_GET_SEQUENCE: u32 = 0x00a5_7050;
-const OBJECT_PROCESS_CLONE: u32 = 0x00a5_d430;
 const FLOAT_DATA_GUARANTEE_KEYS: u32 = 0x00a3_cc40;
 const FLOAT_DATA_GET_SEQUENCE_DATA: u32 = 0x00a3_ce20;
 const STREAM_READ_LINK_ID: u32 = 0x00a6_45b0;
 const STREAM_GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
 const MEMCPY: u32 = 0x00ec_44d0;
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// The import slots of `InterlockedIncrement` and `InterlockedDecrement`.
@@ -336,7 +333,7 @@ pub fn guarantee_time_range(e: &mut Engine, this: Ptr, start: f32, end: f32) {
 /// `NiPathInterpolator::ProcessClone` (Xbox PDB): `NiObject::ProcessClone`, then the path and
 /// percentage data's own `ProcessClone` (vtable +0x68) when present.
 pub fn process_clone(e: &mut Engine, this: Ptr, cloning: Ptr) {
-    e.call(OBJECT_PROCESS_CLONE, &args![this, cloning]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d430, crate::nimain::object::process_clone(e, crate::word_as(this), crate::word_as(cloning)); registers this, cloning);
     for field in [PATH_DATA, PERCENT_DATA] {
         let object = e.mem.u32(this.addr().wrapping_add(field));
         if object != 0 {
@@ -495,18 +492,16 @@ fn build_frame<R: Real>(
         let key2 = key(second);
         e.mem.set_u32(l(0x88), key2);
         e.mem.set_u32(l(0x20), key1);
-        e.call(
-            POS_KEY_FRAME,
-            &args![
-                r.store(),
-                key1,
-                key2,
-                key_type,
-                l(0x70),
-                l(0x40),
-                l(0x7c),
-                l(0x24)
-            ],
+        super::path_controller::call_pos_key_frame(
+            e,
+            r.store(),
+            key1,
+            key2,
+            key_type,
+            l(0x70),
+            l(0x40),
+            l(0x7c),
+            l(0x24),
         );
         let s = load::<R>(e, this.wrapping_add(SMOOTHING));
         if R::ZERO != load::<R>(e, this.wrapping_add(SMOOTHING)) {
@@ -533,33 +528,29 @@ fn build_frame<R: Real>(
                     store::<R>(e, l(0x30), other);
                     let start = R::ONE - load::<R>(e, this.wrapping_add(SMOOTHING));
                     store::<R>(e, l(0x20), start);
-                    e.call(
-                        POS_KEY_FRAME,
-                        &args![
-                            quiet(e, 0x20),
-                            key1,
-                            key2,
-                            key_type,
-                            l(0x34),
-                            l(0x40),
-                            l(0x7c),
-                            l(0x24)
-                        ],
+                    super::path_controller::call_pos_key_frame(
+                        e,
+                        quiet(e, 0x20),
+                        key1,
+                        key2,
+                        key_type,
+                        l(0x34),
+                        l(0x40),
+                        l(0x7c),
+                        l(0x24),
                     );
                     let smoothing = x87_quiet_bits(e.mem.u32(this.wrapping_add(SMOOTHING)));
                     let index = e.mem.u32(l(0x2c));
-                    e.call(
-                        POS_KEY_FRAME,
-                        &args![
-                            smoothing,
-                            key(index),
-                            key(index.wrapping_add(1)),
-                            key_type,
-                            l(0x34),
-                            l(0x10),
-                            l(0x7c),
-                            l(0x28)
-                        ],
+                    super::path_controller::call_pos_key_frame(
+                        e,
+                        smoothing,
+                        key(index),
+                        key(index.wrapping_add(1)),
+                        key_type,
+                        l(0x34),
+                        l(0x10),
+                        l(0x7c),
+                        l(0x28),
                     );
                     let part = e
                         .call(POINT_SCALE, &args![l(0xa4), quiet(e, 0x30), l(0x10)])
@@ -590,34 +581,30 @@ fn build_frame<R: Real>(
                     let other = R::ONE - load::<R>(e, l(0x30));
                     store::<R>(e, l(0x1c), other);
                     let smoothing = x87_quiet_bits(e.mem.u32(this.wrapping_add(SMOOTHING)));
-                    e.call(
-                        POS_KEY_FRAME,
-                        &args![
-                            smoothing,
-                            key1,
-                            key2,
-                            key_type,
-                            l(0x34),
-                            l(0x40),
-                            l(0x7c),
-                            l(0x24)
-                        ],
+                    super::path_controller::call_pos_key_frame(
+                        e,
+                        smoothing,
+                        key1,
+                        key2,
+                        key_type,
+                        l(0x34),
+                        l(0x40),
+                        l(0x7c),
+                        l(0x24),
                     );
                     let end = R::ONE - load::<R>(e, this.wrapping_add(SMOOTHING));
                     store::<R>(e, l(0x20), end);
                     let index = e.mem.u32(l(0x2c));
-                    e.call(
-                        POS_KEY_FRAME,
-                        &args![
-                            quiet(e, 0x20),
-                            key(index.wrapping_sub(1)),
-                            key(index),
-                            key_type,
-                            l(0x34),
-                            l(0x10),
-                            l(0x7c),
-                            l(0x28)
-                        ],
+                    super::path_controller::call_pos_key_frame(
+                        e,
+                        quiet(e, 0x20),
+                        key(index.wrapping_sub(1)),
+                        key(index),
+                        key_type,
+                        l(0x34),
+                        l(0x10),
+                        l(0x7c),
+                        l(0x28),
                     );
                     let part = e
                         .call(POINT_SCALE, &args![l(0x8c), quiet(e, 0x30), l(0x10)])
@@ -647,18 +634,16 @@ fn build_frame<R: Real>(
             copy(e, to, from);
         }
     } else {
-        e.call(
-            POS_KEY_FRAME,
-            &args![
-                r.store(),
-                key(first),
-                key(second),
-                key_type,
-                l(0x70),
-                l(0x40),
-                l(0x7c),
-                l(0x24)
-            ],
+        super::path_controller::call_pos_key_frame(
+            e,
+            r.store(),
+            key(first),
+            key(second),
+            key_type,
+            l(0x70),
+            l(0x40),
+            l(0x7c),
+            l(0x24),
         );
         for (to, from) in COLUMN_0.into_iter().zip([0x70u32, 0x74, 0x78]) {
             copy(e, to, from);
@@ -1229,7 +1214,7 @@ pub fn create(e: &mut Engine) -> Ptr {
 pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     e.call(KEY_BASED_GET_VIEWER_STRINGS, &args![this, strings]);
     let class_name = e.mem.u32(RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     let size = u32::from(e.mem.u16(strings.addr().wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.addr().wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.addr().wrapping_add(0xe)));

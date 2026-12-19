@@ -1268,7 +1268,11 @@ pub fn query_return_zero(e: &mut Engine, this: Ptr, value: u32) -> u32 {
     const ARGUMENT: u32 = 0xa0;
     const STATUS_80040266: u32 = 0x8004_0266;
     if e.mem.u32(this.addr().wrapping_add(ARGUMENT)) != 0 {
-        return e.call(0x00a3_8de0, &args![this, value]).u32();
+        return engine_core::typed_call!(
+            crate::animation::FAMILY,
+            0x00a3_8de0,
+            crate::animation::forwarding::return_zero(e, this, value)
+        );
     }
     STATUS_80040266
 }
@@ -2273,7 +2277,11 @@ pub fn bs_attach_points_ctor(e: &mut Engine, this: Ptr) -> Ptr {
     const ATTACH_POINTS_ARRAY: u32 = 0xc;
     const ARRAY_VTABLE: u32 = 0x010c_3960;
     let name = e.mem.u32(ATTACH_POINTS_STRING);
-    e.call(0x00a7_b440, &args![this, name]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b440,
+        crate::nimain::extra_data::construct_with_name(e, this, crate::word_as(name))
+    );
     e.mem.set_u32(this.addr(), ATTACH_POINTS_VTABLE);
     let array = this.addr() + ATTACH_POINTS_ARRAY;
     engine_core::typed_call!(crate::dispatch::FAMILY, 0x00c6_5760, crate::dispatch::methods::attach_point_array_ctor(e, crate::word_as(Ptr::<()>::new(array)), crate::word_as(0u16), crate::word_as(1u16)); words Ptr::<()>::new(array), 0u16, 1u16);
@@ -2304,7 +2312,7 @@ pub fn bs_attach_points_create_object(e: &mut Engine) -> Ptr {
     } else {
         0u32
     };
-    e.call(0x00a5_b950, &args![object, CREATE_OBJECT_RECORD]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(object), crate::word_as(CREATE_OBJECT_RECORD)); registers object, CREATE_OBJECT_RECORD);
     Ptr::<()>::new(object)
 }
 

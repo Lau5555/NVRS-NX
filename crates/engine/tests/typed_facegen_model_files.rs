@@ -38,6 +38,10 @@ const BATCH_NATIVES: &[u32] = &[
     0x0060_7310,
     0x0043_fad0,
     0x005d_d6f0,
+    0x00a6_7050,
+    0x00a6_7360,
+    0x00a6_73d0,
+    0x00a6_7410,
     0x00ec_7894,
 ];
 
@@ -780,6 +784,7 @@ fn facegen_model_files_precache_geometry() {
         }
         vec![object, 7, case.word(1)]
     })
+    .goes_by_address(&[0x00e7_4120])
     .run()
     .assert_same();
 }
@@ -933,6 +938,7 @@ fn facegen_model_files_queue_face() {
             0x0048_cee0,
             0x0048_e660,
             0x0048_e6c0,
+            0x00a5_ff10,
         ])
         .goes_by_address(&[0x0044_36c0, 0x0044_7bf0, 0x0044_8080])
         // The model loader's queue (`00443d30`), stood in; the cell references' tests run it.

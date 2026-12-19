@@ -48,7 +48,11 @@ fn append_viewer_string(e: &mut Engine, strings: Ptr, slot: u32, text: u32) {
 /// The construction both the factory and the clone inline: the `NiBlendInterpolator` constructor
 /// (`00a36890`), the class's vtable, the "no value" point (as words) and the "has value" byte 0.
 fn construct_in(e: &mut Engine, object: u32) {
-    e.call(0x00a3_6890, &args![object]);
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x00a3_6890,
+        super::blend_interp::construct_default(e, Ptr::new(object))
+    );
     e.mem.set_u32(object, VTABLE);
     copy_point(e, object.wrapping_add(POINT_VALUE), NO_POINT);
     e.mem.set_u8(object.wrapping_add(HAS_VALUE), 0);
@@ -89,10 +93,11 @@ pub fn create(e: &mut Engine) -> Ptr {
 /// the point value.
 pub fn save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     e.call(0x00a3_7ec0, &args![this, stream]);
-    e.call(
-        0x00a6_9780,
-        &args![this.addr().wrapping_add(POINT_VALUE), stream],
-    );
+    {
+        let arg0 = this.addr().wrapping_add(POINT_VALUE);
+        let arg1 = stream;
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_9780, crate::nimain::color::color_save_binary(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+    };
 }
 
 // Typed from 00a55b00
@@ -145,7 +150,11 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> Ptr {
 pub fn load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     let t = this.addr();
     e.call(0x00a3_7980, &args![this, stream]);
-    e.call(0x00a5_9be0, &args![t.wrapping_add(POINT_VALUE), stream]);
+    {
+        let arg0 = t.wrapping_add(POINT_VALUE);
+        let arg1 = stream;
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_9be0, crate::nimain::color::color_load_binary(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+    };
     let same = (0..3).all(|lane| {
         x87_load32(e.mem.u32(t.wrapping_add(POINT_VALUE + 4 * lane)))
             == x87_load32(e.mem.u32(NO_POINT.wrapping_add(4 * lane)))
@@ -184,7 +193,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     e.with_stack(4, |e, slot| {
         let slot = slot.addr();
         let class_name = e.mem.u32(RTTI);
-        let text = e.call(0x00a7_d330, &args![class_name]).u32();
+        let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
         append_viewer_string(e, strings, slot, text);
         let text = e
             .call(
@@ -194,4 +203,31 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
             .u32();
         append_viewer_string(e, strings, slot, text);
     });
+}
+
+// Typed from 00a55a10
+/// `NiBlendPoint3Interpolator::NiBlendPoint3Interpolator`: runs `NiBlendInterpolator::NiBlendInterpolator`,
+/// installs the vtable, initializes `m_kPoint3Value` from `INVALID_POINT3`, and clears `m_bValidValue`.
+pub fn construct(e: &mut Engine, this: Ptr, first: u32, float_argument: f32, third: u32) -> Ptr {
+    let float_bits = engine_core::x87::x87_quiet_bits(float_argument.to_bits());
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x00a3_70b0,
+        super::blend_interp::construct(
+            e,
+            this,
+            crate::word_as(first),
+            crate::word_as(float_bits),
+            crate::word_as(third)
+        );
+        words this, first, float_bits, third
+    );
+    e.mem.set_u32(this.addr(), VTABLE);
+    for word in 0..3u32 {
+        let value = e.global::<u32>(NO_POINT.wrapping_add(4 * word));
+        e.mem
+            .set_u32(this.addr().wrapping_add(POINT_VALUE + 4 * word), value);
+    }
+    e.mem.set_u8(this.addr().wrapping_add(HAS_VALUE), 0);
+    this
 }

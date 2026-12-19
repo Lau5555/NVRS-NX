@@ -24,7 +24,6 @@ const CSTRING_FIXED: u32 = 0x00a6_4ea0;
 const FIXED_STRING: u32 = 0x00a6_4df0;
 const SAVE_FIXED_STRING: u32 = 0x00a6_41f0;
 const NI_ALLOCATE: u32 = 0x00aa_13e0;
-const FLOAT_INTERP_CONSTRUCT: u32 = 0x00a3_c340;
 const REPLACE_KEYS: u32 = 0x0052_ce40;
 const SPRINTF: u32 = 0x00a3_05b0;
 const GET_FIXED_STRING: u32 = 0x00a5_b690;
@@ -407,6 +406,7 @@ fn is_equal_checks_counts_flags_and_targets() {
         }
         vec![a, b]
     })
+    .goes_by_address(&[0x00a5_d470])
     .run()
     .assert_same();
 }
@@ -493,6 +493,7 @@ fn scalar_deleting_destructor_destroys_the_targets() {
         vec![this, flags]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00a5_d3d0])
     .run()
     .assert_same();
 }
@@ -577,14 +578,16 @@ fn load_binary_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
 
     // The interpolator the keys go into: none when the allocation fails (its collapse then runs
     // through the null vtable at 0, which the setup maps to the same stand-in).
+    super::interp_ctor_env(e);
     e.map(0, 0x1000);
     e.mem.set_u32(0, 0);
     e.mem.set_u32(0xbc, COLLAPSE);
+    e.mem.set_u32(0x0109_6f34 + SLOT_DELETE_THIS, DELETE_THIS);
+    e.mem.set_u32(0x0109_6f34 + SLOT_COLLAPSE, COLLAPSE);
     let block = interpolator(e, 0);
     e.register_double(NI_ALLOCATE, move |_, _| {
         ret(if interp_fails != 0 { 0 } else { block })
     });
-    e.register_double(FLOAT_INTERP_CONSTRUCT, |_, a| ret(a[0]));
     e.register(REPLACE_KEYS, |_, _| Ret::default());
 
     // The names: the empty one or a counted one (the first target already has it).
@@ -637,8 +640,9 @@ fn load_binary_loads_targets_from_new_and_old_files() {
         ])
         .max_cases(1024)
         .setup(load_binary_setup)
-        .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00aa_13e0, 0x00a5_d3a0])
         .goes_by_address(&[0x0052_ce40])
+        .goes_by_address(&[0x00a5_d610, 0x00a5_9be0])
         .run()
         .assert_same();
 }
@@ -712,6 +716,8 @@ fn get_viewer_strings_lists_counts_and_names() {
         e.mem.set_u16(strings + 0xe, 2);
         vec![this, strings]
     })
+    .goes_by_address(&[0x00a5_d6e0])
+    .goes_by_address(&[0x00a7_d330, 0x00a7_d510, 0x00a7_d5e0])
     .run()
     .assert_same();
 }

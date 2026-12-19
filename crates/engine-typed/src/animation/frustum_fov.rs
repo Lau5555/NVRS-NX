@@ -36,10 +36,7 @@ const BOTTOM_FACTOR: u32 = 0x0109_7800;
 const VTABLE: u32 = 0x0109_780c;
 const SET_VIEW_FRUSTUM: u32 = 0x00a6_faf0;
 const CRT_ATAN: u32 = 0x00ec_9050;
-const BASE_LINK_OBJECT: u32 = 0x00a5_7630;
 const GET_OBJECT_FROM_LINK_ID: u32 = 0x00a6_3430;
-const FLOAT_INTERPOLATOR_CONSTRUCT: u32 = 0x00a3_c340;
-const TIME_CONTROLLER_DESTRUCT: u32 = 0x00a6_d290;
 /// `InterlockedIncrement` / `InterlockedDecrement` (import slots) and `NiRefObject::DeleteThis`
 /// (virtual slot 1).
 const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
@@ -54,7 +51,6 @@ const SLOT_INTERPOLATOR_COLLAPSE: u32 = 0xbc;
 /// `NiFloatInterpController`'s constructor body and member copy, and its `GetViewerStrings`
 /// with `NiGetViewerString`.
 const PARENT_GET_VIEWER_STRINGS: u32 = 0x00a5_76c0;
-const VIEWER_STRING: u32 = 0x00a7_d330;
 /// `NiTArray`'s size slot and element setter, which append a viewer string.
 const STRINGS_SET_SIZE: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
@@ -84,7 +80,7 @@ pub fn get_target_float_value(e: &mut Engine, this: Ptr, value: Ptr) {
 
 /// Whether `target`'s class is, or derives from, the class of `rtti`: its `GetRTTI` (vtable +8)
 /// and then each base (`NiRTTI` +4) compared; false for a null target or chain end.
-fn is_kind_of(e: &mut Engine, target: u32, rtti: u32) -> bool {
+pub(crate) fn is_kind_of(e: &mut Engine, target: u32, rtti: u32) -> bool {
     if target == 0 {
         return false;
     }
@@ -111,7 +107,11 @@ pub fn interp_target_is_correct_type(e: &mut Engine, _this: Ptr, target: Ptr) ->
 /// `NiFloatInterpolator` (null when the allocation fails) that becomes the interpolator
 /// (counted; the old one released), and its `Collapse` slot runs.
 pub fn link_object(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(BASE_LINK_OBJECT, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::particles::FAMILY,
+        0x00a5_7630,
+        crate::particles::modifier_ctlr::link_object(e, this, stream)
+    );
     if e.mem.u32(stream.addr().wrapping_add(STREAM_VERSION)) >= VERSION_WITH_INTERPOLATOR {
         return;
     }
@@ -124,8 +124,12 @@ pub fn link_object(e: &mut Engine, this: Ptr, stream: Ptr) {
     let interpolator = if block == 0 {
         0
     } else {
-        e.call(FLOAT_INTERPOLATOR_CONSTRUCT, &args![block, data])
-            .u32()
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x00a3_c340,
+            super::float_interpolator::construct_with_data(e, Ptr::new(block), Ptr::new(data))
+        )
+        .addr()
     };
     let slot = this.addr().wrapping_add(INTERPOLATOR);
     let old = e.mem.u32(slot);
@@ -270,7 +274,7 @@ pub fn create(e: &mut Engine) -> Ptr {
 pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     e.call(PARENT_GET_VIEWER_STRINGS, &args![this, strings]);
     let class_name = e.mem.u32(0x011f_3ec8);
-    let text = e.call(VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     e.with_stack(4, |e, slot| {
         let slot = slot.addr();
         let size = u32::from(e.mem.u16(strings.addr().wrapping_add(0xa)));
@@ -292,7 +296,7 @@ pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr 
     if interpolator != 0 {
         release(e, interpolator);
     }
-    e.call(TIME_CONTROLLER_DESTRUCT, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_d290, crate::nimain::time_controller::destruct(e, crate::word_as(this)); registers this);
     if flags & 1 != 0 {
         engine_core::typed_call!(
             crate::crt::FAMILY,

@@ -401,7 +401,7 @@ fn colour_map_reads_and_unpacks() {
             let stream = stream(e, &bytes);
             vec![this, stream]
         })
-        .goes_by_address(&[0x00aa_1070, 0x00aa_10f0])
+        .goes_by_address(&[0x00aa_1070, 0x00aa_10f0, 0x00a7_6a60])
         .run()
         .assert_same();
 }
@@ -490,7 +490,13 @@ fn pixel_data(e: &mut Engine, width: u32, height: u32, stride: u32) -> u32 {
 fn tga_file_reads_rows() {
     Diff::new(entry!(0x00a8_e120, image::tga_read_file(Ptr, Ptr, Ptr) -> Ptr))
         .family(&geometry::GEOMETRY)
-        .goes_by_address(&[0x00a7_c190, 0x00a7_cca0, 0x00a8_b110, 0x00aa_13e0])
+        .goes_by_address(&[
+            0x00a7_c190,
+            0x00a7_cca0,
+            0x00a8_b110,
+            0x00aa_13e0,
+            PIXEL_FORMAT_EQUALS,
+        ])
         .inputs(&[
             // The mode: a failing header read, an ordinary file, a colour map with a mapped
             // palette, a mapped flag without a map, and run-length rows.
@@ -535,7 +541,7 @@ fn tga_file_reads_rows() {
             let stream = stream(e, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
             vec![this, stream, 0]
         })
-        .goes_by_address(&[0x00aa_1070, 0x00aa_10f0])
+        .goes_by_address(&[0x00aa_1070, 0x00aa_10f0, 0x00a7_6a60])
         .run()
         .assert_same();
 }
@@ -609,7 +615,7 @@ fn bmp_header_reads_every_field() {
 fn bmp_file_reads_rows() {
     Diff::new(entry!(0x00a8_e810, image::bmp_read_file(Ptr, Ptr, Ptr) -> Ptr))
         .family(&geometry::GEOMETRY)
-        .goes_by_address(&[0x00a7_cca0, 0x00a8_b110, 0x00aa_13e0])
+        .goes_by_address(&[0x00a7_cca0, 0x00a8_b110, 0x00aa_13e0, PIXEL_FORMAT_EQUALS])
         .inputs(&[Input::Of(&[4, 8, 24]), Input::Flag, Input::Of(&[1, 3, 4])])
         .max_cases(200)
         .setup(|e, c| {
@@ -663,7 +669,7 @@ fn bmp_file_reads_rows() {
             let stream = stream(e, &bytes);
             vec![this, stream, reuse]
         })
-        .goes_by_address(&[0x00aa_1070, 0x00aa_10f0])
+        .goes_by_address(&[0x00aa_1070, 0x00aa_10f0, 0x00a7_6a60])
         .run()
         .assert_same();
 }

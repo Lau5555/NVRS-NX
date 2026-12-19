@@ -17,7 +17,6 @@ const FLOAT_VALUE_INVALID: u32 = 0x0109_a918;
 /// The class's `NiRTTI` record, the viewer-string makers: the class name (`00a7d330`) and the
 /// float form (`00a7d550`); the name `"m_fFloatValue"` (`0109703c`).
 const RTTI: u32 = 0x011f_3e58;
-const VIEWER_STRING: u32 = 0x00a7_d330;
 const VIEWER_STRING_FLOAT: u32 = 0x00a7_d550;
 const FLOAT_VALUE_NAME: u32 = 0x0109_703c;
 /// The `NiBlendInterpolator` parts: its constructor (`00a370b0`), default constructor
@@ -25,7 +24,6 @@ const FLOAT_VALUE_NAME: u32 = 0x0109_703c;
 /// `SaveBinary` (`00a37ec0`) and `GetViewerStrings` (`00a38080`); the Gamebryo allocator
 /// (`00aa13e0`).
 const BASE_CONSTRUCT: u32 = 0x00a3_70b0;
-const BASE_CONSTRUCT_DEFAULT: u32 = 0x00a3_6890;
 const BASE_COPY_MEMBERS: u32 = 0x00a3_7510;
 const BASE_LOAD_BINARY: u32 = 0x00a3_7980;
 const BASE_IS_EQUAL: u32 = 0x00a3_6fd0;
@@ -59,7 +57,11 @@ fn allocate(e: &mut Engine) -> Ptr {
     if object == 0 {
         return Ptr::NULL;
     }
-    e.call(BASE_CONSTRUCT_DEFAULT, &args![object]);
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x00a3_6890,
+        super::blend_interp::construct_default(e, Ptr::new(object))
+    );
     finish(e, object);
     Ptr::new(object)
 }
@@ -211,7 +213,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     e.with_stack(4, |e, slot| {
         let slot = slot.addr();
         let class_name = e.mem.u32(RTTI);
-        let text = e.call(VIEWER_STRING, &args![class_name]).u32();
+        let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
         append_viewer_string(e, strings, slot, text);
         let value = x87_quiet_bits(e.mem.u32(this.addr().wrapping_add(FLOAT_VALUE)));
         let text = e

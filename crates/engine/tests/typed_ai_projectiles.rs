@@ -176,6 +176,7 @@ fn flame_set_flags() {
             stub(e, &[SET_FLAG]);
             vec![this]
         })
+        .goes_by_address(&[0x00a6_d2d0])
         .run()
         .assert_same();
 }
@@ -269,6 +270,7 @@ fn flame_clear_impacts() {
             e.mem.set_f32(this + 0x150, 2.0);
             vec![this]
         })
+        .goes_by_address(&[0x00a6_d2d0])
         .run()
         .assert_same();
 }
@@ -379,6 +381,8 @@ fn refresh_model() {
             e.mem.set_u32(this + 0x14, 0x5000);
             vec![this, 0x77]
         })
+        .goes_by_address(&[0x00a5_d680])
+        .goes_by_address(&[0x00a6_d2d0])
         .run()
         .assert_same();
 }

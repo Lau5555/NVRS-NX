@@ -18,8 +18,6 @@ use engine_core::{args, typed_call, Engine};
 const RTTI: u32 = 0x011f_3e64;
 const VTABLE: u32 = 0x0109_750c;
 const OBJECT_SIZE: u32 = 0x30;
-/// `NiBlendInterpolator`'s default constructor (`00a36890`).
-const BLEND_CONSTRUCT: u32 = 0x00a3_6890;
 /// `NiQuatTransform::LoadBinary` (`00a38bb0`, `thiscall (transform; stream)`).
 const QUAT_TRANSFORM_LOAD_BINARY: u32 = 0x00a3_8bb0;
 /// `NiStream::m_uiNifFileVersion` (+0xD8, as the PC code reads it) and the first file version that
@@ -29,7 +27,6 @@ const VERSION_WITHOUT_TRANSFORM: u32 = 0x0a01_006e;
 /// `NiGetViewerString` (`00a7d330`, `cdecl (text)`); the viewer-string array's grow
 /// (`0096ad30`, `thiscall (array; new capacity)`) and store
 /// (`0096ae90`, `thiscall (array; index, &string)`).
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
 /// The fresh transform's translation (`011a8400`) and rotation (`011f3704`), and the invalid scale
@@ -39,6 +36,71 @@ const FRESH_ROTATE: u32 = 0x011f_3704;
 const INVALID_SCALE: u32 = 0x0109_6b8c;
 const ROTATE: u32 = 0xc;
 const SCALE: u32 = 0x1c;
+
+// Typed from 00a40980
+/// `NiBlendTransformInterpolator::NiBlendTransformInterpolator(managed, threshold, size)`: calls
+/// `NiBlendInterpolator`'s constructor and installs the `NiBlendTransformInterpolator` vtable.
+pub fn construct(e: &mut Engine, this: Ptr, first: u32, second: f32, third: u32) -> Ptr {
+    let second_bits = x87_quiet_bits(second.to_bits());
+    typed_call!(
+        FAMILY,
+        0x00a3_70b0,
+        blend_interp::construct(
+            e,
+            this,
+            crate::word_as(first),
+            crate::word_as(second_bits),
+            crate::word_as(third)
+        );
+        words this, first, second_bits, third
+    );
+    e.mem.set_u32(this.addr(), VTABLE);
+    this
+}
+
+// Typed from 00a409b0
+/// `NiBlendTransformInterpolator::NiBlendTransformInterpolator()` default constructor.
+pub fn construct_default(e: &mut Engine, this: Ptr) -> Ptr {
+    typed_call!(
+        FAMILY,
+        0x00a3_6890,
+        blend_interp::construct_default(e, this)
+    );
+    e.mem.set_u32(this.addr(), VTABLE);
+    this
+}
+
+// Typed from 00a409d0
+/// `NiBlendTransformInterpolator::CreateObject`: allocates `0x30` bytes and constructs a default
+/// `NiBlendTransformInterpolator`, or returns null.
+pub fn create_object(e: &mut Engine) -> Ptr {
+    let object = typed_call!(
+        crate::crt::FAMILY,
+        0x00aa_13e0,
+        crate::crt::ni_file::allocate(e, OBJECT_SIZE)
+    );
+    if object == 0 {
+        return Ptr::NULL;
+    }
+    typed_call!(
+        FAMILY,
+        0x00a3_6890,
+        blend_interp::construct_default(e, Ptr::new(object))
+    );
+    e.mem.set_u32(object, VTABLE);
+    Ptr::new(object)
+}
+
+// Typed from 00a40a00
+/// `NiBlendTransformInterpolator::RegisterStreamables`: forwards to
+/// `NiBlendInterpolator::RegisterStreamables`.
+pub fn register_streamables(e: &mut Engine, this: Ptr, stream: Ptr) -> bool {
+    typed_call!(
+        FAMILY,
+        0x00a3_6f80,
+        blend_interp::register_streamables(e, this, stream)
+    )
+}
 
 // Typed from 00a40a20
 /// `NiBlendTransformInterpolator::IsEqual` (Xbox PDB, matched by the engine map; `thiscall`, one
@@ -66,7 +128,11 @@ pub fn create_clone(e: &mut Engine, this: Ptr, cloning: u32) -> Ptr {
         );
         return Ptr::new(0);
     }
-    e.call(BLEND_CONSTRUCT, &args![object]);
+    typed_call!(
+        FAMILY,
+        0x00a3_6890,
+        blend_interp::construct_default(e, Ptr::new(object))
+    );
     e.mem.set_u32(object, VTABLE);
     typed_call!(
         FAMILY,
@@ -120,7 +186,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
         blend_interp::get_viewer_strings(e, this, strings)
     );
     let class_name = e.mem.u32(RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     let size = u32::from(e.mem.u16(strings.addr().wrapping_add(0xa)));
     if size >= u32::from(e.mem.u16(strings.addr().wrapping_add(8))) {
         let step = u32::from(e.mem.u16(strings.addr().wrapping_add(0xe)));

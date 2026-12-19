@@ -43,7 +43,6 @@ const SINGLE_LOAD_BINARY: u32 = 0x00a3_8f80;
 const STREAM_READ_LINK: u32 = 0x00a6_45b0;
 const STREAM_GET_OBJECT_FROM_LINK: u32 = 0x00a6_3430;
 const BLEND_INTERPOLATOR_CONSTRUCT: u32 = 0x00a3_70b0;
-const BLEND_TRANSFORM_CONSTRUCT: u32 = 0x00a4_0980;
 const SINGLE_INTERP_CONSTRUCT: u32 = 0x00a3_8e00;
 const COPY_MEMBERS: u32 = 0x00a3_8ef0;
 const SINGLE_IS_EQUAL: u32 = 0x00a3_9030;
@@ -131,6 +130,7 @@ fn destructor_body_releases_the_interpolator() {
         }
         vec![this]
     })
+    .goes_by_address(&[0x00a6_d290])
     .run()
     .assert_same();
 }
@@ -269,6 +269,7 @@ fn link_object_replaces_the_interpolator() {
     })
     .goes_by_address(&[0x00aa_13e0])
     .goes_by_address(&[0x00a3_fa30])
+    .goes_by_address(&[0x00a6_d500])
     .run()
     .assert_same();
 }
@@ -338,6 +339,7 @@ fn scalar_deleting_destructor_deletes_on_bit_0() {
         vec![this, case.word(0)]
     })
     .goes_by_address(&[0x00aa_1460])
+    .goes_by_address(&[0x00a5_d3d0])
     .run()
     .assert_same();
 }
@@ -481,10 +483,9 @@ fn create_blend_interpolator_makes_the_right_kind() {
                 0u32.into_ret()
             }
         });
-        e.register(BLEND_TRANSFORM_CONSTRUCT, |_, a| a[0].into_ret());
-        // The real blend interpolator constructor runs in the accumulate branch: its base
-        // interpolator constructor runs too, needing the NiObject constructor and the float it
-        // starts the last time from.
+        // The real blend interpolator constructor runs in both branches: its base interpolator
+        // constructor runs too, needing the NiObject constructor and the float it starts the last
+        // time from.
         e.register(0x00a5_d3a0, |_, _| Ret::default());
         e.map(0x0101_5000, 0x1000);
         e.mem.set_u32(0x0101_5f5c, LOWEST);
@@ -501,6 +502,7 @@ fn create_blend_interpolator_makes_the_right_kind() {
         ]
     })
     .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a5_d3a0])
     .run()
     .assert_same();
 }
@@ -527,7 +529,7 @@ fn create_clone_copies_the_members() {
         let this = e.mem.alloc(0x38);
         vec![this, case.word(1)]
     })
-    .goes_by_address(&[0x00aa_13e0])
+    .goes_by_address(&[0x00a3_8ef0, 0x00aa_13e0])
     .run()
     .assert_same();
 }
@@ -578,6 +580,7 @@ fn get_viewer_strings_appends_the_class_name() {
         e.mem.set_u16(strings.wrapping_add(0xe), 2);
         vec![0x5000, strings]
     })
+    .goes_by_address(&[0x00a7_d330])
     .run()
     .assert_same();
 }

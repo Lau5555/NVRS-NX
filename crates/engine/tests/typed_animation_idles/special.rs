@@ -15,8 +15,6 @@ use engine_typed::pathing::PATHING;
 
 /// The idle process's slot for the queue handoff, at `VT_FN` of its vtable.
 const SLOT_PROCESS_SET_IDLE: u32 = 0x390;
-/// The game's `remove at` of the controller manager's sequence array.
-const ARRAY_REMOVE_AT: u32 = 0x00a4_7540;
 /// The blend time setting, at 0x011c_56fc, read as a float.
 const SETTING_BLEND_TIME: u32 = 0x011c_5700;
 /// The movement scale setting, at 0x011c_5724, read as a float.
@@ -51,16 +49,6 @@ fn world_for(e: &mut Engine) {
     // The vtable slot 0, which the map's destructor uses on a removed entry.
     e.register(VT_FN, |e, a| {
         log_call(e, VT_FN, a);
-        ret(0)
-    });
-    // The game's `remove at` of the controller manager's sequence array,
-    // copied from the controller manager tests.
-    e.register(ARRAY_REMOVE_AT, |e, a| {
-        let storage = e.mem.u32(a[0] + 4);
-        let element = e.mem.u32(storage + 4 * a[2]);
-        e.mem.set_u32(storage + 4 * a[2], 0);
-        e.mem.set_u32(a[1], element);
-        e.mem.set_u32(element + 4, e.mem.u32(element + 4) + 1);
         ret(0)
     });
     // The queue's log calls, standing in for the real ones.
@@ -144,7 +132,7 @@ fn queue_without_a_current_idle_builds_and_queues_one() {
         0x0049_7ca0,
         special::special_idle_queue(Ptr<Animation>, Ptr, u32)
     ))
-    .goes_by_address(&[0x0044_5200])
+    .goes_by_address(&[0x0044_5200, 0x00a6_e870, 0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[3]), Input::Of(&[0x14])])
     .setup(|e, case| {
@@ -166,7 +154,7 @@ fn queue_gives_up_on_a_just_started_idle() {
         0x0049_7ca0,
         special::special_idle_queue(Ptr<Animation>, Ptr, u32)
     ))
-    .goes_by_address(&[0x0044_5200])
+    .goes_by_address(&[0x0044_5200, 0x00a6_e870, 0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[0x14])])
     .setup(|e, case| {
@@ -198,7 +186,7 @@ fn queue_blends_the_current_idle_out_and_parks_it() {
         0x0049_7ca0,
         special::special_idle_queue(Ptr<Animation>, Ptr, u32)
     ))
-    .goes_by_address(&[0x0044_5200])
+    .goes_by_address(&[0x0044_5200, 0x00a6_e870, 0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[0x14])])
     .setup(|e, case| {
@@ -229,7 +217,7 @@ fn queue_for_process_hands_the_form_to_the_process() {
         0x0049_7f20,
         special::idle_queue_for_process(Ptr<Animation>, Ptr, Ptr, i32, u32)
     ))
-    .goes_by_address(&[0x0044_5200])
+    .goes_by_address(&[0x0044_5200, 0x00a6_e870, 0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[3, 1]), Input::Of(&[0, 3])])
     .setup(|e, case| {
@@ -251,7 +239,7 @@ fn replace_builds_the_queued_idle_by_the_flag() {
         0x0049_8030,
         special::special_idle_replace(Ptr<Animation>, Ptr, Ptr, u32)
     ))
-    .goes_by_address(&[0x0044_5200])
+    .goes_by_address(&[0x0044_5200, 0x00a6_e870])
     .runtime()
     .inputs(&[Input::Of(&[1, 0])])
     .setup(|e, case| {
@@ -338,6 +326,7 @@ fn start_on_actor_needs_a_loaded_idle() {
         0x0049_8230,
         special::idle_start_on_actor(Ptr<Animation>, Ptr) -> bool
     ))
+    .goes_by_address(&[0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[0, 1])])
     .setup(|e, case| {
@@ -359,6 +348,7 @@ fn start_on_actor_sets_the_action_on_the_actor() {
         0x0049_8230,
         special::idle_start_on_actor(Ptr<Animation>, Ptr) -> bool
     ))
+    .goes_by_address(&[0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[1])])
     .setup(|e, _| {
@@ -380,6 +370,7 @@ fn start_gives_up_on_a_queued_idle_not_loaded() {
         0x0049_8290,
         special::idle_start(Ptr<Animation>) -> bool
     ))
+    .goes_by_address(&[0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _case| {
@@ -399,6 +390,7 @@ fn start_moves_the_queued_idle_and_starts_it() {
         0x0049_8290,
         special::idle_start(Ptr<Animation>) -> bool
     ))
+    .goes_by_address(&[0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[1])])
     .setup(|e, _| {
@@ -417,6 +409,7 @@ fn start_parks_a_replay_delay_on_the_list() {
         0x0049_8290,
         special::idle_start(Ptr<Animation>) -> bool
     ))
+    .goes_by_address(&[0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[1])])
     .setup(|e, _| {
@@ -495,6 +488,7 @@ fn free_without_a_model_removes_a_held_nothing() {
     ))
     .runtime()
     .family(&PATHING)
+    .goes_by_address(&[0x00a6_e8e0])
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _case| {
         world_for(e);
@@ -519,6 +513,7 @@ fn free_removes_the_entry_and_its_node() {
     ))
     .runtime()
     .family(&PATHING)
+    .goes_by_address(&[0x00a6_e8e0])
     .inputs(&[Input::Of(&[0]), Input::Of(&[1])])
     .setup(|e, case| {
         world_for(e);
@@ -554,7 +549,7 @@ fn free_takes_the_sequence_out_of_the_manager() {
     ))
     .runtime()
     .family(&PATHING)
-    .goes_by_address(&[0x00a2_e7d0])
+    .goes_by_address(&[0x00a2_e7d0, 0x00a6_e8e0])
     .translation_calls_plainly(&[0x00a2_e7d0])
     .local_at(0x00a2_e7d0, 2, 4)
     .inputs(&[Input::Of(&[0])])
@@ -590,6 +585,7 @@ fn idle_free_moves_the_queued_idle_to_current() {
         0x0049_8910,
         special::special_idle_free(Ptr<Animation>, u8, u8)
     ))
+    .goes_by_address(&[0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[0]), Input::Of(&[0])])
     .setup(|e, case| {
@@ -607,6 +603,7 @@ fn idle_free_parks_the_current_idle_without_a_sequence() {
         0x0049_8910,
         special::special_idle_free(Ptr<Animation>, u8, u8)
     ))
+    .goes_by_address(&[0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[0]), Input::Of(&[0])])
     .setup(|e, case| {
@@ -628,6 +625,7 @@ fn idle_free_gives_up_on_a_just_started_idle() {
         0x0049_8910,
         special::special_idle_free(Ptr<Animation>, u8, u8)
     ))
+    .goes_by_address(&[0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[0]), Input::Of(&[0])])
     .setup(|e, case| {
@@ -655,6 +653,7 @@ fn idle_free_blends_the_current_idle_out() {
         0x0049_8910,
         special::special_idle_free(Ptr<Animation>, u8, u8)
     ))
+    .goes_by_address(&[0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[0]), Input::Of(&[0])])
     .setup(|e, case| {
@@ -685,6 +684,7 @@ fn idle_free_frees_the_current_idle_at_once() {
     ))
     .runtime()
     .family(&PATHING)
+    .goes_by_address(&[0x00a6_e8e0])
     .inputs(&[Input::Of(&[0]), Input::Of(&[1])])
     .setup(|e, case| {
         world_for(e);
@@ -707,6 +707,7 @@ fn idle_free_blends_the_queued_idle_out_by_its_slot() {
         0x0049_8910,
         special::special_idle_free(Ptr<Animation>, u8, u8)
     ))
+    .goes_by_address(&[0x00a6_e8e0])
     .runtime()
     .inputs(&[Input::Of(&[1]), Input::Of(&[0])])
     .setup(|e, case| {

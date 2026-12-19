@@ -203,7 +203,7 @@ fn component_build_node(e: &mut Engine, this: Ptr, name: u32) {
             0x0055_9450,
             engine_core::typed::leaf::word_at_0(e, t + FIELD_2C)
         );
-        e.call(0x00a5_b950, &args![node, made]);
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(node), crate::word_as(made)); registers node, made);
         engine_core::typed_call!(
             crate::cell_refs::FAMILY,
             0x0043_81b0,
@@ -2430,21 +2430,22 @@ pub fn tes_object_cell_create_canopy_shadow_mask_for_cell(
                 crate::word_as(CANOPY_MASK_NAME)
             )
         );
-        let texture = e
-            .call(
-                0x00a7_fc00,
-                &args![
-                    name,
-                    ARGUMENT,
-                    ARGUMENT,
-                    renderer,
-                    MASK_FORMAT,
-                    0u32,
-                    0u32,
-                    0u32
-                ],
+        let texture = engine_core::typed_call!(
+            crate::nimain::FAMILY,
+            0x00a7_fc00,
+            crate::nimain::rendered_texture::create(
+                e,
+                name.addr(),
+                ARGUMENT,
+                ARGUMENT,
+                Ptr::new(renderer),
+                Ptr::new(MASK_FORMAT),
+                0,
+                0,
+                0
             )
-            .u32();
+        )
+        .addr();
         e.mem.set_u32(texture_out.addr(), texture);
         engine_core::typed_call!(
             crate::cell_refs::FAMILY,
@@ -3616,7 +3617,7 @@ let node = if memory != 0 { engine_core::typed_call!(crate::scene::FAMILY, 0x00a
 e.mem.set_u32(GRASS_NODE, node);
 let argument = engine_core::typed_call!(crate::forms::FAMILY, 0x0057_d090, crate::forms::fallout_shared::word_source(e));
 let node = e.mem.u32(GRASS_NODE);
-e.call(0x00a5_b950, &args![node, argument]);
+engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_b950, crate::nimain::object_net::set_name(e, crate::word_as(node), crate::word_as(argument)); registers node, argument);
 let node = e.mem.u32(GRASS_NODE);
 e.vcall(target, SLOT, &args![ARGUMENT_4, node]);
 let node = e.mem.u32(GRASS_NODE);

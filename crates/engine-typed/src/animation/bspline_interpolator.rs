@@ -24,19 +24,12 @@ image! {
     /// count, last time) with the start and end times and the spline and basis data pointers.
     /// Floats are declared as their bit patterns.
     pub struct NiBSplineInterpolator / NiBSplineInterpolatorImage: 0x1C {
-        /// The vtable.
         0x00 m_vtable: u32,
-        /// `m_uiRefCount` (Xbox PDB).
         0x04 m_uiRefCount: u32,
-        /// `NiInterpolator::m_fLastTime` (Xbox PDB), a float.
         0x08 m_fLastTime: u32,
-        /// `m_fStartTime` (Xbox PDB), a float.
         0x0C m_fStartTime: u32,
-        /// `m_fEndTime` (Xbox PDB), a float.
         0x10 m_fEndTime: u32,
-        /// `m_spData` (Xbox PDB): `NiPointer<NiBSplineData>`.
         0x14 m_spData: u32,
-        /// `m_spBasisData` (Xbox PDB): `NiPointer<NiBSplineBasisData>`.
         0x18 m_spBasisData: u32,
     }
 }
@@ -69,7 +62,6 @@ const INTERPOLATOR_LOAD_BINARY: u32 = 0x00a8_8a40;
 /// cloning process).
 const BASE_COPY_MEMBERS: u32 = 0x00aa_1000;
 /// `NiObject::Clone` (`00a5d3f0`; `thiscall`: cloning process), answers the copy.
-const OBJECT_CLONE: u32 = 0x00a5_d3f0;
 /// `NiStream::ResolveLinkID` (`00a64620`; `thiscall`, no stack word): the next linked object.
 const RESOLVE_LINK_ID: u32 = 0x00a6_4620;
 /// `InterlockedIncrement` and `InterlockedDecrement` (import slots).
@@ -77,16 +69,13 @@ const INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 /// `NiRefObject::DeleteThis`, virtual slot 4.
 const SLOT_DELETE_THIS: u32 = 0x04;
-/// The base `RegisterStreamables` (`00a81fe0`), `IsEqual` (`00ba87d0`) and `SaveBinary`
-/// (`00a724d0`); `thiscall`, one word each.
+/// The base `RegisterStreamables` (`00a81fe0`) and `IsEqual` (`00ba87d0`); `thiscall`, one word each.
 const BASE_REGISTER_STREAMABLES: u32 = 0x00a8_1fe0;
-const BASE_SAVE_BINARY: u32 = 0x00a7_24d0;
 /// `NiInterpolator::GetViewerStrings` (`00a570b0`; `thiscall`, one word).
 const INTERPOLATOR_GET_VIEWER_STRINGS: u32 = 0x00a5_70b0;
 /// `NiGetViewerString` (`00a7d330`, `cdecl (text)`) and its float overload (`00a7d550`,
 /// `cdecl (name, value)`); the viewer-string array's grow (`0096ad30`, `thiscall (array; new
 /// capacity)`) and store (`0096ae90`, `thiscall (array; index, &string)`).
-const NI_GET_VIEWER_STRING: u32 = 0x00a7_d330;
 const NI_GET_VIEWER_STRING_FLOAT: u32 = 0x00a7_d550;
 const STRINGS_GROW: u32 = 0x0096_ad30;
 const STRINGS_SET_AT: u32 = 0x0096_ae90;
@@ -425,7 +414,7 @@ pub fn copy_members(
     }
     let basis_data = e.get(this, NiBSplineInterpolator::m_spBasisData);
     if basis_data != 0 {
-        let copy = e.call(OBJECT_CLONE, &args![basis_data, cloning]).u32();
+        let copy = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3f0, crate::nimain::object::find_or_create_clone(e, crate::word_as(basis_data), crate::word_as(cloning)); registers basis_data, cloning).u32();
         assign_pointer(e, clone.addr().wrapping_add(0x18), copy);
     }
 }
@@ -450,7 +439,11 @@ pub fn load_binary(e: &mut Engine, this: Ptr<NiBSplineInterpolator>, stream: Ptr
 /// word: the stream): the base `SaveBinary` (`00a724d0`), the start and end times (one 4-byte
 /// write each), then the data's and the basis data's link ids (the stream's vtable +0x30).
 pub fn save_binary(e: &mut Engine, this: Ptr<NiBSplineInterpolator>, stream: Ptr) {
-    e.call(BASE_SAVE_BINARY, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::particles::FAMILY,
+        0x00a7_24d0,
+        crate::particles::emitter_ctlr_data::link_object(e, this.cast(), stream)
+    );
     write_word(e, stream, this.addr().wrapping_add(0xc));
     write_word(e, stream, this.addr().wrapping_add(0x10));
     let data = e.get(this, NiBSplineInterpolator::m_spData);
@@ -488,7 +481,7 @@ pub fn scalar_deleting_destructor(
 pub fn get_viewer_strings(e: &mut Engine, this: Ptr<NiBSplineInterpolator>, strings: Ptr) {
     e.call(INTERPOLATOR_GET_VIEWER_STRINGS, &args![this, strings]);
     let class_name: u32 = e.global(RTTI);
-    let text = e.call(NI_GET_VIEWER_STRING, &args![class_name]).u32();
+    let text = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(class_name)); registers class_name).u32();
     push_viewer_string(e, strings.addr(), text);
     let start = x87_quiet_bits(e.get(this, NiBSplineInterpolator::m_fStartTime));
     let text = e

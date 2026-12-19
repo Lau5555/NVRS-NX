@@ -14,6 +14,9 @@
 //! word per slot from a table), the critical section imports, the texture's source and the renderer
 //! data maker. The texture matrix builder (`00e7df90`) is the real translation on both sides.
 
+#[path = "gamebryo/configure.rs"]
+mod configure;
+
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
@@ -28,6 +31,9 @@ mod texture_palette;
 // `Ni2DBuffer`'s members.
 #[path = "typed_render/buffer_2d.rs"]
 mod buffer_2d;
+// DX9 2D / depth-stencil buffer data and texture stage helpers (`gamebryo-059`).
+#[path = "typed_render/dx9_buffer_data.rs"]
+mod dx9_buffer_data;
 
 /// The stand-in virtual functions, one per slot, and the table of what each answers.
 const VT_FN: u32 = 0x00ff_2000;
@@ -53,6 +59,7 @@ const SHADER_CALLEES: &[u32] = &[
     0x00e8_8930,
     0x00e9_10a0,
     0x00e8_8a20,
+    0x00e8_bf90,
 ];
 
 /// The globals.
@@ -729,12 +736,7 @@ fn pass_stand_ins(e: &mut Engine) {
         0x00ba_9820,
         0x00bd_f6c0,
         0x00b7_0390,
-        0x00e6_d760,
         0x00e6_d780,
-        0x00e8_bf90,
-        0x00e8_ef10,
-        0x00e8_f200,
-        0x00e8_eee0,
     ] {
         e.register(addr, |e, a| {
             let n = e.mem.u32(RETS + 0x500);
@@ -954,10 +956,13 @@ fn stream_world(e: &mut Engine, real_declaration: bool) -> (u32, u32, u32, u32, 
     let device = obj(e, 0x10, vt);
     set(e, shader + 0x14, device);
     let renderer = obj(e, 0x900, vt);
-    let group = obj(e, 0x10, vt);
+    let group = obj(e, 0x40, vt);
     set(e, renderer + 0x8bc, group);
-    let manager = obj(e, 0x10, vt);
+    let manager = obj(e, 0x4c, vt);
     set(e, renderer + 0x8c0, manager);
+    if !e.mem.is_mapped(0x0126_f000) {
+        e.map(0x0126_f000, 0x1000);
+    }
     set(e, shader + 0x18, renderer);
     let target = if real_declaration {
         w.cache
@@ -980,7 +985,22 @@ fn stream_world(e: &mut Engine, real_declaration: bool) -> (u32, u32, u32, u32, 
     set(e, chips, chip);
     set(e, buffer + 0x24, strides);
     set(e, buffer + 0x28, chips);
-    set(e, buffer + 0x34, 0x0400_2000);
+    let old_ib = obj(e, 0x10, vt);
+    set(e, buffer + 0x34, old_ib);
+    if !e.mem.is_mapped(0x011f_6080) {
+        e.map(0x011f_6000, 0x1000);
+    }
+    let alloc_vt = e.mem.alloc(0xc);
+    set(e, alloc_vt + 4, 0x00ff_e100);
+    set(e, alloc_vt + 8, 0x00ff_e104);
+    let allocator = e.mem.alloc(4);
+    set(e, allocator, alloc_vt);
+    let holder = e.mem.alloc(4);
+    set(e, holder, allocator);
+    set(e, 0x011f_6080, holder);
+    e.register(0x00ff_e100, |e, a| ret(e.mem.alloc(e.mem.u32(a[1]).max(4))));
+    e.register(0x00ff_e104, |_, _| ret(0));
+    e.register(0x00aa_4060, |_, _| ret(0));
     (shader, geometry, buffer, data, renderer)
 }
 
@@ -1003,6 +1023,16 @@ fn prepare_streams() {
     ])
     .setup(|e, c| {
         let (shader, geometry, buffer, data, _) = stream_world(e, c.word(2) != 0);
+        // Growing from zero streams replaces both arrays before the packer fills them.
+        e.register_double(0x00e8_c1e0, move |e, _| {
+            let chips = e.mem.u32(buffer + 0x28);
+            let strides = e.mem.u32(buffer + 0x24);
+            let chip = e.mem.alloc(0x10);
+            set(e, chip + 8, 0x0400_2000);
+            set(e, chips, chip);
+            set(e, strides, 0x24);
+            ret(1)
+        });
         if c.word(0) == 2 {
             set(e, shader + 0x38, 1);
         }
@@ -1011,6 +1041,11 @@ fn prepare_streams() {
             1 => {
                 let declaration = obj(e, 0x30, vt);
                 set(e, declaration + 0x2c, 0x77);
+                let table_decl = obj(e, 0x10, vt);
+                if !e.mem.is_mapped(0x0126_f000) {
+                    e.map(0x0126_f000, 0x1000);
+                }
+                set(e, 0x0126_f108 + 0x77 * 4, table_decl);
                 set(e, data + 0x30, declaration);
             }
             2 => {
@@ -1051,11 +1086,35 @@ fn pack_geometry_buffer() {
         Input::Of(&[0, 1, 2]),
         Input::Of(&[0, 0x4000, 0x0030, 0x4fff]),
         Input::Of(TWO_WAYS),
-        Input::Of(&[0, 0x0500_0000]),
+        Input::Of(&[0, 1, 2]),
     ])
     .max_cases(300)
     .setup(|e, c| {
         let (_, _, buffer, data, renderer) = stream_world(e, true);
+        let ib_list = if c.word(5) == 0 { 0 } else { e.mem.alloc(0x80) };
+        if c.word(5) == 1 {
+            let ib_locked = e.mem.alloc(0x80);
+            const IB_LOCK_FN: u32 = 0x00ff_e200;
+            const IB_DESC_FN: u32 = 0x00ff_e204;
+            const IB_CREATE_FN: u32 = 0x00ff_e208;
+            e.register_double(IB_LOCK_FN, move |e, a| {
+                set(e, a[3], ib_locked);
+                ret(0)
+            });
+            e.register(IB_DESC_FN, |_, _| ret(0x8000_4005));
+            let ib_vt = vtable(e, &[(0x2c, IB_LOCK_FN), (0x34, IB_DESC_FN)]);
+            let new_ib = obj(e, 0x10, ib_vt);
+            let old_ib = e.mem.u32(buffer + 0x34);
+            set(e, old_ib, ib_vt);
+            e.register_double(IB_CREATE_FN, move |e, a| {
+                set(e, a[5], new_ib);
+                ret(0)
+            });
+            let dev_vt = vtable(e, &[(0x6c, IB_CREATE_FN)]);
+            let ib_dev = obj(e, 0x10, dev_vt);
+            let manager = e.mem.u32(renderer + 0x8c0);
+            set(e, manager + 8, ib_dev);
+        }
         // Packed: the buffer data has streams (the shader family's `has_streams`).
         set(e, buffer + 0x20, c.word(0));
         e.mem.set_u16(data + 0xe, c.word(3) as u16);
@@ -1072,9 +1131,11 @@ fn pack_geometry_buffer() {
         set(e, RETS + 0x60c, u32::from(c.word(2) == 1));
         set(e, RETS + 0x90, 12);
         set(e, RETS + 0xa8, 4);
-        set(e, RETS + 0x610, c.word(5));
-        set(e, RETS + 0x614, c.word(5));
-        set(e, RETS + 0x600, c.word(5));
+        set(e, RETS + 0x610, ib_list);
+        set(e, RETS + 0x614, ib_list);
+        set(e, RETS + 0x600, u32::from(c.word(5) == 1));
+        let group = e.mem.u32(renderer + 0x8bc);
+        set(e, group + 0x3c, c.word(5));
         set(e, RETS + 0x618, 1);
         let vt = e.mem.u32(renderer);
         let source = if c.word(4) != 0 {

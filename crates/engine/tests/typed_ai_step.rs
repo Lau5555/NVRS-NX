@@ -835,6 +835,8 @@ const IN_PLACE: &[u32] = &[
 
 /// The other families' typed callees, by address in these tests (stand-ins or their translations).
 const BY_ADDRESS: &[u32] = &[
+    // Shader program factory list iterator (`GetNextProgramDirectory`, shared across NiTPointerLists).
+    0x00e9_3000,
     // Scripted 3D queries and updates. `typed_refr_3d` runs each against the translation.
     0x0057_10c0,
     0x0057_15d0,
@@ -1004,7 +1006,7 @@ fn step_update_3d_model() {
         let w = world(e, case.word(0), case.word(1) != 0);
         vec![w.process, w.actor]
     })
-    .goes_by_address(&[0x0061_3fd0])
+    .goes_by_address(&[0x0061_3fd0, 0x00a6_e8e0])
     .run()
     .assert_same();
 }

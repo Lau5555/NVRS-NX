@@ -33,20 +33,14 @@ image! {
     pub struct ShaderProperty / ShaderPropertyImage: 0xa0 {
         0x00 vtable: u32,
         0x04 base: [u8; 0x5c],
-        /// A word the constructor stores and the destructor clears.
         0x60 word_60: u32,
         0x64 padding_64: u32,
-        /// A float (the constructor's word, copied through the x87).
         0x68 float_68: u32,
-        /// Three-word blocks (0x6c, 0x78, 0x84).
         0x6c block_6c: [u32; 3],
         0x78 block_78: [u32; 3],
         0x84 block_84: [u32; 3],
-        /// A counted reference, released by the destructor.
         0x90 reference: u32,
-        /// A word the setters and getters use.
         0x94 word_94: u32,
-        /// A byte as a word, and a word.
         0x98 flag_98: u32,
         0x9c word_9c: u32,
     }
@@ -212,12 +206,6 @@ const TLS_CONTEXT: u32 = 0x2b4;
 /// `00a7d5e0` (a text), `00a7d370` (a label and a flag) and `00a7db60` (a label and a word);
 /// the array's grow (`0096ad30`) and set (`0096ae90`); the texture name (`00c4bb40`).
 const GET_VIEWER_STRINGS: u32 = 0x00ba_9890;
-const VIEWER_STRING: u32 = 0x00a7_d330;
-const VIEWER_STRING_INT: u32 = 0x00a7_d4d0;
-const VIEWER_STRING_TEXT: u32 = 0x00a7_d5e0;
-const VIEWER_STRING_POINTER: u32 = 0x00a7_d5a0;
-const VIEWER_STRING_FLAG: u32 = 0x00a7_d370;
-const VIEWER_STRING_WORD: u32 = 0x00a7_db60;
 const ARRAY_SET_SIZE: u32 = 0x0096_ad30;
 const TEXTURE_NAME: u32 = 0x00c4_bb40;
 /// The labels: the word at +0x60's, the reference's, the flag's and the +0x98's.
@@ -333,30 +321,30 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, strings: u32) {
     let base = this.addr();
     e.call(GET_VIEWER_STRINGS, &args![base, strings]);
     let rtti = e.mem.u32(PROPERTY_RTTI);
-    let string = e.call(VIEWER_STRING, &args![rtti]).u32();
+    let string = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d330, crate::nimain::viewer_strings::class_name(e, crate::word_as(rtti)); registers rtti).u32();
     add_viewer_string(e, strings, string);
     let value = e.mem.u32(base + ShaderProperty::word_60.off);
-    let string = e.call(VIEWER_STRING_INT, &args![LABEL_60, value]).u32();
+    let string = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d4d0, crate::nimain::viewer_strings::i32_value(e, crate::word_as(LABEL_60), crate::word_as(value)); registers LABEL_60, value).u32();
     add_viewer_string(e, strings, string);
     let reference = e.mem.u32(base + ShaderProperty::reference.off);
     if reference != 0 {
         let name = e.call(TEXTURE_NAME, &args![reference]).u32();
         let string = if name != 0 {
-            e.call(VIEWER_STRING_TEXT, &args![LABEL_REFERENCE, name])
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d5e0, crate::nimain::viewer_strings::str_value(e, crate::word_as(LABEL_REFERENCE), crate::word_as(name)); registers LABEL_REFERENCE, name)
                 .u32()
         } else {
             let reference = e.mem.u32(base + ShaderProperty::reference.off);
-            e.call(VIEWER_STRING_POINTER, &args![LABEL_REFERENCE, reference])
+            engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d5a0, crate::nimain::viewer_strings::ptr_value(e, crate::word_as(LABEL_REFERENCE), crate::word_as(reference)); registers LABEL_REFERENCE, reference)
                 .u32()
         };
         add_viewer_string(e, strings, string);
     }
     if e.vcall(base, 0xcc, &args![]).u32() == 0 {
-        let string = e.call(VIEWER_STRING_FLAG, &args![LABEL_FLAG, 1u32]).u32();
+        let string = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_d370, crate::nimain::viewer_strings::bool_value(e, crate::word_as(LABEL_FLAG), crate::word_as(1u32)); registers LABEL_FLAG, 1u32).u32();
         add_viewer_string(e, strings, string);
     }
     let value = e.mem.u32(base + ShaderProperty::flag_98.off);
-    let string = e.call(VIEWER_STRING_WORD, &args![LABEL_98, value]).u32();
+    let string = engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_db60, crate::nimain::billboard_node::get_viewer_string(e, crate::word_as(LABEL_98), crate::word_as(value)); registers LABEL_98, value).u32();
     add_viewer_string(e, strings, string);
 }
 
@@ -410,9 +398,8 @@ const CAM_UP: u32 = 0x010b_8fcc;
 const WORLD_VIEW_PROJ_TRANSPOSE: u32 = 0x010a_1e50;
 const EYE_POS_GLOBAL: u32 = 0x0120_05e4;
 const CAM_UP_GLOBAL: u32 = 0x0120_05f0;
-/// The empty constant name (`01011584`), the constant map constructor (`00b7e330`).
+/// The empty constant name (`01011584`).
 const EMPTY_NAME: u32 = 0x0101_1584;
-const CONSTANT_MAP_CONSTRUCT: u32 = 0x00b7_e330;
 
 /// One `0x10000006` entry: one register of 0xc bytes at `data`.
 fn point_entry(name: u32, register: u32, data: u32) -> [u32; 10] {
@@ -441,8 +428,17 @@ fn make_constant_map(e: &mut Engine, this: u32, slot: u32, kind: u32) {
     );
     let map = if block != 0 {
         let renderer = e.mem.u32(this + 0x18);
-        e.call(CONSTANT_MAP_CONSTRUCT, &args![block, renderer, kind])
-            .u32()
+        typed_call!(
+            super::FAMILY,
+            0x00b7_e330,
+            super::d3d_fragment_shader::constant_map_construct(
+                e,
+                Ptr::new(block),
+                Ptr::new(renderer),
+                kind,
+            )
+        )
+        .addr()
     } else {
         0
     };

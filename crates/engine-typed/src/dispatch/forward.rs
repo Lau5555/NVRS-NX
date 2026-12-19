@@ -235,8 +235,7 @@ pub fn forward_remove_all(e: &mut Engine, this: Ptr) {
 
 // Typed from 004392c0
 pub fn ni_property_destruct(e: &mut Engine, this: Ptr) {
-    const NI_PROPERTY_DESTRUCT_TARGET: u32 = 0x00a5_c240;
-    e.call(NI_PROPERTY_DESTRUCT_TARGET, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_c240, crate::nimain::object_net::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 004393c0
@@ -965,8 +964,7 @@ pub fn call_slot_10(e: &mut Engine, this: Ptr, data: u32, count: u32) {
 
 // Typed from 004a7090
 pub fn bgsprimitive_forward_ni_object_destruct(e: &mut Engine, this: Ptr) {
-    const BGSPRIMITIVE_FORWARD_NI_OBJECT_DESTRUCT_TARGET: u32 = 0x00a5_d3d0;
-    e.call(BGSPRIMITIVE_FORWARD_NI_OBJECT_DESTRUCT_TARGET, &args![this]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d3d0, crate::nimain::object::destruct(e, crate::word_as(this)); registers this);
 }
 
 // Typed from 004a7220
@@ -1153,8 +1151,11 @@ pub fn renderer_forward(e: &mut Engine, size: u32) -> u32 {
 
 // Typed from 004deb10
 pub fn screensplatter_forward(e: &mut Engine, this: Ptr) {
-    const SCREENSPLATTER_FORWARD_TARGET: u32 = 0x00a7_b300;
-    e.call(SCREENSPLATTER_FORWARD_TARGET, &args![this]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b300,
+        crate::nimain::extra_data::destruct(e, this)
+    );
 }
 
 // Typed from 004ebb30
@@ -2223,12 +2224,12 @@ pub fn initialize_data_forward_to_member_memset(e: &mut Engine, this: Ptr) {
 
 // Typed from 0052baf0
 pub fn tesimagespacemodifier_forward_key_interpolator_construct(e: &mut Engine, this: Ptr) -> u32 {
-    const TESIMAGESPACEMODIFIER_FORWARD_KEY_INTERPOLATOR_CONSTRUCT_TARGET: u32 = 0x00a3_c340;
-    e.call(
-        TESIMAGESPACEMODIFIER_FORWARD_KEY_INTERPOLATOR_CONSTRUCT_TARGET,
-        &args![this, 0u32],
+    engine_core::typed_call!(
+        crate::animation::FAMILY,
+        0x00a3_c340,
+        crate::animation::float_interpolator::construct_with_data(e, this, Ptr::NULL)
     )
-    .u32()
+    .addr()
 }
 
 // Typed from 0052d220
@@ -4135,8 +4136,7 @@ pub fn bs_file_forward_bsfile_destruct(e: &mut Engine, this: Ptr) {
 
 // Typed from 00860e00
 pub fn tessaveloadgame_forward_strpbrk(e: &mut Engine, text: Ptr, set: Ptr) -> Ptr {
-    const TESSAVELOADGAME_FORWARD_STRPBRK_TARGET: u32 = 0x00ec_bf20;
-    e.call(TESSAVELOADGAME_FORWARD_STRPBRK_TARGET, &args![text, set])
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00ec_bf20, crate::nimain::string::strpbrk(e, crate::word_as(text), crate::word_as(set)); registers text, set)
         .ptr()
 }
 
@@ -5458,20 +5458,22 @@ pub fn filetime_forward_to_member_import_compare_file_time(
 
 // Typed from 00a2f8a0
 pub fn forward_27(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr) {
-    const FORWARD_27_TARGET: u32 = 0x00a6_cfe0;
-    e.call(FORWARD_27_TARGET, &args![this, first, second]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a6_cfe0, crate::nimain::time_controller::copy_members(e, crate::word_as(this), crate::word_as(first), crate::word_as(second)); registers this, first, second);
 }
 
 // Typed from 00a57620
 pub fn forward_28(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr) {
-    const FORWARD_28_TARGET: u32 = 0x00a3_8ef0;
-    e.call(FORWARD_28_TARGET, &args![this, first, second]);
+    engine_core::typed_call!(
+        crate::particles::FAMILY,
+        0x00a3_8ef0,
+        crate::particles::modifier_ctlr::copy_members(e, this, first, second);
+        registers this, first, second
+    );
 }
 
 // Typed from 00a5d7a0
 pub fn forward_29(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr) {
-    const FORWARD_29_TARGET: u32 = 0x00a5_c290;
-    e.call(FORWARD_29_TARGET, &args![this, first, second]);
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_c290, crate::nimain::object_net::copy_members(e, crate::word_as(this), crate::word_as(first), crate::word_as(second)); registers this, first, second);
 }
 
 // Typed from 00aa0ab0
@@ -5490,8 +5492,17 @@ pub fn forward_30(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr) {
 
 // Typed from 00aa0ad0
 pub fn forward_31(e: &mut Engine, this: Ptr, stream: Ptr) -> bool {
-    const FORWARD_31_TARGET: u32 = 0x00a8_1fe0;
-    e.call(FORWARD_31_TARGET, &args![this, stream]).bool()
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_1fe0,
+        crate::nimain::skin_partition::register_streamables(
+            e,
+            crate::word_as(this),
+            crate::word_as(stream)
+        );
+        registers this, stream
+    )
+    .bool()
 }
 
 // Typed from 00aa2ea0
@@ -5561,8 +5572,7 @@ pub fn forward_33(e: &mut Engine, this: Ptr, stream: u32) -> u32 {
 
 // Typed from 00ba87d0
 pub fn forward_34(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
-    const FORWARD_34_TARGET: u32 = 0x00a5_d470;
-    e.call(FORWARD_34_TARGET, &args![this, other]).bool()
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d470, crate::nimain::object::is_equal(e, crate::word_as(this), crate::word_as(other)); registers this, other).bool()
 }
 
 // Typed from 00bc3770
@@ -5581,8 +5591,11 @@ pub fn forward_35(e: &mut Engine, this: Ptr, stream: Ptr) -> bool {
 
 // Typed from 00be08b0
 pub fn forward_thunk_target(e: &mut Engine, this: Ptr) {
-    const FORWARD_THUNK_TARGET_TARGET: u32 = 0x00e8_14b0;
-    e.call(FORWARD_THUNK_TARGET_TARGET, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00e8_14b0,
+        crate::shader::d3d_render_state_group::d3d_shader_recreate_renderer_data(e, this)
+    );
 }
 
 // Typed from 00c04950
@@ -5596,18 +5609,13 @@ pub fn tall_grass_tri_strips_forward_strips_create_clone(
     this: Ptr,
     process: u32,
 ) -> u32 {
-    const TALL_GRASS_TRI_STRIPS_FORWARD_STRIPS_CREATE_CLONE_TARGET: u32 = 0x00a7_1db0;
-    e.call(
-        TALL_GRASS_TRI_STRIPS_FORWARD_STRIPS_CREATE_CLONE_TARGET,
-        &args![this, process],
-    )
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_1db0, crate::nimain::tri_strips::create_clone(e, crate::word_as(this), crate::word_as(process)); registers this, process)
     .u32()
 }
 
 // Typed from 00c1a630
 pub fn forward_shape_create_clone(e: &mut Engine, this: Ptr, process: u32) -> u32 {
-    const FORWARD_SHAPE_CREATE_CLONE_TARGET: u32 = 0x00a7_4640;
-    e.call(FORWARD_SHAPE_CREATE_CLONE_TARGET, &args![this, process])
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a7_4640, crate::nimain::tri_shape::create_clone(e, crate::word_as(this), crate::word_as(process)); registers this, process)
         .u32()
 }
 
@@ -5642,15 +5650,22 @@ pub fn attach_point_pair_set_second(e: &mut Engine, this: Ptr, source: Ptr) -> u
 
 // Typed from 00c65160
 pub fn ni_stream_forward(e: &mut Engine, this: Ptr, stream: Ptr) {
-    const NI_STREAM_FORWARD_TARGET: u32 = 0x00a7_b3b0;
-    e.call(NI_STREAM_FORWARD_TARGET, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b3b0,
+        crate::nimain::extra_data::link_object(e, this, stream)
+    );
 }
 
 // Typed from 00c65290
 pub fn bs_attach_points_is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
-    const BS_ATTACH_POINTS_IS_EQUAL_TARGET: u32 = 0x00a7_b3d0;
-    e.call(BS_ATTACH_POINTS_IS_EQUAL_TARGET, &args![this, other])
-        .u8()
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b3d0,
+        crate::nimain::extra_data::is_equal(e, this, other);
+        registers this, other
+    )
+    .u8()
 }
 
 // Typed from 00c657f0
@@ -5719,11 +5734,11 @@ pub fn bhk_world_scale_origin(e: &mut Engine, this: Ptr, input: Ptr) {
 
 // Typed from 00c6b5e0
 pub fn bhk_ni_collision_object_set_scene_graph_object(e: &mut Engine, this: Ptr, arg: Ptr) {
-    const BHK_NI_COLLISION_OBJECT_SET_SCENE_GRAPH_OBJECT_TARGET: u32 = 0x00a8_10b0;
-    e.call(
-        BHK_NI_COLLISION_OBJECT_SET_SCENE_GRAPH_OBJECT_TARGET,
-        &args![this, arg],
-    );
+    {
+        let arg0 = this;
+        let arg1 = arg;
+        engine_core::typed_call!(crate::nimain::FAMILY, 0x00a8_10b0, crate::nimain::collision_object::set_scene_graph_object(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
+    };
 }
 
 // Typed from 00c75f40
@@ -6224,19 +6239,20 @@ pub fn bhk_ragdoll_template_copy_members(
     destination: u32,
     cloning: u32,
 ) {
-    const BHK_RAGDOLL_TEMPLATE_COPY_MEMBERS_TARGET: u32 = 0x00a7_b330;
-    e.call(
-        BHK_RAGDOLL_TEMPLATE_COPY_MEMBERS_TARGET,
-        &args![this, destination, cloning],
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b330,
+        crate::nimain::extra_data::copy_members(e, this, crate::word_as(destination), cloning)
     );
 }
 
 // Typed from 00cb9920
 pub fn bhkragdolltemplate_forward_extra_data_is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
-    const BHKRAGDOLLTEMPLATE_FORWARD_EXTRA_DATA_IS_EQUAL_TARGET: u32 = 0x00a7_b3d0;
-    e.call(
-        BHKRAGDOLLTEMPLATE_FORWARD_EXTRA_DATA_IS_EQUAL_TARGET,
-        &args![this, other],
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a7_b3d0,
+        crate::nimain::extra_data::is_equal(e, this, other);
+        registers this, other
     )
     .u8()
 }
@@ -6262,8 +6278,7 @@ pub fn hk_memory_allocator_can_alloc_single_block(e: &mut Engine, this: Ptr, byt
 
 // Typed from 00cc1960
 pub fn bhk_extra_data_process_clone(e: &mut Engine, this: Ptr, clone: u32) -> u32 {
-    const BHK_EXTRA_DATA_PROCESS_CLONE_TARGET: u32 = 0x00a5_d430;
-    e.call(BHK_EXTRA_DATA_PROCESS_CLONE_TARGET, &args![this, clone])
+    engine_core::typed_call!(crate::nimain::FAMILY, 0x00a5_d430, crate::nimain::object::process_clone(e, crate::word_as(this), crate::word_as(clone)); registers this, clone)
         .u32()
 }
 
@@ -7714,16 +7729,26 @@ pub fn hkxattributegroup_forward_find_attribute_object_by_name_2(
 
 // Typed from 00e752a0
 pub fn forward_add_to_batch(e: &mut Engine, this: Ptr, object: u32) -> u32 {
-    const FORWARD_ADD_TO_BATCH_TARGET: u32 = 0x00e7_4a40;
-    e.call(FORWARD_ADD_TO_BATCH_TARGET, &args![this, object])
-        .u32()
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00e7_4a40,
+        crate::shader::dx9_renderer_ops::add_to_batch(
+            e,
+            crate::word_as(this),
+            crate::word_as(object)
+        );
+        registers this, object
+    )
+    .u32()
 }
 
 // Typed from 00e80570
 pub fn forward_shader_interface_initialize(e: &mut Engine, this: u32) -> u32 {
-    const FORWARD_SHADER_INTERFACE_INITIALIZE_TARGET: u32 = 0x00e8_1a90;
-    e.call(FORWARD_SHADER_INTERFACE_INITIALIZE_TARGET, &args![this])
-        .u32()
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00e8_1a90,
+        crate::shader::d3d_shader_interface::initialize(e, Ptr::new(this))
+    )
 }
 
 // Typed from 00e98e10
@@ -8125,9 +8150,12 @@ pub fn forward_82(
 // Typed from 00fb56c0
 pub fn forward_ni_main_sdm_construct(e: &mut Engine) -> u32 {
     const NI_MAIN_SDM: u32 = 0x011f_4414;
-    const FORWARD_NI_MAIN_SDM_CONSTRUCT_TARGET: u32 = 0x00a8_a5f0;
-    e.call(FORWARD_NI_MAIN_SDM_CONSTRUCT_TARGET, &args![NI_MAIN_SDM])
-        .u32()
+    engine_core::typed_call!(
+        crate::nimain::FAMILY,
+        0x00a8_a5f0,
+        crate::nimain::main_sdm::construct(e, crate::word_as(NI_MAIN_SDM))
+    )
+    .addr()
 }
 
 // Typed from 00fb5860
@@ -8155,9 +8183,12 @@ pub fn forward_ni_plane_construct(e: &mut Engine) -> u32 {
 // Typed from 00fc72d0
 pub fn forward_renderer_sdm_construct(e: &mut Engine) -> u32 {
     const RENDERER_SDM: u32 = 0x0126_f104;
-    const FORWARD_RENDERER_SDM_CONSTRUCT_TARGET: u32 = 0x00e9_1e30;
-    e.call(FORWARD_RENDERER_SDM_CONSTRUCT_TARGET, &args![RENDERER_SDM])
-        .u32()
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00e9_1e30,
+        crate::shader::d3d_renderer_helpers::renderer_sdm_register(e, Ptr::new(RENDERER_SDM))
+    )
+    .addr()
 }
 
 // Typed from 00fc791c

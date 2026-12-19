@@ -321,6 +321,7 @@ fn path_interp_process_clone() {
             );
             vec![this, 0x5555]
         })
+        .goes_by_address(&[0x00a5_d430])
         .run()
         .assert_same();
 }
@@ -558,7 +559,7 @@ fn path_interp_calc_ref_frame() {
         let matrix = block(e, 0x24, &[0x6666_6666; 9]);
         vec![this, c.word(9), c.word(10), folded(c, 0), matrix]
     })
-    .goes_by_address(&[0x0053_d1a0, 0x004b_3800])
+    .goes_by_address(&[0x0053_d1a0, 0x004b_3800, 0x00a2_77c0])
     .run()
     .assert_same();
 }
@@ -986,6 +987,7 @@ fn path_interp_get_viewer_strings() {
         e.map(0x0300_0000, 0x1000);
         vec![this, strings]
     })
+    .goes_by_address(&[0x00a7_d330])
     .run()
     .assert_same();
 }
