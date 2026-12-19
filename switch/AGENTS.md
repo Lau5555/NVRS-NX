@@ -1,6 +1,6 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver el resultado de b181 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
+**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver la revisión de prioridades tras b181 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
 
 Camino gráfico actual de Horizon según los Cargo.toml de nvswitch y d3d9-wgpu
 
@@ -1611,3 +1611,11 @@ de b181 por lectura de la SD. Las 231.187 llamadas analizadas en Goodsprings
 transformaron una luz direccional y ninguna puntual. Ver el desglose en
 PLAN-HILO-PRINCIPAL.md. Se restauró b176 y se verificaron las dos rutas.
 Entorno original restaurado, running=0 y attached=0.
+
+### Revisión de prioridades tras b181 · 19/12
+
+Antes de compilar b182 se volvió a medir b176 con NV_STAGE_TIME=1. El
+dibujo ocupa 52,88 ms de 82,79 en fijo y 38,33 de 69,64 andando. Priorizar
+las dos mitades del mundo. Se archivó localmente el ensayo XY y se retiró
+del árbol sin subir ni compilar un NRO. Ver PLAN-HILO-PRINCIPAL.md.
+Entorno restaurado, running=0 y attached=0. Sigue instalada b176.
