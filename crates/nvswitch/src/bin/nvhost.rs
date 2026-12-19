@@ -1245,6 +1245,7 @@ fn latido() {
         #[cfg(target_os = "horizon")]
         if let Some(linea) = d3d9_wgpu::pad_timing::resumen() {
             avisar(&linea);
+            avisar(&host::ogg_timing::summary());
         }
         // Bloque 76: las fases del recorrido desde el juego, dichas acá (el hilo del mando no escribe
         // en la SD: abrir archivos desde otros hilos ya tumbó el proceso, ver `audio.txt`).
@@ -1814,6 +1815,8 @@ fn main() {
     if tirones.is_some() {
         #[cfg(target_os = "horizon")]
         d3d9_wgpu::pad_timing::iniciar();
+        #[cfg(target_os = "horizon")]
+        host::ogg_timing::enable();
         log("[nvhost] bloque 170: registro de tirones encendido (NVSW_TIRONES)");
     }
     loop {

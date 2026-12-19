@@ -1,5 +1,39 @@
 # Plan: hilo principal y FPS (rearmado el 15/12, revisado el 16/12)
 
+## Próxima medición · Codex · 19/12/2026
+
+En la partida del usuario con b173, 183 de 311 tirones registraron al hilo 13
+(`00c42da0`) en `ov_read` al muestrear quién tenía el bloqueo global. En cuatro
+de seis ventanas con un máximo HID a Present de al menos 500 ms, el cuadro anterior
+(1506, 4339, 6741 o 7663) acumuló entre 451 y 736 ms esperando ese bloqueo.
+El bloqueo cambió de manos cientos de veces. La muestra no atribuye toda la espera
+al audio. El pico de 1025 ms en HELIOS One (1222) sigue sin explicación.
+
+1. Comparar b174 con la referencia b173 en la misma ruta, separando juego, menú y
+   cargas. Repetir la transición por puerta sin capturas durante la medición.
+2. En b175 se instrumentó `crates/engine-platform/src/vorbisfile.rs`. Distinguir
+   decodificación directa por límite de cuatro trabajadores, caché, fin de flujo y
+   espera de datos. Contar llamadas y tiempo por camino sin escribir por lectura.
+   La b171 ya suelta el bloqueo en la espera de datos. Falta medir si se alcanza
+   el límite y cuánto influye la competencia por volver a tomar el bloqueo.
+3. Cruzar los resultados con `[pad173]` y `tirones.txt` antes de cambiar la
+   sincronización. Mantener la meta de 30 FPS y comparar también los tirones.
+
+Fuente local de Codex en `~/fnv/medidas/b173/partida0132/`, archivos
+`cruzar.py`, `cruces.txt`, `latido.txt` y `tirones.txt`.
+
+### Lectura de [ogg175]
+
+Cada par indica cantidad y microsegundos acumulados por todos los hilos desde el
+último latido. Las lecturas terminadas se separan en directo, limite (cuatro
+trabajadores), sin_hilo (falló el arranque), cache, worker y fin (evento final o
+error y lecturas posteriores). Se mide desde el último intento hasta copiar el PCM.
+Las esperas se cuentan aparte por intento. espera incluye la consulta sin datos y la
+espera del lote. retorno mide desde que hay datos hasta volver del helper del motor,
+incluida la recuperación del bloqueo cuando se soltó. Es una cota superior.
+Cruzar cada línea con el main de [pad173] anterior y el intervalo de tirones.txt.
+Los totales concurrentes pueden superponerse. No sumarlos como tiempo del principal.
+
 Meta: **30 FPS estables en la escena fija, a relojes de fábrica** (sin OC ni LSFG). Hay que llegar
 a 33 ms por frame en **cada** hilo que esté en el camino del frame.
 

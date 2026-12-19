@@ -43,6 +43,8 @@
 //! thread runs. Without the real clock (the tests, replays on the platform clock) the decoder
 //! runs inside the call, as before.
 
+pub mod timing;
+use timing::Path as Route;
 use crate::{Engine, Ptr};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -74,6 +76,7 @@ impl Pcm for VorbisFile {
 enum Decoder {
     /// Inside each `ov_read`.
     Inline(Box<dyn Pcm>),
+    Fallback(Box<dyn Pcm>, Route),
     /// Ahead, on a host worker thread (module documentation).
     Ahead(Ahead),
 }
@@ -319,7 +322,7 @@ impl Ahead {
         frame: usize,
         hold: Option<std::sync::mpsc::Receiver<()>>,
     ) -> Result<Ahead, Box<dyn Pcm>> {
-        Self::try_start_keyed(pcm, frame, hold, None)
+        Self::try_start_keyed(pcm, frame, hold, None).map_err(|(pcm, _)| pcm)
     }
 
     /// [`Ahead::try_start`], guardando lo decodificado en la caché del bloque 136 bajo `key`.
@@ -328,9 +331,9 @@ impl Ahead {
         frame: usize,
         hold: Option<std::sync::mpsc::Receiver<()>>,
         key: Option<u64>,
-    ) -> Result<Ahead, Box<dyn Pcm>> {
+    ) -> Result<Ahead, (Box<dyn Pcm>, Route)> {
         if WORKERS.load(Ordering::Relaxed) >= WORKERS_MAX {
-            return Err(pcm);
+            return Err((pcm, Route::Limit));
         }
         let shared: Shared = Arc::default();
         let worker = Arc::clone(&shared);
@@ -356,7 +359,7 @@ impl Ahead {
             // El hilo no llegó a arrancar: nadie tomó la mano, así que el decodificador está ahí.
             let pcm = hand.lock().unwrap_or_else(|p| p.into_inner()).take();
             let pcm = pcm.expect("the decoder waited in the hand of a thread that never started");
-            return Err(pcm);
+            return Err((pcm, Route::SpawnFailed));
         }
         WORKERS.fetch_add(1, Ordering::Relaxed);
         Ok(Ahead {
@@ -609,7 +612,7 @@ pub fn ov_open_callbacks(
             } else if decode_ahead(e) {
                 match Ahead::try_start_keyed(Box::new(file), frame, None, key) {
                     Ok(ahead) => Decoder::Ahead(ahead),
-                    Err(pcm) => {
+                    Err((pcm, reason)) => {
                         // Ya hay [`WORKERS_MAX`] decodificadores adelantados, o el anfitrión no
                         // dio otro hilo: este archivo se decodifica dentro de `ov_read`, como sin
                         // el reloj real, y el juego sigue. Antes el `expect` lo mataba al entrar
@@ -618,7 +621,7 @@ pub fn ov_open_callbacks(
                             "sonido: {} decodificadores adelantados; éste va en línea",
                             WORKERS.load(Ordering::Relaxed)
                         ));
-                        Decoder::Inline(pcm)
+                        Decoder::Fallback(pcm, reason)
                     }
                 }
             } else {
@@ -715,43 +718,48 @@ pub fn ov_read(
     // room serves, its length the one asked.
     let mut out = std::mem::take(&mut state!(e).sound.vorbis.read);
     let on_main = crate::thread_host::on_main(e);
-    let n = loop {
+    let (n, route, started) = loop {
+        let started = timing::start();
         let open = file(e, vf, "ov_read");
         let ahead = match &mut open.decoder {
-            Decoder::Inline(pcm) => {
+            Decoder::Inline(pcm) | Decoder::Fallback(pcm, _) => {
                 out.resize(length as usize, 0);
-                break pcm.read(&mut out) as i32;
+                let n = pcm.read(&mut out) as i32;
+                let route = match &open.decoder {
+                    Decoder::Fallback(_, reason) => *reason,
+                    _ => Route::Inline,
+                };
+                break (n, route, started);
             }
             Decoder::Ahead(ahead) => ahead,
         };
         match ahead.read(&mut out, length as usize) {
-            Read::Done(n) => break n,
+            Read::Done(n) => {
+                let route = if ahead.worker { Route::Worker } else { Route::Cache };
+                break (n, route, started);
+            }
             Read::End(n, pcm) => {
                 // The end or an error: the decoder answers the reads from here on.
-                open.decoder = Decoder::Inline(pcm);
-                break n;
+                open.decoder = Decoder::Fallback(pcm, Route::End);
+                break (n, Route::End, started);
             }
             Read::Pending => {
                 let shared = Arc::clone(&ahead.shared);
-                // Nothing decoded yet. The main thread waits for the worker with the kernel lock given back (when the
-                // game called this itself), so the other threads' platform calls go on meanwhile, and looks the file
-                // up again after; a game thread gives up its turn (`Sleep(1)`, which gives the lock back too) until a
-                // batch is decoded, so the main thread goes on meanwhile.
-                if on_main {
-                    engine_core::real_threads::without_kernel_lock_mut_if_outermost(e, |_| {
-                        wait_queued(&shared)
+                // Time the wait separately from the return through the kernel lock.
+                // Nested callers may retain the lock, so return is only an upper bound.
+                if on_main || e.real.is_some() {
+                    let ready = engine_core::real_threads::without_kernel_lock_mut_if_outermost(e, |_| {
+                        if on_main {
+                            wait_queued(&shared);
+                        } else {
+                            wait_batch(&shared);
+                        }
+                        timing::start()
                     });
-                    continue;
-                }
-                // Bloque 171: with real threads a game thread waits for its batch the same way, with the kernel lock
-                // given back, woken by the worker: its turns of `Sleep(1)` took the lock again a thousand times a
-                // second while the worker decoded, and main's platform calls queued behind each of them (the hitch
-                // log of 18/12: 97 hitches, 28 s of a session, on game thread 13 in `ov_read`). Stepped threads keep
-                // the turns.
-                if e.real.is_some() {
-                    engine_core::real_threads::without_kernel_lock_mut_if_outermost(e, |_| {
-                        wait_batch(&shared)
-                    });
+                    timing::record(Route::Return, ready);
+                    if let (Some(start), Some(end)) = (started, ready) {
+                        timing::interval(Route::Wait, start, end);
+                    }
                     continue;
                 }
                 while !batch_ready(&shared) {
@@ -767,6 +775,7 @@ pub fn ov_read(
         }
     }
     state!(e).sound.vorbis.read = out;
+    timing::record(route, started);
     n
 }
 

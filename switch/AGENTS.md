@@ -1,5 +1,7 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
+**Retomar el 19/12** — b174 instalada al inicio. Ver b175 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
+
 Port nuevo, empezado el 7/12/2026. Camino gráfico: el juego → `d3d9-stream` → **`d3d9-deko3d`**
 (este repo) → deko3d. Sin wgpu, sin naga, sin el puente en C de wgpu.
 
@@ -1445,6 +1447,26 @@ Ordenarlos con lo que diga `tirones.txt`.
 
 GetCapabilities y GetState de usuarios distintos de 0 ya no consumen pulsos. En [pad173], hid_swap es el máximo desde el cambio HID hasta que vuelve queue.present del primer Present enviado tras leerlo. tramos_ms separa HID a lectura, lectura a envío y envío a retorno para ese mismo pico. Se sigue el primer giro por envío. perdidos cuenta marcas sobrescritas sin retorno. No mide la pantalla ni garantiza que el juego haya aplicado el giro a ese cuadro.
 
+#### Cierre de sesión · Codex · 19/12/2026
+
+- Codex documentó las pruebas de b172 en `8c1f3a41e` y agregó la liberación del mando
+  virtual en `corrida.py` y la nota de reasignación de arriba en `1f18c2e95`.
+- En `eef484fd0` Codex separó la consulta de conexión de la lectura de pulsos y agregó
+  la correlación con Present. Pasaron las cuatro pruebas de `pad_timing` y la
+  [compilación b173](https://github.com/Lau5555/NVRS-NX/actions/runs/50435041016).
+  Ambas copias del NRO en la SD dieron SHA-256
+  `739a7b8dd9b2522fd64f98a1976d0c86f4ff53368ad0b1f3c3d213f2f82fd70d`.
+- Prueba de Codex con mando virtual. Máximos HID a retorno de Present de 140 ms
+  en Mojave (5 cambios) y 75 ms en HELIOS One (16). Separar los 7096 ms durante
+  la carga por `coc`. Se restauró el entorno y se verificó `attached=0`.
+- El usuario informó que el delay mejoró muchísimo. Es una percepción de la partida,
+  sin comparación controlada. Codex revisó dos capturas y un video de 30 s.
+  Sigue el brillo del cielo y algunas superficies, prioridad baja. Sin bug de cara blanca.
+  Los máximos del contador de FPS no miden el delay del mando.
+- Informes locales de Codex en `~/fnv/medidas/b173/informe.md` y
+  `~/fnv/medidas/b173/partida0132/informe.md`. El segundo directorio conserva los
+  registros y el material de la partida. Para b174 ver [sincronización](upstream-sync.md).
+
 ### b174 — integración experimental
 
 Base b173 más phaseone/main b92c6f083 (126 commits). CI 50438861471 en verde, NRO instalado según el usuario (SHA-256 local d879e9098ab0…). Falta la comparación controlada con b173.
@@ -1455,3 +1477,11 @@ Sobre b174, integración completa hasta 01e425922. Incluye 45 lotes de Havok, an
 colisiones, ragdoll y serialización, además de rutinas de Core, Gamebryo y arranque.
 Sin cambios de configuración, render ni mando del port. Comparar contra b174 según
 PLAN-HILO-PRINCIPAL.md. La compilación y el perfil de consola se verifican por separado.
+
+#### Diagnóstico de audio b175
+
+Con NVSW_TIRONES, cada línea [pad173] va acompañada de [ogg175] en latido.txt.
+Se acumulan cantidades y microsegundos por camino sin escribir por lectura.
+El commit e47f09731 permite aislar el cambio de base si se necesita un control
+sin instrumentación. No se cambió el límite de trabajadores ni la política de bloqueo.
+No usar corrida.py preparar para estas pruebas porque reescribe Save1_Exterior.fos.

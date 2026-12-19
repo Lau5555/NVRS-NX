@@ -74,6 +74,8 @@ pub mod uncap;
 /// registra en `compat::STOP_SOUND`, que `userAppExit` llama con el sistema de archivos montado.
 #[cfg(target_os = "horizon")]
 pub use engine_platform::stop_sound_for_exit;
+#[cfg(target_os = "horizon")]
+pub use engine_platform::vorbisfile::timing as ogg_timing;
 
 /// Bloque 80: los íconos de los botones con las letras de la Switch. Los botones van por posición
 /// (abajo = A de Xbox, derecha = B, izquierda = X, arriba = Y), así que en la posición de la «A»
