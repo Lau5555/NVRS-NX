@@ -309,11 +309,11 @@ const TEN_FLOAT: u32 = 0x0101_7b78;
 
 const UNIT_FLOAT: u32 = 0x0101_2068;
 
-pub(super) fn maxps(a: Vec4, b: Vec4) -> Vec4 {
+pub(in crate::havok) fn maxps(a: Vec4, b: Vec4) -> Vec4 {
     [0, 1, 2, 3].map(|i| if a[i] > b[i] { a[i] } else { b[i] })
 }
 
-pub(super) fn minps(a: Vec4, b: Vec4) -> Vec4 {
+pub(in crate::havok) fn minps(a: Vec4, b: Vec4) -> Vec4 {
     [0, 1, 2, 3].map(|i| if a[i] < b[i] { a[i] } else { b[i] })
 }
 
@@ -3569,13 +3569,15 @@ pub fn add_object_batch(
         e.mem.set_u16(end_key + 4, 0xffff);
         e.mem.set_u16(end_key, 0xffff);
         e.mem.set_u16(end_key + 8, 0xffff);
-        e.call(
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
             0x00d9_fcf0,
-            &args![
-                new_keys.data,
-                (count.wrapping_add(3) as u32 & 0xffff_fffc) as i32,
-                new_scratch.data
-            ],
+            crate::havok::world_utilities::hkradixsort_sdk::hk_radix_sort_sort16(
+                e,
+                crate::word_as(new_keys.data),
+                crate::word_as((count.wrapping_add(3) as u32 & 0xffff_fffc) as i32),
+                crate::word_as(new_scratch.data)
+            )
         );
         for position in 0..count.max(0) as u32 {
             let id = e.mem.u16(new_keys.data + 4 * position + 2) as u32;
@@ -3621,13 +3623,15 @@ pub fn add_object_batch(
         e.mem.set_u16(end_key + 4, 0xffff);
         e.mem.set_u16(end_key, 0xffff);
         e.mem.set_u16(end_key + 8, 0xffff);
-        e.call(
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
             0x00d9_fcf0,
-            &args![
-                old_keys.data,
-                (found.wrapping_add(3) as u32 & 0xffff_fffc) as i32,
-                old_scratch.data
-            ],
+            crate::havok::world_utilities::hkradixsort_sdk::hk_radix_sort_sort16(
+                e,
+                crate::word_as(old_keys.data),
+                crate::word_as((found.wrapping_add(3) as u32 & 0xffff_fffc) as i32),
+                crate::word_as(old_scratch.data)
+            )
         );
         for position in 0..found.max(0) as u32 {
             let id = e.mem.u16(old_keys.data + 4 * position + 2) as u32;
@@ -3747,13 +3751,15 @@ pub fn remove_object_batch(e: &mut Engine, this: Ptr<Hkp3AxisSweep>, objects: u3
         e.mem.set_u16(end_key + 4, 0xffff);
         e.mem.set_u16(end_key, 0xffff);
         e.mem.set_u16(end_key + 8, 0xffff);
-        e.call(
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
             0x00d9_fcf0,
-            &args![
-                keys.data,
-                (removed_count.wrapping_add(3) as u32 & 0xffff_fffc) as i32,
-                scratch.data
-            ],
+            crate::havok::world_utilities::hkradixsort_sdk::hk_radix_sort_sort16(
+                e,
+                crate::word_as(keys.data),
+                crate::word_as((removed_count.wrapping_add(3) as u32 & 0xffff_fffc) as i32),
+                crate::word_as(scratch.data)
+            )
         );
         if removed_count > 0 {
             for position in 0..removed_count as u32 {
@@ -3908,13 +3914,15 @@ pub fn remove_object_batch(e: &mut Engine, this: Ptr<Hkp3AxisSweep>, objects: u3
         e.mem.set_u16(end_candidate, 0xffff);
         e.mem.set_u16(end_candidate + 8, 0xffff);
         e.mem.set_u16(end_candidate + 4, 0xffff);
-        e.call(
+        engine_core::typed_call!(
+            crate::havok::FAMILY,
             0x00d9_fcf0,
-            &args![
-                candidates.data,
-                (survivors.wrapping_add(3) & 0xffff_fffc) as i32,
-                neighbour_scratch.data
-            ],
+            crate::havok::world_utilities::hkradixsort_sdk::hk_radix_sort_sort16(
+                e,
+                crate::word_as(candidates.data),
+                crate::word_as((survivors.wrapping_add(3) & 0xffff_fffc) as i32),
+                crate::word_as(neighbour_scratch.data)
+            )
         );
         for position in 0..survivors {
             let id = e.mem.u16(candidates.data + 4 * position + 2) as u32;

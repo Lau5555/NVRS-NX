@@ -266,3 +266,13 @@ tirones en interiores y transiciones; se apaga solo si una fila de arreglos enga
 en `d3d9-wgpu/src/lib.rs`; no probado contra `NV_NATIVE_DRAW`. **Decisión del usuario (16/12): no
 se porta.** phaseone está armando el nv-rs que va a resolver buena parte de esto; se sigue su progreso y se trae
 cuando esté en su main.
+
+## b175 frente a b174 (19/12)
+
+Medir el efecto conjunto de las conversiones nativas de phaseone. Mantener el mismo
+entorno y los relojes de fábrica. Calentar la caché de cada versión antes de comparar.
+En Goodsprings usar b174, b175, b175, b174 con 30 s quietos por corrida antes de la
+cámara automática. Capturar fuera de la ventana. Registrar mediana de FPS, ms de lógica,
+peor frame y dibujos para detectar diferencias de escena. Repetir en movimiento por
+separado y comprobar animaciones y colisiones. Si el cambio queda dentro del ruido
+de sesión (2–4 %), perfilar el principal antes de elegir otra rutina para pasar a Rust.

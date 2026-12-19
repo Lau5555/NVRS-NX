@@ -45,3 +45,11 @@ git. De ahí hasta `6f23f73a2` entraron 342 commits (716 archivos).
 `git fetch` de las dos bases: sin commits nuevos (slaterain `f03e427e4`, phaseone `6f23f73a2`). La rama de trabajo
 es `switch-b63` (bloques 63–69 encima de `switch-rebase`). El usuario espera que las próximas actualizaciones de
 nv-rs resuelvan los hilos (hilo de dibujo): al llegar, sincronizar primero y volver a medir el solapamiento.
+
+## Integraciones del 19/12
+
+- b174 (76e05177f) incorpora phaseone/main hasta b92c6f083. CI 50438861471 pasó.
+- b175 (switch-b175) incorpora los 66 commits siguientes hasta 01e425922, sin conflictos
+  ni exclusiones. Incluye Havok (#38), Core y Gamebryo (#54), el arreglo de equipo
+  faltante (#31) y rutinas nativas de archivos y texturas. En AArch64 el contador
+  de Havok usa el reloj monotónico de Rust. Se conserva el backend de la Switch.

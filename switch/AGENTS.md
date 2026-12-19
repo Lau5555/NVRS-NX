@@ -1447,4 +1447,11 @@ GetCapabilities y GetState de usuarios distintos de 0 ya no consumen pulsos. En 
 
 ### b174 — integración experimental
 
-Base b173 más phaseone/main b92c6f083 (126 commits). Pendiente de compilar y comparar con b173 en la misma escena. Sin PR abiertos adicionales.
+Base b173 más phaseone/main b92c6f083 (126 commits). CI 50438861471 en verde, NRO instalado según el usuario (SHA-256 local d879e9098ab0…). Falta la comparación controlada con b173.
+
+### b175 — código nativo de phaseone (19/12)
+
+Sobre b174, integración completa hasta 01e425922. Incluye 45 lotes de Havok, animación,
+colisiones, ragdoll y serialización, además de rutinas de Core, Gamebryo y arranque.
+Sin cambios de configuración, render ni mando del port. Comparar contra b174 según
+PLAN-HILO-PRINCIPAL.md. La compilación y el perfil de consola se verifican por separado.

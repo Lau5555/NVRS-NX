@@ -549,7 +549,7 @@ impl InitHavokCase for Diff {
             .family(&ai_queries::AI_QUERIES)
             .family(&dispatch::DISPATCH)
             .family(&distant_terrain::DISTANT_TERRAIN)
-            .family(&havok::HAVOK)
+            .family_with_doubles(&havok::HAVOK)
             .family(&facegen::FACEGEN)
             .family(&engine_typed::crt::CRT)
             .ignore_calls(super::havok_members::RIGID_BODY_MATHS)

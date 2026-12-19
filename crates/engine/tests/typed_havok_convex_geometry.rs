@@ -578,6 +578,7 @@ mod hkpconvexpenetrationutil_convex_pairs {
             0x00df_9b50,
             0x00df_9c90,
             0x00df_9d90,
+            0x00e2_d6c0,
         ])
         .run()
         .assert_same();
@@ -941,7 +942,7 @@ mod hkpconvexverticesshape_dispatch {
                 Ptr, Ptr, u32, i32
             )
         ))
-        .goes_by_address(&[0x00c8_5750, 0x00c9_08c0])
+        .goes_by_address(&[0x00c8_5750, 0x00c9_08c0, 0x00cb_eaf0])
         .allow_nan_payloads()
         .max_calls(2000)
         .inputs(&[engine_core::typed::diff::Input::Of(&[0, 1])])

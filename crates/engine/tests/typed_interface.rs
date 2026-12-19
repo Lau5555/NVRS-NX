@@ -5857,11 +5857,21 @@ const BUILT_AROUND_WRAPS: &[&str] = &["script_lines"];
 /// the host's dialogue topic index registers over it (`crates/host/src/topic_index.rs` says the
 /// family then goes by address), JIP LN's dialogue patch wraps it (`patch_rows/dialogue.rs`).
 const KNOWN_TO_GO_BY_ADDRESS: &[(&str, u32)] = &[
-    // The host and extenders replace these four entries in the wrapped family.
+    // Keep host and extender replacements separate from the direct CRT and render families.
     ("wrapped", 0x0043_c3b0),
     ("wrapped", 0x0045_12a0),
     ("wrapped", 0x005b_5e40),
     ("wrapped", 0x008d_9300),
+    ("wrapped", 0x00a6_1890),
+    ("wrapped", 0x00a6_1a60),
+    ("wrapped", 0x00aa_14d0),
+    ("wrapped", 0x00aa_15f0),
+    ("wrapped", 0x00aa_16d0),
+    ("wrapped", 0x00ec_89e9),
+    ("wrapped", 0x00ed_0d70),
+    ("wrapped", 0x00ed_0dbe),
+    ("wrapped", 0x00ed_dd7d),
+    ("wrapped", 0x00ee_1700),
     ("topic_search", 0x0061_a310),
     // The families converted since hold addresses that a built-in extender, fix or the
     // host registers over, so their family goes by address while one runs.
@@ -5878,6 +5888,13 @@ const KNOWN_TO_GO_BY_ADDRESS: &[(&str, u32)] = &[
     // xNVSE's ToggleUIMessages writes a `ret` at QueueUIMessage's entry while its script command
     // runs: the interface family goes by address while that runs.
     ("interface", 0x0070_52f0),
+    // NV_HAVOK_REFS installs the lock-free reference operations only when enabled.
+    ("havok", 0x00c9_03a0),
+    ("havok", 0x00c9_03b0),
+    ("havok", 0x00c9_0510),
+    ("havok", 0x00c9_05b0),
+    ("havok", 0x00c9_0670),
+    ("havok", 0x00c9_0740),
 ];
 
 /// A wrap an extender registers over a member of a family (its WRAPS rows, the game patches'
@@ -6257,6 +6274,35 @@ const SLOT_WORDS_NOT_COMPARED: &[(&str, &str)] = &[
     ),
 ];
 
+/// Passing a slot as the entire target of Engine::call dispatches it unconditionally.
+/// A comparison or another use of the same word is still scanned separately.
+fn dispatches_slot(before: &str, after: &str) -> bool {
+    let Some(receiver) = before.trim_end().strip_suffix(".call(") else {
+        return false;
+    };
+    let receiver = receiver.trim_end();
+    let (name, start) = scan_ident_before(receiver, receiver.len());
+    name == "e"
+        && !receiver[..start].trim_end().ends_with('.')
+        && after.trim_start().starts_with(',')
+}
+
+#[test]
+fn slot_dispatch_requires_the_engine_and_the_complete_target_argument() {
+    assert!(dispatches_slot("e.call(", ", &args![])"));
+    assert!(dispatches_slot("let value = e\n .call(  ", " , &words)"));
+    for (before, after) in [
+        ("other.call(", ", &words)"),
+        ("state.e.call(", ", &words)"),
+        ("e.call(other, ", ", &words)"),
+        ("e.call(", " == TARGET, &words)"),
+        ("e.call(", ".wrapping_add(4), &words)"),
+        ("if ", " != TARGET {"),
+    ] {
+        assert!(!dispatches_slot(before, after));
+    }
+}
+
 /// The scan of the typed sources for [`bodies_answered_in_place`].
 struct SlotScan<'a> {
     files: &'a [(String, String)],
@@ -6543,12 +6589,7 @@ impl SlotScan<'_> {
             }
         }
         let before = text[..at].trim_end();
-        // Dispatch through a saved slot compares no address. Follow all other uses of the word.
-        if after.starts_with(", &args![")
-            && before
-                .strip_suffix(".call(")
-                .is_some_and(|receiver| scan_ident_before(receiver, receiver.len()).0 == "e")
-        {
+        if dispatches_slot(before, after) {
             return;
         }
         if before.ends_with("==") || before.ends_with("!=") {
@@ -7066,6 +7107,9 @@ fn no_family_past_its_gate_holds_an_overridable_address() {
         // ITR can replace the character proxy listener notification and manifold update.
         ("havok", 0x00ca_d480),
         ("havok", 0x00ca_f4d0),
+        // ITR can replace simple shape phantom overlap removal and addition.
+        ("havok", 0x00d1_f5a0),
+        ("havok", 0x00d1_f690),
         ("havok", 0x0062_3cb0),
         ("pathing", 0x0068_f320),
         ("havok", 0x00d4_cca0),
@@ -7367,6 +7411,7 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
     // Each checked in its typed body (2026-11-25): the `e.site` call at the seam, behind the
     // same extender test as the translation's.
     const KEPT: &[(u32, &str)] = &[
+        (0x00ec_c46b, "crt"),
         // NiDynamicEffect::CopyMembers keeps JIP H05's full-word copy at the original site.
         (0x00a6_8d6b, "nimain"),
         // The seams inside members the run converted: each typed body keeps its `e.site`.
@@ -7667,6 +7712,14 @@ fn no_member_of_a_family_on_by_default_holds_a_seam() {
     for &(seam, family) in KEPT {
         let Some(&(_, _, start)) = found.iter().find(|f| (f.0, f.1) == (seam, family)) else {
             panic!("{seam:08x} in `{family}` is no member's seam any more");
+        };
+        // Both the host and CRT enter WinMain. G112 runs at the callee's entry, once.
+        let (family, start) = if seam == 0x00ec_c46b {
+            assert_eq!(start, 0x00ec_c35d);
+            assert_eq!(members.get(&0x0086_a850), Some(&"main"));
+            ("main", 0x0086_a850)
+        } else {
+            (family, start)
         };
         let scan = scans
             .entry(family)

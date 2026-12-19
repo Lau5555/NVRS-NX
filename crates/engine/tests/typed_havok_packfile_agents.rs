@@ -285,7 +285,7 @@ mod hkpackfilewriter_agent {
     #[test]
     fn hkp_packfile_writer_not_duplicate_meta_data() {
         Diff::new(entry!(0x00db_db70, hkpackfilewriter_agent::hkp_packfile_writer_not_duplicate_meta_data(Ptr, u32, u32) -> u32))
-            .goes_by_address(&[0x00d4_6d40, 0x00cb_0fa0])
+            .goes_by_address(&[0x00d4_6d40, 0x00cb_0fa0, 0x00d8_74d0])
             .allow_nan_payloads()
             .max_calls(2000)
             .inputs(&[Input::Of(&[0, 1, 2])])
@@ -613,8 +613,6 @@ mod hkpagent1nmachineprocess_agent_tracks {
 
     const STATE_REORDER: u32 = 0x00d2_eb50;
 
-    pub(crate) const SWEPT_LERP2: u32 = 0x00cf_1510;
-
     const TENTH: u32 = 0x0101_ffa0;
 
     pub(super) fn sector(e: &mut Engine, entries: &[(u8, u8, u8)]) -> (u32, Vec<u32>) {
@@ -667,7 +665,6 @@ mod hkpagent1nmachineprocess_agent_tracks {
             eax: flags,
             ..Ret::default()
         });
-        e.register_double(SWEPT_LERP2, |_, _| Ret::default());
         let dispatcher = e.mem.alloc(0x2000);
         let methods = dispatcher + 5 * 0x50;
         e.mem.set_u32(methods + 0x16dc, 0x0900_0128);
@@ -1713,7 +1710,7 @@ mod hkpagent1nmachineprocess_dispatch {
             0x00da_49b0,
             hkpagent1nmachineprocess_dispatch::hk_agent1n_machine_init_input_at_time(Ptr, Ptr, Ptr)
         ))
-        .goes_by_address(&[0x00cb_22f0])
+        .goes_by_address(&[0x00cb_22f0, 0x00cf_1510])
         .allow_nan_payloads()
         .max_calls(2000)
         .inputs(&[Input::Of(&[0, 0x1234])])
