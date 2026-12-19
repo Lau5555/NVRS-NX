@@ -1281,7 +1281,8 @@ pub fn sort_alphas(e: &mut Engine, this: Ptr<BSBatchRenderer>, camera: u32, subt
 
 /// The shader's per-geometry textures and constants (slots 0x78 and 0x7c, `thiscall(shader, state)`):
 /// the shadow light shader's (`00b7d200`, `00b7dab0`) directly when the slots hold them, as its classes
-/// have; another shader's through the vtable. Each slot is read when its call is made. `timed` (a
+/// have. Switch b179 can also dispatch Lighting 3.0 constants via typed_call. Other targets use
+/// the vtable. Each slot is read when its call is made. `timed` (a
 /// standard draw's): the measuring's phase start (`NV_SETUP_TIME`), ended here as the textures' and the
 /// constants' and started again after.
 #[inline(always)]
@@ -1313,11 +1314,23 @@ fn shader_geometry_setups(e: &mut Engine, shader: u32, state: u32, timed: Option
             0x00b7_dab0,
             geometry::setup_geometry_constants(e, Ptr::new(shader), Ptr::new(state))
         );
+    } else if target == 0x00bb_ef90 && lighting30_direct() {
+        typed_call!(
+            crate::draw::FAMILY,
+            0x00bb_ef90,
+            crate::draw::lighting30::setup_constants(e, Ptr::new(shader), Ptr::new(state))
+        );
     } else {
         e.vcall(shader, slot::GEOMETRY_B, &args![state]);
     }
     setup_time::stop_constants(target, *timed);
     restart(timed);
+}
+
+// Switch b179: compare both dispatch paths in the same binary.
+fn lighting30_direct() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("NVSW_LIGHTING30_DIRECT").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// The shader's geometry end (slot 0x8c, `thiscall(shader, state)`): the shadow light shader's

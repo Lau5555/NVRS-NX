@@ -1565,3 +1565,9 @@ hooks. Sin la variable no se consulta el mapa. Ver PLAN-HILO-PRINCIPAL.md.
 y prueba fija completadas. Lighting 3.0 suma 53,48 % de los ticks de
 constantes del slot 0x7c. Restaurada b176 con SHA-256 verificado. Para
 b179 ver el candidato en PLAN-HILO-PRINCIPAL.md.
+
+### b179 · despacho de constantes Lighting 3.0
+
+NVSW_LIGHTING30_DIRECT=1 activa typed_call! para 00bbef90 en el slot
+0x7c. Apagado por defecto. Mantener la lectura del destino tras texturas.
+Comparar 0/1/1/0 en el mismo binario, sin NV_SETUP_TIME.
