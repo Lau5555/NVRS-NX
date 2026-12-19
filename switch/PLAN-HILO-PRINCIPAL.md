@@ -598,3 +598,25 @@ direccionales y puntuales. Contar cuántas luces procesa cada rama antes
 de especializar un caso. Las funciones de vectores ya usan typed_call! y
 d3dx_direct. Conservar las dos normalizaciones de la ruta direccional hasta
 probar equivalencia numérica y respetar los hooks. Mantener b176 instalada.
+
+### b181 · protocolo pendiente de consola
+
+El NRO y ELF de 074fc1ace están verificados en ~/fnv/nro/b181.
+Consola sin conexión al comenzar, sin mediciones todavía. Guiones locales
+en ~/fnv/medidas/b181. Exportar PYTHONPATH con la ruta absoluta a switch/scripts
+y SYSAGENT_HOST con la IP vigente. Desde ese directorio, con la tarjeta
+de NVRS seleccionada y la consola libre, ejecutar `python3 -u fases.py`.
+Comprueba HOME y el entorno previo, aísla los guardados, descarta un
+calentamiento, mide fijo y recorrido y restaura b176. Confirmar ambas rutas.
+
+`python3 resumen.py` agrupa llamadas de light_set_up por cantidades realmente
+transformadas de luces direccionales y puntuales. Misma selección de ocho
+ventanas que b180. Validar contra Lights antes de interpretar resultados.
+El modo ambiente 0xf puede salir antes de light_set_up. Si difieren los
+totales, investigar ese camino. `python3 probar.py` cubre ocho casos sintéticos.
+
+Los cinco tiempos corresponden a la preparación de cada luz, color y cabecera,
+conversión de cantidades y entrada a la pila temporal, bucle direccional
+y bucle puntual. Los intervalos incluyen su comprobación de entrada aun
+con cero iteraciones. Usar el grupo sin transformaciones como referencia
+si aparece. No asumir que se pueda quitar la segunda normalización.

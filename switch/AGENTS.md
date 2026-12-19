@@ -1,6 +1,6 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver el diagnóstico b180 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
+**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver la medición pendiente de b181 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
 
 Camino gráfico actual de Horizon según los Cargo.toml de nvswitch y d3d9-wgpu
 
@@ -1598,3 +1598,10 @@ el entorno original, running=0 y attached=0.
 NV_SETUP_TIME=1 registra cinco intervalos de light_set_up por combinación
 de luces direccionales y puntuales transformadas. Misma configuración de
 b180, sin cambiar cálculos ni hooks. Separar el calentamiento.
+
+[CI b181](https://github.com/Lau5555/NVRS-NX/actions/runs/50541175946)
+de 074fc1ace en verde. SHA-256 local del NRO
+`7bf6fb468e100c5618fefbd4bcceeaf75be299476748564c5b0f8337dd53b7a1`.
+El 19/12 sys-agent no respondió antes de la primera comprobación de HOME.
+No hubo escritura en SD. Última versión confirmada b176. Reanudar sin
+recompilar según PLAN-HILO-PRINCIPAL.md.
