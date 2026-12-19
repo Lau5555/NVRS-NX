@@ -410,6 +410,7 @@ pub(super) fn pool_world(e: &mut Engine, initial_nodes: usize) {
 }
 
 /// What `NiStream`'s translation calls plainly of the family's functions its native code calls with
-/// `typed_call!`: the object array's `RemoveAll` and the fixed strings' (from `RemoveAllObjects` and the
-/// destructor). For `Diff::translation_calls_plainly` in tests that reach a stream's clean-up.
-pub(super) const STREAM_PLAIN_CALLEES: &[u32] = &[0x00a6_4250, 0x00a6_37d0];
+/// `typed_call!`: the object array's `RemoveAll` and the fixed strings' (from `RemoveAllObjects`),
+/// and `RemoveAllObjects` itself (from the destructor). For
+/// `Diff::translation_calls_plainly` in tests that reach a stream's clean-up.
+pub(super) const STREAM_PLAIN_CALLEES: &[u32] = &[0x00a6_4250, 0x00a6_37d0, 0x00a6_44f0];

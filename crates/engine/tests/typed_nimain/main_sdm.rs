@@ -51,6 +51,8 @@ fn main_sdm_init_and_construct() {
             object_world(e);
             e.map(0x0101_e000, 0x1000);
             e.map(0x011a_a000, 0x1000);
+            // `NiStream`'s versions (`011a9b08`..`011a9b10`), read when the init builds a stream.
+            e.map(0x011a_9000, 0x1000);
             e.mem.set_u8(INITIALIZED, c.word(0) as u8);
             e.mem.set_u32(SHARED_POINT, 0x3f80_0000);
             e.mem.set_u32(SHARED_POINT + 4, 0x4000_0000);

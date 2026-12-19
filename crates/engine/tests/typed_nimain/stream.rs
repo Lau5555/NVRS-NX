@@ -1618,7 +1618,6 @@ fn stream_read_multiple_link_ids() {
         0x00a6_4670,
         stream::read_multiple_link_ids(Ptr<stream::NiStream>) -> u32
     ))
-    .translation_calls_plainly(&[0x00a6_45b0])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 3])])
     .setup(|e, c| {

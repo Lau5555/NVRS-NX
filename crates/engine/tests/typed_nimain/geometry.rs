@@ -713,6 +713,8 @@ fn geometry_streaming_equality_process_clone_and_viewer_strings() {
             register_stream_doubles(e);
             empty_loader_map(e);
             e.mem.set_u32(0x0109_b220, 0x0109_b228);
+            // A fixed string made from a C string (none read here) is the empty one, as the game's is.
+            e.register(0x00a5_b690, |_, _| 0x0109_b228u32.into_ret());
             e.register(STREAM_READ_SHADER_EXTRA, |_, _| Ret::default());
             let mode = c.word(0);
             let version = match mode {
