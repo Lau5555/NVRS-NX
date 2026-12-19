@@ -1553,3 +1553,10 @@ b177 perdió 4,2 % en la escena fija y 3,5 % caminando. Sin errores de hilos
 ni diferencias visuales evidentes en las capturas. Se restauró nvswitch-b.nro
 con lectura y SHA-256 de b176. nvswitch.nro siguió en b176. Entorno restaurado,
 HOME con running=0 y attached=0. Siguiente paso en PLAN-HILO-PRINCIPAL.md.
+
+### b178 · diagnóstico del slot 0x7c
+
+Sobre la integración completa de b177, con b176 como control instalado.
+NV_SETUP_TIME=1 informa llamadas y ticks por destino del slot de constantes
+en cada ventana. Conserva la consulta de la tabla después de texturas y los
+hooks. Sin la variable no se consulta el mapa. Ver PLAN-HILO-PRINCIPAL.md.

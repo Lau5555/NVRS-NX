@@ -731,15 +731,37 @@ pub(crate) mod setup_time {
     pub(crate) fn stop(phase: usize, started: u64) {
         if started != 0 {
             let took = ticks().wrapping_sub(started);
-            PHASE_TICKS.with(|p| {
-                let mut all = p.get();
-                all[phase] += took;
-                p.set(all);
+            add_ticks(phase, took);
+        }
+    }
+
+    fn add_ticks(phase: usize, took: u64) {
+        PHASE_TICKS.with(|p| {
+            let mut all = p.get();
+            all[phase] += took;
+            p.set(all);
+        });
+    }
+
+    // Switch b178: slot 0x7c can dispatch to more than the shadow light shader.
+    // Charge the phase and the target from one clock read, before recording.
+    #[inline(always)]
+    pub(super) fn stop_constants(target: u32, started: u64) {
+        if started != 0 {
+            let took = ticks().wrapping_sub(started);
+            add_ticks(CONSTANTS, took);
+            TARGETS.with(|targets| {
+                let mut targets = targets.borrow_mut();
+                let entry = targets.entry(target).or_default();
+                entry.0 += 1;
+                entry.1 += took;
             });
         }
     }
 
     thread_local! {
+        static TARGETS: std::cell::RefCell<std::collections::BTreeMap<u32, (u64, u64)>> =
+            const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
         /// Since the last line: when it started, the keepable draws and their time, the others and theirs.
         static SINCE: Cell<Option<Instant>> = const { Cell::new(None) };
         static KEEPABLE: Cell<(u64, Duration)> = const { Cell::new((0, Duration::ZERO)) };
@@ -794,6 +816,13 @@ pub(crate) mod setup_time {
         };
         line("by phase", 0..FIRST_PART);
         line("the constants by part", FIRST_PART..COUNT);
+        TARGETS.with(|targets| {
+            let mut line = String::from("NV_SETUP_TIME: slot 0x7c (target calls ticks):");
+            for (target, (calls, total)) in targets.take() {
+                line.push_str(&format!(" {target:08x} {calls} {total};"));
+            }
+            out!("{}", line);
+        });
         // The device calls of this thread through the typed writer, in and out of the standard draws.
         let (calls, t) = engine_core::device_time::take();
         let secs = t as f64 / engine_core::device_time::ticks_per_second();
@@ -1277,7 +1306,8 @@ fn shader_geometry_setups(e: &mut Engine, shader: u32, state: u32, timed: Option
     }
     setup_time::stop(setup_time::TEXTURES, *timed);
     restart(timed);
-    if crate::slot_target(e, shader, slot::GEOMETRY_B) == 0x00b7_dab0 {
+    let target = crate::slot_target(e, shader, slot::GEOMETRY_B);
+    if target == 0x00b7_dab0 {
         typed_call!(
             FAMILY,
             0x00b7_dab0,
@@ -1286,7 +1316,7 @@ fn shader_geometry_setups(e: &mut Engine, shader: u32, state: u32, timed: Option
     } else {
         e.vcall(shader, slot::GEOMETRY_B, &args![state]);
     }
-    setup_time::stop(setup_time::CONSTANTS, *timed);
+    setup_time::stop_constants(target, *timed);
     restart(timed);
 }
 

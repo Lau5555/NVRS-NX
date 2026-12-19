@@ -483,3 +483,26 @@ al cierre y sin_hilo=0 en los 231 registros de audio.
 Mantener b176 como control. Perfilar la preparación de render_standard
 en ambas bases antes de cambiar código. La medición no aísla qué cambio
 de la integración aumentó el tiempo de lógica.
+
+### b178 · revisión de render_standard
+
+Una pasada fija instrumentada por base, últimas ocho ventanas de cinco
+segundos. Repetir con python3 switch/scripts/fases_dibujo.py y las rutas
+de los dos NVSW_SETUP_LOG. Archivos locales en target/medidas/b178.
+
+| Mediana µs por dibujo estándar | b176 | b177 |
+|---|---:|---:|
+| Constantes | 15,38 | 15,77 |
+| Texturas | 7,05 | 7,06 |
+| Pasadas especiales | 6,39 | 6,81 |
+| Streams | 3,55 | 3,52 |
+| Dibujo inmediato | 3,19 | 3,24 |
+
+render_standard y standard_set_up_and_draw no cambiaron entre bases.
+La etiqueta 00b7dab0 agrega todas las rutas del slot 0x7c, aunque el
+desglose interno sólo mide geometry_constants_with. No atribuirle la
+diferencia a la matriz ni al despacho sin separar los destinos. Los tiempos
+incluyen instrumentación y no sustituyen el ABBA sin contadores.
+b178 agrupa por dirección usando los mismos ticks del total de constantes.
+Conservar la lectura posterior a texturas porque esa llamada puede modificar
+la tabla. No comparar ticks crudos entre ventanas de distinta cantidad de dibujos.
