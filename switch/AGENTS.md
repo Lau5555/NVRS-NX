@@ -1428,3 +1428,10 @@ Ordenarlos con lo que diga `tirones.txt`.
   de cuadros distintos. No es latencia física hasta pantalla. Comparar al cambiar de celda y al
   subir los FPS en interiores. El usuario estaba probando gráficos altos con Ignacio Rivas.
   No hay bug de cara blanca. Brillo del cielo y algunas superficies de prioridad baja.
+  - **Medido 18/12 23:36**. Build 50428318285 instalada, SHA e578d8b36f59… en ambas rutas.
+    En 16 cambios por escena, edad máxima de muestra 10 ms, cambio a lectura 62 ms exterior y
+    37 ms en Solar Collection Tower. En el interior hubo hasta 113 ms entre lecturas y 115 ms
+    entre presentaciones. Frames 1351 y 1951 con 71,6 y 49,5 ms en Present. La carga por coc
+    no mide la latencia de cámara al abrir una puerta. Separar usuario 0 de las otras consultas
+    (mando_actual se llama antes del filtro), seguir el paquete hasta Present y controlar el costo
+    de las capturas. Ver ~/fnv/medidas/b172/informe.md. Entorno original restaurado.
