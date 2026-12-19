@@ -71,3 +71,9 @@ nv-rs resuelvan los hilos (hilo de dibujo): al llegar, sincronizar primero y vol
 Se mantiene phaseone 01e425922 y la base b175 45b006d91. El cambio de ejecución
 es exclusivo de Horizon. Usar el workflow switch-build desde switch-b174 con
 el SHA completo de b176 en ref para reutilizar la caché de la imagen.
+
+[Compilación Horizon de b176](https://github.com/Lau5555/NVRS-NX/actions/runs/50487519951)
+en verde con 61178d6d1. La [CI workspace independiente](https://github.com/Lau5555/NVRS-NX/actions/runs/50480478563)
+también terminó en verde con la base nativa y las pruebas de contadores de b175.
+No compila el código exclusivo de Horizon. Las dos pruebas de concurrencia de
+detached.rs pasaron en la PC y se verificó el cierre real en la Switch.

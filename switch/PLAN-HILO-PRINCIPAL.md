@@ -382,3 +382,71 @@ Medir ese camino antes de elegir un cambio de sincronización o un grupo fijo de
 trabajadores. La muestra de DirectShow no identifica por sí sola el método ni
 atribuye todo el tiempo de espera a una única llamada. Repetir con enemigos y
 ascensor. Comparar frecuencia de tirones, tiempo de espera y giro hasta Present.
+
+### b176 · resultado del cierre de hilos en consola (19/12)
+
+Pruebas de estabilidad con la misma secuencia de mandos y enemigos en Goodsprings.
+Cada sesión de combate duró unos 308 s desde el arranque. Los tirones abarcan
+la sesión entera, incluida la carga. HID a Present mide el peor giro observado.
+El número de lecturas sin_hilo cuenta llamadas, no hilos.
+
+| Sesión | Tirones | Mencionan ov_read | Mencionan DirectShow | Lecturas sin_hilo | Peor giro |
+|---|---:|---:|---:|---:|---:|
+| b175 combate | 41 | 21 | 3 | 16.654 | 1209 ms |
+| b176 combate | 17 | 0 | 0 | 0 | 252 ms |
+| b176 combate2 | 12 | 0 | 0 | 0 | 185 ms |
+
+En las dos corridas de b176 se registraron 144 y 168 entradas de hilo del
+bloque 64. El límite anterior rondaba 95. Los picos de 1,16–1,30 s de DirectShow
+no reaparecieron en esas dos sesiones. El número de dibujos difiere según la
+acción de los enemigos y la orientación. No inferir una ganancia de FPS.
+
+**Ascensor.** La corrida campo de b176 no llegó a cruzar. En ascensor se activó
+la puerta antes de girar y se confirmó HELIOS One Observation Level tanto en
+la captura como en tirones.txt. En el primer cuadro tras cargar, la espera por el
+bloqueo global pasó de 3199,6 a 10,8 ms y la duración de 3466,1 a 178,9 ms.
+El giro más lento durante el cruce pasó de 2188 a 1338 ms. Un cruce por versión.
+El cuadro de autoguardado sigue siendo lento, 954,9 ms en b175 y 1018,4 ms en
+b176 (4414). De estos últimos, 81,7 ms fueron lecturas en el principal.
+No atribuir el resto a la SD sin medir la serialización y el trabajo del motor.
+Mantener los guardados activos y redirigir NV_SAVE_OUT en las pruebas.
+
+Registros y capturas locales en target/medidas/b176. El autoguardado y el costo
+sostenido por cuadro requieren mediciones distintas.
+
+### Perfil del hilo principal en movimiento · b176
+
+Recorrido del bloque 76 con NVSW_RECORRIDO=180, NVSW_PERFIL_HOST=1,
+NVSW_PERFIL_HILO=5 y NVSW_PERFIL_COMPLETO=4,5,6. Tres cortes a los 100, 160 y
+220 segundos del perfilador. C menos A da 44.602 muestras propias del hilo 5 en
+120 segundos, sin capturas intermedias. CPU 1020 MHz y GPU 460,8 MHz en juego.
+El perfilador puede alterar los tiempos. Usar corridas sin perfilador para los FPS.
+
+| Símbolo o módulo del hilo principal | Muestras propias | Porcentaje |
+|---|---:|---:|
+| engine_typed::shader | 7624 | 17,09 % |
+| engine_core::engine | 5318 | 11,92 % |
+| engine_typed::draw | 3623 | 8,12 % |
+| engine_typed::dispatch | 2507 | 5,62 % |
+| engine_typed::render | 2458 | 5,51 % |
+| engine_typed::culling | 2355 | 5,28 % |
+| engine_platform::dsound | 663 | 1,49 % |
+
+La tabla usa el prefijo del símbolo del PC y no suma los descendientes. El hilo 6
+de render tenía __syscall_cond_wait en cerca del 79 % de las muestras de pila.
+En el principal los mayores costos propios por función identificada fueron vcall
+(1,61 %), call (1,41 %), cursors_at (1,25 %) y compose_registers (1,17 %).
+El 4,05 % de las muestras propias quedó sin símbolo. El archivo de pilas inclusivas
+trunca las direcciones menos frecuentes. No sumar los porcentajes inclusivos.
+
+**Candidato b177**. Medir el camino de preparación por dibujo en
+engine-typed/src/shader/batch.rs, en particular render_standard y
+standard_set_up_and_draw. Revisar las lecturas de geometría y las llamadas de
+estado repetidas sin suponer que la geometría se conserva al volver de una
+llamada virtual. Mantener los hooks y validar equivalencia antes del ABBA.
+El cambio de audio resolvió los fallos observados de creación de trabajadores,
+pero el costo sostenido del hilo principal sigue lejos de 33,3 ms.
+
+Archivos locales en target/medidas/b176/perfil. Ejecutar analizar.py desde allí
+con nvhost.elf apuntando al ELF de b176. Tras el recorrido se verificó el entorno
+original, el juego cerrado y el mando virtual desconectado.

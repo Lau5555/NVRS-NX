@@ -1,6 +1,6 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 19/12** — b175 instalada y verificada en ambas rutas. Ver b175 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
+**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver b176 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
 
 Port nuevo, empezado el 7/12/2026. Camino gráfico: el juego → `d3d9-stream` → **`d3d9-deko3d`**
 (este repo) → deko3d. Sin wgpu, sin naga, sin el puente en C de wgpu.
@@ -1527,3 +1527,14 @@ compat.rs. Con NVSW_TIRONES, [hilos176] da totales de altas, cierres, errores y
 falta de cupo. No cambia el código de los decodificadores ni el bloqueo del motor.
 Verificar en el ELF que la función se enlaza y en combate que se superan las 100
 creaciones, crecen los cierres y no aparecen lecturas sin_hilo.
+
+#### b176 verificada · 19/12
+
+Commit 61178d6d1 en b176-native, CI 50487519951. NRO y ELF en ~/fnv/nro/b176.
+Las dos copias de la SD dieron SHA-256
+`f37fd9b83bdb59badd9872571f13e0dcb7332025aa8c22e8672c5b2398071670`.
+El ELF confirma la llamada a __syscall_thread_detach. Cuatro sesiones de consola
+con 117, 164, 136 y 177 cierres al último latido, sin errores ni falta de cupo.
+Cero lecturas sin_hilo en las cuatro. Conservar el cambio. Se recupera la
+decodificación en segundo plano. Queda el autoguardado al viajar y optimizar
+el hilo principal para subir los FPS. Ver PLAN-HILO-PRINCIPAL.md.
