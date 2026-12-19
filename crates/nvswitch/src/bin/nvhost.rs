@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 172;
+const PARCHE: u32 = 173;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por

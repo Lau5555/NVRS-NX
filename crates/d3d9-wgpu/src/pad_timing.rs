@@ -16,6 +16,11 @@ struct Ventana {
     giro: (u64, u64),
     present: (u64, u64),
     n_present: u64,
+    swaps: u64,
+    perdidos: u64,
+    total: (u64, u64),
+    // Tramos del mismo giro que produjo el máximo total.
+    tramos: [u64; 3],
 }
 
 #[derive(Default)]
@@ -27,6 +32,8 @@ struct Medida {
     referencia: Option<[i16; 2]>,
     cambio: Option<u64>,
     ventana: Ventana,
+    pendiente: Option<Giro>,
+    cola: [Option<(u32, Giro, u64)>; 16],
 }
 
 fn pico(max: &mut (u64, u64), ms: u64, frame: u64) {
@@ -35,7 +42,38 @@ fn pico(max: &mut (u64, u64), ms: u64, frame: u64) {
     }
 }
 
+struct Giro {
+    hid: u64,
+    lectura: u64,
+    main: u64,
+}
+
 impl Medida {
+    fn enviar(&mut self, numero: u32, t: u64) {
+        let slot = &mut self.cola[numero as usize % 16];
+        if slot.is_some() {
+            self.ventana.perdidos += 1;
+        }
+        *slot = self.pendiente.take().map(|g| (numero, g, t));
+    }
+
+    fn swap(&mut self, numero: u32, t: u64) {
+        let slot = &mut self.cola[numero as usize % 16];
+        if !matches!(slot,Some((id,_,_)) if *id==numero) {
+            return;
+        }
+        let Some((_, g, envio)) = slot.take() else {
+            return;
+        };
+        let v = &mut self.ventana;
+        v.swaps += 1;
+        let total = t.saturating_sub(g.hid);
+        if total >= v.total.0 {
+            v.total = (total, g.main);
+            v.tramos = [g.lectura - g.hid, envio - g.lectura, t - envio];
+        }
+    }
+
     fn muestra(&mut self, t: u64, stick: [i16; 2]) {
         let v = &mut self.ventana;
         v.muestras += 1;
@@ -67,6 +105,11 @@ impl Medida {
         }
         if let Some(antes) = self.cambio.take() {
             v.giros += 1;
+            self.pendiente.get_or_insert(Giro {
+                hid: antes,
+                lectura: t,
+                main: self.frame,
+            });
             pico(&mut v.giro, t.saturating_sub(antes), self.frame);
         }
         self.referencia = Some(stick);
@@ -108,6 +151,13 @@ pub fn presentado(numero: u64) {
     });
 }
 
+pub fn enviar(numero: u32) {
+    anotar(|m, t| m.enviar(numero, t));
+}
+pub fn swap(numero: u32) {
+    anotar(|m, t| m.swap(numero, t));
+}
+
 pub fn resumen() -> Option<String> {
     let (inicio, datos) = RELOJ.get()?;
     let (frame, v) = {
@@ -115,16 +165,47 @@ pub fn resumen() -> Option<String> {
         (m.frame, std::mem::take(&mut m.ventana))
     };
     Some(format!(
-        "[pad172] t={} main={frame} perf={} hid={} xinput={} giros={} aplazados={} max_ms@main hid={}@{} xinput={}@{} edad={}@{} giro={}@{} present={}@{}",
+        "[pad173] t={} main={frame} perf={} hid={} xinput={} giros={} aplazados={} max_ms@main hid={}@{} xinput={}@{} edad={}@{} giro={}@{} present={}@{} swaps={} perdidos={} hid_swap={}@{} tramos_ms={}/{}/{}",
         inicio.elapsed().as_millis(), v.n_present, v.muestras, v.consultas, v.giros, v.aplazados,
         v.hid.0, v.hid.1, v.consulta.0, v.consulta.1, v.edad.0, v.edad.1,
-        v.giro.0, v.giro.1, v.present.0, v.present.1
+        v.giro.0, v.giro.1, v.present.0, v.present.1,v.swaps,v.perdidos,v.total.0,v.total.1,v.tramos[0],v.tramos[1],v.tramos[2]
     ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn correlaciona_el_envio_aunque_cambie_la_ventana() {
+        let mut m = Medida::default();
+        m.muestra(0, [0, 0]);
+        m.muestra(10, [8000, 0]);
+        m.leer(25, [8000, 0], 0);
+        m.enviar(0, 30);
+        m.ventana = Ventana::default();
+        m.swap(u32::MAX, 31);
+        m.swap(16, 32);
+        assert_eq!(m.ventana.swaps, 0);
+        m.swap(0, 80);
+        m.swap(0, 90);
+        assert_eq!(m.ventana.swaps, 1);
+        assert_eq!(m.ventana.total.0, 70);
+        assert_eq!(m.ventana.tramos, [15, 5, 50]);
+    }
+
+    #[test]
+    fn un_envio_sin_swap_caduca() {
+        let mut m = Medida::default();
+        m.muestra(0, [0, 0]);
+        m.muestra(1, [8000, 0]);
+        m.leer(2, [8000, 0], 0);
+        m.enviar(1, 3);
+        m.enviar(17, 4);
+        m.swap(17, 5);
+        assert_eq!(m.ventana.perdidos, 1);
+        assert_eq!(m.ventana.swaps, 0);
+    }
 
     #[test]
     fn distingue_espera_del_juego_de_muestra_vieja() {

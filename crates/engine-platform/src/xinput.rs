@@ -207,7 +207,10 @@ pub struct MandoConsola {
 
 impl PadSource for MandoConsola {
     fn get_state(&mut self, user: u32, state: &mut [u8; 16]) -> u32 {
-        let Some(mando) = crate::d3d9real::mando_actual().filter(|_| user == 0) else {
+        if user != 0 {
+            return ERROR_DEVICE_NOT_CONNECTED;
+        }
+        let Some(mando) = crate::d3d9real::mando_actual() else {
             return ERROR_DEVICE_NOT_CONNECTED;
         };
         let leido = PadState {
@@ -425,7 +428,7 @@ pub fn xinput_get_capabilities(e: &mut Engine, user: u32, caps: Ptr) -> u32 {
     if user >= USERS || caps.addr() == 0 {
         return ERROR_BAD_ARGUMENTS;
     }
-    if user != 0 || crate::d3d9real::mando_actual().is_none() {
+    if user != 0 || !crate::d3d9real::mando_conectado() {
         return ERROR_DEVICE_NOT_CONNECTED;
     }
     // `XINPUT_CAPABILITIES`: Type and SubType (a byte each), Flags (u16), then `XINPUT_GAMEPAD`

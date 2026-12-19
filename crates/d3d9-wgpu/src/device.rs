@@ -12676,6 +12676,8 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
                 let swapped = std::time::Instant::now();
                 queue.present(t);
                 let took = swapped.elapsed();
+                #[cfg(target_os = "horizon")]
+                crate::pad_timing::swap(frame as u32);
                 hitch::add_time(hitch::Count::SwapNs, took);
                 hitch::note(hitch::Call::Present, took);
                 if let Some(Ok(mut m)) = meter.as_ref().map(|m| m.lock()) {

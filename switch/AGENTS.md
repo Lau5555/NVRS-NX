@@ -1440,3 +1440,7 @@ Ordenarlos con lo que diga `tirones.txt`.
     botones después. El mando virtual quedó en el puesto 1 tras la prueba de la b172, el físico
     pasó al 2 y el port sólo lee 1 y portátil. Soltar el virtual no renumera el externo que ya está
     conectado. En HOME, Mandos, Cambiar el orden, L + R en el externo. Confirmar `npad=0` físico.
+
+### b173 — XInput y giro hasta Present
+
+GetCapabilities y GetState de usuarios distintos de 0 ya no consumen pulsos. En [pad173], hid_swap es el máximo desde el cambio HID hasta que vuelve queue.present del primer Present enviado tras leerlo. tramos_ms separa HID a lectura, lectura a envío y envío a retorno para ese mismo pico. Se sigue el primer giro por envío. perdidos cuenta marcas sobrescritas sin retorno. No mide la pantalla ni garantiza que el juego haya aplicado el giro a ese cuadro.

@@ -116,6 +116,14 @@ pub struct MandoSwitch {
     pub sticks: [i16; 4],
 }
 
+/// Consultar capacidades sin consumir pulsaciones pendientes.
+pub fn mando_conectado() -> bool {
+    #[cfg(target_os = "horizon")]
+    { horizon_window::mando_conectado() }
+    #[cfg(not(target_os = "horizon"))]
+    { false }
+}
+
 /// El último estado del mando de la consola (`None` en un backend sin mando).
 #[cfg(target_os = "horizon")]
 pub fn mando_actual() -> Option<MandoSwitch> {
@@ -1841,6 +1849,10 @@ pub fn present(
         },
     };
     let (source, dest) = (rect_words(e, source), rect_words(e, dest));
+    #[cfg(target_os = "horizon")]
+    if let Some(stream) = real(e).stream.as_ref() {
+        d3d9_wgpu::pad_timing::enviar(stream.presents().wrapping_add(1));
+    }
     record(
         e,
         this,

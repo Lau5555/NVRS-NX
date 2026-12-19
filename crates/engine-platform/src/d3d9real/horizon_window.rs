@@ -656,6 +656,10 @@ static SOLTADOS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::
 /// Lo que vio la última consulta del juego (bits como en [`bits_de`]).
 static VISTO: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
+pub fn mando_conectado() -> bool {
+    MANDO.lock().is_ok_and(|m| m.is_some())
+}
+
 /// El último estado del mando, como `XInputGetState(0)` lo devuelve (`None` antes de la primera
 /// lectura).
 pub fn mando_actual() -> Option<super::MandoSwitch> {
