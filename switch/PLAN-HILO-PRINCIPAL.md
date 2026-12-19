@@ -506,3 +506,28 @@ incluyen instrumentación y no sustituyen el ABBA sin contadores.
 b178 agrupa por dirección usando los mismos ticks del total de constantes.
 Conservar la lectura posterior a texturas porque esa llamada puede modificar
 la tabla. No comparar ticks crudos entre ventanas de distinta cantidad de dibujos.
+
+Resultado b178 (972050d1e). Últimas ocho ventanas fijas, CPU 1020 MHz,
+GPU 460,8 MHz. Sumar los ticks de cada destino y dividir por el total
+del slot. Reproducir desde target/medidas/b178 con
+`python3 targets.py fasesb178/fasesb178.txt`.
+
+| Destino | Llamadas | % llamadas | % ticks del slot |
+|---|---:|---:|---:|
+| 00bbef90 Lighting 3.0 | 134399 | 49,67 | 53,48 |
+| 00b7dab0 Shadow Light | 83488 | 30,85 | 33,46 |
+| 00b89d80 | 22454 | 8,30 | 6,86 |
+| Otros cuatro | 30242 | 11,18 | 6,20 |
+
+Diferencia absoluta media por canal RGB de la captura final frente a
+b176 inferior a 1 sobre 255. Sin errores de cierre ni falta de cupo.
+b178 sólo mide. La SD volvió a b176 con lectura y hash comprobado.
+
+Candidato b179. En shader_geometry_setups probar typed_call! con
+crate::draw::FAMILY para 0x00bb_ef90 y draw::lighting30::setup_constants
+(shader, state). La entrada existe en draw/mod.rs. Conservar la consulta
+del destino después de GEOMETRY_A, el control typed_direct y la llamada
+por dirección si hay hook. Mantener vcall para los demás destinos.
+Los 504,9 ticks por llamada incluyen todo el trabajo de la función.
+Sólo una fracción corresponde al despacho. Comparar contra la misma
+base sin diagnóstico activo y contra b176 antes de cambiar la instalada.

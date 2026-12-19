@@ -1,6 +1,6 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver el descarte de b177 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
+**Retomar el 19/12** — b176 instalada y verificada en ambas rutas. Ver el diagnóstico b178 al final y [el plan de medición](PLAN-HILO-PRINCIPAL.md).
 
 Port nuevo, empezado el 7/12/2026. Camino gráfico: el juego → `d3d9-stream` → **`d3d9-deko3d`**
 (este repo) → deko3d. Sin wgpu, sin naga, sin el puente en C de wgpu.
@@ -1560,3 +1560,8 @@ Sobre la integración completa de b177, con b176 como control instalado.
 NV_SETUP_TIME=1 informa llamadas y ticks por destino del slot de constantes
 en cada ventana. Conserva la consulta de la tabla después de texturas y los
 hooks. Sin la variable no se consulta el mapa. Ver PLAN-HILO-PRINCIPAL.md.
+
+[CI b178](https://github.com/Lau5555/NVRS-NX/actions/runs/50518369030)
+y prueba fija completadas. Lighting 3.0 suma 53,48 % de los ticks de
+constantes del slot 0x7c. Restaurada b176 con SHA-256 verificado. Para
+b179 ver el candidato en PLAN-HILO-PRINCIPAL.md.
