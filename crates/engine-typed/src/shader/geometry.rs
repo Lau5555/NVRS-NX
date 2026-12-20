@@ -1468,46 +1468,6 @@ pub fn setup_geometry_constants(e: &mut Engine, this: Ptr, block: Ptr) {
     });
 }
 
-/// The inverse model matrix's 16 words (`00c4c2d0` into the frame's matrix at `matrix`, read back as the set-ups
-/// read it): through the set-up cache when it is on and the geometry has no skin ([`super::setup_cache`]; with a
-/// skin the inverse is the camera's, not the transform's). Only the words are used after: the matrix in the
-/// frame is not read again, so a kept entry is not written there.
-fn model_inverse(e: &mut Engine, transform: u32, skin: u32, matrix: u32) -> [u32; 16] {
-    use super::setup_cache::{self as cache, Mode};
-    let work = |e: &mut Engine| {
-        typed_call!(
-            crate::dispatch::FAMILY,
-            0x00c4_c2d0,
-            crate::dispatch::math::inverse_4x4(e, Ptr::new(transform), skin, Ptr::new(matrix))
-        );
-        let mut words = [0u32; 16];
-        for (index, word) in words.iter_mut().enumerate() {
-            *word = capture::own_at::<u32>(e, matrix + 4 * idx(index));
-        }
-        words
-    };
-    let mode = cache::mode();
-    if mode == Mode::Off || skin != 0 || crate::draw::keep::building() {
-        return work(e);
-    }
-    let mut key = [0u32; 13];
-    for (i, word) in (0u32..).zip(key.iter_mut()) {
-        *word = e.global::<u32>(transform.wrapping_add(4 * i));
-    }
-    let found = cache::inverse(transform, &key);
-    if mode == Mode::On {
-        if let Some(words) = found {
-            return words;
-        }
-    }
-    let words = work(e);
-    if found.is_some_and(|kept| kept != words) {
-        cache::differed(false);
-    }
-    cache::keep_inverse(transform, key, words);
-    words
-}
-
 /// [`setup_geometry_constants`] with the transform and the bound (`transform`: the geometry's +0x68, `position`: its
 /// bound; or the packet's images of them).
 fn geometry_constants_with(e: &mut Engine, this: Ptr, block: Ptr, transform: u32, position: u32) {
@@ -1540,13 +1500,21 @@ fn geometry_constants_with(e: &mut Engine, this: Ptr, block: Ptr, transform: u32
     part(st::C_OTHER);
     e.with_stack(0x40, |e, matrix| {
         let matrix_addr = matrix.addr();
-        let words = model_inverse(e, transform, skin, matrix_addr);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00c4_c2d0,
+            crate::dispatch::math::inverse_4x4(e, Ptr::new(transform), skin, Ptr::new(matrix_addr))
+        );
         if skin == 0 {
             typed_call!(
                 FAMILY,
                 0x00b7_c750,
                 accumulator::set_world_view_constants(e, base, geometry, transform)
             );
+        }
+        let mut words = [0u32; 16];
+        for (index, word) in words.iter_mut().enumerate() {
+            *word = capture::own_at::<u32>(e, matrix_addr + 4 * idx(index));
         }
         part(st::C_MATRIX);
         if pass_type == 0x250 || pass_type == 0x251 {

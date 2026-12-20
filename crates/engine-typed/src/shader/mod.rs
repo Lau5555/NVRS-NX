@@ -124,7 +124,6 @@ pub mod program_creator_hlsl;
 pub mod program_factory;
 pub mod property;
 pub mod reloads;
-pub mod setup_cache;
 pub mod render_targets;
 pub mod render_workers;
 pub mod screen_quad;

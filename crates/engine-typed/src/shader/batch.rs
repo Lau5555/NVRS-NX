@@ -903,14 +903,6 @@ pub(crate) mod setup_time {
             secs * 1e6 / calls.max(1) as f64,
             calls as f64 / draws
         );
-        if super::super::setup_cache::mode() != super::super::setup_cache::Mode::Off {
-            let [iu, im, id, wu, wm, wd] = super::super::setup_cache::take_counts();
-            out!(
-                "NV_SETUP_TIME: set-up cache ({:?}): inverse {iu} used, {im} made, {id} differed; world-view {wu} used, \
-                 {wm} made, {wd} differed",
-                super::super::setup_cache::mode()
-            );
-        }
     }
 }
 

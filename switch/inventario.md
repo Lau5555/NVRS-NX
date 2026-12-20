@@ -29,3 +29,20 @@ si phaseone hace nativa una función que nuestro injerto 4 optimizó a mano, gan
 |---|---|
 | `crates/d3d9-deko3d` | sin uso (nvswitch no depende de él; etapas 2 y 3.1). Archivado en la rama `archivo/d3d9-deko3d` para `PLAN-DEKO3D.md` |
 | Historia de `switch-phase` | la rama queda como referencia, sin cambios |
+
+## Revisión b185 · 20/12/2026
+
+Se retiró la caché experimental de matrices de b17. NV_SETUP_CACHE deja de
+tener efecto en esta rama. En b17 no se observó mejora con SETUP_CACHE y
+SORT_DRAWS juntos. No se atribuye una ganancia a retirar la caché. Con la
+caché desactivada el injerto igualmente leía la matriz antes de establecer
+world-view. Ahora se respetan la llamada y la lectura posterior de phaseone.
+En shader/accumulator.rs y shader/mod.rs se recuperó el contenido de
+26ce70f62. En shader/geometry.rs sólo se mantienen los tiempos de diagnóstico.
+Se retiró el informe de esa caché en batch.rs, sin alterar NV_SETUP_TIME.
+
+Se conservan las lecturas del paquete en draw/own.rs y la sincronización
+en main/unit.rs y shader/tasks.rs. Los nuevos trabajadores del PR #84 no
+sustituyen la captura de datos del port ni la unión del hilo de dibujo.
+Siguen siendo necesarios el backend wgpu-dk, el host de Horizon, el control
+del mando, las adaptaciones de memoria y la recuperación de hilos de b176.
