@@ -179,3 +179,15 @@ Los NRO y ELF se comprobaron contra los SHA-256 de cada artefacto.
 | b183 | `c2a6f7982` | 50582385804 | `d42e6a8e5edde24521b9b769ea25dbc17667a73f85bcc2b54473fa8501e3fc73` |
 | b184 | `30f2fc987` | 50584288404 | `9cda6059ff013544807ee0fcd96b170cbf595c049316bb8f6eac50fcf9516ad8` |
 | b185 | `10af2aa64` | 50586877128 | `0261b36b596592ab30e4a8340ba0640b02df2a7474ebee12dbef5801e948bc15` |
+
+### b187 · 20/12 · main de Phase hasta `5460d5371`
+
+139 commits que faltaban en b185. El historial ya incluye el #70 y la
+cadena hasta #100. Se integró main completo. Las pruebas typed_shader y
+typed_dispatch/debug_text quedan idénticas a main, que ya cubre attach_text.
+Se mantienen los puntos de sincronización de Horizon al despachar las
+nuevas llamadas nativas a grupos de pasadas, texturas y lotes.
+El #43 (`2969faec`) y el borrador #21 (`97d222ec`) siguen fuera de main.
+Slaterain permanece en `f03e427e4`. El diagnóstico b186 usó el NRO b185.
+Por indicación del usuario se posterga optimizar las sombras solares y
+se compara el juego base sin ellas, sólo durante las pruebas.

@@ -5,16 +5,15 @@ use engine_core::x87::{x87_quiet_bits, x87_store32};
 use engine_core::{args, entry, typed_call, AbiFn, Engine, Layout, Ptr};
 
 use super::calls::{
-    ADD_DISTANT_WATER, ARCHIVE_WORD_AT_1C8, BS_STREAM_DESTRUCT, BS_STREAM_LOAD, BYTE_AT_6,
-    DEFER_RELEASE, FIXED_STRING_CONSTRUCT, FIXED_STRING_DESTRUCT, GEOMETRY_DATA_SET_BYTE_38,
-    GEOMETRY_DATA_SET_BYTE_39, GEOMETRY_GET_DATA, GEOMETRY_SET_CONSISTENCY,
-    LIGHTING_DIFFUSE_TEXTURE, LIGHTING_NORMAL_MAP, LIST_APPEND, LOD_LAND_OBJECT,
-    MULTI_BOUND_AABB_CONSTRUCT, MULTI_BOUND_CONSTRUCT, MULTI_BOUND_NODE_CONSTRUCT,
+    ADD_DISTANT_WATER, ARCHIVE_WORD_AT_1C8, BS_STREAM_DESTRUCT, BYTE_AT_6, FIXED_STRING_CONSTRUCT,
+    FIXED_STRING_DESTRUCT, GEOMETRY_DATA_SET_BYTE_38, GEOMETRY_DATA_SET_BYTE_39, GEOMETRY_GET_DATA,
+    GEOMETRY_SET_CONSISTENCY, LIGHTING_DIFFUSE_TEXTURE, LIGHTING_NORMAL_MAP, LIST_APPEND,
+    LOD_LAND_OBJECT, MULTI_BOUND_AABB_CONSTRUCT, MULTI_BOUND_CONSTRUCT, MULTI_BOUND_NODE_CONSTRUCT,
     MULTI_BOUND_SET_DATA, MULTI_BOUND_SET_SHAPE, NI_OBJECT_NET_SET_NAME, PRINT_WARNING,
     QUEUED_FILE_DONE, REMOVE_DISTANT_WATER, RENDERER, ROOT_SET_LOCAL_TRANSLATE,
-    SHADER_MANAGER_PREPARE_OBJECT, SHADER_PROPERTY_TYPE, SHAPE_ENABLE_ALL_SEGMENTS, SPRINTF,
-    SPRINTF_S, STREAM_CONSTRUCT, STREAM_ROOT_COUNT, TASK_MANAGER_CANCEL_TASK,
-    TASK_POINTER_CONSTRUCT, TEXTURE_PALETTE_PURGE_UNUSED,
+    SHADER_PROPERTY_TYPE, SHAPE_ENABLE_ALL_SEGMENTS, SPRINTF, SPRINTF_S, STREAM_CONSTRUCT,
+    STREAM_ROOT_COUNT, TASK_MANAGER_CANCEL_TASK, TASK_POINTER_CONSTRUCT,
+    TEXTURE_PALETTE_PURGE_UNUSED,
 };
 use super::layout::*;
 use super::{call_loaded_list, init_update_data, world_names};
@@ -205,7 +204,7 @@ pub fn run_chunk_load(e: &mut Engine, this: Ptr<BGSTerrainChunkLoadTask>) {
         let name = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, this.addr()));
         if engine_core::typed_call!(
             crate::nimain::FAMILY,
-            BS_STREAM_LOAD,
+            0x00c3_a8a0,
             crate::nimain::bs_stream::load(
                 e,
                 crate::word_as(stream),
@@ -469,7 +468,7 @@ pub fn chunk_drop(e: &mut Engine, this: Ptr<BGSTerrainChunk>) {
         let object = held(e, this.byte_add(field.off));
         typed_call!(
             crate::garbage::FAMILY,
-            DEFER_RELEASE,
+            0x00c4_5830,
             crate::garbage::deferred::enqueue(e, Ptr::new(object))
         );
     }
@@ -720,7 +719,11 @@ pub fn prepare(e: &mut Engine, this: Ptr<BGSTerrainChunk>) {
         set_blend_weights(e, Ptr::new(property), 0.0, 0.0, 1.0)
     );
     let mesh = held(e, mesh_slot);
-    e.call(SHADER_MANAGER_PREPARE_OBJECT, &args![mesh, 0u32, 0u32]);
+    typed_call!(
+        crate::shader::FAMILY,
+        0x00b5_7e30,
+        crate::shader::manager::prepare_object(e, mesh, 0, 0)
+    );
     assign_scene_pointer(
         e,
         this.byte_add(BGSTerrainChunk::lighting_property.off),

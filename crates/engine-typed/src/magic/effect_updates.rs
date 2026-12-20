@@ -209,7 +209,6 @@ const CLIP_ANGLE_LIMIT: u32 = 0x0119_c29c;
 const CLIP_PARAMETER_TOLERANCE: u32 = 0x0106_9ff0;
 
 const COLLECT: u32 = 0x0068_a8f0;
-const COLLECT_TARGETS: u32 = 0x00ba_8560;
 const COLOR4_CONSTRUCT: u32 = 0x0041_4430;
 const COLOR_ELEMENT_CONSTRUCTOR: u32 = 0x004a_7800;
 const CONTROLLER_MANAGER: u32 = 0x0065_3270;
@@ -272,7 +271,6 @@ const GET_SEQUENCE: u32 = 0x0047_a520;
 const HALF: u32 = 0x0101_1588;
 const HEALTH: u32 = 0x10;
 const HIT_EFFECT_IDLE: u32 = 0x0103_bdb8;
-const INIT_PARTICLE_DATA: u32 = 0x00ba_6e00;
 
 const LIGHTING_PROPERTY_CONSTRUCT: u32 = 0x00bb_4520;
 const LISTED_DECAL_COUNT: u32 = 0x011d_6a20;
@@ -376,7 +374,7 @@ const SPECIAL_ANIMS_TEXT: u32 = 0x0101_3448;
 const START_PARTICLE_SHADER: u32 = 0x0050_77c0;
 const START_TEXTURE_SHADER: u32 = 0x0050_7b40;
 const STOP_TEXTURE_SHADER: u32 = 0x0050_7c90;
-const STREAM_LOAD: u32 = 0x00c3_a8a0;
+
 const STRING_CONSTRUCTOR: u32 = 0x0043_8170;
 const TES: u32 = 0x011d_ea10;
 const TES_SINGLETON: u32 = 0x011d_ea10;
@@ -394,7 +392,6 @@ const TWO: u32 = 0x0101_1590;
 const TWO_SIDED_PROPERTY_CONSTRUCT: u32 = 0x0049_ec80;
 const TYPE_ALCHEMY_ITEM: u32 = 0x0118_30cc;
 const TYPE_MAGIC_ITEM: u32 = 0x0118_3140;
-const UPDATE_PARTICLES: u32 = 0x00ba_7b60;
 const UPDATE_STEP: u32 = 0x0107_b7f0;
 const VALID_DECAL_COUNT: u32 = 0x011c_57ec;
 const VTABLE: u32 = 0x0106_9ddc;
@@ -2777,7 +2774,15 @@ pub fn bs_temp_effect_debris_update(e: &mut Engine, this: Ptr, elapsed: f32) -> 
             x87_load32(remaining),
             x87_m32(e.mem.u32(threshold)),
         ));
-        e.call(0x00b6_bb30, &args![node, x87_quiet_bits(alpha)]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_bb30,
+            crate::shader::shader_util::fade_alpha(
+                e,
+                crate::word_as(node),
+                crate::word_as(x87_quiet_bits(alpha))
+            )
+        );
     }
     alive
 }
@@ -4724,7 +4729,16 @@ pub fn bstempeffectsimpledecal_create_debug_box(
                 0x0043_cfd0,
                 crate::cell_refs::methods::ni_stream_construct(e, crate::word_as(stream))
             );
-            let loaded = engine_core::typed_call!(crate::nimain::FAMILY,STREAM_LOAD,crate::nimain::bs_stream::load(e,crate::word_as(stream),crate::word_as(DEBUG_BOX_PATH),0)) != 0;
+            let loaded = engine_core::typed_call!(
+                crate::nimain::FAMILY,
+                0x00c3_a8a0,
+                crate::nimain::bs_stream::load(
+                    e,
+                    crate::word_as(stream),
+                    crate::word_as(DEBUG_BOX_PATH),
+                    0
+                )
+            ) != 0;
             if loaded {
                 if engine_core::typed_call!(
                     crate::cell_refs::FAMILY,
@@ -5888,7 +5902,7 @@ pub fn magic_shader_hit_effect_init(e: &mut Engine, this: Ptr<MagicShaderHitEffe
                     let second = x87_store32(second);
                     let value = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(crate::draw_f::FAMILY, 0x0040_4010, crate::draw_f::helpers::float_max(e, crate::word_as(second), crate::word_as(first)))).st0;
                     let total = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_62c0, crate::crt::math::ftol2_sse(e, value))).i32();
-                    let step = typed_call!(crate::shader::FAMILY, 0x00ba_52d0, crate::shader::effect_passes::element_count(e)).cast_signed();
+                    let step = i32::from_ne_bytes(typed_call!(crate::shader::FAMILY, 0x00ba_52d0, crate::shader::effect_passes::element_count(e)).to_ne_bytes());
                     let mut index = 0i32;
                     while index.wrapping_mul(step) < total {
                         let alpha = x87_quiet_bits(e.get(this, MagicShaderHitEffect::fAlphaTimer));
@@ -5942,15 +5956,15 @@ pub fn magic_shader_hit_effect_init(e: &mut Engine, this: Ptr<MagicShaderHitEffe
                     }
                 }
                 let node_2 = e.mem.u32(at(FRAME_NODE_2));
-                e.call(COLLECT_TARGETS, &args![property, node_2]);
+                engine_core::typed_call!(crate::shader::FAMILY, 0x00ba_8560, crate::shader::particle_data::collect_targets(e, crate::word_as(property), crate::word_as(node_2)));
                 if restart != 0 {
-                    e.call(INIT_PARTICLE_DATA, &args![property, 0.0f32.to_bits()]);
+                    engine_core::typed_call!(crate::shader::FAMILY, 0x00ba_6e00, crate::shader::particle_data::init(e, crate::word_as(property), crate::word_as(0.0f32.to_bits())));
                     let step: f64 = e.global(UPDATE_STEP);
                     let timer = x87_load32(e.get(this, MagicShaderHitEffect::fAlphaTimer));
                     let earlier = x87_store32(x87_sub(timer, step));
-                    e.call(UPDATE_PARTICLES, &args![property, earlier, 0u32, 1u32]);
+                    engine_core::typed_call!(crate::shader::FAMILY, 0x00ba_7b60, crate::shader::particle_data::update(e, crate::word_as(property), crate::word_as(earlier), crate::word_as(0u32), crate::word_as(1u32)); words property, earlier, 0u32, 1u32);
                     let timer = x87_quiet_bits(e.get(this, MagicShaderHitEffect::fAlphaTimer));
-                    e.call(UPDATE_PARTICLES, &args![property, timer, 0u32, 1u32]);
+                    engine_core::typed_call!(crate::shader::FAMILY, 0x00ba_7b60, crate::shader::particle_data::update(e, crate::word_as(property), crate::word_as(timer), crate::word_as(0u32), crate::word_as(1u32)); words property, timer, 0u32, 1u32);
                 }
                 index += 1;
             }

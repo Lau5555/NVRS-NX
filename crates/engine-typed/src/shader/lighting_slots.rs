@@ -2,13 +2,15 @@
 use super::FAMILY;
 use engine_core::prelude::*;
 
-const ACCUMULATOR_DESTRUCTOR: u32 = 0x00b6_56e0;
-
-const ZERO_01012060: u32 = 0x0101_2060;
+const ZERO: u32 = 0x0101_2060;
 
 // Typed from 00b664f0
 pub fn delete_accumulator(e: &mut Engine, this: Ptr, flags: u8) -> Ptr {
-    e.call(ACCUMULATOR_DESTRUCTOR, &[this.addr()]);
+    typed_call!(
+        FAMILY,
+        0x00b6_56e0,
+        super::accumulator_passes::destroy(e, this.cast())
+    );
     if flags & 1 != 0 {
         typed_call!(
             crate::crt::FAMILY,
@@ -70,6 +72,7 @@ pub fn reset_texture(e: &mut Engine, this: Ptr, mode: u32) {
 }
 
 // Typed from 00b66640
+#[allow(clippy::too_many_arguments)]
 pub fn set_channels(
     e: &mut Engine,
     this: Ptr,
@@ -114,8 +117,12 @@ pub fn visit_textures(e: &mut Engine, this: Ptr, target: u32) {
 
 // Typed from 00b66700
 pub fn set_strength(e: &mut Engine, this: Ptr, value: f32) {
-    let value = x87_load32(value.to_bits());
-    let zero = e.mem.f64(ZERO_01012060);
+    store_strength(e, this, value.to_bits());
+}
+
+pub(super) fn store_strength(e: &mut Engine, this: Ptr, bits: u32) {
+    let value = x87_load32(bits);
+    let zero = e.mem.f64(ZERO);
     let stored = if value < zero {
         x87_store32(0.0)
     } else if 1.0 > value {

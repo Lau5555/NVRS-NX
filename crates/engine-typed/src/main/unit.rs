@@ -534,7 +534,15 @@ fn release_held_texture(e: &mut Engine, holder: u32) {
             crate::cell_refs::fields::bgsdecalmanager_read_texture_manager(e)
         );
         // BSTextureManager::ReturnRenderedTexture (Xbox PDB)
-        e.call(0x00b6_da10, &args![manager, texture]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_da10,
+            crate::shader::texture_pool::give_back(
+                e,
+                crate::word_as(manager),
+                crate::word_as(texture)
+            )
+        );
         typed_call!(
             crate::scene::FAMILY,
             0x0066_b0d0,
@@ -1600,7 +1608,11 @@ fn run_main(e: &mut Engine, ebp: u32, instance: u32) -> u32 {
                     crate::forms::methods::get_offset_5(e, crate::word_as(main_object))
                 )
                 .addr();
-                e.call(0x00b6_3620, &args![object]);
+                engine_core::typed_call!(
+                    crate::shader::FAMILY,
+                    0x00b6_3620,
+                    crate::shader::accumulator_passes::render_groups(e, crate::word_as(object))
+                );
                 let object = typed_call!(
                     crate::cell_refs::FAMILY,
                     0x0049_fef0,
@@ -2622,7 +2634,18 @@ pub fn main_main(e: &mut Engine, this: Ptr, window: u32, instance: u32) -> Ptr {
 
     let accumulator = |e: &mut Engine, kind: u32, third: u32| {
         allocate_and_construct(e, ALLOCATE_SCENE_OBJECT, 0x280, |e, block| {
-            e.call(0x00b6_60d0, &args![block, kind, 1u32, third]).u32()
+            engine_core::typed_call!(
+                crate::shader::FAMILY,
+                0x00b6_60d0,
+                crate::shader::accumulator_passes::construct(
+                    e,
+                    crate::word_as(block),
+                    crate::word_as(kind),
+                    1,
+                    crate::word_as(third)
+                )
+            )
+            .addr()
         })
     };
     let object = accumulator(e, 0x63, 0x2f7);
@@ -3813,7 +3836,12 @@ fn init_scene_graph_body(e: &mut Engine, this: u32, scope: u32) {
     });
     pointer_set(e, SCENE_GRAPH_HOLDER, graph);
     let root = allocate_and_construct(e, ALLOCATE_SCENE_OBJECT, 0x200, |e, block| {
-        e.call(0x00b5_e0f0, &args![block]).u32()
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b5_e0f0,
+            crate::shader::shadow_rooms::construct(e, crate::word_as(block))
+        )
+        .addr()
     });
     let shader_path = typed_call!(
         crate::forms::FAMILY,
@@ -4665,7 +4693,7 @@ pub fn fn_0086e650(e: &mut Engine, this: Ptr) {
         0x004a_0ea0,
         crate::cell_refs::fields::bgsdecalmanager_read_texture_manager(e)
     );
-    e.call(0x00b6_dd00, &args![manager, scene_data, menu]);
+    engine_core::typed_call!(crate::shader::FAMILY, 0x00b6_dd00, crate::shader::texture_lists::trim(e, crate::word_as(manager), crate::word_as(scene_data), crate::word_as(menu)); words manager, scene_data, menu);
     typed_call!(
         FAMILY,
         0x0086_f450,
@@ -6232,7 +6260,15 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
             0x004a_0ea0,
             crate::cell_refs::fields::bgsdecalmanager_read_texture_manager(e)
         );
-        e.call(0x00b6_da10, &args![manager, value]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_da10,
+            crate::shader::texture_pool::give_back(
+                e,
+                crate::word_as(manager),
+                crate::word_as(value)
+            )
+        );
         pointer_set(e, 0x011d_ec64, 0);
     }
     let controls = typed_call!(
@@ -6362,7 +6398,15 @@ pub fn fn_0086ff70(e: &mut Engine, this: Ptr) {
             0x004a_0ea0,
             crate::cell_refs::fields::bgsdecalmanager_read_texture_manager(e)
         );
-        e.call(0x00b6_da10, &args![manager, pending_target]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_da10,
+            crate::shader::texture_pool::give_back(
+                e,
+                crate::word_as(manager),
+                crate::word_as(pending_target)
+            )
+        );
     }
     let holder_value = typed_call!(
         leaf::FAMILY,

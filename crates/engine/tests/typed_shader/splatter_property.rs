@@ -1,6 +1,7 @@
+use super::configure::Configure;
 use engine as _;
 use engine_core::prelude::*;
-use engine_core::typed::diff::Diff;
+use engine_core::typed::diff::{Diff, Input};
 use engine_typed::shader::layout::BSShaderProperty;
 use engine_typed::shader::{splatter_property, SHADER};
 use splatter_property::Splatter;
@@ -76,19 +77,19 @@ fn object(e: &mut Engine, count: u32) -> u32 {
     e.mem.set_u32(o + 4, count);
     o
 }
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
-        .control_words(super::ROUNDING_BY_THREAD)
+fn check(diff: Diff) -> Diff {
+    diff.control_words(super::ROUNDING_BY_THREAD)
         .family_with_doubles(&SHADER)
         .family_with_doubles(&engine_typed::cell_refs::CELL_REFS)
         .family_with_doubles(&engine_typed::crt::CRT)
 }
 #[test]
 fn reset_clamp() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_1110,
         splatter_property::reset_clamp(Ptr<Splatter>, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         let this = e.new_object::<Splatter>();
@@ -96,10 +97,11 @@ fn reset_clamp() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_1110,
         splatter_property::reset_clamp(Ptr<Splatter>, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         let this = e.new_object::<Splatter>();
@@ -110,10 +112,11 @@ fn reset_clamp() {
 }
 #[test]
 fn set_clamp() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_11f0,
         splatter_property::set_clamp(Ptr<Splatter>, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         let this = e.new_object::<Splatter>();
@@ -124,10 +127,11 @@ fn set_clamp() {
 }
 #[test]
 fn destroy() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_1130,
         splatter_property::destroy(Ptr<Splatter>)
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         let this = e.new_object::<Splatter>();
@@ -140,10 +144,11 @@ fn destroy() {
 }
 #[test]
 fn construct() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_1200,
         splatter_property::construct(Ptr<Splatter>) -> Ptr<Splatter>
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         let this = e.new_object::<Splatter>();
@@ -155,10 +160,11 @@ fn construct() {
 }
 #[test]
 fn delete() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_1290,
         splatter_property::delete(Ptr<Splatter>, u8) -> Ptr<Splatter>
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         let this = e.new_object::<Splatter>();
@@ -166,10 +172,11 @@ fn delete() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_1290,
         splatter_property::delete(Ptr<Splatter>, u8) -> Ptr<Splatter>
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         let this = e.new_object::<Splatter>();
@@ -180,10 +187,11 @@ fn delete() {
 }
 #[test]
 fn copy_members() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_12b0,
         splatter_property::copy_members(Ptr<Splatter>, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         let this = e.new_object::<Splatter>();
@@ -200,11 +208,13 @@ fn copy_members() {
 }
 #[test]
 fn passes() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_1330,
         splatter_property::passes(Ptr<BSShaderProperty>, u32, u32, u32, u32, u32, u32) -> u32
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Of(&[0, 0x312])])
+    .setup(|e, c| {
         rig(e);
         e.map(0x011f_e000, 0x2000);
         let this = e.new_object::<Splatter>();
@@ -214,15 +224,17 @@ fn passes() {
         e.mem.set_u32(list + 4, passes);
         e.mem.set_u32(list + 0x10, 3);
         e.mem.set_u32(this.addr() + 0x3c, list);
+        e.mem.set_u32(this.addr() + 0x38, c.word(0));
         e.mem.set_u32(this.addr() + 0x64, 1);
         args![this, 0x900u32, 0x12u32, 0u32, 0x3u32, 0u32, 0u32].to_vec()
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_1330,
         splatter_property::passes(Ptr<BSShaderProperty>, u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         e.map(0x011f_e000, 0x2000);
@@ -242,10 +254,11 @@ fn passes() {
 }
 #[test]
 fn visit_textures() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_13b0,
         splatter_property::visit_textures(Ptr<Splatter>, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         let own = e.mem.alloc(8);
@@ -263,7 +276,8 @@ fn visit_textures() {
 }
 #[test]
 fn set_fade() {
-    check(entry!(0x00b8_1420, splatter_property::set_fade(u32, u32)))
+    Diff::new(entry!(0x00b8_1420, splatter_property::set_fade(u32, u32)))
+        .with(check)
         .setup(|e, _| {
             const IS_GEOMETRY: u32 = 0x0f00_0018;
             const IS_NODE: u32 = 0x0f00_000c;
@@ -298,7 +312,8 @@ fn set_fade() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b8_1420, splatter_property::set_fade(u32, u32)))
+    Diff::new(entry!(0x00b8_1420, splatter_property::set_fade(u32, u32)))
+        .with(check)
         .setup(|e, _| {
             const IS_GEOMETRY: u32 = 0x0f00_0018;
             const IS_NODE: u32 = 0x0f00_000c;
@@ -333,7 +348,8 @@ fn set_fade() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b8_1420, splatter_property::set_fade(u32, u32)))
+    Diff::new(entry!(0x00b8_1420, splatter_property::set_fade(u32, u32)))
+        .with(check)
         .setup(|e, _| {
             const IS_GEOMETRY: u32 = 0x0f00_0018;
             const IS_NODE: u32 = 0x0f00_000c;
@@ -372,10 +388,11 @@ fn set_fade() {
 }
 #[test]
 fn clone_property() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b8_14a0,
         splatter_property::clone_property(Ptr<Splatter>, u32) -> u32
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         e.register(ALLOCATE_00AA13E0, |e, a| e.mem.alloc(a[0]).into_ret());

@@ -273,11 +273,6 @@ pub fn update_occlusion_plane_visibility(e: &mut Engine, this: Ptr, camera: u32)
 // ---------------------------------------------------------------------------------------------
 // 00b5eca0: a light listed.
 
-/// The renderer's shadow map calls (`thiscall` on the renderer): a new map (`00b6e110`, `ret
-/// 0x14`: the word at `011f9508`, 0x2a, 0, 0, 0) and a map of its own (the shader family's
-/// `00b6d3f0`); its word +0xa8 (what its getter `00b6d120` answers: read in place);
-/// `BSRenderedTexture::StopOffscreen` (`00b6b260`) and the slot +0xac its answer's vtable holds.
-const RENDERER_NEW_MAP: u32 = 0x00b6_e110;
 const RENDERER_MAP_WORD: u32 = 0x011f_9508;
 const RENDERER_WORD_A8: u32 = 0xa8;
 const SLOT_TARGET_SET: u32 = 0xac;
@@ -312,12 +307,19 @@ pub fn add_listed_light(e: &mut Engine, this: Ptr, light: u32) -> u32 {
         let map = if e.mem.u8(ABSOLUTE_0XED) != 0 {
             let renderer = e.mem.u32(RENDERER);
             let word = e.mem.u32(RENDERER_MAP_WORD);
-            let map = e
-                .call(
-                    RENDERER_NEW_MAP,
-                    &args![renderer, word, 0x2au32, 0u32, 0u32, 0u32],
+            let map = engine_core::typed_call!(
+                crate::shader::FAMILY,
+                0x00b6_e110,
+                crate::shader::texture_lists::by_kind(
+                    e,
+                    crate::word_as(renderer),
+                    crate::word_as(word),
+                    0x2a,
+                    0,
+                    0,
+                    0
                 )
-                .u32();
+            );
             let target = typed_call!(
                 crate::scene::FAMILY,
                 0x00b6_b260,
@@ -573,7 +575,6 @@ fn light_sum<R: Real>(e: &mut Engine, node: u32, at: [u32; 3], count: u32, exclu
 /// (`011f9174`); the rendering system (`01200088`) and its thread stage call (`00ba3130`, `ret 8`:
 /// 1 and the stage; unnamed beside `MTRenderingSystem::SetThreadStage`, Xbox PDB).
 const TLS_WORD: u32 = 0x2b4;
-const CUBE_CAMERA_CONSTRUCT: u32 = 0x00bd_8290;
 const CUBE_CAMERA_SIZE: u32 = 0x140;
 const CUBE_CAMERA_WORD: u32 = 0x114;
 const CUBE_CAMERA_HELD: u32 = 0x130;
@@ -612,7 +613,12 @@ fn update_dynamic_shadows_in(e: &mut Engine, this: Ptr, word: u32) {
             crate::crt::ni_file::allocate(e, CUBE_CAMERA_SIZE)
         );
         let camera = if memory != 0 {
-            e.call(CUBE_CAMERA_CONSTRUCT, &args![memory, 0u32]).u32()
+            engine_core::typed_call!(
+                crate::shader::FAMILY,
+                0x00bd_8290,
+                crate::shader::cube_camera::construct(e, crate::word_as(memory), 0)
+            )
+            .addr()
         } else {
             0
         };
@@ -695,7 +701,6 @@ fn update_dynamic_shadows_in(e: &mut Engine, this: Ptr, word: u32) {
 const SHADOW_SCENE_NODE_VTABLE: u32 = 0x010a_dcf8;
 const SCENE_GRAPH_NODES: u32 = 0x011f_91c8;
 const ACCUMULATOR_SCENE_NODE: u32 = 0x194;
-const RENDERER_RELEASE_REFLECTION: u32 = 0x00b6_da10;
 const COMPOUND_FRUSTUM_DESTRUCT: u32 = 0x00c4_7770;
 const NI_NODE_DESTRUCT: u32 = 0x00a5_e930;
 const SHADOW_SCENE_NODE_SIZE: u32 = 0x200;
@@ -776,7 +781,15 @@ pub fn destruct(e: &mut Engine, this: Ptr) {
     let map = e.mem.u32(node.wrapping_add(WINDOW_REFLECTION_MAP));
     if map != 0 {
         let renderer = e.mem.u32(RENDERER);
-        e.call(RENDERER_RELEASE_REFLECTION, &args![renderer, map]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_da10,
+            crate::shader::texture_pool::give_back(
+                e,
+                crate::word_as(renderer),
+                crate::word_as(map)
+            )
+        );
     }
     clear_member(e, node.wrapping_add(WINDOW_REFLECTION_MAP));
     for list in [LIGHT_QUEUE_ADD, LIGHT_QUEUE_REMOVE, LIGHT_QUEUE_UPDATE] {

@@ -496,7 +496,11 @@ pub fn bs_simple_array_update_array_resize(e: &mut Engine, this: Ptr) -> u32 {
     })
 }
 
-pub(super) fn grow_array(e: &mut Engine, this: Ptr, resize: fn(&mut Engine, Ptr, u32, u32)) -> u32 {
+pub(super) fn grow_array(
+    e: &mut Engine,
+    this: Ptr,
+    resize_storage: fn(&mut Engine, Ptr, u32, u32),
+) -> u32 {
     const I_SIZE: u32 = 8;
     const I_RESERVED_SIZE: u32 = 0xc;
     const SLOT: u32 = 4;
@@ -518,7 +522,7 @@ pub(super) fn grow_array(e: &mut Engine, this: Ptr, resize: fn(&mut Engine, Ptr,
                 reserved << 1
             };
             let size = e.mem.u32(this.byte_add(I_SIZE).addr());
-            resize(e, this, grown, size);
+            resize_storage(e, this, grown, size);
             e.mem.set_u32(this.byte_add(I_RESERVED_SIZE).addr(), grown);
         }
     }
@@ -1469,7 +1473,15 @@ pub fn initialize_globals_4(e: &mut Engine) {
     let texture = e.mem.u32(HELD_TEXTURE);
     if texture != 0 {
         let manager = e.mem.u32(TEXTURE_MANAGER);
-        e.call(0x00b6_da10, &args![manager, texture]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_da10,
+            crate::shader::texture_pool::give_back(
+                e,
+                crate::word_as(manager),
+                crate::word_as(texture)
+            )
+        );
         e.mem.set_u32(HELD_TEXTURE, 0u32);
     }
 }

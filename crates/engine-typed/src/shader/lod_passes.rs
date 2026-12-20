@@ -2,41 +2,37 @@
 use super::FAMILY;
 use engine_core::prelude::*;
 
-const RENDERER_011F9508: u32 = 0x011f_9508;
+const RENDERER: u32 = 0x011f_9508;
 
-const VTABLE_010BC260: u32 = 0x010b_c260;
+const VTABLE: u32 = 0x010b_c260;
 
-const COLOR_011A9BD0: u32 = 0x011a_9bd0;
+const COLOR: u32 = 0x011a_9bd0;
 
-const SHADER_MODEL_011F91C0: u32 = 0x011f_91c0;
+const SHADER_MODEL: u32 = 0x011f_91c0;
 
 const MEMORY_DEALLOCATE: u32 = 0x00aa_4060;
 
-const BS_SHADER_DESTRUCT: u32 = 0x00be_0f10;
+const DISTANT_LOD_VERTEX: u32 = 0x010b_c23c;
 
-const SET_SHADER_CONSTANTS_00BB2F50: u32 = 0x00bb_2f50;
+const HIGH_DETAIL_PIXEL: u32 = 0x010b_8b7c;
 
-const DISTANT_LOD_VERTEX_010BC23C: u32 = 0x010b_c23c;
+const MACRO_BILLBOARD: u32 = 0x010b_8ba0;
 
-const HIGH_DETAIL_PIXEL_010B8B7C: u32 = 0x010b_8b7c;
+const MACRO_VS_2_0: u32 = 0x010b_8bc4;
 
-const MACRO_BILLBOARD_010B8BA0: u32 = 0x010b_8ba0;
+const MACRO_PS_2_0: u32 = 0x010b_8b74;
 
-const MACRO_VS_2_0_010B8BC4: u32 = 0x010b_8bc4;
+const FORMAT_LOD1_VERTEX: u32 = 0x010b_c228;
 
-const MACRO_PS_2_0_010B8B74: u32 = 0x010b_8b74;
+const FORMAT_LOD1_PIXEL: u32 = 0x010b_c214;
 
-const FORMAT_LOD1_VERTEX_010BC228: u32 = 0x010b_c228;
+const FORMAT_LOD2_VERTEX: u32 = 0x010b_c200;
 
-const FORMAT_LOD1_PIXEL_010BC214: u32 = 0x010b_c214;
+const FORMAT_LOD2_PIXEL: u32 = 0x010b_c1ec;
 
-const FORMAT_LOD2_VERTEX_010BC200: u32 = 0x010b_c200;
+const PROFILE_VS_1_1: u32 = 0x010a_93ec;
 
-const FORMAT_LOD2_PIXEL_010BC1EC: u32 = 0x010b_c1ec;
-
-const PROFILE_VS_1_1_010A93EC: u32 = 0x010a_93ec;
-
-const PROFILE_VS_2_0_010A93E4: u32 = 0x010a_93e4;
+const PROFILE_VS_2_0: u32 = 0x010a_93e4;
 
 const LOD_FRAME_BYTES: u32 = 0x3f0;
 
@@ -47,49 +43,38 @@ const LOD_NAME: u32 = 0x2e8;
 const LOD_SOURCES: [ShaderSource; 6] = [
     ShaderSource {
         offset: 0xb4,
-        words: &[DISTANT_LOD_VERTEX_010BC23C, 0],
+        words: &[DISTANT_LOD_VERTEX, 0],
         cleared: 0x44,
     },
     ShaderSource {
         offset: 0x100,
-        words: &[DISTANT_LOD_VERTEX_010BC23C, MACRO_BILLBOARD_010B8BA0, 0, 0],
+        words: &[DISTANT_LOD_VERTEX, MACRO_BILLBOARD, 0, 0],
         cleared: 0x3c,
     },
     ShaderSource {
         offset: 0x14c,
-        words: &[DISTANT_LOD_VERTEX_010BC23C, MACRO_VS_2_0_010B8BC4, 0, 0],
+        words: &[DISTANT_LOD_VERTEX, MACRO_VS_2_0, 0, 0],
         cleared: 0x3c,
     },
     ShaderSource {
         offset: 0x198,
-        words: &[
-            DISTANT_LOD_VERTEX_010BC23C,
-            MACRO_VS_2_0_010B8BC4,
-            0,
-            MACRO_BILLBOARD_010B8BA0,
-            0,
-            0,
-        ],
+        words: &[DISTANT_LOD_VERTEX, MACRO_VS_2_0, 0, MACRO_BILLBOARD, 0, 0],
         cleared: 0x34,
     },
     ShaderSource {
         offset: 0x1c,
-        words: &[HIGH_DETAIL_PIXEL_010B8B7C, 0, 0],
+        words: &[HIGH_DETAIL_PIXEL, 0, 0],
         cleared: 0x40,
     },
     ShaderSource {
         offset: 0x68,
-        words: &[HIGH_DETAIL_PIXEL_010B8B7C, MACRO_PS_2_0_010B8B74, 0, 0, 0],
+        words: &[HIGH_DETAIL_PIXEL, MACRO_PS_2_0, 0, 0, 0],
         cleared: 0x38,
     },
 ];
 const IMPORT_INTERLOCKED_INCREMENT: u32 = 0x00fd_f1c0;
 
-const DESTRUCT_00B79930: u32 = 0x00b7_9930;
-
-const DESTRUCT_00B66F20: u32 = 0x00b6_6f20;
-
-const BS_SHADER_CONSTRUCT: u32 = 0x00be_2200;
+const DESTRUCT: u32 = 0x00b6_6f20;
 
 const MEMORY_MANAGER: u32 = 0x011f_6238;
 
@@ -97,15 +82,9 @@ use super::bs_shader::stage_release;
 
 use super::render_targets::construct_pointer_array;
 
-const MAKE_PATH: u32 = 0x00be_0c00;
-
 const COMPILE_VERTEX_SHADER: u32 = 0x00be_0fe0;
 
 const COMPILE_PIXEL_SHADER: u32 = 0x00be_1750;
-
-const NEW_PASS_00E804D0: u32 = 0x00e8_04d0;
-
-const SETUP_DEFAULT_STAGE: u32 = 0x00be_0cf0;
 
 use super::bs_shader::pass_render_state;
 
@@ -128,6 +107,7 @@ fn copy_pointer(e: &mut Engine, target: u32, source: u32) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lod_compile(
     e: &mut Engine,
     this: u32,
@@ -139,7 +119,15 @@ fn lod_compile(
     pixel: bool,
 ) -> u32 {
     let file = e.mem.u32(frame + block);
-    e.call(MAKE_PATH, &args![file, frame + LOD_PATH]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00be_0c00,
+        crate::shader::shader_base::make_path(
+            e,
+            crate::word_as(file),
+            crate::word_as(frame + LOD_PATH)
+        )
+    );
     typed_call!(crate::crt::FAMILY, 0x0040_6d00, crate::crt::game_wrappers::sprintf_s(e,&args![frame + LOD_NAME, 0x104u32, format, index]); words frame + LOD_NAME, 0x104u32, format, index);
     let compile = if pixel {
         COMPILE_PIXEL_SHADER
@@ -170,7 +158,11 @@ pub fn create_branch_maps(e: &mut Engine, this: Ptr) {
     copy_pointer(e, base + 0x84, base + 0x30);
     copy_pointer(e, base + 0x88, base + 0x34);
     let map = e.mem.u32(base + 0x34);
-    e.call(SET_SHADER_CONSTANTS_00BB2F50, &args![map, 0x2au32]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00bb_2f50,
+        crate::shader::tree_constants::set(e, crate::word_as(map), 0x2a)
+    );
 }
 
 // Typed from 00bd4ed0
@@ -207,7 +199,7 @@ pub fn load(e: &mut Engine, this: Ptr) {
         let frame = frame.addr();
         set_up_sources(e, frame, &LOD_SOURCES);
         let profile = typed_call!(FAMILY, 0x00b4_f380, crate::shader::manager::pixel_profile(e, crate::word_as(1u32)); words 1u32);
-        if e.global::<i32>(SHADER_MODEL_011F91C0) == 1 {
+        if e.global::<i32>(SHADER_MODEL) == 1 {
             for (index, block) in [0xb4u32, 0x100].iter().enumerate() {
                 let index = u32::try_from(index).unwrap();
                 let shader = lod_compile(
@@ -215,9 +207,9 @@ pub fn load(e: &mut Engine, this: Ptr) {
                     this,
                     frame,
                     *block,
-                    FORMAT_LOD1_VERTEX_010BC228,
+                    FORMAT_LOD1_VERTEX,
                     index,
-                    PROFILE_VS_1_1_010A93EC,
+                    PROFILE_VS_1_1,
                     false,
                 );
                 super::bs_shader::assign_pointer(e, this + 0x7c + 4 * index, shader);
@@ -227,7 +219,7 @@ pub fn load(e: &mut Engine, this: Ptr) {
                 this,
                 frame,
                 0x1c,
-                FORMAT_LOD1_PIXEL_010BC214,
+                FORMAT_LOD1_PIXEL,
                 0,
                 profile,
                 true,
@@ -240,9 +232,9 @@ pub fn load(e: &mut Engine, this: Ptr) {
                     this,
                     frame,
                     block,
-                    FORMAT_LOD2_VERTEX_010BC200,
+                    FORMAT_LOD2_VERTEX,
                     index,
-                    PROFILE_VS_2_0_010A93E4,
+                    PROFILE_VS_2_0,
                     false,
                 );
                 super::bs_shader::assign_pointer(e, this + 0x84 + 4 * (index - 2), shader);
@@ -252,7 +244,7 @@ pub fn load(e: &mut Engine, this: Ptr) {
                 this,
                 frame,
                 0x68,
-                FORMAT_LOD2_PIXEL_010BC1EC,
+                FORMAT_LOD2_PIXEL,
                 1,
                 profile,
                 true,
@@ -265,7 +257,7 @@ pub fn load(e: &mut Engine, this: Ptr) {
 // Typed from 00bd5330
 pub fn destroy(e: &mut Engine, this: Ptr) {
     let base = this.addr();
-    e.mem.set_u32(base, VTABLE_010BC260);
+    e.mem.set_u32(base, VTABLE);
     for index in 0..4u32 {
         super::bs_shader::clear_pointer(e, base + 0x7c + 4 * index);
     }
@@ -276,9 +268,9 @@ pub fn destroy(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(base + 0x98, 0);
     e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, instances]);
     for (offset, count, destructor) in [
-        (0x8cu32, 2u32, DESTRUCT_00B66F20),
-        (0x7c, 4, DESTRUCT_00B66F20),
-        (0x6c, 1, DESTRUCT_00B79930),
+        (0x8cu32, 2u32, DESTRUCT),
+        (0x7c, 4, DESTRUCT),
+        (0x6c, 1, 0x00b7_9930u32),
     ] {
         typed_call!(
             crate::crt::FAMILY,
@@ -292,7 +284,11 @@ pub fn destroy(e: &mut Engine, this: Ptr) {
             )
         );
     }
-    e.call(BS_SHADER_DESTRUCT, &args![base]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00be_0f10,
+        crate::shader::shader_base::destroy(e, crate::word_as(base))
+    );
 }
 
 // Typed from 00bd5490
@@ -307,7 +303,7 @@ pub fn setup_pass(e: &mut Engine, this: Ptr) {
             crate::shader::d3d_shader_declaration::create_new_stage(e, crate::word_as(local))
         );
         let stage = e.mem.u32(local);
-        e.call(SETUP_DEFAULT_STAGE, &args![stage, 0u32, 3u32, 2u32, 1u32]);
+        engine_core::typed_call!(crate::shader::FAMILY, 0x00be_0cf0, crate::shader::shader_base::setup_stage(e, crate::word_as(stage), 0, 3, 2, crate::word_as(1u32)); words stage, 0u32, 3u32, 2u32, 1u32);
         let pass = e.mem.u32(base + 0x6c);
         let stage = e.mem.u32(local);
         let position = e.mem.u32(pass + 0x14);
@@ -327,7 +323,7 @@ pub fn setup_pass(e: &mut Engine, this: Ptr) {
         let pass = e.mem.u32(base + 0x6c);
         let texture = e.mem.u32(base + 0x8c);
         super::bs_shader::assign_pointer(e, pass + 0x44, texture);
-        if e.global::<i32>(SHADER_MODEL_011F91C0) >= 2 {
+        if e.global::<i32>(SHADER_MODEL) >= 2 {
             let pass = e.mem.u32(base + 0x6c);
             pass_render_state(e, pass, 0x18, 10);
         }
@@ -343,11 +339,15 @@ pub fn setup_pass(e: &mut Engine, this: Ptr) {
 // Typed from 00bd5670
 pub fn construct(e: &mut Engine, this: Ptr, declaration: Ptr) -> Ptr {
     let base = this.addr();
-    e.call(BS_SHADER_CONSTRUCT, &args![base]);
-    e.mem.set_u32(base, VTABLE_010BC260);
-    construct_pointer_array(e, base + 0x6c, 1, DESTRUCT_00B79930);
-    construct_pointer_array(e, base + 0x7c, 4, DESTRUCT_00B66F20);
-    construct_pointer_array(e, base + 0x8c, 2, DESTRUCT_00B66F20);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00be_2200,
+        crate::shader::shader_base::construct(e, crate::word_as(base))
+    );
+    e.mem.set_u32(base, VTABLE);
+    construct_pointer_array(e, base + 0x6c, 1, 0x00b7_9930u32);
+    construct_pointer_array(e, base + 0x7c, 4, DESTRUCT);
+    construct_pointer_array(e, base + 0x8c, 2, DESTRUCT);
     for offset in (0xa0u32..=0xfc).step_by(4) {
         e.mem.set_f32(base + offset, 0.0);
     }
@@ -361,10 +361,10 @@ pub fn construct(e: &mut Engine, this: Ptr, declaration: Ptr) -> Ptr {
     super::bs_shader::assign_pointer(e, base + 0x28, declaration.addr());
     e.mem.set_f32(base + 0x70, 0.0);
     for index in 0..4u32 {
-        let word = e.global::<u32>(COLOR_011A9BD0 + 4 * index);
+        let word = e.global::<u32>(COLOR + 4 * index);
         e.mem.set_u32(base + 0xa0 + 4 * index, word);
     }
-    let count: u16 = if e.global::<i32>(SHADER_MODEL_011F91C0) < 2 {
+    let count: u16 = if e.global::<i32>(SHADER_MODEL) < 2 {
         0x50
     } else {
         0xe4
@@ -379,7 +379,7 @@ pub fn construct(e: &mut Engine, this: Ptr, declaration: Ptr) -> Ptr {
 
 // Typed from 00bd5920
 pub fn create(e: &mut Engine) -> Ptr {
-    let renderer = e.global::<u32>(RENDERER_011F9508);
+    let renderer = e.global::<u32>(RENDERER);
     let declaration = typed_call!(
         FAMILY,
         0x00e7_6700,
@@ -428,7 +428,11 @@ pub fn create(e: &mut Engine) -> Ptr {
 
 // Typed from 00bd5a40
 pub fn load_pass(e: &mut Engine, this: Ptr) -> bool {
-    e.call(NEW_PASS_00E804D0, &args![this.addr() + 0x6c]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00e8_04d0,
+        crate::shader::decal_passes::new_pass(e, crate::word_as(this.addr() + 0x6c))
+    );
     typed_call!(FAMILY, 0x00bd_5490, setup_pass(e, this));
     true
 }

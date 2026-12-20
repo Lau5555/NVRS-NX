@@ -1,3 +1,4 @@
+use super::configure::Configure;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
@@ -368,7 +369,9 @@ fn fmod_double(_: &mut Engine, a: &[u32]) -> Ret {
 }
 
 fn ftol_double(_: &mut Engine, a: &[u32]) -> Ret {
-    ret(engine_core::x87::fistp_chop(f64_arg(a, 0)).cast_unsigned())
+    ret(u32::from_ne_bytes(
+        engine_core::x87::fistp_chop(f64_arg(a, 0)).to_ne_bytes(),
+    ))
 }
 
 fn realloc_double(e: &mut Engine, a: &[u32]) -> Ret {
@@ -784,6 +787,16 @@ fn text_setup(e: &mut Engine) -> (Ptr<Font>, Ptr<FontManager>) {
     (f, m)
 }
 
+fn fractional_metrics(e: &mut Engine, font: Ptr<Font>) {
+    let data = e.get(font, Font::pFontData);
+    e.mem.set_f32(data, 15.7);
+    e.set(font, Font::iFontNum, 2);
+    set_f32_at(e, 0x0101_e570, 3.0);
+    for c in b"ABab -" {
+        set_letter(e, data, *c, [10.7, 18.7, 0.1, 1.3, 2.3]);
+    }
+}
+
 fn manager_info(e: &mut Engine) -> Ptr<ManagerTextData> {
     let info: Ptr<ManagerTextData> = e.new_object();
     e.set(info, ManagerTextData::iWidth, 1000);
@@ -897,9 +910,8 @@ fn line_on_page(e: &mut Engine, width: i32) -> (Ptr<TextPage>, Ptr<TextLine>) {
     e.set(line, TextLine::pPage, page.addr());
     (page, line)
 }
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
-        .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
+fn check(diff: Diff) -> Diff {
+    diff.control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
         .family_with_doubles(&DISPATCH)
         .family_with_doubles(&engine_typed::archives::ARCHIVES)
         .family_with_doubles(&engine_typed::cell_refs::CELL_REFS)
@@ -915,10 +927,11 @@ fn check(entry: (u32, AbiFn)) -> Diff {
 }
 #[test]
 fn get_line_offsets() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_2370,
         text_layout::get_line_offsets(Ptr<Font>, u32, Ptr, u32, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         engine(e);
         let font: Ptr<Font> = e.new_object();
@@ -935,7 +948,7 @@ fn get_line_offsets() {
 }
 #[test]
 fn make_string() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_2460,
         text_layout::make_string(
             Ptr<Font>,
@@ -950,25 +963,54 @@ fn make_string() {
             u8,
         ) -> u32
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
         let (font, _) = text_setup(e);
-        let text = bs_string(e, b"AB");
+        let raise = c.word(0);
+        let text = if raise == 0 {
+            bs_string(e, b"AB")
+        } else {
+            fractional_metrics(e, font);
+            let data = e.get(font, Font::pFontData);
+            e.mem.set_f32(data, 2.3);
+            e.mem.set_f32(data + 0x850, 15.7);
+            set_letter(e, data, b'A', [8.7, 12.1, 0.1, 1.3, 0.0]);
+            e.register(NI_BOUND_COMPUTE_FROM_DATA, |e, a| {
+                let expected = match engine_core::x87::control_word() {
+                    0x007f | 0x087f => 0x4292_999a,
+                    0x027f | 0x047f | 0x0c7f => 0x4292_9999,
+                    word => panic!("unexpected control word {word:x}"),
+                };
+                assert_eq!(e.mem.u32(a[2] + 8), expected);
+                ret(0)
+            });
+            bs_string(e, b"A\tB\nA")
+        };
         let width = e.mem.alloc(4);
         let color = e.mem.alloc(16);
-        args![font, 5.0f32, 100.0f32, 1.0f32, text, width, 0u32, color, 0u8, 1u8].to_vec()
+        args![font, 5.0f32, 100.1f32, 1.0f32, text, width, 0u32, color, raise, 1u8].to_vec()
     })
     .run()
     .assert_same();
 }
 #[test]
 fn create_text() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_2880,
         text_layout::create_text(Ptr<Font>, Ptr, Ptr, Ptr, i32, i32, i32, u8, u32, Ptr, Ptr)
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Of(&[0, 2, 4])])
+    .setup(|e, c| {
         let (font, _) = text_setup(e);
-        let source = cstr(e, b"AB");
+        let alignment = c.word(0);
+        let source = if alignment == 0 {
+            cstr(e, b"AB")
+        } else {
+            fractional_metrics(e, font);
+            cstr(e, b"A\tB\nA")
+        };
         let text = e.mem.alloc(4);
         e.mem.set_u32(text, source);
         let width = e.mem.alloc(4);
@@ -976,7 +1018,7 @@ fn create_text() {
         let shape_out = e.mem.alloc(4);
         let icons_out = e.mem.alloc(4);
         let color = e.mem.alloc(16);
-        args![font, text, width, height, 0i32, 0i32, 0i32, b'\n', color, shape_out, icons_out]
+        args![font, text, width, height, 0i32, 0i32, alignment, b'\n', color, shape_out, icons_out]
             .to_vec()
     })
     .run()
@@ -984,18 +1026,30 @@ fn create_text() {
 }
 #[test]
 fn prep_text() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_2fb0,
         text_layout::prep_text(Ptr<Font>, u32, Ptr<TextData>)
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Of(&[0, 1, 3])])
+    .setup(|e, c| {
         let (font, _) = text_setup(e);
         e.register(FIND_TEXT_REPLACEMENT_STRING, find_replacement_double);
         e.register(TEST_CONSTANT_FOR_GAME_SETTINGS, |_, _| ret(0));
         let data: Ptr<TextData> = e.new_object();
         e.set(data, TextData::iWidth, 25);
         e.set(data, TextData::cLineSep, b'\n');
-        let text = cstr(e, b"ab cd");
+        let text = if c.word(0) == 0 {
+            cstr(e, b"ab cd")
+        } else {
+            fractional_metrics(e, font);
+            e.set(
+                data,
+                TextData::iLineEnd,
+                i32::from_ne_bytes(c.word(0).to_ne_bytes()),
+            );
+            cstr(e, b"a\nb~ab ab")
+        };
         args![font, text, data].to_vec()
     })
     .run()
@@ -1003,10 +1057,11 @@ fn prep_text() {
 }
 #[test]
 fn measure_icon() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_4170,
         text_layout::measure_icon(Ptr<Font>, Ptr, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         engine(e);
         icon_constants(e);
@@ -1022,11 +1077,13 @@ fn measure_icon() {
 }
 #[test]
 fn add_char() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_42d0,
         text_layout::add_char(Ptr<Font>, u32, u32, u32, Ptr, u32)
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
         engine(e);
         geometry(e);
         let font: Ptr<Font> = e.new_object();
@@ -1048,6 +1105,14 @@ fn add_char() {
         e.mem.set_f32(pen, 10.0);
         e.mem.set_f32(pen + 4, 5.0);
         e.mem.set_f32(pen + 8, 100.0);
+        if c.word(0) != 0 {
+            e.mem.set_f32(l + 0x24, 15.7);
+            e.mem.set_f32(l + 0x28, 18.7);
+            e.mem.set_f32(l + 0x2c, 0.0);
+            e.mem.set_f32(l + 0x30, 3.0);
+            e.mem.set_f32(pen, -18.7);
+            e.mem.set_f32(pen + 8, 15.7);
+        }
         args![font, l, 1u32, shape, pen, 0u32].to_vec()
     })
     .run()
@@ -1055,11 +1120,13 @@ fn add_char() {
 }
 #[test]
 fn add_icon() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_4650,
         text_layout::add_icon(Ptr<Font>, u32, u32, Ptr)
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
         engine(e);
         geometry(e);
         let font: Ptr<Font> = e.new_object();
@@ -1076,6 +1143,10 @@ fn add_icon() {
         e.mem.set_f32(pen, 10.0);
         e.mem.set_f32(pen + 4, 5.0);
         e.mem.set_f32(pen + 8, 100.0);
+        if c.word(0) != 0 {
+            e.mem.set_f32(icons, 15.7);
+            e.mem.set_f32(pen, -18.7);
+        }
         args![font, 0u32, shape, pen].to_vec()
     })
     .run()
@@ -1083,10 +1154,11 @@ fn add_icon() {
 }
 #[test]
 fn make_tri_shape() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_4a20,
         text_layout::make_tri_shape(Ptr<Font>, u32, u32, u8) -> u32
     ))
+    .with(check)
     .setup(|e, _| {
         engine(e);
         geometry(e);
@@ -1102,10 +1174,11 @@ fn make_tri_shape() {
 }
 #[test]
 fn make_icons_tri_shape() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_4da0,
         text_layout::make_icons_tri_shape(Ptr<Font>) -> u32
     ))
+    .with(check)
     .setup(|e, _| {
         use std::cell::RefCell;
         use std::rc::Rc;
@@ -1133,7 +1206,8 @@ fn make_icons_tri_shape() {
 }
 #[test]
 fn load() {
-    check(entry!(0x00a1_5320, text_layout::load(Ptr<Font>)))
+    Diff::new(entry!(0x00a1_5320, text_layout::load(Ptr<Font>)))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let content = e.mem.alloc(0x3928);
@@ -1154,7 +1228,8 @@ fn load() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a1_5320, text_layout::load(Ptr<Font>)))
+    Diff::new(entry!(0x00a1_5320, text_layout::load(Ptr<Font>)))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             e.register(FILE_FINDER_GET_FILE, |_, _| ret(0));
@@ -1168,10 +1243,11 @@ fn load() {
 }
 #[test]
 fn keep_line() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_5ee0,
         text_layout::keep_line(u32, Ptr<BSStringT>, i32)
     ))
+    .with(check)
     .setup(|e, _| {
         engine(e);
         let text = bs_string(e, b"one\ntwo\nthree");
@@ -1182,16 +1258,35 @@ fn keep_line() {
 }
 #[test]
 fn line_break_text() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_60c0,
         text_layout::line_break_text(Ptr<Font>, Ptr<BSStringT>, Ptr, Ptr, u32, u8) -> i32
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
         engine(e);
         let font = font(e);
-        let text = bs_string(e, b"aa aa");
+        let text = if c.word(0) == 0 {
+            bs_string(e, b"aa aa")
+        } else {
+            fractional_metrics(e, font);
+            e.register(FTOL, |e, a| {
+                let result = ftol_double(e, a);
+                if f64_arg(a, 0) < 15.0 {
+                    let expected = match engine_core::x87::control_word() {
+                        0x007f | 0x087f => 12,
+                        0x027f | 0x047f | 0x0c7f => 11,
+                        word => panic!("unexpected control word {word:x}"),
+                    };
+                    assert_eq!(result.i32(), expected);
+                }
+                result
+            });
+            bs_string(e, b"aa a")
+        };
         let width = e.mem.alloc(4);
-        e.mem.set_i32(width, 25);
+        e.mem.set_i32(width, if c.word(0) == 0 { 25 } else { 35 });
         let lines = e.mem.alloc(4);
         args![font, text, width, lines, 0u32, b'\n'].to_vec()
     })
@@ -1200,7 +1295,7 @@ fn line_break_text() {
 }
 #[test]
 fn manager_collect_to() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_6ea0,
         text_layout::manager_collect_to(
             Ptr<FontManager>,
@@ -1214,6 +1309,7 @@ fn manager_collect_to() {
             u8,
         ) -> Ptr<BSStringT>
     ))
+    .with(check)
     .setup(|e, _| {
         let (_, m) = text_setup(e);
         e.register(FIND_TEXT_REPLACEMENT_STRING, find_replacement_double);
@@ -1230,7 +1326,7 @@ fn manager_collect_to() {
 }
 #[test]
 fn manager_prep_hypertext() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_7390,
         text_layout::manager_prep_hypertext(
             Ptr<FontManager>,
@@ -1238,15 +1334,25 @@ fn manager_prep_hypertext() {
             Ptr<ManagerTextData>,
         ) -> Ptr<TextDoc>
     ))
-    .setup(|e, _| {
-        let (_, m) = text_setup(e);
+    .with(check)
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        let (font, m) = text_setup(e);
         let info = manager_info(e);
-        let text = bs_string(e, b"<BR>ab");
+        let text = if c.word(0) == 0 {
+            bs_string(e, b"<BR>ab")
+        } else {
+            let icon = e.mem.alloc(0x20);
+            e.mem.set_f32(icon, 10.7);
+            e.mem.set_f32(icon + 0x0c, 1.3);
+            e.mem.set_u32(font.addr() + 0x48, icon);
+            bs_string(e, b"<BR>a\x01b")
+        };
         args![m, text, info].to_vec()
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_7390,
         text_layout::manager_prep_hypertext(
             Ptr<FontManager>,
@@ -1254,6 +1360,7 @@ fn manager_prep_hypertext() {
             Ptr<ManagerTextData>,
         ) -> Ptr<TextDoc>
     ))
+    .with(check)
     .setup(|e, _| {
         let (_, m) = text_setup(e);
         let info = manager_info(e);
@@ -1265,10 +1372,11 @@ fn manager_prep_hypertext() {
 }
 #[test]
 fn manager_prep_text() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_8a30,
         text_layout::manager_prep_text(Ptr<FontManager>, Ptr<BSStringT>, u32) -> Ptr<TextDoc>
     ))
+    .with(check)
     .setup(|e, _| {
         let (_, m) = text_setup(e);
         let info = manager_info(e);
@@ -1277,10 +1385,11 @@ fn manager_prep_text() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_8a30,
         text_layout::manager_prep_text(Ptr<FontManager>, Ptr<BSStringT>, u32) -> Ptr<TextDoc>
     ))
+    .with(check)
     .setup(|e, _| {
         let (_, m) = text_setup(e);
         let info = manager_info(e);
@@ -1292,10 +1401,11 @@ fn manager_prep_text() {
 }
 #[test]
 fn manager_create_text() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_8f00,
         text_layout::manager_create_text(Ptr<FontManager>, u32, u32, u32, u32) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         let (_, m) = text_setup(e);
         let info = manager_info(e);
@@ -1308,17 +1418,27 @@ fn manager_create_text() {
 }
 #[test]
 fn manager_text_doc_render() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_9060,
         text_layout::manager_text_doc_render(Ptr<TextDoc>, u32, u32)
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
         let (_, m) = text_setup(e);
         let info = manager_info(e);
         let text = bs_string(e, b"ab");
         let doc = e
             .call(0x00a1_8a30, &args![m, text, info.addr()])
             .ptr::<TextDoc>();
+        if c.word(0) == 1 {
+            e.mem.set_u32(doc.addr() + 8, 0);
+        } else if c.word(0) == 2 {
+            e.set(doc, TextDoc::iPageNum, 1);
+        }
+        e.register(0x00a1_8ff0, |_, _| {
+            panic!("render walks the page list directly")
+        });
         let out = out_node(e);
         args![doc, out, info.addr()].to_vec()
     })
@@ -1327,10 +1447,11 @@ fn manager_text_doc_render() {
 }
 #[test]
 fn manager_text_doc_add_char() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_9a10,
         text_layout::manager_text_doc_add_char(Ptr<TextDoc>, u32, u32, u8)
     ))
+    .with(check)
     .setup(|e, _| {
         let (_, _) = text_setup(e);
         let doc: Ptr<TextDoc> = e.new_object();
@@ -1344,10 +1465,11 @@ fn manager_text_doc_add_char() {
 }
 #[test]
 fn manager_text_page_get_char_count_for_font() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_9b00,
         text_layout::manager_text_page_get_char_count_for_font(Ptr<TextPage>, i32) -> i32
     ))
+    .with(check)
     .setup(|e, _| {
         let (_, _) = text_setup(e);
         let page: Ptr<TextPage> = e.new_object();
@@ -1369,10 +1491,11 @@ fn manager_text_page_get_char_count_for_font() {
 }
 #[test]
 fn page_add_char() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_9c00,
         text_layout::page_add_char(Ptr<TextPage>, u32, u32) -> u32
     ))
+    .with(check)
     .setup(|e, _| {
         let (_, _) = text_setup(e);
         let doc: Ptr<TextDoc> = e.new_object();
@@ -1387,10 +1510,11 @@ fn page_add_char() {
 }
 #[test]
 fn line_add_char() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_9f70,
         text_layout::line_add_char(Ptr<TextLine>, u32, u8) -> u32
     ))
+    .with(check)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0x20, 0x63])])
     .setup(|e, c| {
         text_setup(e);
@@ -1411,11 +1535,13 @@ fn line_add_char() {
 }
 #[test]
 fn manager_make_image() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_a800,
         text_layout::manager_make_image(Ptr<FontManager>, u32, u32, f32, f32, f32, i32, i32) -> u32
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
         use std::cell::RefCell;
         use std::rc::Rc;
         engine(e);
@@ -1427,28 +1553,46 @@ fn manager_make_image() {
         e.mem.set_u32(vtable + 0x94, 0x7000_0094);
         e.mem.set_u32(vtable + 0x98, 0x7000_0098);
         e.mem.set_u32(texture, vtable);
-        e.register(0x7000_0094, |_, _| ret(64));
+        let fractional = c.word(0) != 0;
+        if fractional {
+            e.register(0x7000_0094, |_, _| ret(100));
+            e.register(BS_SCISSOR_TRI_SHAPE_CONSTRUCTOR, |e, a| {
+                let expected = match engine_core::x87::control_word() {
+                    0x007f | 0x047f | 0x0c7f => 0x3efc_9606,
+                    0x027f => 0x3efc_9607,
+                    0x087f => 0x3efc_9608,
+                    word => panic!("unexpected control word {word:x}"),
+                };
+                assert_eq!(e.mem.u32(a[5] + 0x10), expected);
+                assert_eq!(e.mem.u32(a[5] + 0x18), expected);
+                scissor_constructor_double(e, a)
+            });
+        } else {
+            e.register(0x7000_0094, |_, _| ret(64));
+        }
         e.register(0x7000_0098, |_, _| ret(32));
         let paths = Rc::new(RefCell::new(Vec::new()));
         let seen = paths.clone();
         e.register_double(TILE_IMAGE_ADD_TO_TES_TEXTURES, move |e, a| {
             seen.borrow_mut().push(e.mem.cstr(a[0]));
-            e.mem.set_f32(a[1], 2.0);
+            e.mem.set_f32(a[1], if fractional { 1.33333 } else { 2.0 });
             e.mem.set_u32(a[2], texture);
             ret(0)
         });
         let name = cstr(e, b"a/b.dds");
-        args![0u32, name, 7 | 7 << 16, 1.0f32, 2.0f32, 3.0f32, 16i32, 8i32].to_vec()
+        let width = if fractional { 37i32 } else { 16 };
+        args![0u32, name, 7 | 7 << 16, 1.0f32, 2.0f32, 3.0f32, width, 8i32].to_vec()
     })
     .run()
     .assert_same();
 }
 #[test]
 fn add_text_icon() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_aee0,
         text_layout::add_text_icon(Ptr<Font>, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         engine(e);
         icon_constants(e);
@@ -1473,7 +1617,7 @@ fn add_text_icon() {
 }
 #[test]
 fn manager_calculate_string_dimensions() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_b020,
         text_layout::manager_calculate_string_dimensions(
             Ptr<FontManager>,
@@ -1484,18 +1628,31 @@ fn manager_calculate_string_dimensions() {
             i32,
         ) -> Ptr
     ))
-    .setup(|e, _| {
-        let (_, m) = text_setup(e);
+    .with(check)
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        let (font, m) = text_setup(e);
         let result = e.mem.alloc(12);
-        let text = cstr(e, b"aaa a");
-        args![m, result, text, 1i32, 25.0f32, 0i32].to_vec()
+        let source: &[u8] = match c.word(0) {
+            0 => b"aaa a",
+            1 => b"a\tb\na",
+            2 => b"a~bb",
+            3 => b"a ab",
+            _ => b"aaaa",
+        };
+        if c.word(0) != 0 {
+            fractional_metrics(e, font);
+        }
+        let number = e.get(font, Font::iFontNum);
+        let text = cstr(e, source);
+        args![m, result, text, number, 25.0f32, 0i32].to_vec()
     })
     .run()
     .assert_same();
 }
 #[test]
 fn construct_char() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_b450,
         text_layout::construct_char(
             Ptr<CharData>,
@@ -1508,6 +1665,7 @@ fn construct_char() {
             i32,
         ) -> Ptr<CharData>
     ))
+    .with(check)
     .setup(|e, _| {
         let (f, _) = text_setup(e);
         let data = e.get(f, Font::pFontData);
@@ -1520,10 +1678,11 @@ fn construct_char() {
 }
 #[test]
 fn copy_char() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_b660,
         text_layout::copy_char(Ptr<CharData>) -> Ptr<CharData>
     ))
+    .with(check)
     .setup(|e, _| {
         let (_, _) = text_setup(e);
         let source: Ptr<CharData> = Ptr::new(char_data(e, 2, b'q'));
@@ -1539,10 +1698,11 @@ fn copy_char() {
 }
 #[test]
 fn set_char() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_b7f0,
         text_layout::set_char(Ptr<CharData>, u8)
     ))
+    .with(check)
     .setup(|e, _| {
         let (f, _) = text_setup(e);
         e.set(f, Font::fMaxDrop, -5.0);
@@ -1557,7 +1717,7 @@ fn set_char() {
 }
 #[test]
 fn split_page() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_be10,
         text_layout::split_page(
             Ptr<TextPage>,
@@ -1567,6 +1727,7 @@ fn split_page() {
             i32,
         ) -> Ptr<TextPage>
     ))
+    .with(check)
     .setup(|e, _| {
         engine(e);
         let doc: Ptr<TextDoc> = e.new_object();

@@ -1,3 +1,4 @@
+use super::configure::Configure;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
@@ -169,8 +170,6 @@ const QUOTE_DELIMITER: u32 = 0x0102_1184;
 
 const PREFAB_PATH_FORMAT: u32 = 0x0109_4a4c;
 
-const FRAME_BELOW_EBP: u32 = 0x2114;
-
 const NAME_BUFFER_SIZE: u32 = 0x104;
 
 const STRSTR: u32 = 0x00ec_7750;
@@ -280,6 +279,15 @@ pub(crate) const TRAIT_ROTATE_AXIS_X: i32 = 0xffb;
 pub(crate) const TRAIT_ROTATE_AXIS_Y: i32 = 0xffc;
 
 const TAG_NAME: i32 = 0xbba;
+const TAG_VALUE: i32 = 0xbb9;
+const TAG_SRC: i32 = 0xbbb;
+const TAG_TRAIT: i32 = 0xbbc;
+const TI_ACTION_START: i32 = 2;
+const TI_ACTION_END: i32 = 3;
+const TI_TRAIT_START: i32 = 4;
+const TI_TRAIT_END: i32 = 5;
+const TI_SIMPLE_ACTION: i32 = 9;
+const TI_TRAIT_LINK: i32 = 10;
 
 const TI_TILE_START: i32 = 6;
 
@@ -1213,24 +1221,6 @@ fn install_reader_doubles(e: &mut Engine) -> Rc<RefCell<Vec<Pair>>> {
     pairs
 }
 
-fn parse(e: &mut Engine, text: &str) -> (Vec<Pair>, Ptr<BuildStorage>) {
-    let pairs = install_reader_doubles(e);
-    let buffer = cstring(e, text);
-    let path = cstring(e, "menu.xml");
-    let storage: Ptr<BuildStorage> = e
-        .call(
-            0x00a0_1e20,
-            &args![
-                Ptr::<()>::new(path),
-                Ptr::<()>::new(buffer),
-                text.len() as u32
-            ],
-        )
-        .ptr();
-    let pairs = pairs.borrow().clone();
-    (pairs, storage)
-}
-
 fn install_xml_files(
     e: &mut Engine,
     files: Vec<(&'static str, &'static str)>,
@@ -1425,8 +1415,6 @@ fn menu_with_virtual_slot(e: &mut Engine) -> (Ptr, Rc<RefCell<Vec<Vec<u32>>>>) {
 struct ReadSetup {
     parent: Ptr<Tile>,
     path: u32,
-    menu: u32,
-    storage: Rc<Cell<u32>>,
 }
 
 fn read_setup(e: &mut Engine, xml_text: &'static str) -> ReadSetup {
@@ -1444,24 +1432,16 @@ fn read_setup(e: &mut Engine, xml_text: &'static str) -> ReadSetup {
         a[0].into_ret()
     });
 
-    let storage = Rc::new(Cell::new(0));
-    let made = storage.clone();
     e.register_double(BUILD_STORAGE_CONSTRUCT, move |e, a| {
         let template = make_template(e);
         add_item(e, template, TI_TILE_START, 901.0, "", 0);
         add_item(e, template, TI_TILE_END, 0.0, "", 0);
         e.mem.set_u32(a[0], template.addr());
         e.mem.set_u32(a[0] + 4, 0xcafe);
-        made.set(a[0]);
         a[0].into_ret()
     });
     let path = cstring(e, "menu.xml");
-    ReadSetup {
-        parent,
-        path,
-        menu,
-        storage,
-    }
+    ReadSetup { parent, path }
 }
 
 fn uio_storage(e: &mut Engine, a: &[u32]) -> Option<u32> {
@@ -1732,11 +1712,7 @@ fn colored_tile(e: &mut Engine) -> (Ptr<Tile>, TileLog) {
 
 struct ImageParts {
     tile: Ptr<Tile>,
-    data: u32,
     vertices: u32,
-    coordinates: u32,
-    property: u32,
-    geometry: u32,
 }
 
 fn image_tile(e: &mut Engine, flags: u32, data_flags: u16) -> ImageParts {
@@ -1775,14 +1751,7 @@ fn image_tile(e: &mut Engine, flags: u32, data_flags: u16) -> ImageParts {
     let model = make_model(e, &[geometry]);
     e.set(tile, Tile::spModel, Ptr::new(model));
     e.set(tile, Tile::uiFlags, flags);
-    ImageParts {
-        tile,
-        data,
-        vertices,
-        coordinates,
-        property,
-        geometry,
-    }
+    ImageParts { tile, vertices }
 }
 
 fn cached_atlas_entry(
@@ -1999,11 +1968,6 @@ fn link_scene(e: &mut Engine) -> [Ptr<Tile>; 5] {
     e.register_double(INTERFACE_GET_MENUS_ROOT, move |_, _| root.addr().into_ret());
     e.register(INTERFACE_00706CF0, |_, _| 0x77u32.into_ret());
     [root, menu_tile, parent, first, second]
-}
-
-fn find(e: &mut Engine, tile: Ptr<Tile>, path: &str) -> u32 {
-    let text = cstring(e, path);
-    e.call(0x00a0_8b20, &args![tile, text]).ptr::<()>().addr()
 }
 
 struct AtlasDoubles {
@@ -2415,9 +2379,8 @@ fn make_simple_list(e: &mut Engine, items: &[u32]) -> Ptr<BSSimpleList> {
     }
     Ptr::new(head)
 }
-pub(super) fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
-        .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
+pub(super) fn check(diff: Diff) -> Diff {
+    diff.control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
         .family_with_doubles(&leaf::LEAVES)
         .family_with_doubles(&DISPATCH)
         .family_with_doubles(&engine_typed::archives::ARCHIVES)
@@ -2442,7 +2405,8 @@ pub(super) fn check(entry: (u32, AbiFn)) -> Diff {
 }
 #[test]
 fn destructor() {
-    check(entry!(0x009f_f340, tile_graph::destructor(Ptr<Tile>)))
+    Diff::new(entry!(0x009f_f340, tile_graph::destructor(Ptr<Tile>)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x009f_f340);
             let tile = typed_tile(e, TYPE_RECT);
@@ -2470,7 +2434,8 @@ fn destructor() {
         })
         .run()
         .assert_same();
-    check(entry!(0x009f_f340, tile_graph::destructor(Ptr<Tile>)))
+    Diff::new(entry!(0x009f_f340, tile_graph::destructor(Ptr<Tile>)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x009f_f340);
             let tile = typed_tile(e, TYPE_RECT);
@@ -2481,7 +2446,8 @@ fn destructor() {
         })
         .run()
         .assert_same();
-    check(entry!(0x009f_f340, tile_graph::destructor(Ptr<Tile>)))
+    Diff::new(entry!(0x009f_f340, tile_graph::destructor(Ptr<Tile>)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x009f_f340);
             let tile = typed_tile(e, TYPE_RECT);
@@ -2493,10 +2459,11 @@ fn destructor() {
 }
 #[test]
 fn init() {
-    check(entry!(
+    Diff::new(entry!(
         0x009f_f600,
         tile_graph::init(Ptr<Tile>, Ptr<Tile>, Ptr, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x009f_f600);
         let tile: Ptr<Tile> = e.new_object();
@@ -2509,10 +2476,11 @@ fn init() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x009f_f600,
         tile_graph::init(Ptr<Tile>, Ptr<Tile>, Ptr, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x009f_f600);
         let tile: Ptr<Tile> = e.new_object();
@@ -2524,13 +2492,14 @@ fn init() {
 }
 #[test]
 fn release() {
-    check(entry!(0x009f_f690, tile_graph::release(Ptr<Tile>)))
+    Diff::new(entry!(0x009f_f690, tile_graph::release(Ptr<Tile>)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x009f_f690);
             let tile = typed_tile(e, TYPE_RECT);
 
             let _first = give_trait(e, tile, TRAIT_X, 1.0);
-            let second = give_trait(e, tile, TRAIT_Y, 2.0);
+            give_trait(e, tile, TRAIT_Y, 2.0);
             let child = typed_tile(e, TYPE_RECT);
             add_child(e, tile, child);
             let model = e.mem.alloc(0x20);
@@ -2585,7 +2554,8 @@ fn release() {
 }
 #[test]
 fn register_name() {
-    check(entry!(0x009f_f8a0, tile_graph::register_name(Ptr, i32)))
+    Diff::new(entry!(0x009f_f8a0, tile_graph::register_name(Ptr, i32)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x009f_f8a0);
             e.register(TEXT_IS_USER_NAME, |_, _| 1u32.into_ret());
@@ -2603,7 +2573,8 @@ fn register_name() {
         })
         .run()
         .assert_same();
-    check(entry!(0x009f_f8a0, tile_graph::register_name(Ptr, i32)))
+    Diff::new(entry!(0x009f_f8a0, tile_graph::register_name(Ptr, i32)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x009f_f8a0);
             e.register(TEXT_IS_USER_NAME, |_, _| 1u32.into_ret());
@@ -2614,7 +2585,8 @@ fn register_name() {
         })
         .run()
         .assert_same();
-    check(entry!(0x009f_f8a0, tile_graph::register_name(Ptr, i32)))
+    Diff::new(entry!(0x009f_f8a0, tile_graph::register_name(Ptr, i32)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x009f_f8a0);
             e.register(TEXT_IS_USER_NAME, |_, _| 1u32.into_ret());
@@ -2626,7 +2598,8 @@ fn register_name() {
         })
         .run()
         .assert_same();
-    check(entry!(0x009f_f8a0, tile_graph::register_name(Ptr, i32)))
+    Diff::new(entry!(0x009f_f8a0, tile_graph::register_name(Ptr, i32)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x009f_f8a0);
             let empty = cstring(e, "");
@@ -2638,7 +2611,8 @@ fn register_name() {
 }
 #[test]
 fn load_text_table() {
-    check(entry!(0x009f_f970, tile_graph::load_text_table()))
+    Diff::new(entry!(0x009f_f970, tile_graph::load_text_table()))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x009f_f970);
             provide_text_table_words(e);
@@ -2652,7 +2626,8 @@ fn load_text_table() {
 }
 #[test]
 fn add_user_trait() {
-    check(entry!(0x00a0_0940, tile_graph::add_user_trait(Ptr, i32) -> i32))
+    Diff::new(entry!(0x00a0_0940, tile_graph::add_user_trait(Ptr, i32) -> i32))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_0940);
             e.register(TEXT_TABLE_FIND, |e, a| {
@@ -2665,7 +2640,8 @@ fn add_user_trait() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a0_0940, tile_graph::add_user_trait(Ptr, i32) -> i32))
+    Diff::new(entry!(0x00a0_0940, tile_graph::add_user_trait(Ptr, i32) -> i32))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_0940);
             e.register(TEXT_IS_USER_NAME, |_, _| 1u32.into_ret());
@@ -2676,7 +2652,8 @@ fn add_user_trait() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a0_0940, tile_graph::add_user_trait(Ptr, i32) -> i32))
+    Diff::new(entry!(0x00a0_0940, tile_graph::add_user_trait(Ptr, i32) -> i32))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_0940);
             e.register(TEXT_IS_USER_NAME, |_, _| 1u32.into_ret());
@@ -2688,7 +2665,8 @@ fn add_user_trait() {
 }
 #[test]
 fn free_trait_list() {
-    check(entry!(0x00a0_0a30, tile_graph::free_trait_list()))
+    Diff::new(entry!(0x00a0_0a30, tile_graph::free_trait_list()))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_0a30);
 
@@ -2709,10 +2687,11 @@ fn free_trait_list() {
 }
 #[test]
 fn set_menu_deleting() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_0b50,
         tile_graph::set_menu_deleting(Ptr<Tile>)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_0b50);
         let tile = typed_tile(e, TYPE_RECT);
@@ -2734,7 +2713,8 @@ fn set_menu_deleting() {
 }
 #[test]
 fn build_tile() {
-    check(entry!(0x00a0_0c20, tile_graph::build_tile(u32) -> Ptr))
+    Diff::new(entry!(0x00a0_0c20, tile_graph::build_tile(u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_0c20);
 
@@ -2750,10 +2730,11 @@ fn build_tile() {
 }
 #[test]
 fn depth() {
-    check(entry!(0x00a0_14b0, tile_graph::depth(Ptr<Tile>) -> f32))
+    Diff::new(entry!(0x00a0_14b0, tile_graph::depth(Ptr<Tile>) -> f32))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_14b0);
-            let [root, middle, leaf] = chain(
+            let [root, _, leaf] = chain(
                 e,
                 [
                     [0.0, 0.0, 10.0, 0.0],
@@ -2770,7 +2751,8 @@ fn depth() {
 }
 #[test]
 fn get_maximum_depth() {
-    check(entry!(0x00a0_1530, tile_graph::get_maximum_depth() -> f32))
+    Diff::new(entry!(0x00a0_1530, tile_graph::get_maximum_depth() -> f32))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_1530);
             e.register(MENU_GET_MAX_DEPTH, |_, _| 3.5f32.into_ret());
@@ -2781,10 +2763,11 @@ fn get_maximum_depth() {
 }
 #[test]
 fn subtree_depth() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_1540,
         tile_graph::subtree_depth(Ptr<Tile>) -> f32
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_1540);
         install_value_array_doubles(e);
@@ -2808,7 +2791,8 @@ fn subtree_depth() {
 }
 #[test]
 fn get_tile_from_node() {
-    check(entry!(0x00a0_1630, tile_graph::get_tile_from_node(Ptr) -> Ptr<Tile>))
+    Diff::new(entry!(0x00a0_1630, tile_graph::get_tile_from_node(Ptr) -> Ptr<Tile>))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_1630);
             e.set_global(TILE_EXTRA_DATA_KEY, 0x1234u32);
@@ -2822,7 +2806,8 @@ fn get_tile_from_node() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a0_1630, tile_graph::get_tile_from_node(Ptr) -> Ptr<Tile>))
+    Diff::new(entry!(0x00a0_1630, tile_graph::get_tile_from_node(Ptr) -> Ptr<Tile>))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_1630);
             e.set_global(TILE_EXTRA_DATA_KEY, 0x1234u32);
@@ -2834,7 +2819,8 @@ fn get_tile_from_node() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a0_1630, tile_graph::get_tile_from_node(Ptr) -> Ptr<Tile>))
+    Diff::new(entry!(0x00a0_1630, tile_graph::get_tile_from_node(Ptr) -> Ptr<Tile>))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_1630);
             let node = e.mem.alloc(0x20);
@@ -2854,7 +2840,8 @@ fn get_tile_from_node() {
 }
 #[test]
 fn sever_extra_data() {
-    check(entry!(0x00a0_1750, tile_graph::sever_extra_data(Ptr<Tile>)))
+    Diff::new(entry!(0x00a0_1750, tile_graph::sever_extra_data(Ptr<Tile>)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_1750);
             let tile = typed_tile(e, TYPE_RECT);
@@ -2871,7 +2858,8 @@ fn sever_extra_data() {
 }
 #[test]
 fn split_argument() {
-    check(entry!(0x00a0_18d0, tile_graph::split_argument(Ptr, Ptr) -> i32))
+    Diff::new(entry!(0x00a0_18d0, tile_graph::split_argument(Ptr, Ptr) -> i32))
+        .with(check)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, c| {
             tile_engine(e, 0x00a0_18d0);
@@ -2898,7 +2886,8 @@ fn split_argument() {
 }
 #[test]
 fn name_for_trait() {
-    check(entry!(0x00a0_1a70, tile_graph::name_for_trait(i32) -> Ptr))
+    Diff::new(entry!(0x00a0_1a70, tile_graph::name_for_trait(i32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_1a70);
 
@@ -2925,10 +2914,11 @@ fn name_for_trait() {
 }
 #[test]
 fn read_file() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_1b00,
         tile_graph::read_file(Ptr<Tile>, Ptr) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_1b00);
         let setup = read_setup(e, "");
@@ -2941,10 +2931,11 @@ fn read_file() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_1b00,
         tile_graph::read_file(Ptr<Tile>, Ptr) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         use engine_core::extend::{Owner, SiteSlot};
         const AT: SiteSlot = SiteSlot::new(Owner::Uio, UIO_READ_FILE_SITE);
@@ -2957,10 +2948,11 @@ fn read_file() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_1b00,
         tile_graph::read_file(Ptr<Tile>, Ptr) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_1b00);
         let setup = read_setup(e, "<>");
@@ -2971,10 +2963,11 @@ fn read_file() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_1b00,
         tile_graph::read_file(Ptr<Tile>, Ptr) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_1b00);
         let setup = read_setup(e, "");
@@ -2992,20 +2985,34 @@ fn read_file() {
 }
 #[test]
 fn parse_file() {
-    check(entry!(0x00a0_1e20, tile_graph::parse_file(Ptr, Ptr, u32) -> Ptr<BuildStorage>))
-        .setup(|e, _| {
+    Diff::new(entry!(0x00a0_1e20, tile_graph::parse_file(Ptr, Ptr, u32) -> Ptr<BuildStorage>))
+        .with(check)
+        .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])])
+        .setup(|e, c| {
             tile_engine(e, 0x00a0_1e20);
             install_reader_doubles(e);
-            let texts = Rc::new(RefCell::new(Vec::new()));
-            let sink = Rc::clone(&texts);
-            e.register_double(TEMPLATE_ADD_PAIR, move |_, a| {
-                sink.borrow_mut().push(a[2]);
-                Ret::default()
+            e.register(INTERFACE_TEST_CONSTANT_FOR_GAME_SETTINGS, |e, a| {
+                if e.mem.cstr(a[0]) == b"&-known;" {
+                    e.mem.set_cstr(a[1], b"7");
+                    return 1u32.into_ret();
+                }
+                0u32.into_ret()
             });
-            let text = r#"<image x="5">hi</image>"#;
+            let text = match c.word(0) {
+                0 => r#"<image x="5">hi</image>"#,
+                1 => "<!-- skip --><a><!-- inside -->&-known;</a><b>&-other;</b>",
+                2 => "<>",
+                3 => "<a x>",
+                4 => "<a =1>",
+                5 => "<a x y=1>",
+                6 => "<a x=>",
+                7 => "<a>/></a>",
+                8 => "<a>></a>",
+                9 => "<a>&other;</a>",
+                n => &format!("<a>{}</a>", "b".repeat(0x1000 + (n - 10) as usize)),
+            };
             let buffer = cstring(e, text);
             let path = cstring(e, "menu.xml");
-            let frame = e.next_stack_local(FRAME_BELOW_EBP);
             args![
                 Ptr::<()>::new(path),
                 Ptr::<()>::new(buffer),
@@ -3015,22 +3022,24 @@ fn parse_file() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a0_1e20, tile_graph::parse_file(Ptr, Ptr, u32) -> Ptr<BuildStorage>))
+    Diff::new(entry!(0x00a0_1e20, tile_graph::parse_file(Ptr, Ptr, u32) -> Ptr<BuildStorage>))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_1e20);
-            let asked = install_xml_files(e, vec![("menu.xml", "<a/>")]);
-            let pairs = install_reader_doubles(e);
+            install_xml_files(e, vec![("menu.xml", "<a/>")]);
+            install_reader_doubles(e);
 
             let path = cstring(e, "menu.xml");
             args![Ptr::<()>::new(path), Ptr::<()>::NULL, 0u32].to_vec()
         })
         .run()
         .assert_same();
-    check(entry!(0x00a0_1e20, tile_graph::parse_file(Ptr, Ptr, u32) -> Ptr<BuildStorage>))
+    Diff::new(entry!(0x00a0_1e20, tile_graph::parse_file(Ptr, Ptr, u32) -> Ptr<BuildStorage>))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_1e20);
             install_xml_files(e, vec![]);
-            let pairs = install_reader_doubles(e);
+            install_reader_doubles(e);
 
             let path = cstring(e, "nothing.xml");
             args![Ptr::<()>::new(path), Ptr::<()>::NULL, 0u32].to_vec()
@@ -3040,15 +3049,15 @@ fn parse_file() {
 }
 #[test]
 fn insert_included_files() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_2d40,
         tile_graph::insert_included_files(Ptr<XmlStorage>) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_2d40);
         install_string_doubles(e, false);
         let xml = xml_storage(e, "<a/>");
-        let before = e.mem.u32(xml + 4);
         args![Ptr::<()>::new(xml)].to_vec()
     })
     .run()
@@ -3056,10 +3065,11 @@ fn insert_included_files() {
 }
 #[test]
 fn build_and_name_tree() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_31b0,
         tile_graph::build_and_name_tree(Ptr<Tile>, Ptr<TileTemplate>) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_31b0);
         install_value_array_doubles(e);
@@ -3081,9 +3091,9 @@ fn build_and_name_tree() {
             e.mem.set_u32(a[0], 0x0600_4100);
             a[0].into_ret()
         });
-        let floats = record_value_calls(e, VALUE_SET_FLOAT);
-        let strings = record_value_calls(e, VALUE_SET_STRING);
-        let updates = record_updates(e);
+        record_value_calls(e, VALUE_SET_FLOAT);
+        record_value_calls(e, VALUE_SET_STRING);
+        record_updates(e);
 
         let top = typed_tile(e, TYPE_RECT);
         let template = make_template(e);
@@ -3106,10 +3116,11 @@ fn build_and_name_tree() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_31b0,
         tile_graph::build_and_name_tree(Ptr<Tile>, Ptr<TileTemplate>) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_31b0);
         let top = typed_tile(e, TYPE_RECT);
@@ -3121,10 +3132,11 @@ fn build_and_name_tree() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_31b0,
         tile_graph::build_and_name_tree(Ptr<Tile>, Ptr<TileTemplate>) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_31b0);
         let top = typed_tile(e, TYPE_RECT);
@@ -3136,10 +3148,66 @@ fn build_and_name_tree() {
 }
 #[test]
 fn connect_traits_to_tree() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_33b0,
         tile_graph::connect_traits_to_tree(Ptr<Tile>, Ptr<TileTemplate>)
     ))
+    .with(check)
+    .inputs(&[Input::Flag, Input::Of(&[2, 3])])
+    .setup(|e, c| {
+        tile_engine(e, 0x00a0_33b0);
+        install_value_array_doubles(e);
+        let tile = typed_tile(e, TYPE_IMAGE);
+        let target = typed_tile(e, TYPE_RECT);
+        let link = if c.word(0) == 0 { 0 } else { target.addr() };
+        e.register_double(TILE_FIND_BY_PATH, move |_, _| link.into_ret());
+        e.set(tile, Tile::uiFlags, 0x10000 | UPDATE_COLOR);
+        give_trait(e, tile, 0xfa4, 1.0);
+        give_trait(e, tile, TRAIT_X, 3.5);
+        give_trait(e, tile, TRAIT_Y, 4.5);
+        let template = connect_template(e, tile);
+        add_item(
+            e,
+            template,
+            TI_SIMPLE_TRAIT,
+            1.0,
+            "a.dds",
+            TRAIT_FILENAME as u32,
+        );
+        add_item(e, template, TI_TRAIT_START, TRAIT_X as f32, "", 0);
+        for command in [
+            TI_ACTION_START,
+            TI_SIMPLE_ACTION,
+            TI_TRAIT_LINK,
+            TI_ACTION_END,
+        ] {
+            let value = match command {
+                TI_TRAIT_LINK => c.word(1) as f32 + 0.5,
+                TI_ACTION_END => -1.5,
+                _ => 2.5,
+            };
+            add_item(e, template, command, value, "parent", 2001);
+        }
+        add_item(e, template, TI_TRAIT_END, 0.0, "", 0);
+        for command in [
+            TI_SIMPLE_ACTION,
+            TI_TRAIT_LINK,
+            TI_ACTION_START,
+            TI_ACTION_END,
+        ] {
+            add_item(e, template, command, 1.0, "", 2001);
+        }
+        add_item(e, template, TI_TILE_END, 0.0, "", 0);
+        add_item(e, template, TI_SIMPLE_TRAIT, 1.0, "", TRAIT_X as u32);
+        args![tile, template].to_vec()
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00a0_33b0,
+        tile_graph::connect_traits_to_tree(Ptr<Tile>, Ptr<TileTemplate>)
+    ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_33b0);
         install_value_array_doubles(e);
@@ -3163,10 +3231,10 @@ fn connect_traits_to_tree() {
             "f.dds",
             TRAIT_FILENAME as u32,
         );
-        let name = add_item(e, template, TI_SIMPLE_TRAIT, none, "nm", TAG_NAME as u32);
-        let floats = record_value_calls(e, VALUE_SET_FLOAT);
-        let strings = record_value_calls(e, VALUE_SET_STRING);
-        let updates = record_updates(e);
+        add_item(e, template, TI_SIMPLE_TRAIT, none, "nm", TAG_NAME as u32);
+        record_value_calls(e, VALUE_SET_FLOAT);
+        record_value_calls(e, VALUE_SET_STRING);
+        record_updates(e);
 
         args![typed_tile(e, TYPE_RECT), template].to_vec()
     })
@@ -3175,40 +3243,136 @@ fn connect_traits_to_tree() {
 }
 #[test]
 fn final_post_parse() {
-    check(entry!(
+    for (kind, ids) in [
+        (
+            TYPE_TEXT,
+            &[
+                0xfb7,
+                0xfb9,
+                0xfba,
+                0xfbb,
+                0xfbc,
+                0xfbd,
+                0xfbe,
+                0xff7,
+                TRAIT_ZOOM,
+                TRAIT_CLIPS,
+                TRAIT_ALPHA,
+            ][..],
+        ),
+        (
+            TYPE_IMAGE,
+            &[
+                TRAIT_WIDTH,
+                TRAIT_HEIGHT,
+                TRAIT_CROP_X,
+                TRAIT_CROP_Y,
+                TRAIT_CLIP_WINDOW,
+                TRAIT_CLIPS,
+                TRAIT_FILENAME,
+                TRAIT_RED,
+                TRAIT_GREEN,
+                TRAIT_BLUE,
+                TRAIT_SYSTEM_COLOR,
+                TRAIT_BRIGHTNESS,
+            ][..],
+        ),
+        (TYPE_3D, &[TRAIT_FILENAME][..]),
+        (
+            TYPE_RECT,
+            &[
+                TRAIT_X,
+                TRAIT_Y,
+                TRAIT_CLIP_WINDOW,
+                TRAIT_VISIBLE,
+                TRAIT_ALPHA,
+                TRAIT_LOCUS,
+                TRAIT_ROTATE_ANGLE,
+                TRAIT_ROTATE_AXIS_X,
+                TRAIT_ROTATE_AXIS_Y,
+                TRAIT_ZOOM,
+            ][..],
+        ),
+    ] {
+        for &id in ids {
+            Diff::new(entry!(
+                0x00a0_37e0,
+                tile_graph::final_post_parse(Ptr<Tile>, i32, f32, u32) -> Ptr<Tile>
+            ))
+            .with(check)
+            .inputs(&[Input::Flag])
+            .setup(move |e, c| {
+                use engine_core::extend::{Owner, SiteSlot};
+                tile_engine(e, 0x00a0_37e0);
+                install_value_array_doubles(e);
+                let tile = typed_tile(e, kind);
+                let enabled = c.word(0) != 0;
+                e.on_site(
+                    SiteSlot::new(Owner::Uio, tile_graph::UIO_FINAL_POST_PARSE_SITE),
+                    |_, a| (a[0] == TRAIT_ZOOM as u32).then_some(1),
+                );
+                e.set_uio(enabled);
+                if enabled {
+                    give_trait(e, tile, TRAIT_CLIP_WINDOW, 1.0);
+                    if id == TRAIT_FILENAME {
+                        give_string(e, tile, TRAIT_FILENAME, "panel");
+                    }
+                    if id == TRAIT_CLIPS {
+                        give_trait(e, tile, TRAIT_CLIPS, 2.5);
+                        for child_kind in [TYPE_RECT, TYPE_IMAGE] {
+                            let child = typed_tile(e, child_kind);
+                            add_child(e, tile, child);
+                            give_trait(e, child, TRAIT_CLIPS, 0.0);
+                        }
+                    }
+                }
+                args![tile, id, 2.5f32, 0u32].to_vec()
+            })
+            .run()
+            .assert_same();
+        }
+    }
+    Diff::new(entry!(
         0x00a0_37e0,
         tile_graph::final_post_parse(Ptr<Tile>, i32, f32, u32) -> Ptr<Tile>
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
         tile_engine(e, 0x00a0_37e0);
         install_value_array_doubles(e);
 
         let root = typed_tile(e, TYPE_RECT);
-        let (menu_tile, menu) = make_menu_tile(e, 1);
+        let (menu_tile, _) = make_menu_tile(e, 1);
         let tile = typed_tile(e, TYPE_RECT);
         add_child(e, root, menu_tile);
         add_child(e, menu_tile, tile);
         give_trait(e, tile, TRAIT_LOCUS, 1.0);
-        give_trait(e, tile, TRAIT_DEPTH, 2.0);
-        let updates = record_updates(e);
-        // 3.0 plus the tile's own 2.0 is more than the menu's 1.
-        args![tile, TRAIT_DEPTH, 3.0f32, 0u32].to_vec()
+        let (own, depth) = if c.word(0) == 0 {
+            (2.0, 3.0f32)
+        } else {
+            (10.7, 1.3)
+        };
+        give_trait(e, tile, TRAIT_DEPTH, own);
+        record_updates(e);
+        args![tile, TRAIT_DEPTH, depth, 0u32].to_vec()
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_37e0,
         tile_graph::final_post_parse(Ptr<Tile>, i32, f32, u32) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_37e0);
         install_value_array_doubles(e);
         let (menu_tile, menu) = make_menu_tile(e, 0);
-        let (hidden, calls) = menu_with_virtual_slot(e);
+        let (hidden, _) = menu_with_virtual_slot(e);
 
         e.mem.set_u32(menu_tile.addr() + 0x3c, hidden.addr());
         let _ = menu;
-        let updates = record_updates(e);
+        record_updates(e);
         args![menu_tile, TRAIT_ID, 42.9f32, 0u32].to_vec()
     })
     .run()
@@ -3216,10 +3380,11 @@ fn final_post_parse() {
 }
 #[test]
 fn get_rendered_menu() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_3c60,
         tile_graph::get_rendered_menu(Ptr<Tile>) -> u8
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_3c60);
         let root = typed_tile(e, TYPE_RECT);
@@ -3236,7 +3401,8 @@ fn get_rendered_menu() {
 }
 #[test]
 fn get_menu() {
-    check(entry!(0x00a0_3c90, tile_graph::get_menu(Ptr<Tile>) -> Ptr))
+    Diff::new(entry!(0x00a0_3c90, tile_graph::get_menu(Ptr<Tile>) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_3c90);
             let root = typed_tile(e, TYPE_RECT);
@@ -3253,10 +3419,11 @@ fn get_menu() {
 }
 #[test]
 fn get_menu_tile() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_3d40,
         tile_graph::get_menu_tile(Ptr<Tile>) -> Ptr<Tile>
     ))
+    .with(check)
     .inputs(&[Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         tile_engine(e, 0x00a0_3d40);
@@ -3282,10 +3449,11 @@ fn get_menu_tile() {
 }
 #[test]
 fn get_child_by_id() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_3eb0,
         tile_graph::get_child_by_id(Ptr<Tile>, i32) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_3eb0);
         install_value_array_doubles(e);
@@ -3305,10 +3473,11 @@ fn get_child_by_id() {
 }
 #[test]
 fn get_first_ref_copy() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_3f70,
         tile_graph::get_first_ref_copy(Ptr<Tile>, i32, Ptr) -> u32
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_3f70);
         install_value_array_doubles(e);
@@ -3329,10 +3498,11 @@ fn get_first_ref_copy() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_3f70,
         tile_graph::get_first_ref_copy(Ptr<Tile>, i32, Ptr) -> u32
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_3f70);
         install_value_array_doubles(e);
@@ -3355,10 +3525,11 @@ fn get_first_ref_copy() {
 }
 #[test]
 fn is_visible() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_40a0,
         tile_graph::is_visible(Ptr<Tile>) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_40a0);
         let tile = typed_tile(e, TYPE_RECT);
@@ -3369,10 +3540,11 @@ fn is_visible() {
 }
 #[test]
 fn ancestor_by_id() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4100,
         tile_graph::ancestor_by_id(Ptr<Tile>) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4100);
         provide_constants(e);
@@ -3384,10 +3556,11 @@ fn ancestor_by_id() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4100,
         tile_graph::ancestor_by_id(Ptr<Tile>) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4100);
         provide_constants(e);
@@ -3402,7 +3575,8 @@ fn ancestor_by_id() {
 }
 #[test]
 fn delete_children() {
-    check(entry!(0x00a0_4150, tile_graph::delete_children(Ptr<Tile>)))
+    Diff::new(entry!(0x00a0_4150, tile_graph::delete_children(Ptr<Tile>)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_4150);
             let parent = typed_tile(e, TYPE_RECT);
@@ -3420,12 +3594,13 @@ fn delete_children() {
 }
 #[test]
 fn update_all() {
-    check(entry!(0x00a0_4200, tile_graph::update_all(bool)))
+    Diff::new(entry!(0x00a0_4200, tile_graph::update_all(bool)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_4200);
             provide_constants(e);
             install_value_array_doubles(e);
-            let (tile, log) = updating_tile(e, TYPE_RECT);
+            let (tile, _) = updating_tile(e, TYPE_RECT);
             e.set(tile, Tile::uiFlags, UPDATE_CREATE | FLAG_DIRTY);
             dirty_list_with(e, vec![tile]);
             e.set_global(INTERFACE_MANAGER, 0x5000_1000u32);
@@ -3443,7 +3618,8 @@ fn update_all() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a0_4200, tile_graph::update_all(bool)))
+    Diff::new(entry!(0x00a0_4200, tile_graph::update_all(bool)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_4200);
             provide_constants(e);
@@ -3465,7 +3641,8 @@ fn update_all() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a0_4200, tile_graph::update_all(bool)))
+    Diff::new(entry!(0x00a0_4200, tile_graph::update_all(bool)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_4200);
             provide_constants(e);
@@ -3484,7 +3661,8 @@ fn update_all() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a0_4200, tile_graph::update_all(bool)))
+    Diff::new(entry!(0x00a0_4200, tile_graph::update_all(bool)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_4200);
             provide_constants(e);
@@ -3508,7 +3686,8 @@ fn update_all() {
 }
 #[test]
 fn wake_tiles() {
-    check(entry!(0x00a0_4510, tile_graph::wake_tiles()))
+    Diff::new(entry!(0x00a0_4510, tile_graph::wake_tiles()))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_4510);
             let tiles: Vec<Ptr<Tile>> = (0..4)
@@ -3531,7 +3710,8 @@ fn wake_tiles() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a0_4510, tile_graph::wake_tiles()))
+    Diff::new(entry!(0x00a0_4510, tile_graph::wake_tiles()))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_4510);
             let tile = typed_tile(e, TYPE_RECT);
@@ -3547,10 +3727,11 @@ fn wake_tiles() {
 }
 #[test]
 fn update_children() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4620,
         tile_graph::update_children(Ptr<Tile>, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4620);
         provide_constants(e);
@@ -3563,13 +3744,14 @@ fn update_children() {
 }
 #[test]
 fn update_tile() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
-        let (tile, log) = updating_tile(e, TYPE_RECT);
+        let (tile, _) = updating_tile(e, TYPE_RECT);
         e.set(tile, Tile::uiFlags, FLAG_DIRTY);
         e.set_global(TILES_UPDATED_THIS_FRAME, 5u32);
         let line_word = e.tls() + TLS_CURRENT_LINE;
@@ -3579,15 +3761,16 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
         install_node_allocation(e);
-        let (tile, log) = updating_tile(e, TYPE_TEXT);
+        let (tile, _) = updating_tile(e, TYPE_TEXT);
         e.set(tile, Tile::uiFlags, UPDATE_CREATE | UPDATE_NIF_FILE);
         e.set_global(TILES_UPDATED_THIS_FRAME, 5u32);
 
@@ -3596,24 +3779,26 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
         install_node_allocation(e);
-        let (tile, log) = updating_tile(e, TYPE_RECT);
+        let (tile, _) = updating_tile(e, TYPE_RECT);
         e.set(tile, Tile::uiFlags, UPDATE_CREATE);
         args![tile, false].to_vec()
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
@@ -3627,30 +3812,32 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
         install_value_array_doubles(e);
         install_strcmp(e);
-        let (tile, log) = colored_tile(e);
+        let (tile, _) = colored_tile(e);
         args![tile, true].to_vec()
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
         install_value_array_doubles(e);
         install_strcmp(e);
-        let (tile, log) = colored_tile(e);
+        let (tile, _) = colored_tile(e);
         give_trait(e, tile, TRAIT_SYSTEM_COLOR, 3.0);
         give_trait(e, tile, TRAIT_BRIGHTNESS, 127.5);
         e.register(SYSTEM_COLOR_MANAGER_GET_INSTANCE, |_, _| {
@@ -3677,10 +3864,11 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
@@ -3705,16 +3893,17 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
         install_value_array_doubles(e);
         install_strcmp(e);
-        let (tile, log) = colored_tile(e);
+        let (tile, _) = colored_tile(e);
         e.set(tile, Tile::bSpeechChallengeFailure, true);
         let name = cstring(e, "lb_highlight_box");
         e.mem.set_u32(tile.addr() + 0x20, name);
@@ -3722,10 +3911,11 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
@@ -3755,10 +3945,11 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
@@ -3797,10 +3988,11 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
@@ -3814,10 +4006,11 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
@@ -3835,10 +4028,11 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
@@ -3862,16 +4056,17 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
         install_value_array_doubles(e);
         install_node_allocation(e);
-        let sets = record_float_sets(e);
+        record_float_sets(e);
         let image = image_tile(e, UPDATE_TEXTURE | FLAG_PROMOTED, 0);
         let tile = image.tile;
         let name = cstring(e, "icon.dds");
@@ -3904,10 +4099,11 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
@@ -3928,10 +4124,11 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         let (_, tile) = scissor_scene(e);
@@ -3949,10 +4146,11 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         let (menu_tile, tile) = scissor_scene(e);
@@ -3982,10 +4180,11 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
@@ -3998,10 +4197,11 @@ fn update_tile() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_4640,
         tile_graph::update_tile(Ptr<Tile>, bool) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_4640);
         provide_constants(e);
@@ -4022,13 +4222,14 @@ fn update_tile() {
 }
 #[test]
 fn get_texture_atlas_info() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_6dd0,
         tile_graph::get_texture_atlas_info(Ptr, Ptr, Ptr, Ptr)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_6dd0);
-        let doubles = install_atlas_doubles(e, &[]);
+        install_atlas_doubles(e, &[]);
         cached_atlas_entry(
             e,
             "atlas.txt",
@@ -4045,26 +4246,28 @@ fn get_texture_atlas_info() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_6dd0,
         tile_graph::get_texture_atlas_info(Ptr, Ptr, Ptr, Ptr)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_6dd0);
-        let doubles = install_atlas_doubles(e, &[]);
+        install_atlas_doubles(e, &[]);
         let name = Ptr::<()>::new(cstring(e, "x"));
         let rect = Ptr::<()>::new(e.mem.alloc(16));
         args![0u32, name, 0u32, rect].to_vec()
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_6dd0,
         tile_graph::get_texture_atlas_info(Ptr, Ptr, Ptr, Ptr)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_6dd0);
-        let doubles = install_atlas_doubles(
+        install_atlas_doubles(
             e,
             &[
                 "# a comment",
@@ -4081,10 +4284,11 @@ fn get_texture_atlas_info() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_6dd0,
         tile_graph::get_texture_atlas_info(Ptr, Ptr, Ptr, Ptr)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_6dd0);
         let doubles = install_atlas_doubles(e, &["icon icons.dds 0 0 1 2 0 3 4"]);
@@ -4099,10 +4303,11 @@ fn get_texture_atlas_info() {
 }
 #[test]
 fn set_needs_update() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_74d0,
         tile_graph::set_needs_update(Ptr<Tile>, u32)
     ))
+    .with(check)
     .inputs(&[
         engine_core::typed::diff::Input::Of(&[UPDATE_POSITION, UPDATE_COLOR, FLAG_PROMOTED]),
         engine_core::typed::diff::Input::Of(&[0, FLAG_DIRTY]),
@@ -4119,10 +4324,11 @@ fn set_needs_update() {
 }
 #[test]
 fn add_needs_update() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_7530,
         tile_graph::add_needs_update(Ptr<Tile>, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_7530);
         let queued = Rc::new(RefCell::new(vec![]));
@@ -4141,7 +4347,8 @@ fn add_needs_update() {
 }
 #[test]
 fn get_next_dirty_tile() {
-    check(entry!(0x00a0_7580, tile_graph::get_next_dirty_tile(bool) -> Ptr<Tile>))
+    Diff::new(entry!(0x00a0_7580, tile_graph::get_next_dirty_tile(bool) -> Ptr<Tile>))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_7580);
             let tile = typed_tile(e, TYPE_RECT);
@@ -4155,7 +4362,8 @@ fn get_next_dirty_tile() {
 }
 #[test]
 fn add_dirty_tile() {
-    check(entry!(0x00a0_7690, tile_graph::add_dirty_tile(Ptr<Tile>)))
+    Diff::new(entry!(0x00a0_7690, tile_graph::add_dirty_tile(Ptr<Tile>)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_7690);
             let appended = Rc::new(RefCell::new(vec![]));
@@ -4178,7 +4386,8 @@ fn add_dirty_tile() {
 }
 #[test]
 fn hibernate() {
-    check(entry!(0x00a0_77c0, tile_graph::hibernate(Ptr<Tile>)))
+    Diff::new(entry!(0x00a0_77c0, tile_graph::hibernate(Ptr<Tile>)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_77c0);
             let node = e.mem.alloc(12);
@@ -4196,7 +4405,8 @@ fn hibernate() {
 }
 #[test]
 fn check_hibernating_tiles() {
-    check(entry!(0x00a0_78e0, tile_graph::check_hibernating_tiles()))
+    Diff::new(entry!(0x00a0_78e0, tile_graph::check_hibernating_tiles()))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_78e0);
             let awake = typed_tile(e, TYPE_RECT);
@@ -4222,10 +4432,11 @@ fn check_hibernating_tiles() {
 }
 #[test]
 fn update_clipwindows() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_79d0,
         tile_graph::update_clipwindows(Ptr<Tile>)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_79d0);
         install_value_array_doubles(e);
@@ -4245,11 +4456,13 @@ fn update_clipwindows() {
 }
 #[test]
 fn re_clip_children() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_7a40,
         tile_graph::re_clip_children(Ptr<Tile>, f32, f32, f32, f32)
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
         tile_engine(e, 0x00a0_7a40);
         let (_, parent) = scissor_scene(e);
         let first = e.mem.alloc(0xb0);
@@ -4265,17 +4478,23 @@ fn re_clip_children() {
                 .map_or(0, |(_, property)| *property)
                 .into_ret()
         });
-        args![parent, 1.0f32, 2.0f32, 3.0f32, 4.0f32].to_vec()
+        let [left, top, right, bottom] = match c.word(0) {
+            0 => [1.0f32, 2.0, 3.0, 4.0],
+            1 => [1.75, -1.5, 12.5, 20.75],
+            _ => [f32::NAN, 2.5, f32::NAN, 1200.75],
+        };
+        args![parent, left, top, right, bottom].to_vec()
     })
     .run()
     .assert_same();
 }
 #[test]
 fn add_fade_control() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_7c60,
         tile_graph::add_fade_control(Ptr<Tile>, i32, f32, f32, f32, i32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_7c60);
         provide_constants(e);
@@ -4289,10 +4508,11 @@ fn add_fade_control() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_7c60,
         tile_graph::add_fade_control(Ptr<Tile>, i32, f32, f32, f32, i32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_7c60);
         provide_constants(e);
@@ -4300,7 +4520,7 @@ fn add_fade_control() {
         install_simple_list_doubles(e);
         install_flash_traits(e);
         install_clock(e);
-        let sets = record_float_sets(e);
+        record_float_sets(e);
         let tile = typed_tile(e, TYPE_RECT);
         // Blink thrice: the flash count restarts at 0.
         args![
@@ -4318,19 +4538,20 @@ fn add_fade_control() {
 }
 #[test]
 fn remove_fade_control() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_7dc0,
         tile_graph::remove_fade_control(Ptr<Tile>, i32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_7dc0);
         install_simple_list_doubles(e);
         let tile = typed_tile(e, TYPE_RECT);
         let other = typed_tile(e, TYPE_RECT);
-        let kept_other = add_fade(e, other, TRAIT_ALPHA, (0.0, 1.0), 10.0, 0);
-        let first = add_fade(e, tile, TRAIT_ALPHA, (0.0, 1.0), 10.0, 0);
-        let second = add_fade(e, tile, TRAIT_RED, (0.0, 1.0), 10.0, 0);
-        let third = add_fade(e, tile, TRAIT_GREEN, (0.0, 1.0), 10.0, 0);
+        add_fade(e, other, TRAIT_ALPHA, (0.0, 1.0), 10.0, 0);
+        add_fade(e, tile, TRAIT_ALPHA, (0.0, 1.0), 10.0, 0);
+        add_fade(e, tile, TRAIT_RED, (0.0, 1.0), 10.0, 0);
+        add_fade(e, tile, TRAIT_GREEN, (0.0, 1.0), 10.0, 0);
 
         args![tile, TRAIT_RED].to_vec()
     })
@@ -4339,16 +4560,17 @@ fn remove_fade_control() {
 }
 #[test]
 fn has_fade_control() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_7ed0,
         tile_graph::has_fade_control(Ptr<Tile>, i32) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_7ed0);
         provide_constants(e);
         install_value_array_doubles(e);
         install_simple_list_doubles(e);
-        let clock = install_clock(e);
+        install_clock(e);
         let tile = typed_tile(e, TYPE_RECT);
         let _other = typed_tile(e, TYPE_RECT);
         args![tile, TRAIT_ALPHA].to_vec()
@@ -4358,16 +4580,17 @@ fn has_fade_control() {
 }
 #[test]
 fn get_fade_end_for() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_7f30,
         tile_graph::get_fade_end_for(Ptr<Tile>, i32) -> f32
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_7f30);
         provide_constants(e);
         install_value_array_doubles(e);
         install_simple_list_doubles(e);
-        let clock = install_clock(e);
+        install_clock(e);
         let tile = typed_tile(e, TYPE_RECT);
         let _other = typed_tile(e, TYPE_RECT);
 
@@ -4379,16 +4602,17 @@ fn get_fade_end_for() {
 }
 #[test]
 fn get_fade_finished() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_7fc0,
         tile_graph::get_fade_finished(Ptr<Tile>, i32) -> bool
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_7fc0);
         provide_constants(e);
         install_value_array_doubles(e);
         install_simple_list_doubles(e);
-        let clock = install_clock(e);
+        install_clock(e);
         let tile = typed_tile(e, TYPE_RECT);
         let _other = typed_tile(e, TYPE_RECT);
 
@@ -4399,16 +4623,17 @@ fn get_fade_finished() {
 }
 #[test]
 fn get_fade_type() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_8070,
         tile_graph::get_fade_type(Ptr<Tile>, i32) -> i32
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_8070);
         provide_constants(e);
         install_value_array_doubles(e);
         install_simple_list_doubles(e);
-        let clock = install_clock(e);
+        install_clock(e);
         let tile = typed_tile(e, TYPE_RECT);
         let _other = typed_tile(e, TYPE_RECT);
 
@@ -4419,7 +4644,8 @@ fn get_fade_type() {
 }
 #[test]
 fn update_fade_controls() {
-    check(entry!(0x00a0_80d0, tile_graph::update_fade_controls()))
+    Diff::new(entry!(0x00a0_80d0, tile_graph::update_fade_controls()))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_80d0);
 
@@ -4430,12 +4656,23 @@ fn update_fade_controls() {
     for (kind, tick) in [
         (FADE_STANDARD, 165),
         (FADE_STANDARD, 5000),
+        (1, 333),
+        (1, 1001),
+        (FADE_BLINK_THRICE, 333),
+        (FADE_BLINK_THRICE, 1001),
+        (FADE_BLINK_THRICE, 5000),
+        (3, 333),
+        (3, 1001),
+        (3, 5000),
+        (5, 333),
+        (6, 1001),
         (FADE_IN_HOLD_FADE_OUT, 103),
         (FADE_IN_HOLD_FADE_OUT, 503),
         (FADE_IN_HOLD_FADE_OUT, 931),
         (FADE_IN_HOLD_FADE_OUT, 1001),
     ] {
-        check(entry!(0x00a0_80d0, tile_graph::update_fade_controls()))
+        Diff::new(entry!(0x00a0_80d0, tile_graph::update_fade_controls()))
+            .with(check)
             .setup(move |e, _| {
                 tile_engine(e, 0x00a0_80d0);
                 provide_constants(e);
@@ -4446,6 +4683,15 @@ fn update_fade_controls() {
                 e.mem.set_u32(FADE_CONTROLS_LIST + 4, 0);
                 install_clock(e).set(tick);
                 record_float_sets(e);
+                if (1..=3).contains(&kind) {
+                    install_flash_traits(e);
+                    give_trait(e, tile, 10001, if tick == 5000 { 4.0 } else { 1.0 });
+                    give_trait(e, tile, 10002, 3.0);
+                    e.register(FABS, |_, a| Ret {
+                        st0: f64::take(a, &mut 0).abs(),
+                        ..Ret::default()
+                    });
+                }
                 add_fade(e, tile, TRAIT_RED, (13.2, 212.87), 1000.25, kind);
                 vec![]
             })
@@ -4455,10 +4701,11 @@ fn update_fade_controls() {
 }
 #[test]
 fn fade_in_3d() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_8720,
         tile_graph::fade_in_3d(Ptr<Tile>, Ptr, f32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_8720);
         let properties = Rc::new(RefCell::new(std::collections::HashMap::new()));
@@ -4502,15 +4749,16 @@ fn fade_in_3d() {
 }
 #[test]
 fn set_parent() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_87d0,
         tile_graph::set_parent(Ptr<Tile>, Ptr<Tile>, Ptr<Tile>)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_87d0);
         provide_constants(e);
         install_value_array_doubles(e);
-        let sets = record_float_sets(e);
+        record_float_sets(e);
         let events = Rc::new(RefCell::new(vec![]));
         for (name, address) in [("remove", LIST_REMOVE_ITEM), ("add_head", LIST_ADD_HEAD)] {
             let seen = events.clone();
@@ -4541,10 +4789,11 @@ fn set_parent() {
 }
 #[test]
 fn get_parent_model() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_89c0,
         tile_graph::get_parent_model(Ptr<Tile>) -> Ptr
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_89c0);
         let root = typed_tile(e, TYPE_RECT);
@@ -4559,7 +4808,8 @@ fn get_parent_model() {
 }
 #[test]
 fn delete_model() {
-    check(entry!(0x00a0_8a20, tile_graph::delete_model(Ptr<Tile>)))
+    Diff::new(entry!(0x00a0_8a20, tile_graph::delete_model(Ptr<Tile>)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_8a20);
             install_ni_pointer_assign(e);
@@ -4594,7 +4844,8 @@ fn delete_model() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a0_8a20, tile_graph::delete_model(Ptr<Tile>)))
+    Diff::new(entry!(0x00a0_8a20, tile_graph::delete_model(Ptr<Tile>)))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_8a20);
             install_ni_pointer_assign(e);
@@ -4610,17 +4861,14 @@ fn delete_model() {
 }
 #[test]
 fn find_id() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_8fb0,
         tile_graph::find_id(Ptr<Tile>, i32) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_8fb0);
-        let [root, menu_tile, parent, first, second] = link_scene(e);
-        let find_name = |e: &mut Engine, tile: Ptr<Tile>, name: &str| {
-            let text = cstring(e, name);
-            e.call(0x00a0_8f20, &args![tile, text]).ptr::<Tile>().addr()
-        };
+        let [root, _, parent, first, second] = link_scene(e);
 
         give_trait(e, parent, TRAIT_ID, 5.0);
         give_trait(e, first, TRAIT_ID, 6.0);
@@ -4632,7 +4880,8 @@ fn find_id() {
 }
 #[test]
 fn get_menu_by_class() {
-    check(entry!(0x00a0_9030, tile_graph::get_menu_by_class(i32) -> u32))
+    Diff::new(entry!(0x00a0_9030, tile_graph::get_menu_by_class(i32) -> u32))
+        .with(check)
         .setup(|e, _| {
             tile_engine(e, 0x00a0_9030);
             let table = e.mem.alloc(4 * 0x60);
@@ -4649,10 +4898,11 @@ fn get_menu_by_class() {
 }
 #[test]
 fn value_add_action() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_9080,
         tile_graph::value_add_action(Ptr<TileValue>, i32, f32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_9080);
         let value: Ptr<TileValue> = Ptr::new(e.mem.alloc(0x14));
@@ -4663,10 +4913,11 @@ fn value_add_action() {
 }
 #[test]
 fn add_reference_action() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_9130,
         tile_graph::add_reference_action(Ptr<TileValue>, i32, Ptr<Tile>, i32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_9130);
         install_value_array_doubles(e);
@@ -4681,10 +4932,11 @@ fn add_reference_action() {
 }
 #[test]
 fn get_underscore_value() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_a0b0,
         tile_graph::get_underscore_value(Ptr<Tile>, i32, i32) -> Ptr
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_a0b0);
 
@@ -4718,7 +4970,7 @@ fn get_underscore_value() {
             }
         });
         let tile = typed_tile(e, TYPE_RECT);
-        let value = give_trait(e, tile, 10003, 2.5);
+        give_trait(e, tile, 10003, 2.5);
         args![tile, 7i32, 3i32].to_vec()
     })
     .run()
@@ -4726,10 +4978,80 @@ fn get_underscore_value() {
 }
 #[test]
 fn template_add_pair() {
-    check(entry!(
+    for (previous, text, id) in [
+        (TI_TRAIT_START, "alpha", TRAIT_ALPHA),
+        (TI_ACTION_START, "act", 2001),
+        (TI_TRAIT_START, "bad", 3000),
+        (TI_TRAIT_START, "_user", 10005),
+    ] {
+        Diff::new(entry!(
+            0x00a0_a410,
+            tile_graph::template_add_pair(Ptr<TileTemplate>, i32, Ptr, i32, bool)
+        ))
+        .with(check)
+        .setup(move |e, _| {
+            let (template, _) = pair_engine(e);
+            add_item(e, template, previous, id as f32, text, id as u32);
+            add_item(e, template, TAG_VALUE, 2.5, "value", 0);
+            let name = cstring(e, text);
+            args![template, 1i32, name, 5i32, false].to_vec()
+        })
+        .run()
+        .assert_same();
+    }
+    Diff::new(entry!(
         0x00a0_a410,
         tile_graph::template_add_pair(Ptr<TileTemplate>, i32, Ptr, i32, bool)
     ))
+    .with(check)
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9])])
+    .setup(|e, c| {
+        let (template, storage) = pair_engine(e);
+        let (command, text, literal) = match c.word(0) {
+            0..=2 => {
+                add_item(e, template, 0, 999.0, "", 0);
+                if c.word(0) == 1 {
+                    let existing = make_template(e);
+                    let name = cstring(e, "panel");
+                    e.mem.set_u32(existing.addr(), name);
+                    e.mem.set_u32(storage.addr() + 4, existing.addr());
+                } else if c.word(0) == 2 {
+                    e.set(storage, BuildStorage::pCurrentTemplate, template);
+                }
+                (TAG_NAME, "panel", true)
+            }
+            3 => {
+                e.set(storage, BuildStorage::pCurrentTemplate, template);
+                (1, "999", true)
+            }
+            4 => {
+                add_item(e, template, 0, 903.0, "", 0);
+                (TAG_NAME, "tile1", true)
+            }
+            5 => (TAG_NAME, "caption", true),
+            6 => {
+                add_item(e, template, TI_ACTION_START, 2001.0, "", 2001);
+                add_item(e, template, TAG_SRC, 5.0, "parent", 0);
+                add_item(e, template, TAG_TRAIT, 7.0, "x", 0);
+                (1, "act", false)
+            }
+            7 => (1, "903", true),
+            8 => (1, "alpha", false),
+            _ => {
+                add_item(e, template, TI_ACTION_START, 2001.0, "", 2001);
+                (1, "act", false)
+            }
+        };
+        let name = cstring(e, text);
+        args![template, command, name, 5i32, literal].to_vec()
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00a0_a410,
+        tile_graph::template_add_pair(Ptr<TileTemplate>, i32, Ptr, i32, bool)
+    ))
+    .with(check)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Flag])
     .setup(|e, c| {
         let (template, _) = pair_engine(e);
@@ -4748,10 +5070,11 @@ fn template_add_pair() {
 }
 #[test]
 fn extra_destructor() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_abe0,
         tile_graph::extra_destructor(Ptr<Extra>)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_abe0);
         let tile = typed_tile(e, TYPE_RECT);
@@ -4775,15 +5098,16 @@ fn extra_destructor() {
 }
 #[test]
 fn force_texture_release() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_b020,
         tile_graph::force_texture_release(Ptr<Tile>)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_b020);
         let released = Rc::new(RefCell::new(vec![]));
         let tile = releasing_tile(e, TYPE_IMAGE, &released);
-        let (model, _, property) = model_with_shape(e);
+        let (model, _, _) = model_with_shape(e);
         e.set(tile, Tile::spModel, Ptr::new(model));
 
         let plain = releasing_tile(e, TYPE_RECT, &released);
@@ -4798,15 +5122,16 @@ fn force_texture_release() {
 }
 #[test]
 fn play_tile_sound() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_b110,
         tile_graph::play_tile_sound(Ptr<Tile>, i32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_b110);
         e.map(0x011f_6000, 0x1000);
         install_value_array_doubles(e);
-        let (menu_tile, menu) = make_menu_tile(e, 1);
+        let (menu_tile, _) = make_menu_tile(e, 1);
         let child = typed_tile(e, TYPE_RECT);
         add_child(e, menu_tile, child);
 
@@ -4840,10 +5165,11 @@ fn play_tile_sound() {
 }
 #[test]
 fn get_shader_property() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_b1f0,
         tile_graph::get_shader_property(Ptr<Tile>) -> Ptr
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_b1f0);
         let tile = typed_tile(e, TYPE_IMAGE);
@@ -4854,10 +5180,11 @@ fn get_shader_property() {
 }
 #[test]
 fn set_alpha_and_color() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_b280,
         tile_graph::set_alpha_and_color(Ptr<Tile>, Ptr, f32, Ptr)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_b280);
         let tile = typed_tile(e, TYPE_IMAGE);
@@ -4902,10 +5229,11 @@ fn set_alpha_and_color() {
 }
 #[test]
 fn apply_system_color() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_b350,
         tile_graph::apply_system_color(Ptr<Tile>, i32, f32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_b350);
 
@@ -4923,10 +5251,11 @@ fn apply_system_color() {
 }
 #[test]
 fn queue_system_color() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_b420,
         tile_graph::queue_system_color(Ptr<Tile>, Ptr, f32)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_b420);
 
@@ -4949,10 +5278,11 @@ fn queue_system_color() {
 }
 #[test]
 fn recursive_rotation_update() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_b520,
         tile_graph::recursive_rotation_update(Ptr<Tile>)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_b520);
         install_value_array_doubles(e);
@@ -4984,10 +5314,11 @@ fn recursive_rotation_update() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_b520,
         tile_graph::recursive_rotation_update(Ptr<Tile>)
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_b520);
         provide_constants(e);
@@ -5073,7 +5404,7 @@ fn recursive_rotation_update() {
 }
 #[test]
 fn make_item() {
-    check(entry!(0x00a0_b950, tile_graph::make_item(i32, f32, Ptr, i32, i32) -> Ptr<TileTemplateItem>)).setup(|e,_|{
+    Diff::new(entry!(0x00a0_b950, tile_graph::make_item(i32, f32, Ptr, i32, i32) -> Ptr<TileTemplateItem>)).with(check).setup(|e,_|{
         tile_engine(e,0x00a0_b950);
         e.register(TEMPLATE_ITEM_CONSTRUCT, |_, a| a[0].into_ret());
         let text = cstring(e, "t");
@@ -5082,10 +5413,11 @@ args![4i32,2.5f32,text,9i32,33i32].to_vec()}).run().assert_same();
 }
 #[test]
 fn text_scalar_deleting_destructor() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_bbf0,
         tile_graph::text_scalar_deleting_destructor(Ptr<Tile>, u32) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_bbf0);
         let tile: Ptr<Tile> = e.new_object();
@@ -5099,10 +5431,11 @@ fn text_scalar_deleting_destructor() {
 }
 #[test]
 fn construct_3d() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_bc80,
         tile_graph::construct_3d(Ptr<Tile>) -> Ptr<Tile>
     ))
+    .with(check)
     .setup(|e, _| {
         tile_engine(e, 0x00a0_bc80);
         let tile: Ptr<Tile> = Ptr::new(e.mem.alloc(0x50));
@@ -5117,7 +5450,7 @@ fn construct_3d() {
 }
 #[test]
 fn init_item() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_c220,
         tile_graph::init_item(
             Ptr<TileTemplateItem>,
@@ -5128,6 +5461,7 @@ fn init_item() {
             i32,
         ) -> Ptr<TileTemplateItem>
     ))
+    .with(check)
     .setup(|e, _| {
         batch4_engine(e, 0x00a0_c220);
 
@@ -5144,10 +5478,11 @@ fn init_item() {
 }
 #[test]
 fn next_entry() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_c850,
         tile_graph::next_entry(Ptr<NiTPointerMap>, u32, u32, u32)
     ))
+    .with(check)
     .inputs(&[engine_core::typed::diff::Input::Of(&[1, 2, 3])])
     .setup(|e, c| {
         batch4_engine(e, 0x00a0_c850);
@@ -5172,10 +5507,11 @@ fn next_entry() {
 }
 #[test]
 fn set_at() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_c900,
         tile_graph::set_at(Ptr<NiTPointerMap>, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         batch4_engine(e, 0x00a0_c900);
         install_map_vtable(e);
@@ -5188,10 +5524,11 @@ fn set_at() {
 }
 #[test]
 fn prepend() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_c9f0,
         tile_graph::prepend(Ptr<NiTPointerList>, Ptr)
     ))
+    .with(check)
     .setup(|e, _| {
         batch4_engine(e, 0x00a0_c9f0);
         let list: Ptr<NiTPointerList> = e.new_object();
@@ -5204,10 +5541,11 @@ fn prepend() {
 }
 #[test]
 fn insert_after() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_ca70,
         tile_graph::insert_after(Ptr<NiTPointerList>, u32, Ptr) -> u32
     ))
+    .with(check)
     .setup(|e, _| {
         batch4_engine(e, 0x00a0_ca70);
         let list: Ptr<NiTPointerList> = e.new_object();
@@ -5226,17 +5564,16 @@ fn insert_after() {
 }
 #[test]
 fn bs_simple_list_fade_control_remove() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a0_cbe0,
         tile_graph::bs_simple_list_fade_control_remove(Ptr<BSSimpleList>, Ptr)
     ))
+    .with(check)
     .setup(|e, _| {
         batch4_engine(e, 0x00a0_cbe0);
 
         let list = make_simple_list(e, &[1, 2, 3]);
         let slot = e.mem.alloc(4);
-        let second = e.get(list, BSSimpleList::m_pkNext);
-        let third = e.mem.u32(second + 4);
 
         e.mem.set_u32(slot, 2);
         args![list, slot].to_vec()
@@ -5246,7 +5583,8 @@ fn bs_simple_list_fade_control_remove() {
 }
 #[test]
 fn alloc_node() {
-    check(entry!(0x00a0_d280, tile_graph::alloc_node(Ptr) -> u32))
+    Diff::new(entry!(0x00a0_d280, tile_graph::alloc_node(Ptr) -> u32))
+        .with(check)
         .setup(|e, _| {
             batch4_engine(e, 0x00a0_d280);
 
@@ -5259,7 +5597,8 @@ fn alloc_node() {
 }
 #[test]
 fn free_node() {
-    check(entry!(0x00a0_d7c0, tile_graph::free_node(Ptr, u32)))
+    Diff::new(entry!(0x00a0_d7c0, tile_graph::free_node(Ptr, u32)))
+        .with(check)
         .setup(|e, _| {
             batch4_engine(e, 0x00a0_d7c0);
 

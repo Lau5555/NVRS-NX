@@ -1,6 +1,7 @@
+use super::configure::Configure;
 use engine as _;
 use engine_core::prelude::*;
-use engine_core::typed::diff::Diff;
+use engine_core::typed::diff::{Diff, Input};
 use engine_typed::shader::{target_stack, SHADER};
 
 const RENDERED_CUBE_MAP_RTTI_012708E4: u32 = 0x0127_08e4;
@@ -114,16 +115,16 @@ const ALLOCATE_00AA13E0: u32 = 0x00aa_13e0;
 const WATER_SHADER_PROPERTY_CONSTRUCT: u32 = 0x00b6_abb0;
 
 const WATER_COPY_MEMBERS_00B6A6C0: u32 = 0x00b6_a6c0;
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
-        .control_words(super::ROUNDING_BY_THREAD)
+fn check(diff: Diff) -> Diff {
+    diff.control_words(super::ROUNDING_BY_THREAD)
         .family_with_doubles(&SHADER)
         .family_with_doubles(&engine_typed::crt::CRT)
         .family_with_doubles(&engine_typed::nimain::NIMAIN)
 }
 #[test]
 fn select_target() {
-    check(entry!(0x00b6_b180, target_stack::select_target(Ptr, Ptr) -> u32))
+    Diff::new(entry!(0x00b6_b180, target_stack::select_target(Ptr, Ptr) -> u32))
+        .with(check)
         .setup(|e, _| {
             let (texture, _buffer) = engine(e, RENDERED_CUBE_MAP_RTTI_012708E4);
             let kept = target(e, 16, 16, 0);
@@ -131,7 +132,8 @@ fn select_target() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b6_b180, target_stack::select_target(Ptr, Ptr) -> u32))
+    Diff::new(entry!(0x00b6_b180, target_stack::select_target(Ptr, Ptr) -> u32))
+        .with(check)
         .setup(|e, _| {
             let (texture, _buffer) = engine(e, RENDERED_CUBE_MAP_RTTI_012708E4);
             let _kept = target(e, 16, 16, 0);
@@ -140,7 +142,8 @@ fn select_target() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b6_b180, target_stack::select_target(Ptr, Ptr) -> u32))
+    Diff::new(entry!(0x00b6_b180, target_stack::select_target(Ptr, Ptr) -> u32))
+        .with(check)
         .setup(|e, _| {
             let (texture, _buffer) = engine(e, RENDERED_CUBE_MAP_RTTI_012708E4);
             let _kept = target(e, 16, 16, 0);
@@ -149,18 +152,38 @@ fn select_target() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b6_b180, target_stack::select_target(Ptr, Ptr) -> u32))
-        .setup(|e, _| {
-            let (texture, _buffer) = engine(e, 0);
-            let kept = target(e, 64, 32, 5);
-            args![texture, kept].to_vec()
+    Diff::new(entry!(0x00b6_b180, target_stack::select_target(Ptr, Ptr) -> u32))
+        .with(check)
+        .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+        .setup(|e, c| {
+            let (texture, buffer) = engine(e, 0);
+            let candidate = match c.word(0) {
+                0 => target(e, 64, 32, 5),
+                1 => target(e, 63, 32, 5),
+                2 => target(e, 64, 31, 5),
+                3 => {
+                    let replacement = target(e, 64, 32, 7);
+                    let mut next = buffer;
+                    e.register_double(BUFFER_OF, move |_, _| {
+                        std::mem::replace(&mut next, replacement).into_ret()
+                    });
+                    e.register_double(RENDER_TARGET_00A9FF00, move |_, a| {
+                        assert_eq!(a[0], replacement);
+                        0x0e20_0000u32.into_ret()
+                    });
+                    target(e, 64, 32, 6)
+                }
+                _ => 0,
+            };
+            args![texture, candidate].to_vec()
         })
         .run()
         .assert_same();
 }
 #[test]
 fn hold() {
-    check(entry!(0x00b6_aed0, target_stack::hold(Ptr, u32) -> Ptr))
+    Diff::new(entry!(0x00b6_aed0, target_stack::hold(Ptr, u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             e.register(IMPORT_INTERLOCKED_INCREMENT, |_, _| Ret::default());
             let slot = e.mem.alloc(4);
@@ -168,7 +191,8 @@ fn hold() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b6_aed0, target_stack::hold(Ptr, u32) -> Ptr))
+    Diff::new(entry!(0x00b6_aed0, target_stack::hold(Ptr, u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             e.register(IMPORT_INTERLOCKED_INCREMENT, |_, _| Ret::default());
             let slot = e.mem.alloc(4);
@@ -179,7 +203,8 @@ fn hold() {
 }
 #[test]
 fn destroy() {
-    check(entry!(0x00b6_aef0, target_stack::destroy(Ptr)))
+    Diff::new(entry!(0x00b6_aef0, target_stack::destroy(Ptr)))
+        .with(check)
         .setup(|e, _| {
             b051_engine(e);
             let this = e.mem.alloc(0x40);
@@ -196,18 +221,25 @@ fn destroy() {
 }
 #[test]
 fn push() {
-    check(entry!(0x00b6_b050, target_stack::push(u32)))
-        .setup(|e, _| {
+    Diff::new(entry!(0x00b6_b050, target_stack::push(u32)))
+        .with(check)
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, c| {
             b051_engine(e);
             let old = object(e, 1);
-            let new = object(e, 0);
+            let new = match c.word(0) {
+                0 => object(e, 0),
+                1 => old,
+                _ => 0,
+            };
             e.mem.set_u32(POINTER_STACK_011FA024 + 8, old);
             e.mem.set_u32(POINTER_STACK_COUNT_011FA020, 2);
             args![new].to_vec()
         })
         .run()
         .assert_same();
-    check(entry!(0x00b6_b050, target_stack::push(u32)))
+    Diff::new(entry!(0x00b6_b050, target_stack::push(u32)))
+        .with(check)
         .setup(|e, _| {
             b051_engine(e);
             let old = object(e, 1);
@@ -221,14 +253,16 @@ fn push() {
 }
 #[test]
 fn top() {
-    check(entry!(0x00b6_b100, target_stack::top() -> u32))
+    Diff::new(entry!(0x00b6_b100, target_stack::top() -> u32))
+        .with(check)
         .setup(|e, _| {
             b051_engine(e);
             vec![]
         })
         .run()
         .assert_same();
-    check(entry!(0x00b6_b100, target_stack::top() -> u32))
+    Diff::new(entry!(0x00b6_b100, target_stack::top() -> u32))
+        .with(check)
         .setup(|e, _| {
             b051_engine(e);
             e.mem.set_u32(POINTER_STACK_COUNT_011FA020, 2);
@@ -240,7 +274,8 @@ fn top() {
 }
 #[test]
 fn clone_water() {
-    check(entry!(0x00b6_ade0, target_stack::clone_water(Ptr, u32) -> u32))
+    Diff::new(entry!(0x00b6_ade0, target_stack::clone_water(Ptr, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             e.register(ALLOCATE_00AA13E0, |e, a| e.mem.alloc(a[0]).into_ret());
             e.register(WATER_SHADER_PROPERTY_CONSTRUCT, |_, a| a[0].into_ret());
@@ -249,7 +284,8 @@ fn clone_water() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b6_ade0, target_stack::clone_water(Ptr, u32) -> u32))
+    Diff::new(entry!(0x00b6_ade0, target_stack::clone_water(Ptr, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             e.register(WATER_SHADER_PROPERTY_CONSTRUCT, |_, a| a[0].into_ret());
             e.register(WATER_COPY_MEMBERS_00B6A6C0, |_, _| Ret::default());
@@ -261,7 +297,8 @@ fn clone_water() {
 }
 #[test]
 fn create_water() {
-    check(entry!(0x00b6_ae60, target_stack::create_water() -> u32))
+    Diff::new(entry!(0x00b6_ae60, target_stack::create_water() -> u32))
+        .with(check)
         .setup(|e, _| {
             e.register(ALLOCATE_00AA13E0, |e, a| e.mem.alloc(a[0]).into_ret());
             e.register(WATER_SHADER_PROPERTY_CONSTRUCT, |_, a| {
@@ -271,7 +308,8 @@ fn create_water() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b6_ae60, target_stack::create_water() -> u32))
+    Diff::new(entry!(0x00b6_ae60, target_stack::create_water() -> u32))
+        .with(check)
         .setup(|e, _| {
             e.register(WATER_SHADER_PROPERTY_CONSTRUCT, |_, a| {
                 (a[0] + 1).into_ret()
@@ -284,7 +322,8 @@ fn create_water() {
 }
 #[test]
 fn pop() {
-    check(entry!(0x00b6_b0b0, target_stack::pop()))
+    Diff::new(entry!(0x00b6_b0b0, target_stack::pop()))
+        .with(check)
         .setup(|e, _| {
             e.map(0x011f_a000, 0x1000);
             e.register(IMPORT_INTERLOCKED_DECREMENT, |e, a| {

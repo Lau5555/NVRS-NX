@@ -4,16 +4,13 @@
 //! and the indexed compile loop.
 //!
 //! The loaders (`00bb01c0`, `00bb0360`, `00bb13d0`) fill source blocks on their stack frame and
-//! compile each into a global or member `NiPointer`. Everything goes through the engine's calls by
-//! address, so the differential test compares this code with the translation call by call.
+//! compile each into a global or member `NiPointer`.
 
 pub(super) use super::bs_shader::assign_pointer as ni_pointer_assign;
 pub(super) use super::bs_shader::clear_pointer as ni_pointer_clear;
 use engine_core::{args, Engine};
 
-/// `BSShader::MakePath` (`00be0c00`, `cdecl`: the HLSL file name, the 0x104-byte path buffer) and
-/// the formatter `00406d00` (`cdecl`: buffer, size, format, then the format's words).
-pub(crate) const MAKE_PATH: u32 = 0x00be_0c00;
+/// The formatter `00406d00` (`cdecl`: buffer, size, format, then the format's words).
 pub(crate) const FORMAT: u32 = 0x0040_6d00;
 /// `BSShader::CompileVertexShaderHLSL` (`00be0fe0`) and `::CompilePixelShaderHLSL` (`00be1750`)
 /// (engine map; `thiscall` on the shader: path, macros, profile, compiled file name; they answer
@@ -81,11 +78,20 @@ pub(super) fn compile_source(
     let file = e.mem.u32(source);
     let path = frame + buffers.path;
     let name = frame + buffers.name;
-    e.call(MAKE_PATH, &args![file, path]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00be_0c00,
+        crate::shader::shader_base::make_path(e, crate::word_as(file), crate::word_as(path))
+    );
     if let Some(index) = index {
         e.call(FORMAT, &args![name, 0x104u32, format, index]);
     } else {
-        e.call(FORMAT, &args![name, 0x104u32, format]);
+        engine_core::typed_call!(
+            crate::crt::FAMILY,
+            0x0040_6d00,
+            crate::crt::game_wrappers::sprintf_s(e, &args![name, 0x104u32, format]);
+            words name, 0x104u32, format
+        );
     }
     let compile = if pixel {
         COMPILE_PIXEL_SHADER
@@ -147,7 +153,11 @@ pub(crate) fn compile_pixel_block(
     let path = frame + buffers.path;
     e.call(FORMAT, &args![name, 0x104u32, format, index]);
     let file = e.mem.u32(block);
-    e.call(MAKE_PATH, &args![file, path]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00be_0c00,
+        crate::shader::shader_base::make_path(e, crate::word_as(file), crate::word_as(path))
+    );
     let shader = e
         .call(
             COMPILE_PIXEL_SHADER,

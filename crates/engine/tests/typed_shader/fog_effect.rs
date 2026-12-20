@@ -11,10 +11,11 @@ const ARRAY_SET_00BA3AA0: u32 = 0x00ba_3aa0;
 const TEXTURE_DESTRUCT_00BA3A00: u32 = 0x00ba_3a00;
 
 const EFFECT_DESTRUCT_00BA3D30: u32 = 0x00ba_3d30;
+use super::configure::Configure;
 use super::post_process::vobject;
 use engine as _;
 use engine_core::prelude::*;
-use engine_core::typed::diff::Diff;
+use engine_core::typed::diff::{Diff, Input};
 use engine_typed::shader::{fog_effect, SHADER};
 
 const EFFECT_CONSTRUCT_00BA4080: u32 = 0x00ba_4080;
@@ -213,8 +214,6 @@ const TEXTURE_CALL_00D47A40: u32 = 0x00d4_7a40;
 
 const EFFECT_CALL_00BA3E30: u32 = 0x00ba_3e30;
 
-const MANAGER_CALL_00C072C0: u32 = 0x00c0_72c0;
-
 const OBJECTS_01200DD8: u32 = 0x0120_0dd8;
 
 const OBJECTS_01200C48: u32 = 0x0120_0c48;
@@ -263,9 +262,8 @@ fn constants_rig(e: &mut Engine) -> (u32, [u32; 2]) {
     e.mem.set_u32(this + 0x1c, array);
     (this, parameters)
 }
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
-        .control_words(super::ROUNDING_BY_THREAD)
+fn check(diff: Diff) -> Diff {
+    diff.control_words(super::ROUNDING_BY_THREAD)
         .family_with_doubles(&SHADER)
         .family_with_doubles(&engine_typed::scene::SCENE)
         .family_with_doubles(&engine_typed::process::PROCESS)
@@ -275,7 +273,8 @@ fn check(entry: (u32, AbiFn)) -> Diff {
 }
 #[test]
 fn construct() {
-    check(entry!(0x00bb_8900, fog_effect::construct(Ptr) -> Ptr))
+    Diff::new(entry!(0x00bb_8900, fog_effect::construct(Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             for index in 0..4 {
@@ -290,7 +289,8 @@ fn construct() {
 }
 #[test]
 fn construct_overlay() {
-    check(entry!(0x00bb_9180, fog_effect::construct_overlay(Ptr) -> Ptr))
+    Diff::new(entry!(0x00bb_9180, fog_effect::construct_overlay(Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let this = e.mem.alloc(0x58);
@@ -301,7 +301,8 @@ fn construct_overlay() {
 }
 #[test]
 fn delete_property() {
-    check(entry!(0x00bb_8250, fog_effect::delete_property(Ptr, u32) -> Ptr))
+    Diff::new(entry!(0x00bb_8250, fog_effect::delete_property(Ptr, u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             b056_engine(e);
             let this = e.mem.alloc(0x64);
@@ -309,7 +310,8 @@ fn delete_property() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00bb_8250, fog_effect::delete_property(Ptr, u32) -> Ptr))
+    Diff::new(entry!(0x00bb_8250, fog_effect::delete_property(Ptr, u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             b056_engine(e);
             let this = e.mem.alloc(0x64);
@@ -318,20 +320,38 @@ fn delete_property() {
         .run()
         .assert_same();
 }
-#[test]
-fn destroy() {
-    check(entry!(0x00bb_83d0, fog_effect::destroy(Ptr)))
-        .setup(|e, _| {
-            b056_engine(e);
-            e.register(0x0e74_0000, |_, _| Ret::default());
-            e.put_vtable(0x0e75_0000, &[0x0e74_0000]);
-            let shared = object(e, 1);
-            e.set_global::<u32>(TEXTURE_01200814, shared);
-            let this = effect(e);
+fn teardown_effect(e: &mut Engine, params: bool, textures: bool) -> u32 {
+    b056_engine(e);
+    let this = effect(e);
+    if params {
+        e.register(0x0e74_0000, |_, _| Ret::default());
+        e.put_vtable(0x0e75_0000, &[0x0e74_0000]);
+        let parameters = e.mem.u32(this + 0x1c);
+        for offset in [0, 4] {
             let parameter = e.mem.alloc(8);
             e.mem.set_u32(parameter, 0x0e75_0000);
-            let parameters = e.mem.u32(this + 0x1c);
-            e.mem.set_u32(parameters + 4, parameter);
+            e.mem.set_u32(parameters + offset, parameter);
+        }
+    }
+    if textures {
+        let slots = e.mem.u32(this + 0x2c);
+        for index in 1..5 {
+            let texture = e.mem.alloc(0x10);
+            e.mem.set_u32(slots + index * 4, texture);
+        }
+    }
+    this
+}
+
+#[test]
+fn destroy() {
+    Diff::new(entry!(0x00bb_83d0, fog_effect::destroy(Ptr)))
+        .with(check)
+        .inputs(&[Input::Flag, Input::Flag])
+        .setup(|e, c| {
+            let this = teardown_effect(e, c.word(0) != 0, c.word(1) != 0);
+            let shared = object(e, 1);
+            e.set_global::<u32>(TEXTURE_01200814, shared);
             args![this].to_vec()
         })
         .run()
@@ -339,16 +359,11 @@ fn destroy() {
 }
 #[test]
 fn destroy_overlay() {
-    check(entry!(0x00bb_8ea0, fog_effect::destroy_overlay(Ptr)))
-        .setup(|e, _| {
-            b056_engine(e);
-            e.register(0x0e74_0000, |_, _| Ret::default());
-            e.put_vtable(0x0e75_0000, &[0x0e74_0000]);
-            let this = effect(e);
-            let parameter = e.mem.alloc(8);
-            e.mem.set_u32(parameter, 0x0e75_0000);
-            let parameters = e.mem.u32(this + 0x1c);
-            e.mem.set_u32(parameters, parameter);
+    Diff::new(entry!(0x00bb_8ea0, fog_effect::destroy_overlay(Ptr)))
+        .with(check)
+        .inputs(&[Input::Flag, Input::Flag])
+        .setup(|e, c| {
+            let this = teardown_effect(e, c.word(0) != 0, c.word(1) != 0);
             args![this].to_vec()
         })
         .run()
@@ -356,7 +371,8 @@ fn destroy_overlay() {
 }
 #[test]
 fn setup() {
-    check(entry!(0x00bb_89b0, fog_effect::setup(Ptr, Ptr, u32)))
+    Diff::new(entry!(0x00bb_89b0, fog_effect::setup(Ptr, Ptr, u32)))
+        .with(check)
         .setup(|e, _| {
             b056_engine(e);
             e.set_global::<u32>(TEXTURE_01200810, 0x0e60_0000);
@@ -379,7 +395,8 @@ fn setup() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00bb_89b0, fog_effect::setup(Ptr, Ptr, u32)))
+    Diff::new(entry!(0x00bb_89b0, fog_effect::setup(Ptr, Ptr, u32)))
+        .with(check)
         .setup(|e, _| {
             b056_engine(e);
             let this = effect(e);
@@ -393,7 +410,8 @@ fn setup() {
 }
 #[test]
 fn release_overlay() {
-    check(entry!(0x00bb_9010, fog_effect::release_overlay(Ptr)))
+    Diff::new(entry!(0x00bb_9010, fog_effect::release_overlay(Ptr)))
+        .with(check)
         .setup(|e, _| {
             b056_engine(e);
             let this = effect(e);
@@ -406,7 +424,8 @@ fn release_overlay() {
 }
 #[test]
 fn update_overlay() {
-    check(entry!(0x00bb_9020, fog_effect::update_overlay(Ptr, u32) -> u32))
+    Diff::new(entry!(0x00bb_9020, fog_effect::update_overlay(Ptr, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             b056_engine(e);
             e.register(SHADER_PARAM_SET_PIXEL_CONSTANT, |_, _| {
@@ -423,7 +442,8 @@ fn update_overlay() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00bb_9020, fog_effect::update_overlay(Ptr, u32) -> u32))
+    Diff::new(entry!(0x00bb_9020, fog_effect::update_overlay(Ptr, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             b056_engine(e);
             e.register(SHADER_PARAM_SET_PIXEL_CONSTANT, |_, _| {
@@ -444,10 +464,11 @@ fn update_overlay() {
 }
 #[test]
 fn setup_overlay() {
-    check(entry!(
+    Diff::new(entry!(
         0x00bb_9200,
         fog_effect::setup_overlay(Ptr, Ptr, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         b056_engine(e);
         e.set_global::<u32>(TEXTURE_0120083C, 0x0e60_0000);
@@ -466,7 +487,8 @@ fn setup_overlay() {
 }
 #[test]
 fn allocate_passes() {
-    check(entry!(0x00bb_9560, fog_effect::allocate_passes(Ptr) -> bool))
+    Diff::new(entry!(0x00bb_9560, fog_effect::allocate_passes(Ptr) -> bool))
+        .with(check)
         .setup(|e, _| {
             b056_engine(e);
             let this = e.mem.alloc(4);
@@ -477,7 +499,8 @@ fn allocate_passes() {
 }
 #[test]
 fn set_stage() {
-    check(entry!(0x00bb_9640, fog_effect::set_stage(Ptr, u32, Ptr)))
+    Diff::new(entry!(0x00bb_9640, fog_effect::set_stage(Ptr, u32, Ptr)))
+        .with(check)
         .setup(|e, _| {
             b056_engine(e);
             e.register(0x0e9f_00e0, |_, _| 0x55u32.into_ret());
@@ -490,7 +513,8 @@ fn set_stage() {
 }
 #[test]
 fn clone_property() {
-    check(entry!(0x00bb_8280, fog_effect::clone_property(Ptr, u32) -> u32))
+    Diff::new(entry!(0x00bb_8280, fog_effect::clone_property(Ptr, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             rig(e);
             e.register(NI_ALLOCATE_00AA13E0, |e, a| e.mem.alloc(a[0]).into_ret());
@@ -500,7 +524,8 @@ fn clone_property() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00bb_8280, fog_effect::clone_property(Ptr, u32) -> u32))
+    Diff::new(entry!(0x00bb_8280, fog_effect::clone_property(Ptr, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             rig(e);
             e.register(FOG_PROPERTY_CONSTRUCT, |_, a| a[0].into_ret());
@@ -513,7 +538,8 @@ fn clone_property() {
 }
 #[test]
 fn viewer_strings() {
-    check(entry!(0x00bb_8300, fog_effect::viewer_strings(Ptr, u32)))
+    Diff::new(entry!(0x00bb_8300, fog_effect::viewer_strings(Ptr, u32)))
+        .with(check)
         .setup(|e, _| {
             rig(e);
             e.map(0x0120_0000, 0x1000);
@@ -541,7 +567,8 @@ fn viewer_strings() {
 }
 #[test]
 fn release_textures() {
-    check(entry!(0x00bb_8590, fog_effect::release_textures(Ptr)))
+    Diff::new(entry!(0x00bb_8590, fog_effect::release_textures(Ptr)))
+        .with(check)
         .setup(|e, _| {
             rig(e);
             e.map(0x0120_0000, 0x1000);
@@ -556,7 +583,8 @@ fn release_textures() {
 }
 #[test]
 fn supply() {
-    check(entry!(0x00bb_85e0, fog_effect::supply(Ptr, u32) -> bool))
+    Diff::new(entry!(0x00bb_85e0, fog_effect::supply(Ptr, u32) -> bool))
+        .with(check)
         .setup(|e, _| {
             let (this, _parameters) = constants_rig(e);
             e.register(IMAGE_SPACE_TEXTURE_GET_TEXTURE, |_, _| 0x1780u32.into_ret());
@@ -565,7 +593,8 @@ fn supply() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00bb_85e0, fog_effect::supply(Ptr, u32) -> bool))
+    Diff::new(entry!(0x00bb_85e0, fog_effect::supply(Ptr, u32) -> bool))
+        .with(check)
         .setup(|e, _| {
             let (this, _parameters) = constants_rig(e);
             let shared = e.mem.alloc(8);
@@ -585,10 +614,11 @@ fn supply() {
 }
 #[test]
 fn render() {
-    check(entry!(
+    Diff::new(entry!(
         0x00bb_8890,
         fog_effect::render(Ptr, u32, u32, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         e.map(0x0120_0000, 0x1000);
@@ -608,10 +638,11 @@ fn render() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00bb_8890,
         fog_effect::render(Ptr, u32, u32, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e);
         e.map(0x0120_0000, 0x1000);
@@ -635,11 +666,12 @@ fn render() {
 }
 #[test]
 fn initialize() {
-    check(entry!(0x00bb_9590, fog_effect::initialize(Ptr)))
+    Diff::new(entry!(0x00bb_9590, fog_effect::initialize(Ptr)))
+        .with(check)
         .setup(|e, _| {
             rig(e);
             e.map(0x0120_1000, 0x1000);
-            e.register(MANAGER_CALL_00C072C0, |_, _| Ret::default());
+            e.register(CALL_00C072C0, |_, _| Ret::default());
             let this = vobject(e, 8, &[]);
             args![this].to_vec()
         })
@@ -648,7 +680,8 @@ fn initialize() {
 }
 #[test]
 fn reset() {
-    check(entry!(0x00bb_9660, fog_effect::reset(Ptr)))
+    Diff::new(entry!(0x00bb_9660, fog_effect::reset(Ptr)))
+        .with(check)
         .setup(|e, _| {
             rig(e);
             e.map(0x0120_0000, 0x1000);
@@ -664,7 +697,8 @@ fn reset() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00bb_9660, fog_effect::reset(Ptr)))
+    Diff::new(entry!(0x00bb_9660, fog_effect::reset(Ptr)))
+        .with(check)
         .setup(|e, _| {
             rig(e);
             e.map(0x0120_0000, 0x1000);

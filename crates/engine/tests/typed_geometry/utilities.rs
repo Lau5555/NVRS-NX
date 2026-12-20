@@ -1,10 +1,11 @@
+use super::configure::Configure;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::geometry::{utilities, GEOMETRY};
 
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
+fn check(diff: Diff) -> Diff {
+    diff.control_words(super::ROUNDING_BY_THREAD)
         .family_with_doubles(&GEOMETRY)
         .family_with_doubles(&engine_typed::animation::ANIMATION)
         .family_with_doubles(&engine_typed::cell_refs::CELL_REFS)
@@ -106,7 +107,8 @@ fn tree(e: &mut Engine, mode: u32) -> u32 {
 
 #[test]
 fn subtree() {
-    check(entry!(0x00c4_b220, utilities::mark_tree(Ptr)))
+    Diff::new(entry!(0x00c4_b220, utilities::mark_tree(Ptr)))
+        .with(check)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, c| {
             let root = tree(e, c.word(0));
@@ -115,10 +117,11 @@ fn subtree() {
         .run()
         .assert_same();
 
-    check(entry!(
+    Diff::new(entry!(
         0x00c4_b500,
         utilities::selective_update(Ptr<engine_typed::culling::layout::NiAVObject>)
     ))
+    .with(check)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, c| {
         let root = tree(e, c.word(0));
@@ -127,7 +130,8 @@ fn subtree() {
     .run()
     .assert_same();
 
-    check(entry!(0x00c4_bd80, utilities::visit_textures(Ptr, u32)))
+    Diff::new(entry!(0x00c4_bd80, utilities::visit_textures(Ptr, u32)))
+        .with(check)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, c| {
             let root = tree(e, c.word(0));
@@ -136,7 +140,8 @@ fn subtree() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c4_bb40, utilities::texture_name(Ptr) -> u32))
+    Diff::new(entry!(0x00c4_bb40, utilities::texture_name(Ptr) -> u32))
+        .with(check)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, c| {
             let root = tree(e, 0);
@@ -147,7 +152,8 @@ fn subtree() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c4_bbc0, utilities::rename(Ptr, u32)))
+    Diff::new(entry!(0x00c4_bbc0, utilities::rename(Ptr, u32)))
+        .with(check)
         .inputs(&[Input::Of(&[0, 1, 3])])
         .setup(|e, c| {
             let root = tree(e, c.word(0));
@@ -156,7 +162,8 @@ fn subtree() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c4_bd20, utilities::find_separator(Ptr) -> u32))
+    Diff::new(entry!(0x00c4_bd20, utilities::find_separator(Ptr) -> u32))
+        .with(check)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, c| vec![tree(e, c.word(0))])
         .run()
@@ -165,7 +172,8 @@ fn subtree() {
 
 #[test]
 fn lookup() {
-    check(entry!(0x00c4_b310, utilities::lookup_text(Ptr, Ptr, bool) -> u32))
+    Diff::new(entry!(0x00c4_b310, utilities::lookup_text(Ptr, Ptr, bool) -> u32))
+        .with(check)
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4]),
             Input::Of(&[0, 1]),
@@ -184,7 +192,8 @@ fn lookup() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c4_b470, utilities::lookup_handle(Ptr, Ptr, bool) -> Ptr))
+    Diff::new(entry!(0x00c4_b470, utilities::lookup_handle(Ptr, Ptr, bool) -> Ptr))
+        .with(check)
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4]),
             Input::Of(&[0, 1]),
@@ -226,7 +235,8 @@ fn vectors(e: &mut Engine) {
 
 #[test]
 fn axes() {
-    check(entry!(0x00c4_b600, utilities::rotation(Ptr, f32, f32, f32) -> Ptr))
+    Diff::new(entry!(0x00c4_b600, utilities::rotation(Ptr, f32, f32, f32) -> Ptr))
+        .with(check)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, c| {
             vectors(e);
@@ -242,7 +252,8 @@ fn axes() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c4_b8a0, utilities::rotation_transposed(Ptr, f32, f32, f32) -> Ptr))
+    Diff::new(entry!(0x00c4_b8a0, utilities::rotation_transposed(Ptr, f32, f32, f32) -> Ptr))
+        .with(check)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, c| {
             vectors(e);
@@ -258,11 +269,12 @@ fn axes() {
         .run()
         .assert_same();
 
-    check(entry!(
+    Diff::new(entry!(
         0x00c4_bf40,
         utilities::reflect_camera(Ptr, Ptr, Ptr)
     ))
-    .inputs(&[Input::Of(&[0, 1])])
+    .with(check)
+    .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, c| {
         e.map(0x0101_1000, 0x1000);
         e.set_global(TWO, 2.0f64);
@@ -329,10 +341,13 @@ fn axes() {
         let source = e.mem.alloc(0x100);
         let target = e.mem.alloc(0x100);
         let plane = e.mem.alloc(0x10);
-        // The plane z = 1 (normal (0,0,1), constant 1).
-        e.mem.set_f32(plane + 8, 1.0);
+        if c.word(1) == 0 {
+            e.mem.set_f32(plane + 8, 1.0);
+        } else {
+            e.mem.set_f32(plane, 0.6);
+            e.mem.set_f32(plane + 4, -0.8);
+        }
         e.mem.set_f32(plane + 0x0c, 1.0);
-        // Position (2, 3, 5): its mirror is (2, 3, -3).
         e.mem.set_f32(source + 0x8c, 2.0);
         e.mem.set_f32(source + 0x90, 3.0);
         e.mem.set_f32(source + 0x94, 5.0);

@@ -14,6 +14,13 @@
 
 use engine as _;
 
+const ROUNDING_BY_THREAD: &[u16] = &[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
+
+#[path = "gamebryo/crt_thread.rs"]
+mod crt_thread;
+#[path = "speedtree/printf_fixture.rs"]
+mod printf_fixture;
+
 #[path = "typed_dispatch/ni_allocator.rs"]
 mod ni_allocator;
 
@@ -2179,7 +2186,7 @@ fn create_tangent_space() {
             let geometry = tangent_world(e, c);
             vec![geometry]
         })
-        .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00aa_13e0, 0x00b6_6810])
         .goes_by_address(&[0x00a5_be90])
         .run()
         .assert_same();
@@ -2298,7 +2305,7 @@ fn create_tangent_space_second_shape() {
             }
             vec![geometry]
         })
-        .goes_by_address(&[0x00aa_13e0])
+        .goes_by_address(&[0x00aa_13e0, 0x00b6_6810])
         .goes_by_address(&[0x00a5_be90])
         .run()
         .assert_same();
@@ -3062,3 +3069,6 @@ fn pick_real_triangles() {
     .run()
     .assert_same();
 }
+
+#[path = "gamebryo/configure.rs"]
+mod configure;

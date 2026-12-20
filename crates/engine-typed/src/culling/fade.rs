@@ -103,9 +103,6 @@ const SCENE_GLOBAL: u32 = 0x011f_4748;
 const ACCUMULATOR_CHECK: u32 = 0x0043_b300;
 const ACCUMULATOR_CHECK_ARGUMENT: u32 = 0x011f_a000;
 const DEFAULT_BOUND: u32 = 0x011f_4288;
-const START_GROUPING_ALPHAS: u32 = 0x00b6_3500;
-const STOP_GROUPING_ALPHAS: u32 = 0x00b6_3090;
-const SET_FADE_ALPHA: u32 = 0x00b6_bb30;
 
 fn get(e: &Engine, node: u32, field: u32) -> u32 {
     e.mem.u32(node.wrapping_add(field))
@@ -137,7 +134,11 @@ fn float_max(a: u32, b: u32) -> f64 {
 }
 
 fn set_fade_alpha(e: &mut Engine, node: u32, bits: u32) {
-    e.call(SET_FADE_ALPHA, &args![node, bits]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_bb30,
+        crate::shader::shader_util::fade_alpha(e, crate::word_as(node), crate::word_as(bits))
+    );
 }
 
 fn set_fades(e: &mut Engine, node: u32, bits: u32) {
@@ -257,7 +258,11 @@ pub(crate) fn finish(e: &mut Engine, decision: Decision) {
     if decision.grouping {
         // The accumulator read again, as the exe reads it after the children.
         let accumulator = e.mem.u32(e.global::<u32>(SCENE_GLOBAL).wrapping_add(8));
-        e.call(STOP_GROUPING_ALPHAS, &args![accumulator]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_3090,
+            crate::shader::accumulator_passes::stop_grouping(e, crate::word_as(accumulator))
+        );
     }
 }
 
@@ -365,7 +370,16 @@ pub(crate) fn decide(e: &mut Engine, t: u32, p: u32) -> Decision {
                 0 => DEFAULT_BOUND,
                 bound => bound,
             };
-            e.call(START_GROUPING_ALPHAS, &args![accumulator, bound, 1u32]);
+            engine_core::typed_call!(
+                crate::shader::FAMILY,
+                0x00b6_3500,
+                crate::shader::accumulator_passes::start_grouping(
+                    e,
+                    crate::word_as(accumulator),
+                    crate::word_as(bound),
+                    1
+                )
+            );
             grouping = true;
             set_fade_alpha(e, t, most);
             set_fades(e, t, most);

@@ -244,19 +244,31 @@ pub fn delete_fade_node(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 
 // Typed from 00b5a480
 pub fn delete_effect_a410(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00b5_9c20, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b5_9c20,
+        crate::shader::projection::destroy(e, crate::word_as(this))
+    );
     free_mm_if_deleting(e, this, flags)
 }
 
 // Typed from 00b5a700
 pub fn delete_effect_a590(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00b5_a110, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b5_a110,
+        crate::shader::projection::destroy_pair(e, crate::word_as(this))
+    );
     free_mm_if_deleting(e, this, flags)
 }
 
 // Typed from 00b63e70
 pub fn delete_room_map(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00b6_3d80, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_3d80,
+        crate::shader::accumulator_passes::destroy_room(e, crate::word_as(this))
+    );
     free_mm_if_deleting(e, this, flags)
 }
 
@@ -292,7 +304,11 @@ pub fn delete_lighting_property(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 
 // Typed from 00b6adb0
 pub fn delete_shader_targets(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00b6_a520, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_a520,
+        crate::shader::water_property::destroy(e, crate::word_as(this))
+    );
     free_sized_if_deleting(e, this, flags, 0x150)
 }
 
@@ -314,13 +330,21 @@ pub fn delete_shadow_light_shader(e: &mut Engine, this: Ptr, flags: u32) -> Ptr 
 
 // Typed from 00b86db0
 pub fn delete_water_shader(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00b8_24b0, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b8_24b0,
+        crate::shader::water_programs::destroy(e, crate::word_as(this))
+    );
     free_sized_if_deleting(e, this, flags, 0x250)
 }
 
 // Typed from 00b8a360
 pub fn delete_sky_shader(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00b8_8670, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b8_8670,
+        crate::shader::sky_programs::destroy(e, crate::word_as(this))
+    );
     free_sized_if_deleting(e, this, flags, 0xf0)
 }
 
@@ -336,25 +360,41 @@ pub fn delete_shader_parameters(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 
 // Typed from 00b9b380
 pub fn delete_image_shader(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00b9_aa80, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b9_aa80,
+        crate::shader::batch_lists::destroy_renderer(e, crate::word_as(this))
+    );
     free_sized_if_deleting(e, this, flags, 0x98)
 }
 
 // Typed from 00b9b930
 pub fn delete_effect_b830(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00b9_b450, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b9_b450,
+        crate::shader::noise_passes::destroy(e, crate::word_as(this))
+    );
     free_mm_if_deleting(e, this, flags)
 }
 
 // Typed from 00ba1230
 pub fn delete_effect_0400(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00ba_0400, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00ba_0400,
+        crate::shader::displacement::destroy(e, crate::word_as(this))
+    );
     free_mm_if_deleting(e, this, flags)
 }
 
 // Typed from 00ba1750
 pub fn delete_water_fft(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00ba_12d0, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00ba_12d0,
+        crate::shader::water_fft::destroy(e, crate::word_as(this))
+    );
     free_mm_if_deleting(e, this, flags)
 }
 
@@ -380,31 +420,51 @@ pub fn delete_effect_4480(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 
 // Typed from 00ba6370
 pub fn delete_particle_shader(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00ba_5740, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00ba_5740,
+        crate::shader::particle_programs::destroy(e, crate::word_as(this))
+    );
     free_sized_if_deleting(e, this, flags, 0x12c)
 }
 
 // Typed from 00baced0
 pub fn delete_tall_grass_shader(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00ba_a570, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00ba_a570,
+        crate::shader::grass_programs::destroy(e, crate::word_as(this))
+    );
     free_sized_if_deleting(e, this, flags, 0x1e0)
 }
 
 // Typed from 00bad560
 pub fn delete_hdr(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00ba_d400, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00ba_d400,
+        crate::shader::hdr::destroy(e, crate::word_as(this))
+    );
     free_mm_if_deleting(e, this, flags)
 }
 
 // Typed from 00bb2bb0
 pub fn delete_leaf_shader(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00bb_1c10, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00bb_1c10,
+        crate::shader::leaf_programs::destroy(e, crate::word_as(this))
+    );
     free_sized_if_deleting(e, this, flags, 0x38c)
 }
 
 // Typed from 00bb6e00
 pub fn delete_distant_tree_shader(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00bb_6300, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00bb_6300,
+        crate::shader::tree_programs::destroy(e, crate::word_as(this))
+    );
     free_sized_if_deleting(e, this, flags, 0xfc)
 }
 
@@ -440,7 +500,11 @@ pub fn delete_effect_9180(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 
 // Typed from 00bbef60
 pub fn delete_lighting_shader(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00bb_c9c0, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00bb_c9c0,
+        crate::shader::lighting_programs::destroy(e, crate::word_as(this))
+    );
     free_sized_if_deleting(e, this, flags, 0xa4)
 }
 
@@ -546,7 +610,11 @@ pub fn delete_effect_6fc0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 
 // Typed from 00bd8480
 pub fn delete_shader_74a0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x00bd_74a0, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00bd_74a0,
+        crate::shader::cube_camera::destroy(e, crate::word_as(this))
+    );
     free_sized_if_deleting(e, this, flags, 0x140)
 }
 

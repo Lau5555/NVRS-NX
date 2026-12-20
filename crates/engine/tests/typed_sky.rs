@@ -816,6 +816,7 @@ fn clouds_clear_trans_textures_touches_sky_properties() {
         clouds::clouds_clear_trans_textures(Ptr)
     ))
     .family(&SKY)
+    .goes_by_address(&[SET_BLEND_TEXTURE])
     .goes_by_address(&[NI_POINTER_ASSIGN, NI_POINTER_GET, CLOUDS_DYNAMIC_CAST])
     .goes_by_address(&[0x0051_b8c0, 0x00a5_9d30])
     .inputs(&[Input::Of(&[0, 1, 3])])
@@ -1086,6 +1087,7 @@ fn clouds_update_rig(e: &mut Engine, scenario: u32) -> Vec<u32> {
 fn clouds_update_moves_blends_and_hides_the_layers() {
     Diff::new(entry!(0x0063_4110, clouds::clouds_update(Ptr, u32, f32)))
         .family(&SKY)
+        .goes_by_address(&[SET_BLEND_TEXTURE, SHADER_MANAGER_GET_TEXTURE])
         .goes_by_address(&[
             NI_POINTER_ASSIGN,
             NI_POINTER_GET,
@@ -1754,6 +1756,8 @@ fn moon_initialize_builds_the_quads_and_nodes() {
             0x00a5_ecb0,
             0x0045_cec0,
             0x0068_15c0,
+            0x00b5_5840,
+            0x00b5_7e30,
         ])
         .goes_by_address(&[
             0x0040_1000,
@@ -1841,6 +1845,7 @@ fn moon_update_moves_and_shows_the_parts() {
             0x0063_3c90,
             0x0066_b0d0,
             0x0045_cec0,
+            0x00b5_5840,
         ])
         .goes_by_address(&[
             0x0040_4eb0,
@@ -2082,6 +2087,7 @@ fn atmosphere_initialize_makes_the_quad_and_sets_the_fog() {
         0x0063_3260,
         atmosphere::atmosphere_initialize(Ptr, u32, u32)
     ))
+    .goes_by_address(&[0x00b8_99a0, 0x00b5_5540])
     .goes_by_address(&[0x00c3_a8a0])
     .goes_by_address(&[
         0x0063_f940,
@@ -2178,6 +2184,7 @@ fn atmosphere_update_sets_the_fog_and_the_camera() {
         atmosphere::atmosphere_update(Ptr, u32, f32)
     ))
     .goes_by_address(&[
+        0x00b5_5540,
         0x00b5_5520,
         0x0047_6c90,
         0x0092_3000,
@@ -2866,7 +2873,7 @@ const ACCUMULATOR_FLOAT: u32 = 0x0050_8050;
 fn sun_constructor() {
     Diff::new(entry!(0x0064_04f0, sky_sun::sun_construct(Ptr) -> Ptr))
         .family(&SKY)
-        .goes_by_address(&[0x00aa_13e0, 0x0063_3c90, 0x0066_b0d0])
+        .goes_by_address(&[0x00aa_13e0, 0x0063_3c90, 0x0066_b0d0, 0x00b6_60d0])
         .setup(|e, _| {
             quiet_all(e, &[0x0063_3c90, 0x0066_b0d0]);
             e.register(0x00aa_13e0, |_, _| 0x0060_0000u32.into_ret());
@@ -3805,7 +3812,7 @@ fn precipitation_child_builder_quads_with_a_box_emitter() {
     ))
     .family(&SKY)
     .goes_by_address(BUILD_GOES_BY_ADDRESS)
-    .goes_by_address(&[0x004a_7bd0, 0x0050_81b0, 0x0075_9450])
+    .goes_by_address(&[0x004a_7bd0, 0x0050_81b0, 0x0075_9450, 0x00b5_7e30])
     .goes_by_address(&[0x0053_9ef0, 0x005a_8060])
     .goes_by_address(&[0x004a_5200, 0x0054_0830])
     .inputs(&[Input::Of(&[1])])
@@ -3836,7 +3843,7 @@ fn precipitation_child_builder_model_with_a_sphere_emitter() {
     ))
     .family(&SKY)
     .goes_by_address(BUILD_GOES_BY_ADDRESS)
-    .goes_by_address(&[0x004a_7bd0, 0x0050_81b0, 0x0075_9450])
+    .goes_by_address(&[0x004a_7bd0, 0x0050_81b0, 0x0075_9450, 0x00b5_7e30])
     .goes_by_address(&[0x0053_9ef0, 0x0054_95f0, 0x005a_8060])
     .goes_by_address(&[0x004a_5200, 0x0054_0830])
     .inputs(&[Input::Of(&[0])])
@@ -3893,7 +3900,7 @@ fn precipitation_child_builder_cylinder_and_mesh_emitters() {
     ))
     .family(&SKY)
     .goes_by_address(BUILD_GOES_BY_ADDRESS)
-    .goes_by_address(&[0x004a_7bd0, 0x0050_81b0, 0x0075_9450])
+    .goes_by_address(&[0x004a_7bd0, 0x0050_81b0, 0x0075_9450, 0x00b5_7e30])
     .goes_by_address(&[0x0053_9ef0, 0x005a_8060])
     .goes_by_address(&[0x004a_5200, 0x0054_0830])
     .inputs(&[Input::Of(&[0])])
@@ -3920,7 +3927,7 @@ fn precipitation_child_builder_cylinder_and_mesh_emitters() {
     ))
     .family(&SKY)
     .goes_by_address(BUILD_GOES_BY_ADDRESS)
-    .goes_by_address(&[0x004a_7bd0])
+    .goes_by_address(&[0x004a_7bd0, 0x00b5_7e30])
     .goes_by_address(&[0x0053_9ef0, 0x005a_8060])
     .goes_by_address(&[0x004a_5200, 0x0054_0830])
     .inputs(&[Input::Of(&[0])])

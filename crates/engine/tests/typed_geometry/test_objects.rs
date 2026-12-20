@@ -31,13 +31,14 @@ const FOUR: u32 = 0x0101_db80;
 const ARROW_TRIANGLES: u32 = 0x010c_2d10;
 const NI_MALLOC: u32 = 0x00aa_1070;
 const ZERO_DOUBLE: u32 = 0x0101_2060;
+use super::configure::Configure;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
 use engine_typed::geometry::{test_objects, GEOMETRY};
 
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
+fn check(diff: Diff) -> Diff {
+    diff.control_words(super::ROUNDING_BY_THREAD)
         .family(&leaf::LEAVES)
         .translation_calls_plainly(&[0x0040_19d0])
         .ignore_calls(&[0x00ed_27c5, 0x00ec_605d])
@@ -145,7 +146,8 @@ fn point(e: &mut Engine, v: [f32; 3]) -> u32 {
 }
 #[test]
 fn boxes() {
-    check(entry!(0x00c5_5360, test_objects::square(f32, Ptr, Ptr) -> u32))
+    Diff::new(entry!(0x00c5_5360, test_objects::square(f32, Ptr, Ptr) -> u32))
+        .with(check)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, c| {
             let color = world(e) * c.word(0);
@@ -158,7 +160,8 @@ fn boxes() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c5_5920, test_objects::box_shape(u32, u32) -> u32))
+    Diff::new(entry!(0x00c5_5920, test_objects::box_shape(u32, u32) -> u32))
+        .with(check)
         .inputs(&[Input::Flag, Input::Flag])
         .setup(|e, c| {
             let color = world(e) * c.word(0);
@@ -168,7 +171,8 @@ fn boxes() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c5_5cd0, test_objects::point_box(u32, f32, u32) -> u32))
+    Diff::new(entry!(0x00c5_5cd0, test_objects::point_box(u32, f32, u32) -> u32))
+        .with(check)
         .inputs(&[Input::Flag])
         .setup(|e, c| {
             let color = world(e) * c.word(0);
@@ -177,10 +181,11 @@ fn boxes() {
         .run()
         .assert_same();
 
-    check(entry!(
+    Diff::new(entry!(
         0x00c5_5d50,
         test_objects::oriented_box(Ptr, Ptr, f32, f32, f32, f32, Ptr, Ptr) -> u32
     ))
+    .with(check)
     .inputs(&[Input::Flag, Input::Flag])
     .setup(|e, c| {
         let color = world(e) * c.word(0);
@@ -200,7 +205,8 @@ fn boxes() {
 }
 #[test]
 fn round_shapes() {
-    check(entry!(0x00c5_6680, test_objects::sphere(f32, u16, u16, u32) -> u32))
+    Diff::new(entry!(0x00c5_6680, test_objects::sphere(f32, u16, u16, u32) -> u32))
+        .with(check)
         .inputs(&[Input::Flag, Input::Of(&[2, 4])])
         .setup(|e, c| {
             let color = world(e) * c.word(0);
@@ -209,7 +215,8 @@ fn round_shapes() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c5_7d70, test_objects::torus(f32, f32, u16, u16, u32) -> u32))
+    Diff::new(entry!(0x00c5_7d70, test_objects::torus(f32, f32, u16, u16, u32) -> u32))
+        .with(check)
         .inputs(&[Input::Flag, Input::Of(&[2, 4])])
         .setup(|e, c| {
             let color = world(e) * c.word(0);
@@ -218,7 +225,8 @@ fn round_shapes() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c5_84a0, test_objects::cylinder(f32, f32, f32, u16, u16, u32) -> u32))
+    Diff::new(entry!(0x00c5_84a0, test_objects::cylinder(f32, f32, f32, u16, u16, u32) -> u32))
+        .with(check)
         .inputs(&[
             Input::Flag,
             Input::Of(&[2, 4]),
@@ -238,23 +246,27 @@ fn round_shapes() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c5_8d30, test_objects::capped_cylinder(f32, f32, f32, u16, u16, u32) -> u32))
-        .inputs(&[Input::Flag, Input::Of(&[2, 4])])
-        .setup(|e, c| {
-            let color = world(e) * c.word(0);
-            vec![
-                2f32.to_bits(),
-                1f32.to_bits(),
-                4f32.to_bits(),
-                4,
-                c.word(1),
-                color,
-            ]
-        })
-        .run()
-        .assert_same();
+    Diff::new(
+        entry!(0x00c5_8d30, test_objects::capped_cylinder(f32, f32, f32, u16, u16, u32) -> u32),
+    )
+    .with(check)
+    .inputs(&[Input::Flag, Input::Of(&[2, 4])])
+    .setup(|e, c| {
+        let color = world(e) * c.word(0);
+        vec![
+            2f32.to_bits(),
+            1f32.to_bits(),
+            4f32.to_bits(),
+            4,
+            c.word(1),
+            color,
+        ]
+    })
+    .run()
+    .assert_same();
 
-    check(entry!(0x00c5_8f00, test_objects::circle(f32, u16, u32) -> u32))
+    Diff::new(entry!(0x00c5_8f00, test_objects::circle(f32, u16, u32) -> u32))
+        .with(check)
         .inputs(&[Input::Flag, Input::Of(&[2, 4])])
         .setup(|e, c| {
             let color = world(e) * c.word(0);
@@ -265,7 +277,8 @@ fn round_shapes() {
 }
 #[test]
 fn arrows_and_axes() {
-    check(entry!(0x00c5_9200, test_objects::coordinate_axes(f32) -> u32))
+    Diff::new(entry!(0x00c5_9200, test_objects::coordinate_axes(f32) -> u32))
+        .with(check)
         .inputs(&[Input::Of(&[0, 0x3fa0_0000, 0xc040_0000])])
         .setup(|e, c| {
             world(e);
@@ -274,7 +287,8 @@ fn arrows_and_axes() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c5_9660, test_objects::arrow(f32, u32) -> u32))
+    Diff::new(entry!(0x00c5_9660, test_objects::arrow(f32, u32) -> u32))
+        .with(check)
         .inputs(&[Input::Flag])
         .setup(|e, c| {
             let color = world(e) * c.word(0);
@@ -283,7 +297,8 @@ fn arrows_and_axes() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c5_9a50, test_objects::direction_arrow(u32, u32) -> u32))
+    Diff::new(entry!(0x00c5_9a50, test_objects::direction_arrow(u32, u32) -> u32))
+        .with(check)
         .inputs(&[Input::Flag, Input::Of(&[0, 0x42c8_0000])])
         .setup(|e, c| {
             let color = world(e) * c.word(0);
@@ -292,8 +307,9 @@ fn arrows_and_axes() {
         .run()
         .assert_same();
 
-    check(entry!(0x00c5_a0f0, test_objects::solid_arrow(u32, u32, f32, f32, u32, u32) -> u32))
-        .inputs(&[Input::Flag, Input::Of(&[0, 0x42c8_0000])])
+    Diff::new(entry!(0x00c5_a0f0, test_objects::solid_arrow(u32, u32, f32, f32, u32, u32) -> u32))
+        .with(check)
+        .inputs(&[Input::Flag, Input::Of(&[0, 0x42c8_0000]), Input::Flag])
         .setup(|e, c| {
             let color = world(e) * c.word(0);
             vec![
@@ -302,28 +318,33 @@ fn arrows_and_axes() {
                 1f32.to_bits(),
                 2f32.to_bits(),
                 color,
-                DEFAULT_COLOR,
+                (DEFAULT_COLOR + 16) * c.word(2),
             ]
         })
         .run()
         .assert_same();
 
-    check(entry!(0x00c5_a800, test_objects::perpendicular(u32, u32) -> u32))
-        .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    Diff::new(entry!(0x00c5_a800, test_objects::perpendicular(u32, u32) -> u32))
+        .with(check)
+        .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .setup(|e, c| {
             world(e);
+            super::crt_thread::install(e);
+            e.mem.set_u32(0x011c_2b60, 1);
             let v = match c.word(0) {
                 0 => [1., 2., 0.],
                 1 => [0., 1., 2.],
                 2 => [2., 1., 0.],
-                _ => [2., 0., 1.],
+                3 => [2., 0., 1.],
+                _ => [f32::from_bits(0x7fa0_1234), 0., 1.],
             };
             vec![point(e, v), e.mem.alloc(12)]
         })
         .run()
         .assert_same();
 
-    check(entry!(0x00c5_c3c0, test_objects::emitter(Ptr, u32, u32, u16) -> Ptr))
+    Diff::new(entry!(0x00c5_c3c0, test_objects::emitter(Ptr, u32, u32, u16) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             e.register(0x00c1_c280, |_, a| a[0].into_ret());
             vec![e.mem.alloc(0x64), 13, 17, 0x1234_aaaa]

@@ -1608,10 +1608,10 @@ pub fn teseffectshader_forward_to_member_set_pointer(e: &mut Engine, this: Ptr, 
 
 // Typed from 00507810
 pub fn tes_effect_shader_stop_particle_shader(e: &mut Engine, _this: Ptr, first: u32, second: u32) {
-    const TES_EFFECT_SHADER_STOP_PARTICLE_SHADER_TARGET: u32 = 0x00ba_6290;
-    e.call(
-        TES_EFFECT_SHADER_STOP_PARTICLE_SHADER_TARGET,
-        &args![first, second],
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00ba_6290,
+        crate::shader::particle_programs::stop(e, crate::word_as(first), crate::word_as(second))
     );
 }
 
@@ -5569,13 +5569,11 @@ pub fn forward_free_2(e: &mut Engine, _unused_opaque: u32, block: u32) {
 
 // Typed from 00ba8650
 pub fn forward_32(e: &mut Engine, this: Ptr, stream: u32) -> u32 {
-    const FORWARD_32_TARGET: u32 = 0x00b6_6780;
     engine_core::typed_call!(crate::shader::FAMILY, 0x00b6_6780, crate::shader::lighting_links::link(e, crate::word_as(this), crate::word_as(stream)); registers this, stream).u32()
 }
 
 // Typed from 00ba8660
 pub fn forward_33(e: &mut Engine, this: Ptr, stream: u32) -> u32 {
-    const FORWARD_33_TARGET: u32 = 0x00b6_8ed0;
     engine_core::typed_call!(crate::shader::FAMILY, 0x00b6_8ed0, crate::shader::lighting_textures::save(e, crate::word_as(this), crate::word_as(stream)); registers this, stream).u32()
 }
 

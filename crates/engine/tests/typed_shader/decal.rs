@@ -103,7 +103,8 @@ fn bones_and_binding() {
 #[test]
 fn create_and_compile() {
     Diff::new(entry!(0x00bc_bf00,decal::construct(Ptr)->Ptr))
-        .common()
+        .goes_by_address(&[0x0040_6d00])
+        .with_shader_doubles()
         .setup(|e, _| {
             tile::constructor(e);
             let s = e.mem.alloc(0x90);
@@ -113,13 +114,14 @@ fn create_and_compile() {
         .run()
         .assert_same();
     Diff::new(entry!(0x00bc_c0a0,decal::create()->Ptr))
-        .common()
+        .with_shader_doubles()
         .goes_by_address(&[
             0x00aa_13e0,
             0x00aa_1420,
             0x0040_1050,
             0x00ee_88b0,
             0x00ec_61c0,
+            0x0040_6d00,
         ])
         .inputs(&[Input::Flag])
         .setup(|e, c| {
@@ -134,10 +136,12 @@ fn create_and_compile() {
         .run()
         .assert_same();
     Diff::new(entry!(0x00bc_b4d0, decal::load_shaders(Ptr)))
+        .goes_by_address(&[0x0040_6d00])
         .with_create_and_compile()
         .run()
         .assert_same();
     Diff::new(entry!(0x00bc_bc70,decal::reload(Ptr)->Ret))
+        .goes_by_address(&[0x0040_6d00])
         .with_create_and_compile()
         .run()
         .assert_same();
@@ -146,7 +150,7 @@ fn create_and_compile() {
 #[test]
 fn load_passes() {
     Diff::new(entry!(0x00bc_b7f0, decal::load_passes(Ptr)))
-        .common()
+        .with_shader_doubles()
         .goes_by_address(&[0x00e7_ecd0, 0x00ec_658f, 0x00aa_1420, 0x0040_1050])
         .inputs(&[Input::Flag, Input::Of(&[0, 1, 2])])
         .setup(|e, c| {
@@ -239,7 +243,7 @@ impl Fixtures for Diff {
             })
     }
     fn with_create_and_compile(self) -> Diff {
-        self.common()
+        self.with_shader_doubles()
             .goes_by_address(&[0x00ec_61c0])
             .inputs(&[Input::Of(&[0, 1, 2])])
             .setup(|e, c| {
@@ -262,7 +266,7 @@ impl Fixtures for Diff {
             })
     }
     fn with_destroy(self, address: u32) -> Diff {
-        self.common()
+        self.with_shader_doubles()
             .family(&engine_typed::crt::CRT)
             .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[2, 3])])
             .setup(move |e, c| {

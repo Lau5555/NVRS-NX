@@ -28,10 +28,8 @@ fn viewer_strings_add(e: &mut Engine, strings: u32, string: u32) {
 }
 
 const LAST_VERSION_WITHOUT_FLAG: u32 = 0x17;
-const START_GROUPING_ALPHAS: u32 = 0x00b6_3500;
-const STOP_GROUPING_ALPHAS: u32 = 0x00b6_3090;
-const DEFAULT_BOUND_011F4288: u32 = 0x011f_4288;
-const CLASS_RTTI_01201F84: u32 = 0x0120_1f84;
+const DEFAULT_BOUND: u32 = 0x011f_4288;
+const CLASS_RTTI: u32 = 0x0120_1f84;
 const LABEL_HAS_STATIC_BOUND: u32 = 0x010b_a848;
 const LABEL_ALPHA_SORT_BOUND: u32 = 0x010b_a834;
 
@@ -80,7 +78,7 @@ pub fn copy_members(e: &mut Engine, this: Ptr, dest: u32, process: u32) {
             crate::word_as(process)
         )
     );
-    let radius = x87_quiet_bits(x87_quiet_bits(e.mem.u32(base + 0xb8)));
+    let radius = x87_quiet_bits(e.mem.u32(base + 0xb8));
     let v = e.mem.u32(base + 0xac);
     e.mem.set_u32(dest.wrapping_add(0xac), v);
     let v = e.mem.u32(base + 0xb0);
@@ -128,17 +126,30 @@ pub fn on_visible(e: &mut Engine, this: Ptr, culler: u32) {
             if bound != 0 {
                 bound
             } else {
-                DEFAULT_BOUND_011F4288
+                DEFAULT_BOUND
             }
         };
-        e.call(START_GROUPING_ALPHAS, &args![accumulator, bound, 0u32]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_3500,
+            crate::shader::accumulator_passes::start_grouping(
+                e,
+                crate::word_as(accumulator),
+                crate::word_as(bound),
+                0
+            )
+        );
     });
     typed_call!(
         crate::culling::FAMILY,
         0x00a5_dbe0,
         crate::culling::visible::node_on_visible(e, crate::word_as(this), crate::word_as(culler))
     );
-    e.call(STOP_GROUPING_ALPHAS, &args![accumulator]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_3090,
+        crate::shader::accumulator_passes::stop_grouping(e, crate::word_as(accumulator))
+    );
 }
 
 // Typed from 00bc2e00
@@ -198,7 +209,7 @@ pub fn viewer_strings(e: &mut Engine, this: Ptr, strings: u32) {
         0x00a5_ea70,
         crate::nimain::node::get_viewer_strings(e, crate::word_as(this), crate::word_as(strings))
     );
-    let class_name = e.mem.u32(CLASS_RTTI_01201F84);
+    let class_name = e.mem.u32(CLASS_RTTI);
     let text = typed_call!(
         crate::nimain::FAMILY,
         0x00a7_d330,

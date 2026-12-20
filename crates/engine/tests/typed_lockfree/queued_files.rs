@@ -106,7 +106,7 @@ fn world(e: &mut Engine) {
     });
     e.register(0x0044_dd60, |e, a| {
         let count = a[0] + 8;
-        e.mem.set_u32(count, e.mem.u32(count) - 1);
+        e.mem.set_u32(count, e.mem.u32(count).wrapping_sub(1));
         ret(0)
     });
     e.register(COMPARE_EXCHANGE, |e, a| {
@@ -390,6 +390,32 @@ fn task_lifetime() {
         })
         .run()
         .assert_same();
+}
+
+#[test]
+fn failed_link_allocation_passes_null_to_append() {
+    for entry in [
+        entry!(0x00c3_c700, queued_files::add_child(u32, u32)),
+        entry!(0x00c3_c7e0, queued_files::add_parent(u32, u32)),
+    ] {
+        Diff::new(entry)
+            .family_with_doubles(&LOCKFREE)
+            .goes_by_address(TASK_CALLS)
+            .setup(|e, _| {
+                world(e);
+                e.register(0x00aa_3e40, |_, _| ret(0));
+                // Stop at append: the real call would dereference the null array.
+                e.register(0x00c3_d4f0, |e, a| {
+                    assert_eq!(a[0], 0);
+                    let file = e.mem.u32(a[1]);
+                    e.mem.set_u32(file + 0x34, 1);
+                    ret(0)
+                });
+                vec![TASK, FIRST]
+            })
+            .run()
+            .assert_same();
+    }
 }
 
 #[test]

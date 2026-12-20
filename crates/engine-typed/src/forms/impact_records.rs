@@ -293,7 +293,6 @@ const DESTRUCTIBLE_OBJECTS: u32 = 0x011c_4104;
 const DESTRUCTIBLE_ONE: u32 = 0x0101_2070;
 const DYNAMIC_CAST: u32 = 0x0065_3270;
 const EDITOR_MARKER_NAME: u32 = 0x0102_030c;
-const EFFECT_DATA_CONSTRUCT: u32 = 0x00b6_68b0;
 const EMBEDDED_WEAPON_NODE: u32 = 0x35C;
 const ENCHANTABLE_FORM: u32 = 0x74;
 const ENDIAN_OFFSETS: [u32; 44] = [
@@ -427,7 +426,6 @@ const HUNDRED: u32 = 0x0101_7a40;
 const HUNDRED_DOUBLE: u32 = 0x0101_7a40;
 const HUNDRED_FLOAT: u32 = 0x0101_6410;
 const ICON: u32 = 0x5C;
-const IMAGE_SPACE_PARAMETERS_ENDIAN: u32 = 0x00b8_ad00;
 const IMPACT_MAP_REMOVE_ALL: u32 = 0x0043_8af0;
 const INIT_ITEM_REFERENCES: [(u32, u32, u32); 6] = [
     // Male and female voice types (`.?AVBGSVoiceType@@`).
@@ -2684,7 +2682,11 @@ fn swap_parameter_blocks(e: &mut Engine, base: u32) {
         let block = base
             .wrapping_add(index.wrapping_mul(0x98))
             .wrapping_add(0x238);
-        e.call(IMAGE_SPACE_PARAMETERS_ENDIAN, &args![block]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b8_ad00,
+            crate::shader::image_manager::endian(e, crate::word_as(block))
+        );
         index += 1;
     }
 }
@@ -5044,7 +5046,7 @@ pub fn tint_scenegraph(e: &mut Engine, node: Ptr, colour: Ptr, effect_data: Ptr)
         if effect_data.is_null() {
             let memory = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e, 0x74u32));
             let object = if memory != 0 {
-                e.call(EFFECT_DATA_CONSTRUCT, &args![memory]).u32()
+                engine_core::typed_call!(crate::shader::FAMILY, 0x00b6_68b0, crate::shader::group_storage::construct(e, crate::word_as(memory))).addr()
             } else {
                 0
             };
@@ -6376,10 +6378,7 @@ pub fn tes_weather_load(e: &mut Engine, this: Ptr<TESWeather>, file: Ptr) -> boo
                     ) != 0)
                     {
                         for set in 0..2u32 {
-                            e.call(
-                                IMAGE_SPACE_PARAMETERS_ENDIAN,
-                                &args![base + 0x238 + set * 0x98],
-                            );
+                            engine_core::typed_call!(crate::shader::FAMILY, 0x00b8_ad00, crate::shader::image_manager::endian(e, crate::word_as(base + 0x238 + set * 0x98)));
                         }
                     }
                 }

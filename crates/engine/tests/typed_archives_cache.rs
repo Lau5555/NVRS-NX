@@ -175,7 +175,10 @@ fn cache_objects() {
             e.put_vtable(0x0300_0000, &[0; 12]);
             e.mem.set_u32(0x0300_002c, 0x0300_1000);
             e.mem.set_u32(cache, 0x0300_0000);
-            e.register(0x0300_1000, |_, a| a[2].into_ret());
+            e.register(0x0300_1000, |e, a| {
+                assert_eq!(&a[1..], &[0, e.mem.u32(a[0] + 0x38), 1, 0]);
+                a[2].into_ret()
+            });
             vec![cache]
         })
         .run()
@@ -298,17 +301,17 @@ fn cache_waits() {
         .run()
         .assert_same();
 }
+fn guard(e: &mut Engine, c: &engine_core::typed::diff::Case) -> u32 {
+    e.map(0x011f_8000, 4096);
+    e.mem.set_u32(0x011f_824c, 1);
+    e.mem.set_u32(0x011f_81e8 + 0x5c, c.word(0));
+    let at = filled(e, 4);
+    e.mem.set_u8(at, c.word(1) as u8);
+    at
+}
+
 #[test]
 fn state_guard() {
-    let guard = |e: &mut Engine, c: &engine_core::typed::diff::Case| {
-        e.map(0x011f_8000, 4096);
-        e.mem.set_u32(0x011f_824c, 1);
-        e.mem.set_u32(0x011f_81e8 + 0x5c, c.word(0));
-        let at = filled(e, 4);
-        e.mem.set_u8(at, c.word(1) as u8);
-        at
-    };
-
     Diff::new(entry!(0x00b0_1220, file_cache::enter_guard(Ptr, u32) -> Ptr))
         .family(&ARCHIVES)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Of(&[0, 7])])

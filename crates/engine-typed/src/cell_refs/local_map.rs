@@ -125,9 +125,6 @@ const CULLING_BEGIN: u32 = 0x00c4_f270;
 const CULLING_END: u32 = 0x00c4_f2d0;
 const CULLING_SCENE: u32 = 3;
 const CULLING_CHILD: u32 = 1;
-const TEXTURE_MANAGER_CREATE: u32 = 0x00b6_e110;
-const TEXTURE_MANAGER_CREATE_SHARED: u32 = 0x00b6_d370;
-const TEXTURE_MANAGER_RETURN: u32 = 0x00b6_da10;
 const FIRST_KIND: u32 = 0x1e;
 const SECOND_KIND: u32 = 0x1c;
 /// The holder's slots for its clear colour: read into a colour (0xb4) and set from one (0xac).
@@ -145,21 +142,15 @@ const END_PASS: u32 = 0x00b6_b840;
 /// (`thiscall(this, node)`), its mode set (`thiscall(this, 9)`) and its flag set
 /// (`thiscall(this, 1)`).
 const ALLOCATE: u32 = 0x00aa_13e0;
-const ACCUMULATOR_NEW: u32 = 0x00b6_60d0;
 const ACCUMULATOR_SIZE: u32 = 0x280;
 const ACCUMULATOR_WORDS: [u32; 3] = [0x63, 1, 0x2f7];
 const ACCUMULATOR_MODE: u32 = 9;
-/// `AccumulateScene` (`cdecl(camera, node, culling)`), and the scene's draw (`cdecl(camera,
-/// accumulator, 0)`): the draw family's typed body takes the two words `00b6c0d0` reads, so the call
-/// goes by address with the three the exe pushes.
-const ACCUMULATE_SCENE: u32 = 0x00b6_bee0;
 const SCENE_DRAW: u32 = 0x00b6_c0d0;
 /// The cell's child node the picture also draws.
 const CHILD_DRAWN: u32 = 6;
 /// The image space effect from the first texture into the second (`thiscall(manager, kind)` for
 /// the effect, `thiscall(manager, effect, holder, from, to, 0, 0)` for its draw).
 const IMAGE_SPACE_EFFECT: u32 = 0x004e_bbc0;
-const IMAGE_SPACE_RENDER: u32 = 0x00b8_c830;
 const EFFECT_KIND: u32 = 0xe;
 /// The tree manager's bytes: +0x18 (the trees on) and +0x1b (set for the exterior picture).
 const TREES_ON: u32 = 0x18;
@@ -500,28 +491,49 @@ pub fn take_local_map_picture(e: &mut Engine, this: u32, camera: u32, out: u32) 
         pointer_init(e, first, 0);
         let holder = render_target_holder(e);
         let manager = texture_manager(e);
-        let texture = e
-            .call(
-                TEXTURE_MANAGER_CREATE,
-                &args![manager, holder, FIRST_KIND, 0u32, 0u32, 0u32],
+        let texture = engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_e110,
+            crate::shader::texture_lists::by_kind(
+                e,
+                crate::word_as(manager),
+                crate::word_as(holder),
+                crate::word_as(FIRST_KIND),
+                0,
+                0,
+                0
             )
-            .u32();
+        );
         pointer_assign(e, first, texture);
         let holder = render_target_holder(e);
         let manager = texture_manager(e);
-        let texture = e
-            .call(
-                TEXTURE_MANAGER_CREATE_SHARED,
-                &args![manager, holder, SECOND_KIND, 0u32, 0u32],
+        let texture = engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_d370,
+            crate::shader::texture_kinds::acquire(
+                e,
+                crate::word_as(manager),
+                crate::word_as(holder),
+                crate::word_as(SECOND_KIND),
+                0,
+                0
             )
-            .u32();
+        );
         pointer_assign(e, second, texture);
         if held(e, second) != 0 && held(e, first) != 0 {
             draw_picture(e, this, camera, frame);
         }
         let texture = held(e, first);
         let manager = texture_manager(e);
-        e.call(TEXTURE_MANAGER_RETURN, &args![manager, texture]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_da10,
+            crate::shader::texture_pool::give_back(
+                e,
+                crate::word_as(manager),
+                crate::word_as(texture)
+            )
+        );
         pointer_copy(e, out, second);
         let previous = held(e, saved);
         typed_call!(
@@ -585,7 +597,18 @@ fn draw_picture(e: &mut Engine, this: u32, camera: u32, frame: Ptr) {
     let memory = e.call(ALLOCATE, &args![ACCUMULATOR_SIZE]).u32();
     let made = if memory != 0 {
         let [a, b, c] = ACCUMULATOR_WORDS;
-        e.call(ACCUMULATOR_NEW, &args![memory, a, b, c]).u32()
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_60d0,
+            crate::shader::accumulator_passes::construct(
+                e,
+                crate::word_as(memory),
+                crate::word_as(a),
+                crate::word_as(b),
+                crate::word_as(c)
+            )
+        )
+        .addr()
     } else {
         0
     };
@@ -613,12 +636,30 @@ fn draw_picture(e: &mut Engine, this: u32, camera: u32, frame: Ptr) {
         )
     );
     e.call(CULLING_BEGIN, &args![culling, CULLING_SCENE]);
-    e.call(ACCUMULATE_SCENE, &args![camera, scene_node, culling]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_bee0,
+        crate::shader::shader_util::accumulate_scene(
+            e,
+            crate::word_as(camera),
+            crate::word_as(scene_node),
+            crate::word_as(culling)
+        )
+    );
     e.call(CULLING_END, &args![culling]);
     if cell_child(e, this, CHILD_DRAWN) != 0 {
         e.call(CULLING_BEGIN, &args![culling, CULLING_CHILD]);
         let child = cell_child(e, this, CHILD_DRAWN);
-        e.call(ACCUMULATE_SCENE, &args![camera, child, culling]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_bee0,
+            crate::shader::shader_util::accumulate_scene(
+                e,
+                crate::word_as(camera),
+                crate::word_as(child),
+                crate::word_as(culling)
+            )
+        );
         e.call(CULLING_END, &args![culling]);
     }
     let object = held(e, accumulator);
@@ -637,9 +678,19 @@ fn draw_picture(e: &mut Engine, this: u32, camera: u32, frame: Ptr) {
     let from = held(e, first);
     let holder = render_target_holder(e);
     let manager = image_space_manager(e);
-    e.call(
-        IMAGE_SPACE_RENDER,
-        &args![manager, effect, holder, from, to, 0u32, 0u32],
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b8_c830,
+        crate::shader::image_manager::render_second(
+            e,
+            crate::word_as(manager),
+            crate::word_as(effect),
+            crate::word_as(holder),
+            crate::word_as(from),
+            crate::word_as(to),
+            0,
+            0
+        )
     );
     end_pass(e, main_pass);
     e.call(

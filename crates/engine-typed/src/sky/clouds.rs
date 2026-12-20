@@ -23,16 +23,13 @@ const NI_POINTER_CONSTRUCT: u32 = 0x0066_94e0;
 const NI_POINTER_DESTRUCT: u32 = 0x0045_cec0;
 /// The `NiColorA` constructor (`00414430`, `thiscall`, four `float`s).
 const COLOR_A_CONSTRUCT: u32 = 0x0041_4430;
-const STREAM_LOAD: u32 = 0x00c3_a8a0;
+
 const STREAM_SIZE: u32 = 0x5d4;
 const MODEL_SIZE: u32 = 0x1c;
 /// `"Meshes\\Sky\\Clouds.nif"`.
 const CLOUDS_PATH: u32 = 0x0104_ec18;
 /// `SkyShaderProperty::ms_RTTI` (`012005b8`).
 const SKY_SHADER_PROPERTY_RTTI: u32 = 0x0120_05b8;
-/// `SkyShaderProperty::SetBlendTexture` (`00bae930`, one word) and the blend value setter
-/// (`0051b8c0`, `+0x84`, one `float`); its base map (`009c8680`, the `NiPointer` at +0x70).
-const SET_BLEND_TEXTURE: u32 = 0x00ba_e930;
 /// The setting object (`011cca6c`) whose `float` value accessor (`00403e20`) gives the cloud
 /// speed scale.
 const CLOUD_SPEED_SETTING: u32 = 0x011c_ca6c;
@@ -184,7 +181,7 @@ pub fn clouds_initialize(e: &mut Engine, this: Ptr, parent: u32) {
     );
     let loaded = engine_core::typed_call!(
         crate::nimain::FAMILY,
-        STREAM_LOAD,
+        0x00c3_a8a0,
         crate::nimain::bs_stream::load(e, crate::word_as(stream), crate::word_as(CLOUDS_PATH), 0)
     );
     if loaded != 0 {
@@ -395,7 +392,15 @@ pub fn clouds_update(e: &mut Engine, this: Ptr, sky: u32, time: f32) {
         if pointer_get(e, trans_slot(base, layer)) != 0 {
             if sky_property != 0 {
                 let texture = pointer_get(e, trans_slot(base, layer));
-                e.call(SET_BLEND_TEXTURE, &args![sky_property, texture]);
+                engine_core::typed_call!(
+                    crate::shader::FAMILY,
+                    0x00ba_e930,
+                    crate::shader::sky_blend::set_texture(
+                        e,
+                        crate::word_as(sky_property),
+                        crate::word_as(texture)
+                    )
+                );
                 let percent = f64::from(typed_call!(
                     crate::forms::FAMILY,
                     0x0064_47d0,
@@ -419,7 +424,11 @@ pub fn clouds_update(e: &mut Engine, this: Ptr, sky: u32, time: f32) {
                     base_map_assign(e, Ptr::new(sky_property), texture)
                 );
                 pointer_set(e, trans_slot(base, layer), 0);
-                e.call(SET_BLEND_TEXTURE, &args![sky_property, 0u32]);
+                engine_core::typed_call!(
+                    crate::shader::FAMILY,
+                    0x00ba_e930,
+                    crate::shader::sky_blend::set_texture(e, crate::word_as(sky_property), 0)
+                );
                 typed_call!(
                     crate::forms::FAMILY,
                     0x0051_b8c0,
@@ -795,7 +804,11 @@ pub fn clouds_clear_trans_textures(e: &mut Engine, this: Ptr) {
                 dispatch::scene::cast_if(e, SKY_SHADER_PROPERTY_RTTI, property)
             );
             if sky_property != 0 {
-                e.call(SET_BLEND_TEXTURE, &args![sky_property, 0u32]);
+                engine_core::typed_call!(
+                    crate::shader::FAMILY,
+                    0x00ba_e930,
+                    crate::shader::sky_blend::set_texture(e, crate::word_as(sky_property), 0)
+                );
                 typed_call!(
                     crate::forms::FAMILY,
                     0x0051_b8c0,

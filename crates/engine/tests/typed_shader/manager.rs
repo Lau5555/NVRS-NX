@@ -1,3 +1,4 @@
+use super::configure::Configure;
 use engine as _;
 use engine_core::native_draw::pass_now;
 use engine_core::prelude::*;
@@ -641,9 +642,8 @@ fn children(e: &mut Engine, node: u32, items: &[u32]) {
     e.mem.set_u32(node + 0xa0, buffer);
     e.mem.set_u16(node + 0xa6, items.len() as u16);
 }
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
-        .control_words(super::ROUNDING_BY_THREAD)
+fn check(diff: Diff) -> Diff {
+    diff.control_words(super::ROUNDING_BY_THREAD)
         .family_with_doubles(&SHADER)
         .family_with_doubles(&engine_typed::archives::ARCHIVES)
         .family_with_doubles(&engine_typed::cell_refs::CELL_REFS)
@@ -655,7 +655,8 @@ fn check(entry: (u32, AbiFn)) -> Diff {
 }
 #[test]
 fn set_shadow_node() {
-    check(entry!(0x0070_b760, manager::set_shadow_node(Ptr, u8)))
+    Diff::new(entry!(0x0070_b760, manager::set_shadow_node(Ptr, u8)))
+        .with(check)
         .setup(|e, _| {
             e.map(SHADOW_SCENE_NODES, 0x40);
             let node = e.mem.alloc(0x130);
@@ -666,7 +667,8 @@ fn set_shadow_node() {
 }
 #[test]
 fn store_shadow_node() {
-    check(entry!(0x00b4_f2f0, manager::store_shadow_node(u32, Ptr)))
+    Diff::new(entry!(0x00b4_f2f0, manager::store_shadow_node(u32, Ptr)))
+        .with(check)
         .setup(|e, _| {
             e.map(SHADOW_SCENE_NODES, 0x40);
             args![2u32, 0x1234_5678u32].to_vec()
@@ -676,7 +678,8 @@ fn store_shadow_node() {
 }
 #[test]
 fn set_fog_property() {
-    check(entry!(0x00b5_5540, manager::set_fog_property(u32, Ptr)))
+    Diff::new(entry!(0x00b5_5540, manager::set_fog_property(u32, Ptr)))
+        .with(check)
         .setup(|e, _| {
             e.map(SHADOW_SCENE_NODES, 0x40);
             e.mem.set_u32(SHADOW_SCENE_NODES + 4, 0x5000);
@@ -688,7 +691,8 @@ fn set_fog_property() {
 }
 #[test]
 fn initialize() {
-    check(entry!(0x00b5_7420, manager::initialize()))
+    Diff::new(entry!(0x00b5_7420, manager::initialize()))
+        .with(check)
         .setup(|e, _| {
             set_up_rig(e, 0);
             e.set_global(GLOBAL_011F9508, 1u32);
@@ -704,7 +708,8 @@ fn initialize() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_7420, manager::initialize()))
+    Diff::new(entry!(0x00b5_7420, manager::initialize()))
+        .with(check)
         .setup(|e, _| {
             set_up_rig(e, 0);
             e.register(0x00b7_ff40, |_, a| a[0].into_ret());
@@ -712,7 +717,8 @@ fn initialize() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_7420, manager::initialize()))
+    Diff::new(entry!(0x00b5_7420, manager::initialize()))
+        .with(check)
         .setup(|e, _| {
             set_up_rig(e, 0);
             let old = e.mem.alloc(8);
@@ -735,7 +741,39 @@ fn initialize() {
 }
 #[test]
 fn get_shader() {
-    check(entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr))
+    for (index, creator) in [
+        (2u32, 0x00ba_cf00),
+        (3, 0x00bd_5920),
+        (5, 0x00bd_2e70),
+        (6, 0x00bb_2c00),
+        (7, 0x00b8_0e70),
+        (8, 0x00bb_6e30),
+        (9, 0x00bd_23f0),
+        (0xa, 0x00b8_a390),
+        (0xd, 0x00bd_14b0),
+        (0xe, 0x00bc_fb00),
+        (0xf, 0x00bc_d680),
+        (0x10, 0x00bc_c0a0),
+        (0x11, 0x00b8_6de0),
+        (0x18, 0x00ba_58b0),
+        (0x19, 0x00bc_10e0),
+        (0x1a, 0x00bc_4af0),
+        (0x1e, 0x00bb_0660),
+        (0x20, 0x00bc_ae90),
+        (0x21, 0x00bc_93c0),
+    ] {
+        Diff::new(entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr))
+            .with(check)
+            .setup(move |e, _| {
+                shader_rig(e);
+                e.register_double(creator, move |_, _| (0x5000 + index).into_ret());
+                vec![index]
+            })
+            .run()
+            .assert_same();
+    }
+    Diff::new(entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             shader_rig(e);
             let tls = e.tls();
@@ -748,7 +786,8 @@ fn get_shader() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr))
+    Diff::new(entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr))
+        .with(check)
         .inputs(&[Input::Of(&[
             0,
             4,
@@ -762,25 +801,29 @@ fn get_shader() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr))
-        .setup(|e, _| {
+    Diff::new(entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr))
+        .with(check)
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
             shader_rig(e);
             let tls = e.tls();
             e.mem.set_u32(tls + TLS_CONTEXT, 9);
             e.mem.set_u32(SHADER_TABLE_011F9548 + 4, 0x7777);
-            e.set_global(GLOBAL_011F9508, 0u32);
+            e.set_global(GLOBAL_011F9508, c.word(0));
             args![1u32].to_vec()
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr))
+    Diff::new(entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             shader_rig(e);
             args![0x1du32].to_vec()
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr))
+    Diff::new(entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             shader_rig(e);
             e.set_global(SHADER_1D_SELECT_011F94A6, 1u8);
@@ -793,7 +836,8 @@ fn get_shader() {
 fn create_textures() {
     // Six 128×128 cube faces and a separate 128×128 attenuation map.
     let texture_calls = 10 * 128 * 128;
-    check(entry!(0x00b5_5bb0, manager::create_textures()))
+    Diff::new(entry!(0x00b5_5bb0, manager::create_textures()))
+        .with(check)
         .max_calls(texture_calls)
         .setup(|e, _| {
             textures_rig(e, 0);
@@ -807,7 +851,8 @@ fn create_textures() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_5bb0, manager::create_textures()))
+    Diff::new(entry!(0x00b5_5bb0, manager::create_textures()))
+        .with(check)
         .max_calls(texture_calls)
         .setup(|e, _| {
             textures_rig(e, 1);
@@ -818,7 +863,8 @@ fn create_textures() {
 }
 #[test]
 fn register_streamables() {
-    check(entry!(0x00b4_f1a0, manager::register_streamables()))
+    Diff::new(entry!(0x00b4_f1a0, manager::register_streamables()))
+        .with(check)
         .setup(|e, _| {
             e.register(NI_STREAM_REGISTER_LOADER, |_, _| Ret::default());
             vec![]
@@ -828,7 +874,8 @@ fn register_streamables() {
 }
 #[test]
 fn set_scene_fog() {
-    check(entry!(0x00b5_4110, manager::set_scene_fog(Ptr, Ptr)))
+    Diff::new(entry!(0x00b5_4110, manager::set_scene_fog(Ptr, Ptr)))
+        .with(check)
         .setup(|e, _| {
             fog_rig(e);
             let node = e.mem.alloc(0x200);
@@ -838,7 +885,8 @@ fn set_scene_fog() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_4110, manager::set_scene_fog(Ptr, Ptr)))
+    Diff::new(entry!(0x00b5_4110, manager::set_scene_fog(Ptr, Ptr)))
+        .with(check)
         .setup(|e, _| {
             fog_rig(e);
             let node = e.mem.alloc(0x200);
@@ -847,7 +895,8 @@ fn set_scene_fog() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_4110, manager::set_scene_fog(Ptr, Ptr)))
+    Diff::new(entry!(0x00b5_4110, manager::set_scene_fog(Ptr, Ptr)))
+        .with(check)
         .setup(|e, _| {
             fog_rig(e);
             let node = e.mem.alloc(0x200);
@@ -860,10 +909,11 @@ fn set_scene_fog() {
 }
 #[test]
 fn get_texture() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_5840,
         manager::get_texture(Ptr, bool, Ptr, bool, bool)
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e, 1, 0, 0, true);
         let held = texture(e, 1, true);
@@ -873,10 +923,11 @@ fn get_texture() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_5840,
         manager::get_texture(Ptr, bool, Ptr, bool, bool)
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e, 1, 0, 0, true);
         let slot = e.mem.alloc(4);
@@ -884,10 +935,11 @@ fn get_texture() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_5840,
         manager::get_texture(Ptr, bool, Ptr, bool, bool)
     ))
+    .with(check)
     .setup(|e, _| {
         rig(e, 1, 0, 0, true);
         let held = texture(e, 2, true);
@@ -900,7 +952,8 @@ fn get_texture() {
 }
 #[test]
 fn pixel_profile() {
-    check(entry!(0x00b4_f380,manager::pixel_profile(u8) -> u32))
+    Diff::new(entry!(0x00b4_f380,manager::pixel_profile(u8) -> u32))
+        .with(check)
         .inputs(&[
             Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8]),
             Input::Of(&[0x100, 0x101]),
@@ -914,7 +967,8 @@ fn pixel_profile() {
 }
 #[test]
 fn vertex_profile() {
-    check(entry!(0x00b4_f3e0,manager::vertex_profile() -> u32))
+    Diff::new(entry!(0x00b4_f3e0,manager::vertex_profile() -> u32))
+        .with(check)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8])])
         .setup(|e, c| {
             engine(e, 8 - c.word(0), c.word(0));
@@ -925,7 +979,8 @@ fn vertex_profile() {
 }
 #[test]
 fn shader_level_string() {
-    check(entry!(0x00b4_f4a0,manager::shader_level_string() -> u32))
+    Diff::new(entry!(0x00b4_f4a0,manager::shader_level_string() -> u32))
+        .with(check)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8])])
         .setup(|e, c| {
             engine(e, 8 - c.word(0), c.word(0));
@@ -936,21 +991,47 @@ fn shader_level_string() {
 }
 #[test]
 fn configure_device() {
-    check(entry!(
-        0x00b4_f710,
-        manager::configure_device(u32, u32, u8, Ptr, Ptr, i32)
-    ))
-    .setup(|e, _| {
-        b000s_rig(e);
-        e.set_global(PROFILE_SETTING_011F91BC, 9u32);
-        args![0x200u32, 0x200u32, 0u32, 0u32, ATI, 0x200u32].to_vec()
-    })
-    .run()
-    .assert_same();
+    for (pixel, vertex, force, device, driver, limit) in [
+        (0x200, 0x200, 0, 0, ATI, 0x200),
+        (0x200, 0x200, 0, 0x5000, 0, 0x200),
+        (0x300, 0x300, 0, 0x5000, ATI, 0x60),
+        (0x300, 0x200, 0, 0x5000, ATI, 0x61),
+        (0x200, 0x300, 0, 0x5000, NV, 0xff),
+        (0x300, 0x300, 0, 0x5000, NV, 0x100),
+        (0x200, 0x200, 0, 0x5000, IG, u32::MAX),
+        (0x300, 0x300, 1, 0x5000, IG, 0x100),
+        (0x200, 0x200, 0, 0x5000, 0x5400, 0x100),
+        (0x100, 0x200, 0, 0x5000, NV, 0x100),
+        (0x200, 0x100, 0, 0x5000, ATI, 0x100),
+        (0, 0x200, 1, 0x5000, IG, 0x100),
+        (0x200, 0, 0, 0x5000, NV, 0x100),
+    ] {
+        Diff::new(entry!(
+            0x00b4_f710,
+            manager::configure_device(u32, u32, u8, Ptr, Ptr, i32)
+        ))
+        .with(check)
+        .setup(move |e, _| {
+            b000s_rig(e);
+            e.set_global(PROFILE_SETTING_011F91BC, 9u32);
+            e.set_global(0x011f_91d8, 0x51u32);
+            e.set_global(0x011f_941e, 1u8);
+            e.set_global(0x011a_d80e, 1u8);
+            e.set_global(0x011f_94d8, 1u8);
+            e.set_global(0x011f_94e4, 0x55u8);
+            if driver == ATI {
+                e.set_global(FLOAT_SOURCE_010A9478, 0x7f80_0123u32);
+            }
+            vec![pixel, vertex, force, device, driver, limit]
+        })
+        .run()
+        .assert_same();
+    }
 }
 #[test]
 fn set_viewport() {
-    check(entry!(0x00b4_f300, manager::set_viewport(u32)))
+    Diff::new(entry!(0x00b4_f300, manager::set_viewport(u32)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             let rect = e.mem.alloc(0x10);
@@ -961,7 +1042,8 @@ fn set_viewport() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b4_f300, manager::set_viewport(u32)))
+    Diff::new(entry!(0x00b4_f300, manager::set_viewport(u32)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             let rect = e.mem.alloc(0x10);
@@ -976,7 +1058,8 @@ fn set_viewport() {
 }
 #[test]
 fn update_image_space() {
-    check(entry!(0x00b4_f430, manager::update_image_space(u32)))
+    Diff::new(entry!(0x00b4_f430, manager::update_image_space(u32)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             stub(e, &[KEEP_VALUE_00B8CAD0]);
@@ -988,7 +1071,8 @@ fn update_image_space() {
 }
 #[test]
 fn next_accumulator() {
-    check(entry!(0x00b5_40f0, manager::next_accumulator() -> u32))
+    Diff::new(entry!(0x00b5_40f0, manager::next_accumulator() -> u32))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             e.set_global(SECOND_ACCUMULATOR_011F95F0, 0x55u32);
@@ -1006,7 +1090,8 @@ fn next_accumulator() {
 }
 #[test]
 fn return_depth_texture() {
-    check(entry!(0x00b5_40b0, manager::return_depth_texture() -> u32))
+    Diff::new(entry!(0x00b5_40b0, manager::return_depth_texture() -> u32))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             e.register(IMAGE_SPACE_TEXTURE_GET_TEXTURE, |_, _| eax(0x66));
@@ -1019,10 +1104,11 @@ fn return_depth_texture() {
 }
 #[test]
 fn modified_texture_filename() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b4_f5e0,
         manager::modified_texture_filename(u32, u32, u32, u8)
     ))
+    .with(check)
     .setup(|e, _| {
         filename_engine(e);
         let destination = e.mem.alloc(0x104);
@@ -1033,10 +1119,11 @@ fn modified_texture_filename() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b4_f5e0,
         manager::modified_texture_filename(u32, u32, u32, u8)
     ))
+    .with(check)
     .setup(|e, _| {
         filename_engine(e);
         let destination = e.mem.alloc(0x104);
@@ -1047,10 +1134,11 @@ fn modified_texture_filename() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b4_f5e0,
         manager::modified_texture_filename(u32, u32, u32, u8)
     ))
+    .with(check)
     .setup(|e, _| {
         filename_engine(e);
         let destination = e.mem.alloc(0x104);
@@ -1061,10 +1149,11 @@ fn modified_texture_filename() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b4_f5e0,
         manager::modified_texture_filename(u32, u32, u32, u8)
     ))
+    .with(check)
     .setup(|e, _| {
         filename_engine(e);
         let destination = e.mem.alloc(0x104);
@@ -1075,10 +1164,11 @@ fn modified_texture_filename() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b4_f5e0,
         manager::modified_texture_filename(u32, u32, u32, u8)
     ))
+    .with(check)
     .setup(|e, _| {
         filename_engine(e);
         let destination = e.mem.alloc(0x104);
@@ -1092,7 +1182,8 @@ fn modified_texture_filename() {
 }
 #[test]
 fn reset() {
-    check(entry!(0x00b5_4280, manager::reset(Ptr) -> Ptr))
+    Diff::new(entry!(0x00b5_4280, manager::reset(Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             e.map(FIRST_FACTOR, 8);
@@ -1124,7 +1215,8 @@ fn reset() {
 }
 #[test]
 fn shutdown() {
-    check(entry!(0x00b5_4630, manager::shutdown(u8)))
+    Diff::new(entry!(0x00b5_4630, manager::shutdown(u8)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             let simple = [
@@ -1162,7 +1254,8 @@ fn shutdown() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_4630, manager::shutdown(u8)))
+    Diff::new(entry!(0x00b5_4630, manager::shutdown(u8)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             let simple = [
@@ -1203,7 +1296,8 @@ fn shutdown() {
 }
 #[test]
 fn set_object_type() {
-    check(entry!(0x00b5_5b80, manager::set_object_type(u32)))
+    Diff::new(entry!(0x00b5_5b80, manager::set_object_type(u32)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             kind_slots(e);
@@ -1217,7 +1311,8 @@ fn set_object_type() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_5b80, manager::set_object_type(u32)))
+    Diff::new(entry!(0x00b5_5b80, manager::set_object_type(u32)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             kind_slots(e);
@@ -1231,7 +1326,8 @@ fn set_object_type() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_5b80, manager::set_object_type(u32)))
+    Diff::new(entry!(0x00b5_5b80, manager::set_object_type(u32)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             kind_slots(e);
@@ -1249,10 +1345,11 @@ fn set_object_type() {
 }
 #[test]
 fn set_object_type_recurse() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_5360,
         manager::set_object_type_recurse(u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         b047_engine(e);
         kind_slots(e);
@@ -1270,10 +1367,11 @@ fn set_object_type_recurse() {
 }
 #[test]
 fn update_material_recurse() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_5480,
         manager::update_material_recurse(u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         b047_engine(e);
         kind_slots(e);
@@ -1290,10 +1388,11 @@ fn update_material_recurse() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_5480,
         manager::update_material_recurse(u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         b047_engine(e);
         kind_slots(e);
@@ -1313,7 +1412,8 @@ fn update_material_recurse() {
 }
 #[test]
 fn create_debug_shader() {
-    check(entry!(0x00b5_5a10, manager::create_debug_shader()))
+    Diff::new(entry!(0x00b5_5a10, manager::create_debug_shader()))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             e.register(DEBUG_SHADER_CREATE, |e, _| {
@@ -1330,7 +1430,8 @@ fn create_debug_shader() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_5a10, manager::create_debug_shader()))
+    Diff::new(entry!(0x00b5_5a10, manager::create_debug_shader()))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             e.register(DEBUG_SHADER_CREATE, |e, _| {
@@ -1350,7 +1451,8 @@ fn create_debug_shader() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_5a10, manager::create_debug_shader()))
+    Diff::new(entry!(0x00b5_5a10, manager::create_debug_shader()))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             e.register(NI_POINTER_ASSIGN_00A5F860, |e, a| {
@@ -1370,7 +1472,8 @@ fn create_debug_shader() {
 }
 #[test]
 fn select_effect() {
-    check(entry!(0x00b5_5ac0, manager::select_effect(u32, u32, u32)))
+    Diff::new(entry!(0x00b5_5ac0, manager::select_effect(u32, u32, u32)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             e.register(QUERY_00B97900, |e, a| {
@@ -1387,7 +1490,8 @@ fn select_effect() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_5ac0, manager::select_effect(u32, u32, u32)))
+    Diff::new(entry!(0x00b5_5ac0, manager::select_effect(u32, u32, u32)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             let seen = e.mem.alloc(8);
@@ -1414,16 +1518,23 @@ fn select_effect() {
 }
 #[test]
 fn prepare_geometry() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_79e0,
         manager::prepare_geometry(u32, u32, u8, u8)
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[
+        Input::Of(&[SHADER_RTTI_01202040, 0x0120_0508, 0]),
+        Input::Flag,
+    ])
+    .setup(|e, c| {
         prepare_engine(e);
+        let slot30 = c.word(1);
+        e.register_double(0x0000_7030, move |_, _| eax(slot30));
         let property = b047_object(e, 1);
         e.mem.set_u32(property + 0x58, 3);
         e.register_double(GET_PROPERTY, move |_, _| eax(property));
-        let first = shader(e, SHADER_RTTI_01202040);
+        let first = shader(e, c.word(0));
         e.set_global(GLOBAL_011F9508, 1u32);
         e.set_global(SHADER_TABLE_011F9548 + 12, first);
         let geometry = b047_object(e, 1);
@@ -1438,10 +1549,11 @@ fn prepare_geometry() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_79e0,
         manager::prepare_geometry(u32, u32, u8, u8)
     ))
+    .with(check)
     .setup(|e, _| {
         prepare_engine(e);
         let property = b047_object(e, 1);
@@ -1462,10 +1574,11 @@ fn prepare_geometry() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_79e0,
         manager::prepare_geometry(u32, u32, u8, u8)
     ))
+    .with(check)
     .setup(|e, _| {
         prepare_engine(e);
         let property = b047_object(e, 1);
@@ -1487,28 +1600,35 @@ fn prepare_geometry() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_79e0,
         manager::prepare_geometry(u32, u32, u8, u8)
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Of(&[2, 7, 8, u32::MAX])])
+    .setup(|e, c| {
         prepare_engine(e);
         let property = b047_object(e, 1);
         let replacement = b047_object(e, 1);
         e.mem.set_u32(property + 0x58, 0);
         e.register_double(GET_PROPERTY, move |_, _| eax(property));
         e.register_double(0x0000_70b0, move |_, _| eax(replacement));
-        e.register(0x0000_708c, |_, _| eax(2));
-        stub(e, &[NI_POINTER_ASSIGN_0066B0D0]);
+        let slot = c.word(0);
+        e.register_double(0x0000_708c, move |_, _| eax(slot));
+        e.register(NI_POINTER_ASSIGN_0066B0D0, |e, a| {
+            e.mem.set_u32(a[0], a[1]);
+            Ret::default()
+        });
         let geometry = b047_object(e, 1);
         args![geometry, 0u32, 0u32, 0u32].to_vec()
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_79e0,
         manager::prepare_geometry(u32, u32, u8, u8)
     ))
+    .with(check)
     .setup(|e, _| {
         prepare_engine(e);
         let property = b047_object(e, 1);
@@ -1527,7 +1647,8 @@ fn prepare_geometry() {
 }
 #[test]
 fn prepare_object() {
-    check(entry!(0x00b5_7e30, manager::prepare_object(u32, u8, u8)))
+    Diff::new(entry!(0x00b5_7e30, manager::prepare_object(u32, u8, u8)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             kind_slots(e);
@@ -1543,10 +1664,11 @@ fn prepare_object() {
 }
 #[test]
 fn prepare_object_recurse() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_7bd0,
         manager::prepare_object_recurse(u32, u32, u8, u8)
     ))
+    .with(check)
     .setup(|e, _| {
         b047_engine(e);
         kind_slots(e);
@@ -1563,7 +1685,8 @@ fn prepare_object_recurse() {
 }
 #[test]
 fn clone_material_recurse() {
-    check(entry!(0x00b5_7c60, manager::clone_material_recurse(u32)))
+    Diff::new(entry!(0x00b5_7c60, manager::clone_material_recurse(u32)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             kind_slots(e);
@@ -1604,7 +1727,8 @@ fn clone_material_recurse() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_7c60, manager::clone_material_recurse(u32)))
+    Diff::new(entry!(0x00b5_7c60, manager::clone_material_recurse(u32)))
+        .with(check)
         .setup(|e, _| {
             b047_engine(e);
             kind_slots(e);
@@ -1649,7 +1773,8 @@ fn clone_material_recurse() {
 }
 #[test]
 fn open_file() {
-    check(entry!(0x00b4_f2e0, manager::open_file(u32, u32, u32) -> u32))
+    Diff::new(entry!(0x00b4_f2e0, manager::open_file(u32, u32, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             n012_rig(e);
             e.register(NI_FILE_GET_FILE, |_, a| (a[0] + a[1] + a[2]).into_ret());
@@ -1660,7 +1785,8 @@ fn open_file() {
 }
 #[test]
 fn notify_shaders() {
-    check(entry!(0x00b4_f9a0, manager::notify_shaders()))
+    Diff::new(entry!(0x00b4_f9a0, manager::notify_shaders()))
+        .with(check)
         .setup(|e, _| {
             n012_rig(e);
             let mut slots = [0u32; 0x4a];
@@ -1680,37 +1806,24 @@ fn notify_shaders() {
 }
 #[test]
 fn pass_name() {
-    check(entry!(0x00b4_f9d0, manager::pass_name(u32) -> u32))
-        .setup(|e, _| {
+    Diff::new(entry!(0x00b4_f9d0, manager::pass_name(u32) -> u32))
+        .with(check)
+        .inputs(&[Input::Of(&[0, 1, 0x157, 0x2f5, 0x2f6, u32::MAX])])
+        .setup(|e, c| {
             n012_rig(e);
             e.register(SPRINTF_S_00406D00, |_, _| Ret::default());
-            args![1u32].to_vec()
-        })
-        .run()
-        .assert_same();
-    check(entry!(0x00b4_f9d0, manager::pass_name(u32) -> u32))
-        .setup(|e, _| {
-            n012_rig(e);
-            e.register(SPRINTF_S_00406D00, |_, _| Ret::default());
-            args![0x157u32].to_vec()
-        })
-        .run()
-        .assert_same();
-    check(entry!(0x00b4_f9d0, manager::pass_name(u32) -> u32))
-        .setup(|e, _| {
-            n012_rig(e);
-            e.register(SPRINTF_S_00406D00, |_, _| Ret::default());
-            args![0x2f5u32].to_vec()
+            vec![c.word(0)]
         })
         .run()
         .assert_same();
 }
 #[test]
 fn set_emittance_recurse() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_53d0,
         manager::set_emittance_recurse(u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         n012_rig(e);
         e.register(GET_PROPERTY, |e, a| {
@@ -1738,10 +1851,11 @@ fn set_emittance_recurse() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b5_53d0,
         manager::set_emittance_recurse(u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         n012_rig(e);
         e.register(GET_PROPERTY, |e, a| {
@@ -1772,7 +1886,8 @@ fn set_emittance_recurse() {
 }
 #[test]
 fn refresh_shaders() {
-    check(entry!(0x00b5_57d0, manager::refresh_shaders()))
+    Diff::new(entry!(0x00b5_57d0, manager::refresh_shaders()))
+        .with(check)
         .setup(|e, _| {
             n012_rig(e);
             e.map(0x0126_f000, 0x1000);
@@ -1806,7 +1921,8 @@ fn refresh_shaders() {
 }
 #[test]
 fn set_forced_darkness() {
-    check(entry!(0x00b5_5b00, manager::set_forced_darkness(u32, u32)))
+    Diff::new(entry!(0x00b5_5b00, manager::set_forced_darkness(u32, u32)))
+        .with(check)
         .setup(|e, _| {
             n012_rig(e);
             e.register(GET_PROPERTY, |e, a| {
@@ -1840,7 +1956,17 @@ fn set_forced_darkness() {
 }
 #[test]
 fn restore_device() {
-    check(entry!(0x00b5_78a0, manager::restore_device()))
+    Diff::new(entry!(0x00b5_78a0, manager::restore_device()))
+        .with(check)
+        .setup(|e, _| {
+            set_up_rig(e, 0);
+            e.register(0x00b7_ff40, |_, a| a[0].into_ret());
+            vec![]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x00b5_78a0, manager::restore_device()))
+        .with(check)
         .setup(|e, _| {
             n012_rig(e);
             for addr in [
@@ -1866,7 +1992,8 @@ fn restore_device() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00b5_78a0, manager::restore_device()))
+    Diff::new(entry!(0x00b5_78a0, manager::restore_device()))
+        .with(check)
         .setup(|e, _| {
             n012_rig(e);
             for addr in [

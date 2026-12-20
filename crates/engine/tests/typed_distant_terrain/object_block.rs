@@ -1078,7 +1078,14 @@ fn queues_a_high_priority_load_and_preserves_existing_stinger_task() {
     .inputs(&[Input::Flag, Input::Flag, Input::Flag])
     .setup(move |e, case| reload_case(e, case, false, true, &seen))
     .expect_stops(|case| case.word(2) != 0)
-    .goes_by_address(&[0x006f_74f0, 0x0043_cc60, 0x0044_36c0])
+    .goes_by_address(&[
+        0x006f_74f0,
+        0x0043_cc60,
+        0x0044_36c0,
+        0x00c3_ce60,
+        0x00c3_cee0,
+        0x00c3_cf60,
+    ])
     .run();
     report.assert_same();
     assert_eq!(queued.get(), 3 * (report.runs - report.stopped));
@@ -1093,7 +1100,14 @@ fn reloads_a_regular_block_and_cancels_both_existing_tasks() {
         object_block::reload(Ptr<BGSDistantObjectBlock>, u32, u32, u32, u32)
     ))
     .family(&DISTANT_TERRAIN)
-    .goes_by_address(&[FILE_EXISTS, 0x0043_cc60, 0x0044_36c0])
+    .goes_by_address(&[
+        FILE_EXISTS,
+        0x0043_cc60,
+        0x0044_36c0,
+        0x00c3_ce60,
+        0x00c3_cee0,
+        0x00c3_cf60,
+    ])
     .family(&animation::ANIMATION)
     .family(&ai::AI)
     .family(&crt::CRT)
@@ -1127,7 +1141,14 @@ fn reloads_a_high_priority_block_and_cancels_both_existing_tasks() {
     .inputs(&[Input::Flag, Input::Flag, Input::Flag])
     .setup(move |e, case| reload_case(e, case, true, true, &seen))
     .expect_stops(|case| case.word(2) != 0)
-    .goes_by_address(&[0x006f_74f0, 0x0043_cc60, 0x0044_36c0])
+    .goes_by_address(&[
+        0x006f_74f0,
+        0x0043_cc60,
+        0x0044_36c0,
+        0x00c3_ce60,
+        0x00c3_cee0,
+        0x00c3_cf60,
+    ])
     .run();
     report.assert_same();
     assert_eq!(queued.get(), 3 * (report.runs - report.stopped));
@@ -1220,7 +1241,8 @@ fn cancels_the_load_task_once() {
     })
     .run();
     report.assert_same();
-    assert_eq!(cancels.get(), 2 * report.control_words.len());
+    let runs = 2 + usize::from(cfg!(debug_assertions));
+    assert_eq!(cancels.get(), runs * report.control_words.len());
 }
 
 #[test]
@@ -1791,6 +1813,7 @@ fn prepares_regular_and_stinger_geometry_when_needed() {
     .family(&multibound::MULTIBOUND)
     .family(&scene::SCENE)
     .family(&setup::SETUP)
+    .family_with_doubles(&engine_typed::shader::SHADER)
     .goes_by_address(&[0x0040_30b0, 0x00a5_9d30])
     .goes_by_address(&[0x0063_3ba0])
     .goes_by_address(&[0x0094_db80])
@@ -1921,6 +1944,7 @@ fn prepares_stinger_leaf_geometry_and_skips_empty_children() {
     .family(&multibound::MULTIBOUND)
     .family(&scene::SCENE)
     .family(&setup::SETUP)
+    .family_with_doubles(&engine_typed::shader::SHADER)
     .goes_by_address(&[0x0063_3ba0, 0x0094_db80])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(move |e, case| {
@@ -2024,6 +2048,7 @@ fn prepares_every_shape_of_the_block_only_with_lod_fixes() {
     .family(&multibound::MULTIBOUND)
     .family(&scene::SCENE)
     .family(&setup::SETUP)
+    .family_with_doubles(&engine_typed::shader::SHADER)
     .goes_by_address(&[0x0063_3ba0, 0x0094_db80])
     .goes_by_address(&[0x00aa_13e0])
     .goes_by_address(&[0x0043_a010, 0x0063_3c90, 0x006e_5cc0])

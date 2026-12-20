@@ -1,3 +1,4 @@
+use super::configure::Configure;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::Diff;
@@ -379,9 +380,8 @@ fn n070_rig(e: &mut Engine) {
         e.register(target, |_, _| Ret::default());
     }
 }
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
-        .control_words(super::ROUNDING_BY_THREAD)
+fn check(diff: Diff) -> Diff {
+    diff.control_words(super::ROUNDING_BY_THREAD)
         .family_with_doubles(&SHADER)
         .family_with_doubles(&engine_typed::crt::CRT)
         .family_with_doubles(&engine_typed::dispatch::DISPATCH)
@@ -391,7 +391,8 @@ fn check(entry: (u32, AbiFn)) -> Diff {
 }
 #[test]
 fn construct_shader() {
-    check(entry!(0x00ba_53f0, effect_passes::construct_shader(Ptr, Ptr) -> Ptr))
+    Diff::new(entry!(0x00ba_53f0, effect_passes::construct_shader(Ptr, Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             let count = 0u32;
             let model = 2i32;
@@ -409,7 +410,8 @@ fn construct_shader() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_53f0, effect_passes::construct_shader(Ptr, Ptr) -> Ptr))
+    Diff::new(entry!(0x00ba_53f0, effect_passes::construct_shader(Ptr, Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             let count = 0u32;
             let model = 3i32;
@@ -427,7 +429,8 @@ fn construct_shader() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_53f0, effect_passes::construct_shader(Ptr, Ptr) -> Ptr))
+    Diff::new(entry!(0x00ba_53f0, effect_passes::construct_shader(Ptr, Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             let count = 7u32;
             let model = 2i32;
@@ -448,7 +451,8 @@ fn construct_shader() {
 }
 #[test]
 fn construct_pair() {
-    check(entry!(0x00ba_4640, effect_passes::construct_pair(Ptr) -> Ptr))
+    Diff::new(entry!(0x00ba_4640, effect_passes::construct_pair(Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let this = e.mem.alloc(0x60);
@@ -459,7 +463,8 @@ fn construct_pair() {
 }
 #[test]
 fn construct_composite() {
-    check(entry!(0x00ba_4880, effect_passes::construct_composite(Ptr) -> Ptr))
+    Diff::new(entry!(0x00ba_4880, effect_passes::construct_composite(Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             for index in 0..3 {
@@ -473,7 +478,8 @@ fn construct_composite() {
 }
 #[test]
 fn construct() {
-    check(entry!(0x00ba_4080, effect_passes::construct(Ptr) -> Ptr))
+    Diff::new(entry!(0x00ba_4080, effect_passes::construct(Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             let this = e.mem.alloc(0x58);
             e.mem.write(this, &[0xcc; 0x58]);
@@ -484,7 +490,8 @@ fn construct() {
 }
 #[test]
 fn supply_inputs() {
-    check(entry!(0x00ba_3e30, effect_passes::supply_inputs(Ptr, u32)))
+    Diff::new(entry!(0x00ba_3e30, effect_passes::supply_inputs(Ptr, u32)))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[TEXTURE_SET_00D47A40]);
             let this = effect(e, 2);
@@ -503,7 +510,8 @@ fn supply_inputs() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_3e30, effect_passes::supply_inputs(Ptr, u32)))
+    Diff::new(entry!(0x00ba_3e30, effect_passes::supply_inputs(Ptr, u32)))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[TEXTURE_SET_00D47A40]);
             let this = effect(e, 2);
@@ -516,20 +524,43 @@ fn supply_inputs() {
             let inputs = e.mem.u32(this + 0x3c);
             e.mem.set_u32(inputs + 4, pairs);
             let outputs = e.mem.u32(this + 0x4c);
-            let _first = e.mem.u32(sub + 0x2c);
             e.mem.set_u32(outputs + 4, 2);
             e.mem.set_u16(sub + 0x30, 0);
             args![this, 1u32].to_vec()
         })
         .run()
         .assert_same();
+    for old in [0u32, 0x0e60_0001] {
+        for new in [0u32, 0x0e60_0002] {
+            Diff::new(entry!(0x00ba_3e30, effect_passes::supply_inputs(Ptr, u32)))
+                .with(check)
+                .setup(move |e, _| {
+                    b054_rig(e, &[TEXTURE_SET_00D47A40]);
+                    let this = effect(e, 1);
+                    let sub = e.mem.u32(e.mem.u32(this + 0xc));
+                    let slots = block(e, &[old, 0]);
+                    e.mem.set_u32(sub + 0x2c, slots);
+                    e.mem.set_u16(sub + 0x30, 2);
+                    e.mem.set_u16(sub + 0x32, 2);
+                    e.mem.set_u16(sub + 0x34, u16::from(old != 0));
+                    let textures = e.mem.u32(this + 0x2c);
+                    e.mem.set_u32(textures, new);
+                    let pair = e.mem.u32(e.mem.u32(this + 0x3c));
+                    e.mem.set_u32(pair, 1);
+                    args![this, 0u32].to_vec()
+                })
+                .run()
+                .assert_same();
+        }
+    }
 }
 #[test]
 fn render() {
-    check(entry!(
+    Diff::new(entry!(
         0x00ba_3f20,
         effect_passes::render(Ptr, u32, u32, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         b054_rig(e, &[]);
         let this = effect(e, 2);
@@ -540,10 +571,11 @@ fn render() {
 }
 #[test]
 fn render_active() {
-    check(entry!(
+    Diff::new(entry!(
         0x00ba_3fd0,
         effect_passes::render_active(Ptr, u32, u32, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         b054_rig(e, &[]);
         let this = effect(e, 3);
@@ -557,7 +589,8 @@ fn render_active() {
 }
 #[test]
 fn resize() {
-    check(entry!(0x00ba_3f90, effect_passes::resize(Ptr, u32)))
+    Diff::new(entry!(0x00ba_3f90, effect_passes::resize(Ptr, u32)))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[ARRAY_SET_SIZE_00A90180]);
             let this = e.mem.alloc(0x58);
@@ -568,7 +601,8 @@ fn resize() {
 }
 #[test]
 fn destroy_pair() {
-    check(entry!(0x00ba_4190, effect_passes::destroy_pair(Ptr)))
+    Diff::new(entry!(0x00ba_4190, effect_passes::destroy_pair(Ptr)))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[EFFECT_DESTRUCT_00BA3D30]);
             let (this, _params) = effect_with_params(e, 2, &[1]);
@@ -579,7 +613,8 @@ fn destroy_pair() {
 }
 #[test]
 fn destroy_composite() {
-    check(entry!(0x00ba_4480, effect_passes::destroy_composite(Ptr)))
+    Diff::new(entry!(0x00ba_4480, effect_passes::destroy_composite(Ptr)))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[EFFECT_DESTRUCT_00BA3D30, VECTOR_DESTRUCT]);
             let (this, _params) = effect_with_params(e, 11, &[3]);
@@ -590,7 +625,8 @@ fn destroy_composite() {
 }
 #[test]
 fn interpolate() {
-    check(entry!(0x00ba_4270, effect_passes::interpolate(Ptr, u32) -> u32))
+    Diff::new(entry!(0x00ba_4270, effect_passes::interpolate(Ptr, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             texture_rig(e, &[]);
             let this = effect(e, 2);
@@ -601,10 +637,10 @@ fn interpolate() {
             e.mem.set_u32(textures + 4, tall);
             e.set_global(TWO_TO_32_01099378, 4_294_967_296.0f32);
             e.mem.set_u32(this + 0x58, 3);
-            e.set_global(EFFECT_LEVEL_012003C4, 2.5f32);
+            e.set_global(EFFECT_LEVEL_012003C4, 2.3f32);
             for row in 0..8u32 {
                 for index in 0..15u32 {
-                    let value = (row * 10 + index) as f32;
+                    let value = (row * 10 + index) as f32 / 7.0 - 4.8;
                     e.mem
                         .set_f32(ROWS_011ADE30 + row * 0xf0 + index * 0x10, value);
                 }
@@ -616,7 +652,8 @@ fn interpolate() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_4270, effect_passes::interpolate(Ptr, u32) -> u32))
+    Diff::new(entry!(0x00ba_4270, effect_passes::interpolate(Ptr, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             texture_rig(e, &[]);
             let this = effect(e, 2);
@@ -636,8 +673,6 @@ fn interpolate() {
             }
             e.set_global(CONSTANT_012003C8, 7.0f32);
             e.set_global(CONSTANT_011ADBD4, 8.0f32);
-            let (_p0, _p1) = (0x0e50_0000, 0x0e50_0001);
-            let _inverse_height = (1.0f32 / 2_147_483_648.0).to_bits();
             e.mem.set_u8(this + 0x5c, 0);
             e.set_global(EFFECT_LEVEL_012003C4, 2.0f32);
             args![this, 0u32].to_vec()
@@ -647,10 +682,11 @@ fn interpolate() {
 }
 #[test]
 fn borrow_textures() {
-    check(entry!(
+    Diff::new(entry!(
         0x00ba_4530,
         effect_passes::borrow_textures(Ptr, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         b054_rig(e, &[BORROW_RENDERED_TEXTURE]);
         record_set_at(e);
@@ -662,7 +698,8 @@ fn borrow_textures() {
 }
 #[test]
 fn return_textures() {
-    check(entry!(0x00ba_4580, effect_passes::return_textures(Ptr)))
+    Diff::new(entry!(0x00ba_4580, effect_passes::return_textures(Ptr)))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[RETURN_RENDERED_TEXTURE]);
             let this = effect(e, 1);
@@ -676,20 +713,37 @@ fn return_textures() {
 }
 #[test]
 fn active() {
-    check(entry!(0x00ba_45d0, effect_passes::active(Ptr) -> u32))
-        .setup(|e, _| {
-            b054_rig(e, &[]);
-            args![0u32].to_vec()
-        })
-        .run()
-        .assert_same();
+    for (offset, value, first, second, strength) in [
+        (0, 0.5f32, 1u8, 1u8, 0.0f32),
+        (0, 0.25, 1, 1, 0.0),
+        (4, 0.25, 0, 1, 0.0),
+        (8, 0.25, 1, 0, -0.5),
+        (0, f32::NAN, 1, 1, 0.0),
+        (4, f32::NAN, 1, 1, 0.0),
+        (8, f32::NAN, 1, 1, 0.0),
+        (0, 0.5, 0, 0, 0.25),
+        (0, 0.5, 0, 0, f32::NAN),
+    ] {
+        Diff::new(entry!(0x00ba_45d0, effect_passes::active(Ptr) -> u32))
+            .with(check)
+            .setup(move |e, _| {
+                b054_rig(e, &[]);
+                blur(e, false, first, strength);
+                e.set_global(WORDS_012003D4 + offset, value);
+                e.set_global(BLUR_FLAG_011F94A9, second);
+                args![0u32].to_vec()
+            })
+            .run()
+            .assert_same();
+    }
 }
 #[test]
 fn render_blur() {
-    check(entry!(
+    Diff::new(entry!(
         0x00ba_4d20,
         effect_passes::render_blur(Ptr, u32, u32, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         render_rig(e);
         let this = effect(e, 11);
@@ -699,10 +753,11 @@ fn render_blur() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00ba_4d20,
         effect_passes::render_blur(Ptr, u32, u32, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         render_rig(e);
         let this = effect(e, 11);
@@ -711,10 +766,11 @@ fn render_blur() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00ba_4d20,
         effect_passes::render_blur(Ptr, u32, u32, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         render_rig(e);
         let this = effect(e, 11);
@@ -726,7 +782,8 @@ fn render_blur() {
 }
 #[test]
 fn inverse_size() {
-    check(entry!(0x00ba_4ee0, effect_passes::inverse_size(Ptr, u32) -> u32))
+    Diff::new(entry!(0x00ba_4ee0, effect_passes::inverse_size(Ptr, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             texture_rig(e, &[]);
             let this = effect(e, 10);
@@ -738,14 +795,13 @@ fn inverse_size() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_4ee0, effect_passes::inverse_size(Ptr, u32) -> u32))
+    Diff::new(entry!(0x00ba_4ee0, effect_passes::inverse_size(Ptr, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             texture_rig(e, &[]);
             let this = effect(e, 10);
             let textures = e.mem.u32(this + 0x2c);
-            let _holder = texture_holder(e, 4, 8);
             e.set_global(BLUR_STRENGTH_012003D0, 0.75f32);
-            let (_x, _y) = (0.25f32.to_bits(), 0.125f32.to_bits());
             e.mem.set_u32(textures, 0);
             let renderer = e.mem.alloc(4);
             e.put_vtable(0x0e48_0000, &[0; 0x33]);
@@ -767,10 +823,11 @@ fn inverse_size() {
 }
 #[test]
 fn setup_pair() {
-    check(entry!(
+    Diff::new(entry!(
         0x00ba_46c0,
         effect_passes::setup_pair(Ptr, Ptr, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         setup_rig(e);
         record_set_at(e);
@@ -782,10 +839,11 @@ fn setup_pair() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00ba_46c0,
         effect_passes::setup_pair(Ptr, Ptr, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         setup_rig(e);
         record_set_at(e);
@@ -799,10 +857,11 @@ fn setup_pair() {
 }
 #[test]
 fn setup_composite() {
-    check(entry!(
+    Diff::new(entry!(
         0x00ba_4940,
         effect_passes::setup_composite(Ptr, Ptr, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         setup_rig(e);
         record_set_at(e);
@@ -815,14 +874,16 @@ fn setup_composite() {
 }
 #[test]
 fn release_global() {
-    check(entry!(0x00ba_50d0, effect_passes::release_global()))
+    Diff::new(entry!(0x00ba_50d0, effect_passes::release_global()))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[IMPORT_INTERLOCKED_DECREMENT]);
             vec![]
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_50d0, effect_passes::release_global()))
+    Diff::new(entry!(0x00ba_50d0, effect_passes::release_global()))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[IMPORT_INTERLOCKED_DECREMENT]);
             let object = e.mem.alloc(8);
@@ -835,7 +896,8 @@ fn release_global() {
 }
 #[test]
 fn element_count() {
-    check(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+    Diff::new(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[]);
             e.set_global(SHADER_MODEL_011F91C0, 1i32);
@@ -843,7 +905,8 @@ fn element_count() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+    Diff::new(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[]);
             e.set_global(SHADER_MODEL_011F91C0, 3i32);
@@ -851,7 +914,8 @@ fn element_count() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+    Diff::new(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[]);
             e.set_global(SHADER_MODEL_011F91C0, 3i32);
@@ -860,7 +924,8 @@ fn element_count() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+    Diff::new(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[]);
             e.set_global(ELEMENT_COUNT_012003EC, 0u32);
@@ -869,7 +934,8 @@ fn element_count() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+    Diff::new(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[]);
             e.set_global(ELEMENT_COUNT_012003EC, 0u32);
@@ -878,7 +944,8 @@ fn element_count() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+    Diff::new(entry!(0x00ba_52d0, effect_passes::element_count() -> u32))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[]);
             e.set_global(SHADER_MODEL_011F91C0, 2i32);
@@ -890,7 +957,8 @@ fn element_count() {
 }
 #[test]
 fn compile() {
-    check(entry!(0x00ba_5130, effect_passes::compile(Ptr)))
+    Diff::new(entry!(0x00ba_5130, effect_passes::compile(Ptr)))
+        .with(check)
         .setup(|e, _| {
             loader_rig(e);
             e.register(PIXEL_PROFILE_00B4F380, |_, _| 0x0e90_0000u32.into_ret());
@@ -902,7 +970,8 @@ fn compile() {
 }
 #[test]
 fn assign_pass() {
-    check(entry!(0x00ba_53c0, effect_passes::assign_pass(Ptr, Ptr) -> Ptr))
+    Diff::new(entry!(0x00ba_53c0, effect_passes::assign_pass(Ptr, Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             b054_rig(e, &[PASS_DELETE_00E80190]);
             let old = e.mem.alloc(0x68);
@@ -918,7 +987,8 @@ fn assign_pass() {
 }
 #[test]
 fn delete_buffer() {
-    check(entry!(0x00ba_4050, effect_passes::delete_buffer(Ptr, u32) -> Ptr))
+    Diff::new(entry!(0x00ba_4050, effect_passes::delete_buffer(Ptr, u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             n070_rig(e);
             let array = e.mem.alloc(0x10);
@@ -927,7 +997,8 @@ fn delete_buffer() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_4050, effect_passes::delete_buffer(Ptr, u32) -> Ptr))
+    Diff::new(entry!(0x00ba_4050, effect_passes::delete_buffer(Ptr, u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             n070_rig(e);
             let array = e.mem.alloc(0x10);
@@ -939,7 +1010,8 @@ fn delete_buffer() {
 }
 #[test]
 fn delete() {
-    check(entry!(0x00ba_4170, effect_passes::delete(Ptr, u32) -> Ptr))
+    Diff::new(entry!(0x00ba_4170, effect_passes::delete(Ptr, u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             n070_rig(e);
             let effect = e.mem.alloc(0x40);
@@ -947,7 +1019,8 @@ fn delete() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_4170, effect_passes::delete(Ptr, u32) -> Ptr))
+    Diff::new(entry!(0x00ba_4170, effect_passes::delete(Ptr, u32) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             n070_rig(e);
             let effect = e.mem.alloc(0x40);
@@ -958,7 +1031,8 @@ fn delete() {
 }
 #[test]
 fn map_index() {
-    check(entry!(0x00ba_5060, effect_passes::map_index(u32) -> u32))
+    Diff::new(entry!(0x00ba_5060, effect_passes::map_index(u32) -> u32))
+        .with(check)
         .inputs(&[engine_core::typed::diff::Input::Of(&[
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
         ])])
@@ -971,7 +1045,8 @@ fn map_index() {
 }
 #[test]
 fn restore() {
-    check(entry!(0x00ba_5100, effect_passes::restore(Ptr) -> Ret))
+    Diff::new(entry!(0x00ba_5100, effect_passes::restore(Ptr) -> Ret))
+        .with(check)
         .setup(|e, _| {
             n070_rig(e);
             e.register(0x0e90_0000, |_, _| Ret::default());
@@ -995,7 +1070,8 @@ fn restore() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_5100, effect_passes::restore(Ptr) -> Ret))
+    Diff::new(entry!(0x00ba_5100, effect_passes::restore(Ptr) -> Ret))
+        .with(check)
         .setup(|e, _| {
             n070_rig(e);
             e.register(0x0e90_0000, |_, _| Ret::default());
@@ -1023,7 +1099,8 @@ fn restore() {
 }
 #[test]
 fn select_pass() {
-    check(entry!(0x00ba_52b0, effect_passes::select_pass(Ptr, u32)))
+    Diff::new(entry!(0x00ba_52b0, effect_passes::select_pass(Ptr, u32)))
+        .with(check)
         .setup(|e, _| {
             n070_rig(e);
             e.map(0x0126_f000, 0x1000);
@@ -1038,7 +1115,8 @@ fn select_pass() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_52b0, effect_passes::select_pass(Ptr, u32)))
+    Diff::new(entry!(0x00ba_52b0, effect_passes::select_pass(Ptr, u32)))
+        .with(check)
         .setup(|e, _| {
             n070_rig(e);
             e.map(0x0126_f000, 0x1000);
@@ -1056,7 +1134,8 @@ fn select_pass() {
 }
 #[test]
 fn init_constants() {
-    check(entry!(0x00ba_52f0, effect_passes::init_constants(Ptr)))
+    Diff::new(entry!(0x00ba_52f0, effect_passes::init_constants(Ptr)))
+        .with(check)
         .setup(|e, _| {
             n070_rig(e);
             e.map(0x0126_f000, 0x1000);
@@ -1074,17 +1153,18 @@ fn init_constants() {
 }
 #[test]
 fn set_aspect() {
-    check(entry!(0x00ba_5320, effect_passes::set_aspect()))
+    Diff::new(entry!(0x00ba_5320, effect_passes::set_aspect()))
+        .with(check)
         .setup(|e, _| {
             n070_rig(e);
             e.map(0x011f_4000, 0x1000);
             e.map(0x011a_d000, 0x1000);
             e.map(0x0109_9000, 0x1000);
             e.set_global(TWO_TO_32_01099378, 4_294_967_296.0f32);
-            e.set_global(SCALE_011ADCC8, 2.0f32);
+            e.set_global(SCALE_011ADCC8, 3.0f32);
             e.register(0x0e90_0010, |e, _| e.mem.u32(0x011f_4f00).into_ret());
-            e.register(0x0e90_0014, |_, _| 1600u32.into_ret());
-            e.register(0x0e90_0018, |_, _| 800u32.into_ret());
+            e.register(0x0e90_0014, |_, _| 16_777_217u32.into_ret());
+            e.register(0x0e90_0018, |_, _| 813u32.into_ret());
             let renderer_vtable = e.mem.alloc(0xcc);
             e.mem.set_u32(renderer_vtable + 0xc8, 0x0e90_0010);
             let renderer = e.mem.alloc(4);
@@ -1100,7 +1180,8 @@ fn set_aspect() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00ba_5320, effect_passes::set_aspect()))
+    Diff::new(entry!(0x00ba_5320, effect_passes::set_aspect()))
+        .with(check)
         .setup(|e, _| {
             n070_rig(e);
             e.map(0x011f_4000, 0x1000);

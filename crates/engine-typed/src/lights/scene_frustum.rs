@@ -285,11 +285,6 @@ fn volumes_meet_in<R: Real>(e: &mut Engine, first: u32, second: u32) -> bool {
 // ---------------------------------------------------------------------------------------------
 // 00b9de90: a cube face of a light against a culler's camera.
 
-/// `BSCubeMapCamera`'s constructor (`00bd8290`, `RET 4`), `SetupTransformation` (`00bd7200`, `RET
-/// 4`: the face) and destructor (`00bd74a0`); the thread's word +0x2b4 (0x20 meanwhile).
-const CUBE_CAMERA_CONSTRUCT: u32 = 0x00bd_8290;
-const CUBE_CAMERA_SETUP: u32 = 0x00bd_7200;
-const CUBE_CAMERA_DESTRUCT: u32 = 0x00bd_74a0;
 const TLS_WORD_2B4: u32 = 0x2b4;
 
 /// `NiAVObject::Update` (`00a59c60`) with the exe's zeroed update data (a `float` 0.0 and five
@@ -330,16 +325,32 @@ pub fn cube_face_meets(
     let answer = e.with_stack(0x150, |e, frame| {
         let data = frame.addr();
         let camera = data + 0x10;
-        e.call(CUBE_CAMERA_CONSTRUCT, &args![camera, 0u32]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00bd_8290,
+            crate::shader::cube_camera::construct(e, crate::word_as(camera), 0)
+        );
         set_three(e, camera + 0x58, [x, y, z]);
-        e.call(CUBE_CAMERA_SETUP, &args![camera, u32::from(face)]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00bd_7200,
+            crate::shader::cube_camera::set_face(
+                e,
+                crate::word_as(camera),
+                crate::word_as(u32::from(face))
+            )
+        );
         update_with_zeros(e, camera, data);
         let answer = typed_call!(
             FAMILY,
             0x00b9_c020,
             volumes_meet(e, this, Ptr::new(source_camera), Ptr::new(camera))
         );
-        e.call(CUBE_CAMERA_DESTRUCT, &args![camera]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00bd_74a0,
+            crate::shader::cube_camera::destroy(e, crate::word_as(camera))
+        );
         answer
     });
     e.mem.set_u32(tls + TLS_WORD_2B4, saved);
@@ -1046,7 +1057,6 @@ const STATE_OBJECT: u32 = 0x011f_9508;
 const DEPTH_VALUE: u32 = 0x0101_62c0;
 const DEPTH_VALUE_SET: u32 = 0x0120_03c4;
 const RENDER_MANAGER: u32 = 0x011f_91ac;
-const RENDER_PASS: u32 = 0x00b9_7550;
 
 /// The light's translation in the camera's frame, negated: `-((t.y r.y + t.x r.x) + t.z r.z)`
 /// for a rotation row `r` (stored, then `FCHS`).
@@ -1268,9 +1278,19 @@ fn depth_pass(e: &mut Engine, this: Ptr<ShadowSceneLight>) {
         let shadow_map = e.get(this, ShadowSceneLight::spDynamicShadowMap);
         let state = e.global::<u32>(STATE_OBJECT);
         let manager = e.global::<u32>(RENDER_MANAGER);
-        e.call(
-            RENDER_PASS,
-            &args![manager, 0x11u32, state, shadow_map, shadow_map, list, 1u32],
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b9_7550,
+            crate::shader::image_manager::render_indexed(
+                e,
+                crate::word_as(manager),
+                0x11,
+                crate::word_as(state),
+                crate::word_as(shadow_map),
+                crate::word_as(shadow_map),
+                crate::word_as(list),
+                1
+            )
         );
         let renderer = e.global::<u32>(RENDERER);
         give_back_map(e, renderer, map);

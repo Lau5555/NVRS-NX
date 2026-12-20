@@ -1,6 +1,7 @@
+use super::configure::Configure;
 use engine as _;
 use engine_core::prelude::*;
-use engine_core::typed::diff::Diff;
+use engine_core::typed::diff::{Diff, Input};
 use engine_typed::dispatch::{radial_tile, DISPATCH};
 
 const ZERO_DOUBLE: u32 = 0x0101_2060;
@@ -20,9 +21,8 @@ const ANGLE_RIGHT_FLOAT: u32 = 0x0107_1e2c;
 const HALF_TURN_DOUBLE: u32 = 0x0107_1e60;
 const FULL_TURN_DOUBLE: u32 = 0x0109_57a0;
 
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
-        .family_with_doubles(&DISPATCH)
+fn check(diff: Diff) -> Diff {
+    diff.family_with_doubles(&DISPATCH)
         .family_with_doubles(&engine_typed::crt::CRT)
         .family_with_doubles(&engine_typed::interface::INTERFACE)
         .family_with_doubles(&engine_typed::magic::MAGIC)
@@ -30,7 +30,8 @@ fn check(entry: (u32, AbiFn)) -> Diff {
 
 #[test]
 fn construct() {
-    check(entry!(0x00a2_1660, radial_tile::construct(Ptr) -> Ptr))
+    Diff::new(entry!(0x00a2_1660, radial_tile::construct(Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             e.register(TILE_IMAGE_CONSTRUCT, |e, a| {
                 e.mem.set_u32(a[0], 0x1111_1111);
@@ -46,7 +47,8 @@ fn construct() {
 
 #[test]
 fn destroy() {
-    check(entry!(0x00a2_1690, radial_tile::destroy(Ptr) -> u32))
+    Diff::new(entry!(0x00a2_1690, radial_tile::destroy(Ptr) -> u32))
+        .with(check)
         .setup(|e, _| {
             e.register(TILE_IMAGE_DESTRUCT, |_, _| Ret::default());
             let this = e.mem.alloc(0x60);
@@ -59,23 +61,31 @@ fn destroy() {
 
 #[test]
 fn contains() {
-    check(entry!(0x00a2_16b0, radial_tile::contains(Ptr, f32, f32) -> bool))
-        .setup(|e, _| {
+    Diff::new(entry!(0x00a2_16b0, radial_tile::contains(Ptr, f32, f32) -> bool))
+        .with(check)
+        .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
+        .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
+        .setup(|e, c| {
             let this = setup(e);
-            args![this, 60.0f32, 40.0f32].to_vec()
+            let (x, y): (f32, f32) = match c.word(0) {
+                0 => (60., 40.),
+                1 => (14., 32.),
+                2 => (60., 48.),
+                3 => (10., 40.),
+                4 => (20., 40.),
+                5 => (222., 40.),
+                _ => {
+                    e.register(INTERFACE_GET_REAL_SCREEN_WIDTH, |_, _| st0(0.));
+                    (0.046875, 0.03125)
+                }
+            };
+            args![this, x, y].to_vec()
         })
         .run()
         .assert_same();
 
-    check(entry!(0x00a2_16b0, radial_tile::contains(Ptr, f32, f32) -> bool))
-        .setup(|e, _| {
-            let this = setup(e);
-            args![this, 14.0f32, 32.0f32].to_vec()
-        })
-        .run()
-        .assert_same();
-
-    check(entry!(0x00a2_16b0, radial_tile::contains(Ptr, f32, f32) -> bool))
+    Diff::new(entry!(0x00a2_16b0, radial_tile::contains(Ptr, f32, f32) -> bool))
+        .with(check)
         .setup(|e, _| {
             let this = setup(e);
             e.register(TILE_GET_VALUE, |_, _| Ret::default());

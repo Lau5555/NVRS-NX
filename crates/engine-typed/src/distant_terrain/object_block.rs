@@ -4,13 +4,13 @@ use engine_core::typed::leaf;
 use engine_core::{args, entry, typed_call, AbiFn, Engine, Layout, Ptr};
 
 use super::calls::{
-    ALPHA_PROPERTY_TYPE, ALPHA_SET_TEST_FUNCTION, BS_SHADER_MANAGER_GET_SHADER, BS_STREAM_DESTRUCT,
-    BS_STREAM_LOAD, BYTE_AT_24, CELL_ALL_3D_FADING_IN, GEOMETRY_DATA_SET_BYTE_38,
-    GEOMETRY_DATA_SET_BYTE_39, GEOMETRY_GET_DATA, GEOMETRY_SET_CONSISTENCY, LIST_APPEND,
-    LIST_REMOVE_ITEM, LOD_OBJECTS_OBJECT, LOD_PATH_HOOK_SITE, LOD_SHAPES_PREPARED_SITE,
-    NI_ALPHA_PROPERTY_CONSTRUCT, NI_AV_OBJECT_ATTACH_PROPERTY, NI_AV_OBJECT_REMOVE_PROPERTY,
-    NI_POINTER_DIFFERS, PRINT_WARNING, RENDERER, SHADER_ID, SHADER_PROPERTY_TYPE, SPRINTF_S,
-    STREAM_CONSTRUCT, TASK_MANAGER_CANCEL_TASK, WORLD_GET_CELL_FROM_WORLD_COORD,
+    ALPHA_PROPERTY_TYPE, ALPHA_SET_TEST_FUNCTION, BS_STREAM_DESTRUCT, BYTE_AT_24,
+    CELL_ALL_3D_FADING_IN, GEOMETRY_DATA_SET_BYTE_38, GEOMETRY_DATA_SET_BYTE_39, GEOMETRY_GET_DATA,
+    GEOMETRY_SET_CONSISTENCY, LIST_APPEND, LIST_REMOVE_ITEM, LOD_OBJECTS_OBJECT,
+    LOD_PATH_HOOK_SITE, LOD_SHAPES_PREPARED_SITE, NI_ALPHA_PROPERTY_CONSTRUCT,
+    NI_AV_OBJECT_ATTACH_PROPERTY, NI_AV_OBJECT_REMOVE_PROPERTY, NI_POINTER_DIFFERS, PRINT_WARNING,
+    RENDERER, SHADER_ID, SHADER_PROPERTY_TYPE, SPRINTF_S, STREAM_CONSTRUCT,
+    TASK_MANAGER_CANCEL_TASK, WORLD_GET_CELL_FROM_WORLD_COORD,
 };
 use super::layout::*;
 use super::{call_loaded_list, init_update_data, world_names};
@@ -893,7 +893,7 @@ pub fn run_load_task(e: &mut Engine, this: Ptr<BGSDistantObjectBlockLoadTask>) {
                 let name = task_name(e, this);
                 engine_core::typed_call!(
                     crate::nimain::FAMILY,
-                    BS_STREAM_LOAD,
+                    0x00c3_a8a0,
                     crate::nimain::bs_stream::load(
                         e,
                         crate::word_as(stream),
@@ -1391,9 +1391,12 @@ fn prepare_geometry_for_renderer(
 /// The geometry's shader and its updates, before the visibility update.
 fn set_shader_and_update(e: &mut Engine, geometry: impl Fn(&mut Engine) -> u32, property: u32) {
     let shader_id = e.call(SHADER_ID, &args![property]).u32();
-    let shader = e
-        .call(BS_SHADER_MANAGER_GET_SHADER, &args![shader_id])
-        .u32();
+    let shader = typed_call!(
+        crate::shader::FAMILY,
+        0x00b5_5560,
+        crate::shader::manager::get_shader(e, shader_id)
+    )
+    .addr();
     let target = Ptr::new(geometry(e));
     typed_call!(
         setup::FAMILY,

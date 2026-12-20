@@ -1,3 +1,4 @@
+use super::configure::Configure;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
@@ -13,18 +14,18 @@ const CHECK_CREATE_WATER_FOG_PASS_ARRAY_00BA97B0: u32 = 0x00ba_97b0;
 const CALLBACK: u32 = 0x0f00_0100;
 
 const GET_RTTI: u32 = 0x0f00_0108;
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
-        .control_words(super::ROUNDING_BY_THREAD)
+fn check(diff: Diff) -> Diff {
+    diff.control_words(super::ROUNDING_BY_THREAD)
         .family_with_doubles(&SHADER)
         .family_with_doubles(&engine_typed::render::RENDER)
 }
 #[test]
 fn visit_textures() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b6_f8d0,
         unlit_slots::visit_textures(Ptr, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         e.put_vtable(0x0f00_1000, &[0, 0, GET_RTTI]);
         e.register(GET_RTTI, |e, a| e.mem.u32(a[0] + 8).into_ret());
@@ -40,10 +41,11 @@ fn visit_textures() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b6_f8d0,
         unlit_slots::visit_textures(Ptr, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         e.put_vtable(0x0f00_1000, &[0, 0, GET_RTTI]);
         e.register(GET_RTTI, |e, a| e.mem.u32(a[0] + 8).into_ret());
@@ -59,10 +61,11 @@ fn visit_textures() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00b6_f8d0,
         unlit_slots::visit_textures(Ptr, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         e.put_vtable(0x0f00_1000, &[0, 0, GET_RTTI]);
         e.register(GET_RTTI, |e, a| e.mem.u32(a[0] + 8).into_ret());
@@ -81,11 +84,13 @@ fn visit_textures() {
 }
 #[test]
 fn fog_passes() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b6_f930,
         unlit_slots::fog_passes(Ptr<BSShaderProperty>, u32) -> u32
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8])])
+    .setup(|e, c| {
         e.register(CHECK_CREATE_WATER_FOG_PASS_ARRAY_00BA97B0, |_, _| {
             Ret::default()
         });
@@ -93,9 +98,17 @@ fn fog_passes() {
         let list = e.mem.alloc(0x14);
         let this = e.mem.alloc(0x88);
         e.mem.set_u32(this + 0x50, list);
-        let _property = e.mem.alloc(0x20);
         let geometry = e.mem.alloc(0xa0);
-        e.mem.set_u32(list + 0x10, 1);
+        let bits = c.word(0);
+        if bits == 8 {
+            e.mem.set_u32(list + 0x10, 1);
+        } else {
+            let property = e.mem.alloc(0x20);
+            e.mem.set_u32(geometry + 0x9c, property);
+            e.mem.set_u16(property + 0x18, ((bits & 2) << 8) as u16);
+            e.mem.set_u8(this + 0x24, ((bits & 4) << 3) as u8);
+            e.mem.set_u8(this + 0x20, ((bits & 1) << 1) as u8);
+        }
         args![this, geometry].to_vec()
     })
     .run()
@@ -104,13 +117,16 @@ fn fog_passes() {
 
 #[test]
 fn passes() {
-    check(entry!(
+    Diff::new(entry!(
         0x00b6_f5c0,
         unlit_slots::passes(Ptr<BSShaderProperty>, u32, u32, u32, u32, u32, u32) -> u32
     ))
+    .with(check)
     .inputs(&[
         Input::Of(&[0, 1, 2]),
-        Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
+        Input::Of(&[
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+        ]),
     ])
     .setup(|e, c| {
         let rtti = if c.word(0) == 1 { 0x0120_2560u32 } else { 0 };
@@ -170,6 +186,24 @@ fn passes() {
         }
         if bits == 6 {
             e.mem.set_u32(this + 0x38, 0x103);
+        }
+        if bits >= 16 {
+            e.mem.set_u32(this + 0x20, 0);
+            e.mem.set_u32(this + 0x24, 0);
+            e.mem.set_u32(this + 0x60, 0);
+            e.mem.set_u8(state_object + 0x18, 0);
+            match bits {
+                16 | 17 => {
+                    e.mem.set_u32(this + 0x20, 0x40);
+                    e.mem.set_u32(this + 0x24, (bits & 1) << 5);
+                }
+                18 => {
+                    e.mem.set_u32(this + 0x1c, 0x11);
+                    e.mem.set_u32(this + 0x114, 8);
+                }
+                19 => e.mem.set_f32(this + 0x2c, 0.75),
+                _ => e.mem.set_f32(this + 0x2c, f32::NAN),
+            }
         }
         if bits & 8 != 0 {
             let alpha = e.mem.alloc(0x40);

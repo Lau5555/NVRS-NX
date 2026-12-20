@@ -1,3 +1,4 @@
+use super::configure::Configure;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
@@ -302,28 +303,41 @@ fn depth_world(e: &mut Engine, depth_tile: u32) -> u32 {
     let root = e.mem.alloc(0x40);
     let first = e.mem.alloc(12);
     let second = e.mem.alloc(12);
+    let third = e.mem.alloc(12);
     let tile_with_menu = e.mem.alloc(0x40);
+    let shallower = e.mem.alloc(0x40);
     let tile_without = e.mem.alloc(0x40);
     e.mem.set_u32(root + 4, first);
     e.mem.set_u32(first, second);
     e.mem.set_u32(first + 8, tile_with_menu);
-    e.mem.set_u32(second + 8, tile_without);
+    e.mem.set_u32(second, third);
+    e.mem.set_u32(second + 8, shallower);
+    e.mem.set_u32(third + 8, tile_without);
     let menu = e.mem.alloc(0x28);
     e.mem.set_i32(menu + 0x18, 3);
+    let thinner = e.mem.alloc(0x28);
+    e.mem.set_i32(thinner + 0x18, 1);
     e.register_double(INTERFACE_GET_MENUS_ROOT, move |_, _| ret(root));
     e.register_double(TILE_GET_MENU, move |_, a| {
-        ret(if a[0] == tile_with_menu { menu } else { 0 })
+        ret(if a[0] == tile_with_menu {
+            menu
+        } else if a[0] == shallower {
+            thinner
+        } else {
+            0
+        })
     });
     e.register(FTOL, |_, a| {
-        ret(engine_core::x87::fistp_chop(f64::take(a, &mut 0)).cast_unsigned())
+        ret(u32::from_ne_bytes(
+            engine_core::x87::fistp_chop(f64::take(a, &mut 0)).to_ne_bytes(),
+        ))
     });
     e.register_double(INTERFACE_DEPTH_TILE, move |_, _| ret(depth_tile));
     tile_with_menu
 }
 
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
-        .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
+fn check(diff: Diff) -> Diff {
+    diff.control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
         .family_with_doubles(&DISPATCH)
         .family_with_doubles(&engine_typed::ai::AI)
         .family_with_doubles(&engine_typed::archives::ARCHIVES)
@@ -335,7 +349,8 @@ fn check(entry: (u32, AbiFn)) -> Diff {
 
 #[test]
 fn init_tile_name() {
-    check(entry!(0x00a1_c6f0, menu_archive::init_tile_name()))
+    Diff::new(entry!(0x00a1_c6f0, menu_archive::init_tile_name()))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             e.register(NI_FIXED_STRING_CREATE, |_, _| ret(0x1234));
@@ -347,7 +362,8 @@ fn init_tile_name() {
 
 #[test]
 fn release_tile_name() {
-    check(entry!(0x00a1_c790, menu_archive::release_tile_name()))
+    Diff::new(entry!(0x00a1_c790, menu_archive::release_tile_name()))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             stub(e, INTERLOCKED_DECREMENT);
@@ -362,7 +378,8 @@ fn release_tile_name() {
 
 #[test]
 fn clear() {
-    check(entry!(0x00a1_c800, menu_archive::clear()))
+    Diff::new(entry!(0x00a1_c800, menu_archive::clear()))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             make_map(e, XML_HASH);
@@ -382,7 +399,8 @@ fn clear() {
 
 #[test]
 fn strip_file_name() {
-    check(entry!(0x00a1_c970, menu_archive::strip_file_name(Ptr) -> Ptr))
+    Diff::new(entry!(0x00a1_c970, menu_archive::strip_file_name(Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let path = string(e, "Data\\Menus\\a.xml");
@@ -394,7 +412,8 @@ fn strip_file_name() {
 
 #[test]
 fn get_xml() {
-    check(entry!(0x00a1_c9b0, menu_archive::get_xml(Ptr, bool) -> Ptr<XmlStorage>))
+    Diff::new(entry!(0x00a1_c9b0, menu_archive::get_xml(Ptr, bool) -> Ptr<XmlStorage>))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             make_map(e, XML_HASH);
@@ -409,10 +428,11 @@ fn get_xml() {
 
 #[test]
 fn remove_xml() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_ca20,
         menu_archive::remove_xml(Ptr, Ptr<Menu>)
     ))
+    .with(check)
     .setup(|e, _| {
         engine(e);
         make_map(e, XML_HASH);
@@ -433,7 +453,8 @@ fn remove_xml() {
 
 #[test]
 fn parsed_template() {
-    check(entry!(0x00a1_cb30, menu_archive::parsed_template(Ptr) -> Ptr<BuildStorage>))
+    Diff::new(entry!(0x00a1_cb30, menu_archive::parsed_template(Ptr) -> Ptr<BuildStorage>))
+        .with(check)
         .inputs(&[Input::Flag])
         .setup(|e, c| {
             engine(e);
@@ -447,7 +468,8 @@ fn parsed_template() {
 
 #[test]
 fn read_master() {
-    check(entry!(0x00a1_cb80, menu_archive::read_master() -> i32))
+    Diff::new(entry!(0x00a1_cb80, menu_archive::read_master() -> i32))
+        .with(check)
         .setup(|e, _| {
             engine(e);
 
@@ -464,7 +486,8 @@ fn read_master() {
 
 #[test]
 fn compress_and_store() {
-    check(entry!(0x00a1_ce70, menu_archive::compress_and_store(Ptr, Ptr) -> Ptr<XmlStorage>))
+    Diff::new(entry!(0x00a1_ce70, menu_archive::compress_and_store(Ptr, Ptr) -> Ptr<XmlStorage>))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let text = string(e, "<a  x=\"1\" />\n\t<!-- c --><b >");
@@ -472,7 +495,8 @@ fn compress_and_store() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a1_ce70, menu_archive::compress_and_store(Ptr, Ptr) -> Ptr<XmlStorage>))
+    Diff::new(entry!(0x00a1_ce70, menu_archive::compress_and_store(Ptr, Ptr) -> Ptr<XmlStorage>))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let mut text = b"<a>".to_vec();
@@ -484,7 +508,8 @@ fn compress_and_store() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a1_ce70, menu_archive::compress_and_store(Ptr, Ptr) -> Ptr<XmlStorage>))
+    Diff::new(entry!(0x00a1_ce70, menu_archive::compress_and_store(Ptr, Ptr) -> Ptr<XmlStorage>))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let file = make_file(e, b"<a>\r\n</a>", true);
@@ -498,7 +523,8 @@ fn compress_and_store() {
 
 #[test]
 fn read_packed() {
-    check(entry!(0x00a1_d280, menu_archive::read_packed() -> bool))
+    Diff::new(entry!(0x00a1_d280, menu_archive::read_packed() -> bool))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let file = make_file(e, b"", true);
@@ -517,7 +543,8 @@ fn read_packed() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00a1_d280, menu_archive::read_packed() -> bool))
+    Diff::new(entry!(0x00a1_d280, menu_archive::read_packed() -> bool))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let file = make_file(e, b"", true);
@@ -535,7 +562,8 @@ fn read_packed() {
 
 #[test]
 fn write_packed() {
-    check(entry!(0x00a1_d410, menu_archive::write_packed() -> bool))
+    Diff::new(entry!(0x00a1_d410, menu_archive::write_packed() -> bool))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             make_map(e, XML_HASH);
@@ -574,7 +602,8 @@ fn write_packed() {
 
 #[test]
 fn start_fade_out() {
-    check(entry!(0x00a1_d910, menu_archive::start_fade_out(Ptr<Menu>)))
+    Diff::new(entry!(0x00a1_d910, menu_archive::start_fade_out(Ptr<Menu>)))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let (menu, _) = new_menu(e);
@@ -592,7 +621,8 @@ fn start_fade_out() {
 
 #[test]
 fn hide_now() {
-    check(entry!(0x00a1_d9e0, menu_archive::hide_now(Ptr<Menu>)))
+    Diff::new(entry!(0x00a1_d9e0, menu_archive::hide_now(Ptr<Menu>)))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let (menu, _) = new_menu(e);
@@ -606,7 +636,8 @@ fn hide_now() {
 
 #[test]
 fn end_fade_out() {
-    check(entry!(0x00a1_daa0, menu_archive::end_fade_out(Ptr<Menu>)))
+    Diff::new(entry!(0x00a1_daa0, menu_archive::end_fade_out(Ptr<Menu>)))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let (menu, _) = new_menu(e);
@@ -620,7 +651,8 @@ fn end_fade_out() {
 
 #[test]
 fn start_fade_in() {
-    check(entry!(0x00a1_db20, menu_archive::start_fade_in(Ptr<Menu>)))
+    Diff::new(entry!(0x00a1_db20, menu_archive::start_fade_in(Ptr<Menu>)))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             tile_traits(e, &[], &[(TRAIT_FADE_TIME, 0.75)]);
@@ -633,7 +665,8 @@ fn start_fade_in() {
 
 #[test]
 fn end_fade_in() {
-    check(entry!(0x00a1_dba0, menu_archive::end_fade_in(Ptr<Menu>)))
+    Diff::new(entry!(0x00a1_dba0, menu_archive::end_fade_in(Ptr<Menu>)))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let (menu, _) = new_menu(e);
@@ -647,10 +680,11 @@ fn end_fade_in() {
 
 #[test]
 fn prepare_visibility() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_dc20,
         menu_archive::prepare_visibility(Ptr<Menu>, bool)
     ))
+    .with(check)
     .setup(|e, _| {
         engine(e);
         let (menu, _) = new_menu(e);
@@ -664,10 +698,11 @@ fn prepare_visibility() {
 
 #[test]
 fn set_tile() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_dc70,
         menu_archive::set_tile(Ptr<Menu>, Ptr<Tile>, bool)
     ))
+    .with(check)
     .setup(|e, _| {
         engine(e);
         let (menu, _) = new_menu(e);
@@ -690,11 +725,13 @@ fn set_tile() {
 
 #[test]
 fn render_template() {
-    check(entry!(
+    Diff::new(entry!(
         0x00a1_ddb0,
         menu_archive::render_template(Ptr<Menu>, Ptr<Tile>, Ptr, Ptr<Tile>) -> Ptr<Tile>
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
+    .setup(|e, c| {
         engine(e);
         let menu: Ptr<Menu> = e.new_object();
         let first = e.mem.alloc(0x14);
@@ -707,7 +744,22 @@ fn render_template() {
         e.mem.set_u32(menu.addr() + 8, first);
         e.mem.set_u32(menu.addr() + 0xc, node);
         e.mem.set_u32(node, second);
-        let handle = string(e, "main");
+        let name = string(e, "main");
+        let (name, handle, last) = match c.word(0) {
+            0 => (name, string(e, "main"), 0x8888u32),
+            1 => (name, first_name, 0),
+            2 => (0, 0, 0),
+            3 => (name, string(e, "missing"), 0),
+            4 => {
+                e.mem.set_u32(menu.addr() + 8, 0);
+                e.mem.set_u32(second, 0);
+                (name, second_name, 0)
+            }
+            _ => {
+                e.mem.set_u32(node, 0);
+                (name, second_name, 0)
+            }
+        };
         e.register_double(NI_FIXED_STRING_CREATE, move |_, _| ret(handle));
         e.register(BUILD_STORAGE_CONSTRUCT, |_, a| ret(a[0]));
         e.register(TILE_BUILD_AND_NAME_TREE, |e, _| {
@@ -719,8 +771,7 @@ fn render_template() {
         stub(e, INTERLOCKED_DECREMENT);
         e.set_global(RENDER_BUILD_STORAGE, 0x6666u32);
         let parent = 0x7777u32;
-        let name = string(e, "main");
-        args![menu, parent, name, 0x8888u32].to_vec()
+        args![menu, parent, name, last].to_vec()
     })
     .run()
     .assert_same();
@@ -728,7 +779,8 @@ fn render_template() {
 
 #[test]
 fn max_depth() {
-    check(entry!(0x00a1_dfb0, menu_archive::max_depth() -> f32))
+    Diff::new(entry!(0x00a1_dfb0, menu_archive::max_depth() -> f32))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let depth_tile = e.mem.alloc(0x40);
@@ -736,7 +788,7 @@ fn max_depth() {
             e.mem.set_u32(depth_tile + 0x2c, model);
             e.mem.set_f32(model + 0x58, 1.0);
             e.mem.set_f32(model + 0x60, 3.0);
-            tile_traits(e, &[], &[(TRAIT_DEPTH, 4.0)]);
+            tile_traits(e, &[], &[(TRAIT_DEPTH, 14.0)]);
             depth_world(e, depth_tile);
             vec![]
         })

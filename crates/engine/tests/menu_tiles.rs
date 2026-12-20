@@ -1848,10 +1848,10 @@ fn calc_scene(
             format!(
                 "{}{}",
                 String::from_utf8(e.mem.cstr(w[3])).unwrap(),
-                w[4].cast_signed()
+                i32::from_ne_bytes(w[4].to_ne_bytes())
             )
         } else {
-            w[3].cast_signed().to_string()
+            i32::from_ne_bytes(w[3].to_ne_bytes()).to_string()
         };
         e.mem.write(w[0], digits.as_bytes());
         e.mem.set_u8(w[0] + digits.len() as u32, 0);

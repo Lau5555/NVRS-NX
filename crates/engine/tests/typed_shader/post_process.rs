@@ -1,6 +1,7 @@
+use super::configure::Configure;
 use engine as _;
 use engine_core::prelude::*;
-use engine_core::typed::diff::Diff;
+use engine_core::typed::diff::{Diff, Input};
 use engine_typed::shader::{post_process, SHADER};
 
 const EFFECT_CONSTRUCT_00BA4080: u32 = 0x00ba_4080;
@@ -60,13 +61,6 @@ fn rig(e: &mut Engine) {
     e.register(MEMORY_ALLOCATE, |e, a| e.mem.alloc(a[1]).into_ret());
     e.register(REFERENCE_DELETE, |_, _| Ret::default());
     e.put_vtable(REFERENCE_VTABLE, &[0, REFERENCE_DELETE]);
-}
-
-fn object(e: &mut Engine, count: u32) -> u32 {
-    let object = e.mem.alloc(0x70);
-    e.mem.set_u32(object, REFERENCE_VTABLE);
-    e.mem.set_u32(object + 4, count);
-    object
 }
 
 const TEXTURE_DESTRUCT_00BA3A00: u32 = 0x00ba_3a00;
@@ -269,9 +263,8 @@ fn stage_rig(e: &mut Engine) -> (Vec<u32>, u32) {
     e.set_global(TEXTURE_011F9510, 0x9510u32);
     (stages, property)
 }
-fn check(entry: (u32, AbiFn)) -> Diff {
-    Diff::new(entry)
-        .control_words(super::ROUNDING_BY_THREAD)
+fn check(diff: Diff) -> Diff {
+    diff.control_words(super::ROUNDING_BY_THREAD)
         .family_with_doubles(&SHADER)
         .family_with_doubles(&engine_typed::crt::CRT)
         .family_with_doubles(&engine_typed::nimain::NIMAIN)
@@ -281,7 +274,8 @@ fn check(entry: (u32, AbiFn)) -> Diff {
 }
 #[test]
 fn construct() {
-    check(entry!(0x00c0_33c0, post_process::construct(Ptr) -> Ptr))
+    Diff::new(entry!(0x00c0_33c0, post_process::construct(Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let this = e.mem.alloc(0x68);
@@ -293,7 +287,8 @@ fn construct() {
 }
 #[test]
 fn construct_pair() {
-    check(entry!(0x00c0_3810, post_process::construct_pair(Ptr) -> Ptr))
+    Diff::new(entry!(0x00c0_3810, post_process::construct_pair(Ptr) -> Ptr))
+        .with(check)
         .setup(|e, _| {
             engine(e);
             let this = e.mem.alloc(0x7c);
@@ -304,7 +299,8 @@ fn construct_pair() {
 }
 #[test]
 fn set_masks() {
-    check(entry!(0x00c0_2f70, post_process::set_masks(u32)))
+    Diff::new(entry!(0x00c0_2f70, post_process::set_masks(u32)))
+        .with(check)
         .setup(|e, _| {
             let (_objects,) = flags_rig(e, 5, 0b1010, 0x0040_0002);
             e.mem.set_u32(FIRST_FLAGS_011FEBD8 + 4 * 2, 0);
@@ -315,14 +311,17 @@ fn set_masks() {
 }
 #[test]
 fn select_pass() {
-    check(entry!(0x00c0_2ce0, post_process::select_pass(u32)))
-        .setup(|e, _| {
-            let (_objects,) = flags_rig(e, 0xc1, 0, 0);
-            args![0xc1u32].to_vec()
+    Diff::new(entry!(0x00c0_2ce0, post_process::select_pass(u32)))
+        .with(check)
+        .inputs(&[Input::Of(&[0xc1, 0xc2])])
+        .setup(|e, c| {
+            flags_rig(e, c.word(0), 0, 0);
+            vec![c.word(0)]
         })
         .run()
         .assert_same();
-    check(entry!(0x00c0_2ce0, post_process::select_pass(u32)))
+    Diff::new(entry!(0x00c0_2ce0, post_process::select_pass(u32)))
+        .with(check)
         .setup(|e, _| {
             let (_objects,) = flags_rig(e, 0x10, 0, 0xffff_ffff);
             args![0x10u32].to_vec()
@@ -332,7 +331,8 @@ fn select_pass() {
 }
 #[test]
 fn update_accumulator() {
-    check(entry!(0x00c0_2f30, post_process::update_accumulator(u32, u32) -> u32))
+    Diff::new(entry!(0x00c0_2f30, post_process::update_accumulator(u32, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             rig(e);
             e.map(0x011f_9000, 0x1000);
@@ -348,7 +348,8 @@ fn update_accumulator() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00c0_2f30, post_process::update_accumulator(u32, u32) -> u32))
+    Diff::new(entry!(0x00c0_2f30, post_process::update_accumulator(u32, u32) -> u32))
+        .with(check)
         .setup(|e, _| {
             rig(e);
             e.map(0x011f_9000, 0x1000);
@@ -367,7 +368,8 @@ fn update_accumulator() {
 }
 #[test]
 fn active() {
-    check(entry!(0x00c0_36b0, post_process::active(Ptr) -> u32))
+    Diff::new(entry!(0x00c0_36b0, post_process::active(Ptr) -> u32))
+        .with(check)
         .setup(|e, _| {
             e.map(0x0120_2000, 0x1000);
             e.set_global(ACTIVE_012023F0, 1u8);
@@ -375,7 +377,8 @@ fn active() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00c0_36b0, post_process::active(Ptr) -> u32))
+    Diff::new(entry!(0x00c0_36b0, post_process::active(Ptr) -> u32))
+        .with(check)
         .setup(|e, _| {
             e.map(0x0120_2000, 0x1000);
             e.set_global(ACTIVE_012023F0, 1u8);
@@ -384,7 +387,8 @@ fn active() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00c0_36b0, post_process::active(Ptr) -> u32))
+    Diff::new(entry!(0x00c0_36b0, post_process::active(Ptr) -> u32))
+        .with(check)
         .setup(|e, _| {
             e.map(0x0120_2000, 0x1000);
             e.set_global(ACTIVE_012023F0, 1u8);
@@ -394,7 +398,8 @@ fn active() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00c0_36b0, post_process::active(Ptr) -> u32))
+    Diff::new(entry!(0x00c0_36b0, post_process::active(Ptr) -> u32))
+        .with(check)
         .setup(|e, _| {
             e.map(0x0120_2000, 0x1000);
             e.set_global(ACTIVE_012023F0, 1u8);
@@ -407,9 +412,15 @@ fn active() {
 }
 #[test]
 fn destroy() {
-    check(entry!(0x00c0_3270, post_process::destroy(Ptr)))
-        .setup(|e, _| {
-            let (this, _params, _) = effect_rig(e);
+    Diff::new(entry!(0x00c0_3270, post_process::destroy(Ptr)))
+        .with(check)
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, c| {
+            let (this, _, _) = effect_rig(e);
+            if c.word(0) < 2 {
+                let params = e.mem.u32(this + 0x1c);
+                e.mem.set_u32(params + 4 * c.word(0), 0);
+            }
             args![this].to_vec()
         })
         .run()
@@ -417,9 +428,17 @@ fn destroy() {
 }
 #[test]
 fn destroy_pair() {
-    check(entry!(0x00c0_3580, post_process::destroy_pair(Ptr)))
-        .setup(|e, _| {
-            let (this, _params, _textures) = effect_rig(e);
+    Diff::new(entry!(0x00c0_3580, post_process::destroy_pair(Ptr)))
+        .with(check)
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, c| {
+            let (this, _, _) = effect_rig(e);
+            if c.word(0) < 2 {
+                let params = e.mem.u32(this + 0x1c);
+                let textures = e.mem.u32(this + 0x2c);
+                e.mem.set_u32(params + 4 + 8 * c.word(0), 0);
+                e.mem.set_u32(textures + 8 + 4 * c.word(0), 0);
+            }
             args![this].to_vec()
         })
         .run()
@@ -427,7 +446,8 @@ fn destroy_pair() {
 }
 #[test]
 fn borrow_pair() {
-    check(entry!(0x00c0_36f0, post_process::borrow_pair(Ptr, u32)))
+    Diff::new(entry!(0x00c0_36f0, post_process::borrow_pair(Ptr, u32)))
+        .with(check)
         .setup(|e, _| {
             let (this, _, _) = effect_rig(e);
             let writes = e.mem.alloc(16);
@@ -443,7 +463,8 @@ fn borrow_pair() {
 }
 #[test]
 fn setup() {
-    check(entry!(0x00c0_3410, post_process::setup(Ptr, u32, u32)))
+    Diff::new(entry!(0x00c0_3410, post_process::setup(Ptr, u32, u32)))
+        .with(check)
         .setup(|e, _| {
             let (this, manager) = setup_rig(e);
             args![this, manager, 0u32].to_vec()
@@ -453,7 +474,8 @@ fn setup() {
 }
 #[test]
 fn setup_pair() {
-    check(entry!(0x00c0_38b0, post_process::setup_pair(Ptr, u32, u32)))
+    Diff::new(entry!(0x00c0_38b0, post_process::setup_pair(Ptr, u32, u32)))
+        .with(check)
         .setup(|e, _| {
             let (this, manager) = setup_rig(e);
             args![this, manager, 0u32].to_vec()
@@ -463,7 +485,8 @@ fn setup_pair() {
 }
 #[test]
 fn update_pair() {
-    check(entry!(0x00c0_3740, post_process::update_pair(Ptr, u32) -> bool))
+    Diff::new(entry!(0x00c0_3740, post_process::update_pair(Ptr, u32) -> bool))
+        .with(check)
         .setup(|e, _| {
             rig(e);
             for page in [
@@ -503,7 +526,8 @@ fn update_pair() {
 }
 #[test]
 fn inverse_size() {
-    check(entry!(0x00c0_2d40, post_process::inverse_size(Ptr) -> f32))
+    Diff::new(entry!(0x00c0_2d40, post_process::inverse_size(Ptr) -> f32))
+        .with(check)
         .setup(|e, _| {
             e.map(0x011f_9000, 0x1000);
             e.map(0x0109_9000, 0x1000);
@@ -517,13 +541,12 @@ fn inverse_size() {
         })
         .run()
         .assert_same();
-    check(entry!(0x00c0_2d40, post_process::inverse_size(Ptr) -> f32))
+    Diff::new(entry!(0x00c0_2d40, post_process::inverse_size(Ptr) -> f32))
+        .with(check)
         .setup(|e, _| {
             e.map(0x011f_9000, 0x1000);
             e.map(0x0109_9000, 0x1000);
             e.set_global(TWO_TO_32_01099378, 4_294_967_296.0f32);
-            let counter = vobject(e, 8, &[(0x90, 4)]);
-            let renderer = vobject(e, 8, &[(0xc8, counter)]);
             let this = e.mem.alloc(0x60);
             let counter = vobject(e, 8, &[(0x90, 0x8000_0000)]);
             let renderer = vobject(e, 8, &[(0xc8, counter)]);
@@ -536,20 +559,26 @@ fn inverse_size() {
 }
 #[test]
 fn clear_stages() {
-    check(entry!(
+    Diff::new(entry!(
         0x00c0_2e20,
         post_process::clear_stages(Ptr, u32, u32)
     ))
-    .setup(|e, _| {
+    .with(check)
+    .inputs(&[Input::Of(&[
+        0x1bc, 0x1bd, 0x1c3, 0x1c4, 0x1c5, 0x1c7, 0x1c8, 0x1cb, 0x1cc, 0x1e1, 0x1e2, 0x2d7, 0x2d8,
+        0x2ef, 0x2f0,
+    ])])
+    .setup(|e, c| {
         let (_stages, property) = stage_rig(e);
-        args![0u32, 0x1c5u32, property].to_vec()
+        args![0u32, c.word(0), property].to_vec()
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00c0_2e20,
         post_process::clear_stages(Ptr, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         let (_stages, property) = stage_rig(e);
         e.set_global(PASS_TYPE_011F91E4, 0x1c4u32);
@@ -568,10 +597,11 @@ fn clear_stages() {
     })
     .run()
     .assert_same();
-    check(entry!(
+    Diff::new(entry!(
         0x00c0_2e20,
         post_process::clear_stages(Ptr, u32, u32)
     ))
+    .with(check)
     .setup(|e, _| {
         let (_stages, property) = stage_rig(e);
         e.set_global(PASS_TYPE_011F91E4, 0x1c4u32);
@@ -593,7 +623,8 @@ fn clear_stages() {
 }
 #[test]
 fn return_texture() {
-    check(entry!(0x00c0_3260, post_process::return_texture(Ptr)))
+    Diff::new(entry!(0x00c0_3260, post_process::return_texture(Ptr)))
+        .with(check)
         .setup(|e, _| {
             for callee in [
                 TEXTURE_RETURN_00BA39A0,
@@ -617,7 +648,8 @@ fn return_texture() {
 }
 #[test]
 fn borrow() {
-    check(entry!(0x00c0_3390, post_process::borrow(Ptr, u32)))
+    Diff::new(entry!(0x00c0_3390, post_process::borrow(Ptr, u32)))
+        .with(check)
         .setup(|e, _| {
             for callee in [
                 TEXTURE_RETURN_00BA39A0,
@@ -641,7 +673,8 @@ fn borrow() {
 }
 #[test]
 fn update() {
-    check(entry!(0x00c0_3350, post_process::update(Ptr, u32) -> bool))
+    Diff::new(entry!(0x00c0_3350, post_process::update(Ptr, u32) -> bool))
+        .with(check)
         .setup(|e, _| {
             for callee in [
                 TEXTURE_RETURN_00BA39A0,
