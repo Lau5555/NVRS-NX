@@ -21,10 +21,10 @@ Este comando sólo lee la PC y verifica los SHA-256 de los artefactos.
 - Se necesita b176 para restaurar y todas las builds de la fila elegida en
   estado OK. Si falta una, marcá esa tanda pendiente. No descargues otra
   versión como sustituto ni lances compilaciones.
-- Al retomar por primera vez, la ruta principal tiene b176 y la B tiene
-  b189. Empezá por el diagnóstico b189. Después de cada tanda completa
-  ambas rutas deben quedar en b176. Si ya hay una tanda completa de la
-  misma build, usá su resumen salvo que Lauty pida repetir.
+- Al cierre del 20/12, Freebuff ya completó b189 y restauró b176 en ambas
+  rutas. GPT Astra verificó b190 y b191 en la PC. Empezá por la tanda b190
+  y después seguí con b191 si corresponde. Reutilizá el resumen de cada
+  tanda completa salvo que Lauty pida repetirla.
 
 ## 2. Ejecutar una tanda
 

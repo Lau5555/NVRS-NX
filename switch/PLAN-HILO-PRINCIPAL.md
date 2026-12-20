@@ -1,6 +1,20 @@
 # Plan de hilo principal y FPS · actualizado el 20/12/2026
 
-## Prioridad tras b190
+## Prioridad tras b191 · GPT Astra
+
+CI completada y binarios verificados en la PC. La prueba instrumentada
+b189 de Freebuff ya terminó. Quedan dos comparaciones en Switch, con
+relojes de fábrica, sin perfilador y con sombras solares desactivadas
+sólo durante la medición. Seguir [la guía de Freebuff](FREEBUFF.md).
+
+1. **b189 frente a b190** en orden ABBA. Comparar FPS, tiempos de cuadro,
+   capturas y carga de dibujo en escena fija y recorrido.
+2. **b190 frente a b191** en orden ABBA. Aislar el efecto de Phase y revisar
+   colisiones, pendientes y animaciones. Restaurar b176 al cerrar cada tanda.
+3. **Candidato b192**. Medir la cobertura de `NV_CULL_COMPACT=check`.
+   El valor `1` deja la función apagada. Antes de comparar `off` y `on`
+   con el mismo binario, verificar que haya recorridos y que no se registren
+   discrepancias ni casos sin resolver. Conservar el valor predeterminado.
 
 [Registro de cambios de Codex](CAMBIOS-CODEX.md). La numeración cambió al
 priorizar la sincronización con phaseone. b183 actualiza main, b184 integra

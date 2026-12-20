@@ -72,17 +72,28 @@ rutas en [AGENTS.md](AGENTS.md) antes de volver a usar la consola.
   La revisión de funciones, resultados y limitaciones está al final del
   [plan](PLAN-HILO-PRINCIPAL.md).
 
-## b189–b191 · 20/12
+## GPT Astra (Codex) · b189–b191 · 20/12/2026
 
-- `0bd1e1a18` añade el conteo de repeticiones dentro de cada cuadro de
-  dibujo. NRO b189 verificado en B. No se lanzó el ensayo porque el
-  usuario pasó a usar la consola. La ruta principal conserva b176.
-- `8aae8ed89` evita escribir paquetes redundantes de constantes pequeñas.
-  Las 82 pruebas locales de d3d9-stream pasaron en release. Pendiente
-  verificar FPS con la misma imagen y carga de dibujo en la Switch.
-- `2cbaa11c1` incorpora 28 commits nuevos de Phase hasta 6436b89ff. Los
-  198 archivos de Havok y pruebas coinciden con Phase. Consultar
-  [estado de CI y consola](AGENTS.md) y [plan de medición](PLAN-HILO-PRINCIPAL.md).
+- **b189 · diagnóstico** (`0bd1e1a18`). GPT Astra añadió contadores
+  de geometría y estados repetidos por cuadro. Freebuff ejecutó la prueba
+  en Switch y restauró b176 en ambas rutas. GPT Astra recalculó los
+  resultados. Las repeticiones consecutivas sumaron sólo 0,125 ms por
+  cuadro en fijo y 0,153 ms en recorrido. Se descarta por ahora guardar
+  únicamente el último dibujo.
+- **b190 · código nativo** (`8aae8ed89`). GPT Astra modificó
+  `crates/d3d9-stream/src/native.rs` para comparar grupos pequeños de
+  registros float antes de escribir constantes redundantes en el paquete.
+  Pasaron las 82 pruebas locales en release. Falta medir el efecto en Switch.
+- **b191 · integración** (`2cbaa11c1`). GPT Astra incorporó 28 commits de
+  Phase hasta `6436b89ff` y verificó que los 198 archivos afectados coinciden.
+  Los arreglos de Havok del PR #101 pertenecen a sus autores en Phase.
+- **CI del workspace**. GPT Astra separó la compilación de los crates grandes
+  en la rama auxiliar `ci190-staged` (`ab6cf1972`, `-j 3`). Hubo cuatro
+  desconexiones del runner, una de ellas con el flujo por etapas. Se desconoce
+  la causa. El reintento de b190 terminó bien y habilitó la compilación
+  automática de b191. GPT Astra verificó los SHA-256 de ambos NRO y ELF y
+  el símbolo `__syscall_thread_detach` en ambos ELF.
+  Ver [registros de CI](upstream-sync.md) y [pruebas pendientes](PLAN-HILO-PRINCIPAL.md).
 - Las carpetas `~/fnv/medidas/b189-20dic` y `b190-20dic` contienen los
   guiones preparados. La segunda guarda la prueba aislada de PC. Los
   resultados de esa prueba no son mediciones de Switch.

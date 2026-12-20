@@ -222,14 +222,15 @@ Ambas usan Phase 5460d5371. [b189](https://github.com/Lau5555/NVRS-NX/actions/ru
 `0bd1e1a18` añade contadores de reutilización a NV_SETUP_TIME. Dos pruebas
 aisladas pasaron. Se verificó el NRO de la ruta B en la SD, SHA-256
 `d6cf82e2326b730bdd56c0fee30acb8c09646d6c22f290aa47bc95336471205c`.
-[b190](https://github.com/Lau5555/NVRS-NX/actions/runs/50637453226)
+[b190](https://github.com/Lau5555/NVRS-NX/actions/runs/50658498086/attempts/2)
 `8aae8ed89` compara registros float antes de construir paquetes pequeños.
 Pasaron las 82 pruebas de d3d9-stream en PC con --release e incluyendo
 las dos de rendimiento. Ver [método y límites](PLAN-HILO-PRINCIPAL.md).
 
 ### b191 · 20/12 · integración de Phase 6436b89ff
 
-Entraron los 28 commits de 5460d5371..6436b89ff, incluido el
+GPT Astra integró en [b191](https://github.com/Lau5555/NVRS-NX/actions/runs/50670829552)
+(`2cbaa11c1`) los 28 commits de 5460d5371..6436b89ff, incluido el
 [PR #101](https://github.com/phase-1ne/nv-rs/pull/101) en cbd078dff.
 f41c1e4f0 corrige el orden de lectura de datos del jacobiano y de los
 callbacks y amplía las pruebas de colisiones. 6436b89ff conserva los
@@ -238,3 +239,12 @@ la prueba de impacto. Los 198 archivos afectados quedaron idénticos a
 Phase en engine-havok, engine-typed/src/havok y engine/tests.
 No se presupone una ganancia de FPS. Verificar colisiones, pendientes y
 animaciones en hardware por separado del ensayo del grabador de b190.
+
+#### Artefactos verificados por GPT Astra · 20/12/2026
+
+SHA-256 de `nvswitch-b.nro` en la PC, antes de las pruebas de consola.
+
+| Carpeta | SHA-256 |
+|---|---|
+| `~/fnv/nro/b190/` | `efade645062c05d2f39a9e253e8d6812dc3861b85432e8d16bfa0d63e4e6f554` |
+| `~/fnv/nro/b191/` | `266f79d8a43c4f171978b17a9d65a1af38fbc8e214de15a500932930426e0c6b` |

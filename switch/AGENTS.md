@@ -6,11 +6,11 @@ libre, mando desconectado y entorno original. Esperar disponibilidad del
 usuario antes de volver a usar la consola. Faltan los ABBA b189/b190 y
 b190/b191. No repetir b189 instrumentada. Ver resultados al final del plan.
 
-Los tres intentos de b190 (50637453226 dos veces y 50652680482) perdieron
-contacto con el runner. Causa sin confirmar. El nuevo run 50658498086
-usa ci190-staged (ab6cf1972) para separar los crates grandes con -j3,
-mismo código 8aae8ed89. Ver GitHub y /tmp/phase20/staged190.log. La sesión
-screen nv-staged190 encadena b191 al verificar b190, sólo si tiene éxito.
+**GPT Astra · CI completada.** [b190](https://github.com/Lau5555/NVRS-NX/actions/runs/50658498086/attempts/2)
+y [b191](https://github.com/Lau5555/NVRS-NX/actions/runs/50670829552)
+están verificadas en la PC. No recompilar ni esperar otra sesión de CI.
+Ninguna se instaló en la consola. Cuando esté libre para pruebas, seguir
+[la guía de Freebuff](FREEBUFF.md) desde la tanda b190.
 
 **NV_CULL_COMPACT=1 se interpreta como apagado**. Para verificar la copia
 usar `check` y para ensayarla usar `on`. No asumir que da una mejora.
