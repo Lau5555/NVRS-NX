@@ -1,6 +1,14 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**20/12 · consola en uso por el usuario.** Esperar aviso de disponibilidad.
+**Retomar en b191-native · 20/12.** Código `2cbaa11c1` con Phase
+`6436b89ff` y Havok #101 integrado. Antes de lanzar otra compilación,
+comprobar en GitHub el resultado de b190 (50637453226) y buscar b191
+por SHA. El proceso local espera éxito de b190 antes de despachar b191
+y anota el enlace en `/tmp/phase20/run191`. Si no se despachó, usar
+switch-build.yml desde switch-b174 con el SHA completo de 2cbaa11c1
+y tres trabajos. Comprobar artefactos en `~/fnv/nro/bNNN/`.
+
+**Consola en uso por el usuario.** Esperar aviso de disponibilidad.
 Se verificaron b176 en la ruta principal y b189 en la B. El ensayo se
 detuvo antes de lanzar el juego. Entorno original, sin comandos y mando
 desconectado. Pendiente medir b189 y comparar b189/b190. Al terminar,

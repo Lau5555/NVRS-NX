@@ -1,8 +1,8 @@
-# NVRS-NX · cambios de Codex desde b174 hasta b188
+# NVRS-NX · cambios de Codex desde b174 hasta b191
 
 Actualización del 20/12/2026. Punto de partida b174 (`76e05177f`).
 **b176 sigue como referencia estable**. La serie experimental incorpora
-Havok, main de phaseone y los PR hasta #100. La base de desarrollo queda en b187. El PR #21 sigue aparte.
+Havok, main de phaseone y los PR hasta #100. La base de desarrollo pasó a b191 con Havok #101. El PR #21 sigue aparte.
 
 ## Qué cambió y quién lo hizo
 
@@ -71,3 +71,18 @@ rutas en [AGENTS.md](AGENTS.md) antes de volver a usar la consola.
 - Restauré y verifiqué b176 en ambas rutas, entorno original y HOME libre.
   La revisión de funciones, resultados y limitaciones está al final del
   [plan](PLAN-HILO-PRINCIPAL.md).
+
+## b189–b191 · 20/12
+
+- `0bd1e1a18` añade el conteo de repeticiones dentro de cada cuadro de
+  dibujo. NRO b189 verificado en B. No se lanzó el ensayo porque el
+  usuario pasó a usar la consola. La ruta principal conserva b176.
+- `8aae8ed89` evita escribir paquetes redundantes de constantes pequeñas.
+  Las 82 pruebas locales de d3d9-stream pasaron en release. Pendiente
+  verificar FPS con la misma imagen y carga de dibujo en la Switch.
+- `2cbaa11c1` incorpora 28 commits nuevos de Phase hasta 6436b89ff. Los
+  198 archivos de Havok y pruebas coinciden con Phase. Consultar
+  [estado de CI y consola](AGENTS.md) y [plan de medición](PLAN-HILO-PRINCIPAL.md).
+- Las carpetas `~/fnv/medidas/b189-20dic` y `b190-20dic` contienen los
+  guiones preparados. La segunda guarda la prueba aislada de PC. Los
+  resultados de esa prueba no son mediciones de Switch.

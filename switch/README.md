@@ -12,11 +12,11 @@ shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. �
 
 ## Status
 
-[Codex change log, b175–b188 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
+[Codex change log, b175–b191 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
 
 As of 2026-12-20, b176 remains the stable reference. The experimental
-development branch b187-native includes phaseone main through `5460d5371`
-with the Havok fixes from #70 and native shader passes through #100.
+development branch b191-native includes phaseone main through `6436b89ff`
+with the Havok fixes from #70 and #101 and native shader passes through #100.
 In the fixed scene without sun shadows, b187 measured 11.65–11.90 FPS.
 The b188 direction lookup experiment showed no clear gain. The table
 below summarizes historical b176 measurements.
