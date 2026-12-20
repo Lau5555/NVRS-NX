@@ -6,11 +6,12 @@ libre, mando desconectado y entorno original. Esperar disponibilidad del
 usuario antes de volver a usar la consola. Faltan los ABBA b189/b190 y
 b190/b191. No repetir b189 instrumentada. Ver resultados al final del plan.
 
-Los dos intentos de CI 50637453226 perdieron comunicación con el runner.
-Se lanzó 50652680482 sobre el mismo SHA de b190. Revisar GitHub y el
-registro local /tmp/phase20/retry190.log antes de despachar otro trabajo.
-La sesión screen nv-retry190 espera verificar b190 para lanzar b191
-(2cbaa11c1). Si falla no se habrá lanzado automáticamente la siguiente.
+Los tres intentos de b190 (50637453226 dos veces y 50652680482) perdieron
+contacto con el runner. Causa sin confirmar. El nuevo run 50658498086
+usa ci190-staged (ab6cf1972) para separar los crates grandes con -j3,
+mismo código 8aae8ed89. Ver GitHub y /tmp/phase20/staged190.log. La sesión
+screen nv-staged190 encadena b191 al verificar b190, sólo si tiene éxito.
+
 **NV_CULL_COMPACT=1 se interpreta como apagado**. Para verificar la copia
 usar `check` y para ensayarla usar `on`. No asumir que da una mejora.
 El usuario postergó optimizar las sombras solares. Comparar el juego
