@@ -1,8 +1,8 @@
-# NVRS-NX · cambios de Codex desde b174 hasta b185
+# NVRS-NX · cambios de Codex desde b174 hasta b188
 
 Actualización del 20/12/2026. Punto de partida b174 (`76e05177f`).
 **b176 sigue como referencia estable**. La serie experimental incorpora
-Havok, main de phaseone y los PR hasta #92. El PR #21 sigue aparte.
+Havok, main de phaseone y los PR hasta #100. La base de desarrollo queda en b187. El PR #21 sigue aparte.
 
 ## Qué cambió y quién lo hizo
 
@@ -59,3 +59,15 @@ clara. En el diagnóstico b186 usé el NRO b185 en fijo. Con sombras solares
 dio 7,50–7,55 FPS y sin ellas 11,80–11,85 FPS. Restauré la configuración.
 El control se interrumpió al cerrar el perfil. Ver el estado de las dos
 rutas en [AGENTS.md](AGENTS.md) antes de volver a usar la consola.
+
+
+## Actualización del 20/12 tras recuperar el control
+
+- b187 · `edced2b79`. Integré 139 commits adicionales de Phase y resolví
+  dos conflictos de pruebas con la versión de main. Comparé contra b185.
+- b188 · `d1433665b`. Probé reducir las consultas de direcciones en Horizon.
+  CI y prueba aislada aprobadas. Sin mejora clara en consola, quedó fuera
+  de la rama de desarrollo.
+- Restauré y verifiqué b176 en ambas rutas, entorno original y HOME libre.
+  La revisión de funciones, resultados y limitaciones está al final del
+  [plan](PLAN-HILO-PRINCIPAL.md).

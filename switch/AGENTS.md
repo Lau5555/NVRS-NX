@@ -2,7 +2,10 @@
 
 **20/12 · juego base.** El control de la consola volvió. Se verificaron
 b176 en las dos rutas, HOME libre, mando desconectado y entorno original
-antes de la comparación b185/b187. b186 fue un diagnóstico con b185.
+al cerrar las comparaciones. Continuar en b187-native (Phase 5460d5371).
+b188 no mejoró los tiempos y queda aparte. Revisar la preparación de
+geometría repetida entre pasadas. Última batería registrada 21 %.
+b186 fue un diagnóstico con b185.
 El usuario postergó optimizar las sombras solares. Comparar el juego
 base con `NV_SUN_SHADOWS=0` sólo durante la medición. Conservar los
 ajustes del launcher y restaurar al terminar. Ver [plan](PLAN-HILO-PRINCIPAL.md),

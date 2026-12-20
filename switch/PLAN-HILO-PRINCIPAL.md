@@ -1,12 +1,12 @@
 # Plan de hilo principal y FPS · actualizado el 20/12/2026
 
-## Prioridad tras b186
+## Prioridad tras b188
 
 [Registro de cambios de Codex](CAMBIOS-CODEX.md). La numeración cambió al
 priorizar la sincronización con phaseone. b183 actualiza main, b184 integra
 los PR hasta #92 y b185 retira la caché de b17. El diagnóstico b186 separó el costo de
 sombras. El usuario decidió priorizar el juego base y postergar las sombras.
-b187 actualiza main de Phase y se evalúa sin sombras solares. Se mantiene b176 como referencia estable.
+Continuar en b187. La prueba b188 no dio mejora clara. Se mantiene b176 como referencia estable.
 
 Reducir el trabajo de dibujo del mundo que hace el hilo principal. Antes de
 elegir otro cambio, estimar el máximo ahorro por cuadro sobre la escena
@@ -822,3 +822,81 @@ reanudar, confirmar HOME, estado del juego, mando y hashes según AGENTS.md.
 Datos en `~/fnv/medidas/b186-20dic/`. El log de perfilbf incluye sesiones
 anteriores. Leer desde la última marca de build. Retirar de la secuencia
 los directorios incompletos antes de repetir y conservarlos aparte.
+
+### b187 · main de Phase y juego base · 20/12
+
+Se recuperó el control antes de medir. Se confirmó HOME libre y b176 en
+ambas rutas. ABBA frente a b185 con calentamiento por binario y sesiones
+separadas. En ambos se usó `NV_SUN_SHADOWS=0` temporal, sin tocar el INI.
+El log confirma ajustes del launcher y cero informes de sombras solares.
+CPU 1020 MHz y GPU 460,8 MHz. Se mantienen los cuatro bloques de fijo y
+tres de recorrido de b182.
+
+| Versión | FPS fijo | Lógica fija (ms) | FPS recorrido | Dibujos por cuadro en recorrido |
+|---|---|---|---|---|
+| b185 | 11,7 / 11,5 | 85,5 / 86,9 | 14,1 / 13,0 | 667,4 / 738,5 |
+| b187 | 11,65 / 11,9 | 85,7 / 84,3 | 13,1 / 13,1 | 735,9 / 745,6 |
+
+En fijo se mantienen 941 dibujos por cuadro y una diferencia media máxima
+por canal de 0,83 sobre 255 respecto de la primera referencia. Las dos
+mediciones de b187 se solapan con la variación del control. El recorrido
+con 14,1 FPS tuvo menos dibujos. No inferir una regresión de ese dato.
+Sin errores ni agotamiento de cupos de hilos en las ocho mediciones.
+
+Se descartó un intento del segundo recorrido de b187 por falta de confirmación
+del título tras el recorrido. El latido marcó fin en el cuadro 3029 y siguió
+hasta 3542. Sin informe nuevo de Atmosphère. El guion anterior confundía
+fallo de consulta con ausencia del título. Se registró el estado, se agregó
+reintento para pérdida de conexión y se repitió la pasada completa. No hay
+evidencia suficiente para clasificarlo como cierre del juego. Datos locales
+en `~/fnv/medidas/b187-20dic/`.
+
+### Revisión de funciones del hilo principal
+
+Muestreo sin sombras de b185. Los porcentajes son propios salvo donde se
+indica. Los ms son techos aproximados aplicando el porcentaje a 84,5 ms
+en fijo, no una previsión de ganancia. Verificar de nuevo tras actualizar
+Phase. Los porcentajes de funciones que llaman a otras se superponen.
+
+| Ruta | Perfil | Qué probar y qué conservar |
+|---|---|---|
+| `shader/accumulator.rs::model_directions<f32>` | 1,52 % · 1,28 ms | b188 prueba seis lecturas en vez de dieciocho. Preservar datos capturados, orden aritmético y trazas. |
+| `render/stage.rs::texture_data_values` | 1,20 % · 1,01 ms | Medir cuántas veces se vuelve a pedir SLOT_D3D_TEXTURE. La rama de recarga llama a código virtual y puede cambiar los datos. Limitar cualquier simplificación a getters directos estables. |
+| `dispatch/math.rs::compose_registers` | 1,09 % · 0,92 ms | Ya calcula en registros desde b21. Revisar las lecturas de nueve palabras contiguas sin alterar solapamientos, precisión ni pasos del motor. |
+| `culling/visible.rs::read_children_ahead` | 0,97 % · 0,82 ms | Comparar límites de anticipación por tamaño de nodo. Medir el recorrido completo porque quitar lecturas puede aumentar los fallos de caché posteriores. |
+| `render/stream.rs::prepare_streams`, `render/draw.rs::draw_packed` | 0,89 % y 0,97 % | Contar repeticiones de declaración y buffers entre pasadas de una geometría. Invalidar al cambiar partición o tras una llamada externa. |
+| `shader/state.rs::apply_stage_states` | 0,66 % · 0,56 ms | Estudiar saltar bancos vacíos de los ocho estados. Respetar prioridad B sobre A y mutaciones de los setters. |
+
+La oportunidad de mayor alcance sigue en `shader/batch.rs::render_pass`
+(44,94 % **inclusivo** en el muestreo) y `render_group` (26,29 % inclusivo).
+Medir el trabajo repetido dentro de `standard_set_up_and_draw` por geometría,
+material y pasada. No sumar ambos porcentajes ni suponer que el costo de
+las llamadas hijas se ahorra reescribiendo el bucle. Los despachos genéricos
+`Engine::call` y `vcall` también incluyen a sus hijos. Conservar hooks y
+orden de estados en los caminos nativos.
+
+### b188 · prueba de model_directions · 20/12
+
+Experimento `d1433665b` en b188-native. Se descartó una variante que
+alteraba la carga útil de algunos NaN. La prueba final mantiene la función
+original de reserva. Comparación aislada de los productos escalares f32
+con memoria simulada, 65.536 casos, incluidas entradas no finitas. Coinciden
+los bits de las seis escrituras. En el ELF AArch64 hay 18 sitios de llamada
+a own_lookup en el original y 6 en la ruta rápida integrada en
+set_world_transform. Son sitios de llamada, no una medida del tiempo ahorrado.
+
+ABBA sin sombras solares y con el mismo método del bloque anterior.
+
+| Versión | FPS fijo | Lógica fija (ms) | FPS recorrido | Dibujos por cuadro en recorrido |
+|---|---|---|---|---|
+| b187 | 11,70 / 11,75 | 85,40 / 84,90 | 13,0 / 13,6 | 741,6 / 691,4 |
+| b188 | 11,65 / 11,75 | 85,60 / 84,95 | 13,7 / 13,6 | 672,6 / 701,8 |
+
+En fijo ambas dibujaron 941 veces por cuadro. Las medianas de lógica
+promediaron 85,15 ms en b187 y 85,275 ms en b188. Máxima diferencia media
+por canal 0,96 en escala 0–255. Sin errores ni agotamiento de cupos en
+las ocho sesiones. En movimiento el recorrido más rápido dibujó menos.
+**No adoptar b188.** Continuar en b187. Primero contar configuraciones
+repetidas entre pasadas en render_group y standard_set_up_and_draw.
+Se verificó b176 en ambas rutas al terminar. Datos en
+`~/fnv/medidas/b188-20dic/`, incluido `test.rs` para la prueba aislada.

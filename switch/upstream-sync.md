@@ -196,3 +196,22 @@ se compara el juego base sin ellas, sólo durante las pruebas.
 aprobada en `edced2b79`. SHA-256 del NRO
 `130fa4bf18bf9a9e9673881c3b36cfa2e89fcb11211bb132104c7ab95c00fcfc`.
 Se verificaron los dos artefactos y el símbolo de limpieza de hilos.
+
+### Revisión de cierre del 20/12
+
+La [CI de Phase](https://github.com/phase-1ne/nv-rs/actions/runs/50618706947)
+pasó en 5460d5371. El código de #93–100 está en el historial de main aunque
+los PR aparecían abiertos. #43 y #56 seguían en conflicto.
+
+El [PR #101](https://github.com/phase-1ne/nv-rs/pull/101) de Havok apareció
+durante las pruebas. Se revisó aparte en `d6f2cad61`, 25 commits y 197
+archivos. Incluye correcciones de redondeo, contactos y el paso de la
+palabra completa de flags en la eliminación de colisiones con phantoms.
+Pasaron los cuatro grupos de pruebas de engine. El [trabajo de Ubuntu](https://github.com/phase-1ne/nv-rs/actions/runs/50622475707/job/156202992796)
+recibió señal de apagado del runner y salió con 143. No demuestra un fallo
+del motor. No se incluyó en b187 ni en b188. Revisar al sincronizar main.
+
+[CI b188](https://github.com/Lau5555/NVRS-NX/actions/runs/50623602543)
+aprobada en `d1433665b`. SHA-256 del NRO
+`d7047a8dae3f1cbfa074286413071f306582b5988673ff62dc225f1988d7e9aa`.
+El ensayo de direcciones queda en la rama experimental. Se retoma b187.
