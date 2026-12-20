@@ -1,12 +1,12 @@
 # Plan de hilo principal y FPS · actualizado el 20/12/2026
 
-## Prioridad tras b185
+## Prioridad tras b186
 
 [Registro de cambios de Codex](CAMBIOS-CODEX.md). La numeración cambió al
 priorizar la sincronización con phaseone. b183 actualiza main, b184 integra
-los PR hasta #92 y b185 retira la caché de b17. El próximo diagnóstico es
-separar el costo de las sombras de la preparación de dibujo y las esperas
-por hilo. Se mantiene b176 como referencia estable.
+los PR hasta #92 y b185 retira la caché de b17. El diagnóstico b186 separó el costo de
+sombras. El usuario decidió priorizar el juego base y postergar las sombras.
+b187 actualiza main de Phase y se evalúa sin sombras solares. Se mantiene b176 como referencia estable.
 
 Reducir el trabajo de dibujo del mundo que hace el hilo principal. Antes de
 elegir otro cambio, estimar el máximo ahorro por cuadro sobre la escena
@@ -812,8 +812,8 @@ Se recuperó el perfil sin sombras entre los segundos 100 y 220 del muestreo
 35,82 % de muestras propias. Culling ocupa 4,99 %. En el hilo 6,
 condvarWaitTimeout aparece en el 76 % de pilas. El hilo 4 espera durante
 toda la ventana. Son tiempos de muestreo, no medidas de ocupación por núcleo.
-El perfil con sombras sigue pendiente. Revisar preparación repetida en
-shader y draw, el costo de los mapas solares y cuánto trabajo admite
+El perfil con sombras queda postergado. Revisar preparación repetida en
+shader y draw y cuánto trabajo admite
 el hilo de render antes de cambiar la distribución entre núcleos.
 
 Al cerrar el perfil sin sombras se perdió el control por TCP 6000. FTP

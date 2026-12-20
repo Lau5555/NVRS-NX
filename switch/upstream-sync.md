@@ -191,3 +191,8 @@ El #43 (`2969faec`) y el borrador #21 (`97d222ec`) siguen fuera de main.
 Slaterain permanece en `f03e427e4`. El diagnóstico b186 usó el NRO b185.
 Por indicación del usuario se posterga optimizar las sombras solares y
 se compara el juego base sin ellas, sólo durante las pruebas.
+
+[CI Horizon b187](https://github.com/Lau5555/NVRS-NX/actions/runs/50620479352)
+aprobada en `edced2b79`. SHA-256 del NRO
+`130fa4bf18bf9a9e9673881c3b36cfa2e89fcb11211bb132104c7ab95c00fcfc`.
+Se verificaron los dos artefactos y el símbolo de limpieza de hilos.

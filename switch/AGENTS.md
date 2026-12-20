@@ -1,12 +1,12 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 20/12** — Control interrumpido después del perfil de b185.
-Por FTP se verificó b176 en `nvswitch.nro`, b185 en `nvswitch-b.nro`,
-entorno original y ausencia de comandos. Pendiente confirmar HOME,
-`running=0`, liberar el mando y comprobar `attached=0`. Restaurar b176
-en la segunda ruta sólo con la consola libre y verificar ambas copias.
-Ver el diagnóstico b186 al final del [plan](PLAN-HILO-PRINCIPAL.md),
-los [cambios](CAMBIOS-CODEX.md) y la [sincronización](upstream-sync.md).
+**20/12 · juego base.** El control de la consola volvió. Se verificaron
+b176 en las dos rutas, HOME libre, mando desconectado y entorno original
+antes de la comparación b185/b187. b186 fue un diagnóstico con b185.
+El usuario postergó optimizar las sombras solares. Comparar el juego
+base con `NV_SUN_SHADOWS=0` sólo durante la medición. Conservar los
+ajustes del launcher y restaurar al terminar. Ver [plan](PLAN-HILO-PRINCIPAL.md),
+[cambios](CAMBIOS-CODEX.md) y [sincronización](upstream-sync.md).
 
 Camino gráfico actual de Horizon según los Cargo.toml de nvswitch y d3d9-wgpu
 
