@@ -1,17 +1,19 @@
-# Plan de hilo principal y FPS · actualizado el 19/12/2026
+# Plan de hilo principal y FPS · actualizado el 20/12/2026
 
-## Prioridad tras b182 · 19/12/2026
+## Prioridad tras b185
 
-[Registro de cambios de Codex b175–b182](CAMBIOS-CODEX.md). b176 instalada,
-b182 compilada y pendiente de consola. La integración de Havok se evalúa por
-separado del trabajo de render.
+[Registro de cambios de Codex](CAMBIOS-CODEX.md). La numeración cambió al
+priorizar la sincronización con phaseone. b183 actualiza main, b184 integra
+los PR hasta #92 y b185 retira la caché de b17. El próximo diagnóstico es
+separar el costo de las sombras de la preparación de dibujo y las esperas
+por hilo. Se mantiene b176 como referencia estable.
 
 Reducir el trabajo de dibujo del mundo que hace el hilo principal. Antes de
 elegir otro cambio, estimar el máximo ahorro por cuadro sobre la escena
 completa. El ensayo de transferencias XY queda en pausa. Ver al final los
 tiempos de b176 y el alcance propuesto para el próximo bloque de render.
 
-## Propuesta de Codex b183–b188 · sin ejecutar
+## Propuesta original del 19/12 · numeración reemplazada
 
 Meta de 30 FPS a frecuencia de fábrica, con 33,3 ms disponibles por cuadro.
 En b176, el dibujo en el hilo principal ocupó 52,88 de 82,79 ms en fijo y
@@ -731,3 +733,92 @@ Comprobar además apoyo de los pies en pendientes, colisiones y animaciones
 al cambiar de superficie. La compilación en CI no verifica estos casos.
 Guiones locales en ~/fnv/medidas/b182/. Sin mediciones ni acceso a la SD
 durante este bloque. Conservar b176 como referencia instalada.
+
+### 20/12 · b181 frente a b182 en Switch
+
+ABBA con calentamiento por binario y arranques independientes. En fijo se
+toman los últimos cuatro bloques de 120 cuadros con al menos 900 dibujos
+por cuadro. En el recorrido de 78 s se usan los primeros tres bloques
+completos dentro del movimiento. CPU a 1020 MHz y GPU a 460,8 MHz.
+
+| Versión | FPS fijo | FPS recorrido | Espera de present en fijo (ms) | Espera en recorrido (ms) |
+|---|---|---|---|---|
+| b181 | 7,5 / 7,5 | 7,0 / 7,0 | 38,05 / 38,25 | 54,3 / 55,1 |
+| b182 | 7,5 / 7,5 | 6,8 / 7,0 | 39,55 / 37,4 | 54,5 / 58,4 |
+
+En las ocho pruebas no hubo errores ni agotamiento de cupos al recuperar
+hilos. La imagen fija es consistente. Los recorridos terminan en posiciones
+distintas. No se detecta una mejora clara de FPS. Queda probar apoyo de
+pies en pendientes, colisiones y cambios de superficie del #70.
+
+La propia b181 ya registra sombras solares e iluminación nueva antes de
+cambiar a b182. Conserva 940,2 dibujos por cuadro en fijo pero espera unos
+38 ms al presentar. Evitar comparar los FPS directamente con el 19/12.
+Datos y guiones en `~/fnv/medidas/b182-20dic/`.
+
+### 20/12 · comparación de b183, b184 y b185
+
+Se ejecutó A–B–C–C–B–A, con calentamiento por binario y el mismo método
+de b181/b182. Cada letra incluye la escena fija y un recorrido por separado.
+Se comprobó en cada registro la versión y la presencia de sombras solares.
+
+| Versión | FPS fijo | FPS recorrido | Espera de present en fijo (ms) | Espera en recorrido (ms) |
+|---|---|---|---|---|
+| b183 · main | 7,5 / 7,5 | 7,0 / 7,0 | 38,5 / 39,3 | 55,3 / 52,2 |
+| b184 · PR hasta #92 | 7,5 / 7,5 | 7,0 / 7,0 | 39,9 / 38,9 | 55,7 / 56,9 |
+| b185 · retiro de caché | 7,45 / 7,5 | 7,0 / 6,9 | 38,7 / 39,05 | 57,8 / 52,8 |
+
+Las doce pruebas completaron sin errores ni faltas de cupo en el registro
+de hilos. En fijo se conservaron 940,2 dibujos por cuadro. Frente a la
+primera captura final fija, la máxima diferencia media por canal fue 0,58
+en escala 0–255. El brillo de pantalla se ajustó durante la carga del primer
+recorrido. La escena se reconoció antes del movimiento y se completaron
+los tres bloques con los mismos relojes. El recorrido varía entre pasadas.
+
+La cadena de PR no mejora perceptiblemente los FPS en este ensayo. Se
+conserva b185 como base experimental por la actualización y la limpieza.
+Las pruebas de exteriores no cubren la estabilidad general de los PR.
+Guiones y resultados en `~/fnv/medidas/b183-185-20dic/`.
+
+### Diagnóstico b186 · mismo NRO b185 · 20/12
+
+ABBA en fijo con calentamiento por condición. A conserva los ajustes del
+launcher y B añade únicamente `NV_SUN_SHADOWS=0` al entorno de la prueba.
+Los cuatro registros confirman iluminación nueva. Sólo A registra mapas
+de sombras. Sin instrumentación de etapas ni perfiles en el ABBA.
+
+| Condición | FPS | Lógica (ms) | Espera de present (ms) | Dibujos por cuadro |
+|---|---|---|---|---|
+| A1 | 7,55 | 133,05 | 38,80 | 940,2 |
+| B1 | 11,85 | 84,25 | 0 | 941,0 |
+| B2 | 11,80 | 84,75 | 0 | 941,0 |
+| A2 | 7,50 | 133,35 | 36,65 | 940,2 |
+
+La diferencia media entre las medianas de lógica es de 48,7 ms por cuadro.
+La espera al presentar cae en 37,7 ms y ya está incluida en ese tiempo.
+El costo de las sombras explica gran parte de la caída en esta escena.
+Apagarlas cambia la imagen y todavía deja el cuadro muy por encima de
+33,3 ms. Se restauró la configuración original.
+
+**Corrección de método.** `NV_STAGE_TIME=1` activa el modo de prueba en
+`crates/host/src/fixes.rs` e ignora las claves del launcher en Fallout.ini.
+Se descartaron ambos perfiles con esa variable. Para reproducir usar sólo
+`NVSW_PERFIL_HOST=1`, `NVSW_PERFIL_COMPLETO=4,5,6` y `NVSW_PERFIL_HILO=5`.
+Comprobar en el log que se leyó la configuración del launcher y que los
+efectos activos coinciden con la condición buscada.
+
+Se recuperó el perfil sin sombras entre los segundos 100 y 220 del muestreo
+(45.258 muestras por hilo). En el hilo 5, shader, draw y render suman un
+35,82 % de muestras propias. Culling ocupa 4,99 %. En el hilo 6,
+condvarWaitTimeout aparece en el 76 % de pilas. El hilo 4 espera durante
+toda la ventana. Son tiempos de muestreo, no medidas de ocupación por núcleo.
+El perfil con sombras sigue pendiente. Revisar preparación repetida en
+shader y draw, el costo de los mapas solares y cuánto trabajo admite
+el hilo de render antes de cambiar la distribución entre núcleos.
+
+Al cerrar el perfil sin sombras se perdió el control por TCP 6000. FTP
+permitió verificar el entorno original y retirar comandos.txt. Antes de
+reanudar, confirmar HOME, estado del juego, mando y hashes según AGENTS.md.
+Datos en `~/fnv/medidas/b186-20dic/`. El log de perfilbf incluye sesiones
+anteriores. Leer desde la última marca de build. Retirar de la secuencia
+los directorios incompletos antes de repetir y conservarlos aparte.

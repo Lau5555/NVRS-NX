@@ -3,11 +3,13 @@
 La rama `switch-rebase` arranca como el árbol entero de **phaseone main** y le injerta encima sólo lo del port
 (`switch/inventario.md`). Método y reglas: `switch/reglas.md`.
 
-## Estado del 19/12
+## Estado del 20/12
 
 La referencia instalada b176 usa phaseone `01e425922`. La serie experimental
 b177–b182 usa `c3c8b150c`. b182 incorpora además el PR #70 en una rama
-experimental. Ver [cambios de Codex](CAMBIOS-CODEX.md). Los resultados de consola figuran en
+experimental. b183 suma main hasta `f1284d87b`. b184 incorpora los PR hasta
+`26ce70f62`. b185 conserva esa base y retira NV_SETUP_CACHE.
+Ver [cambios de Codex](CAMBIOS-CODEX.md). Los resultados de consola figuran en
 [el plan del hilo principal](PLAN-HILO-PRINCIPAL.md).
 
 ## Bases históricas del 15/12
@@ -165,3 +167,15 @@ se conserva x87_quiet antes del despacho nativo y ambas pruebas de texto
 flotante. En ragdoll_motion se retiran dos constantes ya sin usos. En
 menu_tiles se compara la llamada por dirección a 00a01000. En typed_shader
 se agregan los módulos de pruebas de las dos ramas.
+
+### b185 · 20/12 · limpieza del port
+
+Se mantiene la base de b184. Ver [inventario](inventario.md) para el retiro
+de la caché de b17. Compilaciones de Horizon con tres trabajos, en serie.
+Los NRO y ELF se comprobaron contra los SHA-256 de cada artefacto.
+
+| Bloque | Commit | CI | SHA-256 del NRO |
+|---|---|---|---|
+| b183 | `c2a6f7982` | 50582385804 | `d42e6a8e5edde24521b9b769ea25dbc17667a73f85bcc2b54473fa8501e3fc73` |
+| b184 | `30f2fc987` | 50584288404 | `9cda6059ff013544807ee0fcd96b170cbf595c049316bb8f6eac50fcf9516ad8` |
+| b185 | `10af2aa64` | 50586877128 | `0261b36b596592ab30e4a8340ba0640b02df2a7474ebee12dbef5801e948bc15` |

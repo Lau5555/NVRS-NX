@@ -1,9 +1,12 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar el 19/12** — b176 es la última versión verificada en la SD. b182 compilada, sin instalar. Consola no disponible hasta nuevo aviso. Ver [sincronización](upstream-sync.md) y [plan](PLAN-HILO-PRINCIPAL.md).
-
-[Cambios de Codex b175–b182](CAMBIOS-CODEX.md) · commits, autoría, resultados,
-experimentos retirados y tareas pendientes. La propuesta b183–b188 sigue sin ejecutar.
+**Retomar el 20/12** — Control interrumpido después del perfil de b185.
+Por FTP se verificó b176 en `nvswitch.nro`, b185 en `nvswitch-b.nro`,
+entorno original y ausencia de comandos. Pendiente confirmar HOME,
+`running=0`, liberar el mando y comprobar `attached=0`. Restaurar b176
+en la segunda ruta sólo con la consola libre y verificar ambas copias.
+Ver el diagnóstico b186 al final del [plan](PLAN-HILO-PRINCIPAL.md),
+los [cambios](CAMBIOS-CODEX.md) y la [sincronización](upstream-sync.md).
 
 Camino gráfico actual de Horizon según los Cargo.toml de nvswitch y d3d9-wgpu
 
@@ -34,7 +37,13 @@ Freebuff (`nv-rs-directo`, bloque 49) son **sólo de lectura**: se copia lo que 
   `sdmc:/switch/nv-rs-switch/shader_cache/`.
 - **Nunca `iTexMipMapSkip=1`** en los `.ini`.
 - La versión del NRO es `0.<bloque>` (`const PARCHE` en `nvhost.rs`): se ve en el hbmenu.
-- Freebuff está frenado en este proyecto hasta que el usuario diga otra cosa.
+- El 20/12 el usuario habilitó Gemini y Freebuff como apoyo para tareas simples.
+  En la PC, usar `~/fnv/tools/nv-apoyo/metricas` para medianas de números agregados
+  y `~/fnv/tools/nv-apoyo/revision` para ortografía de frases públicas breves.
+  Ambos clientes externos usan directorios separados. Freebuff puede usar datos
+  para entrenamiento. No enviar código, archivos, registros ni datos privados.
+  Codex se ocupa de diseño, integración, revisión técnica, Git, CI y consola.
+  Si un cliente falla, resolver localmente. Ver el README junto a los comandos.
 
 ## Retomar una medición
 

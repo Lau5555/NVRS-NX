@@ -1,10 +1,8 @@
-# NVRS-NX · cambios de Codex desde b174 hasta b182
+# NVRS-NX · cambios de Codex desde b174 hasta b185
 
-Cierre del 19/12/2026. Punto de partida b174 (`76e05177f`). La última versión
-verificada en ambas rutas de la SD es **b176**. La rama experimental
-[b182-native](https://github.com/Lau5555/NVRS-NX/tree/b182-native) compiló
-en CI y quedó en la PC. **b182 sigue sin instalar ni probar en consola.**
-La Switch quedó fuera de disponibilidad. No hay tareas de instalación activas.
+Actualización del 20/12/2026. Punto de partida b174 (`76e05177f`).
+**b176 sigue como referencia estable**. La serie experimental incorpora
+Havok, main de phaseone y los PR hasta #92. El PR #21 sigue aparte.
 
 ## Qué cambió y quién lo hizo
 
@@ -21,7 +19,10 @@ arreglos de Havok del PR #70 son trabajo de sus autores originales.
 | b179 · `dc6e784ba` | Añadí despacho por `typed_call!` para Lighting 3.0 detrás de `NVSW_LIGHTING30_DIRECT`. | ABBA de 0/1/1/0 en el mismo binario. +0,86 % fijo y −0,18 % caminando. Queda apagado. |
 | b180 · `5e68fef45` | Desglosé diez fases de `constants_with` en `draw/lighting30.rs`. | Luces, mapas y modelo sumaron cerca del 82 % del tiempo de esa función. |
 | b181 · `074fc1ace` | Separé cinco intervalos de `light_set_up` y conté las transformaciones por tipo. | Una direccional y cero puntuales en las 231.187 llamadas de las ventanas analizadas de Goodsprings. |
-| b182 · `fc51b2fd3` | Integré el [PR #70](https://github.com/phase-1ne/nv-rs/pull/70) completo, todavía abierto. Verifiqué los 31 archivos contra el PR y el NRO y ELF contra sus hashes. | Correcciones de física y animación. [CI Horizon aprobada](https://github.com/Lau5555/NVRS-NX/actions/runs/50548806099). Rendimiento y estabilidad pendientes. |
+| b182 · `fc51b2fd3` | Integré el [PR #70](https://github.com/phase-1ne/nv-rs/pull/70) completo, todavía abierto. Verifiqué los 31 archivos contra el PR y el NRO y ELF contra sus hashes. | Correcciones de física y animación. [CI Horizon aprobada](https://github.com/Lau5555/NVRS-NX/actions/runs/50548806099). ABBA frente a b181 sin mejora clara. Las pruebas específicas de física siguen pendientes. |
+| b183 · `c2a6f7982` | Sincronicé main hasta `f1284d87b`, incluido el arreglo de FaceGen por hilo. | [CI](https://github.com/Lau5555/NVRS-NX/actions/runs/50582385804) aprobada. |
+| b184 · `30f2fc987` | Integré la cadena experimental hasta `26ce70f62`. Resolví siete conflictos conservando la sincronización de Horizon y las pruebas de ambas ramas. | [CI](https://github.com/Lau5555/NVRS-NX/actions/runs/50584288404) aprobada. Los PR abiertos se evalúan juntos. |
+| b185 · `10af2aa64` | Retiré la caché opcional de b17 y recuperé el orden de lectura de matrices de phaseone. Conservé los contadores. | [CI](https://github.com/Lau5555/NVRS-NX/actions/runs/50586877128) aprobada. |
 
 Los diagnósticos b178, b180 y b181 se activan con `NV_SETUP_TIME=1`.
 Los porcentajes de esas funciones tienen denominadores distintos.
@@ -42,13 +43,19 @@ detalla los demás PR, los controles de CI y las versiones de las bases.
   con `NV_NATIVE_RENDERER=1` no está integrada. Sigue vigente la decisión
   del 16/12 de esperar su incorporación a main. Auditarlo no autoriza portarlo.
 
-## Retomar el trabajo
+## Pruebas y apoyo local
 
-1. Sin consola, revisar el costo de preparar geometrías, estados y materiales
-   entre pasadas. Ver [prioridades y propuesta b183–b188](PLAN-HILO-PRINCIPAL.md).
-2. Cuando la Switch esté disponible, comparar b181 y b182 con calentamiento y
-   ABBA, y revisar apoyo de pies, animaciones y colisiones. Volver a b176 al
-   cerrar el ensayo. Seguir [las reglas](reglas.md) y [la guía de consola](AGENTS.md).
-3. Los binarios están en `~/fnv/nro/bNNN/`. Las mediciones de b175 a b181,
-   el perfil por etapas de b176 y los guiones pendientes de b182 están en
-   `~/fnv/medidas/`. Mantener capturas, registros y datos personales fuera de Git.
+El 20/12 configuré dos comandos en `~/fnv/tools/nv-apoyo/`. Gemini Flash Lite
+calcula medianas que la PC verifica localmente y Freebuff corrige frases
+públicas. Ambos pasaron pruebas. Las instrucciones están en [AGENTS.md](AGENTS.md).
+
+Las mediciones del 20/12 se guardan aparte de los ensayos anteriores en
+`~/fnv/medidas/`. Los NRO y ELF quedan en `~/fnv/nro/bNNN/`. Los detalles
+de las pruebas y los próximos pasos están en [el plan](PLAN-HILO-PRINCIPAL.md).
+Mantener registros, capturas y datos del juego fuera de Git.
+
+Probé b181–b185 en consola. Las integraciones no mostraron una ganancia
+clara. En el diagnóstico b186 usé el NRO b185 en fijo. Con sombras solares
+dio 7,50–7,55 FPS y sin ellas 11,80–11,85 FPS. Restauré la configuración.
+El control se interrumpió al cerrar el perfil. Ver el estado de las dos
+rutas en [AGENTS.md](AGENTS.md) antes de volver a usar la consola.

@@ -12,15 +12,17 @@ shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. �
 
 ## Status
 
-[Codex change log, b175–b182 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
+[Codex change log, b175–b185 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
 
-As of 2026-12-19, b176 is the last build verified on the console. Experimental
-b182 includes the Havok fixes from phaseone PR #70 and passed the Horizon build.
-Hardware validation is pending. The Goodsprings figures below come from b176.
+As of 2026-12-20, b176 remains the stable reference. The experimental
+series includes Havok fixes from #70, phaseone main through `f1284d87b`
+and the open PR stack through #92. All three builds b183–b185 passed Horizon CI.
+The figures below are historical b176 results. With sun shadows active on
+December 20, even the b181 baseline ran at 7.5 FPS in the fixed scene.
 
 | | |
 |---|---|
-| Base | [phase-1ne/nv-rs](https://github.com/phase-1ne/nv-rs) `01e425922` (b176), `c3c8b150c` plus PR #70 (b182) |
+| Base | [phase-1ne/nv-rs](https://github.com/phase-1ne/nv-rs) `01e425922` (b176), `f1284d87b` plus #70 and the stack at `26ce70f62` (b185) |
 | Boot, menu, saves, sound, controller | ✅ |
 | World, walking around (Goodsprings) | **~14 FPS** at stock clocks (1020 MHz CPU) |
 | World, fixed windy scene (~940 draws) | **~12 FPS** |
