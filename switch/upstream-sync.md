@@ -215,3 +215,26 @@ del motor. No se incluyó en b187 ni en b188. Revisar al sincronizar main.
 aprobada en `d1433665b`. SHA-256 del NRO
 `d7047a8dae3f1cbfa074286413071f306582b5988673ff62dc225f1988d7e9aa`.
 El ensayo de direcciones queda en la rama experimental. Se retoma b187.
+
+### b189–b190 · 20/12 · preparación de dibujo
+
+Ambas usan Phase 5460d5371. [b189](https://github.com/Lau5555/NVRS-NX/actions/runs/50633516395)
+`0bd1e1a18` añade contadores de reutilización a NV_SETUP_TIME. Dos pruebas
+aisladas pasaron. Se verificó el NRO de la ruta B en la SD, SHA-256
+`d6cf82e2326b730bdd56c0fee30acb8c09646d6c22f290aa47bc95336471205c`.
+[b190](https://github.com/Lau5555/NVRS-NX/actions/runs/50637453226)
+`8aae8ed89` compara registros float antes de construir paquetes pequeños.
+Pasaron las 82 pruebas de d3d9-stream en PC con --release e incluyendo
+las dos de rendimiento. Ver [método y límites](PLAN-HILO-PRINCIPAL.md).
+
+### b191 · 20/12 · integración de Phase 6436b89ff
+
+Entraron los 28 commits de 5460d5371..6436b89ff, incluido el
+[PR #101](https://github.com/phase-1ne/nv-rs/pull/101) en cbd078dff.
+f41c1e4f0 corrige el orden de lectura de datos del jacobiano y de los
+callbacks y amplía las pruebas de colisiones. 6436b89ff conserva los
+ticks enteros de 64 bits hasta la división x87 de hkStopwatch y completa
+la prueba de impacto. Los 198 archivos afectados quedaron idénticos a
+Phase en engine-havok, engine-typed/src/havok y engine/tests.
+No se presupone una ganancia de FPS. Verificar colisiones, pendientes y
+animaciones en hardware por separado del ensayo del grabador de b190.
