@@ -620,6 +620,71 @@ impl Recorder {
         words: usize,
         fill: impl FnOnce(&mut [u32]),
     ) {
+        #[cfg(any(target_os = "horizon", test))]
+        if self.skip_repeats
+            && matches!(kind, 0 | 3)
+            && (1..=4).contains(&count)
+            && words == 4 * count as usize
+            && (start & 63) + count <= 64
+        {
+            match count {
+                1 => return self.small_float_set::<4>(kind, start, fill),
+                2 => return self.small_float_set::<8>(kind, start, fill),
+                3 => return self.small_float_set::<12>(kind, start, fill),
+                4 => return self.small_float_set::<16>(kind, start, fill),
+                _ => unreachable!(),
+            }
+        }
+        self.append_constants(kind, start, count, words, fill);
+    }
+
+    // Switch b190: compare small float sets before reserving or writing packet space.
+    // The range fits one known/dirty mask. Unknown words must be sent even if zero.
+    #[cfg(any(target_os = "horizon", test))]
+    #[inline]
+    fn small_float_set<const N: usize>(
+        &mut self,
+        kind: u8,
+        start: u32,
+        fill: impl FnOnce(&mut [u32]),
+    ) {
+        let mut values = [0u32; N];
+        fill(&mut values);
+        let count = N / 4;
+        let k = usize::from(kind);
+        let first = start as usize;
+        let word = first / 64;
+        let mask = ((1u64 << count) - 1) << (first % 64);
+        let known = &mut self.regs_known[k].0[word];
+        let regs = &mut self.regs[k][first..first + count];
+        if *known & mask == mask && regs.iter().zip(values.chunks_exact(4)).all(|(a, b)| a == b) {
+            self.repeats += 1;
+            return;
+        }
+        self.arena.reserve(4 + N);
+        self.arena.extend_from_slice(&[
+            CONST | ((N as u32) << 8),
+            u32::from(kind),
+            start,
+            count as u32,
+        ]);
+        self.arena.extend_from_slice(&values);
+        for (dst, src) in regs.iter_mut().zip(values.chunks_exact(4)) {
+            dst.copy_from_slice(src);
+        }
+        *known |= mask;
+        self.regs_to_model[k].0[word] |= mask;
+    }
+
+    #[inline]
+    fn append_constants(
+        &mut self,
+        kind: u8,
+        start: u32,
+        count: u32,
+        words: usize,
+        fill: impl FnOnce(&mut [u32]),
+    ) {
         let bool_kind = kind % 3 == 2;
         let head = self.arena.len();
         self.put(CONST, words as u32);
@@ -1922,6 +1987,76 @@ fn words_as_bytes(words: &[u32]) -> &[u8] {
 #[cfg(test)]
 mod copy_tests {
     use super::Recorder;
+
+    #[test]
+    fn small_sets_match_packet_and_model_across_register_boundaries() {
+        let mut fast = Recorder::new();
+        let mut original = Recorder::new();
+        for skip in [false, true] {
+            fast.skip_repeats = skip;
+            original.skip_repeats = skip;
+            for kind in 0..6 {
+                let limit = super::registers(kind);
+                for count in 0..=5 {
+                    let words = if kind % 3 == 2 { count } else { 4 * count } as usize;
+                    for start in [0, 1, 60, 61, 62, 63, 64, 127, 191, limit - count] {
+                        if start + count > limit {
+                            continue;
+                        }
+                        fast.forget_registers();
+                        original.forget_registers();
+                        for value in [0, 0, 0x8000_0000, 0x7fc0_0001, 0x7fc0_0001] {
+                            let fill = |out: &mut [u32]| {
+                                if let Some(last) = out.last_mut() {
+                                    *last = value;
+                                }
+                            };
+                            fast.set_constants_with(kind, start, count, words, fill);
+                            original.append_constants(kind, start, count, words, fill);
+                            assert!(fast.same_as(&original, 0), "{kind} {start} {count}");
+                        }
+                        fast.reset();
+                        original.reset();
+                        assert!(fast.same_as(&original, 0));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn overlapping_float_sets_keep_partial_updates_and_invalidate_after_reset() {
+        let mut fast = Recorder::new();
+        let mut original = Recorder::new();
+        for r in [&mut fast, &mut original] {
+            r.skip_repeats = true;
+            r.load_registers(0, &[[7; 4]; 256], &[1 << 60, 0, 0, 0]);
+        }
+        for (start, count, seed) in [
+            (60, 1, 7),
+            (60, 4, 7),
+            (61, 2, 8),
+            (60, 4, 7),
+            (63, 2, 9),
+            (64, 1, 9),
+            (60, 4, 7),
+        ] {
+            let words = 4 * count as usize;
+            let fill = |out: &mut [u32]| {
+                for (i, word) in out.iter_mut().enumerate() {
+                    *word = if seed == 7 { 7 } else { seed + i as u32 };
+                }
+            };
+            fast.set_constants_with(0, start, count, words, fill);
+            original.append_constants(0, start, count, words, fill);
+            assert!(fast.same_as(&original, 0));
+        }
+        assert_eq!(fast.repeats, 1);
+        fast.reset();
+        let before = fast.packet_words();
+        fast.set_constants_with(0, 60, 4, 16, |out| out.fill(7));
+        assert_eq!(fast.packet_words(), before + 20);
+    }
 
     /// A copy made beside a context and given the same calls holds what the context holds, with
     /// the packets those calls wrote; one call more or different on either side, and it does not.
