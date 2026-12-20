@@ -980,3 +980,27 @@ sólo habilitan la copia compacta y su seguimiento de memoria con `on` o
 El próximo ensayo requiere comprobar recorridos cubiertos y diferencias
 en `check` antes del ABBA off/on con el mismo NRO. Una escena que cae
 siempre en el recorrido normal no permite evaluar la copia.
+
+### b189 · resultados de Freebuff verificados el 20/12
+
+Tanda local freebuff-b189-zEbvm2Vb. Se confirmó el parche en ambos logs,
+sin sombras solares, CPU 1020 MHz y GPU 460,8 MHz. Ocho ventanas por
+escenario. En recorrido la selección temporal es aproximada. El movimiento
+se completó de 1705 a 2639. Sin errores de hilos ni falta de cupo al cierre.
+
+| Métrica por cuadro | Fijo (427 cuadros) | Recorrido (516 cuadros) |
+|---|---:|---:|
+| Dibujos estándar | 920,23 | 668,02 |
+| Preparación y dibujo tras agregar al grupo | 37,482 ms | 27,170 ms |
+| Constantes, estimación ponderada | 15,39 ms | 11,00 ms |
+| Texturas, estimación ponderada | 6,32 ms | 4,56 ms |
+| Geometría, shader y buffer repetidos | 128,01 / 5,422 ms | 103,58 / 4,512 ms |
+| Además mismo tipo de pasada | 33,50 / 1,276 ms | 33,49 / 1,267 ms |
+| Terna consecutiva | 2,50 / 0,125 ms | 3,14 / 0,153 ms |
+
+Se recalcularon las sumas de reuse de los archivos b189f y b189m. Las
+fases usan microsegundos por dibujo de cada ventana multiplicados por
+su cantidad de dibujos y divididos por el total de cuadros. Los grupos
+se solapan. Descartar por ahora una caché limitada al dibujo anterior.
+Priorizar la medición de b190. La escritura del paquete sólo ocupa parte
+del tiempo de constantes. No atribuirle los 15,39 ms ni proyectar FPS.

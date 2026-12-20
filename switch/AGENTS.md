@@ -1,18 +1,16 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar en b191-native · 20/12.** Código `2cbaa11c1` con Phase
-`6436b89ff` y Havok #101 integrado. Antes de lanzar otra compilación,
-comprobar en GitHub el resultado de b190 (50637453226) y buscar b191
-por SHA. El proceso local espera éxito de b190 antes de despachar b191
-y anota el enlace en `/tmp/phase20/run191`. Si no se despachó, usar
-switch-build.yml desde switch-b174 con el SHA completo de 2cbaa11c1
-y tres trabajos. Comprobar artefactos en `~/fnv/nro/bNNN/`.
+**Retomar en b191-native · 20/12.** Phase sigue en 6436b89ff, incluido
+#101. Freebuff completó b189 y restauró b176 en ambas rutas con HOME
+libre, mando desconectado y entorno original. Esperar disponibilidad del
+usuario antes de volver a usar la consola. Faltan los ABBA b189/b190 y
+b190/b191. No repetir b189 instrumentada. Ver resultados al final del plan.
 
-**Consola en uso por el usuario.** Esperar aviso de disponibilidad.
-Se verificaron b176 en la ruta principal y b189 en la B. El ensayo se
-detuvo antes de lanzar el juego. Entorno original, sin comandos y mando
-desconectado. Pendiente medir b189 y comparar b189/b190. Al terminar,
-restaurar b176 en B y verificar ambas rutas. b188 quedó fuera.
+Los dos intentos de CI 50637453226 perdieron comunicación con el runner.
+Se lanzó 50652680482 sobre el mismo SHA de b190. Revisar GitHub y el
+registro local /tmp/phase20/retry190.log antes de despachar otro trabajo.
+La sesión screen nv-retry190 espera verificar b190 para lanzar b191
+(2cbaa11c1). Si falla no se habrá lanzado automáticamente la siguiente.
 **NV_CULL_COMPACT=1 se interpreta como apagado**. Para verificar la copia
 usar `check` y para ensayarla usar `on`. No asumir que da una mejora.
 El usuario postergó optimizar las sombras solares. Comparar el juego
