@@ -1,11 +1,12 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**20/12 · juego base.** El control de la consola volvió. Se verificaron
-b176 en las dos rutas, HOME libre, mando desconectado y entorno original
-al cerrar las comparaciones. Continuar en b187-native (Phase 5460d5371).
-b188 no mejoró los tiempos y queda aparte. Revisar la preparación de
-geometría repetida entre pasadas. Última batería registrada 21 %.
-b186 fue un diagnóstico con b185.
+**20/12 · consola en uso por el usuario.** Esperar aviso de disponibilidad.
+Se verificaron b176 en la ruta principal y b189 en la B. El ensayo se
+detuvo antes de lanzar el juego. Entorno original, sin comandos y mando
+desconectado. Pendiente medir b189 y comparar b189/b190. Al terminar,
+restaurar b176 en B y verificar ambas rutas. b188 quedó fuera.
+**NV_CULL_COMPACT=1 se interpreta como apagado**. Para verificar la copia
+usar `check` y para ensayarla usar `on`. No asumir que da una mejora.
 El usuario postergó optimizar las sombras solares. Comparar el juego
 base con `NV_SUN_SHADOWS=0` sólo durante la medición. Conservar los
 ajustes del launcher y restaurar al terminar. Ver [plan](PLAN-HILO-PRINCIPAL.md),
@@ -796,7 +797,7 @@ forwarder se ven dos «nv-rs switch B»: es el mismo nombre en los dos archivos.
 ### Bloques 33–35 (15/12)
 
 - **33** (búsqueda de pisados fuera de línea): escena **10,1 FPS** / 99 ms. Variantes sin compilar:
-  `NV_CULL_COMPACT=1` 10,3 (y 10,6 en la corrida de candados) → **entra al entorno base**;
+  `NV_CULL_COMPACT=1` 10,3 (y 10,6 en la corrida de candados) → **entra al entorno base** (corrección 20/12: el motor actual interpreta 1 como apagado);
   `NV_NATIVE_DRAW=0` no llega al mundo; `NV_DRAW_THREAD=1` lo rechaza la base nueva («not working
   yet: the first posted frame stops the run»); `NVSW_NUCLEOS=12` (principal solo en el núcleo 0)
   9,5; `NV_PAR_RENDER=1` con 2 ayudantes (sobre el 32) 9,4.

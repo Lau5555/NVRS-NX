@@ -1,12 +1,12 @@
 # Plan de hilo principal y FPS · actualizado el 20/12/2026
 
-## Prioridad tras b188
+## Prioridad tras b190
 
 [Registro de cambios de Codex](CAMBIOS-CODEX.md). La numeración cambió al
 priorizar la sincronización con phaseone. b183 actualiza main, b184 integra
 los PR hasta #92 y b185 retira la caché de b17. El diagnóstico b186 separó el costo de
 sombras. El usuario decidió priorizar el juego base y postergar las sombras.
-Continuar en b187. La prueba b188 no dio mejora clara. Se mantiene b176 como referencia estable.
+b189 y b190 parten de b187. La prueba b188 no dio mejora clara. Se mantiene b176 como referencia estable.
 
 Reducir el trabajo de dibujo del mundo que hace el hilo principal. Antes de
 elegir otro cambio, estimar el máximo ahorro por cuadro sobre la escena
@@ -900,3 +900,83 @@ las ocho sesiones. En movimiento el recorrido más rápido dibujó menos.
 repetidas entre pasadas en render_group y standard_set_up_and_draw.
 Se verificó b176 en ambas rutas al terminar. Datos en
 `~/fnv/medidas/b188-20dic/`, incluido `test.rs` para la prueba aislada.
+
+### b189 · repetición dentro de un cuadro · 20/12
+
+Sobre b187 se instrumentó `render_standard`. Con `NV_SETUP_TIME=1` y
+`NVSW_SETUP_LOG` se genera una línea `reuse` cada cinco segundos.
+Las cinco columnas de `calls` y `ns` cuentan, en orden, todos los dibujos
+estándar medidos, geometría vista antes, misma geometría con el mismo shader
+y buffer, coincidencia adicional del tipo de pasada y coincidencia de la
+terna con el dibujo estándar anterior. Las categorías se solapan. El tiempo
+abarca la preparación y el dibujo tras añadir la geometría al grupo, incluidos
+los contadores de fases. Excluye la clasificación de repeticiones. El hilo
+que inicia cada cuadro en 0086e650 descarta ahí sus conjuntos de direcciones.
+El informe conserva los conjuntos si corta a mitad de cuadro. Agregar varias
+ventanas completas para estimar el costo por cuadro.
+
+Coincidir en dirección no garantiza iguales datos, orden, iluminación ni
+materiales. No omitir dibujos por estas claves. Pendiente medir en consola
+la escena fija y el recorrido sin sombras solares. Los contadores se apagan
+para comparar FPS.
+
+### b190 · constantes pequeñas antes del paquete · 20/12
+
+Se revisaron los ocho archivos de REPOS V2 y la base renut Ultimate.
+En [queued.cpp de renut](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base/blob/main/app/src/renut_engine/gpu/backend/queued.cpp)
+se señalan grupos de cuatro registros y se envían diferencias en bloques
+de 64 bytes. Los archivos FNV-NX ultimate y F3NX también usan deltas.
+[VkDraw.cpp de Viblivion](https://github.com/new-coke/viblivion/blob/main/src/RHI/Vulkan/VkDraw.cpp)
+decide por etapa cuándo actualizar las constantes. Su ruta Vulkan y la de
+deko3d de renut tienen interfaces diferentes a NVRS-NX. En los archivos
+NVRS-NX y nv-rs-phase el grabador ya tenía `skip_repeats`. Los enfoques de
+NoXblivion (plan de backend), fnvOunce (Switch 2) y MultithreadedPhysicsNV
+(paso de Havok) quedan fuera de este cambio. Consultado también el
+[render nativo de nfsmw-nx](https://github.com/StevensND/nfsmw-nx/blob/main/docs/native-renderer.md).
+
+Aplicación propia en `d3d9-stream/src/native.rs`. Comparar de uno a cuatro
+registros float de vértices o píxeles antes de extender el paquete. Una
+máscara señala qué registros son conocidos. Si alguno es desconocido o
+cambia un solo bit se emite el conjunto completo en su posición original.
+Se mantiene el camino general cuando se piden repeticiones, al cruzar
+palabras de la máscara, en registros enteros o booleanos y en otros tamaños.
+
+Ensayo sintético optimizado en PC. Diez repeticiones por caso alternando
+el orden, un millón de operaciones por repetición. Medianas en ms.
+
+| Proporción aproximada repetida | Anterior | b190 |
+|---|---:|---:|
+| 0 % | 29,07 | 13,82 |
+| 50 % | 28,19 | 12,04 |
+| 87,5 % | 25,54 | 10,62 |
+
+La prueba aislada no permite estimar los cuadros por segundo en consola.
+Pendiente ABBA b189/b190 sin instrumentación y con NV_SUN_SHADOWS=0
+temporal. Comparar imagen, tiempos de lógica, FPS, picos y carga de dibujo.
+
+### Skyrim para Switch · referencia local del 20/12
+
+Se encontró un solo Skyrim.ini junto al main.npdm de la actualización
+1.1.404.0. Se leyeron sin modificarlos. Según los campos META y ACI0
+([formato NPDM](https://switchbrew.org/wiki/NPDM)), el hilo principal
+inicia en el núcleo 0 con prioridad 44 y pila de 1 MiB. El intervalo de
+prioridades es 28–59 y los núcleos permitidos son 0–2. SystemResourceSize
+es 8 MiB, no es el presupuesto de memoria del juego. El forwarder de renut
+Ultimate permite 0–3. El registro de b187 da 0x7 para el proceso y los
+hilos nuevos. El NPDM de Skyrim no aporta un núcleo extra.
+
+El INI configura 1600×900, escala de bajo consumo de 0,8 por eje (1280×720),
+resolución dinámica con umbral de bajada de 33 ms, FXAA, sin TAA, reflejos
+de pantalla ni iluminación volumétrica. Declara 36 celdas exteriores de
+búfer, distancias de malla 4096/3072 y carga en memoria el archivo de
+animaciones. No copiar valores entre motores. FNV ya usa distancias bajas
+y reducir resolución no quita preparación de geometrías del hilo principal.
+
+La pista útil fue `bCullingJobEnablePlaneOptimization=1`. En el port,
+`culling/process.rs::do_culling` ya desactiva planos para los descendientes.
+Por separado, `culling/compact.rs::mode` y `engine-core/src/real_threads.rs`
+sólo habilitan la copia compacta y su seguimiento de memoria con `on` o
+`check`. El entorno histórico con `1` es el control apagado en esta base.
+El próximo ensayo requiere comprobar recorridos cubiertos y diferencias
+en `check` antes del ABBA off/on con el mismo NRO. Una escena que cae
+siempre en el recorrido normal no permite evaluar la copia.
