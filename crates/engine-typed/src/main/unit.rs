@@ -4525,6 +4525,7 @@ pub fn fn_0086e630(e: &mut Engine, value: u32) {
 
 // Typed from 0086e650
 pub fn fn_0086e650(e: &mut Engine, this: Ptr) {
+    crate::shader::batch::begin_setup_frame();
     // A frame starts (`NV_STAGE_TIME`; before the join, so a wait there counts in the frame it holds up).
     engine_core::stage_time::point(engine_core::stage_time::Point::Idle);
     engine_core::draw_thread::idle(e);

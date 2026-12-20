@@ -586,6 +586,14 @@ fn add_to_geometry_group(
     holder.addr()
 }
 
+mod reuse;
+
+pub(crate) fn begin_setup_frame() {
+    if setup_time::on() {
+        reuse::begin();
+    }
+}
+
 // Typed from 00b98e80
 /// `cdecl(pass, first, second, third)`: draws a plain geometry: into the geometry group, then the
 /// shader's per-geometry set-up (four types have their own set-up functions; the others the slots
@@ -632,7 +640,9 @@ pub fn render_standard(e: &mut Engine, pass: Ptr<RenderPass>, first: u32, second
         let keepable = after_begin != 0 && keepable(e, pass_type, geometry.addr(), shader);
         let started = std::time::Instant::now();
         rest(e);
-        setup_time::note(keepable, started.elapsed());
+        let took = started.elapsed();
+        reuse::note([geometry.addr(), shader, buffer, pass_type], took);
+        setup_time::note(keepable, took);
     } else {
         rest(e);
     }
@@ -851,6 +861,7 @@ pub(crate) mod setup_time {
             us_each(ot, on),
             elapsed.as_secs_f64()
         );
+        out_line(&super::reuse::report());
         let phases = PHASE_TICKS.with(|p| p.replace([0; COUNT]));
         let draws = (kn + on).max(1) as f64;
         let line = |title: &str, range: std::ops::Range<usize>| {
