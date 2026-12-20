@@ -7,6 +7,9 @@
 //! unit reads, the import slots and stand-ins for the callees, which answer from memory the
 //! set-up fills, so a case reaches a branch by writing its answer.
 
+#[path = "typed_main/messages.rs"]
+mod messages;
+
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Diff, Input};
@@ -23,6 +26,10 @@ trait MainDiff {
 impl MainDiff for Diff {
     fn with_main_stubs(self) -> Self {
         self.family(&main_unit::MAIN).goes_by_address(&[
+            0x00c5_d4e0,
+            0x00c5_d520,
+            0x00b0_0900,
+            0x00b0_0950,
             0x0044_6e10,
             0x004a_0e90,
             0x004b_c3f0,
@@ -1877,6 +1884,16 @@ fn main_world(e: &mut Engine) {
 /// The addresses `run_main` reaches with `typed_call!`: the family's direct branch is covered by
 /// its own tests, so these go by address in `main`'s test, where the old stubs stay.
 const RUN_MAIN_TYPED: &[u32] = &[
+    0x00a0_9030,
+    0x00a1_c6f0,
+    0x00a1_c790,
+    0x00c3_a6d0,
+    0x00b0_12f0,
+    0x00c3_bd30,
+    0x00c3_bb90,
+    0x00c3_bbe0,
+    0x00c3_bc30,
+    0x00c3_bc80,
     0x0044_6e10,
     0x0044_8420,
     0x004d_a4d0,
@@ -2965,7 +2982,7 @@ fn idle_menu_background() {
             unit::main_on_idle_handle_menu_background(Ptr)
         ))
         .family(&main_unit::MAIN)
-        .goes_by_address(&[0x0055_9450])
+        .goes_by_address(&[0x0070_edf0, 0x0055_9450])
         .goes_by_address(&[
             0x0040_4eb0,
             0x0040_4ee0,
@@ -3131,7 +3148,7 @@ fn idle_frame_update() {
     for (processors, elapsed) in [(1u32, 1000.0f64), (2, 0.0)] {
         Diff::new(entry!(0x0086e650, unit::fn_0086e650(Ptr)))
             // The path manager's update (`006ebc50`), the pathing family's.
-            .goes_by_address(&[0x006e_bc50])
+            .goes_by_address(&[0x0070_edf0, 0x006e_bc50])
             .goes_by_address(&[
                 0x0086_a830,
                 0x0086_ef30,
@@ -3381,6 +3398,7 @@ fn idle_frame_update() {
 fn idle_render_half() {
     for case in 0..2u32 {
         Diff::new(entry!(0x0086ff70, unit::fn_0086ff70(Ptr)))
+            .goes_by_address(&[0x0070_edf0, 0x00c4_58f0])
             .goes_by_address(&[
                 0x0086_d4c0,
                 0x0040_fbe0,
@@ -4015,7 +4033,7 @@ fn main_p2_frame_helpers() {
             .assert_same();
     }
     Diff::new(entry!(0x0087_0610, main_p2::fn_00870610(Ptr)))
-        .goes_by_address(&[0x00a0_d9e0])
+        .goes_by_address(&[0x00a0_d9e0, 0x00a0_e770])
         .with_main_stubs()
         .family(&leaf::LEAVES)
         .goes_by_address(&[

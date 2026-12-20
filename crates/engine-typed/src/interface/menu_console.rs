@@ -18,8 +18,6 @@ const CONSOLE_VISIBLE_LINES: u32 = 0x011d_8cfc;
 const PRINT_FLOAT_ARGUMENT: u32 = 0x0101_2054;
 const CURSOR_TEXT: u32 = 0x0106_fd64;
 const EMPTY_STRING: u32 = 0x0101_1584;
-/// `DebugText::Print`.
-const DEBUG_TEXT_PRINT: u32 = 0x00a0_f8b0;
 /// `MenuConsole::pInstance`.
 const CONSOLE_INSTANCE: u32 = 0x011d_8ce8;
 /// `iConsoleFont:Menu`, `iConsoleTextXPos:Menu` and `iConsoleTextYPos:Menu`.
@@ -77,9 +75,21 @@ fn debug_text_print(e: &mut Engine, text: u32, x: f32, y: f32, font: u32) {
         crate::dispatch::debug_text::instance(e, 1u8)
     );
     let argument: f32 = e.global(PRINT_FLOAT_ARGUMENT);
-    e.call(
-        DEBUG_TEXT_PRINT,
-        &args![instance, text, x, y, 1u32, -1i32, argument, font, 0u32],
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a0_f8b0,
+        crate::dispatch::debug_queue::print(
+            e,
+            crate::word_as(instance),
+            crate::word_as(text),
+            crate::word_as(x),
+            crate::word_as(y),
+            crate::word_as(1u32),
+            crate::word_as(-1i32),
+            crate::word_as(argument),
+            crate::word_as(font),
+            Ptr::new(0)
+        )
     );
 }
 
@@ -610,9 +620,6 @@ pub fn print_line_entry(e: &mut Engine, words: &[u32]) -> Ret {
 const CONSOLE_TEXT_SET: u32 = 0x0071_dd90;
 const STRING_LIST_ADD_TAIL: u32 = 0x0071_df60;
 const STRING_LIST_REMOVE: u32 = 0x0071_dfa0;
-/// `Font::LineBreakText` (Xbox PDB) and the two console tests before the print.
-const FONT_LINE_BREAK_TEXT: u32 = 0x00a1_60c0;
-const CONSOLE_MODE_TEST: u32 = 0x0070_edf0;
 /// `iConsoleHistorySize:Menu`.
 const CONSOLE_HISTORY_SIZE: u32 = 0x011d_8cf0;
 
@@ -636,7 +643,11 @@ pub fn fn_0071d0a0(e: &mut Engine, this: Ptr<MenuConsole>, format: u32, argument
             0x0070_5ea0,
             crate::interface::interface_cpp_p2::interface_is_in_game_loading_menu_open(e)
         )
-        && !e.call(CONSOLE_MODE_TEST, &args![]).bool()
+        && !engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x0070_edf0,
+            crate::dispatch::xui::xui_up(e)
+        )
     {
         return;
     }
@@ -671,12 +682,7 @@ pub fn fn_0071d0a0(e: &mut Engine, this: Ptr<MenuConsole>, format: u32, argument
         let font_object = e
             .mem
             .u32(fonts.wrapping_add((font - 1).wrapping_mul(4) as u32));
-        let lines = e
-            .call(
-                FONT_LINE_BREAK_TEXT,
-                &args![font_object, text, size, in_out_word, 0u32, 0u32],
-            )
-            .i32();
+        let lines = engine_core::typed_call!(crate::dispatch::FAMILY, 0x00a1_60c0, crate::dispatch::text_layout::line_break_text(e, crate::word_as(font_object), crate::word_as(text), crate::word_as(size), crate::word_as(in_out_word), 0, crate::word_as(0u32)); words font_object, text, size, in_out_word, 0u32, 0u32);
         if lines == 0 {
             engine_core::typed_call!(
                 crate::magic::FAMILY,

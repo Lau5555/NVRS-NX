@@ -29,13 +29,8 @@ const TIME: u32 = 0xdc;
 /// A child system's data (+0xb8) and its words the counts read: the active particles (+0x50, 16
 /// bits), the vertices (+8, 16 bits); the child's own word at +0xd0 and its byte at +0xd8.
 const CHILD_DATA: u32 = 0xb8;
-/// `00c5bfb0` (`thiscall(list, out, cursor)`): the cursor's node taken out of the list, its item
-/// stored counted at `out`, the cursor moved on.
-const LIST_REMOVE_AT: u32 = 0x00c5_bfb0;
 /// `005e03d0` (`thiscall` on the child array): what the list's refill runs on the array first.
 const ARRAY_RESET: u32 = 0x005e_03d0;
-/// `00c4c8d0` (`thiscall(array, &element)`): an element added.
-const ARRAY_ADD: u32 = 0x00c4_c8d0;
 /// The `NiRTTI` record `BSPSysMultiTargetEmitterCtlr::GetRTTI` (`00c5cea0`) answers.
 const MULTI_TARGET_EMITTER_RTTI: u32 = 0x0120_3340;
 /// Vtable slots: `GetRTTI` (+8), `IsNode` (+0xc), `IsParticlesGeom` (+0x30) and the deleting
@@ -97,7 +92,16 @@ pub fn clear_unreferenced_emitters(e: &mut Engine, this: Ptr) {
             let node = e.mem.u32(t + CURSOR);
             let emitter = e.mem.u32(node + 8);
             if e.mem.u32(emitter + 4) == 1 || e.mem.u32(emitter + 0x30) & 1 != 0 {
-                e.call(LIST_REMOVE_AT, &args![t + EMITTERS, removed, t + CURSOR]);
+                engine_core::typed_call!(
+                    crate::multibound::FAMILY,
+                    0x00c5_bfb0,
+                    crate::multibound::portals::take_at(
+                        e,
+                        crate::word_as(t + EMITTERS),
+                        crate::word_as(removed),
+                        crate::word_as(t + CURSOR)
+                    )
+                );
                 let object = e.mem.u32(removed.addr());
                 if object != 0
                     && engine_core::sync_direct::interlocked_decrement(e, object + 4) == 0
@@ -215,7 +219,11 @@ pub fn collect(e: &mut Engine, this: Ptr, node: Ptr, array: Ptr) {
     if e.vcall(n, SLOT_IS_PARTICLES, &[]).u32() != 0 {
         e.with_stack(4, |e, local| {
             e.mem.set_u32(local.addr(), n);
-            e.call(ARRAY_ADD, &args![array, local]);
+            engine_core::typed_call!(
+                crate::geometry::FAMILY,
+                0x00c4_c8d0,
+                crate::geometry::polygon::append(e, crate::word_as(array), crate::word_as(local))
+            );
         });
         return;
     }

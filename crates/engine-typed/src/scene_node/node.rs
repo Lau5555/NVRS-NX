@@ -185,10 +185,6 @@ const CULLER_MORE_PLANES: u32 = 0x90;
 const CULLER_ACTIVE_PLANES: u32 = 0xf0;
 const CAMERA_FRUSTUM: u32 = 0xdc;
 const ZERO_POINT: u32 = 0x011f_426c;
-/// `BSOcclusionPlane::WithinFrustum` (`00c33cf0`, `ret 0x14`: the planes, 0, a point) and
-/// `ViewerOnCorrectSide` (`00c358a0`, `ret 0xc`: a point), each a byte.
-const PLANE_WITHIN_FRUSTUM: u32 = 0x00c3_3cf0;
-const PLANE_VIEWER_ON_CORRECT_SIDE: u32 = 0x00c3_58a0;
 
 /// The three words of a point.
 fn three(e: &Engine, at: u32) -> [u32; 3] {
@@ -238,16 +234,35 @@ pub fn update_occlusion_plane_visibility(e: &mut Engine, this: Ptr, camera: u32)
                 continue;
             }
             let [x, y, z] = three(e, ZERO_POINT);
-            let within = e
-                .call(
-                    PLANE_WITHIN_FRUSTUM,
-                    &args![plane, culler + CULLER_PLANES, 0u32, x, y, z],
-                )
-                .u8();
+            let within = engine_core::typed_call!(
+                crate::geometry::FAMILY,
+                0x00c3_3cf0,
+                crate::geometry::occlusion::within_frustum(
+                    e,
+                    crate::word_as(plane),
+                    crate::word_as(culler + CULLER_PLANES),
+                    crate::word_as(0u32),
+                    crate::word_as(x),
+                    crate::word_as(y),
+                    crate::word_as(z)
+                );
+                registers plane, culler + CULLER_PLANES, 0u32, x, y, z
+            )
+            .u8();
             let [px, py, pz] = three(e, camera.wrapping_add(WORLD_TRANSLATE));
-            let side = e
-                .call(PLANE_VIEWER_ON_CORRECT_SIDE, &args![plane, px, py, pz])
-                .u8();
+            let side = engine_core::typed_call!(
+                crate::geometry::FAMILY,
+                0x00c3_58a0,
+                crate::geometry::occlusion::viewer_side(
+                    e,
+                    crate::word_as(plane),
+                    crate::word_as(px),
+                    crate::word_as(py),
+                    crate::word_as(pz)
+                );
+                registers plane, px, py, pz
+            )
+            .u8();
             let state = if within & side == 0 { 2 } else { 1 };
             e.mem.set_u32(plane.wrapping_add(PLANE_STATE), state);
         }
@@ -679,7 +694,6 @@ fn update_dynamic_shadows_in(e: &mut Engine, this: Ptr, word: u32) {
 /// `cdecl`: the block, 0x200).
 const SHADOW_SCENE_NODE_VTABLE: u32 = 0x010a_dcf8;
 const SCENE_GRAPH_NODES: u32 = 0x011f_91c8;
-const SCENE_GRAPH_RELEASE: u32 = 0x00b4_f2f0;
 const ACCUMULATOR_SCENE_NODE: u32 = 0x194;
 const RENDERER_RELEASE_REFLECTION: u32 = 0x00b6_da10;
 const COMPOUND_FRUSTUM_DESTRUCT: u32 = 0x00c4_7770;
@@ -738,7 +752,11 @@ pub fn destruct(e: &mut Engine, this: Ptr) {
         .u32(SCENE_GRAPH_NODES.wrapping_add(index.wrapping_mul(4)))
         == node
     {
-        e.call(SCENE_GRAPH_RELEASE, &args![index, 0u32]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b4_f2f0,
+            crate::shader::manager::store_shadow_node(e, crate::word_as(index), Ptr::new(0))
+        );
     }
     // The accumulator asked three times, as the exe calls it.
     if accumulator(e) != 0 {

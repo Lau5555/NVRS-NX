@@ -31,9 +31,6 @@ use super::FAMILY;
 /// The constant colour the draw routines hand to `00712e60`.
 const CONSTANT_COLOR: u32 = 0x011a_d840;
 
-/// `Tile::GetMenuByClass`, cdecl: menu id.
-const GET_MENU_BY_CLASS: u32 = 0x00a0_9030;
-
 /// `BSTimer::Enable` / `BSTimer::Disable`.
 const TIMER_ENABLE: u32 = 0x00aa_5040;
 const TIMER_DISABLE: u32 = 0x00aa_50a0;
@@ -313,7 +310,11 @@ pub fn fn_00870610(e: &mut Engine, _this: Ptr) {
         crate::dispatch::debug_text::instance(e, 1u8)
     )
     .addr();
-    e.call(0x00a0_e770, &args![debug_text]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a0_e770,
+        crate::dispatch::debug_queue::drain(e, crate::word_as(debug_text))
+    );
 }
 
 // Typed from 00870680
@@ -975,9 +976,21 @@ pub fn main_update_offscreen_interface(e: &mut Engine, _this: Ptr) {
             crate::interface::FAMILY,
             0x0070_7b30,
             crate::interface::interface_cpp_p2::interface_is_current_rendered_menu_topmost(e)
-        ) || e.call(GET_MENU_BY_CLASS, &args![0x3e9u32]).u32() != 0
-            || e.call(GET_MENU_BY_CLASS, &args![0x3f8u32]).u32() != 0
-            || e.call(GET_MENU_BY_CLASS, &args![0x423u32]).u32() != 0;
+        ) || engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a0_9030,
+            crate::dispatch::tile_graph::get_menu_by_class(e, crate::word_as(0x3e9u32))
+        ) != 0
+            || engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00a0_9030,
+                crate::dispatch::tile_graph::get_menu_by_class(e, crate::word_as(0x3f8u32))
+            ) != 0
+            || engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00a0_9030,
+                crate::dispatch::tile_graph::get_menu_by_class(e, crate::word_as(0x423u32))
+            ) != 0;
         if typed_call!(
             crate::interface::FAMILY,
             0x0070_79b0,
@@ -988,7 +1001,11 @@ pub fn main_update_offscreen_interface(e: &mut Engine, _this: Ptr) {
             let mut reference = 0u32;
             let mut reference_flag = 0u8;
             if marked {
-                let menu = e.call(GET_MENU_BY_CLASS, &args![0x3e9u32]).u32();
+                let menu = engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00a0_9030,
+                    crate::dispatch::tile_graph::get_menu_by_class(e, crate::word_as(0x3e9u32))
+                );
                 reference = typed_call!(
                     crate::scene::FAMILY,
                     0x0056_c7f0,
@@ -1593,13 +1610,25 @@ pub fn fn_00872570(e: &mut Engine, release: u8) -> u8 {
             );
         }
         let movie_player = e.mem.u32(0x0126_fac4);
-        if e.call(0x00ec_17c0, &args![movie_player]).bool() {
-            e.call(0x00ec_29b0, &args![movie_player]);
+        if engine_core::typed_call!(
+            crate::draw::FAMILY,
+            0x00ec_17c0,
+            crate::draw::movie::sequence_active(e, crate::word_as(movie_player))
+        ) {
+            engine_core::typed_call!(
+                crate::draw::FAMILY,
+                0x00ec_29b0,
+                crate::draw::movie::stop_sequence(e, crate::word_as(movie_player))
+            );
             e.call(0x00ec_1800, &args![movie_player]);
         }
         let movie_player = e.mem.u32(0x0126_fac4);
         if typed_call!(FAMILY, 0x0087_2780, fn_00872780(e, Ptr::new(movie_player))) != 0 {
-            e.call(0x00ec_25e0, &args![movie_player]);
+            engine_core::typed_call!(
+                crate::draw::FAMILY,
+                0x00ec_25e0,
+                crate::draw::movie::stop(e, crate::word_as(movie_player))
+            );
         }
         let accumulator = typed_call!(
             crate::render::FAMILY,
@@ -2067,7 +2096,11 @@ pub fn fn_00876850(
         0x00b6_30c0,
         crate::shader::tasks::clear_passes(e, crate::word_as(accumulator))
     );
-    e.call(0x00b5_40b0, &args![]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b5_40b0,
+        crate::shader::manager::return_depth_texture(e)
+    );
     typed_call!(
         crate::dispatch::FAMILY,
         0x00b4_f510,
@@ -3295,11 +3328,11 @@ fn draw_rest_in(
             {
                 let player_value = player(e);
                 if u8::from(typed_call!(crate::ai::FAMILY, 0x008c_51c0, crate::ai::actor_magic::is_refractive(e, crate::word_as(player_value)))) != 0 {
-                    e.call(0x00b6_b790, &args![]);
+                    engine_core::typed_call!(crate::shader::FAMILY, 0x00b6_b790, crate::shader::render_targets::leave_mode(e));
                     let held = e.mem.u32(0x011f_9438);
                     typed_call!(crate::crt::FAMILY, 0x00a2_9680, crate::crt::ni_alloc::empty(e); words held);
                     let group = typed_call!(crate::scene::FAMILY, 0x00b6_b260, crate::scene::frame::render_target_group(e, crate::word_as(target_texture)));
-                    e.call(0x00b6_b8d0, &args![6u32, group]);
+                    engine_core::typed_call!(crate::shader::FAMILY, 0x00b6_b8d0, crate::shader::render_targets::begin_default(e, 6, crate::word_as(group)));
                     if e.global::<u8>(0x011f_9426) != 0 {
                         let child = typed_call!(crate::forms::FAMILY, 0x0052_4c90, crate::forms::methods::tesobjectweap_read_global(e));
                         typed_call!(crate::scene::FAMILY, 0x0071_2e60, crate::scene::frame::set_viewport(e, crate::word_as(child), crate::word_as(CONSTANT_COLOR)));
@@ -3845,7 +3878,7 @@ pub fn fn_00875fd0(
             )
         );
         if typed_call!(crate::cell_refs::FAMILY, 0x004e_9510, crate::cell_refs::methods::teswater_test_render_global_object(e); registers ).u8() == 0 {
-            e.call(0x00b6_b790, &args![]);
+            engine_core::typed_call!(crate::shader::FAMILY, 0x00b6_b790, crate::shader::render_targets::leave_mode(e));
         }
         if typed_call!(
             crate::interface::FAMILY,
@@ -3926,7 +3959,7 @@ pub fn fn_00875fd0(
             crate::multibound::getters::multibound_of(e, crate::word_as(root))
         );
         e.set_global(0x011f_917c, child);
-        e.call(0x00b5_5ac0, &args![scene_a, texture, scene_b]);
+        engine_core::typed_call!(crate::shader::FAMILY, 0x00b5_5ac0, crate::shader::manager::select_effect(e, crate::word_as(scene_a), crate::word_as(texture), crate::word_as(scene_b)));
         if pointer_get(e, FIRST_PERSON_TARGET_POINTER) != 0 {
             let interface = typed_call!(
                 crate::interface::FAMILY,
@@ -4511,7 +4544,11 @@ pub fn fn_008774a0(e: &mut Engine, this: Ptr, call_interface_step: u8) {
         crate::pathing::obstacle_manager::clear_all_obstacles(e, crate::word_as(manager))
     );
     e.call(0x0086_8d70, &args![0u32]);
-    e.call(0x00c4_59d0, &args![0u32]);
+    engine_core::typed_call!(
+        crate::garbage::FAMILY,
+        0x00c4_59d0,
+        crate::garbage::deferred::flush(e, false)
+    );
     let player = e.mem.u32(PLAYER_OBJECT);
     e.vcall(player, 0x1cc, &args![0u32, 0u32]);
     let object: u32 = e.global(0x011d_df38);
@@ -4711,7 +4748,7 @@ pub fn main_init_sky(e: &mut Engine) {
             );
         });
         let node_b = pointer_get(e, 0x011d_eb34);
-        e.call(0x00b5_7e30, &args![node_b, 0u32, 0u32]);
+        engine_core::typed_call!(crate::shader::FAMILY, 0x00b5_7e30, crate::shader::manager::prepare_object(e, crate::word_as(node_b), crate::word_as(0u32), crate::word_as(0u32)); words node_b, 0u32, 0u32);
         let sky: u32 = e.global(0x011d_ea20);
         let sky_part = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, sky));
         let light = typed_call!(
@@ -4720,7 +4757,7 @@ pub fn main_init_sky(e: &mut Engine) {
             crate::dispatch::scene::first_controller(e, crate::word_as(sky_part))
         )
         .addr();
-        e.call(0x00b5_7e30, &args![light, 0u32, 0u32]);
+        engine_core::typed_call!(crate::shader::FAMILY, 0x00b5_7e30, crate::shader::manager::prepare_object(e, crate::word_as(light), crate::word_as(0u32), crate::word_as(0u32)); words light, 0u32, 0u32);
     });
 }
 

@@ -125,10 +125,7 @@ pub fn post_link(e: &mut Engine, this: Ptr, stream: u32) {
     );
     let name = e.mem.u32(this.addr() + NAME);
     if name != 0 {
-        e.call(
-            0x00b5_5840,
-            &args![name, 1u32, this.addr() + TEXTURE, 1u32, 0u32],
-        );
+        engine_core::typed_call!(crate::shader::FAMILY, 0x00b5_5840, crate::shader::manager::get_texture(e, crate::word_as(name), crate::word_as(1u32), crate::word_as(this.addr() + TEXTURE), crate::word_as(1u32), crate::word_as(0u32)); words name, 1u32, this.addr() + TEXTURE, 1u32, 0u32);
     }
 }
 
@@ -190,15 +187,27 @@ pub fn set_name_item(e: &mut Engine, this: Ptr, item: Ptr, key: u32, value: u32)
 // Typed from 00b60640
 pub fn new_loader(e: &mut Engine, this: Ptr, value: u32) -> Ptr {
     let base = this.addr();
-    e.call(0x00c3_ce60, &args![base, 2u32]);
+    engine_core::typed_call!(
+        crate::lockfree::FAMILY,
+        0x00c3_ce60,
+        crate::lockfree::queued_files::construct_entry(e, crate::word_as(base), 2u32)
+    );
     e.mem.set_u32(base, 0x010a_de6c);
     let stream = base + STREAM;
     e.call(0x00a6_6150, &args![stream]);
     e.mem.set_u32(stream, 0x0101_6904);
     e.mem.set_u32(stream + 0x5c8, 0);
     e.mem.set_u32(stream + 0x5c4, 0);
-    e.call(0x00c3_cee0, &args![base, value]);
-    e.call(0x00c3_cf60, &args![base, 0u32]);
+    engine_core::typed_call!(
+        crate::lockfree::FAMILY,
+        0x00c3_cee0,
+        crate::lockfree::queued_files::set_name(e, crate::word_as(base), crate::word_as(value))
+    );
+    engine_core::typed_call!(
+        crate::lockfree::FAMILY,
+        0x00c3_cf60,
+        crate::lockfree::queued_files::find_entry(e, crate::word_as(base), 0u32)
+    );
     this
 }
 
@@ -209,7 +218,11 @@ pub fn destroy_loader(e: &mut Engine, this: Ptr) {
         0x0043_d090,
         cell_refs::operations::bs_stream_destructor(e, Ptr::new(this.addr() + STREAM))
     );
-    e.call(0x00c3_cea0, &args![this]);
+    engine_core::typed_call!(
+        crate::lockfree::FAMILY,
+        0x00c3_cea0,
+        crate::lockfree::queued_files::destroy_entry(e, crate::word_as(this))
+    );
 }
 
 // Typed from 00b60750
@@ -228,7 +241,16 @@ pub fn first_object(e: &mut Engine, this: Ptr, out: Ptr) -> Ptr {
 
 // Typed from 00b60a50
 pub fn copy_members(e: &mut Engine, this: Ptr, clone: Ptr, cloning: u32) {
-    e.call(0x00b7_02b0, &args![this, clone, cloning]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b7_02b0,
+        crate::shader::lod_stream::copy(
+            e,
+            crate::word_as(this),
+            crate::word_as(clone),
+            crate::word_as(cloning)
+        )
+    );
     for offset in [DATA, TEXTURE] {
         copy_pointer(e, this.addr() + offset, clone.addr() + offset);
     }
@@ -333,7 +355,11 @@ pub fn create(e: &mut Engine) -> u32 {
 
 // Typed from 00b60fc0
 pub fn load(e: &mut Engine, this: Ptr, stream: u32) {
-    e.call(0x00b7_0260, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b7_0260,
+        crate::shader::lod_stream::load(e, crate::word_as(this), crate::word_as(stream))
+    );
     e.with_stack(4, |e, slot| {
         e.call(0x00a6_4ce0, &args![stream, slot]);
         let text = e.mem.u32(slot.addr());

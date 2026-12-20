@@ -38,12 +38,26 @@ use engine_typed::{crt, culling, pathing, render};
 
 #[path = "typed_shader/base_property.rs"]
 mod base_property;
+#[path = "typed_shader/beam.rs"]
+mod beam;
+#[path = "typed_shader/bolt.rs"]
+mod bolt;
+#[path = "typed_shader/bolt_effect.rs"]
+mod bolt_effect;
+#[path = "typed_shader/bolt_property.rs"]
+mod bolt_property;
+#[path = "typed_shader/bounded_effect.rs"]
+mod bounded_effect;
+#[path = "typed_shader/branch.rs"]
+mod branch;
 #[path = "typed_shader/bs_shader.rs"]
 mod bs_shader;
 #[path = "typed_shader/constant_map.rs"]
 mod constant_map;
 #[path = "typed_shader/creators.rs"]
 mod creators;
+#[path = "typed_shader/culling_node.rs"]
+mod culling_node;
 #[path = "typed_shader/d3d_creators_buffers.rs"]
 mod d3d_creators_buffers;
 #[path = "typed_shader/d3d_dx9_render_state.rs"]
@@ -74,6 +88,8 @@ mod d3d_texture_data_and_lights;
 mod d3d_vb_blocks_and_helpers;
 #[path = "typed_shader/d3d_xenon_misc.rs"]
 mod d3d_xenon_misc;
+#[path = "typed_shader/debug_passes.rs"]
+mod debug_passes;
 #[path = "typed_shader/decal.rs"]
 mod decal;
 #[path = "typed_shader/distant.rs"]
@@ -84,26 +100,72 @@ mod distant_tree;
 mod dx9_renderer;
 #[path = "typed_shader/dx9_renderer_ops.rs"]
 mod dx9_renderer_ops;
+#[path = "typed_shader/effect_base.rs"]
+mod effect_base;
+#[path = "typed_shader/effect_node.rs"]
+mod effect_node;
+#[path = "typed_shader/effect_parameters.rs"]
+mod effect_parameters;
+#[path = "typed_shader/effect_passes.rs"]
+mod effect_passes;
+#[path = "typed_shader/effect_texture.rs"]
+mod effect_texture;
 #[path = "typed_shader/effects.rs"]
 mod effects;
+#[path = "typed_shader/fog_effect.rs"]
+mod fog_effect;
+#[path = "typed_shader/fog_property.rs"]
+mod fog_property;
+#[path = "typed_shader/fog_stages.rs"]
+mod fog_stages;
+#[path = "typed_shader/frond.rs"]
+mod frond;
+#[path = "typed_shader/frond_maps.rs"]
+mod frond_maps;
 #[path = "typed_shader/grass.rs"]
 mod grass;
+#[path = "typed_shader/hair_passes.rs"]
+mod hair_passes;
 #[path = "typed_shader/image_space.rs"]
 mod image_space;
+#[path = "typed_shader/lighting_links.rs"]
+mod lighting_links;
+#[path = "typed_shader/lighting_slots.rs"]
+mod lighting_slots;
+#[path = "typed_shader/lighting_textures.rs"]
+mod lighting_textures;
 #[path = "typed_shader/loaders.rs"]
 mod loaders;
+#[path = "typed_shader/lod_maps.rs"]
+mod lod_maps;
+#[path = "typed_shader/lod_passes.rs"]
+mod lod_passes;
+#[path = "typed_shader/lod_stream.rs"]
+mod lod_stream;
+#[path = "typed_shader/manager.rs"]
+mod manager;
 #[path = "typed_shader/materials.rs"]
 mod materials;
 #[path = "typed_shader/misc.rs"]
 mod misc;
+#[path = "typed_shader/node_factory.rs"]
+mod node_factory;
+#[path = "typed_shader/package.rs"]
+mod package;
 #[path = "typed_shader/particle_property.rs"]
 mod particle_property;
 #[path = "typed_shader/pass_list.rs"]
 mod pass_list;
+#[path = "typed_shader/pass_reset.rs"]
+mod pass_reset;
+#[path = "typed_shader/pass_settings.rs"]
+mod pass_settings;
 #[path = "typed_shader/passes_1x.rs"]
 mod passes_1x;
 #[path = "typed_shader/passes_2x.rs"]
 mod passes_2x;
+#[path = "typed_shader/post_process.rs"]
+mod post_process;
 #[path = "typed_shader/pp_lighting.rs"]
 mod pp_lighting;
 #[path = "typed_shader/program_creator_hlsl.rs"]
@@ -114,6 +176,12 @@ mod program_factory;
 mod property;
 #[path = "typed_shader/reloads.rs"]
 mod reloads;
+#[path = "typed_shader/render_targets.rs"]
+mod render_targets;
+#[path = "typed_shader/render_workers.rs"]
+mod render_workers;
+#[path = "typed_shader/screen_quad.rs"]
+mod screen_quad;
 #[path = "typed_shader/shader_data.rs"]
 mod shader_data;
 #[path = "typed_shader/sky.rs"]
@@ -122,24 +190,38 @@ mod sky;
 mod sky_property;
 #[path = "typed_shader/splatter.rs"]
 mod splatter;
+#[path = "typed_shader/splatter_property.rs"]
+mod splatter_property;
 #[path = "typed_shader/static_pass.rs"]
 mod static_pass;
 #[path = "typed_shader/tall_grass.rs"]
 mod tall_grass;
+#[path = "typed_shader/target_stack.rs"]
+mod target_stack;
 #[path = "typed_shader/tasks.rs"]
 mod tasks;
 #[path = "typed_shader/texture_set.rs"]
 mod texture_set;
 #[path = "typed_shader/tile.rs"]
 mod tile;
+#[path = "typed_shader/tile_clone.rs"]
+mod tile_clone;
+#[path = "typed_shader/tile_maps.rs"]
+mod tile_maps;
+#[path = "typed_shader/tile_property.rs"]
+mod tile_property;
 #[path = "typed_shader/tree_property.rs"]
 mod tree_property;
 #[path = "typed_shader/unlit.rs"]
 mod unlit;
 #[path = "typed_shader/unlit_shader.rs"]
 mod unlit_shader;
+#[path = "typed_shader/unlit_slots.rs"]
+mod unlit_slots;
 #[path = "typed_shader/variants.rs"]
 mod variants;
+#[path = "typed_shader/volume_fog.rs"]
+mod volume_fog;
 
 /// The stand-in virtual functions, one per slot, and the table of what each answers.
 const VT_FN: u32 = 0x00ff_2000;
@@ -446,7 +528,6 @@ fn stand_ins_all(e: &mut Engine, render: bool, dispatch: bool, draw: bool) {
             ret(u32::from(e.mem.u32(a[1] + 0xbc) != 0))
         });
     }
-    e.register(0x00b5_5560, |e, _| ret(e.mem.u32(RETS + 0x1f0)));
     // The D3DX imports (behind the thunks, which are the draw family's): a mark into the out word.
     for addr in [0x00fd_f410, 0x00fd_f420, 0x00fd_f41c] {
         e.register(addr, |e, a| {
@@ -636,7 +717,7 @@ fn world_all(e: &mut Engine, render: bool, dispatch: bool, draw: bool) -> W {
     let second = obj(e, 0x10, vt);
     set(e, shader + 0x30, first);
     set(e, shader + 0x34, second);
-    set(e, RETS + 0x1f0, shader);
+    set(e, 0x011f_954c, shader);
     // Properties: alpha (blends, bit 9), shade (both bits 10 and 11), the shader property.
     let alpha = obj(e, 0x1c, vt);
     e.mem.set_u16(alpha + 0x18, 0x0201 | (5 << 1) | (9 << 5));
@@ -5571,13 +5652,15 @@ use engine_typed::draw::{self, alpha as dalpha, drivers, own, packet};
 fn draw_stand_ins(e: &mut Engine) {
     for addr in [
         0x0066_b0d0,
-        0x00b6_b790,
+        0x00b6_b2a0,
         0x00b9_7550,
-        0x00b6_b8d0,
         0x00b6_da10,
         0x00b9_a410,
     ] {
         e.register(addr, |_, _| ret(0));
+    }
+    for slot in [0x17c, 0x180, 0x198] {
+        e.register(VT_FN + slot, |_, _| ret(1));
     }
     // A batch renderer's slot 0x90 (its pass types drawn).
     e.register(VT_FN + 0x90, slot_answer::<0x90>);
@@ -5593,7 +5676,9 @@ fn draw_stand_ins(e: &mut Engine) {
     set(e, 0x0120_10c4, enable);
     e.register(0x00b6_3420, |_, _| ret(0x0bad_7ee0));
     e.register(0x00b6_e110, |_, _| ret(0x00c0_c0a0));
-    e.register(0x00b6_b260, |_, a| ret(a[0] ^ 0x5a5a));
+    let group = e.mem.alloc(8);
+    set(e, group + 4, 1);
+    e.register_double(0x00b6_b260, move |_, _| ret(group));
     // The render mode table: mode 3's own draw; mode 5's entry empty (entry 0 then runs).
     e.register(0x00ff_2900, |_, _| ret(0));
     e.register(0x00ff_2904, |_, _| ret(0));
@@ -10772,7 +10857,7 @@ fn branch_constants_words(e: &mut Engine, c: &Case) -> Vec<u32> {
         let map = obj(e, 0x40, vt);
         set(e, table + at, map);
     }
-    set(e, RETS + 0x1f0, table);
+    set(e, 0x011f_954c, table);
     let pass = e.mem.alloc(0x60);
     set(e, 0x0126_f74c, pass);
     set(e, pass + 0x44, 0x0b0b_0044);
@@ -12294,25 +12379,18 @@ fn lighting30_material_words(e: &mut Engine, c: &Case) -> Vec<u32> {
     } else {
         0
     };
-    // The lengths and the clamps answer in `ST0`: from their words, so a wrong word shows.
-    for addr in [0x00b7_19e0u32, 0x0045_7990] {
-        e.register(addr, |e, a| Ret {
-            st0: f64::from(f32::from_bits(e.mem.u32(a[0]))) + 1.5,
-            ..Ret::default()
-        });
-    }
+    e.map(0x010a_e000, 0x1000);
+    e.mem.set_f64(0x010a_e8b0, 0.25);
+    e.mem.set_f64(0x010a_e8b8, 0.5);
+    e.mem.set_f64(0x010a_e8c0, 2.0);
+    e.register(0x0045_7990, |e, a| Ret {
+        st0: f64::from(f32::from_bits(e.mem.u32(a[0]))) + 1.5,
+        ..Ret::default()
+    });
     e.register(0x0068_b050, |_, a| Ret {
         st0: f64::from(f32::from_bits(a[2]))
             .max(f64::from_bits(u64::from(a[0]) | (u64::from(a[1]) << 32))),
         ..Ret::default()
-    });
-    e.register(0x00b7_19c0, |_, a| {
-        let first = f64::from_bits(u64::from(a[0]) | (u64::from(a[1]) << 32));
-        let second = f64::from_bits(u64::from(a[2]) | (u64::from(a[3]) << 32));
-        Ret {
-            st0: first.min(second),
-            ..Ret::default()
-        }
     });
     e.register(0x0043_9ef0, marked);
     // A point times a scalar (`00633b40`: the point, the result, the scale): the result written, so the
@@ -16836,7 +16914,7 @@ fn first_subclass_select_pass() {
         counted_pair(e, shader + 0x28, shader + 0x6c, c.word(1));
         let vt = vtable(e, &[]);
         let table = obj(e, 0x40, vt);
-        set(e, RETS + 0x1f0, table);
+        set(e, 0x011f_954c, table);
         vec![shader, c.word(0)]
     })
     .run()
@@ -16863,7 +16941,7 @@ fn second_subclass_select_pass() {
         counted_pair(e, shader + 0x34, shader + 0x80, (c.word(1) + 2) % 5);
         let vt = vtable(e, &[]);
         let table = obj(e, 0x40, vt);
-        set(e, RETS + 0x1f0, table);
+        set(e, 0x011f_954c, table);
         vec![shader, c.word(0)]
     })
     .run()
@@ -16875,6 +16953,7 @@ fn second_subclass_select_pass() {
 /// lighting 3.0, its textures +0xb4, its +0x30 float word and its 16-bit light count +0x68; the exe's fallbacks
 /// and the pair textures marked.
 fn stage_property(e: &mut Engine, with_first: bool, flags: u32, count: u32) -> u32 {
+    e.register(VT_FN + 0xe0, |_, _| ret(2));
     let vt = vtable(e, &[]);
     let property = obj(e, 0x100, vt);
     let source = e.mem.alloc(8);
@@ -17397,7 +17476,6 @@ fn lighting30_stage_textures_slot() {
         .setup(|e, c| {
             let p = pass_world(e, &[], 0, c.word(2));
             e.map(GROUP_C_PAGES.0, GROUP_C_PAGES.1);
-            e.register(0x00bb_9640, marked);
             let property = stage_property(e, c.word(1) != 0, 0, c.word(3));
             set(e, property + 0x18, if c.word(6) != 0 { 0x100 } else { 0 });
             stage_light(e, c.word(4), c.word(5) != 0, c.word(6));
@@ -17421,8 +17499,7 @@ fn lighting30_stage_constants() {
             let p = pass_world(e, &[], 0, 0);
             e.map(GROUP_C_PAGES.0, GROUP_C_PAGES.1);
             for addr in [
-                0x00bb_9640u32,
-                0x00c0_bae0,
+                0x00c0_bae0u32,
                 0x00c0_bb20,
                 0x00c0_bb50,
                 0x00c0_bba0,
@@ -17453,7 +17530,6 @@ fn lighting30_emittance_stage() {
         .setup(|e, c| {
             let p = pass_world(e, &[], 0, 0);
             e.map(GROUP_C_PAGES.0, GROUP_C_PAGES.1);
-            e.register(0x00bb_9640, marked);
             e.register(VT_FN + 0xf4, slot_answer::<0xf4>);
             set(e, RETS + 0xf4, if c.word(0) != 0 { 0x7c00_00f4 } else { 0 });
             let property = stage_property(e, true, 0, 0);
@@ -17693,7 +17769,6 @@ fn the_new_set_ups_keep_the_draws_own_state() {
         &[vec![0], vec![1]],
         |e, c| {
             let p = pass_world(e, &[], 0, 0);
-            e.register(0x00bb_9640, marked);
             e.register(VT_FN + 0xf4, slot_answer::<0xf4>);
             set(e, RETS + 0xf4, if c.word(0) != 0 { 0x7c00_00f4 } else { 0 });
             let property = stage_property(e, true, 0, 0);
@@ -17745,7 +17820,6 @@ fn lighting30_stages_read_the_packet() {
         |e, c| {
             let p = pass_world(e, &[], 0, c.word(1));
             e.map(GROUP_C_PAGES.0, GROUP_C_PAGES.1);
-            e.register(0x00bb_9640, marked);
             let property = stage_property(e, true, 0, 2);
             let light = stage_light(e, 1, true, c.word(2));
             let rendering = e.mem.u32(0x011f_91e0);
@@ -17766,7 +17840,6 @@ fn lighting30_stages_read_the_packet() {
         |e, c| {
             let p = pass_world(e, &[], 0, 0);
             e.map(GROUP_C_PAGES.0, GROUP_C_PAGES.1);
-            e.register(0x00bb_9640, marked);
             e.register(VT_FN + 0xf4, slot_answer::<0xf4>);
             set(e, RETS + 0xf4, if c.word(0) != 0 { 0x7c00_00f4 } else { 0 });
             let property = stage_property(e, true, 0, 0);

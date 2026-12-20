@@ -51,12 +51,26 @@ pub fn resize_button_icons(e: &mut Engine, _this: Ptr, block: u32, count: u32) -
 
 // Typed from 00a1cb60
 pub fn store_xml(e: &mut Engine, name: Ptr, storage: Ptr) {
-    e.call(0x00a0_c900, &args![0x011f_34f4, name, storage]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a0_c900,
+        crate::dispatch::tile_graph::set_at(
+            e,
+            Ptr::new(0x011f_34f4),
+            crate::word_as(name),
+            crate::word_as(storage)
+        )
+    );
 }
 
 // Typed from 00a1f140
 pub fn make_menu_node(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(0x00a1_f3b0, &args![this]).ptr()
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a1_f3b0,
+        crate::dispatch::tile_rect::make_node(e, crate::word_as(this))
+    )
+    .cast()
 }
 
 // Typed from 00af2400
@@ -151,7 +165,11 @@ pub fn finish_accumulation(e: &mut Engine, this: Ptr) -> Ret {
 
 // Typed from 00ba5ed0
 pub fn particle_aspect(e: &mut Engine, _this: Ptr, _unused_0: u32) {
-    e.call(0x00ba_5320, &args![]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00ba_5320,
+        crate::shader::effect_passes::set_aspect(e)
+    );
 }
 
 // Typed from 00bb9540
@@ -237,7 +255,11 @@ pub fn clear_scripts(e: &mut Engine, this: Ptr) {
 
 // Typed from 00c3a1d0
 pub fn clear_counted_list(e: &mut Engine, this: Ptr) {
-    e.call(0x00c3_a2e0, &args![this]);
+    typed_call!(
+        crate::scene_node::FAMILY,
+        0x00c3_a2e0,
+        crate::scene_node::pointer_list::clear_room_list(e, this)
+    );
 }
 
 // Typed from 00c42f50
@@ -248,7 +270,11 @@ pub fn resume_worker(e: &mut Engine, this: Ptr) {
 
 // Typed from 00c516d0
 pub fn destroy_tasklet_data(e: &mut Engine, this: Ptr) {
-    e.call(0x00b0_0ec0, &args![this]);
+    engine_core::typed_call!(
+        crate::archives::FAMILY,
+        0x00b0_0ec0,
+        crate::archives::file_cache::destroy_tasklet_data(e, crate::word_as(this))
+    );
 }
 
 // Typed from 00c53cd0
@@ -264,7 +290,11 @@ pub fn load_integers(e: &mut Engine, this: Ptr, stream: Ptr) {
 // Typed from 00ec16b0
 pub fn play_sequence(e: &mut Engine, parameter: u32) -> u32 {
     let settings = e.mem.u32(0x0126_fac4);
-    e.call(0x00ec_2760, &args![settings, parameter]);
+    engine_core::typed_call!(
+        crate::draw::FAMILY,
+        0x00ec_2760,
+        crate::draw::movie::play_sequence(e, crate::word_as(settings), crate::word_as(parameter))
+    );
     0
 }
 
@@ -281,13 +311,21 @@ pub fn release_movie_map_entry(e: &mut Engine, _this: Ptr, item: u32) -> u32 {
 
 // Typed from 00ec1f20
 pub fn reset_movie(e: &mut Engine, this: Ptr) -> Ptr {
-    e.call(0x00ec_1570, &args![this]);
+    engine_core::typed_call!(
+        crate::draw::FAMILY,
+        0x00ec_1570,
+        crate::draw::movie::reset(e, crate::word_as(this))
+    );
     this
 }
 
 // Typed from 00ec1f40
 pub fn close_movie(e: &mut Engine, this: Ptr) {
-    e.call(0x00ec_1020, &args![this]);
+    engine_core::typed_call!(
+        crate::draw::FAMILY,
+        0x00ec_1020,
+        crate::draw::movie::close(e, crate::word_as(this))
+    );
 }
 
 // Typed from 00ec1fb0

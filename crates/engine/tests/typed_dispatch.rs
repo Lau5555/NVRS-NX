@@ -16,6 +16,8 @@ mod allocator;
 mod answers;
 #[path = "typed_dispatch/callbacks.rs"]
 mod callbacks;
+#[path = "typed_dispatch/debug_queue.rs"]
+mod debug_queue;
 #[path = "typed_dispatch/debug_text.rs"]
 mod debug_text;
 #[path = "typed_dispatch/deleting.rs"]
@@ -26,12 +28,38 @@ mod fields;
 mod font;
 #[path = "typed_dispatch/forward.rs"]
 mod forward;
+#[path = "typed_dispatch/menu_archive.rs"]
+mod menu_archive;
 #[path = "typed_dispatch/menu_arrays.rs"]
 mod menu_arrays;
+#[path = "typed_dispatch/menu_lifetime.rs"]
+mod menu_lifetime;
 #[path = "typed_dispatch/menu_maps.rs"]
 mod menu_maps;
+#[path = "typed_dispatch/platform.rs"]
+mod platform;
+#[path = "typed_dispatch/radial_tile.rs"]
+mod radial_tile;
 #[path = "typed_dispatch/templates.rs"]
 mod templates;
+#[path = "typed_dispatch/text_layout.rs"]
+mod text_layout;
+#[path = "typed_dispatch/text_traits.rs"]
+mod text_traits;
+#[path = "typed_dispatch/tile_3d.rs"]
+mod tile_3d;
+#[path = "typed_dispatch/tile_graph.rs"]
+mod tile_graph;
+#[path = "typed_dispatch/tile_image.rs"]
+mod tile_image;
+#[path = "typed_dispatch/tile_menu.rs"]
+mod tile_menu;
+#[path = "typed_dispatch/tile_rect.rs"]
+mod tile_rect;
+#[path = "typed_dispatch/tile_text.rs"]
+mod tile_text;
+#[path = "typed_dispatch/xui.rs"]
+mod xui;
 /// The word the snapshot steps by.
 const WORD: u32 = 4;
 #[path = "typed_lifecycle/snapshot.rs"]
@@ -40,6 +68,8 @@ mod snapshot;
 #[allow(dead_code)]
 #[path = "speedtree/crt_fixture.rs"]
 mod crt_fixture;
+#[path = "typed_dispatch/settings.rs"]
+mod settings;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, Value};
@@ -4361,8 +4391,13 @@ trait MasterSystem {
 
 impl MasterSystem for Diff {
     fn master(self, function: u32) -> Diff {
-        self.common(function)
-            .goes_by_address(&[0x00a9_23a0, 0x00a6_69e0, 0x00e7_4d40])
+        self.common(function).goes_by_address(&[
+            ARRAY_ADD,
+            LIST_REMOVE_AT,
+            0x00a9_23a0,
+            0x00a6_69e0,
+            0x00e7_4d40,
+        ])
     }
 }
 
@@ -4648,8 +4683,7 @@ fn master_in_the_walk() {
         0x00a5_dd70,
         scene::update_downward(Ptr<_>, u32, u32)
     ))
-    .common(0x00a5_dd70)
-    .goes_by_address(&[0x00a9_23a0, 0x00a6_69e0])
+    .master(0x00a5_dd70)
     .inputs(&master_walk_inputs())
     .max_cases(120)
     .setup(master_walk_world)
@@ -4659,8 +4693,7 @@ fn master_in_the_walk() {
         0x00a5_ded0,
         scene::update_selected_downward(Ptr<_>, u32, u32)
     ))
-    .common(0x00a5_ded0)
-    .goes_by_address(&[0x00a9_23a0, 0x00a6_69e0])
+    .master(0x00a5_ded0)
     .inputs(&master_walk_inputs())
     .max_cases(120)
     .setup(master_walk_world)
@@ -4670,8 +4703,7 @@ fn master_in_the_walk() {
         0x00a5_e1f0,
         passes::node_update_rigid(Ptr<_>, u32, u32)
     ))
-    .common(0x00a5_e1f0)
-    .goes_by_address(&[0x00a9_23a0, 0x00a6_69e0])
+    .master(0x00a5_e1f0)
     .inputs(&master_walk_inputs())
     .max_cases(120)
     .setup(master_walk_world)

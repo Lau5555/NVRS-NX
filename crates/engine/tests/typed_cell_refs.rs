@@ -4706,6 +4706,7 @@ use engine_typed::extra_data::{self, EXTRA_DATA};
 /// Natives of other families this file's typed code reaches with `typed_call!`; their own
 /// differential tests run them.
 const BATCH_NATIVES: &[u32] = &[
+    0x00c3_c590,
     0x0040_4eb0,
     0x0040_4ee0,
     0x0054_5cb0,
@@ -7762,6 +7763,7 @@ fn xf_load_chunk() {
     .inputs(&[Input::Of(XF_LOAD_SEEDS), Input::Of(XF_CHUNKS)])
     .setup(|e, case| xf_load_world(e, case.word(0), case.word(1)))
     .goes_by_address(&[0x0047_2890])
+    .goes_by_address(&[0x00c3_35d0])
     .run()
     .assert_same();
 }

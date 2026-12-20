@@ -127,7 +127,6 @@ const HAIR_VTABLE: u32 = 0x010b_bb50;
 const SHADER_LEVEL: u32 = 0x011f_91c0;
 const DESTROY_BASE: u32 = 0x00b7_9de0;
 const RESET_BASE: u32 = 0x00be_0870;
-const GET_SHADER: u32 = 0x00b5_5560;
 const HAIR_STAGES: [(u32, [u32; 3]); 5] = [
     (0, [1, 2, 1]),
     (1, [1, 2, 1]),
@@ -143,7 +142,6 @@ const HAIR_GLOBALS: [(u32, u32); 4] = [
 ];
 const HAIR_ARRAYS: [(u32, u32); 4] = [(0x94, 7), (0xbc, 7), (0xb0, 3), (0xd8, 3)];
 const HAIR_RTTI: u32 = 0x0120_2330;
-const VISIT_BASE: u32 = 0x00b7_1b90;
 fn clear_pointer_arrays(e: &mut Engine, arrays: &[(u32, u32)]) {
     for (array, count) in arrays {
         for index in 0..*count {
@@ -223,7 +221,11 @@ pub fn reload_parallax(e: &mut Engine, this: Ptr) {
 pub fn visit_parallax(e: &mut Engine, this: Ptr) {
     call_each(e, this.addr(), 0x8c, 0x14, 0xa0);
     call_each(e, this.addr(), 0xdc, 0x21, 0x88);
-    e.call(VISIT_BASE, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b7_1b90,
+        crate::shader::pass_reset::reset(e, crate::word_as(this))
+    );
 }
 const PARALLAX_VERTICES: [ShaderSource; 20] = [
     ShaderSource {
@@ -1102,7 +1104,11 @@ pub fn delete_parallax(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 pub fn visit_skin(e: &mut Engine, this: Ptr) {
     call_each(e, this.addr(), 0x8c, 0x1a, 0xa0);
     call_each(e, this.addr(), 0xf4, 0xd, 0x88);
-    e.call(VISIT_BASE, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b7_1b90,
+        crate::shader::pass_reset::reset(e, crate::word_as(this))
+    );
 }
 const SKIN_VERTICES: [ShaderSource; 26] = [
     ShaderSource {
@@ -1790,7 +1796,11 @@ pub fn visit_hair(e: &mut Engine, this: Ptr) {
         call_each(e, base, 0xb0 + 4 * index, 1, 0x88);
         call_each(e, base, 0xd8 + 4 * index, 1, 0x88);
     }
-    e.call(VISIT_BASE, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b7_1b90,
+        crate::shader::pass_reset::reset(e, crate::word_as(this))
+    );
 }
 const HAIR_VERTICES: [ShaderSource; 14] = [
     ShaderSource {
@@ -2070,7 +2080,12 @@ pub fn reset_hair(e: &mut Engine, this: Ptr) -> bool {
 // Typed from 00bd1090
 pub fn hair_constants(e: &mut Engine, this: Ptr) {
     let base = this.addr();
-    let source = e.call(GET_SHADER, &args![1u32]).u32();
+    let source = engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b5_5560,
+        crate::shader::manager::get_shader(e, 1)
+    )
+    .addr();
     let first = e.mem.u32(source + 0x30);
     if first != 0 {
         e.call(0x00fd_f1c0, &args![first + 4]);

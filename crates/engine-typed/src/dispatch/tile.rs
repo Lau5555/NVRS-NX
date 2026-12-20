@@ -71,11 +71,11 @@ fn leave(e: &mut Engine) {
     engine_core::sync_direct::leave_critical_section(e, TILE_CRITICAL_SECTION);
 }
 
-pub(super) fn allocate(e: &mut Engine, size: u32) -> u32 {
+pub(crate) fn allocate(e: &mut Engine, size: u32) -> u32 {
     e.call(MEMORY_ALLOCATE, &args![MEMORY_MANAGER, size]).u32()
 }
 
-pub(super) fn deallocate(e: &mut Engine, block: u32) {
+pub(crate) fn deallocate(e: &mut Engine, block: u32) {
     e.call(MEMORY_DEALLOCATE, &args![MEMORY_MANAGER, block]);
 }
 
@@ -344,6 +344,10 @@ pub fn get_or_create_value(e: &mut Engine, this: Ptr, trait_id: i32) -> Ptr {
 /// characters (each a signed byte, the lowered one taken back as a signed byte), modulo the bucket
 /// count at +4.
 pub fn string_hash(e: &mut Engine, this: Ptr, key: Ptr) -> u32 {
+    hash_folded(e, this, key)
+}
+
+pub(crate) fn hash_folded(e: &mut Engine, this: Ptr, key: Ptr) -> u32 {
     let mut hash = 0u32;
     let mut at = key.addr();
     loop {
@@ -789,9 +793,6 @@ pub fn value_destructor(e: &mut Engine, this: Ptr) {
 /// (`00a03c90`) and `Tile::GetMenuTile` (`00a03d40`).
 const MENUS_ROOT: u32 = 0x0070_6cd0;
 const GLOBALS_TILE: u32 = 0x0070_6cf0;
-const SPLIT_PATH: u32 = 0x00a0_18d0;
-const GET_MENU: u32 = 0x00a0_3c90;
-const GET_MENU_TILE: u32 = 0x00a0_3d40;
 /// The split's buffer for the name (`char[0x104]` in the exe's frame).
 const NAME_BUFFER: u32 = 0x104;
 /// The words of an action link's path: `parent`, `me`, `sibling`, `child`, the menus root,
@@ -889,7 +890,11 @@ pub fn find_by_path(e: &mut Engine, tile: Ptr, path: Ptr) -> Ptr {
     e.with_stack(NAME_BUFFER, |e, buffer| {
         let b = buffer.addr();
         e.mem.set_u8(b, 0);
-        let code = e.call(SPLIT_PATH, &args![path, b]).i32();
+        let code = engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a0_18d0,
+            crate::dispatch::tile_graph::split_argument(e, crate::word_as(path), crate::word_as(b))
+        );
         let named = e.mem.i8(b) != 0;
         match code {
             LINK_PARENT => Ptr::new(e.mem.u32(t + TILE_PARENT)),
@@ -943,7 +948,12 @@ pub fn find_by_path(e: &mut Engine, tile: Ptr, path: Ptr) -> Ptr {
             LINK_MENUS_ROOT => e.call(MENUS_ROOT, &args![]).ptr(),
             LINK_GLOBALS => e.call(GLOBALS_TILE, &args![]).ptr(),
             LINK_MENU => {
-                let menu = e.call(GET_MENU, &args![tile]).u32();
+                let menu = engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00a0_3c90,
+                    crate::dispatch::tile_graph::get_menu(e, crate::word_as(tile))
+                )
+                .addr();
                 Ptr::new(e.mem.u32(menu.wrapping_add(4)))
             }
             LINK_GRANDPARENT => {
@@ -958,7 +968,12 @@ pub fn find_by_path(e: &mut Engine, tile: Ptr, path: Ptr) -> Ptr {
                 let start = if t == 0 {
                     e.call(MENUS_ROOT, &args![]).ptr()
                 } else {
-                    e.call(GET_MENU_TILE, &args![tile]).ptr()
+                    engine_core::typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x00a0_3d40,
+                        crate::dispatch::tile_graph::get_menu_tile(e, crate::word_as(tile))
+                    )
+                    .cast()
                 };
                 typed_call!(
                     super::FAMILY,
@@ -992,7 +1007,6 @@ const FLOAT_STACK_PUSH: u32 = 0x006d_c320;
 const FLOAT_STACK_DESTROY: u32 = 0x006d_b720;
 const USER_TRAIT_MAP: u32 = 0x011f_3308;
 const FIRST_USER_TEXT_ID: i32 = 10000;
-const GET_UNDERSCORE_VALUE: u32 = 0x00a0_a0b0;
 const UIO_OPERATOR_SITE: u32 = 0x00a0_968c;
 const FLOOR: u32 = 0x00ec_6940;
 const CEIL: u32 = 0x00ec_9e10;
@@ -1001,7 +1015,6 @@ const FTOL: u32 = 0x00ec_62c0;
 const STRCPY_S: u32 = 0x00ec_65a6;
 const SPRINTF_S: u32 = 0x0040_6d00;
 const FORMAT_INTEGER: u32 = 0x0102_0764;
-const FINAL_POST_PARSE: u32 = 0x00a0_37e0;
 /// The doubles 0.0 and 0.5 in `.rdata`.
 const ZERO_DOUBLE: u32 = 0x0101_2060;
 const HALF_DOUBLE: u32 = 0x0101_1588;
@@ -1190,7 +1203,17 @@ pub fn calculate_value(e: &mut Engine, this: Ptr, flag: u8) {
                 let text = e.mem.u32(me + VALUE_STRING);
                 let handled = e.vcall(tile, 0x18, &args![trait_id, value, text]);
                 if handled.u32() == 0 {
-                    e.call(FINAL_POST_PARSE, &args![tile, trait_id, value, text]);
+                    engine_core::typed_call!(
+                        crate::dispatch::FAMILY,
+                        0x00a0_37e0,
+                        crate::dispatch::tile_graph::final_post_parse(
+                            e,
+                            crate::word_as(tile),
+                            crate::word_as(trait_id),
+                            crate::word_as(value),
+                            crate::word_as(text)
+                        )
+                    );
                 }
             }
         }
@@ -1232,12 +1255,17 @@ fn run_action(e: &mut Engine, me: u32, action: u32, stack: u32, changed: &mut bo
         if found_number == -1 {
             let rounded = float_to_int_rounded(e.mem.f32(me + VALUE_FLOAT));
             let owner = e.mem.u32(referenced + VALUE_PARENT);
-            let found = e
-                .call(
-                    GET_UNDERSCORE_VALUE,
-                    &args![owner, referenced_trait, rounded],
+            let found = engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00a0_a0b0,
+                crate::dispatch::tile_graph::get_underscore_value(
+                    e,
+                    crate::word_as(owner),
+                    crate::word_as(referenced_trait),
+                    crate::word_as(rounded)
                 )
-                .u32();
+            )
+            .addr();
             if found != 0 {
                 operand = e.mem.f32(found + VALUE_FLOAT);
                 text = e.mem.u32(found + VALUE_STRING);

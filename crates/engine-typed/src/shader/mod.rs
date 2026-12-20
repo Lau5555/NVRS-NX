@@ -38,10 +38,17 @@ use engine_core::{entry, AbiFn};
 pub mod accumulator;
 pub mod base_property;
 pub mod batch;
+pub mod beam;
+pub mod bolt;
+pub mod bolt_effect;
+pub mod bolt_property;
+pub mod bounded_effect;
+pub mod branch;
 pub mod bs_shader;
 pub mod constant_map;
 pub mod constants;
 pub mod creators;
+pub mod culling_node;
 pub mod d3d_default_shader;
 pub mod d3d_dx9_render_state;
 pub mod d3d_dx9_textures;
@@ -70,47 +77,81 @@ pub mod d3d_texture_data;
 pub mod d3d_vb_blocks;
 pub mod d3d_vertex_packers;
 pub mod d3d_xenon_decl;
+pub mod debug_passes;
 pub mod decal;
 pub mod distant;
 pub mod distant_tree;
 pub mod dx9_renderer;
 pub mod dx9_renderer_ops;
+pub mod effect_base;
+pub mod effect_node;
+pub mod effect_parameters;
+pub mod effect_passes;
+pub mod effect_texture;
 pub mod effects;
+pub mod fog_effect;
+pub mod fog_property;
+pub mod fog_stages;
+pub mod frond;
+pub mod frond_maps;
 pub mod geometry;
 pub mod grass;
+pub mod hair_passes;
 pub mod image_space;
 pub mod layout;
 pub mod lighting;
+pub mod lighting_links;
+pub mod lighting_slots;
+pub mod lighting_textures;
 pub mod loaders;
+pub mod lod_maps;
+pub mod lod_passes;
+pub mod lod_stream;
+pub mod manager;
 pub mod materials;
 pub mod misc;
+pub mod node_factory;
+pub mod package;
 pub mod particle_property;
 pub mod pass_list;
+pub mod pass_reset;
+pub mod pass_settings;
 pub mod passes_1x;
 pub mod passes_2x;
+pub mod post_process;
 pub mod pp_lighting;
 pub mod program_creator_hlsl;
 pub mod program_factory;
 pub mod property;
 pub mod reloads;
 pub mod setup_cache;
+pub mod render_targets;
+pub mod render_workers;
+pub mod screen_quad;
 pub mod shader_data;
 mod shader_inline;
 pub mod shadow_maps;
 pub mod sky;
 pub mod sky_property;
 pub mod splatter;
+pub mod splatter_property;
 pub mod state;
 pub mod static_pass;
 pub mod tall_grass;
+pub mod target_stack;
 pub mod tasks;
 pub mod texture_set;
 pub mod textures;
 pub mod tile;
+pub mod tile_clone;
+pub mod tile_maps;
+pub mod tile_property;
 pub mod tree_property;
 pub mod unlit;
 pub mod unlit_shader;
+pub mod unlit_slots;
 pub mod variants;
+pub mod volume_fog;
 
 use effects::forward_to_effect_0;
 use geometry::{eye_pos_words, lights_words};
@@ -179,6 +220,601 @@ pub(crate) fn sub_d(a: f32, b: f64) -> f32 {
 fn funcs() -> Vec<(u32, AbiFn)> {
     let mut all = vec![
         // The render state setters.
+        entry!(0x00bd_3000, frond_maps::create_maps(Ptr)),
+        entry!(0x00bd_2730, frond::load(Ptr)),
+        entry!(0x00bd_2b60, frond::construct(Ptr) -> Ptr),
+        entry!(0x00bd_2c40, frond::destroy(Ptr)),
+        entry!(0x00bd_2d50, frond::load_pass(Ptr)),
+        entry!(0x00bd_2e70, frond::create() -> Ptr),
+        entry!(0x00bc_aff0, tile_maps::create_maps(Ptr)),
+        entry!(0x00bc_3e40, hair_passes::passes(Ptr, u32, u32, u32, u32, u32, u32) -> u32),
+        entry!(
+            0x00bc_1b90,
+            bolt_property::setup_geometry(Ptr<bolt_property::BoltShaderProperty>, u32) -> u32
+        ),
+        entry!(
+            0x00bc_1ba0,
+            bolt_property::shift_segments(Ptr<bolt_property::BoltShaderProperty>, f32)
+        ),
+        entry!(
+            0x00bc_1c10,
+            bolt_property::cut_back(Ptr<bolt_property::BoltShaderProperty>, i32) -> i32
+        ),
+        entry!(
+            0x00bc_1c70,
+            bolt_property::drop_front(Ptr<bolt_property::BoltShaderProperty>, i32)
+        ),
+        entry!(
+            0x00bc_1cc0,
+            bolt_property::timed_drop(Ptr<bolt_property::BoltShaderProperty>, f32, f32)
+        ),
+        entry!(
+            0x00bc_1d40,
+            bolt_property::construct(
+                Ptr<bolt_property::BoltShaderProperty>,
+            ) -> Ptr<bolt_property::BoltShaderProperty>
+        ),
+        entry!(
+            0x00bc_1fa0,
+            bolt_property::destroy(Ptr<bolt_property::BoltShaderProperty>)
+        ),
+        entry!(
+            0x00bc_2020,
+            bolt_property::clone_property(Ptr<bolt_property::BoltShaderProperty>, u32) -> u32
+        ),
+        entry!(
+            0x00bc_20a0,
+            bolt_property::place_segment(
+                Ptr<bolt_property::BoltShaderProperty>,
+                i32,
+                i32,
+                i32,
+                i32,
+            )
+        ),
+        entry!(
+            0x00bc_2360,
+            bolt_property::reset(Ptr<bolt_property::BoltShaderProperty>)
+        ),
+        entry!(
+            0x00bc_2510,
+            bolt_property::delete(
+                Ptr<bolt_property::BoltShaderProperty>,
+                u8,
+            ) -> Ptr<bolt_property::BoltShaderProperty>
+        ),
+        entry!(
+            0x00bc_2540,
+            bolt_property::passes(
+                Ptr<bolt_property::BoltShaderProperty>,
+                u32,
+                u32,
+                u32,
+                u32,
+                u32,
+                u32,
+            ) -> u32
+        ),
+        entry!(
+            0x00bc_2590,
+            bolt_property::grow(Ptr<bolt_property::BoltShaderProperty>, i32)
+        ),
+        entry!(
+            0x00bc_2660,
+            bolt_property::grow_by_distance(Ptr<bolt_property::BoltShaderProperty>, f32, f32)
+        ),
+        entry!(
+            0x00bc_2740,
+            bolt_property::update(Ptr<bolt_property::BoltShaderProperty>, f32, f32, f32, u32)
+        ),
+        entry!(
+            0x00bc_28b0,
+            bolt_property::dispatch(Ptr<bolt_property::BoltShaderProperty>, f32, f32, f32, u32)
+        ),
+        entry!(
+            0x00bc_28f0,
+            bolt_property::viewer_strings(Ptr<bolt_property::BoltShaderProperty>, u32)
+        ),
+        entry!(0x00bc_0b70, bolt::segment_indices() -> u32),
+        entry!(0x00bc_0c90, bolt::construct(Ptr, Ptr) -> Ptr),
+        entry!(0x00bc_0f80, bolt::destroy(Ptr)),
+        entry!(0x00bc_10e0, bolt::create() -> Ptr),
+        entry!(0x00bc_1210, bolt::setup_pass(Ptr)),
+        entry!(0x00bc_1470, bolt::stop(u32, u32)),
+        entry!(0x00bc_1570, bolt::load_pass(Ptr) -> bool),
+        entry!(0x00bc_15a0, bolt::geometry() -> u32),
+        entry!(0x00bc_18d0, bolt::start(u32) -> u32),
+        entry!(0x00bc_1950, bolt::create_maps(Ptr)),
+        entry!(0x00bd_5d70, bounded_effect::append(Ptr, u32, u32) -> u32),
+        entry!(0x00bd_5dd0, bounded_effect::set_center(Ptr, u32)),
+        entry!(0x00bd_5e40, bounded_effect::update_bound(Ptr)),
+        entry!(0x00bd_6150, bounded_effect::clear(Ptr)),
+        entry!(0x00bd_6190, bounded_effect::construct_entries(Ptr, u32, u32, u32) -> Ptr),
+        entry!(0x00bd_6570, bounded_effect::destroy_entries(Ptr)),
+        entry!(0x00bd_66c0, bounded_effect::update(Ptr, u32) -> bool),
+        entry!(0x00bd_6980, bounded_effect::borrow(Ptr, u32)),
+        entry!(0x00bd_6a30, bounded_effect::release(Ptr)),
+        entry!(0x00bd_6ab0, bounded_effect::active(Ptr) -> bool),
+        entry!(0x00bd_6ae0, bounded_effect::resize(Ptr, u32)),
+        entry!(0x00bd_6bb0, bounded_effect::setup(Ptr, Ptr, u32)),
+        entry!(0x00bd_6ec0, bounded_effect::construct_base(Ptr) -> Ptr),
+        entry!(0x00bd_6f30, bounded_effect::destroy_base(Ptr)),
+        entry!(0x00bd_6fc0, bounded_effect::destroy(Ptr)),
+        entry!(0x00bd_7120, bounded_effect::construct(Ptr) -> Ptr),
+        entry!(0x00bd_5a60, lod_maps::create_maps(Ptr)),
+        entry!(0x00bd_4d30, lod_passes::create_branch_maps(Ptr)),
+        entry!(0x00bd_4ed0, lod_passes::bind(Ptr)),
+        entry!(0x00bd_4f30, lod_passes::load(Ptr)),
+        entry!(0x00bd_5330, lod_passes::destroy(Ptr)),
+        entry!(0x00bd_5490, lod_passes::setup_pass(Ptr)),
+        entry!(0x00bd_5670, lod_passes::construct(Ptr, Ptr) -> Ptr),
+        entry!(0x00bd_5920, lod_passes::create() -> Ptr),
+        entry!(0x00bd_5a40, lod_passes::load_pass(Ptr) -> bool),
+        entry!(0x00bd_3270, branch::setup_constants(Ptr, u32) -> u32),
+        entry!(0x00bd_3280, branch::load_vertex(Ptr)),
+        entry!(0x00bd_3c60, branch::load_pixel(Ptr)),
+        entry!(0x00bd_3f80, branch::load(Ptr)),
+        entry!(0x00bd_3fc0, branch::setup_geometry(Ptr, Ptr) -> bool),
+        entry!(0x00bd_4000, branch::load_table(Ptr)),
+        entry!(0x00bd_44c0, branch::construct(Ptr, Ptr) -> Ptr),
+        entry!(0x00bd_4570, branch::destroy(Ptr)),
+        entry!(0x00bd_46a0, branch::reset(Ptr) -> bool),
+        entry!(0x00bd_4750, branch::create() -> Ptr),
+        entry!(0x00bd_16f0, debug_passes::load(Ptr)),
+        entry!(0x00bd_1940, debug_passes::reload(Ptr)),
+        entry!(0x00bd_1950, debug_passes::construct(Ptr) -> Ptr),
+        entry!(0x00bd_1ab0, debug_passes::destroy(Ptr)),
+        entry!(0x00bd_1c50, debug_passes::bind_texture(Ptr, u32, u32, u32, u32, u32, u32, u32) -> u32),
+        entry!(0x00bd_1cf0, debug_passes::select_target(Ptr, Ptr)),
+        entry!(0x00bd_20e0, debug_passes::load_passes(Ptr) -> bool),
+        entry!(0x00bd_22c0, debug_passes::set_texture(Ptr, Ptr)),
+        entry!(0x00bd_23f0, debug_passes::create() -> Ptr),
+        entry!(0x00bd_24c0, debug_passes::initialize(Ptr) -> bool),
+        entry!(0x00bc_5450, fog_stages::stop(Ptr) -> u8),
+        entry!(0x00bc_5510, fog_stages::setup(Ptr) -> bool),
+        entry!(0x00bc_5320, volume_fog::reset(Ptr)),
+        entry!(0x00bc_58a0, volume_fog::construct(Ptr) -> Ptr),
+        entry!(0x00bc_59b0, volume_fog::create() -> Ptr),
+        entry!(0x00bc_4340, beam::create_property() -> u32),
+        entry!(0x00bc_43b0, beam::clone_property(Ptr, u32) -> u32),
+        entry!(0x00bc_4460, beam::viewer_strings(Ptr, u32)),
+        entry!(0x00bc_45d0, beam::setup_geometry(Ptr, u32) -> bool),
+        entry!(0x00bc_4610, beam::clear_global()),
+        entry!(0x00bc_4640, beam::reset(Ptr)),
+        entry!(0x00bc_4680, beam::compile(Ptr)),
+        entry!(0x00bc_4830, beam::construct(Ptr, Ptr) -> Ptr),
+        entry!(0x00bc_49a0, beam::destroy(Ptr)),
+        entry!(0x00bc_4af0, beam::create() -> Ptr),
+        entry!(0x00bc_4c00, beam::create_pass(Ptr)),
+        entry!(0x00bc_4ea0, beam::setup(Ptr) -> bool),
+        entry!(0x00bc_4ed0, beam::create_maps(Ptr)),
+        entry!(0x00bc_5070, beam::load_fog_vertex(Ptr)),
+        entry!(0x00bc_51a0, beam::load_fog_pixel(Ptr)),
+        entry!(0x00bc_52f0, beam::bind_fog_passes(Ptr)),
+        entry!(0x00bc_2960, culling_node::flush()),
+        entry!(0x00bc_2980, culling_node::construct(Ptr) -> Ptr),
+        entry!(0x00bc_29c0, culling_node::viewer_strings(Ptr, u32)),
+        entry!(0x00bc_29e0, culling_node::delete(Ptr, u32) -> Ptr),
+        entry!(0x00bc_2a30, culling_node::clone_node(Ptr, u32) -> Ptr),
+        entry!(0x00bc_2ae0, culling_node::cull(Ptr, u32)),
+        entry!(0x00bc_0360, bolt_effect::destroy(Ptr)),
+        entry!(0x00bc_0500, bolt_effect::release_textures(Ptr)),
+        entry!(0x00bc_0550, bolt_effect::supply(Ptr, u32) -> bool),
+        entry!(0x00bc_0600, bolt_effect::construct(Ptr) -> Ptr),
+        entry!(0x00bc_06c0, bolt_effect::setup(Ptr, Ptr, u32)),
+        entry!(0x00bc_0940, bolt_effect::clear_global()),
+        entry!(0x00bc_0970, bolt_effect::reset(Ptr)),
+        entry!(0x00bc_09b0, bolt_effect::compile(Ptr)),
+        entry!(0x00bc_0b40, bolt_effect::segment_count() -> u32),
+        entry!(0x00bb_8250, fog_effect::delete_property(Ptr, u32) -> Ptr),
+        entry!(0x00bb_8280, fog_effect::clone_property(Ptr, u32) -> u32),
+        entry!(0x00bb_8300, fog_effect::viewer_strings(Ptr, u32)),
+        entry!(0x00bb_83d0, fog_effect::destroy(Ptr)),
+        entry!(0x00bb_8590, fog_effect::release_textures(Ptr)),
+        entry!(0x00bb_85e0, fog_effect::supply(Ptr, u32) -> bool),
+        entry!(0x00bb_8890, fog_effect::render(Ptr, u32, u32, u32, u32)),
+        entry!(0x00bb_8900, fog_effect::construct(Ptr) -> Ptr),
+        entry!(0x00bb_89b0, fog_effect::setup(Ptr, Ptr, u32)),
+        entry!(0x00bb_8ea0, fog_effect::destroy_overlay(Ptr)),
+        entry!(0x00bb_9010, fog_effect::release_overlay(Ptr)),
+        entry!(0x00bb_9020, fog_effect::update_overlay(Ptr, u32) -> u32),
+        entry!(0x00bb_9180, fog_effect::construct_overlay(Ptr) -> Ptr),
+        entry!(0x00bb_9200, fog_effect::setup_overlay(Ptr, Ptr, u32)),
+        entry!(0x00bb_9560, fog_effect::allocate_passes(Ptr) -> bool),
+        entry!(0x00bb_9590, fog_effect::initialize(Ptr)),
+        entry!(0x00bb_9640, fog_effect::set_stage(Ptr, u32, Ptr)),
+        entry!(0x00bb_9660, fog_effect::reset(Ptr)),
+        entry!(0x00bb_7d70, tile_clone::destroy(Ptr)),
+        entry!(0x00bb_7e70, tile_clone::clone_property(Ptr, u32) -> u32),
+        entry!(0x00bb_7ef0, tile_clone::create() -> u32),
+        entry!(0x00bb_7f90, tile_clone::viewer_strings(Ptr, u32)),
+        entry!(0x00bb_8140, tile_clone::scale_depth(Ptr, f32)),
+        entry!(0x00b7_1b90, pass_reset::reset(Ptr)),
+        entry!(0x00b7_1920, pass_settings::create_lighting() -> u32),
+        entry!(0x00b7_19c0, pass_settings::minimum(f64, f64) -> f64),
+        entry!(0x00b7_19e0, pass_settings::intensity(Ptr) -> f32),
+        entry!(
+            0x00b7_1a10,
+            pass_settings::set_render_state(Ptr, u32, u32, u32)
+        ),
+        entry!(0x00c0_4030, screen_quad::create_declaration(Ptr)),
+        entry!(0x00c0_4090, screen_quad::assign_parameters(Ptr, u32)),
+        entry!(0x00c0_4120, screen_quad::create_pass(Ptr) -> bool),
+        entry!(0x00c0_4310, screen_quad::bind_stages(Ptr, u32)),
+        entry!(0x00c0_43f0, screen_quad::configure_stage(Ptr, u32)),
+        entry!(0x00c0_4490, screen_quad::clear_stages(Ptr, u32)),
+        entry!(0x00c0_4570, screen_quad::construct(Ptr) -> Ptr),
+        entry!(0x00c0_4600, screen_quad::construct_effect(Ptr) -> Ptr),
+        entry!(0x00c0_4620, screen_quad::destroy_effect(Ptr)),
+        entry!(0x00c0_46e0, screen_quad::update(Ptr, u32) -> bool),
+        entry!(0x00c0_2ce0, post_process::select_pass(u32)),
+        entry!(0x00c0_2d40, post_process::inverse_size(Ptr) -> f32),
+        entry!(0x00c0_2e20, post_process::clear_stages(Ptr, u32, u32)),
+        entry!(0x00c0_2f30, post_process::update_accumulator(u32, u32) -> u32),
+        entry!(0x00c0_2f70, post_process::set_masks(u32)),
+        entry!(0x00c0_3260, post_process::return_texture(Ptr)),
+        entry!(0x00c0_3270, post_process::destroy(Ptr)),
+        entry!(0x00c0_3350, post_process::update(Ptr, u32) -> bool),
+        entry!(0x00c0_3390, post_process::borrow(Ptr, u32)),
+        entry!(0x00c0_33c0, post_process::construct(Ptr) -> Ptr),
+        entry!(0x00c0_3410, post_process::setup(Ptr, u32, u32)),
+        entry!(0x00c0_3580, post_process::destroy_pair(Ptr)),
+        entry!(0x00c0_36b0, post_process::active(Ptr) -> u32),
+        entry!(0x00c0_36f0, post_process::borrow_pair(Ptr, u32)),
+        entry!(0x00c0_3740, post_process::update_pair(Ptr, u32) -> bool),
+        entry!(0x00c0_3810, post_process::construct_pair(Ptr) -> Ptr),
+        entry!(0x00c0_38b0, post_process::setup_pair(Ptr, u32, u32)),
+        entry!(0x0070_b760, manager::set_shadow_node(Ptr, u8)),
+        entry!(0x00b4_f1a0, manager::register_streamables()),
+        entry!(0x00b4_f2e0, manager::open_file(u32, u32, u32) -> u32),
+        entry!(0x00b4_f2f0, manager::store_shadow_node(u32, Ptr)),
+        entry!(0x00b4_f300, manager::set_viewport(u32)),
+        entry!(0x00b4_f380, manager::pixel_profile(u8) -> u32),
+        entry!(0x00b4_f3e0, manager::vertex_profile() -> u32),
+        entry!(0x00b4_f430, manager::update_image_space(u32)),
+        entry!(0x00b4_f4a0, manager::shader_level_string() -> u32),
+        entry!(
+            0x00b4_f5e0,
+            manager::modified_texture_filename(u32, u32, u32, u8)
+        ),
+        entry!(
+            0x00b4_f710,
+            manager::configure_device(u32, u32, u8, Ptr, Ptr, i32)
+        ),
+        entry!(0x00b4_f9a0, manager::notify_shaders()),
+        entry!(0x00b4_f9d0, manager::pass_name(u32) -> u32),
+        entry!(0x00b5_40b0, manager::return_depth_texture() -> u32),
+        entry!(0x00b5_40f0, manager::next_accumulator() -> u32),
+        entry!(0x00b5_4110, manager::set_scene_fog(Ptr, Ptr)),
+        entry!(0x00b5_4280, manager::reset(Ptr) -> Ptr),
+        entry!(0x00b5_4630, manager::shutdown(u8)),
+        entry!(0x00b5_5360, manager::set_object_type_recurse(u32, u32)),
+        entry!(0x00b5_53d0, manager::set_emittance_recurse(u32, u32)),
+        entry!(0x00b5_5480, manager::update_material_recurse(u32, u32)),
+        entry!(0x00b5_5540, manager::set_fog_property(u32, Ptr)),
+        entry!(0x00b5_5560, manager::get_shader(u32) -> Ptr),
+        entry!(0x00b5_57d0, manager::refresh_shaders()),
+        entry!(
+            0x00b5_5840,
+            manager::get_texture(Ptr, bool, Ptr, bool, bool)
+        ),
+        entry!(0x00b5_5a10, manager::create_debug_shader()),
+        entry!(0x00b5_5ac0, manager::select_effect(u32, u32, u32)),
+        entry!(0x00b5_5b00, manager::set_forced_darkness(u32, u32)),
+        entry!(0x00b5_5b80, manager::set_object_type(u32)),
+        entry!(0x00b5_5bb0, manager::create_textures()),
+        entry!(0x00b5_7420, manager::initialize()),
+        entry!(0x00b5_78a0, manager::restore_device()),
+        entry!(0x00b5_79e0, manager::prepare_geometry(u32, u32, u8, u8)),
+        entry!(
+            0x00b5_7bd0,
+            manager::prepare_object_recurse(u32, u32, u8, u8)
+        ),
+        entry!(0x00b5_7c60, manager::clone_material_recurse(u32)),
+        entry!(0x00b5_7e30, manager::prepare_object(u32, u8, u8)),
+        entry!(0x00b6_6850, lighting_textures::destroy_arrays(Ptr)),
+        entry!(0x00b6_69f0, lighting_textures::destroy_effect_data(Ptr)),
+        entry!(
+            0x00b6_6ad0,
+            lighting_textures::load_texture_set(Ptr, u32, u32)
+        ),
+        entry!(0x00b6_6db0, lighting_textures::release_textures(Ptr)),
+        entry!(0x00b6_6e20, lighting_textures::depth_pass(Ptr, u32) -> u32),
+        entry!(0x00b6_6f20, lighting_textures::destroy_pointer(Ptr)),
+        entry!(0x00b6_6f50, lighting_textures::construct(Ptr) -> Ptr),
+        entry!(
+            0x00b6_7200,
+            lighting_textures::set_texture(Ptr, u32, u32, u32)
+        ),
+        entry!(0x00b6_7290, lighting_textures::set_diffuse(Ptr, u32, u32)),
+        entry!(0x00b6_72e0, lighting_textures::set_normal(Ptr, u32, u32)),
+        entry!(0x00b6_7330, lighting_textures::set_glow(Ptr, u32, u32)),
+        entry!(0x00b6_7380, lighting_textures::destroy(Ptr)),
+        entry!(0x00b6_75c0, lighting_textures::set_effect_data(Ptr, u32)),
+        entry!(0x00b6_7610, lighting_textures::clone_property(Ptr, u32) -> u32),
+        entry!(0x00b6_76a0, lighting_textures::copy_members(Ptr, Ptr)),
+        entry!(0x00b6_7a40, lighting_textures::setup_geometry(Ptr, u32) -> bool),
+        entry!(0x00b6_83e0, lighting_textures::pass_count(Ptr, u32) -> u16),
+        entry!(0x00b6_8450, lighting_textures::grow(Ptr)),
+        entry!(0x00b6_8660, lighting_textures::load_set_at(Ptr, u32, u32)),
+        entry!(
+            0x00b6_8770,
+            lighting_textures::set_refraction(u32, u32, u32, u32, u32, u32)
+        ),
+        entry!(0x00b6_8880, lighting_textures::choose_pass(Ptr, u32, u32, u32) -> u32),
+        entry!(0x00b6_8b10, lighting_textures::update_flags(Ptr)),
+        entry!(0x00b6_8c10, lighting_textures::passes(Ptr, u32) -> u32),
+        entry!(0x00b6_8d30, lighting_textures::load_normal(Ptr)),
+        entry!(0x00b6_8d50, lighting_textures::create() -> u32),
+        entry!(0x00b6_8dc0, lighting_textures::load(Ptr, u32)),
+        entry!(0x00b6_8ed0, lighting_textures::save(Ptr, u32)),
+        entry!(0x00b6_8fe0, lighting_textures::post_link(Ptr, u32)),
+        entry!(0x00b6_90d0, lighting_textures::viewer_strings(Ptr, u32)),
+        entry!(0x00b6_9be0, lighting_textures::create_renderer_property(Ptr, u32) -> u32),
+        entry!(
+            0x00b6_f5c0,
+            unlit_slots::passes(Ptr<layout::BSShaderProperty>, u32, u32, u32, u32, u32, u32) -> u32
+        ),
+        entry!(0x00b6_f8d0, unlit_slots::visit_textures(Ptr, u32, u32)),
+        entry!(
+            0x00b6_f930,
+            unlit_slots::fog_passes(Ptr<layout::BSShaderProperty>, u32) -> u32
+        ),
+        entry!(0x00a9_9f40, fog_property::delete(Ptr, u32) -> Ptr),
+        entry!(
+            0x00bb_8180,
+            fog_property::construct(
+                Ptr<fog_property::BSFogProperty>,
+            ) -> Ptr<fog_property::BSFogProperty>
+        ),
+        entry!(
+            0x00bb_7a10,
+            tile_property::set_texture(Ptr<tile_property::TileShaderProperty>, u32)
+        ),
+        entry!(
+            0x00bb_7a60,
+            tile_property::passes(
+                Ptr<tile_property::TileShaderProperty>,
+                u32,
+                u32,
+                u32,
+                u32,
+                u32,
+                u32,
+            ) -> u32
+        ),
+        entry!(
+            0x00bb_7ac0,
+            tile_property::copy_members(
+                Ptr<tile_property::TileShaderProperty>,
+                Ptr<tile_property::TileShaderProperty>,
+                u32,
+            )
+        ),
+        entry!(
+            0x00bb_7b60,
+            tile_property::load(Ptr<tile_property::TileShaderProperty>, u32)
+        ),
+        entry!(
+            0x00bb_7be0,
+            tile_property::save(Ptr<tile_property::TileShaderProperty>, u32)
+        ),
+        entry!(
+            0x00bb_7c30,
+            tile_property::construct(
+                Ptr<tile_property::TileShaderProperty>,
+                u8,
+            ) -> Ptr<tile_property::TileShaderProperty>
+        ),
+        entry!(0x00b6_6780, lighting_links::link(Ptr, Ptr)),
+        entry!(0x00b6_67e0, lighting_links::register_streamables(Ptr, u32) -> bool),
+        entry!(0x00b6_6810, lighting_links::construct(Ptr, u8) -> Ptr),
+        entry!(0x00b6_64f0, lighting_slots::delete_accumulator(Ptr, u8) -> Ptr),
+        entry!(0x00b6_65a0, lighting_slots::draw_default(u32)),
+        entry!(0x00b6_65c0, lighting_slots::equal(Ptr, u32) -> bool),
+        entry!(0x00b6_65d0, lighting_slots::copy_and_apply(Ptr, u32, u32)),
+        entry!(0x00b6_6600, lighting_slots::load(Ptr, u32)),
+        entry!(0x00b6_6620, lighting_slots::reset_texture(Ptr, u32)),
+        entry!(
+            0x00b6_6640,
+            lighting_slots::set_channels(Ptr, u8, u8, u8, u8, u8, u8, u8, u8, u8, u32)
+        ),
+        entry!(0x00b6_66d0, lighting_slots::visit_textures(Ptr, u32)),
+        entry!(0x00b6_6700, lighting_slots::set_strength(Ptr, f32)),
+        entry!(
+            0x00b8_1110,
+            splatter_property::reset_clamp(Ptr<splatter_property::Splatter>, u32)
+        ),
+        entry!(
+            0x00b8_1130,
+            splatter_property::destroy(Ptr<splatter_property::Splatter>)
+        ),
+        entry!(
+            0x00b8_11f0,
+            splatter_property::set_clamp(Ptr<splatter_property::Splatter>, u32)
+        ),
+        entry!(
+            0x00b8_1200,
+            splatter_property::construct(
+                Ptr<splatter_property::Splatter>,
+            ) -> Ptr<splatter_property::Splatter>
+        ),
+        entry!(
+            0x00b8_1290,
+            splatter_property::delete(
+                Ptr<splatter_property::Splatter>,
+                u8,
+            ) -> Ptr<splatter_property::Splatter>
+        ),
+        entry!(
+            0x00b8_12b0,
+            splatter_property::copy_members(Ptr<splatter_property::Splatter>, u32, u32)
+        ),
+        entry!(
+            0x00b8_1330,
+            splatter_property::passes(
+                Ptr<layout::BSShaderProperty>,
+                u32,
+                u32,
+                u32,
+                u32,
+                u32,
+                u32,
+            ) -> u32
+        ),
+        entry!(
+            0x00b8_13b0,
+            splatter_property::visit_textures(Ptr<splatter_property::Splatter>, u32, u32)
+        ),
+        entry!(0x00b8_1420, splatter_property::set_fade(u32, u32)),
+        entry!(
+            0x00b8_14a0,
+            splatter_property::clone_property(Ptr<splatter_property::Splatter>, u32) -> u32
+        ),
+        entry!(0x00b7_fa40, package::init_entry(Ptr, u32, u32, u32) -> Ptr),
+        entry!(0x00b7_fac0, package::lookup(Ptr, u32) -> u32),
+        entry!(0x00b7_faf0, package::index() -> u32),
+        entry!(0x00b7_fbe0, package::destroy_base(Ptr) -> u32),
+        entry!(0x00b7_fc50, package::destroy_map(Ptr) -> u32),
+        entry!(0x00b7_fce0, package::keys_equal(Ptr, u32, u32) -> bool),
+        entry!(0x00b7_fd00, package::delete_base(Ptr, u8) -> Ptr),
+        entry!(0x00b7_fd20, package::delete_map(Ptr, u8) -> Ptr),
+        entry!(0x00b7_fd50, package::destroy(Ptr) -> u32),
+        entry!(0x00b7_fd90, package::append(Ptr, u32, u32, u32)),
+        entry!(0x00b7_fe40, package::load(Ptr, Ptr) -> bool),
+        entry!(0x00b7_ff40, package::construct(Ptr, i32) -> Ptr),
+        entry!(0x00b8_0040, package::set_blend(Ptr, u32, u32, u32)),
+        entry!(0x00ba_3e30, effect_passes::supply_inputs(Ptr, u32)),
+        entry!(0x00ba_3f20, effect_passes::render(Ptr, u32, u32, u32, u32)),
+        entry!(0x00ba_3f90, effect_passes::resize(Ptr, u32)),
+        entry!(
+            0x00ba_3fd0,
+            effect_passes::render_active(Ptr, u32, u32, u32, u32)
+        ),
+        entry!(0x00ba_4050, effect_passes::delete_buffer(Ptr, u32) -> Ptr),
+        entry!(0x00ba_4080, effect_passes::construct(Ptr) -> Ptr),
+        entry!(0x00ba_4170, effect_passes::delete(Ptr, u32) -> Ptr),
+        entry!(0x00ba_4190, effect_passes::destroy_pair(Ptr)),
+        entry!(0x00ba_4270, effect_passes::interpolate(Ptr, u32) -> u32),
+        entry!(0x00ba_4480, effect_passes::destroy_composite(Ptr)),
+        entry!(0x00ba_4530, effect_passes::borrow_textures(Ptr, u32)),
+        entry!(0x00ba_4580, effect_passes::return_textures(Ptr)),
+        entry!(0x00ba_45d0, effect_passes::active(Ptr) -> u32),
+        entry!(0x00ba_4640, effect_passes::construct_pair(Ptr) -> Ptr),
+        entry!(0x00ba_46c0, effect_passes::setup_pair(Ptr, Ptr, u32)),
+        entry!(0x00ba_4880, effect_passes::construct_composite(Ptr) -> Ptr),
+        entry!(0x00ba_4940, effect_passes::setup_composite(Ptr, Ptr, u32)),
+        entry!(
+            0x00ba_4d20,
+            effect_passes::render_blur(Ptr, u32, u32, u32, u32)
+        ),
+        entry!(0x00ba_4ee0, effect_passes::inverse_size(Ptr, u32) -> u32),
+        entry!(0x00ba_5060, effect_passes::map_index(u32) -> u32),
+        entry!(0x00ba_50d0, effect_passes::release_global()),
+        entry!(0x00ba_5100, effect_passes::restore(Ptr) -> Ret),
+        entry!(0x00ba_5130, effect_passes::compile(Ptr)),
+        entry!(0x00ba_52b0, effect_passes::select_pass(Ptr, u32)),
+        entry!(0x00ba_52d0, effect_passes::element_count() -> u32),
+        entry!(0x00ba_52f0, effect_passes::init_constants(Ptr)),
+        entry!(0x00ba_5320, effect_passes::set_aspect()),
+        entry!(0x00ba_53c0, effect_passes::assign_pass(Ptr, Ptr) -> Ptr),
+        entry!(0x00ba_53f0, effect_passes::construct_shader(Ptr, Ptr) -> Ptr),
+        entry!(
+            0x00ba_2e00,
+            render_workers::add_thread(Ptr, i32, u32, u32, u32, u32)
+        ),
+        entry!(0x00ba_2ff0, render_workers::delete(Ptr, u8) -> Ptr),
+        entry!(0x00ba_3190, render_workers::run()),
+        entry!(0x00ba_3620, render_workers::destroy_arrays(Ptr)),
+        entry!(0x00ba_3690, render_workers::construct(Ptr) -> Ptr),
+        entry!(0x00ba_3720, render_workers::create_threads(Ptr)),
+        entry!(
+            0x00b8_a6e0,
+            effect_parameters::texel_offset(Ptr, i32, u32, u32)
+        ),
+        entry!(
+            0x00b8_a760,
+            effect_parameters::set_vertex(Ptr, u32, f32, f32, f32, f32)
+        ),
+        entry!(
+            0x00b8_a790,
+            effect_parameters::set_pixel(Ptr, u32, f32, f32, f32, f32)
+        ),
+        entry!(0x00b8_a7c0, effect_parameters::select_map(Ptr)),
+        entry!(0x00b8_a7e0, effect_parameters::destroy(Ptr)),
+        entry!(0x00b8_a860, effect_parameters::copy_pixel(Ptr, u32, u32)),
+        entry!(
+            0x00b8_a8b0,
+            effect_parameters::copy_range(Ptr, u32, u32, u32)
+        ),
+        entry!(0x00b8_a8d0, effect_parameters::set_entry(Ptr, u32, u32)),
+        entry!(0x00b8_a8e0, effect_parameters::delete(Ptr)),
+        entry!(0x00b8_a9e0, effect_parameters::construct(Ptr) -> Ptr),
+        entry!(0x00b8_ab10, effect_parameters::init_map(Ptr, u32, u32)),
+        entry!(0x00bc_2cb0, node_factory::create() -> Ptr),
+        entry!(0x00bc_2d20, node_factory::equal(Ptr, Ptr) -> bool),
+        entry!(0x00bc_2bd0, effect_node::construct(Ptr) -> Ptr),
+        entry!(0x00bc_2c20, effect_node::delete(Ptr, u32) -> Ptr),
+        entry!(0x00b7_0260, lod_stream::load(Ptr, Ptr)),
+        entry!(0x00b7_0270, lod_stream::equal(Ptr, u32) -> bool),
+        entry!(0x00b7_0290, lod_stream::apply(Ptr, u32)),
+        entry!(0x00b7_02b0, lod_stream::copy(Ptr, u32, u32)),
+        entry!(
+            0x00ba_3ce0,
+            effect_base::delete_array(
+                Ptr<engine_core::types::NiTArray>,
+                u32,
+            ) -> Ptr<engine_core::types::NiTArray>
+        ),
+        entry!(
+            0x00ba_3d30,
+            effect_base::destroy(Ptr<effect_base::ImageSpaceEffect>)
+        ),
+        entry!(
+            0x00ba_3780,
+            effect_texture::texture(Ptr<effect_texture::ImageSpaceTexture>) -> u32
+        ),
+        entry!(
+            0x00ba_37f0,
+            effect_texture::set_texture(Ptr<effect_texture::ImageSpaceTexture>, u32)
+        ),
+        entry!(
+            0x00ba_3840,
+            effect_texture::borrow(Ptr<effect_texture::ImageSpaceTexture>, u32)
+        ),
+        entry!(
+            0x00ba_38b0,
+            effect_texture::clear(Ptr<effect_texture::ImageSpaceTexture>)
+        ),
+        entry!(
+            0x00ba_38f0,
+            effect_texture::bind(Ptr<effect_texture::ImageSpaceTexture>, u32)
+        ),
+        entry!(
+            0x00ba_3940,
+            effect_texture::assign(
+                Ptr<effect_texture::ImageSpaceTexture>,
+                Ptr<effect_texture::ImageSpaceTexture>,
+            ) -> Ptr<effect_texture::ImageSpaceTexture>
+        ),
+        entry!(0x00b6_b330, render_targets::leave_section(Ptr) -> bool),
+        entry!(0x00b6_b380, render_targets::construct(Ptr, Ptr, u8, u32) -> Ptr),
+        entry!(0x00b6_b610, render_targets::create(u32, u32, u32, u32, u32, u32, u32, u32, u32) -> Ptr),
+        entry!(0x00b6_b6c0, render_targets::release_all()),
+        entry!(0x00b6_b730, render_targets::switch_mode()),
+        entry!(0x00b6_b790, render_targets::leave_mode()),
+        entry!(0x00b6_b7d0, render_targets::begin(u32, u32)),
+        entry!(0x00b6_b840, render_targets::begin_held()),
+        entry!(0x00b6_b890, render_targets::begin_group(u32, u32)),
+        entry!(0x00b6_b8d0, render_targets::begin_default(u32, u32)),
+        entry!(0x00b6_ade0, target_stack::clone_water(Ptr, u32) -> u32),
+        entry!(0x00b6_ae60, target_stack::create_water() -> u32),
+        entry!(0x00b6_aed0, target_stack::hold(Ptr, u32) -> Ptr),
+        entry!(0x00b6_aef0, target_stack::destroy(Ptr)),
+        entry!(0x00b6_b050, target_stack::push(u32)),
+        entry!(0x00b6_b0b0, target_stack::pop()),
+        entry!(0x00b6_b100, target_stack::top() -> u32),
+        entry!(0x00b6_b180, target_stack::select_target(Ptr, Ptr) -> u32),
         entry!(0x00b9_7de0, state::set_z_enable(u8, u32)),
         entry!(0x00b9_7e30, state::set_z_write_enable(u8, u32)),
         entry!(0x00b9_7ed0, state::set_alpha_test_enable(u8, u32)),

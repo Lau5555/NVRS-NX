@@ -51,14 +51,14 @@ fn extra_data(e: &mut Engine, c: &Case) -> Vec<u32> {
 #[test]
 fn menu() {
     Diff::new(entry!(0x00a0_bde0, deleting::delete_tile_3d(Ptr, u32) -> Ptr))
-        .family(&DISPATCH)
+        .family_with_doubles(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
         .setup(object(Some(0x00a2_0650)))
         .run()
         .assert_same();
     Diff::new(entry!(0x00a0_c090, deleting::delete_tile_extra(Ptr, u32) -> Ptr))
-        .family(&DISPATCH)
+        .family_with_doubles(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
         .setup(object(Some(0x00a0_abe0)))
@@ -86,7 +86,7 @@ fn menu() {
         .run()
         .assert_same();
     Diff::new(entry!(0x00a1_e170, deleting::delete_menu(Ptr, u32) -> Ptr))
-        .family(&DISPATCH)
+        .family_with_doubles(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
         .setup(object(Some(0x00a1_c520)))
@@ -107,7 +107,7 @@ fn menu() {
         .run()
         .assert_same();
     Diff::new(entry!(0x00a2_19e0, deleting::delete_radial_tile(Ptr, u32) -> Ptr))
-        .family(&DISPATCH)
+        .family_with_doubles(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
         .setup(object(Some(0x00a2_1690)))
@@ -182,6 +182,7 @@ fn files() {
         .family(&CRT)
         .inputs(FLAGS)
         .setup(object(Some(0x00af_b520)))
+        .goes_by_address(&[0x00af_b520])
         .run()
         .assert_same();
     Diff::new(entry!(0x00af_c6f0, deleting::delete_compressed_file(Ptr, u32) -> Ptr))
@@ -189,6 +190,7 @@ fn files() {
         .family(&CRT)
         .inputs(FLAGS)
         .setup(object(Some(0x00af_bfe0)))
+        .goes_by_address(&[0x00af_bfe0])
         .run()
         .assert_same();
     Diff::new(entry!(0x00af_cd90, deleting::delete_hash_array(Ptr, u32) -> Ptr))
@@ -196,6 +198,7 @@ fn files() {
         .family(&CRT)
         .inputs(FLAGS)
         .setup(object(Some(0x00af_cdc0)))
+        .goes_by_address(&[0x00af_cdc0])
         .run()
         .assert_same();
     Diff::new(entry!(0x00b0_1d20, deleting::delete_file_cache(Ptr, u32) -> Ptr))
@@ -203,12 +206,14 @@ fn files() {
         .family(&CRT)
         .inputs(FLAGS)
         .setup(object(Some(0x00b0_1c20)))
+        .goes_by_address(&[0x00b0_1c20])
         .run()
         .assert_same();
     Diff::new(entry!(0x00b0_2640, deleting::delete_tasklet_manager(Ptr, u32) -> Ptr))
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00b0_1f00])
         .setup(object(Some(0x00b0_1f00)))
         .run()
         .assert_same();
@@ -216,6 +221,7 @@ fn files() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00b0_2860])
         .setup(object(Some(0x00b0_2860)))
         .run()
         .assert_same();
@@ -256,6 +262,7 @@ fn lighting() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00b6_6850)))
         .run()
         .assert_same();
@@ -263,6 +270,7 @@ fn lighting() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00b6_69f0)))
         .run()
         .assert_same();
@@ -270,6 +278,7 @@ fn lighting() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00b6_7380)))
         .run()
         .assert_same();
@@ -284,6 +293,7 @@ fn lighting() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00b6_aef0)))
         .run()
         .assert_same();
@@ -312,6 +322,7 @@ fn lighting() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00b8_a8e0)))
         .run()
         .assert_same();
@@ -351,6 +362,7 @@ fn effects() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00ba_4190)))
         .run()
         .assert_same();
@@ -358,6 +370,7 @@ fn effects() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00ba_4480)))
         .run()
         .assert_same();
@@ -400,6 +413,7 @@ fn effects() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bb_7d70)))
         .run()
         .assert_same();
@@ -407,6 +421,7 @@ fn effects() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bb_83d0)))
         .run()
         .assert_same();
@@ -414,6 +429,7 @@ fn effects() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bb_8ea0)))
         .run()
         .assert_same();
@@ -432,6 +448,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bc_0360)))
         .run()
         .assert_same();
@@ -439,6 +456,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bc_0f80)))
         .run()
         .assert_same();
@@ -446,6 +464,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bc_49a0)))
         .run()
         .assert_same();
@@ -453,6 +472,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bc_5320)))
         .run()
         .assert_same();
@@ -460,6 +480,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bd_1ab0)))
         .run()
         .assert_same();
@@ -467,6 +488,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bd_2c40)))
         .run()
         .assert_same();
@@ -474,6 +496,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bd_4570)))
         .run()
         .assert_same();
@@ -481,6 +504,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bd_5330)))
         .run()
         .assert_same();
@@ -488,6 +512,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bd_6f30)))
         .run()
         .assert_same();
@@ -495,6 +520,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00bd_6fc0)))
         .run()
         .assert_same();
@@ -509,6 +535,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00c0_3270)))
         .run()
         .assert_same();
@@ -516,6 +543,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00c0_3580)))
         .run()
         .assert_same();
@@ -523,6 +551,7 @@ fn shaders() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .family_with_doubles(&engine_typed::shader::SHADER)
         .setup(object(Some(0x00c0_4620)))
         .run()
         .assert_same();
@@ -531,6 +560,7 @@ fn shaders() {
 #[test]
 fn scene_and_tasks() {
     Diff::new(entry!(0x00c3_ba80, deleting::delete_node_references(Ptr, u32) -> Ptr))
+        .goes_by_address(&[0x00c3_bab0])
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
@@ -541,6 +571,7 @@ fn scene_and_tasks() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00c3_bda0])
         .setup(object(Some(0x00c3_bda0)))
         .run()
         .assert_same();
@@ -548,6 +579,7 @@ fn scene_and_tasks() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00c3_c520])
         .setup(object(Some(0x00c3_c520)))
         .run()
         .assert_same();
@@ -555,6 +587,7 @@ fn scene_and_tasks() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00c3_c570])
         .setup(object(Some(0x00c3_c570)))
         .run()
         .assert_same();
@@ -562,6 +595,7 @@ fn scene_and_tasks() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00c3_c620])
         .setup(object(Some(0x00c3_c620)))
         .run()
         .assert_same();
@@ -569,6 +603,7 @@ fn scene_and_tasks() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00c3_cea0])
         .setup(object(Some(0x00c3_cea0)))
         .run()
         .assert_same();
@@ -576,6 +611,7 @@ fn scene_and_tasks() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00c3_d930])
         .setup(object(Some(0x00c3_d930)))
         .run()
         .assert_same();
@@ -583,6 +619,7 @@ fn scene_and_tasks() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00c4_2f00])
         .setup(object(Some(0x00c4_2f00)))
         .run()
         .assert_same();
@@ -598,6 +635,7 @@ fn scene_and_tasks() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00c4_f550])
         .setup(object(Some(0x00c4_f550)))
         .run()
         .assert_same();
@@ -621,6 +659,7 @@ fn scene_and_tasks() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00c5_ac00])
         .setup(object(Some(0x00c5_ac00)))
         .run()
         .assert_same();
@@ -659,6 +698,7 @@ fn scene_and_tasks() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00ec_15e0])
         .setup(object(Some(0x00ec_15e0)))
         .run()
         .assert_same();
@@ -666,6 +706,7 @@ fn scene_and_tasks() {
         .family(&DISPATCH)
         .family(&CRT)
         .inputs(FLAGS)
+        .goes_by_address(&[0x00ec_1a90])
         .setup(object(Some(0x00ec_1a90)))
         .run()
         .assert_same();

@@ -43,7 +43,7 @@ fn new_property(e: &mut Engine) -> u32 {
         typed_call!(FAMILY, 0x00ba_8e50, construct(e, Ptr::new(block))).addr()
     }
 }
-fn read(e: &mut Engine, stream: u32, dest: u32) {
+pub(super) fn read(e: &mut Engine, stream: u32, dest: u32) {
     e.with_stack(4, |e, count| {
         e.mem.set_u32(count.addr(), 4);
         stream_read_word(e, stream, dest, count.addr());
@@ -453,7 +453,11 @@ pub fn viewer_strings(e: &mut Engine, this: Ptr, strings: u32) {
             } else {
                 0x010b_854c
             };
-            let name = e.call(0x00b4_f9d0, &args![u32::from(kind)]).u32();
+            let name = engine_core::typed_call!(
+                crate::shader::FAMILY,
+                0x00b4_f9d0,
+                crate::shader::manager::pass_name(e, crate::word_as(u32::from(kind)))
+            );
             let text = viewer_str(e, label, Ptr::new(name));
             store(e, strings, text);
         }

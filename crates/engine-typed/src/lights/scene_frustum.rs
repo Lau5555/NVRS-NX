@@ -643,7 +643,6 @@ const FOV_SCALE: u32 = 0x0106_c948;
 const SUN_OFFSET_SCALE: u32 = 0x0102_0758;
 const FAR_EXTRA: u32 = 0x0106_b178;
 const NEAR_SHARE: u32 = 0x0101_8a90;
-const ACCUMULATOR_SOURCE: u32 = 0x00b5_40f0;
 const NI_CAMERA_CONSTRUCT: u32 = 0x00a7_12f0;
 const SET_VIEW_FRUSTUM: u32 = 0x00a6_faf0;
 const DEPTH_PASS_FLAG: u32 = 0x011f_91b0;
@@ -887,7 +886,11 @@ fn shadow_camera<R: Real>(
     let base = this.addr();
     let accumulator_slot = base.wrapping_add(ShadowSceneLight::spShadowAccumulator.off);
     let camera_slot = base.wrapping_add(ShadowSceneLight::spShadowCamera.off);
-    let accumulator = e.call(ACCUMULATOR_SOURCE, &args![]).u32();
+    let accumulator = engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b5_40f0,
+        crate::shader::manager::next_accumulator(e)
+    );
     typed_call!(
         crate::scene::FAMILY,
         0x0066_b0d0,
@@ -1039,15 +1042,11 @@ const RENDERER_SINGLETON: u32 = 0x011f_4748;
 const SLOT_GET_CLEAR_COLOUR: u32 = 0xb4;
 const SLOT_SET_CLEAR_COLOUR: u32 = 0xac;
 const CLEAR_COLOUR: u32 = 0x011a_9bd0;
-const CLEAR_TARGET: u32 = 0x00b6_b8d0;
 const STATE_OBJECT: u32 = 0x011f_9508;
-const RENDERER_STEP: u32 = 0x00b6_b790;
 const DEPTH_VALUE: u32 = 0x0101_62c0;
 const DEPTH_VALUE_SET: u32 = 0x0120_03c4;
 const RENDER_MANAGER: u32 = 0x011f_91ac;
 const RENDER_PASS: u32 = 0x00b9_7550;
-const DEBUG_SHOWER: u32 = 0x00b5_5560;
-const DEBUG_SHOW: u32 = 0x00bd_22c0;
 
 /// The light's translation in the camera's frame, negated: `-((t.y r.y + t.x r.x) + t.z r.z)`
 /// for a rotation row `r` (stored, then `FCHS`).
@@ -1107,7 +1106,11 @@ fn render_frustum_depth_map_in<R: Real>(
             0x00b6_b260,
             crate::scene::frame::render_target_group(e, Ptr::new(map))
         );
-        e.call(CLEAR_TARGET, &args![7u32, target]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_b8d0,
+            crate::shader::render_targets::begin_default(e, 7, crate::word_as(target))
+        );
         let renderer = e.global::<u32>(RENDERER_SINGLETON);
         e.vcall(renderer, SLOT_SET_CLEAR_COLOUR, &args![saved]);
     });
@@ -1190,7 +1193,11 @@ fn render_frustum_depth_map_in<R: Real>(
             0x10,
         );
     });
-    e.call(RENDERER_STEP, &args![]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_b790,
+        crate::shader::render_targets::leave_mode(e)
+    );
     if e.global::<u32>(DEPTH_PASS_FLAG) == 0 {
         depth_pass(e, this);
     }
@@ -1201,8 +1208,21 @@ fn render_frustum_depth_map_in<R: Real>(
             0x004b_c320,
             helpers::rendered_texture(e, Ptr::new(map), 0)
         );
-        let shower = e.call(DEBUG_SHOWER, &args![9u32]).u32();
-        e.call(DEBUG_SHOW, &args![shower, texture]);
+        let shower = engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b5_5560,
+            crate::shader::manager::get_shader(e, 9)
+        )
+        .addr();
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00bd_22c0,
+            crate::shader::debug_passes::set_texture(
+                e,
+                crate::word_as(shower),
+                crate::word_as(texture)
+            )
+        );
     }
     e.set(this, ShadowSceneLight::bClipSpacePlanesReady, 0);
 }

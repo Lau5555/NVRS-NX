@@ -517,7 +517,6 @@ const POINT3_SCALED: u32 = 0x004a_3760;
 const POINT_MAP_NEXT: u32 = 0x004b_9bf0;
 const POINT_MAP_SET_AT: u32 = 0x004b_9a20;
 const POINT_NEAR_NODE: u32 = 0x004b_61d0;
-const PREPARE_OBJECT: u32 = 0x00b5_7e30;
 const PRINT_ERROR: u32 = 0x005b_5e40;
 const PROCESS_GET_WEAPON_NODE_SLOT: u32 = 0x190;
 const QUAD_BOX_INDICES: [u16; 72] = [
@@ -631,7 +630,6 @@ const SETTING_WEAP_STRENGTH_REQ_PENALTY: u32 = 0x011c_e534;
 const SETTING_WOBBLE_TO_SKILL_CONVERSION: u32 = 0x011c_f7f8;
 const SET_FLOAT_AT_0X10: u32 = 0x0062_1b20;
 const SET_SCOPE_EFFECT: u32 = 0x0051f570;
-const SET_TEXTURE_EFFECT_DATA: u32 = 0x00b6_75c0;
 const SHELL_CASING_MODEL: u32 = 0x1D0;
 const SHELL_CASING_NODE_NAME: u32 = 0x0102_cb00;
 const SLOTS: u32 = 0x1c;
@@ -1354,7 +1352,7 @@ fn finish_shape(e: &mut Engine, shape: u32, add_property: bool) -> u32 {
             let arg1 = property;
             engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0043_9410, crate::cell_refs::reference_lifecycle::ni_av_object_attach_property(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1)
         };
-        e.call(PREPARE_OBJECT, &args![shape, 0u32, 0u32]);
+        engine_core::typed_call!(crate::shader::FAMILY, 0x00b5_7e30, crate::shader::manager::prepare_object(e, crate::word_as(shape), crate::word_as(0u32), crate::word_as(0u32)); words shape, 0u32, 0u32);
     }
     shape
 }
@@ -5083,7 +5081,7 @@ pub fn tint_scenegraph(e: &mut Engine, node: Ptr, colour: Ptr, effect_data: Ptr)
             .u32();
         if lighting != 0 {
             let data = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder));
-            e.call(SET_TEXTURE_EFFECT_DATA, &args![lighting, data]);
+            engine_core::typed_call!(crate::shader::FAMILY, 0x00b6_75c0, crate::shader::lighting_textures::set_effect_data(e, crate::word_as(lighting), crate::word_as(data)));
         }
         let children = children_of(e, node);
         if children != 0 {
@@ -5109,7 +5107,11 @@ pub fn un_tint_scenegraph(e: &mut Engine, node: Ptr) {
     );
     let lighting = { let arg0 = CAST_CLASS; let arg1 = property; engine_core::typed_call!(crate::dispatch::FAMILY, 0x0065_3270, crate::dispatch::scene::cast_if(e, crate::word_as(arg0), crate::word_as(arg1)); registers arg0, arg1) }.u32();
     if lighting != 0 {
-        e.call(SET_TEXTURE_EFFECT_DATA, &args![lighting, 0u32]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b6_75c0,
+            crate::shader::lighting_textures::set_effect_data(e, crate::word_as(lighting), 0)
+        );
     }
     let children = children_of(e, node);
     if children != 0 {
@@ -5254,7 +5256,7 @@ pub fn prepare_object_with_no_lighting_recurse(e: &mut Engine, object: Ptr) {
             0x00a5_a040,
             crate::scene::properties::update_properties(e, crate::word_as(object))
         );
-        e.call(PREPARE_OBJECT, &args![object, 0u32, 0u32]);
+        engine_core::typed_call!(crate::shader::FAMILY, 0x00b5_7e30, crate::shader::manager::prepare_object(e, crate::word_as(object), crate::word_as(0u32), crate::word_as(0u32)); words object, 0u32, 0u32);
         return;
     }
     let children = children_of(e, object);

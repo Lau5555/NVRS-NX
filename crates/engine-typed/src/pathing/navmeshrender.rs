@@ -107,9 +107,6 @@ const NI_COLOR_A_DEFAULT_CONSTRUCT: u32 = 0x004a_7800;
 const NI_COLOR_A_CONSTRUCT: u32 = 0x0041_4430;
 const NI_MATERIAL_SET_AMBIENT: u32 = 0x004b_c450;
 const NI_NODE_CLEAR_CHILDREN: u32 = 0x004d_ef90;
-const SHADER_MANAGER_PREPARE_OBJECT: u32 = 0x00b5_7e30;
-const TEST_OBJECTS_CREATE_BOX: u32 = 0x00c5_5d50;
-const TEST_OBJECTS_CREATE_SPHERE: u32 = 0x00c5_6680;
 /// The slot of `NiNode::AttachChild(child, firstAvailable)` and of `DetachChild(child)`.
 const SLOT_ATTACH_CHILD: u32 = 0xdc;
 const SLOT_DETACH_CHILD: u32 = 0xe8;
@@ -2296,12 +2293,21 @@ fn add_cover_boxes(e: &mut Engine, build: &mut Build, next_b: u32, kind: u32) {
     let colour = colour_at(e, frame + F_COLOURS_B, build.b_count);
     let end = point_at(e, frame + F_POINTS_B, next_b);
     let start = point_at(e, frame + F_POINTS_B, build.b_count);
-    let created = e
-        .call(
-            TEST_OBJECTS_CREATE_BOX,
-            &args![start, end, box_size, box_size, height, 0.0f32, colour, 0u32],
+    let created = engine_core::typed_call!(
+        crate::geometry::FAMILY,
+        0x00c5_5d50,
+        crate::geometry::test_objects::oriented_box(
+            e,
+            crate::word_as(start),
+            crate::word_as(end),
+            crate::word_as(box_size),
+            crate::word_as(box_size),
+            crate::word_as(height),
+            crate::word_as(0.0f32),
+            crate::word_as(colour),
+            Ptr::new(0)
         )
-        .u32();
+    );
     let node = deref(e, node_slot);
     attach_child(e, node, created);
 
@@ -2352,21 +2358,21 @@ fn add_cover_boxes(e: &mut Engine, build: &mut Build, next_b: u32, kind: u32) {
                 Ptr::new(frame + F_DIRECTION)
             )
         );
-        let created = e
-            .call(
-                TEST_OBJECTS_CREATE_BOX,
-                &args![
-                    frame + F_BOX_POINTS,
-                    frame + F_BOX_POINTS + 0x10,
-                    end_box_size,
-                    end_box_size,
-                    end_height,
-                    0.0f32,
-                    black,
-                    0u32
-                ],
+        let created = engine_core::typed_call!(
+            crate::geometry::FAMILY,
+            0x00c5_5d50,
+            crate::geometry::test_objects::oriented_box(
+                e,
+                crate::word_as(frame + F_BOX_POINTS),
+                crate::word_as(frame + F_BOX_POINTS + 0x10),
+                crate::word_as(end_box_size),
+                crate::word_as(end_box_size),
+                crate::word_as(end_height),
+                crate::word_as(0.0f32),
+                crate::word_as(black),
+                Ptr::new(0)
             )
-            .u32();
+        );
         let node = deref(e, node_slot);
         attach_child(e, node, created);
     }
@@ -2393,21 +2399,21 @@ fn add_cover_boxes(e: &mut Engine, build: &mut Build, next_b: u32, kind: u32) {
                 Ptr::new(frame + F_DIRECTION)
             )
         );
-        let created = e
-            .call(
-                TEST_OBJECTS_CREATE_BOX,
-                &args![
-                    frame + F_BOX_POINTS + 0x20,
-                    frame + F_BOX_POINTS + 0x30,
-                    end_box_size,
-                    end_box_size,
-                    end_height,
-                    0.0f32,
-                    black,
-                    0u32
-                ],
+        let created = engine_core::typed_call!(
+            crate::geometry::FAMILY,
+            0x00c5_5d50,
+            crate::geometry::test_objects::oriented_box(
+                e,
+                crate::word_as(frame + F_BOX_POINTS + 0x20),
+                crate::word_as(frame + F_BOX_POINTS + 0x30),
+                crate::word_as(end_box_size),
+                crate::word_as(end_box_size),
+                crate::word_as(end_height),
+                crate::word_as(0.0f32),
+                crate::word_as(black),
+                Ptr::new(0)
             )
-            .u32();
+        );
         let node = deref(e, node_slot);
         attach_child(e, node, created);
     }
@@ -2557,12 +2563,18 @@ fn finish_nav_mesh(e: &mut Engine, build: &mut Build, triangle_count: u32) {
                 crate::word_as(sphere)
             )
         );
-        let made = e
-            .call(
-                TEST_OBJECTS_CREATE_SPHERE,
-                &args![radius, 10u32, 10u32, colour],
-            )
-            .u32();
+        let made = engine_core::typed_call!(
+            crate::geometry::FAMILY,
+            0x00c5_6680,
+            crate::geometry::test_objects::sphere(
+                e,
+                crate::word_as(radius),
+                crate::word_as(10u32),
+                crate::word_as(10u32),
+                crate::word_as(colour)
+            );
+            words radius, 10u32, 10u32, colour
+        );
         pointer_construct(e, frame + F_SPHERE, made);
         let memory = typed_call!(
             crate::crt::FAMILY,
@@ -2631,7 +2643,7 @@ fn finish_nav_mesh(e: &mut Engine, build: &mut Build, triangle_count: u32) {
         engine_core::typed_call!(crate::forms::FAMILY, 0x004b_6e90, crate::forms::impact_records::add_no_lighting_property_recurse(e, crate::word_as(arg0)); registers arg0)
     };
     let node = deref(e, node_slot);
-    e.call(SHADER_MANAGER_PREPARE_OBJECT, &args![node, 0u32, 0u32]);
+    engine_core::typed_call!(crate::shader::FAMILY, 0x00b5_7e30, crate::shader::manager::prepare_object(e, crate::word_as(node), crate::word_as(0u32), crate::word_as(0u32)); words node, 0u32, 0u32);
 
     pointer_destroy(e, frame + F_SHADER_A);
     pointer_destroy(e, frame + F_TRI_SHAPE);

@@ -152,3 +152,16 @@ al PR original. La rama integrada pasó la compilación de Horizon.
 Base b182 con el PR #70. Integración completa hasta f1284d87b, dos commits
 sin conflictos. #71 actualiza el progreso y f1284d87b conserva la caché
 activa de FaceGen de cada hilo cuando otros hilos crean motores.
+
+### b184 · 20/12 · cadena experimental hasta #92
+
+Sobre b183, 101 commits de 93d41548d a 26ce70f62, incluidos #64, #66–68
+y #72–92. Se ensaya la cadena completa por indicación del usuario.
+Los PR siguen abiertos. No incluye #21, #43, #56 ni #69.
+Con main limpio hay cinco rutas en conflicto y con Switch otras dos.
+En main/unit se mantiene finish_at antes de deferred::trim nativo.
+En shader/mod conviven setup_cache y los módulos nuevos. En debug_text
+se conserva x87_quiet antes del despacho nativo y ambas pruebas de texto
+flotante. En ragdoll_motion se retiran dos constantes ya sin usos. En
+menu_tiles se compara la llamada por dirección a 00a01000. En typed_shader
+se agregan los módulos de pruebas de las dos ramas.

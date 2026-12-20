@@ -901,7 +901,11 @@ pub fn ni_rtti_construct(e: &mut Engine, this: Ptr) -> Ptr {
     const OFFSET_58: u32 = 0x58;
     const FIELD_1C: u32 = 0x1c;
     const VALUE: u32 = 0xb;
-    e.call(0x00b6_6f50, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_6f50,
+        crate::shader::lighting_textures::construct(e, crate::word_as(this))
+    );
     e.mem.set_u32(this.addr(), SPEEDTREE_BILLBOARD_VTABLE);
     e.mem.set_u32(this.addr() + OFFSET_58, 1);
     e.mem.set_u32(this.addr() + FIELD_1C, VALUE);
@@ -910,7 +914,11 @@ pub fn ni_rtti_construct(e: &mut Engine, this: Ptr) -> Ptr {
 
 // Typed from 00ba8670
 pub fn is_equal_test_base_slot_5_c(e: &mut Engine, this: Ptr, other: u32) -> bool {
-    e.call(0x00b6_65c0, &args![this, other]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_65c0,
+        crate::shader::lighting_slots::equal(e, crate::word_as(this), crate::word_as(other))
+    );
     false
 }
 
@@ -1019,7 +1027,11 @@ pub fn effect_cinematic_construct(e: &mut Engine, this: Ptr) -> Ptr {
     const OFFSET_60: u32 = 0x60;
     const VTABLE_3: u32 = 0x011a_e694;
     let base = this.addr();
-    e.call(0x00ba_4080, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00ba_4080,
+        crate::shader::effect_passes::construct(e, crate::word_as(this))
+    );
     e.mem.set_u8(base + OFFSET_58, 0);
     e.mem.set_u32(base + OFFSET_64, 0);
     e.mem.set_u32(base, VTABLE);
@@ -1051,7 +1063,11 @@ pub fn effect_refraction_construct(e: &mut Engine, this: Ptr) -> Ptr {
     const EFFECT_TEXTURES: u32 = 0x28;
     const ARGUMENT_2_2: u32 = 4;
     let base = this.addr();
-    e.call(0x00ba_4080, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00ba_4080,
+        crate::shader::effect_passes::construct(e, crate::word_as(this))
+    );
     e.mem.set_u32(base + OFFSET_58, 0);
     e.mem.set_u32(base, VTABLE);
     e.call(
@@ -1868,7 +1884,16 @@ pub fn initialize_globals_16(e: &mut Engine) {
     const GLOBAL: u32 = 0x0120_2e20;
     const VTABLE: u32 = 0x010c_1c54;
     const ARGUMENT_1_2: u32 = 0x00fd_d640;
-    e.call(0x00c4_6530, &args![ARGUMENT_1, 0u32, ARGUMENT_3]);
+    engine_core::typed_call!(
+        crate::garbage::FAMILY,
+        0x00c4_6530,
+        crate::garbage::deferred::construct(
+            e,
+            crate::word_as(ARGUMENT_1),
+            crate::word_as(0u32),
+            crate::word_as(ARGUMENT_3)
+        )
+    );
     e.mem.set_u32(GLOBAL, VTABLE);
     engine_core::typed_call!(
         crate::crt::FAMILY,

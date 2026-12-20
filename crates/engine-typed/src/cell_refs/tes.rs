@@ -1628,7 +1628,11 @@ pub fn fn_00453dc0(e: &mut Engine, this: Ptr<TES>, cell: Ptr, pos: Ptr) {
     ) != 0)
     {
         let movie_player: u32 = e.global(MOVIE_PLAYER);
-        if !e.call(0x00ec_17c0, &args![movie_player]).bool() {
+        if !engine_core::typed_call!(
+            crate::draw::FAMILY,
+            0x00ec_17c0,
+            crate::draw::movie::sequence_active(e, crate::word_as(movie_player))
+        ) {
             let main: u32 = e.global(MAIN_OBJECT);
             e.call(0x0086_ff70, &args![main]);
         }
@@ -1695,7 +1699,11 @@ pub fn fn_00453dc0(e: &mut Engine, this: Ptr<TES>, cell: Ptr, pos: Ptr) {
     if current != 0 {
         left_interior = true;
         engine_core::typed_call!(crate::cell_refs::FAMILY, 0x00552bd0, crate::cell_refs::cell_state::tes_object_cell_detach(e, crate::word_as(current), crate::word_as(1u32)); registers current, 1u32);
-        e.call(0x00b4_f9a0, &args![]);
+        engine_core::typed_call!(
+            crate::shader::FAMILY,
+            0x00b4_f9a0,
+            crate::shader::manager::notify_shaders(e)
+        );
         let player: u32 = e.global(PLAYER_CHARACTER);
         let value = typed_call!(
             crate::ai::FAMILY,

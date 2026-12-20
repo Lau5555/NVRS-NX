@@ -23,10 +23,6 @@ const TEXTURED_VTABLE: u32 = 0x010b_95c0;
 const LEAF_VTABLE: u32 = 0x010b_9700;
 const VERTICES_VTABLE: u32 = 0x010b_9488;
 const ANGLES_VTABLE: u32 = 0x010b_96f8;
-const PP_LIGHTING_CONSTRUCTOR: u32 = 0x00b6_6f50;
-const PP_LIGHTING_DESTRUCTOR: u32 = 0x00b6_7380;
-const PP_LIGHTING_COPY_MEMBERS: u32 = 0x00b6_65d0;
-const LIGHTING_COPY_MEMBERS: u32 = 0x00b7_02b0;
 const ADDITIONAL_DATA_CONSTRUCTOR: u32 = 0x00ba_63e0;
 const BRANCH_WIND: u32 = 0x104;
 const SHADER_PROPERTY_TYPE: u32 = 0x1c;
@@ -40,7 +36,6 @@ const LAST_RENDER_PASS_STATE: u32 = 0x38;
 const RENDER_PASS_LIST: u32 = 0x3c;
 const LOCAL_MAP_RENDER_PASS_LIST: u32 = 0x48;
 const REBUILD_PASSES: u32 = 0x74;
-const PP_LIGHTING_VIEWER_STRINGS: u32 = 0x00b6_90d0;
 const WIND_RTTI: u32 = 0x0120_0790;
 const TEXTURED_RTTI: u32 = 0x0120_0798;
 const LEAF_RTTI: u32 = 0x0120_07a0;
@@ -134,7 +129,16 @@ pub fn clone_branch(e: &mut Engine, this: Ptr, process: Ptr) -> Ptr {
         e.mem.set_u32(block + SHADER_PROPERTY_TYPE, 0xa);
         clone
     };
-    e.call(PP_LIGHTING_COPY_MEMBERS, &args![this, clone, process]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_65d0,
+        crate::shader::lighting_slots::copy_and_apply(
+            e,
+            crate::word_as(this),
+            crate::word_as(clone),
+            crate::word_as(process)
+        )
+    );
     clone
 }
 
@@ -232,7 +236,15 @@ pub fn branch_stream(e: &mut Engine, this: Ptr, geometry: u32) -> u32 {
 
 // Typed from 00bb3380
 pub fn wind_strings(e: &mut Engine, this: Ptr, strings: u32) {
-    e.call(PP_LIGHTING_VIEWER_STRINGS, &args![this, strings]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_90d0,
+        crate::shader::lighting_textures::viewer_strings(
+            e,
+            crate::word_as(this),
+            crate::word_as(strings)
+        )
+    );
 }
 
 // Typed from 00bb3390
@@ -319,7 +331,11 @@ pub fn delete_vertices(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 
 // Typed from 00bb3500
 pub fn construct_wind(e: &mut Engine, this: Ptr, object: u32) -> Ptr {
-    e.call(PP_LIGHTING_CONSTRUCTOR, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_6f50,
+        crate::shader::lighting_textures::construct(e, crate::word_as(this))
+    );
     e.mem.set_u32(this.addr(), WIND_VTABLE);
     e.mem.set_u32(this.addr() + BRANCH_WIND, 0);
     assign_pointer(e, this.addr() + BRANCH_WIND, object);
@@ -337,7 +353,11 @@ pub fn destroy_wind(e: &mut Engine, this: Ptr) {
     clear_pointer(e, this.addr() + BRANCH_WIND);
     let object = e.mem.u32(this.addr() + BRANCH_WIND);
     release_if_non_null(e, object);
-    e.call(PP_LIGHTING_DESTRUCTOR, &args![this]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b6_7380,
+        crate::shader::lighting_textures::destroy(e, crate::word_as(this))
+    );
 }
 
 // Typed from 00bb3660
@@ -616,7 +636,16 @@ pub fn destroy_leaf(e: &mut Engine, this: Ptr) {
 
 // Typed from 00bb3d80
 pub fn copy_leaf(e: &mut Engine, this: Ptr, clone: Ptr, process: Ptr) {
-    e.call(LIGHTING_COPY_MEMBERS, &args![this, clone, process]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b7_02b0,
+        crate::shader::lod_stream::copy(
+            e,
+            crate::word_as(this),
+            crate::word_as(clone),
+            crate::word_as(process)
+        )
+    );
     let object = e.mem.u32(this.addr() + TEXTURE);
     e.vcall(clone.addr(), 0xdc, &args![object]);
     let source = e.mem.u32(this.addr() + ANGLE_DATA);
@@ -720,7 +749,16 @@ pub fn clone_billboard(e: &mut Engine, this: Ptr, word: u32) -> u32 {
     if block != 0 {
         typed_call!(FAMILY, 0x00bb_4080, construct_billboard(e, Ptr::new(block)));
     }
-    e.call(LIGHTING_COPY_MEMBERS, &args![this, block, word]);
+    engine_core::typed_call!(
+        crate::shader::FAMILY,
+        0x00b7_02b0,
+        crate::shader::lod_stream::copy(
+            e,
+            crate::word_as(this),
+            crate::word_as(block),
+            crate::word_as(word)
+        )
+    );
     block
 }
 

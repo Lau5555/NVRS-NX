@@ -74,12 +74,20 @@ fn menus() {
         .with_forward(3, 0x00aa_4150, false)
         .run()
         .assert_same();
-    Diff::new(entry!(0x00a1_cb60, callbacks::store_xml(Ptr, Ptr)))
-        .with_forward(2, 0x00a0_c900, false)
+    super::tile_graph::check(entry!(0x00a1_cb60, callbacks::store_xml(Ptr, Ptr)))
+        .inputs(&[Input::Word, Input::Word])
+        .setup(|e, c| {
+            super::tile_graph::xml_map(e);
+            vec![c.word(0), c.word(1)]
+        })
         .run()
         .assert_same();
-    Diff::new(entry!(0x00a1_f140, callbacks::make_menu_node(Ptr) -> Ptr))
-        .with_forward(1, 0x00a1_f3b0, false)
+    super::tile_rect::check(entry!(0x00a1_f140, callbacks::make_menu_node(Ptr) -> Ptr))
+        .inputs(&[Input::Flag, Input::Flag])
+        .setup(|e, c| {
+            let tile = super::tile_rect::make_node_engine(e, c.word(0) != 0, 0, c.word(1) != 0);
+            vec![tile.addr()]
+        })
         .run()
         .assert_same();
 }
@@ -306,6 +314,7 @@ fn scene() {
 #[test]
 fn movies() {
     Diff::new(entry!(0x00ec_16b0, callbacks::play_sequence(u32) -> u32))
+        .goes_by_address(&[0x00ec_2760])
         .family(&DISPATCH)
         .setup(|e, _| {
             e.map(0x0126_f000, 0x1000);
