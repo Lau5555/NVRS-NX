@@ -146,3 +146,9 @@ contra SHA256SUMS en la PC. NRO SHA-256
 `7ecb44038761af37a62b1f4b1e20c4342e082fda7c66a9a9b062f562af175ec9`.
 El ELF conserva __syscall_thread_detach. El workspace verde corresponde
 al PR original. La rama integrada pasó la compilación de Horizon.
+
+### b183 · 20/12 · main de phaseone
+
+Base b182 con el PR #70. Integración completa hasta f1284d87b, dos commits
+sin conflictos. #71 actualiza el progreso y f1284d87b conserva la caché
+activa de FaceGen de cada hilo cuando otros hilos crean motores.
