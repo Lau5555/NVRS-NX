@@ -54,7 +54,9 @@ Freebuff (`nv-rs-directo`, bloque 49) son **sólo de lectura**: se copia lo que 
   y `~/fnv/tools/nv-apoyo/revision` para ortografía de frases públicas breves.
   Ambos clientes externos usan directorios separados. Freebuff puede usar datos
   para entrenamiento. No enviar código, archivos, registros ni datos privados.
-  Codex se ocupa de diseño, integración, revisión técnica, Git, CI y consola.
+  Codex conserva diseño, integración, revisión técnica, Git y CI. Freebuff puede
+  ejecutar las tandas de [FREEBUFF.md](FREEBUFF.md) cuando el usuario libere
+  la consola para pruebas. No medir en paralelo con Codex.
   Si un cliente falla, resolver localmente. Ver el README junto a los comandos.
 
 ## Retomar una medición
