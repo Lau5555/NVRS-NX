@@ -1360,6 +1360,29 @@ retiré `comandos.txt` y devolví b197 a la ruta B, que era lo que tenía
 Lauty. La ruta principal sigue con b176. Antes de automatizar la tanda
 off/on, el cierre tiene que aceptar ese diálogo verificado.
 
+**Comparación off/on/on/off de b198 · Claude · 21/12 16:02–16:55.** Mismo
+NRO b198 y misma sesión, con el guion de Codex más el cierre que acepta el
+diálogo verificado. Sin calentamiento, porque la caché estaba caliente desde
+la pasada `check`. Tarjeta B, sin sombras solares, 1020/460,8 MHz, 0 errores
+de hilos. Datos en `~/fnv/medidas/claude-b198-abba-1602`.
+
+| Pasada | Modo | FPS fijo | Lógica fijo (ms) | Peor fijo (ms) | FPS recorrido | Lógica recorrido (ms) | Dibujos recorrido |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A1 | off | 11,4 | 87,60 | 133,6 | 13,6 | 73,7 | 654,2 |
+| B1 | on | 11,4 | 87,70 | 285,3 | 13,5 | 74,2 | 664,1 |
+| B2 | on | 11,6 | 86,25 | 135,1 | 13,4 | 74,7 | 681,0 |
+| A2 | off | 11,4 | 87,70 | 139,6 | 13,1 | 76,2 | 696,6 |
+
+En fijo hubo 941 dibujos por cuadro en las cuatro pasadas. Las capturas
+finales difieren menos de 1 por canal, así que la imagen es la misma. En
+recorrido las posiciones finales difieren, como es habitual. Promedios con
+`on`: fijo 11,5 contra 11,4 FPS y lógica −0,7 ms; recorrido 13,45 contra
+13,35. Los giros no cambiaron: máximos de 132–158 ms, sin aplazados ni
+pérdidas. El pico de 285 ms de B1 es un caso aislado. **La mejora es menor
+que la variación entre pasadas.** `NVSW_CONST_SPAN` queda apagado por
+defecto. La ruta está validada y puede servir de base para leer más grupos
+con un solo span, pero por sí sola no justifica activarla.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |

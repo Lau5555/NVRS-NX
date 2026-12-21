@@ -10,6 +10,7 @@ Cada creación de wgpu-dk de al menos 50 ms deja `[pipe199]` en `log.txt`
 con SD, naga, turno de UAM, compilación, candados y objeto de deko3d.
 Sin cambios de imagen ni de caché. Phase sigue en `bf261ed7d`.
 b198 en consola con `check`: 3,75 millones de grupos, `different=0`.
+off/on/on/off: fijo 11,4 contra 11,5 FPS, sin mejora concluyente. Queda off.
 Rutas restauradas: b176 en principal y b197 en B. Ver
 [desglose](PLAN-HILO-PRINCIPAL.md#b199--desglose-de-pipelines-lentos--claude--2112).
 
