@@ -24,19 +24,30 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::leaf;
 
 use engine_typed::facegen::{self, vectors};
+use engine_typed::{scene, scripts};
 
 /// Natives of other families this file's typed code reaches with `typed_call!`; their own
 /// differential tests run them.
 const BATCH_NATIVES: &[u32] = &[
+    0x0040_1000,
+    0x0040_1030,
+    0x00ec_7ce3,
     0x0040_6ce0,
     0x0040_6d30,
     0x0040_6d50,
     0x0044_10f0,
+    0x0044_abd0,
+    0x0044_ac20,
     0x0044_d670,
     0x0044_d6c0,
     0x0043_b1d0,
     0x0044_dee0,
+    0x0048_3710,
+    0x006e_6da0,
+    0x008c_71b0,
+    0x00ec_5fce,
     0x00ec_7894,
+    0x00ec_7c56,
 ];
 
 /// The counters: `_invalid_parameter_noinfo` (+0), `_CxxThrowException` (+4), the memory
@@ -47,8 +58,17 @@ const COUNTERS: u32 = 0x0300_0000;
 /// `operator new` (`cdecl`: the size).
 const OPERATOR_NEW: u32 = 0x0040_1000;
 
-/// The floats of the morphs: 1, a signalling NaN, -0 and a quiet NaN with a payload.
-const SCALES: [u32; 4] = [0x3f80_0000, 0x7f80_0001, 0x8000_0000, 0x7fc1_2345];
+const ROUNDING_BY_THREAD: &[u16] = &[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
+
+/// Fractional scales, a signalling NaN, -0 and a quiet NaN with a payload.
+const SCALES: [u32; 6] = [
+    0x3fb0_0000, // 1.375
+    0x7f80_0001,
+    0xc04e_0000, // -3.21875
+    0x7fc1_2345,
+    0x8000_0000,
+    0x3f80_0000,
+];
 
 /// The 6-byte vector's range destroy (`0065f400`), which the typed `_Tidy` (`0065f430`) does in
 /// place: its elements' destroy is empty.
@@ -63,6 +83,9 @@ impl Vectors for Diff {
     fn vectors(self) -> Diff {
         self.family(&facegen::FACEGEN)
             .family(&leaf::LEAVES)
+            // Checked iterator equality queries the container and compares its owner.
+            .family(&scripts::SCRIPTS)
+            .family(&scene::SCENE)
             .max_cases(256)
     }
 }
@@ -181,7 +204,7 @@ fn byte_vector(e: &mut Engine, size: u32, capacity: u32) -> u32 {
 
 /// An EGM morph at `at`: a float of [`SCALES`] and a 6-byte vector of `seed % 3` elements.
 fn morph_at(e: &mut Engine, at: u32, seed: u32) {
-    e.mem.set_u32(at, SCALES[(seed % 4) as usize]);
+    e.mem.set_u32(at, SCALES[seed as usize % SCALES.len()]);
     six_vector_at(e, at + 4, seed % 3, 4);
 }
 
@@ -193,7 +216,7 @@ fn morph(e: &mut Engine, seed: u32) -> u32 {
 
 /// An EGT morph at `at`: its four words (the first a float of [`SCALES`]) and three byte vectors.
 fn texture_morph_at(e: &mut Engine, at: u32, seed: u32) {
-    e.mem.set_u32(at, SCALES[(seed % 4) as usize]);
+    e.mem.set_u32(at, SCALES[seed as usize % SCALES.len()]);
     for (k, word) in [(1u32, 8 + seed), (2, 3), (3, 4 - seed % 2)] {
         e.mem.set_u32(at + 4 * k, word);
     }
@@ -1396,6 +1419,7 @@ fn facegen_vectors_backward_copies() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .vectors()
+    .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 0x1234_565a])])
     .setup(|e, case: &Case| {
         let mut words = backward_world(e, case.word(0), 0x1c);
@@ -1410,6 +1434,7 @@ fn facegen_vectors_backward_copies() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .vectors()
+    .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
         let mut words = backward_world(e, case.word(0), 0x1c);
@@ -1424,6 +1449,7 @@ fn facegen_vectors_backward_copies() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .vectors()
+    .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 0x5a])])
     .setup(|e, case: &Case| {
         let mut words = backward_world(e, case.word(0), 0x58);
@@ -1562,6 +1588,7 @@ fn facegen_vectors_inserts() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .vectors()
+    .control_words(ROUNDING_BY_THREAD)
     .ignore_calls(&TIDY_DESTROY)
     .inputs(&[
         Input::Of(&[2, 0, 1, 3, 4, 5]),
@@ -1578,6 +1605,7 @@ fn facegen_vectors_inserts() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .vectors()
+    .control_words(ROUNDING_BY_THREAD)
     .ignore_calls(&TIDY_DESTROY)
     .inputs(&[
         Input::Of(&[2, 0, 1, 3, 4, 5]),
@@ -1638,6 +1666,7 @@ fn facegen_vectors_resizes() {
     Diff::new(entry!(0x00ab_0a30, vectors::resize_morphs(Ptr, u32)))
         .goes_by_address(BATCH_NATIVES)
         .vectors()
+        .control_words(ROUNDING_BY_THREAD)
         .ignore_calls(&TIDY_DESTROY)
         .inputs(&[Input::Of(&[2, 0, 1, 3, 4, 5]), Input::Of(&RESIZES)])
         .setup(|e, case: &Case| {
@@ -1654,6 +1683,7 @@ fn facegen_vectors_resizes() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .vectors()
+    .control_words(ROUNDING_BY_THREAD)
     .ignore_calls(&TIDY_DESTROY)
     .inputs(&[
         Input::Of(&[2, 0, 1, 3, 4, 5]),
@@ -1676,6 +1706,7 @@ fn facegen_vectors_resizes() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .vectors()
+    .control_words(ROUNDING_BY_THREAD)
     .ignore_calls(&TIDY_DESTROY)
     .inputs(&[
         Input::Of(&[2, 0, 1, 3, 4, 5]),

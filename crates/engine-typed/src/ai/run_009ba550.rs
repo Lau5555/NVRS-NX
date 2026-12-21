@@ -432,11 +432,11 @@ pub fn impact_handling(e: &mut Engine, this: Ptr<MissileProjectile>) {
             if holder != 0 {
                 e.with_stack(4, |e, reference| {
                     e.mem.set_u32(reference.addr(), this_addr);
-                    e.call(0x005a_e3d0, &args![holder, reference]);
+                    crate::forms::unplaced_a_005::prepend(e, holder, reference);
                 });
             }
         }
-        e.call(0x0062_8f30, &args![target, 0x100u32, 1u32]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x0062_8f30, crate::havok::unplaced_a_006::set_or_clear_flags_10(e, crate::word_as(target), crate::word_as(0x100u32), crate::word_as(1u32)); registers target, 0x100u32, 1u32);
         if !skip_reposition && target_node != 0 {
             follow_offset_transform(e, this_addr, target_node, object_3d);
         }

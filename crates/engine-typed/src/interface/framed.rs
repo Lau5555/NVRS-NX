@@ -323,7 +323,15 @@ pub fn interfacemanager_update_record(e: &mut Engine, item: u32) {
     );
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), item);
-        e.call(0x004e_d8c0, &args![RECORD_2, slot]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004e_d8c0,
+            crate::scene::unplaced_a_004::list_push_item(
+                e,
+                crate::word_as(RECORD_2),
+                crate::word_as(slot)
+            )
+        );
     });
     engine_core::typed_call!(
         crate::game_update::FAMILY,
@@ -474,7 +482,15 @@ pub fn interfacemanager_update_operator_new(
     };
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), color);
-        e.call(0x004e_d8c0, &args![this, slot]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004e_d8c0,
+            crate::scene::unplaced_a_004::list_push_item(
+                e,
+                crate::word_as(this),
+                crate::word_as(slot)
+            )
+        );
     });
     e.mem
         .set_i32(this.byte_add(I_NEXT_ID).addr(), id.wrapping_add(1));
@@ -526,7 +542,15 @@ pub fn interfacemanager_update_operator_new_2(
     };
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), color);
-        e.call(0x004e_d8c0, &args![this, slot]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004e_d8c0,
+            crate::scene::unplaced_a_004::list_push_item(
+                e,
+                crate::word_as(this),
+                crate::word_as(slot)
+            )
+        );
     });
     e.mem
         .set_i32(this.byte_add(I_NEXT_ID).addr(), id.wrapping_add(1));
@@ -585,7 +609,11 @@ pub fn interfacemanager_destruct(e: &mut Engine, this: Ptr) {
         0x0076_b610,
         crate::scene::helpers::word_8_is_zero(e, crate::word_as(this))
     ) {
-        let color = e.call(0x007b_5390, &args![this]).u32();
+        let color = engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x007b_5390,
+            crate::dispatch::unplaced_a_011::list_pop_head(e, crate::word_as(this))
+        );
         if color != 0 {
             e.vcall(color, SLOT, &args![1u32]);
         }
@@ -1004,7 +1032,11 @@ pub fn computersmenu_invoke_text_list_is_empty(e: &mut Engine, this: Ptr) {
         0x0076_b610,
         crate::scene::helpers::word_8_is_zero(e, crate::word_as(this))
     ) {
-        let item = e.call(0x007b_5390, &args![this]).u32();
+        let item = engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x007b_5390,
+            crate::dispatch::unplaced_a_011::list_pop_head(e, crate::word_as(this))
+        );
         if item != 0 {
             engine_core::typed_call!(
                 crate::interface::FAMILY,
@@ -1058,7 +1090,7 @@ pub fn computers_menu_animating_text_manager_add_item(
             super::unplaced_a_012::animating_text_set_pair(e, Ptr::new(item), value, visible)
         );
         if index == (-1) {
-            e.call(0x004e_d8c0, &args![this, slot]);
+            engine_core::typed_call!(crate::scene::FAMILY, 0x004e_d8c0, crate::scene::unplaced_a_004::list_push_item(e, crate::word_as(this), crate::word_as(slot)));
         } else {
             let mut node = component_first_word(e, this.addr());
             let mut i = 0i32;
@@ -1069,7 +1101,7 @@ pub fn computers_menu_animating_text_manager_add_item(
             if node != 0 {
                 engine_core::typed_call!(crate::main_unit::FAMILY, 0x007b_5330, crate::main_unit::methods::ni_t_pointer_list_base_insert_before(e, crate::word_as(this), crate::word_as(node), crate::word_as(slot)));
             } else {
-                e.call(0x004e_d8c0, &args![this, slot]);
+                engine_core::typed_call!(crate::scene::FAMILY, 0x004e_d8c0, crate::scene::unplaced_a_004::list_push_item(e, crate::word_as(this), crate::word_as(slot)));
             }
         }
         let item = e.mem.u32(slot.addr());
@@ -1257,12 +1289,21 @@ pub fn dialog_menu_service_end(e: &mut Engine, topic: u32) {
         .addr();
         let menu_topic = if block != 0 {
             let speaker = component_open_menu_speaker(e);
-            let value = e.call(0x0061_9d00, &args![topic, info]).u32();
-            e.call(
+            let value = engine_core::typed_call!(crate::forms::FAMILY, 0x0061_9d00, crate::forms::unplaced_a_006::topic_find_quest_for_info(e, crate::word_as(topic), crate::word_as(info)); registers topic, info).u32();
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
                 0x0083_db00,
-                &args![block, value, topic, info, speaker, 0u32],
+                crate::dispatch::unplaced_b_g1::vats_camera::menu_topic_construct(
+                    e,
+                    Ptr::new(block),
+                    value,
+                    topic,
+                    info,
+                    speaker,
+                    false
+                )
             )
-            .u32()
+            .addr()
         } else {
             0u32
         };
@@ -1476,7 +1517,15 @@ pub fn hacking_menu_make_guess_block(e: &mut Engine, this: Ptr) {
     e.call(0x0071_5c60, &args![tile, ARGUMENT, count]);
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), tile);
-        e.call(0x004e_d8c0, &args![base + GUESS_TILES, slot]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004e_d8c0,
+            crate::scene::unplaced_a_004::list_push_item(
+                e,
+                crate::word_as(base + GUESS_TILES),
+                crate::word_as(slot)
+            )
+        );
     });
     e.with_stack(FRAME_BYTES, |e, text| {
         engine_core::typed_call!(
@@ -1544,7 +1593,7 @@ pub fn hackingmenu_update_strlen(e: &mut Engine, this: Ptr, word: u32) {
     );
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), copy);
-        e.call(0x005a_e3d0, &args![this, slot]);
+        crate::forms::unplaced_a_005::prepend(e, this, slot);
     });
 }
 
@@ -2321,7 +2370,15 @@ pub fn messagemenu_update_allocator_copy(
     let kept = e.with_stack(FRAME_BYTES, |e, frame| {
         let slot = frame.addr();
         e.mem.set_u32(slot, this);
-        e.call(0x0065_de30, &args![slot, allocator]);
+        engine_core::typed_call!(
+            crate::facegen::FAMILY,
+            0x0065_de30,
+            crate::facegen::unplaced_a_007::allocator_copy_construct(
+                e,
+                crate::word_as(slot),
+                allocator
+            )
+        );
         e.mem.u32(slot)
     });
     engine_core::typed_call!(

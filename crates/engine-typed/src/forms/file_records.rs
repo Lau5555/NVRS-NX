@@ -458,7 +458,7 @@ pub fn tesfile_update_operator_new(e: &mut Engine, this: Ptr, header: Ptr) {
     .addr();
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), block);
-        e.call(0x005a_e3d0, &args![this.byte_add(M_GROUPLIST), slot]);
+        crate::forms::unplaced_a_005::prepend(e, this.byte_add(M_GROUPLIST), slot);
         let entry = e.mem.u32(slot.addr());
         engine_core::typed_call!(
             crate::crt::FAMILY,
@@ -1188,7 +1188,7 @@ pub fn tes_reaction_form_load_game_ov2(e: &mut Engine, this: Ptr, buffer: Ptr) {
                     crate::word_as(ARGUMENT)
                 )
             );
-            e.call(0x005a_e3d0, &args![this.addr() + FIELD_4, item_at]);
+            crate::forms::unplaced_a_005::prepend(e, this.addr() + FIELD_4, item_at);
             index += FIELD_1;
         }
     });
@@ -1647,7 +1647,17 @@ pub fn globalfunc_query_point_count(e: &mut Engine, object: Ptr) -> u32 {
         0x0045_6650,
         crate::forms::unplaced_members::member_fatigue(e, crate::word_as(object))
     ));
-    e.call(0x004b_4a10, &args![count, source, points, transform]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004b_4a10,
+        crate::scene::unplaced_a_004::transform_points_dispatch(
+            e,
+            crate::word_as(count),
+            crate::word_as(source),
+            crate::word_as(points),
+            crate::word_as(transform)
+        )
+    );
     points
 }
 
@@ -1715,7 +1725,15 @@ pub fn get_av_object_for_collidable(e: &mut Engine, collidable: Ptr) -> u32 {
                     0x0068_15c0,
                     engine_core::typed::leaf::same_word(e, position)
                 );
-                let source = e.call(0x004b_4ec0, &args![body]).u32();
+                let source = engine_core::typed_call!(
+                    crate::scene::FAMILY,
+                    0x004b_4ec0,
+                    crate::scene::unplaced_a_004::motion_position_from_part(
+                        e,
+                        crate::word_as(body)
+                    )
+                )
+                .addr();
                 engine_core::typed_call!(
                     crate::cell_refs::FAMILY,
                     0x0045_8620,
@@ -2232,7 +2250,11 @@ pub fn initialize_globals(e: &mut Engine) {
             0x0055_9450,
             engine_core::typed::leaf::word_at_0(e, SPLATTER_OBJECT)
         );
-        e.call(0x004d_ef90, &args![object]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004d_ef90,
+            crate::scene::unplaced_a_004::node_clear_temp_effects(e, crate::word_as(object))
+        );
         engine_core::typed_call!(
             crate::scene::FAMILY,
             0x0066_b0d0,
@@ -2499,7 +2521,11 @@ pub fn bgs_placeable_water_save(e: &mut Engine, this: Ptr) {
         )
     );
     e.with_stack(FRAME_BYTES, |e, block| {
-        e.call(0x0040_19f0, &args![block]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0040_19f0,
+            crate::forms::unplaced_a_001::stage_data_construct(e, block)
+        );
         engine_core::typed_call!(
             crate::crt::FAMILY,
             0x0040_1460,
@@ -2692,7 +2718,7 @@ pub fn bgstalkingactivator_update_list_add(e: &mut Engine, reference: Ptr) {
     ) {
         e.with_stack(FRAME_BYTES, |e, item| {
             e.mem.set_u32(item.addr(), reference.addr());
-            e.call(0x005a_e3d0, &args![RADIO_STATION_LIST, item]);
+            crate::forms::unplaced_a_005::prepend(e, RADIO_STATION_LIST, item);
         });
     }
 }

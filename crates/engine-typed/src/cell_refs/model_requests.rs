@@ -415,7 +415,6 @@ const DEATH_FILE: u32 = 0x0101_6f74;
 const ENVIRONMENT_MAP_SUFFIX: u32 = 0x0101_6838;
 const FACE_COORD_CONSTRUCT: u32 = 0x0044_9610;
 const FACE_COORD_DESTRUCT: u32 = 0x0044_9680;
-const FACE_GEN_CACHE_LOOKUP: u32 = 0x0065_02f0;
 const FADE_RANGE_SCALE_SETTING: u32 = 0x011c_3bb8;
 const FEMALE_IDLE_DIRECTORY: u32 = 0x0101_6f38;
 const FILE_ENTRY_GET_SIZE: u32 = 0x0062_a100;
@@ -461,7 +460,6 @@ const KF_MODEL_MAP_CONSTRUCT: u32 = 0x0044_96a0;
 const KF_RUN_SOURCE_LINE: u32 = 0x529;
 const KF_WILDCARD: u32 = 0x0101_7124;
 const LIST_HEAD_OF_OBJECT: u32 = 0x0071_7e50;
-const LIST_PUSH_BACK: u32 = 0x005a_e3d0;
 const LIST_SIZE: u32 = 8;
 const LOADED_AREA_MARGIN: u32 = 0x0101_6968;
 const LOADED_FILE_MAP_CONSTRUCT: u32 = 0x0044_97c0;
@@ -525,7 +523,6 @@ const SOURCE_TYPE: u32 = 0x0118_31e8;
 const SPECIAL_ANIMS_DIRECTORY: u32 = 0x0101_6f0c;
 const SPECIAL_REFERENCE: u32 = 0x011d_ea3c;
 
-const STRSTR: u32 = 0x00ec_7750;
 const TASKS_DATA_HANDLER: u32 = 0x011c_3f2c;
 const TASKS_LOADER: u32 = 0x011c_3b3c;
 const TASKS_MODEL_LOADER_SOURCE: u32 = 0x0101_6840;
@@ -808,8 +805,17 @@ fn face_gen_cache_lookup(e: &mut Engine, name_object: Ptr, first: Ptr, second: P
         0x0065_2110,
         crate::facegen::manager::get_model_cache(e)
     );
-    e.call(FACE_GEN_CACHE_LOOKUP, &args![cache, file, first, second])
-        .bool()
+    engine_core::typed_call!(
+        crate::facegen::FAMILY,
+        0x0065_02f0,
+        crate::facegen::unplaced_a_009::model_map_lookup(
+            e,
+            crate::word_as(cache),
+            crate::word_as(file),
+            crate::word_as(first),
+            crate::word_as(second)
+        )
+    )
 }
 
 pub(crate) fn fade_range(e: &mut Engine, this: Ptr<QueuedModel>, fade_node: Ptr) {
@@ -1801,7 +1807,7 @@ fn queue_special_animations(
                     crate::word_as(item)
                 )
             );
-            e.call(LIST_PUSH_BACK, &args![list, holder]);
+            crate::forms::unplaced_a_005::prepend(e, list, holder);
         });
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
@@ -2230,7 +2236,18 @@ pub(crate) fn queued_texture_run_in_context(e: &mut Engine, this: Ptr<QueuedText
                 e.inline_helper().call(0x0043_c3f0, &parameters);
             };
         }
-        if e.call(STRSTR, &args![name, ENVIRONMENT_MAP_SUFFIX]).u32() != 0 {
+        if (engine_core::typed_call!(
+            crate::crt::FAMILY,
+            0x00ec_7750,
+            crate::crt::unplaced_b_g5::strstr(
+                e,
+                crate::word_as(name),
+                crate::word_as(ENVIRONMENT_MAP_SUFFIX)
+            )
+        ))
+        .addr()
+            != 0
+        {
             let setting = engine_core::typed_call!(
                 crate::cell_refs::FAMILY,
                 0x0043_c4b0,

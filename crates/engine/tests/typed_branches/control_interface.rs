@@ -2773,6 +2773,7 @@ fn slots_from_00713c00() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0075_e0b0, control::container_menu_pickpocket_check(Ptr, u32, i32) -> bool))
+        .goes_by_address(&[0x0064_3400])
         .with_paths(
             &[
                 &[Arguments(&[Bits(0xffbf_ff28), Zero, Bits(1)])],
@@ -2968,6 +2969,7 @@ fn slots_from_00713c00() {
         0x0077_c440,
         control::hudmainmenu_update_global_2(u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .family(&INTERFACE)
     .with_paths(
         &[

@@ -1177,7 +1177,6 @@ pub fn fn_007653f0(e: &mut Engine, _this: Ptr, array: Ptr, compare: u32, count: 
 /// `ItemChange::GetWorn` (`004bddd0`, `RET 4`), the inventory menu (`011d9ea4`) whose list at
 /// +0x11c the form is added to (`005ae3d0`, `RET 4`, the address of the word).
 const INVENTORY_MENU: u32 = 0x011d_9ea4;
-const LIST_ADD: u32 = 0x005a_e3d0;
 
 // Typed from 007832a0
 pub fn fn_007832a0(e: &mut Engine, _unused_1: u32, item: u32) {
@@ -1199,7 +1198,7 @@ pub fn fn_007832a0(e: &mut Engine, _unused_1: u32, item: u32) {
     e.with_stack(4, |e, local| {
         e.mem.set_u32(local.addr(), form);
         let menu = e.mem.u32(INVENTORY_MENU);
-        e.call(LIST_ADD, &args![menu.wrapping_add(0x11c), local]);
+        crate::forms::unplaced_a_005::prepend(e, menu.wrapping_add(0x11c), local);
     });
 }
 
@@ -1480,7 +1479,6 @@ pub fn fn_007a8790(e: &mut Engine, this: Ptr, compare: u32) {
 /// `MessageMenu`'s vtable (RTTI `.?AVMessageMenu@@`), its member constructor at +0x70
 /// (`0076bda0`) and the function `004b7210` whose result's byte at +0xE4 the constructor sets.
 const MESSAGE_MENU_VTABLE: u32 = 0x0107_566c;
-const MEMBER_AT_70_CONSTRUCT: u32 = 0x0076_bda0;
 
 // Typed from 007a8a10
 /// `MessageMenu`'s constructor: the base constructor, the vtable (`0107566c`), the members at
@@ -1497,9 +1495,13 @@ pub fn fn_007a8a10(e: &mut Engine, this: Ptr) -> Ptr {
             crate::word_as(this.addr().wrapping_add(0x40))
         )
     );
-    e.call(
-        MEMBER_AT_70_CONSTRUCT,
-        &args![this.addr().wrapping_add(0x70)],
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0076_bda0,
+        crate::dispatch::unplaced_a_011::hud_member_construct(
+            e,
+            Ptr::new(this.addr().wrapping_add(0x70))
+        )
     );
     let object = e.mem.u32(super::interface_cpp::in_place::SINGLETON);
     e.mem.set_u8(object.wrapping_add(0xe4), 0xff);

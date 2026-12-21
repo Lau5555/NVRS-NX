@@ -266,9 +266,7 @@ pub fn c_media_sample_query_interface_id(e: &mut Engine, this: Ptr, id: Ptr, out
     const INTERFACE_ID_3: u32 = 0x0109_3f14;
     const E_NOINTERFACE: u32 = 0x8000_4002;
     for own in [INTERFACE_ID, INTERFACE_ID_2, INTERFACE_ID_3] {
-        if e.inline_helper()
-            .call(0x009f_9980, &args![id, Ptr::<()>::new(own)])
-            .u32()
+        if engine_core::typed_call!(crate::dispatch::FAMILY, 0x009f_9980, crate::dispatch::unplaced_b_g1::directshow::guid_equal(e, id, Ptr::<()>::new(own)); inline)
             != 0
         {
             return engine_core::typed_call!(
@@ -519,7 +517,15 @@ pub fn invoke_offset(e: &mut Engine, this: u32) {
     const FIELD_1B84: u32 = 0x1b84;
     const MEMORY_MANAGER: u32 = 0x011f_6238;
     if (e.mem.u32(this + FIELD_4) & 1) != 0 {
-        e.call(0x00a2_52d0, &args![this, 0u32]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a2_52d0,
+            crate::dispatch::unplaced_b_g2::controls_set_joysticks_enabled(
+                e,
+                crate::word_as(this),
+                0u8
+            )
+        );
     }
     for device in [FIELD_2C, FIELD_30] {
         if e.mem.u32(this + device) != 0 {
@@ -586,13 +592,27 @@ pub fn x_input_set_state_update_frame_bytes(e: &mut Engine, this: u32, value: i3
         let state = state.addr();
         e.mem.set_u16(state, 0);
         e.mem.set_u16(state + FIELD_2, 0);
-        e.call(
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
             0x00a2_6520,
-            &args![this, 0u32, state, u32::from_ne_bytes(value.to_ne_bytes())],
+            crate::dispatch::unplaced_b_g1::input_rumble::rumble_step_channel(
+                e,
+                this,
+                0u32,
+                state,
+                u32::from_ne_bytes(value.to_ne_bytes())
+            )
         );
-        e.call(
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
             0x00a2_6520,
-            &args![this, 1u32, state, u32::from_ne_bytes(value.to_ne_bytes())],
+            crate::dispatch::unplaced_b_g1::input_rumble::rumble_step_channel(
+                e,
+                this,
+                1u32,
+                state,
+                u32::from_ne_bytes(value.to_ne_bytes())
+            )
         );
         let user = e.mem.u32(this);
         e.call(0x00ee_820a, &args![user, state]);
@@ -934,10 +954,12 @@ pub fn query_name_buffer(e: &mut Engine, text: Ptr, pattern: Ptr) -> u32 {
             e.inline_helper()
                 .call(0x00af_4070, &engine_core::args![pattern_name, pattern]);
             u32::from(
-                e.inline_helper()
-                    .call(0x00af_3c40, &args![text_name, pattern_name])
-                    .i32()
-                    == 1,
+                engine_core::typed_call!(
+                    super::FAMILY,
+                    0x00af_3c40,
+                    super::unplaced_b_g4_a::fn_00af3c40(e, text_name, pattern_name);
+                    inline
+                ) == 1,
             )
         })
     })
@@ -1004,13 +1026,21 @@ pub fn update_data_checksum(e: &mut Engine, stream: u32, buffer: u32, size: u32)
     if wrap == 1 {
         let adler = e.mem.u32(stream + STREAM_ADLER);
         let input = e.mem.u32(stream + STREAM_INPUT);
-        let adler = e.call(0x00b4_9e20, &args![adler, input, length]).u32();
+        let adler = engine_core::typed_call!(
+            crate::archives::FAMILY,
+            0x00b4_9e20,
+            crate::archives::unplaced_b_g3::adler32(e, adler, input, length)
+        );
         e.mem.set_u32(stream + STREAM_ADLER, adler);
     } else {
         if (e.mem.u32(e.mem.u32(stream + STREAM_STATE) + DS_WRAP)) == LIMIT {
             let crc = e.mem.u32(stream + STREAM_ADLER);
             let input = e.mem.u32(stream + STREAM_INPUT);
-            let crc = e.call(0x00b4_a070, &args![crc, input, length]).u32();
+            let crc = engine_core::typed_call!(
+                crate::archives::FAMILY,
+                0x00b4_a070,
+                crate::archives::unplaced_b_g3::crc32(e, crc, input, length)
+            );
             e.mem.set_u32(stream + STREAM_ADLER, crc);
         }
     }
@@ -2069,13 +2099,7 @@ fn component_bucket(table: Ptr, index: u32) -> Ptr {
 }
 
 pub(super) fn component_tree_put_byte(e: &mut Engine, state: u32, byte: u32) {
-    const TS_PENDING_BUFFER: u32 = 8;
-    const TS_PENDING: u32 = 0x14;
-    let buffer = e.mem.u32(state + TS_PENDING_BUFFER);
-    let pending = e.mem.u32(state + TS_PENDING);
-    e.mem
-        .set_u8(buffer.wrapping_add(pending), byte.to_le_bytes()[0]);
-    e.mem.set_u32(state + TS_PENDING, pending.wrapping_add(1));
+    crate::archives::unplaced_b_g3::put_byte(e, state, byte);
 }
 
 pub(super) fn component_send_bits(e: &mut Engine, state: u32, value: u32, length: i32) {
@@ -2257,9 +2281,14 @@ pub fn update_wave_2(e: &mut Engine, this: Ptr, now: u32) {
         .wide(),
     )
     .to_bits();
-    let wave = e
-        .call(0x004e_44d0, &args![engine_core::x87::x87_quiet_bits(phase)])
-        .f64();
+    let wave = f64::from(engine_core::typed_call!(
+        crate::cell_refs::FAMILY,
+        0x004e_44d0,
+        crate::cell_refs::reference_updates::teswater_query_crt_sin(
+            e,
+            f32::from_bits(engine_core::x87::x87_quiet_bits(phase))
+        )
+    ));
     let value = (crate::native::Main24::narrow(wave)
         + crate::native::Main24::narrow(e.mem.f64(ONE_DOUBLE)))
     .wide();
@@ -2354,14 +2383,9 @@ pub fn e_pointer_update_e_pointer(e: &mut Engine, this: Ptr, out: Ptr) -> u32 {
     }
     let name = e.mem.u32(this.addr().wrapping_add(ARGUMENT_2));
     if name != 0 {
-        e.inline_helper().call(
-            0x009f_cff0,
-            &args![
-                Ptr::<()>::new(out.addr().wrapping_add(ARGUMENT_2)),
+        engine_core::typed_call!(crate::dispatch::FAMILY, 0x009f_cff0, crate::dispatch::unplaced_b_g1::directshow::wide_string_copy_n(e, Ptr::<()>::new(out.addr().wrapping_add(ARGUMENT_2)),
                 Ptr::<()>::new(name),
-                ARGUMENT_3
-            ],
-        );
+                ARGUMENT_3); inline);
     } else {
         e.mem.set_u16(out.addr().wrapping_add(STEP_2), 0);
     }
@@ -2587,9 +2611,7 @@ pub fn c_async_reader_update_e_pointer(e: &mut Engine, this: Ptr, name: Ptr, out
     while index < count {
         let pin = e.vcall(filter, SLOT_2, &args![index]).u32();
         let pin_name = e.mem.u32(pin.wrapping_add(STEP));
-        if e.inline_helper()
-            .call(0x009f_d030, &args![Ptr::<()>::new(pin_name), name])
-            .i32()
+        if engine_core::typed_call!(crate::dispatch::FAMILY, 0x009f_d030, crate::dispatch::unplaced_b_g1::directshow::wide_string_cmp(e, Ptr::<()>::new(pin_name), name); inline)
             == 0
         {
             let interface = pin.wrapping_add(STEP_2);
@@ -2651,12 +2673,14 @@ pub fn c_enum_pins_construct(e: &mut Engine, this: Ptr, filter: Ptr, source: Ptr
         e.mem.set_u32(this.addr().wrapping_add(ARGUMENT_2), total);
         let version = e.mem.u32(source.addr().wrapping_add(ARGUMENT_6));
         e.mem.set_u32(this.addr().wrapping_add(ARGUMENT_6), version);
-        e.call(
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
             0x009f_d2d0,
-            &args![
+            crate::dispatch::unplaced_b_g1::directshow::base_list_add_tail_list(
+                e,
                 Ptr::<()>::new(this.addr().wrapping_add(ARGUMENT_5)),
                 Ptr::<()>::new(source.addr().wrapping_add(ARGUMENT_5))
-            ],
+            )
         );
     }
     this
@@ -2725,10 +2749,7 @@ pub fn e_pointer_query_e_pointer(e: &mut Engine, this: Ptr, receiver: Ptr, media
         return VFW_E_NOT_STOPPED;
     }
     let pin = Ptr::<()>::new(this.addr().wrapping_sub(ARGUMENT_2));
-    let hr = e
-        .inline_helper()
-        .call(0x009f_c0b0, &args![pin, receiver, media_type])
-        .u32();
+    let hr = engine_core::typed_call!(crate::dispatch::FAMILY, 0x009f_c0b0, crate::dispatch::unplaced_b_g1::directshow::base_pin_agree_media_type(e, pin, receiver, media_type); inline);
     if (i32::from_ne_bytes(hr.to_ne_bytes())) < 0 {
         e.vcall(pin.addr(), SLOT, &args![]);
         component_leave(e, section);
@@ -2796,33 +2817,15 @@ pub fn query_argument(e: &mut Engine, this: Ptr, media_type: Ptr) -> u32 {
     let section = e.mem.u32(this.addr().wrapping_add(ARGUMENT));
     component_enter(e, section);
     let owner = Ptr::<()>::new(e.mem.u32(this.addr().wrapping_add(ARGUMENT_2)));
-    let accepted = (e
-        .inline_helper()
-        .call(
-            0x009f_9980,
-            &args![
-                Ptr::<()>::new(owner.addr().wrapping_add(ARGUMENT_3)),
-                media_type
-            ],
-        )
-        .u32()
+    let accepted = (engine_core::typed_call!(crate::dispatch::FAMILY, 0x009f_9980, crate::dispatch::unplaced_b_g1::directshow::guid_equal(e, Ptr::<()>::new(owner.addr().wrapping_add(ARGUMENT_3)),
+                media_type); inline)
         != 0)
         && ({
             let subtype = Ptr::<()>::new(owner.addr().wrapping_add(ARGUMENT_4));
-            (e.inline_helper()
-                .call(0x009f_9980, &args![subtype, Ptr::<()>::new(INTERFACE_ID)])
-                .u32()
+            (engine_core::typed_call!(crate::dispatch::FAMILY, 0x009f_9980, crate::dispatch::unplaced_b_g1::directshow::guid_equal(e, subtype, Ptr::<()>::new(INTERFACE_ID)); inline)
                 != 0)
-                || (e
-                    .inline_helper()
-                    .call(
-                        0x009f_9980,
-                        &args![
-                            subtype,
-                            Ptr::<()>::new(media_type.addr().wrapping_add(ARGUMENT_5))
-                        ],
-                    )
-                    .u32()
+                || (engine_core::typed_call!(crate::dispatch::FAMILY, 0x009f_9980, crate::dispatch::unplaced_b_g1::directshow::guid_equal(e, subtype,
+                            Ptr::<()>::new(media_type.addr().wrapping_add(ARGUMENT_5))); inline)
                     != 0)
         });
     component_leave(e, section);
@@ -3366,10 +3369,11 @@ pub fn update_enter_critical_section(e: &mut Engine, this: Ptr, handle: Ptr, len
     let saved = e.mem.u32(context);
     e.mem.set_u32(context, STRING_CONTEXT);
     let string = Ptr::<()>::new(e.mem.u32(handle.addr()));
-    let index = e
-        .inline_helper()
-        .call(0x00a5_b270, &args![string, length])
-        .u32();
+    let index = engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a5_b270,
+        crate::dispatch::unplaced_b_g2::global_string_hash(e, string, length); inline
+    );
     let section = this.addr().wrapping_add(CRITICAL_SECTION);
     e.call(0x00fd_f05c, &args![section]);
     let slots = component_bucket(this, index);
@@ -3398,7 +3402,11 @@ pub fn release_global_objects(e: &mut Engine) {
     const PALETTE_ENTRIES: u32 = 0x011f_4464;
     const STEP: u32 = 4;
     const ENTRY_SIZE: u32 = 0xb28;
-    e.inline_helper().call(0x00a6_2030, &[]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a6_2030,
+        crate::dispatch::unplaced_b_g2::texture_palette_clear_all(e); inline
+    );
     let object = e.mem.u32(PALETTE_OBJECT);
     if object != 0 {
         engine_core::typed_call!(
@@ -3507,9 +3515,16 @@ pub fn abstract_heap_update_enter_critical_section(e: &mut Engine, this: Ptr, da
         .u32(heap + HEAP_BLOCK_MEM_ALLOCATED)
         .wrapping_sub(size.wrapping_add(STEP));
     e.mem.set_u32(heap + HEAP_BLOCK_MEM_ALLOCATED, allocated);
-    e.call(0x00aa_9d30, &args![this, block]);
-    e.inline_helper()
-        .call(0x00aa_9bd0, &args![this, Ptr::<()>::new(block)]);
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x00aa_9d30,
+        super::unplaced_b_g4_a::fn_00aa9d30(e, this, Ptr::new(block))
+    );
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_9bd0,
+        crate::dispatch::unplaced_b_g2::abstract_heap_coalesce_block(e, crate::word_as(this), Ptr::<()>::new(block)); inline
+    );
     e.call(0x00fd_f100, &args![heap + HEAP_CRITICAL_SECTION]);
 }
 
@@ -3640,7 +3655,12 @@ pub fn install_table_and_call(e: &mut Engine, state: u32) {
     const TS_BIT_COUNT: u32 = 0x16b4;
     const TS_LAST_END_LENGTH: u32 = 0x16ac;
     const VALUE: u32 = 8;
-    e.inline_helper().call(0x00b4_ab70, &[]);
+    engine_core::typed_call!(
+        crate::archives::FAMILY,
+        0x00b4_ab70,
+        crate::archives::unplaced_b_g3::tr_static_init(e);
+        inline
+    );
     for (descriptor, tree, statics) in [
         (
             TS_LITERAL_DESCRIPTOR,
@@ -3664,7 +3684,12 @@ pub fn install_table_and_call(e: &mut Engine, state: u32) {
     e.mem.set_u16(state + TS_BIT_BUFFER, 0);
     e.mem.set_u32(state + TS_BIT_COUNT, 0);
     e.mem.set_u32(state + TS_LAST_END_LENGTH, VALUE);
-    e.inline_helper().call(0x00b4_ab80, &args![state]);
+    engine_core::typed_call!(
+        crate::archives::FAMILY,
+        0x00b4_ab80,
+        crate::archives::unplaced_b_g3::init_block(e, state);
+        inline
+    );
 }
 
 // Typed from 00b4ac50
@@ -3687,7 +3712,12 @@ pub fn update_in_order(e: &mut Engine, state: u32) {
     const VALUE: u32 = 7;
     component_send_bits(e, state, ARGUMENT, ARGUMENT_2);
     component_send_bits(e, state, 0, ARGUMENT_3);
-    e.inline_helper().call(0x00b4_daf0, &args![state]);
+    engine_core::typed_call!(
+        crate::archives::FAMILY,
+        0x00b4_daf0,
+        crate::archives::unplaced_b_g3::bi_flush(e, state);
+        inline
+    );
     let room = e
         .mem
         .i32(state + TS_LAST_END_LENGTH)
@@ -3696,7 +3726,12 @@ pub fn update_in_order(e: &mut Engine, state: u32) {
     if room < LIMIT {
         component_send_bits(e, state, ARGUMENT, ARGUMENT_2);
         component_send_bits(e, state, 0, ARGUMENT_3);
-        e.inline_helper().call(0x00b4_daf0, &args![state]);
+        engine_core::typed_call!(
+            crate::archives::FAMILY,
+            0x00b4_daf0,
+            crate::archives::unplaced_b_g3::bi_flush(e, state);
+            inline
+        );
     }
     e.mem.set_u32(state + TS_LAST_END_LENGTH, VALUE);
 }
@@ -4056,20 +4091,13 @@ pub fn update_movie_manager(
     const FIELD_20: u32 = 0x20;
     let base = this.addr();
     if (e.mem.u32(base) == 0)
-        && (e
-            .inline_helper()
-            .call(
-                0x00ec_0ac0,
-                &args![
-                    this,
-                    name,
-                    u32::from(quiet.to_le_bytes()[0]),
-                    u32::from(check_size.to_le_bytes()[0]),
-                    0u32
-                ],
-            )
-            .u8()
-            == 0)
+        && engine_core::typed_call!(
+            crate::draw::FAMILY,
+            0x00ec_0ac0,
+            crate::draw::unplaced_b_g5::open_bink_movie(
+                e, this, name, quiet & 0xff, check_size & 0xff, 0
+            ); inline
+        ) == 0
     {
         return 0;
     }
@@ -4113,12 +4141,13 @@ pub fn update_movie_manager(
     let width = e.mem.u32(movie);
     let height = e.mem.u32(movie.wrapping_add(STEP));
     let device = e.mem.u32(base + FIELD_4);
-    let textures = e
-        .call(
-            0x00eb_f8e0,
-            &args![device, width, height, ARGUMENT, ARGUMENT_2, ARGUMENT_3],
+    let textures = engine_core::typed_call!(
+        crate::draw::FAMILY,
+        0x00eb_f8e0,
+        crate::draw::unplaced_b_g5::create_bink_texture_set(
+            e, device, width, height, ARGUMENT, ARGUMENT_2, ARGUMENT_3
         )
-        .u32();
+    );
     e.mem.set_u32(base + FIELD_8, textures);
     if e.mem.u32(base + FIELD_8) == 0 {
         if (quiet.to_le_bytes()[0]) == 0 {
@@ -4145,9 +4174,12 @@ pub fn fiopen(e: &mut Engine, name: Ptr, mode: u32, protection: u32) -> u32 {
         if failed != 0 {
             return 0;
         }
-        e.inline_helper()
-            .call(0x00ec_3322, &args![buffer, mode, protection])
-            .u32()
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x00ec_3322,
+            super::unplaced_b_g4_c::fiopen_wide(e, buffer, mode, protection);
+            inline
+        )
     })
 }
 

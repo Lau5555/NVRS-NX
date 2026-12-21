@@ -286,6 +286,13 @@ fn body(e: &mut Engine, linear: &[u32], angular: &[u32]) -> u32 {
     e.mem.set_u32(body + 0xcc, 0);
     e.mem.set_u32(body + 0xe0, vtable);
     e.mem.set_u8(body + 0xe8, 5);
+    // The sound position comes from the embedded motion's transform.
+    let transform = body + 0xe0 + 0x10;
+    floats(
+        e,
+        transform + 0x30,
+        &[0xc220_0001, 0x7fa0_0005, 0x40c0_0003, 0x3f00_0001],
+    );
     floats(e, body + 0x1b0, linear);
     floats(e, body + 0x1c0, angular);
     body
@@ -474,13 +481,6 @@ fn update_setup(e: &mut Engine, case: &Case) -> Vec<u32> {
             Ret::default()
         });
     }
-    let transform = dirty(e, 0x40);
-    floats(
-        e,
-        transform + 0x30,
-        &[0xc220_0001, 0x7fa0_0005, 0x40c0_0003, 0x3f00_0001],
-    );
-    stand_in(e, 0x004b_4f00, 1, move |_, _| transform.into_ret());
 
     let model = match case.word(0) {
         0 => 0,
@@ -582,7 +582,7 @@ trait Updates {
 impl Updates for Diff {
     fn updates(self) -> Diff {
         self.nodes()
-            .goes_by_address(&[0x005d_bf20])
+            .goes_by_address(&[0x005d_bf20, 0x00ec_7750])
             .ignore_calls(IN_PLACE)
             .ignore_calls(UPDATE_IN_PLACE)
             .translation_calls_plainly(UPDATE_PLAIN)

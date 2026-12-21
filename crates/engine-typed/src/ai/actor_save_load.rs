@@ -107,11 +107,9 @@ const MOBILE_PROCESS_LEVEL: u32 = 0x0093_34b0;
 /// The save/load game's form id writer and reader.
 /// The form list's count, its add, its head's removal and the removal after a node.
 const LIST_COUNT: u32 = 0x005a_e380;
-const LIST_ADD: u32 = 0x005a_e3d0;
 const NPC_WORN_ITEMS: u32 = 0x0060_47c0;
 const CREATURE_WORN_ITEMS: u32 = 0x005f_9e00;
 /// The life state's resets: the dead actor's and the ragdoll's.
-const NODE_RELEASE: u32 = 0x004d_ef90;
 const NEW_PROCESS_SIZE: u32 = 0xb4;
 
 const NEW_LIGHT_SIZE: u32 = 0x1c;
@@ -262,7 +260,11 @@ fn release_animation_node(e: &mut Engine, animation: u32) {
     }
     let (_, node) = animation_node(e, animation);
     if node != 0 {
-        e.call(NODE_RELEASE, &args![node]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004d_ef90,
+            crate::scene::unplaced_a_004::node_clear_temp_effects(e, crate::word_as(node))
+        );
     }
 }
 
@@ -694,9 +696,10 @@ pub fn load_game_old(e: &mut Engine, this: Ptr, flags: u32, extra_flags: u32) {
                 let id = e.mem.u32(id_at);
                 e.mem.set_u32(entry.wrapping_add(4), id);
                 load_data(e, this, entry, 4);
-                e.call(
-                    LIST_ADD,
-                    &args![this.addr().wrapping_add(WORD_LIST), entry_at],
+                crate::forms::unplaced_a_005::prepend(
+                    e,
+                    this.addr().wrapping_add(WORD_LIST),
+                    entry_at,
                 );
                 index += 1;
             }
@@ -710,9 +713,10 @@ pub fn load_game_old(e: &mut Engine, this: Ptr, flags: u32, extra_flags: u32) {
                 let id = e.mem.u32(id_at);
                 e.mem.set_u32(entry, id);
                 load_data(e, this, entry.wrapping_add(4), 4);
-                e.call(
-                    LIST_ADD,
-                    &args![this.addr().wrapping_add(FORM_LIST), entry_at],
+                crate::forms::unplaced_a_005::prepend(
+                    e,
+                    this.addr().wrapping_add(FORM_LIST),
+                    entry_at,
                 );
                 index += 1;
             }

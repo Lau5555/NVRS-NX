@@ -21,6 +21,7 @@ use engine_typed::archives::{self, archive_object, extension, file_list, file_qu
 /// The CRT functions the typed code calls with `typed_call!` (the CRT family is not named here,
 /// so they go by address to their translations or the stand-ins).
 const CRT_BY_ADDRESS: &[u32] = &[
+    0x00ec_6e30,
     0x00ec_6130,
     0x00ec_65a6,
     0x00ec_68e4,
@@ -756,6 +757,7 @@ fn add_archive_files() {
     Diff::new(
         entry!(0x00af_7060, file_list::add_archive_files(Ptr, u32, u32, u32, u32, u32, u32) -> u32),
     )
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .family(&archives::ARCHIVES)
     .goes_by_address(CRT_BY_ADDRESS)
     .inputs(&[
@@ -835,6 +837,7 @@ fn add_to_file_list() {
         );
         vec![names, pattern, path, case.word(1)]
     })
+    .goes_by_address(&[0x005a_e3d0])
     .run()
     .assert_same();
 }

@@ -21,10 +21,8 @@ use engine_core::{args, typed_call, Engine};
 /// The pooled allocator object at `011f6238` and its allocate method `(size)` (`00aa3e40`).
 const POOL: u32 = 0x011f_6238;
 const POOL_ALLOCATE: u32 = 0x00aa_3e40;
-const COPY_VECTOR: u32 = 0x004b_4db0;
 /// Two unnamed cdecl helpers: `(out, matrix)` writes 36 bytes (nine floats) for the 4x4
 /// matrix (`00624b10`), and `(out, source)` writes 12 bytes (three floats, `00458620`).
-const MATRIX_TO_ROTATION: u32 = 0x0062_4b10;
 const REMOVE_REFERENCE: u32 = 0x00c9_05b0;
 const FIXED_STRING_CREATE: u32 = 0x00a5_b690;
 const EMPTY_FIXED_STRING: u32 = 0x0109_b220;
@@ -143,9 +141,14 @@ pub fn matrix3_renormalize(e: &mut Engine, this: Ptr) {
             crate::havok::entity_simulation::hk_rotation_renormalize(e, crate::word_as(rows))
         );
         for offset in [0, 0x10, 0x20] {
-            e.call(
-                COPY_VECTOR,
-                &args![this.addr() + offset, rows.addr() + offset],
+            engine_core::typed_call!(
+                crate::scene::FAMILY,
+                0x004b_4db0,
+                crate::scene::unplaced_a_004::load_four_lane_floats(
+                    e,
+                    crate::word_as(this.addr() + offset),
+                    crate::word_as(rows.addr() + offset)
+                )
             );
         }
     });
@@ -351,9 +354,14 @@ pub fn copy_cinfo(e: &mut Engine, this: Ptr, cinfo: u32) {
     e.with_stack(0x40, |e, rows| {
         copy_bytes(e, rows.addr(), source, 0x40);
         for offset in [0, 0x10, 0x20, 0x30] {
-            e.call(
-                COPY_VECTOR,
-                &args![cinfo + 0x10 + offset, rows.addr() + offset],
+            engine_core::typed_call!(
+                crate::scene::FAMILY,
+                0x004b_4db0,
+                crate::scene::unplaced_a_004::load_four_lane_floats(
+                    e,
+                    crate::word_as(cinfo + 0x10 + offset),
+                    crate::word_as(rows.addr() + offset)
+                )
             );
         }
     });
@@ -456,7 +464,7 @@ pub fn build_display_geometry(e: &mut Engine, this: Ptr, parent: u32, extra: u32
         let rotation = matrix + 0x40;
         let translation = matrix + 0x64;
         copy_bytes(e, matrix, source, 0x40);
-        e.call(MATRIX_TO_ROTATION, &args![rotation, matrix]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4b10, crate::havok::unplaced_a_006::hk_to_ni_rotation_copy(e, crate::word_as(rotation), crate::word_as(matrix)); registers rotation, matrix);
         typed_call!(
             crate::cell_refs::FAMILY,
             0x0045_8620,
@@ -547,7 +555,7 @@ pub fn get_viewer_strings(e: &mut Engine, this: Ptr, list: u32) {
     e.with_stack(0x30, |e, local| {
         let rotation = local.addr();
         let translation = rotation + 0x24;
-        e.call(MATRIX_TO_ROTATION, &args![rotation, source]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4b10, crate::havok::unplaced_a_006::hk_to_ni_rotation_copy(e, crate::word_as(rotation), crate::word_as(source)); registers rotation, source);
         typed_call!(
             crate::cell_refs::FAMILY,
             0x0045_8620,

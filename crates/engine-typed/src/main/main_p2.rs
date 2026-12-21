@@ -1686,7 +1686,11 @@ pub fn fn_00872570(e: &mut Engine, release: u8) -> u8 {
             crate::render::passes::shader_accumulator(e)
         );
         if accumulator != 0 {
-            e.call(0x00b6_31d0, &args![accumulator]);
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x00b6_31d0,
+                crate::dispatch::unplaced_b_g4_a::fn_00b631d0(e, Ptr::new(accumulator))
+            );
         }
         let world = e.mem.u32(WORLD_OBJECT);
         let grid = typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, world));
@@ -2132,7 +2136,11 @@ pub fn fn_00876850(
         crate::ai::operations::dialogue_package_get_target_of_conversation(e, crate::word_as(root))
     );
     if object != 0 {
-        e.call(0x0064_2890, &args![object]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0064_2890,
+            crate::sky::unplaced_a_009::disable_occlusion_tests(e, crate::word_as(object))
+        );
     }
     let child = typed_call!(
         crate::multibound::FAMILY,
@@ -3524,7 +3532,17 @@ fn draw_rest_in(
             let root_pointer = pointer_get(e, ROOT_POINTER);
             let child = typed_call!(crate::multibound::FAMILY, 0x0066_29f0, crate::multibound::getters::multibound_of(e, crate::word_as(root_pointer)));
             let accumulator = pointer_get(e, this_addr + MAIN_WORLD_ACCUM);
-            e.call(0x0064_26a0, &args![overlay_node, 2u32, accumulator, child]);
+            typed_call!(
+                crate::sky::FAMILY,
+                0x0064_26a0,
+                crate::sky::unplaced_a_009::sun_occlusion_query(
+                    e,
+                    crate::word_as(overlay_node),
+                    2u32,
+                    crate::word_as(accumulator),
+                    crate::word_as(child)
+                )
+            );
         }
         set_camera_fov(e, root);
         typed_call!(crate::scene::FAMILY, 0x0040_4ee0, crate::scene::helpers::scope_leave(e, crate::word_as(guard)));
@@ -4266,7 +4284,15 @@ pub fn main_draw_world_mt_setup_1st_person(e: &mut Engine, this: Ptr) {
                     )
                 );
                 let camera = pointer_get(e, this_addr + 0xa0);
-                e.call(0x0050_7700, &args![camera, value]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0050_7700,
+                    crate::forms::unplaced_a_004::set_float_fc(
+                        e,
+                        crate::word_as(camera),
+                        crate::word_as(value)
+                    )
+                );
                 let frustum = typed_call!(
                     crate::draw::FAMILY,
                     0x0045_bbe0,
@@ -4711,7 +4737,11 @@ pub fn fn_008774a0(e: &mut Engine, this: Ptr, call_interface_step: u8) {
         0x00b4_f5c0,
         crate::render::passes::shader_accumulator(e)
     );
-    e.call(0x00b6_31d0, &args![shader_manager]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00b6_31d0,
+        crate::dispatch::unplaced_b_g4_a::fn_00b631d0(e, Ptr::new(shader_manager))
+    );
     typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e));
     typed_call!(
         crate::interface::FAMILY,

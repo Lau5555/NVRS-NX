@@ -205,6 +205,8 @@ const CALLEES: &[(u32, Kind)] = &[
 
 /// The `typed_call!`s into families these Diffs do not name: here they go to their stand-ins.
 const BY_ADDRESS: &[u32] = &[
+    0x00ec_6e30,
+    0x00ec_7750,
     0x0040_4eb0,
     0x0040_4ee0,
     0x005d_43c0,
@@ -847,6 +849,7 @@ fn set_ref_persists() {
     .max_cases(SEEDS.len() * 4)
     .setup(|e, case| vec![world(e, case.word(0)), case.word(1)])
     .goes_by_address(&[0x0045_38a0, 0x0045_38c0, 0x0085_3130])
+    .goes_by_address(&[0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -905,6 +908,7 @@ fn has_script_or_inventory() {
 #[test]
 fn init_animation() {
     Diff::new(entry!(0x0056_59f0, refr_animation::init_animation(u32)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .goes_by_address(&[0x00ec_43fb, 0x004b_f220, 0x0096_a2d0])
         .goes_by_address(BATCH_NATIVES)
         .on_reference()
@@ -968,6 +972,7 @@ fn build_kf_file_list() {
         .max_cases(SEEDS.len() * 3)
         .setup(|e, case| vec![world(e, case.word(0)), case.word(1)])
         .stack_bytes(0x500)
+        .goes_by_address(&[0x005a_e3d0])
         .run()
         .assert_same();
 }

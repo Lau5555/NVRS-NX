@@ -334,6 +334,7 @@ fn compass_angle_diff() {
         Input::Of(&[0, 0x4049_0fdb, 0xc049_0fdb, 0x40c9_0fdb, 0x3f00_0000]),
     ])
     .float_sweep(64)
+    .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
     .setup(|e, case| {
         world(e);
         heading_of(e);
@@ -534,7 +535,7 @@ fn compass_world(e: &mut Engine, case: &Case) -> Vec<u32> {
         log(e, 0x0040_3df0, a);
         ret(0x0300_3e40)
     });
-    for at in [0x0076_b960u32, 0x005f_5950, 0x004d_5c60, 0x0083_fd60] {
+    for at in [0x0076_b960u32, 0x005f_5950, 0x004d_5c60] {
         logging(e, at, Ret::default());
     }
     // The marker helper also logs the state it is handed (reference, two bytes).
@@ -593,6 +594,10 @@ fn compass_world(e: &mut Engine, case: &Case) -> Vec<u32> {
     // The VATS actors: three, by the pattern: with 3D or not, no process, inactive, an actor value
     // that asks the entry point, hostile.
     let vats_pattern = w(5);
+    // Three entries. Keep the sort path and also test the equal-count bypass.
+    if vats_pattern == 6 {
+        e.mem.set_i32(0x011d_32d0 + 4, 3);
+    }
     let mut actors = vec![];
     for k in 0..3u32 {
         let base = 0xb00 + 0x100 * k;
@@ -638,10 +643,12 @@ fn compass_world(e: &mut Engine, case: &Case) -> Vec<u32> {
 
 #[test]
 fn update_compass_diff() {
+    const ROUNDING_BY_THREAD: &[u16] = &[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
     Diff::new(engine_core::entry!(
         0x0077_9070,
         hud::compass::update_compass(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x004b_1550])
     .families()
     .goes_by_address(&[0x0059_5d10, 0x005c_bb70])
@@ -679,9 +686,11 @@ fn update_compass_diff() {
     .max_cases(72)
     .float_sweep(4)
     .max_calls(200_000)
+    .control_words(ROUNDING_BY_THREAD)
     .setup(compass_world)
     .goes_by_address(&[0x0076_b960])
     .goes_by_address(&[0x0055_5ad0])
+    .goes_by_address(&[0x0076_53f0, 0x0047_0470, 0x0047_0440])
     .run()
     .assert_same();
 }

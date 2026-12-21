@@ -195,6 +195,7 @@ fn npc_perks_seam(e: &mut Engine, _: &[u32]) -> Option<u32> {
 /// The other families' typed callees, by address in these tests (stand-ins), the AI family's
 /// members' among them.
 const BY_ADDRESS: &[u32] = &[
+    0x00ec_7750,
     0x00c7_c3a0,
     0x00c7_b1f0,
     0x00c7_de60,
@@ -623,7 +624,13 @@ fn on_seeds(
     diff.family(&AI)
         .family(&leaf::LEAVES)
         .goes_by_address(BY_ADDRESS)
-        .goes_by_address(&[0x0061_cc40, 0x0065_8930, 0x0052_8cb0, 0x0044_cbf0])
+        .goes_by_address(&[
+            0x0061_cc40,
+            0x0065_8930,
+            0x0052_8cb0,
+            0x0044_cbf0,
+            0x00c7_f060,
+        ])
         .max_calls(4000)
         .inputs(&inputs)
         .max_cases(32)
@@ -882,6 +889,7 @@ fn actor_core_ragdoll_set_up() {
         0x0087_e130,
         actor_core::create_ragdoll_instance(Ptr, u32, u8, u8, u8)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .on_world(&[Input::Flag, Input::Flag, Input::Flag], |e, w, case| {
         // No model node for a quarter of the seeds, whose controller then does not start (the exe
         // reads the node past that point).

@@ -34,6 +34,7 @@ fn actor_p3_hits() {
         0x0089_9200,
         actor_p3::fn_00899200(Ptr<Actor>, u8, u8)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x0052_4c40, 0x004b_dcc0])
     .in_world(0x0089_9200, &[Arg::This, Arg::Byte, Arg::Byte])
     .run()
@@ -141,6 +142,7 @@ fn actor_p3_kill_and_resurrect() {
     .goes_by_address(&[0x00ca_20e0])
     .goes_by_address(&[0x00ca_2ad0])
     .goes_by_address(&[0x00ad_8930, 0x00ad_8d10, 0x00ad_88f0, 0x00ad_8830])
+    .goes_by_address(&[0x0057_4900])
     .run()
     .assert_same();
     Diff::new(entry!(0x0089_f580, actor_p3::fn_0089f580(Ptr<Actor>)))
@@ -157,6 +159,7 @@ fn actor_p3_kill_and_resurrect() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0089_fb80, actor_p3::fn_0089fb80(Ptr<Actor>, u8)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .in_world(0x0089_fb80, &[Arg::This, Arg::Byte])
         .control_words(&[MAIN_THREAD])
         .run()
@@ -212,6 +215,7 @@ fn actor_p3_kill_and_resurrect() {
     .assert_same();
     Diff::new(entry!(0x008a_03a0, actor_p3::fn_008a03a0(Ptr<Actor>)))
         .in_world(0x008a_03a0, &[Arg::This])
+        .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
         .run()
         .assert_same();
 }
@@ -316,6 +320,7 @@ fn actor_p3_life_state() {
     )
     .goes_by_address(&[0x0061_b320])
     .goes_by_address(&[0x00ad_8ce0, 0x00ad_8830, 0x00ad_89b0, 0x00ad_8b30])
+    .goes_by_address(&[0x0057_4900])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -363,6 +368,7 @@ fn actor_p3_life_state() {
         0x00ad_8870,
         0x00ad_8b30,
     ])
+    .goes_by_address(&[0x0057_4900])
     .run()
     .assert_same();
     // The playback delay and the lip sync word at the thread's precision (008a29ed..008a29f3,
@@ -434,6 +440,7 @@ fn actor_p3_life_state() {
         0x00ad_8870,
         0x00ad_8b30,
     ])
+    .goes_by_address(&[0x0057_4900])
     .run()
     .assert_same();
     assert!(
@@ -464,6 +471,7 @@ fn actor_p3_life_state() {
     ))
     .family(&engine_typed::ai::AI)
     .goes_by_address(GOES_BY_ADDRESS)
+    .goes_by_address(&[0x0057_4900])
     .setup(|e, _| {
         quiet(e, 0x008a_20d0);
         let [lip_sync, animation, node, per_unit] = SPARE;

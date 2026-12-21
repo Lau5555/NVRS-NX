@@ -22,9 +22,15 @@
 //! the game cannot see).
 
 use engine as _;
+
+#[path = "typed_facegen/unplaced_a_009.rs"]
+mod unplaced_a_009;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_typed::facegen::{self, keyframe, morph};
+
+#[path = "typed_facegen/unplaced_a_008.rs"]
+mod unplaced_a_008;
 
 /// The case's words the stand-ins read: the locked array and its stride, the extra data.
 const TEST: u32 = 0x0300_0000;
@@ -844,3 +850,6 @@ fn facegen_keyframe_update_to_target_leaves_a_nan_target_alone() {
     // short of the distance 0.6, so 0.2 + 0.5.
     assert_eq!(e.mem.f32(a + 4), 0.2f32 + 0.5f32);
 }
+
+#[path = "typed_facegen/unplaced_a_007.rs"]
+mod unplaced_a_007;

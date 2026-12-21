@@ -373,6 +373,7 @@ fn start_places_the_summon_effect() {
             0x008d_6f30,
         ])
         .goes_by_address(&[0x005b_9e80, 0x005c_53d0])
+        .family_with_doubles(&engine_typed::scene::SCENE)
         .inputs(&[Input::Of(words)])
         .setup(|e, c| {
             let (_, target) = world(e);
@@ -398,6 +399,7 @@ fn start_places_the_summon_effect() {
             vec![this]
         })
         .goes_by_address(&[0x00a6_d2d0])
+        .goes_by_address(&[0x0059_bb30])
         .run()
         .assert_same();
 }
@@ -442,6 +444,7 @@ fn finish_kills_or_cleans_up_the_creature() {
             vec![this]
         })
         .goes_by_address(&[0x008f_eab0])
+        .goes_by_address(&[0x0059_bb30])
         .run()
         .assert_same();
 }
@@ -468,6 +471,7 @@ fn update_dispels_or_summons() {
             );
             vec![this, 0]
         })
+        .goes_by_address(&[0x0059_bb30])
         .run()
         .assert_same();
 }
@@ -656,6 +660,7 @@ fn fits_when_nothing_is_in_the_way() {
         })
         .goes_by_address(&[0x004a_3f70])
         .goes_by_address(&[0x0057_b0a0])
+        .goes_by_address(&[0x0059_bb30])
         .run()
         .assert_same();
 }
@@ -687,6 +692,7 @@ fn do_summon_places_or_reports() {
             vec![this, 0]
         })
         .goes_by_address(&[0x0057_5d70])
+        .goes_by_address(&[0x0059_bb30])
         .run()
         .assert_same();
 }

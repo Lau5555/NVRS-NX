@@ -346,6 +346,7 @@ fn after_draw_merge_detection_lists() {
         0x008f_63e0,
         after_draw::merge_detection_lists(Ptr<_>, Ptr<_>)
     ))
+    .family(&engine_typed::forms::FORMS)
     .common()
     .goes_by_address(&[0x0066_e590])
     .goes_by_address(&[0x008f_6630])
@@ -358,6 +359,7 @@ fn after_draw_merge_detection_lists() {
     })
     .goes_by_address(NATIVES_BY_ADDRESS)
     .goes_by_address(&[0x008d_6fc0])
+    .goes_by_address(&[0x0043_5de0, 0x0040_1000, 0x0047_0440])
     .run()
     .assert_same();
 }
@@ -395,6 +397,7 @@ fn after_draw_merge_detection() {
         })
         .goes_by_address(NATIVES_BY_ADDRESS)
         .goes_by_address(&[0x008d_6fc0])
+        .goes_by_address(&[0x005a_e3d0])
         .run()
         .assert_same();
 }

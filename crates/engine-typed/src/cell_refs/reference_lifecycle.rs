@@ -94,7 +94,7 @@ pub fn extradataobjects_construct(e: &mut Engine, this: Ptr, item: u32) -> Ptr {
     let list = Ptr::<()>::new(list);
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), item);
-        e.call(0x005a_e3d0, &args![list, slot]);
+        crate::forms::unplaced_a_005::prepend(e, list, slot);
     });
     this
 }
@@ -1462,7 +1462,15 @@ pub fn bgsdecalmanager_update_singleton_getter(e: &mut Engine, object: u32) {
             crate::cell_refs::operations::initialize_globals(e)
         )
         .addr();
-        e.call(0x004e_d8c0, &args![singleton + FIELD_14, slot]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004e_d8c0,
+            crate::scene::unplaced_a_004::list_push_item(
+                e,
+                crate::word_as(singleton + FIELD_14),
+                crate::word_as(slot)
+            )
+        );
     });
 }
 
@@ -2369,14 +2377,14 @@ pub fn tesobjectcell_update_extra_list_get_type_1(e: &mut Engine, this: Ptr) {
         crate::extra_data::cell_data::havok_world(e, crate::word_as(list))
     ))
     .ptr::<()>();
-    let object = e.mem.u32(STATIC_OBJECT);
-    if (!extra.is_null()) && (object != 0) {
+    if !extra.is_null() && e.mem.u32(STATIC_OBJECT) != 0 {
         let value = engine_core::typed_call!(
             crate::cell_refs::FAMILY,
             0x0054_1c80,
             crate::cell_refs::operations::tesobjectcell_query(e, crate::word_as(extra))
         );
-        e.call(0x0062_42f0, &args![object, value]);
+        let object = e.mem.u32(STATIC_OBJECT);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x0062_42f0, crate::havok::unplaced_a_006::fo_island_listener_detach(e, crate::word_as(object), crate::word_as(value)); registers object, value);
     }
     e.call(0x0045_12a0, &args![this, 1u32]);
     engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0054_5030, crate::cell_refs::cell_state::clear_loaded_data(e, crate::word_as(this)); inline);
@@ -3401,7 +3409,15 @@ pub fn tesobjectrefr_invoke_frame_bytes(e: &mut Engine, this: Ptr, half_extents:
             0x0056_e860,
             crate::cell_refs::operations::tesobjectrefr_query_offset_4(e, crate::word_as(cinfo))
         );
-        e.call(0x004b_4db0, &args![cinfo.addr() + FIELD_10, half_extents]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004b_4db0,
+            crate::scene::unplaced_a_004::load_four_lane_floats(
+                e,
+                crate::word_as(cinfo.addr() + FIELD_10),
+                crate::word_as(half_extents)
+            )
+        );
         e.vcall(this.addr(), SLOT, &args![cinfo]);
     });
 }

@@ -299,6 +299,7 @@ fn init_havok_system_builds_the_singletons() {
         .goes_by_address(&[0x00cb_1410])
         .goes_by_address(&[0x00c6_8230])
         .goes_by_address(&[0x00c6_61d0])
+        .goes_by_address(&[0x00ec_7750])
         .run()
         .assert_same();
 }
@@ -312,7 +313,7 @@ fn fn_00624d70_keeps_the_part_before_tes4() {
         env::havokstream::fn_00624d70(Ptr<env::havokstream::HavokError>, Ptr)
     ))
     .family(&env::ENV)
-    .goes_by_address(&[0x004a_dd50])
+    .goes_by_address(&[0x004a_dd50, STRSTR])
     .inputs(&[Input::Of(&[0, 1, 2])])
     .setup(|e, c| {
         world(e);
@@ -676,7 +677,7 @@ fn assert_message_shows_the_file_under_the_root_directory() {
         )
     ))
     .family(&env::ENV)
-    .goes_by_address(&[0x0040_6d30, 0x0040_6d50])
+    .goes_by_address(&[0x0040_6d30, 0x0040_6d50, STRSTR])
     .goes_by_address(&[0x0043_bd00])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 8, 16, 48, 80])])
     .setup(|e, c| {
@@ -1752,12 +1753,9 @@ fn warp_actor_seam_skips_or_builds_the_point_and_clears_the_controller_flag() {
     const NAV_MESH_Z: u32 = 0x006d_97b0;
     const SHAPE_POINT: u32 = 0x004a_3e00;
     const TRANSFORM_RESET: u32 = 0x0043_7c10;
-    const TRANSFORM_CONSTRUCT: u32 = 0x0062_95a0;
-    const TRANSFORM_POINT: u32 = 0x0062_9560;
     const COLLISION_OBJECT: u32 = 0x0062_0b80;
     const BODY_LOOKUP: u32 = 0x0098_4230;
     const SHAPE_POINT_CHECK: u32 = 0x0045_8a60;
-    const SHAPE_COMBINE: u32 = 0x0062_8cc0;
     const SHAPE_TEST: u32 = 0x0045_8990;
     Diff::new(entry!(
         0x006295e0,
@@ -1767,6 +1765,9 @@ fn warp_actor_seam_skips_or_builds_the_point_and_clears_the_controller_flag() {
         )
     ))
     .family(&env::ENV)
+    .family(&engine_typed::havok::HAVOK)
+    .goes_by_address(&[0x0045_89c0])
+    .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
     .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(&[
         0x0045_8990,
@@ -1829,12 +1830,19 @@ fn warp_actor_seam_skips_or_builds_the_point_and_clears_the_controller_flag() {
         e.register(NAV_MESH_Z, |_, _| Ret::default());
         e.register(SHAPE_POINT, nothing);
         e.register(TRANSFORM_RESET, nothing);
-        e.register(TRANSFORM_CONSTRUCT, nothing);
-        e.register(TRANSFORM_POINT, nothing);
         e.register(COLLISION_OBJECT, |_, _| 0x3333u32.into_ret());
-        e.register(BODY_LOOKUP, |_, _| 0x4444u32.into_ret());
+        let body = e.mem.alloc(0x20);
+        for lane in 0..4 {
+            e.mem.set_f32(body + 4 * lane, -2.375 - lane as f32 * 0.125);
+            e.mem
+                .set_f32(body + 0x10 + 4 * lane, 1.625 + lane as f32 * 0.25);
+        }
+        e.map(0x0104_da48, 4);
+        e.map(0x0104_e148, 4);
+        e.mem.set_f32(0x0104_da48, f32::MAX);
+        e.mem.set_f32(0x0104_e148, f32::MIN);
+        e.register_double(BODY_LOOKUP, move |_, _| body.into_ret());
         e.register(SHAPE_POINT_CHECK, nothing);
-        e.register(SHAPE_COMBINE, nothing);
         e.register(SHAPE_TEST, |_, _| 1u32.into_ret());
         e.set_jip_patches(c.word(0));
         let answer = match c.word(1) {
@@ -1919,6 +1927,9 @@ fn find_warp_location_takes_each_source_in_turn() {
         )
     ))
     .family(&env::ENV)
+    .family(&engine_typed::havok::HAVOK)
+    .goes_by_address(&[0x0045_89c0])
+    .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
     .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(&[
         0x0045_8990,
@@ -1993,12 +2004,19 @@ fn find_warp_location_takes_each_source_in_turn() {
         e.register(0x0054_cfd0, nothing);
         e.register(0x004a_3e00, nothing);
         e.register(0x0043_7c10, nothing);
-        e.register(0x0062_95a0, nothing);
-        e.register(0x0062_9560, nothing);
         e.register(0x0062_0b80, |_, _| 0x3333u32.into_ret());
-        e.register(0x0098_4230, |_, _| 0x4444u32.into_ret());
+        let body = e.mem.alloc(0x20);
+        for lane in 0..4 {
+            e.mem.set_f32(body + 4 * lane, -2.375 - lane as f32 * 0.125);
+            e.mem
+                .set_f32(body + 0x10 + 4 * lane, 1.625 + lane as f32 * 0.25);
+        }
+        e.map(0x0104_da48, 4);
+        e.map(0x0104_e148, 4);
+        e.mem.set_f32(0x0104_da48, f32::MAX);
+        e.mem.set_f32(0x0104_e148, f32::MIN);
+        e.register_double(0x0098_4230, move |_, _| body.into_ret());
         e.register(0x0045_8a60, nothing);
-        e.register(0x0062_8cc0, nothing);
         e.register_double(0x0045_8990, move |_, _| {
             u32::from(matches!(scenario, 1 | 4 | 7)).into_ret()
         });
@@ -2016,25 +2034,17 @@ fn collision_check_transforms_both_shapes_then_tests_mode_seven() {
         env::loadedareabound::fn_00629930(Ptr, Ptr) -> u32
     ))
     .family(&env::ENV)
+    .family(&engine_typed::havok::HAVOK)
     .family(&engine_typed::cell_refs::CELL_REFS)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, case| {
         const BOUNDS_BYTES: u32 = 0x30;
-        const SHAPE_COMBINE: u32 = 0x0062_8cc0;
         const LANES: u32 = 4;
         let this = e.mem.alloc(BOUNDS_BYTES);
         let other = e.mem.alloc(BOUNDS_BYTES);
         if case.word(0) < LANES {
             e.mem.set_f32(this + 4 * case.word(0), 2.0);
         }
-        e.register(SHAPE_COMBINE, |e, a| {
-            for lane in 0..LANES {
-                let offset = 4 * lane;
-                let mask = e.mem.u32(a[1] + offset) & e.mem.u32(a[2] + offset);
-                e.mem.set_u32(a[0] + offset, mask);
-            }
-            Ret::default()
-        });
         vec![this, other]
     })
     .run()

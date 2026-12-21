@@ -422,16 +422,22 @@ pub fn bhkutilfunctions_update_copy_elements(e: &mut Engine, this: Ptr, index: u
         };
         let block = e.vcall(me, SLOT, &args![bigger]).u32();
         let data = e.mem.u32(me + FIELD_4);
-        e.call(0x00c7_f900, &args![block, data, index]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00c7_f900,
+            crate::dispatch::unplaced_b_g4_b::fn_00c7f900(e, block, data, index)
+        );
         let count = e.mem.u32(me + FIELD_8);
         let data = e.mem.u32(me + FIELD_4);
-        e.call(
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
             0x00c7_f900,
-            &args![
+            crate::dispatch::unplaced_b_g4_b::fn_00c7f900(
+                e,
                 offset.wrapping_add(block).wrapping_add(STEP_2),
                 data.wrapping_add(offset),
-                count.wrapping_sub(index)
-            ],
+                count.wrapping_sub(index),
+            )
         );
         let old = e.mem.u32(me + FIELD_4);
         e.vcall(me, SLOT_2, &args![old]);
@@ -439,9 +445,15 @@ pub fn bhkutilfunctions_update_copy_elements(e: &mut Engine, this: Ptr, index: u
         e.mem.set_u32(me + FIELD_C, bigger);
     } else {
         let data = e.mem.u32(me + FIELD_4).wrapping_add(offset);
-        e.call(
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
             0x00c7_f900,
-            &args![data.wrapping_add(STEP_2), data, count.wrapping_sub(index)],
+            crate::dispatch::unplaced_b_g4_b::fn_00c7f900(
+                e,
+                data.wrapping_add(STEP_2),
+                data,
+                count.wrapping_sub(index),
+            )
         );
     }
     let used = e.mem.u32(me + FIELD_8);
@@ -525,8 +537,24 @@ pub fn bhk_mouse_spring_action_copy_cinfo(e: &mut Engine, this: Ptr, info: u32) 
         e.mem.set_u32(info + to, bits);
     }
     if havok != 0 {
-        e.call(0x004b_4db0, &args![info + FIELD_10, havok + FIELD_20]);
-        e.call(0x004b_4db0, &args![info + FIELD_20, havok + FIELD_30]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004b_4db0,
+            crate::scene::unplaced_a_004::load_four_lane_floats(
+                e,
+                crate::word_as(info + FIELD_10),
+                crate::word_as(havok + FIELD_20)
+            )
+        );
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004b_4db0,
+            crate::scene::unplaced_a_004::load_four_lane_floats(
+                e,
+                crate::word_as(info + FIELD_20),
+                crate::word_as(havok + FIELD_30)
+            )
+        );
         let bits = engine_core::x87::x87_quiet_bits(e.mem.u32(havok + FIELD_48));
         e.mem.set_u32(info + FIELD_38, bits);
     } else {
@@ -664,7 +692,7 @@ pub fn weapon_object_update_rigid_body_transforms(e: &mut Engine, node: u32, roo
         let position = frame + FIELD_C4;
         let rotation = frame + FIELD_B4;
         e.vcall(source_body, SLOT, &args![havok_transform]);
-        e.call(0x0062_4ad0, &args![ni_transform, havok_transform]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4ad0, crate::havok::unplaced_a_006::hk_to_ni_transform_copy(e, crate::word_as(ni_transform), crate::word_as(havok_transform)); registers ni_transform, havok_transform);
         let scale = engine_core::x87::x87_quiet_bits(e.mem.u32(root + FIELD_98));
         e.mem.set_u32(frame + FIELD_48, scale);
         e.inline_helper()
@@ -1764,7 +1792,15 @@ pub fn bhkmotoraction_update_unary_copy_cinfo(e: &mut Engine, this: Ptr, info: u
     } else {
         DEFAULT_VECTOR
     };
-    e.call(0x004b_4db0, &args![info + FIELD_10, vector]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004b_4db0,
+        crate::scene::unplaced_a_004::load_four_lane_floats(
+            e,
+            crate::word_as(info + FIELD_10),
+            crate::word_as(vector)
+        )
+    );
     let gain = if havok != 0 {
         engine_core::x87::x87_quiet_bits(e.mem.u32(havok + FIELD_34))
     } else {

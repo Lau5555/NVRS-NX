@@ -34,8 +34,6 @@ fn low8(word: u32) -> u8 {
 pub(crate) const FREE_OBJECT: u32 = 0x0040_1030;
 /// Allocates a heap block (cdecl, size).
 pub(crate) const ALLOCATE_OBJECT: u32 = 0x0040_1000;
-/// Called on the helper with one argument (`1`).
-pub(crate) const HELPER_SET_FLAG: u32 = 0x00a2_3c00;
 /// Opens the warning menu: text, two zero words, the result callback, a word, the context, two
 /// floats, three pooled button texts and a word (cdecl, 12 words). Non-zero when it was opened.
 pub(crate) const SHOW_MESSAGE_MENU: u32 = 0x0070_3e80;
@@ -224,7 +222,15 @@ fn show_windows_message_box(e: &mut Engine, text: u32, caption: u32, flags: u32)
                     0x0087_7720,
                     crate::game_update::readers::controls(e, crate::word_as(main_object))
                 );
-                e.call(HELPER_SET_FLAG, &args![helper, 1u32]);
+                engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00a2_3c00,
+                    crate::dispatch::unplaced_b_g2::controls_recreate_mouse(
+                        e,
+                        crate::word_as(helper),
+                        1u8
+                    )
+                );
             }
         }
     }
@@ -645,7 +651,14 @@ fn run_main(e: &mut Engine, ebp: u32, instance: u32) -> u32 {
         return 0;
     }
 
-    e.call(0x004b_4a30, &args![window_class_name]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004b_4a30,
+        crate::scene::unplaced_a_004::report_user_computer_name(
+            e,
+            crate::word_as(window_class_name)
+        )
+    );
     // `PUSH x; CALL 00af2640; MOV ECX,EAX; CALL method(x)`: 00af2640 takes no argument.
     let system_utility = typed_call!(
         crate::crt::FAMILY,
@@ -780,9 +793,15 @@ fn run_main(e: &mut Engine, ebp: u32, instance: u32) -> u32 {
             // A wide string starting with '-'.
             if argument != 0 && e.mem.u16(argument) == 0x2d {
                 // `__wcsicmp(argument + 1 character, L"nocloud")`
-                let matched = e
-                    .call(0x00ec_c071, &args![argument + 2, 0x0108_29b4u32])
-                    .u32();
+                let matched = typed_call!(
+                    crate::crt::FAMILY,
+                    0x00ec_c071,
+                    crate::crt::unplaced_b_g5::wcsicmp(
+                        e,
+                        Ptr::new(argument + 2),
+                        Ptr::new(0x0108_29b4)
+                    )
+                );
                 if matched == 0 {
                     // `PUSH 0; CALL 006ff580; MOV ECX,EAX; CALL 006ff880`
                     let object = typed_call!(
@@ -1311,7 +1330,11 @@ fn run_main(e: &mut Engine, ebp: u32, instance: u32) -> u32 {
         );
     }
     e.call(0x004e_0540, &args![]);
-    e.call(0x004d_eb30, &args![]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004d_eb30,
+        crate::scene::unplaced_a_004::splatter_init(e)
+    );
 
     e.mem.set_u32(at(LOCAL_START_CELL), 0);
     let size_a: f32 = e.global(0x0101_8bfc);
@@ -1662,7 +1685,14 @@ fn run_main(e: &mut Engine, ebp: u32, instance: u32) -> u32 {
                     0x0070_5910,
                     crate::interface::interface_cpp::fn_00705910(e)
                 );
-                e.call(0x0080_26b0, &args![object]);
+                typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x0080_26b0,
+                    crate::dispatch::unplaced_b_g1::vats_camera::vats_flush_queries(
+                        e,
+                        Ptr::new(object)
+                    )
+                );
                 if (typed_call!(
                     crate::cell_refs::FAMILY,
                     0x0044_6e10,
@@ -1786,7 +1816,11 @@ fn run_main(e: &mut Engine, ebp: u32, instance: u32) -> u32 {
         0x004e_0800,
         crate::forms::file_records::initialize_globals(e)
     );
-    e.call(0x004d_ef20, &args![]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004d_ef20,
+        crate::scene::unplaced_a_004::splatter_shutdown(e)
+    );
     typed_call!(
         crate::interface::FAMILY,
         0x007f_fe00,
@@ -2817,7 +2851,11 @@ pub fn main_main(e: &mut Engine, this: Ptr, window: u32, instance: u32) -> Ptr {
             0x007f_df30,
             crate::interface::fields::controls_get_instance(e)
         );
-        e.call(0x00a2_2ef0, &args![object]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a2_2ef0,
+            crate::dispatch::unplaced_b_g2::controls_load_bindings(e, crate::word_as(object))
+        );
         typed_call!(
             crate::scene::FAMILY,
             0x0040_4f70,
@@ -2909,7 +2947,15 @@ pub fn fn_0086c790(e: &mut Engine, argument: u32) {
         );
     }
     let created = allocate_and_construct(e, ALLOCATE_OBJECT, 0x1c04, |e, block| {
-        e.call(0x00a2_2660, &args![block, argument]).u32()
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a2_2660,
+            crate::dispatch::unplaced_b_g2::controls_construct(
+                e,
+                crate::word_as(block),
+                crate::word_as(argument)
+            )
+        )
     });
     e.set_global(TASK_OBJECT, created);
 }
@@ -3176,7 +3222,11 @@ pub fn fn_0086c880(e: &mut Engine, this: Ptr) {
         0x007f_df30,
         crate::interface::fields::controls_get_instance(e)
     );
-    e.call(0x00a2_2e10, &args![object]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a2_2e10,
+        crate::dispatch::unplaced_b_g2::controls_save_bindings(e, crate::word_as(object))
+    );
     e.set_global(LOD_ROOT_NODE, 0u32);
     e.set_global(OBJECT_LOD_ROOT_NODE, 0u32);
     e.set_global(WATER_LOD_NODE, 0u32);
@@ -4765,7 +4815,11 @@ pub fn fn_0086e650(e: &mut Engine, this: Ptr) {
     let fader = e.global::<u32>(FADER_MANAGER);
     e.call(0x0070_11d0, &args![fader, 1u32]);
     if !byte_flag(e, IN_MENU_FLAG) && !main_flag(e, this, MAIN_FREEZE_TIME) {
-        e.call(0x004e_0110, &args![]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004e_0110,
+            crate::scene::unplaced_a_004::splatter_update_frame(e)
+        );
         e.call(0x004d_e600, &args![]);
     }
     if typed_call!(
@@ -5249,7 +5303,11 @@ pub fn fn_0086e650(e: &mut Engine, this: Ptr) {
         0x00a2_9680,
         crate::crt::ni_alloc::empty(e)
     );
-    e.call(0x005a_e270, &args![]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005a_e270,
+        crate::forms::unplaced_a_005::creature_notes_misc::reset_tls_words(e)
+    );
     typed_call!(
         crate::scripts::FAMILY,
         0x005a_9d60,

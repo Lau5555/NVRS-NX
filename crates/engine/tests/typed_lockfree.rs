@@ -10,6 +10,8 @@
 
 #[path = "typed_lockfree/queued_files.rs"]
 mod queued_files;
+#[path = "typed_lockfree/unplaced_a_009.rs"]
+mod unplaced_a_009;
 
 use engine as _;
 use engine_core::prelude::*;
@@ -4146,7 +4148,7 @@ impl LibraryCases for Diff {
     fn library_case(self) -> Diff {
         // `_Unchecked` (`0065fe40`) is the face-gen family's.
         self.family(&lockfree::LOCKFREE)
-            .goes_by_address(&[0x0065_fe40])
+            .goes_by_address(&[0x0065_e750, 0x0065_fe40])
             .goes_by_address(OTHER_FAMILIES)
             .family(&leaf::LEAVES)
             .max_calls(MAX_CALLS)
@@ -4179,6 +4181,7 @@ fn library_traits_move_s() {
             let (to, from) = buffers(e);
             vec![case.word(0), to, case.word(1), from, case.word(2)]
         })
+        .goes_by_address(&[0x00ec_7ce3])
         .run()
         .assert_same();
 }
@@ -4192,6 +4195,7 @@ fn library_copy_range() {
             let (to, from) = buffers(e);
             vec![from, from + case.word(0), to]
         })
+        .goes_by_address(&[0x00ec_7ce3])
         .run()
         .assert_same();
 }
@@ -4400,6 +4404,7 @@ fn library_copy_s() {
 fn library_move_s_tagged() {
     Diff::new(entry!(0x0044_e460, library::move_s_tagged(u32, u32, u32, u32, u32) -> u32))
         .copy_case(true)
+        .goes_by_address(&[0x00ec_7ce3])
         .run()
         .assert_same();
 }
@@ -4408,6 +4413,7 @@ fn library_move_s_tagged() {
 fn library_move_s() {
     Diff::new(entry!(0x0044_e480, library::move_s(u32, u32, u32, u32) -> u32))
         .copy_case(false)
+        .goes_by_address(&[0x00ec_7ce3])
         .run()
         .assert_same();
 }
@@ -4432,6 +4438,7 @@ fn library_move_elements() {
             0,
         ]
     })
+    .goes_by_address(&[0x00ec_7ce3])
     .run()
     .assert_same();
 }

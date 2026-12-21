@@ -283,7 +283,7 @@ pub fn fn_00a26520(e: &mut Engine, this: u32, which: u32, state: u32, value: u32
     let period = e.mem.u32(block + 0xc);
     let half = x87_store32(x87_div(f64::from(period), e.mem.f64(TWO)));
     let phase = x87_store32(f64::from(e.mem.u32(channel + 0xc) % e.mem.u32(block + 0xc)));
-    let mirrored = which != 0 && e.mem.u8(block + 0x10) != 0;
+    let is_mirrored = |e: &Engine| which != 0 && e.mem.u8(block + 0x10) != 0;
     // FILD qword of the block's amount (a zero-extended word).
     let amount = |e: &Engine| f64::from(e.mem.u32(block));
     // phase / half, and (phase - half) / half.
@@ -293,6 +293,7 @@ pub fn fn_00a26520(e: &mut Engine, this: u32, which: u32, state: u32, value: u32
     let square = |e: &Engine| {
         // `TEST AH,5; JP`: the amount (or 0, mirrored) only when half <
         // phase; an unordered pair takes the other branch.
+        let mirrored = is_mirrored(e);
         let past_half = x87_load32(half) < x87_load32(phase);
         if past_half != mirrored {
             e.mem.u16(block)
@@ -303,6 +304,7 @@ pub fn fn_00a26520(e: &mut Engine, this: u32, which: u32, state: u32, value: u32
     let level = match e.mem.u32(block + 4) {
         1 => square(e),
         2 => {
+            let mirrored = is_mirrored(e);
             let time = f64::from(e.mem.u32(channel + 0xc));
             let ramp = if !mirrored {
                 if above(x87_load32(half), time) {
@@ -321,6 +323,7 @@ pub fn fn_00a26520(e: &mut Engine, this: u32, which: u32, state: u32, value: u32
             square(e)
         }
         3 => {
+            let mirrored = is_mirrored(e);
             let up = above(x87_load32(half), x87_load32(phase));
             let scaled = match (mirrored, up) {
                 (false, true) => x87_mul(amount(e), rising()),
@@ -766,13 +769,15 @@ pub fn fn_00a25880(e: &mut Engine) {
 /// on the same singleton again (as the exe does; it never returns).
 // Translation incomplete: 00a25b00 - C++ exception unwinding (SEH frame state) is not translated.
 pub fn fn_00a25b00(e: &mut Engine, this: u32) {
-    let singleton = e.mem.u32(SINGLETON);
-    if singleton != 0 {
-        fn_00a25b00(e, singleton);
-        e.call(MEMORY_FREE, &[MEMORY_MANAGER, singleton]);
-        fn_00a25dd0(e, this, 0);
+    if e.mem.u32(SINGLETON) != 0 {
+        let singleton = e.mem.u32(SINGLETON);
+        if singleton != 0 {
+            e.call(0x00a2_5b00, &[singleton]);
+            e.call(MEMORY_FREE, &[MEMORY_MANAGER, singleton]);
+        }
+        e.call(0x00a2_5dd0, &[this, 0]);
     }
-    fn_00a26240(e, this + 0x3ac);
+    e.call(0x00a2_6240, &[this + 0x3ac]);
 }
 
 // Translated from 00a25bb0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1034,7 +1039,7 @@ pub fn fn_00a26020(e: &mut Engine, this: u32, name: u32) -> bool {
     if setting == 0 {
         return false;
     }
-    let bit = fn_00a261a0(e, this, name);
+    let bit = e.call(0x00a2_61a0, &[this, name]).u32();
     e.mem.u32(setting + 4) & bit != 0
 }
 
@@ -1045,7 +1050,7 @@ pub fn fn_00a26020(e: &mut Engine, this: u32, name: u32) -> bool {
 /// answers whether the name has a bit.
 pub fn fn_00a26090(e: &mut Engine, this: u32, name: u32) -> bool {
     let setting = redeemed_content_setting(e);
-    let bit = fn_00a261a0(e, this, name);
+    let bit = e.call(0x00a2_61a0, &[this, name]).u32();
     let word = redeemed_content_word(e, setting);
     let value = e.mem.u32(word) | bit;
     e.mem.set_u32(word, value);
@@ -1060,7 +1065,7 @@ pub fn fn_00a26090(e: &mut Engine, this: u32, name: u32) -> bool {
 pub fn fn_00a26120(e: &mut Engine, this: u32, name: u32) {
     let setting = redeemed_content_setting(e);
     let word = redeemed_content_word(e, setting);
-    let bit = fn_00a261a0(e, this, name);
+    let bit = e.call(0x00a2_61a0, &[this, name]).u32();
     let value = !bit & e.mem.u32(word);
     e.mem.set_u32(word, value);
 }
@@ -1104,10 +1109,11 @@ pub fn fn_00a26240(e: &mut Engine, this: u32) -> u32 {
     while e.mem.u32(this + 4) != 0 {
         let first = e.mem.u32(this + 4);
         let next = e.mem.u32(first + 4);
+        let first = e.mem.u32(this + 4);
         e.mem.set_u32(first + 4, 0);
         let node = e.mem.u32(this + 4);
         if node != 0 {
-            fn_00a26240(e, node);
+            e.call(0x00a2_6240, &[node]);
             e.call(MEMORY_FREE, &[MEMORY_MANAGER, node]);
         }
         e.mem.set_u32(this + 4, next);
@@ -1131,10 +1137,10 @@ pub fn fn_00a26410(e: &mut Engine, this: u32, block: u32, value: u32) -> u16 {
             if amount > 0xffff {
                 0xffff
             } else {
-                amount as u16
+                e.mem.u32(block) as u16
             }
         }
-        1 => fn_00a26a50(e, this, block, value),
+        1 => e.call(0x00a2_6a50, &[this, block, value]).u16(),
         _ => 0,
     }
 }
@@ -1252,6 +1258,34 @@ mod n079_tests {
         e.register(MEMORY_ALLOCATE, |_, _| 0u32.into_ret());
         e.call(0x00a2_5880, &[]);
         assert_eq!(e.mem.u32(SINGLETON), 0);
+    }
+
+    #[test]
+    fn recursive_destructor_frees_the_saved_singleton_before_clearing_the_outer_list() {
+        let mut e = Engine::new();
+        e.map(0x011f_3000, 0x1000);
+        let outer = e.mem.alloc(0x3b4);
+        let inner = e.mem.alloc(0x3b4);
+        e.mem.set_u32(outer + 0x3ac, 0x6b6b_6b6b);
+        e.mem.set_u32(inner + 0x3ac, 0x6b6b_6b6b);
+        e.mem.set_u32(SINGLETON, inner);
+        e.register_double(MEMORY_FREE, move |e, a| {
+            assert_eq!(a[1], inner);
+            assert_eq!(e.mem.u32(inner + 0x3ac), 0);
+            assert_eq!(e.mem.u32(outer + 0x3ac), 0x6b6b_6b6b);
+            0u32.into_ret()
+        });
+        e.call_log = Some(vec![]);
+        // The global must change on recursive entry for the inner call to terminate.
+        e.set_call_hook(Some(|e, addr, returning| {
+            if addr == 0x00a2_5b00 && !returning && e.call_log.as_ref().unwrap().len() == 2 {
+                e.mem.set_u32(SINGLETON, 0);
+            }
+        }));
+        e.call(0x00a2_5b00, &[outer]);
+        assert_eq!(e.mem.u32(outer + 0x3ac), 0);
+        assert_eq!(calls_to(&e, MEMORY_FREE), vec![vec![MEMORY_MANAGER, inner]]);
+        assert_eq!(calls_to(&e, 0x00a2_5dd0), vec![vec![outer, 0]]);
     }
 
     #[test]

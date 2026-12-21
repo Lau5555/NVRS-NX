@@ -1582,7 +1582,7 @@ fn callbacks_from_00449c50() {
     .with_method(&[Object(0x10c), Word], &[], &[0x0061_a380], false)
     .run()
     .assert_same();
-    Diff::new(entry!(0x0046_17b0, lifecycle::tesdatahandler_query_topic_info_list_function(Ptr, u32) -> u32)).family(&FORMS).with_method(&[Object(0x114), Word], &[], &[0x0061_f360], false).run().assert_same();
+    Diff::new(entry!(0x0046_17b0, lifecycle::tesdatahandler_query_topic_info_list_function(Ptr, u32) -> u32)).with_method(&[Object(0x114), Word], &[], &[0x0061_f360], false).run().assert_same();
     Diff::new(entry!(0x0046_1960, lifecycle::tesdatahandler_query_cell_array_count(Ptr) -> u32))
         .family(&FORMS)
         .with_method(&[Object(0x1e0)], &[], &[0x0099_38b0], false)
@@ -2809,7 +2809,7 @@ fn callbacks_from_0058efd0() {
     .run()
     .assert_same();
     Diff::new(entry!(0x005e_db10, lifecycle::destruct_22(Ptr)))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .with_method(&[Object(0x34)], &[], &[0x005e_eff0, 0x005e_ee10], false)
         .run()
         .assert_same();

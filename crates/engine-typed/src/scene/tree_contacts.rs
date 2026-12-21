@@ -17,8 +17,6 @@ use engine_core::x87::{
 };
 use engine_core::{args, typed_call, Engine};
 
-/// `strstr` (`cdecl`).
-const STRSTR: u32 = 0x00ec_7750;
 /// `hkpAllCdBodyPairCollector`'s constructor and destructor, what fills it from a phantom, and an
 /// element of its hits.
 const COLLECTOR_CONSTRUCT: u32 = 0x0062_d350;
@@ -41,7 +39,6 @@ const VECTOR_LENGTH: u32 = 0x0063_0b40;
 const VECTOR_COPY: u32 = 0x004a_3f10;
 const SHAPE_MATERIAL: u32 = 0x0062_05a0;
 /// An `hkpRigidBody`'s transform, and its `bhkRigidBody` (`cdecl`).
-const BODY_TRANSFORM: u32 = 0x004b_4f00;
 /// A collision object's world object.
 const COLLISION_WORLD_OBJECT: u32 = 0x006f_a820;
 /// What the exe calls before and after it reads a `bhkCharacterProxy`'s Havok object (a jump to the
@@ -231,7 +228,12 @@ fn throw_chance(e: &mut Engine, this: Ptr<BSTreeNode>) -> u32 {
         0x00b0_d5d0,
         speedtree::speedtreert::tree_user_data_word(e, Ptr::new(tree))
     );
-    let tag = e.call(STRSTR, &args![text, TEXT_FREQUENCY]).u32();
+    let tag = (engine_core::typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_7750,
+        crate::crt::unplaced_b_g5::strstr(e, crate::word_as(text), crate::word_as(TEXT_FREQUENCY))
+    ))
+    .addr();
     let frequency = if tag == 0 {
         e.mem.i32(COLLISION_FREQUENCY)
     } else {
@@ -431,7 +433,12 @@ impl Contact {
                 crate::cell_refs::tes_p2::fn_004587d0(e, crate::word_as(speed))
             ));
             e.mem.set_u32(sound + SOUND_STRENGTH, x87_store32(speed));
-            let transform = e.call(BODY_TRANSFORM, &args![body]).u32();
+            let transform = engine_core::typed_call!(
+                crate::scene::FAMILY,
+                0x004b_4f00,
+                crate::scene::unplaced_a_004::motion_member_at_10(e, crate::word_as(body))
+            )
+            .addr();
             let position = translation(e, transform);
             set_sound_position(e, sound, point, position.addr());
             typed_call!(

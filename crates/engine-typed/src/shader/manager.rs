@@ -264,8 +264,6 @@ const VIEWPORT_HALF_HEIGHT: u32 = 0x011f_9600;
 
 const SECOND_ACCUMULATOR: u32 = 0x011f_95f0;
 
-const STRRCHR: u32 = 0x00ec_6e30;
-
 const DATA_PREFIX: u32 = 0x010a_9470;
 
 const DATA_FORMAT: u32 = 0x010a_9464;
@@ -289,8 +287,6 @@ const DEFAULT_VALUE: u32 = 0x0102_f0f8;
 const SHADER_LEAKING: u32 = 0x010a_d6e8;
 
 const RENDER_THREADS: u32 = 0x0120_0088;
-
-const OBJECT: u32 = 0x0065_4640;
 
 const SHADER_TABLE_END: u32 = 0x011f_95d4;
 
@@ -323,7 +319,16 @@ fn release_object(e: &mut Engine, object: u32) {
 
 fn create_shader(e: &mut Engine, index: u32) -> Option<u32> {
     let shader = match index {
-        1 => return Some(e.call(0x00b7_a380, &args![]).u32()),
+        1 => {
+            return Some(
+                typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x00b7_a380,
+                    crate::dispatch::unplaced_b_g4_a::fn_00b7a380(e)
+                )
+                .addr(),
+            )
+        }
         2 => typed_call!(FAMILY, 0x00ba_cf00, super::grass_programs::create(e)),
         3 => typed_call!(FAMILY, 0x00bd_5920, super::lod_passes::create(e)),
         5 => typed_call!(FAMILY, 0x00bd_2e70, super::frond::create(e)),
@@ -818,9 +823,9 @@ pub fn modified_texture_filename(
         typed_call!(crate::crt::FAMILY, 0x00ec_65a6, crate::crt::string_b::strcpy_s(e, crate::word_as(name), 0x104, crate::word_as(source)));
         e.mem.set_u32(base, suffix);
         e.mem.set_u8(destination, 0);
-        let dot = e.call(STRRCHR, &args![name, 0x2eu32]).u32();
-        let slash = e.call(STRRCHR, &args![name, 0x5cu32]).u32();
-        let mut underscore = e.call(STRRCHR, &args![name, 0x5fu32]).u32();
+        let dot = (engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_6e30, crate::crt::unplaced_b_g5::strrchr(e, crate::word_as(name), crate::word_as(0x2eu32)))).addr();
+        let slash = (engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_6e30, crate::crt::unplaced_b_g5::strrchr(e, crate::word_as(name), crate::word_as(0x5cu32)))).addr();
+        let mut underscore = (engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_6e30, crate::crt::unplaced_b_g5::strrchr(e, crate::word_as(name), crate::word_as(0x5fu32)))).addr();
         if slash != 0 && underscore != 0 && underscore < slash {
             underscore = 0;
         }
@@ -3098,7 +3103,15 @@ pub fn clone_material_recurse(e: &mut Engine, object: u32) {
     );
     if property != 0 {
         e.call(IMPORT_INTERLOCKED_INCREMENT, &args![property + 4]);
-        e.call(OBJECT, &args![object, property]);
+        engine_core::typed_call!(
+            crate::facegen::FAMILY,
+            0x0065_4640,
+            crate::facegen::unplaced_a_009::replace_property_holder(
+                e,
+                crate::word_as(object),
+                crate::word_as(property)
+            )
+        );
         e.with_stack(0x10, |e, scope| {
             let scope = scope.addr();
             typed_call!(

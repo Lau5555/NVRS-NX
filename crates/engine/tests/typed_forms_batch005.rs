@@ -1622,6 +1622,7 @@ fn head_part_add_extra_part() {
     let added: Rc<RefCell<Vec<(u32, u32)>>> = Rc::new(RefCell::new(vec![]));
     let seen = added.clone();
     Diff::new(entry!(0x005e_7790, bgs_head_part::add_extra_part(Ptr, u32)))
+        .family_with_doubles(&FORMS)
         .inputs(&[Input::Of(&[0x1000]), Input::Of(&[0, 0x77])])
         .setup(move |e, case| {
             let sink = seen.clone();
@@ -1762,7 +1763,7 @@ fn head_part_init_item() {
             let (part, _) = hp_init_world(e, &[0x1, 0x12, 0x3]);
             vec![part]
         })
-        .goes_by_address(&[0x0090_5330])
+        .goes_by_address(&[0x0062_4700, 0x0090_5330])
         .run()
         .assert_same();
 }
@@ -1806,7 +1807,7 @@ fn head_part_save() {
             e.mem.set_u32(this + 0x4c, next);
             vec![this]
         })
-        .goes_by_address(&[0x0048_a520])
+        .goes_by_address(&[0x0048_a520, 0x0062_4700])
         .run()
         .assert_same();
 }
@@ -2565,6 +2566,7 @@ fn encounter_zone_load() {
         let (this, file) = ez_load_world(e, case.word(0), chunks, case.word(1) != 0);
         vec![this, file]
     })
+    .goes_by_address(&[0x0050_3210])
     .run()
     .assert_same();
 }

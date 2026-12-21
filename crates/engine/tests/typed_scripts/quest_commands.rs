@@ -8149,6 +8149,7 @@ fn execute_save_game_extra() {
 #[test]
 fn execute_open_barter_menu() {
     Diff::new(entry!(0x005c_eeb0, quest_commands::open_barter_menu(ScriptArgs) -> bool))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .goes_by_address(EXECUTE_CALLS)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
         .max_calls(4096)
@@ -8223,6 +8224,7 @@ fn execute_script_mod_pc_attribute_function() {
 #[test]
 fn execute_script_show_caravan_menu() {
     Diff::new(entry!(0x005c_f250, quest_commands::script_show_caravan_menu(ScriptArgs) -> bool))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .goes_by_address(EXECUTE_CALLS)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
         .max_calls(4096)
@@ -8892,6 +8894,7 @@ fn execute_reset_dialogue_flags() {
         .setup(|e, _| {
             prepare_reset_dialogue_flags_resets_every_element_of_every_item_of_every_topic(e)
         })
+        .goes_by_address(&[0x0061_f280])
         .run()
         .assert_same();
 }
@@ -9101,6 +9104,7 @@ fn execute_change_actor_sex() {
 #[test]
 fn execute_unequip_worn_item() {
     Diff::new(entry!(0x005d_0300, quest_commands::unequip_worn_item(ScriptArgs) -> bool))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .goes_by_address(&[0x004b_f220, 0x004b_fda0])
         .goes_by_address(EXECUTE_CALLS)
         .control_words(ROUNDING_BY_THREAD)
@@ -9197,6 +9201,7 @@ fn execute_script_show_inventory_function() {
     Diff::new(
         entry!(0x005d_6d40, quest_commands::script_show_inventory_function(ScriptArgs) -> bool),
     )
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(EXECUTE_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
@@ -9296,6 +9301,7 @@ fn execute_place_pick_marker() {
 #[test]
 fn execute_script_dump_texture_palette() {
     Diff::new(entry!(0x005c_5a70, quest_commands::script_dump_texture_palette(ScriptArgs) -> bool))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .goes_by_address(EXECUTE_CALLS)
         .goes_by_address(&[D3D_FORMAT_ID])
         .control_words(ROUNDING_BY_THREAD)
@@ -9348,7 +9354,8 @@ fn execute_place_at_reference() {
 13=>prepare_place_at_me_offsets_the_centre_along_the_nodes_rotation_variant_4(e),
 _=>unreachable!(),
 })
-       .run().assert_same();
+       .goes_by_address(&[0x004b_55c0])
+.run().assert_same();
 }
 
 fn no_reset_handler(_: &mut Engine, a: &[u32]) -> Option<u32> {

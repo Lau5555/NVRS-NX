@@ -439,6 +439,7 @@ fn world(e: &mut Engine, seed: u32) -> World {
 /// scene walk's update, the stored word of the controller word's body, the dismemberment's removal,
 /// `operator delete` and the player's animations.
 const BY_ADDRESS: &[u32] = &[
+    0x00ec_7750,
     0x00c7_c150,
     0x00c7_b6a0,
     0x0040_1000,
@@ -543,10 +544,12 @@ fn actor_p4_save_buffer_save_and_load() {
         0x008a_b3a0,
         actor_save_buffer::load_game_buffer(Ptr, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x004b_f220])
     .on_world(&[2, 3, 4, 6, 8, 13, 17, 27], |_, w| vec![w.actor, w.buffer])
     .goes_by_address(&[0x004c_8c10])
     .goes_by_address(&[0x0066_e920])
+    .goes_by_address(&[0x0047_0440])
     .run()
     .assert_same();
 }
@@ -563,13 +566,16 @@ fn actor_p4_save_buffer_finish_load_steps() {
         vec![w.actor, w.buffer]
     })
     .goes_by_address(&[0x00ca_0cd0])
+    .goes_by_address(&[0x005a_e3d0])
     .run()
     .assert_same();
     Diff::new(entry!(
         0x008a_bfa0,
         actor_save_buffer::add_to_player_list(Ptr, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .on_world(&[1, 12], |_, w| vec![w.player, w.actor])
+    .goes_by_address(&[0x0047_0440])
     .run()
     .assert_same();
     Diff::new(entry!(

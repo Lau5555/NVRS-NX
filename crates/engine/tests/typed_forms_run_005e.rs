@@ -38,6 +38,7 @@ fn set_name_then_slot() {
         e.mem.set_u32(this, 0x0060_0000);
         vec![this, case.word(0), case.word(1)]
     })
+    .goes_by_address(&[0x004f_8ac0])
     .run()
     .assert_same();
 }
@@ -649,7 +650,7 @@ fn clear_part_flag_clears_the_byte() {
 #[test]
 fn empty_its_list_clears_the_list() {
     Diff::new(entry!(0x005e_7460, run_005e::empty_its_list(Ptr)))
-        .goes_by_address(&[0x0047_0470])
+        .goes_by_address(&[0x0047_0470, 0x0062_4700])
         .setup(|e, _| {
             e.register(0x0062_4700, |_, a| ret(a[0] + 0x100));
             e.register(0x0047_0470, |_, _| Ret::default());
@@ -684,7 +685,13 @@ fn set_two_items(e: &mut Engine, form: u32, a: u32, b: u32) {
 fn head_part_copy_copies_the_byte_and_the_list() {
     Diff::new(entry!(0x005e_78f0, run_005e::head_part_copy(Ptr, u32)))
         .family(&leaf::LEAVES)
-        .goes_by_address(&[0x0047_0470, 0x0048_51b0, 0x005e_7790, 0x00ec_43fb])
+        .goes_by_address(&[
+            0x0047_0470,
+            0x0048_51b0,
+            0x005e_7790,
+            0x0062_4700,
+            0x00ec_43fb,
+        ])
         .inputs(&[Input::Flag])
         .setup(|e, case| {
             head_part_world(e);
@@ -711,7 +718,7 @@ fn head_part_copy_copies_the_byte_and_the_list() {
 fn head_part_compare_checks_each_item_is_held() {
     Diff::new(entry!(0x005e_79a0, run_005e::head_part_compare(Ptr, u32) -> bool))
         .family(&leaf::LEAVES)
-        .goes_by_address(&[0x0048_5270, 0x00ec_43fb])
+        .goes_by_address(&[0x0048_5270, 0x0062_4700, 0x00ec_43fb])
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Flag, Input::Flag])
         .setup(|e, case| {
             head_part_world(e);
@@ -1288,6 +1295,7 @@ fn note_load_world(e: &mut Engine, record_type: u32, chunks: Vec<(u32, Vec<u8>)>
 #[test]
 fn note_load_reads_the_common_chunks() {
     Diff::new(entry!(0x005e_84e0, run_005e::note_load(Ptr, Ptr) -> bool))
+        .family_with_doubles(&FORMS)
         .goes_by_address(&[0x0040_3550, 0x0048_5110, 0x0048_7050])
         .goes_by_address(&[0x006e_cd40])
         .goes_by_address(&[0x0040_1660])
@@ -1327,6 +1335,7 @@ fn note_load_reads_the_common_chunks() {
         .assert_same();
     // Another record type: false.
     Diff::new(entry!(0x005e_84e0, run_005e::note_load(Ptr, Ptr) -> bool))
+        .family_with_doubles(&FORMS)
         .goes_by_address(&[0x0047_2660])
         .setup(|e, _| {
             note_load_world(e, 0x30, vec![]);
@@ -1342,6 +1351,7 @@ fn note_load_reads_the_common_chunks() {
 fn note_load_reads_the_typed_chunks() {
     // Type 1: TNAM is the description; SNAM is ignored.
     Diff::new(entry!(0x005e_84e0, run_005e::note_load(Ptr, Ptr) -> bool))
+        .family_with_doubles(&FORMS)
         .goes_by_address(&[0x0048_5110])
         .goes_by_address(&[0x0048_2d50])
         .goes_by_address(&[0x0047_2660, 0x0047_26b0, 0x0047_26f0, 0x005e_91d0])
@@ -1364,6 +1374,7 @@ fn note_load_reads_the_typed_chunks() {
         .assert_same();
     // Type 2: a texture chunk goes to the image.
     Diff::new(entry!(0x005e_84e0, run_005e::note_load(Ptr, Ptr) -> bool))
+        .family_with_doubles(&FORMS)
         .goes_by_address(&[0x0048_5110])
         .goes_by_address(&[0x0048_e3b0])
         .goes_by_address(&[0x0047_2660, 0x0047_26b0, 0x0047_26f0, 0x005e_9160])
@@ -1386,6 +1397,7 @@ fn note_load_reads_the_typed_chunks() {
         .assert_same();
     // Type 3: SNAM the speaker, TNAM the topic; a zero tag stops.
     Diff::new(entry!(0x005e_84e0, run_005e::note_load(Ptr, Ptr) -> bool))
+        .family_with_doubles(&FORMS)
         .goes_by_address(&[0x0048_5110])
         .goes_by_address(&[
             0x0047_2660,
@@ -1416,6 +1428,7 @@ fn note_load_reads_the_typed_chunks() {
         .assert_same();
     // An empty XNAM reads nothing; a type above 3 ignores SNAM.
     Diff::new(entry!(0x005e_84e0, run_005e::note_load(Ptr, Ptr) -> bool))
+        .family_with_doubles(&FORMS)
         .goes_by_address(&[0x0048_5110])
         .goes_by_address(&[0x0040_1660])
         .goes_by_address(&[0x0047_2660, 0x0047_26b0, 0x0047_26f0])
@@ -2373,7 +2386,7 @@ fn creature_sounds_add_keeps_the_chance_order() {
         )
     ))
     .goes_by_address(&[0x0090_5820])
-    .family(&FORMS)
+    .family_with_doubles(&FORMS)
     .family(&leaf::LEAVES)
     .goes_by_address(&[0x0040_1000, 0x0096_a2d0])
     .inputs(&[
@@ -2464,7 +2477,7 @@ fn creature_sounds_copy_copies_each_type() {
         0x005f_0640,
         run_005e::creature_sounds_copy(Ptr<run_005e::CreatureSounds>, u32)
     ))
-    .family(&FORMS)
+    .family_with_doubles(&FORMS)
     .family(&leaf::LEAVES)
     .goes_by_address(&[
         0x0040_1000,

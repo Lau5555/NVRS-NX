@@ -265,9 +265,6 @@ const TEXT_SLOT: u32 = 0x10;
 /// The by-address callees.
 const AUDIO_SOUND_BY_NAME: u32 = 0x00ad_7550;
 const AUDIO: u32 = 0x011f_6d98;
-const SOUND_LIST_CLEAR: u32 = 0x0076_b7a0;
-const SOUND_HANDLE_TEST: u32 = 0x0076_b780;
-const SOUND_NODE_CONSTRUCT: u32 = 0x0076_b900;
 const PIPBOY_MOVE_KNOB: u32 = 0x007f_8610;
 const MANAGER_STATE_TEST: u32 = 0x004b_71d0;
 const NOTE_SET_READ: u32 = 0x005e_9300;
@@ -281,7 +278,6 @@ const ADJUST_MAP_MARKER_COORD: u32 = 0x0058_8e40;
 const QUEST_TARGET_GET_REFERENCE: u32 = 0x0061_01b0;
 const OBJECTIVE_TARGETS: u32 = 0x007d_6bb0;
 const BUFFER_FORMAT: u32 = 0x0040_6d00;
-const TEXT_COMPARE: u32 = 0x00ec_7750;
 const POINT2_SCALE: u32 = 0x006a_d180;
 const POINT2_SUBTRACT: u32 = 0x004e_8880;
 const CELL_INTERIOR_TEST: u32 = 0x005f_36f0;
@@ -1187,7 +1183,11 @@ fn stop_note_sounds(e: &mut Engine, menu: impl Fn(&Engine) -> u32) {
         );
     }
     let sounds = menu(e).wrapping_add(SOUNDS);
-    e.call(SOUND_LIST_CLEAR, &args![sounds]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0076_b7a0,
+        crate::dispatch::unplaced_a_011::chain_node_clear(e, Ptr::new(sounds))
+    );
     let subtitles = menu(e).wrapping_add(SUBTITLES);
     typed_call!(
         super::FAMILY,
@@ -1712,7 +1712,18 @@ pub fn fn_00799dc0(e: &mut Engine, this: Ptr) {
                 0x0070_0300,
                 crate::interface::interface_ranges::fn_00700300(e, crate::word_as(tile))
             );
-            if e.call(TEXT_COMPARE, &args![name, MARKER_TEXT]).u32() != 0 {
+            if (engine_core::typed_call!(
+                crate::crt::FAMILY,
+                0x00ec_7750,
+                crate::crt::unplaced_b_g5::strstr(
+                    e,
+                    crate::word_as(name),
+                    crate::word_as(MARKER_TEXT)
+                )
+            ))
+            .addr()
+                != 0
+            {
                 continue;
             }
             let id = static_id(e, TRAIT_Y);
@@ -3536,7 +3547,11 @@ pub fn map_menu_get_world_map_tracking_ref(
 /// it when `0076a3b0(0)` says it is in use, otherwise the handle copied in (`00418900` in place:
 /// its word, byte and word).
 pub fn fn_007a19a0(e: &mut Engine, this: Ptr, handle: u32) {
-    if e.call(SOUND_HANDLE_TEST, &args![handle, 0u32]).bool() {
+    if typed_call!(
+        crate::dispatch::FAMILY,
+        0x0076_b780,
+        crate::dispatch::unplaced_a_011::first_word_equals(e, Ptr::new(handle), 0)
+    ) {
         return;
     }
     let mut node = this.addr();
@@ -3550,7 +3565,16 @@ pub fn fn_007a19a0(e: &mut Engine, this: Ptr, handle: u32) {
     ) {
         let memory = e.call(ALLOCATE, &args![0x10u32]).u32();
         let made = if memory != 0 {
-            e.call(SOUND_NODE_CONSTRUCT, &args![memory, handle]).u32()
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x0076_b900,
+                crate::dispatch::unplaced_a_011::chain_node_copy_construct(
+                    e,
+                    Ptr::new(memory),
+                    handle
+                )
+            )
+            .addr()
         } else {
             0
         };

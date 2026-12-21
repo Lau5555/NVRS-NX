@@ -103,6 +103,8 @@ impl Hk for Diff {
                 0x00c8_4cc0,
                 0x00c8_76f0,
                 0x00c8_7700,
+                0x00c9_a620,
+                0x00c9_a660,
                 0x00cc_5080,
             ])
             .max_calls(MAX_CALLS)
@@ -4819,6 +4821,7 @@ mod blend_controller_area {
                 vec![this, created]
             })
             .goes_by_address(&[0x00a7_d330])
+            .goes_by_address(&[0x004b_4db0])
             .run()
             .assert_same();
         }

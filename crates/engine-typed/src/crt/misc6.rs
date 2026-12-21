@@ -23,8 +23,6 @@ const EINVAL: u32 = 0x16;
 const ENOMEM: u32 = 0xc;
 /// `__locale_changed` (`0126fdf4`).
 const LOCALE_CHANGED: u32 = 0x0126_fdf4;
-/// `_CallMemberFunction0` (`00ec3cd8`, cdecl here: object, member function).
-const CALL_MEMBER_FUNCTION: u32 = 0x00ec_3cd8;
 /// The MSVC C++ exception code (`'msc' | 0xE0000000`).
 const CXX_EXCEPTION: u32 = 0xe06d_7363;
 /// The `HeapAlloc` import slot (`00fdf1a0`, stdcall: heap, flags, size).
@@ -49,7 +47,6 @@ const AENVPTR: u32 = 0x0126_fdac;
 const ENVIRON: u32 = 0x0126_fdc8;
 const ENV_INITIALIZED: u32 = 0x0127_1a84;
 const CALLOC_CRT: u32 = 0x00ed_0d24;
-const INVOKE_WATSON: u32 = 0x00ec_7b08;
 const FREE: u32 = 0x00ec_d291;
 
 /// `errno` set to `code`, then the invalid-parameter report with five zeros.
@@ -332,7 +329,15 @@ pub fn destruct_exception_object(e: &mut Engine, record: u32, _throw_flag: u32) 
         return;
     }
     let object = e.mem.u32(record.wrapping_add(0x18));
-    e.call(CALL_MEMBER_FUNCTION, &args![object, destructor]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x00ec_3cd8,
+        crate::dispatch::unplaced_b_g4_c::call_member_function_entry(
+            e,
+            &args![object, destructor]
+        );
+        words object, destructor
+    );
 }
 
 // Typed from 00ece533
@@ -689,7 +694,18 @@ pub fn setenvp(e: &mut Engine) -> i32 {
                 super::string_b::strcpy_s(e, Ptr::new(copy), size, Ptr::new(p))
             );
             if copied != 0 {
-                e.call(INVOKE_WATSON, &args![0u32, 0u32, 0u32, 0u32, 0u32]);
+                engine_core::typed_call!(
+                    crate::crt::FAMILY,
+                    0x00ec_7b08,
+                    crate::crt::unplaced_b_g5::invoke_watson(
+                        e,
+                        crate::word_as(0u32),
+                        crate::word_as(0u32),
+                        crate::word_as(0u32),
+                        crate::word_as(0u32),
+                        crate::word_as(0u32)
+                    )
+                );
             }
             slot = slot.wrapping_add(4);
         }

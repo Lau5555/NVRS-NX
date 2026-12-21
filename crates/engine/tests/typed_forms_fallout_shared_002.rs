@@ -42,12 +42,9 @@ trait Cases {
 
 impl Cases for Diff {
     fn cases(self) -> Diff {
-        self.family(&FORMS).family(&leaf::LEAVES).goes_by_address(&[
-            chunks::READ_DATA,
-            0x0047_2890,
-            0x0046_03b0,
-            0x0041_41e0,
-        ])
+        self.family_with_doubles(&FORMS)
+            .family(&leaf::LEAVES)
+            .goes_by_address(&[chunks::READ_DATA, 0x0047_2890, 0x0046_03b0, 0x0041_41e0])
     }
 }
 
@@ -347,6 +344,7 @@ fn af_00643c20_derived_skill_value() {
 
 #[test]
 fn af_00643c90_av_derive_skill() {
+    const ROUNDING_BY_THREAD: &[u16] = &[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
     Diff::new(entry!(
         0x0064_3c90,
         aiformulas::ai_formulas_av_derive_skill(u32, u32, u8) -> f32
@@ -401,7 +399,8 @@ fn af_00643c90_av_derive_skill() {
         vec![owner, w1, w2]
     })
     .max_cases(24)
-    .goes_by_address(&[0x0064_3c20])
+    .goes_by_address(&[0x0064_3c20, ENTRY_00643BF0])
+    .control_words(ROUNDING_BY_THREAD)
     .run()
     .assert_same();
 }
@@ -2552,6 +2551,7 @@ fn cp_0058a450_destructor() {
             0x0058_b730,
             0x005f_36f0,
             0x005f_4bb0,
+            0x0061_bdc0,
             0x0068_08b0,
         ])
         .goes_by_address(&[0x008d_7dc0])
@@ -2647,6 +2647,7 @@ fn cp_0058a9e0_load() {
             0x0048_6b80,
             0x0050_0940,
             0x0058_b960,
+            0x0061_bdc0,
         ])
         .goes_by_address(&[0x0068_0960])
         .goes_by_address(&[0x0040_1660])
@@ -2768,6 +2769,7 @@ fn cp_0058aef0_init_parents() {
             0x0048_4e60,
             0x0048_5d50,
             0x005f_4bb0,
+            0x0061_bc10,
             0x00ec_43fb,
         ])
         .goes_by_address(&[0x008d_7dc0])
@@ -2846,7 +2848,8 @@ fn cp_0058b190_fix_next_paths() {
     ))
     .goes_by_address(&[0x005f_36f0, 0x00ec_43fb])
     .goes_by_address(&[0x0040_37b0, 0x0040_37d0])
-    .cases()
+    .family_with_doubles(&FORMS)
+    .family(&leaf::LEAVES)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
     .setup(|e, case| {
         let w0 = case.word(0);
@@ -3035,6 +3038,7 @@ fn cp_0058a750_compare() {
 #[test]
 fn cp_0058a870_duplicate() {
     Diff::new(entry!(0x0058_a870, bgscamerapath::fn_0058a870(Ptr, u8, u32) -> u32))
+        .goes_by_address(&[CP_ARRAY_SET_SIZE])
         .goes_by_address(&[0x005f_4bb0, 0x0085_3130, 0x00ec_43fb])
         .goes_by_address(&[0x008d_7dc0])
         .inputs(&[Input::Of(&[0, 1])])
@@ -3073,7 +3077,13 @@ fn cp_0058a870_duplicate() {
             e.mem.set_u32(data, child);
             vec![this, w0, 0x7000]
         })
-        .goes_by_address(&[0x0058_b350, 0x0084_e3a0, 0x0087_7a30])
+        .goes_by_address(&[
+            0x0058_b350,
+            0x0061_bd20,
+            0x0061_bdc0,
+            0x0084_e3a0,
+            0x0087_7a30,
+        ])
         .run()
         .assert_same();
 }
@@ -3219,7 +3229,7 @@ fn cm_0058b850_create_default_path() {
         e.mem.set_u32(this + 0xc, 5);
         vec![this]
     })
-    .goes_by_address(&[0x0084_e3a0])
+    .goes_by_address(&[0x0061_bc10, 0x0084_e3a0])
     .run()
     .assert_same();
 }
@@ -3265,7 +3275,7 @@ fn cm_0058b970_init_paths() {
             let _ = second;
             vec![this]
         })
-        .goes_by_address(&[0x0087_7a30])
+        .goes_by_address(&[0x0060_0bc0, 0x0087_7a30])
         .run()
         .assert_same();
 }

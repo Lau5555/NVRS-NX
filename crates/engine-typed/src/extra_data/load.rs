@@ -7,6 +7,7 @@
 //! and `operator delete` are called by address, the family's setters, getters and records, the
 //! lookup, `AddExtra`, `RemoveExtra` and `memset` as typed calls.
 
+use super::buffered::add_head;
 use super::object_refs;
 use super::{
     access, cell_data, first_of_kind, followers, links, list_add, list_remove, more_setters,
@@ -24,7 +25,6 @@ const FILE_NAME: u32 = 0x0089_1170;
 const FILE_CHUNK_SIZE: u32 = 0x25c;
 const FILE_SWAPS: u32 = 0x299;
 /// The byte swaps: a word, the word at +4, two words.
-const SWAP_WORD_AT: u32 = 0x0050_3210;
 /// The log (overridable: by address).
 const LOG_MESSAGE: u32 = 0x005b_5e40;
 const MESSAGE_BAD_RAGDOLL: u32 = 0x0101_45ac;
@@ -32,8 +32,6 @@ const MESSAGE_BAD_REGION_LIST: u32 = 0x0101_45d8;
 /// `TESDataHandler` and the distant data's default third float.
 const DATA_HANDLER: u32 = 0x011c_3f2c;
 const LOD_DEFAULT: u32 = 0x0101_45a8;
-/// `BSSimpleList::AddHead(&item)`.
-const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
 /// Other units' constructors.
 const DOOR_TELEPORT_DATA_INIT: u32 = 0x0043_a160;
 const MAP_MARKER_DATA_INIT: u32 = 0x0043_8bb0;
@@ -221,14 +219,6 @@ fn buffer_form_is_0x23(e: &mut Engine, buffer: u32) -> bool {
         0x0040_1170,
         crate::dispatch::form_words::byte_at_4(e, Ptr::new(form))
     ) == 0x23
-}
-
-/// `BSSimpleList::AddHead` of one item, through a local.
-fn add_head(e: &mut Engine, list: u32, item: u32) {
-    e.with_stack(4, |e, local| {
-        e.mem.set_u32(local.addr(), item);
-        e.call(LIST_ADD_HEAD, &args![list, local]);
-    });
 }
 
 /// One of the markers kept behind a getter and a setter of the list (the teleport data, the map
@@ -601,7 +591,11 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
             zero_bytes(e, at, 8);
             file_bytes(e, file, at, 8);
             if file_swaps(e, file) {
-                e.call(SWAP_WORD_AT, &args![at]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0050_3210,
+                    crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(at))
+                );
             }
             let parent = e.mem.u32(at);
             typed_call!(
@@ -758,7 +752,11 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
             let at = local.addr();
             file_bytes(e, file, at, 4);
             if file_swaps(e, file) {
-                e.call(SWAP_WORD_AT, &args![at]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0050_3210,
+                    crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(at))
+                );
             }
             let patrol = new_object(e, 0x14, |e, block| {
                 typed_call!(
@@ -831,7 +829,11 @@ pub fn load_chunk(e: &mut Engine, this: u32, file: u32, buffer: u32) {
             });
             file_bytes(e, file, data, 4);
             if file_swaps(e, file) {
-                e.call(SWAP_WORD_AT, &args![data]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0050_3210,
+                    crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(data))
+                );
             }
             typed_call!(
                 FAMILY,

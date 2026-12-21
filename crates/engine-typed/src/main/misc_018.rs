@@ -279,8 +279,6 @@ pub fn fn_00878200(e: &mut Engine, scope: Ptr<FreeScope>) {
 
 /// The player pointer.
 const PLAYER_POINTER: u32 = 0x011d_ea3c;
-/// A call on the object with one word.
-const OBJECT_ACTION: u32 = 0x0065_0a30;
 /// The vtable the file object installs.
 const FILE_VTABLE: u32 = 0x0108_3ae8;
 /// The range at most this long is small.
@@ -338,7 +336,16 @@ pub fn fn_008782b0(e: &mut Engine) {
                     0x0065_2110,
                     crate::facegen::manager::get_model_cache(e)
                 );
-                e.call(OBJECT_ACTION, &args![object, 0u32]);
+                typed_call!(
+                    crate::facegen::FAMILY,
+                    0x0065_0a30,
+                    crate::facegen::unplaced_a_009::model_map_cleanup(
+                        e,
+                        crate::word_as(object),
+                        0u8
+                    );
+                    words object, 0u32
+                );
             }
         }
         typed_call!(
@@ -962,7 +969,6 @@ const MAIN_OBJECT_POINTER: u32 = 0x011d_ea0c;
 const MAIN_OBJECT_METHOD_8706B0: u32 = 0x0087_06b0;
 /// The render target's texture, its owner and the owner's slots.
 const RENDER_TARGET_TEXTURE: u32 = 0x004b_c320;
-const TEXTURE_OWNER: u32 = 0x0059_bb30;
 const OWNER_SLOT_A4: u32 = 0xa4;
 const OWNER_SLOT_9C: u32 = 0x9c;
 /// The device's two format slots, its surface creation and copy.
@@ -1338,7 +1344,7 @@ pub fn screenshot_take_save_game_screen_shot(
         let texture = e
             .call(RENDER_TARGET_TEXTURE, &args![raw_target, 0u32])
             .u32();
-        let owner = e.call(TEXTURE_OWNER, &args![texture]).u32();
+        let owner = crate::forms::unplaced_a_005::read_word_24(e, texture);
         let inner = e.vcall(owner, OWNER_SLOT_A4, &[]).u32();
         let surface_device = e.vcall(inner, OWNER_SLOT_9C, &[]).u32();
         e.vcall(

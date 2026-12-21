@@ -19,6 +19,7 @@ const TICK_COUNT: u32 = 0x0045_7fe0;
 /// `typed_call!` addresses the manager functions reach: a test that runs one with its family
 /// off lists them so the direct branch is accounted for.
 const MANAGER_BY_ADDRESS: &[u32] = &[
+    LIST_SORT,
     DIRECTORY_CONSTRUCT,
     DIRECTORY_NEXT,
     DIRECTORY_DESTRUCT,
@@ -841,7 +842,6 @@ fn ops_world(e: &mut Engine) {
         FILE_ENTRY_CONSTRUCT,
         FILE_ENTRY_LOAD,
         LIST_ADD_HEAD,
-        LIST_SORT,
         LIST_CLEAR,
         LIST_DELETE,
     ] {
@@ -1034,6 +1034,7 @@ fn save_00850ba0() {
 #[test]
 fn save_00850c20() {
     Diff::new(entry!(0x00850c20, save::manager_ops::fn_00850c20(Ptr)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .goes_by_address(&[
             0x0045_3a70,
             0x0045_7d70,
@@ -1766,10 +1767,35 @@ fn save_00851330() {
                 e.mem.set_u32(a[0], node);
                 Ret::default()
             });
-            e.register(FILE_ENTRY_SAVE_NUMBER, |_, _| ret(5));
+            e.mem.set_u32(OPS + 8, manager);
+            e.register(LIST_COUNT, |e, a| ret(u32::from(e.mem.u32(a[0]) != 0)));
+            // Replace the manager's list during the sort. Its old head is still live.
+            e.register(0x0076_53f0, |e, _| {
+                if e.mem.u32(OPS) == 2 {
+                    let replacement = e.mem.alloc(8);
+                    let entry = e.mem.alloc(0x7c);
+                    e.mem.set_u32(replacement, entry);
+                    let manager = e.mem.u32(OPS + 8);
+                    e.mem.set_u32(manager, replacement);
+                    e.mem.set_u32(OPS + 12, entry);
+                }
+                Ret::default()
+            });
+            e.register(FILE_ENTRY_SAVE_NUMBER, |e, a| {
+                if e.mem.u32(OPS) == 2 {
+                    assert_eq!(a[0], e.mem.u32(OPS + 12));
+                }
+                ret(5)
+            });
             e.register(FILE_ENTRY_TEST_A, |_, _| ret(0));
             e.register(FILE_ENTRY_IS_AUTOSAVE, |_, _| ret(0));
-            e.register(FILE_ENTRY_TEST_B, |_, _| ret(0));
+            e.register(FILE_ENTRY_TEST_B, |e, _| {
+                if e.mem.u32(OPS) == 2 {
+                    let manager = e.mem.u32(OPS + 8);
+                    e.mem.set_u32(manager + 8, u32::MAX);
+                }
+                ret(0)
+            });
             vec![manager]
         })
         .goes_by_address(MANAGER_BY_ADDRESS)
@@ -1838,6 +1864,7 @@ fn save_00851680() {
         0x00851680,
         save::manager_ops::fn_00851680(Ptr, Ptr, u32, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[
         0x0040_1000,
         0x0040_6d30,

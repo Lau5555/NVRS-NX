@@ -211,7 +211,7 @@ fn sound_handle_copy(e: &mut Engine, handle: u32, source: u32) -> u32 {
 
 /// Whether the object is an actor (`00574900`).
 fn is_actor(e: &mut Engine, object: u32) -> bool {
-    e.call(0x0057_4900, &args![object]).bool()
+    crate::forms::unplaced_a_005::read_byte_81(e, object) != 0
 }
 
 /// The reference whose extra data the said-once records are kept in: an actor's base reference
@@ -1710,7 +1710,7 @@ fn finish_topic(e: &mut Engine, this: u32) {
             if current != typed_call!(FAMILY, 0x0093_69a0, list_count(e, list)) {
                 last = false;
             }
-            e.call(0x0061_f440, &args![list]);
+            engine_core::typed_call!(crate::forms::FAMILY, 0x0061_f440, crate::forms::unplaced_a_006::topic_info_clear_responses(e, crate::word_as(list)); registers list);
         });
     }
     if last {

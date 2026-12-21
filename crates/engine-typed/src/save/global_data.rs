@@ -32,8 +32,6 @@ const SAVE_LOAD_GAME: u32 = 0x011d_df38;
 /// The data-type save handlers of `0084bcd0`.
 const MISC_STATS_SAVE: u32 = 0x004d_5fa0;
 const SKY_SAVE_GAME: u32 = 0x0063_eb70;
-/// `0059bb30` (`thiscall`): the word at +0x24.
-const TES_WORD_24: u32 = 0x0059_bb30;
 // `0078d6b0` (`cdecl`, the buffer; loading-menu unit).
 // `TESGlobal`'s value getter (`00526ac0`; result in ST0).
 
@@ -58,7 +56,6 @@ const MAP_REMOVE_ALL: u32 = 0x0043_8af0;
 const GLOBAL_MAP_BASE_VTABLE: u32 = 0x0107_f734;
 const GLOBAL_MAP_VTABLE: u32 = 0x0107_f714;
 const EFFECT_TIME: u32 = 0x011c_3c08;
-const REVERT_SECOND: u32 = 0x004d_efb0;
 
 // Typed from 0084bcd0
 /// `BGSSaveLoadGlobalData::SaveGlobalData` (Xbox PDB; `cdecl (type, buffer)`): saves one global
@@ -211,7 +208,7 @@ pub fn bgs_save_load_global_data_save_location_data(e: &mut Engine, buffer: u32)
             crate::save::refs::save_form_id(e, crate::word_as(buffer), crate::word_as(world), 0u32)
         );
         let tes: u32 = e.global(TES);
-        let first = e.call(TES_WORD_24, &args![tes]).u32();
+        let first = crate::forms::unplaced_a_005::read_word_24(e, tes);
         e.mem.set_u32(base + 0xc, first);
         let tes: u32 = e.global(TES);
         let second = typed_call!(leaf::FAMILY, 0x0045_cd60, leaf::word_at_28(e, tes));
@@ -902,7 +899,6 @@ const CENTER_ON_CELL: u32 = 0x0093_db60;
 const BORDER_OBJECT: u32 = 0x011e_08e0;
 const HANDLER_CELL_AT: u32 = 0x0046_1c20;
 const STRING_TEXT: u32 = 0x0040_8da0;
-const STRSTR: u32 = 0x00ec_7750;
 const QUEST_DEBUG_FORMAT: u32 = 0x0107_f6e4;
 const PATCH_DEBUG_TEXT: u32 = 0x0107_f6d4;
 const PLAYER_QUEST_WORD: u32 = 0xe4c;
@@ -1280,7 +1276,7 @@ pub fn fn_0084c5a0(e: &mut Engine, buffer: u32) {
                     let text = e
                         .call(STRING_TEXT, &args![e.mem.u32(slot).wrapping_add(0x30)])
                         .u32();
-                    if e.call(STRSTR, &args![text, PATCH_DEBUG_TEXT]).u32() != 0 {
+                    if (engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_7750, crate::crt::unplaced_b_g5::strstr(e, crate::word_as(text), crate::word_as(PATCH_DEBUG_TEXT)))).addr() != 0 {
                         let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
                         let player: u32 = e.global(PLAYER);
                         let quest = e.mem.u32(slot);
@@ -1738,7 +1734,11 @@ pub fn bgs_save_load_global_data_revert_effects(e: &mut Engine) {
         0x004e_0870,
         crate::forms::methods::initialize_globals(e)
     );
-    e.call(REVERT_SECOND, &args![]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004d_efb0,
+        crate::scene::unplaced_a_004::splatter_reset(e)
+    );
     let object = typed_call!(
         crate::cell_refs::FAMILY,
         0x0045_a190,

@@ -1140,7 +1140,7 @@ pub fn bgssceneinfo_query_offset(e: &mut Engine, this: Ptr) -> u32 {
         0x0055_9450,
         engine_core::typed::leaf::word_at_0(e, this.byte_add(FIELD_B8))
     );
-    e.call(0x0059_bb30, &args![data]).u32()
+    crate::forms::unplaced_a_005::read_word_24(e, data)
 }
 
 // Typed from 004a8050
@@ -2043,7 +2043,7 @@ pub fn destruct_6(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 
 // Typed from 004fc2e0
 pub fn bgsplaceablewater_construct(e: &mut Engine, this: Ptr) {
-    let flags = e.call(0x0062_4700, &args![this]).u32();
+    let flags = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(this)); registers this).u32();
     engine_core::typed_call!(
         crate::main_unit::FAMILY,
         0x0084_3170,
@@ -3687,7 +3687,7 @@ pub fn invoke_setter(e: &mut Engine, this: Ptr, index: u32) {
         crate::scene::containers::words_remove_at(e, crate::word_as(array), crate::word_as(index))
     );
     let array = e.mem.u32(this.addr() + FORM_ARRAY);
-    e.call(0x0061_bdc0, &args![array]);
+    engine_core::typed_call!(crate::forms::FAMILY, 0x0061_bdc0, crate::forms::unplaced_a_006::large_array_compact(e, crate::word_as(array)); registers array);
 }
 
 // Typed from 0058b7d0
@@ -4214,7 +4214,11 @@ pub fn bgs_quest_perk_entry_save(e: &mut Engine, this: Ptr) {
         crate::forms::fields::read_byte_order_flag(e)
     ) != 0)
     {
-        e.call(0x0050_3210, &args![base + FIELD_8]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_3210,
+            crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(base + FIELD_8))
+        );
     }
     engine_core::typed_call!(
         crate::forms::FAMILY,
@@ -4232,7 +4236,11 @@ pub fn bgs_quest_perk_entry_save(e: &mut Engine, this: Ptr) {
         crate::forms::fields::read_byte_order_flag(e)
     ) != 0)
     {
-        e.call(0x0050_3210, &args![base + FIELD_8]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_3210,
+            crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(base + FIELD_8))
+        );
     }
     e.mem.set_u32(base + FIELD_8, quest);
     engine_core::typed_call!(
@@ -4526,7 +4534,14 @@ pub fn construct_6(e: &mut Engine, this: Ptr) -> Ptr {
             crate::word_as(this.addr() + FIELD_4)
         )
     );
-    e.call(0x005e_ee30, &args![this.addr() + FIELD_40]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_ee30,
+        crate::forms::unplaced_a_005::recipes_ragdoll::short_array_construct(
+            e,
+            crate::word_as(this.addr() + FIELD_40)
+        )
+    );
     this
 }
 
@@ -4544,8 +4559,22 @@ pub fn construct_7(e: &mut Engine, this: Ptr) -> Ptr {
             crate::word_as(Ptr::<()>::new(this.addr() + FIELD_4))
         )
     );
-    e.call(0x005e_ede0, &args![this.addr() + FIELD_20]);
-    e.call(0x005e_efc0, &args![this.addr() + FIELD_30]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_ede0,
+        crate::forms::unplaced_a_005::recipes_ragdoll::string_array_construct(
+            e,
+            crate::word_as(this.addr() + FIELD_20)
+        )
+    );
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_efc0,
+        crate::forms::unplaced_a_005::recipes_ragdoll::leg_array_construct(
+            e,
+            crate::word_as(this.addr() + FIELD_30)
+        )
+    );
     this
 }
 
@@ -4823,7 +4852,7 @@ pub fn invoke_set_idle_previous(e: &mut Engine, this: Ptr, index: u32) {
         )
     );
     let children = e.mem.u32(this.addr() + FIELD_40);
-    e.call(0x0061_bdc0, &args![children]);
+    engine_core::typed_call!(crate::forms::FAMILY, 0x0061_bdc0, crate::forms::unplaced_a_006::large_array_compact(e, crate::word_as(children)); registers children);
 }
 
 // Typed from 005ff5d0
@@ -5240,7 +5269,7 @@ pub fn tesresponse_invoke_memcpy(e: &mut Engine, this: Ptr, source: Ptr) {
         0x0050_f9c0,
         crate::forms::object::set_word_20(e, crate::word_as(this), crate::word_as(speaker))
     );
-    let listener = e.call(0x0059_bb30, &args![source]).u32();
+    let listener = crate::forms::unplaced_a_005::read_word_24(e, source);
     engine_core::typed_call!(
         crate::dispatch::FAMILY,
         0x0070_37c0,
@@ -5282,7 +5311,7 @@ pub fn tes_response_load(e: &mut Engine, this: Ptr, file: Ptr) {
 pub fn destruct_9(e: &mut Engine, this: Ptr) {
     const FIELD_1C: u32 = 0x1c;
     const FIELD_4: u32 = 4;
-    e.call(0x0061_bf50, &args![this.addr() + FIELD_1C]);
+    engine_core::typed_call!(crate::forms::FAMILY, 0x0061_bf50, crate::forms::unplaced_a_006::info_link_array_destruct(e, crate::word_as(this.addr() + FIELD_1C)); registers this.addr() + FIELD_1C);
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x0061_8920,

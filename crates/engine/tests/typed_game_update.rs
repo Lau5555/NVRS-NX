@@ -1045,6 +1045,7 @@ fn game_update_tes_passes() {
         .goes_by_address(&[0x00ad_73b0])
         .goes_by_address(&[0x004e_75d0])
         .goes_by_address(&[0x00ad_8f20, 0x00ad_9030, 0x00ad_8830])
+        .goes_by_address(&[0x004d_ff00])
         .run()
         .assert_same();
     Diff::new(entry!(0x0045_5680, cells::clear_animation_count()))
@@ -1070,6 +1071,7 @@ fn game_update_grid_passes() {
         .goes_by_address(&[0x00ad_73b0])
         .goes_by_address(&[0x004e_75d0])
         .goes_by_address(&[0x00ad_8f20, 0x00ad_9030, 0x00ad_8830])
+        .goes_by_address(&[0x004d_ff00])
         .run()
         .assert_same();
     Diff::new(entry!(0x004b_aab0, cells::grid_node_updates(u32)))
@@ -1147,6 +1149,7 @@ fn game_update_cell_passes() {
         .goes_by_address(&[0x00ad_73b0])
         .goes_by_address(&[0x004e_75d0])
         .goes_by_address(&[0x00ad_8f20, 0x00ad_9030, 0x00ad_8830])
+        .goes_by_address(&[0x004d_ff00])
         .run()
         .assert_same();
     Diff::new(entry!(0x0055_2840, cells::cell_node_update(u32)))
@@ -3084,6 +3087,7 @@ const LOVE_TESTER_MENU_RUN: u32 = 0x0079_2760;
 /// The other families' functions the batch's typed calls reach: by address here, standing in (the
 /// leaf family's point and bound and the C runtime's `_ftol2_sse` run their translations).
 const PW_OTHER: &[u32] = &[
+    0x00a2_35f0,
     AMMO_REGEN_RATE,
     LOVE_TESTER_MENU_RUN,
     0x0057_1760,
@@ -6095,6 +6099,7 @@ fn game_update_steps_border_and_combat() {
         .inputs(&[Input::Of(PW_SEEDS)])
         .setup(|e, case| vec![steps_world(e, case.word(0))])
         .goes_by_address(&[0x0057_5d70])
+        .goes_by_address(&[0x004f_8360])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -6445,6 +6450,7 @@ const SB_IN_PLACE: &[u32] = &[
 /// The other families' functions the block tests reach (the event list's walk, the action flags,
 /// the menu mode tests): by address here, standing in.
 const SB_OTHER: &[u32] = &[
+    0x005a_e3d0,
     0x0096_a2d0,
     0x005a_90b0,
     0x0041_b3a0,
@@ -7068,6 +7074,7 @@ fn game_update_script_block_bodies() {
 #[test]
 fn game_update_script_block_add_event() {
     Diff::new(entry!(0x005a_8d20, script_blocks::add_event(u32, u32)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .blocks()
         .inputs(&[Input::Of(SB_SEEDS), Input::Of(&[0, SB_FORM])])
         .setup(|e, case| {
@@ -8026,6 +8033,7 @@ fn game_update_cell_update_3d() {
         cf_update_world(e, case.word(0));
         vec![CF_CELL, case.word(1), case.word(2)]
     })
+    .goes_by_address(&[0x0063_1540])
     .run()
     .assert_same();
 }
@@ -8130,6 +8138,7 @@ fn game_update_cell_frame_helpers() {
             cf_world(e, 1);
             vec![case.word(0)]
         })
+        .goes_by_address(&[0x0063_1540])
         .run()
         .assert_same();
     Diff::new(entry!(0x0057_25f0, cell_frame::reference_light(u32) -> u32))

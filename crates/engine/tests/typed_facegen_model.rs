@@ -25,7 +25,7 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{Family, Threads};
 use engine_typed::facegen::{self, model};
 
-/// Natives of other families this file's typed code reaches with `typed_call!`; their own
+/// Natives outside this module this file's typed code reaches with `typed_call!`; their own
 /// differential tests run them.
 const BATCH_NATIVES: &[u32] = &[
     0x00a6_7050,
@@ -49,6 +49,29 @@ const BATCH_NATIVES: &[u32] = &[
     0x004a_d050,
     0x004a_d270,
     0x004a_ddc0,
+    0x0065_05d0,
+    0x0065_c2c0,
+    0x0065_c630,
+    0x0065_c6a0,
+    0x0065_c700,
+    0x0065_c720,
+    0x0065_c750,
+    0x0065_c7c0,
+    0x0065_cc30,
+    0x0065_cfb0,
+    0x0065_d1c0,
+    0x0065_d240,
+    0x0065_d2b0,
+    0x0065_d330,
+    0x0065_d3a0,
+    0x0065_d3e0,
+    0x0065_d460,
+    0x0065_d4e0,
+    0x0065_d560,
+    0x0065_d5e0,
+    0x0065_d660,
+    0x0065_dae0,
+    0x0065_db40,
 ];
 
 /// This module's functions, under the face family's id.

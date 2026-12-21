@@ -94,7 +94,6 @@ const FILE_MAP_SIZE: u32 = 0x1c;
 const FIVE: u32 = 0x0102_0998;
 const FORMS_IN_FILE_MAP_VTABLE: u32 = 0x0107_e9d0;
 const FORMS_MAP_SIZE: u32 = 0x14;
-const FORM_PARENT_CELL: u32 = 0x0059_bb30;
 const FORM_NAME_SLOT: u32 = 0x130;
 const FORM_NOT_RECONSTRUCTED: u32 = 0x0107_e9ec;
 const HALF: u32 = 0x0101_6248;
@@ -127,7 +126,6 @@ const ONE_HUNDRED: u32 = 0x0101_7a40;
 const PLAYER: u32 = 0x011d_ea3c;
 const PLAYER_POSITION_SLOT: u32 = 0x1f4;
 const PROCESS_LISTS: u32 = 0x011e_0e80;
-const RANDOM_CHANCE: u32 = 0x004d_ff00;
 const RECONSTRUCT_CELL: u32 = 0x011c_3f30;
 const REFERENCE_SET_SCALE: u32 = 0x0056_7490;
 const REGION_LOOP_FADE_IN_TIME: u32 = 0x011d_d06c;
@@ -890,7 +888,11 @@ fn update_region_loops(e: &mut Engine, region_sound_list: u32, sky: u32, game_ho
             let chance_word = e.get(entry, TESRegionSound::uiChance);
             let divisor: f64 = e.global(CHANCE_DIVISOR);
             let chance = to_float(chance_word as f64 / divisor);
-            if e.call(RANDOM_CHANCE, &args![chance]).bool() {
+            if engine_core::typed_call!(
+                crate::scene::FAMILY,
+                0x004d_ff00,
+                crate::scene::unplaced_a_004::random_chance(e, crate::word_as(chance))
+            ) {
                 let flags = sound_data(e, sound.addr(), SoundData::iFlags);
                 let file_flags = if flags & 0x40 != 0 {
                     0x11101u32
@@ -923,10 +925,18 @@ fn update_region_loops(e: &mut Engine, region_sound_list: u32, sky: u32, game_ho
                     + 100) as f32;
                 let half: f32 = e.global(HALF);
                 let minus_one: f64 = e.global(MINUS_ONE);
-                if e.call(RANDOM_CHANCE, &args![half]).bool() {
+                if engine_core::typed_call!(
+                    crate::scene::FAMILY,
+                    0x004d_ff00,
+                    crate::scene::unplaced_a_004::random_chance(e, crate::word_as(half))
+                ) {
                     offset_x = to_float(offset_x as f64 * minus_one);
                 }
-                if e.call(RANDOM_CHANCE, &args![half]).bool() {
+                if engine_core::typed_call!(
+                    crate::scene::FAMILY,
+                    0x004d_ff00,
+                    crate::scene::unplaced_a_004::random_chance(e, crate::word_as(half))
+                ) {
                     offset_y = to_float(offset_y as f64 * minus_one);
                 }
                 x = to_float(x as f64 + offset_x as f64);
@@ -2434,7 +2444,7 @@ pub fn bgs_reconstruct_forms_in_file_map_add_form(e: &mut Engine, this: Ptr, for
         return;
     }
     if kind == 0x43 {
-        let cell = e.call(FORM_PARENT_CELL, &args![form]).u32();
+        let cell = crate::forms::unplaced_a_005::read_word_24(e, form);
         let world = if cell != 0 {
             engine_core::typed_call!(
                 crate::cell_refs::FAMILY,

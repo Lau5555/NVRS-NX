@@ -1167,6 +1167,7 @@ fn setup_world_frame() {
     // reflections; the margins; the water group and refraction; the interface; the picked reference.
     Diff::new(entry!(0x0087_0bd0, world::world_frame(Ptr<_>, u32, u8)))
         .common()
+        .goes_by_address(&[0x0064_26a0, 0x0064_2860])
         .ignore_calls(&[
             0x004e_3270,
             0x0040_3e20,
@@ -1221,6 +1222,7 @@ fn setup_world_frame() {
         .setup(world_world)
         .goes_by_address(&[0x0054_68f0])
         .goes_by_address(&[0x00a7_4480])
+        .goes_by_address(&[0x005f_9ad0, 0x005f_9af0])
         .run()
         .assert_same();
 }
@@ -1274,6 +1276,7 @@ fn setup_world_parts() {
         .setup(first_only)
         .goes_by_address(&[0x0054_68f0])
         .goes_by_address(&[0x00a7_4480])
+        .goes_by_address(&[0x005f_9ad0, 0x005f_9af0])
         .run()
         .assert_same();
 }
@@ -1481,7 +1484,7 @@ fn setup_world_pass() {
         0x00b6_bfc0,
     ])
     .goes_by_address(&[0x004f_b0b0, 0x008c_80e0, 0x009b_4440])
-    .goes_by_address(&[0x004a_0eb0, 0x009d_9f20])
+    .goes_by_address(&[0x004a_0eb0, 0x009d_9f20, 0x0064_26a0, 0x0064_2860])
     .goes_by_address(&[0x004a_1a30, 0x004e_bbc0, 0x005b_ac50])
     .inputs(&[
         Input::Flag,
@@ -1499,6 +1502,7 @@ fn setup_world_pass() {
     })
     .goes_by_address(&[0x00a7_4480])
     .goes_by_address(&[0x00c4_9850])
+    .goes_by_address(&[0x004e_d8c0])
     .run()
     .assert_same();
 }

@@ -100,7 +100,6 @@ const FLOATS: [(u32, u32); 7] = [
 
 /// The stand-ins' tags.
 const LISTENER: u32 = 1;
-const SOUND_SET: u32 = 2;
 const RECORD: u32 = 3;
 const MADE: u32 = 4;
 const ALLOWED: u32 = 5;
@@ -251,13 +250,11 @@ fn impact_world(e: &mut Engine, case: &Case) -> Vec<u32> {
     e.register(0x0068_a810, |_, a| ret(a[0] + 0x1000));
     e.register(0x0068_a830, |_, a| ret(a[0] + 0x2000));
     e.register(0x005f_92d0, |_, a| ret(a[1] + 0x3000));
-    e.register(0x005f_9b30, word::<SOUND_SET>);
     e.register(0x004e_75d0, word::<RECORD>);
     e.register(0x0040_8da0, |_, a| ret(a[0] + 0x1_0000));
     e.register(0x00ad_7480, word::<MADE>);
     e.register(0x00ad_8b60, nothing);
     e.register(0x00ad_8830, nothing);
-    set_answer(e, SOUND_SET, 0x7400);
     let record = e.mem.alloc(0x10);
     e.mem.set_u8(record + 1, 3);
     set_answer(e, RECORD, record);
@@ -276,12 +273,14 @@ fn impact_world(e: &mut Engine, case: &Case) -> Vec<u32> {
     }
     let (actor, _) = actor(e, u32::from(variant == 1));
     let target = object(e, 0x40);
-    e.mem.set_u32(target + 0x20, 0x5000);
+    let creature = e.mem.alloc(0x150);
+    e.mem.set_u32(creature + 0x14c, 0x7400);
+    e.mem.set_u32(target + 0x20, creature);
     answer_slot(e, target, 0x21c, u32::from(variant == 1));
     let hit = e.mem.alloc(0x50);
     e.mem.set_u32(hit + 4, 0x1234);
     e.mem
-        .set_f32(hit + 0x38, if variant == 4 { 1000.0 } else { 100.0 });
+        .set_f32(hit + 0x38, if variant == 4 { 1000.125 } else { 100.375 });
     e.mem.set_f32(hit + 0x3c, 20.0);
     match variant {
         0 | 4 => e.mem.set_u32(hit + 0x30, source),
@@ -296,9 +295,47 @@ fn impact_world(e: &mut Engine, case: &Case) -> Vec<u32> {
             e.mem.set_u32(PLAYER, player);
             e.mem.set_u32(hit + 4, player);
         }
+        5 | 6 => {
+            let replacement = object(e, 0x40);
+            e.mem.set_u32(replacement + 0x20, e.mem.u32(target + 0x20));
+            e.mem.set_u32(target + 0x20, 0);
+            e.mem.set_u32(hit, target);
+            let vt = e.mem.u32(target);
+            e.mem.set_u32(vt + 0x21c, 0x7ffc_021c);
+            e.register_double(0x7ffc_021c, move |e, _| {
+                e.mem
+                    .set_u32(hit, if variant == 5 { replacement } else { 0 });
+                ret(u32::from(variant == 5))
+            });
+        }
         _ => {}
     }
     vec![actor, hit]
+}
+
+#[test]
+fn actor_p2_hit_impact_sounds_reload_replaced_target() {
+    Diff::new(entry!(0x0088_e1e0, actor_p2_hit::impact_sounds(Ptr, Ptr)))
+        .family(&AI)
+        .family(&PATHING)
+        .family(&DRAW)
+        .family(&GAME_UPDATE)
+        .family(&DISPATCH)
+        .family(&LEAVES)
+        .goes_by_address(EXTRA_DATA_BY_ADDRESS)
+        .goes_by_address(&[0x0045_7620, 0x005e_50f0, 0x009c_3ee0])
+        .translation_calls_plainly(&[ROOT, 0x00ed_4563])
+        .goes_by_address(&[SQRT])
+        .goes_by_address(&[0x0040_8da0, 0x0052_4c90])
+        .inputs(&[Input::Of(&[5, 6])])
+        .max_cases(2)
+        .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
+        .goes_by_address(&[0x005f_9b30])
+        .setup(impact_world)
+        .goes_by_address(&[0x004e_75d0])
+        .goes_by_address(&[0x00ad_8830])
+        .run()
+        .assert_same();
 }
 
 #[test]
@@ -317,6 +354,8 @@ fn actor_p2_hit_impact_sounds_match_the_translation() {
         .goes_by_address(&[0x0040_8da0, 0x0052_4c90])
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
         .max_cases(5)
+        .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
+        .goes_by_address(&[0x005f_9b30])
         .setup(impact_world)
         .goes_by_address(&[0x004e_75d0])
         .goes_by_address(&[0x00ad_8830])
@@ -638,6 +677,7 @@ fn actor_p2_hit_hit_effects_and_the_g120_seam_match_the_translation() {
     .goes_by_address(&[0x004a_3970, 0x004a_3f70])
     .goes_by_address(&[0x0064_7ae0])
     .goes_by_address(&[0x00a6_d2d0])
+    .goes_by_address(&[0x004e_0330, 0x004b_61d0])
     .run()
     .assert_same();
 }

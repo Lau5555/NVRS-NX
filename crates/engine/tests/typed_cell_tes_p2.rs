@@ -1675,6 +1675,7 @@ fn fn_00459060_adds_or_inserts_a_count() {
         0x0045_9060,
         tes_p2::fn_00459060(Ptr<TES>, u32, i16) -> ()
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .family(&CELL_REFS)
     .goes_by_address(&[0x0068_15c0, 0x0072_6070])
     .goes_by_address(&[0x0040_1000])
@@ -2138,7 +2139,7 @@ fn fn_0045aee0_stores_the_purge_flag() {
 fn fn_0045b020_calls_the_setup_routines() {
     Diff::new(entry!(0x0045_b020, tes_p2::fn_0045b020()))
         .family(&CELL_REFS)
-        .goes_by_address(&[0x0064_9e40, 0x0066_2760])
+        .goes_by_address(&[0x0064_9e40, 0x0065_c570, 0x0066_2760])
         .goes_by_address(&[0x004d_e580, 0x004f_92e0])
         .inputs(&[Input::Flag])
         .setup(|e, _| {
@@ -2155,6 +2156,7 @@ fn fn_0045b020_calls_the_setup_routines() {
             );
             vec![]
         })
+        .goes_by_address(&[0x004e_0050])
         .run()
         .assert_same();
 }
@@ -2163,7 +2165,7 @@ fn fn_0045b020_calls_the_setup_routines() {
 fn fn_0045b050_calls_the_teardown_routines() {
     Diff::new(entry!(0x0045_b050, tes_p2::fn_0045b050()))
         .family(&CELL_REFS)
-        .goes_by_address(&[0x0064_9ec0, 0x0066_27e0])
+        .goes_by_address(&[0x0064_9ec0, 0x0065_c5f0, 0x0066_27e0])
         .goes_by_address(&[0x004f_9360])
         .inputs(&[Input::Flag])
         .setup(|e, _| {
@@ -2179,6 +2181,7 @@ fn fn_0045b050_calls_the_teardown_routines() {
             );
             vec![]
         })
+        .goes_by_address(&[0x004e_00d0])
         .run()
         .assert_same();
 }
@@ -3122,6 +3125,7 @@ fn tes_save_game_ov2_writes_the_grid() {
 #[test]
 fn tes_load_game_reads_this_class() {
     Diff::new(entry!(0x0045_95e0, tes_p2::tes_load_game(Ptr<TES>, Ptr)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .family(&CELL_REFS)
         .goes_by_address(&[0x0084_e3a0])
         .goes_by_address(&[
@@ -3214,6 +3218,7 @@ fn fn_00459750_finishes_the_buffered_cells() {
                 .set_u32(this + 0xc0, if case.word(0) != 0 { 0x1234 } else { 0 });
             vec![this]
         })
+        .goes_by_address(&[0x0062_8da0])
         .run()
         .assert_same();
 }

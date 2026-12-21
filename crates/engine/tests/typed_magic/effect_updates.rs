@@ -521,6 +521,8 @@ const WORLD_POINT_CONSTRUCT: u32 = 0x0043_d410;
 const WORLD_TRANSFORM: u32 = 0x0046_1130;
 const ZERO: u32 = 0x0101_2060;
 const EFFECTS_CALLS: &[u32] = &[
+    ALCHEMY_HAS_FLAG,
+    CRT_STRRCHR,
     PROCESS_SELECTIVE_UPDATE,
     ROTATION_Z_TO_VECTOR,
     ROTATION_Z_TO_VECTOR_TRANSPOSE,
@@ -2786,11 +2788,11 @@ fn prepare_continue_keeps_the_alchemy_stats_for_the_player(e: &mut Engine) -> Ve
         ..Ret::default()
     });
     e.set_global(PLAYER, player);
-    let item = with_vtable(e, 0x10, &[0x18]);
+    let item = with_vtable(e, 0xd8, &[0x18]);
     e.register_double(SLOTS + 0x18, |_, _| 7u32.into_ret());
     e.register_double(EFFECT_ITEM, move |_, _| item.into_ret());
     e.register_double(RT_DYNAMIC_CAST, |_, a| a[0].into_ret());
-    e.register_double(ALCHEMY_HAS_FLAG, |_, _| 1u32.into_ret());
+    e.mem.set_u8(item + 0xbc, 6);
     e.register_double(EFFECT_ITEM_DURATION, |_, _| 4u32.into_ret());
     e.register_double(STAT_AMOUNT, |_, a| Ret {
         st0: f64::from(f32::from_bits(a[0])) + f64::from(f32::from_bits(a[1])),
@@ -4687,6 +4689,7 @@ fn effects_value_modifier_effect_continue() {
         0x0082_c490,
         effect_updates::value_modifier_effect_continue(Ptr<ActiveEffect>)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(EFFECTS_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0])])
@@ -4749,6 +4752,7 @@ fn effects_value_modifier_effect_finalize() {
         0x0082_bd20,
         effect_updates::value_modifier_effect_finalize(Ptr<ActiveEffect>)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(EFFECTS_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0])])
@@ -4767,6 +4771,7 @@ fn effects_value_modifier_effect_check_adjust_no_negative_magnitude() {
             f32,
         ) -> f64
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(EFFECTS_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
@@ -4801,6 +4806,7 @@ fn effects_value_modifier_effect_update() {
         0x0082_c660,
         effect_updates::value_modifier_effect_update(Ptr<ActiveEffect>, f32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(EFFECTS_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0])])
@@ -4834,6 +4840,7 @@ fn effects_value_modifier_effect_finish_init_load_game() {
         0x0082_cd10,
         effect_updates::value_modifier_effect_finish_init_load_game(Ptr<ActiveEffect>, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(EFFECTS_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0])])
@@ -4991,6 +4998,7 @@ fn effects_value_modifier_effect_finish() {
         0x0082_c810,
         effect_updates::value_modifier_effect_finish(Ptr<ActiveEffect>)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(EFFECTS_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0])])
@@ -5107,6 +5115,7 @@ fn effects_value_modifier_effect_start() {
         0x0082_c000,
         effect_updates::value_modifier_effect_start(Ptr<ActiveEffect>)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(EFFECTS_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0])])
@@ -5380,8 +5389,9 @@ fn effects_bstempeffectsimpledecal_finalize_geometry() {
         effect_updates::bstempeffectsimpledecal_finalize_geometry(Ptr<Decal>) -> bool
     ))
     .goes_by_address(EFFECTS_CALLS)
+    .goes_by_address(&[MATERIAL_SET_SPECULAR])
     .control_words(ROUNDING_BY_THREAD)
-    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])])
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])])
     .max_calls(4096)
     .setup(|e, c: &Case| match c.word(0) {
         0 => prepare_finalize_builds_the_lighting_path_for_a_normal_decal(e),
@@ -5397,10 +5407,20 @@ fn effects_bstempeffectsimpledecal_finalize_geometry() {
         10 => prepare_finalize_reuses_an_existing_decal_node(e),
         11 => prepare_finalize_fails_without_a_shape_or_a_parent(e, 0),
         12 => prepare_finalize_fails_without_a_shape_or_a_parent(e, 1),
+        13 => {
+            let Finalizing { decal, .. } = finalize_scene(e);
+            e.set(decal, Decal::fSpecular, f32::from_bits(0x7f80_1234));
+            e.register_double(MATERIAL_SET_SPECULAR, |_, a| {
+                assert_eq!(a[1], 0x7fc0_1234);
+                Ret::default()
+            });
+            args![decal].to_vec()
+        }
         _ => unreachable!(),
     })
     .goes_by_address(&[0x0044_1130, 0x00b5_5360, 0x00b5_7e30, 0x00b6_6ad0])
     .goes_by_address(&[0x00a5_b950])
+    .goes_by_address(&[0x0063_1540])
     .run()
     .assert_same();
 }

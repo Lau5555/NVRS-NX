@@ -1598,7 +1598,15 @@ pub fn fn_00707330(e: &mut Engine, name: u32) -> i32 {
         crate::magic::methods::effectitem_read_global(e)
     )
     .addr();
-    let wanted = e.call(0x004f_8a30, &args![settings, name]).u32();
+    let wanted = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004f_8a30,
+        crate::forms::unplaced_a_004::addon_map_lookup_value(
+            e,
+            crate::word_as(settings),
+            crate::word_as(name)
+        )
+    );
     let mut index = 0u32;
     while index < 0x1c && e.mem.u32(TEXT_TABLE + 4 * index) != wanted {
         index += 1;
@@ -1675,7 +1683,15 @@ pub fn fn_007073d0(e: &mut Engine, name: u32, dest: u32) -> bool {
             crate::magic::methods::effectitem_read_global(e)
         )
         .addr();
-        let mut setting = e.call(0x004f_8a30, &args![settings, buffer]).u32();
+        let mut setting = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x004f_8a30,
+            crate::forms::unplaced_a_004::addon_map_lookup_value(
+                e,
+                crate::word_as(settings),
+                crate::word_as(buffer)
+            )
+        );
         if setting == 0 {
             typed_call!(
                 crate::crt::FAMILY,
@@ -2057,8 +2073,6 @@ const ARMOR_SETTING_C: u32 = 0x0118_a640;
 const HANDLE_ENTRY_POINT: u32 = 0x005e_58f0;
 /// `TESObjectWEAP::GetFormWeight` (Xbox PDB), on the weapon: a flag.
 const WEAPON_GET_WEIGHT: u32 = 0x004b_e380;
-/// `00645380` (weapon damage, `cdecl`, 13 words).
-const CALC_WEAPON_DAMAGE: u32 = 0x0064_5380;
 /// `TESObjectWEAP::GetNumProjectiles`, `GetCurrentAmmo`,
 /// `GetFormClipRounds` and `GetAmmoRegenRate` (Xbox PDB), on the weapon.
 const WEAPON_GET_NUM_PROJECTILES: u32 = 0x0052_5b20;
@@ -2853,26 +2867,26 @@ fn populate_item_stats(e: &mut Engine, frame: u32, item: u32, display: u32) {
             let mut field_19c = e.mem.i32(weapon.wrapping_add(0x19c));
             let player = e.global::<u32>(PLAYER);
             let actor_values = if player != 0 { player + 0xa4 } else { 0 };
-            let damage = e
-                .call(
-                    CALC_WEAPON_DAMAGE,
-                    &args![
-                        actor_values,
-                        weapon,
-                        condition,
-                        1u32,
-                        item,
-                        0u32,
-                        0u32,
-                        0xffff_ffffu32,
-                        0.0f32,
-                        0.0f32,
-                        0u32,
-                        0u32,
-                        saved_ammo
-                    ],
+            let damage = engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0064_5380,
+                crate::forms::unplaced_a_009::calculate_weapon_dps(
+                    e,
+                    actor_values,
+                    weapon,
+                    condition,
+                    1u8,
+                    item,
+                    0u8,
+                    0u8,
+                    -1,
+                    0.0f32,
+                    0.0f32,
+                    0u8,
+                    0u8,
+                    saved_ammo
                 )
-                .f32();
+            );
             let damage_for_display = if condition > 0.0 || condition.is_nan() {
                 engine_core::typed_call!(
                     crate::forms::FAMILY,

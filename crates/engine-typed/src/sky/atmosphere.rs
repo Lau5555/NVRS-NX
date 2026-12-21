@@ -24,7 +24,6 @@ const NODE_RTTI: u32 = 0x011f_4a40;
 const ATMOSPHERE_PATH: u32 = 0x0104_eba0;
 const CANNOT_LOAD_MESSAGE: u32 = 0x0104_eb7c;
 const PRINT_MESSAGE: u32 = 0x005b_5e40;
-const SKY_COLOR_1: u32 = 0x0062_4700;
 /// The player (a pointer global), its parent cell (`+0x40`) and the relevant water height; a
 /// node's world position (`0045bb80`).
 const PLAYER_CHARACTER: u32 = 0x011d_ea3c;
@@ -35,7 +34,6 @@ const FOG_COLOR_C: u32 = 0x011f_f900;
 /// The `float` and `double` the fog colour scale divides.
 const COLOR_SCALE_NUMERATOR: u32 = 0x011f_9190;
 const COLOR_SCALE_DENOMINATOR: u32 = 0x0104_ebc0;
-const CAMERA_SET_FLOAT: u32 = 0x0050_7700;
 
 /// A `float` read with `FLD dword` and pushed with `FSTP dword` (the bit pattern, quieted).
 fn pushed_float(e: &Engine, addr: u32) -> u32 {
@@ -367,7 +365,13 @@ pub fn atmosphere_update(e: &mut Engine, this: Ptr, sky: u32, time: f32) {
         }
         if under_water {
             for to in [FOG_COLOR_A, FOG_COLOR_B, FOG_COLOR_C] {
-                store_color(e, |e| e.call(SKY_COLOR_1, &args![sky]).u32(), to);
+                store_color(
+                    e,
+                    |e| {
+                        engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(sky)); registers sky).u32()
+                    },
+                    to,
+                );
             }
         } else {
             store_color(
@@ -463,7 +467,7 @@ pub fn atmosphere_update(e: &mut Engine, this: Ptr, sky: u32, time: f32) {
             let denominator = e.global::<f64>(COLOR_SCALE_DENOMINATOR);
             let scale = x87_store32(x87_div(numerator, denominator));
             e.with_stack(12, |e, result| {
-                let color = e.call(SKY_COLOR_1, &args![sky]).u32();
+                let color = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(sky)); registers sky).u32();
                 let scaled = typed_call!(
                     FAMILY,
                     0x0063_3b40,
@@ -479,7 +483,7 @@ pub fn atmosphere_update(e: &mut Engine, this: Ptr, sky: u32, time: f32) {
                 typed_call!(FAMILY, 0x0063_3bf0, fog_set_color(e, Ptr::new(fog), scaled));
             });
         } else {
-            let color = e.call(SKY_COLOR_1, &args![sky]).u32();
+            let color = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(sky)); registers sky).u32();
             let fog = pointer_get(e, base + 0xc);
             typed_call!(FAMILY, 0x0063_3bf0, fog_set_color(e, Ptr::new(fog), color));
         }
@@ -562,7 +566,15 @@ pub fn atmosphere_update(e: &mut Engine, this: Ptr, sky: u32, time: f32) {
         }
         e.mem.set_u32(copy + 0x14, x87_quiet_bits(far));
         let ratio = x87_store32(x87_div(new_far, x87_m32(e.mem.u32(copy + 0x10))));
-        e.call(CAMERA_SET_FLOAT, &args![camera, x87_quiet_bits(ratio)]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_7700,
+            crate::forms::unplaced_a_004::set_float_fc(
+                e,
+                crate::word_as(camera),
+                crate::word_as(x87_quiet_bits(ratio))
+            )
+        );
         typed_call!(
             culling::FAMILY,
             0x00a6_faf0,

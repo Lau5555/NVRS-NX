@@ -19,8 +19,6 @@ const TASK_SLOT_QUEUE: u32 = 0x20;
 
 const CANCEL_TASK: u32 = 0x0044_ac40;
 
-const TARGET_LEVEL: u32 = 0x0059_bb30;
-
 // Typed from 006f7540
 /// Constructs a `BGSDistantTreeBlock`, queues its load task, and invokes virtual slot `+0x20`.
 pub fn tree_block_ctor(e: &mut Engine, this: Ptr, first: u32, second: u32, x: i16, y: i16) -> Ptr {
@@ -187,7 +185,7 @@ pub fn tree_node_visit_level(e: &mut Engine, this: Ptr) {
     let node = this.addr();
     let level = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, this));
     let parent = e.mem.u32(node);
-    let target = e.call(TARGET_LEVEL, &args![parent]).u32();
+    let target = crate::forms::unplaced_a_005::read_word_24(e, parent);
     if level == target && e.mem.u32(node + 0x14) != 0 {
         let height = u32::from(e.mem.u16(node + 0xa));
         let width = u32::from(e.mem.u16(node + 0x8));
@@ -211,7 +209,7 @@ pub fn tree_node_visit_level(e: &mut Engine, this: Ptr) {
     } else {
         let level = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, this));
         let parent = e.mem.u32(node);
-        let target = e.call(TARGET_LEVEL, &args![parent]).u32();
+        let target = crate::forms::unplaced_a_005::read_word_24(e, parent);
         if level > target {
             for index in 0..4u32 {
                 if e.mem.u32(node + 0x20 + index * 4) != 0 {

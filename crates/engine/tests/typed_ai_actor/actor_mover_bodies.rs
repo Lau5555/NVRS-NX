@@ -833,6 +833,8 @@ const IN_PLACE: &[u32] = &[
 
 /// The other families' typed callees, by address in these tests.
 const BY_ADDRESS: &[u32] = &[
+    0x008e_ea60,
+    0x009d_9ec0,
     0x0082_2510,
     0x006d_2c00,
     // The reference's world space and water height (cell references).
@@ -1362,7 +1364,13 @@ fn actor_mover_update_and_path_results() {
     .run()
     .assert_same();
     Diff::new(entry!(0x009d_dc00, actor_mover::compute_move_delta(Ptr)))
-        .on_mover(ALL, false)
+        .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
+        .on_world(&[Input::Of(ALL), Input::Flag], false, |e, w, case| {
+            if case.word(1) != 0 {
+                e.mem.set_f32(TIMER + 0xc, 0.016_731);
+            }
+            vec![w.mover]
+        })
         .run()
         .assert_same();
     Diff::new(entry!(0x009d_c780, actor_mover::sync_level_changed(Ptr)))

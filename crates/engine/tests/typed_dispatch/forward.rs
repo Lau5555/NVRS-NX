@@ -33,7 +33,7 @@ fn parameters(count: usize, seed: u32) -> Vec<u32> {
         .collect()
 }
 fn answers(diff: Diff, float: bool) -> Diff {
-    let d = diff.family(&DISPATCH);
+    let d = diff.family_with_doubles(&DISPATCH);
     let d = if float {
         d.control_words(ROUNDING_BY_THREAD)
     } else {
@@ -350,6 +350,7 @@ fn forward_from_00462ec0() {
     Diff::new(entry!(0x0046_e850, forward::tesdatahandler_forward_make_path_s(Ptr, u32, Ptr, Ptr, Ptr, Ptr) -> i32)).with_forward(6, 0x00ec_825b, false).run().assert_same();
     Diff::new(entry!(0x0046_fd30, forward::tesdatahandler_forward_mbsicmp(u32, u32) -> i32))
         .family(&DISPATCH)
+        .family(&engine_typed::crt::CRT)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, c| {
             const BYTES: u32 = 4;
@@ -571,7 +572,13 @@ fn forward_from_0049ee80() {
         .run()
         .assert_same();
     Diff::new(entry!(0x004b_7220, forward::get_current_tex_language() -> u32))
-        .with_forward(0, 0x00a2_2cb0, false)
+        .family(&DISPATCH)
+        .inputs(&[Input::Of(&[0, 1, 3, 4, 0x8000_0000])])
+        .setup(|e, c| {
+            e.map(0x011a_7ed0, 4);
+            e.mem.set_u32(0x011a_7ed0, c.word(0));
+            vec![]
+        })
         .run()
         .assert_same();
     Diff::new(
@@ -1426,7 +1433,14 @@ fn forward_from_005e9860() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005e_daf0, forward::forward_to_member_7(Ptr)))
-        .with_forward(1, 0x005e_ee60, false)
+        .family(&engine_typed::forms::FORMS)
+        .family(&DISPATCH)
+        .setup(|e, _| {
+            let outer = e.mem.alloc(0x50);
+            e.mem.set_u32(outer + 0x40, 0xabab_abab);
+            e.mem.set_u32(outer + 0x44, 0);
+            vec![outer]
+        })
         .run()
         .assert_same();
     Diff::new(entry!(0x005e_f150, forward::bs_simple_array_foot_ik_leg_data_1024_allocate(Ptr, u32) -> u32)).with_forward(2, 0x0040_1000, false).run().assert_same();
@@ -1729,7 +1743,33 @@ fn forward_from_0066e910() {
         .run()
         .assert_same();
     Diff::new(entry!(0x0076_87b0, forward::hackingmenu_forward(Ptr)))
-        .with_forward(1, 0x0083_fd60, false)
+        .family(&DISPATCH)
+        .family(&engine_typed::interface::INTERFACE)
+        .family(&engine_typed::scene::SCENE)
+        .family(&engine_typed::draw_f::DRAW_F)
+        .family(&engine_typed::crt::CRT)
+        .family(&engine_typed::scripts::SCRIPTS)
+        .family(&engine_typed::forms::FORMS)
+        .family(&engine_typed::bs_core::BS_CORE)
+        .inputs(&[Input::Of(WORDS)])
+        .setup(|e, case| {
+            use super::unplaced_b_g1::{alloc_sentinel, register_allocator_stubs};
+            use engine_core::abi::RetVal;
+            register_allocator_stubs(e, false);
+            let head = alloc_sentinel(e, 8);
+            let tail = alloc_sentinel(e, 8);
+            e.mem.set_u32(head, 0x1234);
+            e.mem.set_u32(head + 4, tail);
+            e.mem.set_u32(tail, 0x5678);
+            e.mem.set_u32(tail + 4, 0);
+            e.register_double(0x005a_e380, |_, _| 2u32.into_ret());
+            // The hacking menu's comparator chooses a sign from this generator.
+            e.map(0x011c_4000, 0x1000);
+            e.mem.set_u32(0x011c_4b4c, 1);
+            e.mem.set_u32(0x011c_4188, case.word(0));
+            e.mem.set_u32(0x011c_4b48, 0);
+            vec![head]
+        })
         .run()
         .assert_same();
     Diff::new(entry!(0x0076_a3d0, forward::hackingmenu_forward_2(Ptr, Ptr) -> bool))

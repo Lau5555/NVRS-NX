@@ -854,7 +854,8 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        let members: Vec<u32> = (facegen::FACEGEN.funcs)().iter().map(|f| f.0).collect();
+        let mut members: Vec<u32> = (facegen::FACEGEN.funcs)().iter().map(|f| f.0).collect();
+        members.push(0x00ec_7ce3);
         self.goes_by_address(&members).max_cases(96)
     }
 }
@@ -1752,6 +1753,7 @@ fn morph_file() -> Vec<u8> {
 
 #[test]
 fn facegen_files_read_egm_file() {
+    const ROUNDING_BY_THREAD: &[u16] = &[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
     Diff::new(entry!(
         0x00aa_fc80,
         sdk_files::fff_read_egm_file(u32, u32, Ptr, Ptr) -> bool
@@ -1778,6 +1780,7 @@ fn facegen_files_read_egm_file() {
         set_text(e, STRING_A, b"head.egm");
         vec![STRING_A, OUT_A, VEC_A, VEC_B]
     }))
+    .control_words(ROUNDING_BY_THREAD)
     .run()
     .assert_same();
 }

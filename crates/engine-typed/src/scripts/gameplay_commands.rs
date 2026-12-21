@@ -958,7 +958,7 @@ pub fn script_invoke_with_zero_float(e: &mut Engine, a: ScriptArgs) -> bool {
     let Some([value]) = a.parse_into(e, [0]) else {
         return false;
     };
-    e.call(0x004e_0330, &args![value, 0.0f32, 0u32]);
+    engine_core::typed_call!(crate::scene::FAMILY, 0x004e_0330, crate::scene::unplaced_a_004::splatter_add(e, crate::word_as(value), crate::word_as(0.0f32)); words value, 0.0f32; unused 0u32);
     true
 }
 
@@ -967,7 +967,15 @@ pub fn script_apply_float_and_byte_flag(e: &mut Engine, a: ScriptArgs) -> bool {
     let Some([value, flag]) = a.parse_into(e, [0, 0]) else {
         return false;
     };
-    e.call(0x004d_ef00, &args![value, ((flag & 0xff) != 0) as u32]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004d_ef00,
+        crate::scene::unplaced_a_004::splatter_set_fade_time(
+            e,
+            crate::word_as(value),
+            crate::word_as(((flag & 0xff) != 0) as u32)
+        )
+    );
     true
 }
 
@@ -1224,7 +1232,7 @@ pub fn script_get_container_inventory_count(e: &mut Engine, a: ScriptArgs) -> bo
     if a.this_obj.is_null() {
         return true;
     }
-    let count = e.call(0x0057_5590, &args![a.this_obj, 0u32, 1u32]).i32();
+    let count = engine_core::typed_call!(crate::forms::FAMILY, 0x0057_5590, crate::forms::unplaced_a_005::inventory::ref_visible_stack_count_minus_one(e, crate::word_as(a.this_obj), crate::word_as(0u32), crate::word_as(1u32)); words a.this_obj, 0u32, 1u32);
     conditions::set_result(e, a.result, f64::from(count));
     if commands::echo_enabled(e) {
         let value = e.mem.f64(a.result.addr());

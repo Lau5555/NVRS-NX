@@ -198,7 +198,13 @@ pub fn bind_bolt_pass(e: &mut Engine, this: Ptr) -> Ret {
 
 // Typed from 00bc4600
 pub fn reset_beam(e: &mut Engine, this: Ptr) -> u32 {
-    e.call(0x00be_0870, &args![this]).u32()
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x00be_0870,
+        super::unplaced_b_g4_a::fn_00be0870(e, this);
+        registers this
+    )
+    .u32()
 }
 
 // Typed from 00bc4810
@@ -288,7 +294,15 @@ pub fn register_bone_loader(e: &mut Engine) {
 
 // Typed from 00c61450
 pub fn load_integers(e: &mut Engine, this: Ptr, stream: Ptr) {
-    e.call(0x00a9_9a90, &args![this, stream]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a9_9a90,
+        crate::dispatch::unplaced_b_g2::array_extra_data_load_binary(
+            e,
+            crate::word_as(this),
+            crate::word_as(stream)
+        )
+    );
 }
 
 // Typed from 00ec16b0

@@ -114,7 +114,6 @@ const SCALE_FLOAT: u32 = 0x0101_77e8;
 const HUNDRED: u32 = 0x0101_7a40;
 const TENTH: u32 = 0x0101_ffa0;
 /// `004b4d50` (unnamed): `thiscall`, four floats (`RET 0x10`); sets a 16-byte vector.
-const VECTOR_SET: u32 = 0x004b_4d50;
 /// `TESHavokUtilities::AddVelocity` (`0062b8d0`, Xbox PDB): `cdecl`, three words.
 const ADD_VELOCITY: u32 = 0x0062_b8d0;
 /// The point `0x011f426c` (three words) the code copies as a zero point.
@@ -151,7 +150,6 @@ const MATRIX_MULTIPLY: u32 = 0x0043_f8d0;
 /// `0070c440` (unnamed): `thiscall`, one word (`RET 4`); the controller's filter word
 /// (returns its address).
 const CONTROLLER_FILTER: u32 = 0x0070_c440;
-const OWN_VALUE: u32 = 0x0064_5ce0;
 /// `004a3f70`, `004a3da0`, `007f68a0`, `004a3fb0` (unnamed): `thiscall`, one word each
 /// (`RET 4`); set the ray's filter, start, end and collector.
 const RAY_SET_START: u32 = 0x004a_3da0;
@@ -371,7 +369,11 @@ pub fn ray_test(e: &mut Engine, this: Ptr) -> bool {
             0x009a_7c40,
             super::combat_utilities::los::float_at_6c(e, crate::word_as(shooter))
         )));
-        let own_float = x87_store32(e.call(OWN_VALUE, &args![this]).f64());
+        let own_float = x87_store32(f64::from(engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0064_5ce0,
+            crate::forms::unplaced_a_009::weapon_reload_time(e, crate::word_as(this))
+        )));
         let look = x87_store32(typed_call!(
             super::FAMILY,
             0x0093_1d70,
@@ -1183,7 +1185,7 @@ pub fn grenade_impact(
                         let tenth = f64::from_bits(e.mem.u64(TENTH));
                         factor = x87_store32(x87_add(x87_load32(factor), tenth));
                         let f = x87_quiet_bits(factor);
-                        e.call(VECTOR_SET, &args![vector, f, f, f, 0.0f32.to_bits()]);
+                        engine_core::typed_call!(crate::scene::FAMILY, 0x004b_4d50, crate::scene::unplaced_a_004::store_four_floats_raw(e, crate::word_as(vector), crate::word_as(f), crate::word_as(f), crate::word_as(f), crate::word_as(0.0f32.to_bits())));
                         let other = typed_call!(
                             crate::collision::FAMILY,
                             0x0056_0d80,

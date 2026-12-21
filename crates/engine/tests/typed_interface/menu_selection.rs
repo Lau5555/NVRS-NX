@@ -932,6 +932,13 @@ const ZERO_DOUBLE: u32 = 0x0101_2060;
 const SELECTION_CALLS: &[u32] = &[
     ANIMATING_TEXT_CONNECT,
     START_MENU_CLASS_GETTER,
+    BIND_CONTROL,
+    FN_00A24B70,
+    POINTER_LIST_REMOVE_HEAD,
+    SOUND_LIST_ADD,
+    SOUND_LIST_CLEAR,
+    STRING_UPDATE,
+    FN_007D6E90,
     0x00a0_0940,
     0x00a0_1530,
     0x00a0_1b00,
@@ -5932,6 +5939,7 @@ fn selection_start_create_inner() {
         0x007c_baf0,
         menu_selection::start_create_inner(Ptr<StartMenu>, u8, u8)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x007d_74f0])
     .goes_by_address(SELECTION_CALLS)
     .translation_calls_plainly(&[0x007c_c5f0])
@@ -5961,6 +5969,7 @@ fn selection_start_create_inner() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x0052_6ac0])
+    .goes_by_address(&[0x004e_d8c0])
     .run()
     .assert_same();
 }
@@ -6331,6 +6340,7 @@ fn selection_terminal_scroll_log() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_scroll_log_moves_old_lines_and_adds_new_ones(e))
+    .goes_by_address(&[0x004e_d8c0])
     .run()
     .assert_same();
 }
@@ -7069,6 +7079,7 @@ fn selection_start_do_idle() {
         0x007c_f9a0,
         menu_selection::start_do_idle(Ptr<StartMenu>)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(SELECTION_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[

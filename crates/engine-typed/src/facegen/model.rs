@@ -137,32 +137,9 @@ const GEOMETRY_DATA_POINTER: u32 = 0xb8;
 
 /// The tri data: its vertex vector's size (12-byte vertices) and vertex, the morph vector (+0xd8)
 /// with its size and element (0x38 bytes, the vertex count at +0x1c).
-const TRI_VERTEX_COUNT: u32 = 0x0065_c700;
-const TRI_VERTEX: u32 = 0x0065_c720;
 const TRI_MORPHS: u32 = 0xd8;
-const TRI_MORPH_COUNT: u32 = 0x0065_cc30;
 const TRI_MORPH: u32 = 0x0066_2890;
 const TRI_MORPH_VERTICES: u32 = 0x1c;
-/// The tri data's other member vectors: the vertex-sized ones' constructor and the colour ones'
-/// (`0065c630`, `0065c750`), and their destructors (`0065c6a0`, `0065c7c0`).
-const VERTEX_VECTOR_CONSTRUCT: u32 = 0x0065_c630;
-const COLOUR_VECTOR_CONSTRUCT: u32 = 0x0065_c750;
-const VERTEX_VECTOR_DESTRUCT: u32 = 0x0065_c6a0;
-const COLOUR_VECTOR_DESTRUCT: u32 = 0x0065_c7c0;
-/// A member vector's base (constructor with the allocator by value, destructor), and the five
-/// vectors' `_Buy`s and `_Tidy`s.
-const VECTOR_BASE_CONSTRUCT: u32 = 0x0065_d3a0;
-const VECTOR_BASE_DESTRUCT: u32 = 0x0065_cfb0;
-const VECTOR_48_BUY: u32 = 0x0065_d1c0;
-const VECTOR_90_BUY: u32 = 0x0065_d2b0;
-const VECTOR_A8_BUY: u32 = 0x0065_d3e0;
-const VECTOR_C0_BUY: u32 = 0x0065_d4e0;
-const MORPHS_BUY: u32 = 0x0065_d5e0;
-const VECTOR_48_TIDY: u32 = 0x0065_d240;
-const VECTOR_90_TIDY: u32 = 0x0065_d330;
-const VECTOR_A8_TIDY: u32 = 0x0065_d460;
-const VECTOR_C0_TIDY: u32 = 0x0065_d560;
-const MORPHS_TIDY: u32 = 0x0065_d660;
 
 /// The texture data's size and its load's timer kind and line; `LoadModelMesh`'s.
 const TEXTURE_DATA_SIZE: u32 = 0xc;
@@ -171,10 +148,8 @@ const MESH_DATA_SIZE: u32 = 0x24;
 const MESH_TIMER: (u32, u32) = (0x38, 0x11e);
 /// `0065a840`: the mesh's name (`006505d0`, `thiscall` on the model), `strcpy_s`, `strrchr`,
 /// `strcat_s` (`cdecl`), `".egt"`, the buffer's size and `0065c2c0` (`thiscall` on the model).
-const MESH_NAME: u32 = 0x0065_05d0;
 const EGT_EXTENSION: u32 = 0x0106_5b90;
 const NAME_BUFFER: u32 = 0x104;
-const LOAD_EGT_DATA: u32 = 0x0065_c2c0;
 
 /// `CreateNewMesh`: `NiObject::Clone_ov2`, `NiObject::CreateDeepCopy` (one word: the pointer to
 /// fill), the clone's slot that sets its data, the skin instance's data (+0xc) and its setter, the
@@ -191,8 +166,6 @@ const EXTRA_DATA_MODEL: u32 = 0xc;
 /// The strided array's bounds check (one word), the iterator's step (`0065dae0`) and its default
 /// constructor (`0065db40`).
 const STRIDED_CHECK: u32 = 0x0045_34f0;
-const ITERATOR_STEP: u32 = 0x0065_dae0;
-const ITERATOR_CONSTRUCT: u32 = 0x0065_db40;
 
 /// `NiPointer<T>::get` on the pointer at `slot` (the leaves').
 fn pointer_get(e: &mut Engine, slot: u32) -> u32 {
@@ -777,7 +750,11 @@ fn load_tri(e: &mut Engine, this: Ptr, path: u32, kind: i32) {
         let mesh = mesh_data(e, this);
         pointer_assign(e, mesh.wrapping_add(MESH_MORPH), morph);
         if kind == HEAD_KIND {
-            let total = e.call(TRI_VERTEX_COUNT, &args![tri]).u32();
+            let total = engine_core::typed_call!(
+                FAMILY,
+                0x0065_c700,
+                super::unplaced_a_009::vector_12_size(e, crate::word_as(tri))
+            ) as u32;
             let geometry = model_geometry(e, this);
             if total > vertex_count(e, geometry) {
                 keep_additional_vertices(e, this, tri);
@@ -795,7 +772,11 @@ fn load_tri(e: &mut Engine, this: Ptr, path: u32, kind: i32) {
 /// tri vertex past [`num_model_vtx`] copied in through a `NiPoint3` made on the stack (its words
 /// loaded and stored through the x87, z first).
 fn keep_additional_vertices(e: &mut Engine, this: Ptr, tri: u32) {
-    let total = e.call(TRI_VERTEX_COUNT, &args![tri]).u32();
+    let total = engine_core::typed_call!(
+        FAMILY,
+        0x0065_c700,
+        super::unplaced_a_009::vector_12_size(e, crate::word_as(tri))
+    ) as u32;
     let geometry = model_geometry(e, this);
     let vertices = vertex_count(e, geometry);
     let mesh = mesh_data(e, this);
@@ -824,9 +805,15 @@ fn keep_additional_vertices(e: &mut Engine, this: Ptr, tri: u32) {
         let mut words = [0u32; 3];
         for word in [2u32, 1, 0] {
             let first = typed_call!(FAMILY, 0x0065_a5a0, num_model_vtx(e, Ptr::new(tri)));
-            let vertex = e
-                .call(TRI_VERTEX, &args![tri, first.wrapping_add(index)])
-                .u32();
+            let vertex = engine_core::typed_call!(
+                FAMILY,
+                0x0065_c720,
+                super::unplaced_a_009::vector_12_at(
+                    e,
+                    crate::word_as(tri),
+                    first.wrapping_add(index)
+                )
+            );
             words[word as usize] = x87_quiet_bits(e.mem.u32(vertex.wrapping_add(4 * word)));
         }
         e.with_stack(12, |e, point| {
@@ -851,22 +838,30 @@ fn keep_additional_vertices(e: &mut Engine, this: Ptr, tri: u32) {
 
 /// A member vector's constructor as compiled here: the allocator built in a pushed stack word
 /// (which holds `this` from the `PUSH ECX`) handed to the vector base by value, then `_Buy(0)`.
-fn vector_new(e: &mut Engine, this: u32, buy: u32) -> u32 {
+fn vector_new(e: &mut Engine, this: u32, buy_fn: fn(&mut Engine, Ptr, u32) -> bool) -> u32 {
     e.with_stack(4, |e, slot| {
         let slot = slot.addr();
         e.mem.set_u32(slot, this);
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, slot));
         let allocator = e.mem.u32(slot);
-        e.call(VECTOR_BASE_CONSTRUCT, &args![this, allocator]);
+        typed_call!(
+            FAMILY,
+            0x0065_d3a0,
+            super::unplaced_a_007::construct_vector_base(e, Ptr::new(this), allocator)
+        );
     });
-    e.call(buy, &args![this, 0u32]);
+    buy_fn(e, Ptr::new(this), 0u32);
     this
 }
 
 /// A member vector's destructor: `_Tidy`, then the base's destructor.
-fn vector_drop(e: &mut Engine, this: u32, tidy: u32) {
-    e.call(tidy, &args![this]);
-    e.call(VECTOR_BASE_DESTRUCT, &args![this]);
+fn vector_drop(e: &mut Engine, this: u32, tidy_fn: fn(&mut Engine, Ptr)) {
+    tidy_fn(e, Ptr::new(this));
+    typed_call!(
+        FAMILY,
+        0x0065_cfb0,
+        super::unplaced_a_007::destroy_vector_base(e, Ptr::new(this))
+    );
 }
 
 // Typed from 0065a4c0
@@ -876,12 +871,32 @@ fn vector_drop(e: &mut Engine, this: u32, tidy: u32) {
 pub fn tri_data_new(e: &mut Engine, this: Ptr) -> Ptr {
     let base = this.addr();
     let at = |offset: u32| base.wrapping_add(offset);
-    e.call(VERTEX_VECTOR_CONSTRUCT, &args![at(0)]);
-    e.call(VERTEX_VECTOR_CONSTRUCT, &args![at(0x18)]);
-    e.call(COLOUR_VECTOR_CONSTRUCT, &args![at(0x30)]);
+    engine_core::typed_call!(
+        FAMILY,
+        0x0065_c630,
+        super::unplaced_a_009::vector_a_construct(e, crate::word_as(at(0)))
+    );
+    engine_core::typed_call!(
+        FAMILY,
+        0x0065_c630,
+        super::unplaced_a_009::vector_a_construct(e, crate::word_as(at(0x18)))
+    );
+    engine_core::typed_call!(
+        FAMILY,
+        0x0065_c750,
+        super::unplaced_a_009::vector_b_construct(e, crate::word_as(at(0x30)))
+    );
     typed_call!(FAMILY, 0x0065_c820, vector_48_new(e, at(0x48)));
-    e.call(VERTEX_VECTOR_CONSTRUCT, &args![at(0x60)]);
-    e.call(COLOUR_VECTOR_CONSTRUCT, &args![at(0x78)]);
+    engine_core::typed_call!(
+        FAMILY,
+        0x0065_c630,
+        super::unplaced_a_009::vector_a_construct(e, crate::word_as(at(0x60)))
+    );
+    engine_core::typed_call!(
+        FAMILY,
+        0x0065_c750,
+        super::unplaced_a_009::vector_b_construct(e, crate::word_as(at(0x78)))
+    );
     typed_call!(FAMILY, 0x0065_c8f0, vector_90_new(e, at(0x90)));
     typed_call!(FAMILY, 0x0065_c9c0, vector_a8_new(e, at(0xa8)));
     typed_call!(FAMILY, 0x0065_ca90, vector_c0_new(e, at(0xc0)));
@@ -896,9 +911,19 @@ pub fn tri_data_new(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn num_model_vtx(e: &mut Engine, this: Ptr) -> u32 {
     let base = this.addr();
     let morphs = base.wrapping_add(TRI_MORPHS);
-    let mut count = e.call(TRI_VERTEX_COUNT, &args![base]).u32();
+    let mut count = engine_core::typed_call!(
+        FAMILY,
+        0x0065_c700,
+        super::unplaced_a_009::vector_12_size(e, crate::word_as(base))
+    ) as u32;
     let mut index = 0u32;
-    while index < e.call(TRI_MORPH_COUNT, &args![morphs]).u32() {
+    while index
+        < engine_core::typed_call!(
+            FAMILY,
+            0x0065_cc30,
+            super::unplaced_a_009::vector_38_size(e, crate::word_as(morphs))
+        ) as u32
+    {
         let morph = e.call(TRI_MORPH, &args![morphs, index]).u32();
         if e.mem.u32(morph.wrapping_add(TRI_MORPH_VERTICES)) < count {
             let morph = e.call(TRI_MORPH, &args![morphs, index]).u32();
@@ -939,12 +964,32 @@ pub fn tri_data_drop(e: &mut Engine, this: Ptr) {
     typed_call!(FAMILY, 0x0065_cb00, vector_c0_drop(e, at(0xc0)));
     typed_call!(FAMILY, 0x0065_ca30, vector_a8_drop(e, at(0xa8)));
     typed_call!(FAMILY, 0x0065_c960, vector_90_drop(e, at(0x90)));
-    e.call(COLOUR_VECTOR_DESTRUCT, &args![at(0x78)]);
-    e.call(VERTEX_VECTOR_DESTRUCT, &args![at(0x60)]);
+    engine_core::typed_call!(
+        FAMILY,
+        0x0065_c7c0,
+        super::unplaced_a_009::vector_b_destruct(e, crate::word_as(at(0x78)))
+    );
+    engine_core::typed_call!(
+        FAMILY,
+        0x0065_c6a0,
+        super::unplaced_a_009::vector_a_destruct(e, crate::word_as(at(0x60)))
+    );
     typed_call!(FAMILY, 0x0065_c890, vector_48_drop(e, at(0x48)));
-    e.call(COLOUR_VECTOR_DESTRUCT, &args![at(0x30)]);
-    e.call(VERTEX_VECTOR_DESTRUCT, &args![at(0x18)]);
-    e.call(VERTEX_VECTOR_DESTRUCT, &args![at(0)]);
+    engine_core::typed_call!(
+        FAMILY,
+        0x0065_c7c0,
+        super::unplaced_a_009::vector_b_destruct(e, crate::word_as(at(0x30)))
+    );
+    engine_core::typed_call!(
+        FAMILY,
+        0x0065_c6a0,
+        super::unplaced_a_009::vector_a_destruct(e, crate::word_as(at(0x18)))
+    );
+    engine_core::typed_call!(
+        FAMILY,
+        0x0065_c6a0,
+        super::unplaced_a_009::vector_a_destruct(e, crate::word_as(at(0)))
+    );
 }
 
 // Typed from 0065a760
@@ -995,7 +1040,11 @@ pub fn texture_from_mesh_name(e: &mut Engine, this: Ptr) {
     if e.mem.u32(this.addr().wrapping_add(MODEL_TEXTURE_DATA)) != 0 {
         return;
     }
-    let name = e.call(MESH_NAME, &args![this]).u32();
+    let name = engine_core::typed_call!(
+        FAMILY,
+        0x0065_05d0,
+        super::unplaced_a_009::holder_at_8_get(e, this)
+    );
     if name == 0 {
         return;
     }
@@ -1029,7 +1078,11 @@ pub fn texture_from_mesh_name(e: &mut Engine, this: Ptr) {
                 )
             );
             typed_call!(FAMILY, 0x0065_a760, load_texture_data(e, this, buffer));
-            e.call(LOAD_EGT_DATA, &args![this]);
+            engine_core::typed_call!(
+                FAMILY,
+                0x0065_c2c0,
+                super::unplaced_a_009::load_egt_data(e, this)
+            );
         }
     });
 }
@@ -1225,70 +1278,90 @@ pub fn extra_data_new(e: &mut Engine, this: Ptr, model: u32) -> Ptr {
 /// The tri data's vector at +0x48: its constructor (unnamed in the engine map; `thiscall`): the
 /// base, then `_Buy(0)` (`0065d1c0`). Answers `this`.
 pub fn vector_48_new(e: &mut Engine, this: u32) -> u32 {
-    vector_new(e, this, VECTOR_48_BUY)
+    vector_new(e, this, |e, v, n| {
+        typed_call!(FAMILY, 0x0065_d1c0, super::unplaced_a_007::buy_08(e, v, n))
+    })
 }
 
 // Typed from 0065c890
 /// The tri data's vector at +0x48: its destructor (unnamed in the engine map): `_Tidy`
 /// (`0065d240`), then the base's destructor.
 pub fn vector_48_drop(e: &mut Engine, this: u32) {
-    vector_drop(e, this, VECTOR_48_TIDY);
+    vector_drop(e, this, |e, v| {
+        typed_call!(FAMILY, 0x0065_d240, super::unplaced_a_007::tidy_08(e, v))
+    });
 }
 
 // Typed from 0065c8f0
 /// The tri data's vector at +0x90: its constructor (unnamed in the engine map): the base, then
 /// `_Buy(0)` (`0065d2b0`). Answers `this`.
 pub fn vector_90_new(e: &mut Engine, this: u32) -> u32 {
-    vector_new(e, this, VECTOR_90_BUY)
+    vector_new(e, this, |e, v, n| {
+        typed_call!(FAMILY, 0x0065_d2b0, super::unplaced_a_007::buy_20(e, v, n))
+    })
 }
 
 // Typed from 0065c960
 /// The tri data's vector at +0x90: its destructor (unnamed in the engine map): `_Tidy`
 /// (`0065d330`), then the base's destructor.
 pub fn vector_90_drop(e: &mut Engine, this: u32) {
-    vector_drop(e, this, VECTOR_90_TIDY);
+    vector_drop(e, this, |e, v| {
+        typed_call!(FAMILY, 0x0065_d330, super::unplaced_a_007::tidy_20(e, v))
+    });
 }
 
 // Typed from 0065c9c0
 /// The tri data's vector at +0xa8: its constructor (unnamed in the engine map): the base, then
 /// `_Buy(0)` (`0065d3e0`). Answers `this`.
 pub fn vector_a8_new(e: &mut Engine, this: u32) -> u32 {
-    vector_new(e, this, VECTOR_A8_BUY)
+    vector_new(e, this, |e, v, n| {
+        typed_call!(FAMILY, 0x0065_d3e0, super::unplaced_a_007::buy_2c(e, v, n))
+    })
 }
 
 // Typed from 0065ca30
 /// The tri data's vector at +0xa8: its destructor (unnamed in the engine map): `_Tidy`
 /// (`0065d460`), then the base's destructor.
 pub fn vector_a8_drop(e: &mut Engine, this: u32) {
-    vector_drop(e, this, VECTOR_A8_TIDY);
+    vector_drop(e, this, |e, v| {
+        typed_call!(FAMILY, 0x0065_d460, super::unplaced_a_007::tidy_2c(e, v))
+    });
 }
 
 // Typed from 0065ca90
 /// The tri data's vector at +0xc0: its constructor (unnamed in the engine map): the base, then
 /// `_Buy(0)` (`0065d4e0`). Answers `this`.
 pub fn vector_c0_new(e: &mut Engine, this: u32) -> u32 {
-    vector_new(e, this, VECTOR_C0_BUY)
+    vector_new(e, this, |e, v, n| {
+        typed_call!(FAMILY, 0x0065_d4e0, super::unplaced_a_007::buy_34(e, v, n))
+    })
 }
 
 // Typed from 0065cb00
 /// The tri data's vector at +0xc0: its destructor (unnamed in the engine map): `_Tidy`
 /// (`0065d560`), then the base's destructor.
 pub fn vector_c0_drop(e: &mut Engine, this: u32) {
-    vector_drop(e, this, VECTOR_C0_TIDY);
+    vector_drop(e, this, |e, v| {
+        typed_call!(FAMILY, 0x0065_d560, super::unplaced_a_007::tidy_34(e, v))
+    });
 }
 
 // Typed from 0065cb60
 /// The tri data's morph vector (+0xd8): its constructor (unnamed in the engine map): the base, then
 /// `_Buy(0)` (`0065d5e0`). Answers `this`.
 pub fn morphs_new(e: &mut Engine, this: u32) -> u32 {
-    vector_new(e, this, MORPHS_BUY)
+    vector_new(e, this, |e, v, n| {
+        typed_call!(FAMILY, 0x0065_d5e0, super::unplaced_a_007::buy_38(e, v, n))
+    })
 }
 
 // Typed from 0065cbd0
 /// The tri data's morph vector (+0xd8): its destructor (unnamed in the engine map): `_Tidy`
 /// (`0065d660`), then the base's destructor.
 pub fn morphs_drop(e: &mut Engine, this: u32) {
-    vector_drop(e, this, MORPHS_TIDY);
+    vector_drop(e, this, |e, v| {
+        typed_call!(FAMILY, 0x0065_d660, super::unplaced_a_007::tidy_38(e, v))
+    });
 }
 
 // Typed from 0065cf50
@@ -1298,7 +1371,11 @@ pub fn morphs_drop(e: &mut Engine, this: u32) {
 pub fn iterator_post_step(e: &mut Engine, this: u32, result: u32, _unused: u32) -> u32 {
     let first = e.mem.u32(this);
     let second = e.mem.u32(this.wrapping_add(4));
-    e.call(ITERATOR_STEP, &args![this]);
+    typed_call!(
+        FAMILY,
+        0x0065_dae0,
+        super::unplaced_a_007::iterator_inc_6(e, Ptr::new(this))
+    );
     e.mem.set_u32(result, first);
     e.mem.set_u32(result.wrapping_add(4), second);
     result
@@ -1307,7 +1384,11 @@ pub fn iterator_post_step(e: &mut Engine, this: u32, result: u32, _unused: u32) 
 // Typed from 0065cf90
 /// An iterator's pre-increment (unnamed in the engine map; `thiscall`): `0065db40`, then `this`.
 pub fn iterator_pre_step(e: &mut Engine, this: u32) -> u32 {
-    e.call(ITERATOR_CONSTRUCT, &args![this]);
+    typed_call!(
+        FAMILY,
+        0x0065_db40,
+        super::unplaced_a_007::iterator_default_construct(e, Ptr::new(this))
+    );
     this
 }
 

@@ -242,10 +242,7 @@ pub fn tesdatahandler_query_topic_info_list_function(
     argument: u32,
 ) -> u32 {
     const LIST_TOPIC_INFOS: u32 = 0x110;
-    e.call(
-        0x0061_f360,
-        &args![argument, this.byte_add(LIST_TOPIC_INFOS)],
-    )
+    engine_core::typed_call!(crate::forms::FAMILY, 0x0061_f360, crate::forms::unplaced_a_006::list_insert_ordered(e, crate::word_as(argument), crate::word_as(this.byte_add(LIST_TOPIC_INFOS))); registers argument, this.byte_add(LIST_TOPIC_INFOS))
     .u32()
 }
 
@@ -1263,7 +1260,15 @@ pub fn globalfunc_destruct_2(e: &mut Engine, this: Ptr) {
 pub fn globalfunc_invoke_allocator_empty_constructor(e: &mut Engine, this: Ptr, item: u32) {
     const OFFSET_8: u32 = 8;
     const FIELD_C: u32 = 0xc;
-    e.call(0x0065_de30, &args![item.wrapping_add(OFFSET_8), 0u32]);
+    engine_core::typed_call!(
+        crate::facegen::FAMILY,
+        0x0065_de30,
+        crate::facegen::unplaced_a_007::allocator_copy_construct(
+            e,
+            crate::word_as(item.wrapping_add(OFFSET_8)),
+            0u32
+        )
+    );
     engine_core::typed_call!(
         crate::pathing::FAMILY,
         0x006b_8310,
@@ -1616,7 +1621,11 @@ pub fn bgsplaceablewater_bgsplaceablewater(e: &mut Engine, this: Ptr) -> Ptr {
     );
     e.mem.set_u32(base, VTABLE);
     e.mem.set_u32(base + OFFSET_30, VTABLE_2);
-    e.call(0x0040_19f0, &args![base + OFFSET_48]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0040_19f0,
+        crate::forms::unplaced_a_001::stage_data_construct(e, Ptr::new(base + OFFSET_48))
+    );
     e.call(0x004f_15a0, &args![this, ARGUMENT_2]);
     engine_core::typed_call!(
         crate::forms::FAMILY,
@@ -6731,7 +6740,14 @@ pub fn construct_13(e: &mut Engine, this: Ptr) -> Ptr {
     const OFFSET_4: u32 = 4;
     const OFFSET_14: u32 = 0x14;
     e.mem.set_u8(this.addr(), 0);
-    e.call(0x005e_ede0, &args![this.addr() + OFFSET_4]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_ede0,
+        crate::forms::unplaced_a_005::recipes_ragdoll::string_array_construct(
+            e,
+            crate::word_as(this.addr() + OFFSET_4)
+        )
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x005e_f1a0,
@@ -6745,7 +6761,14 @@ pub fn construct_14(e: &mut Engine, this: Ptr) -> Ptr {
     const OFFSET_4: u32 = 4;
     const OFFSET_14: u32 = 0x14;
     e.mem.set_u8(this.addr(), 0);
-    e.call(0x005e_ede0, &args![this.addr() + OFFSET_4]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_ede0,
+        crate::forms::unplaced_a_005::recipes_ragdoll::string_array_construct(
+            e,
+            crate::word_as(this.addr() + OFFSET_4)
+        )
+    );
     engine_core::typed_call!(
         crate::forms::FAMILY,
         0x005e_f380,
@@ -6761,8 +6784,22 @@ pub fn construct_14(e: &mut Engine, this: Ptr) -> Ptr {
 pub fn destruct_22(e: &mut Engine, this: Ptr) {
     const OFFSET_30: u32 = 0x30;
     const OFFSET_20: u32 = 0x20;
-    e.call(0x005e_eff0, &args![this.addr() + OFFSET_30]);
-    e.call(0x005e_ee10, &args![this.addr() + OFFSET_20]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_eff0,
+        crate::forms::unplaced_a_005::recipes_ragdoll::leg_array_destruct(
+            e,
+            crate::word_as(this.addr() + OFFSET_30)
+        )
+    );
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_ee10,
+        crate::forms::unplaced_a_005::recipes_ragdoll::string_array_destruct(
+            e,
+            crate::word_as(this.addr() + OFFSET_20)
+        )
+    );
 }
 
 // Typed from 005edb70
@@ -6774,7 +6811,14 @@ pub fn destruct_23(e: &mut Engine, this: Ptr) {
         0x005e_f1d0,
         crate::forms::lifecycle::bgsragdoll_destruct(e, crate::word_as(this.addr() + OFFSET_14))
     );
-    e.call(0x005e_ee10, &args![this.addr() + OFFSET_4]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_ee10,
+        crate::forms::unplaced_a_005::recipes_ragdoll::string_array_destruct(
+            e,
+            crate::word_as(this.addr() + OFFSET_4)
+        )
+    );
 }
 
 // Typed from 005edbd0
@@ -6786,7 +6830,14 @@ pub fn destruct_24(e: &mut Engine, this: Ptr) {
         0x005e_f3b0,
         crate::forms::lifecycle::bgsragdoll_destruct_2(e, crate::word_as(this.addr() + OFFSET_14))
     );
-    e.call(0x005e_ee10, &args![this.addr() + OFFSET_4]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_ee10,
+        crate::forms::unplaced_a_005::recipes_ragdoll::string_array_destruct(
+            e,
+            crate::word_as(this.addr() + OFFSET_4)
+        )
+    );
 }
 
 // Typed from 005ef1d0
@@ -7456,10 +7507,22 @@ pub fn idle_anim_root_construct(e: &mut Engine, this: Ptr, path: Ptr) -> Ptr {
             crate::word_as(0u32)
         )
     );
-    e.call(0x0086_4280, &args![this, 1u32]);
-    e.call(0x0060_0ab0, &args![this, 1u32]);
-    e.call(0x0086_4280, &args![base + ROOT_LOOSE_IDLE_ARRAY, 1u32]);
-    e.call(0x0060_0ab0, &args![base + ROOT_LOOSE_IDLE_ARRAY, 1u32]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x0086_4280,
+        crate::dispatch::unplaced_b_g2::large_array_set_size(e, crate::word_as(this), 1u32)
+    );
+    engine_core::typed_call!(crate::forms::FAMILY, 0x0060_0ab0, crate::forms::unplaced_a_006::set_word_14(e, crate::word_as(this), crate::word_as(1u32)); registers this, 1u32);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x0086_4280,
+        crate::dispatch::unplaced_b_g2::large_array_set_size(
+            e,
+            crate::word_as(base + ROOT_LOOSE_IDLE_ARRAY),
+            1u32
+        )
+    );
+    engine_core::typed_call!(crate::forms::FAMILY, 0x0060_0ab0, crate::forms::unplaced_a_006::set_word_14(e, crate::word_as(base + ROOT_LOOSE_IDLE_ARRAY), crate::word_as(1u32)); registers base + ROOT_LOOSE_IDLE_ARRAY, 1u32);
     engine_core::typed_call!(
         crate::crt::FAMILY,
         0x0040_3d30,

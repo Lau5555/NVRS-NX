@@ -53,7 +53,7 @@ fn component_add_to_list(e: &mut Engine, container: u32, item: u32) -> u32 {
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), item);
         let head = super::record_values::component_list_head(e, container);
-        e.call(0x005a_e3d0, &args![head, slot]);
+        crate::forms::unplaced_a_005::prepend(e, head, slot);
         e.mem.u32(slot.addr())
     })
 }
@@ -130,7 +130,7 @@ fn component_copy_items(e: &mut Engine, mut from: u32, to: u32) {
         if value != 0 {
             e.with_stack(FRAME_BYTES, |e, slot| {
                 e.mem.set_u32(slot.addr(), value);
-                e.call(0x005a_e3d0, &args![to, slot]);
+                crate::forms::unplaced_a_005::prepend(e, to, slot);
             });
         }
         from = engine_core::typed_call!(
@@ -830,7 +830,7 @@ fn component_add_to_kind_list(e: &mut Engine, lists: u32, form: u32) {
             crate::pathing::navmesh::info_mesh(e, crate::word_as(form))
         );
         let list = lists.wrapping_add(kind.wrapping_mul(STRIDE));
-        e.call(0x005a_e3d0, &args![list, slot]);
+        crate::forms::unplaced_a_005::prepend(e, list, slot);
     });
 }
 
@@ -1195,7 +1195,7 @@ fn component_construct(e: &mut Engine, this: Ptr, reference: u32) -> Ptr {
     e.mem.set_u32(RECORD_COUNTER, next);
     e.with_stack(FRAME_BYTES, |e, local| {
         e.mem.set_u32(local.addr(), base);
-        e.call(0x005a_e3d0, &args![RECORD_LIST, local]);
+        crate::forms::unplaced_a_005::prepend(e, RECORD_LIST, local);
     });
     this
 }
@@ -1259,7 +1259,11 @@ pub fn update_allocate_pointer_array(e: &mut Engine, form: Ptr) {
     const STRIDE: u32 = 4;
     const FIELD_1: u32 = 1;
     let new_count = e.mem.u32(SORTED_FORM_COUNT).wrapping_add(1).to_le_bytes()[0];
-    let array = e.call(0x0040_24e0, &args![u32::from(new_count)]).u32();
+    let array = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0040_24e0,
+        crate::forms::unplaced_a_001::alloc_zeroed_word_array(e, u32::from(new_count))
+    );
     let mut written = 0u32;
     let mut inserted = false;
     let mut index = 0u32;
@@ -2867,7 +2871,11 @@ pub fn tes_ammo_save(e: &mut Engine, this: Ptr) {
         crate::forms::fields::read_byte_order_flag(e)
     ) != 0
     {
-        e.call(0x0050_3210, &args![base + FIELD_A8]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_3210,
+            crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(base + FIELD_A8))
+        );
     }
     engine_core::typed_call!(
         crate::forms::FAMILY,
@@ -2885,7 +2893,11 @@ pub fn tes_ammo_save(e: &mut Engine, this: Ptr) {
         crate::forms::fields::read_byte_order_flag(e)
     ) != 0
     {
-        e.call(0x0050_3210, &args![base + FIELD_A8]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_3210,
+            crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(base + FIELD_A8))
+        );
     }
     let projectile = e.mem.u32(base + FIELD_B4);
     let consumed = e.mem.u32(base + FIELD_BC);
@@ -2917,7 +2929,11 @@ pub fn tes_ammo_save(e: &mut Engine, this: Ptr) {
         crate::forms::fields::read_byte_order_flag(e)
     ) != 0
     {
-        e.call(0x0050_3240, &args![base + FIELD_B0]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_3240,
+            crate::forms::unplaced_a_004::ammo_swap_dat2(e, crate::word_as(base + FIELD_B0))
+        );
     }
     engine_core::typed_call!(
         crate::forms::FAMILY,
@@ -2935,7 +2951,11 @@ pub fn tes_ammo_save(e: &mut Engine, this: Ptr) {
         crate::forms::fields::read_byte_order_flag(e)
     ) != 0
     {
-        e.call(0x0050_3240, &args![base + FIELD_B0]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_3240,
+            crate::forms::unplaced_a_004::ammo_swap_dat2(e, crate::word_as(base + FIELD_B0))
+        );
     }
     e.mem.set_u32(base + FIELD_B4, projectile);
     e.mem.set_u32(base + FIELD_BC, consumed);
@@ -5643,7 +5663,11 @@ pub fn tes_form_invoke_rank_list(e: &mut Engine, this: Ptr) {
         crate::forms::fields::read_byte_order_flag(e)
     ) != 0)
     {
-        e.call(0x0050_3210, &args![base + FIELD_34]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_3210,
+            crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(base + FIELD_34))
+        );
     }
     engine_core::typed_call!(
         crate::forms::FAMILY,
@@ -5661,7 +5685,11 @@ pub fn tes_form_invoke_rank_list(e: &mut Engine, this: Ptr) {
         crate::forms::fields::read_byte_order_flag(e)
     ) != 0)
     {
-        e.call(0x0050_3210, &args![base + FIELD_34]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_3210,
+            crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(base + FIELD_34))
+        );
     }
     let mut index = 0u32;
     let mut node = engine_core::typed_call!(
@@ -6588,7 +6616,16 @@ pub fn tesrace_test_get_sex(e: &mut Engine, this: Ptr, npc: u32, part: u32, path
                     crate::word_as(component_texture(this, sex, index))
                 )
             );
-            let extension = e.call(0x00ec_6e30, &args![text, ARGUMENT_2]).u32();
+            let extension = (engine_core::typed_call!(
+                crate::crt::FAMILY,
+                0x00ec_6e30,
+                crate::crt::unplaced_b_g5::strrchr(
+                    e,
+                    crate::word_as(text),
+                    crate::word_as(ARGUMENT_2)
+                )
+            ))
+            .addr();
             let dot = engine_core::typed_call!(
                 crate::dispatch::FAMILY,
                 0x0040_ab30,

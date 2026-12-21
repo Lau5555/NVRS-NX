@@ -67,24 +67,16 @@ const MODEL_MAP_ENTRY_VTABLE: u32 = 0x0106_569c;
 /// The model map's own map (+4, `thiscall`): constructor (bucket count, flag), clean-up,
 /// `RemoveAt` (the key), look-up (the key, an `NiPointer` slot), the first position and `GetNext`
 /// (position, key and `NiPointer` out).
-const MAP_CONSTRUCT: u32 = 0x0065_8aa0;
 const MAP_CLEAN_UP: u32 = 0x0043_8af0;
 const MAP_LOOKUP: u32 = 0x006c_62d0;
 const MAP_FIRST_POSITION: u32 = 0x004b_9ba0;
 const MAP_GET_NEXT: u32 = 0x0055_9120;
-/// The frame counter (no words) and the model map's touch (`thiscall`, one word: an entry or 0).
+/// The frame counter (no words).
 const FRAME_COUNTER: u32 = 0x0045_7fe0;
-const MODEL_MAP_TOUCH: u32 = 0x0065_0ba0;
-/// A model's calls (`thiscall`, no stack words): the two attachments and the walk's step.
-const MODEL_ATTACH_BF80: u32 = 0x0065_bf80;
-const MODEL_ATTACH_C2C0: u32 = 0x0065_c2c0;
-const MODEL_WALK_STEP: u32 = 0x0065_c3a0;
 /// The model sizes the dump prints (`thiscall`, no stack words).
 const MODEL_EGT_SIZE: u32 = 0x0065_c490;
 const MODEL_EGM_SIZE: u32 = 0x0065_c110;
-/// The name source's two names (`thiscall`) and `strlen`-like `0044a670` (cdecl).
-const NAME_FIRST: u32 = 0x0065_05d0;
-const NAME_SECOND: u32 = 0x0065_0600;
+/// `strlen`-like `0044a670` (cdecl).
 const STRING_LENGTH: u32 = 0x0044_a670;
 /// The game's allocation (cdecl: size), its sized free (block, size); `operator new` and
 /// `operator delete`; `00aa1070` and `00aa10f0`, the map's allocation and free.
@@ -132,21 +124,14 @@ const SECOND_TEXTURE_NAME: u32 = 0x0106_56ac;
 /// two vectors of the first part (`0065f060`, `0065cfb0`), the statistics vector's constructor
 /// and destructor (`00657960`, `006579d0`).
 const BYTE_VECTOR_CONSTRUCT: u32 = 0x0065_7b50;
-const BYTE_VECTOR_DESTRUCT: u32 = 0x0065_f060;
-const PART_VECTOR_BASE_DESTRUCT: u32 = 0x0065_cfb0;
 const STATISTICS_CONSTRUCT: u32 = 0x0065_7960;
 const STATISTICS_DESTRUCT: u32 = 0x0065_79d0;
-/// The model map's teardown (`00650a30`, one word) and its debug update (`006503b0`).
-const MODEL_MAP_TEARDOWN: u32 = 0x0065_0a30;
 
 /// The vector's allocator made on a stack word (`006815c0`), handed to `0065d3a0`; the length
 /// error; the deallocation (allocator: block, count).
-const VECTOR_ALLOCATOR_INIT: u32 = 0x0065_d3a0;
 const LENGTH_ERROR: u32 = 0x0065_f640;
 const VECTOR_DEALLOCATE: u32 = 0x0064_df10;
-/// The iterator category tag (`ECX` first, then the stack words) and `std::bad_alloc`'s
-/// constructor, `_CxxThrowException` and its type information.
-const ITERATOR_TAG: u32 = 0x0065_e750;
+/// `std::bad_alloc`'s constructor, `_CxxThrowException` and its type information.
 const BAD_ALLOC_TYPE: u32 = 0x0114_0ef8;
 
 /// The string map's item constructor (`006c63e0`) and the C string helpers its `SetValue` uses
@@ -301,7 +286,17 @@ fn model_map_if_any(e: &Engine) -> Option<u32> {
 pub fn model_map_construct(e: &mut Engine, this: Ptr) -> Ptr {
     let base = this.addr();
     e.mem.set_u32(base, MODEL_MAP_VTABLE);
-    e.call(MAP_CONSTRUCT, &args![base.wrapping_add(4), 0x25u32, 1u32]);
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x0065_8aa0,
+        super::unplaced_a_009::string_map_subclass_construct(
+            e,
+            crate::word_as(base.wrapping_add(4)),
+            0x25u32,
+            1u8
+        );
+        words base.wrapping_add(4), 0x25u32, 1u32
+    );
     e.mem.set_u32(base.wrapping_add(0x18), 0x1000_0000);
     e.mem.set_u32(base.wrapping_add(0x1c), 0x1000_0000);
     e.mem.set_u8(base.wrapping_add(0x20), 0);
@@ -433,7 +428,11 @@ pub fn set_model(e: &mut Engine, this: Ptr, key: u32, model: u32) {
             string_map_set_at(e, map, key, copy)
         );
         let held = pointer_get(e, entry);
-        e.call(MODEL_MAP_TOUCH, &args![this, held]);
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x0065_0ba0,
+            super::unplaced_a_009::model_map_trim(e, this, held)
+        );
         typed_call!(super::FAMILY, 0x0065_2190, unlock(e));
     });
 }
@@ -488,11 +487,23 @@ pub fn find_model(e: &mut Engine, this: Ptr, key: u32, model: u32) -> bool {
             let held = pointer_get(e, entry);
             e.call(POINTER_ASSIGN_POINTER, &args![model, held.wrapping_add(8)]);
             let held = pointer_get(e, entry);
-            e.call(MODEL_MAP_TOUCH, &args![this, held]);
+            engine_core::typed_call!(
+                super::FAMILY,
+                0x0065_0ba0,
+                super::unplaced_a_009::model_map_trim(e, this, held)
+            );
             let object = pointer_get(e, model);
-            e.call(MODEL_ATTACH_BF80, &args![object]);
+            engine_core::typed_call!(
+                super::FAMILY,
+                0x0065_bf80,
+                super::unplaced_a_009::load_egm_data(e, crate::word_as(object))
+            );
             let object = pointer_get(e, model);
-            e.call(MODEL_ATTACH_C2C0, &args![object]);
+            engine_core::typed_call!(
+                super::FAMILY,
+                0x0065_c2c0,
+                super::unplaced_a_009::load_egt_data(e, crate::word_as(object))
+            );
             e.mem.set_u8(base.wrapping_add(0x20), 1);
             found = true;
         }
@@ -504,33 +515,33 @@ pub fn find_model(e: &mut Engine, this: Ptr, key: u32, model: u32) -> bool {
 /// The body of `00650480` and `00650630`: nothing (false, the lock untouched) without a source or
 /// a non-empty `first` name; otherwise, under the lock, the `first` name looked up, else the
 /// `second` when there is one; a found entry gets the frame counter, is touched, its model gets
-/// `attach`, and the map's byte +0x20 is set. The lock is released before the stack `NiPointer`
+/// `attach_model`, and the map's byte +0x20 is set. The lock is released before the stack `NiPointer`
 /// goes, found or not.
 fn touch_named(
     e: &mut Engine,
     this: Ptr,
     source: u32,
-    first: u32,
-    second: u32,
-    attach: u32,
+    first: impl Fn(&mut Engine, u32) -> u32,
+    second: impl Fn(&mut Engine, u32) -> u32,
+    attach_model: impl Fn(&mut Engine, u32),
 ) -> bool {
     let base = this.addr();
     with_pointer(e, |e, entry| {
-        if source == 0 || e.call(first, &args![source]).u32() == 0 {
+        if source == 0 || first(e, source) == 0 {
             return false;
         }
-        let name = e.call(first, &args![source]).u32();
+        let name = first(e, source);
         if e.call(STRING_LENGTH, &args![name]).u32() == 0 {
             return false;
         }
         let mut found = false;
         typed_call!(super::FAMILY, 0x0065_2140, lock(e));
-        let name = e.call(first, &args![source]).u32();
+        let name = first(e, source);
         let mut hit = e
             .call(MAP_LOOKUP, &args![base.wrapping_add(4), name, entry])
             .bool();
-        if !hit && e.call(second, &args![source]).u32() != 0 {
-            let name = e.call(second, &args![source]).u32();
+        if !hit && second(e, source) != 0 {
+            let name = second(e, source);
             hit = e
                 .call(MAP_LOOKUP, &args![base.wrapping_add(4), name, entry])
                 .bool();
@@ -540,10 +551,14 @@ fn touch_named(
             let held = pointer_get(e, entry);
             e.mem.set_u32(held.wrapping_add(0xc), frame);
             let held = pointer_get(e, entry);
-            e.call(MODEL_MAP_TOUCH, &args![this, held]);
+            engine_core::typed_call!(
+                super::FAMILY,
+                0x0065_0ba0,
+                super::unplaced_a_009::model_map_trim(e, this, held)
+            );
             let held = pointer_get(e, entry);
             let model = pointer_get(e, held.wrapping_add(8));
-            e.call(attach, &args![model]);
+            attach_model(e, model);
             e.mem.set_u8(base.wrapping_add(0x20), 1);
             found = true;
         }
@@ -557,14 +572,64 @@ fn touch_named(
 /// name (`006505d0`), else its second (`00650600`); a found model gets `0065bf80`. Answers whether
 /// it was found.
 pub fn touch_by_first_name(e: &mut Engine, this: Ptr, source: u32) -> bool {
-    touch_named(e, this, source, NAME_FIRST, NAME_SECOND, MODEL_ATTACH_BF80)
+    touch_named(
+        e,
+        this,
+        source,
+        |e, s| {
+            engine_core::typed_call!(
+                super::FAMILY,
+                0x0065_05d0,
+                super::unplaced_a_009::holder_at_8_get(e, crate::word_as(s))
+            )
+        },
+        |e, s| {
+            engine_core::typed_call!(
+                super::FAMILY,
+                0x0065_0600,
+                super::unplaced_a_009::holder_at_c_get(e, crate::word_as(s))
+            )
+        },
+        |e, m| {
+            engine_core::typed_call!(
+                super::FAMILY,
+                0x0065_bf80,
+                super::unplaced_a_009::load_egm_data(e, crate::word_as(m))
+            );
+        },
+    )
 }
 
 // Typed from 00650630
 /// `00650480` with the names the other way round (`00650600` first) and `0065c2c0` for the found
 /// model (`thiscall`, one word).
 pub fn touch_by_second_name(e: &mut Engine, this: Ptr, source: u32) -> bool {
-    touch_named(e, this, source, NAME_SECOND, NAME_FIRST, MODEL_ATTACH_C2C0)
+    touch_named(
+        e,
+        this,
+        source,
+        |e, s| {
+            engine_core::typed_call!(
+                super::FAMILY,
+                0x0065_0600,
+                super::unplaced_a_009::holder_at_c_get(e, crate::word_as(s))
+            )
+        },
+        |e, s| {
+            engine_core::typed_call!(
+                super::FAMILY,
+                0x0065_05d0,
+                super::unplaced_a_009::holder_at_8_get(e, crate::word_as(s))
+            )
+        },
+        |e, m| {
+            engine_core::typed_call!(
+                super::FAMILY,
+                0x0065_c2c0,
+                super::unplaced_a_009::load_egt_data(e, crate::word_as(m))
+            );
+        },
+    )
 }
 
 // Typed from 006508e0
@@ -576,7 +641,11 @@ pub fn set_limit(e: &mut Engine, this: Ptr, index: u32, value: u32) {
         .wrapping_add(0x18)
         .wrapping_add(index.wrapping_mul(4));
     e.mem.set_u32(slot, value);
-    e.call(MODEL_MAP_TOUCH, &args![this, 0u32]);
+    engine_core::typed_call!(
+        super::FAMILY,
+        0x0065_0ba0,
+        super::unplaced_a_009::model_map_trim(e, this, 0u32)
+    );
 }
 
 // Typed from 00651e70
@@ -604,7 +673,11 @@ pub fn walk_model_map(e: &mut Engine, this: Ptr) {
                     let held = pointer_get(e, entry);
                     let model = pointer_get(e, held.wrapping_add(8));
                     if model != 0 {
-                        e.call(MODEL_WALK_STEP, &args![model]);
+                        engine_core::typed_call!(
+                            super::FAMILY,
+                            0x0065_c3a0,
+                            super::unplaced_a_009::unload_egt_data(e, crate::word_as(model))
+                        );
                     }
                 }
             });
@@ -936,7 +1009,11 @@ pub fn first_part_construct(e: &mut Engine, this: Ptr) -> Ptr {
 /// of parts at +0x88 (`00657af0`), then the four coordinate matrices at +8.
 pub fn first_part_destruct(e: &mut Engine, this: Ptr) {
     let base = this.addr();
-    e.call(BYTE_VECTOR_DESTRUCT, &args![base.wrapping_add(0xa0)]);
+    typed_call!(
+        super::FAMILY,
+        0x0065_f060,
+        super::unplaced_a_008::destruct_byte_vector(e, Ptr::new(base.wrapping_add(0xa0)))
+    );
     let parts = Ptr::new(base.wrapping_add(0x88));
     typed_call!(super::FAMILY, 0x0065_7af0, part_vector_destruct(e, parts));
     e.call(
@@ -998,7 +1075,12 @@ pub fn manager_destruct(e: &mut Engine, this: Ptr) {
     typed_call!(super::FAMILY, 0x0065_1e30, update_model_map(e));
     let map = e.mem.u32(base.wrapping_add(MODEL_MAP));
     if map != 0 {
-        e.call(MODEL_MAP_TEARDOWN, &args![map, 0u32]);
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x0065_0a30,
+            super::unplaced_a_009::model_map_cleanup(e, crate::word_as(map), 0u8);
+            words map, 0u32
+        );
     }
     let map = e.mem.u32(base.wrapping_add(MODEL_MAP));
     if map != 0 {
@@ -1167,7 +1249,11 @@ pub fn part_vector_construct(e: &mut Engine, this: Ptr) -> Ptr {
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, slot));
         e.mem.u32(slot.addr())
     });
-    e.call(VECTOR_ALLOCATOR_INIT, &args![this, allocator]);
+    typed_call!(
+        super::FAMILY,
+        0x0065_d3a0,
+        super::unplaced_a_007::construct_vector_base(e, this, allocator)
+    );
     typed_call!(super::FAMILY, 0x0065_7dd0, part_vector_reserve(e, this, 0));
     this
 }
@@ -1176,7 +1262,11 @@ pub fn part_vector_construct(e: &mut Engine, this: Ptr) -> Ptr {
 /// The vector of parts' destructor (`thiscall`): the release (`00657e60`), then `0065cfb0`.
 pub fn part_vector_destruct(e: &mut Engine, this: Ptr) {
     typed_call!(super::FAMILY, 0x0065_7e60, part_vector_release(e, this));
-    e.call(PART_VECTOR_BASE_DESTRUCT, &args![this]);
+    typed_call!(
+        super::FAMILY,
+        0x0065_cfb0,
+        super::unplaced_a_007::destroy_vector_base(e, this)
+    );
 }
 
 // Typed from 00657dd0
@@ -1278,7 +1368,13 @@ pub fn part_destroy_range(e: &mut Engine, first: u32, last: u32, allocator: u32)
         let words = words.addr();
         e.mem.set_u32(words, first);
         e.mem.set_u32(words + 4, last);
-        let category = e.call(ITERATOR_TAG, &args![words, words + 4]).u8();
+        let category = typed_call!(
+            super::FAMILY,
+            0x0065_e750,
+            super::unplaced_a_008::iterator_tag_entry(e, &args![words, words + 4]);
+            words words, words + 4
+        )
+        .u8();
         let first = e.mem.u32(words);
         let last = e.mem.u32(words + 4);
         typed_call!(

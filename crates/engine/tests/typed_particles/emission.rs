@@ -286,7 +286,7 @@ fn emission_stand_ins(e: &mut Engine, rands: &[u32]) {
         log(e, 0x1f90, a[0]);
         ret(a[0])
     });
-    e.register(0x00a8_4980, |e, a| {
+    e.register_double(0x00a8_4980, |e, a| {
         log(e, 0x4980, a[3]);
         ret(e.mem.u32(HANDOFF_OBJECT_WORD))
     });
@@ -1568,6 +1568,7 @@ fn particles_mesh_position_velocity() {
         .goes_by_address(&[0x0052_4c40])
         .goes_by_address(&[0x0052_5340])
         .goes_by_address(&[0x00a8_1f90])
+        .goes_by_address(&[0x00a8_4980])
         .run()
         .assert_same();
     }
@@ -1831,6 +1832,7 @@ fn particles_skinned_refresh() {
         0x00c1_d170,
         mesh_emitter::skinned_refresh(Ptr<_>, Ptr<_>) -> bool
     ))
+    .goes_by_address(&[0x00a8_4980])
     .emission(other_threads)
     .inputs(&[
         Input::Flag,

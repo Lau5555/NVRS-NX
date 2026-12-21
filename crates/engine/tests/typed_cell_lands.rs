@@ -1541,6 +1541,7 @@ fn fn_00537bb0_runs_the_base_constructor() {
             e.mem.set_u32(this + 4, 0x9999);
             vec![this]
         })
+        .goes_by_address(&[0x004b_5020])
         .run()
         .assert_same();
 }
@@ -1556,6 +1557,7 @@ fn fn_00537b80_constructs_the_local() {
             e.register(0x004b_5020, nothing);
             vec![e.mem.alloc(0x20)]
         })
+        .goes_by_address(&[0x004b_5020])
         .run()
         .assert_same();
 }
@@ -2217,6 +2219,7 @@ fn fn_005348c0_copies_another_land() {
 #[test]
 fn fn_00537eb0_releases_the_scene_objects() {
     Diff::new(entry!(0x0053_7eb0, tesland::fn_00537eb0(u32)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .family(&CELL_REFS)
         .family(&leaf::LEAVES)
         .goes_by_address(&[
@@ -2563,6 +2566,7 @@ fn fn_005374f0_builds_and_hides_the_quadrant_meshes() {
             0x00a7_b2e0,
         ])
         .goes_by_address(&[0x00a7_1c40])
+        .goes_by_address(&[0x004b_5020])
         .run()
         .assert_same();
 }

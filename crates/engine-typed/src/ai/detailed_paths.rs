@@ -130,7 +130,6 @@ const ACTOR_SLOT_TURN_SPEED: u32 = 0x354;
 const ANGLE_DIFFERENCE: u32 = 0x004b_15e0;
 const ANGLE_LEFT: u32 = 0x0101_6b78;
 const ANGLE_RIGHT: u32 = 0x0101_ff38;
-const ARRAY_COMPACT: u32 = 0x0060_0bc0;
 const AVOID_FACTOR_RUN: u32 = 0x011a_5cfc;
 const AVOID_FACTOR_WALK: u32 = 0x011a_5cf4;
 const AVOID_NODE_WEIGHT: u32 = 0x0101_62c0;
@@ -161,7 +160,6 @@ const HALF_PI: u32 = 0x0106_4f50;
 const HEIGHT_LIMIT: u32 = 0x0104_ed58;
 const HUNDRED: u32 = 0x0101_7a40;
 const LARGE_TURN: u32 = 0x0109_2488;
-const LIST_PUSH_FRONT: u32 = 0x005a_e3d0;
 const LOAD_SLOT_VERSION: u32 = 0x00;
 const LOCATION_FROM_POINT: u32 = 0x006d_ce10;
 const LOCATION_FROM_REFERENCE: u32 = 0x006d_cd70;
@@ -3077,7 +3075,7 @@ pub fn handle_previous_path_transition(e: &mut Engine, this: Ptr<H>, previous: P
                     break;
                 }
                 let item = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, from));
-                e.call(LIST_PUSH_FRONT, &args![to, item]);
+                crate::forms::unplaced_a_005::prepend(e, to, item);
                 engine_core::typed_call!(
                     crate::sky::FAMILY,
                     0x0063_f7b0,
@@ -4320,10 +4318,7 @@ pub fn needs_avoidance(e: &mut Engine, this: Ptr<H>, seconds: f32) -> u32 {
                 for j in 0..count {
                     let slot =
                         typed_call!(leaf::FAMILY, 0x0087_7a30, leaf::array_element(e, in_way, j));
-                    e.call(
-                        LIST_PUSH_FRONT,
-                        &args![this.addr() + H::ActorAvoidList.off, slot],
-                    );
+                    crate::forms::unplaced_a_005::prepend(e, this.addr() + H::ActorAvoidList.off, slot);
                 }
                 add_avoid_nodes(e, this, nodes, nodes_block);
                 let own = scratch;
@@ -4711,9 +4706,10 @@ pub fn avoid_initial_nodes(e: &mut Engine, actor: Ptr, request: Ptr, handler: Pt
                 let other = e.mem.u32(item);
                 e.mem.set_u32(slot.addr(), other);
                 if !handler.is_null() {
-                    e.call(
-                        LIST_PUSH_FRONT,
-                        &args![handler.addr() + H::ActorAvoidList.off, slot],
+                    crate::forms::unplaced_a_005::prepend(
+                        e,
+                        handler.addr() + H::ActorAvoidList.off,
+                        slot,
                     );
                 }
                 let (radius, node_type) = avoid_node_radius(e, other, multiplier, None);
@@ -5092,7 +5088,7 @@ pub fn handle_deleted_reference(e: &mut Engine, this: Ptr<H>, reference: Ptr) {
                     crate::word_as(index)
                 )
             );
-            e.call(ARRAY_COMPACT, &args![CANDIDATES]);
+            engine_core::typed_call!(crate::forms::FAMILY, 0x0060_0bc0, crate::forms::unplaced_a_006::idle_array_compact(e, crate::word_as(CANDIDATES)); registers CANDIDATES);
             let size = e.global::<u32>(CANDIDATES_SIZE);
             e.set_global(CANDIDATES_SIZE, size.wrapping_sub(1));
         }
@@ -5369,7 +5365,7 @@ pub fn load_game(e: &mut Engine, this: Ptr<H>, buffer: Ptr) {
                     crate::word_as(id)
                 )
             );
-            e.call(LIST_PUSH_FRONT, &args![list, id]);
+            crate::forms::unplaced_a_005::prepend(e, list, id);
         });
     }
 }

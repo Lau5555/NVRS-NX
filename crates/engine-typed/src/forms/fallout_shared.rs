@@ -1422,9 +1422,8 @@ const SPELL_ARGUMENT: u32 = 0x0102_1d84;
 const MODIFIER_DEFAULT: u32 = 0x011c_9750;
 const SET_COLOR_A: u32 = 0x00b8_b540;
 const SET_COLOR_B: u32 = 0x00b8_b610;
-/// The two-float point operators: `004e8880` (`this - other`) and `004dfe30` (`this + other`).
+/// The two-float point subtraction operator (`this - other`).
 const POINT2_SUBTRACT: u32 = 0x004e_8880;
-const POINT2_ADD: u32 = 0x004d_fe30;
 /// The `double` 0.5 the position is compared with.
 const HALF_DOUBLE: u32 = 0x0101_1588;
 
@@ -1786,12 +1785,17 @@ pub fn blend_modifiers(
                 &args![slot(0x130), x87_quiet_bits(position), difference],
             )
             .u32();
-        let sum = e
-            .call(
-                POINT2_ADD,
-                &args![mine_point, slot(0x138), scaled_difference],
+        let sum = engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004d_fe30,
+            crate::scene::unplaced_a_004::point2_add(
+                e,
+                crate::word_as(mine_point),
+                crate::word_as(slot(0x138)),
+                crate::word_as(scaled_difference)
             )
-            .u32();
+        )
+        .addr();
         let x = e.mem.u32(sum);
         let y = e.mem.u32(sum + 4);
         e.mem.set_u32(point, x);
@@ -1903,12 +1907,17 @@ pub fn blend_modifiers(
                 &args![slot(0x158), x87_quiet_bits(position), difference],
             )
             .u32();
-        let sum = e
-            .call(
-                POINT2_ADD,
-                &args![mine_pair, slot(0x160), scaled_difference],
+        let sum = engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004d_fe30,
+            crate::scene::unplaced_a_004::point2_add(
+                e,
+                crate::word_as(mine_pair),
+                crate::word_as(slot(0x160)),
+                crate::word_as(scaled_difference)
             )
-            .u32();
+        )
+        .addr();
         let x = e.mem.u32(sum);
         let y = e.mem.u32(sum + 4);
         e.mem.set_u32(pair, x);
@@ -3978,13 +3987,21 @@ fn scatter_points(e: &mut Engine, ebp: u32) {
                 continue;
             }
             e.mem.set_f32(height, 0.0);
-            let jitter = narrow(e.call(0x004d_fea0, &args![]).f64());
+            let jitter = narrow(f64::from(engine_core::typed_call!(
+                crate::scene::FAMILY,
+                0x004d_fea0,
+                crate::scene::unplaced_a_004::random_signed_unit(e)
+            )));
             let px = narrow(
                 f64::from(jitter) * f64::from(e.mem.f32(entry + 8))
                     + f64::from(e.mem.f32(position)),
             );
             e.mem.set_f32(position, px);
-            let jitter = narrow(e.call(0x004d_fea0, &args![]).f64());
+            let jitter = narrow(f64::from(engine_core::typed_call!(
+                crate::scene::FAMILY,
+                0x004d_fea0,
+                crate::scene::unplaced_a_004::random_signed_unit(e)
+            )));
             let py = narrow(
                 f64::from(jitter) * f64::from(e.mem.f32(entry + 8))
                     + f64::from(e.mem.f32(position + 4)),
@@ -4387,7 +4404,6 @@ pub fn word_source(e: &mut Engine) -> u32 {
 
 const MSG_CONDITIONS_DIFFER: u32 = 0x0068_0b70;
 const LIST_COUNT: u32 = 0x005a_e380;
-const LIST_ADD: u32 = 0x005a_e3d0;
 
 /// The music type's formatter calls: `sprintf_s` (`00406d00`, `cdecl`), the path format at
 /// `0101dcc4`, the music folder at `01033acc`, `".mp3"` (`01033ad8`), the concatenation format
@@ -4411,9 +4427,6 @@ const CHUNK_DATA: u32 = 0x4154_4144;
 /// is added) and the array of stage pointers.
 const RADIATION_STAGE_COUNT: u32 = 0x011c_a87c;
 const RADIATION_STAGES: u32 = 0x011c_a880;
-/// Allocates an array of `n` pointers (`004024e0`, `cdecl`, one word).
-const ALLOCATE_POINTERS: u32 = 0x0040_24e0;
-
 /// The music type's and radiation stage's type descriptors: `.?AVBGSMusicType@@`
 /// (`011840fc`) and `.?AVBGSRadiationStage@@` (`01186180`).
 const TYPE_MUSIC_TYPE: u32 = 0x0118_40fc;
@@ -4466,9 +4479,20 @@ pub fn construct_radiation_stage(e: &mut Engine, this: u32) -> u32 {
         crate::forms::tesform::construct(e, crate::word_as(this))
     );
     e.mem.set_u32(this, 0x0103_3b34);
-    e.call(0x0040_19f0, &args![at(this, 0x18)]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0040_19f0,
+        crate::forms::unplaced_a_001::stage_data_construct(
+            e,
+            engine_core::Ptr::new(at(this, 0x18))
+        )
+    );
     e.call(0x004f_15a0, &args![this, 0x5au32]);
-    e.call(0x0040_1b20, &args![this]);
+    typed_call!(
+        crate::forms::FAMILY,
+        0x0040_1b20,
+        crate::forms::unplaced_a_001::stage_initialize_data(e, engine_core::Ptr::new(this))
+    );
     this
 }
 
@@ -4951,7 +4975,7 @@ pub fn music_scan_folder(e: &mut Engine, this: u32) {
                     )
                 };
                 e.mem.set_u32(new_item, item);
-                e.call(LIST_ADD, &args![at(this, 0x28), new_item]);
+                crate::forms::unplaced_a_005::prepend(e, at(this, 0x28), new_item);
             }
         }
         status = engine_core::typed_call!(
@@ -5250,9 +5274,11 @@ pub fn radiation_stage_load(e: &mut Engine, this: u32, file: u32) -> bool {
 // Typed from 00592010
 pub fn insert_radiation_stage(e: &mut Engine, stage: u32) {
     let new_count = low_byte(e.global::<u32>(RADIATION_STAGE_COUNT).wrapping_add(1));
-    let array = e
-        .call(ALLOCATE_POINTERS, &args![u32::from(new_count)])
-        .u32();
+    let array = typed_call!(
+        crate::forms::FAMILY,
+        0x0040_24e0,
+        crate::forms::unplaced_a_001::alloc_zeroed_word_array(e, u32::from(new_count))
+    );
     let mut out = 0u32;
     let mut placed = false;
     let mut i = 0u32;
@@ -5321,7 +5347,11 @@ pub fn remove_radiation_stage(e: &mut Engine, stage: u32) {
         return;
     }
     let new_count = e.global::<u32>(RADIATION_STAGE_COUNT).wrapping_sub(1);
-    let array = e.call(ALLOCATE_POINTERS, &args![new_count]).u32();
+    let array = typed_call!(
+        crate::forms::FAMILY,
+        0x0040_24e0,
+        crate::forms::unplaced_a_001::alloc_zeroed_word_array(e, new_count)
+    );
     if array != 0 {
         let mut out = 0u32;
         let mut i = 0u32;

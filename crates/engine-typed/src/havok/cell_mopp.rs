@@ -38,25 +38,18 @@ const TRI_SAMPLED_SHAPE_RTTI: u32 = 0x0126_8350;
 const SETTING_OBJECT: u32 = 0x011c_c1d8;
 /// The `float` at `0101e704`, which `Create` scales (`004a3e90`) to build the extents vector.
 const EXTENT_BASE: u32 = 0x0101_e704;
-const CINFO_SET_FIRST_FLOAT: u32 = 0x0050_7610;
-const CINFO_SET_SECOND_FLOAT: u32 = 0x0050_76c0;
 /// The word `Create` passes as the second argument of `SetAVObject`.
 const SET_AV_OBJECT_ARGUMENT: u32 = 0x011f_4a20;
 /// Stores four `float`s at `this[0..4]`; the arguments are in memory order.
-const SET_VECTOR4: u32 = 0x004b_4d50;
 /// Heightfield cinfo helpers: the constructor of the 0x10-byte object `Init` takes, and the
 /// routine that works out the minimum and maximum height of the extents object.
 const SHAPE_CINFO_CONSTRUCT: u32 = 0x0062_2490;
 /// `00622470`: nonzero when the array at `this + 8` has entries.
 const HAS_ENTRIES: u32 = 0x0062_2470;
-const REMOVE_BODY: u32 = 0x0053_80d0;
 /// Destructor of the array object at +8.
 const LIST_DESTRUCT: u32 = 0x0062_2780;
 /// Array insert used by `fn_006227b0`.
 const LIST_SET_AT: u32 = 0x0062_28e0;
-/// `00621480`: what the owner lookup returns for the first body's +0x94 value.
-const OWNER_LOOKUP: u32 = 0x0062_1480;
-
 // Typed from 00621d90
 pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     typed_call!(FAMILY, 0x0062_1dc0, destructor_body(e, this));
@@ -133,7 +126,15 @@ pub fn remove_bodies(e: &mut Engine, this: Ptr) {
         );
         let body = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, entry));
         if body != 0 {
-            e.call(REMOVE_BODY, &args![owner, body]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0053_80d0,
+                crate::forms::unplaced_a_005::creature_notes_misc::vcall_slot_a0_or_zero(
+                    e,
+                    crate::word_as(owner),
+                    crate::word_as(body)
+                )
+            );
         }
         index += 1;
     }
@@ -165,7 +166,7 @@ pub fn owner_of_bodies(e: &mut Engine, this: Ptr) -> u32 {
     );
     let body = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, first));
     let value = e.vcall(body, 0x94, &args![]).u32();
-    e.call(OWNER_LOOKUP, &args![value]).u32()
+    engine_core::typed_call!(crate::havok::FAMILY, 0x0062_1480, crate::havok::unplaced_a_006::bhk_world_from_hk_world(e, crate::word_as(value)); registers value).u32()
 }
 
 // Typed from 00621f60
@@ -206,7 +207,7 @@ pub fn cell_mopp_create(
             0x00c8_f510,
             crate::havok::components::bhk_rigid_body_cinfo_construct(e, crate::word_as(cinfo))
         );
-        e.call(CINFO_SET_FIRST_FLOAT, &args![cinfo, 0.0f32]);
+        engine_core::typed_call!(crate::forms::FAMILY, 0x0050_7610, crate::forms::unplaced_a_004::set_float_b0(e, crate::word_as(cinfo), crate::word_as(0.0f32)));
         typed_call!(
             crate::cell_refs::FAMILY,
             0x0056_d360,
@@ -218,7 +219,7 @@ pub fn cell_mopp_create(
             crate::game_update::readers::setting_float(e, crate::word_as(SETTING_OBJECT))
         );
         let lookup_value = x87_quiet_bits(e.mem.u32(lookup));
-        e.call(CINFO_SET_SECOND_FLOAT, &args![cinfo, lookup_value]);
+        engine_core::typed_call!(crate::forms::FAMILY, 0x0050_76c0, crate::forms::unplaced_a_004::set_float_c0(e, crate::word_as(cinfo), crate::word_as(lookup_value)));
         typed_call!(
             FAMILY,
             0x0062_2290,
@@ -255,7 +256,7 @@ pub fn cell_mopp_create(
                 0x004a_3e90,
                 crate::dispatch::math::havok_scale(e, crate::word_as(base))
             );
-            e.call(SET_VECTOR4, &args![extents, third, second, first, 0.0f32]);
+            engine_core::typed_call!(crate::scene::FAMILY, 0x004b_4d50, crate::scene::unplaced_a_004::store_four_floats_raw(e, crate::word_as(extents), crate::word_as(third), crate::word_as(second), crate::word_as(first), crate::word_as(0.0f32)));
             let form = typed_call!(
                 crate::cell_refs::FAMILY,
                 0x0049_ec60,

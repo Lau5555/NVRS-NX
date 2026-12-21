@@ -49,7 +49,6 @@ const HUD_MODE_SET: u32 = 0x0077_1700;
 const SKY_SET: u32 = 0x0063_e010;
 const FORM_SLOT_NAME: u32 = 0x130;
 const VECTOR_SUBTRACT: u32 = 0x0043_9ef0;
-const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
 const BS_TEMP_NODE_VTABLE: u32 = 0x0101_7d24;
 const BS_TEMP_NODE_RTTI: u32 = 0x0120_2e00;
 const LIST_COUNT: u32 = 0x005a_e380;
@@ -1392,7 +1391,7 @@ pub fn fn_00459060(e: &mut Engine, this: Ptr<TES>, form: u32, delta: i16) {
     e.mem.set_u16(entry + 4, delta as u16);
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), entry);
-        e.call(LIST_ADD_HEAD, &args![list, slot]);
+        crate::forms::unplaced_a_005::prepend(e, list, slot);
     });
 }
 
@@ -1920,7 +1919,7 @@ pub fn tes_load_game(e: &mut Engine, this: Ptr<TES>, buffer: Ptr) {
         let list = this.addr() + 0x9c;
         e.with_stack(4, |e, slot| {
             e.mem.set_u32(slot.addr(), entry);
-            e.call(LIST_ADD_HEAD, &args![list, slot]);
+            crate::forms::unplaced_a_005::prepend(e, list, slot);
         });
         index += 1;
     }
@@ -2039,7 +2038,7 @@ pub fn fn_00459750(e: &mut Engine, this: Ptr<TES>) {
         }
     }
     let bound = ni_pointer_get(e, Ptr::new(this.addr() + 0xc0));
-    e.call(0x0062_8da0, &args![bound]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x0062_8da0, crate::havok::unplaced_a_006::loaded_area_bound_clear(e, crate::word_as(bound)); registers bound);
 }
 
 // Typed from 00459840
@@ -3186,7 +3185,11 @@ pub fn fn_0045b020(e: &mut Engine) {
         0x0064_9e40,
         crate::facegen::animation::init_sdm(e)
     );
-    e.call(0x0065_c570, &[]);
+    typed_call!(
+        crate::facegen::FAMILY,
+        0x0065_c570,
+        crate::facegen::unplaced_a_009::model_extra_data_init_sdm(e)
+    );
     typed_call!(
         crate::facegen::FAMILY,
         0x0066_2760,
@@ -3197,7 +3200,11 @@ pub fn fn_0045b020(e: &mut Engine) {
         0x004f_92e0,
         crate::forms::methods::bgs_addon_node_sound_handle_extra_initialize_globals(e)
     );
-    e.call(0x004e_0050, &[]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004e_0050,
+        crate::scene::unplaced_a_004::spd_tag_create(e)
+    );
     typed_call!(
         crate::forms::FAMILY,
         0x004d_e580,
@@ -3212,7 +3219,11 @@ pub fn fn_0045b050(e: &mut Engine) {
         0x0064_9ec0,
         crate::facegen::animation::kill_sdm(e)
     );
-    e.call(0x0065_c5f0, &[]);
+    typed_call!(
+        crate::facegen::FAMILY,
+        0x0065_c5f0,
+        crate::facegen::unplaced_a_009::model_extra_data_exit_sdm(e)
+    );
     typed_call!(
         crate::facegen::FAMILY,
         0x0066_27e0,
@@ -3223,7 +3234,11 @@ pub fn fn_0045b050(e: &mut Engine) {
         0x004f_9360,
         crate::forms::methods::bgs_addon_node_sound_handle_extra_destruct(e)
     );
-    e.call(0x004e_00d0, &[]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004e_00d0,
+        crate::scene::unplaced_a_004::spd_tag_destroy(e)
+    );
 }
 
 // The accessors and the two grid passes at the end of the batch.

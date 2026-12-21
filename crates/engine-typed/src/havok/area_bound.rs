@@ -15,19 +15,12 @@ use engine_core::x87::{
 use engine_core::{args, typed_call, Engine};
 
 /// `hkVector4::set`, `setAll` and its copy; `hkAabb`'s constructor.
-const VECTOR_SET: u32 = 0x004b_4d50;
 const VECTOR_COPY: u32 = 0x004a_3f10;
 const PHANTOM_SIZE: u32 = 0x18;
-const ISLAND_BODIES: u32 = 0x0062_4700;
 const TRANSFORM_CONSTRUCT: u32 = 0x0056_ded0;
 const ARRAY_IS_EMPTY: u32 = 0x0062_e120;
 /// `TESHavokUtilities::FindCollidableRef` and a body's motion type.
 const FIND_COLLIDABLE_REF: u32 = 0x0062_b4e0;
-/// `LoadedAreaBound`'s members outside this module.
-const AREA_ADD_WALLS: u32 = 0x0062_86f0;
-const AREA_REMOVE_WALLS: u32 = 0x0062_8da0;
-const AREA_MOVE_BODY: u32 = 0x0062_8f90;
-
 /// The floats the box's maximum and minimum start at, and the doubles that say neither moved.
 const MAXIMUM_START: u32 = 0x0104_e148;
 const MINIMUM_START: u32 = 0x0104_da48;
@@ -208,11 +201,11 @@ pub fn update(e: &mut Engine, this: Ptr<LoadedAreaBound>, cell: u32, grid: Ptr<G
             }
             typed_call!(FAMILY, 0x0062_7980, build_walls(e, this, cell, bounds));
             e.set(this, LoadedAreaBound::pCurrentCell, cell);
-            e.call(AREA_ADD_WALLS, &args![this]);
+            engine_core::typed_call!(crate::havok::FAMILY, 0x0062_86f0, crate::havok::unplaced_a_006::loaded_area_bound_update(e, crate::word_as(this)); registers this);
         }
         if cell == 0 {
             e.set(this, LoadedAreaBound::pCurrentCell, 0);
-            e.call(AREA_REMOVE_WALLS, &args![this]);
+            engine_core::typed_call!(crate::havok::FAMILY, 0x0062_8da0, crate::havok::unplaced_a_006::loaded_area_bound_clear(e, crate::word_as(this)); registers this);
             return;
         }
 
@@ -447,7 +440,7 @@ fn move_body(e: &mut Engine, this: Ptr<LoadedAreaBound>, body: u32, frame: u32) 
         0x0062_99a0,
         crate::env::loadedareabound::fn_006299a0(e, crate::word_as(group))
     );
-    e.call(AREA_MOVE_BODY, &args![this, body, group]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x0062_8f90, crate::havok::unplaced_a_006::loaded_area_bound_warp_body(e, crate::word_as(this), crate::word_as(body), crate::word_as(group)); registers this, body, group);
     let mut index = 0;
     while index < size(e, group) {
         let item = typed_call!(
@@ -795,7 +788,18 @@ pub fn build_walls(e: &mut Engine, this: Ptr<LoadedAreaBound>, cell: u32, bounds
                 let z = coordinate(e, this, bounds, 2, z, Some(height));
                 let y = coordinate(e, this, bounds, 1, y, None);
                 let x = coordinate(e, this, bounds, 0, x, None);
-                e.call(VECTOR_SET, &args![corner, x, y, z, 0.0f32]);
+                engine_core::typed_call!(
+                    crate::scene::FAMILY,
+                    0x004b_4d50,
+                    crate::scene::unplaced_a_004::store_four_floats_raw(
+                        e,
+                        crate::word_as(corner),
+                        crate::word_as(x),
+                        crate::word_as(y),
+                        crate::word_as(z),
+                        crate::word_as(0.0f32)
+                    )
+                );
             }
             e.call(VECTOR_COPY, &args![aabb + AABB_MAXIMUM, corners[0]]);
             e.call(VECTOR_COPY, &args![aabb, corners[1]]);
@@ -951,7 +955,7 @@ pub fn loaded_bounds(
 
         if is_interior(e, cell) {
             let island = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, world));
-            let bodies = e.call(ISLAND_BODIES, &args![island]).u32();
+            let bodies = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(island)); registers island).u32();
             let mut index = 0;
             while index < size(e, bodies) {
                 let body = element(e, bodies, index);
@@ -1097,14 +1101,20 @@ fn include(e: &mut Engine, boxes: Boxes) {
 // Typed from 006285e0
 /// `hkVector4::setMin4` (`thiscall(this, first, second)`, `RET 8`).
 pub fn set_minimum(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr) {
-    let result = minps(maths::load(e, first.addr()), maths::load(e, second.addr()));
+    let second_at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, second));
+    let right = maths::load(e, second_at);
+    let first_at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, first));
+    let result = minps(maths::load(e, first_at), right);
     maths::store(e, this.addr(), result);
 }
 
 // Typed from 00628640
 /// `hkVector4::setMax4` (`thiscall(this, first, second)`, `RET 8`).
 pub fn set_maximum(e: &mut Engine, this: Ptr, first: Ptr, second: Ptr) {
-    let result = maxps(maths::load(e, first.addr()), maths::load(e, second.addr()));
+    let second_at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, second));
+    let right = maths::load(e, second_at);
+    let first_at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, first));
+    let result = maxps(maths::load(e, first_at), right);
     maths::store(e, this.addr(), result);
 }
 

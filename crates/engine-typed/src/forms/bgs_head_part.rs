@@ -15,8 +15,6 @@ use engine_core::{args, typed_call, Engine, Ptr};
 const LOAD_MODEL_CHUNK: u32 = 0x0048_92d0;
 /// `TESModelTextureSwap::UnpackTextureSwapChunkData`.
 const UNPACK_TEXTURE_SWAP: u32 = 0x0048_a7b0;
-/// Adds the word at the pointer argument to a list. `RET 4`.
-const LIST_ADD: u32 = 0x005a_e3d0;
 /// The form type of a head part record.
 const FORM_TYPE_HEAD_PART: u32 = 9;
 
@@ -40,7 +38,7 @@ const EXTRA_PARTS: u32 = 0x48;
 pub fn add_extra_part(e: &mut Engine, this: Ptr, part: u32) {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), part);
-        e.call(LIST_ADD, &args![this.addr() + EXTRA_PARTS, slot]);
+        crate::forms::unplaced_a_005::prepend(e, this.addr() + EXTRA_PARTS, slot);
     });
 }
 
@@ -187,7 +185,7 @@ pub fn init_item(e: &mut Engine, this: Ptr) {
         return;
     }
     e.call(0x0048_aa80, &args![part + 0x24, this]);
-    let mut node = e.call(0x0062_4700, &args![this]).u32();
+    let mut node = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(this)); registers this).u32();
     let mut previous = 0u32;
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
         let data = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
@@ -284,7 +282,7 @@ pub fn save(e: &mut Engine, this: Ptr) {
         0x0048_58f0,
         tesform::add_chunk_byte(e, CHUNK_DATA, flags)
     );
-    let mut node = e.call(0x0062_4700, &args![this]).u32();
+    let mut node = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(this)); registers this).u32();
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
         let item = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let extra_part = e.mem.u32(item);

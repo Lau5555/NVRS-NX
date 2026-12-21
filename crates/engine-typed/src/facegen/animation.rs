@@ -115,20 +115,12 @@ const OWN_COPY_FROM: u32 = 0x0064_f5b0;
 const OWN_UPDATE_TO_TARGET: u32 = 0x0064_f900;
 const OWN_IS_TARGET_AVAILABLE: u32 = 0x0064_f880;
 
-/// `00649a50` (`thiscall(keyframe, index, value)`): the weight stored unchecked.
-const KEYFRAME_STORE_VALUE: u32 = 0x0064_9a50;
 /// `operator new` (`00401000`), the `NiNew` allocation (`00aa13e0`) and free (`00aa1460`).
 const ALLOCATE: u32 = 0x0040_1000;
 const NI_ALLOCATE: u32 = 0x00aa_13e0;
 const NI_FREE: u32 = 0x00aa_1460;
-/// The class's constructor (`00649680`), the lists' destructor (`004a1a30`), `NiExtraData`'s
-/// destructor (`00a7b300`).
-const CONSTRUCT: u32 = 0x0064_9680;
-const LIST_REMOVE_HEAD: u32 = 0x007b_5390;
-const LIST_ADD_TAIL: u32 = 0x004e_d8c0;
 /// `00653dc0` (cdecl `(values, count, flag)`): fills a float array.
 const FILL_VALUES: u32 = 0x0065_3dc0;
-const RANDOM_CHANCE: u32 = 0x004d_ff00;
 /// The points' equality (`004390c0`) and inequality (`00439090`).
 const POINT_EQUAL: u32 = 0x0043_90c0;
 
@@ -262,7 +254,11 @@ fn random_float(e: &mut Engine, min: u32, max: u32) -> u32 {
 /// The chance test (`004dff00`) on the float constant at `constant`.
 fn random_chance(e: &mut Engine, constant: u32) -> bool {
     let chance = x87_quiet_bits(e.mem.u32(constant));
-    e.call(RANDOM_CHANCE, &args![chance]).bool()
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004d_ff00,
+        crate::scene::unplaced_a_004::random_chance(e, crate::word_as(chance))
+    )
 }
 
 /// A float constant moved through the x87 (`FLD dword` / `FSTP dword`).
@@ -344,7 +340,16 @@ pub fn get_dead(e: &mut Engine, this: Ptr) -> u8 {
 fn set_anim_value(e: &mut Engine, this: Ptr, offset: u32, limit: i32, index: i32, value: f32) {
     if index < limit {
         let value = x87_quiet_bits(value.to_bits());
-        e.call(KEYFRAME_STORE_VALUE, &args![at(this, offset), index, value]);
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x0064_9a50,
+            super::unplaced_a_009::set_array_float_element(
+                e,
+                crate::word_as(at(this, offset)),
+                crate::word_as(index),
+                value
+            )
+        );
     }
 }
 
@@ -987,7 +992,11 @@ fn delete_list_keyframes(e: &mut Engine, list: u32) {
     let mut keyframe = e.mem.u32(element);
     while keyframe != 0 {
         e.vcall(keyframe, KF_DELETE, &args![1u32]);
-        e.call(LIST_REMOVE_HEAD, &args![list]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x007b_5390,
+            crate::dispatch::unplaced_a_011::list_pop_head(e, Ptr::new(list))
+        );
         keyframe = list_head(e, list);
     }
 }
@@ -1719,7 +1728,12 @@ pub fn copy(e: &mut Engine, this: Ptr) -> Ptr {
     let copy = if block == 0 {
         0
     } else {
-        e.call(CONSTRUCT, &args![block]).u32()
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x0064_9680,
+            super::unplaced_a_009::anim_data_construct(e, crate::word_as(block))
+        )
+        .addr()
     };
     for offset in [
         CURRENT_TARGET,
@@ -1792,7 +1806,15 @@ pub fn copy(e: &mut Engine, this: Ptr) -> Ptr {
             };
             e.with_stack(4, |e, slot| {
                 e.mem.set_u32(slot.addr(), added);
-                e.call(LIST_ADD_TAIL, &args![copy.wrapping_add(list), slot]);
+                engine_core::typed_call!(
+                    crate::scene::FAMILY,
+                    0x004e_d8c0,
+                    crate::scene::unplaced_a_004::list_push_item(
+                        e,
+                        crate::word_as(copy.wrapping_add(list)),
+                        crate::word_as(slot)
+                    )
+                );
             });
             item = typed_call!(
                 multibound::FAMILY,
@@ -1863,7 +1885,11 @@ pub fn update_keyframe_list(e: &mut Engine, seconds: f32, list: Ptr, current: Pt
         let its_time = e.vcall(keyframe, KF_GET_TIME, &[]).st0;
         let rest = x87_store32(x87_sub(own_time, its_time));
         e.vcall(current, KF_SET_TIME, &args![x87_quiet_bits(rest)]);
-        e.call(LIST_REMOVE_HEAD, &args![list]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x007b_5390,
+            crate::dispatch::unplaced_a_011::list_pop_head(e, Ptr::new(list))
+        );
         e.vcall(keyframe, KF_DELETE, &args![1u32]);
         keyframe = list_head(e, list);
     }

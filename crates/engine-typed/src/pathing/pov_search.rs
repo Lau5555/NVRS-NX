@@ -140,7 +140,6 @@ const ARRAY_ELEMENT: u32 = 0x0087_7a30;
 const SAME_WORD: u32 = 0x0068_15c0;
 const FIRST_WORD: u32 = 0x0055_9450;
 const STEP: u32 = 0x0055_8dd0;
-const ANGLE: u32 = 0x004b_5570;
 const POINT_SET: u32 = 0x0069_85f0;
 const POINT_MINUS_2D: u32 = 0x0069_8620;
 const QUADRANT: u32 = 0x0069_8680;
@@ -187,7 +186,6 @@ const FIRST_LIST: u32 = 0x006a_1420;
 const RECORD_AT: u32 = 0x0069_50d0;
 const VERTEX_LIST_CTOR: u32 = 0x0069_17d0;
 const VERTEX_LIST_DTOR: u32 = 0x0069_1800;
-const VERTEX_AT: u32 = 0x005e_eda0;
 const VERTEX_HANDLE: u32 = 0x0069_a660;
 const HANDLE_APPEND: u32 = 0x006d_ba30;
 const CORNER_EDGES: u32 = 0x0069_a9d0;
@@ -412,9 +410,14 @@ fn radius_not_above<R: Real>(radius: f32, distance: f64) -> bool {
 // Typed from 006a0840
 /// The angle of the 2D vector at `this`: `004b5570(y, x)`.
 pub fn angle_of(e: &mut Engine, this: Ptr) -> f64 {
-    let x = e.mem.u32(this.addr());
-    let y = e.mem.u32(this.addr() + 4);
-    e.call(ANGLE, &args![y, x]).f64()
+    let x = engine_core::x87::x87_quiet_bits(e.mem.u32(this.addr()));
+    let y = engine_core::x87::x87_quiet_bits(e.mem.u32(this.addr() + 4));
+    // Both arguments pass through the FPU. The caller returns ST0 without another store.
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004b_5570,
+        crate::scene::unplaced_a_004::atan2f_outer(e, crate::word_as(y), crate::word_as(x)); registers y, x
+    ).f64()
 }
 
 // Typed from 006a06f0
@@ -1431,7 +1434,7 @@ fn collect_vertices(
     let (first, second) = lists;
     let mut vertex = 0u32;
     while vertex < count {
-        let slot = e.call(VERTEX_AT, &args![vertices, vertex]).u32();
+        let slot = crate::forms::unplaced_a_005::short_element(e, vertices, vertex);
         let id = u32::from(e.mem.u16(slot));
         let element = e.call(RECORD_AT, &args![triangles, index]).u32();
         let navmesh = e.mem.u32(element);

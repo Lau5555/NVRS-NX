@@ -25,12 +25,17 @@ use engine_typed::facegen::{self, mesh_vectors};
 /// Natives of other families this file's typed code reaches with `typed_call!`; their own
 /// differential tests run them.
 const BATCH_NATIVES: &[u32] = &[
+    0x0040_1000,
+    0x00ec_7ce3,
     0x0040_6ce0,
     0x0040_6d30,
     0x0040_6d50,
     0x0044_10f0,
+    0x0044_abd0,
     0x0044_d670,
     0x0044_d6c0,
+    0x006e_6da0,
+    0x008c_71b0,
     0x00ec_7894,
 ];
 
@@ -993,6 +998,7 @@ const INSERTS: [Input; 4] = [
 
 #[test]
 fn mesh_vectors_inserts() {
+    const ROUNDING_BY_THREAD: &[u16] = &[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
     Diff::new(entry!(
         0x00ab_c320,
         mesh_vectors::insert_words(Ptr, u32, u32, u32, u32)
@@ -1034,7 +1040,33 @@ fn mesh_vectors_inserts() {
     .plain()
     .inputs(&INSERTS)
     .setup(insert(PAIRS, 0x2000_0000))
-    .max_cases(160)
+    .control_words(ROUNDING_BY_THREAD)
+    .max_cases(432)
+    .run()
+    .assert_same();
+    // Two live pairs and room for eight. Insert an aliased source on each side
+    // of the tail-length comparison, signalling in a different lane each time.
+    Diff::new(entry!(
+        0x00ab_db10,
+        mesh_vectors::insert_pairs(Ptr, u32, u32, u32, u32)
+    ))
+    .goes_by_address(BATCH_NATIVES)
+    .plain()
+    .control_words(ROUNDING_BY_THREAD)
+    .inputs(&[Input::Of(&[1, 3]), Input::Flag])
+    .setup(|e, case: &Case| {
+        world(e);
+        let this = vector(e, PAIRS, 4);
+        let first = e.mem.u32(this + 0xc);
+        let words = if case.word(1) == 0 {
+            [0x7f80_1234, (-1.375f32).to_bits()]
+        } else {
+            [2.71875f32.to_bits(), 0xff80_1234]
+        };
+        e.mem.set_u32(first, words[0]);
+        e.mem.set_u32(first + 4, words[1]);
+        vec![this, e.mem.u32(this), first, case.word(0), first]
+    })
     .run()
     .assert_same();
 }

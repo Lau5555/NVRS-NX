@@ -419,7 +419,6 @@ const FORM_NAME_SLOTS: [(u8, u32); 40] = [
 ];
 const FORM_TYPE_WEATHER: u8 = 0x35;
 const FULL_NAME: u32 = 0x30;
-const GET_CRITICAL_EFFECT: u32 = 0x0051f4d0;
 const GET_PROJECTILE: u32 = 0x00525a90;
 const HALF_DOUBLE: u32 = 0x0101_1588;
 const HUNDRED: u32 = 0x0101_7a40;
@@ -449,7 +448,6 @@ const ITEM_CHANGE_HAS_MOD_EFFECT_ACTIVE_OV2: u32 = 0x004b_da70;
 const JAM_SETTING_TABLE: u32 = 0x0119_b26c;
 const LANGUAGE_NAMES: u32 = 0x0118_8f84;
 const LAST_SNAPPED_OBJECT: u32 = 0x011c_6320;
-const APPEND_FACE_DATA: u32 = 0x005a_e3d0;
 const LIST_COUNT: u32 = 0x005a_e380;
 const LOCAL_BLOCK_SIZE: u32 = 0xC0;
 const LOCAL_CONTROLLER_ANGLES: u32 = 0x70;
@@ -514,7 +512,6 @@ const POINT3_EMPTY_CONSTRUCTOR: u32 = 0x0068_15c0;
 const POINT3_SCALED: u32 = 0x004a_3760;
 const POINT_MAP_NEXT: u32 = 0x004b_9bf0;
 const POINT_MAP_SET_AT: u32 = 0x004b_9a20;
-const POINT_NEAR_NODE: u32 = 0x004b_61d0;
 const PRINT_ERROR: u32 = 0x005b_5e40;
 const PROCESS_GET_WEAPON_NODE_SLOT: u32 = 0x190;
 const QUAD_BOX_INDICES: [u16; 72] = [
@@ -626,7 +623,6 @@ const SETTING_WALKING_SPREAD_PENALTY: u32 = 0x011c_f654;
 const SETTING_WEAP_STRENGTH_REQ_PENALTY: u32 = 0x011c_e534;
 const SETTING_WOBBLE_TO_SKILL_CONVERSION: u32 = 0x011c_f7f8;
 const SET_FLOAT_AT_0X10: u32 = 0x0062_1b20;
-const SET_SCOPE_EFFECT: u32 = 0x0051f570;
 const SHELL_CASING_MODEL: u32 = 0x1D0;
 const SHELL_CASING_NODE_NAME: u32 = 0x0102_cb00;
 const SLOTS: u32 = 0x1c;
@@ -668,10 +664,8 @@ const TYPE_TES_SOUND: u32 = 0x0118_32fc;
 const TYPE_TES_WEATHER: u32 = 0x0118_629c;
 const VATS_ATTACK_NAME: u32 = 0x368;
 const VATS_SPECIAL_DATA: u32 = 0x370;
-const WEAPON_DAMAGE_FIGURE: u32 = 0x0064_5380;
 const WEAPON_FIELD_11C: u32 = 0x11c;
 const WEAPON_GET_ATTACK_ANIM_GROUP: u32 = 0x0051_e2a0;
-const WEAPON_GET_ATTACK_ANIM_GROUP_2: u32 = 0x0051_f5f0;
 const WEAPON_GET_CLIP_ROUNDS: u32 = 0x004f_e160;
 const WEAPON_GET_MOD_EFFECT_VALUE: u32 = 0x004b_cf60;
 const WEAPON_GET_NUM_PROJECTILES: u32 = 0x0052_5b20;
@@ -1047,9 +1041,11 @@ fn expel_from_node(e: &mut Engine, this: Ptr<TesObjectWeap>, actor: Ptr, node: u
         crate::draw::packet::world_translate(e, crate::word_as(node))
     );
     let [x, y, z] = vector_words(e, position);
-    if !e
-        .call(POINT_NEAR_NODE, &args![x, y, z, camera, range])
-        .bool()
+    if engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004b_61d0,
+        crate::scene::unplaced_a_004::test_point_in_frustum(e, x, y, z, camera, range)
+    ) == 0
     {
         near = false;
     }
@@ -1413,7 +1409,15 @@ fn kill_model_egt(e: &mut Engine, egt: Ptr, path: Ptr, model: u32) {
         0x0065_2110,
         crate::facegen::manager::get_model_cache(e)
     );
-    e.call(0x0065_0780, &args![cache, text]);
+    engine_core::typed_call!(
+        crate::facegen::FAMILY,
+        0x0065_0780,
+        crate::facegen::unplaced_a_009::model_map_kill_texture_by_name(
+            e,
+            crate::word_as(cache),
+            crate::word_as(text)
+        )
+    );
 }
 
 fn last_template(e: &mut Engine, npc: u32) -> u32 {
@@ -3779,7 +3783,11 @@ pub fn bgs_destructible_object_form_save(e: &mut Engine, this: Ptr<BGSDestructib
         crate::forms::fields::read_byte_order_flag(e)
     ) != 0
     {
-        e.call(0x0050_3210, &args![header]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_3210,
+            crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(header))
+        );
     }
     engine_core::typed_call!(
         crate::forms::FAMILY,
@@ -3797,7 +3805,11 @@ pub fn bgs_destructible_object_form_save(e: &mut Engine, this: Ptr<BGSDestructib
         crate::forms::fields::read_byte_order_flag(e)
     ) != 0
     {
-        e.call(0x0050_3210, &args![header]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_3210,
+            crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(header))
+        );
     }
     e.mem.free(header);
 
@@ -3960,7 +3972,11 @@ pub fn bgs_destructible_object_form_load_chunk(
                 )
             ) != 0
             {
-                e.call(0x0050_3210, &args![header]);
+                engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0050_3210,
+                    crate::forms::unplaced_a_004::ammo_swap_data(e, crate::word_as(header))
+                );
             }
             let health = e.mem.u32(header);
             e.set(data, DestructibleObjectData::iHealth, health);
@@ -5618,7 +5634,15 @@ pub fn tes_object_weap_init_item(e: &mut Engine, this: Ptr<TesObjectWeap>) {
     .addr();
     if id != 0 {
         let (form, id) = resolve_form_reference(e, this, id, TYPE_TES_EFFECT_SHADER);
-        e.call(SET_SCOPE_EFFECT, &args![this, form]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0051_f570,
+            crate::forms::unplaced_a_005::weapons::set_word_218(
+                e,
+                crate::word_as(this),
+                crate::word_as(form)
+            )
+        );
         if engine_core::typed_call!(
             crate::ai::FAMILY,
             0x0051_f550,
@@ -5630,7 +5654,11 @@ pub fn tes_object_weap_init_item(e: &mut Engine, this: Ptr<TesObjectWeap>) {
             report_missing_reference(e, this, id, MESSAGE_SCOPE_EFFECT);
         }
     }
-    let id = e.call(GET_CRITICAL_EFFECT, &args![this]).u32();
+    let id = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0051_f4d0,
+        crate::forms::unplaced_a_005::weapons::word_at_1cc(e, crate::word_as(this))
+    );
     if id != 0 {
         let (form, id) = resolve_form_reference(e, this, id, TYPE_SPELL_ITEM);
         engine_core::typed_call!(
@@ -5642,7 +5670,12 @@ pub fn tes_object_weap_init_item(e: &mut Engine, this: Ptr<TesObjectWeap>) {
                 crate::word_as(form)
             )
         );
-        if e.call(GET_CRITICAL_EFFECT, &args![this]).u32() == 0 {
+        if engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0051_f4d0,
+            crate::forms::unplaced_a_005::weapons::word_at_1cc(e, crate::word_as(this))
+        ) == 0
+        {
             report_missing_reference(e, this, id, MESSAGE_SPELL_ITEM);
         }
     }
@@ -8297,7 +8330,12 @@ pub fn build_face_nodes(
         e.mem.set_u32(skinned_out, 0);
         let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e, 0x1c0u32));
         let race_object = if block != 0 {
-            e.call(0x0064_9680, &args![block]).u32()
+            engine_core::typed_call!(
+                crate::facegen::FAMILY,
+                0x0064_9680,
+                crate::facegen::unplaced_a_009::anim_data_construct(e, crate::word_as(block))
+            )
+            .addr()
         } else {
             0
         };
@@ -8328,15 +8366,39 @@ pub fn build_face_nodes(
         e.with_stack(0xf0, |e, face| {
             engine_core::typed_call!(crate::scripts::FAMILY, 0x005d_d590, crate::scripts::lifecycle::tesscriptfunctions_construct_2(e, crate::word_as(face)));
             typed_call!(crate::forms::FAMILY, 0x0061_41f0, crate::forms::impact_records::tes_race_get_face_gen_data(e, this, npc, face.addr(), sex, 0); inline);
-            e.call(
+            engine_core::typed_call!(
+                crate::facegen::FAMILY,
                 0x0065_4720,
-                &args![biped_out, skinned_out, face, u32::from(byte_arg)],
+                crate::facegen::unplaced_a_009::build_head_geometry(
+                    e,
+                    crate::word_as(biped_out),
+                    crate::word_as(skinned_out),
+                    crate::word_as(face),
+                    byte_arg
+                );
+                words biped_out, skinned_out, face, u32::from(byte_arg)
             );
             if apply != 0 {
                 let node = e.mem.u32(biped_out);
-                e.call(0x0065_5fa0, &args![node, face]);
+                engine_core::typed_call!(
+                    crate::facegen::FAMILY,
+                    0x0065_5fa0,
+                    crate::facegen::unplaced_a_009::update_head_geometry(
+                        e,
+                        crate::word_as(node),
+                        crate::word_as(face)
+                    )
+                );
                 let node = e.mem.u32(skinned_out);
-                e.call(0x0065_5fa0, &args![node, face]);
+                engine_core::typed_call!(
+                    crate::facegen::FAMILY,
+                    0x0065_5fa0,
+                    crate::facegen::unplaced_a_009::update_head_geometry(
+                        e,
+                        crate::word_as(node),
+                        crate::word_as(face)
+                    )
+                );
             }
             if npc != 0 && typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, npc)) == 7 {
                 let node = e.mem.u32(biped_out);
@@ -8649,16 +8711,16 @@ pub fn tes_race_get_face_gen_data(
     );
     e.mem.set_u32(data + 0xe0, value);
     if npc != 0 && !players_own {
-        let mut node = e.call(0x0060_2170, &args![npc]).u32();
+        let mut node = engine_core::typed_call!(crate::forms::FAMILY, 0x0060_2170, crate::forms::unplaced_a_006::member_at_1dc(e, crate::word_as(npc)); registers npc).u32();
         while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
             let item_data = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
             let item = e.mem.u32(item_data);
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
             e.with_stack(4, |e, slot| {
                 e.mem.set_u32(slot.addr(), item);
-                e.call(APPEND_FACE_DATA, &args![data + 0xe4, slot]);
+                crate::forms::unplaced_a_005::prepend(e, data + 0xe4, slot);
             });
-            let mut extra = e.call(0x0062_4700, &args![item]).u32();
+            let mut extra = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(item)); registers item).u32();
             while extra != 0
                 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, extra))
             {
@@ -8667,7 +8729,7 @@ pub fn tes_race_get_face_gen_data(
                 extra = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, extra));
                 e.with_stack(4, |e, slot| {
                     e.mem.set_u32(slot.addr(), part);
-                    e.call(APPEND_FACE_DATA, &args![data + 0xe4, slot]);
+                    crate::forms::unplaced_a_005::prepend(e, data + 0xe4, slot);
                 });
             }
         }
@@ -9161,7 +9223,11 @@ pub fn combat_formulas_get_weapon_shots_per_second(
         };
         shots_per_second = to_float(attack_speed as f64 * rate);
     } else if !animations.is_null() {
-        let mut group = e.call(WEAPON_GET_ATTACK_ANIM_GROUP_2, &args![weapon]).u32();
+        let mut group = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0051_f5f0,
+            crate::forms::unplaced_a_005::weapons::byte_at_11d(e, crate::word_as(weapon))
+        );
         if group == 0xff {
             group = 0x20;
         }
@@ -9248,26 +9314,26 @@ pub fn combat_rating(
     } else {
         actor_value_owner(holder)
     };
-    let mut figure = e
-        .call(
-            WEAPON_DAMAGE_FIGURE,
-            &args![
-                figure_holder,
-                weapon,
-                health_copy,
-                0u32,
-                inventory_entry,
-                0u32,
-                0u32,
-                -1i32,
-                0.0f32,
-                0.0f32,
-                0u32,
-                0u32,
-                ammo_override
-            ],
+    let mut figure = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0064_5380,
+        crate::forms::unplaced_a_009::calculate_weapon_dps(
+            e,
+            figure_holder.addr(),
+            weapon.addr(),
+            health_copy,
+            0u8,
+            inventory_entry.addr(),
+            0u8,
+            0u8,
+            -1,
+            0.0f32,
+            0.0f32,
+            0u8,
+            0u8,
+            ammo_override.addr()
         )
-        .f32();
+    );
     let mut ammo = ammo;
     if ammo.is_null() {
         ammo = if is_actor_form {

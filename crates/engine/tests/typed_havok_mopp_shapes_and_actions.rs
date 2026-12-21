@@ -106,6 +106,7 @@ mod bhkmoppbvtreeshape_dispatch {
             0x00cc_a360,
             bhkmoppbvtreeshape_dispatch::builds_the_code_and_runs_init_with_a_stack_cinfo(Ptr, u32)
         ))
+        .goes_by_address(&[MOPP_BUILD_CODE, MOPP_CONFIG_INIT])
         .allow_nan_payloads()
         .max_calls(2000)
         .float_sweep(24)
@@ -598,7 +599,7 @@ mod bhkmoppbvtreeshape_object {
             0x00cc_a6f0,
             bhkmoppbvtreeshape_object::bhk_mopp_bv_tree_shape_init(Ptr, u32)
         ))
-        .goes_by_address(&[0x00c8_5750, 0x00cc_9d00])
+        .goes_by_address(&[0x00c8_5750, 0x00cc_9d00, MOPP_BUILD_CODE, MOPP_CONFIG_INIT])
         .allow_nan_payloads()
         .max_calls(2000)
         .float_sweep(24)
@@ -874,7 +875,8 @@ mod bhkmousespringaction_service {
         let word = e.tls() + 0x2b4;
         e.mem.set_u32(word, 0x77);
 args![this, created].to_vec()
-}).run().assert_same();
+}).goes_by_address(&[0x004b_4f40])
+.run().assert_same();
     }
 
     #[test]
@@ -1024,7 +1026,7 @@ mod bhkmultisphereshape_service {
 
     #[test]
     fn bhk_multi_sphere_shape_is_equal() {
-        Diff::new(entry!(0x00cb_8150, bhkmultisphereshape_service::bhk_multi_sphere_shape_is_equal(Ptr, u32) -> u8)).goes_by_address(&[0x00cb_7c60,0x00c8_5750]).allow_nan_payloads().max_calls(2000).float_sweep(24).setup(|e,_|{
+        Diff::new(entry!(0x00cb_8150, bhkmultisphereshape_service::bhk_multi_sphere_shape_is_equal(Ptr, u32) -> u8)).goes_by_address(&[0x00cb_7c60,0x00c8_5750,0x00cf_08c0]).allow_nan_payloads().max_calls(2000).float_sweep(24).setup(|e,_|{
 
 
         let block = e.mem.alloc(0x100);

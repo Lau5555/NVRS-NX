@@ -18,6 +18,8 @@ use engine_typed::archives::{self, finder, loose, member};
 /// The CRT functions the family calls with `typed_call!` (the CRT family is not named here, so
 /// they go by address to the stand-ins or their translations).
 const CRT_BY_ADDRESS: &[u32] = &[
+    0x00ec_6e30,
+    0x00ec_7750,
     0x00ec_6130,
     0x00ec_65a6,
     0x00ec_6bd2,
@@ -645,6 +647,7 @@ fn build_file_list() {
             vec![pattern, second, 0x21 + case.word(4), list]
         })
         .goes_by_address(CRT_BY_ADDRESS)
+        .goes_by_address(&[0x005a_e3d0])
         .run()
         .assert_same();
 }
@@ -663,6 +666,7 @@ fn build_new_file_list() {
             vec![pattern, second]
         })
         .goes_by_address(CRT_BY_ADDRESS)
+        .goes_by_address(&[0x005a_e3d0])
         .run()
         .assert_same();
 }
@@ -671,6 +675,7 @@ fn build_new_file_list() {
 #[test]
 fn plain_file_list() {
     Diff::new(entry!(0x00af_e5b0, finder::plain_file_list(u32, u32, u32, u32) -> u32))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .family(&archives::ARCHIVES)
         .inputs(&[
             Input::Of(&[3, 4]),
@@ -925,6 +930,7 @@ fn loose_files() {
         .assert_same();
 
     Diff::new(entry!(0x00b0_1930, loose::add_loose_files(u32, u32, u32)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .family(&archives::ARCHIVES)
         .goes_by_address(CRT_BY_ADDRESS)
         .inputs(&[Input::Flag, Input::Flag])
@@ -1436,7 +1442,7 @@ fn inflate_args(e: &mut Engine, c: &Case) -> Vec<u32> {
 #[test]
 fn member_inflate() {
     Diff::new(entry!(0x00af_c0e0, member::read_compressed(Ptr, Ptr, u32) -> u32))
-        .family(&archives::ARCHIVES)
+        .family_with_doubles(&archives::ARCHIVES)
         .goes_by_address(CRT_BY_ADDRESS)
         .goes_by_address(MEMBER_CALLS)
         .inputs(&[
@@ -1450,7 +1456,7 @@ fn member_inflate() {
         .assert_same();
 
     Diff::new(entry!(0x00af_c660, member::inflate_callback(Ptr, Ptr, u32) -> u32))
-        .family(&archives::ARCHIVES)
+        .family_with_doubles(&archives::ARCHIVES)
         .goes_by_address(CRT_BY_ADDRESS)
         .goes_by_address(MEMBER_CALLS)
         .inputs(&[

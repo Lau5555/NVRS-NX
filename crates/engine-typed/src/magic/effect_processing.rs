@@ -406,7 +406,7 @@ pub fn update_list_add(e: &mut Engine, setting: u32) {
     if setting != 0 {
         e.with_stack(FRAME_BYTES, |e, slot| {
             e.mem.set_u32(slot.addr(), setting);
-            e.call(0x005a_e3d0, &args![EFFECT_SETTINGS, slot]);
+            crate::forms::unplaced_a_005::prepend(e, EFFECT_SETTINGS, slot);
         });
     }
 }
@@ -801,7 +801,15 @@ pub fn bstempeffectdebris_read_global(e: &mut Engine) {
             );
             excess = excess.wrapping_sub(1);
         }
-        node = e.call(0x007b_5300, &args![DEBRIS_LIST, node]).u32();
+        node = engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x007b_5300,
+            crate::dispatch::unplaced_a_011::list_node_item(
+                e,
+                Ptr::new(DEBRIS_LIST),
+                Ptr::new(node)
+            )
+        );
     }
 }
 
@@ -1953,7 +1961,7 @@ pub fn value_modifier_effect_show_attribute_reduction_message(e: &mut Engine, th
     } else {
         player.wrapping_add(STEP)
     };
-    if e.call(0x0059_bb30, &args![this]).u32() != player_target {
+    if crate::forms::unplaced_a_005::read_word_24(e, this) != player_target {
         return;
     }
     let effect = e.mem.u32(this.byte_add(P_EFFECT).addr());

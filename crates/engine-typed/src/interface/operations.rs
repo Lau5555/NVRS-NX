@@ -1148,7 +1148,15 @@ pub fn computersmenu_destruct(e: &mut Engine, this: Ptr) {
 // Typed from 0075a5e0
 pub fn list_box_terminal_menu_item_sort(e: &mut Engine, this: Ptr, compare: u32) {
     const STEP: u32 = 4;
-    e.call(0x0083_fd60, &args![this.addr().wrapping_add(STEP), compare]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x0083_fd60,
+        crate::dispatch::unplaced_b_g1::vats_camera::bs_simple_list_sort(
+            e,
+            Ptr::new(this.addr().wrapping_add(STEP)),
+            compare
+        )
+    );
     engine_core::typed_call!(crate::interface::FAMILY, 0x0075_aa50, crate::interface::inventory_dialog::list_box_terminal_menu_item_synchronize(e, crate::word_as(this)); registers this);
 }
 
@@ -1530,7 +1538,15 @@ pub fn dialogmenu_destruct(e: &mut Engine, this: Ptr) {
 // Typed from 00764900
 pub fn list_box_int_sort(e: &mut Engine, this: Ptr, compare: u32) {
     const FIELD_4: u32 = 4;
-    e.call(0x0083_fd60, &args![this.addr() + FIELD_4, compare]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x0083_fd60,
+        crate::dispatch::unplaced_b_g1::vats_camera::bs_simple_list_sort(
+            e,
+            Ptr::new(this.addr() + FIELD_4),
+            compare
+        )
+    );
     engine_core::typed_call!(crate::interface::FAMILY, 0x0076_4930, crate::interface::inventory_dialog::list_box_int_synchronize(e, crate::word_as(this)); registers this);
 }
 
@@ -1949,7 +1965,15 @@ pub fn levelupmenu_destruct(e: &mut Engine, this: Ptr) {
 // Typed from 007871c0
 pub fn list_box_bgs_perk_sort(e: &mut Engine, this: Ptr, compare: u32) {
     const FIELD_4: u32 = 4;
-    e.call(0x0083_fd60, &args![this.addr() + FIELD_4, compare]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x0083_fd60,
+        crate::dispatch::unplaced_b_g1::vats_camera::bs_simple_list_sort(
+            e,
+            Ptr::new(this.addr() + FIELD_4),
+            compare
+        )
+    );
     engine_core::typed_call!(crate::interface::FAMILY, 0x00787aa0, crate::interface::menu_selection::list_box_bgs_perk_synchronize(e, crate::word_as(this)); registers this);
 }
 
@@ -2802,7 +2826,15 @@ pub fn startmenu_read_global_4(e: &mut Engine) {
         0x0087_7720,
         crate::game_update::readers::controls(e, crate::word_as(main))
     );
-    e.call(0x00a2_4b70, &args![target, device]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00a2_4b70,
+        crate::dispatch::unplaced_b_g2::controls_reset_bindings(
+            e,
+            crate::word_as(target),
+            crate::word_as(device)
+        )
+    );
     let menu = Ptr::<()>::new(e.mem.u32(START_MENU));
     engine_core::typed_call!(crate::interface::FAMILY, 0x0075_f6f0, crate::interface::methods::creditsmenu_set_step(e, crate::word_as(menu), crate::word_as(ARGUMENT), 1u8); words menu, ARGUMENT, 1u32);
     let menu = Ptr::<()>::new(e.mem.u32(START_MENU));
@@ -2895,7 +2927,15 @@ pub fn list_box_file_entry_destruct(e: &mut Engine, this: Ptr) {
 // Typed from 007d8420
 pub fn list_box_file_entry_sort(e: &mut Engine, this: Ptr, argument: u32) {
     const FIELD_4: u32 = 4;
-    e.call(0x0083_fd60, &args![this.byte_add(FIELD_4), argument]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x0083_fd60,
+        crate::dispatch::unplaced_b_g1::vats_camera::bs_simple_list_sort(
+            e,
+            this.byte_add(FIELD_4),
+            argument
+        )
+    );
     e.call(0x007d_9590, &args![this]);
 }
 

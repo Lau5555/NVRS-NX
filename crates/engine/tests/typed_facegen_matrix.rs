@@ -41,12 +41,18 @@ use engine_typed::forms::FORMS;
 /// Natives of other families this file's typed code reaches with `typed_call!`; their own
 /// differential tests run them.
 const BATCH_NATIVES: &[u32] = &[
+    0x0044_abd0,
+    0x0044_ac20,
     0x0044_d670,
     0x0043_b1d0,
     0x0044_dee0,
+    0x0048_3710,
     0x0060_b860,
     0x0060_b980,
     0x0060_b3f0,
+    0x006e_6da0,
+    0x008c_71b0,
+    0x00ec_7c56,
 ];
 
 /// `FR2MatrixVTC<float>`'s constructor (`thiscall`) and resize (`thiscall`: rows, columns).
@@ -146,6 +152,8 @@ const SHAPES: [(u32, u32, u32, u32); 9] = [
     (2, 0, 0, 2), // no inner size: zeros
     (2, 2, 2, 0), // no columns
 ];
+
+const ALL_ROUNDING_MODES: &[u16] = &[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
 
 #[test]
 fn facegen_matrix_product() {
@@ -380,6 +388,7 @@ fn facegen_matrix_new() {
             }
             vec![at]
         })
+        .goes_by_address(&[0x005c_a4f0, 0x004b_0460])
         .run()
         .assert_same();
 }
@@ -530,6 +539,7 @@ fn facegen_matrix_push_back() {
             vec![vector, float_cell(e, case.word(1))]
         })
         .goes_by_address(&[0x0060_b4d0, 0x0060_b820])
+        .goes_by_address(&[0x00ec_7ce3])
         .run()
         .assert_same();
 }
@@ -563,6 +573,7 @@ fn facegen_matrix_insert() {
         ]
     })
     .goes_by_address(&[0x0060_b4d0, 0x0060_b820])
+    .goes_by_address(&[0x00ec_7ce3])
     .run()
     .assert_same();
 }
@@ -678,6 +689,7 @@ fn facegen_matrix_assign() {
         };
         vec![this, source]
     })
+    .goes_by_address(&[0x00ec_7ce3, 0x004b_0460])
     .run()
     .assert_same();
 }
@@ -690,6 +702,7 @@ fn facegen_matrix_times() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .face()
+    .control_words(ALL_ROUNDING_MODES)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3]),
         // The result in a block of its own, or over this matrix.
@@ -711,6 +724,7 @@ fn facegen_matrix_times() {
     // some mixed; the floats elementwise do not depend on the shape.
     .max_cases(48)
     .float_sweep(32)
+    .goes_by_address(&[0x004b_0460])
     .run()
     .assert_same();
 }
@@ -720,6 +734,7 @@ fn facegen_matrix_add() {
     Diff::new(entry!(0x0065_8500, matrix::add(Ptr<_>, u32, u32) -> u32))
         .goes_by_address(BATCH_NATIVES)
         .face()
+        .control_words(ALL_ROUNDING_MODES)
         .inputs(&[
             Input::Of(&[0, 1, 2, 3]),
             // The result in a block of its own, over a, over b.
@@ -736,6 +751,7 @@ fn facegen_matrix_add() {
             };
             vec![a, result, b]
         })
+        .goes_by_address(&[0x004b_0460])
         .run()
         .assert_same();
 }
@@ -748,6 +764,7 @@ fn facegen_matrix_scale_assign() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .face()
+    .control_words(ALL_ROUNDING_MODES)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::F32, Input::Of(&[0, 1])])
     .setup(|e, case: &Case| {
         counters(e);
@@ -756,6 +773,7 @@ fn facegen_matrix_scale_assign() {
     // Every float on the first shape and every shape and pattern on 1.0, and some mixed.
     .max_cases(40)
     .float_sweep(32)
+    .goes_by_address(&[0x004b_0460])
     .run()
     .assert_same();
 }
@@ -958,6 +976,7 @@ fn facegen_matrix_divide() {
         // Every float on the first shape and every shape on 1.0, and some mixed.
         .max_cases(36)
         .float_sweep(32)
+        .goes_by_address(&[0x004b_0460])
         .run()
         .assert_same();
 }
@@ -970,6 +989,7 @@ fn facegen_matrix_subtract() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .face()
+    .control_words(ALL_ROUNDING_MODES)
     .inputs(&[
         Input::Of(&[0, 1, 2, 3]),
         // The result in a block of its own, over a, over b.
@@ -987,6 +1007,7 @@ fn facegen_matrix_subtract() {
         vec![a, result, b]
     })
     .goes_by_address(&[0x0060_b410])
+    .goes_by_address(&[0x004b_0460])
     .run()
     .assert_same();
 }
@@ -999,12 +1020,14 @@ fn facegen_matrix_subtract_assign() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .face()
+    .control_words(ALL_ROUNDING_MODES)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 5]), Input::Of(&[0, 1])])
     .setup(|e, case: &Case| {
         counters(e);
         let (a, b) = pair(e, case.word(0), 2, case.word(1));
         vec![a, b]
     })
+    .goes_by_address(&[0x004b_0460])
     .run()
     .assert_same();
 }

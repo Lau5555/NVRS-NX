@@ -35,6 +35,7 @@ const EXTERNAL_STEPS: &[u32] = &[
 #[test]
 fn main_sdm_init_and_construct() {
     Diff::new(entry!(0x00a8_9cc0, main_sdm::init()))
+        .goes_by_address(&[0x00a8_13c0])
         .family(&NIMAIN)
         .goes_by_address(&[
             NI_ALLOC,
@@ -52,7 +53,7 @@ fn main_sdm_init_and_construct() {
             0x00a8_fa50,
             0x00a7_4da0,
         ])
-        .control_words(&[MAIN_THREAD])
+        .control_words(&[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f])
         .inputs(&[Input::Flag])
         .setup(|e, c| {
             object_world(e);

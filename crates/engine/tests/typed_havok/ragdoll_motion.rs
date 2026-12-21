@@ -257,7 +257,11 @@ const WORLD_TRANSFORM_FETCH: u32 = 0x0062_c250;
 const WRAPPED_DATA: u32 = 0x00cd_f6c0;
 const X87_SQRT: u32 = 0x00ec_6040;
 const MOTION_CALLS: &[u32] = &[
+    FIXED_STRING_EQUALS,
+    FOOT_TIMER,
     GET_OBJECT_BY_NAME,
+    APPLY_CANDIDATE,
+    POSE_FINISH,
     0x0040_6d00,
     0x00e9_2760,
     0x0043_f8d0,
@@ -382,6 +386,7 @@ const MOTION_CALLS: &[u32] = &[
     0x00ec_61c0,
     0x00ec_62f6,
     0x00ec_7230,
+    0x00ec_7750,
 ];
 
 fn ragdoll_handler(e: &mut Engine, a: &[u32]) -> Option<u32> {
@@ -7089,6 +7094,7 @@ fn motion_initialize_controller() {
         0x00ce_61c0,
     ])
     .goes_by_address(&[0x00b5_82b0])
+    .goes_by_address(&[0x0062_4ad0])
     .run()
     .assert_same();
 }

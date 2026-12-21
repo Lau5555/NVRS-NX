@@ -42,6 +42,8 @@ const BATCH_NATIVES: &[u32] = &[
     0x00a6_7360,
     0x00a6_73d0,
     0x00a6_7410,
+    0x0065_cfb0,
+    0x0065_d3a0,
     0x00ec_7894,
 ];
 
@@ -1324,7 +1326,7 @@ fn facegen_model_files_destroy_range() {
     ))
     .goes_by_address(BATCH_NATIVES)
     .family(&leaf::LEAVES)
-    .goes_by_address(&[0x0065_9260])
+    .goes_by_address(&[0x0065_9260, 0x0065_e750])
     .inputs(&[COUNTS])
     .setup(|e, case: &Case| {
         vector_doubles(e);

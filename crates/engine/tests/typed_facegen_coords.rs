@@ -114,6 +114,7 @@ fn facegen_coords_sum() {
     .family(&engine_typed::scripts::SCRIPTS)
     .goes_by_address(&[0x0043_b1d0, 0x0044_dee0, 0x0060_b980, 0x00a5_ff10])
     .goes_by_address(&[0x0060_b340, 0x0060_b3f0, 0x0060_b980])
+    .goes_by_address(&[0x0060_b370, 0x0062_9ab0])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4]),
         // The second block's length against the first's: the same, 3 or 20 longer, one shorter.
@@ -175,6 +176,7 @@ fn facegen_coords_sum() {
     })
     .max_cases(400)
     .max_calls(200_000)
+    .goes_by_address(&[0x0044_ac20, 0x004b_0460, 0x00ec_7ce3])
     .run()
     .assert_same();
 }
@@ -387,6 +389,7 @@ fn facegen_coords_init() {
 
 #[test]
 fn facegen_coords_set_statistic() {
+    const ROUNDING_BY_THREAD: &[u16] = &[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
     Diff::new(entry!(
         0x0065_2320,
         coords::set_statistic(u32, u32, u32, u32, f32)
@@ -397,6 +400,8 @@ fn facegen_coords_set_statistic() {
         0x0065_7a30,
         0x0065_2230,
         0x0065_7a50,
+        0x0065_86c0,
+        0x0065_87a0,
         0x0044_9680,
         0x00a5_ff10,
     ])
@@ -407,7 +412,14 @@ fn facegen_coords_set_statistic() {
         Input::Of(&[0, 1]),
         // The first entry, the last of three, one past, far past (an unsigned compare).
         Input::Of(&[0, 2, 3, 0xffff_ffff]),
-        Input::Of(&[0, 0x3f80_0000, 0xc120_0000, 0x7fc0_0000, 0x7f80_0001]),
+        Input::Of(&[
+            0,
+            0x3f80_0000,
+            0xc120_0000,
+            0x7fc0_0000,
+            0x7f80_0001,
+            0x3eaa_aaab,
+        ]),
         Input::Of(&[0, 1]),
     ])
     .setup(|e, case: &Case| {
@@ -430,6 +442,7 @@ fn facegen_coords_set_statistic() {
     })
     .max_cases(300)
     .max_calls(200_000)
+    .control_words(ROUNDING_BY_THREAD)
     .run()
     .assert_same();
 }

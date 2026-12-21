@@ -48,7 +48,6 @@ const TLS_FREE: u32 = 0x00fd_f050;
 const CALLOC_CRT: u32 = 0x00ed_0d24;
 const MALLOC: u32 = 0x00ed_0cdf;
 const FREE: u32 = 0x00ec_d291;
-const INVOKE_WATSON: u32 = 0x00ec_7b08;
 
 /// The FLS index (`011c1cbc`), the TLS index (`011c1cc0`), the four FLS function pointers
 /// (`0126fe00`.., encoded once set up) and `__crtTlsAlloc` (`00ed1004`), the stand-in for
@@ -146,12 +145,7 @@ fn copy_message(e: &mut Engine, buffer: u32, size: u32, text: u32) -> u32 {
     super::unsigned(r)
 }
 
-/// `__invoke_watson(0, 0, 0, 0, 0)` after a string call that failed.
-fn watson_unless_zero(e: &mut Engine, result: u32) {
-    if result != 0 {
-        e.call(INVOKE_WATSON, &[0, 0, 0, 0, 0]);
-    }
-}
+use super::cvt::watson_unless_zero;
 
 // Typed from 00ed1165
 /// `__getptd_noexit`, cdecl: the calling thread's data block, with the last error kept across.

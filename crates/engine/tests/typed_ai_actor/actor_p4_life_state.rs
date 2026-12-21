@@ -894,6 +894,7 @@ fn actor_p4_life_state_cached_floats() {
         0x008a_c9d0,
         actor_life_state::worn_weapon_value(Ptr<_>) -> f32
     ))
+    .goes_by_address(&[0x0064_5380])
     .goes_by_address(&[0x004b_cdb0, 0x004b_f220])
     .on_world(&[1, 3, 4, 5, 8], &[], |w, _| vec![w.actor + 0xa8])
     .allow_nan_payloads()
@@ -1019,6 +1020,7 @@ fn actor_p4_life_state_moves() {
         0x008a_d1c0,
         actor_life_state::move_group(Ptr<_>, Ptr<_>, f32, u32, u32, bool, bool)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .on_world(
         &[5, 6, 8, 9, 11, 15],
         &[Input::Of(&[0, 1, 2, 3, 4, 5])],
@@ -1054,6 +1056,7 @@ fn actor_p4_life_state_moves() {
     .goes_by_address(&[0x005f_65d0, 0x0050_99c0])
     .goes_by_address(&[0x0057_5d70])
     .goes_by_address(&[0x00c5_4550])
+    .goes_by_address(&[0x005a_e3d0])
     .run()
     .assert_same();
 }

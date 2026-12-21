@@ -98,7 +98,7 @@ pub fn fn_00e7ec60(e: &mut Engine, this: Ptr) {
     }
     let next = e.mem.u32(this.addr() + 8);
     if next != 0 {
-        fn_00e7ec60(e, Ptr::new(next));
+        e.call(0x00e7_ec60, &args![Ptr::<()>::new(next)]);
         e.call(DEALLOCATE, &args![MEMORY_MANAGER, next]);
     }
 }
@@ -295,6 +295,8 @@ mod tests_b008 {
             log[1..].to_vec(),
             vec![
                 (NODE_PART_00E7E7C0, vec![0x100, 3]),
+                (0x00e7_ec60, vec![b]),
+                (0x00e7_ec60, vec![c]),
                 (NODE_PART_00E7E7C0, vec![0x300, 3]),
                 (DEALLOCATE, vec![MEMORY_MANAGER, c]),
                 (DEALLOCATE, vec![MEMORY_MANAGER, b]),

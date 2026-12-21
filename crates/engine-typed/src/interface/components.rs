@@ -1868,14 +1868,22 @@ pub fn messagemenu_query_std_string_inside(
     }
     let mut count = count;
     if e.mem.u32(this + FIELD_14) < pos {
-        e.call(0x00ec_30e8, &args![]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_30e8,
+            crate::dispatch::unplaced_b_g4_c::fn_00ec30e8(e)
+        );
     }
     if e.mem.u32(this + FIELD_14).wrapping_sub(pos) < count {
         count = e.mem.u32(this + FIELD_14).wrapping_sub(pos);
     }
     let room = e.mem.u32(NPOS).wrapping_sub(length);
     if room <= e.mem.u32(this + FIELD_14).wrapping_sub(count) {
-        e.call(0x00ec_30b0, &args![]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00ec_30b0,
+            crate::dispatch::unplaced_b_g4_c::fn_00ec30b0(e)
+        );
     }
     let tail = e
         .mem
@@ -2991,7 +2999,14 @@ pub fn startmenu_read_global_8(e: &mut Engine) {
         )
     ) {
         let controls_object = component_controls(e);
-        e.call(0x00a2_2e10, &args![controls_object]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00a2_2e10,
+            crate::dispatch::unplaced_b_g2::controls_save_bindings(
+                e,
+                crate::word_as(controls_object)
+            )
+        );
         let menu = Ptr::<()>::new(e.mem.u32(START_MENU_INSTANCE));
         if (!menu.is_null()) && component_get_flag(e, menu, FLAG_RESTART_REQUIRED) {
             let icon = engine_core::typed_call!(

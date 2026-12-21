@@ -270,7 +270,6 @@ const COMBAT_SEARCH_DELAY: u32 = 0x011c_eec0;
 const EXPLOSION_MIN_DAMAGE: u32 = 0x011c_f3f0;
 const GROUP_RECHECK_DELAY: u32 = 0x011c_fc14;
 const NEARBY_SEARCH_RADIUS: u32 = 0x011c_fe5c;
-const SHIFT_LEFT_64: u32 = 0x00ec_7810;
 const SLOT_ACTOR_0X218: u32 = 0x218;
 const SLOT_ACTOR_0X22C: u32 = 0x22c;
 const SLOT_ACTOR_0X230: u32 = 0x230;
@@ -3390,7 +3389,7 @@ pub fn save_combat_controller(e: &mut Engine, this: Ptr<CombatController>, buffe
             0xff
         } else {
             let action = e.get(this, CombatController::pCurrentAction);
-            e.call(0x0059_bb30, &args![action]).u8()
+            crate::word_as::<u8>(crate::forms::unplaced_a_005::read_word_24(e, action))
         };
         e.mem.set_u8(action_byte, action);
         save_bytes(e, buffer, action_byte, 1);
@@ -4038,7 +4037,11 @@ pub fn count_nearby_actors(
     let mut mask = 0u64;
     if group != 0 {
         let shift = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, group));
-        mask = e.call(SHIFT_LEFT_64, &args![1u64, shift]).u64();
+        mask = engine_core::typed_call!(
+            crate::crt::FAMILY,
+            0x00ec_7810,
+            crate::crt::unplaced_b_g5::allshl(e, 1u64, crate::word_as(shift))
+        );
     }
 
     e.with_stack(0x34, |e, frame| {
@@ -4777,7 +4780,7 @@ pub fn choose_cover_candidate(
         engine_core::typed_call!(crate::forms::FAMILY, 0x0051_b840, crate::forms::fallout_shared::set_float_6c(e, crate::word_as(cover_request), crate::word_as(value)));
         let value = engine_core::typed_call!(super::FAMILY, 0x0099_e040, super::fields::combatstate_read_f32_at_bc(e, crate::word_as(Ptr::<()>::new(request))))
             .to_bits();
-        e.call(0x0050_76c0, &args![cover_request, value]);
+        engine_core::typed_call!(crate::forms::FAMILY, 0x0050_76c0, crate::forms::unplaced_a_004::set_float_c0(e, crate::word_as(cover_request), crate::word_as(value)));
         let value = f64::from(
             engine_core::typed_call!(super::FAMILY, 0x0099_e040, super::fields::combatstate_read_f32_at_bc(e, crate::word_as(Ptr::<()>::new(request)))),
         );

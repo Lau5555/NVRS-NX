@@ -27,7 +27,15 @@ const ARRAY_VTABLE: u32 = 0x0103_d418;
 /// Sets the name (`004f8ac0` with `name`), then calls the object's vtable +0x18 with `flag` and
 /// answers what it answers (the call is the last instruction before the return).
 pub fn set_name_then_slot(e: &mut Engine, this: Ptr, name: u32, flag: u8) -> u32 {
-    e.call(0x004f_8ac0, &args![this, name]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x004f_8ac0,
+        crate::forms::unplaced_a_004::addon_set_name_buffer(
+            e,
+            crate::word_as(this),
+            crate::word_as(name)
+        )
+    );
     e.vcall(this.addr(), 0x18, &args![u32::from(flag)]).u32()
 }
 
@@ -656,9 +664,6 @@ const HEAD_PART_BASE_VTABLE: u32 = 0x0104_64a0;
 const HEAD_PART_MODEL_VTABLE: u32 = 0x0104_647c;
 /// Sets the form's type (`004f15a0`).
 const SET_FORM_TYPE: u32 = 0x004f_15a0;
-/// The list accessors the destructor empties through.
-const LIST_OF_THE_FORM: u32 = 0x0062_4700;
-
 // Typed from 005e58e0
 /// A thunk: the deleting destructor at `005e4b90` with `this` moved back by 0x18 and the flags
 /// passed on; its answer (the object pointer in EAX).
@@ -718,7 +723,7 @@ pub fn clear_part_flag(e: &mut Engine, this: Ptr) {
 // Typed from 005e7460
 /// Empties the list `00624700` gives for `this`.
 pub fn empty_its_list(e: &mut Engine, this: Ptr) {
-    let list = e.call(LIST_OF_THE_FORM, &args![this]).u32();
+    let list = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(this)); registers this).u32();
     typed_call!(
         crate::scene::FAMILY,
         0x0047_0470,
@@ -1137,13 +1142,13 @@ pub fn head_part_copy(e: &mut Engine, this: Ptr, source: u32) {
     );
     let byte = e.mem.u8(other + 0x44);
     e.mem.set_u8(base + 0x44, byte);
-    let list = e.call(LIST_OF_THE_FORM, &args![this]).u32();
+    let list = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(this)); registers this).u32();
     typed_call!(
         crate::scene::FAMILY,
         0x0047_0470,
         crate::scene::containers::list_clear(e, crate::word_as(list))
     );
-    let mut node = e.call(LIST_OF_THE_FORM, &args![other]).u32();
+    let mut node = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(other)); registers other).u32();
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
         let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let item = e.mem.u32(slot);
@@ -1197,14 +1202,14 @@ pub fn head_part_compare(e: &mut Engine, this: Ptr, form: u32) -> bool {
     if e.mem.i8(other + 0x44) != e.mem.i8(base + 0x44) {
         return true;
     }
-    let mut node = e.call(LIST_OF_THE_FORM, &args![other]).u32();
+    let mut node = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(other)); registers other).u32();
     while node != 0 && !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, node)) {
         let slot = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, node));
         let item = e.mem.u32(slot);
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
         let held = e.with_stack(4, |e, local| {
             e.mem.set_u32(local.addr(), item);
-            let list = e.call(LIST_OF_THE_FORM, &args![this]).u32();
+            let list = engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4700, crate::havok::unplaced_a_006::island_entities_array(e, crate::word_as(this)); registers this).u32();
             engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
                 crate::forms::FAMILY,
                 0x005f_65d0,
@@ -1317,7 +1322,6 @@ const CHUNK_SNAM: u32 = 0x4d41_4e53;
 const CHUNK_TNAM: u32 = 0x4d41_4e54;
 const LOAD_MODEL_CHUNK: u32 = 0x0048_92d0;
 const LOAD_TEXTURE_CHUNK: u32 = 0x0048_e3d0;
-const LIST_INSERT: u32 = 0x005a_e3d0;
 
 /// The component at `this + offset`, or 0 for a null note.
 fn component(this: Ptr, offset: u32) -> u32 {
@@ -1573,7 +1577,7 @@ pub fn note_load(e: &mut Engine, this: Ptr, file: Ptr) -> bool {
                 let quest = read_word(e, file);
                 e.with_stack(4, |e, item| {
                     e.mem.set_u32(item.addr(), quest);
-                    e.call(LIST_INSERT, &args![base.wrapping_add(0x74), item]);
+                    crate::forms::unplaced_a_005::prepend(e, base.wrapping_add(0x74), item);
                 });
             }
             CHUNK_XNAM => {
@@ -2933,8 +2937,6 @@ image! {
 
 /// Number of sound types (`CreatureSounds::pSoundListArray`, Xbox PDB).
 const SOUND_TYPE_COUNT: i32 = 0x16;
-/// The insert before a node and the append after one (`RET 4`: the item's address).
-const LIST_INSERT_BEFORE: u32 = 0x005a_e3d0;
 
 /// The address of sound type `kind`'s list pointer (no bounds check, as the exe indexes it).
 fn list_slot(this: Ptr<CreatureSounds>, kind: i32) -> u32 {
@@ -3050,7 +3052,7 @@ pub fn creature_sounds_add(
     e.with_stack(4, |e, argument| {
         e.mem.set_u32(argument.addr(), sound.addr());
         if node != 0 {
-            e.call(LIST_INSERT_BEFORE, &args![node, argument]);
+            crate::forms::unplaced_a_005::prepend(e, node, argument);
         } else if previous != 0 {
             engine_core::typed_call!(
                 crate::ai::FAMILY,

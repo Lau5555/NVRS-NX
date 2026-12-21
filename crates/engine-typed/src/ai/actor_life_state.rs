@@ -315,26 +315,7 @@ pub fn worn_weapon_value(e: &mut Engine, this: Ptr) -> f32 {
     } else {
         this.addr().wrapping_sub(4)
     };
-    let value = e
-        .call(
-            0x0064_5380,
-            &args![
-                base,
-                form,
-                pushed(health),
-                0u32,
-                item,
-                0u32,
-                0u32,
-                0xffff_ffffu32,
-                0.0f32,
-                0.0f32,
-                0u32,
-                0u32,
-                0u32
-            ],
-        )
-        .f64();
+    let value = engine_core::typed_call!(crate::forms::FAMILY, 0x0064_5380, crate::forms::unplaced_a_009::calculate_weapon_dps(e, base, form, pushed(health), 0u8, item, 0u8, 0u8, -1i32, 0.0f32, 0.0f32, 0u8, 0u8, 0u32); registers base, form, pushed(health), 0u32, item, 0u32, 0u32, -1i32, 0.0f32, 0.0f32, 0u32, 0u32, 0u32).f64();
     let kept = x87_store32(value);
     let process = process_of(e, actor);
     if process != 0
@@ -1052,7 +1033,7 @@ pub fn move_group(
             super::playercharacter_p4::fn_0096a2d0(e, crate::word_as(list))
         );
         e.mem.set_u32(leader_word, leader);
-        e.call(0x005a_e3d0, &args![list, leader_word]);
+        crate::forms::unplaced_a_005::prepend(e, list, leader_word);
         let mut node = list;
         while node != 0 {
             let item = list_item(e, node);

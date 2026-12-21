@@ -2,12 +2,13 @@
 //! update, and the small vector helpers around it.
 
 use super::{copy_words, FAMILY};
-use crate::anim_keys::{narrow, wide};
 use crate::culling::layout::{BSMultiBoundAABB, NiMatrix3, NiPoint3, NiTransform};
 use crate::pathing;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
-use engine_core::x87::{x87_div, x87_dot3_store32, x87_m32, x87_mul_store32, x87_store32};
+use engine_core::x87::{
+    x87_div, x87_dot3_store32, x87_load32, x87_m32, x87_mul_store32, x87_quiet_bits, x87_store32,
+};
 use engine_core::{args, typed_call, Engine};
 
 /// `NiMatrix3::NiMatrix3` (`006815c0`), which returns `this` and does nothing else.
@@ -33,13 +34,10 @@ fn axis(e: &Engine, p: Ptr<NiPoint3>, index: u32) -> u32 {
     e.mem.u32(p.addr().wrapping_add(4 * index))
 }
 
-/// `a0*b0 + a1*b1 + a2*b2` as the exe sums three products and stores the sum (`FLD a; FMUL b`
-/// each, added with `FADDP` as `(a0 b0 + a1 b1) + a2 b2`, then `FSTP`): `f64` locals, rounded to a
-/// float where the exe stores it. Each product of two floats is exact in an `f64`.
+/// Same x87 rounding as the typed path, including the register-only transforms.
 #[inline(always)]
 fn dot3(a: [u32; 3], b: [u32; 3]) -> f32 {
-    let product = |i: usize| wide(a[i]) * wide(b[i]);
-    narrow((product(0) + product(1)) + product(2))
+    f32::from_bits(x87_dot3_store32(a, b))
 }
 
 /// Reads `N` little-endian `u32` words from guest memory in one bulk read.
@@ -83,7 +81,10 @@ pub fn compose(
         let at = |offset: u32| frame.addr() + 0x80 - offset;
         let product = Ptr::<NiTransform>::new(at(0x34));
         typed_call!(FAMILY, 0x0047_6a80, transform_new(e, product));
-        let scale = e.get(this, NiTransform::m_fScale) * e.get(other, NiTransform::m_fScale);
+        let scale = f32::from_bits(x87_mul_store32(
+            e.get(this, NiTransform::m_fScale).to_bits(),
+            e.get(other, NiTransform::m_fScale).to_bits(),
+        ));
         e.set(product, NiTransform::m_fScale, scale);
         let rotation = typed_call!(
             FAMILY,
@@ -97,7 +98,7 @@ pub fn compose(
             0x004b_4500,
             rotate(e, this.cast(), Ptr::new(at(0x64)), translate)
         );
-        let factor = e.get(this, NiTransform::m_fScale);
+        let factor = f32::from_bits(x87_quiet_bits(e.get(this, NiTransform::m_fScale).to_bits()));
         let scaled = typed_call!(
             pathing::FAMILY,
             0x004a_3760,
@@ -176,7 +177,10 @@ pub(crate) fn compose_registers(
     for addr in [0x0047_6a80, MATRIX_NEW, MATRIX_NEW, 0x0043_f8d0, MATRIX_NEW] {
         e.typed_slice_step(addr);
     }
-    let scale = e.get(this, NiTransform::m_fScale) * e.get(other, NiTransform::m_fScale);
+    let scale = f32::from_bits(x87_mul_store32(
+        e.get(this, NiTransform::m_fScale).to_bits(),
+        e.get(other, NiTransform::m_fScale).to_bits(),
+    ));
     let rotation = product_bits(e, this.cast(), other.cast());
     // `rotate(this, translate of other)`: z, y, x, stored by `point3_new`.
     e.typed_slice_step(0x004b_4500);
@@ -190,8 +194,8 @@ pub(crate) fn compose_registers(
     let rotated = [stored(x), stored(y), stored(z)];
     // `scaled(factor, rotated)`.
     e.typed_slice_step(0x004a_3760);
-    let factor = e.get(this, NiTransform::m_fScale);
-    let scaled = rotated.map(|a| factor * a);
+    let factor = stored(e.get(this, NiTransform::m_fScale));
+    let scaled = rotated.map(|a| f32::from_bits(x87_mul_store32(factor.to_bits(), a.to_bits())));
     e.typed_slice_step(0x0041_6870);
     let scaled = scaled.map(stored);
     // `add(own, scaled)`.
@@ -203,7 +207,17 @@ pub(crate) fn compose_registers(
         e.get(own, NiPoint3::z),
     ];
     e.typed_slice_step(0x0041_6870);
-    let moved = [0, 1, 2].map(|i| stored(own[i] + scaled[i]));
+    let moved = [0, 1, 2].map(|i| {
+        let (a, b) = (own[i], scaled[i]);
+        if crate::native::directed_rounding() || !a.is_finite() || !b.is_finite() {
+            stored(f32::from_bits(x87_store32(engine_core::x87::x87_add(
+                x87_load32(a.to_bits()),
+                x87_m32(b.to_bits()),
+            ))))
+        } else {
+            stored(a + b)
+        }
+    });
     // The local's 13 words to `out`, in order.
     for (i, w) in rotation.iter().enumerate() {
         e.mem.set_u32(out.addr().wrapping_add(4 * i as u32), *w);
@@ -273,7 +287,8 @@ fn invert_direct(e: &Engine) -> bool {
 fn inverse_words(e: &mut Engine, this: Ptr<NiTransform>) -> [u32; 13] {
     transpose_steps(e);
     let rot = transposed_bits(e, this.cast());
-    let inverse = 1.0 / e.get(this, NiTransform::m_fScale);
+    let scale = x87_load32(e.get(this, NiTransform::m_fScale).to_bits());
+    let inverse = f32::from_bits(x87_store32(x87_div(1.0, scale)));
     e.typed_slice_step(0x004a_0bd0);
     let translate = this.byte_add(0x24).cast::<NiPoint3>();
     let negated = [NiPoint3::x, NiPoint3::y, NiPoint3::z].map(|f| -e.get(translate, f));
@@ -286,7 +301,7 @@ fn inverse_words(e: &mut Engine, this: Ptr<NiTransform>) -> [u32; 13] {
     e.typed_slice_step(0x0041_6870);
     let rotated = [stored(x), stored(y), stored(z)];
     e.typed_slice_step(0x004a_3760);
-    let scaled = rotated.map(|a| inverse * a);
+    let scaled = rotated.map(|a| f32::from_bits(x87_mul_store32(inverse.to_bits(), a.to_bits())));
     e.typed_slice_step(0x0041_6870);
     let t = scaled.map(|a| stored(a).to_bits());
     let mut w = [0u32; 13];
@@ -310,7 +325,8 @@ pub fn invert_non_uniform(e: &mut Engine, this: Ptr<NiTransform>, result: Ptr<Ni
     e.with_stack(0x80, |e, frame| {
         let transposed = typed_call!(FAMILY, 0x0047_68c0, transpose(e, this.cast(), frame.cast()));
         copy_words(e, transposed.addr(), result.addr(), 9);
-        let inverse = 1.0 / e.get(this, NiTransform::m_fScale);
+        let scale = x87_load32(e.get(this, NiTransform::m_fScale).to_bits());
+        let inverse = f32::from_bits(x87_store32(x87_div(1.0, scale)));
         e.set(result, NiTransform::m_fScale, inverse);
         let translate = this.byte_add(0x24).cast::<NiPoint3>();
         let negated = typed_call!(
@@ -402,7 +418,7 @@ pub fn multiply(
                     entry(e, other, 3 + column),
                     entry(e, other, 6 + column),
                 ];
-                let value = dot3(a, b).to_bits();
+                let value = x87_dot3_store32(a, b);
                 e.mem.set_u32(result.addr() + 4 * (3 * row + column), value);
             }
         }

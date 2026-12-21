@@ -826,9 +826,15 @@ const COMPRESS_VERSION: u32 = 0x011a_d7ac;
 
 /// A pending byte.
 fn tree_put_byte(e: &mut Engine, state: u32, byte: u32) {
+    append_pending(e, state, |_| byte as u8);
+}
+
+fn append_pending(e: &mut Engine, state: u32, byte: impl FnOnce(&Engine) -> u8) {
     let buffer = e.mem.u32(state + TS_PENDING_BUFFER);
     let pending = e.mem.u32(state + TS_PENDING);
-    e.mem.set_u8(buffer.wrapping_add(pending), byte as u8);
+    e.mem.set_u8(buffer.wrapping_add(pending), byte(e));
+    // The byte store can change the pending count itself.
+    let pending = e.mem.u32(state + TS_PENDING);
     e.mem.set_u32(state + TS_PENDING, pending.wrapping_add(1));
 }
 
@@ -836,8 +842,15 @@ fn tree_put_byte(e: &mut Engine, state: u32, byte: u32) {
 /// value shifted to the held count fills the 16-bit buffer, both its bytes go out and the
 /// buffer keeps the value's (16-bit) rest; otherwise the value is only added and counted.
 fn send_bits(e: &mut Engine, state: u32, value: u32, length: i32) {
+    write_bits(e, state, length, |_| value);
+}
+
+// The count is tested before fetching a tree code, then loaded again for the shift.
+fn write_bits(e: &mut Engine, state: u32, length: i32, read_value: impl FnOnce(&Engine) -> u32) {
+    let overflow = e.mem.i32(state + TS_BIT_COUNT) > 16i32.wrapping_sub(length);
+    let value = read_value(e);
     let held = e.mem.i32(state + TS_BIT_COUNT);
-    if held > 16i32.wrapping_sub(length) {
+    if overflow {
         let buffer = u32::from(e.mem.u16(state + TS_BIT_BUFFER)) | value.wrapping_shl(held as u32);
         e.mem.set_u16(state + TS_BIT_BUFFER, buffer as u16);
         let buffer = u32::from(e.mem.u16(state + TS_BIT_BUFFER));
@@ -865,8 +878,7 @@ fn send_bits(e: &mut Engine, state: u32, value: u32, length: i32) {
 fn send_code(e: &mut Engine, state: u32, tree: u32, code: u32) {
     let entry = tree.wrapping_add(code.wrapping_mul(4));
     let length = i32::from(e.mem.u16(entry.wrapping_add(2)));
-    let value = u32::from(e.mem.u16(entry));
-    send_bits(e, state, value, length);
+    write_bits(e, state, length, |e| u32::from(e.mem.u16(entry)));
 }
 
 // Translated from 00b4a060 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -985,11 +997,11 @@ pub fn fn_00b4b250(e: &mut Engine, state: u32, buffer: u32, length: u32, last: u
     let (optimal, fixed);
     if e.mem.i32(state + TS_LEVEL) > 0 {
         if e.mem.u8(state + TS_DATA_TYPE) == 2 {
-            fn_00b4da00(e, state);
+            e.call(0x00b4_da00, &args![state]);
         }
-        fn_00b4b600(e, state, state + TS_LITERAL_DESCRIPTOR);
-        fn_00b4b600(e, state, state + TS_DISTANCE_DESCRIPTOR);
-        max_index = fn_00b4bf10(e, state);
+        e.call(0x00b4_b600, &args![state, state + TS_LITERAL_DESCRIPTOR]);
+        e.call(0x00b4_b600, &args![state, state + TS_DISTANCE_DESCRIPTOR]);
+        max_index = e.call(0x00b4_bf10, &args![state]).i32();
         let mut best = e.mem.u32(state + TS_OPTIMAL_LENGTH).wrapping_add(0xa) >> 3;
         let static_bytes = e.mem.u32(state + TS_STATIC_LENGTH).wrapping_add(0xa) >> 3;
         if static_bytes <= best {
@@ -1006,7 +1018,10 @@ pub fn fn_00b4b250(e: &mut Engine, state: u32, buffer: u32, length: u32, last: u
             .call(0x00b4_ac50, &args![state, buffer, length, last]);
     } else if fixed == optimal {
         send_bits(e, state, last.wrapping_add(2), 3);
-        fn_00b4d210(e, state, STATIC_LITERAL_TREE, STATIC_DISTANCE_TREE);
+        e.call(
+            0x00b4_d210,
+            &args![state, STATIC_LITERAL_TREE, STATIC_DISTANCE_TREE],
+        );
     } else {
         send_bits(e, state, last.wrapping_add(4), 3);
         let literal_codes = e.mem.i32(state + TS_LITERAL_DESCRIPTOR + 4).wrapping_add(1);
@@ -1023,11 +1038,14 @@ pub fn fn_00b4b250(e: &mut Engine, state: u32, buffer: u32, length: u32, last: u
                 max_index.wrapping_add(1)
             ],
         );
-        fn_00b4d210(e, state, state + TS_LITERAL_TREE, state + TS_DISTANCE_TREE);
+        e.call(
+            0x00b4_d210,
+            &args![state, state + TS_LITERAL_TREE, state + TS_DISTANCE_TREE],
+        );
     }
-    fn_00b4ab80(e, state);
+    e.call(0x00b4_ab80, &args![state]);
     if last != 0 {
-        fn_00b4dbe0(e, state);
+        e.call(0x00b4_dbe0, &args![state]);
     }
 }
 
@@ -1051,10 +1069,10 @@ fn depth(e: &Engine, state: u32, node: i32) -> u32 {
 }
 
 /// The heap order: a smaller frequency, or an equal one at no greater depth.
-fn smaller(e: &Engine, state: u32, tree: u32, n: i32, m: i32) -> bool {
-    frequency(e, tree, n) < frequency(e, tree, m)
-        || (frequency(e, tree, n) == frequency(e, tree, m)
-            && depth(e, state, n) <= depth(e, state, m))
+fn smaller(e: &Engine, state: u32, tree: u32, n: impl Fn() -> i32, m: impl Fn() -> i32) -> bool {
+    frequency(e, tree, n()) < frequency(e, tree, m())
+        || (frequency(e, tree, n()) == frequency(e, tree, m())
+            && depth(e, state, n()) <= depth(e, state, m()))
 }
 
 // Translated from 00b4b9a0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1071,13 +1089,13 @@ pub fn fn_00b4b9a0(e: &mut Engine, state: u32, tree: u32, index: i32) {
                 e,
                 state,
                 tree,
-                heap_at(e, state, j + 1),
-                heap_at(e, state, j),
+                || heap_at(e, state, j + 1),
+                || heap_at(e, state, j),
             )
         {
             j += 1;
         }
-        if smaller(e, state, tree, value, heap_at(e, state, j)) {
+        if smaller(e, state, tree, || value, || heap_at(e, state, j)) {
             break;
         }
         let child = heap_at(e, state, j);
@@ -1098,9 +1116,8 @@ pub fn fn_00b4b9a0(e: &mut Engine, state: u32, tree: u32, index: i32) {
 /// lengths (`fn_00b4bb30`) and codes (`fn_00b4be40`).
 pub fn fn_00b4b600(e: &mut Engine, state: u32, descriptor: u32) {
     let tree = e.mem.u32(descriptor);
-    let statics = e.mem.u32(descriptor + 8);
-    let static_tree = e.mem.u32(statics);
-    let elements = e.mem.i32(statics + 0xc);
+    let static_tree = e.mem.u32(e.mem.u32(descriptor + 8));
+    let elements = e.mem.i32(e.mem.u32(descriptor + 8) + 0xc);
     let mut max_code = -1i32;
     e.mem.set_i32(state + TS_HEAP_LENGTH, 0);
     e.mem.set_i32(state + TS_HEAP_MAX, HEAP_SIZE);
@@ -1110,6 +1127,7 @@ pub fn fn_00b4b600(e: &mut Engine, state: u32, descriptor: u32) {
             max_code = n;
             let length = e.mem.i32(state + TS_HEAP_LENGTH).wrapping_add(1);
             e.mem.set_i32(state + TS_HEAP_LENGTH, length);
+            let length = e.mem.i32(state + TS_HEAP_LENGTH);
             set_heap_at(e, state, length, max_code);
             e.mem.set_u8(state + TS_DEPTH + n as u32, 0);
         } else {
@@ -1130,6 +1148,7 @@ pub fn fn_00b4b600(e: &mut Engine, state: u32, descriptor: u32) {
         };
         let length = e.mem.i32(state + TS_HEAP_LENGTH).wrapping_add(1);
         e.mem.set_i32(state + TS_HEAP_LENGTH, length);
+        let length = e.mem.i32(state + TS_HEAP_LENGTH);
         set_heap_at(e, state, length, node);
         e.mem
             .set_u16(tree.wrapping_add((node as u32).wrapping_mul(4)), 1);
@@ -1154,7 +1173,7 @@ pub fn fn_00b4b600(e: &mut Engine, state: u32, descriptor: u32) {
     e.mem.set_i32(descriptor + 4, max_code);
     let mut n = e.mem.i32(state + TS_HEAP_LENGTH) / 2;
     while n >= 1 {
-        fn_00b4b9a0(e, state, tree, n);
+        e.call(0x00b4_b9a0, &args![state, tree, n]);
         n -= 1;
     }
     let mut node = elements;
@@ -1164,13 +1183,15 @@ pub fn fn_00b4b600(e: &mut Engine, state: u32, descriptor: u32) {
         set_heap_at(e, state, 1, last);
         let length = e.mem.i32(state + TS_HEAP_LENGTH).wrapping_sub(1);
         e.mem.set_i32(state + TS_HEAP_LENGTH, length);
-        fn_00b4b9a0(e, state, tree, 1);
+        e.call(0x00b4_b9a0, &args![state, tree, 1i32]);
         let m = heap_at(e, state, 1);
         let top = e.mem.i32(state + TS_HEAP_MAX).wrapping_sub(1);
         e.mem.set_i32(state + TS_HEAP_MAX, top);
+        let top = e.mem.i32(state + TS_HEAP_MAX);
         set_heap_at(e, state, top, n);
         let top = e.mem.i32(state + TS_HEAP_MAX).wrapping_sub(1);
         e.mem.set_i32(state + TS_HEAP_MAX, top);
+        let top = e.mem.i32(state + TS_HEAP_MAX);
         set_heap_at(e, state, top, m);
         let sum = frequency(e, tree, n).wrapping_add(frequency(e, tree, m));
         e.mem
@@ -1191,17 +1212,21 @@ pub fn fn_00b4b600(e: &mut Engine, state: u32, descriptor: u32) {
         }
         set_heap_at(e, state, 1, node);
         node += 1;
-        fn_00b4b9a0(e, state, tree, 1);
+        e.call(0x00b4_b9a0, &args![state, tree, 1i32]);
         if e.mem.i32(state + TS_HEAP_LENGTH) < 2 {
             break;
         }
     }
     let top = e.mem.i32(state + TS_HEAP_MAX).wrapping_sub(1);
     e.mem.set_i32(state + TS_HEAP_MAX, top);
+    let top = e.mem.i32(state + TS_HEAP_MAX);
     let root = heap_at(e, state, 1);
     set_heap_at(e, state, top, root);
-    fn_00b4bb30(e, state, descriptor);
-    fn_00b4be40(e, tree, max_code, state + TS_BIT_LENGTH_COUNT);
+    e.call(0x00b4_bb30, &args![state, descriptor]);
+    e.call(
+        0x00b4_be40,
+        &args![tree, max_code, state + TS_BIT_LENGTH_COUNT],
+    );
 }
 
 // Translated from 00b4bb30 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1217,11 +1242,10 @@ pub fn fn_00b4b600(e: &mut Engine, state: u32, descriptor: u32) {
 pub fn fn_00b4bb30(e: &mut Engine, state: u32, descriptor: u32) {
     let tree = e.mem.u32(descriptor);
     let max_code = e.mem.i32(descriptor + 4);
-    let statics = e.mem.u32(descriptor + 8);
-    let static_tree = e.mem.u32(statics);
-    let extra = e.mem.u32(statics + 4);
-    let base = e.mem.i32(statics + 8);
-    let max_length = e.mem.i32(statics + 0x10);
+    let static_tree = e.mem.u32(e.mem.u32(descriptor + 8));
+    let extra = e.mem.u32(e.mem.u32(descriptor + 8) + 4);
+    let base = e.mem.i32(e.mem.u32(descriptor + 8) + 8);
+    let max_length = e.mem.i32(e.mem.u32(descriptor + 8) + 0x10);
     let length_of = |e: &Engine, node: u32| {
         u32::from(
             e.mem
@@ -1369,10 +1393,10 @@ pub fn fn_00b4be40(e: &mut Engine, tree: u32, max_code: i32, counts: u32) {
 /// length, adds `3 * (index + 1) + 14` to the optimal length and answers the index.
 pub fn fn_00b4bf10(e: &mut Engine, state: u32) -> i32 {
     let max = e.mem.i32(state + TS_LITERAL_DESCRIPTOR + 4);
-    fn_00b4bfd0(e, state, state + TS_LITERAL_TREE, max);
+    e.call(0x00b4_bfd0, &args![state, state + TS_LITERAL_TREE, max]);
     let max = e.mem.i32(state + TS_DISTANCE_DESCRIPTOR + 4);
-    fn_00b4bfd0(e, state, state + TS_DISTANCE_TREE, max);
-    fn_00b4b600(e, state, state + TS_BIT_LENGTH_DESCRIPTOR);
+    e.call(0x00b4_bfd0, &args![state, state + TS_DISTANCE_TREE, max]);
+    e.call(0x00b4_b600, &args![state, state + TS_BIT_LENGTH_DESCRIPTOR]);
     let mut index = 0x12i32;
     while index >= 3 {
         let code = u32::from(e.mem.u8(BIT_LENGTH_ORDER + index as u32));
@@ -1601,14 +1625,19 @@ pub fn fn_00b4d0e0(e: &mut Engine, state: u32, distance: u32, value: u32) -> boo
     } else {
         let matches = e.mem.u32(state + TS_MATCHES).wrapping_add(1);
         e.mem.set_u32(state + TS_MATCHES, matches);
-        let code = u32::from(e.mem.u8(LENGTH_CODE.wrapping_add(value)));
-        let at = state + TS_LITERAL_TREE + (code + 0x101) * 4;
-        e.mem.set_u16(at, e.mem.u16(at).wrapping_add(1));
+        let frequency_at = |e: &Engine| {
+            let code = u32::from(e.mem.u8(LENGTH_CODE.wrapping_add(value)));
+            state + TS_LITERAL_TREE + (code + 0x101) * 4
+        };
+        let next = e.mem.u16(frequency_at(e)).wrapping_add(1);
+        let at = frequency_at(e);
+        e.mem.set_u16(at, next);
         let code = distance_code(e, distance.wrapping_sub(1));
         let at = state + TS_DISTANCE_TREE + code * 4;
         e.mem.set_u16(at, e.mem.u16(at).wrapping_add(1));
     }
-    e.mem.u32(state + TS_LAST_LITERAL) == e.mem.u32(state + TS_LITERAL_BUFFER_SIZE).wrapping_sub(1)
+    let limit = e.mem.u32(state + TS_LITERAL_BUFFER_SIZE).wrapping_sub(1);
+    e.mem.u32(state + TS_LAST_LITERAL) == limit
 }
 
 // Translated from 00b4d210 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1714,8 +1743,7 @@ pub fn fn_00b4daf0(e: &mut Engine, state: u32) {
         e.mem.set_u16(state + TS_BIT_BUFFER, 0);
         e.mem.set_u32(state + TS_BIT_COUNT, 0);
     } else if e.mem.i32(state + TS_BIT_COUNT) > 7 {
-        let byte = u32::from(e.mem.u8(state + TS_BIT_BUFFER));
-        tree_put_byte(e, state, byte);
+        append_pending(e, state, |e| e.mem.u8(state + TS_BIT_BUFFER));
         let buffer = e.mem.u16(state + TS_BIT_BUFFER) >> 8;
         e.mem.set_u16(state + TS_BIT_BUFFER, buffer);
         let held = e.mem.i32(state + TS_BIT_COUNT).wrapping_sub(8);
@@ -1734,8 +1762,7 @@ pub fn fn_00b4dbe0(e: &mut Engine, state: u32) {
         let buffer = u32::from(e.mem.u16(state + TS_BIT_BUFFER));
         tree_put_byte(e, state, buffer >> 8);
     } else if e.mem.i32(state + TS_BIT_COUNT) > 0 {
-        let byte = u32::from(e.mem.u8(state + TS_BIT_BUFFER));
-        tree_put_byte(e, state, byte);
+        append_pending(e, state, |e| e.mem.u8(state + TS_BIT_BUFFER));
     }
     e.mem.set_u16(state + TS_BIT_BUFFER, 0);
     e.mem.set_u32(state + TS_BIT_COUNT, 0);

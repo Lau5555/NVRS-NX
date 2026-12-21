@@ -592,7 +592,6 @@ const ACTIVITY: u32 = 0x58;
 const ACTIVITY_DURATION: u32 = 0x54;
 const ACTIVITY_START_DAY: u32 = 0x4c;
 const ACTIVITY_START_HOUR: u32 = 0x50;
-const ACTIVITY_TIMES: u32 = 0x0064_3540;
 const ACTOR_GET_ANIM_GROUP: u32 = 0x0089_7910;
 const ACTOR_LIST_OWNER: u32 = 0x011c_95c8;
 const ACTOR_PACKAGES_ACTIVE: u32 = 0x011f_1220;
@@ -671,7 +670,6 @@ const LISTS_CRIME_ALARM_ACTORS: u32 = 0x0097_19e0;
 const LISTS_CRIME_INDEX: u32 = 0x0097_2740;
 const LISTS_FACTION_CHECK: u32 = 0x0097_22e0;
 const LIST_ADD: u32 = 0x005a_e3d0;
-const LIST_APPEND: u32 = 0x005a_e3d0;
 const LIST_CONTAINS: u32 = 0x005f_65d0;
 const LIST_COUNT: u32 = 0x005a_e380;
 const LIST_REMOVE: u32 = 0x0090_5330;
@@ -727,7 +725,6 @@ const PRINT_TEXT: u32 = 0x0040_6d00;
 const PROCEDURE: u32 = 0x08;
 const PROCEDURES_FOR_ACTIVITIES: u32 = 0x011a_5f3c;
 const PROCEDURE_DURATION: u32 = 0x0c;
-const GET_PROCEDURE_DURATION: u32 = 0x0064_35c0;
 const PROCEDURE_WEIGHT: u32 = 0x5c;
 const PROCESS_LISTS: u32 = 0x011e_0e80;
 const REFERENCE_GET_FIRST_FREE_MARKER_INDEX: u32 = 0x0056_82c0;
@@ -1503,7 +1500,7 @@ fn consider_pickup(
         {
             if engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_9160, crate::cell_refs::components::tes_object_refr_get_lock(e, crate::word_as(reference))) != 0 {
                 let lock = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_9160, crate::cell_refs::components::tes_object_refr_get_lock(e, crate::word_as(reference)));
-                if e.call(0x0050_21a0, &args![lock]).bool() {
+                if engine_core::typed_call!(crate::forms::FAMILY, 0x0050_21a0, crate::forms::unplaced_a_004::flag_bit_0_at_8(e, crate::word_as(lock))) {
                     return;
                 }
             }
@@ -1862,7 +1859,11 @@ fn flee_through_door(
     }
     if e.get(this, CombatState::cFleeState) == 0 {
         let chance = setting_bits(e, 0x011c_f294);
-        if e.call(0x004d_ff00, &args![chance]).bool() {
+        if engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004d_ff00,
+            crate::scene::unplaced_a_004::random_chance(e, crate::word_as(chance))
+        ) {
             let now = game_time_bits(e);
             let stamp = local(0xf0);
             engine_core::typed_call!(
@@ -2592,7 +2593,7 @@ fn reconcile_followers(e: &mut Engine, mob: Ptr, actor: Ptr, player: Ptr) {
         {
             e.with_stack(4, |e, slot| {
                 e.mem.set_u32(slot.addr(), item);
-                e.call(0x005a_e3d0, &args![first_list, slot]);
+                crate::forms::unplaced_a_005::prepend(e, first_list, slot);
             });
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
@@ -3056,7 +3057,12 @@ fn uses_blocks(e: &mut Engine) -> bool {
 fn with_word(e: &mut Engine, function: u32, list: u32, word: u32) -> Ret {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), word);
-        e.call(function, &args![list, slot])
+        if function == LIST_ADD {
+            crate::forms::unplaced_a_005::prepend(e, list, slot);
+            Ret::default()
+        } else {
+            e.call(function, &args![list, slot])
+        }
     })
 }
 
@@ -7205,7 +7211,7 @@ pub fn crime_load_game(e: &mut Engine, this: Ptr<Crime>, buffer: u32) {
                     crate::word_as(slot)
                 )
             );
-            e.call(LIST_ADD, &args![base + KNOWN_ACTORS, slot]);
+            crate::forms::unplaced_a_005::prepend(e, base + KNOWN_ACTORS, slot);
         });
     }
     let block = engine_core::typed_call!(
@@ -8120,7 +8126,7 @@ pub fn flee_package_load_game(e: &mut Engine, this: Ptr) {
             let id = e.mem.u32(read);
             let slot = ebp - 0x3c;
             e.mem.set_u32(slot, id);
-            e.call(LIST_APPEND, &args![field(this, AVOID_LIST), slot]);
+            crate::forms::unplaced_a_005::prepend(e, field(this, AVOID_LIST), slot);
             index += 1;
         }
         for (slot, offset) in [(ebp - 0x10, REF_FLEE_TO), (ebp - 0x14, TELEPORT_DOOR)] {
@@ -8500,7 +8506,16 @@ pub fn select_next_activity(e: &mut Engine, this: Ptr) {
         while activity < 4 {
             let start_slot = slots.addr();
             let duration_slot = slots.addr() + 4;
-            e.call(ACTIVITY_TIMES, &args![activity, start_slot, duration_slot]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0064_3540,
+                crate::forms::unplaced_a_009::pick_range_table_values(
+                    e,
+                    crate::word_as(activity),
+                    crate::word_as(start_slot),
+                    crate::word_as(duration_slot)
+                )
+            );
             let start = e.mem.u32(start_slot);
             let duration = e.mem.u32(duration_slot);
             let end = x87_add(x87_load32(start), x87_m32(duration));
@@ -8958,11 +8973,16 @@ pub fn choose_scored_procedure(e: &mut Engine, this: Ptr, actor: Ptr, package: P
             super::actor_core_values::base_byte_90(e, crate::word_as(actor))
         );
         let procedure = e.mem.u32(base + PROCEDURE);
-        let duration = e
-            .call(GET_PROCEDURE_DURATION, &args![value, procedure])
-            .f64();
-        e.mem
-            .set_u32(base + PROCEDURE_DURATION, x87_store32(duration));
+        let duration = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0064_35c0,
+            crate::forms::unplaced_a_009::calculate_spread_amount(
+                e,
+                crate::word_as(value),
+                crate::word_as(procedure)
+            )
+        );
+        e.mem.set_u32(base + PROCEDURE_DURATION, duration.to_bits());
         for i in 0..6 {
             let weight = e.mem.u8(base + PROCEDURE_WEIGHT + i);
             let weight = if u32::from(weight) < 0xff {
@@ -9369,11 +9389,16 @@ pub fn move_to_sandbox_location(e: &mut Engine, this: Ptr, actor: Ptr, distance:
                 0x0087_f990,
                 super::actor_core_values::base_byte_90(e, crate::word_as(mover))
             );
-            let duration = e
-                .call(GET_PROCEDURE_DURATION, &args![value, procedure])
-                .f64();
-            e.mem
-                .set_u32(base + PROCEDURE_DURATION, x87_store32(duration));
+            let duration = engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0064_35c0,
+                crate::forms::unplaced_a_009::calculate_spread_amount(
+                    e,
+                    crate::word_as(value),
+                    crate::word_as(procedure)
+                )
+            );
+            e.mem.set_u32(base + PROCEDURE_DURATION, duration.to_bits());
         }
     }
     true

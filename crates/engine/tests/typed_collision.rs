@@ -49,6 +49,8 @@ mod pick_query;
 mod pointer_map;
 #[path = "typed_collision/union_bv.rs"]
 mod union_bv;
+#[path = "typed_collision/unplaced_b_g5.rs"]
+mod unplaced_b_g5;
 
 const VT_FN: u32 = 0x00ff_2000;
 const VT_SLOTS: u32 = 0x200;
@@ -789,6 +791,7 @@ fn collision_hk_to_ni() {
             vec![c]
         })
         .goes_by_address(&[0x00cb_2850, 0x00c8_de20])
+        .goes_by_address(&[0x0062_4b10])
         .run()
         .assert_same();
 }
@@ -816,6 +819,7 @@ fn collision_hk_to_ni_reciprocal_source() {
             vec![c]
         })
         .goes_by_address(&[0x00cb_2850, 0x00c8_de20])
+        .goes_by_address(&[0x0062_4b10])
         .run()
         .assert_same();
 }

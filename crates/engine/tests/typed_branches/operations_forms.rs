@@ -992,6 +992,7 @@ fn writes_from_00590610() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005e_d760, operations::construct_6(Ptr) -> Ptr))
+        .family_with_doubles(&FORMS)
         .with_paths(
             &[&[
                 Arguments(&[At(0)]),
@@ -1004,6 +1005,7 @@ fn writes_from_00590610() {
         .run()
         .assert_same();
     Diff::new(entry!(0x005e_d850, operations::construct_7(Ptr) -> Ptr))
+        .family_with_doubles(&FORMS)
         .with_paths(
             &[&[
                 Arguments(&[At(0)]),
@@ -1556,7 +1558,7 @@ fn queries_from_0047b4b0() {
         .run()
         .assert_same();
     Diff::new(entry!(0x004a_8030, operations::bgssceneinfo_query_offset(Ptr) -> u32))
-        .family(&FORMS)
+        .family_with_doubles(&FORMS)
         .family(&LEAVES)
         .with_paths(
             &[&[

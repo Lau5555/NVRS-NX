@@ -603,7 +603,11 @@ pub fn messagemenu_message_menu_entry(e: &mut Engine, this: Ptr) {
 
 // Typed from 007ab230
 pub fn messagemenu_query_allocator_copy(e: &mut Engine, this: u32, target: u32) -> u32 {
-    e.call(0x0065_de30, &args![target, this]);
+    engine_core::typed_call!(
+        crate::facegen::FAMILY,
+        0x0065_de30,
+        crate::facegen::unplaced_a_007::allocator_copy_construct(e, crate::word_as(target), this)
+    );
     target
 }
 
@@ -766,7 +770,15 @@ pub fn startmenu_query_file_entry_load_data_5(e: &mut Engine, this: Ptr) -> u32 
 // Typed from 007d74c0
 pub fn list_box_option_sort(e: &mut Engine, this: Ptr, argument: u32) {
     const OFFSET_4: u32 = 4;
-    e.call(0x0083_fd60, &args![this.byte_add(OFFSET_4), argument]);
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x0083_fd60,
+        crate::dispatch::unplaced_b_g1::vats_camera::bs_simple_list_sort(
+            e,
+            this.byte_add(OFFSET_4),
+            argument
+        )
+    );
     e.call(0x007d_8f10, &args![this]);
 }
 

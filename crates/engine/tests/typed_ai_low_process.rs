@@ -3336,6 +3336,7 @@ fn damage_modifiers() {
     // A modifier's value's get and set, of the pathing and forms families.
     .goes_by_address(&[0x006b_9130, 0x004f_5d90])
     .goes_by_address(&[0x0047_02f0, 0x0066_e920])
+    .goes_by_address(&[0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -3553,6 +3554,7 @@ fn patrols_copies_and_clears() {
         ])
         .goes_by_address(&[0x0084_54f0])
         .goes_by_address(&[0x0041_e410, 0x0042_5fd0])
+        .goes_by_address(&[0x005a_e3d0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -3591,6 +3593,7 @@ fn patrols_copies_and_clears() {
     Diff::new(entry!(0x0090_7510, low_process::copy_level(Ptr, Ptr)))
         .goes_by_address(&[0x0066_e920])
         .in_world(&MANY, |w| vec![w.process(), w.objects[5]])
+        .goes_by_address(&[0x005a_e3d0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -4458,6 +4461,7 @@ fn location_callback_and_object_test() {
         0x0090_e660,
         low_process::location_callback(u32, u32) -> bool
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .in_world_5(&MOST_TURNS, |_| Vec::new())
     .setup(|e, case| {
         let mut w = World::new(e, case.word(0));
@@ -5091,6 +5095,7 @@ fn followers_locations_and_travels() {
         0x0091_1b00,
         low_process::update_followers(Ptr, u32, f32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .in_world_6(&MOST, process_actor_time)
     .setup(|e, case| {
         let mut w = World::new(e, case.word(0));
@@ -5107,6 +5112,7 @@ fn followers_locations_and_travels() {
         0x0090_89c0,
         low_process::get_location_for_package(Ptr, Ptr, Ptr, u8) -> u32
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .in_world_6(&MOST, |w| {
         let mut words = process_actor_6(w);
         let package = w.one_of6(&[PACKAGE, PACKAGE_B, PACKAGE, 0]);
@@ -5135,6 +5141,7 @@ fn followers_locations_and_travels() {
     })
     .goes_by_address(&[0x0076_b610, 0x005f_65d0])
     .goes_by_address(&[0x0042_5fd0])
+    .goes_by_address(&[0x005a_e3d0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -5154,10 +5161,12 @@ fn followers_locations_and_travels() {
 #[test]
 fn escort_activate_acquire_and_missed_packages() {
     Diff::new(entry!(0x0090_9430, low_process::process_escort(Ptr, u32)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .goes_by_address(&[0x004b_f220])
         .in_world_6(&ESCORT, process_actor_6)
         .goes_by_address(&[0x0040_1030, 0x004f_f7e0, 0x005d_43c0])
         .goes_by_address(&[0x004b_c5f0, 0x004d_0650])
+        .goes_by_address(&[0x0047_0470, 0x0047_02f0])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -5183,6 +5192,7 @@ fn escort_activate_acquire_and_missed_packages() {
         0x0090_dd80,
         low_process::acquire_callback(u32, u32) -> bool
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x004b_f220])
     // `WIDE`: an inventory record needs a searched reference, its changes or items and the same space.
     .in_world_6(&WIDE, callback_words)
@@ -5196,6 +5206,7 @@ fn escort_activate_acquire_and_missed_packages() {
     })
     .goes_by_address(&[0x004b_ddd0])
     .goes_by_address(&[0x004b_c5f0, 0x004f_8960])
+    .goes_by_address(&[0x0047_0470, 0x0047_02f0])
     .run()
     .assert_same();
     // `MOST`, as its reach row: the levelled base asked.
@@ -5203,6 +5214,7 @@ fn escort_activate_acquire_and_missed_packages() {
         0x0090_dd80,
         low_process::acquire_callback(u32, u32) -> bool
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x004b_f220])
     .in_world_6(&MOST, callback_words)
     .goes_by_address(&[0x0041_d460, 0x0042_5fd0])

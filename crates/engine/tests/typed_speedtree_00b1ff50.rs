@@ -25,6 +25,8 @@ const LOCKFREE_HELPERS: &[u32] = &[
     0x0044_d670,
     0x0044_e010,
     0x0044_e360,
+    0x0065_d6e0,
+    0x0065_dc90,
 ];
 
 const LOG: u32 = 0x0300_0000;
@@ -646,7 +648,7 @@ fn insert_float_vectors() {
             value,
         ]
     })
-    .goes_by_address(&[0x00ec_7894])
+    .goes_by_address(&[0x00ec_7894, 0x0065_d3a0])
     .run()
     .assert_same();
 }

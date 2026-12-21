@@ -71,8 +71,6 @@ const FOG_BUFFERS: ShaderBuffers = ShaderBuffers {
     path: 0x1b4,
 };
 
-const PROPERTY_CONSTRUCT: u32 = 0x00bc_3bb0;
-
 const RTTI: u32 = 0x0120_1fb8;
 
 const LABEL: u32 = 0x010b_ad48;
@@ -82,8 +80,6 @@ const FLAG_LABELS: [(u32, u32); 3] = [
     (0x100, 0x010b_ad20),
     (0x200, 0x010b_ad14),
 ];
-
-const USE_PROPERTY: u32 = 0x0065_4640;
 
 use super::shader_inline::{compile_source, set_up_sources, ShaderBuffers, ShaderSource};
 
@@ -138,7 +134,12 @@ pub fn create_property(e: &mut Engine) -> u32 {
     if block == 0 {
         return 0;
     }
-    e.call(PROPERTY_CONSTRUCT, &args![block]).u32()
+    typed_call!(
+        FAMILY,
+        0x00bc_3bb0,
+        super::unplaced_b_014::hair_shader_property_construct(e, Ptr::new(block))
+    )
+    .addr()
 }
 
 // Typed from 00bc43b0
@@ -150,7 +151,12 @@ pub fn clone_property(e: &mut Engine, this: Ptr, word: u32) -> u32 {
             crate::crt::ni_file::allocate(e, 0x180)
         );
         let made = if block != 0 {
-            e.call(PROPERTY_CONSTRUCT, &args![block]).u32()
+            typed_call!(
+                FAMILY,
+                0x00bc_3bb0,
+                super::unplaced_b_014::hair_shader_property_construct(e, Ptr::new(block))
+            )
+            .addr()
         } else {
             0
         };
@@ -225,7 +231,15 @@ pub fn setup_geometry(e: &mut Engine, this: Ptr, geometry: u32) -> bool {
         )
     );
     if property != 0 {
-        e.call(USE_PROPERTY, &args![geometry, property]);
+        engine_core::typed_call!(
+            crate::facegen::FAMILY,
+            0x0065_4640,
+            crate::facegen::unplaced_a_009::replace_property_holder(
+                e,
+                crate::word_as(geometry),
+                crate::word_as(property)
+            )
+        );
     }
     result
 }

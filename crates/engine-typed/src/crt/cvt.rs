@@ -25,10 +25,7 @@
 
 use super::{locale, low_byte, low_half, mem, signed, string, text, thread_data, unsigned, FAMILY};
 use engine_core::x87::x87_load64;
-use engine_core::{args, entry, typed_call, AbiFn, Engine, Ptr};
-
-/// `__invoke_watson` (`00ec7b08`, five words; it ends the process).
-const INVOKE_WATSON: u32 = 0x00ec_7b08;
+use engine_core::{entry, typed_call, AbiFn, Engine, Ptr};
 
 /// The power-of-ten tables [`multtenpow12`] walks, `_pow10pos` (`011c2cb0`) and `_pow10neg`
 /// (`011c2e10`): twelve-byte entries, seven to a group (10^1..10^7, 10^8..10^56 by 8, 10^64..10^448
@@ -60,10 +57,10 @@ const CTYPE_SPACE: u32 = 8;
 const EINVAL: u32 = 0x16;
 const ERANGE: u32 = 0x22;
 
-/// `__invoke_watson(0, 0, 0, 0, 0)` when a `strcpy_s` answered nonzero.
-fn watson_unless_zero(e: &mut Engine, result: u32) {
+/// Report a nonzero result from a bounded CRT string operation.
+pub(super) fn watson_unless_zero(e: &mut Engine, result: u32) {
     if result != 0 {
-        e.call(INVOKE_WATSON, &args![0u32, 0u32, 0u32, 0u32, 0u32]);
+        super::locale2::watson(e);
     }
 }
 

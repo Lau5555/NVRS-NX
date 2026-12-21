@@ -65,7 +65,6 @@ fn scope_restore(e: &mut Engine, guard: u32) {
 /// (`AddAccumTask` `00ba3390`).
 const PLAYER_NODE: u32 = 0x0095_0bb0;
 pub(super) const ACCUMULATE_SCENE: u32 = 0x00b6_bee0;
-const LIST_PUSH: u32 = 0x004e_d8c0;
 const LIST_REMOVE_ALL: u32 = 0x004e_d900;
 const MT_SYSTEM: u32 = 0x0120_0088;
 /// The profiler scope's source file name.
@@ -254,7 +253,11 @@ pub fn camera_motion(e: &mut Engine, camera: u32) {
 /// `NiTPointerList::AddTail` of `value` through the cell (`004ed8c0` takes the cell's address).
 fn push(e: &mut Engine, list: u32, cell: u32, value: u32) {
     e.mem.set_u32(cell, value);
-    e.call(LIST_PUSH, &args![list, cell]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004e_d8c0,
+        crate::scene::unplaced_a_004::list_push_item(e, crate::word_as(list), crate::word_as(cell))
+    );
 }
 
 /// `node` pushed when it is set and its flag is clear.
@@ -852,7 +855,11 @@ pub fn world_pass(
     let target = scene_target(e, root);
     e.set_global(0x011f_9684, child(e, root));
     if object != 0 {
-        e.call(0x0064_2860, &args![object]);
+        typed_call!(
+            crate::sky::FAMILY,
+            0x0064_2860,
+            crate::sky::unplaced_a_009::enable_occlusion_tests(e, crate::word_as(object))
+        );
     }
     let node = player_node(e, 1);
     let saved_flag = flag(e, node);
@@ -971,7 +978,17 @@ pub fn world_pass(
             // Bloque 153 (port de Switch): con el hilo de dibujo en marcha, diferida al OnIdle siguiente.
             if !engine_core::draw_thread::diferir_sol(e, [object, 1, accumulator, root_child]) {
                 timed(Column::SunQueryInPass, || {
-                    e.call(0x0064_26a0, &args![object, 1u32, accumulator, root_child])
+                    typed_call!(
+                        crate::sky::FAMILY,
+                        0x0064_26a0,
+                        crate::sky::unplaced_a_009::sun_occlusion_query(
+                            e,
+                            crate::word_as(object),
+                            1u32,
+                            crate::word_as(accumulator),
+                            crate::word_as(root_child)
+                        )
+                    )
                 });
             }
         }

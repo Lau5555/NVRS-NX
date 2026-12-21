@@ -145,7 +145,6 @@ const SCENE_POINT: u32 = 0x011a_9478;
 
 // Callees of the grid code, by address.
 const DATA_HANDLER_GET_CELL: u32 = 0x0046_1c20;
-const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
 
 const FADER_CREATE_FADER: u32 = 0x0070_0960;
 const PLAYER_SLOT_POSITION: u32 = 0x1f4;
@@ -394,7 +393,7 @@ pub fn tes_update_current_grid_cell(e: &mut Engine, this: Ptr<TES>, pos: Ptr, fl
         crate::extra_data::classes::flag_2_of_244(e, crate::word_as(script_context))
     ) {
         let bound = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0xc0));
-        e.call(0x0062_8da0, &args![bound]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x0062_8da0, crate::havok::unplaced_a_006::loaded_area_bound_clear(e, crate::word_as(bound)); registers bound);
     }
     let grid_cells = e.get(this, TES::pGridCellA);
     let cell = typed_call!(
@@ -1249,7 +1248,7 @@ pub fn tes_grid_array_load(e: &mut Engine, this: Ptr<TES>) {
                                 0x0045_bb80,
                                 crate::draw::packet::world_translate(e, crate::word_as(this))
                             );
-                            e.call(LIST_ADD_HEAD, &args![list, slot]);
+                            crate::forms::unplaced_a_005::prepend(e, list, slot);
                         });
                     }
                 }
@@ -1808,7 +1807,7 @@ pub fn fn_00453dc0(e: &mut Engine, this: Ptr<TES>, cell: Ptr, pos: Ptr) {
         let base = this.addr();
         if typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0xc0)) != 0 {
             let bound = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0xc0));
-            e.call(0x0062_8da0, &args![bound]);
+            engine_core::typed_call!(crate::havok::FAMILY, 0x0062_8da0, crate::havok::unplaced_a_006::loaded_area_bound_clear(e, crate::word_as(bound)); registers bound);
         }
         if havok_world != 0 {
             typed_call!(
@@ -1977,7 +1976,11 @@ pub fn fn_00453dc0(e: &mut Engine, this: Ptr<TES>, cell: Ptr, pos: Ptr) {
             crate::render::passes::shader_accumulator(e)
         );
         if accumulator != 0 {
-            e.call(0x00b6_31d0, &args![accumulator]);
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x00b6_31d0,
+                crate::dispatch::unplaced_b_g4_a::fn_00b631d0(e, Ptr::new(accumulator))
+            );
         }
         engine_core::typed_call!(
             crate::shader::FAMILY,
@@ -2752,7 +2755,6 @@ const CACHED_LAND_COLUMN_X: u32 = 0x0118_608c;
 const CACHED_LAND_COLUMN_Y: u32 = 0x0118_6088;
 const CACHED_LAND_ANSWER: u32 = 0x011c_3ef8;
 const TEST_CALLBACK: u32 = 0x0055_7dd0;
-const CRT_CLOCK: u32 = 0x00ec_7d50;
 const IMPORT_SEND_INPUT: u32 = 0x00fd_f2d4;
 const DEBUG_PRINT: u32 = 0x005b_5e40;
 const MESSAGE_HANDLER_OUTPUT: u32 = 0x00c3_c220;
@@ -2768,7 +2770,6 @@ const TIME_OBJECT_ADVANCE: u32 = 0x0086_7a40;
 const PLAYER_HANDLE_POSITION_REQUEST: u32 = 0x0093_bea0;
 const SCENE_INFO_TOTALS: u32 = 0x004a_8bb0;
 const SCENE_INFO_BUILD_M_NUMBER: u32 = 0x004a_9120;
-const TEXTURE_IS_LOADED: u32 = 0x0059_bb30;
 const SAVE_LOAD_GAME_TEST_ALL_CELLS: u32 = 0x0086_1f20;
 
 /// `_ftol2` of a world-space bound shifted down to cell units.
@@ -2911,7 +2912,11 @@ pub fn tes_test_all_cells(e: &mut Engine, this: Ptr<TES>, mode: i32) {
             again = true;
         }
         let mut cell = 0u32;
-        let started = e.call(CRT_CLOCK, &args![]).u32();
+        let started = engine_core::typed_call!(
+            crate::crt::FAMILY,
+            0x00ec_7d50,
+            crate::crt::unplaced_b_g5::clock(e)
+        );
         let sign: i32 = e.global(TEST_INPUT_SIGN);
         e.with_stack(0x1c, |e, input| {
             let delta_x: i32 = if sign > 0 { 2 } else { -1 };
@@ -3273,7 +3278,11 @@ fn test_visit_cell(e: &mut Engine, this: Ptr<TES>, cell: u32, started: u32) {
         0x0045_6520,
         crate::io_tasks::io_manager_load_queued_priority(e, crate::word_as(io_manager))
     );
-    let finished = e.call(CRT_CLOCK, &args![]).u32();
+    let finished = engine_core::typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_7d50,
+        crate::crt::unplaced_b_g5::clock(e)
+    );
     let thousand: f64 = e.global(TEST_DOUBLE_THOUSAND);
     let elapsed = native::to_float(finished.wrapping_sub(started) as i32 as f64 / thousand);
     let scope = e.mem.alloc(12);
@@ -3368,7 +3377,7 @@ fn test_print_cell(e: &mut Engine, cell: u32, elapsed: f32) {
         crate::game_update::tes_helpers::dump_word(e)
     );
     while texture != 0 {
-        if e.call(TEXTURE_IS_LOADED, &args![texture]).u32() != 0 {
+        if crate::forms::unplaced_a_005::read_word_24(e, texture) != 0 {
             let size = e.call(DEBUG_PRINT, &args![texture]).u32();
             texture_total = texture_total.wrapping_add(size);
         }

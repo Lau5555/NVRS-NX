@@ -376,10 +376,8 @@ const BUTTON_IMAGES: [(ImagePath, u32); 10] = [
     (ImagePath::Language(0x0107_4bc8), 0x1dc),
     (ImagePath::Language(0x0107_4bb8), 0x1e0),
 ];
-const SET_CAMERA_SCALE: u32 = 0x0050_7700;
 const MENU_CAMERA: u32 = 0x011d_a9d0;
 const CAMERA_DEGREES: u32 = 0x0102_3128;
-const CAMERA_FAR: u32 = 0x0050_7700;
 const CAMERA_FAR_SETTING: u32 = 0x0120_3144;
 const CAMERA_FOV_SETTING: u32 = 0x0120_3150;
 const CAMERA_HALF: u32 = 0x0107_0c80;
@@ -392,7 +390,6 @@ const CAMERA_VALUE: u32 = 0x0103_0ff4;
 const CAPTION_A: u32 = 0x011d_a70c;
 const CAPTION_B: u32 = 0x011d_a700;
 const CAPTION_C: u32 = 0x011d_a6f4;
-const CAPTION_UPPER_CASE: u32 = 0x007b_52a0;
 const CASINO: u32 = 0x011d_a9ac;
 const CASINO_DATA: u32 = 0x011d_a9a8;
 const CAST_SOURCE: u32 = 0x0118_3028;
@@ -439,7 +436,6 @@ const EXTRA_SLIDERS: [(u32, usize); 12] = [
     (6, 69),
     (3, 66),
 ];
-const FACE_BUILD: u32 = 0x0065_5320;
 const FACE_COORD_CONSTRUCT: u32 = 0x0044_9610;
 const FACE_COORD_DESTRUCT: u32 = 0x0044_9680;
 const FACE_GEN_ACCESSORY: u32 = 0x0106_57e4;
@@ -498,19 +494,14 @@ const LIGHT_DIFFUSE: u32 = 0x004b_c2e0;
 const LIGHT_POSITION: u32 = 0x0050_dd50;
 const LIGHT_SCALE: u32 = 0x0102_1928;
 const LIMB_WOUNDS: u32 = 0x011d_ae48;
-const LIST_ADD: u32 = 0x005a_e3d0;
-const LIST_APPEND: u32 = 0x005a_e3d0;
 const LIST_COUNT: u32 = 0x005a_e380;
-const LIST_SORT: u32 = 0x0083_fd60;
 const LOST_FORMAT: u32 = 0x0101_c178;
 const LOST_ICON: u32 = 0x0102_08a0;
 const LUCK: u32 = 0x007c_58f0;
 const MAGIC_TARGET_IS_SPELL_TARGET: u32 = 0x0082_2b90;
 const MATRIX_MULTIPLY: u32 = 0x0043_f8d0;
-const MATRIX_SET_ELEMENT: u32 = 0x0064_2660;
 const MATRIX_SET_ROTATION: u32 = 0x004a_0c90;
 const MAX_BET: u32 = 0x011a_0828;
-const MENU_FADE_STATE: u32 = 0x0059_bb30;
 const MENU_FILE: u32 = 0x0107_59bc;
 const MENU_FILE_TEXT: u32 = 0x0107_6670;
 const MESSAGE_ICON: u32 = 0x0104_9638;
@@ -534,7 +525,6 @@ const NO_DATA_MESSAGE: u32 = 0x0107_6694;
 const NO_SYMBOLS_MESSAGE: u32 = 0x0107_6700;
 const NUMBERED_FORMAT: u32 = 0x0107_4c4c;
 const NUMBER_IMAGE: u32 = 0x0107_4c6c;
-const OBJECT_CLEAR: u32 = 0x004d_ef90;
 const ONE: u32 = 0x0101_2070;
 const ONE_DOUBLE: u32 = 0x0101_2070;
 const OPTION_LIST_ADD_SLIDER: u32 = 0x007b_3ca0;
@@ -589,7 +579,6 @@ const SCREEN_TOLERANCE: u32 = 0x0107_18c0;
 const SEQUENCE_BY_NAME: u32 = 0x0047_a520;
 const SEQUENCE_LOOKUP: u32 = 0x0047_a520;
 const SEQUENCE_UPDATE: u32 = 0x00a3_4ba0;
-const SETTINGS_FIND: u32 = 0x004f_8a90;
 const CHIP_SETTING: u32 = 0x011d_3e08;
 const SETTING_3528: u32 = 0x011d_3528;
 const SETTING_FOR_CAPTION_A: u32 = 0x011d_35c4;
@@ -1822,7 +1811,7 @@ fn idle_betting(e: &mut Engine, this: Ptr<SlotMachineMenu>) {
 }
 
 fn idle_closing(e: &mut Engine, this: Ptr<SlotMachineMenu>) {
-    if e.call(MENU_FADE_STATE, &args![this]).u32() == 2 {
+    if crate::forms::unplaced_a_005::read_word_24(e, this) == 2 {
         return;
     }
     let fade = x87_quiet_bits(e.global::<u32>(CURSOR_FADE));
@@ -3516,7 +3505,11 @@ pub fn race_sex_menu_create(e: &mut Engine, mode: u32) -> u32 {
             != 3
         {
             for caption in [CAPTION_A, CAPTION_B, CAPTION_C] {
-                e.call(CAPTION_UPPER_CASE, &args![caption]);
+                engine_core::typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x007b_52a0,
+                    crate::dispatch::unplaced_a_011::bs_string_to_upper(e, Ptr::new(caption))
+                );
             }
         }
     }
@@ -4502,7 +4495,7 @@ pub fn race_sex_menu_on_hair_color_slider_change(
                 e.call(STRING_FORMAT, &args![text, FORMAT_HAIR_COLOR_INT, value]);
                 let name = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, text));
                 let settings = engine_core::typed_call!(crate::magic::FAMILY, 0x0040_4a70, crate::magic::methods::effectitem_read_global(e)).addr();
-                e.call(SETTINGS_FIND, &args![settings, name, found.addr() + 4]);
+                engine_core::typed_call!(crate::forms::FAMILY, 0x004f_8a90, crate::forms::unplaced_a_004::addon_map_get_at(e, crate::word_as(settings), crate::word_as(name), crate::word_as(found.addr() + 4)));
                 let value = e
                     .inline_helper()
                     .call(0x007b_3740, &engine_core::args![Ptr::<()>::new(option)])
@@ -4510,7 +4503,7 @@ pub fn race_sex_menu_on_hair_color_slider_change(
                 e.call(STRING_FORMAT, &args![text, FORMAT_HAIR_COLOR_NAME, value]);
                 let name = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, text));
                 let settings = engine_core::typed_call!(crate::magic::FAMILY, 0x0040_4a70, crate::magic::methods::effectitem_read_global(e)).addr();
-                e.call(SETTINGS_FIND, &args![settings, name, found.addr()]);
+                engine_core::typed_call!(crate::forms::FAMILY, 0x004f_8a90, crate::forms::unplaced_a_004::addon_map_get_at(e, crate::word_as(settings), crate::word_as(name), crate::word_as(found.addr())));
                 (e.mem.u32(found.addr() + 4), e.mem.u32(found.addr()))
             };
             let caption = engine_core::typed_call!(crate::game_update::FAMILY, 0x0040_3df0, crate::game_update::readers::setting_string(e, crate::word_as(name_setting)));
@@ -4800,7 +4793,7 @@ pub fn race_sex_menu_rotate_player(
                 } else {
                     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(crate::forms::FAMILY, 0x0060_4250, crate::forms::entry_conditions::tesnpc_get_weight(e, crate::word_as(player_base)))).f32()
                 };
-                e.call(MATRIX_SET_ELEMENT, &args![scale, row, row, value]);
+                engine_core::typed_call!(crate::forms::FAMILY, 0x0064_2660, crate::forms::unplaced_a_006::matrix3_set_entry(e, crate::word_as(scale), crate::word_as(row), crate::word_as(row), crate::word_as(value)); registers scale, row, row, value);
             }
             let multiplied = e
                 .call(MATRIX_MULTIPLY, &args![matrix, product, scale])
@@ -5141,7 +5134,18 @@ pub fn recolor_hair(e: &mut Engine, this: Ptr<RaceSexMenu>, rebuild: bool) -> bo
                         e.vcall(first, 0xe8, &args![found]);
                     }
                 }
-                e.call(FACE_BUILD, &args![first_slot, second_slot, face_data, 0u32]);
+                engine_core::typed_call!(
+                    crate::facegen::FAMILY,
+                    0x0065_5320,
+                    crate::facegen::unplaced_a_009::attach_hair_parts(
+                        e,
+                        crate::word_as(first_slot),
+                        crate::word_as(second_slot),
+                        crate::word_as(face_data),
+                        0u8
+                    );
+                    words first_slot, second_slot, face_data, 0u32
+                );
                 let first = e.mem.u32(first_slot);
                 let animation = engine_core::typed_call!(crate::game_update::FAMILY, 0x0095_0a60, crate::game_update::player_steps::animation(e, crate::word_as(player), 0u8); words player, 0u32);
                 let held = engine_core::typed_call!(crate::animation::FAMILY, 0x0049_6940, crate::animation::helpers::manager_of(e, crate::word_as(animation)));
@@ -5482,7 +5486,7 @@ pub fn slot_machine_menu_create(
                     )
                 );
             } else {
-                e.call(LIST_APPEND, &args![list, local]);
+                crate::forms::unplaced_a_005::prepend(e, list, local);
             }
             let data = e.mem.u32(local.addr());
             e.set_global(CASINO_DATA, data);
@@ -6139,7 +6143,7 @@ pub fn create_slot_camera(e: &mut Engine, _this: Ptr) -> u32 {
             x87_load32(e.mem.u32(at(-0x38))),
             x87_m32(e.mem.u32(at(-0x3c))),
         ));
-        e.call(SET_CAMERA_SCALE, &args![camera, x87_quiet_bits(ratio)]);
+        engine_core::typed_call!(crate::forms::FAMILY, 0x0050_7700, crate::forms::unplaced_a_004::set_float_fc(e, crate::word_as(camera), crate::word_as(x87_quiet_bits(ratio))));
         let width = if e.global::<u8>(WINDOWED) != 0 {
             e.global::<u32>(WIDTH) as i32
         } else {
@@ -6581,7 +6585,11 @@ pub fn special_book_menu_close(e: &mut Engine) {
         0x0045_0b80,
         crate::multibound::getters::shadow_scene_node(e, 1u32)
     );
-    e.call(OBJECT_CLEAR, &args![object]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004d_ef90,
+        crate::scene::unplaced_a_004::node_clear_temp_effects(e, crate::word_as(object))
+    );
     let object = engine_core::typed_call!(
         crate::multibound::FAMILY,
         0x0045_0b80,
@@ -7025,10 +7033,7 @@ pub fn special_book_menu_init_camera(e: &mut Engine, _this: Ptr) -> u32 {
             x87_load32(e.mem.u32(local(ebp, -0x38))),
             x87_m32(e.mem.u32(local(ebp, -0x3c))),
         ));
-        e.call(
-            CAMERA_FAR,
-            &args![camera, x87_quiet_bits(quotient)],
-        );
+        engine_core::typed_call!(crate::forms::FAMILY, 0x0050_7700, crate::forms::unplaced_a_004::set_float_fc(e, crate::word_as(camera), crate::word_as(x87_quiet_bits(quotient))));
         let width = if e.mem.u8(VIEWPORT_FLAG) != 0 {
             e.mem.u32(VIEWPORT_WIDTH)
         } else {
@@ -7914,7 +7919,15 @@ pub fn surgery_menu_update_flesh(e: &mut Engine, this: Ptr) -> f32 {
         let ebp = frame.addr() + 0x2a0;
         let local = |offset: u32| ebp - offset;
         let list = e.mem.u32(wound);
-        e.call(LIST_SORT, &args![list, 0x007e_5250u32]);
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x0083_fd60,
+            crate::dispatch::unplaced_b_g1::vats_camera::bs_simple_list_sort(
+                e,
+                Ptr::new(list),
+                0x007e_5250u32
+            )
+        );
         let mut burning = false;
         let cursor = local(0x18);
         let list = e.mem.u32(wound);
@@ -8443,7 +8456,7 @@ pub fn surgery_menu_prepare_sequences(e: &mut Engine, root: u32) {
                 let list = new_list(e);
                 e.mem.set_u32(created, list);
                 e.mem.set_u8(created + 0xc, 0);
-                e.call(LIST_ADD, &args![LIMB_WOUNDS, holder]);
+                crate::forms::unplaced_a_005::prepend(e, LIMB_WOUNDS, holder);
             } else {
                 e.mem.set_u32(holder, wound);
             }
@@ -8493,7 +8506,7 @@ pub fn surgery_menu_prepare_sequences(e: &mut Engine, root: u32) {
                             e.mem.set_u32(object_holder, object);
                             let record = e.mem.u32(record_holder);
                             let list = e.mem.u32(record + 4);
-                            e.call(LIST_ADD, &args![list, object_holder]);
+                            crate::forms::unplaced_a_005::prepend(e, list, object_holder);
                         }
                     }
                     block += 1;
@@ -8503,7 +8516,7 @@ pub fn surgery_menu_prepare_sequences(e: &mut Engine, root: u32) {
                 if e.mem.u32(record_holder) != 0 {
                     let wound = e.mem.u32(holder);
                     let list = e.mem.u32(wound);
-                    e.call(LIST_ADD, &args![list, record_holder]);
+                    crate::forms::unplaced_a_005::prepend(e, list, record_holder);
                 }
                 index += 1;
             }

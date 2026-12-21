@@ -429,8 +429,9 @@ pub fn modelloader_call_member_interlocked_increment(e: &mut Engine, this: Ptr) 
 
 // Typed from 0043c430
 pub fn modelloader_query_texture_get_surface(e: &mut Engine, this: Ptr) -> u32 {
-    if e.call(0x0059_bb30, &args![this]).u32() != 0 {
-        let surface = e.call(0x0059_bb30, &args![this]).ptr::<()>();
+    if crate::forms::unplaced_a_005::read_word_24(e, this) != 0 {
+        let surface =
+            engine_core::Ptr::<()>::new(crate::forms::unplaced_a_005::read_word_24(e, this));
         let descriptor = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
             crate::cell_refs::FAMILY,
             0x0043_c490,
@@ -1542,7 +1543,11 @@ pub fn bgsautowater_update_step_2(e: &mut Engine, this: Ptr, cursor: Ptr) -> u32
     if node == e.mem.u32(this.addr()) {
         let next = e.mem.u32(node);
         e.mem.set_u32(cursor.addr(), next);
-        return e.call(0x007b_5390, &args![this]).u32();
+        return engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x007b_5390,
+            crate::dispatch::unplaced_a_011::list_pop_head(e, crate::word_as(this))
+        );
     }
     if node == e.mem.u32(this.addr().wrapping_add(STEP)) {
         e.mem.set_u32(cursor.addr(), 0);

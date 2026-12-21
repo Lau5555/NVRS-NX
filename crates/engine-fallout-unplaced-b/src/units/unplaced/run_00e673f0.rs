@@ -480,24 +480,41 @@ pub fn fn_00e68530(e: &mut Engine, this: Ptr<NiDX9SourceTextureData>, texture: P
                 return false;
             }
             if level == 0 {
-                let height = e.mem.u32(desc + height_at);
-                let width = e.mem.u32(desc + width_at);
-                e.set(this, NiDX9SourceTextureData::m_uiHeight, height);
-                e.set(this, NiDX9SourceTextureData::m_uiWidth, width);
-                let format = e.mem.u32(desc);
+                let format = if kind == D3DRTYPE_CUBETEXTURE {
+                    let width = e.mem.u32(desc + width_at);
+                    let height = e.mem.u32(desc + height_at);
+                    e.set(this, NiDX9SourceTextureData::m_uiWidth, width);
+                    let format = e.mem.u32(desc);
+                    e.set(this, NiDX9SourceTextureData::m_uiHeight, height);
+                    format
+                } else {
+                    let height = e.mem.u32(desc + height_at);
+                    let width = e.mem.u32(desc + width_at);
+                    e.set(this, NiDX9SourceTextureData::m_uiHeight, height);
+                    let format = e.mem.u32(desc);
+                    e.set(this, NiDX9SourceTextureData::m_uiWidth, width);
+                    format
+                };
                 if format == D3DFMT_A8P8 || format == D3DFMT_P8 {
                     return false;
                 }
                 let reset = e.call(PIXEL_FORMAT_CONSTRUCTOR, &args![pixel_format]).u32();
-                copy_pixel_format(e, data, reset);
+                let format = if kind == D3DRTYPE_CUBETEXTURE {
+                    let format = e.mem.u32(desc);
+                    copy_pixel_format(e, data, reset);
+                    format
+                } else {
+                    copy_pixel_format(e, data, reset);
+                    e.mem.u32(desc)
+                };
                 e.call(FILL_PIXEL_FORMAT, &args![format, data + PIXEL_FORMAT]);
             }
             let bits = u32::from(e.mem.u8(data + BITS_PER_PIXEL));
-            // `IMUL`s, so the product wraps as the 32-bit one does in any order.
-            let mut product = bits.wrapping_mul(e.mem.u32(desc + height_at));
+            let mut product = bits;
             if let Some(depth_at) = depth_at {
                 product = product.wrapping_mul(e.mem.u32(desc + depth_at));
             }
+            let product = product.wrapping_mul(e.mem.u32(desc + height_at));
             let product = product.wrapping_mul(e.mem.u32(desc + width_at));
             let size = e
                 .get(this, NiDX9SourceTextureData::m_uiFormattedSize)
@@ -505,14 +522,16 @@ pub fn fn_00e68530(e: &mut Engine, this: Ptr<NiDX9SourceTextureData>, texture: P
             e.set(this, NiDX9SourceTextureData::m_uiFormattedSize, size);
             level += 1;
         }
-        e.set(this, NiDX9SourceTextureData::m_pkD3DTexture, texture);
         if kind == D3DRTYPE_CUBETEXTURE {
             let size = e.get(this, NiDX9SourceTextureData::m_uiFormattedSize);
+            e.set(this, NiDX9SourceTextureData::m_pkD3DTexture, texture);
             e.set(
                 this,
                 NiDX9SourceTextureData::m_uiFormattedSize,
                 size.wrapping_mul(6),
             );
+        } else {
+            e.set(this, NiDX9SourceTextureData::m_pkD3DTexture, texture);
         }
         true
     })
@@ -570,19 +589,20 @@ pub fn fn_00e68150(e: &mut Engine, pixel_data: Ptr, level: u32, surface: Ptr, fa
             }
             height = height.wrapping_add(3) & 0x0fff_fffc;
         }
+        if row != pitch {
+            e.mem.set_u32(frame, row.min(pitch));
+        }
         let offsets = e.mem.u32(pixel_data + PIXEL_DATA_OFFSETS);
         let levels = e.mem.u32(pixel_data + PIXEL_DATA_LEVELS);
         let face_size = e.mem.u32(offsets + 4 * levels);
-        let source = face_size
+        let offset = face_size
             .wrapping_mul(face)
-            .wrapping_add(e.mem.u32(offsets + 4 * level))
-            .wrapping_add(e.mem.u32(pixel_data + PIXEL_DATA_PIXELS));
+            .wrapping_add(e.mem.u32(offsets + 4 * level));
         let bits = e.mem.u32(locked + 4);
+        let source = offset.wrapping_add(e.mem.u32(pixel_data + PIXEL_DATA_PIXELS));
         if row == pitch {
             e.call(MEMCPY, &args![bits, source, height.wrapping_mul(row)]);
         } else {
-            let copy = if row > pitch { pitch } else { row };
-            e.mem.set_u32(frame, copy);
             let (mut to, mut from) = (bits, source);
             for _ in 0..height {
                 let copy = e.mem.u32(frame);
@@ -721,12 +741,14 @@ pub fn fn_00e68870(e: &mut Engine, this: Ptr<NiDX9SourceTextureData>, pixel_data
             }
             let surface = e.mem.u32(slot);
             let skipped = e.get(this, NiDX9SourceTextureData::m_uiLevelsSkipped);
-            fn_00e68150(
-                e,
-                pixel_data,
-                skipped.wrapping_add(level),
-                Ptr::new(surface),
-                0,
+            e.call(
+                0x00e6_8150,
+                &args![
+                    pixel_data,
+                    skipped.wrapping_add(level),
+                    Ptr::<()>::new(surface),
+                    0u32
+                ],
             );
             let surface = e.mem.u32(slot);
             engine_core::native_draw::release(e, surface);
@@ -835,9 +857,9 @@ pub fn fn_00e68a80(
         let result = e
             .call(D3DX_GET_IMAGE_INFO, &args![buffer, size, info])
             .u32();
-        let format = e.mem.u32(info + 0x10);
         if (result as i32) < 0
-            || (e.mem.u32(format_prefs.addr()) == 4 && !BUMP_FORMATS.contains(&format))
+            || (e.mem.u32(format_prefs.addr()) == 4
+                && !BUMP_FORMATS.contains(&e.mem.u32(info + 0x10)))
         {
             e.call(FREE, &args![buffer]);
             return false;
@@ -1080,14 +1102,18 @@ pub fn fn_00e68ef0(e: &mut Engine, texture: Ptr, renderer: Ptr) -> Ptr {
                     && renderer != 0
                 {
                     let source_file = e.mem.u32(texture + SOURCE_FILE);
-                    let loaded = fn_00e68a80(
-                        e,
-                        Ptr::new(data),
-                        Ptr::new(name),
-                        Ptr::new(renderer),
-                        Ptr::new(prefs),
-                        Ptr::new(source_file),
-                    );
+                    let loaded = e
+                        .call(
+                            0x00e6_8a80,
+                            &args![
+                                Ptr::<()>::new(data),
+                                Ptr::<()>::new(name),
+                                Ptr::<()>::new(renderer),
+                                Ptr::<()>::new(prefs),
+                                Ptr::<()>::new(source_file)
+                            ],
+                        )
+                        .bool();
                     if loaded {
                         let owner = e.get(this, NiDX9SourceTextureData::m_pkTexture);
                         e.mem.set_u32(owner + TEXTURE_RENDERER_DATA, data);
@@ -1115,8 +1141,8 @@ pub fn fn_00e68ef0(e: &mut Engine, texture: Ptr, renderer: Ptr) -> Ptr {
         };
         if persistent != 0 {
             let width = e.mem.u32(e.mem.u32(persistent + PERSISTENT_WIDTHS));
-            let height = e.mem.u32(e.mem.u32(persistent + PERSISTENT_HEIGHTS));
-            let mut allowed = is_power_of_two(width) && is_power_of_two(height);
+            let mut allowed = is_power_of_two(width)
+                && is_power_of_two(e.mem.u32(e.mem.u32(persistent + PERSISTENT_HEIGHTS)));
             if !allowed {
                 let caps = e.vcall(renderer, RENDERER_CAPS_SLOT, &args![]).u32();
                 allowed = caps & CAPS_NONPOW2 != 0;
@@ -1180,9 +1206,10 @@ pub fn fn_00e68ef0(e: &mut Engine, texture: Ptr, renderer: Ptr) -> Ptr {
             e.mem.set_u8(object + 0x6c, 1);
         } else {
             let width = e.mem.u32(e.mem.u32(pixel_data + PIXEL_DATA_WIDTHS));
-            let height = e.mem.u32(e.mem.u32(pixel_data + PIXEL_DATA_HEIGHTS));
             let mut prefs_used = Some(prefs);
-            if !(is_power_of_two(width) && is_power_of_two(height)) {
+            if !(is_power_of_two(width)
+                && is_power_of_two(e.mem.u32(e.mem.u32(pixel_data + PIXEL_DATA_HEIGHTS))))
+            {
                 let caps = e.vcall(renderer, RENDERER_CAPS_SLOT, &args![]).u32();
                 if caps & CAPS_NONPOW2 == 0 {
                     let caps = e.vcall(renderer, RENDERER_CAPS_SLOT, &args![]).u32();
@@ -1290,6 +1317,7 @@ pub fn fn_00e68ef0(e: &mut Engine, texture: Ptr, renderer: Ptr) -> Ptr {
                 pixel_data
             } else {
                 let converter = e.call(GET_IMAGE_CONVERTER, &args![]).u32();
+                let mipmap = e.get(this, NiDX9SourceTextureData::m_bMipmap);
                 let format = e.mem.u32(chosen_at);
                 e.vcall(
                     converter,
@@ -1300,11 +1328,11 @@ pub fn fn_00e68ef0(e: &mut Engine, texture: Ptr, renderer: Ptr) -> Ptr {
             };
             let mut copy = true;
             if e.get(this, NiDX9SourceTextureData::m_pkD3DTexture) == 0 {
-                fn_00e68010(e, this, Ptr::new(converted));
+                e.call(0x00e6_8010, &args![this, Ptr::<()>::new(converted)]);
                 copy = e.get(this, NiDX9SourceTextureData::m_pkD3DTexture) != 0;
             }
             if copy {
-                fn_00e68870(e, this, Ptr::new(converted));
+                e.call(0x00e6_8870, &args![this, Ptr::<()>::new(converted)]);
             }
             let levels = e.mem.u32(converted + PIXEL_DATA_LEVELS);
             e.set(this, NiDX9SourceTextureData::m_uiLevels, levels);
@@ -1485,15 +1513,14 @@ pub fn fn_00e67420(
 ) -> bool {
     let this = this.addr();
     let outs = [first.addr(), second.addr(), third.addr()];
-    let kind = e.mem.i8(this + 8);
     let (array_at, size, start) = if e.mem.u32(this + 0x10) != 0 {
-        match kind {
+        match e.mem.i8(this.wrapping_add(8)) {
             1 => (0x0c, 2u32, triangle.wrapping_mul(3)),
             2 => (0x0c, 2, triangle),
             _ => (0, 0, 0),
         }
     } else if e.mem.u32(this + 0x1c) != 0 {
-        match kind {
+        match e.mem.i8(this.wrapping_add(8)) {
             1 => (0x18, 4, triangle.wrapping_mul(3)),
             2 => (0x18, 4, triangle),
             _ => (0, 0, 0),
@@ -1565,7 +1592,12 @@ pub fn fn_00e67660(e: &mut Engine, this: Ptr, face: Ptr, point: Ptr, count: Ptr,
                 .u32();
             e.mem.set_u32(other + FACE_MARK, mark);
             if mark == 1 {
-                result = fn_00e67660(e, this, Ptr::new(other), point, count, edge);
+                result = e
+                    .call(
+                        0x00e6_7660,
+                        &args![this, Ptr::<()>::new(other), point, count, edge],
+                    )
+                    .u32();
                 if result == 2 {
                     break;
                 }
@@ -1742,7 +1774,7 @@ pub fn fn_00e679d0(e: &mut Engine, this: Ptr) {
         }
     }
     let last = hull + 0x1060;
-    fn_00e67570(e, Ptr::new(last));
+    e.call(0x00e6_7570, &args![Ptr::<()>::new(last)]);
     let v1 = hull_load(e, hull + 0x60);
     let v0 = hull_load(e, hull + 0x20);
     let normal = hull_load(e, last);
@@ -1757,7 +1789,10 @@ pub fn fn_00e679d0(e: &mut Engine, this: Ptr) {
         e.mem.set_u32(hull + 0xfa0, second);
     }
     for face_index in 0..4u32 {
-        fn_00e67570(e, Ptr::new(hull + HULL_FACES + 0x50 * face_index));
+        e.call(
+            0x00e6_7570,
+            &args![Ptr::<()>::new(hull + HULL_FACES + 0x50 * face_index)],
+        );
     }
 }
 
@@ -1867,8 +1902,12 @@ pub fn fn_00e67c50(
         let face_a = first + HULL_FACES + 0x50 * index_a as u32;
         let distance_a = x87_load32(e.mem.u32(face_a + FACE_DISTANCE));
         let square_a = x87_mul(distance_a, distance_a);
+        if best < square_a {
+            index_a -= 1;
+            continue;
+        }
         let count_b = e.mem.i32(second + HULL_FACE_COUNT).wrapping_sub(1);
-        if !(best < square_a) && count_b >= 1 {
+        if count_b >= 1 {
             let mut index_b = count_b;
             while index_b != 0 {
                 let face_b = second + HULL_FACES + 0x50 * index_b as u32;
@@ -1936,13 +1975,14 @@ pub fn fn_00e67c50(
         index_a -= 1;
     }
     let face_a = e.mem.u32(first_face.addr());
+    let floor = f64::from_bits(e.mem.u64(HULL_DOUBLE_ZERO));
     let scaled_a = mulps(
         [f32::from_bits(x87_store32(weight_a)); 4],
         hull_load(e, face_a),
     );
+    let zero_bits = e.mem.f32(HULL_ZERO);
     hull_store(e, direction.addr(), scaled_a);
     let face_b = e.mem.u32(second_face.addr());
-    let zero_bits = e.mem.f32(HULL_ZERO);
     let sum = addps(
         mulps(
             [f32::from_bits(x87_store32(weight_b)); 4],
@@ -1952,7 +1992,6 @@ pub fn fn_00e67c50(
     );
     let scale = hull_unit_scale(e, hull_sum3(mulps(sum, sum)), zero_bits);
     hull_store(e, direction.addr(), mulps([scale; 4], sum));
-    let floor = f64::from_bits(e.mem.u64(HULL_DOUBLE_ZERO));
     let clamped = if best < floor { zero } else { best };
     let root = e
         .call(HULL_SQRT, &args![x87_load32(x87_store32(clamped))])
@@ -1976,8 +2015,8 @@ pub fn fn_00e682b0(
     format: u32,
 ) -> bool {
     let width = e.get(this, NiDX9SourceTextureData::m_uiWidth);
-    let height = e.get(this, NiDX9SourceTextureData::m_uiHeight);
-    let mut full_chain = is_power_of_two(width) && is_power_of_two(height);
+    let mut full_chain =
+        is_power_of_two(width) && is_power_of_two(e.get(this, NiDX9SourceTextureData::m_uiHeight));
     if !full_chain {
         let renderer = e.get(this, NiDX9SourceTextureData::m_pkRenderer);
         let caps = e.vcall(renderer, RENDERER_CAPS_SLOT, &args![]).u32();
@@ -2095,19 +2134,20 @@ pub fn fn_00e683d0(e: &mut Engine, persistent: Ptr, level: u32, surface: Ptr, fa
             }
             height = height.wrapping_add(3) & 0x0fff_fffc;
         }
+        if row != pitch {
+            e.mem.set_u32(frame, row.min(pitch));
+        }
         let offsets = e.mem.u32(data + PERSISTENT_OFFSETS);
         let levels = e.mem.u32(data + PERSISTENT_LEVELS);
         let face_size = e.mem.u32(offsets.wrapping_add(4 * levels));
-        let source = face_size
+        let offset = face_size
             .wrapping_mul(face)
-            .wrapping_add(e.mem.u32(offsets.wrapping_add(4 * level)))
-            .wrapping_add(e.mem.u32(data + PERSISTENT_PIXELS));
+            .wrapping_add(e.mem.u32(offsets.wrapping_add(4 * level)));
         let bits = e.mem.u32(locked + 4);
+        let source = offset.wrapping_add(e.mem.u32(data + PERSISTENT_PIXELS));
         if row == pitch {
             e.call(MEMCPY, &args![bits, source, height.wrapping_mul(row)]);
         } else {
-            let copy = if row > pitch { pitch } else { row };
-            e.mem.set_u32(frame, copy);
             let (mut to, mut from) = (bits, source);
             for _ in 0..height {
                 let copy = e.mem.u32(frame);
@@ -2170,12 +2210,14 @@ pub fn fn_00e68920(e: &mut Engine, this: Ptr<NiDX9SourceTextureData>, persistent
             }
             let surface = e.mem.u32(slot);
             let skipped = e.get(this, NiDX9SourceTextureData::m_uiLevelsSkipped);
-            fn_00e683d0(
-                e,
-                persistent,
-                skipped.wrapping_add(level),
-                Ptr::new(surface),
-                0,
+            e.call(
+                0x00e6_83d0,
+                &args![
+                    persistent,
+                    skipped.wrapping_add(level),
+                    Ptr::<()>::new(surface),
+                    0u32
+                ],
             );
             let surface = e.mem.u32(slot);
             engine_core::native_draw::release(e, surface);
@@ -2241,7 +2283,7 @@ pub fn fn_00e689d0(e: &mut Engine, this: Ptr<NiDX9SourceTextureData>) {
     let revision = e.mem.u32(pixel_data + PIXEL_DATA_REVISION);
     e.set(this, NiDX9SourceTextureData::m_uiSourceRevID, revision);
     if texture_set {
-        fn_00e68870(e, this, Ptr::new(converted));
+        e.call(0x00e6_8870, &args![this, Ptr::<()>::new(converted)]);
     }
     if converted != 0 {
         e.call(INTERLOCKED_INCREMENT, &args![converted + REF_COUNT]);
@@ -2263,7 +2305,7 @@ pub fn fn_00e689d0(e: &mut Engine, this: Ptr<NiDX9SourceTextureData>) {
 /// Direct3D texture's creation and the texture taking its data.
 pub mod read_first {
     use super::*;
-    use std::cell::RefCell;
+    pub use engine_core::native_draw::read_first::{take, Read};
 
     /// The renderer's source-data lock (`m_kSourceDataCriticalSection`, +0x180), the
     /// `EnterCriticalSection` / `LeaveCriticalSection` import slots, and `00e68ef0` (the
@@ -2273,30 +2315,7 @@ pub mod read_first {
     const LEAVE_CRITICAL_SECTION: u32 = 0x00fd_f100;
     const MAKE_DATA: u32 = 0x00e6_8ef0;
 
-    /// What reading the file gave, as [`fn_00e68a80`] would have met it.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum Read {
-        /// `NiFile::GetFile` answered no file.
-        NoFile,
-        /// The file was not good (it was deleted).
-        NotGood,
-        /// The file was empty (it was deleted).
-        Empty,
-        /// `size` bytes in `buffer` (`00aa1070`), the file deleted.
-        Bytes { buffer: u32, size: u32 },
-    }
-
-    /// A file read ahead for the texture whose platform file name is `name` (and, when it came
-    /// with one, its file object `file`).
-    #[derive(Debug, Clone, Copy)]
-    struct Ahead {
-        name: u32,
-        file: u32,
-        read: Read,
-    }
-
     thread_local! {
-        static AHEAD: RefCell<Option<Ahead>> = const { RefCell::new(None) };
         /// The file object handed to this thread's running `00a5fe30` (0 outside one): the
         /// texture that holds it is the one that call is making, which no other thread has yet.
         static OWN_FILE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -2357,22 +2376,8 @@ pub mod read_first {
         )
     }
 
-    /// The read kept for (`name`, `file`) on this thread, taken.
-    pub fn take(name: u32, file: u32) -> Option<Read> {
-        AHEAD.with(|a| {
-            let mut a = a.borrow_mut();
-            match *a {
-                Some(ahead) if ahead.name == name && ahead.file == file => {
-                    *a = None;
-                    Some(ahead.read)
-                }
-                _ => None,
-            }
-        })
-    }
-
-    fn keep(ahead: Option<Ahead>) {
-        AHEAD.with(|a| *a.borrow_mut() = ahead);
+    fn keep(name: u32, file: u32, read: Read) {
+        engine_core::native_draw::read_first::put(name, file, read);
     }
 
     /// Whether [`fn_00e68ef0`] on (`texture`, `renderer`) would reach [`fn_00e68a80`]'s file read,
@@ -2446,7 +2451,7 @@ pub mod read_first {
 
     impl Drop for Kept {
         fn drop(&mut self) {
-            AHEAD.with(|a| *a.borrow_mut() = None);
+            engine_core::native_draw::read_first::clear();
         }
     }
 
@@ -2467,7 +2472,7 @@ pub mod read_first {
         let file = e.mem.u32(texture.wrapping_add(SOURCE_FILE));
         if e.mem.u32(texture.wrapping_add(TEXTURE_RENDERER_DATA)) == 0
             && (file == 0 || file == own_file())
-            && AHEAD.with(|a| a.borrow().is_none())
+            && engine_core::native_draw::read_first::is_empty()
             && reaches_the_read(e, texture, renderer)
         {
             let name = e.mem.u32(texture + SOURCE_PLATFORM_FILENAME);
@@ -2477,7 +2482,7 @@ pub mod read_first {
                     let device = e.mem.u32(renderer + RENDERER_DEVICE);
                     engine_core::texture_ahead::prepare(e, buffer, size, device);
                 }
-                keep(Some(Ahead { name, file, read }));
+                keep(name, file, read);
                 kept = Some(Kept);
             }
         }
@@ -2489,7 +2494,7 @@ pub mod read_first {
         }
         e.call(LEAVE_CRITICAL_SECTION, &args![lock]);
         if kept.is_some() {
-            if let Some(ahead) = AHEAD.with(|a| a.borrow_mut().take()) {
+            if let Some(ahead) = engine_core::native_draw::read_first::take_any() {
                 if let Read::Bytes { buffer, .. } = ahead.read {
                     e.call(FREE, &args![buffer]);
                 }

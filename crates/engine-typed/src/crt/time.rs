@@ -13,8 +13,6 @@
 use super::{math, runtime, signed, string, thread_data, threads, unsigned, FAMILY};
 use engine_core::{args, entry, typed_call, AbiFn, Engine, Ptr};
 
-/// `_invoke_watson` (`00ec7b08`, five zero words).
-const INVOKE_WATSON: u32 = 0x00ec_7b08;
 /// The CRT's time-zone words: `_timezone`, `_daylight`, `_dstbias` and `_tzname` (two pointers).
 const TIMEZONE: u32 = 0x011c_2b80;
 const DAYLIGHT: u32 = 0x011c_2b84;
@@ -47,7 +45,6 @@ const WIDE_CHAR_TO_MULTI_BYTE: u32 = 0x00fd_f170;
 /// name compare.
 const FREE: u32 = 0x00ec_d291;
 const MALLOC_CRT: u32 = 0x00ed_0cdf;
-const MBTOW_ENVIRON: u32 = 0x00ee_63c3;
 /// `__ptlocinfo` and `__globallocalestatus`.
 const PTLOCINFO: u32 = 0x011c_23f8;
 const GLOBAL_LOCALE_STATUS: u32 = 0x011c_2310;
@@ -60,10 +57,7 @@ const EINVAL: u32 = 0x16;
 /// Milliseconds in a day.
 const DAY_MS: i32 = 0x0526_5c00;
 
-/// `_invoke_watson(0, 0, 0, 0, 0)`, which a failing `_get_` accessor leads to.
-fn watson(e: &mut Engine) {
-    e.call(INVOKE_WATSON, &args![0u32, 0u32, 0u32, 0u32, 0u32]);
-}
+use super::locale2::watson;
 
 /// `*_errno() = code`.
 fn set_errno(e: &mut Engine, code: u32) {
@@ -313,7 +307,13 @@ pub fn getenv_helper_nolock(e: &mut Engine, name: Ptr) -> u32 {
         if e.mem.u32(WENVIRON) == 0 {
             return 0;
         }
-        if e.call(MBTOW_ENVIRON, &args![]).u32() != 0 {
+        if (engine_core::typed_call!(
+            crate::crt::FAMILY,
+            0x00ee_63c3,
+            crate::crt::unplaced_b_g5::wtomb_environ(e)
+        )) as u32
+            != 0
+        {
             return 0;
         }
         entries = e.mem.u32(ENVIRON);

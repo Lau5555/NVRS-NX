@@ -1435,7 +1435,7 @@ pub fn bhk_shape_phantom_get_transform(e: &mut Engine, this: Ptr, out: Ptr) {
     const FIELD_30: u32 = 0x30;
     e.with_stack(TRANSFORM_SIZE, |e, transform| {
         e.inline_helper().call(0x00c9_ec00, &args![this, transform]);
-        e.call(0x0062_4b10, &args![out, transform]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4b10, crate::havok::unplaced_a_006::hk_to_ni_rotation_copy(e, crate::word_as(out), crate::word_as(transform)); registers out, transform);
         engine_core::typed_call!(
             crate::cell_refs::FAMILY,
             0x0045_8620,
@@ -1462,12 +1462,14 @@ pub fn bhkshapephantom_invoke_world_object_copy_cinfo(e: &mut Engine, this: Ptr,
     e.with_stack(TRANSFORM_SIZE, |e, transform| {
         e.inline_helper().call(0x00c9_ec00, &args![this, transform]);
         for vector in 0..COUNT {
-            e.call(
+            engine_core::typed_call!(
+                crate::scene::FAMILY,
                 0x004b_4db0,
-                &args![
-                    (cinfo.addr() + FIELD_20) + VALUE * vector,
-                    transform.addr() + VALUE * vector
-                ],
+                crate::scene::unplaced_a_004::load_four_lane_floats(
+                    e,
+                    crate::word_as((cinfo.addr() + FIELD_20) + VALUE * vector),
+                    crate::word_as(transform.addr() + VALUE * vector)
+                )
             );
         }
     });
@@ -1533,7 +1535,15 @@ pub fn ni_t_large_array_update_array_remove_all(e: &mut Engine, this: u32, out: 
     let length = engine_core::x87::x87_quiet_bits(e.mem.u32(this + FIELD_90));
     e.mem.set_u32(out + FIELD_4, length);
     engine_core::typed_call!(crate::havok::FAMILY, 0x00ca_4b20, crate::havok::triangle_and_weapon_shapes::hknitristripsshape_dispatch::ni_t_large_array_hk_ni_tri_strips_data_remove_all(e,crate::word_as(array)));
-    e.call(0x004b_4db0, &args![out + FIELD_20, this + FIELD_80]);
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
+        0x004b_4db0,
+        crate::scene::unplaced_a_004::load_four_lane_floats(
+            e,
+            crate::word_as(out + FIELD_20),
+            crate::word_as(this + FIELD_80)
+        )
+    );
     let mut index = 0u32;
     while (i32::from_ne_bytes(index.to_ne_bytes())) < e.mem.i32(this + FIELD_A0) {
         let entry = e

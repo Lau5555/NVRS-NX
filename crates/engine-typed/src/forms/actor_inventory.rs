@@ -171,7 +171,6 @@ const ADDING_DAMAGED_THROWING_WEAPON: u32 = 0x0102_0810;
 const ADDING_FULL_HEALTH_ARMOR: u32 = 0x0102_07d0;
 const ADDING_FULL_HEALTH_WEAPON: u32 = 0x0102_0860;
 const ADDRESS_OF_4: u32 = 0x0071_7e50;
-const APPLY_FACE_PARAMS: u32 = 0x0065_5fa0;
 const ARMOR_BIPED_MODEL: u32 = 0x70;
 const ARMOR_BIPED_MODEL_FORM: u32 = 0x70;
 const ATTRIBUTES_GET_SEVENTH: u32 = 0x005f_1230;
@@ -199,7 +198,6 @@ const CONTAINER_FILLS_BIPED_SLOT: u32 = 0x0048_0af0;
 const CONTAINER_FORMAT_COUNT_NAME: u32 = 0x0101_c178;
 const CONTAINER_FORMAT_NAME: u32 = 0x0101_2058;
 const CONTAINER_GET_FORM_AS_HEALTH_FORM: u32 = 0x0048_72e0;
-const CONTAINER_LIST_ADD: u32 = 0x005a_e3d0;
 const CONTAINER_MESSAGE_TIME: u32 = 0x0101_62c0;
 const CONTAINER_OBJECT_LIST: u32 = 0x0071_7e50;
 const CONTAINER_PLAYER: u32 = 0x011d_ea3c;
@@ -221,7 +219,6 @@ const FORM_EXCLUDED_SLOT: u32 = 0x94;
 const FORM_NAME_SLOT: u32 = 0x130;
 const GET_FORM_AS_BIPED_MODEL: u32 = 0x0048_0db0;
 const GET_LEVEL: u32 = 0x0047_ded0;
-const GET_TEMPLATE_FORM: u32 = 0x0059_bb30;
 const GIFT_ICON: u32 = 0x0101_c140;
 const HALF: u32 = 0x0101_6248;
 const ICON_SAD: u32 = 0x0102_08a0;
@@ -253,7 +250,6 @@ const PLAYER_BASE_FORM_ID: u32 = 7;
 const PLAYER_GLOBAL: u32 = 0x011d_ea3c;
 const PLAYER_REWARD_KARMA: u32 = 0x0094_fd30;
 const PLAYER_SINGLETON: u32 = 0x011d_ea3c;
-const REFERENCE_ADD_ITEM: u32 = 0x0057_4fa0;
 const REFERENCE_SET_SCALE: u32 = 0x0056_7490;
 const SAVE_LOAD_GAME_GLOBAL: u32 = 0x011d_e45c;
 const SAVE_LOAD_LOG: u32 = 0x005b_5e40;
@@ -269,7 +265,6 @@ const SKIN_PARENT_NODE_NAME: u32 = 0x0101_f5f8;
 const SKIN_PROPERTY_PREFIX: u32 = 0x0104_a7bc;
 const SOURCE_FILE_NAME: u32 = 0x0102_0778;
 const SPRINTF: u32 = 0x00ec_623a;
-const TESNPC_DESTRUCT: u32 = 0x0060_13c0;
 const TES_SINGLETON: u32 = 0x011d_ea10;
 const TYPE_ACTOR: u32 = 0x0118_46d4;
 const TYPE_BGS_HEAD_PART: u32 = 0x0118_63b8;
@@ -320,7 +315,7 @@ fn add_to_list(e: &mut Engine, container: u32, item: u32) -> u32 {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), item);
         let head = container_list_head(e, container);
-        e.call(CONTAINER_LIST_ADD, &args![head, slot]);
+        crate::forms::unplaced_a_005::prepend(e, head, slot);
         e.mem.u32(slot.addr())
     })
 }
@@ -1103,7 +1098,7 @@ fn fill_item_from_entry(
             let mut copy = e.mem.u32(entry);
             while copy != 0 && list_item(e, copy) != 0 {
                 let head = e.mem.u32(result);
-                e.call(LIST_ADD, &args![head, copy]);
+                crate::forms::unplaced_a_005::prepend(e, head, copy);
                 copy = list_next(e, copy);
             }
         }
@@ -1281,9 +1276,16 @@ fn give_scripted_copy(
             &args![container_object, list, 1u32],
         );
     } else {
-        e.call(
-            REFERENCE_ADD_ITEM,
-            &args![target, container_object, list, 1u32],
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0057_4fa0,
+            crate::forms::unplaced_a_005::inventory::ref_add_item(
+                e,
+                crate::word_as(target),
+                crate::word_as(container_object),
+                crate::word_as(list),
+                crate::word_as(1u32)
+            )
         );
     }
 }
@@ -1960,7 +1962,7 @@ fn load_face(e: &mut Engine, this: Ptr<TESNPC>, buffer: Ptr, changed: &mut u8) {
                 let part = load_form_cast(e, buffer, TYPE_BGS_HEAD_PART);
                 e.mem.set_u32(cell, part);
                 if part != 0 {
-                    e.call(0x005a_e3d0, &args![base + 0x1dc, cell]);
+                    crate::forms::unplaced_a_005::prepend(e, base + 0x1dc, cell);
                 }
             }
             let mut node = base + 0x1dc;
@@ -2940,9 +2942,16 @@ pub fn give_items(e: &mut Engine, this: Ptr<TESContainer>, target: Ptr, quiet: u
                         &args![container_object, list, count],
                     );
                 } else {
-                    e.call(
-                        REFERENCE_ADD_ITEM,
-                        &args![target, container_object, list, count],
+                    engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x0057_4fa0,
+                        crate::forms::unplaced_a_005::inventory::ref_add_item(
+                            e,
+                            crate::word_as(target),
+                            crate::word_as(container_object),
+                            crate::word_as(list),
+                            crate::word_as(count)
+                        )
                     );
                 }
             }
@@ -6452,7 +6461,7 @@ pub fn best_ammunition(
             if entry_list != 0 && e.mem.u32(entry_list) != 0 {
                 let node = new_list_node(e);
                 e.mem.set_u32(result, node);
-                e.call(LIST_ADD, &args![node, entry_list]);
+                crate::forms::unplaced_a_005::prepend(e, node, entry_list);
                 let number = entry_number(e, entry);
                 engine_core::typed_call!(
                     crate::ai::FAMILY,
@@ -7330,7 +7339,7 @@ pub fn stack_by_index(e: &mut Engine, this: Ptr<InventoryChanges>, index: i32) -
                             let mut copy = e.mem.u32(entry);
                             while copy != 0 && list_item(e, copy) != 0 {
                                 let head = e.mem.u32(result);
-                                e.call(LIST_ADD, &args![head, copy]);
+                                crate::forms::unplaced_a_005::prepend(e, head, copy);
                                 copy = list_next(e, copy);
                             }
                         }
@@ -7423,7 +7432,7 @@ pub fn stack_by_index(e: &mut Engine, this: Ptr<InventoryChanges>, index: i32) -
                                     let mut copy = e.mem.u32(entry);
                                     while copy != 0 && list_item(e, copy) != 0 {
                                         let head = e.mem.u32(result);
-                                        e.call(LIST_ADD, &args![head, copy]);
+                                        crate::forms::unplaced_a_005::prepend(e, head, copy);
                                         copy = list_next(e, copy);
                                     }
                                 }
@@ -7752,7 +7761,7 @@ pub fn inventory_changes_get_next_oei_fast_inventory_item(
                                 let mut copy = e.mem.u32(entry);
                                 while copy != 0 && list_item(e, copy) != 0 {
                                     let head = e.mem.u32(created);
-                                    e.call(LIST_ADD, &args![head, copy]);
+                                    crate::forms::unplaced_a_005::prepend(e, head, copy);
                                     copy = list_next(e, copy);
                                 }
                             }
@@ -8903,7 +8912,7 @@ pub fn tesnpc_init_item(e: &mut Engine, this: Ptr<TESNPC>) {
     ) {
         e.with_stack(4, |e, slot| {
             e.mem.set_u32(slot.addr(), base);
-            e.call(0x005a_e3d0, &args![CHARGEN_PRESET_FACE_LIST, slot]);
+            crate::forms::unplaced_a_005::prepend(e, CHARGEN_PRESET_FACE_LIST, slot);
         });
     }
     engine_core::typed_call!(
@@ -9135,7 +9144,16 @@ pub fn tesnpc_init_values(e: &mut Engine, this: Ptr<TESNPC>, extra_divisor: bool
         let (index, from_table) = e.with_stack(8, |e, slot| {
             e.mem.set_i32(slot.addr(), -1);
             e.mem.set_f32(slot.addr() + 4, 0.0);
-            e.call(0x0064_3bf0, &args![actor_value, slot, slot.addr() + 4]);
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0064_3bf0,
+                crate::forms::unplaced_a_009::read_setting_table_row(
+                    e,
+                    crate::word_as(actor_value),
+                    slot,
+                    crate::word_as(slot.addr() + 4)
+                )
+            );
             (e.mem.i32(slot.addr()), e.mem.f32(slot.addr() + 4))
         });
         value = from_table;
@@ -9366,14 +9384,14 @@ pub fn copy_template(e: &mut Engine, this: Ptr, template: Ptr) {
     let component = this.addr();
     let npc = Ptr::<TESNPC>::new(component.wrapping_sub(COMPONENT_ACTOR_BASE_DATA));
     let npc_addr = npc.addr();
-    if e.call(GET_TEMPLATE_FORM, &args![this]).u32() == 0 && template.is_null() {
+    if crate::forms::unplaced_a_005::read_word_24(e, this) == 0 && template.is_null() {
         return;
     }
     e.with_stack(TESNPC::SIZE, |e, default_npc| {
         {let parameters=args![default_npc.cast::<()>()]; e.inline_helper().call(0x0060_1170,&parameters).ptr::<TESNPC>()};
         let mut source: u32 = 0;
         if !engine_core::typed_call!(crate::forms::FAMILY, 0x0047_cdd0, crate::forms::actor_base_data::has_actor_template(e, crate::word_as(this))) {
-            source = e.call(GET_TEMPLATE_FORM, &args![this]).u32();
+            source = crate::forms::unplaced_a_005::read_word_24(e, this);
         }
         if !template.is_null() && engine_core::typed_call!(crate::dispatch::FAMILY, 0x0040_1170, crate::dispatch::form_words::byte_at_4(e, crate::word_as(template)); registers template).u32() == 0x2a {
             source = template.addr();
@@ -9389,12 +9407,7 @@ pub fn copy_template(e: &mut Engine, this: Ptr, template: Ptr) {
             let second = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, second));
             let class = e.mem.u32(second);
             engine_core::typed_call!(crate::forms::FAMILY, 0x0060_1c70, crate::forms::methods::add_change_set_p_cl(e, crate::word_as(source), crate::word_as(class)));
-        } else if e
-            .call(
-                GET_TEMPLATE_FORM,
-                &args![source + COMPONENT_ACTOR_BASE_DATA],
-            )
-            .u32()
+        } else if crate::forms::unplaced_a_005::read_word_24(e, source + COMPONENT_ACTOR_BASE_DATA)
             != 0
             && !e
                 .call(0x0047_cca0, &args![source + COMPONENT_ACTOR_BASE_DATA])
@@ -9510,7 +9523,7 @@ pub fn copy_template(e: &mut Engine, this: Ptr, template: Ptr) {
             engine_core::typed_call!(crate::forms::FAMILY, 0x0047_cd90, crate::forms::actor_base_data::set_template_use_flags(e, crate::word_as(this), crate::word_as(flags as u32)); words this, flags as u32);
         }
         engine_core::typed_call!(crate::forms::FAMILY, 0x0047_ccc0, crate::forms::actor_base_data::set_template_use_flag_15(e, crate::word_as(this), 1u8); words this, 1u32);
-        e.call(TESNPC_DESTRUCT, &args![default_npc]);
+        engine_core::typed_call!(crate::forms::FAMILY, 0x0060_13c0, crate::forms::unplaced_a_006::tesnpc_destruct_body(e, crate::word_as(default_npc)); registers default_npc);
     });
 }
 
@@ -9742,9 +9755,25 @@ pub fn rebuild_head(e: &mut Engine, this: Ptr<TESNPC>, actor: Ptr) {
         );
         e.mem.set_u8(block + 0xd4, texture_flag);
         let biped = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x1c4));
-        e.call(APPLY_FACE_PARAMS, &args![biped, params]);
+        engine_core::typed_call!(
+            crate::facegen::FAMILY,
+            0x0065_5fa0,
+            crate::facegen::unplaced_a_009::update_head_geometry(
+                e,
+                crate::word_as(biped),
+                crate::word_as(params)
+            )
+        );
         let skinned = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, base + 0x1c8));
-        e.call(APPLY_FACE_PARAMS, &args![skinned, params]);
+        engine_core::typed_call!(
+            crate::facegen::FAMILY,
+            0x0065_5fa0,
+            crate::facegen::unplaced_a_009::update_head_geometry(
+                e,
+                crate::word_as(skinned),
+                crate::word_as(params)
+            )
+        );
         engine_core::typed_call!(
             crate::scripts::FAMILY,
             0x005d_d6f0,
@@ -11253,9 +11282,25 @@ pub fn load_legacy_face_data(e: &mut Engine, this: Ptr<TESNPC>, actor: Ptr) {
             );
             engine_core::typed_call!(crate::forms::FAMILY, 0x0061_41f0, crate::forms::impact_records::tes_race_get_face_gen_data(e, crate::word_as(race), crate::word_as(this), crate::word_as(params), crate::word_as(0u32), crate::word_as(0u32)); registers race, this, params, 0u32, 0u32);
             let first = e.vcall(actor.addr(), 0x1ac, &args![0u32]).u32();
-            e.call(APPLY_FACE_PARAMS, &args![first, params]);
+            engine_core::typed_call!(
+                crate::facegen::FAMILY,
+                0x0065_5fa0,
+                crate::facegen::unplaced_a_009::update_head_geometry(
+                    e,
+                    crate::word_as(first),
+                    crate::word_as(params)
+                )
+            );
             let second = e.vcall(actor.addr(), 0x1b0, &args![0u32]).u32();
-            e.call(APPLY_FACE_PARAMS, &args![second, params]);
+            engine_core::typed_call!(
+                crate::facegen::FAMILY,
+                0x0065_5fa0,
+                crate::facegen::unplaced_a_009::update_head_geometry(
+                    e,
+                    crate::word_as(second),
+                    crate::word_as(params)
+                )
+            );
             engine_core::typed_call!(
                 crate::scripts::FAMILY,
                 0x005d_d6f0,
@@ -11517,7 +11562,7 @@ pub fn tesnpc_build_default_model_list(
                     .u32();
                     e.mem.set_u32(cell, found);
                     if found != 0 {
-                        e.call(0x005a_e3d0, &args![list, cell]);
+                        crate::forms::unplaced_a_005::prepend(e, list, cell);
                     }
                 }
                 if slot == 2 {
@@ -11544,7 +11589,7 @@ pub fn tesnpc_build_default_model_list(
                 if model != 0 {
                     e.with_stack(4, |e, cell| {
                         e.mem.set_u32(cell.addr(), model);
-                        e.call(0x005a_e3d0, &args![list, cell]);
+                        crate::forms::unplaced_a_005::prepend(e, list, cell);
                     });
                 }
             }
@@ -12005,7 +12050,7 @@ impl Activation {
         }
         if dialogue != 0 {
             let id = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, dialogue));
-            if e.call(0x0061_9df0, &args![id]).bool()
+            if engine_core::typed_call!(crate::forms::FAMILY, 0x0061_9df0, crate::forms::unplaced_a_006::topic_flag_bit_0(e, crate::word_as(id)); registers id).bool()
                 && engine_core::typed_call!(
                     crate::interface::FAMILY,
                     0x0083_c7b0,

@@ -67,7 +67,6 @@ const ANGLE_LIMIT_HARD: u32 = 0x0126_7d30;
 const ANGLE_LIMIT_SOFT: u32 = 0x0126_7d24;
 const ANGULAR_DAMPING_NAME: u32 = 0x010c_6204;
 const ANGULAR_VELOCITY_NAME: u32 = 0x010c_61c8;
-const APPLY_CANDIDATE: u32 = 0x00cc_1420;
 const ARRAY_BASE_VTABLE: u32 = 0x0107_1aec;
 const ASSERT_STATE_BYTE: u32 = 0x011a_fe59;
 const BLEND_FACTOR: u32 = 0x0101_6248;
@@ -95,7 +94,6 @@ const ELEMENT_DESTRUCT: u32 = 0x00c9_05b0;
 
 const FIXED_CONSTRAINT_RTTI: u32 = 0x0126_8628;
 const FIXED_CONSTRAINT_STRENGTH: u32 = 0x0101_7870;
-const FIXED_STRING_EQUALS: u32 = 0x00a3_05e0;
 const FOOT_HEIGHT_LIMIT: u32 = 0x0126_7dd8;
 const FOOT_HEIGHT_SCALE: u32 = 0x0126_7dc0;
 const FOOT_INPUT_FIRST: u32 = 0x0126_7d48;
@@ -106,7 +104,6 @@ const FOOT_INPUT_FLOATS: [(u32, u32); 4] = [
     (0x0126_7d78, 0x74),
 ];
 const FOOT_RECORD_SIZE: u32 = 0x78;
-const FOOT_TIMER: u32 = 0x00aa_12f0;
 const FOOT_TIME_SCALE: u32 = 0x0101_7b70;
 const FOOT_TIME_TOTAL: u32 = 0x0126_7c1c;
 const FORMAT_TEXT: u32 = 0x0040_6d00;
@@ -165,7 +162,6 @@ const ONE_VECTOR: u32 = 0x010e_c7f0;
 const PENETRATION_DEPTH_CEILING: u32 = 0x0101_8a90;
 const PENETRATION_DEPTH_FLOOR: u32 = 0x0104_da4c;
 const PENETRATION_DEPTH_NAME: u32 = 0x010c_61ac;
-const POSE_FINISH: u32 = 0x00cc_1360;
 const POSE_LOADER: u32 = 0x011b_02f0;
 const POSE_TOLERANCE: u32 = 0x0101_7d00;
 const POSITION_NAME: u32 = 0x010c_6220;
@@ -838,7 +834,11 @@ fn do_foot_ik_foot(
     }
     e.mem.set_u16(base + 0x23a, word_as(counter));
     e.mem.set_u16(base + 0x238, 0);
-    let started = e.call(FOOT_TIMER, &args![]).f32();
+    let started = engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_12f0,
+        crate::dispatch::unplaced_b_g2::ni_get_current_time_in_sec(e)
+    );
     let result = e.with_stack(8, |e, output| {
         let output = output.addr();
         let pose = e.mem.u32(base + 0x88);
@@ -857,7 +857,11 @@ fn do_foot_ik_foot(
         );
         e.mem.u32(output)
     });
-    let finished = e.call(FOOT_TIMER, &args![]).f32();
+    let finished = engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00aa_12f0,
+        crate::dispatch::unplaced_b_g2::ni_get_current_time_in_sec(e)
+    );
     let records = e.mem.u32(base + 0x22c);
     e.mem.set_u32(
         records.wrapping_add(record).wrapping_add(4),
@@ -3349,7 +3353,15 @@ pub fn init_pose_matching(e: &mut Engine, this: Ptr, name: u32, root: u16, head:
         }
     }
     let candidates = e.mem.u32(base + 0x250);
-    let finished = word_as(e.call(POSE_FINISH, &args![candidates, skeleton]).u32());
+    let finished = u8::from(engine_core::typed_call!(
+        crate::dispatch::FAMILY,
+        0x00cc_1360,
+        crate::dispatch::unplaced_b_g4_b::bhk_pose_array_matches_skeleton(
+            e,
+            Ptr::new(candidates),
+            Ptr::new(skeleton),
+        )
+    ));
     e.mem.set_u8(base + 0x254, finished);
 }
 
@@ -3689,9 +3701,16 @@ pub fn do_pose_matching(e: &mut Engine, this: Ptr, pose: u32, target: u32, flag:
     let object = e.mem.u32(objects + 0x2c);
     if stored != -1 {
         let applier = e.mem.u32(base + 0x250);
-        e.call(
-            APPLY_CANDIDATE,
-            &args![applier, target, object, stored as u32],
+        engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x00cc_1420,
+            crate::dispatch::unplaced_b_g4_b::bhk_pose_array_copy_pose(
+                e,
+                Ptr::new(applier),
+                Ptr::new(target),
+                Ptr::new(object),
+                stored as u32,
+            )
         );
         e.mem.set_u32(base + 0xc, 3);
         e.mem.set_u8(flag, 1);
@@ -3725,7 +3744,17 @@ pub fn do_pose_matching(e: &mut Engine, this: Ptr, pose: u32, target: u32, flag:
         }
         if applies {
             let applier = e.mem.u32(base + 0x250);
-            e.call(APPLY_CANDIDATE, &args![applier, target, object, index]);
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00cc_1420,
+                crate::dispatch::unplaced_b_g4_b::bhk_pose_array_copy_pose(
+                    e,
+                    Ptr::new(applier),
+                    Ptr::new(target),
+                    Ptr::new(object),
+                    index,
+                )
+            );
             e.mem.set_u32(base + 0xc, 3);
             e.mem.set_u8(flag, 1);
         } else if e.mem.u8(flag) == 0 {
@@ -3761,10 +3790,7 @@ pub fn copy_pose_to_3d_rec(e: &mut Engine, root: u32, node: u32, transforms: Ptr
         let kept = e.mem.u32(node + 8);
         e.mem.set_u32(name, kept);
         let mut source = node;
-        let equal: u8 = word_as(e
-            .call(FIXED_STRING_EQUALS, &args![name, NAME_NON_ACCUM])
-            .u32());
-        if equal != 0 {
+        if engine_core::typed_call!(crate::dispatch::FAMILY, 0x00a3_05e0, crate::dispatch::unplaced_b_g2::fixed_string_equals_cstr(e, crate::word_as(name), crate::word_as(NAME_NON_ACCUM))) {
             source = e.mem.u32(node + 0x18);
         }
         let found = engine_core::typed_call!(
@@ -4955,8 +4981,6 @@ pub fn create_skeleton_pose(e: &mut Engine, this: Ptr) {
 pub fn initialize_controller(e: &mut Engine, this: Ptr, node: u32, name: u32) {
     const COLLISION_CAST_TYPE: u32 = 0x0126_83c8;
     const HEAD_BONE_NAME: u32 = 0x0101_f604;
-    const COMPOSE_ROTATION: u32 = 0x0062_4ad0;
-    const STRING_SEARCH: u32 = 0x00ec_7750;
     let base = this.addr();
 
     let previous = e.mem.u32(base + 0x2a0);
@@ -5069,7 +5093,7 @@ pub fn initialize_controller(e: &mut Engine, this: Ptr, node: u32, name: u32) {
                         e.mem.set_u32(buffer + 0x30 + offset, word);
                     }
                     engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_2d90, crate::havok::maths::rotation_from_quaternion(e, crate::word_as(buffer), crate::word_as(cast + 0x20)));
-                    e.call(COMPOSE_ROTATION, &args![transform, buffer]);
+                    engine_core::typed_call!(crate::havok::FAMILY, 0x0062_4ad0, crate::havok::unplaced_a_006::hk_to_ni_transform_copy(e, crate::word_as(transform), crate::word_as(buffer)); registers transform, buffer);
                 }
                 let result = engine_core::typed_call!(crate::dispatch::FAMILY, 0x0062_c250, crate::dispatch::math::compose(e, crate::word_as(collision_node + 0x34), crate::word_as(buffer), crate::word_as(transform))).addr();
                 let copy = frame + 0x70;
@@ -5093,8 +5117,7 @@ pub fn initialize_controller(e: &mut Engine, this: Ptr, node: u32, name: u32) {
                     let bones = e.mem.u32(skeleton + 0x18);
                     let bone_name =
                         e.mem.u32(bones.wrapping_add(index.wrapping_mul(8))) & 0xffff_fffe;
-                    if e.call(STRING_SEARCH, &args![bone_name, HEAD_BONE_NAME])
-                        .u32()
+                    if (engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_7750, crate::crt::unplaced_b_g5::strstr(e, crate::word_as(bone_name), crate::word_as(HEAD_BONE_NAME)))).addr()
                         != 0
                     {
                         e.mem.set_u32(base + 0x2b8, index);

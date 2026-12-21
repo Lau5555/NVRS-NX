@@ -58,6 +58,16 @@ mod tile_menu;
 mod tile_rect;
 #[path = "typed_dispatch/tile_text.rs"]
 mod tile_text;
+#[path = "typed_dispatch/unplaced_b_g1/mod.rs"]
+mod unplaced_b_g1;
+#[path = "typed_dispatch/unplaced_b_g2.rs"]
+mod unplaced_b_g2;
+#[path = "typed_dispatch/unplaced_b_g4_a.rs"]
+mod unplaced_b_g4_a;
+#[path = "typed_dispatch/unplaced_b_g4_b.rs"]
+mod unplaced_b_g4_b;
+#[path = "typed_dispatch/unplaced_b_g4_c.rs"]
+mod unplaced_b_g4_c;
 #[path = "typed_dispatch/xui.rs"]
 mod xui;
 /// The word the snapshot steps by.
@@ -68,8 +78,12 @@ mod snapshot;
 #[allow(dead_code)]
 #[path = "speedtree/crt_fixture.rs"]
 mod crt_fixture;
+#[path = "speedtree/printf_fixture.rs"]
+mod printf_fixture;
 #[path = "typed_dispatch/settings.rs"]
 mod settings;
+#[path = "speedtree/trig_fixture.rs"]
+mod trig_fixture;
 use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, Value};
@@ -687,22 +701,18 @@ fn compose() {
     .setup(compose_words)
     .run()
     .assert_same();
-    // Under the main thread's, the case's floats in 2^-4 to 4 ([`unit`]): the rotation's entries and
-    // the rotated translation are sums of three products, which the exe rounds at each step, at most
-    // 4 * 2^-24 of the products' sizes (below 48 here) from the native sum; the translation scales
-    // that by up to 4. Within 4 ulps, or 2^-13 in value.
+    // Fractional inputs exercise each operation at the selected precision and rounding mode.
     let report = Diff::new(entry!(
         0x0062_c250,
         math::compose(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
     .common(0x0062_c250)
-    .main_thread(4)
-    .float_abs(2f32.powi(-13))
+    .control_words(&[MAIN_THREAD, OTHER_THREADS, 0x047f, 0x087f, 0x0c7f])
     .inputs(&inputs(&[&P3, &P3]))
     .max_cases(128)
     .setup(|e, case| compose_words(e, &folded(case, unit)))
     .run();
-    println!("compose on the main thread: {report}");
+    println!("compose across control words: {report}");
     report.assert_same();
 }
 
@@ -727,20 +737,17 @@ fn invert_non_uniform() {
     .setup(invert_words)
     .run()
     .assert_same();
-    // Under the main thread's, in 2^-4 to 4 ([`unit`]): the translation is the rotated vector (sums
-    // of three products, as in `rotate`) times the inverse scale, up to 16. Within 4 ulps, or 2^-12 in
-    // value.
+    // Fractional inputs exercise each operation at the selected precision and rounding mode.
     let report = Diff::new(entry!(
         0x004b_4880,
         math::invert_non_uniform(Ptr<_>, Ptr<_>)
     ))
     .common(0x004b_4880)
-    .main_thread(4)
-    .float_abs(2f32.powi(-12))
+    .control_words(&[MAIN_THREAD, OTHER_THREADS, 0x047f, 0x087f, 0x0c7f])
     .inputs(&P3)
     .setup(|e, case| invert_words(e, &folded(case, unit)))
     .run();
-    println!("invert_non_uniform on the main thread: {report}");
+    println!("invert_non_uniform across control words: {report}");
     report.assert_same();
 }
 
@@ -808,20 +815,18 @@ fn multiply() {
     .setup(multiply_words)
     .run()
     .assert_same();
-    // Under the main thread's, in 2^-4 to 4 ([`unit`]): each entry as `rotate`'s components. Within 4
-    // ulps, or 2^-16 in value.
+    // Fractional inputs exercise each operation at the selected precision and rounding mode.
     let report = Diff::new(entry!(
         0x0043_f8d0,
         math::multiply(Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
     ))
     .common(0x0043_f8d0)
-    .main_thread(4)
-    .float_abs(2f32.powi(-16))
+    .control_words(&[MAIN_THREAD, OTHER_THREADS, 0x047f, 0x087f, 0x0c7f])
     .inputs(&inputs(&[&P3, &P3]))
     .max_cases(128)
     .setup(|e, case| multiply_words(e, &folded(case, unit)))
     .run();
-    println!("multiply on the main thread: {report}");
+    println!("multiply across control words: {report}");
     report.assert_same();
 }
 
@@ -2428,7 +2433,7 @@ fn multiply_at_24_bits_rounds_each_sum() {
             math::multiply(e, Ptr::new(a), Ptr::new(out), Ptr::new(b));
             e.mem.u32(out)
         });
-        assert_eq!(got, ONE + 1, "typed, control word {word:04x}");
+        assert_eq!(got, expected, "typed, control word {word:04x}");
     }
 }
 
@@ -5017,12 +5022,10 @@ fn misc_018_set_at_grow() {
 fn misc_018_setting_file_word() {
     Diff::new(entry!(0x004f_8a60, misc_018::fn_004f8a60(Ptr<_>, u32)))
         .family(&dispatch::DISPATCH)
+        .family(&engine_typed::forms::FORMS)
         .inputs(&[Input::Word])
         .max_cases(16)
-        .setup(|e, case| {
-            e.register_double(0x004f_8ac0, |_, _| Ret::default());
-            vec![e.mem.alloc(0x110), case.word(0)]
-        })
+        .setup(|e, case| vec![e.mem.alloc(0x110), case.word(0)])
         .run()
         .assert_same();
     Diff::new(entry!(
@@ -5030,6 +5033,7 @@ fn misc_018_setting_file_word() {
         misc_018::game_setting_collection_close(Ptr<_>) -> bool
     ))
     .family(&dispatch::DISPATCH)
+    .family(&engine_typed::forms::FORMS)
     .inputs(&[Input::Word])
     .max_cases(8)
     .setup(|e, case| {
@@ -5044,6 +5048,7 @@ fn misc_018_setting_file_word() {
         misc_018::fn_004f8980(Ptr<_>, u32) -> bool
     ))
     .family(&dispatch::DISPATCH)
+    .family(&engine_typed::forms::FORMS)
     .inputs(&[Input::Word, Input::Word])
     .max_cases(16)
     .setup(|e, case| {
@@ -5060,6 +5065,7 @@ fn misc_018_setting_file_word() {
     let indexes: &'static [u32] = indexes.leak();
     Diff::new(entry!(0x004f_8940, misc_018::fn_004f8940(Ptr<_>) -> u32))
         .family(&dispatch::DISPATCH)
+        .family(&engine_typed::forms::FORMS)
         .inputs(&[Input::Of(indexes)])
         .setup(|e, case| {
             let this = e.mem.alloc(0x10);
@@ -5142,21 +5148,31 @@ fn misc_018_read_setting_ov2() {
         misc_018::game_setting_collection_read_setting_ov2(Ptr<_>, u32, u32) -> u8
     ))
     .family(&dispatch::DISPATCH)
-    .goes_by_address(&[0x0046_4f30])
+    .family(&engine_typed::forms::FORMS)
     .inputs(&[Input::Word, Input::Word])
     .max_cases(16)
     .setup(|e, case| {
-        e.register_double(0x004f_8ac0, |_, _| Ret::default());
-        e.register_double(0x0046_4f30, |_, a| a[0].into_ret());
-        e.register_double(0x004f_8a30, move |_, a| {
-            if a[1] & 1 != 0 { 0x4440u32 } else { 0 }.into_ret()
-        });
         let vtable = e.mem.alloc(0x20);
         e.mem.set_u32(vtable + 0x14, 0x0123_9000);
         e.mem.set_u32(vtable + 0x1c, 0x0123_9010);
         e.register_double(0x0123_9000, |_, _| 1u32.into_ret());
         e.register_double(0x0123_9010, |_, _| Ret::default());
-        let this = e.mem.alloc(0x110);
+        let this = e.mem.alloc(0x120);
+        let map_vt = e.mem.alloc(0xc);
+        e.mem.set_u32(map_vt + 4, 0x0123_9020);
+        e.mem.set_u32(map_vt + 8, 0x0123_9030);
+        e.register(0x0123_9020, |_, a| (a[1] & 1).into_ret());
+        e.register(0x0123_9030, |_, a| u32::from(a[1] == a[2]).into_ret());
+        let buckets = e.mem.alloc(8);
+        let node = e.mem.alloc(0xc);
+        e.mem.set_u32(node, 0);
+        e.mem.set_u32(node + 4, case.word(1));
+        e.mem.set_u32(node + 8, 0x4440);
+        e.mem.set_u32(buckets, 0);
+        e.mem.set_u32(buckets + 4, node);
+        e.mem.set_u32(this + 0x10c, map_vt);
+        e.mem.set_u32(this + 0x110, 2);
+        e.mem.set_u32(this + 0x114, buckets);
         e.mem.set_u32(this, vtable);
         vec![this, case.word(0), case.word(1)]
     })
@@ -5620,5 +5636,10 @@ mod object_callbacks;
 mod runtime_objects;
 
 use graph::ni_allocator;
+#[path = "typed_crt/angle_tables.rs"]
+mod angle_tables;
+#[path = "typed_dispatch/unplaced_a_011.rs"]
+mod unplaced_a_011;
+
 #[path = "gamebryo/configure.rs"]
 mod configure;

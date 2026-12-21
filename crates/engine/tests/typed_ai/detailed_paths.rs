@@ -2816,6 +2816,7 @@ fn path_init_rotation_only() {
 #[test]
 fn path_load_game() {
     Diff::new(entry!(0x009e_9390, detailed_paths::load_game(Ptr<H>, Ptr)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .goes_by_address(PATH_CALLS)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
         .max_calls(4096)
@@ -2845,6 +2846,7 @@ fn path_handle_deleted_reference() {
         1 => prepare_deleted_reference_leaves_door_candidates_and_avoid_list(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0060_0bc0])
     .run()
     .assert_same();
 }
@@ -2915,6 +2917,7 @@ fn path_avoid_initial_nodes() {
         0x009e_71b0,
         detailed_paths::avoid_initial_nodes(Ptr, Ptr, Ptr<H>)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(PATH_CALLS)
     .translation_calls_plainly(&[0x009e_6870])
     .control_words(ROUNDING_BY_THREAD)
@@ -2972,6 +2975,7 @@ fn path_handle_previous_path_transition() {
         0x009e_3380,
         detailed_paths::handle_previous_path_transition(Ptr<H>, Ptr<H>)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(PATH_CALLS)
     .control_words(ROUNDING_BY_THREAD)
     .inputs(&[Input::Of(&[0, 1])])
@@ -3340,6 +3344,7 @@ fn path_needs_avoidance() {
         0x009e_5ae0,
         detailed_paths::needs_avoidance(Ptr<H>, f32) -> u32
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(PATH_CALLS)
     .translation_calls_plainly(&[0x009e_6870])
     .control_words(ROUNDING_BY_THREAD)

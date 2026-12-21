@@ -43,6 +43,7 @@
 //! **Extenders.** None of these addresses is wrapped, hooked or patched by xNVSE, JIP LN NVSE, UIO
 //! or JohnnyGuitar; they call none of them by address either.
 
+use super::buffered::add_head;
 use super::classes::extra_with_vtable;
 use super::links::{holds, is_empty};
 use super::objects::{
@@ -130,7 +131,6 @@ const TYPE_REFERENCE: u32 = 0x0118_41cc;
 
 // ---- What the functions call ----------------------------------------------------------------
 
-const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
 const LIST_COUNT: u32 = 0x005a_e380;
 /// `BSStringT<char>`'s constructor, `Set(text, length)`, clear, `Set(other)` and length.
 /// The empty C string `ExtraActivateRef`'s constructor sets its text to.
@@ -238,15 +238,6 @@ fn drop_owned_entries(e: &mut Engine, this: u32, vtable: u32) {
         scene::containers::list_destruct(e, Ptr::new(list))
     );
     extra_drop(e, this);
-}
-
-/// `item` added at the head of `list` (`005ae3d0` by address, handed a one-word local holding it).
-#[inline]
-fn add_head(e: &mut Engine, list: u32, item: u32) {
-    e.with_stack(4, |e, local| {
-        e.mem.set_u32(local.addr(), item);
-        e.call(LIST_ADD_HEAD, &args![list, local]);
-    });
 }
 
 /// `n` bytes copied (the C runtime family's `memcpy` wrapper, `00401460`).
@@ -477,7 +468,7 @@ pub fn run_once_set(e: &mut Engine, this: u32, key: u32, flag: u8) {
         // The exe adds the pointer in a stack local and reads the local again for the entry.
         found = e.with_stack(4, |e, local| {
             e.mem.set_u32(local.addr(), entry);
-            e.call(LIST_ADD_HEAD, &args![list, local]);
+            crate::forms::unplaced_a_005::prepend(e, list, local);
             e.mem.u32(local.addr())
         });
     }
@@ -1042,7 +1033,7 @@ pub fn lit_water_init_item(e: &mut Engine, this: u32, owner: u32) {
                     0x0041_f840,
                     rooms::set_water_light_ref(e, extra_list, owner, true)
                 );
-                e.call(LIST_ADD_HEAD, &args![temporary, reference_slot]);
+                crate::forms::unplaced_a_005::prepend(e, temporary, reference_slot);
             }
             node = next_node(e, node);
         }
@@ -1054,7 +1045,7 @@ pub fn lit_water_init_item(e: &mut Engine, this: u32, owner: u32) {
         let mut walk = temporary;
         while walk != 0 && item_of(e, walk) != 0 {
             // The node is its own item slot.
-            e.call(LIST_ADD_HEAD, &args![list, walk]);
+            crate::forms::unplaced_a_005::prepend(e, list, walk);
             walk = next_node(e, walk);
         }
         typed_call!(
@@ -1380,7 +1371,7 @@ pub fn water_add(e: &mut Engine, this: u32, reference: u32) {
     e.with_stack(4, |e, local| {
         e.mem.set_u32(local.addr(), reference);
         if !holds(e, list, reference) {
-            e.call(LIST_ADD_HEAD, &args![list, local]);
+            crate::forms::unplaced_a_005::prepend(e, list, local);
         }
     });
 }

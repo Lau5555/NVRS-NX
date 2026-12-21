@@ -3890,9 +3890,14 @@ pub fn explosion_query_offset(e: &mut Engine, this: Ptr, source: Ptr) -> Ptr {
             crate::word_as(source)
         )
     );
-    e.call(
+    engine_core::typed_call!(
+        crate::scene::FAMILY,
         0x004b_4e50,
-        &args![this.addr() + FIELD_30, source.addr() + FIELD_24],
+        crate::scene::unplaced_a_004::scale_vec3_zero_w(
+            e,
+            crate::word_as(this.addr() + FIELD_30),
+            crate::word_as(source.addr() + FIELD_24)
+        )
     );
     this
 }
@@ -4439,10 +4444,18 @@ pub fn handle_attack(e: &mut Engine, this: Ptr) {
         crate::interface::interface_cpp::fn_007031c0(e, crate::word_as(controller))
     );
     if weapon != 0 {
-        let group = e.call(0x0051_f5f0, &args![weapon]).u32();
+        let group = engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0051_f5f0,
+            crate::forms::unplaced_a_005::weapons::byte_at_11d(e, crate::word_as(weapon))
+        );
         if engine_core::typed_call!(crate::animation::FAMILY, 0x005f_25d0, crate::animation::anim_group::category_9(e, crate::word_as(group)); words group)
         {
-            let group = e.call(0x0051_f5f0, &args![weapon]).u32();
+            let group = engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0051_f5f0,
+                crate::forms::unplaced_a_005::weapons::byte_at_11d(e, crate::word_as(weapon))
+            );
             engine_core::typed_call!(
                 super::FAMILY,
                 0x0089_35f0,

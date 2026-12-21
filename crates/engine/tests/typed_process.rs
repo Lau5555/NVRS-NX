@@ -578,6 +578,7 @@ fn process_update_low() {
     // `all` (0, 1, and 0x100: only its low byte counts); updates disabled;
     // the hour; `time` (0, 1, NaN); the counter's step (no budget, or one that ends the walk early).
     Diff::new(entry!(0x0096_b050, levels::update_low(Ptr<_>, f32, u32)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .common()
         .inputs(&[
             Input::Of(&[0, 3, 7]),
@@ -613,6 +614,7 @@ fn process_update_low() {
             vec![lists, case.word(5), case.word(2)]
         })
         .goes_by_address(NATIVES_BY_ADDRESS)
+        .goes_by_address(&[0x0040_1000, 0x0047_0440])
         .run()
         .assert_same();
 }
@@ -645,11 +647,13 @@ fn process_update_middle_low() {
         0x0096_b470,
         levels::update_middle_low(Ptr<_>, f32, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .inputs(&middle_inputs())
     .max_cases(256)
     .setup(|e, case| middle_setup(e, case, 2))
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0040_1000, 0x0047_0440])
     .run()
     .assert_same();
 }
@@ -660,11 +664,13 @@ fn process_update_middle_high() {
         0x0096_b810,
         levels::update_middle_high(Ptr<_>, f32, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .inputs(&middle_inputs())
     .max_cases(256)
     .setup(|e, case| middle_setup(e, case, 1))
     .goes_by_address(NATIVES_BY_ADDRESS)
+    .goes_by_address(&[0x0040_1000, 0x0047_0440])
     .run()
     .assert_same();
 }
@@ -1483,6 +1489,7 @@ fn process_update_process_lists() {
         })
         .goes_by_address(NATIVES_BY_ADDRESS)
         .goes_by_address(&[0x0047_72f0])
+        .goes_by_address(&[0x005a_e3d0])
         .run()
         .assert_same();
 }

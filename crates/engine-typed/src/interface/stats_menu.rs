@@ -193,9 +193,6 @@ const RETURNED_FLOAT: u32 = 0x0101_3974;
 
 /// The allocator (cdecl: size).
 const ALLOCATE: u32 = 0x0040_1000;
-/// The lists' callees: the append of the pointed-to word (`005ae3d0`, `RET 4`), the first node's
-/// removal (`0063f7b0`), the nodes' free (`00470470`), the destructor (`0046ffb0`).
-const LIST_APPEND: u32 = 0x005a_e3d0;
 /// The `StatusDataList` vtable.
 const STATUS_DATA_LIST_VTABLE: u32 = 0x0101_2650;
 /// `FadeControlCallback`, the callback the fade object's groups are walked with.
@@ -429,7 +426,7 @@ fn group_list(this: Ptr, group: u32) -> u32 {
 pub fn fn_007db250(e: &mut Engine, this: Ptr, group: u32, tile: u32) {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), tile);
-        e.call(LIST_APPEND, &args![group_list(this, group), slot]);
+        crate::forms::unplaced_a_005::prepend(e, group_list(this, group), slot);
     });
 }
 
@@ -1601,7 +1598,7 @@ pub fn stats_menu_status_data_list_register(e: &mut Engine, this: Ptr, effect: u
     }
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), block);
-        e.call(LIST_APPEND, &args![this.addr().wrapping_add(4), slot]);
+        crate::forms::unplaced_a_005::prepend(e, this.addr().wrapping_add(4), slot);
     });
 }
 
@@ -2679,7 +2676,7 @@ pub fn fn_007e0a20(e: &mut Engine, this: Ptr, effect: u32) {
     e.mem.set_u32(block, magnitude);
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), block);
-        e.call(LIST_APPEND, &args![this.addr().wrapping_add(4), slot]);
+        crate::forms::unplaced_a_005::prepend(e, this.addr().wrapping_add(4), slot);
     });
 }
 
@@ -2812,7 +2809,6 @@ const STATS_MENU_CLASS: i32 = 0x3eb;
 const DEBUG_MESSAGE: u32 = 0x005b_5e40;
 const RADIATION_STAGE: u32 = 0x0059_2220;
 const TILE_SET_INTEGER_VALUE: u32 = 0x0071_5c60;
-const METER_LABEL: u32 = 0x007b_52a0;
 /// `Create`'s texts: the menu file, the failure message, the list template, the black image, the
 /// effects template and `"_Title"`; the doubles 6006.0 and 102.0 the depth trait is compared with.
 const MENU_FILE_TEXT: u32 = 0x0107_730c;
@@ -3447,7 +3443,11 @@ fn create_body(e: &mut Engine, tile: u32, text: u32, index: u32) {
                 crate::word_as(label)
             )
         );
-        e.call(METER_LABEL, &args![text]);
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x007b_52a0,
+            crate::dispatch::unplaced_a_011::bs_string_to_upper(e, Ptr::new(text))
+        );
         let string = e.mem.u32(text);
         let id = e.call(ADD_USER_TRAIT, &args![name, u32::MAX]).i32();
         set_text(e, tile, id, string);

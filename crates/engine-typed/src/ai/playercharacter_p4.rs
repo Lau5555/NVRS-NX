@@ -70,7 +70,6 @@ const GROUP_ADD_MEMBER: u32 = 0x0098_67d0;
 const START_DIALOGUE: u32 = 0x0098_39b0;
 const PROCESS_LISTS_ACTOR_NODE: u32 = 0x0096_e290;
 
-const LIST_ADD: u32 = 0x005a_e3d0;
 const LIST_NODE_CONSTRUCT: u32 = 0x0096_a2d0;
 const EXTRA_DATA_LIST_CONSTRUCT: u32 = 0x0041_0360;
 const GET_FORM_WEIGHT: u32 = 0x0048_ebc0;
@@ -79,7 +78,6 @@ const PACKAGE_LOCATION_CONSTRUCTOR: u32 = 0x0067_f030;
 const PACKAGE_TARGET_CONSTRUCTOR: u32 = 0x0067_ff70;
 const PROCESS_LISTS_QUEUE_TARGET: u32 = 0x0097_3710;
 
-const GLOBAL_FLAG_7D6E60: u32 = 0x007d_6e60;
 const SHOW_MESSAGE: u32 = 0x0070_52f0;
 const HASH_TABLE_EMPTY: u32 = 0x0043_8af0;
 
@@ -262,7 +260,7 @@ fn add_extra_to_item(e: &mut Engine, item: u32, extra: u32) {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), extra);
         let list = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, item));
-        e.call(LIST_ADD, &args![list, slot]);
+        crate::forms::unplaced_a_005::prepend(e, list, slot);
     });
 }
 
@@ -1988,7 +1986,7 @@ pub fn fn_00969bc0(e: &mut Engine, this: Ptr<PlayerCharacter>, card: u32) -> boo
             let inactive = e
                 .get(this, PlayerCharacter::pInactiveListofCaravanCards)
                 .addr();
-            e.call(LIST_ADD, &args![inactive, slot]);
+            crate::forms::unplaced_a_005::prepend(e, inactive, slot);
         }
     });
     true
@@ -2161,7 +2159,12 @@ pub fn player_character_set_hardcore(
             0x005d_e9b0,
             crate::scripts::fields::tesscriptfunctions_write_u8_at_e38(e, crate::word_as(this))
         );
-        if !e.call(GLOBAL_FLAG_7D6E60, &args![]).bool() {
+        if typed_call!(
+            crate::dispatch::FAMILY,
+            0x007d_6e60,
+            crate::dispatch::unplaced_a_011::initial_load_flag(e)
+        ) == 0
+        {
             for value in [0x49u32, 0x4b, 0x4a] {
                 let current = e.vcall(this.addr() + 0xa4, 0xc, &args![value]).f32();
                 e.vcall(this.addr(), 0x3a4, &args![value, -current, 0u32]);

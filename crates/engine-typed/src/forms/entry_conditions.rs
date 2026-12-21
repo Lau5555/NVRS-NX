@@ -1875,7 +1875,12 @@ pub fn tes_idle_form_check_idle_file(e: &mut Engine, this: Ptr) -> bool {
     const ARGUMENT: u32 = 0x2e;
     const IDLE_FILE_EXTENSION: u32 = 0x0104_9fc4;
     let name = e.vcall(this.addr() + FIELD_18, SLOT, &args![]).u32();
-    let dot = e.call(0x00ec_6e30, &args![name, ARGUMENT]).u32();
+    let dot = (engine_core::typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_6e30,
+        crate::crt::unplaced_b_g5::strrchr(e, crate::word_as(name), crate::word_as(ARGUMENT))
+    ))
+    .addr();
     if dot == 0 {
         return false;
     }
@@ -2798,23 +2803,26 @@ pub fn combat_formulas_calc_weapon_damage_for_display(
     let holder = component_actor_value_owner(Ptr::<()>::new(e.mem.u32(PLAYER_REFERENCE)));
     let condition_copy = engine_core::x87::x87_quiet(condition);
     let ammo_word = 0u32;
-    e.call(
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
         0x0064_5380,
-        &args![
-            holder,
-            weapon,
+        crate::forms::unplaced_a_009::calculate_weapon_dps(
+            e,
+            crate::word_as(holder),
+            crate::word_as(weapon),
             condition_copy,
-            1u32,
-            item_change,
-            0u32,
-            0u32,
+            1u8,
+            crate::word_as(item_change),
+            0u8,
+            0u8,
             -1,
             0.0f32,
             0.0f32,
-            0u32,
-            0u32,
-            ammo
-        ],
+            0u8,
+            0u8,
+            crate::word_as(ammo)
+        );
+        words holder, weapon, condition_copy, 1u32, item_change, 0u32, 0u32, -1, 0.0f32, 0.0f32, 0u32, 0u32, ammo
     );
     let mut result = if ((!weapon.is_null())
         && engine_core::typed_call!(

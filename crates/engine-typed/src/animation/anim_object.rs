@@ -57,7 +57,6 @@ const VTABLE_BASE: u32 = 0x0101_d8e8;
 const VTABLE_MULTIPLE: u32 = 0x0101_d908;
 
 const NI_POINTER_RELEASE: u32 = 0x0045_cec0;
-const STRRCHR: u32 = 0x00ec_6e30;
 const STRICMP: u32 = 0x0040_4dc0;
 const MODEL_LOADER: u32 = 0x011c_3b3c;
 const SUFFIX_KIND_5: u32 = 0x0101_d92c;
@@ -486,7 +485,12 @@ pub fn multiple_corresponding_sequence(e: &mut Engine, this: Ptr, sequence: Ptr,
     let list = e.mem.u32(this.addr() + HELD);
     let mut position = ni_pointer_get(e, list);
     let full_name = object_name(e, sequence.addr());
-    let file_name = e.call(STRRCHR, &args![full_name, 0x5cu32]).u32();
+    let file_name = (engine_core::typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_6e30,
+        crate::crt::unplaced_b_g5::strrchr(e, crate::word_as(full_name), crate::word_as(0x5cu32))
+    ))
+    .addr();
     if file_name == 0 {
         return Ptr::NULL;
     }
@@ -563,7 +567,16 @@ pub fn multiple_corresponding_sequence(e: &mut Engine, this: Ptr, sequence: Ptr,
             );
             let candidate = e.mem.u32(item);
             let candidate_path = object_name(e, candidate);
-            let candidate_name = e.call(STRRCHR, &args![candidate_path, 0x5cu32]).u32();
+            let candidate_name = (engine_core::typed_call!(
+                crate::crt::FAMILY,
+                0x00ec_6e30,
+                crate::crt::unplaced_b_g5::strrchr(
+                    e,
+                    crate::word_as(candidate_path),
+                    crate::word_as(0x5cu32)
+                )
+            ))
+            .addr();
             if candidate_name != 0 && e.call(STRICMP, &args![candidate_name, wanted]).i32() == 0 {
                 return Ptr::new(candidate);
             }
@@ -1157,7 +1170,6 @@ pub fn set_transform_scale(e: &mut Engine, this: Ptr, scale: f32) {
 const SEQUENCE_TYPE_SLOT: u32 = 0x0119_77e0;
 const SEQUENCE_TYPE_CATEGORY: u32 = 0x0119_77e4;
 const SEQUENCE_TYPE_NAME: u32 = 0x0119_77d8;
-const SEQUENCE_CYCLE_TYPE: u32 = 0x0059_bb30;
 const SEQUENCE_MORPH_COMPATIBLE: u32 = 0x00a3_0c80;
 const PIPBOY_QUERY_OBJECT: u32 = 0x011d_e45c;
 const MENU_ID_PIPBOY_WAIT: u32 = 0x40c;
@@ -1662,7 +1674,7 @@ pub fn start_group_ov2(e: &mut Engine, this: Ptr, sequence: Ptr, group: u16, slo
     ))
     .i32();
     let replaced_in_place = (state != 0
-        && e.call(SEQUENCE_CYCLE_TYPE, &args![sequence]).u32() == 0)
+        && crate::forms::unplaced_a_005::read_word_24(e, sequence) == 0)
         || (engine_core::abi::RetVal::into_ret(typed_call!(
             crate::ai::FAMILY,
             0x0080_41a0,
@@ -4404,7 +4416,7 @@ fn add_animation_body(
         crate::ai_queries::queries::held_package(e, crate::word_as(kf))
     );
     if (3..=0x10).contains(&sequence_type)
-        && e.call(SEQUENCE_CYCLE_TYPE, &args![new_sequence]).u32() == 2
+        && crate::forms::unplaced_a_005::read_word_24(e, new_sequence) == 2
     {
         typed_call!(
             crate::pathing::FAMILY,
@@ -4573,7 +4585,6 @@ fn add_animation_body(
 const QUEUED_MODEL_COUNTER: u32 = 0x011c_56e8;
 const SEQUENCE_SCALED_TIME: u32 = 0x004e_ec60;
 const SEQUENCE_STEP_FLAG: u32 = 0x011e_0783;
-const GROUP_PLAY_NOTES: u32 = 0x005f_2b60;
 const ACTOR_GET_ANIM_GROUP: u32 = 0x0089_7910;
 const RTTI_ACCUM_CONTROLLER: u32 = 0x011f_36ec;
 const RTTI_CAST_TARGET: u32 = 0x011f_36fc;
@@ -5214,7 +5225,7 @@ fn update_slot_stage(
     let a = this.addr();
     match category {
         0 | 1 => {
-            if e.call(SEQUENCE_CYCLE_TYPE, &args![sequence]).u32() == 0 {
+            if crate::forms::unplaced_a_005::read_word_24(e, sequence) == 0 {
                 loop {
                     let action = e.mem.i32(action_at(this, slot));
                     if action >= 1 {
@@ -6043,9 +6054,17 @@ fn play_slot_notes(
         && scaled_before != current
     {
         let group = typed_call!(FAMILY, 0x0048_f7f0, sequence_group(e, Ptr::new(sequence)));
-        e.call(
-            GROUP_PLAY_NOTES,
-            &args![group, actor, scaled_before, current, sequence],
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x005f_2b60,
+            crate::forms::unplaced_a_005::creature_notes_misc::anim_group_play_notes(
+                e,
+                crate::word_as(group),
+                crate::word_as(actor),
+                crate::word_as(scaled_before),
+                crate::word_as(current),
+                crate::word_as(sequence)
+            )
         );
     }
 }

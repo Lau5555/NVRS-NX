@@ -551,7 +551,7 @@ fn object_forwarder_hands_the_value_on() {
         run_008c51f0::forward_to_object(Ptr, u32)
     ))
     .family(&AI)
-    .goes_by_address(&[0x004a_e750])
+    .goes_by_address(&[0x004a_e750, 0x00cb_b150])
     .inputs(&[Input::Word, Input::Of(&[0, 1])])
     .setup(|e, case| {
         let object = e.mem.alloc(4);
@@ -572,7 +572,7 @@ fn vector_local_builder_forwards_the_result() {
     ))
     .family(&AI)
     .family(&leaf::LEAVES)
-    .goes_by_address(&[0x004a_3e00, 0x004a_e750])
+    .goes_by_address(&[0x004a_3e00, 0x004a_e750, 0x00cb_b150])
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, case| {
         e.register(0x004a_3e00, |_, a| Ret {
@@ -1167,6 +1167,7 @@ fn sequence_world(e: &mut Engine, optional: bool, jip: bool) -> u32 {
 fn the_three_sequences_call_their_steps_in_order() {
     for jip in [false, true] {
         Diff::new(entry!(0x008c_7bd0, run_008c7790::sequence_1()))
+            .family_with_doubles(&engine_typed::forms::FORMS)
             .goes_by_address(&[0x008c_80d0, 0x0099_1500, 0x0099_1dc0])
             .goes_by_address(&[0x0047_72f0])
             .goes_by_address(&[
@@ -1207,6 +1208,7 @@ fn the_three_sequences_call_their_steps_in_order() {
             .run()
             .assert_same();
         Diff::new(entry!(0x008c_7da0, run_008c7790::sequence_2()))
+            .family_with_doubles(&engine_typed::forms::FORMS)
             .goes_by_address(&[0x008c_80d0, 0x0099_1500, 0x0099_1dc0])
             .goes_by_address(&[0x0047_72f0])
             .goes_by_address(&[
@@ -1238,6 +1240,7 @@ fn the_three_sequences_call_their_steps_in_order() {
             .run()
             .assert_same();
         Diff::new(entry!(0x008c_7f50, run_008c7790::sequence_3()))
+            .family_with_doubles(&engine_typed::forms::FORMS)
             .goes_by_address(&[0x008c_80d0, 0x0099_1500, 0x0099_1dc0])
             .goes_by_address(&[0x0047_72f0])
             .goes_by_address(&[
@@ -2517,6 +2520,7 @@ fn hit_reference_sticks_into_a_reference() {
         0x008c_d520,
         run_008caa70::hit_reference(Ptr, Ptr) -> bool
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .family(&AI)
     .family(&leaf::LEAVES)
     .goes_by_address(&[

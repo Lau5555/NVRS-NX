@@ -923,6 +923,7 @@ fn process_lists_update_high() {
         0x0096_bcd0,
         process_lists::update_high(Ptr<_>, f32, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .level_0(&SEEDS, 256)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .goes_by_address(&[0x00b4_e030])
@@ -932,6 +933,7 @@ fn process_lists_update_high() {
         0x0096_bcd0,
         process_lists::update_high(Ptr<_>, f32, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .level_0(&SEEDS[..16], 48)
     .goes_by_address(NATIVES_BY_ADDRESS)
     .goes_by_address(&[0x00b4_e030])
@@ -1154,6 +1156,7 @@ fn process_lists_ragdoll_pass_and_skip_fade_in() {
 fn process_lists_check_player_followers() {
     // The player gets the followers of the seed's first actor that has some.
     Diff::new(entry!(0x0096_d520, process_lists::check_player_followers()))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .common()
         .ignore_calls(&[
             0x0093_1850,
@@ -1257,6 +1260,7 @@ fn process_lists_detection_pass() {
         .goes_by_address(&[0x0047_6b70])
         .inputs(&[Input::Of(&SEEDS)])
         .setup(|e, case| vec![detection_world(e, case.word(0))])
+        .goes_by_address(&[0x005a_e3d0])
         .run()
         .assert_same();
 }
@@ -1335,6 +1339,7 @@ fn detection_reads_the_players_acquire_record() {
         .goes_by_address(&[0x0047_6b70])
         .inputs(&[Input::Of(&DETECTION_CASES)])
         .setup(|e, case| vec![detection_record_world(e, case.word(0))])
+        .goes_by_address(&[0x005a_e3d0])
         .run()
         .assert_same();
 }
@@ -1543,6 +1548,7 @@ fn process_lists_level_0_callees() {
         0x0096_e870,
         process_lists::add_to_temp_change_list(Ptr<_>, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .ignore_calls(&[0x0045_cd60])
     .inputs(&[Input::Of(&SEEDS[..128]), Input::Of(&[0, 1, 2, 3, 5])])
@@ -2337,6 +2343,7 @@ fn process_lists_advance_fast_travel_actors() {
         0x0096_dcb0,
         process_lists::advance_fast_travel_actors(Ptr, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .goes_by_address(&[0x007d_f1f0])
     .goes_by_address(&[0x0063_f7b0])
@@ -2398,6 +2405,7 @@ fn process_lists_alive_actor_list_helpers() {
         0x0096_e2b0,
         process_lists::add_alive_actor(Ptr, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .inputs(&[Input::Of(&SEEDS[..16]), Input::Of(&[0, 1])])
     .setup(|e, case| {
@@ -2428,6 +2436,7 @@ fn process_lists_alive_actor_list_helpers() {
         0x0096_e310,
         process_lists::rebuild_alive_actors(Ptr)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .ignore_calls(&[0x0071_7e50])
     .inputs(&[Input::Of(&SEEDS[..16])])
@@ -2507,6 +2516,7 @@ fn process_lists_p2_temp_change_list_and_collect() {
         0x0096_f450,
         process_lists::collect_actors_for(Ptr, u32, u32) -> u32
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .goes_by_address(&[0x0048_39c0, 0x0055_b980])
     .inputs(&[Input::Of(&SEEDS[..16]), Input::Of(&[0, 1, 2])])
@@ -2753,6 +2763,7 @@ fn process_lists_p2_crime_lists() {
         0x0097_1fd0,
         process_lists::take_old_crimes(Ptr, f32) -> u32
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .goes_by_address(&[0x0047_eb90])
     .goes_by_address(&[0x005d_43c0])
@@ -2767,6 +2778,7 @@ fn process_lists_p2_crime_lists() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0097_21f0, process_lists::file_crime(Ptr, u32)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .common()
         .inputs(&[Input::Of(&SEEDS[..16])])
         .setup(|e, case| {
@@ -3014,21 +3026,29 @@ fn process_lists_p2_alarms_and_packages() {
         0x0097_11e0,
         process_lists::send_actors_yell_alarm(Ptr, u32, u32) -> u32
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .goes_by_address(&[0x005d_43c0, 0x0043_d4d0])
-    .goes_by_address(&[0x008d_6f30, 0x0042_5fd0, 0x0041_8460])
-    .inputs(&[Input::Of(&SEEDS[..16])])
+    .goes_by_address(&[0x008d_6f30, 0x0042_5fd0, 0x0041_8460, 0x0083_fd60])
+    .inputs(&[Input::Of(&SEEDS[..16]), Input::Flag])
     .setup(|e, case| {
         let lists = world(e, case.word(0));
         p2_more(e);
         with_processes(e, lists);
         e.mem.set_u32(lists + 0x20, 0);
-        e.mem.set_u32(lists + 0x30, 8);
+        let failed = case.word(1) != 0;
+        e.mem.set_u32(lists + 0x30, if failed { 0 } else { 8 });
         let reference = e.mem.u32(e.mem.u32(lists + 8));
         const ALARM_TARGET: u32 = 0xc;
         e.mem.set_u32(reference + ALARM_TARGET, e.mem.u32(PLAYER));
         let nodes = e.mem.alloc(8);
         append(e, nodes, e.mem.u32(e.mem.u32(lists + 8) + 4));
+        if failed {
+            e.register(0x0040_1000, |_, _| ret(0));
+            e.register(0x0083_fd60, |_, _| {
+                panic!("cannot sort a missing alarm list")
+            });
+        }
         vec![lists, reference, nodes]
     })
     .run()
@@ -3037,6 +3057,7 @@ fn process_lists_p2_alarms_and_packages() {
         0x0097_15c0,
         process_lists::send_actors_alarm(Ptr, u32, u32) -> u32
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .goes_by_address(&[0x008d_6f30, 0x0042_5fd0, 0x0041_8460])
     .inputs(&[Input::Of(&SEEDS[..16])])
@@ -3057,6 +3078,7 @@ fn process_lists_p2_alarms_and_packages() {
         0x0097_19e0,
         process_lists::get_actors_process_crime_alarm(Ptr, u32, u8) -> u32
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .inputs(&[Input::Of(&SEEDS[..16]), Input::Of(&[0, 1])])
     .setup(|e, case| {
@@ -3118,6 +3140,7 @@ fn process_lists_p2_alarms_and_packages() {
         0x0097_1c30,
         process_lists::list_actors_working_on(Ptr, u32, u32, u8) -> u32
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .inputs(&[
         Input::Of(&SEEDS[..16]),
@@ -3189,6 +3212,7 @@ fn process_lists_p2_combat_fatigue_and_followers() {
         0x0097_3590,
         process_lists::build_follower_list_recursive(Ptr, u32, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .goes_by_address(&[0x005d_43c0])
     .inputs(&[Input::Of(&SEEDS[..16])])
@@ -3222,6 +3246,7 @@ fn process_lists_p2_notice_and_owner() {
         let reference = e.mem.u32(e.mem.u32(lists + 8));
         vec![lists, reference, case.word(1)]
     })
+    .goes_by_address(&[0x005a_e3d0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -3275,6 +3300,7 @@ fn process_lists_p2_process_slots() {
         0x0097_3d50,
         process_lists::object_with_base_value(Ptr, u32) -> bool
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .goes_by_address(&[0x0051_6bf0])
     .inputs(&[Input::Of(&SEEDS[..16]), Input::Of(&[0, 1])])
@@ -3386,6 +3412,7 @@ fn process_lists_p2_process_slots() {
         }
         vec![lists, reference]
     })
+    .goes_by_address(&[0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -3421,8 +3448,9 @@ fn process_lists_p2_actors_detecting_reference() {
         0x0097_0f60,
         process_lists::actors_detecting_reference(Ptr, u32) -> u32
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
-    .goes_by_address(&[0x004f_8960])
+    .goes_by_address(&[0x004f_8960, 0x0083_fd60])
     .inputs(&[Input::Of(&SEEDS[..16])])
     .setup(|e, case| {
         let lists = world(e, case.word(0));
@@ -3443,6 +3471,7 @@ fn process_lists_p2_change_process_level_temp_list() {
         0x0096_eb40,
         process_lists::change_process_level_temp_list(Ptr)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .ignore_calls(&[0x0093_1850])
     .goes_by_address(&[0x0042_16f0, 0x0048_4e60, 0x0070_5190])
@@ -3886,6 +3915,7 @@ fn process_lists_p3_shader_hit_effect_sweeps() {
     .run()
     .assert_same();
     Diff::new(entry!(0x0097_4e90, process_lists::fn_00974e90(Ptr, u32, u32) -> bool))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .common()
         .goes_by_address(&[0x004a_4460])
         .goes_by_address(&[0x0070_43c0])
@@ -4218,6 +4248,7 @@ fn process_lists_p3_muzzle_flash_list() {
         0x0097_8740,
         process_lists::fn_00978740(Ptr, u32, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .inputs(&[
         Input::Of(&SEEDS[..8]),
@@ -4616,6 +4647,7 @@ fn process_lists_p3_crime_save_and_load() {
         0x0097_5930,
         process_lists::processlists_load_game(Ptr, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .goes_by_address(&[0x0086_4980, 0x0043_00a0])
     .inputs(&[Input::Of(&SEEDS[..8]), Input::Of(&[0, 0x12, 0x20])])
@@ -4884,6 +4916,7 @@ fn process_lists_p3_resting_and_flush() {
         0x0097_6030,
         process_lists::processlists_flush_non_persistent_actors(Ptr, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .common()
     .goes_by_address(&[0x0063_f7b0])
     .inputs(&[Input::Of(&SEEDS[..8]), Input::Of(&[0, 1, 2])])

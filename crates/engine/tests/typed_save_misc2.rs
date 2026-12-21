@@ -158,6 +158,7 @@ fn misc_small_008661e0_forwards_the_move() {
         0x008661e0,
         misc_small::checked_move_bytes(Ptr, u32, Ptr, u32)
     ))
+    .goes_by_address(&[0x00ec_7ce3])
     .inputs(&[Input::Word, Input::Word])
     .setup(|e, c| {
         let log: Log = Default::default();
@@ -1282,6 +1283,7 @@ fn header_0084dab0_fills_the_entry() {
             let entry = e.mem.alloc(0x80);
             vec![file, entry]
         })
+        .goes_by_address(&[0x0060_0ab0])
         .run()
         .assert_same();
 }
@@ -1313,6 +1315,7 @@ fn header_0084dab0_uses_the_default_name_and_the_signed_size() {
             let entry = e.mem.alloc(0x80);
             vec![file, entry]
         })
+        .goes_by_address(&[0x0060_0ab0])
         .run()
         .assert_same();
 }
@@ -2562,6 +2565,7 @@ fn initial_0084eb80_saves_the_initial_data() {
         0x0084eb80,
         initial_data::bgs_save_load_initial_data_save_initial_data(Ptr, Ptr, u32) -> u32
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[
         0x0084_e700,
         0x0084_eac0,

@@ -643,6 +643,7 @@ const WORLD_TRANSFORM: u32 = 0x0046_1130;
 const ZERO: u32 = 0x0101_2060;
 const ZERO_DOUBLE: u32 = 0x0101_2060;
 pub(super) const RECORDS_CALLS: &[u32] = &[
+    CURRENT_LANGUAGE_WORKER,
     NO_LIGHTING_PROPERTY_CONSTRUCT,
     0x00a7_46e0,
     0x0043_9410,
@@ -8306,6 +8307,7 @@ fn records_tes_race_kill_egt_data() {
         impact_records::tes_race_kill_egt_data(Ptr)
     ))
     .goes_by_address(RECORDS_CALLS)
+    .goes_by_address(&[0x0065_0780])
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_egt_data_is_dropped_for_models_with_paths(e))
@@ -8438,6 +8440,7 @@ fn records_tes_object_weap_expel_shell_casing() {
     .goes_by_address(&[0x0068_2c40, 0x0043_9f50])
     .goes_by_address(RECORDS_CALLS)
     .control_words(ROUNDING_BY_THREAD)
+    .family_with_doubles(&engine_typed::scene::SCENE)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])])
     .max_calls(4096)
     .setup(|e, c: &Case| match c.word(0) {
@@ -9018,6 +9021,7 @@ fn records_bgs_destructible_object_form_load_chunk() {
         5 => prepare_loading_needs_a_form_and_a_file(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0050_3210])
     .run()
     .assert_same();
 }
@@ -9027,6 +9031,7 @@ fn records_combat_rating() {
     Diff::new(
         entry!(0x0064_6060, impact_records::combat_rating(Ptr, Ptr, f32, Ptr, Ptr, Ptr) -> f32),
     )
+    .goes_by_address(&[WEAPON_DAMAGE_FIGURE])
     .goes_by_address(&[0x004c_0c30, 0x0052_2c80])
     .goes_by_address(RECORDS_CALLS)
     .control_words(ROUNDING_BY_THREAD)
@@ -9144,13 +9149,43 @@ fn records_copy_weather_layers() {
 
 #[test]
 fn records_build_face_nodes() {
-    Diff::new(entry!(0x0061_3c50, impact_records::build_face_nodes(Ptr, u32, u32, u32, u8, u8, u32) -> bool))
-       .goes_by_address(RECORDS_CALLS)
-       .control_words(ROUNDING_BY_THREAD)
-       .inputs(&[Input::Of(&[0])])
-       .max_calls(4096)
-       .setup(|e,_| prepare_the_face_nodes_are_built_and_marked(e))
-       .goes_by_address(&[0x00a5_b950]).run().assert_same();
+    Diff::new(entry!(
+        0x0061_3c50,
+        impact_records::build_face_nodes(Ptr, u32, u32, u32, u8, u8, u32) -> bool
+    ))
+    .goes_by_address(RECORDS_CALLS)
+    .control_words(ROUNDING_BY_THREAD)
+    .inputs(&[Input::Flag, Input::Flag, Input::Flag])
+    .max_calls(4096)
+    .setup(|e, c: &Case| {
+        let mut args = prepare_the_face_nodes_are_built_and_marked(e);
+        args[4] = c.word(0);
+        if c.word(1) != 0 {
+            // Let the animation allocation fail, but provide both nodes as usual.
+            e.register_double(0x00aa_13e0, |e, a| {
+                race_ret(if a[0] == 0x1c0 { 0 } else { e.mem.alloc(a[0]) })
+            });
+        }
+        if c.word(2) != 0 {
+            // The first update can replace the second output before the caller reads it.
+            let first = args[1];
+            let second = args[2];
+            let replacement = e.mem.alloc(0xf0);
+            e.mem.set_u32(replacement, VTABLE);
+            e.register_double(0x0065_5fa0, move |e, a| {
+                if a[0] == e.mem.u32(first) {
+                    e.mem.set_u32(second, replacement);
+                } else {
+                    assert_eq!(a[0], replacement);
+                }
+                Ret::default()
+            });
+        }
+        args
+    })
+    .goes_by_address(&[0x00a5_b950, 0x0064_9680, 0x0065_4720, 0x0065_5fa0])
+    .run()
+    .assert_same();
 }
 
 #[test]
@@ -9325,6 +9360,7 @@ fn records_tes_object_weap_init_item() {
         0x0051_e420,
         impact_records::tes_object_weap_init_item(Ptr<TesObjectWeap>)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x0048_cd90])
     .goes_by_address(RECORDS_CALLS)
     .control_words(ROUNDING_BY_THREAD)
@@ -9378,6 +9414,7 @@ fn records_bgs_destructible_object_form_save() {
         2 => prepare_saving_nothing_without_data(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0050_3210])
     .run()
     .assert_same();
 }
@@ -9407,6 +9444,7 @@ fn records_tes_weather_load() {
 #[test]
 fn records_combat_formulas_get_weapon_shots_per_second() {
     Diff::new(entry!(0x0064_5dc0, impact_records::combat_formulas_get_weapon_shots_per_second(Ptr, Ptr, bool, Ptr) -> f32))
+        .family_with_doubles(&engine_typed::forms::FORMS)
        .goes_by_address(RECORDS_CALLS)
        .control_words(ROUNDING_BY_THREAD)
        .inputs(&[Input::Of(&[0])])
@@ -9513,6 +9551,7 @@ fn records_tes_race_get_face_gen_data() {
         0x0061_41f0,
         impact_records::tes_race_get_face_gen_data(Ptr, u32, u32, u32, u8)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x005f_dfa0, 0x0060_44e0])
     .goes_by_address(RECORDS_CALLS)
     .control_words(ROUNDING_BY_THREAD)
@@ -9524,6 +9563,7 @@ fn records_tes_race_get_face_gen_data() {
         2 => prepare_the_players_own_face_keeps_the_race_hair_and_no_parts(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0062_4700])
     .run()
     .assert_same();
 }

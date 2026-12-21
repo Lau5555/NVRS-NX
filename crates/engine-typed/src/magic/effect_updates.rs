@@ -197,7 +197,6 @@ pub mod info {
 }
 const ADDON_SCALE: u32 = 0x0101_3ea4;
 const ADD_ON_OBJECTS: u32 = 0x50;
-const ALCHEMY_HAS_FLAG: u32 = 0x0040_29d0;
 const ALPHA_LIMIT: u32 = 0x0106_d508;
 const ALPHA_PROPERTY_CONSTRUCT: u32 = 0x0043_91c0;
 const ALPHA_TIMER: u32 = 0x0101_6410;
@@ -212,7 +211,6 @@ const COLLECT: u32 = 0x0068_a8f0;
 const COLOR4_CONSTRUCT: u32 = 0x0041_4430;
 const COLOR_ELEMENT_CONSTRUCTOR: u32 = 0x004a_7800;
 const CONTROLLER_MANAGER: u32 = 0x0065_3270;
-const CRT_STRRCHR: u32 = 0x00ec_6e30;
 const DEBRIS_LIST: u32 = 0x011d_6a74;
 const DEBRIS_MODEL_LOADER: u32 = 0x011c_3b3c;
 const DEBUG_BOX_LIFETIME: u32 = 0x0101_8f5c;
@@ -226,7 +224,6 @@ const DECAL_DEBUG_FLAGS: u32 = 0x011c_57f4;
 const DECAL_LIMIT_MESSAGE: u32 = 0x0106_9f18;
 const DECAL_LIST: u32 = 0x011d_6a30;
 const DECAL_NODE_CONSTRUCT: u32 = 0x004e_e120;
-const DECAL_NODE_MEMBER_ADD: u32 = 0x0063_1540;
 const DECAL_NODE_RTTI: u32 = 0x011c_7d34;
 const DEGREES_TO_RADIANS: u32 = 0x0102_3128;
 const DIAGNOSTICS_SETTING: u32 = 0x011c_5904;
@@ -236,7 +233,6 @@ const EFFECT_AGE: u32 = 0x0062_1b00;
 const EFFECT_SETTING_ASSOCIATED_FORM: u32 = 0x005f_5f80;
 const EFFECT_SETTING_IS_EFFECT_LOADED: u32 = 0x0040_8a00;
 const EFFECT_SETTING_IS_EFFECT_QUEUED: u32 = 0x0040_8a20;
-const EFFECT_TARGET: u32 = 0x0059_bb30;
 const EMPTY_CONSTRUCTOR: u32 = 0x0068_15c0;
 const FADE_SETTING: u32 = 0x011c_fbfc;
 const FIRE_SHADER_84A51: u32 = 0x0008_4a51;
@@ -278,7 +274,6 @@ const LOOKUP_ARGUMENT: u32 = 0x011f_36ac;
 const LOWER_ALPHA: u32 = 0x0106_682c;
 const MAGIC_SHADER_HIT_EFFECT_VTABLE: u32 = 0x0107_b70c;
 const MATERIAL_PROPERTY_CONSTRUCT: u32 = 0x00a7_5650;
-const MATERIAL_SET_SPECULAR: u32 = 0x0065_4700;
 const MATRIX: u32 = 0x004a_0c90;
 const MATRIX_MAKE_Z_ROTATION: u32 = 0x004a_0c90;
 const MATRIX_TRANSFORM_POINT: u32 = 0x004b_4500;
@@ -564,7 +559,13 @@ fn alchemy_stats(
         0
     };
     for (flag, stat) in [(2u32, 0x12u32), (4, 0x10)] {
-        if alchemy != 0 && e.call(ALCHEMY_HAS_FLAG, &args![alchemy, flag]).bool() {
+        if alchemy != 0
+            && engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0040_29d0,
+                crate::forms::unplaced_a_001::alchemy_item_has_flag(e, Ptr::new(alchemy), flag)
+            ) != 0
+        {
             let amount = amount_of(e, this);
             let value = engine_core::typed_call!(crate::draw_f::FAMILY, 0x0040_ebd0, crate::draw_f::helpers::float_min(e, crate::word_as(amount), crate::word_as(lost)); registers amount, lost).f64();
             let whole = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
@@ -906,7 +907,16 @@ fn finish_model_with_animations(e: &mut Engine, form: u32, count: i32) {
                     }
                     node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
                 }
-                let last_slash = e.call(CRT_STRRCHR, &args![model_path, 0x5cu32]).u32();
+                let last_slash = (engine_core::typed_call!(
+                    crate::crt::FAMILY,
+                    0x00ec_6e30,
+                    crate::crt::unplaced_b_g5::strrchr(
+                        e,
+                        crate::word_as(model_path),
+                        crate::word_as(0x5cu32)
+                    )
+                ))
+                .addr();
                 if last_slash != 0
                     && engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
                         crate::crt::FAMILY,
@@ -1316,7 +1326,12 @@ fn preload_model_with_animations(e: &mut Engine, form: u32) {
         }
         node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
     }
-    let last_slash = e.call(CRT_STRRCHR, &args![model_path, 0x5cu32]).u32();
+    let last_slash = (engine_core::typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_6e30,
+        crate::crt::unplaced_b_g5::strrchr(e, crate::word_as(model_path), crate::word_as(0x5cu32))
+    ))
+    .addr();
     if last_slash != 0
         && engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
             crate::crt::FAMILY,
@@ -1563,10 +1578,10 @@ fn store_plane(e: &mut Engine, scratch: u32, destination: u32, normal: [f32; 3],
 }
 
 fn target_actor(e: &mut Engine, this: Ptr<ActiveEffect>) -> u32 {
-    if e.call(EFFECT_TARGET, &args![this]).u32() == 0 {
+    if crate::forms::unplaced_a_005::read_word_24(e, this) == 0 {
         return 0;
     }
-    let target = e.call(EFFECT_TARGET, &args![this]).u32();
+    let target = crate::forms::unplaced_a_005::read_word_24(e, this);
     engine_core::typed_call!(
         crate::magic::FAMILY,
         0x0082_2b40,
@@ -1735,7 +1750,16 @@ fn unload_model_with_animations(e: &mut Engine, form: u32, unload: u8) {
             }
             node = typed_call!(leaf::FAMILY, 0x0072_6070, leaf::word_at_4(e, node));
         }
-        let last_slash = e.call(CRT_STRRCHR, &args![model_path, 0x5cu32]).u32();
+        let last_slash = (engine_core::typed_call!(
+            crate::crt::FAMILY,
+            0x00ec_6e30,
+            crate::crt::unplaced_b_g5::strrchr(
+                e,
+                crate::word_as(model_path),
+                crate::word_as(0x5cu32)
+            )
+        ))
+        .addr();
         if last_slash != 0
             && engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
                 crate::crt::FAMILY,
@@ -3824,8 +3848,16 @@ pub fn bstempeffectsimpledecal_finalize_geometry(e: &mut Engine, this: Ptr<Decal
     }
 
     let material = new_object(e, 0x4c, MATERIAL_PROPERTY_CONSTRUCT, &[]);
-    let specular = e.get(this, Decal::fSpecular);
-    e.call(MATERIAL_SET_SPECULAR, &args![material, specular]);
+    let specular = engine_core::x87::x87_quiet(e.get(this, Decal::fSpecular));
+    engine_core::typed_call!(
+        crate::facegen::FAMILY,
+        0x0065_4700,
+        crate::facegen::unplaced_a_009::set_alpha_property_value(
+            e,
+            crate::word_as(material),
+            specular
+        )
+    );
     let shape = ni_pointer_get(e, t + Decal::sp3D.off);
     engine_core::typed_call!(crate::cell_refs::FAMILY, 0x00439410, crate::cell_refs::reference_lifecycle::ni_av_object_attach_property(e, crate::word_as(shape), crate::word_as(material)); registers shape, material);
 
@@ -4214,7 +4246,7 @@ pub fn bstempeffectsimpledecal_finalize_geometry(e: &mut Engine, this: Ptr<Decal
         );
         let node = e.get(this, Decal::pParentNode).addr();
         let member = e.mem.u32(node + 0xac);
-        e.call(DECAL_NODE_MEMBER_ADD, &args![member, holder]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x0063_1540, crate::havok::unplaced_a_006::ni_pointer_list_push_front(e, crate::word_as(member), crate::word_as(holder)); registers member, holder);
         engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x0045_cec0,

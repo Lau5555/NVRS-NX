@@ -4518,6 +4518,7 @@ fn resources_bgs_reconstruct_forms_in_file_map_add_form() {
         0x0084_2310,
         resource_management::bgs_reconstruct_forms_in_file_map_add_form(Ptr, u32, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .family(&engine_typed::main_unit::MAIN)
     .goes_by_address(RESOURCES_CALLS)
     .translation_calls_plainly(&[0x0084_1250])
@@ -4653,6 +4654,7 @@ fn resources_fallout_audio_update_region_sounds() {
         0x00ad_8ce0,
         0x00ad_9030,
     ])
+    .goes_by_address(&[0x004d_ff00])
     .run()
     .assert_same();
 }

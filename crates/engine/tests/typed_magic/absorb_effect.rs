@@ -321,6 +321,7 @@ fn start_gives_the_caster_the_negated_magnitude_when_detrimental_or_zero() {
             vec![this]
         })
         .goes_by_address(&[0x005d_1260])
+        .goes_by_address(&[0x0059_bb30])
         .run()
         .assert_same();
 }
@@ -353,6 +354,7 @@ fn update_doubles(e: &mut Engine, _caster: u32, target: u32) {
 #[test]
 fn update_drains_and_dispels_out_of_reach() {
     Diff::new(entry!(0x0080_3120, effect::absorb_effect_update(Ptr, f32)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .family(&magic::MAGIC)
         .family(&leaf::LEAVES)
         .goes_by_address(&[0x0049_5460, 0x0070_5cf0, 0x0082_5c00])
@@ -381,6 +383,7 @@ fn update_drains_and_dispels_out_of_reach() {
 #[test]
 fn update_dispels_without_live_actors_and_skips_the_drain_when_detrimental() {
     Diff::new(entry!(0x0080_3120, effect::absorb_effect_update(Ptr, f32)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .family(&magic::MAGIC)
         .family(&leaf::LEAVES)
         .goes_by_address(&[0x0070_5cf0, 0x0082_5c00])
@@ -431,6 +434,7 @@ fn finish_takes_back_the_adjusted_magnitude_and_stops_the_bolt() {
 #[test]
 fn start3d_builds_the_bolt_between_the_spines() {
     Diff::new(entry!(0x0080_34c0, effect::absorb_effect_start3_d(Ptr)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .family(&magic::MAGIC)
         .family(&leaf::LEAVES)
         .goes_by_address(&[
@@ -527,6 +531,7 @@ fn start3d_builds_the_bolt_between_the_spines() {
 #[test]
 fn start3d_without_a_caster_stops_after_the_flags() {
     Diff::new(entry!(0x0080_34c0, effect::absorb_effect_start3_d(Ptr)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .family(&magic::MAGIC)
         .family(&leaf::LEAVES)
         .goes_by_address(&[0x0066_b0d0, 0x00a5_bdd0, 0x00a5_ecb0, 0x00aa_13e0])
@@ -719,6 +724,7 @@ fn finish_init_load_game_passes_the_word_then_starts_the_3d() {
         let this = effect(e, 0.0);
         vec![this, case.word(0)]
     })
+    .goes_by_address(&[0x0059_bb30])
     .run()
     .assert_same();
 }

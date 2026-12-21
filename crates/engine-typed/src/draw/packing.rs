@@ -126,7 +126,6 @@ pub fn unlock_vertices(e: &mut Engine, this: Ptr, buffer: u32) -> bool {
 /// the data's +0xc with its low byte replaced by its +0x14)`) and the chip maker (`00537d60`,
 /// `cdecl`, five words).
 const ARRAY_SET_AT: u32 = 0x00ba_3aa0;
-const NEW_CHIP: u32 = 0x0053_7d60;
 
 // Typed from 00e95550
 /// `NiDynamicGeometryGroup::CreateChip` (engine map), `thiscall(group, buffer data, stream)`: the
@@ -204,9 +203,7 @@ pub fn create_chip(e: &mut Engine, this: Ptr, buffer_data: u32, index: u32) -> u
             let mut chip = e.mem.u32(chips.wrapping_add(cursor.wrapping_mul(4)));
             if chip == 0 {
                 let offset = e.mem.u32(offset_slot);
-                chip = e
-                    .call(NEW_CHIP, &args![0u32, locked, offset, size, 0u32])
-                    .u32();
+                chip = engine_core::typed_call!(crate::forms::FAMILY, 0x0053_7d60, crate::forms::unplaced_a_005::creature_notes_misc::alloc_and_init_record_20(e, crate::word_as(0u32), crate::word_as(locked), crate::word_as(offset), crate::word_as(size), crate::word_as(0u32))).addr();
                 let cursor = e.mem.u32(base.wrapping_add(0x4c));
                 e.mem.set_u32(chip_slot, chip);
                 e.call(
@@ -284,9 +281,7 @@ pub fn create_chip(e: &mut Engine, this: Ptr, buffer_data: u32, index: u32) -> u
         let mut chip = e.mem.u32(chip_slot);
         if chip == 0 {
             let offset = e.mem.u32(offset_slot);
-            chip = e
-                .call(NEW_CHIP, &args![0u32, locked, offset, size, 0u32])
-                .u32();
+            chip = engine_core::typed_call!(crate::forms::FAMILY, 0x0053_7d60, crate::forms::unplaced_a_005::creature_notes_misc::alloc_and_init_record_20(e, crate::word_as(0u32), crate::word_as(locked), crate::word_as(offset), crate::word_as(size), crate::word_as(0u32))).addr();
             engine_core::typed_call!(
                 crate::dispatch::FAMILY,
                 0x00b5_7ea0,
@@ -455,12 +450,6 @@ pub fn build_declaration(e: &mut Engine, this: Ptr) -> u32 {
     e.mem.set_u8(base.wrapping_add(0x28), 0);
     e.mem.u32(base.wrapping_add(0x30))
 }
-
-/// What a stream's pack calls: the buffer data's update (`00e8f040`, `thiscall`, one word), the
-/// entry packer (`00e7a200`, `thiscall`, nine words: the geometry family's element pack, a direct
-/// call while that family is on) and the data's own pack of the derived vectors (`00a855f0`,
-/// `thiscall`, eight words).
-const PACK_DERIVED: u32 = 0x00a8_55f0;
 
 /// What an entry of the declaration does in a stream's pack, by its usage: packed always, packed with
 /// a bit of the flags, or a derived vector (packed with its bit unless the geometry data packs those
@@ -669,10 +658,12 @@ pub fn pack_stream(
             let vertices = e.mem.u32(data.wrapping_add(0x20));
             let normals = e.mem.u32(data.wrapping_add(0x24));
             let vertex_count = u32::from(e.mem.u16(data.wrapping_add(8)));
-            e.call(
-                PACK_DERIVED,
-                &args![
-                    derived,
+            engine_core::typed_call!(
+                crate::dispatch::FAMILY,
+                0x00a8_55f0,
+                crate::dispatch::unplaced_b_g2::skin_instance_deform(
+                    e,
+                    crate::word_as(derived),
                     vertices,
                     normals,
                     vertex_count,
@@ -681,7 +672,7 @@ pub fn pack_stream(
                     kept[1],
                     kept[0],
                     step
-                ],
+                )
             );
         }
         if unlock {

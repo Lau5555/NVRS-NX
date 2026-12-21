@@ -511,6 +511,7 @@ const WORD_AT_1C_GETTER: u32 = 0x0044_1110;
 const ZERO: u32 = 0x0101_2060;
 const ZERO_DOUBLE: u32 = 0x0101_2060;
 const DECISION_CALLS: &[u32] = &[
+    0x00ec_7810,
     0x0041_6870,
     0x0098_1450,
     0x0097_f390,
@@ -5245,6 +5246,7 @@ fn decision_save_combat_controller() {
         0x0098_19f0,
         combat_decisions::save_combat_controller(Ptr<CombatController>, Ptr)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x0099_48f0, 0x009a_5eb0])
     .goes_by_address(DECISION_CALLS)
     .inputs(&[Input::Of(&[0, 1])])
@@ -5559,6 +5561,7 @@ fn decision_choose_cover_candidate() {
             _ => unreachable!(),
         })
         .goes_by_address(&[0x005c_3420])
+        .goes_by_address(&[0x0050_76c0])
         .run()
         .assert_same();
 }

@@ -83,7 +83,6 @@ const FORM_ENUM_NAME: u32 = 4;
 /// The form's name key (JohnnyGuitar NVSE may replace it).
 const FORM_NAME_KEY: u32 = 0x0047_4cb0;
 const STRING_COMPARE: u32 = 0x0040_4dc0;
-const LIST_PUSH_FRONT: u32 = 0x005a_e3d0;
 const BUFFER_REALLOC: u32 = 0x0042_f5d0;
 const COPY_MESSAGE: u32 = 0x0101_c930;
 const COMPARE_MESSAGE: u32 = 0x0101_c978;
@@ -1188,7 +1187,7 @@ pub fn set_file(e: &mut Engine, this: u32, file: u32) {
         } else {
             let first = list_first(this);
             with_item(e, file, |e, slot| {
-                e.call(LIST_PUSH_FRONT, &args![first, slot]);
+                crate::forms::unplaced_a_005::prepend(e, first, slot);
             });
         }
     }
@@ -1678,7 +1677,6 @@ const ZLIB_VERSION: u32 = 0x0101_a29c;
 const ZLIB_INIT_ERROR: u32 = 0x0101_c8f4;
 const ZLIB_DEFLATE_ERROR: u32 = 0x0101_c8cc;
 const DEFLATE_INIT: u32 = 0x00b4_6360;
-const DEFLATE: u32 = 0x00b4_6b70;
 /// The form components the component data casts a form to (RTTI type descriptors), in the order
 /// the code lists them: uses, value, health, weight, quality, attack damage, attributes, clip
 /// rounds.
@@ -1852,7 +1850,12 @@ pub fn compress_save_buffer(e: &mut Engine) {
         e.mem.set_u32(stream, body);
         e.mem.set_u32(stream + 0x10, capacity);
         e.mem.set_u32(stream + 0x0c, packed);
-        if e.call(DEFLATE, &args![stream, 4u32]).i32() == -2 {
+        if typed_call!(
+            crate::archives::FAMILY,
+            0x00b4_6b70,
+            crate::archives::unplaced_b_g3::deflate(e, stream, 4)
+        ) == -2
+        {
             e.call(LOG_MESSAGE, &args![ZLIB_DEFLATE_ERROR]);
             e.call(OPERATOR_DELETE, &args![packed]);
             return;

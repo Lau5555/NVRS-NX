@@ -59,6 +59,8 @@ use std::cell::Cell;
 mod callbacks;
 #[path = "typed_havok/deletion.rs"]
 mod deletion;
+#[path = "typed_havok/unplaced_b_g5.rs"]
+mod unplaced_b_g5;
 
 const VT_FN: u32 = 0x00ff_2000;
 
@@ -20590,6 +20592,7 @@ fn havok_triangle_shape_copy_cinfo() {
             let cinfo = e.mem.alloc(0x60);
             vec![this, cinfo]
         })
+        .goes_by_address(&[0x004b_4db0])
         .run()
         .assert_same();
 }
@@ -20749,6 +20752,7 @@ fn havok_triangle_shape_create_cinfo() {
         let created = block(e, 8, &[0xeeee_eeee, 0]);
         vec![this, created]
     })
+    .goes_by_address(&[0x004b_4db0])
     .run()
     .assert_same();
 }
@@ -22090,6 +22094,7 @@ fn havok_transform_shape_matrix3_renormalize() {
         }
         vec![this]
     })
+    .goes_by_address(&[0x004b_4db0])
     .run()
     .assert_same();
 }
@@ -22197,6 +22202,7 @@ fn havok_transform_shape_load_binary() {
             vec![this, stream]
         })
         .goes_by_address(&[0x00a6_45b0])
+        .goes_by_address(&[0x004b_4db0])
         .run()
         .assert_same();
 }
@@ -22306,6 +22312,7 @@ fn havok_transform_shape_copy_cinfo() {
             let cinfo = e.mem.alloc(0x60);
             vec![this, cinfo]
         })
+        .goes_by_address(&[0x004b_4db0])
         .run()
         .assert_same();
 }
@@ -22484,6 +22491,7 @@ fn havok_transform_shape_create_cinfo() {
             let created = block(e, 4, &[0xeeee_eeee]);
             vec![this, created]
         })
+        .goes_by_address(&[0x004b_4db0])
         .run()
         .assert_same();
 }
@@ -24031,6 +24039,7 @@ fn mopp_body_list(e: &mut Engine, this: u32) -> Vec<u32> {
 #[test]
 fn havok_env_cell_mopp_remove_bodies() {
     Diff::new(entry!(0x0062_1e80, cell_mopp::remove_bodies(Ptr)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .hk()
         .family(&leaf::LEAVES)
         .goes_by_address(&[0x0099_38b0])
@@ -24141,6 +24150,7 @@ fn havok_env_cell_mopp_create() {
         vec![this, objects, 2, c.f32(1).to_bits()]
     })
     .goes_by_address(&[0x00a5_d3a0])
+    .goes_by_address(&[0x0050_7610, 0x0050_76c0, 0x004b_4d50])
     .run()
     .assert_same();
 }
@@ -24409,6 +24419,7 @@ fn havok_env_decal_caster_init() {
         e.register(0x0056_e2d0, |_, a| a[0].wrapping_add(3).into_ret());
         vec![this, c.f32(0).to_bits(), c.word(1)]
     })
+    .goes_by_address(&[0x00ec_7810])
     .run()
     .assert_same();
 }
@@ -24909,6 +24920,7 @@ fn havok_env_contact_damage() {
         0x0062_38b0,
         collision_listener::contact_damage(Ptr, f32, u32, u32, u32, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .hk()
     .family(&leaf::LEAVES)
     .goes_by_address(&[
@@ -24961,6 +24973,7 @@ fn havok_env_contact_damage() {
         let second = if c.word(2) == 0 { 0 } else { other };
         vec![this, c.f32(0).to_bits(), 0x100, 0x200, first, second]
     })
+    .goes_by_address(&[0x004b_4ea0])
     .run()
     .assert_same();
 }
@@ -28368,6 +28381,8 @@ mod inertia_vectors;
 mod mesh_pools;
 #[path = "typed_havok/symmetric_agents.rs"]
 mod symmetric_agents;
+#[path = "typed_havok/unplaced_a_006.rs"]
+mod unplaced_a_006;
 #[path = "typed_havok/vector_geometry.rs"]
 mod vector_geometry;
 #[path = "typed_havok/world_shapes.rs"]

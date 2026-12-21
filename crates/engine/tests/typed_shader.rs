@@ -302,6 +302,10 @@ mod unlit;
 mod unlit_shader;
 #[path = "typed_shader/unlit_slots.rs"]
 mod unlit_slots;
+#[path = "typed_shader/unplaced_b_014.rs"]
+mod unplaced_b_014;
+#[path = "typed_shader/unplaced_b_015.rs"]
+mod unplaced_b_015;
 #[path = "typed_shader/variants.rs"]
 mod variants;
 #[path = "typed_shader/volume_fog.rs"]
@@ -591,8 +595,10 @@ fn stand_ins_all(e: &mut Engine, render: bool, dispatch: bool, draw: bool) {
     if !render {
         e.register(0x00b7_dde0, |_, _| ret(0));
     }
-    for addr in [0x00b7_a870, 0x00b6_3320] {
-        e.register(addr, |_, _| ret(0));
+    if !dispatch {
+        for addr in [0x00b7_a870, 0x00b6_3320] {
+            e.register(addr, |_, _| ret(0));
+        }
     }
     // `_atexit` and `__onexit` under it are the CRT family's, so they run: translated on one side,
     // typed on the other where a test names the family.
@@ -1143,7 +1149,7 @@ fn shared(d: Diff) -> Diff {
     d.family(&leaf::LEAVES)
         // The pass map's lookup, the dispatch family's, which `AddPass` calls: the stand-in here
         // unless a test names that family (its own tests run it).
-        .goes_by_address(&[0x0085_3130])
+        .goes_by_address(&[0x0085_3130, 0x00b6_3320, 0x00b7_a870, 0x00be_0870])
         // The plain geometry pass (pass types 0xfc, 0xfd) and the renderer's skinned test are the
         // render family's (their own tests).
         // The draw family's partition draw, skinned packer and strip lists, which the batch renderer's
@@ -17672,17 +17678,24 @@ fn lighting30_stage_constants() {
                 0x00c0_bb20,
                 0x00c0_bb50,
                 0x00c0_bba0,
-                0x00c0_bc00,
                 0x00c0_bcf0,
             ] {
                 e.register(addr, marked);
             }
+            let acc = e.mem.alloc(0x1a0);
+            e.register_double(0x00b4_f5c0, move |_, _| ret(acc));
             e.register(VT_FN + 0xf4, slot_answer::<0xf4>);
             set(e, RETS + 0xf4, 0x7c00_00f4);
             let property = stage_property(e, true, 0, 0);
             vec![p.d.w.shader, c.word(0), property]
         })
-        .goes_by_address(&[0x00c0_bae0, 0x00c0_bb50, 0x00c0_bba0, 0x00c0_bcf0])
+        .goes_by_address(&[
+            0x00b4_f5c0,
+            0x00c0_bae0,
+            0x00c0_bb50,
+            0x00c0_bba0,
+            0x00c0_bcf0,
+        ])
         .run()
         .assert_same();
 }

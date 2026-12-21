@@ -124,8 +124,6 @@ const TILE_SET_INTEGER_VALUE: u32 = 0x0071_5c60;
 /// `00715860` (`thiscall`, `RET 0xc`): the current focus target; `004b71d0` (no
 /// arguments, a `bool`).
 const SET_CURRENT_FOCUS_TARGET: u32 = 0x0071_5860;
-/// The embedded list's sort (`0083fd60`, `thiscall`, `RET 4`).
-const LIST_SORT: u32 = 0x0083_fd60;
 /// `"_num_filtered"`, `"_current_value"`, `"_SetInCode"`, `"_enabled"`.
 const NUM_FILTERED_TEXT: u32 = 0x0106_f8d0;
 const CURRENT_VALUE_TEXT: u32 = 0x0107_02d8;
@@ -477,7 +475,15 @@ pub fn list_box_item_change_remove_all(e: &mut Engine, this: Ptr<ListBox>) {
 
 // Typed from 00730b80
 pub fn list_box_item_change_sort(e: &mut Engine, this: Ptr<ListBox>, compare: u32) {
-    e.call(LIST_SORT, &args![this.addr() + 4, compare]);
+    typed_call!(
+        crate::dispatch::FAMILY,
+        0x0083_fd60,
+        crate::dispatch::unplaced_b_g1::vats_camera::bs_simple_list_sort(
+            e,
+            Ptr::new(this.addr() + 4),
+            compare
+        )
+    );
     typed_call!(
         crate::interface::FAMILY,
         0x0071_a670,
@@ -797,10 +803,7 @@ const SHOW_MESSAGE_BOX: u32 = 0x0070_3e80;
 /// cdecl, three words).
 const FORMAT_TEXT: u32 = 0x0040_6d00;
 const GET_ITEM_GROUP: u32 = 0x004d_4b00;
-/// `005ae3d0` (`thiscall`, `RET 4`): adds the word at the given address to a list.
-const LOCAL_LIST_ADD: u32 = 0x005a_e3d0;
 /// `007d6e90` (`thiscall`): the list's highlighted tile.
-const LIST_HIGHLIGHTED: u32 = 0x007d_6e90;
 /// `TESBipedModelForm::GetFormAsBipedModel` (`00480db0`, cdecl) and `GetPlayable`
 /// (`00480d90`).
 const AS_BIPED_MODEL: u32 = 0x0048_0db0;
@@ -1781,7 +1784,7 @@ fn readd_transaction_items(
                 e.mem.set_u32(local.addr(), extra);
                 if extra != 0 {
                     let list = word_at_0(e, change);
-                    e.call(LOCAL_LIST_ADD, &args![list, local]);
+                    crate::forms::unplaced_a_005::prepend(e, list, local);
                 }
             });
             let name = typed_call!(
@@ -1999,7 +2002,11 @@ pub fn fn_0072dc30(e: &mut Engine, this: Ptr<BarterMenu>, form: u32) {
                 crate::game_update::readers::platform_swap(e)
             ) {
                 let current = e.get(this, BarterMenu::plbCurrListbox);
-                let tile = e.call(LIST_HIGHLIGHTED, &args![current]).u32();
+                let tile = typed_call!(
+                    crate::dispatch::FAMILY,
+                    0x007d_6e90,
+                    crate::dispatch::unplaced_a_011::vcall_slot_14_zero_zero(e, Ptr::new(current))
+                );
                 let owner = in_place::manager(e);
                 e.call(
                     SET_CURRENT_FOCUS_TARGET,
@@ -2450,7 +2457,7 @@ pub fn barter_menu_remove_stolen_items(e: &mut Engine, _unused_1: u32, item: u32
                 ))
                 .bool()
                 {
-                    e.call(LOCAL_LIST_ADD, &args![list, entry_local]);
+                    crate::forms::unplaced_a_005::prepend(e, list, entry_local);
                 }
                 e.call(REFERENCE_DESTRUCT, &args![reference]);
             }
@@ -3268,7 +3275,7 @@ pub fn barter_menu_add_transact_item(e: &mut Engine, this: Ptr<BarterMenu>, coun
         if e.mem.u32(extra_local) != 0 {
             let change = e.mem.u32(entry_local);
             let extras = word_at_0(e, change);
-            e.call(LOCAL_LIST_ADD, &args![extras, extra_local]);
+            crate::forms::unplaced_a_005::prepend(e, extras, extra_local);
         }
         engine_core::typed_call!(
             crate::ai::FAMILY,

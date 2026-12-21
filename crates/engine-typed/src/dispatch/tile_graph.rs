@@ -78,8 +78,6 @@ const VALUE_DESTROY: u32 = 0x00a0_9330;
 
 const VALUE_CALCULATE_VALUE: u32 = 0x00a0_9410;
 
-const LIST_REMOVE_HEAD: u32 = 0x007b_5390;
-
 const LIST_REMOVE_ALL: u32 = 0x004e_d900;
 
 const DIRTY_TILES_LIST: u32 = 0x011f_3318;
@@ -191,10 +189,6 @@ const READ_BUFFER_LIMIT: i32 = 0x1000;
 const FRAME_BELOW_EBP: u32 = 0x2114;
 
 const NAME_BUFFER_SIZE: u32 = 0x104;
-
-const STRSTR: u32 = 0x00ec_7750;
-
-const STRRCHR: u32 = 0x00ec_6e30;
 
 const TLS_CURRENT_LINE: u32 = 0x2b4;
 
@@ -381,8 +375,6 @@ const TILES_UPDATED_THIS_FRAME: u32 = 0x011f_32d4;
 const INTERFACE_MANAGER: u32 = 0x011d_8a80;
 
 const NI_ARRAY_COMPACT: u32 = 0x004a_fc80;
-
-const LIST_ADD_TAIL: u32 = 0x004e_d8c0;
 
 const LIST_ADD_NODE_TAIL: u32 = 0x0055_9a70;
 
@@ -3199,7 +3191,11 @@ pub fn release(e: &mut Engine, this: Ptr<Tile>) {
 
     let children = this.at(Tile::xChildren);
     while e.get(children, NiTPointerList::m_uiCount) != 0 {
-        let child = e.call(LIST_REMOVE_HEAD, &args![children]).u32();
+        let child = typed_call!(
+            FAMILY,
+            0x007b_5390,
+            super::unplaced_a_011::list_pop_head(e, crate::word_as(children))
+        );
         if child != 0 {
             e.vcall(child, 0, &args![1u32]);
         }
@@ -3833,7 +3829,12 @@ pub fn parse_file(e: &mut Engine, path: Ptr, buffer: Ptr, length: u32) -> Ptr<Bu
 // Typed from 00a02d40
 pub fn insert_included_files(e: &mut Engine, xml: Ptr<XmlStorage>) -> bool {
     let old_text = e.get(xml, XmlStorage::pXMLData).addr();
-    let mut include = e.call(STRSTR, &args![old_text, INCLUDE_TAG]).u32();
+    let mut include = (engine_core::typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_7750,
+        crate::crt::unplaced_b_g5::strstr(e, crate::word_as(old_text), crate::word_as(INCLUDE_TAG))
+    ))
+    .addr();
     if include == 0 {
         return false;
     }
@@ -3863,7 +3864,7 @@ pub fn insert_included_files(e: &mut Engine, xml: Ptr<XmlStorage>) -> bool {
                     super::tile::deallocate(e, prefab.addr());
                 }
                 let after_tag = include + tag_length;
-                let next = e.call(STRSTR, &args![after_tag, INCLUDE_TAG]).u32();
+                let next = (engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_7750, crate::crt::unplaced_b_g5::strstr(e, crate::word_as(after_tag), crate::word_as(INCLUDE_TAG)))).addr();
                 typed_call!(crate::crt::FAMILY, 0x00ec_61c0, crate::crt::mem::memset(e, crate::word_as(buffer), 0, crate::word_as(size)));
                 if next != 0 {
                     let between = next - after_tag;
@@ -4743,7 +4744,16 @@ pub fn get_texture_atlas_info(
         {
             return;
         }
-        let last_slash = e.call(STRRCHR, &args![subtexture, 0x5cu32]).u32();
+        let last_slash = (engine_core::typed_call!(
+            crate::crt::FAMILY,
+            0x00ec_6e30,
+            crate::crt::unplaced_b_g5::strrchr(
+                e,
+                crate::word_as(subtexture),
+                crate::word_as(0x5cu32)
+            )
+        ))
+        .addr();
         let mut found_subtexture = false;
         let mut found_atlas = false;
         typed_call!(
@@ -4842,7 +4852,11 @@ pub fn get_next_dirty_tile(e: &mut Engine, remove: bool) -> Ptr<Tile> {
     let tile: Ptr<Tile> = if e.mem.u32(DIRTY_TILES_LIST + 8) == 0 {
         Ptr::NULL
     } else if remove {
-        let tile: Ptr<Tile> = e.call(LIST_REMOVE_HEAD, &args![DIRTY_TILES_LIST]).ptr();
+        let tile: Ptr<Tile> = Ptr::new(typed_call!(
+            FAMILY,
+            0x007b_5390,
+            super::unplaced_a_011::list_pop_head(e, Ptr::new(DIRTY_TILES_LIST))
+        ));
         if !tile.is_null() {
             let flags = e.get(tile, Tile::uiFlags);
             e.set(tile, Tile::uiFlags, flags & !FLAG_DIRTY);
@@ -4865,7 +4879,15 @@ pub fn add_dirty_tile(e: &mut Engine, tile: Ptr<Tile>) {
     if e.get(tile, Tile::uiFlags) & FLAG_DIRTY == 0 {
         e.with_stack(4, |e, slot| {
             e.mem.set_u32(slot.addr(), tile.addr());
-            e.call(LIST_ADD_TAIL, &args![DIRTY_TILES_LIST, slot]);
+            engine_core::typed_call!(
+                crate::scene::FAMILY,
+                0x004e_d8c0,
+                crate::scene::unplaced_a_004::list_push_item(
+                    e,
+                    crate::word_as(DIRTY_TILES_LIST),
+                    crate::word_as(slot)
+                )
+            );
         });
         let flags = e.get(tile, Tile::uiFlags);
         e.set(tile, Tile::uiFlags, flags | FLAG_DIRTY);

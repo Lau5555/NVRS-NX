@@ -217,6 +217,7 @@ fn register_release_and_destruct_shader_factory() {
         0x00aa_04e0,
         shader_factory::release_global_shader_constant(Ptr) -> bool
     ))
+    .goes_by_address(&[MAP_REMOVE_KEY])
     .family(&NIMAIN)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
     .setup(|e, c| {
@@ -283,6 +284,7 @@ fn register_release_and_destruct_shader_factory() {
             }
             vec![f]
         })
+        .goes_by_address(&[0x00aa_0250])
         .run()
         .assert_same();
 

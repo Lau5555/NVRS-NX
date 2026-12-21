@@ -864,11 +864,19 @@ pub fn melee_swing(e: &mut Engine, this: Ptr, power_attack: u8) -> bool {
         {
             let mut extra = 0.0f64;
             if weapon_form != 0 {
-                extra = f64::from(e.call(0x0064_5c20, &args![weapon_form]).u16());
+                extra = f64::from(engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0064_5c20,
+                    crate::forms::unplaced_a_009::weapon_critical_damage(e, crate::word_as(weapon_form))
+                ));
             } else {
                 let unarmed = e.mem.u32(UNARMED_WEAPON);
                 if unarmed != 0 {
-                    extra = f64::from(e.call(0x0064_5c20, &args![unarmed]).u16());
+                    extra = f64::from(engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x0064_5c20,
+                        crate::forms::unplaced_a_009::weapon_critical_damage(e, crate::word_as(unarmed))
+                    ));
                 }
             }
             damage = x87_store32(x87_add(x87_load32(damage), extra));
@@ -1006,7 +1014,7 @@ pub fn melee_swing(e: &mut Engine, this: Ptr, power_attack: u8) -> bool {
             let factor = f32::from_bits(quiet_at(e, factor));
             let scaled = times(e, direction, push_unit, factor);
             times(e, scaled, push, weight);
-            let speed = x87_store32(e.call(0x004b_4ea0, &args![body_object]).f64());
+            let speed = x87_store32(engine_core::typed_call!(crate::scene::FAMILY, 0x004b_4ea0, crate::scene::unplaced_a_004::motion_get_mass(e, crate::word_as(body_object))).f64());
             let limit = setting_float(e, SETTING_SPEED_LIMIT);
             if x87_load32(e.mem.u32(limit)) > x87_load32(speed) {
                 let limit = setting_float(e, SETTING_SPEED_LIMIT);
@@ -1095,7 +1103,7 @@ pub fn melee_swing(e: &mut Engine, this: Ptr, power_attack: u8) -> bool {
             } else {
                 e.mem.u32(UNARMED_WEAPON)
             };
-            let impact = e.call(0x0052_2ba0, &args![impact_owner, material]).u32();
+            let impact = engine_core::typed_call!(crate::forms::FAMILY, 0x0052_2ba0, crate::forms::unplaced_a_005::weapons::weapon_impact_for_material(e, crate::word_as(impact_owner), crate::word_as(material)));
             let effect = if impact == 0 {
                 0
             } else {

@@ -22,7 +22,6 @@ const GLOBAL_LIST: u32 = 0x011f_81dc;
 const GLOBAL_FLAG: u32 = 0x011f_81e0;
 const LIST_STORAGE: u32 = 4;
 const LIST_COUNT: u32 = 8;
-const ARRAY_DESTRUCT: u32 = 0x005e_ee10;
 /// The two file-callback setters (`00aa1b90`, `00aa1a70`) and the callbacks they get
 /// (`00afdf00`, `00afde50`).
 const CALLBACK_DF00: u32 = 0x00af_df00;
@@ -74,9 +73,6 @@ const MAX_PATH: u32 = 0x104;
 const DATA_PREFIX_UPPER: u32 = 0x010a_4820;
 const DATA_PREFIX_LOWER: u32 = 0x010a_4828;
 const DATA_PREFIX_LEN: u32 = 5;
-
-const SYSTEM_FILE_READ: u32 = 0x00af_ecd0;
-const SYSTEM_FILE_WRITE: u32 = 0x00af_ede0;
 
 /// The word at `at` byte-swapped in place (`00ec3bad`).
 fn swap_word(e: &mut Engine, at: u32) {
@@ -212,7 +208,14 @@ pub fn search_list_destruct(e: &mut Engine, this: Ptr) {
     if e.mem.u32(GLOBAL_LIST) == this {
         e.mem.set_u32(GLOBAL_LIST, 0);
     }
-    e.call(ARRAY_DESTRUCT, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_ee10,
+        crate::forms::unplaced_a_005::recipes_ragdoll::string_array_destruct(
+            e,
+            crate::word_as(this)
+        )
+    );
 }
 
 // Typed from 00afdda0
@@ -476,7 +479,11 @@ pub fn system_file_do_get_size(e: &mut Engine, this: u32, size: u32) -> u32 {
 /// `BSSystemFile::DoRead` (`thiscall`, `RET 0x10`): `00afecd0` with the four words, its answer
 /// kept at +0.
 pub fn system_file_do_read(e: &mut Engine, this: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
-    let answer = e.call(SYSTEM_FILE_READ, &args![this, a, b, c, d]).u32();
+    let answer = typed_call!(
+        crate::dispatch::FAMILY,
+        0x00af_ecd0,
+        crate::dispatch::unplaced_b_g4_a::fn_00afecd0(e, Ptr::new(this), a, b, c, Ptr::new(d))
+    );
     keep(e, this, answer)
 }
 
@@ -484,7 +491,11 @@ pub fn system_file_do_read(e: &mut Engine, this: u32, a: u32, b: u32, c: u32, d:
 /// `BSSystemFile::DoWrite` (`thiscall`, `RET 0x10`): `00afede0` with the four words, its answer
 /// kept at +0.
 pub fn system_file_do_write(e: &mut Engine, this: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
-    let answer = e.call(SYSTEM_FILE_WRITE, &args![this, a, b, c, d]).u32();
+    let answer = typed_call!(
+        crate::dispatch::FAMILY,
+        0x00af_ede0,
+        crate::dispatch::unplaced_b_g4_a::fn_00afede0(e, Ptr::new(this), a, b, c, Ptr::new(d))
+    );
     keep(e, this, answer)
 }
 

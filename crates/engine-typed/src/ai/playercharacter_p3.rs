@@ -73,8 +73,6 @@ const TYPE_TES_FORM: u32 = 0x0118_3108;
 
 const ITEM_CHANGE_HAS_MOD: u32 = 0x004b_da70;
 
-const LIST_APPEND: u32 = 0x005a_e3d0;
-
 const MAGIC_CASTER_OFFSET: u32 = 0x88;
 
 const MAGIC_TARGET_OFFSET: u32 = 0x94;
@@ -1060,7 +1058,7 @@ pub fn fn_00963790(e: &mut Engine, this: Ptr<PlayerCharacter>, perk: u32, rank: 
         ))
         .bool()
         {
-            e.call(LIST_APPEND, &args![list, cell]);
+            crate::forms::unplaced_a_005::prepend(e, list, cell);
         }
     });
     e.call(
@@ -1299,7 +1297,7 @@ pub fn fn_00963eb0(e: &mut Engine, this: Ptr<PlayerCharacter>, kind: u32, timer:
     e.mem.set_u32(existing + 8, object);
     e.with_stack(4, |e, cell| {
         e.mem.set_u32(cell.addr(), existing);
-        e.call(LIST_APPEND, &args![list, cell]);
+        crate::forms::unplaced_a_005::prepend(e, list, cell);
     });
 }
 
@@ -1560,7 +1558,7 @@ pub fn player_character_add_note(e: &mut Engine, this: Ptr<PlayerCharacter>, not
             ))
             .bool()
             {
-                e.call(LIST_APPEND, &args![list, cell]);
+                crate::forms::unplaced_a_005::prepend(e, list, cell);
                 // The seam at `0x00966AF9` (JIP LN NVSE's AddNote), a new note: words the note;
                 // the answer is not used.
                 if e.hook_users(engine_core::extend::Hook::AddNote) != 0 {
@@ -1915,7 +1913,7 @@ pub fn fn_00966f20(
     let list = e.get(this, PlayerCharacter::pListofPercievedActors).addr();
     e.with_stack(4, |e, cell| {
         e.mem.set_u32(cell.addr(), entry);
-        e.call(LIST_APPEND, &args![list, cell]);
+        crate::forms::unplaced_a_005::prepend(e, list, cell);
     });
 }
 
@@ -2707,8 +2705,6 @@ const NODE_GET_POSITION: u32 = 0x0062_bfb0;
 
 const MATRIX_INVERSE: u32 = 0x004b_45b0;
 
-const ARC_SINE: u32 = 0x004b_5530;
-
 const PROJECTILE_LINE_OF_SIGHT: u32 = 0x009a_6e90;
 
 const WEAPON_PROJECTILE_COUNT: u32 = 0x0052_5b20;
@@ -3333,7 +3329,11 @@ fn aim_offsets_in_frame(
                 );
             }
             let z = e.mem.f32(vec_d + 8);
-            pitch_raw = -e.call(ARC_SINE, &args![z]).f32();
+            pitch_raw = -engine_core::typed_call!(
+                crate::scene::FAMILY,
+                0x004b_5530,
+                crate::scene::unplaced_a_004::asinf_inner(e, crate::word_as(z))
+            );
         }
     }
     let mut heading_delta: f32;
@@ -3414,7 +3414,11 @@ fn aim_offsets_in_frame(
             let angle = typed_call!(crate::forms::FAMILY, 0x004b_13c0, crate::forms::operations::get_z_angle_from_vector(e, crate::word_as(column)); registers column).f64();
             heading_delta = to_float(angle + f64::from(heading_delta));
             let z = e.mem.f32(f.at(0xffff_ff00));
-            let arc = e.call(ARC_SINE, &args![z]).f64();
+            let arc = f64::from(engine_core::typed_call!(
+                crate::scene::FAMILY,
+                0x004b_5530,
+                crate::scene::unplaced_a_004::asinf_inner(e, crate::word_as(z))
+            ));
             pitch_delta = to_float(-arc + f64::from(pitch_delta));
             let heading_extra = if actor != 0 {
                 typed_call!(FAMILY, 0x00966a20, fn_00966a20(e, Ptr::new(actor)))

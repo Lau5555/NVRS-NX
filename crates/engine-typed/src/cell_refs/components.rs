@@ -2408,7 +2408,11 @@ pub fn teswater_read_global(e: &mut Engine) {
             0x0055_9450,
             engine_core::typed::leaf::word_at_0(e, WATER_ROOT_SLOT)
         );
-        e.call(0x004d_ef90, &args![root]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004d_ef90,
+            crate::scene::unplaced_a_004::node_clear_temp_effects(e, crate::word_as(root))
+        );
     }
     component_assign_slot(e, WATER_ROOT_SLOT, 0);
 }
@@ -3544,7 +3548,14 @@ pub fn tesobjectcell_destruct_3(e: &mut Engine, this: Ptr) {
     {
         e.mem.set_u32(this.addr(), NI_T_MAP_REFERENCE_NODE_VTABLE);
         e.call(0x0043_8af0, &args![this]);
-        e.call(0x0055_8f80, &args![this]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0055_8f80,
+            crate::forms::unplaced_a_005::creature_notes_misc::map_refr_node_destruct(
+                e,
+                crate::word_as(this)
+            )
+        );
     };
 }
 
@@ -3561,7 +3572,14 @@ pub fn tesobjectcell_destruct_4(e: &mut Engine, this: Ptr) {
     {
         e.mem.set_u32(this.addr(), NI_T_MAP_FORM_REFERENCE_VTABLE);
         e.call(0x0043_8af0, &args![this]);
-        e.call(0x0055_9080, &args![this]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0055_9080,
+            crate::forms::unplaced_a_005::creature_notes_misc::map_form_refr_destruct(
+                e,
+                crate::word_as(this)
+            )
+        );
     };
 }
 
@@ -3578,27 +3596,55 @@ pub fn tesobjectcell_destruct_5(e: &mut Engine, this: Ptr) {
     {
         e.mem.set_u32(this.addr(), NI_T_MAP_MULTI_BOUND_VTABLE);
         e.call(0x0043_8af0, &args![this]);
-        e.call(0x0055_9230, &args![this]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0055_9230,
+            crate::forms::unplaced_a_005::creature_notes_misc::map_refr_multibound_destruct(
+                e,
+                crate::word_as(this)
+            )
+        );
     };
 }
 
 // Typed from 00559870
 pub fn tesobjectcell_destruct_6(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x0055_8f80, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0055_8f80,
+        crate::forms::unplaced_a_005::creature_notes_misc::map_refr_node_destruct(
+            e,
+            crate::word_as(this)
+        )
+    );
     component_delete_when_asked(e, this, flags);
     this
 }
 
 // Typed from 005598a0
 pub fn tesobjectcell_destruct_7(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x0055_9080, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0055_9080,
+        crate::forms::unplaced_a_005::creature_notes_misc::map_form_refr_destruct(
+            e,
+            crate::word_as(this)
+        )
+    );
     component_delete_when_asked(e, this, flags);
     this
 }
 
 // Typed from 005598d0
 pub fn tesobjectcell_destruct_8(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x0055_9230, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0055_9230,
+        crate::forms::unplaced_a_005::creature_notes_misc::map_refr_multibound_destruct(
+            e,
+            crate::word_as(this)
+        )
+    );
     component_delete_when_asked(e, this, flags);
     this
 }
@@ -4099,7 +4145,14 @@ pub fn bhk_aabb_phantom_scalar_deleting_destructor(e: &mut Engine, this: Ptr, fl
 pub fn bhk_box_shape_bhk_box_shape(e: &mut Engine, this: Ptr, half_extents: Ptr) -> Ptr {
     const VTABLE_BHK_BOX_SHAPE: u32 = 0x0103_093c;
     const COUNT_BHK_BOX_SHAPE: u32 = 0x0126_825c;
-    e.call(0x0056_e690, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0056_e690,
+        crate::forms::unplaced_a_005::creature_notes_misc::bhk_convex_shape_construct(
+            e,
+            crate::word_as(this)
+        )
+    );
     e.mem.set_u32(this.addr(), VTABLE_BHK_BOX_SHAPE);
     component_bump_counter(e, COUNT_BHK_BOX_SHAPE);
     engine_core::typed_call!(
@@ -4183,7 +4236,14 @@ pub fn bhk_sphere_shape_bhk_sphere_shape(
 ) -> Ptr {
     const VTABLE_BHK_SPHERE_SHAPE: u32 = 0x0103_0cdc;
     const COUNT_BHK_SPHERE_SHAPE: u32 = 0x0126_8280;
-    e.call(0x0056_e690, &args![this]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0056_e690,
+        crate::forms::unplaced_a_005::creature_notes_misc::bhk_convex_shape_construct(
+            e,
+            crate::word_as(this)
+        )
+    );
     e.mem.set_u32(this.addr(), VTABLE_BHK_SPHERE_SHAPE);
     component_bump_counter(e, COUNT_BHK_SPHERE_SHAPE);
     let radius = if convert != 0 {
@@ -4273,7 +4333,7 @@ pub fn tes_object_refr_set_dismembered(
             crate::word_as(arg_10)
         )
     );
-    e.call(0x0060_0ab0, &args![dismembered, arg_0c]);
+    engine_core::typed_call!(crate::forms::FAMILY, 0x0060_0ab0, crate::forms::unplaced_a_006::set_word_14(e, crate::word_as(dismembered), crate::word_as(arg_0c)); registers dismembered, arg_0c);
     let chosen = if limb == (-1) {
         arg_14
     } else {

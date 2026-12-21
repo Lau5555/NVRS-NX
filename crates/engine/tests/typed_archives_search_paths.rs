@@ -287,6 +287,7 @@ fn list_construct() {
 #[test]
 fn list_destruct() {
     Diff::new(entry!(0x00af_dcf0, search_paths::search_list_destruct(Ptr)))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .family(&archives::ARCHIVES)
         .goes_by_address(&[0x00af_ea20])
         .inputs(&[Input::Of(&[0, 1, 3]), Input::Flag])
@@ -623,6 +624,7 @@ fn system_file_wrappers() {
         entry!(0x0085_26d0, search_paths::system_file_do_read(u32, u32, u32, u32, u32) -> u32),
     )
     .family(&archives::ARCHIVES)
+    .goes_by_address(&[0x00af_ecd0])
     .inputs(&[Input::Of(SEEDS)])
     .setup(wrapper_setup)
     .run()
@@ -631,6 +633,7 @@ fn system_file_wrappers() {
         entry!(0x0085_6350, search_paths::system_file_do_write(u32, u32, u32, u32, u32) -> u32),
     )
     .family(&archives::ARCHIVES)
+    .goes_by_address(&[0x00af_ede0])
     .inputs(&[Input::Of(SEEDS)])
     .setup(wrapper_setup)
     .run()

@@ -100,11 +100,6 @@ fn allocators(e: &mut Engine) {
         panic!("vector length error");
     });
     e.register_double(0x0044_d670, |e, _| ret(e.mem.alloc(8)));
-    e.register_double(0x00ec_7ce3, |e, a| {
-        let data = e.mem.bytes(a[2], a[3]);
-        e.mem.write(a[0], &data);
-        Ret::default()
-    });
 }
 
 fn vector(e: &mut Engine, address: u32, stride: u32, values: &[u32], spare: u32) -> u32 {
@@ -323,6 +318,7 @@ fn move_words_accepts_empty_and_reversed_ranges() {
             };
             vec![first, last, storage]
         })
+        .goes_by_address(&[0x00ec_7ce3])
         .run()
         .assert_same();
 }
@@ -1296,6 +1292,7 @@ fn erase_word_moves_the_suffix_and_checks_the_resulting_iterator() {
             vec![this, block(e, 8, &[1, 2]), 0, position]
         })
         .expect_stops(|c| matches!(c.word(0), 0 | 4 | 5))
+        .goes_by_address(&[0x00ec_7ce3])
         .run()
         .assert_same();
 }
@@ -1617,6 +1614,7 @@ fn tree_info_parser_accepts_each_defined_tag() {
         })
         .expect_stops(|c| c.word(0) != 0)
         .goes_by_address(&[0x00ec_7894])
+        .goes_by_address(&[0x0065_d3a0])
         .run()
         .assert_same();
 }
@@ -1651,6 +1649,7 @@ fn branch_info_parser_replaces_the_old_range_and_requires_its_end() {
     })
     .expect_stops(|c| c.word(0) == 2)
     .goes_by_address(&[0x00ec_7894])
+    .goes_by_address(&[0x0065_d3a0])
     .run()
     .assert_same();
 }

@@ -51,9 +51,9 @@ pub fn fn_00ebf7d0(
         };
         let created = native_draw::make_texture(e, device, tile(0x200, 0), texture_slot).i32();
         if created < 0 {
+            let pool = u32::from(e.mem.u8(RETRY_DYNAMIC_0126F0D0) == 0);
             let dynamic = e.mem.u8(RETRY_DYNAMIC_0126F0D0) != 0;
             let usage = if dynamic { 0x200u32 } else { 0 };
-            let pool = if dynamic { 0u32 } else { 1 };
             let retried =
                 native_draw::make_texture(e, device, tile(usage, pool), texture_slot).i32();
             if retried < 0 {
@@ -64,12 +64,11 @@ pub fn fn_00ebf7d0(
         if native_draw::lock_rect(e, texture, 0, rect, 0, 0).i32() < 0 {
             return e.mem.u32(texture_slot);
         }
-        let pitch = e.mem.u32(rect);
         let mut row = e.mem.u32(rect + 4);
         let row_bytes = width.wrapping_mul(bytes_per_pixel);
         for _ in 0..height {
             e.call(MEMSET, &args![row, 0u32, row_bytes]);
-            row = row.wrapping_add(pitch);
+            row = row.wrapping_add(e.mem.u32(rect));
         }
         let texture = e.mem.u32(texture_slot);
         native_draw::unlock_rect(e, texture, 0);
@@ -182,7 +181,12 @@ pub fn fn_00ebf8e0(
         let format = e.mem.u32(set + 4);
         let pitch = e.mem.u32(set + 0x1c);
         let bytes = e.mem.u32(set + 8);
-        let texture = fn_00ebf7d0(e, device, format, pitch, bytes, tile_width, tile_height);
+        let texture = e
+            .call(
+                0x00eb_f7d0,
+                &args![device, format, pitch, bytes, tile_width, tile_height],
+            )
+            .u32();
         e.mem.set_u32(slot, texture);
         slot = slot.wrapping_add(4);
     };

@@ -2203,6 +2203,7 @@ fn script_commands_p4_pick_idle() {
     Diff::new(
         entry!(0x005c_b0c0, commands::b::script_pick_idle_function(commands::ScriptArgs) -> bool),
     )
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .family(&scripts::SCRIPTS)
     .goes_by_address(&[
         0x008d_8520,
@@ -2279,6 +2280,7 @@ fn script_commands_p4_play_idle_and_vats() {
     Diff::new(
         entry!(0x005c_b2d0, commands::b::script_play_idle_function(commands::ScriptArgs) -> bool),
     )
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .family(&scripts::SCRIPTS)
     .goes_by_address(&[0x008d_8520, 0x0055_9450, 0x0084_e3a0, 0x0068_15c0])
     .goes_by_address(&[0x0049_85f0, 0x00ec_43fb])
@@ -4514,6 +4516,7 @@ fn scripts_quest_target_loads_a_qsta_chunk() {
         vec![target, file]
     })
     .goes_by_address(&[0x0047_2890])
+    .goes_by_address(&[0x0050_3210])
     .run()
     .assert_same();
 }
@@ -5147,6 +5150,7 @@ fn scripts_condition_item_loads_a_ctda_chunk() {
         vec![item, file]
     })
     .goes_by_address(&[0x0047_2890])
+    .goes_by_address(&[0x0060_0ab0])
     .run()
     .assert_same();
 }
@@ -5896,6 +5900,7 @@ fn scripts_quest_load_reads_each_chunk_kind() {
     })
     .goes_by_address(&[0x0047_2890])
     .goes_by_address(&[0x0048_cd90])
+    .goes_by_address(&[0x0050_3210])
     .run()
     .assert_same();
 }
@@ -6897,6 +6902,7 @@ fn scripts_race_destructor_tears_down_in_order() {
             }
             vec![race]
         })
+        .goes_by_address(&[0x0060_13a0])
         .run()
         .assert_same();
 }
@@ -6938,6 +6944,7 @@ fn scripts_race_deleting_destructor_frees_on_flag_one() {
         }
         vec![race, case.word(0)]
     })
+    .goes_by_address(&[0x0060_13a0])
     .run()
     .assert_same();
 }

@@ -90,6 +90,8 @@ pub fn fn_0065c2c0(e: &mut Engine, this: Ptr<FaceGenModel>) -> bool {
             if e.call(STRING_LENGTH, &args![texture]).u32() == 0 {
                 false
             } else {
+                let texture: Ptr<FaceGenModelTextureData> =
+                    Ptr::new(e.get(this, FaceGenModel::pTextureData));
                 let name = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, texture));
                 let data = e.call(LOAD_EGT_DATA, &args![name]).u32();
                 let texture: Ptr<FaceGenModelTextureData> =
@@ -264,7 +266,7 @@ pub fn fn_0065c700(e: &mut Engine, this: Ptr<StdVector>) -> i32 {
 /// parameter (`00ec7c56`) when `index` is not below the size (unsigned
 /// compare), then returns `first + index * 12` either way.
 pub fn fn_0065c720(e: &mut Engine, this: Ptr<StdVector>, index: u32) -> u32 {
-    let size = fn_0065c700(e, this) as u32;
+    let size = e.call(0x0065_c700, &args![this]).u32();
     if index >= size {
         e.call(INVALID_PARAMETER, &[]);
     }

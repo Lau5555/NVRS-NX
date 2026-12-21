@@ -499,6 +499,8 @@ const YES: u32 = 0x0ff0_0001;
 const ZERO: u32 = 0x0101_2060;
 const ZERO_THREE_WORDS: u32 = 0x00b5_7e70;
 const LOADER_CALLS: &[u32] = &[
+    FACE_GEN_CACHE_LOOKUP,
+    STRSTR,
     BS_STREAM_LOAD,
     STREAM_FREE_ALL_OBJECTS,
     TASK_THREAD_CONSTRUCT,
@@ -6747,6 +6749,7 @@ fn loader_model_loader_queue_animations() {
         0x0044_5a10,
         model_requests::model_loader_queue_animations(Ptr, Ptr, u32, Ptr, Ptr, u8, u8)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .goes_by_address(&[0x0044_7850])
     .goes_by_address(LOADER_CALLS)
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])

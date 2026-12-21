@@ -680,6 +680,7 @@ fn magic_target_update_walk() {
         0x0082_3c40,
         target::update_target(Ptr<target::MagicTarget>, f32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .target()
     .goes_by_address(&[0x0040_6cc0, 0x006b_9130, 0x0083_3c20])
     .goes_by_address(&[0x0063_9b40])
@@ -743,6 +744,7 @@ fn magic_target_update_gate() {
         0x0082_3c40,
         target::update_target(Ptr<target::MagicTarget>, f32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .target()
     .goes_by_address(&[0x006b_9130, 0x0083_3c20])
     .goes_by_address(&[0x0058_cba0])
@@ -782,6 +784,7 @@ fn magic_target_update_wear_off() {
         0x0082_3c40,
         target::update_target(Ptr<target::MagicTarget>, f32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .target()
     .goes_by_address(&[0x0040_6cc0, 0x006b_9130, 0x0083_3c20])
     .goes_by_address(&[0x0058_db10])
@@ -887,6 +890,7 @@ fn magic_target_dispel() {
         let given = if case.word(2) == 0 { 0 } else { given };
         vec![this, s, case.word(1), given]
     })
+    .goes_by_address(&[0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -1199,6 +1203,7 @@ fn magic_target_check_addiction() {
     })
     .goes_by_address(&[0x0052_99a0])
     .goes_by_address(&[0x00aa_5230])
+    .goes_by_address(&[0x0059_bb30])
     .run()
     .assert_same();
 }
@@ -1245,6 +1250,7 @@ fn magic_target_check_addiction_chance() {
         vec![this, chem]
     })
     .goes_by_address(&[0x00aa_5230])
+    .goes_by_address(&[0x0059_bb30])
     .run()
     .assert_same();
 }
@@ -1276,6 +1282,7 @@ fn magic_target_check_addiction_usage() {
         vec![this, chem]
     })
     .goes_by_address(&[0x00aa_5230])
+    .goes_by_address(&[0x0059_bb30])
     .run()
     .assert_same();
 }
@@ -1685,6 +1692,7 @@ fn magic_target_add_target() {
         vec![this, CASTER_C, s, added, 0x7777_7777]
     })
     .goes_by_address(&[0x0040_4040])
+    .goes_by_address(&[0x00ec_8364, 0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -1739,6 +1747,7 @@ fn magic_target_check_add_effect_refusals() {
         vec![this, CASTER_C, s, added]
     })
     .goes_by_address(&[0x0040_4040])
+    .goes_by_address(&[0x00ec_8364, 0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -1791,6 +1800,7 @@ fn magic_target_check_add_effect_usage_monitor() {
         vec![this, CASTER_C, s, added]
     })
     .goes_by_address(&[0x0040_4040])
+    .goes_by_address(&[0x00ec_8364, 0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -1884,6 +1894,7 @@ fn magic_target_check_add_effect_duration() {
         vec![this, CASTER_C, s, added]
     })
     .goes_by_address(&[0x0040_4040])
+    .goes_by_address(&[0x00ec_8364, 0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -1929,6 +1940,7 @@ fn magic_target_check_add_effect_limb() {
         vec![this, CASTER_C, s, added]
     })
     .goes_by_address(&[0x0040_4040])
+    .goes_by_address(&[0x00ec_8364, 0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -1964,6 +1976,7 @@ fn magic_target_add_target_takes_the_picked_limb() {
     .inputs(&[Input::Of(&[0])])
     .setup(|e, _| adding_limb(e).0)
     .goes_by_address(&[0x0040_4040])
+    .goes_by_address(&[0x00ec_8364, 0x005a_e3d0])
     .run()
     .assert_same();
     let mut e = Engine::new_untyped_for_test();
@@ -2021,6 +2034,7 @@ fn magic_target_check_add_effect_replaces() {
         vec![this, CASTER_C, s, added]
     })
     .goes_by_address(&[0x0040_4040])
+    .goes_by_address(&[0x00ec_8364, 0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -2065,6 +2079,7 @@ fn magic_target_check_add_effect_excludes() {
         vec![this, CASTER_C, s, added]
     })
     .goes_by_address(&[0x0040_4040])
+    .goes_by_address(&[0x00ec_8364, 0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -2115,6 +2130,7 @@ fn magic_target_check_add_effect_copy() {
         vec![this, CASTER_C, s, added]
     })
     .goes_by_address(&[0x0040_4040])
+    .goes_by_address(&[0x00ec_8364, 0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -2153,6 +2169,7 @@ fn magic_target_check_add_effect_inserts_in_order() {
         vec![this, CASTER_C, s, added]
     })
     .goes_by_address(&[0x0040_4040])
+    .goes_by_address(&[0x00ec_8364, 0x005a_e3d0])
     .run()
     .assert_same();
 }
@@ -2230,6 +2247,7 @@ fn magic_target_queue_dispel() {
         0x0082_4290,
         target::queue_dispel(Ptr<target::MagicTarget>, u32, u32, u32)
     ))
+    .family_with_doubles(&engine_typed::forms::FORMS)
     .target()
     .goes_by_address(&[0x0082_4340])
     .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])])
@@ -2506,6 +2524,7 @@ fn magic_target_displace_spell() {
         set_effects(e, &effects, case.word(0), case.word(1));
         vec![this, 0x50_4444, s]
     })
+    .goes_by_address(&[0x0059_bb30])
     .run()
     .assert_same();
 }
@@ -2540,6 +2559,7 @@ fn magic_target_compare_effects() {
             let second = of(8, case.word(1), case.f32(3), 12.5);
             vec![first, second]
         })
+        .goes_by_address(&[0x00ec_8364])
         .run()
         .assert_same();
 }

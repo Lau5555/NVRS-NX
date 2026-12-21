@@ -877,8 +877,18 @@ pub fn create_ragdoll_instance(
         crate::cell_refs::operations::tesobjectcell_query_argument_1(e, 0x2c0u32)
     );
     let controller = if block != 0 {
-        e.call(0x00c7_f060, &args![block, biped, loaded, name])
-            .u32()
+        typed_call!(
+            crate::dispatch::FAMILY,
+            0x00c7_f060,
+            crate::dispatch::unplaced_b_g4_b::fn_00c7f060(
+                e,
+                Ptr::new(block),
+                crate::word_as(biped),
+                crate::word_as(loaded),
+                crate::word_as(name),
+            )
+        )
+        .addr()
     } else {
         0
     };
@@ -1006,7 +1016,14 @@ fn start_iks(e: &mut Engine, actor: u32, node: u32, frame: u32) {
             crate::word_as(bit_set)
         )
     );
-    e.call(0x005e_ede0, &args![array]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_ede0,
+        crate::forms::unplaced_a_005::recipes_ragdoll::string_array_construct(
+            e,
+            crate::word_as(array)
+        )
+    );
     let mut look_done = false;
     while !typed_call!(leaf::FAMILY, 0x0082_56d0, leaf::both_words_zero(e, bit_set)) {
         let at = typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, bit_set));
@@ -1085,7 +1102,14 @@ fn start_iks(e: &mut Engine, actor: u32, node: u32, frame: u32) {
         }
     }
     let node_name = e.vcall(node, 0x130, &[]).u32();
-    if e.call(0x00ec_7750, &args![node_name, PRIME_NAME]).u32() != 0 {
+    if (engine_core::typed_call!(
+        crate::crt::FAMILY,
+        0x00ec_7750,
+        crate::crt::unplaced_b_g5::strstr(e, crate::word_as(node_name), crate::word_as(PRIME_NAME))
+    ))
+    .addr()
+        != 0
+    {
         let controller = ragdoll(e, actor);
         typed_call!(
             crate::scripts::FAMILY,
@@ -1136,7 +1160,14 @@ fn start_iks(e: &mut Engine, actor: u32, node: u32, frame: u32) {
             actor_p6::register_karma_callback(e, Ptr::new(actor))
         );
     }
-    e.call(0x005e_ee10, &args![array]);
+    engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x005e_ee10,
+        crate::forms::unplaced_a_005::recipes_ragdoll::string_array_destruct(
+            e,
+            crate::word_as(array)
+        )
+    );
     typed_call!(
         crate::scene::FAMILY,
         0x0046_ffb0,

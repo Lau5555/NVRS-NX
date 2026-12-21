@@ -77,8 +77,6 @@ const FILL: u32 = 0x0065_3dc0;
 const SET_TO_ZERO: u32 = 0x0065_3e20;
 /// The keyframe list's item at its head (`007b5370`, its slot's address) and its add (`004ed8c0`,
 /// the address of the item's word), both `thiscall`.
-const LIST_ITEM: u32 = 0x007b_5370;
-const LIST_ADD: u32 = 0x004e_d8c0;
 /// The settings `UpdateToTarget`'s step reads (`00403e20` gives a float setting's address).
 const SETTING_VALUE: u32 = 0x0040_3e20;
 const SETTING_OFFSET: u32 = 0x011d_57c4;
@@ -394,7 +392,11 @@ pub fn add_to_list(e: &mut Engine, this: Ptr, list: u32) -> bool {
         return false;
     }
     if typed_call!(leaf::FAMILY, 0x0044_ddc0, leaf::word_at_8(e, list)) != 0 {
-        let slot = e.call(LIST_ITEM, &args![list]).u32();
+        let slot = typed_call!(
+            crate::dispatch::FAMILY,
+            0x007b_5370,
+            crate::dispatch::unplaced_a_011::list_tail_item_ptr(e, Ptr::new(list))
+        );
         let item = e.mem.u32(slot);
         let multiple = as_multiple(e, item);
         if multiple == 0 {
@@ -408,7 +410,15 @@ pub fn add_to_list(e: &mut Engine, this: Ptr, list: u32) -> bool {
     let copy = new_copy(e, base);
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), copy);
-        e.call(LIST_ADD, &args![list, slot]);
+        engine_core::typed_call!(
+            crate::scene::FAMILY,
+            0x004e_d8c0,
+            crate::scene::unplaced_a_004::list_push_item(
+                e,
+                crate::word_as(list),
+                crate::word_as(slot)
+            )
+        );
     });
     true
 }

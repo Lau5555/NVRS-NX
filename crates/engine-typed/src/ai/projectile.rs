@@ -2525,7 +2525,7 @@ pub fn fn_009c6160(e: &mut Engine, this: Ptr<Projectile>, _unused_0: u32) {
         };
         current = if object != 0 {
             let world = e.vcall(object, 0x94, &args![]).u32();
-            e.call(0x0062_1480, &args![world]).u32()
+            engine_core::typed_call!(crate::havok::FAMILY, 0x0062_1480, crate::havok::unplaced_a_006::bhk_world_from_hk_world(e, crate::word_as(world)); registers world).u32()
         } else {
             0
         };
@@ -4180,7 +4180,7 @@ pub fn projectile_add_impact(
         if bool_setting(e, SETTING_DEBUG_IMPACTS) || bool_setting(e, SETTING_DEBUG_VATS_TARGETING) {
             draw_impact_debug(e, data, vats_hit);
         }
-        e.call(0x005a_e3d0, &args![this.byte_add(IMPACT_LIST), impact_slot]);
+        crate::forms::unplaced_a_005::prepend(e, this.byte_add(IMPACT_LIST), impact_slot);
     });
     true
 }
@@ -5485,7 +5485,7 @@ pub fn fn_009bda10(e: &mut Engine, this: Ptr<Projectile>) {
         if list != 0 {
             e.with_stack(4, |e, slot| {
                 e.mem.set_u32(slot.addr(), this.addr());
-                e.call(0x005a_e3d0, &args![list, slot]);
+                crate::forms::unplaced_a_005::prepend(e, list, slot);
             });
         }
     }
@@ -6094,7 +6094,7 @@ fn add_physical_projectile(
             let rx = x87_quiet(e.mem.f32(rotated));
             let ry = x87_quiet(e.mem.f32(rotated + 4));
             let rz = x87_quiet(e.mem.f32(rotated + 8));
-            e.call(0x004b_4d50, &args![velocity, rx, ry, rz, 0.0f32]);
+            engine_core::typed_call!(crate::scene::FAMILY, 0x004b_4d50, crate::scene::unplaced_a_004::store_four_floats_raw(e, crate::word_as(velocity), crate::word_as(rx), crate::word_as(ry), crate::word_as(rz), crate::word_as(0.0f32)));
             typed_call!(
                 crate::havok::FAMILY,
                 0x0056_1800,
@@ -8916,7 +8916,11 @@ fn damage_collidee(
             0x0047_6c90,
             crate::scene::frame::word_at_f8(e, crate::word_as(this))
         );
-        bonus = e.call(0x0064_5c20, &args![weapon]).u16() as f32;
+        bonus = typed_call!(
+            crate::forms::FAMILY,
+            0x0064_5c20,
+            crate::forms::unplaced_a_009::weapon_critical_damage(e, crate::word_as(weapon))
+        ) as f32;
     }
     let damage = to_float(
         f64::from(typed_call!(
@@ -9197,7 +9201,19 @@ pub fn fn_009c20e0(
                     crate::forms::methods::tesobjectweap_read_global(e)
                 );
                 let [x, y, z] = point_words(e, location.addr());
-                if !e.call(0x004b_61d0, &args![x, y, z, camera, size]).bool() {
+                if !(engine_core::typed_call!(
+                    crate::scene::FAMILY,
+                    0x004b_61d0,
+                    crate::scene::unplaced_a_004::test_point_in_frustum(
+                        e,
+                        crate::word_as(x),
+                        crate::word_as(y),
+                        crate::word_as(z),
+                        crate::word_as(camera),
+                        crate::word_as(size)
+                    )
+                ) != 0)
+                {
                     visible = false;
                 }
             }
@@ -9230,7 +9246,15 @@ pub fn fn_009c20e0(
         }
         let weapon = e.get(this, Projectile::pWeaponSource);
         let data = if weapon != 0 {
-            e.call(0x0052_2ba0, &args![weapon, material]).u32()
+            engine_core::typed_call!(
+                crate::forms::FAMILY,
+                0x0052_2ba0,
+                crate::forms::unplaced_a_005::weapons::weapon_impact_for_material(
+                    e,
+                    crate::word_as(weapon),
+                    crate::word_as(material)
+                )
+            )
         } else {
             0
         };

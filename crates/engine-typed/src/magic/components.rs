@@ -56,7 +56,7 @@ pub(crate) fn component_array_element(e: &mut Engine, array: Ptr, index: u32) ->
 fn component_targets_the_player(e: &mut Engine, this: Ptr) -> bool {
     const SLOT: u32 = 4;
     const PLAYER: u32 = 0x011d_ea3c;
-    let target = e.call(0x0059_bb30, &args![this]).u32();
+    let target = crate::forms::unplaced_a_005::read_word_24(e, this);
     let reference = e.vcall(target, SLOT, &args![]).u32();
     reference == e.mem.u32(PLAYER)
 }
@@ -152,15 +152,27 @@ pub fn pack_skinned_positions(
         0x004a_8ae0,
         crate::forms::actor_base_data::fatigue(e, crate::word_as(source))
     );
-    let second = e.call(0x0059_bb30, &args![source]).u32();
+    let second = crate::forms::unplaced_a_005::read_word_24(e, source);
     let first = engine_core::typed_call!(
         engine_core::typed::leaf::FAMILY,
         0x007a_f430,
         engine_core::typed::leaf::word_at_20(e, source)
     );
-    e.call(
+    engine_core::typed_call!(
+        crate::dispatch::FAMILY,
         0x00a8_55f0,
-        &args![this, first, second, u32::from(count), a, b, c, d, f],
+        crate::dispatch::unplaced_b_g2::skin_instance_deform(
+            e,
+            crate::word_as(this),
+            first,
+            second,
+            u32::from(count),
+            a,
+            b,
+            c,
+            d,
+            f
+        )
     );
 }
 

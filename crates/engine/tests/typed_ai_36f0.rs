@@ -700,6 +700,7 @@ fn grenade_impact() {
         let target_word = if target_present { target } else { 0 };
         vec![this, target_word, 2, 3, 4, 5, 6]
     })
+    .goes_by_address(&[0x004b_4d50])
     .run()
     .assert_same();
 }
@@ -873,6 +874,7 @@ fn contact_report() {
 
 #[test]
 fn ray_test() {
+    const ROUNDING_BY_THREAD: &[u16] = &[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
     const PARENT_CELL: u32 = 0x008d_6f30;
     const CELL_WORLD: u32 = 0x0045_43c0;
     const MATRIX_MULTIPLY: u32 = 0x0043_f8d0;
@@ -905,6 +907,7 @@ fn ray_test() {
     Diff::new(entry!(0x009b_36f0, run_009b36f0::ray_test(Ptr) -> bool))
         .goes_by_address(&[
             NODE_ITEM,
+            OWN_VALUE,
             ARRAY_COUNT,
             RAY_SET_END,
             0x0055_9450,
@@ -1003,6 +1006,7 @@ fn ray_test() {
         .goes_by_address(&[0x004a_3f70])
         .goes_by_address(&[0x0052_4ac0])
         .goes_by_address(&[0x0043_9f50])
+        .control_words(ROUNDING_BY_THREAD)
         .run()
         .assert_same();
 }

@@ -26,15 +26,9 @@ fn component_enumerator_lookup(e: &mut Engine, this: Ptr, id: Ptr, out: Ptr, own
     if out.is_null() {
         return E_POINTER;
     }
-    if (e
-        .inline_helper()
-        .call(0x009f_9980, &args![id, Ptr::<()>::new(own)])
-        .u32()
+    if (engine_core::typed_call!(crate::dispatch::FAMILY, 0x009f_9980, crate::dispatch::unplaced_b_g1::directshow::guid_equal(e, id, Ptr::<()>::new(own)); inline)
         == 0)
-        && (e
-            .inline_helper()
-            .call(0x009f_9980, &args![id, Ptr::<()>::new(INTERFACE_ID)])
-            .u32()
+        && (engine_core::typed_call!(crate::dispatch::FAMILY, 0x009f_9980, crate::dispatch::unplaced_b_g1::directshow::guid_equal(e, id, Ptr::<()>::new(INTERFACE_ID)); inline)
             == 0)
     {
         e.mem.set_u32(out.addr(), 0);
@@ -1006,7 +1000,11 @@ pub fn abstract_heap_update_free_list_remove(e: &mut Engine, this: Ptr) {
         if block.wrapping_add(size).wrapping_add(STEP) != end {
             break;
         }
-        e.call(0x00aa_a660, &args![this, block]);
+        engine_core::typed_call!(
+            super::FAMILY,
+            0x00aa_a660,
+            super::unplaced_b_g4_a::fn_00aaa660(e, this, Ptr::new(block))
+        );
         let size = e.mem.u32(block + BLOCK_SIZE_FLAGS) & BLOCK_SIZE_MASK;
         let allocated = e
             .mem
@@ -1543,7 +1541,12 @@ pub fn update_2(e: &mut Engine, state: u32, buffer: u32, length: u32, header: u3
     const VALUE: u32 = 8;
     const MASK: u32 = 0xff;
     const SHIFT: u32 = 8;
-    e.inline_helper().call(0x00b4_dbe0, &args![state]);
+    engine_core::typed_call!(
+        crate::archives::FAMILY,
+        0x00b4_dbe0,
+        crate::archives::unplaced_b_g3::bi_windup(e, state);
+        inline
+    );
     e.mem.set_u32(state + TS_LAST_END_LENGTH, VALUE);
     if header != 0 {
         super::runtime_objects::component_tree_put_byte(e, state, length & MASK);
@@ -2321,9 +2324,7 @@ pub fn e_pointer_update_enum_pins_refresh(
             return VFW_E_ENUM_OUT_OF_SYNC;
         }
         let list = Ptr::<()>::new(this.addr().wrapping_add(ARGUMENT_5));
-        if e.inline_helper()
-            .call(0x009f_d1c0, &args![list, Ptr::<()>::new(pin)])
-            .ptr::<()>()
+        if engine_core::typed_call!(crate::dispatch::FAMILY, 0x009f_d1c0, crate::dispatch::unplaced_b_g1::directshow::base_list_find(e, list, Ptr::<()>::new(pin)); inline)
             .is_null()
         {
             let interface = pin.wrapping_add(STEP);
@@ -2596,7 +2597,11 @@ pub fn e_pointer_update_allocator_make(
                 return 0;
             }
         }
-        let hr = e.call(0x009f_d5a0, &args![new_slot]).u32();
+        let hr = engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x009f_d5a0,
+            crate::dispatch::unplaced_b_g1::directshow::create_memory_allocator(e, new_slot)
+        );
         if (i32::from_ne_bytes(hr.to_ne_bytes())) < 0 {
             return hr;
         }
@@ -2953,21 +2958,27 @@ pub fn update_step(
         super::runtime_objects::component_send_bits(e, state, length, ARGUMENT_3);
         rank += FIELD_1;
     }
-    e.inline_helper().call(
+    engine_core::typed_call!(
+        crate::archives::FAMILY,
         0x00b4_c670,
-        &args![
+        crate::archives::unplaced_b_g3::send_tree(
+            e,
             state,
             state + TS_LITERAL_TREE,
             literal_codes.wrapping_sub(1)
-        ],
+        );
+        inline
     );
-    e.inline_helper().call(
+    engine_core::typed_call!(
+        crate::archives::FAMILY,
         0x00b4_c670,
-        &args![
+        crate::archives::unplaced_b_g3::send_tree(
+            e,
             state,
             state + TS_DISTANCE_TREE,
             distance_codes.wrapping_sub(1)
-        ],
+        );
+        inline
     );
 }
 
@@ -3067,7 +3078,11 @@ pub fn test_device_check(e: &mut Engine, this: Ptr) -> bool {
     const RECREATE_COUNT: u32 = 0x908;
     const FIELD_8: u32 = 8;
     const RECREATE_LIST: u32 = 0x900;
-    if !e.call(0x00e7_4c00, &args![this]).bool() {
+    if !engine_core::typed_call!(
+        crate::render::FAMILY,
+        0x00e7_4c00,
+        crate::render::unplaced_b_g5::renderer_check_device_status(e, crate::word_as(this))
+    ) {
         return true;
     }
     engine_core::typed_call!(
@@ -3471,7 +3486,7 @@ pub fn vfw_e_wrong_state_query_set_event(e: &mut Engine, this: Ptr, request: Ptr
     {
         let event = e.mem.u32(this.addr().wrapping_add(ARGUMENT_3));
         e.call(0x00fd_f0d0, &args![event]);
-        e.inline_helper().call(0x009f_e780, &args![this]).u32()
+        engine_core::typed_call!(crate::dispatch::FAMILY, 0x009f_e780, crate::dispatch::unplaced_b_g1::directshow::async_io_start_thread(e, this); inline)
     } else {
         E_OUTOFMEMORY
     };
@@ -3610,9 +3625,18 @@ pub fn update_strcpy_s(e: &mut Engine, destination: Ptr, source: Ptr) {
         if (e.mem.u32(OPTIONS) & MASK_4) == 0 {
             e.mem.set_u8(extension, 0);
         }
-        e.call(
+        engine_core::typed_call!(
+            crate::crt::FAMILY,
             0x00ec_825b,
-            &args![destination, NAME_SIZE, drive, directory, name, extension],
+            crate::crt::unplaced_b_g5::makepath_s(
+                e,
+                crate::word_as(destination),
+                crate::word_as(NAME_SIZE),
+                crate::word_as(drive),
+                crate::word_as(directory),
+                crate::word_as(name),
+                crate::word_as(extension)
+            )
         );
     });
 }

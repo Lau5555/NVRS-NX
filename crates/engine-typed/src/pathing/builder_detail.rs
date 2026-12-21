@@ -24,7 +24,6 @@ const INFO_HANDLE_ARRAY_CONSTRUCT: u32 = 0x006c_fa00;
 const INFO_HANDLE_ARRAY_DESTRUCT: u32 = 0x006c_fac0;
 const LARGE_RADIUS: u32 = 0x0106_c948;
 const PATHING_LOCATION_SIZE: u32 = 0x28;
-const PATH_SMOOTHER_RUN: u32 = 0x006e_d530;
 const POINT: u32 = 0x011f_426c;
 const POV_SEARCH_DESTRUCT: u32 = 0x0069_e200;
 const POV_SEARCH_RUN: u32 = 0x0069_f010;
@@ -44,7 +43,6 @@ const POINT3_TIMES_SCALAR: u32 = 0x0045_bb20;
 const WORD_ELEMENT: u32 = 0x0087_7a30;
 const NAVMESH_FIND_EDGE: u32 = 0x0069_7010;
 const NAVMESH_FIND_PORTAL_TRIANGLES: u32 = 0x0069_7590;
-const NAVMESH_CELL: u32 = 0x0059_bb30;
 const PORTAL_ARRAY_CONSTRUCT: u32 = 0x006c_fb20;
 const PORTAL_ARRAY_DESTRUCT: u32 = 0x006c_fbc0;
 const NAVMESH_SEARCH_RUN: u32 = 0x006a_6b70;
@@ -488,22 +486,22 @@ pub fn smooth(
             let goal_point = location_point(e, goal, f.at(-0x42fc));
             let start_point = location_point(e, start, f.at(-0x4308));
             let sol = solution(e, this);
-            let smoothed = e
-                .call(
-                    PATH_SMOOTHER_RUN,
-                    &[
-                        smoother,
-                        req,
-                        path_triangles,
-                        extra_triangles,
-                        start_point,
-                        goal_point,
-                        sol,
-                        search_triangles,
-                        1,
-                    ],
+            let smoothed = typed_call!(
+                FAMILY,
+                0x006e_d530,
+                super::unplaced_a_011::smooth_path(
+                    e,
+                    Ptr::new(smoother),
+                    req,
+                    path_triangles,
+                    extra_triangles,
+                    Ptr::new(start_point),
+                    Ptr::new(goal_point),
+                    sol,
+                    search_triangles,
+                    1
                 )
-                .bool();
+            ) != 0;
             typed_call!(
                 FAMILY,
                 0x006e_d220,
@@ -1208,7 +1206,7 @@ pub fn entry_location(
 /// `0059bb30`) when it is below ground plus the offset.
 fn lift_to_ground(e: &mut Engine, holder: u32, point: u32, height_slot: u32) {
     let navmesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder));
-    let cell = e.call(NAVMESH_CELL, &args![navmesh]).u32();
+    let cell = crate::forms::unplaced_a_005::read_word_24(e, navmesh);
     let tes = e.global::<u32>(TES_POINTER);
     let ground = typed_call!(
         game_update::FAMILY,

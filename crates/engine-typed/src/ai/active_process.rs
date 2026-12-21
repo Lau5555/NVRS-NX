@@ -377,7 +377,6 @@ const ACTOR_BASE_DATA_GLOBAL: u32 = 0x011d_e45c;
 const ACTOR_BASE_FACTION_RANK: u32 = 0x0047_d680;
 const ACTOR_BASE_FLAG_ALWAYS_FALSE: u32 = 0x0047_c850;
 const ACTOR_COULD_BE_FOLLOWING: u32 = 0x008b_c860;
-const ACTOR_COVER_FLAG: u32 = 0x008e_ea60;
 const ACTOR_GET_CURRENT_PACKAGE_TARGET: u32 = 0x0088_1650;
 const ACTOR_MODIFY_MOVE_MODE_FOR_FOLLOW: u32 = 0x0088_58c0;
 const ACTOR_MOVER: u32 = 0x190;
@@ -474,7 +473,6 @@ const CALL_FOR_HELP_RADIUS_SETTING: u32 = 0x011c_dbec;
 const CHECK_TO_TALK_FIRST_SETTING: u32 = 0x011c_d328;
 const CHECK_TO_TALK_SECOND_SETTING: u32 = 0x011c_d038;
 const CLEAR_TALK_TO_LIST_SETTING: u32 = 0x011c_dcd8;
-const CLOSE_POINT_SET_LIMIT: u32 = 0x0050_7610;
 const COLLECTOR_CONSTRUCTOR: u32 = 0x0062_d350;
 const COLLECTOR_DESTRUCTOR: u32 = 0x0062_d4b0;
 const COLLECTOR_ENTRY: u32 = 0x0062_e150;
@@ -482,9 +480,7 @@ const COLLECTOR_RESET: u32 = 0x0062_d310;
 const COMBAT_MANAGER_POINTER: u32 = 0x011f_1958;
 const CONTROLLER_FILTER: u32 = 0x0070_c440;
 const COVER_REQUEST_FLOAT: u32 = 0x0102_36e0;
-const COVER_SET_SNEAK_HEIGHT: u32 = 0x0050_76c0;
 const CREATURE_INIT_DEFAULT_WORN: u32 = 0x005f_9e00;
-const CRIME_WORD_AT_24: u32 = 0x0059_bb30;
 const DATA_HANDLER: u32 = 0x011c_3f2c;
 const DATA_HANDLER_GLOBAL: u32 = 0x011c_3f2c;
 const DATA_HANDLER_POINTER: u32 = 0x011c_3f2c;
@@ -495,7 +491,6 @@ const DEFAULT_POINT: u32 = 0x011f_426c;
 const DEFAULT_TALK_DISTANCE: u32 = 0x0102_226c;
 const DEGREES_SETTING: u32 = 0x011c_da1c;
 const DEGREES_TO_RADIANS: u32 = 0x0102_3128;
-const DELAY_FROM_FATIGUE: u32 = 0x0064_34f0;
 const DELETE_ATTACHED_ARROWS: u32 = 0x008c_ddd0;
 const DETECTED_ACTOR_LIST: u32 = 0x25c;
 const DETECTION_CHECK_DEAD_TALK: u32 = 0x2c6;
@@ -575,12 +570,10 @@ const FLEE_GREET_CHANCE_SETTING: u32 = 0x011c_d838;
 const FLEE_IDLE_CHATTER_TIMER: u32 = 0x298;
 const FLEE_MOVER_LIMIT: u32 = 0x0102_e430;
 const FLEE_PACKAGE_EVAL_TIMER: u32 = 0x2b4;
-const FLEE_PACKAGE_FLAG_574900: u32 = 0x0057_4900;
 const FLEE_RADIUS_EXTERIOR: u32 = 0x011c_f998;
 const FLEE_RADIUS_INTERIOR: u32 = 0x011c_e570;
 const FLEE_REQUEST_FIRST_FLOAT: u32 = 0x0101_7868;
 const FLEE_REQUEST_SECOND_FLOAT: u32 = 0x0101_3dc0;
-const FLEE_REQUEST_SET_DISTANCE: u32 = 0x0050_7610;
 const FLEE_REQUEST_SIZE: u32 = 0xbc;
 const FLEE_TIMER_HIGH_SETTING: u32 = 0x011c_d18c;
 const FLEE_TIMER_LOW_SETTING: u32 = 0x011c_d008;
@@ -629,8 +622,6 @@ const KIND_OF_FACE_DATA: u32 = 0x0120_2828;
 const KIND_OF_PORTAL: u32 = 0x0120_30b8;
 const KNOCK_FLOAT: u32 = 0x0101_2054;
 const LAST_BONE_LOD: u32 = 0x2e8;
-const LIST_ADD_HEAD: u32 = 0x005a_e3d0;
-const LIST_APPEND: u32 = 0x005a_e3d0;
 const LIST_COUNT: u32 = 0x005a_e380;
 const LOAD_OV2_FIELDS: [(u32, u32); 52] = [
     (0x2b4, 0x4),
@@ -704,7 +695,6 @@ const MIDDLE_HIGH_INIT_LOAD_GAME_OV2: u32 = 0x0092_78d0;
 const MIDDLE_HIGH_REVERT_OV2: u32 = 0x0092_80f0;
 const MINUS_ONE_DOUBLE: u32 = 0x0101_a6b0;
 const MOVER_SLOT_0X1C: u32 = 0x1c;
-const NAV_POINTER_SPACE: u32 = 0x0059_bb30;
 const NI_POINTER_DESTRUCTOR: u32 = 0x0045_cec0;
 const NON_NEGATIVE_FLOAT_AT_0XE0: u32 = 0x008e_26a0;
 const NO_LIMIT_FLOAT: u32 = 0x0101_2054;
@@ -750,7 +740,6 @@ const PLAYER_ACTOR_LIMIT_SETTING: u32 = 0x011c_dad0;
 const PLAYER_KNOWS_ACTOR: u32 = 0x0096_2720;
 const PLAYER_LEVEL_SETTING: u32 = 0x011c_dad0;
 const PLAYER_POINTER: u32 = 0x011d_ea3c;
-const POINT_TO_SCALED_VECTOR: u32 = 0x004b_4e50;
 const PROCEDURE_TABLE: u32 = 0x011a_3ff0;
 const PROCEDURE_TYPE_FIELD: u32 = 0x18;
 const PROCESS_AGGRO_LIST: u32 = 0x274;
@@ -869,13 +858,11 @@ const RADIUS_FLAG_SET: u32 = 0x0101_7b78;
 const RANDOM_INT_IN_RANGE: u32 = 0x0094_4460;
 const REACT_DISTANCE_SETTING: u32 = 0x011c_dfe4;
 const REFERENCE_ACTIVATE: u32 = 0x0057_3170;
-const REFERENCE_BYTE_AT_81: u32 = 0x0057_4900;
 const REFERENCE_GET_CLOSEST_FREE_MARKER: u32 = 0x0056_86b0;
 const REFERENCE_GET_INVENTORY_ITEM: u32 = 0x0057_6260;
 const REFERENCE_GET_MARKER_USED: u32 = 0x0056_7f80;
 const REFERENCE_GET_WORLD_SPACE: u32 = 0x0057_5d70;
 const REFERENCE_HAS_FREE_MARKER: u32 = 0x0056_8260;
-const REFERENCE_HOLDS_OBJECT: u32 = 0x0057_5450;
 const REFERENCE_NAME: u32 = 0x0055_d520;
 const REFERENCE_NAME_WORD: u32 = 0x0055_d520;
 const REFERENCE_SEARCH_RADIUS: u32 = 0x0103_0020;
@@ -1115,7 +1102,6 @@ const SPECTATOR_LIST: u32 = 0x28c;
 const SPRINTF_FUNCTION: u32 = 0x00ec_623a;
 const STATE_PLAYER_POINTER: u32 = 0x011d_ea3c;
 const STATE_PROCESS_TARGET: u32 = 0x40;
-const STEALTH_FORMULA: u32 = 0x0064_2bc0;
 const SURFACE_HEIGHT_OFFSET: u32 = 0x0101_81e8;
 const TAKE_BACK_DISTANCE: u32 = 0x0101_7b70;
 const TAKE_BACK_TIMER_SETTING: u32 = 0x011c_dc8c;
@@ -2842,8 +2828,8 @@ fn ambush_find_cover(
                 let height = engine_core::typed_call!(super::FAMILY, 0x0088_53a0, super::actor_update::height(e, crate::word_as(actor)));
                 engine_core::typed_call!(crate::forms::FAMILY, 0x0051_b840, crate::forms::fallout_shared::set_float_6c(e, crate::word_as(request), crate::word_as(height)));
                 let sneak = engine_core::typed_call!(super::FAMILY, 0x0088_54d0, super::actor_p2_speed::sneak_height(e, crate::word_as(actor), false); words actor, 0u32);
-                e.call(COVER_SET_SNEAK_HEIGHT, &args![request, sneak]);
-                let flag = e.call(ACTOR_COVER_FLAG, &args![actor]).u8();
+                engine_core::typed_call!(crate::forms::FAMILY, 0x0050_76c0, crate::forms::unplaced_a_004::set_float_c0(e, crate::word_as(request), crate::word_as(sneak)));
+                let flag = engine_core::typed_call!(crate::dispatch::FAMILY, 0x008e_ea60, crate::dispatch::unplaced_b_g2::vcall_slot_218(e, crate::word_as(actor))).u8();
                 engine_core::typed_call!(crate::animation::FAMILY, 0x008e_eaa0, crate::animation::bs_group::animation_skip_update(e, crate::word_as(request), crate::word_as(u32::from(flag))); words request, u32::from(flag));
                 e.with_stack(0x10, |e, array| {
                     engine_core::typed_call!(crate::pathing::FAMILY, 0x006d_ae60, crate::pathing::pathfind_cover_arrays::cover_location_array_ctor(e, crate::word_as(array)));
@@ -3118,7 +3104,7 @@ fn buffer_load_form_id_run(e: &mut Engine, buffer: u32, list: u32, slot: u32) {
     for _ in 0..count {
         e.mem.set_u32(slot, 0);
         buffer_load_form_id_into(e, buffer, slot);
-        e.call(LIST_APPEND, &args![list, slot]);
+        crate::forms::unplaced_a_005::prepend(e, list, slot);
     }
 }
 
@@ -3562,24 +3548,24 @@ fn detection_event_level(e: &mut Engine, me: u32, other: u32, level: &mut i32) -
         .call(ACTOR_VALUE_OWNER_CLAMPED, &args![me + 0xa4, 0x2au32])
         .u32();
     let first = e.mem.u32(event);
-    let raw = e
-        .call(
-            STEALTH_FORMULA,
-            &args![
-                clamped,
-                u32::from(visible),
-                distance,
-                0u32,
-                light_level,
-                u32::from(is_mine),
-                u32::from(alert),
-                u32::from(creature_like),
-                first,
-                u32::from(in_cone),
-                u32::from(event_space)
-            ],
+    let raw = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0064_2bc0,
+        crate::forms::unplaced_a_009::calculate_detection_base(
+            e,
+            clamped as i32,
+            i32::from(visible),
+            distance,
+            0,
+            light_level,
+            is_mine,
+            alert,
+            creature_like,
+            first as i32,
+            i32::from(in_cone),
+            u8::from(event_space)
         )
-        .i32();
+    );
     if raw > *level {
         let setting = engine_core::typed_call!(
             crate::game_update::FAMILY,
@@ -5446,7 +5432,16 @@ fn escort_run(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr, wait_flag: u32
                 stop = true;
             } else {
                 let word = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, target));
-                if e.call(REFERENCE_HOLDS_OBJECT, &args![actor, word]).bool() {
+                if engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0057_5450,
+                    crate::forms::unplaced_a_005::inventory::ref_has_item_by_form_id(
+                        e,
+                        crate::word_as(actor),
+                        crate::word_as(word)
+                    )
+                ) != 0
+                {
                     stop = true;
                 }
             }
@@ -5459,7 +5454,16 @@ fn escort_run(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr, wait_flag: u32
                     stop = true;
                 } else {
                     let word = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, target));
-                    if e.call(REFERENCE_HOLDS_OBJECT, &args![actor, word]).bool() {
+                    if engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x0057_5450,
+                        crate::forms::unplaced_a_005::inventory::ref_has_item_by_form_id(
+                            e,
+                            crate::word_as(actor),
+                            crate::word_as(word)
+                        )
+                    ) != 0
+                    {
                         stop = true;
                     }
                 }
@@ -7154,7 +7158,7 @@ fn flee_stages(
                     crate::word_as(word)
                 )
             );
-            e.call(FLEE_REQUEST_SET_DISTANCE, &args![request, flee_distance]);
+            engine_core::typed_call!(crate::forms::FAMILY, 0x0050_7610, crate::forms::unplaced_a_004::set_float_b0(e, crate::word_as(request), crate::word_as(flee_distance)));
             flee_request_speed(e, request, a);
             flee_request_location(e, request, flee);
             engine_core::typed_call!(
@@ -7346,7 +7350,7 @@ fn flee_stages(
                     flee_request_speed(e, request, a);
                     flee_request_form_byte(e, request, a);
                     flee_request_radius(e, request, flee, a);
-                    e.call(FLEE_REQUEST_SET_DISTANCE, &args![request, flee_distance]);
+                    engine_core::typed_call!(crate::forms::FAMILY, 0x0050_7610, crate::forms::unplaced_a_004::set_float_b0(e, crate::word_as(request), crate::word_as(flee_distance)));
                     let word = engine_core::typed_call!(crate::ai::FAMILY, 0x009f_1440, crate::ai::combat_coordination::add_avoidance_sphere(e, crate::word_as(flee)); registers flee).u32();
                     engine_core::typed_call!(
                         crate::pathing::FAMILY,
@@ -7650,7 +7654,7 @@ fn flee_to_door(
         flee_request_speed(e, request, a);
         flee_request_form_byte(e, request, a);
         flee_request_radius(e, request, flee, a);
-        e.call(FLEE_REQUEST_SET_DISTANCE, &args![request, flee_distance]);
+        engine_core::typed_call!(crate::forms::FAMILY, 0x0050_7610, crate::forms::unplaced_a_004::set_float_b0(e, crate::word_as(request), crate::word_as(flee_distance)));
         let word = engine_core::typed_call!(crate::ai::FAMILY, 0x009f_1440, crate::ai::combat_coordination::add_avoidance_sphere(e, crate::word_as(flee)); registers flee).u32();
         engine_core::typed_call!(
             crate::pathing::FAMILY,
@@ -8347,7 +8351,7 @@ fn follow_next_breadcrumb(
         let mut arrived_here = true;
         if engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0045_8b50, crate::cell_refs::tes_p2::fn_00458b50(e, crate::word_as(mesh_pointer))) != 0 {
             let held = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, mesh_pointer));
-            let mesh_space = e.call(NAV_POINTER_SPACE, &args![held]).u32();
+            let mesh_space = crate::forms::unplaced_a_005::read_word_24(e, held);
             let cell = engine_core::typed_call!(crate::ai_queries::FAMILY, 0x008d_6f30, crate::ai_queries::queries::word_at_40(e, crate::word_as(actor)));
             if mesh_space != cell {
                 arrived_here = false;
@@ -9108,13 +9112,13 @@ fn line_of_fire_clear(e: &mut Engine, this: Ptr, actor: u32, target: u32) -> boo
 fn list_append(e: &mut Engine, list: u32, item: u32) {
     e.with_stack(4, |e, slot| {
         e.mem.set_u32(slot.addr(), item);
-        e.call(LIST_APPEND, &args![list, slot]);
+        crate::forms::unplaced_a_005::prepend(e, list, slot);
     });
 }
 
 fn list_append_at(e: &mut Engine, list: u32, item: u32, slot: u32) {
     e.mem.set_u32(slot, item);
-    e.call(LIST_APPEND, &args![list, slot]);
+    crate::forms::unplaced_a_005::prepend(e, list, slot);
 }
 
 fn list_clear(e: &mut Engine, list: u32) {
@@ -12050,7 +12054,7 @@ fn update_generic_location(e: &mut Engine, this: Ptr<HighProcess>, mobile: u32, 
 
 fn update_non_actor(e: &mut Engine, this: Ptr<HighProcess>, actor: u32) {
     let process = this.addr();
-    if e.call(REFERENCE_BYTE_AT_81, &args![actor]).bool() {
+    if crate::forms::unplaced_a_005::read_byte_81(e, actor) != 0 {
         let package = e
             .vcall(process, SLOT_GET_PACKAGE_THAT_IS_RUNNING, &args![])
             .u32();
@@ -12966,7 +12970,15 @@ fn wander_request_with_limit(e: &mut Engine, target: u32, cell: u32, radius: f32
             0x0040_ebd0,
             crate::draw_f::helpers::float_min(e, crate::word_as(ceiling), crate::word_as(scaled))
         );
-        e.call(CLOSE_POINT_SET_LIMIT, &args![request, limit]);
+        engine_core::typed_call!(
+            crate::forms::FAMILY,
+            0x0050_7610,
+            crate::forms::unplaced_a_004::set_float_b0(
+                e,
+                crate::word_as(request),
+                crate::word_as(limit)
+            )
+        );
         engine_core::typed_call!(
             crate::pathing::FAMILY,
             0x006e_5ee0,
@@ -14217,7 +14229,7 @@ pub fn process_flee(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
         );
         return;
     }
-    let flag_574900 = e.call(FLEE_PACKAGE_FLAG_574900, &args![flee]).bool();
+    let flag_574900 = crate::forms::unplaced_a_005::read_byte_81(e, flee) != 0;
     if !flag_574900 && flee != 0 {
         let package_target = typed_call!(leaf::FAMILY, 0x0067_1d10, leaf::word_at_30(e, flee));
         if package_target != 0
@@ -14492,7 +14504,16 @@ pub fn process_accompany(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
                 accompany = true;
             } else {
                 let word = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, target));
-                if e.call(REFERENCE_HOLDS_OBJECT, &args![actor, word]).bool() {
+                if engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0057_5450,
+                    crate::forms::unplaced_a_005::inventory::ref_has_item_by_form_id(
+                        e,
+                        crate::word_as(actor),
+                        crate::word_as(word)
+                    )
+                ) != 0
+                {
                     accompany = true;
                 }
             }
@@ -15191,7 +15212,7 @@ pub fn attach_shape_phantom(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) 
                 let shape_word = engine_core::typed_call!(crate::dispatch::FAMILY, 0x004a_e750, crate::dispatch::scene::character_proxy(e, crate::word_as(box_shape)));
                 e.mem.set_u32(info.addr() + 4, shape_word);
                 let position = e.vcall(a, ACTOR_SLOT_POSITION, &args![]).u32();
-                e.call(POINT_TO_SCALED_VECTOR, &args![info.addr() + 0x50, position]);
+                engine_core::typed_call!(crate::scene::FAMILY, 0x004b_4e50, crate::scene::unplaced_a_004::scale_vec3_zero_w(e, crate::word_as(info.addr() + 0x50), crate::word_as(position)));
                 let memory = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e, crate::word_as(PHANTOM_SIZE)));
                 let phantom = if memory != 0 {
                     engine_core::typed_call!(crate::cell_refs::FAMILY, 0x0056_e2d0, crate::cell_refs::components::bhk_simple_shape_phantom_bhk_simple_shape_phantom(e, crate::word_as(memory), crate::word_as(info))).addr()
@@ -17872,7 +17893,7 @@ pub fn process_dialogue(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
             return;
         }
     }
-    if target_of != 0 && e.call(REFERENCE_BYTE_AT_81, &args![target_of]).bool() {
+    if target_of != 0 && (crate::forms::unplaced_a_005::read_byte_81(e, target_of) != 0) {
         let target_process = typed_call!(leaf::FAMILY, 0x008d_8520, leaf::word_at_68(e, target_of));
         e.vcall(
             target_process,
@@ -17893,7 +17914,7 @@ pub fn process_dialogue(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
         );
         if target_of != player && started_by != player {
             let mut other = target_of;
-            if e.call(REFERENCE_BYTE_AT_81, &args![target_of]).bool() {
+            if crate::forms::unplaced_a_005::read_byte_81(e, target_of) != 0 {
                 other = engine_core::typed_call!(
                     crate::forms::FAMILY,
                     0x005e_3fa0,
@@ -18321,7 +18342,7 @@ pub fn process_alarm(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
             && typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, entry))
                 == player_pointer(e)
         {
-            let form_word = e.call(CRIME_WORD_AT_24, &args![entry]).u32();
+            let form_word = crate::forms::unplaced_a_005::read_word_24(e, entry);
             let mut faction = 0u32;
             if form_word != 0 && engine_core::typed_call!(crate::dispatch::FAMILY, 0x0040_1170, crate::dispatch::form_words::byte_at_4(e, crate::word_as(form_word)); registers form_word).u32() == 8 {
                     faction = form_word;
@@ -18331,7 +18352,7 @@ pub fn process_alarm(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
                 set = true;
             } else {
                 let own_form = typed_call!(leaf::FAMILY, 0x007a_f430, leaf::word_at_20(e, actor));
-                let crime_form = e.call(CRIME_WORD_AT_24, &args![entry]).u32();
+                let crime_form = crate::forms::unplaced_a_005::read_word_24(e, entry);
                 if own_form == crime_form {
                     set = true;
                 } else if faction != 0 {
@@ -18799,7 +18820,7 @@ pub fn process_wander(
                     with_close_point_request(e, target.addr(), own_cell, |e, request| {
                         let limit =
                             crate::native::to_float(f64::from(radius) / e.global::<f64>(WANDER_RADIUS_DIVISOR));
-                        e.call(CLOSE_POINT_SET_LIMIT, &args![request, limit]);
+                        engine_core::typed_call!(crate::forms::FAMILY, 0x0050_7610, crate::forms::unplaced_a_004::set_float_b0(e, crate::word_as(request), crate::word_as(limit)));
                         engine_core::typed_call!(crate::pathing::FAMILY, 0x006e_5ee0, crate::pathing::requests::opt_set_max(e, crate::word_as(request), crate::word_as(radius)));
                         engine_core::typed_call!(crate::pathing::FAMILY, 0x006d_33c0, crate::pathing::pathfind_solvers_c::random_point_near_origin(e, crate::word_as(request), crate::word_as(goal)));
 
@@ -18840,7 +18861,16 @@ pub fn process_wander(
             } else {
                 let fatigue = engine_core::typed_call!(super::FAMILY, 0x0089_3530, super::actor_p3::actor_get_fatigue_percentage(e, crate::word_as(actor)));
                 let base = engine_core::typed_call!(super::FAMILY, 0x0087_f990, super::actor_core_values::base_byte_90(e, crate::word_as(actor)));
-                let delay = e.call(DELAY_FROM_FATIGUE, &args![base, fatigue]).f32();
+                let delay = engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0064_34f0,
+                    crate::forms::unplaced_a_009::calculate_level_scaled_half(
+                        e,
+                        crate::word_as(base),
+                        crate::word_as(fatigue)
+                    );
+                    words base, fatigue
+                );
                 e.mem.set_f32(process + PROCESS_DELAY_TIMER, delay);
             }
             if print_target && engine_core::typed_call!(crate::interface::FAMILY, 0x0070_3180, crate::interface::interface_cpp::interface_get_target_refr(e)) == a {
@@ -19203,7 +19233,7 @@ pub fn create_weapon_acquire_list(
         };
         result = item_change;
         let list = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, item_change));
-        e.call(LIST_ADD_HEAD, &args![list, entry + 0x14]);
+        crate::forms::unplaced_a_005::prepend(e, list, entry + 0x14);
     }
     Ptr::new(result)
 }
@@ -19216,7 +19246,7 @@ pub fn update(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
     if a == 0 {
         return;
     }
-    if !e.call(REFERENCE_BYTE_AT_81, &args![actor]).bool()
+    if !(crate::forms::unplaced_a_005::read_byte_81(e, actor) != 0)
         && (e.vcall(a, ACTOR_SLOT_NODE, &args![]).u32() == 0
             || typed_call!(leaf::FAMILY, 0x0044_0d80, leaf::form_flag_20(e, actor))
             || typed_call!(leaf::FAMILY, 0x0044_0da0, leaf::form_flag_800(e, actor)))
@@ -19241,7 +19271,7 @@ pub fn update(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
     if (e.vcall(a, ACTOR_SLOT_IS_ACTOR, &args![]).bool() && fade_state == 4) || fade_state == 3 {
         return;
     }
-    if !e.call(REFERENCE_BYTE_AT_81, &args![actor]).bool() {
+    if !(crate::forms::unplaced_a_005::read_byte_81(e, actor) != 0) {
         let animation = e.vcall(process, SLOT_GET_ANIMATION, &args![]).u32();
         if animation == 0 {
             return;
@@ -19255,7 +19285,7 @@ pub fn update(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
             return;
         }
     }
-    if !e.call(REFERENCE_BYTE_AT_81, &args![actor]).bool() {
+    if !(crate::forms::unplaced_a_005::read_byte_81(e, actor) != 0) {
         engine_core::typed_call!(
             super::FAMILY,
             0x0093_5ae0,
@@ -19959,7 +19989,7 @@ pub fn recover_stolen_items(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) 
             } else {
                 a
             };
-            let crime_word = e.call(CRIME_WORD_AT_24, &args![crime]).u32();
+            let crime_word = crate::forms::unplaced_a_005::read_word_24(e, crime);
             let player_extra = engine_core::typed_call!(
                 crate::scripts::FAMILY,
                 0x005d_43c0,
@@ -20066,7 +20096,16 @@ pub fn escort_one_hour(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr, _unus
                 stop = true;
             } else {
                 let word = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, target));
-                if e.call(REFERENCE_HOLDS_OBJECT, &args![actor, word]).bool() {
+                if engine_core::typed_call!(
+                    crate::forms::FAMILY,
+                    0x0057_5450,
+                    crate::forms::unplaced_a_005::inventory::ref_has_item_by_form_id(
+                        e,
+                        crate::word_as(actor),
+                        crate::word_as(word)
+                    )
+                ) != 0
+                {
                     stop = true;
                 }
             }
@@ -20079,7 +20118,16 @@ pub fn escort_one_hour(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr, _unus
                     stop = true;
                 } else {
                     let word = typed_call!(leaf::FAMILY, 0x0084_e3a0, leaf::word_at_c(e, target));
-                    if e.call(REFERENCE_HOLDS_OBJECT, &args![actor, word]).bool() {
+                    if engine_core::typed_call!(
+                        crate::forms::FAMILY,
+                        0x0057_5450,
+                        crate::forms::unplaced_a_005::inventory::ref_has_item_by_form_id(
+                            e,
+                            crate::word_as(actor),
+                            crate::word_as(word)
+                        )
+                    ) != 0
+                    {
                         stop = true;
                     }
                 }
@@ -20890,7 +20938,7 @@ pub fn wander_one_hour(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr, _unus
         }
         with_close_point_request(e, position.addr(), cell, |e, request| {
             let limit = e.global::<f32>(WANDER_LIMIT_FLOAT);
-            e.call(CLOSE_POINT_SET_LIMIT, &args![request, limit]);
+            engine_core::typed_call!(crate::forms::FAMILY, 0x0050_7610, crate::forms::unplaced_a_004::set_float_b0(e, crate::word_as(request), crate::word_as(limit)));
             let distance = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(crate::forms::FAMILY, 0x0067_6280, crate::forms::package_place::location_radius_for(e, crate::word_as(package), crate::word_as(actor))))
                 .u32();
             let radius = crate::native::to_float(f64::from(distance));
@@ -26491,8 +26539,24 @@ pub fn fire_at_object(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr, weapon
                 0x38 => 0x44,
                 0x6c => 0x1a,
                 _ => {
-                    if !weapon.is_null() && e.call(0x0051_f5f0, &args![weapon]).u32() != 0xff {
-                        e.call(0x0051_f5f0, &args![weapon]).u32()
+                    if !weapon.is_null()
+                        && engine_core::typed_call!(
+                            crate::forms::FAMILY,
+                            0x0051_f5f0,
+                            crate::forms::unplaced_a_005::weapons::byte_at_11d(
+                                e,
+                                crate::word_as(weapon)
+                            )
+                        ) != 0xff
+                    {
+                        engine_core::typed_call!(
+                            crate::forms::FAMILY,
+                            0x0051_f5f0,
+                            crate::forms::unplaced_a_005::weapons::byte_at_11d(
+                                e,
+                                crate::word_as(weapon)
+                            )
+                        )
                     } else {
                         0x20
                     }
@@ -26726,7 +26790,7 @@ pub fn process_avoid_area(e: &mut Engine, this: Ptr<HighProcess>, actor: Ptr) {
                 let avoid_array = e.vcall(process, 0x254, &args![actor]).u32();
                 engine_core::typed_call!(crate::pathing::FAMILY, 0x006d_61e0, crate::pathing::pathfind_cover_objects::set_avoid_node_array(e, crate::word_as(request), crate::word_as(avoid_array)));
                 let radius = e.mem.f32(FLEE_REQUEST_SECOND_FLOAT);
-                e.call(0x0050_7610, &args![request, radius]);
+                engine_core::typed_call!(crate::forms::FAMILY, 0x0050_7610, crate::forms::unplaced_a_004::set_float_b0(e, crate::word_as(request), crate::word_as(radius)));
                 engine_core::typed_call!(crate::dispatch::FAMILY, 0x008d_f000, crate::dispatch::forward::highprocess_forward_to_member(e, crate::word_as(request)));
                 engine_core::typed_call!(super::FAMILY, 0x008b_b630, super::actor_p6::set_pathfinding_flee(e, crate::word_as(actor), crate::word_as(request)));
                 engine_core::typed_call!(crate::pathing::FAMILY, 0x006d_ad70, crate::pathing::pathfind_solvers_a::request_base_destruct(e, crate::word_as(request)));

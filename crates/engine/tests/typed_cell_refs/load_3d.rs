@@ -1128,6 +1128,7 @@ const BY_ADDRESS: &[u32] = &[
 fn tes_object_refr_load_3d() {
     let seeds: Vec<u32> = LOAD_SEEDS.collect();
     Diff::new(entry!(0x0056_b2d0, cell_refs::load_3d::load_3d(u32, u8) -> u32))
+        .family_with_doubles(&engine_typed::forms::FORMS)
         .goes_by_address(&[
             0x00ec_43fb,
             0x0047_fd90,
@@ -1207,6 +1208,15 @@ fn tes_object_refr_load_3d() {
         .goes_by_address(&[0x00a5_8550])
         .goes_by_address(&[0x00ba_9120, 0x00ba_91a0])
         .goes_by_address(&[0x00ad_8ce0, 0x00ad_8f20])
+        .goes_by_address(&[
+            0x0062_1990,
+            0x0096_11e0,
+            0x0041_3f40,
+            0x0047_6b00,
+            0x0043_b370,
+            0x00ec_6e30,
+            0x004e_d8c0,
+        ])
         .run()
         .assert_same();
 }

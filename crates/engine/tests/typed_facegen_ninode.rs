@@ -27,8 +27,9 @@ use engine_core::typed::{leaf, Family, Threads};
 use engine_typed::facegen::{self, ninode};
 
 /// The face family's functions of other units this test doubles: the animation data's eye
-/// tracking (`0064be40`) and the actor's facegen coordinate cycle (`00652510`).
-const STOOD_IN: [u32; 2] = [0x0064_be40, 0x0065_2510];
+/// tracking (`0064be40`), the actor's facegen coordinate cycle (`00652510`), and the LOD
+/// switch (`00653e50`).
+const STOOD_IN: [u32; 3] = [0x0064_be40, 0x0065_2510, 0x0065_3e50];
 
 /// The face family but [`STOOD_IN`], under the family's id.
 static FACE: Family = Family {
@@ -418,7 +419,7 @@ trait Common {
 
 impl Common for Diff {
     fn common(self) -> Diff {
-        self.goes_by_address(&[0x0045_0410])
+        self.goes_by_address(&[0x0045_0410, 0x0065_3e50])
             .goes_by_address(&[0x008d_8660, 0x009d_7c60, 0x0043_b1b0, 0x0043_7730])
             .family(&FACE)
             .family(&engine_typed::multibound::MULTIBOUND)
@@ -758,7 +759,9 @@ fn facegen_ninode_settings() {
 
 /// The distance's cases: the node's x (the camera at the default position, or a holder at the
 /// origin), around the far limit of 100 +- 10.
-const DISTANCES: [u32; 9] = [
+const DISTANCES: [u32; 11] = [
+    0x42b3_e000, // 89.9375, camera offset can move this above 90
+    0x42db_e000, // 109.9375, camera offset can move this above 110
     0x4248_0000, // 50
     0x42b4_0000, // 90: the narrow limit
     0x42b2_0000, // 89
@@ -772,6 +775,7 @@ const DISTANCES: [u32; 9] = [
 
 #[test]
 fn facegen_ninode_distance_switch() {
+    const ROUNDING_BY_THREAD: &[u16] = &[0x007f, 0x027f, 0x047f, 0x087f, 0x0c7f];
     Diff::new(entry!(0x0066_3450, ninode::distance_switch(Ptr<_>, u32)))
         .common()
         .inputs(&[
@@ -796,6 +800,7 @@ fn facegen_ninode_distance_switch() {
             vec![n, case.word(0)]
         })
         .goes_by_address(&[0x00a7_d330, 0x00a7_d550])
+        .control_words(ROUNDING_BY_THREAD)
         .run()
         .assert_same();
 }

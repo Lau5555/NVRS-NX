@@ -7,7 +7,7 @@ use engine_core::typed::leaf;
 use engine_core::x87::{fistp_chop64, x87_mul};
 use engine_core::{args, typed_call, Engine};
 
-use super::obstacle_ops::map_get;
+use super::obstacle_ops::{list_operation, map_get};
 use super::{low_word, FAMILY};
 
 /// Callees.
@@ -27,7 +27,6 @@ const OPERATOR_NEW: u32 = 0x0040_1000;
 const NAVMESH_ARRAY_CTOR: u32 = 0x006c_6c60;
 const OBSTACLE_TASK_ADD_OPERATION: u32 = 0x006c_7a30;
 const OBSTACLE_LIST_CONTAINS: u32 = 0x006c_6400;
-const OBSTACLE_LIST_ADD: u32 = 0x0063_1540;
 const SET_DISABLE_NAVMESH: u32 = 0x0069_4500;
 const NAVMESH_HOLDER_CTOR: u32 = 0x0042_fb00;
 const NAVMESH_HOLDER_DTOR: u32 = 0x0042_fa40;
@@ -43,7 +42,6 @@ const QUEUE_CLEAR: u32 = 0x006c_6700;
 const SPIN_LOCK_LOCK: u32 = 0x0040_fbf0;
 const SPIN_LOCK_UNLOCK: u32 = 0x0040_fba0;
 const GET_WORD_AT_8: u32 = 0x0062_0b80;
-const HAVOK_POSITION: u32 = 0x004b_4ec0;
 const HK_VECTOR_COPY: u32 = 0x004a_3c90;
 const CLOCK_OBJECT: u32 = 0x011f_6394;
 const CLOCK_MILLISECONDS: u32 = 0x0082_5c00;
@@ -182,14 +180,6 @@ fn rigid_body_of(e: &mut Engine, slot: u32) -> u32 {
 fn obstacle_is_active(e: &mut Engine, slot: u32) -> bool {
     let obstacle = pointer_get(e, slot);
     e.mem.u8(obstacle + B_ACTIVE) != 0
-}
-
-/// A list or queue operation that takes the address of a word value.
-fn list_operation(e: &mut Engine, operation: u32, list: u32, value: u32) {
-    e.with_stack(4, |e, slot| {
-        e.mem.set_u32(slot.addr(), value);
-        e.call(operation, &args![list, slot]);
-    })
 }
 
 /// `map.SetAt(key, value)` with the value a fresh copy of the `NiPointer` at `source`.
@@ -1143,7 +1133,7 @@ pub fn drain_add_queue(e: &mut Engine, this: Ptr) {
                     .call(OBSTACLE_LIST_CONTAINS, &args![list, obstacle])
                     .bool()
                 {
-                    e.call(OBSTACLE_LIST_ADD, &args![list, obstacle]);
+                    engine_core::typed_call!(crate::havok::FAMILY, 0x0063_1540, crate::havok::unplaced_a_006::ni_pointer_list_push_front(e, crate::word_as(list), crate::word_as(obstacle)); registers list, obstacle);
                 }
             }
             pointer_release(e, obstacle);
@@ -1177,7 +1167,15 @@ pub fn drain_remove_queue(e: &mut Engine, this: Ptr) {
             let map = manager + RIGID_BODY_TO_OBSTACLE_MAP;
             if map_get(e, map, rigid_body, obstacle) {
                 let havok_object = e.call(GET_WORD_AT_8, &args![rigid_body]).u32();
-                let source = e.call(HAVOK_POSITION, &args![havok_object]).u32();
+                let source = engine_core::typed_call!(
+                    crate::scene::FAMILY,
+                    0x004b_4ec0,
+                    crate::scene::unplaced_a_004::motion_position_from_part(
+                        e,
+                        crate::word_as(havok_object)
+                    )
+                )
+                .addr();
                 e.call(HK_VECTOR_COPY, &args![position, source]);
                 typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, point_slot));
                 typed_call!(
@@ -1298,7 +1296,15 @@ pub fn reregister_moved(e: &mut Engine, this: Ptr) {
             let data = pointer_get(e, obstacle);
             let rigid_body = pointer_get(e, data + P_RIGID_BODY);
             let havok_object = e.call(GET_WORD_AT_8, &args![rigid_body]).u32();
-            let source = e.call(HAVOK_POSITION, &args![havok_object]).u32();
+            let source = engine_core::typed_call!(
+                crate::scene::FAMILY,
+                0x004b_4ec0,
+                crate::scene::unplaced_a_004::motion_position_from_part(
+                    e,
+                    crate::word_as(havok_object)
+                )
+            )
+            .addr();
             e.call(HK_VECTOR_COPY, &args![position, source]);
             typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, point_slot));
             typed_call!(

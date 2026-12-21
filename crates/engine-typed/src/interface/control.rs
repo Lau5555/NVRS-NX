@@ -531,7 +531,11 @@ pub fn interfacemanager_destruct(e: &mut Engine) {
         0x0076_b610,
         crate::scene::helpers::word_8_is_zero(e, crate::word_as(DEFERRED_QUEUE))
     ) {
-        let object = e.call(0x007b_5390, &args![DEFERRED_QUEUE]).u32();
+        let object = engine_core::typed_call!(
+            crate::dispatch::FAMILY,
+            0x007b_5390,
+            crate::dispatch::unplaced_a_011::list_pop_head(e, Ptr::new(DEFERRED_QUEUE))
+        );
         if object != 0 {
             component_delete_virtual(e, object);
         }
@@ -1487,9 +1491,16 @@ pub fn container_menu_pickpocket_check(e: &mut Engine, this: Ptr, target: u32, v
     let player_value = e
         .call(0x0066_ef20, &args![player.wrapping_add(STEP), ARGUMENT])
         .u32();
-    let chance = e
-        .call(0x0064_3400, &args![player_value, target_value, amount])
-        .u32();
+    let chance = engine_core::typed_call!(
+        crate::forms::FAMILY,
+        0x0064_3400,
+        crate::forms::unplaced_a_009::calculate_pickpocket_chance(
+            e,
+            player_value as i32,
+            target_value as i32,
+            f32::from_bits(amount)
+        )
+    ) as u32;
     let player = e.mem.u32(PLAYER);
     e.vcall(player, SLOT_3, &args![ARGUMENT, 1u32]);
     let random = engine_core::typed_call!(
@@ -2085,7 +2096,7 @@ pub fn hudmainmenu_update_global_2(e: &mut Engine, value: u32) {
     e.with_stack(FRAME_BYTES, |e, slot| {
         e.mem.set_u32(slot.addr(), record);
         let hud = e.mem.u32(GLOBAL_2);
-        e.call(0x005a_e3d0, &args![hud + FIELD_264, slot]);
+        crate::forms::unplaced_a_005::prepend(e, hud + FIELD_264, slot);
     });
 }
 
