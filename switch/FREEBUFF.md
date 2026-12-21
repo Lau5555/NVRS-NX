@@ -22,13 +22,12 @@ Este comando sólo lee la PC y verifica los SHA-256 de los artefactos.
   estado OK. Si falta una, marcá esa tanda pendiente. No descargues otra
   versión como sustituto ni lances compilaciones.
 - El 20/12 Lauty encargó a Freebuff la ejecución de las pruebas en consola.
-  GPT Astra prepara el código, CI y el análisis. La tanda b189/b190 terminó.
-  La comparación b190/b191 se interrumpió durante B2 fijo por el cambio de
-  responsable. A1 y B1 están en `~/fnv/medidas/swkit-b191-0bSFtvvc`.
-  Conservarlos como datos parciales. Repetir la serie completa en la misma
-  sesión para poder comparar las cuatro pasadas.
+  La ABBA b190/b191 ya se completó y se analizó. Los datos finales están en
+  `~/fnv/medidas/freebuff-swkit-b191-jYJKv1QW`; b191 quedó unos puntos
+  porcentuales por debajo de b190 en fijo y recorrido. b176 sigue como
+  referencia estable y b194 todavía no se ha probado en hardware.
 
-## 2. Próxima tanda de Freebuff · b190 contra b191
+## 2. Próxima tanda de Freebuff · b193 contra b194
 
 Tras la actualización de Atmosphère la consola usa nx-autodev 0.9.0
 por el puerto 6000. El comando antiguo `medir-freebuff estado` sigue
@@ -50,21 +49,27 @@ python3 ~/fnv/tools/nx-autodev-0.9.0/tools/swkit.py info --expect-kit 0.9.0
 Confirmar en la PC que es la consola esperada, sin título activo, sin
 alerta ni otra sesión. Mantener la variable del paso anterior.
 
+Se compilarán b193 y b194 en CI y se guardarán en `~/fnv/nro/b193/` y
+`~/fnv/nro/b194/`. La única entrada de la tanda es b194; el guion deriva
+b193 como control inmediato. Si falta un artefacto, no iniciar ni sustituirlo
+por otra build.
+
 ```bash
-bash switch/scripts/perf/medir-swkit.sh b191 consola-libre
+bash switch/scripts/perf/medir-swkit.sh b194 consola-libre
 ```
 
-El guion guarda todo en `~/fnv/medidas/freebuff-swkit-b191-XXXXXXXX`.
+El guion guarda todo en `~/fnv/medidas/freebuff-swkit-b194-XXXXXXXX`.
 No iniciar otro si la interfaz deja de esperar. Revisar `ejecucion.log`.
 Puede demorar una hora o más. El adaptador usa las referencias locales de
 `~/fnv/medidas/b190-20dic/` y verifica las lecturas de SD. Sólo cambia
-el NRO de la ruta B. A=b190, B=b191. Descarta calentamientos y mide fijo
+el NRO de la ruta B. A=b193, B=b194. Descarta calentamientos y mide fijo
 y recorrido en orden ABBA. Usa Save1_Exterior, NV_SAVE_OUT aislado y
-NV_SUN_SHADOWS=0. No usar `corrida.py preparar`, editar INI ni escribir
-sobre partidas. No medir colisiones a partir de los FPS. Para una prueba
-específica posterior registrar escaleras, pendientes, puertas y objetos
-sueltos en cada versión desde la misma escena, con salida aislada.
-No dar ese bloque por terminado con la tanda automática.
+NV_SUN_SHADOWS=0. Registra también las ventanas `pad173`; sirven para cruzar
+lectura XInput y presentación con los giros, pero no miden el píxel de la
+pantalla. Mantener el foco en el primer giro tras disparar que Lauty mostró
+en el clip interior. No usar `corrida.py preparar`, editar INI ni escribir
+sobre partidas. Esta tanda no verifica colisiones, pendientes ni animaciones;
+si b194 arranca y completa el recorrido, planear esa comprobación aparte.
 
 ## 3. Qué entregar a Codex
 
@@ -80,16 +85,16 @@ consecutiva. Las categorías se solapan. Indicá cuadros y ventanas usados.
 El tiempo incluye el dibujo, no es ahorro garantizado. Movimiento se alinea
 de forma aproximada con ocho ventanas de cinco segundos.
 
-**b190 y b191.** Las ocho filas de `informe.py` contienen, en orden,
+**b193 y b194.** Las ocho filas de `informe.py` contienen, en orden,
 pasada, build, bloques, FPS, peor cuadro en ms, lógica en ms, dibujos/cuadro,
 espera de presentación en ms, diferencia máxima media por canal frente a A1,
 informes de sombras solares, CPU/GPU en MHz y errores/sin cupo de hilos.
 `f` es fijo y `m` es movimiento. Conservar A1, B1, B2 y A2 por separado.
 Esperar cuatro bloques de 120 cuadros en fijo y tres completos en movimiento.
 Marcar cualquier diferencia de relojes, carga de dibujo, sombras o errores.
-Los recorridos pueden terminar en posiciones distintas. Para b191 registrar
-cierres, problemas de carga y si el recorrido terminó. No dar por verificadas
-colisiones o animaciones sólo por completar un recorrido.
+Los recorridos pueden terminar en posiciones distintas. Registrar cierres,
+problemas de carga y si el recorrido terminó. No dar por verificadas colisiones
+o animaciones sólo por completar un recorrido.
 
 ```text
 Tanda y carpeta local

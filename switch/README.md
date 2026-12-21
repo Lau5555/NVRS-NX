@@ -12,14 +12,16 @@ shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. �
 
 ## Status
 
-[Codex change log, b175–b193 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
+[Codex change log, b175–b194 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
 
-As of 2026-12-20, b176 remains the stable reference. The experimental
-development branch b193-native includes phaseone main through `746934025`
-with the Havok fixes from #70 and #101 and native shader passes through #100.
-b192 reports compact culling checks in the Switch heartbeat log.
-The default remains off. b193 integrates the upstream NiStream changes from
-[PR #43](https://github.com/phase-1ne/nv-rs/pull/43). Both builds await hardware testing.
+As of 2026-12-21, b176 remains the stable reference. The experimental
+development branch b194-native synchronizes all 69 commits through phaseone
+main `7ce9e2e63`, including merged [PR #104](https://github.com/phase-1ne/nv-rs/pull/104)
+with 96 native functions and the native XControls path. CI and hardware
+validation are pending. PR #105 is open, #103 is a draft, and the render
+chain #74–#100 is still open, so none is included. b192's compact-culling
+diagnostic remains off by default. b193 had integrated NiStream from
+[PR #43](https://github.com/phase-1ne/nv-rs/pull/43).
 The [b176 source](https://github.com/Lau5555/NVRS-NX/tree/b176-native)
 is the tested baseline. The [public preview](https://github.com/Lau5555/NVRS-NX/releases/tag/switch-b170)
 is still b170. The b189/b190 comparison measured 11.75–11.80 FPS

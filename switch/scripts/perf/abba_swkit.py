@@ -255,8 +255,10 @@ def measure(folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("version", choices=["b190", "b191"])
+    parser.add_argument("version", help="build B; build A es el bloque anterior")
     args = parser.parse_args()
+    if not re.fullmatch(r"b[0-9]{3,}", args.version) or int(args.version[1:]) < 178:
+        parser.error("version debe ser b<N> desde b178")
     lock = (ROOT / "medidas/.freebuff.lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     check(os.environ.get("SWITCH_HOST") and not Path("original.txt").exists(), "host o directorio")

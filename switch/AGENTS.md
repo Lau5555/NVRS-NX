@@ -1,21 +1,20 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar en b193-native · 20/12/2026.** Lauty asignó los tests en
-consola a Freebuff. GPT Astra se ocupa de código, Git, CI y análisis de
-resultados. No iniciar pruebas de consola desde Codex salvo nueva indicación.
-La Switch quedó en HOME sin aplicación ni comandos pendientes, entorno
-original y b176 en ambas rutas. Se envió detachController. nx-autodev no
-informa attached como sys-agent. La consola usa nx-autodev 0.9.0 por 6000.
+**Retomar en b194-native · 21/12/2026.** Lauty asignó los tests de consola
+a Freebuff. GPT Astra se ocupa de código, Git, CI y análisis; no iniciar una
+tanda en Switch desde Codex. La referencia estable probada es b176. La ABBA
+b190/b191 ya está completa; b191 quedó algo por debajo de b190 en FPS y no
+justificó reemplazar la estable. Ver [plan](PLAN-HILO-PRINCIPAL.md).
 
-**Próxima sesión de Freebuff**. Seguir [FREEBUFF.md](FREEBUFF.md).
-b189 instrumentada y ABBA b189/b190 completas. El ABBA b190/b191 se
-interrumpió por decisión de reparto de tareas en B2 fijo. Conservar A1 y B1
-como datos parciales y repetir la serie completa en la misma sesión.
-Pendientes la validación de colisiones y el análisis de retraso del mando.
-Phase integrado hasta 746934025, incluido #43 (NiStream).
-[b190](https://github.com/Lau5555/NVRS-NX/actions/runs/50658498086/attempts/2)
-y [b191](https://github.com/Lau5555/NVRS-NX/actions/runs/50670829552)
-están verificadas en PC y arrancaron en consola. No recompilar para medir.
+b194 integra Phase `main` hasta `7ce9e2e63` (69 commits desde b193), incluido
+el #104 con 96 funciones nativas y la nueva ruta de XControls. CI para b193
+y b194 está pendiente. PR #105 sigue abierto, #103 en borrador y la cadena
+de render #74–#100 sigue sin integrar; no usarla como si estuviera en `main`.
+Ver [sincronización](upstream-sync.md) y [cambios](CAMBIOS-CODEX.md).
+
+**Próximo paso**: compilar b193 y b194 en CI; después, Freebuff compara
+ambas con ABBA si la consola está libre para pruebas. Revisar en especial
+el retardo del stick tras disparar, más movimiento, colisiones y animaciones.
 
 **b192 · GPT Astra.** Diagnóstico de culling compacto sobre b191, sin
 activar la optimización por defecto. Freebuff valida primero con `check`

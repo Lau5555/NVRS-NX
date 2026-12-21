@@ -1,16 +1,23 @@
-# Plan de hilo principal y FPS · actualizado el 20/12/2026
+# Plan de hilo principal y FPS · actualizado el 21/12/2026
 
-## Prioridad tras b193 · GPT Astra
+## Prioridad tras b194 · GPT Astra
 
-Freebuff ejecuta las pruebas de consola. b189 instrumentada y ABBA
-b189/b190 completadas. Repetir el ABBA b190/b191 interrumpido, con
-relojes de fábrica, sin perfilador y con sombras solares desactivadas
-sólo durante la medición. Seguir [la guía de Freebuff](FREEBUFF.md).
+La sincronización de Phase ya está integrada hasta `7ce9e2e63` en b194.
+CI debe compilar b193 y b194 con el flujo del workspace antes de cualquier
+prueba. Luego Freebuff compara ambos en ABBA, con relojes de fábrica,
+sin perfilador y sombras solares desactivadas sólo durante la medición.
+Usar la guía actualizada de [Freebuff](FREEBUFF.md).
 
-1. **b189 frente a b190** completada en orden ABBA. Ver resultados al final.
-2. **b190 frente a b191** en orden ABBA. Aislar el efecto de Phase y revisar
-   colisiones, pendientes y animaciones. Restaurar b176 al cerrar cada tanda.
-3. **Diagnóstico b192**. Medir la cobertura de `NV_CULL_COMPACT=check`.
+1. **b190 frente a b191**: ABBA completada, sin mejora de rendimiento de b191.
+   Mantener b176 como referencia probada; ver el resultado final abajo.
+2. **b193 frente a b194**: validar la sincronización amplia de Phase,
+   especialmente la nueva ruta nativa de `Controls::Poll` y XInput. El código
+   puede reducir despacho emulado, pero no hay evidencia de menor latencia.
+   Revisar FPS, colas, `pad173`, carga, cierres y diferencias visuales.
+3. **Juego base**: tras confirmar b194, comprobar movimiento, puertas,
+   colisiones, pendientes y animaciones en recorrido específico. Separar
+   estas pruebas de la ventana ABBA.
+4. **Diagnóstico b192**. Medir la cobertura de `NV_CULL_COMPACT=check`.
    El valor `1` deja la función apagada. Antes de comparar `off` y `on`
    con el mismo binario, verificar que haya recorridos y que no se registren
    discrepancias ni casos sin resolver. Conservar el valor predeterminado.
@@ -20,6 +27,12 @@ priorizar la sincronización con phaseone. b183 actualiza main, b184 integra
 los PR hasta #92 y b185 retira la caché de b17. El diagnóstico b186 separó el costo de
 sombras. El usuario decidió priorizar el juego base y postergar las sombras.
 b189 y b190 parten de b187. La prueba b188 no dio mejora clara. Se mantiene b176 como referencia estable.
+
+El último clip de Fallout es en un interior; el usuario observa que el giro
+se vuelve escalonado tras disparar, aunque el contador de FPS varía poco, y
+que mejora al volver a girar. Es un síntoma visual, no una medida botón-píxel.
+La nueva conversión de XControls de Phase hace pertinente cruzar HID, lectura
+del stick, lógica y presentación al repetir ese caso.
 
 Reducir el trabajo de dibujo del mundo que hace el hilo principal. Antes de
 elegir otro cambio, estimar el máximo ahorro por cuadro sobre la escena
@@ -1153,15 +1166,27 @@ con swaps y perf dentro del recorrido. No incluyen el tiempo de pantalla.
 No se demuestra una mejora de latencia. Sin errores de hilos ni falta de
 cupo. Se restauraron entorno y b176 en ambas rutas por lectura completa.
 
-### b190/b191 · parcial · 20/12/2026
+### ABBA b190/b191 · Freebuff · 20/12/2026
 
-En `~/fnv/medidas/swkit-b191-0bSFtvvc` se conservan A1 de b190
-(11,85 fijo y 14,2 en marcha) y B1 de b191 (11,9 y 14,0). Ambos
-calentamientos terminaron. B2 fijo se detuvo durante la espera inicial
-al pasar los tests a Freebuff. El KeyboardInterrupt registrado corresponde
-a esa interrupción. No inferir mejora ni regresión de Havok con media serie.
-Se comprobó b176 principal antes de medir y b176 en B por lectura tras la
-restauración. HOME sin aplicación, entorno original y sin comandos al cierre.
+La serie ABBA completa, en la misma sesión y a 1020/460,8 MHz, está en
+`~/fnv/medidas/freebuff-swkit-b191-jYJKv1QW`. Sin Status Monitor ni sombras
+solares; 0 errores o falta de cupo y 941 dibujos por cuadro en fijo en las
+cuatro pasadas.
+
+| Build | FPS fijo (media de dos medianas) | FPS recorrido (media de dos medianas) | Peor cuadro fijo / recorrido |
+|---|---:|---:|---:|
+| b190 | 12,13 | 13,95 | 132,3 / 174,7 ms |
+| b191 | 11,90 | 13,55 | 188,2 / 193,9 ms |
+
+b191 queda 1,9 % por debajo en fijo y 2,9 % en recorrido; no hay ganancia
+que justifique reemplazar b176. Las capturas fijas difieren poco (máximo
+1,14 por canal RGB); las finales de recorrido representan posiciones distintas.
+No hubo fallos de carga ni cierres. Esta tanda no probó colisiones, pendientes
+ni animaciones, así que no valida las correcciones de Havok. En movimiento,
+los giros registrados se entregaron con swap y sin pérdidas o aplazamientos;
+el máximo HID→retorno varió mucho entre pasadas (94, 154, 105 y 172 ms en
+orden B1, B2, A1, A2). No mide cuándo cambió el píxel y no demuestra menor
+latencia con b191. Freebuff verificó y restauró b176 en ambas rutas.
 
 ### b192 · cobertura del culling compacto · GPT Astra
 
@@ -1187,3 +1212,18 @@ partida y cachés calientes. Medir carga hasta el primer cuadro jugable,
 tirones al cruzar celdas, errores de lectura y geometría ausente.
 No atribuir al culling cambios simultáneos de NiStream. Las pruebas de
 consola corresponden a Freebuff cuando haya binarios disponibles.
+
+### b194 · sincronización completa de Phase · 21/12/2026
+
+Integré todos los 69 commits que faltaban hasta `phaseone/main` en
+`7ce9e2e63`, incluyendo el PR #104 ya fusionado: 96 funciones en pathing,
+terreno distante, main e interfaz, con sus llamadas tipadas. La base también
+contiene conversiones nuevas del sistema XControls. Se resolvió el único
+conflicto en `render/passes.rs` a favor de Phase; su versión desplaza un
+fast path local viejo y el test que dependía de él. No se incorporó código
+de PRs abiertos o borradores, incluido #105 y #103. No hay medición de Switch
+ni compilación CI de b194 todavía.
+
+Siguiente paso: compilar b193 y b194 en CI, luego comparar en ABBA con el
+mismo guardado y configuración. Si b194 compila y arranca, Freebuff revisa
+movimiento e input alrededor del primer disparo antes de afirmar mejoras.

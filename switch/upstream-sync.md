@@ -262,3 +262,31 @@ SHA-256 de `nvswitch-b.nro` en la PC, antes de las pruebas de consola.
   Switch sigue usando el flujo del workspace con tres trabajos.
 - #103 está en borrador y queda fuera del rango integrado. b176 sigue
   como referencia en hardware. El usuario pidió actualizar sólo el repo.
+
+### b194 · 21/12/2026 · sincronización completa de Phase
+
+GitHub muestra `phase-1ne/nv-rs` main en `7ce9e2e63`, 69 commits por delante
+de `746934025` y sin divergencia. Integré la punta completa en el merge
+`c25bb9f8c` de `local/switch-phase-b194`; son 477 archivos afectados por los
+cambios de upstream. El PR #104 ya estaba fusionado en esta punta: convierte
+96 funciones de pathing, terreno distante, main e interfaz y enruta sus
+llamadas registradas. La serie también trae la familia tipada de XControls
+y su polling del dispositivo, pertinente al análisis de input, pero todavía
+sin evidencia de menor latencia en Switch.
+
+Hubo un conflicto en `crates/engine-typed/src/render/passes.rs`. Ganó el
+archivo de Phase como requieren las reglas. Esto retira el fast path local
+de distancia y su test de equivalencia; no inferir que el cambio sea más
+rápido. Medirlo dentro de la comparación b193/b194.
+
+Fuera de la sincronización: #105 está abierto (100 funciones unplaced-a-009),
+#103 sigue en borrador (paquete de conversiones) y #69 sigue abierto para
+843 funciones de Havok. También sigue abierta la cadena de render #74–#100.
+No portar sus cabezas por separado; esperar a que entren en main y sincronizar
+la base completa en el siguiente bloque.
+
+La compilación pendiente es b193 y b194 en el workflow
+[`switch-build.yml`](../.github/workflows/switch-build.yml), `-j 3`, una por
+vez. No hay NRO publicado ni instalación nueva. Tras CI, Freebuff puede medir
+ABBA b193/b194 y registrar `pad173`, sin Status Monitor y con b176 como ruta
+estable de restauración.

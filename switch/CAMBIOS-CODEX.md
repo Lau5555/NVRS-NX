@@ -1,4 +1,4 @@
-# NVRS-NX · cambios de Codex desde b174 hasta b193
+# NVRS-NX · cambios de Codex desde b174 hasta b194
 
 Actualización del 20/12/2026. Punto de partida b174 (`76e05177f`).
 **b176 sigue como referencia estable**. La serie experimental incorpora
@@ -134,3 +134,16 @@ mediciones nuevas en consola ni cambios al binario publicado.
 - Anoté en `PLAN-HILO-PRINCIPAL.md` el síntoma de retardo tras disparar y la
   aparente estabilidad del contador de FPS. El video no permite medir por sí
   solo la latencia botón-píxel ni descartar variación entre cuadros.
+
+## GPT Astra · b194 · sincronización de Phase · 21/12
+
+- Revisé `phase-1ne/nv-rs`: `main` avanzó 69 commits desde b193 hasta
+  `7ce9e2e63`. El #104 ya está fusionado y añade 96 funciones nativas en
+  pathing, terreno distante, main e interfaz; XControls también tiene una
+  ruta tipada nueva que merece medirse por el retraso del mando.
+- Integré la punta completa de Phase en `local/switch-phase-b194`, como
+  exigen las reglas. Resolví el único conflicto en `render/passes.rs` a favor
+  de Phase; la versión upstream reemplaza el fast path local previo y el test
+  específico que ya no se aplica. No integré #105 ni #103: siguen abiertos.
+- Actualicé el identificador a 0.194 y preparé la comparación ABBA b193/b194
+  para Freebuff. Aún no hay compilación CI ni medición de consola.

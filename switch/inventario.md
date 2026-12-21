@@ -1,12 +1,18 @@
 # Inventario del rebase sobre phaseone main (16/12)
 
-Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b193](CAMBIOS-CODEX.md).
+Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b194](CAMBIOS-CODEX.md).
 
-## Actualización del 20/12
+## Actualización del 21/12
 
 - b192 enlaza los contadores de Phase mediante `crates/host/src/lib.rs`
   y registra modo y cobertura en `crates/nvswitch/src/bin/nvhost.rs`.
 - b193 integra #43 sin cambios locales a NiStream. Ver [sincronización](upstream-sync.md).
+- b194 integra todos los commits de phaseone/main hasta `7ce9e2e63`, incluido
+  #104 y sus funciones nativas para pathing, terreno distante, main e interfaz.
+  La base también incorpora la ruta XControls que conviene revisar al medir
+  el retraso del mando. Un conflicto en `engine-typed/src/render/passes.rs`
+  se resolvió usando Phase; desaparecen el fast path local previo y su test.
+  Sin afirmación de mejora hasta medirlo en la Switch.
 - Freebuff usa `scripts/perf/medir-swkit.sh` y `scripts/perf/abba_swkit.py`
   para las pruebas con nx-autodev. Ver [procedimiento](FREEBUFF.md).
 

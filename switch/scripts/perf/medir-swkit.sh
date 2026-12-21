@@ -2,10 +2,8 @@
 # Freebuff ejecuta desde la PC. Una tanda en un directorio nuevo por invocación.
 set -euo pipefail
 umask 077
-case "${1:-}" in
-    b190|b191) version=$1 ;;
-    *) echo 'Uso: medir-swkit.sh b190|b191 consola-libre' >&2; exit 2 ;;
-esac
+version=${1:-}
+[[ $version =~ ^b[0-9]{3,}$ ]] || { echo 'Uso: medir-swkit.sh b<N> consola-libre' >&2; exit 2; }
 [[ ${2:-} == consola-libre ]] || { echo 'Falta aviso de consola libre' >&2; exit 2; }
 : "${SWITCH_HOST:?Falta la IP local de la consola}"
 scripts=$(cd "$(dirname "$0")" && pwd)
