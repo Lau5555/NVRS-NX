@@ -39,6 +39,30 @@ elegir otro cambio, estimar el máximo ahorro por cuadro sobre la escena
 completa. El ensayo de transferencias XY queda en pausa. Ver al final los
 tiempos de b176 y el alcance propuesto para el próximo bloque de render.
 
+### Candidatos revisados en Phase para acercarse a 30 FPS · 21/12
+
+30 FPS deja 33,3 ms por cuadro. La referencia medida de b176 gastó 82,79 ms
+en fijo, de los que 52,88 ms correspondían a dibujo en el hilo principal;
+las dos mitades del mundo sumaban 37,21 ms. Por ese reparto, el primer trabajo
+es bajar y repartir preparación/dibujo de escena, no convertir al azar más
+funciones de pathing ni optimizar getters de baja frecuencia.
+
+| Prioridad | Funciones o ruta | Estado Phase | Evaluación para Switch |
+|---|---|---|---|
+| 1 | Extracción/preparación de escena y despacho de dibujos: `engine-typed/src/draw/extract.rs`, `draw/drivers.rs`, `d3d9-wgpu/src/device/native_scene.rs`; culling y armado de pasadas (`culling/update.rs`, `culling/par.rs`, `shader/batch.rs`). | PR [#21](https://github.com/phase-1ne/nv-rs/pull/21), borrador. | Es el candidato que coincide con los 52,88 ms de dibujo principal. El PR informa mejoras en PC, pero también más tirones interiores/transiciones y no tiene validación Switch. Revisar el paquete completo, no cherry-pickear piezas. |
+| 2 | Reparto de trabajo del frame: extracción/dibujo en hilo auxiliar y culling en paralelo; proteger snapshots, recursos y liberaciones entre frames. | #21, #74 y partes de #76–#100 siguen fuera de `main`. | Probablemente necesario para acercarse a 30 FPS si el ahorro serial no alcanza. El plan de fases B/C ya registra bloqueos de concurrencia; requiere medir y cerrar esos riesgos, no sólo portar funciones. |
+| 3 | Actualización de procesos y lógica del frame (`Main::OnIdle_UpdateProcessLists`, `ProcessLists::UpdateProcessLists`, update del jugador). | Existe en `main`, con llamadas nativas traducidas. | Medir su tiempo inclusivo en b194 antes de reescribir. El perfil disponible señala más costo en preparación/dibujo que en una función individual de lógica. |
+| 4 | Broad phase Havok (`hkp3AxisSweep`), pathing, shaders individuales y XControls. | Havok y render en PRs abiertos; #104 ya está integrado para pathing/terreno/main/interfaz. | Prioridad por síntoma: física si domina movimiento/colisiones, shaders si GPU limita, XControls si crece `pad173`. #104 y el nuevo polling no prueban por sí mismos una mejora hacia 30 FPS. |
+
+El PR #21 describe extracción SoA, culling, reutilización de buffers y
+preparación nativa; reporta tiempos de PC (Goodsprings 16,84→11,13 ms y
+transición 13,36→5,81 ms), no de Switch. Su cuerpo también advierte más
+hitches interiores/transiciones en algunos ensayos. El NRO b194 ya compiló,
+pero no está medido en consola; primero completar ABBA b193/b194 y comparar
+tiempos por fase, GPU, FPS y peores cuadros. Sólo entonces elegir funciones
+con ahorro recuperable suficiente. Ninguna función aislada identificada hoy
+garantiza equivalencia con los 30 FPS observados en Skyrim.
+
 ## Propuesta original del 19/12 · numeración reemplazada
 
 Meta de 30 FPS a frecuencia de fábrica, con 33,3 ms disponibles por cuadro.

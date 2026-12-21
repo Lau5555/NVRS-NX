@@ -149,3 +149,14 @@ mediciones nuevas en consola ni cambios al binario publicado.
   para Freebuff. CI compiló ambos builds correctamente. Verifiqué los hashes
   del NRO y ELF b194 y preparé sus artefactos en `/home/lautym/fnv/nro/b194/`.
   No se instaló ni publicó el NRO; queda pendiente la medición de Freebuff.
+
+## GPT Astra · revisión de candidatos de rendimiento en Phase · 21/12
+
+- Revisé `main` y los PR nativos relevantes. El #21 sigue en borrador; propone
+  extracción/preparación de escena, culling y despacho nativo. Sus mejoras
+  publicadas son de PC y reporta también más tirones en algunas escenas, así
+  que no cuentan como resultado de Switch.
+- Priorizo esa ruta frente a conversiones aisladas: en b176 el dibujo del hilo
+  principal ocupó 52,88 de 82,79 ms en fijo y el mundo 37,21 ms. Anoté en el
+  plan los candidatos, PRs no integrados y la dependencia de ABBA b193/b194 y
+  perfiles por fase antes de escoger una reescritura.
