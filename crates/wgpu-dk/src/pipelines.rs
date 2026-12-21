@@ -7,6 +7,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use crate::desglose::Desglose;
 use crate::nativo::Nat;
 use crate::objetos::{Etapa, PipelineDk};
 use crate::shaders::{self, Combinada};
@@ -35,25 +36,32 @@ fn hecho() {
     if n == 1 || n % 100 == 0 {
         let (leidos, compilados, seg) = crate::shader_cache::resumen();
         let (mem, sd, naga) = crate::shader_cache::previa_resumen();
+        let (lentos, lentos_seg) = crate::desglose::resumen();
         crate::marca(&format!(
             "[wgpu-dk] {n} pipelines creados ({} sin crear); programas: {leidos} de la caché, {compilados} compilados ({seg:.1} s); \
-             etapas sin naga: {mem} en memoria, {sd} de la SD; {naga} por naga",
+             etapas sin naga: {mem} en memoria, {sd} de la SD; {naga} por naga; lentos {lentos} ({lentos_seg:.1} s)",
             FALLIDOS.load(Ordering::Relaxed)
         ));
     }
 }
 
 /// El GLSL y el DKSH de una etapa: de la caché previa a naga si está, si no por naga.
-fn etapa(e: &Etapa, tipo: naga::ShaderStage, uam: i32, mapa: &naga::back::glsl::BindingMap) -> Result<(std::sync::Arc<[u8]>, Vec<Combinada>), String> {
+fn etapa(
+    e: &Etapa,
+    tipo: naga::ShaderStage,
+    uam: i32,
+    mapa: &naga::back::glsl::BindingMap,
+    des: &Desglose,
+) -> Result<(std::sync::Arc<[u8]>, Vec<Combinada>), String> {
     let por_naga = || {
         let Some(m) = e.modulo.naga() else {
             return Err("el módulo no pasó la validación de naga".to_string());
         };
-        let g = shaders::glsl(m, e.entrada.as_deref(), tipo, mapa)?;
-        Ok((shaders::dksh(uam, &g.texto)?, g.texturas))
+        let g = Desglose::medir(&des.naga, || shaders::glsl(m, e.entrada.as_deref(), tipo, mapa))?;
+        Ok((shaders::dksh(uam, &g.texto, Some(des))?, g.texturas))
     };
     if crate::shader_cache::previa_activa() {
-        crate::shader_cache::previa(uam, e.modulo.huella, e.entrada.as_deref(), mapa, por_naga)
+        crate::shader_cache::previa(uam, e.modulo.huella, e.entrada.as_deref(), mapa, Some(des), por_naga)
     } else {
         por_naga()
     }
@@ -91,7 +99,11 @@ pub(crate) fn crear(p: &PipelineDk) -> Nativo {
         fallo("", "la disposición pide más ranuras de las que tiene deko3d");
         return Nativo::default();
     }
-    let r = if let Some(c) = &p.computo { computo(c, disp) } else { render(p, disp) };
+    let des = Desglose::default();
+    let inicio = std::time::Instant::now();
+    let r = if let Some(c) = &p.computo { computo(c, disp, &des) } else { render(p, disp, &des) };
+    let que = if p.computo.is_some() { "cómputo" } else { "gráfico" };
+    des.informar(que, r.is_ok(), inicio.elapsed());
     match r {
         Ok(n) => {
             hecho();
@@ -104,21 +116,21 @@ pub(crate) fn crear(p: &PipelineDk) -> Nativo {
     }
 }
 
-fn computo(c: &Etapa, disp: &crate::objetos::DisposicionPipelineDk) -> Result<Nativo, String> {
-    let (dksh, texturas) = etapa(c, naga::ShaderStage::Compute, crate::ffi::UAM_COMPUTE, &disp.ranuras.mapas[2])?;
-    let nativa = objeto_computo(&dksh)?;
+fn computo(c: &Etapa, disp: &crate::objetos::DisposicionPipelineDk, des: &Desglose) -> Result<Nativo, String> {
+    let (dksh, texturas) = etapa(c, naga::ShaderStage::Compute, crate::ffi::UAM_COMPUTE, &disp.ranuras.mapas[2], des)?;
+    let nativa = Desglose::medir(&des.objeto, || objeto_computo(&dksh))?;
     Ok(Nativo { nativa, computo: true, texturas: [Vec::new(), Vec::new(), texturas] })
 }
 
-fn render(p: &PipelineDk, disp: &crate::objetos::DisposicionPipelineDk) -> Result<Nativo, String> {
+fn render(p: &PipelineDk, disp: &crate::objetos::DisposicionPipelineDk, des: &Desglose) -> Result<Nativo, String> {
     use crate::{conv, dk, ffi};
     let Some(v) = &p.vertices else {
         return Err("sin etapa de vértices".into());
     };
-    let (vert, tex_v) = etapa(v, naga::ShaderStage::Vertex, ffi::UAM_VERTEX, &disp.ranuras.mapas[0])?;
+    let (vert, tex_v) = etapa(v, naga::ShaderStage::Vertex, ffi::UAM_VERTEX, &disp.ranuras.mapas[0], des)?;
     let (frag, tex_f) = match &p.fragmento {
-        Some(f) => etapa(f, naga::ShaderStage::Fragment, ffi::UAM_FRAGMENT, &disp.ranuras.mapas[1])?,
-        None => (shaders::dksh(ffi::UAM_FRAGMENT, shaders::FRAGMENTO_VACIO)?, Vec::new()),
+        Some(f) => etapa(f, naga::ShaderStage::Fragment, ffi::UAM_FRAGMENT, &disp.ranuras.mapas[1], des)?,
+        None => (shaders::dksh(ffi::UAM_FRAGMENT, shaders::FRAGMENTO_VACIO, Some(des))?, Vec::new()),
     };
 
     let pr = &p.primitiva;
@@ -241,7 +253,7 @@ fn render(p: &PipelineDk, disp: &crate::objetos::DisposicionPipelineDk) -> Resul
             };
         }
     }
-    let nativa = objeto_render(&d)?;
+    let nativa = Desglose::medir(&des.objeto, || objeto_render(&d))?;
     Ok(Nativo { nativa, computo: false, texturas: [tex_v, tex_f, Vec::new()] })
 }
 

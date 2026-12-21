@@ -5,6 +5,12 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**b199 · Claude · 21/12/2026.** Diagnóstico de pipelines lentos sobre b198.
+Cada creación de wgpu-dk de al menos 50 ms deja `[pipe199]` en `log.txt`
+con SD, naga, turno de UAM, compilación, candados y objeto de deko3d.
+Sin cambios de imagen ni de caché. Phase sigue en `bf261ed7d`. Ver
+[desglose](PLAN-HILO-PRINCIPAL.md#b199--desglose-de-pipelines-lentos--claude--2112).
+
 **Relevo del 21/12 · GPT Astra para Claude.** Lauty prueba los NRO
 manualmente. Dejarle la consola. Freebuff en pausa. Ver el
 [análisis de b197](PLAN-HILO-PRINCIPAL.md#prueba-manual-de-b197-y-prioridades-de-render).

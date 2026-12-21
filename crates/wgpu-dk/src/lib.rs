@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 mod conv;
 #[cfg(target_os = "horizon")]
 mod dibujo;
+mod desglose;
 mod dk;
 mod ejecutar;
 mod ffi;

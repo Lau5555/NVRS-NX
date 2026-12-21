@@ -1442,3 +1442,44 @@ histórico. En las siguientes, revisar `ventanas.tsv`, `giros.tsv` y, si hubo
 creaciones registradas, `pipelines.tsv`. Estos dos últimos se agregaron
 después de las 12:26. Se verificaron en una copia temporal. Los archivos
 de la prueba original se conservan intactos.
+
+### b199 · desglose de pipelines lentos · Claude · 21/12
+
+Revisé el log de b197. En el cuadro 3682, el informe de d3d9-wgpu atribuye
+los 4281 ms a «pipelines 4279» y 0 a módulos. El tiempo transcurre dentro de
+`wgpu-dk/src/pipelines.rs::crear`. En la misma ventana UAM compiló dos
+programas en 2,0 s. En otro arranque del mismo archivo, 11 programas
+compilados sumaron 27,0 s y tres pipelines al primer uso tardaron entre
+1218 y 1369 ms. Las creaciones habituales al primer uso tardan 2–4 ms.
+
+`switch/deko3d/uam-renut/dkp_uam.cpp` compila con un único candado porque UAM
+no es reentrante. Una creación al primer uso puede esperar a otra que se
+esté compilando en otro hilo. Hasta b198 esa espera no se medía.
+
+**Qué agrega b199.** Cada creación de pipeline lleva un desglose por
+referencia, sin `thread_local`. Si tarda al menos `NVSW_PIPE_LENTO_MS`
+(50 por omisión, `off` lo apaga), deja en `log.txt` una línea con este formato.
+
+```
+[pipe199] n=1 gráfico ok total=… hilo=… previa=m/s/n dksh=m/s/u sd_lee=… naga=… uam_espera=… uam=… sd_escribe=… candados=… objeto=… resto=…
+```
+
+- `previa` y `dksh` cuentan las etapas resueltas en memoria, desde la SD o
+  por naga o UAM.
+- `uam_espera` mide el turno de UAM. Rust lo toma antes del candado del
+  puente, que deja de tener contención. No cambia el orden de compilación.
+- `candados` suma las esperas de `STATS`, `MEMORIA` y `HECHOS`. `STATS`
+  sigue tomado durante cada escritura en la SD, como antes.
+- `objeto` mide `dkp_pipeline`. `resto` es lo no medido.
+- La línea de `[wgpu-dk] N pipelines creados` agrega los lentos y sus segundos.
+
+No cambia shaders, caché, imagen ni configuración. «Bajar datos NV» genera
+`pipelines199.tsv` y resume el peor caso con sus tres componentes mayores.
+
+**Validación.** Partir de la caché de shaders tal como está, sin borrarla.
+Repetir Solar Collection Tower o una zona sin visitar. Después reiniciar
+y volver al mismo lugar. Separar primera visita y repetición. Si domina
+`uam_espera`, revisar qué hilo compila en ese momento (`prepare_listed`,
+trabajadores de módulos). Si domina `uam`, evaluar la precarga durante
+las cargas (b200). Si `sd_lee` o `sd_escribe` superan decenas de ms, mirar
+la SD y el candado de `STATS`. No usar esta build para comparar FPS.

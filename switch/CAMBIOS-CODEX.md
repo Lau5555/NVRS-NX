@@ -259,3 +259,11 @@ en `NVRS-NX-NRO/` de la SD externa de la PC, con `SHA256SUMS`, `INDICE.tsv`,
 colección y el artefacto de b192 no estaba disponible. La prueba manual
 de b198 queda a cargo de Lauty. La revisión final de Phase a las 14:31 ART
 confirmó la misma base y el mismo borrador #103.
+
+### Claude · b199 · pipelines lentos · 21/12
+
+Analicé el log manual de b197. Los 4,28 s ocurren dentro de la creación
+en wgpu-dk, no en los módulos de d3d9-wgpu. Agregué el desglose `[pipe199]`
+y el turno de UAM medido. Pasaron las 10 pruebas de wgpu-dk en la PC.
+El código de Horizon queda para la CI. «Bajar datos NV» genera
+`pipelines199.tsv`. Sin cambios de imagen ni prueba en consola.

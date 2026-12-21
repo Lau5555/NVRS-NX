@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use naga::back::glsl;
 
 use crate::objetos::DisposicionDk;
+use crate::desglose::{tomar, Desglose};
 
 /// Un módulo WGSL ya validado.
 #[derive(Debug)]
@@ -400,24 +401,43 @@ fn huella(s: &str) -> u64 {
 }
 
 /// El DKSH de `glsl` para la etapa de UAM `etapa`: de esta corrida, de la SD o compilado ahora.
-pub(crate) fn dksh(etapa: i32, glsl: &str) -> Result<Arc<[u8]>, String> {
+/// `des`: el desglose del pipeline que lo pide (b199).
+pub(crate) fn dksh(etapa: i32, glsl: &str, des: Option<&Desglose>) -> Result<Arc<[u8]>, String> {
     let clave = (etapa, huella(glsl), glsl.len());
-    if let Some(d) = HECHOS.lock().unwrap().get_or_insert_with(HashMap::new).get(&clave) {
+    if let Some(d) = tomar(&HECHOS, des).get_or_insert_with(HashMap::new).get(&clave) {
+        if let Some(des) = des {
+            Desglose::uno(&des.dksh_mem);
+        }
         return Ok(d.clone());
     }
     if glsl.len() > MAX_GLSL {
         return Err(format!("{} KiB de GLSL, más de los {} KiB que se le dan a UAM", glsl.len() >> 10, MAX_GLSL >> 10));
     }
-    let d = crate::shader_cache::get_or_compile(etapa, glsl, || compilar(etapa, glsl))?;
-    HECHOS.lock().unwrap().get_or_insert_with(HashMap::new).insert(clave, d.clone());
+    let d = crate::shader_cache::get_or_compile(etapa, glsl, des, || compilar(etapa, glsl, des))?;
+    tomar(&HECHOS, des).get_or_insert_with(HashMap::new).insert(clave, d.clone());
     Ok(d)
 }
 
+/// b199: el turno de UAM, tomado acá antes de llamar al puente. `dkp_uam.cpp` ya serializa con su
+/// propio candado (UAM no es reentrante); tomarlo antes en Rust separa la espera de la compilación
+/// sin tocar la biblioteca nativa. Éste es el único llamador de `dkp_uam_compile`.
 #[cfg(target_os = "horizon")]
-fn compilar(etapa: i32, glsl: &str) -> Result<Arc<[u8]>, String> {
+static TURNO_UAM: Mutex<()> = Mutex::new(());
+
+#[cfg(target_os = "horizon")]
+fn compilar(etapa: i32, glsl: &str, des: Option<&Desglose>) -> Result<Arc<[u8]>, String> {
     let fuente = std::ffi::CString::new(glsl).map_err(|_| "el GLSL tiene un NUL".to_string())?;
     let mut tam = 0;
+    let esperando = std::time::Instant::now();
+    let turno = TURNO_UAM.lock().unwrap_or_else(|e| e.into_inner());
+    let compilando = std::time::Instant::now();
     let raw = unsafe { crate::ffi::dkp_uam_compile(etapa, fuente.as_ptr(), &mut tam) };
+    drop(turno);
+    if let Some(des) = des {
+        Desglose::sumar(&des.uam_espera, compilando - esperando);
+        Desglose::sumar(&des.uam, compilando.elapsed());
+        Desglose::uno(&des.dksh_uam);
+    }
     if raw.is_null() {
         return Err("UAM rechazó el GLSL".into());
     }
@@ -427,6 +447,6 @@ fn compilar(etapa: i32, glsl: &str) -> Result<Arc<[u8]>, String> {
 }
 
 #[cfg(not(target_os = "horizon"))]
-fn compilar(_etapa: i32, _glsl: &str) -> Result<Arc<[u8]>, String> {
+fn compilar(_etapa: i32, _glsl: &str, _des: Option<&Desglose>) -> Result<Arc<[u8]>, String> {
     Err("UAM sólo corre en la consola".into())
 }

@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::desglose::{tomar, Desglose};
 use crate::ffi;
 
 /// Where the cache lives; delete it to clear it. Each UAM build and [`FORMAT`] gets a directory,
@@ -74,7 +75,13 @@ struct Stats {
 static STATS: Mutex<Stats> = Mutex::new(Stats { compiled: 0, compiling: Duration::ZERO, read: 0, saved: Duration::ZERO });
 
 /// The DKSH for `glsl`: read from the cache, or made by `compile` and then stored.
-pub fn get_or_compile(stage: i32, glsl: &str, compile: impl FnOnce() -> Result<Arc<[u8]>, String>) -> Result<Arc<[u8]>, String> {
+/// `des`: el desglose del pipeline que lo pide (b199): lectura, escritura y candados.
+pub fn get_or_compile(
+    stage: i32,
+    glsl: &str,
+    des: Option<&Desglose>,
+    compile: impl FnOnce() -> Result<Arc<[u8]>, String>,
+) -> Result<Arc<[u8]>, String> {
     let name = match stage {
         ffi::UAM_VERTEX => "vertex",
         ffi::UAM_FRAGMENT => "fragment",
@@ -91,9 +98,16 @@ pub fn get_or_compile(stage: i32, glsl: &str, compile: impl FnOnce() -> Result<A
     let path = DIR.as_ref().map(|dir| dir.join(format!("uam-{UAM}-f{flags}-v{FORMAT}-{key:032x}.dksh")));
     if let Some(path) = &path {
         let start = Instant::now();
-        if let Some((dksh, compiled_in)) = load(path, key, stage, glsl.len()) {
+        let loaded = load(path, key, stage, glsl.len());
+        if let Some(des) = des {
+            Desglose::sumar(&des.sd_lee, start.elapsed());
+        }
+        if let Some((dksh, compiled_in)) = loaded {
             let took = start.elapsed();
-            let mut stats = STATS.lock().unwrap();
+            if let Some(des) = des {
+                Desglose::uno(&des.dksh_sd);
+            }
+            let mut stats = tomar(&STATS, des);
             stats.read += 1;
             stats.saved += compiled_in.saturating_sub(took);
             log::info!(target: LOG, "{name} {key:032x}: read {} bytes in {:.1} ms instead of compiling for {:.0} ms; \
@@ -106,11 +120,16 @@ pub fn get_or_compile(stage: i32, glsl: &str, compile: impl FnOnce() -> Result<A
     let start = Instant::now();
     let dksh = compile()?;
     let took = start.elapsed();
-    let mut stats = STATS.lock().unwrap();
+    let mut stats = tomar(&STATS, des);
     stats.compiled += 1;
     stats.compiling += took;
     let stored = path.as_ref().is_some_and(|path| {
-        store(path, key, stage, glsl.len(), took, &dksh)
+        let writing = Instant::now();
+        let r = store(path, key, stage, glsl.len(), took, &dksh);
+        if let Some(des) = des {
+            Desglose::sumar(&des.sd_escribe, writing.elapsed());
+        }
+        r
             .inspect_err(|e| {
                 log::warn!(target: LOG, "storing {}: {e}", path.display());
                 crate::marca(&format!("[wgpu-dk] caché de shaders: no se pudo guardar {}: {e}", path.display()));
@@ -336,11 +355,15 @@ pub(crate) fn previa(
     wgsl: u128,
     entrada: Option<&str>,
     mapa: &naga::back::glsl::BindingMap,
+    des: Option<&Desglose>,
     hacer: impl FnOnce() -> Result<Etapa, String>,
 ) -> Result<Etapa, String> {
     let key = clave_previa(stage, wgsl, entrada, mapa);
-    if let Some(e) = MEMORIA.lock().unwrap().get_or_insert_with(HashMap::new).get(&key) {
+    if let Some(e) = tomar(&MEMORIA, des).get_or_insert_with(HashMap::new).get(&key) {
         PREVIA_STATS.lock().unwrap().memoria += 1;
+        if let Some(des) = des {
+            Desglose::uno(&des.previa_mem);
+        }
         return Ok(e.clone());
     }
     // En el encabezado: la etapa marcada como previa, y sin largo de fuente.
@@ -348,10 +371,18 @@ pub(crate) fn previa(
     let flags = uam_flags();
     let path = DIR.as_ref().map(|dir| dir.join(format!("pre-{UAM}-f{flags}-v{PRE_FORMAT}-{key:032x}.dksh")));
     if let Some(path) = &path {
-        if let Some((contenido, _)) = load(path, key, tag, 0) {
+        let leyendo = Instant::now();
+        let leido = load(path, key, tag, 0);
+        if let Some(des) = des {
+            Desglose::sumar(&des.sd_lee, leyendo.elapsed());
+        }
+        if let Some((contenido, _)) = leido {
             if let Some(e) = decodificar(&contenido) {
                 PREVIA_STATS.lock().unwrap().sd += 1;
-                MEMORIA.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, e.clone());
+                if let Some(des) = des {
+                    Desglose::uno(&des.previa_sd);
+                }
+                tomar(&MEMORIA, des).get_or_insert_with(HashMap::new).insert(key, e.clone());
                 return Ok(e);
             }
             let _ = fs::remove_file(path);
@@ -361,14 +392,21 @@ pub(crate) fn previa(
     let e = hacer()?;
     let took = start.elapsed();
     PREVIA_STATS.lock().unwrap().naga += 1;
+    if let Some(des) = des {
+        Desglose::uno(&des.previa_naga);
+    }
     if let Some(path) = &path {
         // `store` comparte el nombre temporal: se escribe con STATS tomado, como abajo.
-        let _guard = STATS.lock().unwrap();
+        let _guard = tomar(&STATS, des);
+        let escribiendo = Instant::now();
         if let Err(err) = store(path, key, tag, 0, took, &codificar(&e)) {
             log::warn!(target: LOG, "storing {}: {err}", path.display());
         }
+        if let Some(des) = des {
+            Desglose::sumar(&des.sd_escribe, escribiendo.elapsed());
+        }
     }
-    MEMORIA.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, e.clone());
+    tomar(&MEMORIA, des).get_or_insert_with(HashMap::new).insert(key, e.clone());
     Ok(e)
 }
 

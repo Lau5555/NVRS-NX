@@ -371,3 +371,12 @@ patrullas y fogonazos), `5d3785d18` (efectos temporales) y `b5e0ed6b4`
 (ProcessArray::AddActor). Revisar para pruebas de combate tras resolver
 los conflictos. No se integraron en b198. #69 sigue abierto y #21
 permanece en borrador.
+
+## b199 · revisión de Phase del 21/12 a las 15:20 ART · Claude
+
+`git fetch phaseone` confirmó `main` en `bf261ed7d`, sin merges nuevos desde
+b197. slaterain sigue en `f03e427e4` (12/12), ya contenido en Phase. Las ramas
+nuevas `review-gamebryo-landed` y `review-havok-landed` ya están en `main`.
+#103 sumó `03f99479c`, `5d3785d18` y `b5e0ed6b4` y sigue en borrador con
+conflictos. #69 incorporó un `main` anterior (`7ce9e2e63`) y sigue con
+conflictos. b199 usa la misma base que b197 y b198.

@@ -4,6 +4,9 @@ Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b198
 
 ## Actualización del 21/12
 
+- b199 agrega `crates/wgpu-dk/src/desglose.rs` y pasa el desglose por
+  `pipelines.rs`, `shader_cache.rs` y `shaders.rs`. Toma un turno de UAM
+  en Rust antes del candado de `dkp_uam.cpp`. Sólo mide.
 - b198 usa `engine-platform/src/d3d9device/constant_span.rs` en la ruta
   directa de constantes con `NVSW_CONST_SPAN=check` u `on`. El host expone
   el diagnóstico al latido de nvhost. No modifica la planificación de hilos.
