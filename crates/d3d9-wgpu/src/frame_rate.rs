@@ -959,14 +959,13 @@ pub mod panel {
     /// Los valores de cada fila, como se ven. Sin acentos: la fuente del overlay es ASCII.
     const PROFILE: [&str; 4] = ["30 FPS Stock Clocks", "Alto", "Medio", "Bajo"];
     const PRESET: [&str; 2] = ["fixes", "vanilla"];
-    /// Bloque 27: `640x480` es la del `FalloutPrefs-switch.ini` (bloque 148), con la que corre hoy;
-    /// sin ella en la lista el panel la cambiaba por `1280x720` al guardar cualquier cosa.
     const RESOLUTION: [&str; 5] = ["1280x720", "960x544", "1600x900", "1920x1080", "640x480"];
     const LIMITS: [&str; 4] = ["30", "40", "60", "0 (sin limite)"];
     /// Los mismos límites en número, para el pacer del backend.
     const LIMIT_VALUES: [u32; 4] = [30, 40, 60, 0];
     const ONOFF: [&str; 2] = ["OFF", "ON"];
-    const TEXTURES: [&str; 3] = ["Alta", "Media", "Baja"];
+    const TEXTURES: [&str; 2] = ["Alta", "Baja"];
+    const MIP_SKIP: [u32; 2] = [0, 2];
     const MULTISAMPLE: [&str; 3] = ["OFF", "2x", "4x"];
     const ANISO: [&str; 4] = ["OFF", "2x", "4x", "8x"];
     const AMBIENT: [&str; 4] = ["OFF", "0.5", "0.7", "1.0"];
@@ -1028,7 +1027,11 @@ pub mod panel {
     fn restarts(row: Row) -> bool {
         matches!(
             row,
-            Row::Resolution
+            Row::Profile
+                | Row::Preset
+                | Row::Ambient
+                | Row::SunShadows
+                | Row::Resolution
                 | Row::Textures
                 | Row::Multisample
                 | Row::Anisotropy
@@ -1044,7 +1047,7 @@ pub mod panel {
         values: [usize; 14],
         row: usize,
         /// Bloque 28: hay cambios sin guardar (se guardan solos al cerrar o al cambiar de pestaña).
-        dirty: bool,
+        dirty: [bool; 14],
     }
 
     static CHOSEN: Mutex<Option<Chosen>> = Mutex::new(None);
@@ -1092,6 +1095,7 @@ pub mod panel {
         key: String,
         value: String,
         changed: bool,
+        overridden: bool,
     }
 
     struct NvRs {
@@ -1102,8 +1106,25 @@ pub mod panel {
 
     static NVRS: Mutex<Option<NvRs>> = Mutex::new(None);
 
+    /// Los perfiles antiguos podían guardar el nivel intermedio incompatible.
+    /// Al arrancar sólo se corrige la copia del juego.
+    pub fn safe_mips(text: String) -> String {
+        if get(&text, "Display", "iTexMipMapSkip").as_deref() == Some("1") {
+            set(&text, "Display", "iTexMipMapSkip", "0")
+        } else {
+            text
+        }
+    }
+
+    /// La misma selección de perfil e hilos para nvhost y el menú.
+    pub fn startup_setting(section: &str, key: &str) -> Option<String> {
+        get(&read(&settings_path()), section, key)
+            .or_else(|| get(&read(&fallout_path()), section, key))
+    }
+
     fn load_nvrs() -> NvRs {
         let fallout = read(&fallout_path());
+        let settings = read(&settings_path());
         let list = NVRS_TABLE
             .lines()
             .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
@@ -1111,15 +1132,17 @@ pub mod panel {
                 let mut field = line.split('\t');
                 let section = field.next()?;
                 let key = field.next()?;
-                let _variable = field.next()?;
+                let variable = field.next()?;
                 let default = field.next()?;
-                Some((section, key, default))
+                Some((section, key, default, variable))
             })
-            .filter(|(_, key, _)| !NVRS_HIDDEN.contains(key))
-            .map(|(section, key, default)| NvKey {
+            .filter(|(_, key, _, _)| !NVRS_HIDDEN.contains(key))
+            .map(|(section, key, default, variable)| NvKey {
+                overridden: ENV_KEYS.lock().unwrap_or_else(|e| e.into_inner())
+                    .iter().any(|k| k == variable),
                 section: section.to_string(),
                 key: key.to_string(),
-                value: get(&fallout, section, key).unwrap_or_else(|| default.to_string()),
+                value: get(&fallout, section, key).or_else(|| get(&settings, section, key)).unwrap_or_else(|| default.to_string()),
                 changed: false,
             })
             .collect();
@@ -1204,14 +1227,23 @@ pub mod panel {
     /// Guarda lo cambiado en la pestaña nv-rs en `Fallout-switch.ini` y en `settings.ini`.
     fn save_nvrs(nv: &mut NvRs) {
         let changed: Vec<&NvKey> = nv.list.iter().filter(|k| k.changed).collect();
-        let mut fallout = read(&fallout_path());
-        let mut settings = read(&settings_path());
+        if changed.is_empty() {
+            return;
+        }
+        let files = editable(&fallout_path()).and_then(|f| editable(&settings_path()).map(|s| (f, s)));
+        let (mut fallout, mut settings) = match files {
+            Ok(files) => files,
+            Err(e) => {
+                *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("No se pudo leer: {e}"));
+                return;
+            }
+        };
         for k in &changed {
             fallout = set(&fallout, &k.section, &k.key, &k.value);
             settings = set(&settings, &k.section, &k.key, &k.value);
         }
         let n = changed.len();
-        let made = write(&fallout_path(), &fallout).and_then(|()| write(&settings_path(), &settings));
+        let made = write(&fallout_path(), &safe_mips(fallout)).and_then(|()| write(&settings_path(), &settings));
         let saved = made.is_ok();
         *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(match made {
             Ok(()) => format!("guardado: {n} opciones en Fallout-switch.ini (al reiniciar)"),
@@ -1231,8 +1263,8 @@ pub mod panel {
         {
             let mut guard = state_guard();
             if let Some(chosen) = guard.as_mut() {
-                if chosen.dirty && save(chosen).is_ok() {
-                    chosen.dirty = false;
+                if chosen.dirty.contains(&true) && save(chosen).is_ok() {
+                    chosen.dirty.fill(false);
                 }
             }
         }
@@ -1257,7 +1289,7 @@ pub mod panel {
         out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 2/4 nv-rs\n");
         out.push_str(TAB_LINE);
         out.push_str(" Arriba/Abajo  ZL/ZR pagina  Izq/Der cambiar  A guardar (y al cerrar)  B cerrar\n");
-        out.push_str(" Todo se aplica al reiniciar el juego   + cambiado sin guardar\n");
+        out.push_str(" Al reiniciar    + sin guardar    ! definido en entorno.txt al arrancar\n");
         let end = (nv.top + MOD_ROWS).min(nv.list.len());
         for i in nv.top..end {
             let k = &nv.list[i];
@@ -1269,8 +1301,9 @@ pub mod panel {
                 (false, v) => v,
             };
             let mark = if k.changed { '+' } else { ' ' };
+            let env = if k.overridden { '!' } else { ' ' };
             let name: String = format!("{section}: {}", k.key).chars().take(44).collect();
-            out.push_str(&format!("{cursor} {name:<44}{value:>6}{mark}\n"));
+            out.push_str(&format!("{cursor} {name:<44}{value:>6}{mark}{env}\n"));
         }
         if nv.list.len() > MOD_ROWS {
             out.push_str(&format!(" {}-{} de {}\n", nv.top + 1, end, nv.list.len()));
@@ -1636,7 +1669,7 @@ Matar enemigos cercanos | killall
     fn get(text: &str, section: &str, key: &str) -> Option<String> {
         let mut inside = false;
         for line in text.lines() {
-            let line = line.trim();
+            let line = line.trim_start_matches('\u{feff}').trim();
             if line.is_empty() || line.starts_with(';') {
                 continue;
             }
@@ -1663,7 +1696,7 @@ Matar enemigos cercanos | killall
         let mut inside = false;
         let mut last = None;
         for (i, raw) in lines.iter().enumerate() {
-            let line = raw.trim();
+            let line = raw.trim_start_matches('\u{feff}').trim();
             if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
                 inside = name.trim().eq_ignore_ascii_case(section);
                 if inside {
@@ -1719,58 +1752,107 @@ Matar enemigos cercanos | killall
         match index {
             // Perfil, sPreset, resolución, límite, contador, texturas, AA, aniso, AO, sombras,
             // agua, distancias, hilos del juego, hilo de dibujo.
-            // Bloque 27: el de fábrica es el de las copias de la Switch (640x480, distancias Switch).
-            0 => [0, 0, 4, 0, 0, 1, 0, 1, 0, 0, 0, 3, 0, 0],
+            0 => [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0],
             1 => [1, 0, 0, 2, 1, 0, 1, 3, 2, 2, 1, 2, 0, 0],
-            2 => [2, 0, 0, 2, 0, 1, 2, 2, 1, 1, 1, 1, 0, 0],
-            _ => [3, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0],
+            2 => [2, 0, 0, 2, 0, 0, 2, 2, 1, 1, 1, 1, 0, 0],
+            _ => [3, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
         }
     }
 
-    /// Aplica en vivo lo que el backend puede cambiar sin reiniciar: el contador de frames y las
-    /// dos partes de la iluminación nueva.
-    fn apply(chosen: &Chosen) {
-        crate::frame_rate::show(chosen.values[4] == 1);
-        let parts = crate::scene_light::Parts {
-            ambient_occlusion: chosen.values[8] > 0,
-            sun_shadows: chosen.values[9] > 0,
+    // El arranque registra sólo las variables explícitas, antes de abrir el panel.
+    static ENV_ROWS: AtomicUsize = AtomicUsize::new(0);
+
+    static ENV_KEYS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// Anota el nombre de una variable de entorno.txt para marcar la fila correspondiente.
+    pub fn note_override(key: &str) {
+        ENV_KEYS.lock().unwrap_or_else(|e| e.into_inner()).push(key.to_owned());
+        let row = match key {
+            "NV_PRESET" => Row::Preset,
+            "NVSW_RES" => Row::Resolution,
+            "NV_FRAME_LIMIT" => Row::FrameLimit,
+            "NV_SHOW_FPS" => Row::FpsCounter,
+            "NV_AO" | "NV_AO_STRENGTH" => Row::Ambient,
+            "NV_SUN_SHADOWS" | "NV_SUN_SHADOWS_CHARACTERS" => Row::SunShadows,
+            "NV_THREADS" => Row::GameThreads,
+            "NV_RENDER_THREAD" => Row::DrawingThread,
+            _ => return,
         };
-        crate::scene_light::allow_switch(parts);
-        // El límite de frames es también el intervalo de vblanks de la swapchain de deko3d: la
-        // cadena en marcha lo aprende en la próxima imagen (`wgpu_deko3d::surface::acquire_slot`).
+        ENV_ROWS.fetch_or(1 << row as usize, Ordering::Relaxed);
+    }
+
+    fn apply(chosen: &Chosen, row: Row) {
+        let changed = |r: Row| row == Row::Profile || row == r;
+        if changed(Row::FpsCounter) {
+            crate::frame_rate::show(chosen.values[4] == 1);
+        }
+        if changed(Row::Ambient) || changed(Row::SunShadows) {
+            let mut parts = crate::scene_light::wanted();
+            if changed(Row::Ambient) {
+                parts.ambient_occlusion = chosen.values[8] > 0;
+            }
+            if changed(Row::SunShadows) {
+                parts.sun_shadows = chosen.values[9] > 0;
+            }
+            crate::scene_light::allow_switch(parts);
+        }
         #[cfg(target_os = "horizon")]
-        wgpu_deko3d::set_present_interval(frame_limit_vblanks(LIMIT_VALUES[chosen.values[3]]));
+        if changed(Row::FrameLimit) {
+            wgpu_deko3d::set_present_interval(frame_limit_vblanks(LIMIT_VALUES[chosen.values[3]]));
+        }
     }
 
     /// Guarda las tres copias de las elecciones: `settings.ini` (lo que el host lee), `Fallout.ini`
     /// y `FalloutPrefs.ini` (lo que lee el juego).
     fn save(chosen: &Chosen) -> Result<(), String> {
+        let made = save_rows(chosen);
+        *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(match &made {
+            Ok(()) => "Cambios guardados".into(),
+            Err(e) => format!("No se guardo todo: {e}"),
+        });
+        made
+    }
+
+    // Un archivo ausente puede crearse. Si existe y no se puede leer, conservarlo.
+    fn editable(path: &std::path::Path) -> Result<String, String> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ok(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+
+    fn save_rows(chosen: &Chosen) -> Result<(), String> {
         let v = chosen.values;
-        let mut settings = read(&settings_path());
-        let mut fallout = read(&fallout_path());
-        let mut prefs = read(&prefs_path());
+        let mut settings = editable(&settings_path())?;
+        let mut fallout = editable(&fallout_path())?;
+        let mut prefs = editable(&prefs_path())?;
+        let mut save_settings = false;
+        let mut save_prefs = false;
         let ours = [
-            ("nv-rs General", "sProfile", PROFILE[v[0]].to_string()),
-            ("nv-rs General", "sPreset", PRESET[v[1]].to_string()),
-            ("nv-rs Display", "iFrameLimit", LIMIT_VALUES[v[3]].to_string()),
-            ("nv-rs Display", "bShowFrameRate", u8::from(v[4] == 1).to_string()),
-            ("nv-rs Display", "bAmbientOcclusion", u8::from(v[8] > 0).to_string()),
-            (
-                "nv-rs Display",
+            (Row::Profile, "nv-rs General", "sProfile", PROFILE[v[0]].to_string()),
+            (Row::Preset, "nv-rs General", "sPreset", PRESET[v[1]].to_string()),
+            (Row::FrameLimit, "nv-rs Display", "iFrameLimit", LIMIT_VALUES[v[3]].to_string()),
+            (Row::FpsCounter, "nv-rs Display", "bShowFrameRate", u8::from(v[4] == 1).to_string()),
+            (Row::Ambient, "nv-rs Display", "bAmbientOcclusion", u8::from(v[8] > 0).to_string()),
+            (Row::Ambient, "nv-rs Display",
                 "fAmbientOcclusionStrength",
                 AMBIENT[v[8].max(1)].to_string(),
             ),
-            ("nv-rs Display", "bSunShadows", u8::from(v[9] > 0).to_string()),
-            (
-                "nv-rs Display",
+            (Row::SunShadows, "nv-rs Display", "bSunShadows", u8::from(v[9] > 0).to_string()),
+            (Row::SunShadows, "nv-rs Display",
                 "bSunShadowsCharacters",
                 u8::from(v[9] > 1).to_string(),
             ),
             // Bloque 26: las dos filas de hilos (nvhost las lee al arrancar; `entorno.txt` manda).
-            ("nv-rs Threads", "bSteppedThreads", u8::from(v[12] == 1).to_string()),
-            ("nv-rs Threads", "bRenderThread", u8::from(v[13] == 0).to_string()),
+            (Row::GameThreads, "nv-rs Threads", "bSteppedThreads", u8::from(v[12] == 1).to_string()),
+            (Row::DrawingThread, "nv-rs Threads", "bRenderThread", u8::from(v[13] == 0).to_string()),
         ];
-        for (section, key, value) in &ours {
+        for (row, section, key, value) in &ours {
+            if !chosen.dirty[*row as usize] {
+                continue;
+            }
+            save_settings = true;
             settings = set(&settings, section, key, value);
             fallout = set(&fallout, section, key, value);
         }
@@ -1778,47 +1860,33 @@ Matar enemigos cercanos | killall
         // `Fallout-switch.ini` (0, 3 y 80, medidos en la consola); el perfil ya no los pisa.
         let (width, height) = SIZES[v[2]];
         let graphical = [
-            ("Display", "iSize W", width.to_string()),
-            ("Display", "iSize H", height.to_string()),
-            ("Display", "iTexMipMapSkip", v[5].to_string()),
-            ("Display", "iMultiSample", [0, 2, 4][v[6]].to_string()),
-            ("Display", "iMaxAnisotropy", [1, 2, 4, 8][v[7]].to_string()),
-            ("Water", "bUseWaterReflections", u8::from(v[10] == 1).to_string()),
+            (Row::Resolution, "Display", "iSize W", width.to_string()),
+            (Row::Resolution, "Display", "iSize H", height.to_string()),
+            (Row::Textures, "Display", "iTexMipMapSkip", MIP_SKIP[v[5]].to_string()),
+            (Row::Multisample, "Display", "iMultiSample", [0, 2, 4][v[6]].to_string()),
+            (Row::Anisotropy, "Display", "iMaxAnisotropy", [1, 2, 4, 8][v[7]].to_string()),
+            (Row::Water, "Water", "bUseWaterReflections", u8::from(v[10] == 1).to_string()),
             // Bloque 27: el juego las lee de `[LOD]` y `[Grass]`; en `[Display]` no hacían nada.
-            ("LOD", "fLODFadeOutMultActors", LOD_ACTORS[v[11]].to_string()),
-            ("LOD", "fLODFadeOutMultObjects", LOD_OBJECTS[v[11]].to_string()),
-            ("LOD", "fLODFadeOutMultItems", LOD_ITEMS[v[11]].to_string()),
-            ("Grass", "fGrassStartFadeDistance", GRASS_FADE[v[11]].to_string()),
+            (Row::Distances, "LOD", "fLODFadeOutMultActors", LOD_ACTORS[v[11]].to_string()),
+            (Row::Distances, "LOD", "fLODFadeOutMultObjects", LOD_OBJECTS[v[11]].to_string()),
+            (Row::Distances, "LOD", "fLODFadeOutMultItems", LOD_ITEMS[v[11]].to_string()),
+            (Row::Distances, "Grass", "fGrassStartFadeDistance", GRASS_FADE[v[11]].to_string()),
         ];
-        for (section, key, value) in &graphical {
+        for (row, section, key, value) in &graphical {
+            if !chosen.dirty[*row as usize] {
+                continue;
+            }
+            save_prefs = true;
             prefs = set(&prefs, section, key, value);
-        }
-        // El juego también lee las gráficas de `Fallout.ini` cuando el `FalloutPrefs.ini` es
-        // nuevo: las dos copias dicen lo mismo.
-        for (section, key, value) in &graphical {
             fallout = set(&fallout, section, key, value);
         }
-        let mut first: Option<String> = None;
-        for (path, text) in [
-            (settings_path(), settings),
-            (fallout_path(), fallout),
-            (prefs_path(), prefs),
-        ] {
-            if let Err(e) = write(&path, &text) {
-                first.get_or_insert(e);
-            }
+        if save_settings {
+            write(&settings_path(), &settings)?;
         }
-        match first {
-            Some(e) => {
-                *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("no guardo: {e}"));
-                Err(e)
-            }
-            None => {
-                *SAID.lock().unwrap_or_else(|e| e.into_inner()) =
-                    Some("guardado: settings.ini, Fallout.ini y FalloutPrefs.ini".into());
-                Ok(())
-            }
+        if save_prefs {
+            write(&prefs_path(), &safe_mips(prefs))?;
         }
+        write(&fallout_path(), &safe_mips(fallout))
     }
 
     /// Lo elegido, leído de los INI la primera vez.
@@ -1840,21 +1908,22 @@ Matar enemigos cercanos | killall
                 .and_then(|value| list.iter().position(|&candidate| candidate == value))
                 .unwrap_or(0)
         };
-        // `settings.ini` manda (es lo que el jugador guardó); si no tiene la línea, el juego.
+        // nvhost elige perfil e hilos en settings. Para Display el host prefiere Fallout.
         let from = |section: &str, key: &str| {
-            if get(&settings, section, key).is_some() {
-                settings.as_str()
+            let (first, second) = if section == "nv-rs Display" {
+                (&fallout, &settings)
             } else {
-                fallout.as_str()
-            }
+                (&settings, &fallout)
+            };
+            if get(first, section, key).is_some() { first.as_str() } else { second.as_str() }
         };
         let mut values = profile_values(0);
         values[1] = pick("nv-rs General", "sPreset", &PRESET, from("nv-rs General", "sPreset"));
         values[0] = pick("nv-rs General", "sProfile", &PROFILE, from("nv-rs General", "sProfile"));
         values[3] = num("nv-rs Display", "iFrameLimit", &LIMIT_VALUES, from("nv-rs Display", "iFrameLimit"));
         values[4] = num("nv-rs Display", "bShowFrameRate", &[0, 1], from("nv-rs Display", "bShowFrameRate"));
-        values[8] = if get(&fallout, "nv-rs Display", "bAmbientOcclusion").as_deref() == Some("1") {
-            match get(&fallout, "nv-rs Display", "fAmbientOcclusionStrength").as_deref() {
+        values[8] = if get(from("nv-rs Display", "bAmbientOcclusion"), "nv-rs Display", "bAmbientOcclusion").as_deref() == Some("1") {
+            match get(from("nv-rs Display", "fAmbientOcclusionStrength"), "nv-rs Display", "fAmbientOcclusionStrength").as_deref() {
                 Some("0.5") => 1,
                 Some("1.0") | Some("1") => 3,
                 _ => 2,
@@ -1862,9 +1931,9 @@ Matar enemigos cercanos | killall
         } else {
             0
         };
-        values[9] = match get(&fallout, "nv-rs Display", "bSunShadows").as_deref() {
+        values[9] = match get(from("nv-rs Display", "bSunShadows"), "nv-rs Display", "bSunShadows").as_deref() {
             Some("1") => {
-                if get(&fallout, "nv-rs Display", "bSunShadowsCharacters").as_deref() == Some("1") {
+                if get(from("nv-rs Display", "bSunShadowsCharacters"), "nv-rs Display", "bSunShadowsCharacters").as_deref() == Some("1") {
                     2
                 } else {
                     1
@@ -1879,7 +1948,7 @@ Matar enemigos cercanos | killall
                     && get(&prefs, "Display", "iSize H") == Some(h.to_string())
             })
             .unwrap_or(0);
-        values[5] = num("Display", "iTexMipMapSkip", &[0, 1, 2], &prefs);
+        values[5] = num("Display", "iTexMipMapSkip", &MIP_SKIP, &prefs);
         values[6] = num("Display", "iMultiSample", &[0, 2, 4], &prefs);
         values[7] = num("Display", "iMaxAnisotropy", &[1, 2, 4, 8], &prefs);
         values[10] = num("Water", "bUseWaterReflections", &[0, 1], &prefs);
@@ -1893,15 +1962,15 @@ Matar enemigos cercanos | killall
             })
             .unwrap_or(1);
         values[12] = usize::from(
-            get(&settings, "nv-rs Threads", "bSteppedThreads").as_deref() == Some("1"),
+            get(from("nv-rs Threads", "bSteppedThreads"), "nv-rs Threads", "bSteppedThreads").as_deref() == Some("1"),
         );
         values[13] = usize::from(
-            get(&settings, "nv-rs Threads", "bRenderThread").as_deref() == Some("0"),
+            get(from("nv-rs Threads", "bRenderThread"), "nv-rs Threads", "bRenderThread").as_deref() == Some("0"),
         );
         Chosen {
             values,
             row: 0,
-            dirty: false,
+            dirty: [false; 14],
         }
     }
 
@@ -1910,18 +1979,21 @@ Matar enemigos cercanos | killall
     /// `bSteppedThreads=1` (un hilo por vez), que es lo que `perf.txt` mide como 149-316 ms de
     /// juego por frame. No toca nada si el jugador ya tiene sus archivos.
     pub fn ensure_defaults() {
-        if settings_path().exists() || fallout_path().exists() {
+        if settings_path().exists() || fallout_path().exists() || prefs_path().exists() {
             // Los del jugador: se leen ya, para que el límite de frames y el contador valgan
             // desde el primer frame y no desde que el panel se abra.
             drop(state_guard());
             return;
         }
-        let chosen = Chosen {
+        let mut chosen = Chosen {
             values: profile_values(0),
             row: 0,
-            dirty: false,
+            dirty: [true; 14],
         };
         let made = save(&chosen);
+        if made.is_ok() {
+            chosen.dirty.fill(false);
+        }
         *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(match made {
             Ok(()) => "perfil por defecto escrito (30 FPS Stock Clocks)".into(),
             Err(e) => format!("perfil por defecto: no se pudo escribir: {e}"),
@@ -1949,12 +2021,6 @@ Matar enemigos cercanos | killall
             save_pending();
         }
         OPEN.store(now, Ordering::Relaxed);
-        if now {
-            let guard = state_guard();
-            if let Some(chosen) = guard.as_ref() {
-                apply(chosen);
-            }
-        }
         true
     }
 
@@ -2030,12 +2096,14 @@ Matar enemigos cercanos | killall
                 chosen.values = profile_values(next);
                 chosen.values[12] = game;
                 chosen.values[13] = drawing;
+                chosen.dirty[..12].fill(true);
+            } else {
+                chosen.dirty[chosen.row] = true;
             }
-            apply(chosen);
-            chosen.dirty = true;
+            apply(chosen, row);
         }
-        if pressed[4] && save(chosen).is_ok() {
-            chosen.dirty = false;
+        if pressed[4] && chosen.dirty.contains(&true) && save(chosen).is_ok() {
+            chosen.dirty.fill(false);
         }
         false
     }
@@ -2131,7 +2199,7 @@ Matar enemigos cercanos | killall
         out.push_str(" AJUSTES DE NV-RS - FALLOUT: NEW VEGAS - 1/4 Graficos\n");
         out.push_str(TAB_LINE);
         out.push_str(" Arriba/Abajo elegir   Izq/Der cambiar   A guardar (y al cerrar)   B cerrar\n");
-        out.push_str(" * se aplica al reiniciar el juego\n");
+        out.push_str(" * reiniciar para aplicar todo    ! definido en entorno.txt al arrancar\n");
         for (i, &row) in ROWS.iter().enumerate() {
             if i == 0 {
                 out.push_str(" LANZADOR\n");
@@ -2143,9 +2211,10 @@ Matar enemigos cercanos | killall
                 out.push_str(" HILOS\n");
             }
             let cursor = if i == chosen.row { '>' } else { ' ' };
+            let env = if ENV_ROWS.load(Ordering::Relaxed) & (1 << row as usize) != 0 { '!' } else { ' ' };
             let star = if restarts(row) { '*' } else { ' ' };
             out.push_str(&format!(
-                "{cursor} {:<29}{:>18}{star}\n",
+                "{cursor} {:<29}{:>18}{star}{env}\n",
                 title(row),
                 values(row)[chosen.values[i]]
             ));

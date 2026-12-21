@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 194;
+const PARCHE: u32 = 195;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1041,13 +1041,9 @@ fn memoria() -> String {
     })
 }
 
-/// Bloque 26: el valor de `clave` en el `settings.ini` que guarda el panel (L + R + -), si está.
 fn ajuste_del_panel(clave: &str) -> Option<String> {
-    let text = std::fs::read_to_string("sdmc:/switch/nv-rs-switch/settings.ini").ok()?;
-    text.lines()
-        .filter_map(|line| line.split_once('='))
-        .find(|(k, _)| k.trim() == clave)
-        .map(|(_, v)| v.trim().to_string())
+    let section = if clave == "sPreset" { "nv-rs General" } else { "nv-rs Threads" };
+    d3d9_wgpu::frame_rate::panel::startup_setting(section, clave)
 }
 
 /// El esquema de hilos con el que corre el juego, de los `.ini` que dejó el panel de ajustes:
@@ -1063,21 +1059,20 @@ fn decir_esquema_de_hilos() {
             .find(|(k, _)| k.trim() == clave)
             .map(|(_, v)| v.trim().to_string())
     }
-    let ajustes = "sdmc:/switch/nv-rs-switch/settings.ini";
     // Bloque 60: `NV_PRESET` y `NV_THREADS` mandan sobre `settings.ini` (los aplica `host::fixes`
     // después de leer el archivo), así que la línea tiene que decir el perfil con el que el juego
     // corre de verdad y no el que quedó escrito en la SD.
     let preset = match std::env::var("NV_PRESET") {
         Ok(v) if !v.trim().is_empty() => format!("{} (NV_PRESET)", v.trim()),
-        _ => valor(ajustes, "sPreset").unwrap_or_else(|| "vanilla (sin settings.ini)".to_string()),
+        _ => ajuste_del_panel("sPreset").unwrap_or_else(|| "fixes (de fábrica)".to_string()),
     };
     let stepped = match std::env::var("NV_THREADS") {
         Ok(v) if v.trim() == "stepped" => "1 (NV_THREADS=stepped)".to_string(),
         Ok(v) if v.trim() == "real" => "0 (NV_THREADS=real)".to_string(),
         Ok(v) if !v.trim().is_empty() => format!("{} (NV_THREADS)", v.trim()),
-        _ => valor(ajustes, "bSteppedThreads").unwrap_or_else(|| "1 (de fábrica)".to_string()),
+        _ => ajuste_del_panel("bSteppedThreads").unwrap_or_else(|| "0 (de fábrica)".to_string()),
     };
-    let hilos = valor("sdmc:/switch/nv-rs-switch/Fallout.ini", "iNumHWThreads")
+    let hilos = valor("sdmc:/switch/nv-rs-switch/own/game/Documents/My Games/FalloutNV/Fallout.ini", "iNumHWThreads")
         .unwrap_or_else(|| "sin Fallout.ini".to_string());
     let modo = if stepped.starts_with('1') {
         "un hilo por vez"
@@ -1102,10 +1097,14 @@ fn decir_esquema_de_hilos() {
 fn poner_fallout_ini_de_la_switch() {
     const DE: &str = "sdmc:/switch/nv-rs-switch/Fallout-switch.ini";
     const A: &str = "sdmc:/switch/nv-rs-switch/own/game/Documents/My Games/FalloutNV/Fallout.ini";
-    let Ok(texto) = std::fs::read_to_string(DE) else {
-        log("[nvhost] bloque 104: sin Fallout-switch.ini: el juego usa sus valores internos");
-        return;
+    let texto = match std::fs::read_to_string(DE) {
+        Ok(texto) => texto,
+        Err(e) => {
+            log(&format!("[nvhost] bloque 104: no se pudo leer Fallout-switch.ini: {e}"));
+            return;
+        }
     };
+    let texto = d3d9_wgpu::frame_rate::panel::safe_mips(texto);
     let hilos = texto
         .lines()
         .filter_map(|l| l.split_once('='))
@@ -1118,6 +1117,10 @@ fn poner_fallout_ini_de_la_switch() {
         )),
         Err(e) => log(&format!("[nvhost] bloque 104: no se pudo escribir el Fallout.ini del juego: {e}")),
     }
+}
+
+#[cfg(target_os = "horizon")]
+fn poner_preferencias_de_la_switch() {
     // Bloque 148: las preferencias (resolución, distancias de LOD, reflejos, pasto, sombras) el juego
     // las lee sólo de `FalloutPrefs.ini`, no de `Fallout.ini`: desde el 60 ese archivo se apartaba y
     // el juego corría con sus valores internos (640x480), y lo que el 104 ponía en `Fallout.ini`
@@ -1127,6 +1130,7 @@ fn poner_fallout_ini_de_la_switch() {
     const PA: &str = "sdmc:/switch/nv-rs-switch/own/game/Documents/My Games/FalloutNV/FalloutPrefs.ini";
     match std::fs::read_to_string(PDE) {
         Ok(texto) => {
+            let texto = d3d9_wgpu::frame_rate::panel::safe_mips(texto);
             // Bloque 163: `NVSW_RES=960x540` (en `entorno.txt`; medición, apagado por defecto) dibuja
             // el juego a menos píxeles sin tocar `FalloutPrefs-switch.ini`: cambia `iSize W` e
             // `iSize H` sólo en la copia que lee el juego. `Present` estira el back buffer a la
@@ -1173,7 +1177,7 @@ fn poner_fallout_ini_de_la_switch() {
                 Err(e) => log(&format!("[nvhost] bloque 148: no se pudo escribir FalloutPrefs.ini: {e}")),
             }
         }
-        Err(_) => log("[nvhost] bloque 148: sin FalloutPrefs-switch.ini: preferencias internas del juego (640x480)"),
+        Err(e) => log(&format!("[nvhost] bloque 148: no se pudo leer FalloutPrefs-switch.ini: {e}")),
     }
 }
 
@@ -1190,7 +1194,7 @@ fn apartar_ini_del_host() {
         let _ = std::fs::remove_file(&a);
         match std::fs::rename(&de, &a) {
             Ok(()) => log(&format!(
-                "[nvhost] bloque 60: {nombre} del host apartado a {nombre}.nvrs-old (el juego arranca con sus valores propios, 640x480)"
+                "[nvhost] bloque 60: {nombre} del host apartado a {nombre}.nvrs-old"
             )),
             Err(e) => log(&format!("[nvhost] bloque 60: no se pudo apartar {nombre}: {e}")),
         }
@@ -1543,39 +1547,12 @@ fn main() {
     // por FTP y lo que corre tienen que ser el mismo binario, y hasta ahora el log no lo decía.
     #[cfg(target_os = "horizon")]
     log(&format!("[nvhost] bloque 64: sha del NRO {}", sha_del_nro()));
-    // Sin ajustes en la SD el perfil por defecto vale también para esta corrida: `sPreset=fixes`
-    // enciende los arreglos del port (entre ellos `bShaderWarm`, que compila los shaders en los
-    // menús en vez de en mitad del exterior: el # 56 murió en `nv50_ir` compilando uno al entrar a
-    // la escuela) y deja los hilos del juego en paralelo. La corrida 56 no tenía `settings.ini` ni
-    // `Fallout.ini` y por eso corrió `vanilla` con `bSteppedThreads=1`: 149-316 ms por frame. Con
-    // los archivos del jugador manda lo que él eligió.
-    #[cfg(target_os = "horizon")]
-    if !std::path::Path::new("sdmc:/switch/nv-rs-switch/settings.ini").exists() {
-        std::env::set_var("NV_PRESET", "fixes");
-        log("[nvhost] sin settings.ini: esta corrida usa el perfil fixes");
-    }
-    // Bloque 60: el arranque del huésped vuelve al perfil de la base 57 —`sPreset=vanilla` (sin
-    // arreglos del port) y los hilos del juego de a uno— para aislar el pánico `read of unmapped
-    // memory at 00000028` que el 59 tuvo antes de `8p NiInit` con `sPreset=fixes` y
-    // `bSteppedThreads=0`. Con ese perfil el 57 cruzaba `NiInit`, llegaba al menú y cargaba el
-    // exterior. Los contadores del 59 (latido de frames presentados, marca de la primera pulsación
-    // y el reparto de `perf.txt`) siguen puestos. Más abajo, con `perf.txt` completo, se decide
-    // qué parte de `fixes` volver a encender.
     #[cfg(target_os = "horizon")]
     {
-        // Bloque 134: si el jugador eligió un perfil en el panel (L + R + -, `settings.ini`), manda
-        // ese; sin elección sigue `vanilla`. `entorno.txt` (se aplica después) puede pisarlo.
-        let del_panel = std::fs::read_to_string("sdmc:/switch/nv-rs-switch/settings.ini").ok().and_then(|t| {
-            t.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == "sPreset")
-                .map(|(_, v)| v.trim().to_string()).filter(|v| v == "fixes" || v == "vanilla")
-        });
-        std::env::set_var("NV_PRESET", del_panel.as_deref().unwrap_or("vanilla"));
-        // Bloque 72: los hilos del juego, de a uno otra vez (`bSteppedThreads=1`). Con `real` (63)
-        // el `ExitThread` del juego es `resume_unwind`, y con `panic-strategy: abort` eso cierra el
-        // proceso en el pipeline #10; con `stepped` el hilo que sale queda dormido (como en el 57).
-        // Bloque 103: los hilos del juego en paralelo otra vez. `Real::exit` ya no desenrolla (termina
-        // el hilo y lo duerme, como `Cooperative::exit`), que era lo que cerraba el proceso con `real`.
-        //
+        // El perfil explícito de entorno.txt se aplica después.
+        let preset = ajuste_del_panel("sPreset").unwrap_or_default();
+        let preset = if preset.eq_ignore_ascii_case("vanilla") { "vanilla" } else { "fixes" };
+        std::env::set_var("NV_PRESET", preset);
         // Bloque 26: la fila «Hilos del juego» del panel (`bSteppedThreads` en `settings.ini`) elige:
         // `1` los corre de a uno (`stepped`); cualquier otro valor o ninguno, en paralelo como
         // desde el 103. `entorno.txt` (se aplica después) puede pisarlo.
@@ -1626,6 +1603,9 @@ fn main() {
             for linea in texto.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
                 if let Some((k, v)) = linea.split_once('=') {
                     std::env::set_var(k.trim(), v.trim());
+                    if !v.trim().is_empty() {
+                        d3d9_wgpu::frame_rate::panel::note_override(k.trim());
+                    }
                     log(&format!("[nvhost] bloque 113: entorno {}={}", k.trim(), v.trim()));
                 }
             }
@@ -1661,7 +1641,7 @@ fn main() {
         // una pulsación de B mandaba a la vez `XINPUT_GAMEPAD_B` y `DIK_ESCAPE` (dos acciones) y cada
         // lectura de 10 ms llenaba la cola Win32 del juego. Sólo queda el atajo del panel (L+R+-).
         // `NV_PAD_KBM=1` enciende las dos vías a la vez, como en el 62.
-        log("[nvhost] bloque 63: los hilos del juego corren en paralelo (NV_THREADS=real) y el mando es sólo XInput; las teclas y el ratón del 61 quedan apagados (NV_PAD_KBM=1 los enciende)");
+        log("[nvhost] bloque 63: el mando es sólo XInput; las teclas y el ratón del 61 quedan apagados (NV_PAD_KBM=1 los enciende)");
         // Bloque 64: la entrada a libnx/newlib desde los hilos del juego. `compat::thread_start`
         // le da a cada hilo su `struct _reent` antes de correr; sin eso, la primera llamada que
         // escribe `errno` desde un hilo secundario (`lstat` de `host_folders`) moría con un Data
@@ -1672,6 +1652,7 @@ fn main() {
         // cuando está (el `Fallout_default.ini` del juego con los cambios de la Switch); sin ese
         // archivo el juego arranca con sus valores internos, como desde el 60.
         poner_fallout_ini_de_la_switch();
+        poner_preferencias_de_la_switch();
     }
     #[cfg(target_os = "horizon")]
     decir_esquema_de_hilos();
