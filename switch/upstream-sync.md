@@ -384,3 +384,19 @@ conflictos. b199 usa la misma base que b197 y b198.
 A las 15:45 ART #103 recibió `4bbdb6821` (forms-016, 29 funciones de
 radio, fórmulas, valores de actores, combate e inventario). Sigue en
 borrador y con conflictos. `main` no cambió. No se integra.
+
+### CI de b199
+
+El [primer intento](https://github.com/Lau5555/NVRS-NX/actions/runs/50871656551)
+con `69665ab85`, `jobs=2` y `uam=renut` perdió contacto con la máquina de CI a
+los 47 min de compilar nvhost, como el primer intento de b198. El
+[reintento](https://github.com/Lau5555/NVRS-NX/actions/runs/50881651578) con
+el mismo commit y la misma configuración terminó bien. Verifiqué los SHA-256
+en `~/fnv/nro/b199/`, la versión 0.199 del NRO y las cadenas `[pipe199]` y
+`uam_espera` en el ELF. La SD externa no estaba montada. Sin instalación ni
+publicación.
+
+| Archivo | Bytes | SHA-256 |
+|---|---:|---|
+| nvswitch-b.nro | 173126796 | `5ce75b0c0b589228e5b4e5349e76c47f48f7623972013c8ba93782b02b7c5a17` |
+| nvhost-b199.elf | 759104832 | `c9c1a2e3cb84d3ea9bf5f1bd4fc20966b55b1ee847237e8c14298d59f9e32133` |
