@@ -27,7 +27,14 @@ Este comando sólo lee la PC y verifica los SHA-256 de los artefactos.
   porcentuales por debajo de b190 en fijo y recorrido. b176 sigue como
   referencia estable y b194 todavía no se ha probado en hardware.
 
-## 2. Próxima tanda de Freebuff · b193 contra b194
+## 2. Tanda pausada · b193 contra b194
+
+**No iniciar otra ABBA con la secuencia actual.** En `8wETuW0C` el
+calentamiento de b193 terminó el recorrido y HOME volvió a fallar pese a
+la desconexión temprana. No hubo A1. Ver
+`~/fnv/medidas/diag-cierre-b193-21dic/informe-codex.md`.
+Retomar sólo después de validar el cierre en b193 con una prueba aislada
+y condiciones nuevas. Los pasos siguientes quedan como referencia.
 
 Tras la actualización de Atmosphère la consola usa nx-autodev 0.9.0
 por el puerto 6000. El comando antiguo `medir-freebuff estado` sigue
@@ -62,8 +69,8 @@ después de A en HOME. El informe está en
 En el menú de b176 probó una dirección antes de HOME. El resultado
 confirma esa secuencia una vez. No aísla la causa ni valida b193/b194.
 
-Con aviso vigente de consola libre, HOME comprobado dos veces, b176 en
-ambas rutas, entorno base y sin comandos, iniciar la tanda b193/b194.
+Al reanudar, comprobar el aviso vigente de consola libre, HOME dos veces,
+b176 en ambas rutas, entorno base y ausencia de comandos.
 El guion ahora envía detachController inmediatamente después de A en
 cada arranque. Registra el tiempo y el foco observado a continuación.
 No enviar DDOWN ni tocar el mando. La carga de Save1_Exterior es automática.
@@ -79,7 +86,7 @@ El port lee portátil y jugador 1. La asignación es una hipótesis.
 
 ### Medición b193/b194
 
-Desde el repo, iniciar una tanda nueva. b195 a b198 quedan fuera de la comparación.
+Una vez habilitada la tanda, ejecutar desde el repo. b195 a b198 quedan fuera de la comparación.
 
 ```bash
 bash switch/scripts/perf/medir-swkit.sh b194 consola-libre

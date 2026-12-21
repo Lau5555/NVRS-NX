@@ -1,9 +1,12 @@
 # Inventario del rebase sobre phaseone main (16/12)
 
-Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b197](CAMBIOS-CODEX.md).
+Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b198](CAMBIOS-CODEX.md).
 
 ## Actualización del 21/12
 
+- b198 usa `engine-platform/src/d3d9device/constant_span.rs` en la ruta
+  directa de constantes con `NVSW_CONST_SPAN=check` u `on`. El host expone
+  el diagnóstico al latido de nvhost. No modifica la planificación de hilos.
 - b197 incorpora Phase `bf261ed7d`. En `engine-typed/src` se adaptan las
   transformaciones en registros de `dispatch/math.rs`, la creación de
   texturas de `render/stage.rs` y la consulta del sol de `setup/pass.rs`.

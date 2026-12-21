@@ -1,5 +1,14 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
+**b198 · GPT Astra · 21/12/2026.** Experimento de constantes nativas sobre
+b197, apagado por defecto. `NVSW_CONST_SPAN=check` valida frente a la
+lectura normal. Sólo después comparar off/on/on/off según el
+[plan](PLAN-HILO-PRINCIPAL.md). No mezclar con la tanda b193/b194.
+Ver [variables de render y mapa de fnv_decomp](PLAN-HILO-PRINCIPAL.md#variables-de-render-y-referencia-fnv_decomp).
+Mantener `bMTRendering` sin cambios. Priorizar la preparación del dibujo.
+La desconexión temprana funcionó en el menú de b176 y falló al cerrar
+el calentamiento b193 de `8wETuW0C`. No repetir la misma secuencia.
+
 **b197 · GPT Astra · 21/12/2026.** Se integraron los 184 commits de
 Phase hasta `bf261ed7d`, incluido #105. [CI aprobada](https://github.com/Lau5555/NVRS-NX/actions/runs/50807058528).
 NRO y ELF verificados en `~/fnv/nro/b197/`. Sin instalar. Ver [sincronización](upstream-sync.md)

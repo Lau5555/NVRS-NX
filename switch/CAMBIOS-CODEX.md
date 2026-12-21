@@ -1,4 +1,4 @@
-# NVRS-NX · cambios de Codex desde b174 hasta b197
+# NVRS-NX · cambios de Codex desde b174 hasta b198
 
 Actualización del 21/12/2026. Punto de partida b174 (`76e05177f`).
 **b176 sigue como referencia estable**. La serie experimental incorpora
@@ -207,3 +207,35 @@ mediciones nuevas en consola ni cambios al binario publicado.
 - Freebuff reprodujo el fallo del mando virtual en el menú de b176.
   En la verificación posterior confirmó HOME sin aplicación, b176 en
   ambas rutas y entorno original. No inició otra tanda.
+
+## GPT Astra · b198 · constantes de shaders · 21/12
+
+- Añadí la lectura opcional por grupo en el escritor directo de constantes
+  de Horizon, su comprobación por palabra y contadores cada cinco segundos.
+  La ruta normal de la capa de dispositivo queda como referencia independiente.
+- Revisé el reparto de hilos, la ruta de preparación de dibujo y el perfil
+  de FNV-NX de CypherNoodle. El [plan](PLAN-HILO-PRINCIPAL.md) detalla
+  el ensayo previo a cualquier cambio de hilos. No se tocaron afinidad,
+  relojes, calidad de imagen ni configuración de las partidas.
+
+- Documenté los modos de `NVSW_CONST_SPAN` y los resultados históricos
+  de `bMTRendering`. Identifiqué tres funciones con equivalentes Rust en el
+  [mapa de fnv_decomp](PLAN-HILO-PRINCIPAL.md#variables-de-render-y-referencia-fnv_decomp).
+  La primera a medir es `Lighting30Shader::SetupGeometryConstants`.
+
+### Freebuff · desconexión temprana · `dae95b6a0`
+
+Freebuff logró el cierre de b176 al soltar el mando tras A en HOME,
+probar una dirección en el menú y verificar el diálogo de cierre. Adapté
+el guion para soltar el mando tras A y esperar el cambio de foco con
+una única pulsación de HOME. En ABBA se omite la dirección por la carga
+automática. El kit puede informar home con el diálogo ya abierto. Tras X
+se comprueba la imagen y la selección de Cerrar antes de confirmar.
+En PC reproduje las capturas con ambas clasificaciones y comprobé dos
+rechazos, foco que sigue en app y X sin diálogo. En `8wETuW0C` Freebuff completó el
+recorrido de calentamiento de b193 pero HOME no respondió. La tanda
+quedó pausada antes de A1. Falta validar el cierre en juego.
+
+En la carpeta local `restaurar-b194-8wETuW0C` comprobé que los SHA-256
+de `readback.nro` y `post-entorno.txt` coinciden con b176 y el entorno
+base. Es una verificación de los archivos que dejó Freebuff en la PC.

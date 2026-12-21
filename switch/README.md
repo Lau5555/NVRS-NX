@@ -12,9 +12,14 @@ shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. �
 
 ## Status
 
-[Codex change log, b175–b197 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
+[Codex change log, b175–b198 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
 
-Experimental b195 preserves individual quick menu settings. b196 adds
+Experimental b198 adds an opt-in path for small native shader constant
+uploads. `NVSW_CONST_SPAN` in `entorno.txt` accepts `off` (default), `check`
+(compare against reference reads), and `on`. It is independent of the
+`[Display]` INI setting `bMTRendering`. See the
+[validation plan](PLAN-HILO-PRINCIPAL.md#variables-de-render-y-referencia-fnv_decomp)
+before enabling it. b195 preserves individual quick menu settings. b196 adds
 optional [Status Monitor and ReverseNX-RT support](RENUT-Y-OVERLAYS.md).
 Enable **Switch / bSaltyNX** in the nv-rs tab and restart to use it.
 Hardware verification is pending.

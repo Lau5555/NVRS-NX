@@ -8,10 +8,11 @@ la carga de texturas al cruzar celdas, los mipmaps elegidos, el movimiento
 de actores, las transformaciones de cámara y la visibilidad del sol.
 Separar los tirones de carga del coste en escena fija y revisar `pad173`.
 
-Antes queda resolver el cierre de la tanda b193/b194. Tres intentos de
-warmb193m llegaron al exterior y fallaron al volver a HOME. El último
-también probó una pulsación breve. Tras el cierre manual se verificaron
-ambas rutas en b176, HOME y entorno original. Los calentamientos se
+Antes queda resolver el cierre de la tanda b193/b194. Cuatro intentos de
+warmb193m llegaron al exterior y fallaron al volver a HOME. El cuarto
+(`8wETuW0C`) terminó el recorrido con desconexión temprana y tampoco
+volvió a HOME. La prueba de menú en b176 había incluido una dirección
+antes de HOME. Las condiciones son distintas. Los calentamientos se
 excluyen de las métricas. Cuando el cierre esté resuelto, Freebuff compara
 ambos en ABBA, con relojes de fábrica,
 sin perfilador y sombras solares desactivadas sólo durante la medición.
@@ -1298,3 +1299,89 @@ preparados en `/home/lautym/fnv/nro/b193/` y `/home/lautym/fnv/nro/b194/`.
 El NRO b194 tiene SHA-256
 `5f5b6a70aeb9cb1059fcf13a94e846207c62418b40fef67fddb52979ab4ef021`.
 No se instaló ni publicó. Sigue la comparación ABBA de Freebuff.
+
+### b198 · trabajo por dibujo y reparto de hilos · 21/12
+
+b197 incorpora más llamadas nativas en main y process. El intervalo de Phase
+`7ce9e2e63..bf261ed7d` no modificó `engine-core/src/draw_thread.rs`.
+El [PR #21](https://github.com/phase-1ne/nv-rs/pull/21) seguía en borrador.
+Ya hay un hilo que consume los comandos de render. El coste de prepararlos
+en el hilo del juego sigue siendo la pregunta central.
+
+**Primer experimento.** b198 (`fc92c9726`) mide una parte de la carga de
+constantes. En la ruta directa de vértices y píxeles, para 1–4 registros
+float, `Mem::span` verifica una vez las dos páginas. Si están disponibles
+se leen 4, 8, 12 o 16 palabras con tamaño fijo. Se mantienen el orden de
+llamadas y el descarte de repeticiones de b190. Con páginas observadas,
+sin mapa completo o en otros formatos se conserva la ruta anterior. El
+objetivo es evitar comprobar ambos extremos y repetir la consulta en
+`Mem::read`. El coste total de constantes de b189 incluye muchos otros pasos.
+
+1. Con la consola disponible y el cierre resuelto, validar b198 primero con
+   `NV_NATIVE_DRAW=1` y `NVSW_CONST_SPAN=check` en el entorno temporal.
+   Verificar en `latido.txt` que aumente `[const198] checked` durante el
+   juego y que `different` siga en cero. Son totales acumulados por grupo.
+   `fallback` cuenta grupos pequeños que no obtuvieron un span.
+   En check se envían las palabras de referencia. La comparación lee dos
+   veces, por lo que un cambio concurrente también exige investigar.
+2. Si hay cobertura y coincide, comparar **el mismo NRO b198** en orden
+   off/on/on/off, con `NVSW_CONST_SPAN=off` y `NVSW_CONST_SPAN=on`.
+   Ausente o 1 significa apagado. Usar un protocolo por modo separado.
+   El guion ABBA actual compara versiones y no implementa esta secuencia.
+   Excluir calentamiento y diagnóstico. Revisar imagen, dibujos, FPS,
+   tiempos de main, peores cuadros y giros. Mantener apagado sin mejora.
+
+**Hilos.** El [modelo de Microsoft](https://learn.microsoft.com/en-us/windows/win32/dxtecharts/coding-for-multiple-cores)
+describe tres núcleos y seis hilos de hardware de Xbox 360. No se confirmó
+la asignación exacta de New Vegas. En b191 la máscara del proceso fue 0x7.
+La primera opción a evaluar es repartir la preparación de dibujos.
+El perfil histórico del bloque 8 cambia la prioridad de la propuesta
+de separar más visibilidad. Medir primero los tiempos de preparación y de
+espera en b198 antes de decidir si se justifica un ayudante.
+
+### Variables de render y referencia fnv_decomp
+
+| Lugar | Opción | Alcance |
+|---|---|---|
+| `Fallout-switch.ini`, sección `[Display]` | `bMTRendering=0` o `1` | 0 conserva la ruta de PC. 1 habilita las tareas de render del motor y el segundo lote para la visibilidad del mundo. Se decide al crear el acumulador, requiere reiniciar. Las plantillas del port no fuerzan este valor. |
+| `Fallout-switch.ini`, sección `[General]` | `iNumHWThreads` | Las plantillas actuales indican 3. Afecta el reparto de tareas del juego. La máscara de núcleos disponibles la concede el proceso. |
+| `entorno.txt` | `NVSW_CONST_SPAN=off`, `check` u `on` | Experimento b198 en la escritura nativa de constantes. Requiere la ruta de dibujo nativo. Independiente de bMTRendering. |
+| `entorno.txt` | `NV_SETUP_TIME=1` | Diagnóstico del coste por dibujo. Separar estas capturas de las mediciones de FPS. |
+
+**Decisión sobre bMTRendering.** En el bloque 6, la activación sin preparar
+el segundo lote provocó dos cierres al cargar. En el bloque 7 se corrigió
+la creación del acumulador en `engine-fallout-misc/src/units/fallout_misc/main.rs`.
+La prueba dio 10,9 FPS frente a unos 11 FPS de referencia. En el bloque 8
+el segundo hilo estuvo esperando alrededor del 97 % del tiempo.
+Son resultados históricos. Mantener el INI del usuario y evitar repetir
+el ensayo sin cambios de código o indicios de un cuello de botella distinto.
+La opción es independiente del hilo de dibujo de nv-rs (`NV_DRAW_THREAD`).
+
+**Mapa de funciones.** Se contrastó el árbol local de
+[fnv_decomp 091be58](https://github.com/momusdigital/fnv_decomp/tree/091be58e3187654bc499bb8827dd26da43e92f06)
+por dirección de la versión de PC. Las tres funciones tienen implementación
+en Rust. Usar el C++ para revisar dependencias y orden de operaciones.
+
+| Dirección | Referencia de fnv_decomp | Ruta en engine-typed/src y propuesta |
+|---|---|---|
+| `00b98e80` | [BSBatchRenderer::RenderPassImmediately_Standard](https://github.com/momusdigital/fnv_decomp/blob/091be58e3187654bc499bb8827dd26da43e92f06/src/bsshader/bsbatchrenderer.cpp#L1487) | `shader/batch.rs::render_standard`. Separar los datos inmutables por geometría del estado de mezcla, alfa y orden de las pasadas. |
+| `00bbef90` | [Lighting30Shader::SetupGeometryConstants](https://github.com/momusdigital/fnv_decomp/blob/091be58e3187654bc499bb8827dd26da43e92f06/src/bsshader/lighting30shader.cpp#L5972) | `draw/lighting30.rs::constants_with`. Primera candidata. Medir cuánto cuesta calcular la inversa del modelo y preparar las luces antes de la escritura de constantes. |
+| `00e83db0` | [NiD3DShaderConstantMap::SetDefinedConstant](https://github.com/momusdigital/fnv_decomp/blob/091be58e3187654bc499bb8827dd26da43e92f06/src/gamebryo2.2/corelibs/niconsolerenderer/nid3dshaderconstantmap.cpp#L4234) | `draw/defined.rs::defined_constant_now`. Contar inversiones y transposiciones repetidas por cámara y pasada. Validar por ID, desplazamiento y bytes de la matriz antes de compartir resultados. |
+
+Probar primero un lote de cálculos puros con entradas copiadas del mismo
+cuadro. Comparar contra la ruta serial antes de enviar a la GPU. Mantener
+en el hilo dueño las llamadas virtuales modificadas, escrituras de estado
+y emisión en orden. Medir el coste de copia, trabajo, espera y reunión
+del lote junto con los picos de `pad173`. No sumar un cuadro de cola.
+
+**Referencia externa.** [FNV-NX](https://github.com/CypherNoodle/FNV-NX/tree/5670d771eb68ce59c3bf583e7cff967e9b1d79b6)
+recompila la edición Xbox 360 con ReXGlue. En su
+[perfil de Switch](https://github.com/CypherNoodle/FNV-NX/blob/5670d771eb68ce59c3bf583e7cff967e9b1d79b6/dist/switch/fnv-nx/fnv.toml#L87-L121)
+se solicitan cuatro núcleos y prioridad para el mezclador. Eso depende
+del proceso y del audio de esa edición. En sus
+[mediciones](https://github.com/CypherNoodle/FNV-NX/blob/5670d771eb68ce59c3bf583e7cff967e9b1d79b6/docs/fnv-v1.2-validation.md)
+reducen conflictos de caché y cuentan plazos de audio incumplidos.
+En nuestro Device ya existe `last_pipeline` más un mapa con tope de 4096.
+Antes de cambiarlo, medir aciertos consecutivos, búsquedas, creaciones y
+vaciados al alcanzar el tope. Distinguir FPS de origen de imágenes generadas.
+No se importaron código, perfiles ni archivos de juego.
