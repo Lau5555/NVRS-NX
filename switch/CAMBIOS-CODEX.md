@@ -97,3 +97,15 @@ rutas en [AGENTS.md](AGENTS.md) antes de volver a usar la consola.
 - Las carpetas `~/fnv/medidas/b189-20dic` y `b190-20dic` contienen los
   guiones preparados. La segunda guarda la prueba aislada de PC. Los
   resultados de esa prueba no son mediciones de Switch.
+
+## GPT Astra · cambio a nx-autodev y entrega de tests a Freebuff · 20/12
+
+- Instaló nx-autodev 0.9.0, verificó el binario y adaptó el protocolo de
+  medición a swkit en `scripts/perf/abba_swkit.py`. Usa sólo la ruta B
+  para probar, con verificación de NRO y salida de guardados separada.
+- Registró Skyrim y b176 con Status Monitor, investigó el retraso del mando
+  y midió b189/b190 sin panel. b190/b191 quedó parcial por traspaso.
+  Ver el final de [PLAN-HILO-PRINCIPAL.md](PLAN-HILO-PRINCIPAL.md).
+- Preparó `scripts/perf/medir-swkit.sh` y actualizó [FREEBUFF.md](FREEBUFF.md).
+  El nuevo lanzador queda para su primera ejecución por Freebuff.
+  Sin cambios al código del juego ni ganancia de FPS confirmada.

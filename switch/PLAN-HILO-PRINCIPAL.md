@@ -2,13 +2,12 @@
 
 ## Prioridad tras b191 · GPT Astra
 
-CI completada y binarios verificados en la PC. La prueba instrumentada
-b189 de Freebuff ya terminó. Quedan dos comparaciones en Switch, con
+Freebuff ejecuta las pruebas de consola. b189 instrumentada y ABBA
+b189/b190 completadas. Repetir el ABBA b190/b191 interrumpido, con
 relojes de fábrica, sin perfilador y con sombras solares desactivadas
 sólo durante la medición. Seguir [la guía de Freebuff](FREEBUFF.md).
 
-1. **b189 frente a b190** en orden ABBA. Comparar FPS, tiempos de cuadro,
-   capturas y carga de dibujo en escena fija y recorrido.
+1. **b189 frente a b190** completada en orden ABBA. Ver resultados al final.
 2. **b190 frente a b191** en orden ABBA. Aislar el efecto de Phase y revisar
    colisiones, pendientes y animaciones. Restaurar b176 al cerrar cada tanda.
 3. **Candidato b192**. Medir la cobertura de `NV_CULL_COMPACT=check`.
@@ -1018,3 +1017,130 @@ su cantidad de dibujos y divididos por el total de cuadros. Los grupos
 se solapan. Descartar por ahora una caché limitada al dibujo anterior.
 Priorizar la medición de b190. La escritura del paquete sólo ocupa parte
 del tiempo de constantes. No atribuirle los 15,39 ms ni proyectar FPS.
+
+### Skyrim en portátil · medición de GPT Astra, 20/12/2026
+
+Switch Mariko sin cargador, Atmosphère 1.12.3, nx-autodev 0.9.0 por
+el puerto 6000. Una ejecución. Durante el arranque apareció el rótulo
+SaltyNX. Tomar los datos como referencia de esta instalación. Frecuencias
+en MHz que informa `swkit perf` cada segundo, redondeadas.
+
+| Etapa | CPU | GPU | Memoria |
+|---|---:|---:|---:|
+| Antes del arranque | 1020 | 307 | 1331 |
+| Inicio del título, 18 muestras | 1785 | 76 | 1331 |
+| Desde los 20,35 s del registro de arranque | 1020 | 384 | 1331 |
+| Menú, Continuar y primer interior | 1020 | 384 | 1331 |
+
+Al confirmar la última partida seguía la carga a los 36 s y ya se veía
+el interior a los 47 s. Intervalo aproximado entre capturas, con telemetría.
+Las 95 muestras del registro iniciado al confirmar dieron el mismo perfil.
+No se observó el cambio de frecuencia del arranque durante esa carga.
+
+En NVRS-NX, `crates/nvswitch/src/bin/nvhost.rs` ya pide FastLoad durante
+las cargas y el menú principal. b189 en juego usó 1020/460,8/1331,2.
+Conservar esa base para comparar b190 y b191. Si se investiga FastLoad,
+separar arranque y carga de partida, y medir tiempo hasta el primer cuadro
+jugable. La frecuencia no mide ocupación, FPS, resolución interna ni reparto
+de hilos. Para priorizar trabajo de CPU siguen valiendo los tiempos por fase
+de NVRS-NX.
+
+Tras soltar el mando virtual, las primeras 135 muestras consecutivas
+mantuvieron 1020/384/1331 MHz. Una captura alrededor del segundo 135
+confirmó exterior nocturno en Carrera Blanca, con tejados y montañas en
+vista. SoC a 37,9 °C y batería al 47 %. El tramo incluye la transición
+desde el interior. No se cronometró por separado la salida.
+
+**Status Monitor 1.4.1+r5 y SaltyNX 2.1.5.** El usuario activó el panel
+y se pudo leer por captura de nx-autodev. En dos vistas nocturnas del
+exterior se vieron 30 FPS con GPU a 384 MHz y cargas de GPU del 66 % y
+88,4 %. En la segunda, el panel completo indicó 30,0 FPS, CPU por núcleo
+53,94 / 48,73 / 45,31 / 36,69 % y 2349,1 de 3285,0 MB de aplicación.
+El uso por núcleo incluye el sistema. El panel enumera 1280×720 y 1600×900
+sin identificar la resolución interna de cada cuadro. Son lecturas puntuales.
+Para NVRS-NX comparar el mismo panel con perf.txt y tiempos por fase,
+separar capturas de las ventanas de rendimiento y comprobar si el contador
+de FPS funciona con el backend del port.
+
+**Serie de cinco minutos con Status Monitor.** Las 300 muestras a 1 Hz
+dieron 1020/384/1331 MHz, SoC de 39,2 a 41,0 °C. En 15 capturas separadas
+unos 20 s, incluidas cargas, el campo FPS indicó 30,0 en 14 y 30,5 en
+la última. PFPS varió entre 26 y 31. La carga de GPU fue de 31,4 a 83,0 %
+y la RAM de aplicación de 2256,6 a 2500,8 MB. Estos extremos corresponden
+a las capturas y no permiten estimar tirones entre muestras.
+
+### Status Monitor en NVRS-NX · b176 · GPT Astra · 20/12/2026
+
+En el menú de la tarjeta B se ven los núcleos, GPU, RAM y frecuencias.
+No apareció el bloque Game de SaltyNX que sí tenía Skyrim. Los 30 FPS
+de la esquina superior derecha son del port. Con FastLoad activo, el
+objetivo de CPU/GPU era 1785/76,8 MHz. Separar este estado de la partida.
+
+El panel mostró 3281/3285 MB de aplicación (99 %). Para estimar el margen
+real consultar el bloque 115 de log.txt, que descuenta la reserva sin usar
+mediante mallinfo desde b168. En el frame 1032 registró 1216 MiB libres
+y 1811 MiB en uso de 3027 MiB. No comparar el porcentaje de aplicación
+directamente con el de Skyrim. Usar el panel para diagnosticar y repetir
+sin panel las mediciones de rendimiento.
+
+### b176 · partida manual y retraso del mando · GPT Astra · 20/12/2026
+
+Primera toma interrumpida a los 35 s. Reinicio completo con Status Monitor
+y sombras solares activas. 300 muestras de nx-autodev a 1 Hz con CPU/GPU/EMC
+1020/460/1331 MHz redondeados y SoC 40,1–40,6 °C. En 15 capturas cada
+20 s se leyó el contador del port. Excluyendo 3 cargas y 2 de Pip-Boy,
+10 lecturas de juego y diálogo dieron 6–19 FPS (mediana 13). GPU
+62,9–98,5 %. Son instantáneas de un recorrido libre. No comparar con ABBA.
+
+El usuario sigue percibiendo retraso. En el registro pad173 los máximos
+de giro del stick derecho van de detección HID a retorno de presentación
+del cuadro asociado. Ejemplos en ms de esta sesión, con el frame de main.
+
+| Frame | HID a lectura | Lectura a envío | Envío a retorno | Total |
+|---|---:|---:|---:|---:|
+| 4038 | 613 | 63 | 722 | 1398 |
+| 4098 | 191 | 89 | 4087 | 4367 |
+| 6008 | 128 | 68 | 295 | 491 |
+| 6625 | 403 | 125 | 26 | 554 |
+
+Separar los picos de la transición cercana a 4098. En 4117 main quedó
+quieto y el contador de presentaciones siguió avanzando. No se midió
+el tiempo hasta que el píxel cambió en la pantalla. Las capturas pueden
+interferir. Repetir con giros en exterior estable sin capturas ni panel
+durante la ventana, separar cargas y medir ambos lados del envío antes
+de cambiar la frecuencia de lectura o la cola de render.
+
+### ABBA b189/b190 · GPT Astra · 20/12/2026
+
+Carpeta local `~/fnv/medidas/swkit-b190-7bgG86UP`. Tarjeta B, sin
+Status Monitor, perfilador ni sombras solares, NV_NATIVE_DRAW=1. Misma
+partida, dos pasadas fijas y dos recorridos por versión. Calentamientos
+excluidos. Tras un corte de transferencia se verificó b176 antes de
+reintentar. Se conservaron A1 fijo y recorrido al corregir el cierre por
+HOME. b190 preparó 1363 shaders en el primer inicio. El calentamiento
+interrumpido y reanudado tampoco se cuenta.
+
+| Orden | Versión | FPS fijo | FPS recorrido | Dibujos/cuadro recorrido | Máx. HID a retorno (ms) |
+|---|---|---:|---:|---:|---:|
+| A1 | b189 | 11,80 | 13,6 | 701,4 | 139 |
+| B1 | b190 | 11,80 | 13,5 | 724,6 | 156 |
+| B2 | b190 | 11,80 | 14,2 | 672,9 | 165 |
+| A2 | b189 | 11,75 | 13,1 | 747,6 | 150 |
+
+Cada FPS es la mediana de cuatro ventanas fijas o tres en marcha. Fijo
+con 941 dibujos/cuadro en las cuatro pasadas. El promedio de medianas
+en movimiento subió de 13,35 a 13,85 con menos dibujos (724,5 a 698,75).
+Sin ganancia concluyente. Para los giros se tomaron las ventanas pad173
+con swaps y perf dentro del recorrido. No incluyen el tiempo de pantalla.
+No se demuestra una mejora de latencia. Sin errores de hilos ni falta de
+cupo. Se restauraron entorno y b176 en ambas rutas por lectura completa.
+
+### b190/b191 · parcial · 20/12/2026
+
+En `~/fnv/medidas/swkit-b191-0bSFtvvc` se conservan A1 de b190
+(11,85 fijo y 14,2 en marcha) y B1 de b191 (11,9 y 14,0). Ambos
+calentamientos terminaron. B2 fijo se detuvo durante la espera inicial
+al pasar los tests a Freebuff. El KeyboardInterrupt registrado corresponde
+a esa interrupción. No inferir mejora ni regresión de Havok con media serie.
+Se comprobó b176 principal antes de medir y b176 en B por lectura tras la
+restauración. HOME sin aplicación, entorno original y sin comandos al cierre.

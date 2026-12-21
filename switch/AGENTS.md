@@ -1,16 +1,21 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar en b191-native · 20/12.** Phase sigue en 6436b89ff, incluido
-#101. Freebuff completó b189 y restauró b176 en ambas rutas con HOME
-libre, mando desconectado y entorno original. Esperar disponibilidad del
-usuario antes de volver a usar la consola. Faltan los ABBA b189/b190 y
-b190/b191. No repetir b189 instrumentada. Ver resultados al final del plan.
+**Retomar en b191-native · 20/12/2026.** Lauty asignó los tests en
+consola a Freebuff. GPT Astra se ocupa de código, Git, CI y análisis de
+resultados. No iniciar pruebas de consola desde Codex salvo nueva indicación.
+La Switch quedó en HOME sin aplicación ni comandos pendientes, entorno
+original y b176 en ambas rutas. Se envió detachController. nx-autodev no
+informa attached como sys-agent. La consola usa nx-autodev 0.9.0 por 6000.
 
-**GPT Astra · CI completada.** [b190](https://github.com/Lau5555/NVRS-NX/actions/runs/50658498086/attempts/2)
+**Próxima sesión de Freebuff**. Seguir [FREEBUFF.md](FREEBUFF.md).
+b189 instrumentada y ABBA b189/b190 completas. El ABBA b190/b191 se
+interrumpió por decisión de reparto de tareas en B2 fijo. Conservar A1 y B1
+como datos parciales y repetir la serie completa en la misma sesión.
+Pendientes la validación de colisiones y el análisis de retraso del mando.
+Phase integrado hasta 6436b89ff, incluido #101.
+[b190](https://github.com/Lau5555/NVRS-NX/actions/runs/50658498086/attempts/2)
 y [b191](https://github.com/Lau5555/NVRS-NX/actions/runs/50670829552)
-están verificadas en la PC. No recompilar ni esperar otra sesión de CI.
-Ninguna se instaló en la consola. Cuando esté libre para pruebas, seguir
-[la guía de Freebuff](FREEBUFF.md) desde la tanda b190.
+están verificadas en PC y arrancaron en consola. No recompilar para medir.
 
 **NV_CULL_COMPACT=1 se interpreta como apagado**. Para verificar la copia
 usar `check` y para ensayarla usar `on`. No asumir que da una mejora.
@@ -70,14 +75,14 @@ Freebuff (`nv-rs-directo`, bloque 49) son **sólo de lectura**: se copia lo que 
   release, 12 GB de swap y swappiness 10. Reintentar el mismo SHA si falló el runner.
 - Guardar los artefactos en `~/fnv/nro/bNNN/` y los registros en `~/fnv/medidas/bNNN/`.
   `target/medidas/` puede borrarse con la limpieza de Cargo.
-- Usar `switch/scripts/sysagent.py` y `switch/scripts/corrida.py` con SYSAGENT_HOST
+- Freebuff usa `switch/scripts/perf/medir-swkit.sh` con SWITCH_HOST
   actualizado por DHCP. Confirmar HOME dos veces, juego cerrado y tarjeta correcta
   antes de abrir. Para las pruebas temporales basta la copia `nvswitch-b.nro`.
   Al elegir una versión estable verificar las dos rutas, incluida `nvswitch.nro`.
 - Evitar `corrida.py preparar` porque reescribe el guardado de referencia.
   Crear la carpeta de prueba desde la PC, aislarla con NV_SAVE_OUT y cargar con
   `65 load Save1_Exterior`. Restaurar entorno, retirar sólo los comandos propios,
-  liberar el mando y verificar running=0 y attached=0.
+  liberar el mando y verificar HOME y app=0. El antiguo attached=0 era de sys-agent.
 - Descartar el calentamiento de caché. ABBA en la misma sesión, sin capturas
   intermedias ni perfilador durante la ventana. Separar escena fija y recorrido.
 
