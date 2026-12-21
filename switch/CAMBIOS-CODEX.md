@@ -1,6 +1,6 @@
-# NVRS-NX · cambios de Codex desde b174 hasta b196
+# NVRS-NX · cambios de Codex desde b174 hasta b197
 
-Actualización del 20/12/2026. Punto de partida b174 (`76e05177f`).
+Actualización del 21/12/2026. Punto de partida b174 (`76e05177f`).
 **b176 sigue como referencia estable**. La serie experimental incorpora
 Havok, main de phaseone y los PR hasta #100. La base de desarrollo pasó a b191 con Havok #101. El PR #21 sigue aparte.
 
@@ -193,3 +193,17 @@ mediciones nuevas en consola ni cambios al binario publicado.
   sólo se aplica si se configuró. Se mantienen los relojes del port.
 - Revisé las 16 funciones solicitadas de renut. Ver [evaluación y uso](RENUT-Y-OVERLAYS.md).
   Queda validar la conexión del forwarder y el cambio de modo en hardware.
+
+## GPT Astra · b197 · integración de Phase · 21/12
+
+- Integré los 184 commits hasta `bf261ed7d` en `bdb5f22ad` y actualicé
+  la versión de nvhost a 0.197. Adapté las tres rutas de Switch que
+  chocaban con las funciones nativas nuevas. Ver [detalle](upstream-sync.md).
+- Comprobé que Phase es ancestro del commit de integración y que el
+  diff pasa `git diff --check`. La comparación en hardware contra b196
+  queda separada de la tanda b193/b194. Se mantiene b176 como estable.
+- [CI del workspace](https://github.com/Lau5555/NVRS-NX/actions/runs/50807058528)
+  compiló b197. Verifiqué la versión 0.197 del NACP y los dos SHA-256.
+- Freebuff reprodujo el fallo del mando virtual en el menú de b176.
+  En la verificación posterior confirmó HOME sin aplicación, b176 en
+  ambas rutas y entorno original. No inició otra tanda.

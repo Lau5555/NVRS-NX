@@ -1,9 +1,18 @@
 # Plan de hilo principal y FPS · actualizado el 21/12/2026
 
-## Prioridad tras b194 · GPT Astra
+## Prioridad tras b197 · GPT Astra
 
-La sincronización de Phase ya está integrada hasta `7ce9e2e63` en b194.
-CI compiló b193 y b194 con el flujo del workspace. Luego Freebuff compara
+b197 integra Phase hasta `bf261ed7d`. Para aislar este cambio, comparar
+b196 y b197 con los mismos INI y SaltyNX apagado en ambas. Comprobar
+la carga de texturas al cruzar celdas, los mipmaps elegidos, el movimiento
+de actores, las transformaciones de cámara y la visibilidad del sol.
+Separar los tirones de carga del coste en escena fija y revisar `pad173`.
+
+Antes queda resolver el cierre de la tanda b193/b194. Tres intentos de
+warmb193m llegaron al exterior y fallaron al volver a HOME. El último
+también probó una pulsación breve. Tras el cierre manual se verificaron
+ambas rutas en b176, HOME y entorno original. Los calentamientos se
+excluyen de las métricas. Cuando el cierre esté resuelto, Freebuff compara
 ambos en ABBA, con relojes de fábrica,
 sin perfilador y sombras solares desactivadas sólo durante la medición.
 Usar la guía actualizada de [Freebuff](FREEBUFF.md).
@@ -38,6 +47,39 @@ Reducir el trabajo de dibujo del mundo que hace el hilo principal. Antes de
 elegir otro cambio, estimar el máximo ahorro por cuadro sobre la escena
 completa. El ensayo de transferencias XY queda en pausa. Ver al final los
 tiempos de b176 y el alcance propuesto para el próximo bloque de render.
+
+### Revisión de b197 · qué reescribir primero
+
+1. **Constantes por dibujo**. En `engine-typed/src/shader/batch.rs`,
+   `standard_set_up_and_draw` pasa por `shader_geometry_setups`. Para
+   Lighting 3.0, `draw/lighting30.rs::constants_with` calcula la inversa
+   del modelo, prepara luces y recorre los mapas de vértices y píxeles.
+   `shader/constants.rs::set_shader_constants` vuelve a recorrer dos listas
+   por mapa. Primero contar tiempo y entradas por clase con el mismo reloj
+   del dibujo. Probar una ruta para entradas float contiguas sólo si el
+   escritor nativo está activo, los datos se leen del mismo estado del cuadro
+   y se preservan orden, errores y llamadas personalizadas. Volver al camino
+   normal ante alias, direcciones parciales o llamadas que puedan cambiar
+   el mapa. b190 ya compara constantes al escribir el paquete. El objetivo
+   aquí es reducir preparación antes de esa escritura.
+2. **Texturas**. En `shader/textures.rs::setup_geometry_textures` contar
+   cambios efectivos de textura y sampler por pasada. Validar contra la
+   segunda serie de texturas del terreno y las transiciones de celda.
+   Leer los indicadores de la copia del cuadro, tal como hace Phase.
+   b189 midió 15,39 ms de constantes y 6,32 ms de texturas dentro de
+   37,482 ms de preparación y dibujo estándar en fijo. Esos costes incluyen
+   trabajo necesario. Repetir el perfil en b197 antes de elegir el cambio.
+3. **Giros**. Reanalicé las cuatro pasadas móviles de b190/b191 con el
+   criterio de `giros_abba.py` y descarté ventanas sin swaps. Entre 48
+   máximos de ventana, el tramo más largo fue lectura→envío en 30,
+   HID→lectura en 12 y envío→retorno en 5. En una empataron los dos
+   primeros. El máximo de B1 (219 ms) se repartió en 3/41/175 ms.
+   Son máximos por ventana en exteriores, no la distribución de todos
+   los giros ni una medición de la escena interior tras disparar.
+   Para aislar esos picos, correlacionar por número de cuadro el envío de
+   `engine-platform/src/d3d9real.rs`, la entrada a `Device::present`,
+   la adquisición de imagen y el retorno de `queue.present`. No atribuir
+   al mando ni a la GPU el intervalo completo antes de medirlo.
 
 ### Candidatos revisados en Phase para acercarse a 30 FPS · 21/12
 

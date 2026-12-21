@@ -1,5 +1,13 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
+**b197 · GPT Astra · 21/12/2026.** Se integraron los 184 commits de
+Phase hasta `bf261ed7d`, incluido #105. [CI aprobada](https://github.com/Lau5555/NVRS-NX/actions/runs/50807058528).
+NRO y ELF verificados en `~/fnv/nro/b197/`. Sin instalar. Ver [sincronización](upstream-sync.md)
+y [validación pendiente](PLAN-HILO-PRINCIPAL.md). b176 sigue como estable.
+No reemplazar b193/b194 en la tanda de Freebuff. El último calentamiento
+de b193 no volvió a HOME con el mando virtual. Se restauró b176 en ambas
+rutas y se verificó el entorno original tras el cierre manual.
+
 **b196 · GPT Astra.** [Evaluación de renut y overlays](RENUT-Y-OVERLAYS.md).
 SaltyNX opcional desde la pestaña nv-rs. No mezclar esta validación con la
 tanda b193/b194 de Freebuff. b176 sigue como referencia estable.
@@ -17,7 +25,7 @@ justificó reemplazar la estable. Ver [plan](PLAN-HILO-PRINCIPAL.md).
 b194 integra Phase `main` hasta `7ce9e2e63` (69 commits desde b193), incluido
 el #104 con 96 funciones nativas y la nueva ruta de XControls. CI de b193 y
 b194 pasó; los dos artefactos están preparados en `/home/lautym/fnv/nro/`.
-PR #105 sigue abierto, #103 en borrador y la cadena
+Al compilar b194, #105 seguía abierto, #103 en borrador y la cadena
 de render #74–#100 sigue sin integrar; no usarla como si estuviera en `main`.
 Ver [sincronización](upstream-sync.md) y [cambios](CAMBIOS-CODEX.md).
 

@@ -295,3 +295,48 @@ NRO, ELF y `SHA256SUMS` están preparados en `/home/lautym/fnv/nro/b194/`;
 b193 está en `/home/lautym/fnv/nro/b193/`. No hay publicación ni instalación
 nueva. Siguiente paso: Freebuff mide ABBA b193/b194 y registra `pad173`, sin
 Status Monitor y con b176 como ruta estable de restauración.
+
+## b195–b197 · 21/12/2026 · GPT Astra
+
+b195 y b196 usan la misma base de Phase que b194. Verifiqué los SHA-256
+del ELF y del NRO de ambas compilaciones en la PC.
+
+| Build | Código | CI Workspace | SHA-256 del NRO |
+|---|---|---|---|
+| b195 | `d5e496438` | [50749458940](https://github.com/Lau5555/NVRS-NX/actions/runs/50749458940) | `9864e05a81801fbf6a88fef8068408508d5790a69149e92cc864a4110b66b112` |
+| b196 | `dae903011` | [50753005610](https://github.com/Lau5555/NVRS-NX/actions/runs/50753005610) | `9e90717c5e56985db8f1e8dd8e3d10b32c44b0894035787c1149f04686805bf1` |
+
+### Integración de b197
+
+El commit `bdb5f22ad` en `local/switch-phase-b197` incorpora el intervalo
+[7ce9e2e63…bf261ed7d](https://github.com/phase-1ne/nv-rs/compare/7ce9e2e63...bf261ed7d)
+completo. Son 184 commits y 935 archivos de Phase, entre ellos 354 archivos
+de pruebas en crates/engine/tests. El [PR #105](https://github.com/phase-1ne/nv-rs/pull/105)
+entró en main. No se tomaron puntas de #103, #69 ni de la cadena de render.
+La modificación del workflow de Linux de Phase queda separada del flujo de Switch.
+
+Se resolvieron tres conflictos en crates/engine-typed/src.
+
+- `dispatch/math.rs` conserva el acceso en bloque y el cálculo en registros
+  del port. Usa las operaciones x87 de Phase para producto escalar, escala e
+  inversa. La suma de traslación respeta el redondeo dirigido y valores no finitos.
+- `render/stage.rs` llama a la nueva función nativa de creación de datos
+  de textura. El port devuelve la marca de creación como booleano local.
+  Phase comparte la lectura anticipada entre las rutas de carga mediante
+  `native_draw::read_first`. No se cambió la configuración de texturas.
+- `setup/pass.rs` usa la llamada tipada de Phase cuando la consulta de
+  visibilidad se ejecuta en el acto. El hilo de dibujo conserva la opción
+  de diferirla al siguiente OnIdle del bloque 153.
+
+[CI de b197](https://github.com/Lau5555/NVRS-NX/actions/runs/50807058528)
+terminó correctamente en 31 min 48 s con `switch-b174`, `jobs=3` y
+`uam=renut`. Comprobé el nombre «nv-rs switch B» y la versión 0.197
+en el NACP del NRO. Verifiqué ambos archivos contra SHA256SUMS en
+`~/fnv/nro/b197/`.
+
+| Archivo | Bytes | SHA-256 |
+|---|---:|---|
+| nvswitch-b.nro | 173114508 | `68c2e8eaf19c1a4e9372ab87ff91e3e071025d10bbdb349e9d7acd2e27db75d0` |
+| nvhost-b197.elf | 759032760 | `20c3689df6735bd5b63739436f8f47fc2bed1f8ea5421f5a6eb8f28311d6205a` |
+
+Queda pendiente probar en consola. Sin publicación de binarios.

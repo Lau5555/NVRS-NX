@@ -54,37 +54,47 @@ CI compiló b193 y b194. Están en `~/fnv/nro/b193/` y
 b193 como control inmediato. Si falta un artefacto, no iniciar ni sustituirlo
 por otra build.
 
-El primer intento `freebuff-swkit-b194-30Sp7AZ9` se detuvo antes de A1.
-La copia de B coincide por SHA-256 con b191. El guion admite esa versión
-verificada sólo al instalar A1 de esta tanda. Repetir desde un directorio
-nuevo mediante el comando de abajo, sin otra sesión activa. La ruta principal
-debe seguir en b176. Confirmar la restauración de ambas rutas al terminar.
-b195 y b196 quedan fuera de esta comparación.
+### Comprobar el cierre antes de ABBA · 21/12
 
-El segundo intento `freebuff-swkit-b194-rQRooWua` llegó al exterior en
-warmb193m y falló en el cierre. La restauración quedó sin confirmar.
-Si ya se verificaron HOME, entorno original, ausencia de comandos y ambas
-rutas en b176, omitir la recuperación. Mientras haya un título activo o
-una sesión en curso, detenerse. No intentar un cierre a ciegas.
+La recuperación de la última pasada `ypcIQLNe` ya confirmó b176 en ambas
+rutas y entorno base tras el cierre físico. El diagnóstico posterior de
+Freebuff reprodujo el fallo de HOME en el menú de b176. También ocurrió
+en los tres calentamientos de b193. Ninguno llegó a ejecutar b194.
+El informe está en `~/fnv/medidas/diag-cierre-b194-21dic/informe-codex.md`.
+No repetir la recuperación de una pasada anterior ni iniciar ABBA hasta
+verificar el cierre. Si el juego sigue abierto, esperar el cierre manual.
 
-Sólo para recuperar esa pasada, tras los controles del punto 1 y con
-HOME libre y tarjeta B seleccionada, usar una carpeta nueva. El comando
-comprueba los archivos de la pasada, el entorno en SD, la ruta principal
-y el hash de B. Sólo retira comandos idénticos a los de la prueba.
-Conserva las capturas y las partidas. No lanza el juego.
+Con aviso vigente de consola libre y HOME verificado dos veces, comprobar
+b176 en ambas rutas y el entorno original sin comandos. Para la prueba
+controlada, anotar el modo de los Joy-Con y el número de jugador que muestra
+el sistema para el mando virtual si está visible. El [inputState del kit](https://github.com/SebasKitten/nx-autodev/blob/v0.9.0/sysmodule/sys-botbase/source/autodev_ext.h#L1147-L1171)
+combina portátil y jugadores 1 a 8. Un bit activo no identifica al jugador.
+El port lee portátil y jugador 1. La asignación es una hipótesis.
 
-```bash
-(
-    set -eu
-    destino=$(mktemp -d "$HOME/fnv/medidas/recuperar-b194-XXXXXXXX")
-    cd "$destino"
-    python3 -Bu "$HOME/fnv/repos/nv-switch-b174/switch/scripts/perf/abba_swkit.py" b194 \
-        --restaurar "$HOME/fnv/medidas/freebuff-swkit-b194-rQRooWua/warmb193m"
-)
-```
+Sólo repetir la prueba controlada si cambió alguna condición del mando
+o del kit. Desde B seleccionada, abrir b176 sin cargar una partida.
+En el menú principal comprobar una dirección y verificar si cambia la
+selección. Probar HOME una vez y verificar el foco antes de cualquier
+otra acción. Si sigue en app, detenerse. Si vuelve a HOME, comprobar la
+tarjeta B suspendida y el diálogo de cierre antes de confirmar. Verificar
+HOME libre, soltar el mando virtual y registrar ambos resultados por separado.
+No cambiar el orden de los mandos del usuario ni reiniciar la consola.
 
-Con la restauración confirmada y la consola disponible, iniciar la tanda
-desde el repositorio.
+La revisión posterior de Freebuff confirmó HOME y b176 en ambas rutas.
+Como prueba aislada, si Lauty está presente para poder cerrar físicamente,
+cambiar sólo el momento de desconexión del mando virtual. Tras lanzar B
+con A en HOME, soltar el mando virtual inmediatamente después de liberar A,
+antes del menú de b176. Anotar en qué foco se hizo. Volver a enviar una
+dirección sólo al llegar al menú, luego comprobar HOME como arriba. En
+los intentos previos se soltó después de fallar HOME, con el juego ya
+inicializado. Si sólo funciona con la secuencia nueva, reportar el resultado
+a Codex antes de ABBA porque el guion actual no replica esa secuencia.
+
+### Medición tras verificar el cierre
+
+Sólo con el cierre resuelto, iniciar desde el repo en un directorio de
+resultados nuevo. El guion admite b191 verificada únicamente al instalar A1
+de esta tanda. b195, b196 y b197 quedan fuera de la comparación.
 
 ```bash
 bash switch/scripts/perf/medir-swkit.sh b194 consola-libre
@@ -151,3 +161,11 @@ la carpeta, detener la secuencia y avisar a Lauty y Codex en el chat local.
 Indicar la última fase confirmada y qué falta verificar. No forzar botones,
 cerrar otras aplicaciones, borrar archivos ni sobrescribir un NRO desconocido.
 Un fallo de comunicación por sí solo no demuestra un cierre del juego.
+
+Si una pasada nueva quedó interrumpida, conservar la carpeta original.
+Tras el cierre manual y la confirmación de HOME libre, revisar primero si
+hace falta restaurar. Sólo para la pasada afectada, usar la opción
+`abba_swkit.py b194 --restaurar RUTA_ABSOLUTA_DE_LA_PASADA` desde una
+carpeta de trabajo nueva con SWITCH_HOST verificado. La opción comprueba
+el entorno contra las copias de esa tanda y verifica el NRO principal y B.
+No usarla cuando ya se confirmó la restauración.
