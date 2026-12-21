@@ -413,3 +413,22 @@ los SHA-256 en `~/fnv/nro/b200/`, la versión 0.200 del NRO y las cadenas
 |---|---:|---|
 | nvswitch-b.nro | 173155468 | `01959b4121b28a3d3d9e0eb6f9a009c86e7547795b7dad2e49ba225f9628b0f8` |
 | nvhost-b200.elf | 759348624 | `d98cc9fdcf3c271755608882fd44cb27bcb80124dbda20071fd14bc264dfd3b5` |
+
+### Revisión de Phase · 21/12 22:00
+
+`main` sigue en `bf261ed7d` sin commits nuevos. Su README dice que hay 35.145
+funciones nativas de 47.770 (74 %). Lo que llama «casi terminado» es el
+reparto: ya no quedan funciones sin dueño.
+
+- #106 reclama las últimas 412 funciones sin reservar: 136 se portan desde
+  slaterain#1522 y 276 están repartidas en 80 lotes.
+- #103 salió de borrador con head final `2a9d4ceaf` (+128.147 líneas, 939
+  archivos, conflictos con main). Bipboop-beep cedió a 5omeOtherGuy todo lo
+  que le quedaba de #35. Orden anunciado de integración: #69 (843 funciones
+  de Havok, con conflictos), #103 y los lotes de #106.
+- #102 (Unplaced A y B, 1020 funciones) sigue en pruebas locales. #104 y
+  #105 ya entraron.
+
+Nada para integrar: entra cuando llegue a `main`. Cuando lleguen #69 y
+#103, conviene hacer una build propia de sincronización y repetir `check` y
+ABBA, porque cambian la lógica de AI y de Havok.
