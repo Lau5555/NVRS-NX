@@ -380,3 +380,7 @@ nuevas `review-gamebryo-landed` y `review-havok-landed` ya están en `main`.
 #103 sumó `03f99479c`, `5d3785d18` y `b5e0ed6b4` y sigue en borrador con
 conflictos. #69 incorporó un `main` anterior (`7ce9e2e63`) y sigue con
 conflictos. b199 usa la misma base que b197 y b198.
+
+A las 15:45 ART #103 recibió `4bbdb6821` (forms-016, 29 funciones de
+radio, fórmulas, valores de actores, combate e inventario). Sigue en
+borrador y con conflictos. `main` no cambió. No se integra.

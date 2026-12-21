@@ -8,7 +8,9 @@ los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 **b199 · Claude · 21/12/2026.** Diagnóstico de pipelines lentos sobre b198.
 Cada creación de wgpu-dk de al menos 50 ms deja `[pipe199]` en `log.txt`
 con SD, naga, turno de UAM, compilación, candados y objeto de deko3d.
-Sin cambios de imagen ni de caché. Phase sigue en `bf261ed7d`. Ver
+Sin cambios de imagen ni de caché. Phase sigue en `bf261ed7d`.
+b198 en consola con `check`: 3,75 millones de grupos, `different=0`.
+Rutas restauradas: b176 en principal y b197 en B. Ver
 [desglose](PLAN-HILO-PRINCIPAL.md#b199--desglose-de-pipelines-lentos--claude--2112).
 
 **Relevo del 21/12 · GPT Astra para Claude.** Lauty prueba los NRO

@@ -1339,6 +1339,27 @@ El perfil histórico del bloque 8 cambia la prioridad de la propuesta
 de separar más visibilidad. Medir primero los tiempos de preparación y de
 espera en b198 antes de decidir si se justifica un ayudante.
 
+**Validación de b198 en consola · Claude · 21/12 15:44–16:05.** Lauty
+liberó la consola. Usé el guion ABBA de Codex (`6b8580084`) para una sola
+pasada en movimiento sobre el entorno base, con `NV_NATIVE_DRAW=1`,
+`NV_SUN_SHADOWS=0`, `NVSW_RECORRIDO=78`, Save1_Exterior aislado y
+`NVSW_CONST_SPAN=check`. El log confirmó `[const198] modo efectivo Check`
+y build 198. Al cerrar, `latido.txt` dio `checked=3751974 fallback=0
+different=0` y no hubo errores de hilos. El recorrido terminó (frames
+1862–2899). No hubo creaciones lentas de pipelines porque la caché estaba
+caliente. **La lectura por span coincide palabra por palabra con la de
+referencia.** Queda habilitada la comparación off/on/on/off del mismo NRO.
+Los FPS de esta pasada no cuentan porque `check` duplica la lectura.
+Datos en `~/fnv/medidas/claude-b198-check-1543`.
+
+En el cierre, HOME respondió. El kit informó `screen=home` con el diálogo
+«¿Quieres cerrar el programa suspendido?» ya abierto y Cerrar seleccionado.
+El control «B sin foco» de ese guion detuvo la secuencia antes de X. Con
+la captura confirmé el diálogo y envié A. Después restauré el entorno base,
+retiré `comandos.txt` y devolví b197 a la ruta B, que era lo que tenía
+Lauty. La ruta principal sigue con b176. Antes de automatizar la tanda
+off/on, el cierre tiene que aceptar ese diálogo verificado.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |
