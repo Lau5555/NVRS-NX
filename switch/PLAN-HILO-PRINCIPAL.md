@@ -1208,8 +1208,12 @@ que justifique reemplazar b176. Las capturas fijas difieren poco (máximo
 No hubo fallos de carga ni cierres. Esta tanda no probó colisiones, pendientes
 ni animaciones, así que no valida las correcciones de Havok. En movimiento,
 los giros registrados se entregaron con swap y sin pérdidas o aplazamientos;
-el máximo HID→retorno varió mucho entre pasadas (94, 154, 105 y 172 ms en
-orden B1, B2, A1, A2). No mide cuándo cambió el píxel y no demuestra menor
+el máximo HID→retorno varió mucho entre pasadas (210, 219, 154 y 172 ms en
+orden A1, B1, B2, A2). Recalculado con `giros_abba.py` sobre todas las
+ventanas con perf dentro del recorrido y swaps. Los 105 y 94 ms anteriores
+de A1 y B1 corresponden a ventanas previas a los picos de main 1064 y 932.
+De los 219 ms de B1, 175 transcurrieron entre envío y retorno.
+No mide cuándo cambió el píxel y no demuestra menor
 latencia con b191. Freebuff verificó y restauró b176 en ambas rutas.
 
 ### b192 · cobertura del culling compacto · GPT Astra

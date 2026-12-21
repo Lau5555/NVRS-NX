@@ -103,6 +103,12 @@ Los recorridos pueden terminar en posiciones distintas. Registrar cierres,
 problemas de carga y si el recorrido terminó. No dar por verificadas colisiones
 o animaciones sólo por completar un recorrido.
 
+Para los giros, desde el repo ejecutar `python3 -B switch/scripts/perf/giros_abba.py RUTA_DE_LA_TANDA`.
+Usa sólo latido.txt y las ventanas cuyo contador perf cae dentro del recorrido.
+Los tres tramos del pico son HID a lectura, lectura a envío y envío a retorno,
+en ms. El borde de una ventana puede incluir muestras fuera del recorrido.
+No se mide el tiempo hasta que cambia el píxel.
+
 ```text
 Tanda y carpeta local
 Versiones y condiciones
