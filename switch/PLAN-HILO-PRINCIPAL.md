@@ -1383,6 +1383,53 @@ que la variación entre pasadas.** `NVSW_CONST_SPAN` queda apagado por
 defecto. La ruta está validada y puede servir de base para leer más grupos
 con un solo span, pero por sí sola no justifica activarla.
 
+### Resultado de b199 en consola · prueba manual de Lauty · 21/12
+
+Datos en `~/Escritorio/Pruebas-NV/2026-12-21_18-17-44_911374_build-199-zonas-wasteland-cerca-de-el`.
+Exterior cerca de El Dorado, 1020/460,8 MHz, un solo arranque, sin la pasada
+de reinicio. Hubo 171 creaciones lentas (≥50 ms) que sumaron 113,8 s. La
+mediana fue de 520 ms y 91 pasaron los 500 ms. Peor caso: 1987 ms en
+`nv-wgpu-lighting`. 165 fueron en `nv-render`.
+
+| Parte | Tiempo | Porcentaje |
+|---|---:|---:|
+| `sd_escribe` | 78,5 s | 68,9 % |
+| `sd_lee` | 32,7 s | 28,7 % |
+| candados | 1,0 s | 0,9 % |
+| naga + UAM + espera de UAM + objeto + resto | 1,7 s | 1,5 % |
+
+**El cuello no es UAM, es la SD.** Los DKSH estaban todos en la SD
+(`dksh=0/1/0`): no se compiló nada. Cada creación lenta falló la caché
+previa (`previa=…/0/1`), pasó por naga (0,2 ms), leyó el DKSH (mediana de
+153 ms) y escribió el archivo `pre-` nuevo (mediana de 365 ms, máximo
+1075 ms).
+
+Dos causas:
+1. La clave de la caché previa incluye el texto de `shaders.rs`
+   (`TRADUCTOR`, en `shader_cache.rs`). b199 tocó `shaders.rs` y eso
+   invalidó toda la caché previa. Cualquier cambio de diagnóstico en ese
+   archivo vuelve a generar todos los `pre-`.
+2. `shader_cache_b/` es una sola carpeta FAT con **3805 archivos (28 MiB)**,
+   muchos de UAM y claves viejas: hay seis prefijos `pre-` y cinco `uam-`.
+   En FAT, abrir o crear un archivo recorre la carpeta entera, y con nombres
+   largos cada archivo ocupa varias entradas. Por eso una lectura de unos KB
+   tarda 150 ms y una escritura más de 300 ms.
+
+**Plan de b200, en orden de impacto:**
+1. Escribir la caché en un hilo aparte, en cola y fuera del render. Elimina
+   el 69 % sin cambiar qué se guarda.
+2. Sacar el texto de `shaders.rs` de la clave previa y reemplazarlo por un
+   número de versión explícito (`PRE_FORMAT`) que se sube a mano cuando
+   cambia el GLSL generado.
+3. Repartir los archivos en subcarpetas por los dos primeros dígitos de la
+   clave (256 carpetas). La PC las crea en `consola.sh preparar`, porque el
+   NRO no crea carpetas.
+4. Limpiar los prefijos huérfanos de la SD de la consola, sólo con el OK de
+   Lauty: hoy son la mayoría de los archivos.
+
+Validación: misma zona, primera pasada y pasada después de reiniciar,
+comparando el `[pipe199]` total, `sd_lee` y `sd_escribe`.
+
 ### Estudio del retraso del mando para b201–b202 · Claude · 21/12
 
 **El juego mueve al jugador con la lectura del mando del cuadro anterior.**
