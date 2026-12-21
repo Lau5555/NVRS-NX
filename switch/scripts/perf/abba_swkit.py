@@ -118,9 +118,9 @@ def active():
 
 def close_game(folder):
     reference = REF / "cerrar-b.jpg"
-    if not reference.exists():
-        kit("close")
-        return
+    check(reference.is_file(), "falta referencia del diálogo")
+    home_sent = False
+    x_sent = False
     for attempt in range(8):
         state = kit("screen")
         print(folder, "cierre", attempt + 1, state.get("focus"), state.get("screen"),
@@ -130,13 +130,18 @@ def close_game(folder):
             return
         check(state["title_id"].upper() == corrida.TITULO, state)
         if state["focus"] == "app":
-            kit("press", "HOME", "--hold", "150")
-        elif state["focus"] == "home" and state["screen"] == "home":
+            # Give HOME time to take focus without toggling back into the game.
+            if not home_sent:
+                kit("press", "HOME", "--hold", "150")
+                home_sent = True
+        elif state["focus"] == "home" and state["screen"] == "home" and not x_sent:
             photo = folder / "suspendido.jpg"
             kit("shot", photo)
             check(corrida.diferencia(photo, REF / "suspendido-b.jpg") < 10, "B sin foco")
             kit("press", "X", "--hold", "220")
-        elif state["focus"] == "home" and state["screen"] == "dialog":
+            x_sent = True
+        elif x_sent and state["focus"] == "home" and state["screen"] in ("dialog", "home"):
+            # Kit 0.9.0 may still label the verified close dialog as HOME.
             photo = folder / "cerrar.jpg"
             kit("shot", photo)
             from PIL import Image, ImageStat
@@ -158,8 +163,16 @@ def close_game(folder):
 
 def capture_game(folder, moving):
     home(folder)
+    # Freebuff b176: release the virtual controller before the app takes focus.
+    # No menu input here. The isolated save is loaded by comandos.txt.
     kit("press", "A")
     start = time.monotonic()
+    detach()
+    elapsed_ms = round((time.monotonic() - start) * 1000)
+    state = kit("focus")
+    print(folder, "detach temprano", elapsed_ms, "ms tras A", state["state"],
+          state["app"], flush=True)
+    check(state["app"].upper() in ("0", corrida.TITULO), state)
     for _ in range(35):
         time.sleep(1)
         if kit("focus")["app"].upper() == corrida.TITULO:

@@ -54,47 +54,32 @@ CI compiló b193 y b194. Están en `~/fnv/nro/b193/` y
 b193 como control inmediato. Si falta un artefacto, no iniciar ni sustituirlo
 por otra build.
 
-### Comprobar el cierre antes de ABBA · 21/12
+### Cierre con desconexión temprana · 21/12
 
-La recuperación de la última pasada `ypcIQLNe` ya confirmó b176 en ambas
-rutas y entorno base tras el cierre físico. El diagnóstico posterior de
-Freebuff reprodujo el fallo de HOME en el menú de b176. También ocurrió
-en los tres calentamientos de b193. Ninguno llegó a ejecutar b194.
-El informe está en `~/fnv/medidas/diag-cierre-b194-21dic/informe-codex.md`.
-No repetir la recuperación de una pasada anterior ni iniciar ABBA hasta
-verificar el cierre. Si el juego sigue abierto, esperar el cierre manual.
+Freebuff verificó el cierre en b176 tras soltar el mando virtual justo
+después de A en HOME. El informe está en
+`~/fnv/medidas/prueba-desconexion-temprana-21dic/informe-codex.md`.
+En el menú de b176 probó una dirección antes de HOME. El resultado
+confirma esa secuencia una vez. No aísla la causa ni valida b193/b194.
 
-Con aviso vigente de consola libre y HOME verificado dos veces, comprobar
-b176 en ambas rutas y el entorno original sin comandos. Para la prueba
-controlada, anotar el modo de los Joy-Con y el número de jugador que muestra
-el sistema para el mando virtual si está visible. El [inputState del kit](https://github.com/SebasKitten/nx-autodev/blob/v0.9.0/sysmodule/sys-botbase/source/autodev_ext.h#L1147-L1171)
+Con aviso vigente de consola libre, HOME comprobado dos veces, b176 en
+ambas rutas, entorno base y sin comandos, iniciar la tanda b193/b194.
+El guion ahora envía detachController inmediatamente después de A en
+cada arranque. Registra el tiempo y el foco observado a continuación.
+No enviar DDOWN ni tocar el mando. La carga de Save1_Exterior es automática.
+El primer calentamiento b193 es la prueba del cierre en juego. El guion
+envía HOME una vez y espera el cambio de foco. Sólo sigue con X y A si
+verifica B suspendida y el diálogo con Cerrar seleccionado. Ante un fallo,
+detenerse y registrar la línea de detach temprano y las de cierre.
+No repetir una recuperación anterior ni reiniciar la consola.
+
+El [inputState del kit](https://github.com/SebasKitten/nx-autodev/blob/v0.9.0/sysmodule/sys-botbase/source/autodev_ext.h#L1147-L1171)
 combina portátil y jugadores 1 a 8. Un bit activo no identifica al jugador.
 El port lee portátil y jugador 1. La asignación es una hipótesis.
 
-Sólo repetir la prueba controlada si cambió alguna condición del mando
-o del kit. Desde B seleccionada, abrir b176 sin cargar una partida.
-En el menú principal comprobar una dirección y verificar si cambia la
-selección. Probar HOME una vez y verificar el foco antes de cualquier
-otra acción. Si sigue en app, detenerse. Si vuelve a HOME, comprobar la
-tarjeta B suspendida y el diálogo de cierre antes de confirmar. Verificar
-HOME libre, soltar el mando virtual y registrar ambos resultados por separado.
-No cambiar el orden de los mandos del usuario ni reiniciar la consola.
+### Medición b193/b194
 
-La revisión posterior de Freebuff confirmó HOME y b176 en ambas rutas.
-Como prueba aislada, si Lauty está presente para poder cerrar físicamente,
-cambiar sólo el momento de desconexión del mando virtual. Tras lanzar B
-con A en HOME, soltar el mando virtual inmediatamente después de liberar A,
-antes del menú de b176. Anotar en qué foco se hizo. Volver a enviar una
-dirección sólo al llegar al menú, luego comprobar HOME como arriba. En
-los intentos previos se soltó después de fallar HOME, con el juego ya
-inicializado. Si sólo funciona con la secuencia nueva, reportar el resultado
-a Codex antes de ABBA porque el guion actual no replica esa secuencia.
-
-### Medición tras verificar el cierre
-
-Sólo con el cierre resuelto, iniciar desde el repo en un directorio de
-resultados nuevo. El guion admite b191 verificada únicamente al instalar A1
-de esta tanda. b195, b196 y b197 quedan fuera de la comparación.
+Desde el repo, iniciar una tanda nueva. b195 a b198 quedan fuera de la comparación.
 
 ```bash
 bash switch/scripts/perf/medir-swkit.sh b194 consola-libre
