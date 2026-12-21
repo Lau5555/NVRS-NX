@@ -121,8 +121,10 @@ def close_game(folder):
     if not reference.exists():
         kit("close")
         return
-    for _ in range(8):
+    for attempt in range(8):
         state = kit("screen")
+        print(folder, "cierre", attempt + 1, state.get("focus"), state.get("screen"),
+              state.get("title_id"), flush=True)
         if not state.get("title_id"):
             free()
             return
@@ -182,14 +184,21 @@ def capture_game(folder, moving):
 
 def restore(base, env):
     free()
-    if "comandos.txt" in listing():
-        check(read("comandos.txt") == CMD, "comandos ajenos")
-        kit("rm", SD + "comandos.txt")
     contents = read("entorno.txt")
     check(contents in (base, env), "entorno modificado")
+    if "comandos.txt" in listing():
+        check(read("comandos.txt") == CMD, "comandos ajenos")
+        free()
+        kit("rm", SD + "comandos.txt")
+    check(read("entorno.txt") == contents, "entorno cambió durante la restauración")
     if contents != base:
         write("entorno.txt", base)
     check("comandos.txt" not in listing() and read("entorno.txt") == base, "restauración")
+
+
+def environment(base, save, moving):
+    env = base.rstrip() + f"\nNV_SAVE_OUT=sdmc:/{SD}{save}\nNV_SUN_SHADOWS=0\n".encode()
+    return env + b"NVSW_RECORRIDO=78\n" if moving else env
 
 
 def run(folder, version, base, save):
@@ -198,9 +207,7 @@ def run(folder, version, base, save):
     home(folder)
     check(kit("sysinfo")["battery"] >= 15, "batería baja")
     check("comandos.txt" not in listing() and read("entorno.txt") == base, "entorno ajeno")
-    env = base.rstrip() + f"\nNV_SAVE_OUT=sdmc:/{SD}{save}\nNV_SUN_SHADOWS=0\n".encode()
-    if moving:
-        env += b"NVSW_RECORRIDO=78\n"
+    env = environment(base, save, moving)
     (folder / "entorno.txt").write_bytes(env)
     old = {n: read(n) for n in FILES}
     # nvhost stops appending at 1 MiB. Preserve a verified copy on both sides.
@@ -253,9 +260,18 @@ def measure(folder):
     print(folder, statistics.median(fps), fps, flush=True)
 
 
+def verify_restored(base, stable):
+    free()
+    check(read("entorno.txt") == base and "comandos.txt" not in listing(), "entorno final")
+    check(kit("get", SD + "nvswitch.nro", "stable.nro")["sha256"] == stable, "ruta principal")
+    print("HOME, entorno y b176 verificados", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", help="build B; build A es el bloque anterior")
+    parser.add_argument("--restaurar", type=Path, metavar="PASADA",
+                        help="sólo restaurar desde HOME con la carpeta de la pasada interrumpida")
     args = parser.parse_args()
     if not re.fullmatch(r"b[0-9]{3,}", args.version) or int(args.version[1:]) < 178:
         parser.error("version debe ser b<N> desde b178")
@@ -266,7 +282,30 @@ def main():
     allowed = {local(v)[1] for v in ("b176", a, b)}
     base = (REF / "entorno.txt").read_bytes()
     save = b + "-prueba"
-    check(kit("info", "--expect-kit", "0.9.0")["supported"], "kit")
+    info = kit("info", "--expect-kit", "0.9.0")
+    check(info["supported"], "kit")
+    if args.restaurar:
+        folder = args.restaurar.resolve()
+        check(folder.parent.parent == ROOT / "medidas"
+              and folder.parent.name.startswith(f"freebuff-swkit-{b}-"), "tanda incorrecta")
+        check(folder.name in {f"warm{a}m", f"warm{b}m", "a1f", "a1m", "a2f", "a2m",
+                              "b1f", "b1m", "b2f", "b2m"}, "pasada incorrecta")
+        env = environment(base, save, folder.name.endswith("m"))
+        check((folder.parent / "original.txt").read_bytes() == base
+              and (folder / "entorno.txt").read_bytes() == env, "referencias distintas")
+        check(not info.get("alert") and not info.get("lease"), "alerta o sesión activa")
+        stable = local("b176")[1]
+        free()
+        check(kit("get", SD + "nvswitch.nro", "stable.nro")["sha256"] == stable, "ruta principal")
+        check(kit("get", SD + B, "readback.nro")["sha256"] in allowed, "NRO B desconocido")
+        try:
+            home(Path("."))
+            restore(base, env)
+            install("b176", allowed)
+        finally:
+            detach()
+        verify_restored(base, stable)
+        return
     home(Path("."))
     check(read("entorno.txt") == base and "comandos.txt" not in listing(), "entorno inicial")
     Path("original.txt").write_bytes(base)
@@ -302,10 +341,7 @@ def main():
             install("b176", allowed)
         finally:
             detach()
-    free()
-    check(read("entorno.txt") == base and "comandos.txt" not in listing(), "entorno final")
-    check(kit("get", SD + "nvswitch.nro", "stable.nro")["sha256"] == stable, "ruta principal")
-    print("HOME, entorno y b176 verificados", flush=True)
+    verify_restored(base, stable)
 
 
 if __name__ == "__main__":

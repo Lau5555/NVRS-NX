@@ -59,7 +59,32 @@ La copia de B coincide por SHA-256 con b191. El guion admite esa versión
 verificada sólo al instalar A1 de esta tanda. Repetir desde un directorio
 nuevo mediante el comando de abajo, sin otra sesión activa. La ruta principal
 debe seguir en b176. Confirmar la restauración de ambas rutas al terminar.
-La b195 del panel queda fuera de esta comparación.
+b195 y b196 quedan fuera de esta comparación.
+
+El segundo intento `freebuff-swkit-b194-rQRooWua` llegó al exterior en
+warmb193m y falló en el cierre. La restauración quedó sin confirmar.
+Si ya se verificaron HOME, entorno original, ausencia de comandos y ambas
+rutas en b176, omitir la recuperación. Mientras haya un título activo o
+una sesión en curso, detenerse. No intentar un cierre a ciegas.
+
+Sólo para recuperar esa pasada, tras los controles del punto 1 y con
+HOME libre y tarjeta B seleccionada, usar una carpeta nueva. El comando
+comprueba los archivos de la pasada, el entorno en SD, la ruta principal
+y el hash de B. Sólo retira comandos idénticos a los de la prueba.
+Conserva las capturas y las partidas. No lanza el juego.
+
+```bash
+(
+    set -eu
+    destino=$(mktemp -d "$HOME/fnv/medidas/recuperar-b194-XXXXXXXX")
+    cd "$destino"
+    python3 -Bu "$HOME/fnv/repos/nv-switch-b174/switch/scripts/perf/abba_swkit.py" b194 \
+        --restaurar "$HOME/fnv/medidas/freebuff-swkit-b194-rQRooWua/warmb193m"
+)
+```
+
+Con la restauración confirmada y la consola disponible, iniciar la tanda
+desde el repositorio.
 
 ```bash
 bash switch/scripts/perf/medir-swkit.sh b194 consola-libre
