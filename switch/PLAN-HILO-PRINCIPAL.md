@@ -1383,6 +1383,49 @@ que la variación entre pasadas.** `NVSW_CONST_SPAN` queda apagado por
 defecto. La ruta está validada y puede servir de base para leer más grupos
 con un solo span, pero por sí sola no justifica activarla.
 
+### Estudio del retraso del mando para b201–b202 · Claude · 21/12
+
+**El juego mueve al jugador con la lectura del mando del cuadro anterior.**
+En `Main::OnIdle` (`engine-fallout-misc/.../main.rs`, alrededor de la línea
+2768) primero se llama a `Main::OnIdle_UpdatePlayer` (`0086f940`) y recién
+después a `Main::OnIdle_PollControls` (`0086f390`, que llama a
+`Controls::Poll` y a `XInputGetState`). `frame-model/src/input.rs` ya lo
+registra como `Poll::Previous`. Es el orden original. En PC a 60 FPS cuesta
+16 ms; acá, a 11–13 FPS, cuesta un cuadro entero de lógica, unos 75–90 ms.
+
+Cadena actual: el hilo `nv-pad` lee HID cada 10 ms y publica en `MANDO`. El
+cuadro N lo consulta en el paso 33 (`pad173` «lectura»). El jugador lo usa
+recién en el paso 14 del cuadro N+1 y la imagen sale al final de N+1. Por eso
+`hid_swap` de `pad173`, unos 130–160 ms en la tanda del 21/12, mide hasta la
+presentación del cuadro N, que todavía no muestra el giro. El retraso
+visible real es aproximadamente eso más un cuadro: unos 210–240 ms.
+
+**Propuesta para b202.** Antes de `0086f940`, refrescar sólo los cuatro ejes
+de los sticks del estado actual del mando del juego (`011f35a8`, bytes
++8..+16) con el último valor de `MANDO`. No se tocan botones, gatillos,
+`dwPacketNumber` ni la copia anterior (`011f35b8`). Así no cambian los
+flancos de pulsado y soltado, y `PULSADOS`, `SOLTADOS` y `VISTO` del bloque
+169 siguen consumiéndose sólo en `Controls::Poll`. No sirve llamar al thunk
+de `XInputGetState` para esto, porque `mando_actual()` consume esas marcas y
+se perderían pulsaciones. Hace falta una lectura propia de sólo sticks en
+`horizon_window.rs`. Debe ir detrás de una variable para hacer ABBA, por
+ejemplo `NVSW_STICK_FRESCO`, y con su marca en `pad173`, por ejemplo
+`fresco=`. El paso 33 vuelve a escribir todo el estado, así que la interfaz
+y los menús siguen viendo lo mismo que hoy. Ganancia esperada: alrededor de
+un cuadro de lógica en el giro y en el movimiento. No cambia la cantidad de
+cuadros por segundo, así que el escalonado propio de 11 FPS sigue.
+
+Falta decidir dónde enganchar la llamada sin hacer divergir el `main.rs` de
+Phase. Opciones: un punto de extensión del host antes de `0086f940`, o un
+parche chico marcado como propio del port. También falta revisar quién más
+lee los sticks entre los pasos 14 y 33 (el modo libre de cámara `009466d0` y
+V.A.T.S.).
+
+**b201 (sólo medición, sin cambio de comportamiento):** agregar a `pad173`
+la marca del paso 14 (el jugador consume) para medir directamente
+`hid → consumo → presentación del cuadro siguiente`. Sirve para confirmar
+este cálculo antes de cambiar nada.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |
