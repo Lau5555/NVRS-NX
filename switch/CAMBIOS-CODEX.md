@@ -249,3 +249,13 @@ registros acumulados y busca el álbum de emuMMC. Validé el análisis
 con A1 en movimiento de b190, pruebas simuladas y la descarga manual
 de b197. Los datos privados quedan en la PC. Ver el
 [diagnóstico de pipelines y giros](PLAN-HILO-PRINCIPAL.md#prueba-manual-de-b197-y-prioridades-de-render).
+
+### GPT Astra · cierre de b198 · 21/12
+
+[CI del segundo intento](https://github.com/Lau5555/NVRS-NX/actions/runs/50849599477)
+aprobada. Verifiqué el NRO y el ELF. Dejé 34 NRO disponibles hasta b198
+en `NVRS-NX-NRO/` de la SD externa de la PC, con `SHA256SUMS`, `INDICE.tsv`,
+`LEEME.txt` y `PRUEBAS.tsv`. No hay NRO independiente de b186 en la
+colección y el artefacto de b192 no estaba disponible. La prueba manual
+de b198 queda a cargo de Lauty. La revisión final de Phase a las 14:31 ART
+confirmó la misma base y el mismo borrador #103.

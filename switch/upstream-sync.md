@@ -348,3 +348,26 @@ en b197. El [primer intento](https://github.com/Lau5555/NVRS-NX/actions/runs/508
 perdió contacto con la máquina de CI a los 51 minutos en la compilación
 de nvhost. El [segundo intento](https://github.com/Lau5555/NVRS-NX/actions/runs/50849599477)
 usa el mismo commit con `jobs=2` y `uam=renut` desde `switch-b174`.
+
+La segunda CI terminó correctamente en 45 min 11 s. GPT Astra verificó
+los SHA-256 en `~/fnv/nro/b198/`, la versión interna 0.198 y la copia
+del NRO en la SD externa de la PC. Sin instalación ni prueba de b198
+en consola. No se publicó una versión.
+
+| Archivo | Bytes | SHA-256 |
+|---|---:|---|
+| nvswitch-b.nro | 173126796 | `1dd2547dec6ca1dbc1cbc13ad13086e5d3a425f0f4da7e51ad708626e4ef2e02` |
+| nvhost-b198.elf | 759081912 | `a03ff66f2ef4a3b523002ac48b4c13333181f0c3ca0444e01985bd55a5bab775` |
+
+### Revisión de Phase del 21/12 a las 14:08 ART
+
+`git fetch phaseone main` confirmó `bf261ed7d`, sin avances sobre b197.
+El último PR por número sigue siendo #105, integrado. El [borrador
+#103](https://github.com/phase-1ne/nv-rs/pull/103) llegó a `b5e0ed6b4`
+con conflictos declarados por GitHub. Nueve commits de su rama tienen
+fecha posterior a la de la base. Seis cubren colisiones, impactos y
+ViewCaster. Los otros tres son `03f99479c` (movimiento del jugador,
+patrullas y fogonazos), `5d3785d18` (efectos temporales) y `b5e0ed6b4`
+(ProcessArray::AddActor). Revisar para pruebas de combate tras resolver
+los conflictos. No se integraron en b198. #69 sigue abierto y #21
+permanece en borrador.

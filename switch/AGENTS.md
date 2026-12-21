@@ -5,7 +5,8 @@ manualmente. Dejarle la consola. Freebuff en pausa. Leer primero el
 [análisis de b197](PLAN-HILO-PRINCIPAL.md#prueba-manual-de-b197-y-prioridades-de-render).
 Priorizar la creación de pipelines al primer uso para los tirones largos
 y la espera hasta leer el mando para los giros habituales. b176 sigue
-como referencia. Ver [estado de b198](upstream-sync.md#b198).
+como referencia. CI aprobada y b198 verificada en PC y SD externa.
+Falta la prueba en consola. Ver [estado de b198](upstream-sync.md#b198).
 
 **b198 · GPT Astra · 21/12/2026.** Experimento de constantes nativas sobre
 b197, apagado por defecto. `NVSW_CONST_SPAN=check` valida frente a la
