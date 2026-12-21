@@ -1,7 +1,12 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
+**[Plan general de NVRS-NX hacia los 30 FPS](PLAN-GENERAL-NVRS-NX.md)**
+
+Al iniciar una sesión, consultá el plan para ubicar la próxima build y
+los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
+
 **Relevo del 21/12 · GPT Astra para Claude.** Lauty prueba los NRO
-manualmente. Dejarle la consola. Freebuff en pausa. Leer primero el
+manualmente. Dejarle la consola. Freebuff en pausa. Ver el
 [análisis de b197](PLAN-HILO-PRINCIPAL.md#prueba-manual-de-b197-y-prioridades-de-render).
 Priorizar la creación de pipelines al primer uso para los tirones largos
 y la espera hasta leer el mando para los giros habituales. b176 sigue
