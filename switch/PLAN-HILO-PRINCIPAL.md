@@ -3,8 +3,8 @@
 ## Prioridad tras b194 · GPT Astra
 
 La sincronización de Phase ya está integrada hasta `7ce9e2e63` en b194.
-CI debe compilar b193 y b194 con el flujo del workspace antes de cualquier
-prueba. Luego Freebuff compara ambos en ABBA, con relojes de fábrica,
+CI compiló b193 y b194 con el flujo del workspace. Luego Freebuff compara
+ambos en ABBA, con relojes de fábrica,
 sin perfilador y sombras solares desactivadas sólo durante la medición.
 Usar la guía actualizada de [Freebuff](FREEBUFF.md).
 
@@ -1221,9 +1221,10 @@ terreno distante, main e interfaz, con sus llamadas tipadas. La base también
 contiene conversiones nuevas del sistema XControls. Se resolvió el único
 conflicto en `render/passes.rs` a favor de Phase; su versión desplaza un
 fast path local viejo y el test que dependía de él. No se incorporó código
-de PRs abiertos o borradores, incluido #105 y #103. No hay medición de Switch
-ni compilación CI de b194 todavía.
+de PRs abiertos o borradores, incluido #105 y #103. No hay medición de Switch.
 
-Siguiente paso: compilar b193 y b194 en CI, luego comparar en ABBA con el
-mismo guardado y configuración. Si b194 compila y arranca, Freebuff revisa
-movimiento e input alrededor del primer disparo antes de afirmar mejoras.
+CI de b193 y b194 terminó correctamente. Los artefactos y sumas están
+preparados en `/home/lautym/fnv/nro/b193/` y `/home/lautym/fnv/nro/b194/`.
+El NRO b194 tiene SHA-256
+`5f5b6a70aeb9cb1059fcf13a94e846207c62418b40fef67fddb52979ab4ef021`.
+No se instaló ni publicó. Sigue la comparación ABBA de Freebuff.

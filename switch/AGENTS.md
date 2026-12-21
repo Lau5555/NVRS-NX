@@ -7,13 +7,14 @@ b190/b191 ya está completa; b191 quedó algo por debajo de b190 en FPS y no
 justificó reemplazar la estable. Ver [plan](PLAN-HILO-PRINCIPAL.md).
 
 b194 integra Phase `main` hasta `7ce9e2e63` (69 commits desde b193), incluido
-el #104 con 96 funciones nativas y la nueva ruta de XControls. CI para b193
-y b194 está pendiente. PR #105 sigue abierto, #103 en borrador y la cadena
+el #104 con 96 funciones nativas y la nueva ruta de XControls. CI de b193 y
+b194 pasó; los dos artefactos están preparados en `/home/lautym/fnv/nro/`.
+PR #105 sigue abierto, #103 en borrador y la cadena
 de render #74–#100 sigue sin integrar; no usarla como si estuviera en `main`.
 Ver [sincronización](upstream-sync.md) y [cambios](CAMBIOS-CODEX.md).
 
-**Próximo paso**: compilar b193 y b194 en CI; después, Freebuff compara
-ambas con ABBA si la consola está libre para pruebas. Revisar en especial
+**Próximo paso**: Freebuff compara b193 y b194 con ABBA cuando la consola
+esté libre para pruebas. Revisar en especial
 el retardo del stick tras disparar, más movimiento, colisiones y animaciones.
 
 **b192 · GPT Astra.** Diagnóstico de culling compacto sobre b191, sin

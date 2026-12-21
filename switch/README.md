@@ -17,9 +17,9 @@ shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. �
 As of 2026-12-21, b176 remains the stable reference. The experimental
 development branch b194-native synchronizes all 69 commits through phaseone
 main `7ce9e2e63`, including merged [PR #104](https://github.com/phase-1ne/nv-rs/pull/104)
-with 96 native functions and the native XControls path. CI and hardware
-validation are pending. PR #105 is open, #103 is a draft, and the render
-chain #74–#100 is still open, so none is included. b192's compact-culling
+with 96 native functions and the native XControls path. CI for b193 and b194
+passed; hardware validation by Freebuff is pending. PR #105 is open, #103 is
+a draft, and the render chain #74–#100 is still open, so none is included. b192's compact-culling
 diagnostic remains off by default. b193 had integrated NiStream from
 [PR #43](https://github.com/phase-1ne/nv-rs/pull/43).
 The [b176 source](https://github.com/Lau5555/NVRS-NX/tree/b176-native)

@@ -146,4 +146,6 @@ mediciones nuevas en consola ni cambios al binario publicado.
   de Phase; la versión upstream reemplaza el fast path local previo y el test
   específico que ya no se aplica. No integré #105 ni #103: siguen abiertos.
 - Actualicé el identificador a 0.194 y preparé la comparación ABBA b193/b194
-  para Freebuff. Aún no hay compilación CI ni medición de consola.
+  para Freebuff. CI compiló ambos builds correctamente. Verifiqué los hashes
+  del NRO y ELF b194 y preparé sus artefactos en `/home/lautym/fnv/nro/b194/`.
+  No se instaló ni publicó el NRO; queda pendiente la medición de Freebuff.
