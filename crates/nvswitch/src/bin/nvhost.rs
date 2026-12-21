@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 197;
+const PARCHE: u32 = 198;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1254,6 +1254,9 @@ fn latido() {
         if let Some(linea) = d3d9_wgpu::pad_timing::resumen() {
             avisar(&linea);
             avisar(&host::ogg_timing::summary());
+            if let Some(linea) = host::constant_span::summary() {
+                avisar(&linea);
+            }
             let (altas, cierres, errores, llenos) = compat::detached::totals();
             avisar(&format!("[hilos176] detached={altas} cerrados={cierres} errores={errores} sin_cupo={llenos}"));
             // pad_timing se inicia después de cargar entorno.txt. mode() conserva su primera lectura.
@@ -1619,6 +1622,8 @@ fn main() {
             .or_else(|| d3d9_wgpu::frame_rate::panel::startup_setting("nv-rs Switch", "bSaltyNX"));
         d3d9_wgpu::nativo::overlay::start(overlays.is_some_and(|v| v.trim() == "1"));
         let _ = std::thread::Builder::new().name("nv-latido".into()).spawn(latido);
+        #[cfg(target_os = "horizon")]
+        log(&format!("[const198] modo efectivo {:?}", host::constant_span::init()));
         let modo = host::cull_compact::mode();
         log(&format!("[cull192] modo efectivo {modo:?}"));
         if std::env::var("NV_CULL_COMPACT").as_deref() == Ok("1") {

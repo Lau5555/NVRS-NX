@@ -1528,6 +1528,11 @@ fn direct_constants(
     {
         return false;
     }
+    #[cfg(target_os = "horizon")]
+    if super::constant_span::record(&mut p.n.rec, mem, kind, start, count, data) {
+        p.n.direct += 1;
+        return true;
+    }
     let words = if kind % 3 == 2 { count } else { 4 * count };
     if !mapped(mem, data, 4 * u64::from(words)) {
         return false;

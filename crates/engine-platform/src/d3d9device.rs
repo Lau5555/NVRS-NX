@@ -22,6 +22,8 @@
 use super::d3d9::{CODE_BASE, D3DERR_INVALIDCALL, D3D_OK, E_NOINTERFACE};
 use crate::{Engine, Ptr};
 
+#[cfg(target_os = "horizon")]
+pub mod constant_span;
 pub(super) mod native;
 pub(super) mod native_texture;
 
