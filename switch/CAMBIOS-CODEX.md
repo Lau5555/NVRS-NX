@@ -1,4 +1,4 @@
-# NVRS-NX · cambios de Codex desde b174 hasta b192
+# NVRS-NX · cambios de Codex desde b174 hasta b193
 
 Actualización del 20/12/2026. Punto de partida b174 (`76e05177f`).
 **b176 sigue como referencia estable**. La serie experimental incorpora
@@ -117,3 +117,11 @@ Expuso en Horizon los contadores ya implementados por Phase en
 entorno. Con `check` escribe los totales en el latido de cinco segundos.
 No cambia la escena ni activa el recorrido compacto de forma predeterminada.
 Sin resultados de rendimiento todavía.
+
+## GPT Astra · b193 · integración de NiStream
+
+Incorporó los siete commits de Phase posteriores a b191, incluida la
+implementación de NiStream de los autores de #43 y las correcciones de
+pruebas posteriores. Los 258 archivos modificados por Phase coinciden
+con su main en `746934025`. Se conserva el diagnóstico de b192. Sin
+mediciones nuevas en consola ni cambios al binario publicado.

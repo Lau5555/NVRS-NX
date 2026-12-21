@@ -1,6 +1,14 @@
 # Inventario del rebase sobre phaseone main (16/12)
 
-Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b182](CAMBIOS-CODEX.md).
+Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b193](CAMBIOS-CODEX.md).
+
+## Actualización del 20/12
+
+- b192 enlaza los contadores de Phase mediante `crates/host/src/lib.rs`
+  y registra modo y cobertura en `crates/nvswitch/src/bin/nvhost.rs`.
+- b193 integra #43 sin cambios locales a NiStream. Ver [sincronización](upstream-sync.md).
+- Freebuff usa `scripts/perf/medir-swkit.sh` y `scripts/perf/abba_swkit.py`
+  para las pruebas con nx-autodev. Ver [procedimiento](FREEBUFF.md).
 
 ## Inventario histórico del 16/12
 

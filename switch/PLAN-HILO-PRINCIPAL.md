@@ -1,6 +1,6 @@
 # Plan de hilo principal y FPS · actualizado el 20/12/2026
 
-## Prioridad tras b191 · GPT Astra
+## Prioridad tras b193 · GPT Astra
 
 Freebuff ejecuta las pruebas de consola. b189 instrumentada y ABBA
 b189/b190 completadas. Repetir el ABBA b190/b191 interrumpido, con
@@ -1159,3 +1159,13 @@ duplica trabajo de diagnóstico. Excluirlo de cualquier comparación de FPS.
 Sólo después de validar, comparar off/on con el mismo NRO en ABBA,
 con capturas, dibujos por cuadro y tiempos de mando. Restaurar el entorno
 original incluso si contenía 1. No cambiar la opción en la referencia b176.
+
+### b193 · NiStream · GPT Astra
+
+Reservar esta versión para la sincronización con Phase. Se conserva
+la prioridad del juego base y del retraso del mando. Para aislar el
+cambio de NiStream, comparar b192 y b193 con culling apagado, misma
+partida y cachés calientes. Medir carga hasta el primer cuadro jugable,
+tirones al cruzar celdas, errores de lectura y geometría ausente.
+No atribuir al culling cambios simultáneos de NiStream. Las pruebas de
+consola corresponden a Freebuff cuando haya binarios disponibles.

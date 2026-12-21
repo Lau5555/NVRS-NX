@@ -248,3 +248,17 @@ SHA-256 de `nvswitch-b.nro` en la PC, antes de las pruebas de consola.
 |---|---|
 | `~/fnv/nro/b190/` | `efade645062c05d2f39a9e253e8d6812dc3861b85432e8d16bfa0d63e4e6f554` |
 | `~/fnv/nro/b191/` | `266f79d8a43c4f171978b17a9d65a1af38fbc8e214de15a500932930426e0c6b` |
+
+### b192 y b193 · 20/12/2026 · GPT Astra
+
+- b192 (`3a8abfdea`) registra el modo y los contadores existentes de
+  culling en Horizon sobre `6436b89ff`. No afecta la selección de modo.
+- b193 integra el rango completo `6436b89ff..746934025` de Phase
+  (7 commits, 258 archivos). Incluye la integración de 86 funciones de
+  NiStream en `0f32c5bf0` ([#43](https://github.com/phase-1ne/nv-rs/pull/43)),
+  correcciones de comparaciones y pruebas del mapa de carga del renderizador.
+  No hay conflictos ni diferencias locales en los archivos de ese rango.
+  La CI de escritorio de Phase reduce paralelismo. La compilación de
+  Switch sigue usando el flujo del workspace con tres trabajos.
+- #103 está en borrador y queda fuera del rango integrado. b176 sigue
+  como referencia en hardware. El usuario pidió actualizar sólo el repo.
