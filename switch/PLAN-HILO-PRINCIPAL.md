@@ -1430,6 +1430,42 @@ Dos causas:
 Validación: misma zona, primera pasada y pasada después de reiniciar,
 comparando el `[pipe199]` total, `sd_lee` y `sd_escribe`.
 
+### b200 en consola · Claude · 21/12 19:38–20:50
+
+Hubo tres arranques con `Save1_Exterior`, cada uno con una pasada fija y
+otra de recorrido, a 1020/460,8 MHz. Datos en
+`~/fnv/medidas/claude-b200-cache-1948`. Un intento previo
+(`claude-b200-cache-1938`) con la caché previa vacía escribió las 244 etapas
+del arranque en segundo plano, con 244/244 escritas y 0 fallidas, y
+`sd_escribe` de 0,0 ms en el render. Ese arranque tardó tanto (51,6 s de
+creaciones lentas, todo lectura) que la carga quedó programada a los 203 s y
+el guion se rindió antes de ver la escena.
+
+| Pasada | Previa | Lentos | Total | `sd_lee` | ≥500 ms | Peor | Mediana | FPS fijo / recorrido |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| warm1f | on | 163 | 22,8 s | 22,6 s | 0 | 308 ms | 137 ms | 11,3 |
+| warm1m | on | 176 | 24,6 s | 24,5 s | 0 | 346 ms | 137 ms | 12,9 |
+| p2f | on | 163 | 23,2 s | 23,1 s | 0 | 462 ms | 138 ms | 11,2 |
+| p2m | on | 174 | 24,8 s | 24,7 s | 0 | 364 ms | 137 ms | 12,8 |
+| n1f | **off** | 98 | **8,7 s** | 8,4 s | 0 | 275 ms | 78 ms | 11,0 |
+| n1m | **off** | 97 | **8,6 s** | 8,3 s | 0 | 201 ms | 79 ms | 12,6 |
+
+- **Escrituras fuera del render: funciona.** No hubo ninguna creación de
+  500 ms o más; en la prueba manual de b199 fueron 91 de 171, con un peor
+  caso de 1987 ms. Todo lo que queda es lectura de la SD.
+- **Con la caché previa apagada, el tiempo de creaciones lentas cae a un
+  tercio** (8,6 contra 24 s) y la mediana a 78 ms. naga cuesta menos de 1 ms
+  por etapa; leer un `pre-` cuesta 137 ms y un `uam-`, 78 ms. Explicación
+  probable: en FAT los archivos nuevos quedan al final de la carpeta, que
+  tiene 3800 entradas, así que se encuentran último. Los `pre-` de b200
+  son los más nuevos.
+- Los FPS no cambian: 11,0–11,3 en fijo y 12,6–12,9 en recorrido, dentro de
+  la variación habitual.
+
+Siguiente paso: limpiar los prefijos huérfanos de `shader_cache_b/`, que es
+el punto 4 y requiere el OK de Lauty, y repartir en subcarpetas (punto 3).
+Mientras tanto, `NVSW_SHADER_PREVIA=0` es la mejor configuración medida.
+
 ### Estudio del retraso del mando para b201–b202 · Claude · 21/12
 
 **El juego mueve al jugador con la lectura del mando del cuadro anterior.**
