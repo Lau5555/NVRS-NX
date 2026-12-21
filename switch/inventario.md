@@ -4,6 +4,8 @@ Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b198
 
 ## Actualización del 21/12
 
+- b200 cambia `crates/wgpu-dk/src/shader_cache.rs`: hilo `nv-shader-sd`
+  para escribir la caché y clave previa con `shaders::TRADUCCION`.
 - b199 agrega `crates/wgpu-dk/src/desglose.rs` y pasa el desglose por
   `pipelines.rs`, `shader_cache.rs` y `shaders.rs`. Toma un turno de UAM
   en Rust antes del candado de `dkp_uam.cpp`. Sólo mide.

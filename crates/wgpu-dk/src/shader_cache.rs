@@ -9,7 +9,7 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Mutex},
+    sync::{mpsc, Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
@@ -71,7 +71,7 @@ struct Stats {
     saved: Duration,
 }
 
-/// What this launch compiled and read; also serializes writes, which share a temporary name.
+/// What this launch compiled and read.
 static STATS: Mutex<Stats> = Mutex::new(Stats { compiled: 0, compiling: Duration::ZERO, read: 0, saved: Duration::ZERO });
 
 /// The DKSH for `glsl`: read from the cache, or made by `compile` and then stored.
@@ -123,22 +123,17 @@ pub fn get_or_compile(
     let mut stats = tomar(&STATS, des);
     stats.compiled += 1;
     stats.compiling += took;
-    let stored = path.as_ref().is_some_and(|path| {
+    let queued = path.is_some();
+    if let Some(path) = path {
         let writing = Instant::now();
-        let r = store(path, key, stage, glsl.len(), took, &dksh);
+        guardar(path, armar(key, stage, glsl.len(), took, &dksh));
         if let Some(des) = des {
             Desglose::sumar(&des.sd_escribe, writing.elapsed());
         }
-        r
-            .inspect_err(|e| {
-                log::warn!(target: LOG, "storing {}: {e}", path.display());
-                crate::marca(&format!("[wgpu-dk] caché de shaders: no se pudo guardar {}: {e}", path.display()));
-            })
-            .is_ok()
-    });
+    }
     log::info!(target: LOG, "{name} {key:032x}: compiled {} bytes of GLSL in {:.0} ms{}; \
                {} read and {} compiled this launch, {:.2} s compiling",
-               glsl.len(), ms(took), if stored { " and stored it" } else { "" },
+               glsl.len(), ms(took), if queued { " and queued it for the SD" } else { "" },
                stats.read, stats.compiled, stats.compiling.as_secs_f64());
     Ok(dksh)
 }
@@ -180,9 +175,8 @@ fn parse(bytes: &[u8], key: u128, stage: i32, glsl_len: usize) -> Result<(Arc<[u
     Ok((Arc::from(dksh), Duration::from_nanos(u64_at(40))))
 }
 
-/// Writes a temporary file and renames it into place, so a reader never sees half a program.
-/// The caller holds `STATS`, so no other thread writes the same temporary file.
-fn store(path: &Path, key: u128, stage: i32, glsl_len: usize, took: Duration, dksh: &[u8]) -> io::Result<()> {
+/// A cache file: its header and `dksh`.
+fn armar(key: u128, stage: i32, glsl_len: usize, took: Duration, dksh: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(HEADER + dksh.len());
     bytes.extend_from_slice(&MAGIC);
     bytes.extend_from_slice(&FORMAT.to_le_bytes());
@@ -193,8 +187,14 @@ fn store(path: &Path, key: u128, stage: i32, glsl_len: usize, took: Duration, dk
     bytes.extend_from_slice(&(dksh.len() as u64).to_le_bytes());
     bytes.extend_from_slice(&fnv64(dksh).to_le_bytes());
     bytes.extend_from_slice(dksh);
+    bytes
+}
+
+/// Writes a temporary file and renames it into place, so a reader never sees half a program.
+/// Only the writer thread ([`guardar`]) calls it, so no two threads share a temporary file.
+fn store(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let temp = path.with_extension("tmp");
-    fs::write(&temp, &bytes)?;
+    fs::write(&temp, bytes)?;
     // libnx's rename (fsFsRenameFile) won't replace a file, such as one another thread stored.
     if fs::rename(&temp, path).is_err() {
         let _ = fs::remove_file(path);
@@ -204,6 +204,86 @@ fn store(path: &Path, key: u128, stage: i32, glsl_len: usize, took: Duration, dk
         }
     }
     Ok(())
+}
+
+/// b200: lo que espera para ir a la SD. En la FAT de la consola, con miles de archivos en la
+/// carpeta, crear uno tardó 365 ms de mediana y hasta 1,1 s (b199, 21/12), y se hacía en el hilo
+/// que creaba el pipeline, con el cuadro esperando. Ahora un hilo propio escribe en orden; el
+/// pipeline sigue con el programa en memoria. Si el juego se cierra antes, se pierde sólo esa
+/// entrada de la caché: el archivo temporal no se renombra y se vuelve a escribir la próxima vez.
+struct Escritura {
+    path: PathBuf,
+    bytes: Vec<u8>,
+}
+
+#[derive(Default)]
+struct Escritor {
+    encolados: u32,
+    escritos: u32,
+    fallidos: u32,
+    tiempo: Duration,
+}
+static ESCRITOR: Mutex<Escritor> = Mutex::new(Escritor { encolados: 0, escritos: 0, fallidos: 0, tiempo: Duration::ZERO });
+
+static COLA: LazyLock<Option<Mutex<mpsc::Sender<Escritura>>>> = LazyLock::new(|| {
+    let (tx, rx) = mpsc::channel::<Escritura>();
+    let hilo = std::thread::Builder::new().name("nv-shader-sd".into()).spawn(move || {
+        for e in rx {
+            let t = Instant::now();
+            let r = store(&e.path, &e.bytes);
+            let mut s = ESCRITOR.lock().unwrap();
+            s.tiempo += t.elapsed();
+            match r {
+                Ok(()) => s.escritos += 1,
+                Err(err) => {
+                    s.fallidos += 1;
+                    let n = s.fallidos;
+                    drop(s);
+                    log::warn!(target: LOG, "storing {}: {err}", e.path.display());
+                    if n <= 10 {
+                        crate::marca(&format!("[wgpu-dk] caché de shaders: no se pudo guardar {}: {err}", e.path.display()));
+                    }
+                }
+            }
+        }
+    });
+    match hilo {
+        Ok(_) => Some(Mutex::new(tx)),
+        Err(err) => {
+            crate::marca(&format!("[wgpu-dk] caché de shaders: sin hilo de escritura ({err}); se escribe en el momento"));
+            None
+        }
+    }
+});
+
+/// Manda `bytes` a `path` por el hilo de escritura, o lo escribe ya si no hay hilo.
+fn guardar(path: PathBuf, bytes: Vec<u8>) {
+    ESCRITOR.lock().unwrap().encolados += 1;
+    let e = Escritura { path, bytes };
+    let e = match COLA.as_ref() {
+        Some(tx) => match tx.lock().unwrap().send(e) {
+            Ok(()) => return,
+            Err(mpsc::SendError(e)) => e,
+        },
+        None => e,
+    };
+    let t = Instant::now();
+    let r = store(&e.path, &e.bytes);
+    let mut s = ESCRITOR.lock().unwrap();
+    s.tiempo += t.elapsed();
+    match r {
+        Ok(()) => s.escritos += 1,
+        Err(err) => {
+            s.fallidos += 1;
+            log::warn!(target: LOG, "storing {}: {err}", e.path.display());
+        }
+    }
+}
+
+/// Escrituras a la SD de esta corrida: encoladas, hechas, fallidas y segundos escribiendo.
+pub(crate) fn escrituras() -> (u32, u32, u32, f64) {
+    let s = ESCRITOR.lock().unwrap();
+    (s.encolados, s.escritos, s.fallidos, s.tiempo.as_secs_f64())
 }
 
 fn fnv128(parts: &[&[u8]]) -> u128 {
@@ -243,9 +323,13 @@ use crate::shaders::Combinada;
 /// Bump cuando cambie qué entra en la clave o el formato del contenido.
 const PRE_FORMAT: u32 = 1;
 
-/// El traductor de WGSL a GLSL: el código de `shaders.rs` y la versión de naga (build.rs).
+/// El traductor de WGSL a GLSL: la versión de la traducción ([`crate::shaders::TRADUCCION`]) y la
+/// de naga (build.rs). b200: hasta b199 entraba el texto entero de `shaders.rs`, así que cualquier
+/// cambio en ese archivo, aunque fuera de diagnóstico, invalidaba toda la caché previa (b199
+/// reescribió cada `pre-` al primer uso, 21/12). La prueba `la_traduccion_no_cambio_sin_subir_la_version`
+/// (tests.rs) avisa cuando el GLSL de referencia cambia y hay que subir `TRADUCCION`.
 static TRADUCTOR: LazyLock<u128> = LazyLock::new(|| {
-    fnv128(&[include_str!("shaders.rs").as_bytes(), option_env!("WGPU_DK_NAGA").unwrap_or("?").as_bytes()])
+    fnv128(&[&crate::shaders::TRADUCCION.to_le_bytes(), option_env!("WGPU_DK_NAGA").unwrap_or("?").as_bytes()])
 });
 
 static PREVIA: LazyLock<bool> = LazyLock::new(|| std::env::var("NVSW_SHADER_PREVIA").map_or(true, |v| v.trim() != "0"));
@@ -395,13 +479,10 @@ pub(crate) fn previa(
     if let Some(des) = des {
         Desglose::uno(&des.previa_naga);
     }
-    if let Some(path) = &path {
-        // `store` comparte el nombre temporal: se escribe con STATS tomado, como abajo.
-        let _guard = tomar(&STATS, des);
+    if let Some(path) = path {
+        // b200: al hilo de escritura (ver [`Escritura`]).
         let escribiendo = Instant::now();
-        if let Err(err) = store(path, key, tag, 0, took, &codificar(&e)) {
-            log::warn!(target: LOG, "storing {}: {err}", path.display());
-        }
+        guardar(path, armar(key, tag, 0, took, &codificar(&e)));
         if let Some(des) = des {
             Desglose::sumar(&des.sd_escribe, escribiendo.elapsed());
         }

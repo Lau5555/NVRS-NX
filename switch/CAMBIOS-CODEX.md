@@ -260,6 +260,15 @@ colección y el artefacto de b192 no estaba disponible. La prueba manual
 de b198 queda a cargo de Lauty. La revisión final de Phase a las 14:31 ART
 confirmó la misma base y el mismo borrador #103.
 
+### Claude · b200 · caché de shaders fuera del render · 21/12
+
+La prueba manual de b199 mostró 171 creaciones lentas que sumaron 114 s: 69 %
+en escribir la caché en la SD y 29 % en leerla. `shader_cache.rs` ahora
+encola las escrituras en un hilo, y la clave previa usa
+`shaders::TRADUCCION` en lugar del texto de `shaders.rs`. Nota: en b199,
+naga tardó menos de 1 ms por etapa. Conviene comparar también con
+`NVSW_SHADER_PREVIA=0`, que ahorra una consulta a la SD por etapa.
+
 ### Claude · b199 · pipelines lentos · 21/12
 
 Analicé el log manual de b197. Los 4,28 s ocurren dentro de la creación

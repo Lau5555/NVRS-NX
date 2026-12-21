@@ -37,9 +37,11 @@ fn hecho() {
         let (leidos, compilados, seg) = crate::shader_cache::resumen();
         let (mem, sd, naga) = crate::shader_cache::previa_resumen();
         let (lentos, lentos_seg) = crate::desglose::resumen();
+        let (cola, escritos, fallidos, sd_seg) = crate::shader_cache::escrituras();
         crate::marca(&format!(
             "[wgpu-dk] {n} pipelines creados ({} sin crear); programas: {leidos} de la caché, {compilados} compilados ({seg:.1} s); \
-             etapas sin naga: {mem} en memoria, {sd} de la SD; {naga} por naga; lentos {lentos} ({lentos_seg:.1} s)",
+             etapas sin naga: {mem} en memoria, {sd} de la SD; {naga} por naga; lentos {lentos} ({lentos_seg:.1} s); \
+             SD aparte: {escritos}/{cola} escritos, {fallidos} fallidos, {sd_seg:.1} s",
             FALLIDOS.load(Ordering::Relaxed)
         ));
     }

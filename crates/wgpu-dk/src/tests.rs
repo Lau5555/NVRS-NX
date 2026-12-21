@@ -265,3 +265,49 @@ fn depth_at(xy: vec2<i32>) -> f32 {
     // Sin profundidad, el texto queda igual (sin copia).
     assert!(matches!(shaders::profundidad_como_float("fn f() {}"), std::borrow::Cow::Borrowed(_)));
 }
+
+/// b200: la huella del GLSL que sale de los shaders de referencia de arriba. Si cambia, cambió la
+/// traducción: subir `shaders::TRADUCCION` (la clave de la caché previa) y anotar la huella nueva.
+#[test]
+fn la_traduccion_no_cambio_sin_subir_la_version() {
+    use crate::shaders;
+    const ESPERADA: (u32, u64) = (1, 16567105378134141330);
+    let wgsl = r#"
+        struct U { m: mat4x4<f32>, c: vec4<f32> }
+        @group(0) @binding(0) var<uniform> u: U;
+        @group(1) @binding(0) var t: texture_2d<f32>;
+        @group(1) @binding(1) var s: sampler;
+        struct V { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> }
+        @vertex fn vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>) -> V {
+            return V(u.m * vec4(p, 1.0), uv);
+        }
+        @fragment fn fs(v: V) -> @location(0) vec4<f32> {
+            let d = textureDimensions(t);
+            return textureSample(t, s, v.uv) * u.c + vec4<f32>(f32(d.x));
+        }
+        @compute @workgroup_size(8, 8) fn cs(@builtin(global_invocation_id) i: vec3<u32>) {}
+    "#;
+    let m = shaders::parsear(wgsl).expect("valida");
+    let mut mapa = naga::back::glsl::BindingMap::default();
+    mapa.insert(naga::ResourceBinding { group: 0, binding: 0 }, 0);
+    mapa.insert(naga::ResourceBinding { group: 1, binding: 0 }, 0);
+    mapa.insert(naga::ResourceBinding { group: 1, binding: 1 }, 0);
+    let mut texto = String::new();
+    for (entrada, etapa) in [
+        ("vs", naga::ShaderStage::Vertex),
+        ("fs", naga::ShaderStage::Fragment),
+        ("cs", naga::ShaderStage::Compute),
+    ] {
+        let g = shaders::glsl(&m, Some(entrada), etapa, &mapa).expect("GLSL");
+        texto.push_str(&g.texto);
+        for c in &g.texturas {
+            texto.push_str(&format!("|{} {:?} {:?}", c.ranura, c.textura, c.muestreador));
+        }
+    }
+    let huella = texto.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3));
+    assert_eq!(
+        (shaders::TRADUCCION, huella),
+        ESPERADA,
+        "cambió el GLSL de referencia: si es a propósito, subí shaders::TRADUCCION y poné acá la huella nueva"
+    );
+}

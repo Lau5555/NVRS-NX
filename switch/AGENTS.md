@@ -5,6 +5,15 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**b200 · Claude · 21/12/2026.** Caché de shaders sin escrituras en el
+render. En b199, el 69 % del tiempo de los pipelines lentos se fue en
+escribir la caché en la SD y el 29 % en leerla; UAM fue cerca de 0. b200
+escribe los archivos `pre-` y `uam-` en un hilo propio, `nv-shader-sd`. La
+clave previa ya no depende del texto de `shaders.rs`, sino de
+`shaders::TRADUCCION`, que se sube cuando cambia el GLSL (la prueba
+`la_traduccion_no_cambio_sin_subir_la_version` avisa). El `[wgpu-dk]`
+de cada 100 pipelines agrega `SD aparte: escritos/encolados`.
+
 **b199 · Claude · 21/12/2026.** Diagnóstico de pipelines lentos sobre b198.
 Cada creación de wgpu-dk de al menos 50 ms deja `[pipe199]` en `log.txt`
 con SD, naga, turno de UAM, compilación, candados y objeto de deko3d.

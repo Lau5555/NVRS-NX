@@ -13,6 +13,14 @@ use naga::back::glsl;
 use crate::objetos::DisposicionDk;
 use crate::desglose::{tomar, Desglose};
 
+/// b200: la versión de la traducción de WGSL a GLSL, que entra en la clave de la caché previa
+/// (`shader_cache::TRADUCTOR`). **Subirla cuando cambie el GLSL que sale de [`glsl`]**: si no, la
+/// consola usa DKSH guardados con la traducción anterior. Los cambios que no tocan el GLSL
+/// (diagnóstico, candados, la compilación con UAM) no la cambian. La prueba
+/// `la_traduccion_no_cambio_sin_subir_la_version` (tests.rs) guarda la huella del GLSL de
+/// referencia y falla cuando cambia.
+pub(crate) const TRADUCCION: u32 = 1;
+
 /// Un módulo WGSL ya validado.
 #[derive(Debug)]
 pub(crate) struct Modulo {
