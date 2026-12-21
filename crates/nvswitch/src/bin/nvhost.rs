@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 191;
+const PARCHE: u32 = 192;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1250,6 +1250,14 @@ fn latido() {
             avisar(&host::ogg_timing::summary());
             let (altas, cierres, errores, llenos) = compat::detached::totals();
             avisar(&format!("[hilos176] detached={altas} cerrados={cierres} errores={errores} sin_cupo={llenos}"));
+            // pad_timing se inicia después de cargar entorno.txt. mode() conserva su primera lectura.
+            if host::cull_compact::mode() == host::cull_compact::Mode::Check {
+                let c = host::cull_compact::check_counts();
+                avisar(&format!(
+                    "[cull192] walks={} stale={} extra={} missing={} undecided={}",
+                    c.walks, c.stale, c.extra, c.missing, c.undecided
+                ));
+            }
         }
         // Bloque 76: las fases del recorrido desde el juego, dichas acá (el hilo del mando no escribe
         // en la SD: abrir archivos desde otros hilos ya tumbó el proceso, ver `audio.txt`).
@@ -1621,6 +1629,11 @@ fn main() {
                     log(&format!("[nvhost] bloque 113: entorno {}={}", k.trim(), v.trim()));
                 }
             }
+        }
+        let modo = host::cull_compact::mode();
+        log(&format!("[cull192] modo efectivo {modo:?}"));
+        if std::env::var("NV_CULL_COMPACT").as_deref() == Ok("1") {
+            log("[cull192] 1 equivale a off. Usar check para verificar u on para medir.");
         }
         // Bloque 25: giro de `mutexLock` antes de dormir (`compat::__wrap_mutexLock`).
         let giro_us: u64 = std::env::var("NVSW_MUTEX_GIRO_US").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0).min(1000);

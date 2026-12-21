@@ -1,4 +1,4 @@
-# NVRS-NX · cambios de Codex desde b174 hasta b191
+# NVRS-NX · cambios de Codex desde b174 hasta b192
 
 Actualización del 20/12/2026. Punto de partida b174 (`76e05177f`).
 **b176 sigue como referencia estable**. La serie experimental incorpora
@@ -109,3 +109,11 @@ rutas en [AGENTS.md](AGENTS.md) antes de volver a usar la consola.
 - Preparó `scripts/perf/medir-swkit.sh` y actualizó [FREEBUFF.md](FREEBUFF.md).
   El nuevo lanzador queda para su primera ejecución por Freebuff.
   Sin cambios al código del juego ni ganancia de FPS confirmada.
+
+## GPT Astra · b192 · diagnóstico de visibilidad
+
+Expuso en Horizon los contadores ya implementados por Phase en
+`engine-typed`. El port registra el modo efectivo después de leer el
+entorno. Con `check` escribe los totales en el latido de cinco segundos.
+No cambia la escena ni activa el recorrido compacto de forma predeterminada.
+Sin resultados de rendimiento todavía.

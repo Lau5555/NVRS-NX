@@ -10,7 +10,7 @@ sólo durante la medición. Seguir [la guía de Freebuff](FREEBUFF.md).
 1. **b189 frente a b190** completada en orden ABBA. Ver resultados al final.
 2. **b190 frente a b191** en orden ABBA. Aislar el efecto de Phase y revisar
    colisiones, pendientes y animaciones. Restaurar b176 al cerrar cada tanda.
-3. **Candidato b192**. Medir la cobertura de `NV_CULL_COMPACT=check`.
+3. **Diagnóstico b192**. Medir la cobertura de `NV_CULL_COMPACT=check`.
    El valor `1` deja la función apagada. Antes de comparar `off` y `on`
    con el mismo binario, verificar que haya recorridos y que no se registren
    discrepancias ni casos sin resolver. Conservar el valor predeterminado.
@@ -1144,3 +1144,18 @@ al pasar los tests a Freebuff. El KeyboardInterrupt registrado corresponde
 a esa interrupción. No inferir mejora ni regresión de Havok con media serie.
 Se comprobó b176 principal antes de medir y b176 en B por lectura tras la
 restauración. HOME sin aplicación, entorno original y sin comandos al cierre.
+
+### b192 · cobertura del culling compacto · GPT Astra
+
+Conservar la configuración original y reemplazar la clave una sola vez
+por `NV_CULL_COMPACT=check` en el entorno temporal. Confirmar en log.txt
+`[cull192] modo efectivo Check`. Tomar dos o más líneas de latido.txt
+en el exterior tras el calentamiento. Los valores son acumulados por
+proceso. Exigir que `walks` aumente y que `stale`, `extra`, `missing` y
+`undecided` permanezcan en cero. Sin incremento, revisar la cobertura del
+frustum y de los procesos de visibilidad. Ante discrepancias conservar
+el log y detener la evaluación. El modo check sigue el camino real y
+duplica trabajo de diagnóstico. Excluirlo de cualquier comparación de FPS.
+Sólo después de validar, comparar off/on con el mismo NRO en ABBA,
+con capturas, dibujos por cuadro y tiempos de mando. Restaurar el entorno
+original incluso si contenía 1. No cambiar la opción en la referencia b176.

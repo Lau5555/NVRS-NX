@@ -1,6 +1,6 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar en b191-native · 20/12/2026.** Lauty asignó los tests en
+**Retomar en b192-native · 20/12/2026.** Lauty asignó los tests en
 consola a Freebuff. GPT Astra se ocupa de código, Git, CI y análisis de
 resultados. No iniciar pruebas de consola desde Codex salvo nueva indicación.
 La Switch quedó en HOME sin aplicación ni comandos pendientes, entorno
@@ -16,6 +16,12 @@ Phase integrado hasta 6436b89ff, incluido #101.
 [b190](https://github.com/Lau5555/NVRS-NX/actions/runs/50658498086/attempts/2)
 y [b191](https://github.com/Lau5555/NVRS-NX/actions/runs/50670829552)
 están verificadas en PC y arrancaron en consola. No recompilar para medir.
+
+**b192 · GPT Astra.** Diagnóstico de culling compacto sobre b191, sin
+activar la optimización por defecto. Freebuff valida primero con `check`
+según el [plan](PLAN-HILO-PRINCIPAL.md). #43 entró en Phase después
+de b191 y se integra en un bloque separado. La estable sigue siendo b176
+(`61178d6d1`), sin PGO. Verificar la publicación aparte de la rama de desarrollo.
 
 **NV_CULL_COMPACT=1 se interpreta como apagado**. Para verificar la copia
 usar `check` y para ensayarla usar `on`. No asumir que da una mejora.
