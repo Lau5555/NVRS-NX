@@ -1,3 +1,21 @@
+# NVRS-NX for Nintendo Switch
+
+[Switch guide](https://github.com/Lau5555/NVRS-NX/blob/b193-native/switch/README.md) · [Development log](https://github.com/Lau5555/NVRS-NX/blob/b193-native/switch/CAMBIOS-CODEX.md) · [Performance measurements](https://github.com/Lau5555/NVRS-NX/blob/b193-native/switch/PLAN-HILO-PRINCIPAL.md)
+
+The Nintendo Switch port uses deko3d and runs in application mode on Switch 1. It requires your own copy of Fallout: New Vegas.
+
+| What you need | Where to find it |
+|---|---|
+| Hardware-tested reference source | [b176-native](https://github.com/Lau5555/NVRS-NX/tree/b176-native) · tested in combat and restored after experiments |
+| Latest development source | [b193-native](https://github.com/Lau5555/NVRS-NX/tree/b193-native) · NiStream integration and compact culling diagnostics, pending hardware validation |
+| Published Switch preview | [b170 release](https://github.com/Lau5555/NVRS-NX/releases/tag/switch-b170) · includes the downloadable NRO |
+
+The port is a work in progress. Low outdoor frame rates, input delay and autosave stalls remain under investigation.
+
+## Upstream desktop project
+
+The following overview and download links describe the original desktop project.
+
 <p align="center">
   <img src=".github/media/logo-ranger-2.png" alt="nv-rs logo: an NCR Ranger with a revolver in front of a Mojave sunset, inside a gear" width="260">
 </p>
