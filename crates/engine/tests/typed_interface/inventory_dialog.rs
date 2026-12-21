@@ -743,6 +743,7 @@ const ZERO: u32 = 0x0101_2060;
 const ZERO_DOUBLE: u32 = 0x0101_2060;
 const ZOOM_PERCENT: u32 = 0x011a_008c;
 const INTERACTION_CALLS: &[u32] = &[
+    TEXT_DATA_CONSTRUCT,
     0x00a0_0940,
     0x00a0_1530,
     0x00a0_1b00,
@@ -4131,6 +4132,7 @@ fn interaction_container_menu_do_click() {
         8 => prepare_jip_o9_skips_the_weightless_test(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00ad_8830])
     .run()
     .assert_same();
 }
@@ -4426,6 +4428,7 @@ fn interaction_container_menu_display_container_menu_subtitle() {
         2 => prepare_the_subtitle_time_comes_from_the_sound_or_the_text(e, 2),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00ad_8b30])
     .run()
     .assert_same();
 }
@@ -4444,6 +4447,7 @@ fn interaction_container_menu_close() {
         1 => prepare_close_while_pickpocketing_raises_the_alarm(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00ad_8da0])
     .run()
     .assert_same();
 }
@@ -4775,6 +4779,7 @@ fn interaction_computers_menu_create() {
             3 => prepare_create_deletes_a_menu_of_another_class(e),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x00ad_8830])
         .run()
         .assert_same();
 }
@@ -4829,6 +4834,7 @@ fn interaction_computers_menu_do_click() {
         2 => prepare_clicking_an_item_with_a_note_adds_it_and_runs_its_activation(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00ad_8830])
     .run()
     .assert_same();
 }
@@ -4848,6 +4854,7 @@ fn interaction_computers_menu_animating_text_manager_update() {
         1 => prepare_update_spreads_the_typing_sounds_of_a_prompt_line(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00ad_8830, 0x00ae_5680, 0x00ad_8870])
     .run()
     .assert_same();
 }

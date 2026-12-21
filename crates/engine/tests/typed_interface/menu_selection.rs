@@ -930,6 +930,8 @@ const XUI_IS_UP: u32 = 0x0070_edf0;
 const Y_OFFSET_SMALL_SCREEN: u32 = 0x0104_f2f0;
 const ZERO_DOUBLE: u32 = 0x0101_2060;
 const SELECTION_CALLS: &[u32] = &[
+    ANIMATING_TEXT_CONNECT,
+    START_MENU_CLASS_GETTER,
     0x00a0_0940,
     0x00a0_1530,
     0x00a0_1b00,
@@ -4283,6 +4285,23 @@ fn prepare_terminal_line_with_a_prompt(e: &mut Engine) -> Vec<u32> {
         (0x9000 + (a[2] & 0xfff)).into_ret()
     });
     let line = e.mem.alloc(0x34);
+    // Resolving visibility can replace the tile before the string lookup.
+    let replacement = e.mem.alloc(0x40);
+    e.register_double(TILE_GET_VALUE_Q, move |e, a| {
+        assert_eq!(a[0], e.mem.u32(line + 0x2c));
+        e.mem.set_u32(line + 0x2c, replacement);
+        0x71u32.into_ret()
+    });
+    e.register_double(TILE_GET_VALUE, move |_, a| {
+        assert_eq!(a[0], replacement);
+        0x72u32.into_ret()
+    });
+    e.register_double(ANIMATING_TEXT_CONNECT, move |e, a| {
+        assert_eq!(a, &[line, 0x72, 0x71]);
+        e.mem.set_u32(line + 8, a[1]);
+        e.mem.set_u32(line + 12, a[2]);
+        Ret::default()
+    });
     args![line, 0x55u32, 0x104u32, 0x0107_2000u32, 30i32, 1u32].to_vec()
 }
 fn prepare_terminal_line_without_a_prompt_or_a_menu(e: &mut Engine, stage: u32) -> Vec<u32> {
@@ -5941,6 +5960,7 @@ fn selection_start_create_inner() {
         16 => prepare_create_inner_uses_the_pause_menu_mode_without_the_xui(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x0052_6ac0])
     .run()
     .assert_same();
 }
@@ -6421,6 +6441,7 @@ fn selection_terminal_do_shutdown() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_shutdown_scrolls_and_finishes(e))
+    .goes_by_address(&[0x00ad_8830])
     .run()
     .assert_same();
 }
@@ -6636,6 +6657,7 @@ fn selection_terminal_destructor() {
     .inputs(&[Input::Of(&[0])])
     .max_calls(4096)
     .setup(|e, _| prepare_scalar_deleting_destructor_tears_down_and_frees(e))
+    .goes_by_address(&[0x00ad_88f0, 0x00ad_8d10])
     .run()
     .assert_same();
 }
@@ -6715,6 +6737,7 @@ fn selection_terminal_create() {
             3 => prepare_n054_menu_create_for_a_locked_out_terminal_finishes_at_once(e, 1),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x00ad_8830])
         .run()
         .assert_same();
 }
@@ -6902,6 +6925,7 @@ fn selection_terminal_do_idle() {
         7 => prepare_n054_menu_idle_when_finished_waits_for_the_access_time(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00ad_8830])
     .run()
     .assert_same();
 }
@@ -7240,6 +7264,7 @@ fn selection_terminal_do_click() {
         3 => prepare_n054_menu_click_on_a_wrong_word_costs_a_try(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00ad_8830, 0x00ad_8870])
     .run()
     .assert_same();
 }
@@ -7262,6 +7287,7 @@ fn selection_highlight_hovered_word() {
         3 => prepare_n054_flow_hover_picks_the_word_and_sets_the_highlight(e, 1),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00ad_8d10, 0x00ae_5680, 0x00ad_8870, 0x00ad_8830])
     .run()
     .assert_same();
 }

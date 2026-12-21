@@ -34,11 +34,6 @@ fn low8(word: u32) -> u8 {
 pub(crate) const FREE_OBJECT: u32 = 0x0040_1030;
 /// Allocates a heap block (cdecl, size).
 pub(crate) const ALLOCATE_OBJECT: u32 = 0x0040_1000;
-/// `BSTimer::Disable` and `BSTimer::Enable` (Xbox PDB), called on [`TIMER`].
-pub(crate) const TIMER_DISABLE: u32 = 0x00aa_50a0;
-pub(crate) const TIMER_ENABLE: u32 = 0x00aa_5040;
-/// Called on the helper: non-zero when bit 3 of the word at +4 is set.
-pub(crate) const HELPER_HAS_FLAG: u32 = 0x0071_1e00;
 /// Called on the helper with one argument (`1`).
 pub(crate) const HELPER_SET_FLAG: u32 = 0x00a2_3c00;
 /// Opens the warning menu: text, two zero words, the result callback, a word, the context, two
@@ -218,7 +213,12 @@ fn show_windows_message_box(e: &mut Engine, text: u32, caption: u32, flags: u32)
                 0x0087_7720,
                 crate::game_update::readers::controls(e, crate::word_as(main_object))
             );
-            if e.call(HELPER_HAS_FLAG, &args![helper]).u32() == 0 {
+            if typed_call!(
+                crate::interface::FAMILY,
+                0x0071_1e00,
+                crate::interface::unplaced_a_012::has_flag_bit3_at_4(e, Ptr::new(helper))
+            ) == 0
+            {
                 let helper = typed_call!(
                     crate::game_update::FAMILY,
                     0x0087_7720,
@@ -258,7 +258,11 @@ pub fn fn_0086a580(e: &mut Engine, text: u32, caption: u32, flags: u32) -> i32 {
     if e.mem.u8(setting) != 0 {
         return if style == 2 { 5 } else { 6 };
     }
-    e.call(TIMER_DISABLE, &args![TIMER]);
+    engine_core::typed_call!(
+        crate::bs_core::FAMILY,
+        0x00aa_50a0,
+        crate::bs_core::bstimer::bs_timer_disable(e, crate::word_as(TIMER))
+    );
     let mut result: i32 = 6;
 
     let main_object = e.global::<u32>(MAIN_OBJECT);
@@ -274,7 +278,11 @@ pub fn fn_0086a580(e: &mut Engine, text: u32, caption: u32, flags: u32) -> i32 {
         if !message_box_suppressed(e) {
             result = show_windows_message_box(e, text, caption, flags);
         }
-        e.call(TIMER_ENABLE, &args![TIMER]);
+        engine_core::typed_call!(
+            crate::bs_core::FAMILY,
+            0x00aa_5040,
+            crate::bs_core::bstimer::bs_timer_enable(e, crate::word_as(TIMER))
+        );
         return result;
     }
 
@@ -334,7 +342,11 @@ pub fn fn_0086a580(e: &mut Engine, text: u32, caption: u32, flags: u32) -> i32 {
         }
     }
     e.set_global(WARNING_MENU_AVAILABLE, 1u8);
-    e.call(TIMER_ENABLE, &args![TIMER]);
+    engine_core::typed_call!(
+        crate::bs_core::FAMILY,
+        0x00aa_5040,
+        crate::bs_core::bstimer::bs_timer_enable(e, crate::word_as(TIMER))
+    );
     result
 }
 
@@ -744,7 +756,11 @@ fn run_main(e: &mut Engine, ebp: u32, instance: u32) -> u32 {
         0x0040_4f70,
         crate::scene::helpers::scope_restore(e, crate::word_as(scope))
     );
-    e.call(0x006f_f610, &args![]);
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x006f_f610,
+        super::unplaced_a_012::steam_is_initialized(e)
+    );
 
     // The command line: `-nocloud` switches two settings off.
     e.mem.set_u32(at(LOCAL_ARG_COUNT), 0);
@@ -769,8 +785,17 @@ fn run_main(e: &mut Engine, ebp: u32, instance: u32) -> u32 {
                     .u32();
                 if matched == 0 {
                     // `PUSH 0; CALL 006ff580; MOV ECX,EAX; CALL 006ff880`
-                    let object = e.call(0x006f_f580, &args![]).u32();
-                    e.call(0x006f_f880, &args![object, 0u32]);
+                    let object = typed_call!(
+                        crate::main_unit::FAMILY,
+                        0x006f_f580,
+                        super::unplaced_a_012::steam_get_singleton(e)
+                    );
+                    typed_call!(
+                        crate::main_unit::FAMILY,
+                        0x006f_f880,
+                        super::unplaced_a_012::steam_set_flag_3e(e, object, 0u8);
+                        words object, 0u32
+                    );
                 }
             }
             index += 1;
@@ -1415,15 +1440,27 @@ fn run_main(e: &mut Engine, ebp: u32, instance: u32) -> u32 {
         );
         // Controls::SetCurrentController (Xbox PDB)
         let controls = e.global::<u32>(0x0126_fac4);
-        e.call(0x00ec_1800, &args![controls]);
+        engine_core::typed_call!(
+            crate::bs_core::FAMILY,
+            0x00ec_1800,
+            crate::bs_core::xcontrols::wait_for_handle(e, crate::word_as(controls))
+        );
         typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e));
     } else {
         let controls = e.global::<u32>(0x0126_fac4);
-        e.call(0x00ec_1800, &args![controls]);
+        engine_core::typed_call!(
+            crate::bs_core::FAMILY,
+            0x00ec_1800,
+            crate::bs_core::xcontrols::wait_for_handle(e, crate::word_as(controls))
+        );
     }
     let io_manager = e.global::<u32>(0x0120_2d98);
     // IOManager::LoadQueuedPriority (Xbox PDB)
-    e.call(0x0045_6520, &args![io_manager]);
+    engine_core::typed_call!(
+        crate::io_tasks::FAMILY,
+        0x0045_6520,
+        crate::io_tasks::io_manager_load_queued_priority(e, crate::word_as(io_manager))
+    );
     typed_call!(leaf::FAMILY, 0x0040_fbe0, leaf::nothing(e); words 0x0108_28fcu32);
 
     // The message loop.
@@ -1665,7 +1702,11 @@ fn run_main(e: &mut Engine, ebp: u32, instance: u32) -> u32 {
     // Shutdown.
     let main_object = e.global::<u32>(MAIN_OBJECT);
     e.call(0x004f_15a0, &args![main_object, 0u32]);
-    e.call(0x006f_f620, &args![]);
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x006f_f620,
+        super::unplaced_a_012::steam_destroy_singleton(e)
+    );
     typed_call!(
         crate::interface::FAMILY,
         0x0070_3610,
@@ -1959,7 +2000,16 @@ fn run_main(e: &mut Engine, ebp: u32, instance: u32) -> u32 {
         crate::draw_f::memory::memory_manager(e)
     )
     .addr();
-    e.call(0x00aa_47c0, &args![object, exit_data, 0u32]);
+    engine_core::typed_call!(
+        crate::bs_core::FAMILY,
+        0x00aa_47c0,
+        crate::bs_core::heap_lookup::fn_00aa47c0(
+            e,
+            crate::word_as(object),
+            crate::word_as(exit_data),
+            crate::word_as(0u32)
+        )
+    );
     typed_call!(
         crate::save::FAMILY,
         0x0087_84d0,
@@ -3226,7 +3276,11 @@ fn audio_instance(e: &mut Engine) -> u32 {
 /// Audio set-up of `Main`: `00aea020`, then six callbacks are registered on the object
 /// `00453a70` returns, its slots 0xC and 4 are called, and `0082f830` runs.
 pub fn fn_0086ce40(e: &mut Engine, this: Ptr) {
-    e.call(0x00ae_a020, &args![]);
+    engine_core::typed_call!(
+        crate::bs_audio::FAMILY,
+        0x00ae_a020,
+        crate::bs_audio::win_audio::fn_00aea020(e)
+    );
     let audio = audio_instance(e);
     typed_call!(
         crate::forms::FAMILY,
@@ -4591,8 +4645,16 @@ pub fn fn_0086e650(e: &mut Engine, this: Ptr) {
         0x0086_f940,
         crate::game_update::frame::update_player(e, crate::word_as(this))
     );
-    let helper = e.call(0x006f_f580, &args![]).u32();
-    e.call(0x006f_f860, &args![helper]);
+    let helper = typed_call!(
+        crate::main_unit::FAMILY,
+        0x006f_f580,
+        super::unplaced_a_012::steam_get_singleton(e)
+    );
+    typed_call!(
+        crate::main_unit::FAMILY,
+        0x006f_f860,
+        super::unplaced_a_012::steam_run_callbacks(e, helper)
+    );
     let running = !byte_flag(e, IN_MENU_FLAG) && !main_flag(e, this, MAIN_FREEZE_TIME);
     typed_call!(
         crate::game_update::FAMILY,
@@ -5164,8 +5226,18 @@ pub fn fn_0086e650(e: &mut Engine, this: Ptr) {
         crate::main_unit::main_p2::fn_00870610(e, crate::word_as(this))
     );
     tail_mark(TailMark::PostThreads);
-    if e.call(0x0070_ed10, &args![]).u8() != 0 {
-        e.call(0x0070_ed20, &args![0u32]);
+    if typed_call!(
+        crate::interface::FAMILY,
+        0x0070_ed10,
+        crate::interface::unplaced_a_012::get_interface_flag_byte(e)
+    ) != 0
+    {
+        typed_call!(
+            crate::interface::FAMILY,
+            0x0070_ed20,
+            crate::interface::unplaced_a_012::set_interface_flag_byte(e, 0u8);
+            words 0u32
+        );
         typed_call!(
             crate::interface::FAMILY,
             0x0070_3e10,
@@ -5498,7 +5570,11 @@ pub fn main_on_idle_poll_controls(e: &mut Engine, this: Ptr) {
         0x007f_df30,
         crate::interface::fields::controls_get_instance(e)
     );
-    e.call(0x00a2_3010, &args![controls]);
+    engine_core::typed_call!(
+        crate::bs_core::FAMILY,
+        0x00a2_3010,
+        crate::bs_core::xcontrols::controls_poll(e, crate::word_as(controls))
+    );
     let seconds = timer_frame_seconds(e);
     let controls = typed_call!(
         crate::interface::FAMILY,
@@ -5545,7 +5621,11 @@ pub fn main_on_idle_poll_controls(e: &mut Engine, this: Ptr) {
         0x007f_df30,
         crate::interface::fields::controls_get_instance(e)
     );
-    e.call(0x00a2_53d0, &args![controls]);
+    engine_core::typed_call!(
+        crate::bs_core::FAMILY,
+        0x00a2_53d0,
+        crate::bs_core::xcontrols::controls_clear_user_actions(e, crate::word_as(controls))
+    );
 }
 
 // Typed from 0086f450

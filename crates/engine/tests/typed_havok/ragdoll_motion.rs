@@ -6813,6 +6813,7 @@ fn motion_do_pose_matching() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x00ce_18f0, 0x00ce_11f0])
+    .goes_by_address(&[0x00aa_4d80])
     .run()
     .assert_same();
 }
@@ -6975,6 +6976,7 @@ fn motion_do_ragdoll_feedback() {
         _ => unreachable!(),
     })
     .goes_by_address(&[0x00ce_18f0, 0x00ce_3a00])
+    .goes_by_address(&[0x00aa_4d80])
     .run()
     .assert_same();
 }
@@ -6997,6 +6999,7 @@ fn motion_set_ragdoll_feedback_active() {
         4 => prepare_set_ragdoll_feedback_active_switches_back_when_it_is_turned_off(e),
         _ => unreachable!(),
     })
+    .goes_by_address(&[0x00aa_4d80])
     .run()
     .assert_same();
 }

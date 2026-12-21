@@ -363,7 +363,6 @@ const BOOK_PLAYER: u32 = 0x011d_ea3c;
 const BOOK_ROTATION_Z: u32 = 0x0106_503c;
 const BOOK_SCALE: u32 = 0x0101_81bc;
 const BOOK_SEQUENCE_UPDATE: u32 = 0x00a3_4ba0;
-const BOOK_SOUND_HANDLE_PLAY: u32 = 0x00ad_8830;
 const BOUND_SCALE_DOUBLE: u32 = 0x0102_fc70;
 const BUTTON_IMAGES: [(ImagePath, u32); 10] = [
     (ImagePath::Platform(0x0107_4c38), 0x1c0),
@@ -414,10 +413,7 @@ const CONTROLLER_RTTI: u32 = 0x011f_36ac;
 const CONTROLLER_TYPE: u32 = 0x011f_36ac;
 const CONTROLS_HOLDER: u32 = 0x011d_ea0c;
 const CREATION_FAILED_TEXT: u32 = 0x0107_6618;
-const CULLING_BEGIN: u32 = 0x00c4_f270;
-const CULLING_END: u32 = 0x00c4_f2d0;
 const CURSOR_FADE: u32 = 0x0102_3cd8;
-const CURSOR_SCALE: u32 = 0x0070_ecb0;
 const CURSOR_Y: u32 = 0x0073_b020;
 const DEBUG_MESSAGE: u32 = 0x005b_5e40;
 const DECAL_DATA_CONSTRUCT: u32 = 0x004a_37b0;
@@ -566,8 +562,6 @@ const POINT2_SCALE: u32 = 0x004a_4f40;
 const POINTER: u32 = 0x011d_aa9c;
 const POINTER_X: u32 = 0x0076_97f0;
 const POINT_DIFFERENCE: u32 = 0x004e_8880;
-const POP_CULL_MODE: u32 = 0x00c4_f2d0;
-const PUSH_CULL_MODE: u32 = 0x00c4_f270;
 const QUARTER: u32 = 0x0101_622c;
 const RACE_SEX_MENU_ME: u32 = 0x011d_a634;
 const REEL_ANIMATIONS: u32 = 0x148;
@@ -582,8 +576,6 @@ const REEL_TEXTURES: u32 = 0x114;
 const REFERENCE_GET_INVENTORY_ITEM: u32 = 0x0057_6260;
 const RENDERED_MENU_SETTING: u32 = 0x0040_8d60;
 const RENDERED_MENU_SETTING_OBJECT: u32 = 0x011d_b620;
-const RENDER_CULLING_BEGIN: u32 = 0x00c4_f270;
-const RENDER_CULLING_END: u32 = 0x00c4_f2d0;
 const RESULT_FORMAT: u32 = 0x0107_0d0c;
 const RIGHT_NAME: u32 = 0x0104_843c;
 const ROTATE_RATE_DOUBLE: u32 = 0x0107_5af0;
@@ -927,26 +919,18 @@ const SLOTS_GET_CONTROLLER: u32 = 0x00a5_c570;
 const SLOTS_GET_SOUND_HANDLE_BY_NAME: u32 = 0x00ad_7550;
 const SLOTS_MATRIX_MULTIPLY: u32 = 0x0043_f8d0;
 const SLOTS_ONE_DOUBLE: u32 = 0x0101_2070;
-const SLOTS_SOUND_HANDLE_PLAY: u32 = 0x00ad_8830;
 const SLOTS_SPRINTF_S: u32 = 0x0040_6d00;
 const SLOTS_STRING_FORMAT: u32 = 0x0040_6f60;
 const SLOTS_THOUSAND_DOUBLE: u32 = 0x0101_7b70;
 const SLOTS_ZERO_DOUBLE: u32 = 0x0101_2060;
 const SLOT_MENU: u32 = 0x011d_a9a4;
-const SOUND_HANDLE_IS_PLAYING: u32 = 0x00ad_8930;
-const SOUND_HANDLE_PAUSE: u32 = 0x00ad_88b0;
-const SOUND_HANDLE_PLAY: u32 = 0x00ad_8830;
-const SOUND_HANDLE_STOP: u32 = 0x00ad_88f0;
-const SOUND_IS_PLAYING: u32 = 0x00ad_8930;
 const SOUND_LOWER: u32 = 0x0107_6790;
 const SOUND_LUCKY_LOSS: u32 = 0x0107_67c0;
 const SOUND_MENU_OK: u32 = 0x0106_f380;
 const SOUND_OPEN: u32 = 0x0107_6600;
 const SOUND_PIPBOY_MODE: u32 = 0x0107_5b00;
-const SOUND_PLAY: u32 = 0x00ad_8830;
 const SOUND_REFUSE: u32 = 0x0102_5cc4;
 const SOUND_SPIN: u32 = 0x0107_6808;
-const SOUND_STOP: u32 = 0x00ad_88f0;
 const SOUND_WIN_4: u32 = 0x0107_67f4;
 const SOUND_WIN_5: u32 = 0x0107_67e4;
 const SOUND_WIN_6: u32 = 0x0107_67d0;
@@ -1021,7 +1005,6 @@ const VIEWPORT_BOTTOM: u32 = 0x011a_d84c;
 const VIEWPORT_FLAG: u32 = 0x011f_9426;
 const VIEWPORT_TOP: u32 = 0x011a_d848;
 const VIEWPORT_WIDTH: u32 = 0x011f_9434;
-const WHEEL_DELTA: u32 = 0x0070_ec70;
 const WHEEL_ZOOM_STEP: u32 = 0x0107_5aec;
 const WHEEL_ZOOM_STEP_BACK: u32 = 0x0105_559c;
 const WIDTH: u32 = 0x011f_9434;
@@ -1252,7 +1235,11 @@ fn book_play_sound(e: &mut Engine, name: u32) {
                 &args![audio, local, name, 0x121u32],
             )
             .u32();
-        e.call(BOOK_SOUND_HANDLE_PLAY, &args![handle, 0u32]);
+        engine_core::typed_call!(
+            crate::bs_audio::FAMILY,
+            0x00ad_8830,
+            crate::bs_audio::handle::play(e, crate::word_as(handle), crate::word_as(0u32))
+        );
         engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x0048_3710,
@@ -1526,7 +1513,15 @@ fn draw_reel_scene(e: &mut Engine) {
         )
     )
     .addr();
-    e.call(RENDER_CULLING_BEGIN, &args![accumulator, 1u32]);
+    engine_core::typed_call!(
+        crate::culling::FAMILY,
+        0x00c4_f270,
+        crate::culling::bscullingprocess::fn_00c4f270(
+            e,
+            crate::word_as(accumulator),
+            crate::word_as(1u32)
+        )
+    );
     let camera = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, MENU_CAMERA));
     let value = x87_quiet_bits(e.global::<u32>(SLOTS_CAMERA_VALUE));
     engine_core::typed_call!(
@@ -1563,7 +1558,7 @@ fn draw_reel_scene(e: &mut Engine) {
         engine_core::typed_call!(crate::draw::FAMILY, 0x00b6_c0d0, crate::draw::drivers::scene_draw(e, crate::word_as(scene), crate::word_as(pointer)); words scene, pointer; unused 0u32);
         engine_core::typed_call!(crate::scene::FAMILY, 0x004a_0fd0, crate::scene::frame::set_accumulator(e, crate::word_as(accumulator), engine_core::Ptr::new(0)));
         engine_core::typed_call!(crate::scene::FAMILY, 0x0066_b0d0, crate::scene::helpers::pointer_assign(e, crate::word_as(local), engine_core::Ptr::new(0)));
-        e.call(RENDER_CULLING_END, &args![accumulator]);
+        engine_core::typed_call!(crate::culling::FAMILY, 0x00c4_f2d0, crate::culling::bscullingprocess::fn_00c4f2d0(e,crate::word_as(accumulator)));
         engine_core::typed_call!(crate::dispatch::FAMILY, 0x0045_cec0, crate::dispatch::refs::release_held(e, crate::word_as(local)));
     });
 }
@@ -1609,7 +1604,15 @@ fn draw_book_scene(e: &mut Engine) {
         )
     )
     .addr();
-    e.call(PUSH_CULL_MODE, &args![culler, 1u32]);
+    engine_core::typed_call!(
+        crate::culling::FAMILY,
+        0x00c4_f270,
+        crate::culling::bscullingprocess::fn_00c4f270(
+            e,
+            crate::word_as(culler),
+            crate::word_as(1u32)
+        )
+    );
     let camera = typed_call!(
         leaf::FAMILY,
         0x0055_9450,
@@ -1644,7 +1647,7 @@ fn draw_book_scene(e: &mut Engine) {
         let object = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, held));
         engine_core::typed_call!(crate::draw::FAMILY, 0x00b6_c0d0, crate::draw::drivers::scene_draw(e, crate::word_as(camera), crate::word_as(object)); words camera, object; unused 0u32);
         engine_core::typed_call!(crate::scene::FAMILY, 0x004a_0fd0, crate::scene::frame::set_accumulator(e, crate::word_as(culler), engine_core::Ptr::new(0)));
-        e.call(POP_CULL_MODE, &args![culler]);
+        engine_core::typed_call!(crate::culling::FAMILY, 0x00c4_f2d0, crate::culling::bscullingprocess::fn_00c4f2d0(e,crate::word_as(culler)));
         engine_core::typed_call!(crate::dispatch::FAMILY, 0x0045_cec0, crate::dispatch::refs::release_held(e, crate::word_as(held)));
     });
 }
@@ -1688,7 +1691,15 @@ fn draw_surgery_scene(e: &mut Engine) {
         )
     )
     .addr();
-    e.call(CULLING_BEGIN, &args![culler, 1u32]);
+    engine_core::typed_call!(
+        crate::culling::FAMILY,
+        0x00c4_f270,
+        crate::culling::bscullingprocess::fn_00c4f270(
+            e,
+            crate::word_as(culler),
+            crate::word_as(1u32)
+        )
+    );
     let camera = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, CAMERA_HOLDER));
     let value = x87_quiet_bits(e.global::<u32>(CAMERA_VALUE));
     engine_core::typed_call!(
@@ -1735,7 +1746,7 @@ fn draw_surgery_scene(e: &mut Engine) {
         engine_core::typed_call!(crate::draw::FAMILY, 0x00b6_c0d0, crate::draw::drivers::scene_draw(e, crate::word_as(camera), crate::word_as(held)); words camera, held; unused 0u32);
         engine_core::typed_call!(crate::scene::FAMILY, 0x004a_0fd0, crate::scene::frame::set_accumulator(e, crate::word_as(culler), engine_core::Ptr::new(0)));
         engine_core::typed_call!(crate::scene::FAMILY, 0x0066_b0d0, crate::scene::helpers::pointer_assign(e, crate::word_as(pointer), engine_core::Ptr::new(0)));
-        e.call(CULLING_END, &args![culler]);
+        engine_core::typed_call!(crate::culling::FAMILY, 0x00c4_f2d0, crate::culling::bscullingprocess::fn_00c4f2d0(e,crate::word_as(culler)));
         engine_core::typed_call!(crate::dispatch::FAMILY, 0x0045_cec0, crate::dispatch::refs::release_held(e, crate::word_as(pointer)));
     });
 }
@@ -2719,7 +2730,11 @@ fn play_named_sound(e: &mut Engine, name: u32) {
             0x0048_3710,
             crate::dispatch::refs::nothing_1(e, crate::word_as(found))
         );
-        e.call(SOUND_PLAY, &args![sound, 0u32]);
+        engine_core::typed_call!(
+            crate::bs_audio::FAMILY,
+            0x00ad_8830,
+            crate::bs_audio::handle::play(e, crate::word_as(sound), crate::word_as(0u32))
+        );
         engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x0048_3710,
@@ -2741,7 +2756,11 @@ fn play_sound(e: &mut Engine, name: u32) {
                 &args![audio, handle, name, 0x121u32],
             )
             .u32();
-        e.call(SLOTS_SOUND_HANDLE_PLAY, &args![found, 0u32]);
+        engine_core::typed_call!(
+            crate::bs_audio::FAMILY,
+            0x00ad_8830,
+            crate::bs_audio::handle::play(e, crate::word_as(found), crate::word_as(0u32))
+        );
         engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x0048_3710,
@@ -2784,7 +2803,11 @@ fn play_sound_held(e: &mut Engine, name: u32) {
             0x0048_3710,
             crate::dispatch::refs::nothing_1(e, crate::word_as(temporary))
         );
-        e.call(BOOK_SOUND_HANDLE_PLAY, &args![handle, 0u32]);
+        engine_core::typed_call!(
+            crate::bs_audio::FAMILY,
+            0x00ad_8830,
+            crate::bs_audio::handle::play(e, crate::word_as(handle), crate::word_as(0u32))
+        );
         engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x0048_3710,
@@ -2806,7 +2829,11 @@ fn play_ui_sound(e: &mut Engine, name: u32) {
                 &args![audio, handle, name, 0x121u32],
             )
             .u32();
-        e.call(SOUND_HANDLE_PLAY, &args![found, 0u32]);
+        engine_core::typed_call!(
+            crate::bs_audio::FAMILY,
+            0x00ad_8830,
+            crate::bs_audio::handle::play(e, crate::word_as(found), crate::word_as(0u32))
+        );
         engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x0048_3710,
@@ -3240,11 +3267,33 @@ fn sync_loop_sound(e: &mut Engine, this: Ptr<RaceSexMenu>, bit: u32, handle: u32
         )
     );
     if wanted {
-        if e.call(SOUND_HANDLE_IS_PLAYING, &args![handle]).u8() == 0 {
-            e.call(SOUND_HANDLE_PLAY, &args![handle, 0u32]);
+        if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+            crate::bs_audio::FAMILY,
+            0x00ad_8930,
+            crate::bs_audio::handle::is_playing(e, crate::word_as(handle))
+        ))
+        .u8()
+            == 0
+        {
+            engine_core::typed_call!(
+                crate::bs_audio::FAMILY,
+                0x00ad_8830,
+                crate::bs_audio::handle::play(e, crate::word_as(handle), crate::word_as(0u32))
+            );
         }
-    } else if e.call(SOUND_HANDLE_IS_PLAYING, &args![handle]).u8() != 0 {
-        e.call(SOUND_HANDLE_STOP, &args![handle]);
+    } else if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+        crate::bs_audio::FAMILY,
+        0x00ad_8930,
+        crate::bs_audio::handle::is_playing(e, crate::word_as(handle))
+    ))
+    .u8()
+        != 0
+    {
+        engine_core::typed_call!(
+            crate::bs_audio::FAMILY,
+            0x00ad_88f0,
+            crate::bs_audio::handle::stop(e, crate::word_as(handle))
+        );
     }
 }
 
@@ -3821,7 +3870,11 @@ pub fn race_sex_menu_do_idle(e: &mut Engine, this: Ptr<RaceSexMenu>) {
                 .i32()
                 == 1
             {
-                e.call(SOUND_HANDLE_PAUSE, &args![handle]);
+                engine_core::typed_call!(
+                    crate::bs_audio::FAMILY,
+                    0x00ad_88b0,
+                    crate::bs_audio::handle::pause(e, crate::word_as(handle))
+                );
             }
         }
         return;
@@ -3833,7 +3886,11 @@ pub fn race_sex_menu_do_idle(e: &mut Engine, this: Ptr<RaceSexMenu>) {
             .i32()
             == 3
         {
-            e.call(SOUND_HANDLE_PLAY, &args![handle, 0u32]);
+            engine_core::typed_call!(
+                crate::bs_audio::FAMILY,
+                0x00ad_8830,
+                crate::bs_audio::handle::play(e, crate::word_as(handle), crate::word_as(0u32))
+            );
         }
     }
     if e.global::<u32>(LAST_TIME_GUARD) & 1 == 0 {
@@ -3923,12 +3980,20 @@ pub fn race_sex_menu_do_idle(e: &mut Engine, this: Ptr<RaceSexMenu>) {
     } else {
         engine_core::typed_call!(crate::interface::FAMILY, 0x007a_dc60, crate::interface::methods::race_sex_menu_set_flag(e, crate::word_as(this), 6u32, false); words this, 6u32, false);
         let interface = engine_core::typed_call!(crate::game_update::FAMILY, 0x004b_7210, crate::game_update::readers::platform_swap_word(e));
-        let wheel = e.call(WHEEL_DELTA, &args![interface]).i32();
+        let wheel = engine_core::typed_call!(
+            crate::interface::FAMILY,
+            0x0070_ec70,
+            super::unplaced_a_012::truncated_float_at_44(e, Ptr::new(interface))
+        );
         if wheel != 0 {
             let interface = engine_core::typed_call!(crate::game_update::FAMILY, 0x004b_7210, crate::game_update::readers::platform_swap_word(e));
             if e.mem.u32(interface + 0xcc) != 0 {
                 let interface = engine_core::typed_call!(crate::game_update::FAMILY, 0x004b_7210, crate::game_update::readers::platform_swap_word(e));
-                let wheel = e.call(WHEEL_DELTA, &args![interface]).i32();
+                let wheel = engine_core::typed_call!(
+                    crate::interface::FAMILY,
+                    0x0070_ec70,
+                    super::unplaced_a_012::truncated_float_at_44(e, Ptr::new(interface))
+                );
                 let forward = wheel as f64 > zero;
                 let interface = engine_core::typed_call!(crate::game_update::FAMILY, 0x004b_7210, crate::game_update::readers::platform_swap_word(e));
                 if e.mem.u32(interface + 0xcc) == e.mem.u32(base + 0x7c) {
@@ -7675,8 +7740,18 @@ pub fn surgery_menu_do_idle(e: &mut Engine, this: Ptr) {
         e.mem.set_u32(base + 0x8c, now);
         typed_call!(crate::interface::FAMILY, 0x007e_3890, crate::interface::character_menus::surgery_menu_update_tool_location(e, this, false); inline);
         for offset in [0x94u32, 0xa0] {
-            if e.call(SOUND_IS_PLAYING, &args![base + offset]).bool() {
-                e.call(SOUND_STOP, &args![base + offset]);
+            if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
+                crate::bs_audio::FAMILY,
+                0x00ad_8930,
+                crate::bs_audio::handle::is_playing(e, crate::word_as(base + offset))
+            ))
+            .bool()
+            {
+                engine_core::typed_call!(
+                    crate::bs_audio::FAMILY,
+                    0x00ad_88f0,
+                    crate::bs_audio::handle::stop(e, crate::word_as(base + offset))
+                );
             }
         }
     }
@@ -7938,8 +8013,8 @@ pub fn surgery_menu_update_flesh(e: &mut Engine, this: Ptr) -> f32 {
                 e.mem.set_u32(base + 0x88, now);
             }
             if burning {
-                if !e.call(SOUND_IS_PLAYING, &args![base + 0xa0]).bool() {
-                    e.call(SOUND_PLAY, &args![base + 0xa0, 0u32]);
+                if !engine_core::abi::RetVal::into_ret(engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ad_8930, crate::bs_audio::handle::is_playing(e,crate::word_as(base + 0xa0)))).bool() {
+                    engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ad_8830, crate::bs_audio::handle::play(e,crate::word_as(base + 0xa0),crate::word_as(0u32)));
                 }
                 if e.mem.u32(base + 0x88) != 0 {
                     let now = engine_core::typed_call!(crate::scene::FAMILY, 0x0082_5c00, crate::scene::frame::word_at_14(e, crate::word_as(CLOCK)));
@@ -7959,11 +8034,11 @@ pub fn surgery_menu_update_flesh(e: &mut Engine, this: Ptr) -> f32 {
             } else {
                 let (x, y) = (e.mem.u32(cursor), e.mem.u32(cursor + 4));
                 typed_call!(crate::interface::FAMILY, 0x007e_5ff0, crate::interface::character_menus::surgery_menu_place_decal(e, this, f32::from_bits(x), f32::from_bits(y), 0); inline);
-                if !e.call(SOUND_IS_PLAYING, &args![base + 0x94]).bool() {
-                    e.call(SOUND_PLAY, &args![base + 0x94, 0u32]);
+                if !engine_core::abi::RetVal::into_ret(engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ad_8930, crate::bs_audio::handle::is_playing(e,crate::word_as(base + 0x94)))).bool() {
+                    engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ad_8830, crate::bs_audio::handle::play(e,crate::word_as(base + 0x94),crate::word_as(0u32)));
                 }
-                if e.call(SOUND_IS_PLAYING, &args![base + 0xa0]).bool() {
-                    e.call(SOUND_STOP, &args![base + 0xa0]);
+                if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ad_8930, crate::bs_audio::handle::is_playing(e,crate::word_as(base + 0xa0)))).bool() {
+                    engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ad_88f0, crate::bs_audio::handle::stop(e,crate::word_as(base + 0xa0)));
                 }
                 e.mem.set_u32(base + 0x88, 0);
             }
@@ -8154,7 +8229,11 @@ pub fn surgery_menu_update_tool_location(e: &mut Engine, this: Ptr, burning: boo
             let x = x87_load32(e.mem.u32(base + 0x74));
             let x = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_62c0, crate::crt::math::ftol2_sse(e, x))).i32();
             typed_call!(crate::interface::FAMILY, 0x007e_42c0, crate::interface::character_menus::surgery_menu_place_tool_in_window(e, this, x, y); inline);
-            let scale = x87_store32(e.call(CURSOR_SCALE, &args![]).f64());
+            let scale = x87_store32(f64::from(engine_core::typed_call!(
+                crate::interface::FAMILY,
+                0x0070_ecb0,
+                super::unplaced_a_012::cursor_scale_ratio(e)
+            )));
             let tile = e.mem.u32(base + 0x44);
             let width = engine_core::typed_call!(crate::dispatch::FAMILY, 0x00a0_1440, crate::dispatch::tile::absolute_y(e, crate::word_as(tile)); registers tile).f64();
             let screen = engine_core::typed_call!(crate::cell_refs::FAMILY, 0x004d_c200, crate::cell_refs::fields::renderer_read_render_height(e));
