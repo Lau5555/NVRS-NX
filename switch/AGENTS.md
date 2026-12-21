@@ -1,6 +1,10 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
-**Retomar en b194-native · 21/12/2026.** Lauty asignó los tests de consola
+**b195 · revisión del panel · GPT Astra.** No crear perfiles ni imponer
+valores al arrancar. Conservar ajustes personalizados. La tanda de Freebuff
+sigue siendo b193/b194. Ver [cambios](CAMBIOS-CODEX.md).
+
+**b194-native · 21/12/2026.** Lauty asignó los tests de consola
 a Freebuff. GPT Astra se ocupa de código, Git, CI y análisis; no iniciar una
 tanda en Switch desde Codex. La referencia estable probada es b176. La ABBA
 b190/b191 ya está completa; b191 quedó algo por debajo de b190 en FPS y no

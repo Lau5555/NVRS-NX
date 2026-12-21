@@ -729,10 +729,7 @@ pub fn take_pad_avisos() -> Vec<super::PadAviso> {
 fn start_pad() {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
-        // El perfil de ajustes por defecto (30 FPS Stock Clocks) si el jugador no tiene ninguno:
-        // la corrida 56 arrancó sin `settings.ini` ni `Fallout.ini` y el juego corrió con
-        // `sPreset=vanilla` y `bSteppedThreads=1`, que es de donde salen sus 149-316 ms por frame.
-        d3d9_wgpu::frame_rate::panel::ensure_defaults();
+        d3d9_wgpu::frame_rate::panel::load_settings();
         // Bloque 63: deja dicho en `log.txt` qué vías de entrada quedan vivas.
         mark(if kbm_activo() {
             "[horizon] bloque 63: mando XInput + teclado y ratón del 61 (NV_PAD_KBM=1)"

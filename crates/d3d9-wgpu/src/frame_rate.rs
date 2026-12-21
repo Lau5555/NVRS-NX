@@ -902,19 +902,8 @@ fn text_hash(text: &str) -> u64 {
 /// Arriba/Abajo eligen el parámetro, Izquierda/Derecha cambian el valor (y lo aplican en vivo
 /// donde se puede), A aplica y guarda en disco, B o - cierran.
 ///
-/// Lee y escribe los tres INI que el juego y el host leen:
-///
-/// - `settings.ini`, junto al NRO: las elecciones pendientes del launcher (`host::fixes`), que el
-///   primer arranque del juego mueve a `Fallout.ini`.
-/// - `Fallout.ini` y `FalloutPrefs.ini`, en el perfil del juego
-///   (`own/game/Documents/My Games/FalloutNV`): donde el juego los lee de verdad.
-///
-/// La corrida 56 arrancó sin ninguno de los dos (`stderr.txt`: «Preset vanilla: no fix on;
-/// threads stepped»), o sea con el juego original entero y sus hilos de uno en uno: ése es el
-/// grueso de los 149-316 ms por frame del exterior en `perf.txt`, no el dibujo (backend 0,6 ms
-/// con 20 draws; 86,9 ms con 668). Por eso `PARCHE` escribe el perfil por defecto ([`ensure_defaults`])
-/// cuando no hay ninguno, y el perfil `30 FPS Stock Clocks` deja `sPreset=fixes` y
-/// `bSteppedThreads=0`.
+/// El panel lee settings.ini, Fallout-switch.ini y FalloutPrefs-switch.ini.
+/// Sólo escribe al editar. nvhost copia los dos últimos al perfil del juego.
 pub mod panel {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1048,6 +1037,9 @@ pub mod panel {
         row: usize,
         /// Bloque 28: hay cambios sin guardar (se guardan solos al cerrar o al cambiar de pestaña).
         dirty: [bool; 14],
+        // Valores sin entrada en el selector, conservados hasta editar esa fila.
+        custom: [Option<String>; 14],
+        limit: u32,
     }
 
     static CHOSEN: Mutex<Option<Chosen>> = Mutex::new(None);
@@ -1105,16 +1097,6 @@ pub mod panel {
     }
 
     static NVRS: Mutex<Option<NvRs>> = Mutex::new(None);
-
-    /// Los perfiles antiguos podían guardar el nivel intermedio incompatible.
-    /// Al arrancar sólo se corrige la copia del juego.
-    pub fn safe_mips(text: String) -> String {
-        if get(&text, "Display", "iTexMipMapSkip").as_deref() == Some("1") {
-            set(&text, "Display", "iTexMipMapSkip", "0")
-        } else {
-            text
-        }
-    }
 
     /// La misma selección de perfil e hilos para nvhost y el menú.
     pub fn startup_setting(section: &str, key: &str) -> Option<String> {
@@ -1243,7 +1225,7 @@ pub mod panel {
             settings = set(&settings, &k.section, &k.key, &k.value);
         }
         let n = changed.len();
-        let made = write(&fallout_path(), &safe_mips(fallout)).and_then(|()| write(&settings_path(), &settings));
+        let made = write(&fallout_path(), &fallout).and_then(|()| write(&settings_path(), &settings));
         let saved = made.is_ok();
         *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(match made {
             Ok(()) => format!("guardado: {n} opciones en Fallout-switch.ini (al reiniciar)"),
@@ -1744,15 +1726,12 @@ Matar enemigos cercanos | killall
             .map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    /// Las elecciones de cada perfil rápido, en el orden de [`ROWS`]: el perfil `30 FPS Stock
-    /// Clocks` es el que el juego no puede pasar sin: `sPreset=fixes` (con `bShaderWarm`, que
-    /// compila los shaders en los menús en vez de en mitad del exterior) y `bSteppedThreads=0`
-    /// (los hilos del juego en paralelo: la corrida 56 los tuvo de uno en uno).
+    /// Sólo se usa al seleccionar expresamente un perfil. Texturas e hilos se conservan.
     fn profile_values(index: usize) -> [usize; 14] {
         match index {
             // Perfil, sPreset, resolución, límite, contador, texturas, AA, aniso, AO, sombras,
             // agua, distancias, hilos del juego, hilo de dibujo.
-            0 => [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0],
+            0 => [0, 0, 4, 0, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0],
             1 => [1, 0, 0, 2, 1, 0, 1, 3, 2, 2, 1, 2, 0, 0],
             2 => [2, 0, 0, 2, 0, 0, 2, 2, 1, 1, 1, 1, 0, 0],
             _ => [3, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -1772,6 +1751,7 @@ Matar enemigos cercanos | killall
             "NVSW_RES" => Row::Resolution,
             "NV_FRAME_LIMIT" => Row::FrameLimit,
             "NV_SHOW_FPS" => Row::FpsCounter,
+            "NVSW_ANISO_MAX" | "NV_WGPU_ANISOTROPY" => Row::Anisotropy,
             "NV_AO" | "NV_AO_STRENGTH" => Row::Ambient,
             "NV_SUN_SHADOWS" | "NV_SUN_SHADOWS_CHARACTERS" => Row::SunShadows,
             "NV_THREADS" => Row::GameThreads,
@@ -1884,9 +1864,9 @@ Matar enemigos cercanos | killall
             write(&settings_path(), &settings)?;
         }
         if save_prefs {
-            write(&prefs_path(), &safe_mips(prefs))?;
+            write(&prefs_path(), &prefs)?;
         }
-        write(&fallout_path(), &safe_mips(fallout))
+        write(&fallout_path(), &fallout)
     }
 
     /// Lo elegido, leído de los INI la primera vez.
@@ -1917,10 +1897,22 @@ Matar enemigos cercanos | killall
             };
             if get(first, section, key).is_some() { first.as_str() } else { second.as_str() }
         };
-        let mut values = profile_values(0);
+        let mut values = [0; 14];
+        let mut custom: [Option<String>; 14] = std::array::from_fn(|_| None);
         values[1] = pick("nv-rs General", "sPreset", &PRESET, from("nv-rs General", "sPreset"));
         values[0] = pick("nv-rs General", "sProfile", &PROFILE, from("nv-rs General", "sProfile"));
-        values[3] = num("nv-rs Display", "iFrameLimit", &LIMIT_VALUES, from("nv-rs Display", "iFrameLimit"));
+        let limit = get(from("nv-rs Display", "iFrameLimit"), "nv-rs Display", "iFrameLimit")
+            .and_then(|s| s.parse::<u32>().ok());
+        values[3] = LIMIT_VALUES.iter().position(|&v| Some(v) == limit).unwrap_or(3);
+        if limit != Some(LIMIT_VALUES[values[3]]) {
+            custom[3] = Some(limit.map_or_else(|| "Sin definir".into(), |v| v.to_string()));
+        }
+        for (i, key) in [(0, "sProfile"), (1, "sPreset")] {
+            let raw = get(from("nv-rs General", key), "nv-rs General", key);
+            if !raw.as_ref().is_some_and(|v| v.eq_ignore_ascii_case(self::values(ROWS[i])[values[i]])) {
+                custom[i] = Some("Personalizado".into());
+            }
+        }
         values[4] = num("nv-rs Display", "bShowFrameRate", &[0, 1], from("nv-rs Display", "bShowFrameRate"));
         values[8] = if get(from("nv-rs Display", "bAmbientOcclusion"), "nv-rs Display", "bAmbientOcclusion").as_deref() == Some("1") {
             match get(from("nv-rs Display", "fAmbientOcclusionStrength"), "nv-rs Display", "fAmbientOcclusionStrength").as_deref() {
@@ -1941,26 +1933,60 @@ Matar enemigos cercanos | killall
             }
             _ => 0,
         };
-        values[2] = SIZES
-            .iter()
-            .position(|&(w, h)| {
-                get(&prefs, "Display", "iSize W") == Some(w.to_string())
-                    && get(&prefs, "Display", "iSize H") == Some(h.to_string())
-            })
-            .unwrap_or(0);
-        values[5] = num("Display", "iTexMipMapSkip", &MIP_SKIP, &prefs);
-        values[6] = num("Display", "iMultiSample", &[0, 2, 4], &prefs);
-        values[7] = num("Display", "iMaxAnisotropy", &[1, 2, 4, 8], &prefs);
+        let width = get(&prefs, "Display", "iSize W");
+        let height = get(&prefs, "Display", "iSize H");
+        if let (Some(w), Some(h)) = (width, height) {
+            if let Some(i) = SIZES.iter().position(|&(x, y)| w == x.to_string() && h == y.to_string()) {
+                values[2] = i;
+            } else {
+                custom[2] = Some(format!("{w}x{h}"));
+            }
+        } else {
+            custom[2] = Some("Sin definir".into());
+        }
+        for (i, key, options) in [
+            (5, "iTexMipMapSkip", MIP_SKIP.as_slice()),
+            (6, "iMultiSample", &[0, 2, 4][..]),
+            (7, "iMaxAnisotropy", &[1, 2, 4, 8][..]),
+        ] {
+            values[i] = num("Display", key, options, &prefs);
+            let raw = get(&prefs, "Display", key);
+            if raw.as_ref().and_then(|s| s.parse::<u32>().ok()) != Some(options[values[i]]) {
+                custom[i] = Some(raw.map_or_else(|| "Sin definir".into(), |v| format!("INI {v}")));
+            }
+        }
         values[10] = num("Water", "bUseWaterReflections", &[0, 1], &prefs);
-        // Bloque 27: las distancias se leen (antes eran siempre «Media»).
-        values[11] = get(&prefs, "LOD", "fLODFadeOutMultObjects")
-            .and_then(|v| v.trim().parse::<f32>().ok())
-            .and_then(|v| {
-                LOD_OBJECTS
-                    .iter()
-                    .position(|c| c.parse::<f32>().is_ok_and(|c| (c - v).abs() < 0.01))
+        let distances = [
+            ("LOD", "fLODFadeOutMultActors", LOD_ACTORS),
+            ("LOD", "fLODFadeOutMultObjects", LOD_OBJECTS),
+            ("LOD", "fLODFadeOutMultItems", LOD_ITEMS),
+            ("Grass", "fGrassStartFadeDistance", GRASS_FADE),
+        ];
+        let actual = distances.map(|(section, key, _)| {
+            get(&prefs, section, key).and_then(|v| v.parse::<f32>().ok())
+        });
+        if let Some(index) = (0..DISTANCES.len()).find(|&index| {
+            distances.iter().zip(actual).all(|((_, _, options), value)| {
+                value.is_some_and(|v| options[index].parse::<f32>().is_ok_and(|x| (x - v).abs() < 0.01))
             })
-            .unwrap_or(1);
+        }) {
+            values[11] = index;
+        } else {
+            custom[11] = Some("Personalizadas".into());
+        }
+        for (index, section, key) in [
+            (4, "nv-rs Display", "bShowFrameRate"),
+            (8, "nv-rs Display", "bAmbientOcclusion"),
+            (9, "nv-rs Display", "bSunShadows"),
+            (10, "Water", "bUseWaterReflections"),
+            (12, "nv-rs Threads", "bSteppedThreads"),
+            (13, "nv-rs Threads", "bRenderThread"),
+        ] {
+            let source = if section == "Water" { prefs.as_str() } else { from(section, key) };
+            if get(source, section, key).is_none() {
+                custom[index] = Some("Sin definir".into());
+            }
+        }
         values[12] = usize::from(
             get(from("nv-rs Threads", "bSteppedThreads"), "nv-rs Threads", "bSteppedThreads").as_deref() == Some("1"),
         );
@@ -1971,34 +1997,15 @@ Matar enemigos cercanos | killall
             values,
             row: 0,
             dirty: [false; 14],
+            custom,
+            limit: std::env::var("NV_FRAME_LIMIT").ok()
+                .and_then(|s| s.trim().parse::<u32>().ok()).or(limit).unwrap_or(0),
         }
     }
 
-    /// Escribe el perfil por defecto cuando no hay ninguno: la corrida 56 arrancó sin
-    /// `settings.ini` ni `Fallout.ini` y el juego corrió con `sPreset=vanilla` y
-    /// `bSteppedThreads=1` (un hilo por vez), que es lo que `perf.txt` mide como 149-316 ms de
-    /// juego por frame. No toca nada si el jugador ya tiene sus archivos.
-    pub fn ensure_defaults() {
-        if settings_path().exists() || fallout_path().exists() || prefs_path().exists() {
-            // Los del jugador: se leen ya, para que el límite de frames y el contador valgan
-            // desde el primer frame y no desde que el panel se abra.
-            drop(state_guard());
-            return;
-        }
-        let mut chosen = Chosen {
-            values: profile_values(0),
-            row: 0,
-            dirty: [true; 14],
-        };
-        let made = save(&chosen);
-        if made.is_ok() {
-            chosen.dirty.fill(false);
-        }
-        *SAID.lock().unwrap_or_else(|e| e.into_inner()) = Some(match made {
-            Ok(()) => "perfil por defecto escrito (30 FPS Stock Clocks)".into(),
-            Err(e) => format!("perfil por defecto: no se pudo escribir: {e}"),
-        });
-        *CHOSEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(chosen);
+    /// Carga la configuración sin crear archivos ni seleccionar un perfil.
+    pub fn load_settings() {
+        drop(state_guard());
     }
 
     /// Si el panel está abierto (el juego no debe ver ningún botón).
@@ -2084,21 +2091,29 @@ Matar enemigos cercanos | killall
             let row = ROWS[chosen.row];
             let count = values(row).len();
             let at = chosen.values[chosen.row];
-            let next = if pressed[2] {
+            let next = if chosen.custom[chosen.row].is_some() {
+                if pressed[2] { count - 1 } else { 0 }
+            } else if pressed[2] {
                 (at + count - 1) % count
             } else {
                 (at + 1) % count
             };
             chosen.values[chosen.row] = next;
             if row == Row::Profile {
-                // Un perfil rápido cambia los gráficos, no los hilos (bloque 26).
-                let (game, drawing) = (chosen.values[12], chosen.values[13]);
-                chosen.values = profile_values(next);
-                chosen.values[12] = game;
-                chosen.values[13] = drawing;
-                chosen.dirty[..12].fill(true);
+                // Los perfiles no cambian texturas ni hilos elegidos por separado.
+                for (i, value) in profile_values(next).into_iter().enumerate().take(12) {
+                    if ROWS[i] != Row::Textures {
+                        chosen.values[i] = value;
+                        chosen.custom[i] = None;
+                        chosen.dirty[i] = true;
+                    }
+                }
             } else {
+                chosen.custom[chosen.row] = None;
                 chosen.dirty[chosen.row] = true;
+            }
+            if matches!(row, Row::Profile | Row::FrameLimit) {
+                chosen.limit = LIMIT_VALUES[chosen.values[3]];
             }
             apply(chosen, row);
         }
@@ -2176,7 +2191,7 @@ Matar enemigos cercanos | killall
         let guard = CHOSEN.lock().unwrap_or_else(|e| e.into_inner());
         guard
             .as_ref()
-            .map_or(0, |chosen| LIMIT_VALUES[chosen.values[3]])
+            .map_or(0, |chosen| chosen.limit)
     }
 
     /// El texto del panel: la cabecera, las dos secciones y una línea por parámetro, con `>` en
@@ -2216,7 +2231,7 @@ Matar enemigos cercanos | killall
             out.push_str(&format!(
                 "{cursor} {:<29}{:>18}{star}{env}\n",
                 title(row),
-                values(row)[chosen.values[i]]
+                chosen.custom[i].as_deref().unwrap_or(values(row)[chosen.values[i]])
             ));
         }
         let said = SAID.lock().unwrap_or_else(|e| e.into_inner());

@@ -1064,20 +1064,22 @@ fn decir_esquema_de_hilos() {
     // corre de verdad y no el que quedó escrito en la SD.
     let preset = match std::env::var("NV_PRESET") {
         Ok(v) if !v.trim().is_empty() => format!("{} (NV_PRESET)", v.trim()),
-        _ => ajuste_del_panel("sPreset").unwrap_or_else(|| "fixes (de fábrica)".to_string()),
+        _ => ajuste_del_panel("sPreset").unwrap_or_else(|| "host".to_string()),
     };
     let stepped = match std::env::var("NV_THREADS") {
         Ok(v) if v.trim() == "stepped" => "1 (NV_THREADS=stepped)".to_string(),
         Ok(v) if v.trim() == "real" => "0 (NV_THREADS=real)".to_string(),
         Ok(v) if !v.trim().is_empty() => format!("{} (NV_THREADS)", v.trim()),
-        _ => ajuste_del_panel("bSteppedThreads").unwrap_or_else(|| "0 (de fábrica)".to_string()),
+        _ => ajuste_del_panel("bSteppedThreads").unwrap_or_else(|| "host".to_string()),
     };
     let hilos = valor("sdmc:/switch/nv-rs-switch/own/game/Documents/My Games/FalloutNV/Fallout.ini", "iNumHWThreads")
         .unwrap_or_else(|| "sin Fallout.ini".to_string());
     let modo = if stepped.starts_with('1') {
         "un hilo por vez"
-    } else {
+    } else if stepped.starts_with('0') {
         "hilos del juego en paralelo"
+    } else {
+        "ver elección del motor"
     };
     log(&format!(
         "[nvhost] hilos: sPreset={preset}, bSteppedThreads={stepped} ({modo}), iNumHWThreads={hilos}"
@@ -1104,7 +1106,6 @@ fn poner_fallout_ini_de_la_switch() {
             return;
         }
     };
-    let texto = d3d9_wgpu::frame_rate::panel::safe_mips(texto);
     let hilos = texto
         .lines()
         .filter_map(|l| l.split_once('='))
@@ -1130,7 +1131,6 @@ fn poner_preferencias_de_la_switch() {
     const PA: &str = "sdmc:/switch/nv-rs-switch/own/game/Documents/My Games/FalloutNV/FalloutPrefs.ini";
     match std::fs::read_to_string(PDE) {
         Ok(texto) => {
-            let texto = d3d9_wgpu::frame_rate::panel::safe_mips(texto);
             // Bloque 163: `NVSW_RES=960x540` (en `entorno.txt`; medición, apagado por defecto) dibuja
             // el juego a menos píxeles sin tocar `FalloutPrefs-switch.ini`: cambia `iSize W` e
             // `iSize H` sólo en la copia que lee el juego. `Present` estira el back buffer a la
@@ -1550,14 +1550,19 @@ fn main() {
     #[cfg(target_os = "horizon")]
     {
         // El perfil explícito de entorno.txt se aplica después.
-        let preset = ajuste_del_panel("sPreset").unwrap_or_default();
-        let preset = if preset.eq_ignore_ascii_case("vanilla") { "vanilla" } else { "fixes" };
-        std::env::set_var("NV_PRESET", preset);
-        // Bloque 26: la fila «Hilos del juego» del panel (`bSteppedThreads` en `settings.ini`) elige:
-        // `1` los corre de a uno (`stepped`); cualquier otro valor o ninguno, en paralelo como
-        // desde el 103. `entorno.txt` (se aplica después) puede pisarlo.
-        let de_a_uno = ajuste_del_panel("bSteppedThreads").as_deref() == Some("1");
-        std::env::set_var("NV_THREADS", if de_a_uno { "stepped" } else { "real" });
+        if let Some(preset) = ajuste_del_panel("sPreset") {
+            let preset = preset.to_ascii_lowercase();
+            if matches!(preset.as_str(), "fixes" | "vanilla") {
+                std::env::set_var("NV_PRESET", preset);
+            }
+        }
+        if let Some(mode) = ajuste_del_panel("bSteppedThreads") {
+            match mode.as_str() {
+                "1" => std::env::set_var("NV_THREADS", "stepped"),
+                "0" => std::env::set_var("NV_THREADS", "real"),
+                _ => {}
+            }
+        }
         // Bloque 27: la corrida es una partida del launcher (`host::fixes::is_play_run`): sólo así
         // el host lee las claves `[nv-rs ...]` del `Fallout.ini` del juego (la copia de
         // `Fallout-switch.ini`, donde guarda el panel). Sin esto se ignoraban todas las de la
@@ -1714,7 +1719,7 @@ fn main() {
         Ok(v) if !v.trim().is_empty() => (v.trim() != "0", "NV_RENDER_THREAD"),
         _ => match ajuste_del_panel("bRenderThread") {
             Some(v) => (v != "0", "bRenderThread del panel"),
-            None => (true, "por omisión"),
+            None => (choice.render_thread, "host"),
         },
     };
     choice.render_thread = render_thread;

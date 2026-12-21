@@ -1,4 +1,4 @@
-# NVRS-NX · cambios de Codex desde b174 hasta b194
+# NVRS-NX · cambios de Codex desde b174 hasta b195
 
 Actualización del 20/12/2026. Punto de partida b174 (`76e05177f`).
 **b176 sigue como referencia estable**. La serie experimental incorpora
@@ -160,3 +160,27 @@ mediciones nuevas en consola ni cambios al binario publicado.
   principal ocupó 52,88 de 82,79 ms en fijo y el mundo 37,21 ms. Anoté en el
   plan los candidatos, PRs no integrados y la dependencia de ABBA b193/b194 y
   perfiles por fase antes de escoger una reescritura.
+
+## GPT Astra · b195 · revisión del panel y de los INI · 21/12
+
+- Cancelé la compilación de `187346e95`. El usuario pidió conservar los
+  valores elegidos. El panel ahora lee al arrancar sin crear un perfil.
+  Abrirlo no vuelve a aplicar iluminación, contador ni intervalo de pantalla.
+  Al guardar se actualizan las filas editadas. Los perfiles se eligen a mano
+  y conservan texturas e hilos. Los archivos se guardan por separado, así
+  que un error de escritura puede dejar un guardado parcial.
+- El selector ofrece Alta (0) y Baja (2) según AGENTS.md. Si ya hay otro
+  valor, se muestra como INI y se conserva. En renderer.rs el motor lee
+  iTexMipMapSkip e iTexMipMapMinimum. En fn_00e68a80 la carga DDS con DXT
+  respeta el mínimo. Esto limita cuánto cambia una textura concreta.
+- nvhost copia FalloutPrefs-switch.ini aunque falte Fallout-switch.ini.
+  El diagnóstico lee iNumHWThreads de la copia del juego. El panel señala
+  con ! las variables de entorno.txt y con * las filas que requieren
+  reiniciar para aplicar todos sus cambios. Validación en consola pendiente.
+- Posibles controles para revisar después, sin agregar opciones en b195:
+  mínimo de mipmaps, tamaño de reflejos de agua y distancias individuales
+  de actores, objetos, ítems y pasto. No hay estimación de mejora de FPS.
+- Freebuff encontró b191 en B antes de A1. Verifiqué en la PC el SHA-256
+  del archivo recuperado contra b191. El cambio separado `0242a52d6`
+  admite ese origen verificado al iniciar b193/b194. Faltan la tanda y
+  la confirmación de restauración de ambas rutas.
