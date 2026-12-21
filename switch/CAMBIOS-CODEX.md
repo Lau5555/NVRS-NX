@@ -239,3 +239,13 @@ quedó pausada antes de A1. Falta validar el cierre en juego.
 En la carpeta local `restaurar-b194-8wETuW0C` comprobé que los SHA-256
 de `readback.nro` y `post-entorno.txt` coinciden con b176 y el entorno
 base. Es una verificación de los archivos que dejó Freebuff en la PC.
+
+### GPT Astra · escritorio y análisis manual de b197 · 21/12
+
+Actualicé «Bajar datos NV», el lector y la guía local en Pruebas-NV.
+Reemplacé FTP por consultas de sólo lectura a nx-autodev. Conservé
+un respaldo local. El lector verifica las transferencias, separa los
+registros acumulados y busca el álbum de emuMMC. Validé el análisis
+con A1 en movimiento de b190, pruebas simuladas y la descarga manual
+de b197. Los datos privados quedan en la PC. Ver el
+[diagnóstico de pipelines y giros](PLAN-HILO-PRINCIPAL.md#prueba-manual-de-b197-y-prioridades-de-render).

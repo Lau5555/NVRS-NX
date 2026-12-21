@@ -1385,3 +1385,60 @@ En nuestro Device ya existe `last_pipeline` más un mapa con tope de 4096.
 Antes de cambiarlo, medir aciertos consecutivos, búsquedas, creaciones y
 vaciados al alcanzar el tope. Distinguir FPS de origen de imágenes generadas.
 No se importaron código, perfiles ni archivos de juego.
+
+### Prueba manual de b197 y prioridades de render
+
+GPT Astra · 21/12. Descarga local de las 12:26 en `~/Escritorio/Pruebas-NV/`.
+El usuario informó tirones en combate y variaciones de respuesta al girar
+en una partida que incluyó Primm y Nipton. Confirmó que SaltyNX funcionó.
+El INI descargado indica `bSaltyNX=1`. Falta la comparación controlada con
+b196. Esta sesión incluye menús y cargas. Los 79 registros de `pad173`
+extraídos de `latido.txt` coinciden con el último arranque de `log.txt`.
+Hay arranques anteriores en `tirones.txt`. Cruzar cuadro, tiempo y escena.
+
+**Pausa larga al crear pipelines.** En Solar Collection Tower, el cuadro
+principal 3682 a 301,7 s tardó 4477,5 ms. `Present` esperó 4300,2 ms.
+El hilo de render registró 4276,0 ms en dos pipelines. `perf.txt` lo
+incluye en la ventana que acaba en 5524, con peor cuadro de 4479,3 ms.
+Las dos primeras creaciones en `present 5488` quedaron identificadas.
+
+| VS | PS | Tiempo al primer uso |
+|---|---|---:|
+| `9fd5157875b6e335` | `a9bb29ee654ba19c` | 2059,1 ms |
+| `61766ceb8cd11428` | `e8b662324d5d94db` | 2218,5 ms |
+
+Son identificadores de shader. El estado también forma parte de la clave.
+Entre envíos 7200 y 7800 el contador de compilaciones UAM subió de 0 a 2
+y acumuló 2,0 s. El resto del tiempo requiere desglose. En el cuadro
+2153 hubo otra pausa de 1687,7 ms con 10 pipelines en 1366,5 ms.
+El cuadro 2125 duró 2634,7 ms sin causa identificada en los contadores.
+
+**Siguiente paso para tirones.** Revisar `Device` en
+`crates/d3d9-wgpu/src/device.rs` al fallar la búsqueda y llamar a
+`make_pipeline`. Comprobar si esos estados llegaron a `Listed` y `prepare`.
+En `crates/wgpu-dk/src/pipelines.rs` y `shader_cache.rs` ya existen
+`etapa`, `previa` y `get_or_compile`. `NVSW_SHADER_PREVIA` está activa por
+defecto. Medir sólo en creaciones lentas el coste de lectura, conversión,
+compilación, espera de candado, escritura y creación final. Comparar la
+primera visita con una repetición tras reiniciar sin borrar la caché.
+Evitar atribuir los 4,28 s completos a UAM. Primero comprobar qué se
+reutiliza antes de cambiar la precarga o el reparto de hilos.
+
+**Respuesta al girar.** Hubo 416 cambios, 388 correlaciones con swap,
+un aplazado y cero pérdidas del anillo. La métrica agrupa cambios antes
+del envío. En 37 intervalos con swap la mediana de los máximos fue 136 ms.
+En 28 predominó el tramo HID a lectura, en 4 la lectura a envío y en 5
+el envío a swap. El máximo de 4471 ms en 3682 se descompone en 61, 69 y
+4341 ms. El siguiente máximo fue 199 ms. Son picos internos por intervalo
+y no representan la latencia típica ni incluyen la pantalla. Para estudiar
+el retraso habitual comparar las consultas en `horizon_window.rs` con el
+tiempo del hilo principal a distintas tasas de cuadros, separando pausas
+de creación de pipelines, menús y cargas. Conservar el orden de entrega.
+
+**Herramienta de escritorio.** Abrir «Bajar datos NV» al cerrar cada build.
+El lector local usa nx-autodev 0.9.0 en HOME libre y guarda los originales
+y diferencias por prefijo verificado. La primera descarga puede contener
+histórico. En las siguientes, revisar `ventanas.tsv`, `giros.tsv` y, si hubo
+creaciones registradas, `pipelines.tsv`. Estos dos últimos se agregaron
+después de las 12:26. Se verificaron en una copia temporal. Los archivos
+de la prueba original se conservan intactos.

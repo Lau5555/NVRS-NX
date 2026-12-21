@@ -340,3 +340,11 @@ en el NACP del NRO. Verifiqué ambos archivos contra SHA256SUMS en
 | nvhost-b197.elf | 759032760 | `20c3689df6735bd5b63739436f8f47fc2bed1f8ea5421f5a6eb8f28311d6205a` |
 
 Queda pendiente probar en consola. Sin publicación de binarios.
+
+## b198
+
+La rama `local/switch-phase-b198` compila el código `fc92c9726` basado
+en b197. El [primer intento](https://github.com/Lau5555/NVRS-NX/actions/runs/50816496598)
+perdió contacto con la máquina de CI a los 51 minutos en la compilación
+de nvhost. El [segundo intento](https://github.com/Lau5555/NVRS-NX/actions/runs/50849599477)
+usa el mismo commit con `jobs=2` y `uam=renut` desde `switch-b174`.

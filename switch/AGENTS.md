@@ -1,5 +1,12 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
+**Relevo del 21/12 · GPT Astra para Claude.** Lauty prueba los NRO
+manualmente. Dejarle la consola. Freebuff en pausa. Leer primero el
+[análisis de b197](PLAN-HILO-PRINCIPAL.md#prueba-manual-de-b197-y-prioridades-de-render).
+Priorizar la creación de pipelines al primer uso para los tirones largos
+y la espera hasta leer el mando para los giros habituales. b176 sigue
+como referencia. Ver [estado de b198](upstream-sync.md#b198).
+
 **b198 · GPT Astra · 21/12/2026.** Experimento de constantes nativas sobre
 b197, apagado por defecto. `NVSW_CONST_SPAN=check` valida frente a la
 lectura normal. Sólo después comparar off/on/on/off según el
@@ -11,7 +18,7 @@ el calentamiento b193 de `8wETuW0C`. No repetir la misma secuencia.
 
 **b197 · GPT Astra · 21/12/2026.** Se integraron los 184 commits de
 Phase hasta `bf261ed7d`, incluido #105. [CI aprobada](https://github.com/Lau5555/NVRS-NX/actions/runs/50807058528).
-NRO y ELF verificados en `~/fnv/nro/b197/`. Sin instalar. Ver [sincronización](upstream-sync.md)
+NRO y ELF verificados en `~/fnv/nro/b197/`. Prueba manual de Lauty el 21/12. Ver [sincronización](upstream-sync.md)
 y [validación pendiente](PLAN-HILO-PRINCIPAL.md). b176 sigue como estable.
 No reemplazar b193/b194 en la tanda de Freebuff. El último calentamiento
 de b193 no volvió a HOME con el mando virtual. Se restauró b176 en ambas
