@@ -1107,8 +1107,8 @@ pub mod panel {
     fn load_nvrs() -> NvRs {
         let fallout = read(&fallout_path());
         let settings = read(&settings_path());
-        let list = NVRS_TABLE
-            .lines()
+        let list = std::iter::once("nv-rs Switch\tbSaltyNX\tNVSW_SALTYNX\t0")
+            .chain(NVRS_TABLE.lines())
             .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
             .filter_map(|line| {
                 let mut field = line.split('\t');
@@ -1124,7 +1124,11 @@ pub mod panel {
                     .iter().any(|k| k == variable),
                 section: section.to_string(),
                 key: key.to_string(),
-                value: get(&fallout, section, key).or_else(|| get(&settings, section, key)).unwrap_or_else(|| default.to_string()),
+                value: if section == "nv-rs Switch" {
+                    get(&settings, section, key).or_else(|| get(&fallout, section, key))
+                } else {
+                    get(&fallout, section, key).or_else(|| get(&settings, section, key))
+                }.unwrap_or_else(|| default.to_string()),
                 changed: false,
             })
             .collect();
@@ -1748,7 +1752,7 @@ Matar enemigos cercanos | killall
         ENV_KEYS.lock().unwrap_or_else(|e| e.into_inner()).push(key.to_owned());
         let row = match key {
             "NV_PRESET" => Row::Preset,
-            "NVSW_RES" => Row::Resolution,
+            "NVSW_RES" | "NVSW_DOCKED_SIZE" | "NVSW_HANDHELD_SIZE" => Row::Resolution,
             "NV_FRAME_LIMIT" => Row::FrameLimit,
             "NV_SHOW_FPS" => Row::FpsCounter,
             "NVSW_ANISO_MAX" | "NV_WGPU_ANISOTROPY" => Row::Anisotropy,

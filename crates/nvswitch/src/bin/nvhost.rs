@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 195;
+const PARCHE: u32 = 196;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -1137,7 +1137,9 @@ fn poner_preferencias_de_la_switch() {
             // pantalla con filtro cuando los tamaños difieren (`d3d9-wgpu`, `blit_into`), así que
             // no hace falta nada más para medir cuánto baja la GPU (el HUD también queda a esa
             // resolución).
-            let texto = match std::env::var("NVSW_RES").ok().as_deref().map(str::trim).and_then(|v| v.split_once('x')) {
+            let resolution = std::env::var("NVSW_RES").ok().filter(|s| !s.trim().is_empty())
+                .or_else(|| d3d9_wgpu::nativo::overlay::mode_size().map(|(w, h)| format!("{w}x{h}")));
+            let texto = match resolution.as_deref().map(str::trim).and_then(|v| v.split_once('x')) {
                 Some((w, h)) if w.parse::<u32>().is_ok_and(|w| (320..=1920).contains(&w))
                     && h.parse::<u32>().is_ok_and(|h| (240..=1080).contains(&h)) =>
                 {
@@ -1154,10 +1156,10 @@ fn poner_preferencias_de_la_switch() {
                         .join(fin);
                     nuevo.push_str(fin);
                     if !(hecho.0 && hecho.1) {
-                        log("[nvhost] bloque 163: NVSW_RES pedido pero FalloutPrefs-switch.ini no tiene iSize W/H: queda como está");
+                        log("[nvhost] bloque 163: resolución solicitada pero FalloutPrefs-switch.ini no tiene iSize W/H: queda como está");
                         texto
                     } else {
-                        log(&format!("[nvhost] bloque 163: resolución del juego {w}x{h} (NVSW_RES)"));
+                        log(&format!("[nvhost] bloque 163: resolución del juego {w}x{h} en la copia temporal"));
                         nuevo
                     }
                 }
@@ -1540,8 +1542,6 @@ fn main() {
         log(&techo_de_memoria());
     }
     #[cfg(target_os = "horizon")]
-    let _ = std::thread::Builder::new().name("nv-latido".into()).spawn(latido);
-    #[cfg(target_os = "horizon")]
     log(&format!("[nvhost] build del parche {PARCHE}"));
     // Bloque 64: el sha256 del NRO que corre, leído del archivo de la SD. Lo que se verificó
     // por FTP y lo que corre tienen que ser el mismo binario, y hasta ahora el log no lo decía.
@@ -1615,6 +1615,10 @@ fn main() {
                 }
             }
         }
+        let overlays = std::env::var("NVSW_SALTYNX").ok().filter(|s| !s.trim().is_empty())
+            .or_else(|| d3d9_wgpu::frame_rate::panel::startup_setting("nv-rs Switch", "bSaltyNX"));
+        d3d9_wgpu::nativo::overlay::start(overlays.is_some_and(|v| v.trim() == "1"));
+        let _ = std::thread::Builder::new().name("nv-latido".into()).spawn(latido);
         let modo = host::cull_compact::mode();
         log(&format!("[cull192] modo efectivo {modo:?}"));
         if std::env::var("NV_CULL_COMPACT").as_deref() == Ok("1") {
@@ -1837,6 +1841,8 @@ fn main() {
         // Lo que mira el latido: un frame que no termina deja este número quieto.
         #[cfg(target_os = "horizon")]
         FRAMES_SEEN.store(frames, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(target_os = "horizon")]
+        d3d9_wgpu::nativo::overlay::poll();
         // Bloque 111: rápido en las cargas. Bloque 166: sólo en las cargas y el menú principal; antes
         // también en VATS, el Pip-Boy y los diálogos (cuentan como menú), que subían la CPU a 1785
         // sin que el usuario pidiera OC. `NVSW_BOOST_MENUS=1` vuelve a lo de antes.

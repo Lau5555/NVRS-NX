@@ -1,8 +1,12 @@
 # Inventario del rebase sobre phaseone main (16/12)
 
-Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b194](CAMBIOS-CODEX.md).
+Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b196](CAMBIOS-CODEX.md).
 
 ## Actualización del 21/12
+
+- b195 conserva los ajustes del panel y separa la carga de preferencias.
+- b196 conecta nvhost y el panel con wgpu-dk/src/overlay.rs y native/overlay.h.
+  Ver [integración con SaltyNX](RENUT-Y-OVERLAYS.md).
 
 - b192 enlaza los contadores de Phase mediante `crates/host/src/lib.rs`
   y registra modo y cobertura en `crates/nvswitch/src/bin/nvhost.rs`.

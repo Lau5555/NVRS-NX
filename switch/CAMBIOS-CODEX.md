@@ -1,4 +1,4 @@
-# NVRS-NX · cambios de Codex desde b174 hasta b195
+# NVRS-NX · cambios de Codex desde b174 hasta b196
 
 Actualización del 20/12/2026. Punto de partida b174 (`76e05177f`).
 **b176 sigue como referencia estable**. La serie experimental incorpora
@@ -184,3 +184,12 @@ mediciones nuevas en consola ni cambios al binario publicado.
   del archivo recuperado contra b191. El cambio separado `0242a52d6`
   admite ese origen verificado al iniciar b193/b194. Faltan la tanda y
   la confirmación de restauración de ambas rutas.
+
+## GPT Astra · b196 · overlays opcionales y revisión de renut
+
+- Incorporé publicación para Status Monitor tras cada presentación correcta
+  de deko3d. La captura de tiempos no depende del contador interno de FPS.
+- Agregué bSaltyNX al menú y lectura de ReverseNX-RT. La resolución por modo
+  sólo se aplica si se configuró. Se mantienen los relojes del port.
+- Revisé las 16 funciones solicitadas de renut. Ver [evaluación y uso](RENUT-Y-OVERLAYS.md).
+  Queda validar la conexión del forwarder y el cambio de modo en hardware.

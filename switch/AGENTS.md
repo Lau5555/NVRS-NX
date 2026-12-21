@@ -1,5 +1,9 @@
 # AGENTS.md — nv-rs-switch: nv-rs (Fallout: New Vegas en Rust) a la Switch con deko3d directo
 
+**b196 · GPT Astra.** [Evaluación de renut y overlays](RENUT-Y-OVERLAYS.md).
+SaltyNX opcional desde la pestaña nv-rs. No mezclar esta validación con la
+tanda b193/b194 de Freebuff. b176 sigue como referencia estable.
+
 **b195 · revisión del panel · GPT Astra.** No crear perfiles ni imponer
 valores al arrancar. Conservar ajustes personalizados. La tanda de Freebuff
 sigue siendo b193/b194. Ver [cambios](CAMBIOS-CODEX.md).

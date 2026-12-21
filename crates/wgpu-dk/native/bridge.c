@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <switch.h>
+#include <stddef.h>
+#include "overlay.h"
 
 enum {
     command_chunk_size = 16 * DK_MEMBLOCK_ALIGNMENT,

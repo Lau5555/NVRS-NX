@@ -12670,10 +12670,16 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
             let hwnd = self.surface.as_ref().map(crate::window::Window::hwnd);
             // The counter's time is taken where the frame reaches the swap chain: on the queue
             // thread, once its present has returned.
+            #[cfg(target_os = "horizon")]
+            let sizes = back.as_ref().map(|b| ((b.width, b.height), (t.texture.width(), t.texture.height())));
             let meter = fps.then(|| self.fps_meter.clone());
             self.on_queue(move |queue| {
                 let _dpi = hwnd.map(crate::window::DpiScope::of);
                 let swapped = std::time::Instant::now();
+                #[cfg(target_os = "horizon")]
+                if let Some((render, output)) = sizes {
+                    wgpu_deko3d::overlay::sizes(render, output);
+                }
                 queue.present(t);
                 let took = swapped.elapsed();
                 #[cfg(target_os = "horizon")]

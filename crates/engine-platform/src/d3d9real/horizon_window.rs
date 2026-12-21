@@ -71,7 +71,7 @@ impl HasDisplayHandle for Panel {
 
 impl GameWindow for Panel {
     fn client_size(&self) -> Option<(u32, u32)> {
-        Some(self.size)
+        Some(d3d9_wgpu::nativo::overlay::mode_size().unwrap_or(self.size))
     }
     fn minimised(&self) -> bool {
         false

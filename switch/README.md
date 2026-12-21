@@ -12,7 +12,12 @@ shows the main menu, loads saves and plays: Goodsprings, the Pip-Boy, V.A.T.S. �
 
 ## Status
 
-[Codex change log, b175–b194 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
+[Codex change log, b175–b196 (Spanish)](CAMBIOS-CODEX.md) · [Render plan (Spanish)](PLAN-HILO-PRINCIPAL.md)
+
+Experimental b195 preserves individual quick menu settings. b196 adds
+optional [Status Monitor and ReverseNX-RT support](RENUT-Y-OVERLAYS.md).
+Enable **Switch / bSaltyNX** in the nv-rs tab and restart to use it.
+Hardware verification is pending.
 
 As of 2026-12-21, b176 remains the stable reference. The experimental
 development branch b194-native synchronizes all 69 commits through phaseone

@@ -553,6 +553,7 @@ impl QueueInterface for Cola {
             use std::sync::atomic::AtomicBool;
             static PRIMERO: AtomicBool = AtomicBool::new(true);
             if unsafe { crate::ffi::dkp_present(nativo::ptr(salida.cadena), salida.slot) } {
+                crate::overlay::presented();
                 if PRIMERO.swap(false, Ordering::Relaxed) {
                     crate::marca("[wgpu-dk] primer frame presentado");
                 }

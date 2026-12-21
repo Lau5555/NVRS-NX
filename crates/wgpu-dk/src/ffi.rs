@@ -137,6 +137,8 @@ pub struct Region {
 }
 
 unsafe extern "C" {
+    pub fn dkp_overlay_poll(status: *mut u32) -> u32;
+    pub fn dkp_overlay_frame(render: u32, output: u32);
     pub fn dkp_open() -> *mut c_void;
     pub fn dkp_close(ctx: *mut c_void);
     pub fn dkp_live(out: *mut u64);

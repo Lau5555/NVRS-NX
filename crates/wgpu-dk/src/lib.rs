@@ -26,6 +26,8 @@ mod grabacion;
 mod memoria;
 mod nativo;
 mod objetos;
+#[cfg(target_os = "horizon")]
+pub mod overlay;
 mod pipelines;
 mod riesgos;
 #[cfg(target_os = "horizon")]
