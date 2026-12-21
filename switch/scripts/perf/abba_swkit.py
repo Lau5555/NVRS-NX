@@ -283,7 +283,12 @@ def main():
                         check("build del parche " + version[1:] in (folder / "log.txt").read_text(), folder)
                         measure(folder)
                 continue
-            install(version, allowed)
+            # La primera instalación de la tanda b194 puede partir de la última
+            # B medida. Después sólo se admiten la estable y las dos candidatas.
+            initial = allowed
+            if b == "b194" and tags == ["a1"] and (ROOT / "nro/b191" / B).is_file():
+                initial = allowed | {local("b191")[1]}
+            install(version, initial)
             warm = Path("warm" + version + "m")
             if not warm.exists():
                 run(warm, version, base, save)

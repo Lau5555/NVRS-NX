@@ -49,10 +49,17 @@ python3 ~/fnv/tools/nx-autodev-0.9.0/tools/swkit.py info --expect-kit 0.9.0
 Confirmar en la PC que es la consola esperada, sin título activo, sin
 alerta ni otra sesión. Mantener la variable del paso anterior.
 
-Se compilarán b193 y b194 en CI y se guardarán en `~/fnv/nro/b193/` y
+CI compiló b193 y b194. Están en `~/fnv/nro/b193/` y
 `~/fnv/nro/b194/`. La única entrada de la tanda es b194; el guion deriva
 b193 como control inmediato. Si falta un artefacto, no iniciar ni sustituirlo
 por otra build.
+
+El primer intento `freebuff-swkit-b194-30Sp7AZ9` se detuvo antes de A1.
+La copia de B coincide por SHA-256 con b191. El guion admite esa versión
+verificada sólo al instalar A1 de esta tanda. Repetir desde un directorio
+nuevo mediante el comando de abajo, sin otra sesión activa. La ruta principal
+debe seguir en b176. Confirmar la restauración de ambas rutas al terminar.
+La b195 del panel queda fuera de esta comparación.
 
 ```bash
 bash switch/scripts/perf/medir-swkit.sh b194 consola-libre
