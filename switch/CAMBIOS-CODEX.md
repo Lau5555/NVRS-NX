@@ -125,3 +125,12 @@ implementación de NiStream de los autores de #43 y las correcciones de
 pruebas posteriores. Los 258 archivos modificados por Phase coinciden
 con su main en `746934025`. Se conserva el diagnóstico de b192. Sin
 mediciones nuevas en consola ni cambios al binario publicado.
+
+## GPT Astra · video de Fallout en interior · 21/12
+
+- Corregí la selección del video: el clip de boxeo no corresponde a Fallout.
+  Revisé el clip de emuMMC de las 00:50:22, que muestra el interior y el
+  movimiento de cámara descrito por el usuario.
+- Anoté en `PLAN-HILO-PRINCIPAL.md` el síntoma de retardo tras disparar y la
+  aparente estabilidad del contador de FPS. El video no permite medir por sí
+  solo la latencia botón-píxel ni descartar variación entre cuadros.

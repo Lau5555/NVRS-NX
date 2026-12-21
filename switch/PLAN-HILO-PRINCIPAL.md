@@ -1110,6 +1110,24 @@ interferir. Repetir con giros en exterior estable sin capturas ni panel
 durante la ventana, separar cargas y medir ambos lados del envío antes
 de cambiar la frecuencia de lectura o la cola de render.
 
+### Video de Fallout en interior · 21/12/2026
+
+Revisé el clip de Switch de las 00:50:22 (28,25 s, 20 FPS de captura),
+no el clip de boxeo ni el recorrido anterior de las 00:49:29. Es una
+habitación interior; el jugador dispara y luego mueve la vista. El usuario
+observa que al comenzar el disparo el giro responde con retardo y pasos
+casi robóticos, aunque el contador de FPS cambia poco; al girar de nuevo,
+la respuesta se acerca a la normal. El overlay incluye FPS y máximo de
+tiempo de cuadro, pero el video no registra el instante físico del botón
+ni cuándo cambió el píxel. Por eso confirma el síntoma y el contexto, no
+una medida de latencia ni que los FPS sean estables cuadro a cuadro.
+
+Priorizar el cruce de HID, lectura del stick, lógica, envío y retorno de
+presentación alrededor de ese disparo. Comparar el estado quieto, el primer
+giro con retraso y la recuperación, sin Status Monitor ni capturas adicionales
+durante la ventana. Mantener separadas la latencia de entrada y la tasa de
+cuadros; un promedio de FPS parecido no descarta colas o cuadros irregulares.
+
 ### ABBA b189/b190 · GPT Astra · 20/12/2026
 
 Carpeta local `~/fnv/medidas/swkit-b190-7bgG86UP`. Tarjeta B, sin
