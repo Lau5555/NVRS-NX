@@ -400,3 +400,16 @@ publicación.
 |---|---:|---|
 | nvswitch-b.nro | 173126796 | `5ce75b0c0b589228e5b4e5349e76c47f48f7623972013c8ba93782b02b7c5a17` |
 | nvhost-b199.elf | 759104832 | `c9c1a2e3cb84d3ea9bf5f1bd4fc20966b55b1ee847237e8c14298d59f9e32133` |
+
+### CI de b200
+
+El [run 50902682174](https://github.com/Lau5555/NVRS-NX/actions/runs/50902682174)
+con `8a833e00f`, `jobs=2` y `uam=renut` terminó bien en unos 30 min. Verifiqué
+los SHA-256 en `~/fnv/nro/b200/`, la versión 0.200 del NRO y las cadenas
+`SD aparte` y `nv-shader-sd` en el ELF. Copia en la SD externa como
+`NVRS-NX-b200.nro`.
+
+| Archivo | Bytes | SHA-256 |
+|---|---:|---|
+| nvswitch-b.nro | 173155468 | `01959b4121b28a3d3d9e0eb6f9a009c86e7547795b7dad2e49ba225f9628b0f8` |
+| nvhost-b200.elf | 759348624 | `d98cc9fdcf3c271755608882fd44cb27bcb80124dbda20071fd14bc264dfd3b5` |
