@@ -63,6 +63,10 @@ fija sólo queda un 0,76 % del hilo principal en código traducido y
 `render_pass` ocupa un 46 % inclusivo. Para perfilar usar
 `NVSW_PERFIL_HOST=1`, no `perfil.txt`. Detalle en PLAN-HILO-PRINCIPAL.md.
 
+**b210 · Claude · 22/12/2026 · experimental.** b209 + extracción de escena del PR #21 de Phase, adaptada a
+las secciones nativas. Rama `local/switch-phase-b210-pr21`. Apagada por defecto (`NV_NATIVE_RENDERER=1`).
+Sin medir. Detalle en PLAN-HILO-PRINCIPAL.md.
+
 **b209 · Claude · 22/12/2026.** b208 + Phase `06c427623` (284 commits: #69, #103, #109 y el resto de las
 funciones; 47.513 de 47.770 nativas según Phase). Un conflicto (`mem.rs`) y tres adaptaciones. Repone las letras de la Switch en
 los avisos, tapadas por la tabla nativa de Phase desde b194. Sin medir. Análisis en

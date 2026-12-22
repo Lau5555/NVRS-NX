@@ -228,6 +228,7 @@ impl Device {
                     self.entry_command();
                     self.port_words(state, &matrix);
                 }
+                Entry::Scene(bytes) => self.native_scene(bytes),
             }
         }
         self.hand_over_native(&changed);

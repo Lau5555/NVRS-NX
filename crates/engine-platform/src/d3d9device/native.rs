@@ -2551,6 +2551,46 @@ pub(crate) fn words(e: &mut Engine, this: u32, words: &[(u32, [u32; 16])]) -> bo
     true
 }
 
+/// The extracted scene's hooks (Switch, b210; `engine_core::native_renderer`).
+pub(super) static SCENE_HOOKS: engine_core::native_renderer::Hooks =
+    engine_core::native_renderer::Hooks {
+        submit: scene,
+        draws: scene_draws,
+        bound: scene_bound,
+    };
+
+/// An encoded operation of the extracted scene as an entry of this thread's open section.
+fn scene(e: &mut Engine, bytes: &[u8]) -> bool {
+    if !engine_core::native_draw::in_section() {
+        return false;
+    }
+    let _device = engine_core::real_threads::device_guard(e);
+    let Some(device) = crate::d3d9real::first_device(e) else {
+        return false;
+    };
+    let Some(p) = parts(raw!(e), Ptr::new(device)) else {
+        return false;
+    };
+    p.n.rec.scene(bytes);
+    true
+}
+
+fn scene_draws(e: &mut Engine) -> u64 {
+    let _device = engine_core::real_threads::device_guard(e);
+    raw!(e)
+        .device_objects
+        .native
+        .as_deref()
+        .map_or(0, |n| n.rec.draws)
+}
+
+fn scene_bound(e: &mut Engine, out: &mut Vec<u32>) {
+    let _device = engine_core::real_threads::device_guard(e);
+    if let Some(n) = raw!(e).device_objects.native.as_deref() {
+        n.rec.bound(out);
+    }
+}
+
 /// Tests: the device's `Clear(flags)` of the whole viewport taken by this thread's section of
 /// `this` with the sun shadows on and a sunny exterior camera (its words first), as a run with the
 /// new lighting takes it ([`clear`]).

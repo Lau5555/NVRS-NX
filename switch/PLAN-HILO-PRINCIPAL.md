@@ -2224,3 +2224,30 @@ y volver al mismo lugar. Separar primera visita y repetición. Si domina
 trabajadores de módulos). Si domina `uam`, evaluar la precarga durante
 las cargas (b200). Si `sd_lee` o `sd_escribe` superan decenas de ms, mirar
 la SD y el candado de `STATS`. No usar esta build para comparar FPS.
+
+### b210 — rama experimental con la extracción del PR #21 · Claude · 22/12
+
+Lauty aprobó la rama el 22/12. Es `local/switch-phase-b210-pr21`, sobre b209. Apagada por defecto:
+`NV_NATIVE_RENDERER=1` la enciende y `NV_NATIVE_RENDERER_STATS=1` agrega el detalle. Escribe en
+`escena.txt` cada 300 cuadros. **Sin medir ni ver en consola.**
+
+**Entra sólo la extracción** (`draw/extract.rs`, `d3d9-stream/scene.rs`, `device/native_scene.rs`). Quedan
+afuera el nivel bindless, el grafo de render, la caché LRU de pipelines, el recorte por hardware y las
+optimizaciones de CPU del PR: están siempre activas, chocan con las nuestras y ensuciarían la medición.
+
+**Qué se cambió respecto del PR, y por qué:**
+
+| PR #21 | b210 |
+|---|---|
+| Comando `Cmd::NativeScene` en el flujo D3D9 | Entrada `Scene` dentro de los paquetes de la sección nativa. Con `NV_NATIVE_DRAW=1` el PR contaría cero dibujos por captura y descartaría todas las plantillas |
+| Todo recurso destruido borra todas las plantillas | Sólo las que nombran ese recurso. Cargar celdas destruye recursos seguido |
+| Plantilla faltante en el hilo de render: el dibujo se pierde | El hilo de render avisa y el principal la captura otra vez en el cuadro siguiente |
+| La captura mira sólo las constantes que envía ese dibujo | La captura vuelve a empezar la pasada: la niebla y la hora sólo las envía el primer dibujo |
+| Hasta 32.768 plantillas | 8.192 en Horizon, por memoria |
+
+No corre con `NV_DRAW_THREAD` ni `NV_DRAW_ITEMS`. Cubre `ShadowLightShader` sin esqueleto ni
+controladores. `lighting30` sería el paso siguiente si ésta sirve.
+
+**Cómo medir:** mismo NRO, variable apagada/encendida/encendida/apagada. Primero la imagen (niebla, luces,
+objetos que falten o parpadeen), después los FPS. En `escena.txt` mirar cuántos dibujos van por plantilla y
+cuántas capturas hay por cuadro: si hay muchas quieto, no va a rendir.

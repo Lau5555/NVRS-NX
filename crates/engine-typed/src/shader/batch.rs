@@ -451,6 +451,39 @@ pub fn render_pass(
     }
     capture::set_own_at(e, RENDERING_PASS_TYPE, pass_type);
     capture::set_own_at(e, RENDERING_PASS, pass.addr());
+    // Switch (b210): the extracted scene takes the draw, or draws it here once to learn it.
+    if crate::draw::extract::is_active() {
+        let geometry = e.get(pass, RenderPass::pGeometry);
+        let shader = e.get(geometry, NiGeometry::m_spShader);
+        let plain = e.get(geometry, NiGeometry::m_spSkinInstance).is_null()
+            && geometry_word(e, geometry.addr(), slot::OWN_A) == 0
+            && geometry_word(e, geometry.addr(), slot::OWN_B) == 0;
+        if !plain {
+            crate::draw::extract::flush(e);
+        } else if crate::draw::extract::try_extract_or_capture(
+            e,
+            pass,
+            pass_type,
+            geometry,
+            shader,
+            (low8(first) != 0, low8(second) != 0, low8(third) != 0),
+            |e| render_pass_reference(e, pass, pass_type, first, second, third),
+        ) {
+            return;
+        }
+    }
+    render_pass_reference(e, pass, pass_type, first, second, third);
+}
+
+/// [`render_pass`]'s work once the pass is marked: the exe's way.
+fn render_pass_reference(
+    e: &mut Engine,
+    pass: Ptr<RenderPass>,
+    pass_type: u32,
+    first: u32,
+    second: u32,
+    third: u32,
+) {
     let geometry = e.get(pass, RenderPass::pGeometry);
     let shader = e.get(geometry, NiGeometry::m_spShader);
     let mut begun = false;

@@ -11,6 +11,7 @@
 //! state ([`Device::draw_packet`]) and the executor draws it ([`Device::execute_draw`]).
 
 mod native;
+mod native_scene;
 mod packet;
 mod store;
 
@@ -1687,6 +1688,13 @@ pub struct Device {
     /// needed for [`TARGET_COPY_IDLE`] presents is dropped, so a world of targets a pass samples
     /// (a mirror, a camera's picture) does not keep a second copy of every one of them.
     target_copies: Map<u64, (Arc<Tex>, u64)>,
+    /// Switch (b210): the extracted scene's templates by number, those that name each object, the
+    /// replay's room to put the registers aside, and the capture asked of the next draw
+    /// ([`native_scene`]).
+    native_templates: Map<u32, Arc<native_scene::NativeTemplate>>,
+    native_template_handles: Map<Handle, HashSet<u32>>,
+    native_scratch: native_scene::NativeSceneScratch,
+    capture_next: Option<(u32, d3d9_stream::scene::DynamicBindings, [f32; 3], [f32; 3])>,
     /// Textures and surfaces destroyed since the last `Present`, by id: the cached bind groups and
     /// depth stand-ins that hold them are dropped then ([`Device::purge_destroyed`]).
     destroyed: HashSet<u64>,
@@ -2574,6 +2582,10 @@ impl Device {
             reduce: Map::default(),
             hdr_watch: bright::Watch::new(),
             target_copies: Map::default(),
+            native_templates: Map::default(),
+            native_template_handles: Map::default(),
+            native_scratch: native_scene::NativeSceneScratch::default(),
+            capture_next: None,
             destroyed: HashSet::new(),
             next_id: 1,
             buffers_made: 0,
@@ -3257,6 +3269,7 @@ impl Device {
     /// nv-rs-deko3d (bloque 48, base nueva): se llamaba `forget`; `main` agregó su propio
     /// `Device::forget`, que suelta los enlaces de los dos bloques de estado, y éste lo llama primero.
     fn soltar_objeto(&mut self, handle: Handle) {
+        self.invalidate_native_templates_for_handle(handle);
         self.forget(handle);
         if let Some(levels) = self.keeps.remove(&handle) {
             for h in levels {
@@ -6222,7 +6235,12 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         }
         let packet = self.draw_packet(kind, indexed, base_vertex, start, count, up.map(|u| u.1));
         match packet {
-            Some(p) => self.execute_draw(&p, up.map(|u| u.0)),
+            Some(p) => {
+                if self.capture_next.is_some() {
+                    self.maybe_capture_template(&p);
+                }
+                self.execute_draw(&p, up.map(|u| u.0));
+            }
             None => self.skipped += 1,
         }
     }
@@ -13255,6 +13273,7 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_i
         self.ffp_f = [None, None];
         self.counting = None;
         self.groups.clear();
+        self.clear_native_templates();
         self.depth_parts.clear();
         for h in std::mem::take(&mut self.back_buffers) {
             self.objects.remove(&h);

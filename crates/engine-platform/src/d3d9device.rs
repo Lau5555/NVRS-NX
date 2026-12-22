@@ -1594,6 +1594,7 @@ fn register_code(e: &mut Engine) {
     engine_core::real_threads::install_device_writer(&WRITER);
     engine_core::draw_items::install(&super::d3d9items::HOOKS);
     engine_core::native_draw::install(&native::HOOKS);
+    engine_core::native_renderer::install(&native::SCENE_HOOKS);
     let device: [(u32, crate::AbiFn); 48] = [
         (16, crate::entry!(0, reset(Ptr, Ptr) -> u32).1),
         (
@@ -11330,6 +11331,7 @@ pub(crate) mod tests {
                     "words {}",
                     String::from_utf8_lossy(&state.to_le_bytes())
                 )),
+                Entry::Scene(b) => out.push(format!("scene {}", b.len())),
             }
         }
         out

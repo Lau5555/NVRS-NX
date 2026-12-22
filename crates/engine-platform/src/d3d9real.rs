@@ -701,6 +701,12 @@ pub fn forget(e: &mut Engine, object: u32) {
         None => false,
     };
     if r.forwarded.remove(&object) || device {
+        // Switch (b210): the extracted scene's templates that name it go too.
+        engine_core::native_renderer::note_destroyed(if device {
+            engine_core::native_renderer::ALL
+        } else {
+            object
+        });
         if let Some(s) = r.stream.as_mut() {
             s.submit(Cmd::Destroy { object });
         }
@@ -1556,6 +1562,7 @@ pub fn device_created(
     let behavior = behavior | MULTITHREADED;
     let create = |e: &mut Engine| {
         super::d3d9items::bump_epoch();
+        engine_core::native_renderer::note_destroyed(engine_core::native_renderer::ALL);
         call(
             e,
             Cmd::CreateDevice {
@@ -1656,6 +1663,7 @@ pub fn device_reset(
         },
     };
     super::d3d9items::bump_epoch();
+    engine_core::native_renderer::note_destroyed(engine_core::native_renderer::ALL);
     record(
         e,
         this,

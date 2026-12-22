@@ -52,6 +52,9 @@ const CLEAR: u32 = 21;
 const STRETCH: u32 = 22;
 const QUERY: u32 = 23;
 const WORDS: u32 = 24;
+/// Switch (b210): an operation of the extracted scene ([`crate::scene::SceneOp`]): its bytes' length,
+/// then its bytes padded to whole words.
+const SCENE: u32 = 25;
 
 /// Sampler slots as the render side numbers them: the 16 pixel samplers, then the 4 vertex
 /// samplers (`D3DVERTEXTEXTURESAMPLER0` = 257 ..), then the displacement map's (256), which only the
@@ -890,6 +893,32 @@ impl Recorder {
         self.arena.extend_from_slice(matrix);
     }
 
+    /// Switch (b210): an operation of the extracted scene ([`crate::scene::SceneOp`], encoded), in its
+    /// place among the draws. It takes nothing from the section's state and leaves it as it was, so
+    /// the values changed since the last packet stay owed to the next draw.
+    pub fn scene(&mut self, bytes: &[u8]) {
+        self.put(SCENE, bytes.len().div_ceil(4) as u32);
+        self.arena.push(bytes.len() as u32);
+        self.arena.extend(bytes.chunks(4).map(|b| {
+            let mut x = [0u8; 4];
+            x[..b.len()].copy_from_slice(b);
+            u32::from_le_bytes(x)
+        }));
+    }
+
+    /// The objects a draw made now would name: shaders, declaration, indices, streams and textures
+    /// (0 and the unknown ones left out).
+    pub fn bound(&self, out: &mut Vec<Handle>) {
+        let c = &self.cur;
+        let all = [c.vs, c.ps, c.decl, c.indices];
+        out.extend(
+            all.into_iter()
+                .chain(c.streams.iter().map(|s| s.0))
+                .chain(c.tex.iter().copied())
+                .filter(|h| *h != 0 && *h != UNKNOWN),
+        );
+    }
+
     // ---- Packets ------------------------------------------------------------------------------
 
     /// An entry's first word.
@@ -1419,6 +1448,7 @@ fn entry_words(kind: u32, n: usize) -> usize {
         CLEAR => 5 + n,
         STRETCH => 4 + n,
         WORDS => 17,
+        SCENE => 1 + n,
         _ => 0,
     }
 }
@@ -1518,6 +1548,8 @@ pub enum Entry<'a> {
         state: u32,
         matrix: [u32; 16],
     },
+    /// An operation of the extracted scene ([`crate::scene::SceneOp`], encoded).
+    Scene(&'a [u8]),
 }
 
 /// Little-endian words in a byte slice.
@@ -1586,6 +1618,7 @@ pub fn entries(chunk: &[u8]) -> impl Iterator<Item = Result<Entry<'_>, BadPacket
                 | STRETCH
                 | QUERY
                 | WORDS
+                | SCENE
         ) || 4 * (at + 1 + len) > chunk.len()
         {
             bad = true;
@@ -1597,6 +1630,7 @@ pub fn entries(chunk: &[u8]) -> impl Iterator<Item = Result<Entry<'_>, BadPacket
         let shaped = match kind {
             CLEAR => n % 4 == 0 && (g(4) != 0 || n == 0),
             STRETCH => g(3) < 4 && n == 4 * g(3).count_ones() as usize,
+            SCENE => (g(0) as usize).div_ceil(4) == n,
             _ => true,
         };
         if !shaped {
@@ -1678,6 +1712,7 @@ pub fn entries(chunk: &[u8]) -> impl Iterator<Item = Result<Entry<'_>, BadPacket
                 query: g(0),
                 flags: g(1),
             },
+            SCENE => Entry::Scene(&body.0[4..4 + g(0) as usize]),
             _ => Entry::Words {
                 state: g(0),
                 matrix: matrix_of(&body),
@@ -2131,6 +2166,7 @@ mod stage2_tests {
                 ),
                 Entry::QueryIssue { query, flags } => format!("issue {query:#x} {flags}"),
                 Entry::Words { state, matrix } => format!("words {state:#x} {}", matrix[15]),
+                Entry::Scene(b) => format!("scene {}", b.len()),
                 other => format!("{other:?}"),
             })
             .collect();
@@ -2420,5 +2456,42 @@ mod taken_tests {
             let mut one = Bits([words[0]]);
             assert_eq!(one.take().collect::<Vec<_>>(), old([words[0]]));
         }
+    }
+}
+
+#[cfg(test)]
+mod scene_tests {
+    use super::*;
+    use crate::scene::{ExtractedScene, SceneOp};
+
+    /// A scene's bytes come out as they went in, between the draws, whatever their length; the
+    /// state changed before it stays owed to the next draw.
+    #[test]
+    fn a_scene_keeps_its_place_and_its_bytes() {
+        let mut batch = ExtractedScene::default();
+        batch.push_draw(7, 1, 0x230, 4, [1.0; 9], [2.0; 4], [3.0; 4]);
+        let encoded = SceneOp::DrawBatch(Box::new(batch)).encode();
+        assert_ne!(encoded.len() % 4, 0, "the padding is tried");
+        let mut r = Recorder::new();
+        r.draw(4, 0, 1);
+        r.set_render_state(7, 1);
+        r.scene(&encoded);
+        r.draw(4, 3, 1);
+        let bytes = r.packets().to_vec();
+        let seen: Vec<String> = entries(&bytes)
+            .map(|e| match e.expect("a whole entry") {
+                Entry::Draw { start, .. } => format!("draw {start}"),
+                Entry::RenderStates(_) => "states".into(),
+                Entry::Scene(b) => {
+                    assert_eq!(b, encoded);
+                    assert!(SceneOp::decode(b).is_ok());
+                    "scene".into()
+                }
+                e => format!("{e:?}"),
+            })
+            .collect();
+        assert_eq!(seen, ["draw 0", "scene", "states", "draw 3"]);
+        let cut = &bytes[..bytes.len() - 24];
+        assert!(entries(cut).any(|e| e.is_err()) || entries(cut).count() < seen.len());
     }
 }
