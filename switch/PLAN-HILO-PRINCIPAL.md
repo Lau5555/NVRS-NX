@@ -1663,12 +1663,9 @@ quitar. Sólo sirve si el hilo auxiliar no tarda el doble como en 63–67.
 Hoy ese hilo apaga el dibujo nativo (`resources_on`), así que el primer
 paso es habilitarlo ahí (fase A1).
 
-**GPU, sin resolver.** Con timestamps, la escena fija daba 25 ms por cuadro
-después del bloque 164 (`gpu-1217`). El overlay marca 80–90 % a 11 FPS en
-la misma escena con b200, que serían ~75 ms. En campo abierto marcó 76–94 %
-a 11–17 FPS, con las sombras solares apagadas. Una de las dos lecturas
-engaña o hubo una regresión. Repetir `NV_B_GPU_TIEMPOS=1` con b200/b201
-antes de invertir en hilos. `NVSW_RES=960x540` bajaba de 25 a 18 ms.
+**GPU, corregido el 22/12.** Los 25 ms del bloque 164 (`gpu-1217`) eran por
+**envío**, no por cuadro. Al aire libre hay dos envíos por cuadro. Ver
+«GPU por zona en b207».
 
 **Orden de trabajo**
 1. Consola: b201 (mando) y tiempos de GPU en la escena fija y en campo abierto.
@@ -1967,6 +1964,33 @@ al pasar del salón a Goodsprings.
 is not provided`, que es el intento de mostrar el error. El mismo camino
 aparece en `perfil62` (16/12). Parece una carrera entre clonar un cuerpo de
 Havok y destruirlo. Puede cortar una partida al cambiar de zona.
+
+### GPU por zona en b207 · Claude · 22/12
+
+`NV_B_GPU_TIEMPOS=1`, 1280x720, 460,8 MHz, sin sombras solares, una pasada
+por `rutas/zonas.txt` (`~/fnv/medidas/claude-gpu-b207-0345`). Medir no cambió
+los FPS, salvo en el salón (12,2 contra 13,1).
+
+La línea `[wgpu-dk] gpu:` da ms por **envío**. La copia final a pantalla
+aparece 0,5 veces por envío al aire libre, o sea dos envíos por cuadro, y una
+vez en el salón. Por cuadro:
+
+| Lugar | GPU por cuadro | Cuadro típico | FPS que permite la GPU |
+|---|---:|---:|---:|
+| Escena de siempre | 48,6 ms | 72,4 ms | 21 |
+| Salón | 41,8 ms | 77,8 ms | 24 |
+| HELIOS One | 38,0 ms | 57,6 ms | 26 |
+| Goodsprings | 38,1 ms | 67,5 ms | 26 |
+| 188 | 32,7 ms | 49,6 ms | 31 |
+| Novac | 32,5 ms | 59,1 ms | 31 |
+
+- **Hoy manda el hilo principal**: el cuadro dura más que la GPU en todos.
+- **Pero la GPU tampoco entra en 33,3 ms** en cuatro de los seis lugares.
+  Aunque el principal fuera gratis, no habría 30 FPS a 720p. Hacen falta las
+  dos cosas: sacar trabajo del principal y bajar la GPU.
+- El 79–92 % se va en las pasadas de color con profundidad a 1280x720.
+- El overlay (80–90 % a 11 FPS) sigue sin coincidir: 48,6 ms sobre 88 son un
+  55 %. Puede contar esperas; no está comprobado.
 
 ### Variables de render y referencia fnv_decomp
 
