@@ -422,6 +422,15 @@ impl State {
     }
 }
 
+/// Whether a direct `typed_call!` counts against the thread host's time slice
+/// ([`Engine::typed_slice_step`]). Switch, b208: not in the console's build, where the game's threads
+/// run as real threads and the test of the unset hook, repeated at every direct call, was about 2.6 ms
+/// of a 76 ms frame (host profile of b207). With `bSteppedThreads=1` there the turns still end at
+/// the calls by address and the platform calls, only later. `NVSW_TURNOS_DIRECTOS=1` when building
+/// puts it back.
+pub const DIRECT_CALLS_STEP: bool =
+    cfg!(not(target_os = "horizon")) || option_env!("NVSW_TURNOS_DIRECTOS").is_some();
+
 impl Engine {
     /// Whether a [`typed_call!`](crate::typed_call) of `family` at `addr` is a Rust call now. In a
     /// play or release build one load and one test, and `addr` isn't read. A build with debug
@@ -518,6 +527,10 @@ impl Engine {
     #[doc(hidden)]
     #[inline(always)]
     pub fn typed_slice_step(&mut self, addr: u32) {
+        // Switch (b208): not in the console's build ([`DIRECT_CALLS_STEP`]).
+        if !DIRECT_CALLS_STEP {
+            return;
+        }
         if let Some(hook) = self.slice_hook {
             if self.slice_left == 0 {
                 hook(self, addr);

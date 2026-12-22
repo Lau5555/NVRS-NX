@@ -5,6 +5,10 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**b208 · Claude · 22/12/2026.** Rama `local/switch-phase-b208`, sobre b207.
+Quita la prueba de turnos por llamada directa y dos asignaciones por cuadro.
+Sin medir.
+
 **Resultado en consola, 22/12.** Los recortes b202–b205 dan +20 % de FPS de
 media (+16 a +33 % según la zona) y 12,3 ms menos por cuadro. Tabla en
 PLAN-HILO-PRINCIPAL.md.

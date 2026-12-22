@@ -3728,7 +3728,16 @@ fn update_voices_together(e: &mut Engine, ats: &[u32], change: Option<&mut dyn F
         return;
     }
     tick(e);
-    let heard: Vec<(u32, Option<Heard>)> = ats.iter().map(|&at| (at, heard_now(&*e, at))).collect();
+    // One voice is the usual call (a sound's volume or position, every frame): no heap block for it.
+    let one: [(u32, Option<Heard>); 1];
+    let many: Vec<(u32, Option<Heard>)>;
+    let heard: &[(u32, Option<Heard>)] = if let [at] = *ats {
+        one = [(at, heard_now(&*e, at))];
+        &one
+    } else {
+        many = ats.iter().map(|&at| (at, heard_now(&*e, at))).collect();
+        &many
+    };
     let sound = &state!(e).sound;
     let Some(mix) = &sound.mix else {
         return;
@@ -3739,7 +3748,7 @@ fn update_voices_together(e: &mut Engine, ats: &[u32], change: Option<&mut dyn F
         let mut voices = mix.voices_locked();
         let m = &mut *voices;
         let mut change = change;
-        for (at, h) in heard {
+        for &(at, h) in heard {
             let Some(v) = m.all.get_mut(&at) else {
                 continue;
             };

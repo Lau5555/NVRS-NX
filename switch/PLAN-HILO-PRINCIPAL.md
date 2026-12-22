@@ -2046,6 +2046,40 @@ consola es `svcSleepThread(-1)`, con hilos de prioridad 0x3b en los tres
 núcleos. Es la primera sospecha, sin comprobar. Cualquier plan con otro núcleo
 debería dormir en una señal y no girar.
 
+### Mando con sticks frescos · b207 · Claude · 22/12
+
+`rutas/mando.txt`, 24 giros por pasada, orden apagado, encendido, encendido,
+apagado (`~/fnv/medidas/claude-mando-b207-0502`):
+
+| | Apagado | `NVSW_STICK_FRESCO=1` |
+|---|---:|---:|
+| Edad del stick al usarlo | 68–71 ms | 5 ms |
+| Retraso hasta el cuadro que lo muestra | 156–173 ms | 125–130 ms |
+| FPS quieto | 13,55 | 13,68 |
+
+**Son ~36 ms menos (−22 %), sin costo medible.** En la caminata los FPS dan
+−1 a −2 %, pero el recorrido termina en otra posición y con 5–9 % más
+dibujos. Falta la prueba a mano (menús, Pip-Boy, V.A.T.S., disparos) antes
+de encenderla por defecto.
+
+### b208 · asignaciones y turnos por llamada · Claude · 22/12
+
+Sale del perfil por línea de b207. Fuera del dibujo es plano: 1658 sitios
+distintos se reparten las lecturas de memoria del juego (~13 ms).
+
+- `DIRECT_CALLS_STEP` es falso en la consola. Cada llamada directa preguntaba
+  si los hilos van por turnos: 2,6 ms propios en 727 sitios. Con
+  `bSteppedThreads=1` los turnos terminan sólo en las llamadas por dirección
+  y de plataforma, o sea más tarde; **no se probó ese modo**.
+  `NVSW_TURNOS_DIRECTOS=1` al compilar vuelve a lo anterior.
+- `skin_bound` copiaba 52 bytes por un `Vec` en cada malla con esqueleto:
+  ~0,7 ms con el candado del asignador.
+- `update_voices_together` armaba un `Vec` por sonido y cuadro: ~0,35 ms.
+
+Techo: ~3,5 ms por cuadro (~4–5 %). Pruebas en PC: 156 de `typed` y 69 de
+`dsound` pasan; las 2 y 1 que fallan, fallan igual sin el cambio.
+`engine-typed` sólo se compila en CI.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |

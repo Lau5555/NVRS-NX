@@ -119,7 +119,9 @@ pub fn skin_bound(e: &mut Engine, this: Ptr, bound: Ptr) {
             )
         )
         .addr();
-        let bytes = e.mem.bytes(result, 0x34);
+        // On the host's stack: a heap block here cost an allocation per skin and frame.
+        let mut bytes = [0u8; 0x34];
+        e.mem.read(result, &mut bytes);
         e.mem.write(inverse, &bytes);
         typed_call!(
             culling::FAMILY,
