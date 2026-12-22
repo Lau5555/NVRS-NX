@@ -1847,6 +1847,29 @@ las dos familias, si comprobar un dibujo cuesta mucho menos que prepararlo.
 Requiere la decisión de Lauty: el 19/12 se acordó esperar a que Phase
 integre el #21, y la regla del proyecto es no integrar PR abiertos.
 
+### Ajustes de Skyrim en Switch contra sus preajustes de PC · Claude · 21/12
+
+Se comparó el `Skyrim.ini` de Switch con los preajustes de la edición de PC
+instalada, y nuestro INI con los de Fallout: New Vegas.
+
+- **Skyrim en Switch ronda el preajuste bajo.** Coinciden con él la grilla
+  grande (5), las sombras (3000, 1024, un foco), la luz volumétrica, TAA y
+  reflejos de pantalla. Va por debajo en oclusión ambiental (apagada) y por
+  encima en pasto (3500 contra 1000) y en la segunda distancia de malla
+  (3072 contra 1600).
+- **Baja el detalle de los modelos con la distancia** (4096/3072). En PC alto
+  y ultra no lo hace. Es menos geometría, no necesariamente menos dibujos.
+- **Resolución dinámica** con umbral de 33 ms y 1280×720 en portátil. Es lo
+  más aplicable a NVRS-NX si se confirma que la GPU limita.
+- El INI no tiene claves que repartan el trabajo entre hilos. Sólo aparece
+  `bCullingJobEnablePlaneOptimization`, ya revisada.
+
+**NVRS-NX ya usa el preajuste bajo de Fallout** en todas sus claves, salvo
+`iMaxAnisotropy` (2 contra 1), `iTexMipMapSkip` (0 contra 1, prohibido
+cambiarlo) e `iMultiSample` (0 contra 1). No queda margen gratis en el INI:
+la prueba de distancia del presupuesto sólo puede bajar del mínimo de PC, con
+objetos que aparecen más cerca. Pierde prioridad.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |
