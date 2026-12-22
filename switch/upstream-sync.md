@@ -433,3 +433,12 @@ reparto: ya no quedan funciones sin dueño.
 Nada para integrar: entra cuando llegue a `main`. Cuando lleguen #69 y
 #103, conviene hacer una build propia de sincronización y repetir `check` y
 ABBA, porque cambian la lógica de AI y de Havok.
+
+### CI de b201
+
+El [run 50950586671](https://github.com/Lau5555/NVRS-NX/actions/runs/50950586671)
+con `7aa472d34`, `jobs=2` y `uam=renut` terminó bien. Verifiqué los SHA-256 en
+`~/fnv/nro/b201/`, la versión 0.201 y las cadenas `stick201`, `jug_edad_med`
+y `b201: perfilador` en el ELF. Sin instalar: la consola tenía 5 % de batería.
+SHA-256 del NRO:
+`f90892ab81c7c4cb1275dabeabb95350b285b8d0ea64b08286726aa519e46b05`.
