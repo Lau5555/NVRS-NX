@@ -252,6 +252,12 @@ struct ExtractState {
     next_template_id: u32,
     last_destroy_gen: u64,
     cache: FastMap<DrawKey, CachedDraw>,
+    /// Switch (b217): draws whose template a light change broke three times within 60 frames, by
+    /// key: the light misses counted and the frame of the first, or `u64::MAX` and the frame until
+    /// which the draw goes by the reference path. Flickering lights (fires, lamps) change the light
+    /// signature every frame, and each recapture costs more than the plain draw: the Prospector
+    /// saloon lost 25% with 75 recaptures a frame.
+    unstable: FastMap<DrawKey, (u64, u64)>,
     /// The cached draws that name each Direct3D 9 object (some since captured again or gone).
     by_object: FastMap<u32, Vec<(DrawKey, u32)>>,
     /// Batches sent and draws handed over, for the report.
@@ -282,6 +288,7 @@ impl Default for ExtractState {
             next_template_id: 1,
             last_destroy_gen: 0,
             cache: FastMap::default(),
+            unstable: FastMap::default(),
             by_object: FastMap::default(),
             batches: 0,
             sent: 0,
@@ -918,6 +925,12 @@ where
             ([0.0; 3], [0.0; 3])
         };
 
+        let frame = st.frame_count;
+        if let Some(&(count, until)) = st.unstable.get(&key) {
+            if count == u64::MAX && until > frame {
+                return Probe::Ineligible;
+            }
+        }
         let miss_reason = match st.cache.get(&key) {
             None => Some(0usize),
             Some(c) if c.hdr_bits != hdr_bits => Some(2),
@@ -983,6 +996,20 @@ where
         if let Some(reason) = miss_reason {
             if stats_on() {
                 st.miss_reasons[reason] += 1;
+            }
+        }
+        if miss_reason == Some(3) {
+            if st.unstable.len() > 8192 {
+                st.unstable.clear();
+            }
+            let entry = st.unstable.entry(key).or_insert((0, frame));
+            if entry.0 == u64::MAX || frame.saturating_sub(entry.1) > 60 {
+                *entry = (0, frame);
+            }
+            entry.0 += 1;
+            if entry.0 >= 3 {
+                *entry = (u64::MAX, frame + 300);
+                return Probe::Ineligible;
             }
         }
         Probe::Cold {
