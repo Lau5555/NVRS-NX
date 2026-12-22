@@ -170,6 +170,31 @@ pub mod latido {
     /// (0 apagado, 1 esperando el mundo, 2 andando, 3 terminado) y el frame presentado en que entró.
     static RECORRIDO: AtomicU64 = AtomicU64::new(0);
 
+    /// b207: el mando que pone la ruta de medición (`NVSW_RUTA`): los cuatro ejes en una palabra, los
+    /// botones de HID en otra, y si manda ella en lugar del mando físico.
+    static RUTA_STICKS: AtomicU64 = AtomicU64::new(0);
+    static RUTA_BOTONES: AtomicU64 = AtomicU64::new(0);
+    static RUTA_MANDA: AtomicU64 = AtomicU64::new(0);
+
+    /// La ruta pone este mando desde ahora; `None` devuelve el físico.
+    pub fn poner_mando(mando: Option<([i16; 4], u64)>) {
+        if let Some((sticks, botones)) = mando {
+            let ejes = sticks.iter().rev().fold(0u64, |w, s| w << 16 | u64::from(*s as u16));
+            RUTA_STICKS.store(ejes, Ordering::Relaxed);
+            RUTA_BOTONES.store(botones, Ordering::Relaxed);
+        }
+        RUTA_MANDA.store(u64::from(mando.is_some()), Ordering::Release);
+    }
+
+    /// El mando de la ruta (izquierdo X e Y, derecho X e Y; los botones), si manda ella.
+    pub fn mando_puesto() -> Option<([i16; 4], u64)> {
+        if RUTA_MANDA.load(Ordering::Acquire) == 0 {
+            return None;
+        }
+        let ejes = RUTA_STICKS.load(Ordering::Relaxed);
+        Some((std::array::from_fn(|i| (ejes >> (16 * i)) as u16 as i16), RUTA_BOTONES.load(Ordering::Relaxed)))
+    }
+
     /// Los dibujos hasta el último frame presentado.
     pub fn dibujos() -> u64 {
         DIBUJOS.load(Ordering::Relaxed)

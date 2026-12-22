@@ -788,7 +788,14 @@ fn pad_loop(mut pad: PadState) {
         if let Some(r) = recorrido.as_mut() {
             r.sticks(now, &mut sticks);
         }
-        feed.step(pad.buttons_cur, sticks, ms);
+        let mut botones = pad.buttons_cur;
+        // b207: con la ruta de medición en marcha el mando es el suyo.
+        if let Some((s, b)) = d3d9_wgpu::latido::mando_puesto() {
+            let [ix, iy, dx, dy] = s.map(i32::from);
+            sticks = [[ix, iy], [dx, dy]];
+            botones = b;
+        }
+        feed.step(botones, sticks, ms);
     }
 }
 

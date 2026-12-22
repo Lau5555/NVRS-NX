@@ -4,6 +4,7 @@ Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b198
 
 ## Actualización del 21/12
 
+- b206/b207 agregan `crates/nvswitch/src/ruta.rs` y `switch/scripts/rutas/`.
 - b205 agrega `quiet_target` en `crates/engine-typed/src/shader/state.rs`.
 - b204 agrega `State::plain` y `settle` en `crates/engine-core/src/typed/mod.rs`.
 - b203 agrega `Space::window` en `crates/engine-core/src/mem.rs` (Horizon).

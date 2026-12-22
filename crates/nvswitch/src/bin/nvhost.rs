@@ -238,7 +238,7 @@ fn soltar_reserva() {
 /// El bloque de `scripts/patch.py` con el que se compiló: `log.txt` dice cuál corre, para no
 /// mirar la corrida de un build viejo creyendo que es la última.
 #[cfg(target_os = "horizon")]
-const PARCHE: u32 = 205;
+const PARCHE: u32 = 207;
 
 /// Bloque 73: la memoria de transferencia de nvdrv (`__nx_nv_transfermem_size`, weak en libnx con
 /// 8 MiB). nvservices guarda ahí lo de cada handle de nvmap, y deko3d hace un `DkMemBlock` por
@@ -252,6 +252,11 @@ static __nx_nv_transfermem_size: u32 = 64 << 20;
 #[cfg(target_os = "horizon")]
 #[path = "../compat.rs"]
 mod compat;
+
+/// b207: la ruta de medición (`ruta.txt`).
+#[cfg(target_os = "horizon")]
+#[path = "../ruta.rs"]
+mod ruta;
 
 /// El archivo de marcas del puerto: `log`, `log_al_archivo` y las marcas de la capa deko3d —que
 /// llegan por [`d3d9_wgpu::nativo::log_sink`]— escriben por acá, así el tope y el formato son de un solo
@@ -1825,6 +1830,24 @@ fn main() {
     if !comandos.is_empty() {
         log(&format!("[nvhost] bloque 110: {} comandos de consola programados", comandos.len()));
     }
+    // b207: `NVSW_RUTA=1` recorre `ruta.txt` y mide cada tramo cuadro por cuadro ([`ruta`]).
+    #[cfg(target_os = "horizon")]
+    let mut ruta: Option<ruta::Ruta> = None;
+    #[cfg(target_os = "horizon")]
+    let mut orden_de_ruta = String::new();
+    #[cfg(target_os = "horizon")]
+    if std::env::var("NVSW_RUTA").is_ok_and(|v| v.trim() == "1") {
+        match std::fs::read_to_string("sdmc:/switch/nv-rs-switch/ruta.txt")
+            .map_err(|e| e.to_string())
+            .and_then(|t| ruta::Ruta::leer(&t))
+        {
+            Ok(r) => {
+                log(&format!("[ruta207] {} pasos", r.pasos()));
+                ruta = Some(r);
+            }
+            Err(e) => log(&format!("[ruta207] cortada: ruta.txt: {e}")),
+        }
+    }
     // Bloque 170: el registro de tirones de nv-rs (`host::hitch_log`): una línea por frame que se
     // nota como salto, con la causa probable y dónde se fue el tiempo. En la PC lo arranca su bucle
     // de frames; acá nadie lo creaba, así que `NVSW_TIRONES` (el archivo de sus líneas, bloque 35)
@@ -1890,6 +1913,9 @@ fn main() {
         }
         #[cfg(target_os = "horizon")]
         for (c, ok) in host::lineas_de_consola_hechas() {
+            if let Some(r) = ruta.as_mut().filter(|_| c == orden_de_ruta) {
+                r.orden_hecha(ok);
+            }
             log(&format!(
                 "[nvhost] bloque 140: consola «{c}» a los {:.1} s: {}",
                 engine_core::reloj_de_arranque(),
@@ -1899,6 +1925,38 @@ fn main() {
                 "{c}: {}",
                 if ok { "hecho" } else { "no compilo" }
             ));
+        }
+        #[cfg(target_os = "horizon")]
+        if let Some(r) = ruta.as_mut() {
+            let pantalla = match host::uncap::screen(&game.engine) {
+                host::uncap::Screen::Play => ruta::Pantalla::Juego,
+                host::uncap::Screen::Menu if host::uncap::main_menu(&game.engine) => ruta::Pantalla::MenuPrincipal,
+                _ => ruta::Pantalla::Otra,
+            };
+            // El jugador (`011dea3c`): el ángulo z en +0x2c y la posición desde +0x30.
+            let donde = match game.engine.mem.u32(0x011d_ea3c) {
+                0 => [0.0; 4],
+                p => [0x30u32, 0x34, 0x38, 0x2c].map(|o| game.engine.mem.f32(p + o)),
+            };
+            for a in r.cuadro(engine_core::reloj_de_arranque(), pantalla, d3d9_wgpu::latido::dibujos(), donde) {
+                match a {
+                    ruta::Accion::Orden(t) => {
+                        host::programar_linea_de_consola(&t);
+                        orden_de_ruta = t;
+                    }
+                    ruta::Accion::Mando(m) => d3d9_wgpu::latido::poner_mando(m.map(|m| (m.sticks, m.botones))),
+                    ruta::Accion::Linea(l) => log(&l),
+                    // Al final, para no escribir en la SD durante un tramo.
+                    ruta::Accion::Fin(csv) => {
+                        if let Err(e) = std::fs::write("sdmc:/switch/nv-rs-switch/ruta.csv", csv) {
+                            log(&format!("[ruta207] ruta.csv: {e}"));
+                        }
+                    }
+                }
+            }
+            if r.terminada() {
+                ruta = None;
+            }
         }
         // Bloque 64: una marca por frame. La corrida que se cerró en el #10 no dejó rastro en
         // ninguna salida, así que lo único que puede decir dónde quedó es el último frame vivo.

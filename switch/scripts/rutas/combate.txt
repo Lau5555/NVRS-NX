@@ -1,0 +1,24 @@
+# Ruta de combate: los enemigos se mueven solos, así que no repite exacto. Sirve para perfilar.
+# La lee nvhost con NVSW_RUTA=1 (`crates/nvswitch/src/ruta.rs`). Va a la SD como ruta.txt.
+menu 5
+orden load Save1_Exterior
+mundo 15
+# Mediodía, reloj detenido, despejado y sin daño.
+orden set timescale to 0
+orden set gamehour to 12
+orden fw 000ffc88
+orden tgm
+
+orden player.moveto 000e7d95
+mundo 12
+orden player.setangle x 0
+orden player.setangle z 0
+mover 4
+medir campo-quieto 20
+
+orden player.placeatme 0008d386 6
+mover 3
+medir combate-6 30 boton zr
+orden player.placeatme 0008d386 6
+mover 3
+medir combate-12 30 boton zr

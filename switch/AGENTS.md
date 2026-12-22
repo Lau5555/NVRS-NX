@@ -5,6 +5,9 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**b206 y b207 · Claude · 22/12/2026.** b201 y b205 con la ruta de medición por
+zonas (`NVSW_RUTA=1`, `ruta.txt`). Usarlas en lugar de b201/b205 para el ABBA.
+
 **Decisión de Lauty, 21/12.** Primero medir b201 y b205 en consola. La rama
 experimental con la extracción del PR #21 espera esos resultados. Orden en
 PLAN-HILO-PRINCIPAL.md, «primero medir».

@@ -1883,6 +1883,36 @@ empezar**. Orden acordado:
 
 No sumar más recortes al hilo principal hasta tener el resultado del punto 2.
 
+### Ruta de medición por zonas · b206 y b207 · Claude · 22/12
+
+**Qué había.** `NVSW_RECORRIDO` (bloque 76) mueve los sticks desde el juego:
+3 s adelante, 3 s atrás y un giro, durante 78 s. Avanza por tiempo, así que
+cada corrida termina en otra posición, conoce una sola zona y el informe usa
+tres ventanas de 120 cuadros. Los promedios esconden los tirones.
+
+**Qué agrega.** Con `NVSW_RUTA=1`, nvhost lee `ruta.txt` de la SD y encadena
+órdenes de consola con tramos medidos cuadro por cuadro (`ruta.rs`):
+- Teletransporta, fija ángulo, hora y clima. La misma vista en cada corrida.
+- Por tramo escribe `[ruta207]` con FPS, percentiles 50/95/99, peor cuadro,
+  cuadros de más de 100 ms, dibujos y posición final. El detalle queda en
+  `ruta.csv`, que se escribe recién al terminar.
+- El mando físico no llega al juego durante la ruta. Un menú o una carga en
+  medio de un tramo, una orden que no compila o 240 s de espera la cortan.
+- `switch/scripts/rutas/zonas.txt`: escena de siempre, Goodsprings, HELIOS,
+  Novac, salón, El Dorado, y una caminata de ida y vuelta para la carga de
+  celdas. `combate.txt`: 6 y 12 enemigos; no repite exacto, es para perfilar.
+- Guion e informe en `~/fnv/medidas/guiones-claude/ruta.py` e
+  `informe_ruta.py`. El informe avisa si la diferencia queda dentro del ruido,
+  si cambió la cantidad de dibujos o si terminó en otra posición.
+
+**Builds.** b206 es b201 más la ruta y b207 es b205 más la ruta: reemplazan
+al par b201/b205 en el ABBA. Primero una pasada con `--fotos` para revisar que
+cada vista sirva; las capturas afectan la medida y no van en el ABBA.
+
+**Sin probar en consola.** Dudas a resolver en esa pasada: si `moveto` a los
+marcadores deja al jugador bien apoyado y si 12 s alcanzan para que asiente
+cada zona.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |
