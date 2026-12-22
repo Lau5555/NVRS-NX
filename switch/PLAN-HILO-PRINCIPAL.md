@@ -1793,6 +1793,60 @@ comparar.
 cada enlace de textura (~0,8 ms). Evitarla exige garantizar que ningún hilo
 de carga publique datos a medio armar.
 
+### Cómo sacar el dibujo del principal · Claude · 21/12
+
+**Comparación con Skyrim** (mediciones de GPT Astra del 20/12, misma
+consola, 1020 MHz):
+
+| | Skyrim, exterior | NVRS-NX b200, escena fija |
+|---|---:|---:|
+| FPS | 30 | 10,9 (con el perfilador) |
+| Núcleos ocupados, de 3 | 1,48, incluye el sistema | hasta 1,65, sólo el juego |
+| CPU por cuadro, sumando núcleos | ~49 ms | hasta ~150 ms |
+| Reparto | 54 / 49 / 45 % | un hilo al 97,5 % |
+| GPU | 384 MHz, 66–88 % | 460,8 MHz, 80–90 % según el overlay |
+
+Una lectura puntual de Skyrim contra un perfil: sirve como orden de magnitud.
+**Repartir no alcanza.** 150 ms perfectamente divididos en tres núcleos dan
+~50 ms, unos 20 FPS. Hace falta hacer cerca de un tercio del trabajo actual
+y además repartirlo.
+
+**Camino A: el hilo de dibujo que ya existe (`NV_DRAW_THREAD`).** Para usar
+dibujo nativo ahí faltan tres piezas:
+1. `Objects::native` guarda una sola `Section` con un solo `Recorder`, y
+   `open` se niega con un corte abierto (`cut_open_in`). Harían falta dos, con
+   sus paquetes en el lugar correcto del stream.
+2. Las cuentas de referencias se actualizan en cada llamada. Con dos hilos
+   hay que diferirlas hasta la unión.
+3. Los recursos nativos se apagan con el hilo encendido (`resources_on`), y
+   los bloqueos de búferes del lado del dibujo sólo existen para el modelo.
+
+Además conserva sus costos: copiar el mundo en cada corte, la capa que b202
+quita y un cuadro de retraso si se solapa con la lógica.
+
+**Camino B: extracción del PR #21 (`draw/extract.rs`).** La primera vez se
+dibuja por el camino normal y el hilo de render guarda una plantilla. Después
+el principal comprueba si algo cambió y manda transformación, límites e
+identificador; el hilo de render calcula las constantes y dibuja.
+- No agrega un cuadro de retraso ni necesita copiar el mundo. Lo que no
+  reconoce sigue por el camino normal, en orden.
+- Usa el hilo de render, que está ocupado como mucho el 16 %.
+- **Cubre sólo parte.** Exige `ShadowLightShader`, sin esqueleto, sin
+  controladores y con un solo tramo. En nuestra escena sus constantes son
+  6,1 ms; las de `lighting30`, que no cubre, 6,8 ms.
+- No es bit a bit: tolera un 0,1 % en la luz del sol o la reescala. El PR
+  informa FLIP medio ≤ 0,0007.
+- Es un borrador del 12/12 sobre una base del 8/12. Contra b205 tiene
+  conflictos en 7 archivos, entre ellos `batch.rs`, `passes.rs` y `device.rs`.
+- Falta comprobar si la captura de plantillas funciona con
+  `NV_NATIVE_DRAW=1`, que es nuestra configuración, y cuánta memoria usa.
+
+**Recomendación:** el camino B, primero como está y después extendido a
+`lighting30`. Techo aproximado: 15 ms con la cobertura actual y 25–30 ms con
+las dos familias, si comprobar un dibujo cuesta mucho menos que prepararlo.
+Requiere la decisión de Lauty: el 19/12 se acordó esperar a que Phase
+integre el #21, y la regla del proyecto es no integrar PR abiertos.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |
