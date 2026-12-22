@@ -1600,7 +1600,7 @@ Escena fija, sobre ~88 ms por cuadro. Los inclusivos se superponen.
 |---|---:|
 | Dibujo del mundo, primera mitad / segunda mitad (inclusivo) | 18,4 / 16,8 ms |
 | de eso, grupo con transparencia `draw_alpha_group` (inclusivo) | 17,1 ms |
-| Actualización del grafo de escena, `update_downward` (inclusivo) | 13,4 ms |
+| Actualización del grafo de escena, `update_downward` (inclusivo, recursivo) | ~9 ms |
 | Scripts del juego con xNVSE, `call_restoring` (inclusivo) | 5,9 ms |
 | Audio, `bs_audio_manager_update` (inclusivo) | 3,3 ms |
 | Estados, texturas y constantes (propio, se superponen) | 5–6,5 ms cada uno |
@@ -1613,12 +1613,72 @@ suman menos de medio núcleo: 16 % el de render, 8,5 % el de audio y menos
 del 5 % cada uno de los otros. No hay una función dominante: la mayor es
 `x87_dot3_store32`, con 2,4 %.
 
+**Límite del perfilador:** guarda 24 niveles y el 90 % de las pilas de espera
+llega al tope. Los inclusivos de funciones altas, como las dos mitades del
+mundo, son mínimos. Los de funciones recursivas pueden contarse dos veces si
+se suman sus sitios de llamada. `render_pass` (40,5 ms) está cerca de las
+hojas y es confiable.
+
 **b202 en preparación** (rama `local/switch-phase-b202`, sobre b201, sin
 CI). `x87_matrix3_product_store32` revisa los operandos y el modo de
 precisión una vez por matriz y no en cada una de las nueve entradas. La usa
 `product_bits`, o sea `multiply` y `compose_registers`. 420 000 productos
 idénticos bit a bit en los siete modos probados. En PC y aislado, 42 contra
 97 ns en 24 bits. Techo en consola: ~1–1,5 ms por cuadro, a confirmar.
+
+### Presupuesto para 30 FPS · Claude · 21/12
+
+30 FPS son 33,3 ms por cuadro en **cada** etapa: hilo principal, hilo que
+dibuje y GPU. Ajuste lineal de lógica contra dibujos por cuadro, sin tramos
+con pipelines nuevos ni picos de más de 250 ms:
+
+| Datos | Costo fijo | Por dibujo | R² |
+|---|---:|---:|---:|
+| Partida de Lauty en b199, 57 tramos | 20 ms | 84 µs | 0,68 |
+| Partida de Lauty en b197, 21 tramos | 28 ms | 57 µs | 0,78 |
+| Mediciones b198/b200, 146 tramos | 35 ms | 58 µs | 0,97 |
+
+En la partida de b199, los tramos de 100–250 dibujos dan 29,2 FPS (con el
+límite de 30), los de 250–400 dan 20,6, los de 400–550 dan 17,0 y los de más
+de 550, 14,6. **Hoy se llega a 30 con hasta ~200 dibujos por cuadro.**
+
+De los ~58 µs por dibujo de la escena fija, `render_pass` explica 43. Dentro
+de `standard_set_up_and_draw` (33,8 ms): constantes 14,4 (8,9 por
+`GEOMETRY_B` virtual, sobre todo `lighting30`, y 5,5 de
+`setup_geometry_constants`), texturas 5,9, `geometry_pass` 5,3, streams 3,1
+y emisión 2,2.
+
+Estimación, no medida. Supone 25–30 ms fijos y 58–70 µs por dibujo, de los
+que 43 son de `render_pass`:
+
+| Etapa | 500 dibujos | 940 dibujos |
+|---|---:|---:|
+| Hoy | ~16 FPS | ~11,4 FPS |
+| 1. `render_pass` un 30 % más barato | ~18–19 | ~13 |
+| 2. Dibujo en otro núcleo, con un cuadro de desfase | ~26–28 | ~18–20 |
+| 3. Visibilidad también fuera del principal | 30 | ~28–30 |
+
+La etapa 2 agrega un cuadro de retraso al mando, el mismo que b201 intenta
+quitar. Sólo sirve si el hilo auxiliar no tarda el doble como en 63–67.
+Hoy ese hilo apaga el dibujo nativo (`resources_on`), así que el primer
+paso es habilitarlo ahí (fase A1).
+
+**GPU, sin resolver.** Con timestamps, la escena fija daba 25 ms por cuadro
+después del bloque 164 (`gpu-1217`). El overlay marca 80–90 % a 11 FPS en
+la misma escena con b200, que serían ~75 ms. En campo abierto marcó 76–94 %
+a 11–17 FPS, con las sombras solares apagadas. Una de las dos lecturas
+engaña o hubo una regresión. Repetir `NV_B_GPU_TIEMPOS=1` con b200/b201
+antes de invertir en hilos. `NVSW_RES=960x540` bajaba de 25 a 18 ms.
+
+**Orden de trabajo**
+1. Consola: b201 (mando) y tiempos de GPU en la escena fija y en campo abierto.
+2. b202: matrices y perfilador con 64 niveles que sume por fase del cuadro.
+3. Constantes de `lighting30` y `setup_geometry_constants`: son 14,4 ms.
+   Contrastar con `draw/extract.rs` del #21 (borrador, con conflictos,
+   sin commits desde el 12/12).
+4. Prueba de distancia: `fLODFadeOutMult*` y `uGridsToLoad`, para saber
+   cuántos dibujos ahorra cada ajuste y cómo se ve. Decide Lauty.
+5. Dibujo nativo en el hilo auxiliar y recién después el desfase de un cuadro.
 
 ### Variables de render y referencia fnv_decomp
 
