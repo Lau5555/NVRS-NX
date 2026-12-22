@@ -26,7 +26,7 @@ use crate::Nvse;
 use engine_core::extend::{Owner, SiteSlot, WrapSlot};
 use engine_core::prelude::*;
 use engine_core::thread_host::current_id;
-use std::collections::HashMap;
+use engine_core::AddrMap;
 
 /// `ScriptRunner::Run`.
 pub const RUN: WrapSlot = WrapSlot::new(Owner::Nvse, 0x005e_0d20);
@@ -95,8 +95,8 @@ pub struct Line {
 /// The context state, per game thread.
 #[derive(Default)]
 pub struct State {
-    contexts: HashMap<u32, Vec<Context>>,
-    lines: HashMap<u32, Vec<Line>>,
+    contexts: AddrMap<u32, Vec<Context>>,
+    lines: AddrMap<u32, Vec<Line>>,
 }
 
 fn contexts(e: &mut Engine) -> &mut Vec<Context> {

@@ -447,7 +447,7 @@ fn in_world_draw() -> bool {
 /// Whether this thread is building a record: the leaf setters' one test.
 #[inline(always)]
 pub fn building() -> bool {
-    BUILDING.with(Cell::get)
+    engine_core::draw_thread::PACKETS && BUILDING.with(Cell::get)
 }
 
 /// A leaf setter's call while a record is being built: noted (in the writes' order), then `body` (the setter's own

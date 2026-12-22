@@ -5,6 +5,11 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**b205 · Claude · 21/12/2026.** Al enlazar una textura se saltean sin llamada
+los estados que ya tienen el valor (`quiet_target`, `shader/state.rs`).
+xNVSE y `phys_blend` usan `AddrMap`. Sin probar en consola. Medir b201
+contra b205.
+
 **b204 · Claude · 21/12/2026.** `typed_direct` responde con una sola máscara
 (`State::plain`) para las familias sin funciones reemplazadas. Todo cambio a
 `direct` u `overridden_fams` debe llamar a `settle`. Sin probar en consola.

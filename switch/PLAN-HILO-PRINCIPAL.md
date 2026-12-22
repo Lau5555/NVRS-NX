@@ -1769,6 +1769,30 @@ Ahora `State::plain` guarda la respuesta combinada y se recalcula en
 **Medición propuesta:** un solo ABBA b201/b204, que junta b202, b203 y b204.
 Si la suma no rinde o cambia la imagen, comparar b202 y b203 por separado.
 
+### b205 · estados de textura ya puestos · Claude · 21/12
+
+Los estados de dibujo suman 8,8 ms propios en el perfil de b200 (10,7 con la
+capa `direct_*` del dispositivo). Los filtros de repetidos ya existían, pero
+al final del camino. Al enlazar una textura, `apply_states` recorría hasta 13
+estados. Por cada uno leía dos veces la tabla virtual, llamaba al setter,
+consultaba `keep::building` y convertía slot → estado → slot antes de
+comparar.
+
+- `quiet_target` comprueba una vez por textura que el setter es el nativo y
+  que nadie lo observa. Los estados que ya tienen el valor se saltean sin
+  llamada. Si alguno difiere, sigue el camino anterior.
+- `keep::building` es constante (`false`) sin la capa de b202. Se consultaba
+  en 21 sitios.
+- `nvse/context.rs` y `host/phys_blend.rs` usan `AddrMap` en vez de SipHash
+  (~0,35 ms). 691 pruebas de `nvse` pasan.
+- Techo aproximado: 1,5–2 ms por cuadro. El camino corto no corre en
+  compilaciones de depuración, así que las pruebas diferenciales no lo cubren.
+  Hay que comparar la imagen en consola.
+
+**Pendiente, con más riesgo:** `renderer_data` toma una sección crítica en
+cada enlace de textura (~0,8 ms). Evitarla exige garantizar que ningún hilo
+de carga publique datos a medio armar.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |

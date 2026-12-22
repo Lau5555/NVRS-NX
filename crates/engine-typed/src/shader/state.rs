@@ -898,11 +898,29 @@ pub(crate) fn cached_stage_value(
     None
 }
 
+/// The state target when its `slot` holds the typed setter `setter` and that setter, called with a value the
+/// cache already holds, would do nothing at all: no kept record is being built, no other thread draws from a packet
+/// and no diagnostic looks at the call. The loops below then skip the states that are already set without a call
+/// each (Switch, b205: most of a bound texture's thirteen).
+#[inline(always)]
+fn quiet_target(e: &Engine, slot: u32, setter: u32) -> Option<Ptr<NiDX9RenderState>> {
+    if !crate::dispatch::math::registers_ok(e)
+        || !e.typed_direct(FAMILY, setter)
+        || keep::building()
+        || capture::beside(e)
+    {
+        return None;
+    }
+    let target = e.global::<u32>(STATE_TARGET);
+    (target != 0 && crate::slot_target(e, target, slot) == setter).then(|| Ptr::new(target))
+}
+
 // Typed from 00e89250
 /// `thiscall(cache, stage)`: hands each of the eight stage-state slots that has a value (bank B
 /// before A) to the state target's slot 0xc0 with the stage and the slot's state. Answers 0.
 pub fn apply_stage_states(e: &mut Engine, this: Ptr<StageStateCache>, stage: u32) -> u32 {
     type C = StageStateCache;
+    let quiet = quiet_target(e, SLOT_TARGET_STAGE_STATE, CACHE_SET_STAGE_STATE);
     for slot in 0..8 {
         let value = if e.global::<u8>(elem_addr(this, C::abSetB, slot, 1)) != 0 {
             e.global::<u32>(elem_addr(this, C::auiValuesB, slot, 4))
@@ -911,8 +929,20 @@ pub fn apply_stage_states(e: &mut Engine, this: Ptr<StageStateCache>, stage: u32
         } else {
             continue;
         };
-        let target = e.global::<u32>(STATE_TARGET);
         let state = u32::from(e.global::<u16>(STAGE_STATE_OF_SLOT.wrapping_add(slot * 2)));
+        if let Some(target) = quiet {
+            // As [`stage_state_now`] finds it: a state without a slot does nothing.
+            let set = slot_of(e, STAGE_SLOT_OF_STATE, state, 8).map_or(true, |s| {
+                let at = s.wrapping_add(stage.wrapping_mul(8));
+                let cached = elem_addr(target, NiDX9RenderState::auiStageStates, at, 8);
+                capture::own_at::<u32>(e, cached) == value
+            });
+            if set {
+                e.typed_slice_step(CACHE_SET_STAGE_STATE);
+                continue;
+            }
+        }
+        let target = e.global::<u32>(STATE_TARGET);
         cache_stage_state(e, target, stage, state, value, 0);
     }
     0
@@ -923,6 +953,7 @@ pub fn apply_stage_states(e: &mut Engine, this: Ptr<StageStateCache>, stage: u32
 /// Answers 0.
 pub fn apply_sampler_states(e: &mut Engine, this: Ptr<StageStateCache>, stage: u32) -> u32 {
     type C = StageStateCache;
+    let quiet = quiet_target(e, SLOT_TARGET_SAMPLER_STATE, CACHE_SET_SAMPLER_STATE);
     for slot in 0..5 {
         let value = if e.global::<u8>(elem_addr(this, C::abSetD, slot, 1)) != 0 {
             e.global::<u32>(elem_addr(this, C::auiValuesD, slot, 4))
@@ -931,8 +962,20 @@ pub fn apply_sampler_states(e: &mut Engine, this: Ptr<StageStateCache>, stage: u
         } else {
             continue;
         };
-        let target = e.global::<u32>(STATE_TARGET);
         let state = e.global::<u32>(SAMPLER_STATE_OF_SLOT.wrapping_add(slot * 4));
+        if let Some(target) = quiet {
+            // As [`sampler_state_now`] finds it: a state without a slot does nothing.
+            let set = slot_of(e, SAMPLER_SLOT_OF_STATE, state, 5).map_or(true, |s| {
+                let at = stage.wrapping_mul(5).wrapping_add(s);
+                let cached = elem_addr(target, NiDX9RenderState::auiSamplerStates, at, 8);
+                capture::own_at::<u32>(e, cached) == value
+            });
+            if set {
+                e.typed_slice_step(CACHE_SET_SAMPLER_STATE);
+                continue;
+            }
+        }
+        let target = e.global::<u32>(STATE_TARGET);
         cache_sampler_state(e, target, stage, state, value, 0);
     }
     0

@@ -4,6 +4,7 @@ Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b198
 
 ## Actualización del 21/12
 
+- b205 agrega `quiet_target` en `crates/engine-typed/src/shader/state.rs`.
 - b204 agrega `State::plain` y `settle` en `crates/engine-core/src/typed/mod.rs`.
 - b203 agrega `Space::window` en `crates/engine-core/src/mem.rs` (Horizon).
 - b202 agrega `PACKETS` en `crates/engine-core/src/draw_thread.rs`, usado por

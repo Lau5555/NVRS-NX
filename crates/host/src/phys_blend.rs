@@ -213,8 +213,8 @@ struct Body {
 
 #[derive(Default)]
 struct State {
-    notes: HashMap<u32, Note>,
-    bodies: HashMap<u32, Body>,
+    notes: engine_core::AddrMap<u32, Note>,
+    bodies: engine_core::AddrMap<u32, Body>,
     drawings: u64,
     log: Option<std::io::BufWriter<std::fs::File>>,
 }
