@@ -3,14 +3,18 @@
 menu 5
 orden load Save1_Exterior
 mundo 15
-# Mediodía, reloj detenido, despejado y sin daño.
-orden set timescale to 0
+# Mediodía y sin daño.
 orden set gamehour to 12
-orden fw 000ffc88
 orden tgm
 
-orden player.moveto 000e7d95
-mundo 12
+orden coc 188TradingPost
+mover 6
+mover 0.2 izq 0 -1
+mover 0.6
+mover 0.2 izq 0 -1
+mover 0.6
+mover 0.2 boton b
+mundo 8
 orden player.setangle x 0
 orden player.setangle z 0
 mover 4

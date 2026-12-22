@@ -1909,9 +1909,17 @@ tres ventanas de 120 cuadros. Los promedios esconden los tirones.
 al par b201/b205 en el ABBA. Primero una pasada con `--fotos` para revisar que
 cada vista sirva; las capturas afectan la medida y no van en el ABBA.
 
-**Sin probar en consola.** Dudas a resolver en esa pasada: si `moveto` a los
-marcadores deja al jugador bien apoyado y si 12 s alcanzan para que asiente
-cada zona.
+**Probada en consola el 22/12** (seis reconocimientos con fotos):
+- **`set timescale to 0` cierra el juego** en el siguiente `coc` o `moveto`:
+  `write to unmapped memory at 00000004` en el hilo principal. Pasa igual en
+  b206, sin los recortes. No aparece en una partida normal. Sin investigar.
+- La partida de prueba muestra carteles de una sola vez al alejarse: revisar
+  el personaje y viaje rápido. La ruta los acepta con `boton b`, que es la
+  posición de la A de Xbox.
+- El Dorado Dry Lake tiene enemigos que atacan: no sirve para comparar. Lo
+  reemplaza el puesto 188.
+- Un kit que venía de reposo informó `focus: none` con HOME a la vista; los
+  guiones lo aceptan sólo si la imagen es HOME.
 
 ### Variables de render y referencia fnv_decomp
 

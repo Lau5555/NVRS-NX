@@ -1,59 +1,76 @@
 # Ruta de zonas: misma posición y ángulo en cada corrida.
 # La lee nvhost con NVSW_RUTA=1 (`crates/nvswitch/src/ruta.rs`). Va a la SD como ruta.txt.
+# `boton b` acepta (posición de la A de Xbox) los carteles que salen una sola vez.
+# NO usar `set timescale to 0`: el siguiente `coc` o `moveto` cierra el juego (22/12).
 menu 5
 orden load Save1_Exterior
 mundo 15
 # La escena de siempre, sin tocar nada, para comparar con las mediciones anteriores.
 medir base-quieto 25
-# Mediodía, reloj detenido, despejado y sin daño.
-orden set timescale to 0
-orden set gamehour to 12
-orden fw 000ffc88
 orden tgm
 
-orden player.moveto 000cdf51
-mundo 12
+orden set gamehour to 12
+orden coc NovacHotel
+# Cartel de salida de Goodsprings: bajar hasta «Finished» y aceptar.
+mover 6
+mover 0.2 izq 0 -1
+mover 0.6
+mover 0.2 izq 0 -1
+mover 0.6
+mover 0.2 boton b
+mover 1.5
+mundo 8
 orden player.setangle x 0
-orden player.setangle z 0
-mover 4
-medir goodsprings-quieto 20
-medir goodsprings-giro 12 der 0.5 0
-
-orden player.moveto 000cdefd
-mundo 12
-orden player.setangle x 0
-orden player.setangle z 0
-mover 4
-medir helios-quieto 20
-medir helios-giro 12 der 0.5 0
-
-orden player.moveto 0009289b
-mundo 12
-orden player.setangle x 0
-orden player.setangle z 0
-mover 4
+mover 2
 medir novac-quieto 20
 medir novac-giro 12 der 0.5 0
 
-orden coc GSProspectorSaloonInterior
-mundo 12
+orden set gamehour to 12
+orden coc HeliosOne
+mover 5
+mover 0.2 boton b
+mover 1.5
+mover 0.2 boton b
+mundo 8
 orden player.setangle x 0
-orden player.setangle z 0
-mover 4
-medir salon-quieto 20
-medir salon-giro 12 der 0.5 0
+mover 2
+medir helios-quieto 20
+medir helios-giro 12 der 0.5 0
 
-orden player.moveto 000e7d95
-mundo 12
+orden set gamehour to 12
+orden coc 188TradingPost
+mover 5
+mover 0.2 boton b
+mover 1.5
+mover 0.2 boton b
+mundo 8
 orden player.setangle x 0
-orden player.setangle z 0
-mover 4
-medir dorado-quieto 20
-medir dorado-giro 12 der 0.5 0
-# Caminar en línea recta desde el mismo punto: carga de celdas. La vuelta pasa por lo ya cargado.
-orden player.setangle z 0
-mover 1
-medir dorado-ida 25 izq 0 1
+mover 2
+medir 188-quieto 20
+# Caminar: carga de celdas a la ida, ya cargadas a la vuelta.
+medir 188-ida 25 izq 0 1
+medir 188-vuelta 25 izq 0 -1
+
+orden set gamehour to 12
+orden coc GSProspectorSaloonInterior
+mover 5
+mover 0.2 boton b
+mover 1.5
+mover 0.2 boton b
+mundo 8
+orden player.setangle x 0
 orden player.setangle z 180
-mover 1
-medir dorado-vuelta 25 izq 0 1
+mover 2
+medir salon-quieto 20
+
+orden set gamehour to 12
+orden coc Goodsprings
+mover 5
+mover 0.2 boton b
+mover 1.5
+mover 0.2 boton b
+mundo 8
+orden player.setangle x 0
+mover 2
+medir goodsprings-quieto 20
+medir goodsprings-giro 12 der 0.5 0
