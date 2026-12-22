@@ -4,6 +4,7 @@ Para las modificaciones posteriores al rebase, ver [cambios de Codex b175–b198
 
 ## Actualización del 21/12
 
+- b203 agrega `Space::window` en `crates/engine-core/src/mem.rs` (Horizon).
 - b202 agrega `PACKETS` en `crates/engine-core/src/draw_thread.rs`, usado por
   `draw_items.rs`, `draw/capture.rs`, `draw/detach.rs` y `host/draw_thread.rs`,
   y `x87_matrix3_product_store32` en `crates/engine-core/src/x87.rs`.

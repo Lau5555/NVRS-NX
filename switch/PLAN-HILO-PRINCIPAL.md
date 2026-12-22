@@ -1716,6 +1716,34 @@ cuadro** en todo el hilo, y en la Switch siempre responden que no.
 Techo esperado: 5–6 ms por cuadro. Validación: ABBA b201/b202, fijo y
 recorrido, comparando imagen y dibujos por cuadro.
 
+### b203 · la ventana de memoria se lee una vez por función · Claude · 21/12
+
+Clasificando cada muestra del hilo principal por la instrucción ARM en la que
+paró (perfil de b200, sobre 88 ms):
+
+| Instrucción | Tiempo |
+|---|---:|
+| Acceso real a la memoria del juego | 15,2 ms |
+| Guardar y recuperar registros (`stp`/`ldp`) | 11,9 ms |
+| Leer `Space::base` y `Space::unchecked` | **11,4 ms** |
+| Otras cargas del host | 16,9 ms |
+| Enteros, saltos, flotantes y resto | 32,6 ms |
+
+`base` y `unchecked` no cambian después de `host::reserve`, y todas las
+vistas de los hilos usan los mismos valores. El compilador no lo sabe y los
+relee en casi cada acceso y después de cada llamada. `Space::window` los lee
+con un `asm!` marcado `pure, nomem`, que puede reutilizar. En una función de
+prueba compilada para Cortex-A57 con llamadas intermedias, quedan una sola
+lectura de cada uno.
+
+- Sólo en Horizon. La comprobación de límites sigue igual, así que las
+  direcciones inválidas se detectan como antes.
+- **Riesgo de rendimiento:** ocupa dos registros más por función y eso puede
+  sumar `stp`/`ldp`. Los 11,4 ms son un techo; parte de esa espera pasará a
+  la lectura real. Decide el ABBA b202/b203.
+- **No reasignar `base` ni `unchecked` en marcha.** Rompería la suposición.
+- 116 pruebas de memoria pasan en PC, donde ese código no se usa.
+
 ### Variables de render y referencia fnv_decomp
 
 | Lugar | Opción | Alcance |

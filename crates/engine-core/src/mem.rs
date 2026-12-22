@@ -864,6 +864,41 @@ fn unlocked<T>(m: &mut Mutex<T>) -> &mut T {
 }
 
 impl Space {
+    /// Switch (b203): the low window as the plain accesses use it: [`Space::base`] and
+    /// [`Space::unchecked`]. Neither changes while the process runs: [`host::reserve`] makes the one
+    /// window at the start, and every `Space` (the engine's, each thread's view) is made with that
+    /// same base and the same [`host::unchecked`]. The compiler can't know it (a guest store goes
+    /// through a raw pointer, and any call taking the engine might write the fields), so it read both
+    /// again around every guest access: 11.4 ms of an 88 ms frame stopped on those two loads (host
+    /// profile of b200). Read by an instruction it may take as a pure function of the `Space`'s
+    /// address, they are read once a function and kept.
+    #[cfg(target_os = "horizon")]
+    #[inline(always)]
+    fn window(&self) -> (*mut u8, usize) {
+        let at = std::ptr::from_ref(self);
+        let (base, unchecked): (*mut u8, usize);
+        // SAFETY: two aligned loads of this `Space`'s own fields. `pure` and `nomem` let the compiler
+        // reuse an earlier answer, which is right because the fields hold the same values for the
+        // life of the process (above).
+        unsafe {
+            core::arch::asm!(
+                "ldr {v}, [{s}, {field}]",
+                v = lateout(reg) base,
+                s = in(reg) at,
+                field = const std::mem::offset_of!(Space, base),
+                options(pure, nomem, nostack, preserves_flags),
+            );
+            core::arch::asm!(
+                "ldr {v}, [{s}, {field}]",
+                v = lateout(reg) unchecked,
+                s = in(reg) at,
+                field = const std::mem::offset_of!(Space, unchecked),
+                options(pure, nomem, nostack, preserves_flags),
+            );
+        }
+        (base, unchecked)
+    }
+
     fn new() -> Self {
         // The table of mapped pages, then the guest space; Horizon gives the guest space alone,
         // with the table in a block of the host's heap of its own ([`host::reserve`]).
@@ -3296,11 +3331,13 @@ impl Mem {
     fn load<const N: usize>(&self, a: u32) -> [u8; N] {
         debug_assert!(N <= 8);
         #[cfg(target_os = "horizon")]
-        if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < self.space.unchecked {
+        let (base, unchecked) = self.space.window();
+        #[cfg(target_os = "horizon")]
+        if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < unchecked {
             // SAFETY: `[a, a + 8)` lies in the low window, heap memory of the guest space that
             // stays allocated for the run ([`host::unchecked`]). A plain load, as below.
             return unsafe {
-                std::ptr::read_unaligned(self.space.base.add(a as usize).cast::<[u8; N]>())
+                std::ptr::read_unaligned(base.add(a as usize).cast::<[u8; N]>())
             };
         }
         // Switch (bloque 36): en Horizon el camino con la tabla queda fuera de línea: en cada
@@ -3356,10 +3393,12 @@ impl Mem {
     #[inline(always)]
     pub(crate) fn u32_in_page(&self, a: u32) -> Option<u32> {
         #[cfg(target_os = "horizon")]
-        if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < self.space.unchecked {
+        let (base, unchecked) = self.space.window();
+        #[cfg(target_os = "horizon")]
+        if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < unchecked {
             // SAFETY: as in `Mem::load`'s unchecked read.
             return Some(u32::from_le_bytes(unsafe {
-                std::ptr::read_unaligned(self.space.base.add(a as usize).cast::<[u8; 4]>())
+                std::ptr::read_unaligned(base.add(a as usize).cast::<[u8; 4]>())
             }));
         }
         let p = self.host_at(a);
@@ -3415,10 +3454,12 @@ impl Mem {
         }
         debug_assert!(N <= 8);
         #[cfg(target_os = "horizon")]
-        if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < self.space.unchecked {
+        let (base, unchecked) = self.space.window();
+        #[cfg(target_os = "horizon")]
+        if (a as usize).wrapping_sub(host::UNCHECKED_FROM) < unchecked {
             // SAFETY: as in `Mem::load`'s unchecked read: eight bytes of the low window.
             unsafe {
-                std::ptr::write_unaligned(self.space.base.add(a as usize).cast::<[u8; N]>(), b)
+                std::ptr::write_unaligned(base.add(a as usize).cast::<[u8; N]>(), b)
             };
             return;
         }

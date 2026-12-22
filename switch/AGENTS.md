@@ -5,6 +5,10 @@
 Al iniciar una sesión, consultá el plan para ubicar la próxima build y
 los criterios de prueba. Revisá el relevo más reciente antes de trabajar.
 
+**b203 · Claude · 21/12/2026.** `Mem` lee su base y su límite una vez por
+función en la consola (`Space::window`), en lugar de en cada acceso. No
+reasignar esos campos después de `host::reserve`. Sin probar en consola.
+
 **b202 · Claude · 21/12/2026.** La build de consola deja afuera la capa que
 usaba el hilo de dibujo (~4,8 ms por cuadro en consultas inútiles). Con
 `NVSW_CAPA_DIBUJO=1` al compilar se vuelve a incluir. Suma la multiplicación
